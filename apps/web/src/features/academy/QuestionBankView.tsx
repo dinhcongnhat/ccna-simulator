@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { findLab } from '@ccna-sim/engine';
 import {
   QuestionImportPayloadSchema,
   type ImportQuestionItem,
@@ -8,7 +9,7 @@ import { apiClient } from '../../services/apiClient';
 import { useUiPrefs } from '../../i18n/locale';
 import { useAiGateway } from '../../state/aiGateway';
 import type { QuestionContextPayload } from '@ccna-sim/ai-gateway';
-import { ORIGINAL_ACADEMY_QUESTIONS } from './curriculumData';
+import { FULL_CCNA_QUESTION_BANK } from './curriculumData';
 
 function normalizeStemFingerprint(stem: string): string {
   return stem.toLowerCase().replace(/[^a-z0-9\u00C0-\u024F\u1E00-\u1EFF]+/g, ' ').trim();
@@ -63,7 +64,9 @@ function parseQuestionCsv(text: string): ImportQuestionItem[] {
 
 export function QuestionBankView() {
   const locale = useUiPrefs((s) => s.locale);
-  const [questions, setQuestions] = useState<ImportQuestionItem[]>(ORIGINAL_ACADEMY_QUESTIONS);
+  const [questions, setQuestions] = useState<ImportQuestionItem[]>(FULL_CCNA_QUESTION_BANK);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [languageFilter, setLanguageFilter] = useState<'all' | 'vi' | 'en'>('all');
   const [domainFilter, setDomainFilter] = useState('all');
   const [difficultyFilter, setDifficultyFilter] = useState('all');
   const [onlyMistakes, setOnlyMistakes] = useState(false);
@@ -101,17 +104,27 @@ export function QuestionBankView() {
 
   const filtered = useMemo(() => {
     const now = Date.now();
+    const needle = searchQuery.trim().toLowerCase();
     return questions.filter((q) => {
+      if (languageFilter !== 'all' && q.language !== languageFilter) return false;
       if (domainFilter !== 'all' && q.domainTag !== domainFilter) return false;
       if (difficultyFilter !== 'all' && q.difficulty !== difficultyFilter) return false;
       const rev = reviews[q.externalId];
       if (onlyMistakes && (!rev || rev.lastCorrect)) return false;
       if (onlyDue && (!rev || rev.dueAt > now)) return false;
+      if (needle) {
+        const hay = `${q.externalId} ${q.stem} ${q.cliExhibit ?? ''} ${q.tags.join(' ')} ${q.objectiveTag ?? ''}`.toLowerCase();
+        if (!hay.includes(needle)) return false;
+      }
       return true;
     });
-  }, [questions, domainFilter, difficultyFilter, onlyMistakes, onlyDue, reviews]);
+  }, [questions, searchQuery, languageFilter, domainFilter, difficultyFilter, onlyMistakes, onlyDue, reviews]);
 
-  const active = filtered[Math.min(activeIndex, Math.max(0, filtered.length - 1))];
+  const safeIndex = Math.min(activeIndex, Math.max(0, filtered.length - 1));
+  const active = filtered[safeIndex];
+  const jumpWindowSize = 20;
+  const jumpWindowStart = Math.floor(safeIndex / jumpWindowSize) * jumpWindowSize;
+  const jumpWindowEnd = Math.min(filtered.length, jumpWindowStart + jumpWindowSize);
 
   useEffect(() => {
     setSelectedIds([]);
@@ -375,6 +388,24 @@ export function QuestionBankView() {
 
       {/* Filter Bar */}
       <div className="filter-bar">
+        <label className="qbank-search-field">
+          <span className="sr-only">{locale === 'vi' ? 'Tìm kiếm câu hỏi' : 'Search questions'}</span>
+          <input
+            type="search"
+            data-testid="qbank-search-input"
+            placeholder={locale === 'vi' ? 'Tìm OSPF, VLAN, STP, NAT, ACL, /26…' : 'Search OSPF, VLAN, STP, NAT, ACL, /26…'}
+            value={searchQuery}
+            onChange={(e) => { setSearchQuery(e.target.value); setActiveIndex(0); }}
+          />
+        </label>
+        <label>
+          {locale === 'vi' ? 'Bộ câu hỏi' : 'Language'}
+          <select value={languageFilter} onChange={(e) => { setLanguageFilter(e.target.value as 'all' | 'vi' | 'en'); setActiveIndex(0); }}>
+            <option value="all">{locale === 'vi' ? `Tất cả (${questions.length})` : `All (${questions.length})`}</option>
+            <option value="vi">{locale === 'vi' ? 'Tiếng Việt (Gốc)' : 'Vietnamese (Original)'}</option>
+            <option value="en">{locale === 'vi' ? 'English (208 câu MIT)' : 'English (208 MIT)'}</option>
+          </select>
+        </label>
         <label>
           Domain
           <select value={domainFilter} onChange={(e) => { setDomainFilter(e.target.value); setActiveIndex(0); }}>
@@ -599,7 +630,60 @@ export function QuestionBankView() {
             <div className={`quiz-feedback ${checked.correct ? 'pass' : 'fail'}`} role="status">
               <strong>{checked.message}</strong>
               <p>{active.explanation}</p>
+              {active.references.some((ref) => findLab(ref)) && (
+                <div className="insp-btn-row" style={{ marginTop: 6 }}>
+                  <span className="small muted">{locale === 'vi' ? 'Thực hành trên Lab:' : 'Practice Lab:'}</span>
+                  {active.references
+                    .map((id) => findLab(id))
+                    .filter((l): l is NonNullable<typeof l> => Boolean(l))
+                    .map((lab) => (
+                      <a key={lab.id} href={`#/labs/${lab.id}`} className="tag">
+                        {lab.title} →
+                      </a>
+                    ))}
+                </div>
+              )}
             </div>
+          )}
+
+          {/* Quick-Jump Navigator across all 244+ questions */}
+          {filtered.length > 1 && (
+            <nav className="qbank-jump-nav" aria-label={locale === 'vi' ? 'Chuyển nhanh câu hỏi' : 'Quick jump questions'}>
+              <button
+                type="button"
+                className="btn-xs"
+                disabled={jumpWindowStart === 0}
+                onClick={() => setActiveIndex(Math.max(0, jumpWindowStart - jumpWindowSize))}
+              >
+                «
+              </button>
+              <div className="qbank-jump-grid">
+                {filtered.slice(jumpWindowStart, jumpWindowEnd).map((item, offset) => {
+                  const idx = jumpWindowStart + offset;
+                  const rev = reviews[item.externalId];
+                  const stateCls = rev ? (rev.lastCorrect ? 'rev-ok' : 'rev-bad') : '';
+                  return (
+                    <button
+                      key={item.externalId}
+                      type="button"
+                      className={`btn-xs qbank-jump-btn ${idx === safeIndex ? 'active' : ''} ${stateCls}`}
+                      aria-current={idx === safeIndex ? 'step' : undefined}
+                      onClick={() => setActiveIndex(idx)}
+                    >
+                      {idx + 1}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                className="btn-xs"
+                disabled={jumpWindowEnd >= filtered.length}
+                onClick={() => setActiveIndex(Math.min(filtered.length - 1, jumpWindowEnd))}
+              >
+                »
+              </button>
+            </nav>
           )}
         </article>
       )}

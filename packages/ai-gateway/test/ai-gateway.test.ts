@@ -9,7 +9,10 @@ import {
   compactRunningConfig,
   compileDataCenterContextFile,
   compileTopologyContextFile,
+  fetchProviderModels,
   formatNetworkContextMarkdown,
+  getProviderDefinition,
+  parseModelsListResponse,
   parseProviderHttpResponse,
   redactSecrets,
   type LlmProviderProfile,
@@ -267,5 +270,50 @@ describe('@ccna-sim/ai-gateway', () => {
     expect(compactRunningConfig('!\nversion 15.0\nhostname SW1\n!\nenable secret abc\nend')).toBe(
       'hostname SW1\nenable secret [REDACTED]',
     );
+  });
+
+  it('includes latest Dec 2026 frontier models and parses live /models discovery across OpenAI-compat and Gemini', async () => {
+    expect(getProviderDefinition('deepinfra').defaultModel).toBe('deepseek-ai/DeepSeek-V4.1-Flash-1214');
+    expect(getProviderDefinition('openai').models.some((m) => m.id === 'gpt-6.3-astra')).toBe(true);
+    expect(getProviderDefinition('anthropic').models.some((m) => m.id === 'claude-opus-5-5')).toBe(true);
+    expect(getProviderDefinition('gemini').models.some((m) => m.id === 'gemini-4-neon')).toBe(true);
+
+    const parsedGemini = parseModelsListResponse('google-gemini', {
+      models: [
+        { name: 'models/gemini-4-neon', displayName: 'Gemini 4 Neon', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/embedding-001', displayName: 'Embedding', supportedGenerationMethods: ['embedContent'] },
+      ],
+    });
+    expect(parsedGemini).toHaveLength(1);
+    expect(parsedGemini[0]!.id).toBe('gemini-4-neon');
+
+    const res = await fetchProviderModels(
+      {
+        id: 'di-1',
+        label: 'DeepInfra',
+        providerId: 'deepinfra',
+        model: 'deepseek-ai/DeepSeek-V4.1-Flash-1214',
+        apiKey: 'di_test_key_123456',
+        transport: 'direct',
+        temperature: 0.2,
+        maxTokens: 1400,
+      },
+      {
+        fetchImpl: (async () =>
+          new Response(
+            JSON.stringify({
+              data: [
+                { id: 'deepseek-ai/DeepSeek-V4.1-Flash-1214', owned_by: 'deepseek-ai' },
+                { id: 'Qwen/Qwen3.8-27B', owned_by: 'Qwen' },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          )) as unknown as typeof fetch,
+      },
+    );
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.models.map((m) => m.id)).toContain('deepseek-ai/DeepSeek-V4.1-Flash-1214');
+    }
   });
 });

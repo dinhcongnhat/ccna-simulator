@@ -807,6 +807,24 @@ api.MapPost("/llm/test", async (
     return Results.Ok(new { ok = true, res.Data!.ProviderId, res.Data.ProviderName, res.Data.Model, res.Data.LatencyMs });
 }).RequireRateLimiting("llm-gateway");
 
+api.MapPost("/llm/models", async (
+    LlmModelsProxyRequest req,
+    HttpRequest httpRequest,
+    ILlmGatewayService gateway,
+    CancellationToken ct) =>
+{
+    var apiKey = httpRequest.Headers["X-LLM-API-Key"].FirstOrDefault();
+    var res = await gateway.ListModelsAsync(req, apiKey, ct);
+    if (!res.Ok)
+    {
+        return Results.Json(
+            new { ok = false, code = res.ErrorCode, message = res.ErrorMessage },
+            statusCode: res.StatusCode
+        );
+    }
+    return Results.Ok(new { ok = true, models = res.Models });
+}).RequireRateLimiting("llm-gateway");
+
 // ============================================================================
 // Optional AI Tutor Endpoint (Strictly Disabled in Exam Mode, Read-Only)
 // ============================================================================

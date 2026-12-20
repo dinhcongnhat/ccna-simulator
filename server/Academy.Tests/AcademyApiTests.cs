@@ -62,6 +62,25 @@ public sealed class FakeLlmUpstreamHandler : HttpMessageHandler
             };
         }
 
+        if (request.Method == HttpMethod.Get && url.EndsWith("/models"))
+        {
+            if (url.Contains("generativelanguage"))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        "{\"models\":[{\"name\":\"models/gemini-4-neon\",\"displayName\":\"Gemini 4 Neon\"}]}",
+                        System.Text.Encoding.UTF8, "application/json")
+                };
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    "{\"data\":[{\"id\":\"deepseek-ai/DeepSeek-V4.1-Flash-1214\",\"owned_by\":\"deepseek-ai\"}]}",
+                    System.Text.Encoding.UTF8, "application/json")
+            };
+        }
+
         if (url.Contains(":generateContent"))
         {
             return new HttpResponseMessage(HttpStatusCode.OK)
@@ -359,7 +378,18 @@ public sealed class AcademyApiTests : IClassFixture<AcademyFactory>
             Assert.True(body.Usage?.TotalTokens > 0);
         }
 
-        // 6. Upstream error MUST redact user API key
+        // 6. Live /models discovery proxy works for DeepInfra & Gemini
+        using var modelsReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/llm/models")
+        {
+            Content = JsonContent.Create(new LlmModelsProxyRequest("deepinfra", null))
+        };
+        modelsReq.Headers.Add("X-LLM-API-Key", "di-valid-key-999999");
+        var modelsResp = await _client.SendAsync(modelsReq);
+        Assert.Equal(HttpStatusCode.OK, modelsResp.StatusCode);
+        var modelsJson = await modelsResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("deepseek-ai/DeepSeek-V4.1-Flash-1214", modelsJson.GetProperty("models")[0].GetProperty("id").GetString());
+
+        // 7. Upstream error MUST redact user API key
         using var badKeyReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/llm/chat")
         {
             Content = JsonContent.Create(new LlmChatProxyRequest(

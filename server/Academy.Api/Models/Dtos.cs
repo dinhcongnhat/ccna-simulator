@@ -149,6 +149,17 @@ public sealed record LlmTestProxyRequest(
     [MaxLength(400)] string? BaseUrl
 );
 
+public sealed record LlmModelsProxyRequest(
+    [Required, MaxLength(40)] string ProviderId,
+    [MaxLength(400)] string? BaseUrl
+);
+
+public sealed record LlmDiscoveredModelDto(
+    string Id,
+    string? Name,
+    string? OwnedBy
+);
+
 public sealed record LlmUsageDto(
     int? PromptTokens,
     int? CompletionTokens,

@@ -82,6 +82,10 @@ export function AiTutorDrawer() {
     setPedagogy,
     setStorageScope,
     testProfile,
+    discoveredModels,
+    discoverModelsBusy,
+    discoverModelsNotice,
+    discoverModels,
     sendMessage,
     retryLast,
     abortInFlight,
@@ -101,9 +105,10 @@ export function AiTutorDrawer() {
   // BYOK Profile Form state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formProviderId, setFormProviderId] = useState<LlmProviderId>('gemini');
-  const [formLabel, setFormLabel] = useState('Google Gemini (My Key)');
-  const [formModel, setFormModel] = useState('gemini-2.5-flash');
-  const [formCustomModel, setFormCustomModel] = useState('');
+  const [formLabel, setFormLabel] = useState('Gemini (gemini-4-hydrogen)');
+  const [formModel, setFormModel] = useState('gemini-4-hydrogen');
+  const [modelFilter, setModelFilter] = useState('');
+  const [copiedModelId, setCopiedModelId] = useState<string | null>(null);
   const [formBaseUrl, setFormBaseUrl] = useState('https://generativelanguage.googleapis.com/v1beta');
   const [formApiKey, setFormApiKey] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
@@ -159,7 +164,7 @@ export function AiTutorDrawer() {
     const def = getProviderDefinition(pid);
     setFormProviderId(pid);
     setFormModel(def.defaultModel);
-    setFormCustomModel('');
+    setModelFilter('');
     setFormBaseUrl(def.defaultBaseUrl);
     setFormLabel(`${def.shortName} (${def.defaultModel})`);
     setFormTransport(pid === 'ollama' ? 'direct' : 'auto');
@@ -171,9 +176,7 @@ export function AiTutorDrawer() {
     setEditingId(p.id);
     setFormProviderId(p.providerId);
     setFormLabel(p.label);
-    const isPreset = def.models.some((m) => m.id === p.model);
-    setFormModel(isPreset ? p.model : '__custom__');
-    setFormCustomModel(isPreset ? '' : p.model);
+    setFormModel(p.model);
     setFormBaseUrl(p.baseUrl || def.defaultBaseUrl);
     setFormApiKey(p.apiKey);
     setFormTransport(p.transport);
@@ -182,11 +185,19 @@ export function AiTutorDrawer() {
     setSaveFeedback(null);
   };
 
+  const handleCopyModelId = async (modelId: string) => {
+    if (!modelId.trim()) return;
+    try {
+      await navigator.clipboard.writeText(modelId.trim());
+      setCopiedModelId(modelId.trim());
+      window.setTimeout(() => setCopiedModelId((cur) => (cur === modelId.trim() ? null : cur)), 1600);
+    } catch {
+      // clipboard unavailable in insecure context
+    }
+  };
+
   const buildProfileFromForm = (): LlmProviderProfile => {
-    const effectiveModel =
-      formModel === '__custom__' || formProviderId === 'custom'
-        ? formCustomModel.trim() || selectedProviderDef.defaultModel
-        : formModel;
+    const effectiveModel = formModel.trim() || selectedProviderDef.defaultModel;
     return {
       id: editingId ?? `prof-${formProviderId}-${Date.now().toString(36)}`,
       label: formLabel.trim() || `${selectedProviderDef.shortName} · ${effectiveModel}`,
@@ -708,6 +719,15 @@ export function AiTutorDrawer() {
                             </span>
                           </div>
                           <div className="ai-profile-actions">
+                            <button
+                              type="button"
+                              className="btn-xs"
+                              aria-label={`Copy model ID ${p.model}`}
+                              title={locale === 'vi' ? 'Copy tên Model ID' : 'Copy Model ID'}
+                              onClick={() => void handleCopyModelId(p.model)}
+                            >
+                              {copiedModelId === p.model ? '✓' : '📋'}
+                            </button>
                             {!isActive && (
                               <button type="button" className="btn-xs btn-primary" onClick={() => setActiveProfile(p.id)}>
                                 {locale === 'vi' ? 'Dùng' : 'Use'}
@@ -825,42 +845,108 @@ export function AiTutorDrawer() {
                 </div>
 
                 <div className="ai-form-field">
-                  <label htmlFor="llm-model-select">{locale === 'vi' ? 'Model' : 'Model'}</label>
-                  <select
-                    id="llm-model-select"
-                    data-testid="llm-model-select"
-                    value={formModel}
-                    onChange={(e) => {
-                      setFormModel(e.target.value);
-                      if (e.target.value !== '__custom__') {
-                        setFormLabel(`${selectedProviderDef.shortName} (${e.target.value})`);
-                      }
-                    }}
-                  >
-                    {selectedProviderDef.models.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label} {m.badge ? `[${m.badge}]` : ''}
-                      </option>
-                    ))}
-                    <option value="__custom__">
-                      {locale === 'vi' ? '— Nhập mã Model tùy chỉnh —' : '— Enter custom model ID —'}
-                    </option>
-                  </select>
-                </div>
-
-                {(formModel === '__custom__' || formProviderId === 'custom') && (
-                  <div className="ai-form-field">
-                    <label htmlFor="llm-custom-model">{locale === 'vi' ? 'Custom Model ID' : 'Custom Model ID'}</label>
+                  <label htmlFor="llm-model-input">
+                    {locale === 'vi'
+                      ? 'Model ID (tự do dán tên model mới nhất hoặc chọn gợi ý bên dưới)'
+                      : 'Model ID (paste any frontier model ID or pick below)'}
+                  </label>
+                  <div className="ai-key-input-row">
                     <input
-                      id="llm-custom-model"
+                      id="llm-model-input"
+                      data-testid="llm-model-input"
                       type="text"
                       spellCheck={false}
-                      placeholder="e.g. deepseek/deepseek-r1 or qwen2.5-coder:14b"
-                      value={formCustomModel}
-                      onChange={(e) => setFormCustomModel(e.target.value)}
+                      placeholder="e.g. deepseek-ai/DeepSeek-V4.1-Flash-1214"
+                      value={formModel}
+                      onChange={(e) => {
+                        setFormModel(e.target.value);
+                        if (!editingId) {
+                          setFormLabel(`${selectedProviderDef.shortName} (${e.target.value.trim() || selectedProviderDef.defaultModel})`);
+                        }
+                      }}
                     />
+                    <button
+                      type="button"
+                      className="btn-xs"
+                      data-testid="llm-copy-model-btn"
+                      aria-label={locale === 'vi' ? 'Copy tên Model ID' : 'Copy Model ID'}
+                      title={locale === 'vi' ? 'Copy tên Model ID' : 'Copy Model ID'}
+                      onClick={() => void handleCopyModelId(formModel)}
+                    >
+                      {copiedModelId === formModel.trim() && formModel.trim() ? '✓' : '📋'}
+                    </button>
+                    {selectedProviderDef.supportsModelListing && (
+                      <button
+                        type="button"
+                        className="btn-xs"
+                        data-testid="llm-fetch-models-btn"
+                        disabled={discoverModelsBusy}
+                        title={locale === 'vi' ? 'Tải danh sách model live từ API /models của provider' : 'Fetch live model catalog from provider /models API'}
+                        onClick={() => void discoverModels(buildProfileFromForm())}
+                      >
+                        {discoverModelsBusy ? '…' : locale === 'vi' ? '↻ Tải API' : '↻ Fetch'}
+                      </button>
+                    )}
                   </div>
-                )}
+
+                  {/* Curated Dec 2026 Frontier Quick-Pick Chips */}
+                  <div className="ai-model-chips" aria-label="Recommended frontier models">
+                    {selectedProviderDef.models.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        className={`btn-xs ai-model-chip ${formModel.trim() === m.id ? 'active' : ''}`}
+                        title={m.id}
+                        onClick={() => {
+                          setFormModel(m.id);
+                          setFormLabel(`${selectedProviderDef.shortName} (${m.id})`);
+                        }}
+                      >
+                        <span>{m.label}</span>
+                        {m.badge && <small className="ai-chip-badge">{m.badge}</small>}
+                      </button>
+                    ))}
+                  </div>
+
+                  {discoverModelsNotice && (
+                    <div className="small muted" role="status" data-testid="llm-discover-status">
+                      {discoverModelsNotice}
+                    </div>
+                  )}
+
+                  {discoveredModels.length > 0 && (
+                    <div className="ai-live-models-box">
+                      <label htmlFor="llm-live-model-filter" className="sr-only">
+                        Filter fetched models
+                      </label>
+                      <input
+                        id="llm-live-model-filter"
+                        type="search"
+                        placeholder={locale === 'vi' ? `Lọc trong ${discoveredModels.length} model vừa tải…` : `Filter ${discoveredModels.length} live models…`}
+                        value={modelFilter}
+                        onChange={(e) => setModelFilter(e.target.value)}
+                      />
+                      <div className="ai-live-models-list">
+                        {discoveredModels
+                          .filter((m) => !modelFilter.trim() || m.id.toLowerCase().includes(modelFilter.trim().toLowerCase()))
+                          .slice(0, 40)
+                          .map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              className={`ai-live-model-opt ${formModel.trim() === m.id ? 'active' : ''}`}
+                              onClick={() => {
+                                setFormModel(m.id);
+                                setFormLabel(`${selectedProviderDef.shortName} (${m.id})`);
+                              }}
+                            >
+                              <code>{m.id}</code>
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
 
                 <div className="ai-form-field">
                   <label htmlFor="llm-base-url">{locale === 'vi' ? 'API Base URL' : 'API Base URL'}</label>

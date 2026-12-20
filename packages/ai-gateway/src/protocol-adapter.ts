@@ -1,5 +1,6 @@
 import {
   getProviderDefinition,
+  type DiscoveredModel,
   type LlmChatMessage,
   type LlmErrorCode,
   type LlmGatewayFailure,
@@ -521,4 +522,132 @@ export async function testLlmProfileConnection(
     academyAuthToken: options.academyAuthToken,
     fetchImpl: options.fetchImpl,
   });
+}
+
+export type FetchModelsResult =
+  | { ok: true; models: DiscoveredModel[]; transportUsed: 'proxy' | 'direct' }
+  | { ok: false; code: LlmErrorCode; message: string };
+
+/** Parses model list payloads across OpenAI-compatible (`/models`), Google Gemini (`/v1beta/models`), and Anthropic (`/v1/models`). */
+export function parseModelsListResponse(
+  protocol: ReturnType<typeof getProviderDefinition>['protocol'],
+  raw: unknown,
+): DiscoveredModel[] {
+  if (!raw || typeof raw !== 'object') return [];
+  const obj = raw as Record<string, unknown>;
+  const items: DiscoveredModel[] = [];
+
+  if (protocol === 'google-gemini') {
+    const models = obj.models as Array<{ name?: string; displayName?: string; supportedGenerationMethods?: string[] }> | undefined;
+    for (const m of models ?? []) {
+      if (!m.name) continue;
+      if (m.supportedGenerationMethods && !m.supportedGenerationMethods.includes('generateContent')) continue;
+      const id = m.name.replace(/^models\//, '');
+      items.push({ id, name: m.displayName });
+    }
+  } else {
+    const list = (Array.isArray(obj.data) ? obj.data : Array.isArray(obj.models) ? obj.models : Array.isArray(raw) ? raw : []) as Array<{
+      id?: string;
+      name?: string;
+      display_name?: string;
+      owned_by?: string;
+    }>;
+    for (const m of list) {
+      const id = m.id ?? m.name;
+      if (!id) continue;
+      items.push({ id, name: m.display_name ?? m.name, ownedBy: m.owned_by });
+    }
+  }
+
+  const seen = new Set<string>();
+  return items
+    .filter((m) => {
+      if (seen.has(m.id)) return false;
+      seen.add(m.id);
+      return true;
+    })
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+async function fetchModelsDirect(
+  profile: LlmProviderProfile,
+  fetchFn: typeof fetch,
+): Promise<FetchModelsResult> {
+  const def = getProviderDefinition(profile.providerId);
+  const baseUrl = normalizeBaseUrl(profile.baseUrl || def.defaultBaseUrl);
+  const apiKey = profile.apiKey.trim();
+
+  const url = `${baseUrl}/models`;
+  const headers: Record<string, string> = {};
+  if (def.protocol === 'google-gemini') {
+    if (apiKey) headers['x-goog-api-key'] = apiKey;
+  } else if (def.protocol === 'anthropic-messages') {
+    if (apiKey) headers['x-api-key'] = apiKey;
+    headers['anthropic-version'] = '2023-06-01';
+  } else {
+    if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
+  }
+
+  try {
+    const resp = await fetchFn(url, { method: 'GET', headers });
+    const rawText = await resp.text();
+    if (!resp.ok) {
+      const fail = classifyHttpError(resp.status, extractApiErrorMessage(rawText), profile.providerId, apiKey);
+      return { ok: false, code: fail.code, message: fail.message };
+    }
+    const models = parseModelsListResponse(def.protocol, JSON.parse(rawText));
+    return { ok: true, models, transportUsed: 'direct' };
+  } catch (err) {
+    return {
+      ok: false,
+      code: !def.browserCorsFriendly ? 'CORS_BLOCKED' : 'NETWORK_ERROR',
+      message: redactSecrets((err as Error)?.message ?? 'Unable to fetch models list', [apiKey]),
+    };
+  }
+}
+
+/**
+ * Fetches live model IDs currently available on the selected provider using the user's BYOK key.
+ * Lets users browse/search & pick newly released frontier models without waiting for app updates.
+ */
+export async function fetchProviderModels(
+  profile: LlmProviderProfile,
+  options: { proxyBaseUrl?: string | null; academyAuthToken?: string | null; fetchImpl?: typeof fetch } = {},
+): Promise<FetchModelsResult> {
+  const fetchFn = options.fetchImpl ?? fetch;
+  const def = getProviderDefinition(profile.providerId);
+  const baseUrl = normalizeBaseUrl(profile.baseUrl || def.defaultBaseUrl);
+  const isLocal = profile.providerId === 'ollama' || isLocalhostUrl(baseUrl);
+
+  if (isLocal || profile.transport === 'direct' || !options.proxyBaseUrl) {
+    return fetchModelsDirect(profile, fetchFn);
+  }
+
+  const proxyBase = normalizeBaseUrl(options.proxyBaseUrl);
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (profile.apiKey.trim()) headers['X-LLM-API-Key'] = profile.apiKey.trim();
+  if (options.academyAuthToken) headers['Authorization'] = `Bearer ${options.academyAuthToken}`;
+
+  try {
+    const resp = await fetchFn(`${proxyBase}/llm/models`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ providerId: profile.providerId, baseUrl }),
+    });
+    const rawText = await resp.text();
+    if (resp.ok) {
+      const json = JSON.parse(rawText) as { models?: DiscoveredModel[] };
+      return { ok: true, models: json.models ?? [], transportUsed: 'proxy' };
+    }
+    if (profile.transport === 'auto' && (resp.status === 404 || resp.status === 502 || resp.status === 503)) {
+      return fetchModelsDirect(profile, fetchFn);
+    }
+    const fail = classifyHttpError(resp.status, extractApiErrorMessage(rawText), profile.providerId, profile.apiKey);
+    return { ok: false, code: fail.code, message: fail.message };
+  } catch {
+    if (profile.transport === 'auto') {
+      return fetchModelsDirect(profile, fetchFn);
+    }
+    return { ok: false, code: 'NETWORK_ERROR', message: 'Backend proxy unreachable.' };
+  }
 }

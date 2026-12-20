@@ -26,11 +26,24 @@ public sealed record LlmGatewayExecutionResult(
     LlmChatProxyResponse? Data
 );
 
+public sealed record LlmModelsExecutionResult(
+    bool Ok,
+    int StatusCode,
+    string? ErrorCode,
+    string? ErrorMessage,
+    List<LlmDiscoveredModelDto>? Models
+);
+
 public interface ILlmGatewayService
 {
     IReadOnlyList<LlmProviderSpec> ListProviders();
     Task<LlmGatewayExecutionResult> ExecuteAsync(
         LlmChatProxyRequest request,
+        string? apiKey,
+        CancellationToken ct = default
+    );
+    Task<LlmModelsExecutionResult> ListModelsAsync(
+        LlmModelsProxyRequest request,
         string? apiKey,
         CancellationToken ct = default
     );
@@ -46,23 +59,23 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
 {
     private static readonly LlmProviderSpec[] Providers =
     [
-        new("openai", "OpenAI (ChatGPT)", "openai-compatible", "https://api.openai.com/v1", true, "gpt-4o-mini", true),
-        new("gemini", "Google Gemini", "google-gemini", "https://generativelanguage.googleapis.com/v1beta", true, "gemini-2.5-flash", true),
-        new("anthropic", "Anthropic Claude", "anthropic-messages", "https://api.anthropic.com/v1", true, "claude-sonnet-4-20250514", false),
-        new("openrouter", "OpenRouter (Multi-Model)", "openai-compatible", "https://openrouter.ai/api/v1", true, "openai/gpt-4o-mini", true),
-        new("deepinfra", "DeepInfra", "openai-compatible", "https://api.deepinfra.com/v1/openai", true, "meta-llama/Llama-3.3-70B-Instruct", true),
-        new("groq", "Groq (Ultra-Fast LPU)", "openai-compatible", "https://api.groq.com/openai/v1", true, "llama-3.3-70b-versatile", true),
-        new("together", "Together AI", "openai-compatible", "https://api.together.xyz/v1", true, "meta-llama/Llama-3.3-70B-Instruct-Turbo", true),
-        new("deepseek", "DeepSeek", "openai-compatible", "https://api.deepseek.com/v1", true, "deepseek-chat", false),
-        new("mistral", "Mistral AI", "openai-compatible", "https://api.mistral.ai/v1", true, "mistral-small-latest", true),
-        new("xai", "xAI (Grok)", "openai-compatible", "https://api.x.ai/v1", true, "grok-3-mini", false),
-        new("fireworks", "Fireworks AI", "openai-compatible", "https://api.fireworks.ai/inference/v1", true, "accounts/fireworks/models/llama-v3p3-70b-instruct", true),
-        new("cerebras", "Cerebras Inference", "openai-compatible", "https://api.cerebras.ai/v1", true, "llama-3.3-70b", true),
-        new("perplexity", "Perplexity Sonar", "openai-compatible", "https://api.perplexity.ai", true, "sonar", false),
-        new("cohere", "Cohere", "openai-compatible", "https://api.cohere.ai/compatibility/v1", true, "command-a-03-2025", true),
-        new("moonshot", "Moonshot AI (Kimi)", "openai-compatible", "https://api.moonshot.ai/v1", true, "kimi-k2-0711-preview", false),
-        new("ollama", "Ollama / LM Studio (Local)", "openai-compatible", "http://localhost:11434/v1", false, "qwen2.5-coder:7b", true),
-        new("custom", "Custom OpenAI-Compatible", "openai-compatible", "https://api.example.com/v1", false, "gpt-4o-mini", true),
+        new("openai", "OpenAI (ChatGPT)", "openai-compatible", "https://api.openai.com/v1", true, "gpt-6.2-sol", true),
+        new("gemini", "Google Gemini", "google-gemini", "https://generativelanguage.googleapis.com/v1beta", true, "gemini-4-hydrogen", true),
+        new("anthropic", "Anthropic Claude", "anthropic-messages", "https://api.anthropic.com/v1", true, "claude-sonnet-5-5", false),
+        new("openrouter", "OpenRouter (Multi-Model)", "openai-compatible", "https://openrouter.ai/api/v1", true, "deepseek/deepseek-v4.1-flash-1214", true),
+        new("deepinfra", "DeepInfra", "openai-compatible", "https://api.deepinfra.com/v1/openai", true, "deepseek-ai/DeepSeek-V4.1-Flash-1214", true),
+        new("groq", "Groq (Ultra-Fast LPU)", "openai-compatible", "https://api.groq.com/openai/v1", true, "qwen/qwen3.8-27b", true),
+        new("together", "Together AI", "openai-compatible", "https://api.together.xyz/v1", true, "deepseek-ai/DeepSeek-V4.1-Flash-1214", true),
+        new("deepseek", "DeepSeek (Official API)", "openai-compatible", "https://api.deepseek.com/v1", true, "deepseek-flash", false),
+        new("mistral", "Mistral AI", "openai-compatible", "https://api.mistral.ai/v1", true, "mistral-5-flash", true),
+        new("xai", "xAI (Grok)", "openai-compatible", "https://api.x.ai/v1", true, "grok-4.7", false),
+        new("fireworks", "Fireworks AI", "openai-compatible", "https://api.fireworks.ai/inference/v1", true, "accounts/fireworks/models/deepseek-v4.1-flash-1017-ultrafast", true),
+        new("cerebras", "Cerebras Inference", "openai-compatible", "https://api.cerebras.ai/v1", true, "qwen-3.8-27b", true),
+        new("perplexity", "Perplexity Sonar", "openai-compatible", "https://api.perplexity.ai", true, "sonar-pro", false),
+        new("cohere", "Cohere", "openai-compatible", "https://api.cohere.ai/compatibility/v1", true, "command-a-plus-05-2026", true),
+        new("moonshot", "Moonshot AI (Kimi)", "openai-compatible", "https://api.moonshot.ai/v1", true, "kimi-k3.1-pro", false),
+        new("ollama", "Ollama / LM Studio (Local)", "openai-compatible", "http://localhost:11434/v1", false, "qwen3.8:27b", true),
+        new("custom", "Custom OpenAI-Compatible", "openai-compatible", "https://api.example.com/v1", false, "deepseek-ai/DeepSeek-V4.1-Flash-1214", true),
     ];
 
     private static readonly Dictionary<string, LlmProviderSpec> ProviderById =
@@ -83,6 +96,95 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
     }
 
     public IReadOnlyList<LlmProviderSpec> ListProviders() => Providers;
+
+    public async Task<LlmModelsExecutionResult> ListModelsAsync(
+        LlmModelsProxyRequest request,
+        string? apiKey,
+        CancellationToken ct = default)
+    {
+        if (!ProviderById.TryGetValue(request.ProviderId.Trim(), out var spec))
+        {
+            return new(false, StatusCodes.Status400BadRequest, "INVALID_PROVIDER", $"Unsupported provider '{request.ProviderId}'.", null);
+        }
+        if (string.Equals(spec.Id, "ollama", StringComparison.OrdinalIgnoreCase))
+        {
+            return new(false, StatusCodes.Status400BadRequest, "LOCAL_DIRECT_ONLY", "Local Ollama must be queried directly from the browser.", null);
+        }
+
+        var trimmedKey = (apiKey ?? string.Empty).Trim();
+        var rawBaseUrl = string.IsNullOrWhiteSpace(request.BaseUrl) ? spec.DefaultBaseUrl : request.BaseUrl.Trim();
+        var ssrfError = await ValidateUpstreamBaseUrlAsync(rawBaseUrl, ct);
+        if (ssrfError is not null)
+        {
+            return new(false, StatusCodes.Status400BadRequest, "INVALID_BASE_URL", ssrfError, null);
+        }
+
+        var url = $"{rawBaseUrl.TrimEnd('/')}/models";
+        using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        if (spec.Protocol == "google-gemini")
+        {
+            if (!string.IsNullOrEmpty(trimmedKey)) req.Headers.Add("x-goog-api-key", trimmedKey);
+        }
+        else if (spec.Protocol == "anthropic-messages")
+        {
+            if (!string.IsNullOrEmpty(trimmedKey)) req.Headers.Add("x-api-key", trimmedKey);
+            req.Headers.Add("anthropic-version", "2023-06-01");
+        }
+        else if (!string.IsNullOrEmpty(trimmedKey))
+        {
+            req.Headers.Add("Authorization", $"Bearer {trimmedKey}");
+        }
+
+        try
+        {
+            using var resp = await _http.SendAsync(req, ct);
+            var rawBody = await resp.Content.ReadAsStringAsync(ct);
+            if (!resp.IsSuccessStatusCode)
+            {
+                var safeMsg = RedactSecrets(ExtractErrorMessage(rawBody), trimmedKey);
+                var status = (int)resp.StatusCode;
+                return new(false, status, status is 401 or 403 ? "AUTH_INVALID" : "UPSTREAM_ERROR", safeMsg, null);
+            }
+
+            var models = new List<LlmDiscoveredModelDto>();
+            using var doc = JsonDocument.Parse(rawBody);
+            var root = doc.RootElement;
+            if (spec.Protocol == "google-gemini" && root.TryGetProperty("models", out var gList) && gList.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var m in gList.EnumerateArray())
+                {
+                    var name = m.TryGetProperty("name", out var n) ? n.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(name)) continue;
+                    var id = name.StartsWith("models/", StringComparison.Ordinal) ? name[7..] : name;
+                    var display = m.TryGetProperty("displayName", out var dn) ? dn.GetString() : null;
+                    models.Add(new LlmDiscoveredModelDto(id, display, "google"));
+                }
+            }
+            else if (root.TryGetProperty("data", out var dList) && dList.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var m in dList.EnumerateArray())
+                {
+                    var id = m.TryGetProperty("id", out var i) ? i.GetString() : null;
+                    if (string.IsNullOrWhiteSpace(id)) continue;
+                    var name = m.TryGetProperty("display_name", out var dn) ? dn.GetString() : (m.TryGetProperty("name", out var nm) ? nm.GetString() : null);
+                    var owner = m.TryGetProperty("owned_by", out var ob) ? ob.GetString() : null;
+                    models.Add(new LlmDiscoveredModelDto(id, name, owner));
+                }
+            }
+
+            var deduped = models
+                .GroupBy(m => m.Id, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.First())
+                .OrderBy(m => m.Id, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            return new(true, StatusCodes.Status200OK, null, null, deduped);
+        }
+        catch (Exception ex)
+        {
+            return new(false, StatusCodes.Status502BadGateway, "NETWORK_ERROR", RedactSecrets(ex.Message, trimmedKey), null);
+        }
+    }
 
     public async Task<LlmGatewayExecutionResult> ExecuteAsync(
         LlmChatProxyRequest request,

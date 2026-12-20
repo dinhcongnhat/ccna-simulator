@@ -4,6 +4,7 @@ import {
   callLlmGateway,
   compileDataCenterContextFile,
   compileTopologyContextFile,
+  fetchProviderModels,
   generateOfflineGroundedResponse,
   getProviderDefinition,
   testLlmProfileConnection,
@@ -12,6 +13,8 @@ import {
   type AiPedagogyMode,
   type AiQuickAction,
   type CompiledHarnessPrompt,
+  type DiscoveredModel,
+  type FetchModelsResult,
   type LessonContextPayload,
   type LlmChatMessage,
   type LlmErrorCode,
@@ -131,6 +134,9 @@ interface AiGatewayState {
   storageScope: KeyStorageScope;
   connectionTestBusy: boolean;
   lastConnectionTest: { ok: boolean; message: string; latencyMs?: number; testedAt: number } | null;
+  discoveredModels: DiscoveredModel[];
+  discoverModelsBusy: boolean;
+  discoverModelsNotice: string | null;
 
   // Live Context File + Contextual Targets
   datacenterContextFile: NetworkContextFile | null;
@@ -167,6 +173,7 @@ interface AiGatewayState {
   setPedagogy: (mode: AiPedagogyMode) => void;
   setStorageScope: (scope: KeyStorageScope) => void;
   testProfile: (profile: LlmProviderProfile) => Promise<LlmGatewayResult>;
+  discoverModels: (profile: LlmProviderProfile) => Promise<FetchModelsResult>;
 
   // Prompting & Chat
   sendMessage: (query: string, quickAction?: AiQuickAction, explicitContext?: AiActiveContext) => Promise<void>;
@@ -196,6 +203,9 @@ export const useAiGateway = create<AiGatewayState>((set, get) => ({
   storageScope: initialPrefs.storageScope,
   connectionTestBusy: false,
   lastConnectionTest: null,
+  discoveredModels: [],
+  discoverModelsBusy: false,
+  discoverModelsNotice: null,
 
   datacenterContextFile: null,
   topologyContextFile: null,
@@ -352,6 +362,28 @@ export const useAiGateway = create<AiGatewayState>((set, get) => ({
           message: `[${res.code}] ${res.message}`,
           testedAt: Date.now(),
         },
+      });
+    }
+    return res;
+  },
+
+  discoverModels: async (profile) => {
+    set({ discoverModelsBusy: true, discoverModelsNotice: null });
+    const res = await fetchProviderModels(profile, {
+      proxyBaseUrl: API_BASE,
+      academyAuthToken: apiClient.getToken(),
+    });
+    if (res.ok) {
+      set({
+        discoverModelsBusy: false,
+        discoveredModels: res.models,
+        discoverModelsNotice: `Loaded ${res.models.length} live model(s) via ${res.transportUsed}.`,
+      });
+    } else {
+      set({
+        discoverModelsBusy: false,
+        discoveredModels: [],
+        discoverModelsNotice: `[${res.code}] ${res.message}`,
       });
     }
     return res;

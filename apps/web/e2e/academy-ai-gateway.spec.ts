@@ -52,9 +52,25 @@ test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Pro
       });
     });
 
-    // 1. Open Question Bank and configure BYOK API Gateway (17 providers)
+    // Mock live /models discovery endpoint too
+    await page.route('**/api/v1/llm/models', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          ok: true,
+          models: [
+            { id: 'deepseek-ai/DeepSeek-V4.1-Flash-1214', ownedBy: 'deepseek-ai' },
+            { id: 'Qwen/Qwen3.8-27B', ownedBy: 'Qwen' },
+          ],
+        }),
+      });
+    });
+
+    // 1. Open Question Bank (249 legal original CCNA questions) and configure BYOK API Gateway (17 providers)
     await page.goto('/#/questions');
     await expect(page.getByTestId('question-bank-view')).toBeVisible();
+    await expect(page.getByTestId('question-bank-view')).toContainText('249');
 
     await page.getByTestId('header-ai-tutor-btn').click();
     await expect(page.getByTestId('ai-tutor-drawer')).toBeVisible();
@@ -69,9 +85,12 @@ test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Pro
       expect(providerOptions).toContain(pid);
     }
 
-    // Select OpenRouter, plug in user's own API Key, save & test connection
-    await page.getByTestId('llm-provider-select').selectOption('openrouter');
-    await page.getByTestId('llm-api-key-input').fill('sk-or-v1-demo-user-key-987654321');
+    // Select DeepInfra, freely paste exact frontier model ID `deepseek-ai/DeepSeek-V4.1-Flash-1214`, fetch live /models, save & test!
+    await page.getByTestId('llm-provider-select').selectOption('deepinfra');
+    await page.getByTestId('llm-model-input').fill('deepseek-ai/DeepSeek-V4.1-Flash-1214');
+    await page.getByTestId('llm-api-key-input').fill('di-demo-user-key-987654321');
+    await page.getByTestId('llm-fetch-models-btn').click();
+    await expect(page.getByTestId('llm-discover-status')).toContainText('Loaded 2 live model(s)');
     await page.getByTestId('llm-save-profile-btn').click();
     await expect(page.getByTestId('llm-save-status')).toBeVisible();
 
@@ -85,9 +104,10 @@ test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Pro
     await expect(page.getByTestId('ai-tutor-drawer')).toBeVisible();
     await expect(page.getByTestId('ai-msg-assistant').last()).toContainText('Trọng tâm kiến thức');
 
-    // Verify Harness Prompt & API key header were transmitted cleanly for the exact active question
+    // Verify Harness Prompt, pasted Model ID, and API key header were transmitted cleanly for the exact active question
     const qCall = capturedCalls[capturedCalls.length - 1]!;
-    expect(qCall.apiKeyHeader).toBe('sk-or-v1-demo-user-key-987654321');
+    expect(qCall.apiKeyHeader).toBe('di-demo-user-key-987654321');
+    expect(qCall.body.model).toBe('deepseek-ai/DeepSeek-V4.1-Flash-1214');
     expect(String(qCall.body.systemPrompt)).toContain('UNTRUSTED_CONTEXT_FILE');
     const qMessages = qCall.body.messages as Array<{ content: string }>;
     expect(qMessages[qMessages.length - 1]!.content).toContain('# QUESTION CONTEXT');
