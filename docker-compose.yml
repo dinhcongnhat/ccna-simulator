@@ -13,6 +13,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - internal
 
   grader:
     build:
@@ -45,6 +47,7 @@ services:
       GRADER_BASE_URL: http://grader:4190
       GRADER_SHARED_SECRET: ${GRADER_SHARED_SECRET:-internal_grader_secret_change_me}
       ACADEMY_CORS_ORIGINS: ${ACADEMY_CORS_ORIGINS:-http://localhost:8080}
+      ACADEMY_SEED_ADMIN_PASSWORD: ${ACADEMY_SEED_ADMIN_PASSWORD:-AdminDemo123!}
     ports:
       - "5080:5080"
     networks:

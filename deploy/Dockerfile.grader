@@ -2,8 +2,10 @@ FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY packages ./packages
-COPY apps/grader ./apps/grader
+COPY apps/grader/package.json ./apps/grader/package.json
+COPY apps/web/package.json ./apps/web/package.json
 RUN npm ci
+COPY apps/grader ./apps/grader
 RUN npm run build -w @ccna-sim/grader
 
 FROM node:22-alpine AS runtime
