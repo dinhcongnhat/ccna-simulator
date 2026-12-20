@@ -1,291 +1,126 @@
-# CCNA Simulator
+# Network Academy — CCNA Network Academy & Data Center Lab 3D
 
-[![CI](https://github.com/Onesayi/ccna-simulator/actions/workflows/ci.yml/badge.svg)](https://github.com/Onesayi/ccna-simulator/actions/workflows/ci.yml)
-[![Live demo](https://img.shields.io/badge/demo-live-2ea043)](https://onesayi.github.io/ccna-simulator/)
-![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+Nền tảng học tập, thực hành mạng máy tính toàn diện (**Network Academy**) kết hợp **Data Center & 19-inch Rack Lab 3D** xây dựng trên nền tảng mô phỏng thuần TypeScript phía trình duyệt từ [`Onesayi/ccna-simulator`](https://github.com/Onesayi/ccna-simulator) (MIT).
 
-A browser-based network simulator for studying the Cisco CCNA 200-301 v2.0 exam. Build a topology, configure routers and switches from an IOS-style command line, and work through graded labs mapped to the exam blueprint. Everything runs client-side: no server, no install, no Cisco images.
+> **Tuyên bố miễn trừ / Disclaimer:** Dự án này là nền tảng mô phỏng và đào tạo độc lập phục vụ học tập theo khung nội dung CCNA 200-301 v2.0. Dự án **không liên kết, không được tài trợ và không được chứng nhận bởi Cisco Systems, Inc.** Toàn bộ vỏ thiết bị 3D được tạo mới bằng hình học procedural tổng quát, không sử dụng logo hay hình ảnh độc quyền.
 
-**[Try the live demo →](https://onesayi.github.io/ccna-simulator/)**
+---
 
-![Opening a lab, configuring a router from its console, and watching every objective pass](docs/img/walkthrough.gif)
+## Kiến trúc & Nguyên lý cốt lõi
 
-## Try it in two minutes
+1. **Pure Client-Side Simulation Engine (`@ccna-sim/engine`)**: Toàn bộ định tuyến, chuyển mạch, VLAN, STP, OSPF, DHCP, NAT, ACL, IPv6, Wireless, SSH/AAA, SNMP, RESTCONF/NETCONF và 84 bài lab CCNA gốc chạy trực tiếp bằng TypeScript trong trình duyệt — **không cần GNS3, EVE-NG, Cisco IOS image hay VM/container cho từng thiết bị**.
+2. **Single Source of Truth (`@ccna-sim/lab-runtime`)**: Một phiên làm việc duy nhất đồng bộ thời gian thực giữa **Logical 2D (React Flow)**, **Rack 3D (React Three Fiber / Drei — lazy-loaded)**, **Rack 2D Elevation (fallback có hỗ trợ bàn phím)**, **IOS-style CLI (xterm.js)**, **Packet Capture**, **Passive Patch Panel Path Resolver**, **Power/PDU Graph** và **Grading**.
+3. **Zero-Trust Server Authoritative Platform (`server/Academy.Api` + `apps/grader`)**:
+   - **ASP.NET Core 8 Web API + EF Core 8 + PostgreSQL 16**: Quản lý người dùng, RBAC (`student`, `instructor`, `admin`), khóa học/bài học, ngân hàng câu hỏi (hỗ trợ import JSON/CSV qua vùng staging), kỳ thi tính giờ server (không lộ đáp án trong payload), audit log và phân tích kết quả.
+   - **Isolated Authoritative Grader (`apps/grader`)**: Dịch vụ Node.js độc lập dùng chung chính xác commit engine đã pin và DSL kiểm tra định kiểu an toàn (không dùng `eval` / arbitrary JS) để phát lại snapshot lab và chấm điểm chống gian lận.
+4. **Song ngữ & Trợ năng (Accessibility)**: Giao diện mặc định **Tiếng Việt (`vi`)** với nút chuyển nhanh sang **English (`en`)**; CLI giữ nguyên cú pháp chuẩn tiếng Anh; hỗ trợ đầy đủ bàn phím, chế độ Sáng/Tối và phục hồi khi mất WebGL context.
 
-1. Open the [live demo](https://onesayi.github.io/ccna-simulator/). A two-site network loads on the canvas.
-2. Click **PC1** and run `ping 192.168.30.10`. The first ping loses a couple of packets while ARP resolves on each hop, just like real gear. Run `tracert 192.168.30.10` to see both routers.
-3. Click **R1** and type `enable`, then `show ip route`, `sh ip int br` or `?` for help. Tab completes a keyword, as on a real console.
-4. Open the **Labs** tab and pick [Bring a router online](https://onesayi.github.io/ccna-simulator/#/labs/router-basics). Objectives tick off as you type; press **Check my work** to run the ping tests.
+---
 
-## Features
+## Cấu trúc Monorepo
 
-### Study mode
+| Thư mục / Package | Vai trò |
+|---|---|
+| `packages/engine` | Bộ mô phỏng mạng thuần TypeScript (84 labs, 208 câu hỏi thi, 31 PBQ) với các hook vật lý tối thiểu (`powered`, link-liveness, `portCount`). |
+| `packages/contracts` | Schema Zod định kiểu cho không gian vật lý, command envelope, projection, snapshot + migration và grading DSL. |
+| `packages/device-catalog` | Danh mục 12 thiết bị procedural tổng quát (Router 1U, Switch 8/24 cổng, Server 2U, WLC, PC, Laptop, AP, Patch Panel 1U/24p, PDU 8 ổ, Cable Manager, Blank Panel). |
+| `packages/lab-domain` | Hình học 19-inch Rack (mm→m, 1U=44.45mm), kiểm tra va chạm/độ sâu/cáp, trình giải đường dẫn Patch Panel đa đoạn, đồ thị nguồn/PDU & console, bộ sinh Rack theo seed (`mulberry32`) và Auto-Arrange. |
+| `packages/engine-adapter` | Cầu nối 1–1 giữa trạng thái vật lý và `@ccna-sim/engine` (reconcile nguyên tử có rollback, đèn LED thật từ engine, trace gói tin, chấm điểm vật lý + logic). |
+| `packages/lab-runtime` | Quản lý phiên làm việc (`LabSessionRuntime`), kiểm soát revision, dedup `requestId`, undo/redo có phạm vi, snapshot JSON + phục hồi cấu hình CLI/VLAN, và giao thức Web Worker. |
+| `apps/web` | Ứng dụng React 19 + Vite 8 + R3F v9 + Drei v10 + Dexie IndexedDB (Dashboard, Khóa học, Data Center 3D/2D Studio, Labs 84 bài, Exam, PBQ, Ngân hàng câu hỏi, Soạn Lab có Publish Gate, Quản trị, AI Tutor chỉ đọc). |
+| `apps/grader` | Dịch vụ chấm bài Node 22 độc lập (bundle ESM tại `apps/grader/dist/server.mjs`) chạy ở mạng nội bộ. |
+| `server/Academy.Api` | Backend ASP.NET Core 8 + EF Core 8 + Npgsql (PostgreSQL 16) + xUnit tests (`server/Academy.Tests`). |
+| `deploy/` & `docker-compose.yml` | Cấu hình triển khai containerized cho PostgreSQL 16, Node Grader, ASP.NET Core API và Nginx Web. |
 
-The **Labs** tab has 84 hands-on labs covering all five domains of the CCNA 200-301 v2.0 blueprint: guided labs, troubleshooting labs with planted faults, and open-ended challenges.
+---
 
-![The lab catalog grouped by blueprint domain, with progress saved in the browser](docs/img/catalog.png)
+## Cài đặt & Chạy phát triển (Local Development)
 
-- **Automatic checking.** Each objective is a check run against the live engine state: VLANs, access and trunk ports, sub-interfaces, SVIs, addresses, gateways, routes in the routing table, configured floating statics, OSPF neighbors, router IDs and DR/BDR roles, DHCP pools and leases, NAT and ACL placement, IPv6 addresses and routes, spanning-tree roots and port roles, PortFast and BPDU guard, EtherChannel bundles, port security and secure MACs, HSRP, VRRP and GLBP roles, storm-control levels, RA guard policies, QoS policies and trust states, traffic generator results (loss and voice quality under congestion), saved configs and backups on the server, archives, the running-config after a configure replace, pending rollback timers, reloads, configuration registers and scheduled reloads, TCP global synchronization, DHCP snooping trust and bindings, SSH and VTY settings, AAA method lists and logins, SNMP communities, users and traps, RESTCONF responses, WLANs, AP joins and wireless clients, NTP sync and time zones, CDP and LLDP neighbors, and real traffic: pings, traceroutes, TCP connections, DSCP markings on arrival, broadcast storms and rogue router advertisements. Configuration checks update as you type; traffic checks run when you press *Check my work*. A failed check says what it saw ("Gi0/1 is in VLAN 1"), not the answer.
-- **Hints, quizzes and solutions.** Objectives carry optional hints, labs include multiple-choice questions on the theory behind them, and every lab has a model answer you can reveal.
-- **Progress tracking.** Completion, checks and hints used are saved in your browser, and the catalog shows progress per blueprint domain.
-- **Shareable links.** Each lab has its own URL, such as `#/labs/floating-static`.
+### Yêu cầu hệ thống
+- **Node.js** `>= 22` và **npm** `>= 10`
+- **.NET SDK** `8.0+` (nếu chạy backend ASP.NET Core)
+- **PostgreSQL** `16+` (nếu chạy lưu trữ bền vững trên DB)
 
-![A router-on-a-stick lab in progress: the lab sheet grades objectives live while the learner types into R1's console](docs/img/lab.png)
-
-### Practice exam
-
-The **Exam** tab runs timed multiple-choice exams from a bank of 208 original questions written from the v2.0 exam topics. Questions are drawn in the blueprint's proportions (25/25/20/20/10 across the five domains) at the real exam's pace of 72 seconds a question.
-
-- **Three lengths, or one domain.** A 20-question quick exam, a 50-question half exam or a full 100-question, 120-minute exam, mixed or limited to one domain.
-- **Exam-style navigation.** Flag questions for review, jump around with the question grid, and pick up where you left off after a reload. The exam is marked when time runs out.
-- **Scored like Cisco.** A score out of 1000 against a practice pass mark of 825, with a breakdown by domain and a history of recent attempts.
-- **Linked to the labs.** Every missed question shows its explanation and links to the labs that practise the topic, ranked by how many questions each one would have helped with.
-
-![Practice exam results: score out of 1000, a breakdown by domain, labs to practise and a review of missed questions](docs/img/exam-results.png)
-
-### PBQ trainer
-
-The **PBQ** tab practises performance-based questions: hands-on items scored with partial credit, one point for every slot, blank, position, requirement or question. 31 original PBQs cover all five domains in five formats:
-
-| Format | What you do | Examples |
-| --- | --- | --- |
-| Drag and drop | Drag terms into slots, or click to pick up and click to place. Distractors included | DNS record types, Rapid PVST+ roles and guards, Layer 2 attacks and defenses |
-| Ordering | Put the steps of a process in order | How spanning tree builds the tree, the life of a packet, syslog levels |
-| Categorize | Sort items into buckets | IPv6 address types, CDP or LLDP, HSRP or VRRP, management approaches |
-| Fill in the table | Type answers into a table. Equivalent forms count: `/26` or `255.255.255.192`, any valid IPv6 spelling | Subnetting, VLSM planning, EUI-64, wildcard masks, reading syslog messages |
-| CLI simulation | Configure or troubleshoot a live network from the real IOS console, then answer questions on what you found. Graded by the same checks as the labs | VLANs and trunks, LACP, OSPF, floating statics, HSRP status, NAT/PAT, ACLs, SSH, DHCP |
-
-- **Practice with instant feedback.** Check an answer to see each point marked, the correct answer and the reason under every miss, plus links to the labs that practise the topic.
-- **Spaced repetition.** Every question sits in a Leitner box: perfect scores come back in 1, 3, 7, 16 and 35 days, anything under 70% is due again straight away. **Smart practice** draws 10 questions weighted toward new, weak and due ones, spread across domains.
-- **Test-centre mode.** A deliberately plain exam screen with no titles or hints, **Mark for review**, a **Time remaining** countdown and an **Item review** screen (Unseen, Incomplete, Complete). Choose 3 to 8 PBQs at 3 to 8 minutes each; the score is out of 1000 with results by domain and a **Practise** button for every objective that lost points.
-- **Mastery by domain** and a filterable question bank on the home page, all saved in the browser.
-
-![The PBQ trainer home page: progress, study modes and mastery by domain](docs/img/pbq-home.png)
-
-![A CLI simulation PBQ: the topology, requirements and questions beside a live IOS console, checked with partial credit](docs/img/pbq-lab.png)
-
-<details>
-<summary>All 84 labs</summary>
-
-| Lab | Blueprint |
-| --- | --- |
-| Bring a router online | 1.3, 2.1.a |
-| Pick the right Ethernet cable (troubleshooting) | 1.3 |
-| Address hosts from a VLSM plan | 1.3 |
-| Separate two departments with VLANs | 2.2, 2.4 |
-| Trunk VLANs between two switches | 2.1.b, 2.2 |
-| Route between VLANs with router-on-a-stick | 2.1.a, 2.1.b |
-| Route between VLANs on a Layer 3 switch | 2.1.d |
-| Manage a switch from another subnet | 2.1.d, 2.4 |
-| Connect two sites with static routes | 3.1, 3.2.b |
-| Send a branch to the internet with a default route | 3.1, 3.2.a |
-| Add a backup link with a floating static route | 3.2.b, 3.2.c, 3.2.d |
-| Run single-area OSPF | 3.1, 3.3 |
-| Choose the DR and BDR | 3.3.a, 3.3.c |
-| Fix the OSPF adjacencies (troubleshooting) | 3.3.a, 3.3.b |
-| Give the LAN a gateway that survives a failure | 3.4 |
-| Fix the gateway that does not fail over (troubleshooting) | 3.4, 5.6 |
-| Build the redundant gateway with the open standard | 3.4 |
-| Share the load between both gateways | 3.4 |
-| Hand out addresses with DHCP | 1.6, 1.7 |
-| Relay DHCP to a central server (troubleshooting) | 1.6, 1.7 |
-| Names for the office: DNS records | 4.4 |
-| Names that will not resolve (troubleshooting) | 4.4, 4.3 |
-| Share one public address with PAT | 4.3 |
-| Publish a web server with static NAT | 4.3 |
-| Keep guests off the servers with a standard ACL | 4.6 |
-| Filter by port with a named extended ACL | 4.6 |
-| Fix the ACLs that broke the WAN (troubleshooting) | 4.6, 3.3.a |
-| Allow return traffic with the established keyword | 5.6, 1.5 |
-| Address a router for IPv6 | 1.4 |
-| Watch the TCP three-way handshake | 1.5 |
-| Route between IPv6 sites with statics | 3.1, 3.2.a, 3.2.b |
-| Fix the IPv6 branch (troubleshooting) | 1.4, 2.4, 3.2 |
-| Choose the root bridge per VLAN | 2.5.a, 2.5.b |
-| Stop a rogue switch with BPDU guard | 2.5.c, 2.5.d |
-| Bundle two links with LACP | 2.1.b, 2.1.c |
-| Fix a port-channel that will not form (troubleshooting) | 2.1.c, 2.4 |
-| Map the network with CDP and LLDP | 2.3 |
-| Listen to CDP: native VLAN mismatch (troubleshooting) | 2.3, 2.1.b |
-| Lock down access ports with port security | 4.7.e |
-| Recover a port shut by port security (troubleshooting) | 4.7.e, 2.4 |
-| Stop a rogue DHCP server with DHCP snooping | 4.7, 4.7.a |
-| Fix DHCP after snooping was turned on (troubleshooting) | 4.7.a, 1.7 |
-| Stop ARP poisoning with Dynamic ARP Inspection | 4.7, 4.7.b |
-| Let a static server past DAI with an ARP ACL (troubleshooting) | 4.7.b |
-| Pin addresses to ports with IP Source Guard | 4.7, 4.7.e |
-| Stop a broadcast storm at the port | 4.7, 4.7.c |
-| Keep rogue IPv6 routers off the LAN | 4.7, 4.7.d |
-| Mark and prioritize voice across the WAN | 4.0 (QoS) |
-| Find where the voice marking gets lost (troubleshooting) | 4.0 (QoS), 5.6 |
-| Keep calls clear on a congested WAN | 4.0 (QoS) |
-| Shape to the provider's contract | 4.0 (QoS) |
-| Calls still break up with QoS on (troubleshooting) | 4.0 (QoS) |
-| TCP backs off, UDP does not | 4.0 (QoS), 1.6 |
-| Break TCP global synchronization with WRED | 4.0 (QoS), 1.6 |
-| Build a WPA2-Personal WLAN | 1.5, 1.6 |
-| Help an AP find its controller (troubleshooting) | 1.5, 1.7 |
-| Plan the channels (troubleshooting) | 1.5 |
-| WPA2-Enterprise for staff, WPA3 for guests | 1.5, 1.6, 4.1 |
-| Connected, but no network (troubleshooting) | 1.5, 1.6, 2.1 |
-| Manage a switch over SSH only | 4.1 |
-| Make the configuration survive a reload | 4.2, 1.1 |
-| Back up the configurations | 4.2 |
-| Restore the branch router from its FTP backup (troubleshooting) | 4.2, 5.6 |
-| Reset a used switch to factory defaults | 4.2, 2.1 |
-| Recover a router with a lost enable secret | 4.2, 4.1 |
-| Use reload in as a safety net | 4.2, 4.1 |
-| Keep configuration history with the archive | 4.2 |
-| Roll back a bad change with configure replace (troubleshooting) | 4.2, 5.6 |
-| Use a rollback timer for a risky remote change | 4.2, 5.3 |
-| Central logins with TACACS+ | 4.1 |
-| RADIUS logins that never work (troubleshooting) | 4.1 |
-| Read the logs (troubleshooting) | 5.6 |
-| Set the time with NTP | 5.6 |
-| Monitor a router with SNMP | 5.4 |
-| Replace SNMPv2c with SNMPv3 (troubleshooting) | 5.4, 4.1 |
-| Read and change a router with RESTCONF | 5.3 |
-| Read and change a router with NETCONF | 5.3 |
-| NETCONF that never connects (troubleshooting) | 5.3 |
-| Configure two routers with Ansible (troubleshooting) | 5.5, 5.3 |
-| Find the fault in a packet capture (troubleshooting) | 5.3, 1.6 |
-| Why does the connection time out? (troubleshooting) | 1.5, 3.3 |
-| Fix the office network (troubleshooting) | 1.6, 2.4, 3.2.b |
-| Capstone: build two sites from scratch | 2.1, 2.2, 3.2.b |
-| Capstone: branch to the internet | 1.7, 3.3, 4.3 |
-
-</details>
-
-### Simulation engine
-
-![SW1 showing its VLANs and 802.1Q trunk from the IOS console](docs/img/vlan-cli.png)
-
-- **Topology canvas**: add routers, switches, PCs, Wi-Fi laptops, Linux servers, wireless LAN controllers and access points, drag between devices to cable them, click a cable to remove it. Cables turn red and dashed while either end is down, orange and dotted where spanning tree blocks them, and thick when bundled into a port-channel. A demo network (two sites, router-on-a-stick, static routes) loads on start.
-- **Routers**: GigabitEthernet ports that start shut down (a link only comes up when both ends are enabled), loopbacks, 802.1Q sub-interfaces for router-on-a-stick, connected and local routes, static routes by next hop and/or exit interface, default routes, floating statics (administrative distance), proxy ARP, TTL expiry and ICMP unreachables.
-- **OSPFv2 (single area)**: hellos, neighbor states, DR/BDR election that never preempts, router and network LSAs, SPF with equal-cost paths, router ID selection, passive interfaces, point-to-point links, cost from bandwidth, `default-information originate`, and the log messages for adjacency changes, duplicate router IDs and area mismatches.
-- **IP services**: a DHCP server with pools and excluded ranges, DHCP relay (`ip helper-address`), DHCP clients on PCs and router ports; static NAT, dynamic NAT and PAT; numbered and named standard and extended ACLs with per-line match counters; telnet and TCP port checks for testing filters; and a syslog buffer (`show logging`).
-- **Switches**: VLAN-aware MAC learning and flooding, 802.1Q trunks with native and allowed VLANs, MAC aging, SVIs with autostate, `ip default-gateway`, and inter-VLAN routing with `ip routing`.
-- **Spanning tree (PVST+ / Rapid PVST+)**: per-VLAN root election by bridge ID, root/designated/alternate/backup roles, path cost and port priority, `root primary/secondary`, PortFast, BPDU guard (err-disable) and root guard, with `show spanning-tree` output.
-- **EtherChannel**: LACP (active/passive), PAgP (desirable/auto) and static `on` bundles, member suspension on mismatched settings, load sharing, and `show etherchannel summary`.
-- **Port security**: maximum addresses, static, dynamic and sticky secure MACs, protect/restrict/shutdown violations, err-disabled ports and `show port-security`.
-- **HSRP**: versions 1 and 2, priority, preemption, interface tracking, the virtual MAC answering ARP, state changes in the log, and `show standby [brief]`.
-- **VRRP and GLBP**: VRRP masters and backups with default preemption and address owners, and GLBP with an active virtual gateway handing out up to four virtual MACs (round-robin, weighted or host-dependent), with `show vrrp [brief]` and `show glbp [brief]`.
-- **Storm control and RA guard**: broadcast, multicast and unicast thresholds (percent or pps) with drop, trap or shutdown actions and errdisable recovery; IPv6 RA guard policies with host and router roles. PCs have `flood` and `fake_router6` to test them.
-- **QoS**: DSCP marking on hosts, class maps and policy maps (marking, policing, priority, bandwidth, shaping, fair-queue, WRED, queue limits, hierarchical policies) with `service-policy` and `show policy-map interface`, and `mls qos` trust boundaries on switches. Links really congest: `speed 10|100|1000` sets what a router port can send, and a traffic generator on PCs and servers (`traffic add VOICE 172.16.0.10 rate 240 dscp ef`, then `traffic run`) loads the network and reports each flow's throughput, loss, delay and jitter. TCP flows run a congestion window that halves on loss, so UDP crowds them out of a FIFO queue and tail drop synchronizes them, which WRED breaks up; with drops and queue depths in `show policy-map interface` and `show interfaces`.
-- **File transfer**: `copy` between running-config, startup-config, flash and TFTP, FTP, SCP or SFTP servers with the IOS prompts and URLs, `ip ftp username/password`, `dir flash:` and `show startup-config`; the Linux server runs the file services.
-- **Reload and boot**: `reload` boots from the startup-config (asking to save unsaved changes), `reload in`/`reload at`/`reload cancel`/`show reload`, `show version`, `erase startup-config`, `vlan.dat` on switches, `boot system`, the configuration register, and ROMMON with Ctrl+Break for password recovery (`confreg 0x2142`). The clock runs in real time, so scheduled reloads and errdisable recovery happen while you watch.
-- **TCP connections**: telnet, SSH, HTTP(S), FTP, SCP and TACACS+ open real TCP connections: SYN, SYN-ACK, ACK with sequence and acknowledgment numbers, application data as PSH segments, FIN teardown with TIME_WAIT, and RST for a closed port. A lost SYN is retransmitted on each OS's schedule (IOS until `ip tcp synwait-time`, Windows for 21 s, Linux for 127 s), so a missing return route times out instead of failing at once; `no ip unreachables` makes a router drop silently. ACLs match `established`. `show tcp brief [all]` on IOS, `netstat` on PCs and `ss`/`netstat` on servers list connections, and the capture panel decodes it all Wireshark-style (`tcp.flags.syn == 1`, `telnet`, `http`, `tls`).
-- **Configuration archive**: `archive` with `path` (flash or a server, `$h`/`$t`), `maximum`, `write-memory` and `time-period`; `show archive`, `show archive config differences` and `incremental-diffs`; the change logger (`log config`, `logging enable`, `hidekeys`, `notify syslog`, `show archive log config all`); `configure replace <file> [list] [force] [time <min>]` in up to five passes; and the rollback timer (`configure terminal revert timer [idle] <min>`, `configure confirm`, `configure revert now|timer`).
-- **DNS**: a BIND-style DNS server on the Linux server (zone files with A, AAAA, CNAME, MX, NS, PTR and SOA records, `named-checkzone`, `rndc reload` and a query log), Windows `nslookup` (including `-type=` and reverse lookups) and ping, tracert, telnet, ssh and curl by name on PCs, DNS servers and suffixes from DHCP, and on IOS `ip domain lookup`, `ip name-server`, `ip domain name`, `ip host`, `ip dns server` (with forwarding), `show hosts` and `clear host`, including the "Translating..." pause after a mistyped command.
-- **DHCP snooping**: trusted and untrusted ports, per-VLAN enablement, option 82 insertion, the binding table, and drops logged for rogue servers and spoofed client MACs.
-- **Dynamic ARP Inspection**: per-VLAN ARP inspection against the snooping bindings, trusted ports, ARP ACLs for static hosts, optional src-mac/dst-mac/IP validation, rate limiting with err-disable, and `show ip arp inspection`.
-- **IP Source Guard**: `ip verify source` filtering by source IP (and MAC with `port-security`) against the snooping bindings and static `ip source binding` entries, with err-disable recovery for ARP inspection.
-- **Device access**: `enable secret`, local users, `service password-encryption` (type 7), VTY and console lines with `login`/`login local` and `transport input`, RSA keys and SSH version 2, and working `telnet` and `ssh` sessions from PCs and IOS.
-- **NTP and the clock**: `clock set`, `clock timezone`, `ntp master` and `ntp server` with strata, `show clock`, `show ntp status|associations`, and `service timestamps log` on syslog messages.
-- **CDP and LLDP**: neighbor discovery on routers and switches with `show cdp|lldp neighbors [detail]`, per-port and global enable, and native VLAN mismatch warnings.
-- **IPv6**: global, EUI-64 and link-local addresses, Neighbor Discovery, router advertisements and SLAAC on PCs, `ipv6 unicast-routing`, static routes (including link-local next hops), ping and traceroute.
-- **PCs**: a Packet Tracer style command prompt with `ipconfig` (including `/renew`, `/release` and DHCP), `ipv6config` (static or SLAAC), `ping [-n count]`, `tracert`, `arp -a`, `telnet`, `ssh -l` and `curl`.
-- **IOS CLI**: mode hierarchy with abbreviations (`conf t`, `sh ip int br`), Tab completion and `?` context help that follow abbreviations (`sh ip ?`, `sh?`), `do` from config mode, `interface`, `interface range`, `ip address`, `encapsulation dot1q`, `ip route`, `ip routing`, VLAN and switchport commands, `ping`, `traceroute`, and `show running-config`, `ip route`, `ip arp`, `ip interface brief`, `vlan brief`, `mac address-table`, `interfaces trunk`, `interfaces <if> switchport`, plus `router ospf`, `ip dhcp pool`, `ip nat`, `access-list` and `ip access-list`, `spanning-tree`, `channel-group`, `switchport port-security` and the `ipv6` commands, with their `show` and `clear` commands. Output follows real IOS formatting, including the `.!!!!` first ping while ARP resolves.
-- **Wireless**: an AireOS-style wireless LAN controller with its own CLI and a web GUI page, lightweight APs that find it by broadcast, a primed controller or DHCP option 43 and join over CAPWAP, WLANs mapped to VLANs through dynamic interfaces, open, WPA2-Personal, WPA3-SAE and WPA2-Enterprise (RADIUS) security, automatic channel assignment, and laptops that join with `netsh wlan connect`. Client traffic is tunnelled to the controller (split MAC), which the capture panel shows as CAPWAP-Data.
-- **AAA**: `aaa new-model` with login authentication, EXEC authorization and accounting method lists, RADIUS and TACACS+ servers and groups, local fallback, and a server-side AAA daemon with users, clients and a live log.
-- **SNMP**: v2c communities with ACLs and v3 users and groups (noAuth, auth, priv) on routers and switches, a MIB-II subset, linkUp/linkDown traps, and `snmpget`, `snmpwalk` and `snmpset` on the Linux server.
-- **Automation**: RESTCONF over `curl` (ietf-interfaces and the hostname as JSON, with GET, PATCH, PUT, POST and DELETE), NETCONF over SSH on port 830 (`netconf-yang`, hellos and capabilities, `get`, `get-config` with subtree and XPath filters, `edit-config` with rollback-on-error, locks and saving to startup) from `netconf-console` or a raw `ssh -s netconf` session, and `ansible-playbook` with INI inventories, YAML playbooks and the `ios_command`, `ios_config` and `ios_facts` modules over SSH.
-- **Packet capture**: click a cable to open a Wireshark-style panel showing every frame crossing it, with protocol, addresses and info, a layer-by-layer detail view, and display filters (`icmp`, `arp`, `ip.addr == ...`, `vlan == 10`, `!stp`).
-
-See [docs/design.md](docs/design.md) for the full feature map and roadmap.
-
-## How it works
-
-```mermaid
-flowchart LR
-  subgraph web["apps/web (React)"]
-    canvas["Topology canvas<br/>React Flow"]
-    term["Console<br/>xterm.js"]
-    lab["Lab sheet"]
-  end
-  subgraph engine["packages/engine (pure TypeScript, no DOM)"]
-    cli["IOS CLI / PC shell"]
-    dev["Devices<br/>Router · Switch · PC"]
-    topo["Topology"]
-    sched["Scheduler<br/>virtual clock"]
-    grader["LabRun + checks"]
-  end
-  term --> cli --> dev
-  dev -- "transmit(frame)" --> topo -- "schedule delivery" --> sched -- "receive(frame)" --> dev
-  canvas --> topo
-  lab --> grader -- "reads state, sends pings" --> dev
-```
-
-Devices never call each other. A device hands a frame to the `Topology`, which schedules its delivery on a virtual clock (`Scheduler`). Running the simulation drains that queue in time order. That keeps every run deterministic, makes the engine easy to test without a browser, and lets the UI replay traffic one hop at a time.
-
-The engine is a separate package with no DOM or React imports, so the same code runs in the browser, in Vitest, and in the lab grader. The grader is mostly pure reads of engine state; only ping and traceroute checks send traffic.
-
-Some decisions worth calling out:
-
-- **Real IOS behaviour over shortcuts.** Router ports start shut down, links need both ends enabled, the first ping shows `.!!!!` while ARP resolves, SVIs follow autostate, and output follows real `show` formatting so study notes and simulator output match.
-- **Labs graded by state, not by keystrokes.** Any valid configuration that produces the right network passes, so learners can use abbreviations, different orders, or alternative solutions.
-- **Every lab is proven solvable.** The test suite types each lab's model answer through the real CLI and requires every objective to pass, so a broken lab fails CI.
-
-## Testing
-
-| Layer | Tool | What it covers |
-| --- | --- | --- |
-| Engine | Vitest | over 1,000 specs written as small labs: switching, trunks, spanning tree, EtherChannel, port security, HSRP, VRRP, GLBP, storm control, RA guard, QoS, file transfers, DHCP snooping, Dynamic ARP Inspection, IP Source Guard, packet capture, SSH, AAA, SNMP, RESTCONF, NETCONF, Ansible, DNS, TCP connections, the configuration archive and configure replace, wireless, NTP, CDP/LLDP, IPv4 and IPv6 routing, the IOS CLI, the PC prompt, the scheduler, the practice exam's drawing and scoring, a well-formedness check on every exam question, every PBQ scoring 100% with its model answer (CLI simulations typed through the real console), PBQ scoring, spaced repetition and exam drawing, and every lab in the catalog. Coverage is enforced in CI (95% of lines). |
-| App | Playwright | The production build in Chromium: the demo network, pinging across routers, the IOS console, adding and deleting devices, the packet capture panel, building a WLAN in the controller GUI, configuring a router over NETCONF, rolling back with configure replace, a TCP connection timing out, completing a lab end to end, hints, solutions and deep links, a practice exam from start to results, including a reload and the clock running out, and the PBQ trainer: drag and drop with partial credit, a CLI simulation graded by the live network, and a test-centre exam with mark for review and item review. |
+### 1. Chạy Frontend & Simulation Studio (chỉ cần Node.js)
 
 ```bash
-npm test              # engine unit tests
-npm run coverage      # unit tests with a coverage report (fails under the thresholds)
-npm run test:e2e      # build the app and run the Playwright suite
-npm run screenshots -w @ccna-sim/web   # regenerate the README images and walkthrough GIF
+npm ci
+npm run dev
 ```
 
-CI runs typecheck, unit tests with coverage, the build and the end-to-end suite on every pull request, and deploys `main` to GitHub Pages.
+Mở trình duyệt tại địa chỉ Vite hiển thị (mặc định `http://localhost:5173`). Toàn bộ 84 bài lab, Data Center 3D/2D Studio, Exam, PBQ và IndexedDB autosave hoạt động hoàn chỉnh ngay phía trình duyệt.
 
-## Getting started
+### 2. Chạy Full-Stack (PostgreSQL 16 + Node Grader + ASP.NET Core API + Web)
+
+Sao chép biến môi trường mẫu và điều chỉnh mật khẩu:
 
 ```bash
-npm install
-npm run dev           # web app at http://localhost:5173
-npm run build         # static build in apps/web/dist
+cp .env.example .env
 ```
 
-Requires Node 20 or newer. The first `npm run test:e2e` needs a browser: `npx playwright install chromium`.
+Khởi chạy từng dịch vụ trong các terminal riêng (hoặc dùng Docker Compose):
 
-## Layout
+```bash
+# Terminal 1 — Build và chạy Authoritative Node Grader (port 4190)
+npm run build --workspace=apps/grader
+GRADER_PORT=4190 GRADER_HOST=127.0.0.1 node apps/grader/dist/server.mjs
 
-```
-packages/engine   Simulation engine: pure TypeScript, no DOM, fully unit-tested
-  src/core        addressing, frames, discrete-event scheduler, topology
-  src/devices     Device base class, IpDevice (shared IPv4 stack), Router, Switch, Pc
-  src/cli         IOS command parser, show output formatters, PC command prompt
-  src/labs        Lab format, grader checks, LabRun, progress tracking, and the lab catalog
-  src/capture     Frame dissection and display filters for the packet capture panel
-  src/exam        Practice exam question bank, weighted drawing, scoring and attempt history
-  src/pbq         PBQ formats, partial-credit scoring, spaced repetition, the PBQ exam and the PBQ bank
-  test/           Vitest specs, written as small labs
-apps/web          React + Vite front end: canvas, console, lab catalog and lab sheet, practice exam, PBQ trainer, state stores
-  e2e/            Playwright specs and the screenshot generator
-docs/             Design doc, architecture notes and README images
-```
+# Terminal 2 — Chạy ASP.NET Core 8 API kết nối PostgreSQL 16 (port 5080)
+cd server/Academy.Api
+ConnectionStrings__Default="Host=127.0.0.1;Port=5432;Database=network_academy;Username=academy;Password=academy_dev_change_me" \
+Grader__BaseUrl="http://127.0.0.1:4190" \
+ASPNETCORE_URLS="http://127.0.0.1:5080" \
+dotnet run
 
-## Writing a lab
-
-Labs live in `packages/engine/src/labs/catalog/` as typed objects: a briefing, a starting topology (devices, cables, and IOS commands to pre-configure them), objectives, and a model answer per device. Each objective pairs a sentence with a check, for example:
-
-```ts
-{ text: 'SW1 Gi0/8 trunks VLANs 10, 20, 99 with native VLAN 99',
-  check: { type: 'trunk', device: 'SW1', interface: 'Gi0/8', nativeVlan: 99, allowed: [10, 20, 99] },
-  hint: 'Verify with `show interfaces trunk`.' }
+# Terminal 3 — Chạy Web UI
+npm run dev
 ```
 
-Add the lab's id to the order in `catalog/index.ts` and `npm test` will prove it can be solved.
+Hoặc triển khai toàn bộ ngăn xếp bằng Docker Compose:
 
-## Roadmap
+```bash
+cp .env.example .env
+docker compose up --build
+```
 
-Delivered so far: IPv6, Rapid PVST+, FHRP, EtherChannel, port security, DHCP snooping, Dynamic ARP Inspection, IP Source Guard, NTP, SSH, AAA, SNMP, RESTCONF, NETCONF, Ansible, wireless, the packet capture panel, VRRP/GLBP, storm control, RA guard, QoS (with real congestion), file transfer, the practice exam, the PBQ trainer, Tab completion, DNS, reload with ROMMON password recovery, TCP congestion control in the traffic generator, TCP connections (handshake, teardown, retransmission and timeouts), and the configuration archive with configure replace. See [docs/design.md](docs/design.md) for what is simplified.
+> Tài khoản demo mặc định khi bật `Academy:SeedDemoUsers=true` trong môi trường phát triển được ghi chú trong [`.env.example`](.env.example).
 
-## License
+---
 
-MIT
+## Kiểm thử & Xác minh chất lượng (Testing & Quality Gates)
+
+```bash
+# 1. Kiểm tra kiểu TypeScript trên toàn monorepo
+npm run typecheck
+
+# 2. Chạy toàn bộ unit & integration tests (Engine + Contracts + Catalog + Domain + Adapter + Runtime + Grader)
+npm test
+
+# 3. Kiểm tra độ bao phủ mã nguồn của @ccna-sim/engine (>= 95% lines)
+cd packages/engine && npx vitest run --coverage --testTimeout=15000 && cd ../..
+
+# 4. Build production (kiểm tra lazy chunk Rack3DCanvas và Web Worker)
+npm run build
+
+# 5. Chạy Playwright E2E (bao gồm toàn bộ 29 test gốc + bộ test Network Academy & Data Center 3D)
+npm run test:e2e
+
+# 6. Chạy bộ test tích hợp backend ASP.NET Core (Auth, RBAC, IDOR, Exam zero-leak, Concurrency, Authoritative Grading)
+dotnet test server/Academy.Tests/Academy.Tests.csproj
+```
+
+---
+
+## Tài liệu kỹ thuật & Ghi nhận bản quyền
+
+- [Trạng thái triển khai (`STATUS.md`)](docs/implementation/STATUS.md)
+- [Đánh giá gốc Upstream (`UPSTREAM_BASELINE.md`)](docs/implementation/UPSTREAM_BASELINE.md)
+- [Ma trận năng lực đã xác minh (`CAPABILITY_MATRIX.md`)](docs/implementation/CAPABILITY_MATRIX.md)
+- [Quyết định kiến trúc (`ARCHITECTURE_DECISIONS.md`)](docs/implementation/ARCHITECTURE_DECISIONS.md)
+- [Báo cáo hiệu năng thực đo (`BENCHMARK.md`)](docs/implementation/BENCHMARK.md)
+- [Thông báo bản quyền bên thứ ba (`THIRD_PARTY_NOTICES.md`)](docs/implementation/THIRD_PARTY_NOTICES.md)
+- [README gốc của upstream (`UPSTREAM_README.md`)](UPSTREAM_README.md)
+- [Giấy phép MIT (`LICENSE`)](LICENSE)
+
+### Ghi nhận nguồn gốc (MIT Attribution)
+Dự án này kế thừa và mở rộng từ [`Onesayi/ccna-simulator`](https://github.com/Onesayi/ccna-simulator) (Copyright © 2026 Alistair, phát hành theo giấy phép MIT tại [`LICENSE`](LICENSE)).

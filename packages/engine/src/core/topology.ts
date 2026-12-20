@@ -129,6 +129,12 @@ export class Topology {
   private deliver(from: Interface, to: Interface, link: string, frame: Frame): void {
     from.counters.out++;
     this.scheduler.schedule(LINK_DELAY_MS, `${from.fullName} -> ${to.fullName}`, () => {
+      // Drop frames whose wired link was unplugged or whose endpoints went down/powered-off while in flight.
+      if (!link.startsWith('air')) {
+        if (from.link?.id !== link || to.link?.id !== link || !from.isUp || !to.isUp) return;
+      } else if (!from.device.powered || !to.device.powered) {
+        return;
+      }
       this.trace.push({ no: ++this.framesSeen, at: this.scheduler.now, link, from: from.fullName, to: to.fullName, frame });
       if (this.trace.length > TRACE_LIMIT + 1000) this.trace.splice(0, this.trace.length - TRACE_LIMIT);
       to.counters.in++;
@@ -146,7 +152,9 @@ export class Topology {
     const before = this.scheduler.now;
     this.scheduler.advanceTo(before + ms);
     let fired = false;
-    for (const d of [...this.devices.values()]) fired = d.runTimers() || fired;
+    for (const d of [...this.devices.values()]) {
+      if (d.powered) fired = d.runTimers() || fired;
+    }
     const periodic = Math.floor(this.scheduler.now / CONVERGE_EVERY_MS) !== Math.floor(before / CONVERGE_EVERY_MS);
     if (fired || periodic) this.converge();
     return fired || periodic;
@@ -165,10 +173,14 @@ export class Topology {
   converge(maxRounds = 8): void {
     this.run();
     for (let round = 0; round < maxRounds; round++) {
-      for (const d of this.devices.values()) d.tick();
+      for (const d of this.devices.values()) {
+        if (d.powered) d.tick();
+      }
       this.run();
       let changed = false;
-      for (const d of this.devices.values()) changed = d.settle() || changed;
+      for (const d of this.devices.values()) {
+        if (d.powered) changed = d.settle() || changed;
+      }
       this.run();
       if (!changed) break;
     }

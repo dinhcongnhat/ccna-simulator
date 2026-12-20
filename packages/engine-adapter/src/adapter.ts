@@ -1,0 +1,750 @@
+import {
+  CliSession,
+  IosDevice,
+  LightweightAp,
+  Pc,
+  Router,
+  Switch,
+  Topology,
+  WirelessController,
+  createDevice,
+  createShell,
+  runningConfig,
+  shortName,
+  summarize,
+  type CableType,
+  type Device,
+  type Interface,
+  type Link,
+  type Shell,
+} from '@ccna-sim/engine';
+import {
+  SAFETY_LIMITS,
+  type DeviceProfile,
+  type Id,
+  type PhysicalDevice,
+  type PhysicalTopology,
+  type PortLedState,
+  type ProjectedDevice,
+  type ProjectedLogicalLink,
+  type ProjectedPort,
+  type ProjectedTraceEntry,
+  type ResolvedPath,
+  type SessionProjection,
+} from '@ccna-sim/contracts';
+import { DEVICE_PROFILES, getDeviceProfile } from '@ccna-sim/device-catalog';
+import {
+  portKey,
+  resolveConsoleGraph,
+  resolveDevicePortSpec,
+  resolvePhysicalPaths,
+  resolvePowerGraph,
+} from '@ccna-sim/lab-domain';
+
+export interface ProfileVerificationEntry {
+  profileId: string;
+  ok: boolean;
+  verifiedPorts: { portId: string; nativeName: string }[];
+  errors: string[];
+}
+
+/** Resolves a profile port's `engineInterfaceSelector` against a live engine `Device`. */
+export function resolveEngineInterfaceForSelector(
+  engineDevice: Device,
+  selector: string,
+): Interface | undefined {
+  const physicalPorts = engineDevice.interfaces.filter((i) => i.kind === 'physical');
+  const idxMatch = /^physical-ethernet:(\d+)$/.exec(selector);
+  if (idxMatch) {
+    return physicalPorts[Number(idxMatch[1])];
+  }
+  const ordinals: Record<string, number> = {
+    'first-supported-physical-ethernet': 0,
+    'second-supported-physical-ethernet': 1,
+    'third-supported-physical-ethernet': 2,
+    'fourth-supported-physical-ethernet': 3,
+  };
+  if (selector in ordinals) {
+    return physicalPorts[ordinals[selector]!];
+  }
+  return engineDevice.findIface(selector);
+}
+
+/** Instantiates a live upstream engine `Device` from an Academy `DeviceProfile`. */
+export function instantiateEngineDevice(profile: DeviceProfile, hostname: string): Device | null {
+  if (!profile.engineFactoryKey) return null;
+  if (profile.engineFactoryKey === 'laptop') {
+    return createDevice('pc', hostname, { wireless: true });
+  }
+  return createDevice(profile.engineFactoryKey, hostname, {
+    portCount: profile.enginePortCount,
+  });
+}
+
+/** Launch-time / test-time verification proving every supported profile port binds to a real engine interface. */
+export function verifyCatalogAgainstEngine(): ProfileVerificationEntry[] {
+  const report: ProfileVerificationEntry[] = [];
+  for (const profile of DEVICE_PROFILES) {
+    if (!profile.engineFactoryKey) {
+      report.push({ profileId: profile.id, ok: true, verifiedPorts: [], errors: [] });
+      continue;
+    }
+    const dev = instantiateEngineDevice(profile, `TEST_${profile.id.replace(/[^a-zA-Z0-9]/g, '_')}`);
+    const verifiedPorts: { portId: string; nativeName: string }[] = [];
+    const errors: string[] = [];
+    if (!dev) {
+      errors.push('Factory returned null for active profile');
+    } else {
+      const usedIfaces = new Set<Interface>();
+      for (const port of profile.ports) {
+        if (port.role !== 'network' || !port.supported) continue;
+        if (!port.engineInterfaceSelector) {
+          errors.push(`Port ${port.id} missing engineInterfaceSelector`);
+          continue;
+        }
+        const iface = resolveEngineInterfaceForSelector(dev, port.engineInterfaceSelector);
+        if (!iface) {
+          errors.push(`Port ${port.id} selector "${port.engineInterfaceSelector}" did not match any engine interface`);
+        } else if (usedIfaces.has(iface)) {
+          errors.push(`Port ${port.id} duplicates engine interface ${iface.name}`);
+        } else {
+          usedIfaces.add(iface);
+          verifiedPorts.push({ portId: port.id, nativeName: iface.name });
+        }
+      }
+    }
+    report.push({ profileId: profile.id, ok: errors.length === 0, verifiedPorts, errors });
+  }
+  return report;
+}
+
+export interface EngineAdapterOptions {
+  /** Inject failure for transaction rollback tests. */
+  failNextConnect?: boolean;
+  /** Boot policy when restoring power to an IOS device that has startup-config saved. */
+  powerCycleBootPolicy?: 'cold-reload-if-saved' | 'resume-running';
+}
+
+/**
+ * Typed adapter isolating `@ccna-sim/engine` behind stable Academy device/port/path IDs.
+ * Enforces transactional link diff reconciliation with rollback, power-state gating,
+ * console cable gating, and unified projection for 2D/3D/Rack2D/CLI views.
+ */
+export class EngineAdapter {
+  readonly topology: Topology;
+  private readonly devicesByAcademyId = new Map<Id, Device>();
+  private readonly academyIdByEngineId = new Map<string, Id>();
+  private readonly linksByPathId = new Map<Id, Link>();
+  private readonly shells = new Map<string, Shell>();
+  private readonly lastPowerState = new Map<Id, boolean>();
+  private readonly cliSequence = new Map<string, number>();
+  public options: EngineAdapterOptions;
+
+  constructor(topology?: Topology, options: EngineAdapterOptions = {}) {
+    this.topology = topology ?? new Topology();
+    this.options = { powerCycleBootPolicy: 'cold-reload-if-saved', ...options };
+  }
+
+  getEngineDevice(academyDeviceId: Id): Device | undefined {
+    return this.devicesByAcademyId.get(academyDeviceId);
+  }
+
+  getAcademyDeviceId(engineDeviceId: string): Id | undefined {
+    return this.academyIdByEngineId.get(engineDeviceId);
+  }
+
+  getEngineLink(pathId: Id): Link | undefined {
+    return this.linksByPathId.get(pathId);
+  }
+
+  /** Registers an already-constructed engine device (e.g. from upstream `LabRun`) under a stable Academy ID. */
+  bindExistingDevice(academyDeviceId: Id, device: Device): void {
+    this.devicesByAcademyId.set(academyDeviceId, device);
+    this.academyIdByEngineId.set(device.id, academyDeviceId);
+    this.lastPowerState.set(academyDeviceId, device.powered);
+  }
+
+  /** Registers an already-constructed engine link (e.g. from upstream `LabRun`) under a resolved path ID. */
+  bindExistingLink(pathId: Id, link: Link): void {
+    this.linksByPathId.set(pathId, link);
+  }
+
+  /** Resolves an Academy `(deviceId, portId)` reference to its live `@ccna-sim/engine` `Interface`. */
+  resolveInterface(physicalDevice: PhysicalDevice, portId: Id): Interface | undefined {
+    const engineDev = this.devicesByAcademyId.get(physicalDevice.id);
+    if (!engineDev) return undefined;
+    const spec = resolveDevicePortSpec(physicalDevice, portId);
+    if (!spec || spec.role !== 'network' || !spec.supported || !spec.engineInterfaceSelector) return undefined;
+    return resolveEngineInterfaceForSelector(engineDev, spec.engineInterfaceSelector);
+  }
+
+  /**
+   * Atomically reconciles physical devices, passive-resolved paths, and power states into `@ccna-sim/engine`.
+   * Disconnects removed/changed paths before connecting new ones; rolls back on engine error so no partial state leaks.
+   */
+  reconcile(state: PhysicalTopology): { ok: true; resolvedPaths: ResolvedPath[] } | { ok: false; message: string } {
+    // 1. Reconcile active devices (create new, remove deleted, sync renames)
+    const desiredIds = new Set(state.devices.map((d) => d.id));
+    for (const [id, dev] of [...this.devicesByAcademyId.entries()]) {
+      if (!desiredIds.has(id)) {
+        this.topology.remove(dev);
+        this.devicesByAcademyId.delete(id);
+        this.academyIdByEngineId.delete(dev.id);
+        this.lastPowerState.delete(id);
+        for (const key of [...this.shells.keys()]) {
+          if (key.startsWith(`${id}::`)) this.shells.delete(key);
+        }
+        for (const [pid, link] of [...this.linksByPathId.entries()]) {
+          if (link.a.device === dev || link.b.device === dev) this.linksByPathId.delete(pid);
+        }
+      }
+    }
+
+    for (const pdev of state.devices) {
+      const profile = getDeviceProfile(pdev.profileId);
+      if (!profile || !profile.engineFactoryKey) continue;
+      let engineDev = this.devicesByAcademyId.get(pdev.id);
+      if (!engineDev) {
+        engineDev = instantiateEngineDevice(profile, pdev.hostname) ?? undefined;
+        if (!engineDev) continue;
+        this.topology.add(engineDev);
+        this.devicesByAcademyId.set(pdev.id, engineDev);
+        this.academyIdByEngineId.set(engineDev.id, pdev.id);
+        this.lastPowerState.set(pdev.id, true);
+      } else if (engineDev.hostname !== pdev.hostname) {
+        engineDev.hostname = pdev.hostname;
+      }
+    }
+
+    // 2. Resolve physical paths (direct + multi-segment passive patch panels)
+    const resolution = resolvePhysicalPaths(state);
+    const deviceMap = new Map(state.devices.map((d) => [d.id, d]));
+
+    // Build desired complete engine links keyed by deterministic pathId
+    interface DesiredLink {
+      pathId: Id;
+      a: Interface;
+      b: Interface;
+      cable: CableType;
+    }
+    const desiredLinks = new Map<Id, DesiredLink>();
+    for (const path of resolution.complete) {
+      if (!path.b || !path.engineCableType) continue;
+      const da = deviceMap.get(path.a.deviceId);
+      const db = deviceMap.get(path.b.deviceId);
+      if (!da || !db) continue;
+      const ia = this.resolveInterface(da, path.a.portId);
+      const ib = this.resolveInterface(db, path.b.portId);
+      if (!ia || !ib) {
+        return {
+          ok: false,
+          message: `Adapter failed to bind engine interfaces for path ${path.pathId} (${da.hostname}:${path.a.portId} <-> ${db.hostname}:${path.b.portId}).`,
+        };
+      }
+      desiredLinks.set(path.pathId, { pathId: path.pathId, a: ia, b: ib, cable: path.engineCableType });
+    }
+
+    // 3. Diff existing links vs desired links: disconnect removed/changed first, then connect new.
+    // Record transaction log for rollback if any connect throws.
+    const disconnectedForRollback: { pathId: Id; a: Interface; b: Interface; cable: CableType }[] = [];
+    const connectedInTx: { pathId: Id; link: Link }[] = [];
+
+    try {
+      for (const [pathId, existing] of [...this.linksByPathId.entries()]) {
+        const want = desiredLinks.get(pathId);
+        const unchanged =
+          want &&
+          want.cable === existing.cable &&
+          ((existing.a === want.a && existing.b === want.b) || (existing.a === want.b && existing.b === want.a));
+        if (!unchanged) {
+          disconnectedForRollback.push({
+            pathId,
+            a: existing.a,
+            b: existing.b,
+            cable: existing.cable,
+          });
+          this.topology.disconnect(existing);
+          this.linksByPathId.delete(pathId);
+        }
+      }
+
+      for (const [pathId, want] of desiredLinks.entries()) {
+        if (this.linksByPathId.has(pathId)) continue;
+        if (this.options.failNextConnect) {
+          this.options.failNextConnect = false;
+          throw new Error('Injected engine connect failure');
+        }
+        const created = this.topology.connect(want.a, want.b, want.cable);
+        this.linksByPathId.set(pathId, created);
+        connectedInTx.push({ pathId, link: created });
+      }
+    } catch (err) {
+      // Atomic rollback!
+      for (const item of connectedInTx) {
+        this.topology.disconnect(item.link);
+        this.linksByPathId.delete(item.pathId);
+      }
+      for (const old of disconnectedForRollback) {
+        try {
+          const restored = this.topology.connect(old.a, old.b, old.cable);
+          this.linksByPathId.set(old.pathId, restored);
+        } catch {
+          // Best-effort restore
+        }
+      }
+      return { ok: false, message: (err as Error).message };
+    }
+
+    // 4. Reconcile physical power state (PDU feeds + device switch)
+    const powerRes = resolvePowerGraph(state);
+    for (const pdev of state.devices) {
+      const engineDev = this.devicesByAcademyId.get(pdev.id);
+      if (!engineDev) continue;
+      const pState = powerRes.devicePower.get(pdev.id);
+      const nextPowered = pState?.powered ?? true;
+      const prevPowered = this.lastPowerState.get(pdev.id) ?? engineDev.powered;
+      if (nextPowered !== prevPowered) {
+        engineDev.powered = nextPowered;
+        this.lastPowerState.set(pdev.id, nextPowered);
+        if (!nextPowered) {
+          engineDev.log.push(`%POWER-1-LOSS: ${engineDev.hostname} lost physical power supply.`);
+        } else {
+          engineDev.log.push(`%POWER-5-RESTORED: ${engineDev.hostname} power restored.`);
+          if (
+            this.options.powerCycleBootPolicy === 'cold-reload-if-saved' &&
+            engineDev instanceof IosDevice &&
+            engineDev.startupConfig !== undefined
+          ) {
+            engineDev.reload('power-on');
+          }
+        }
+      }
+    }
+
+    // 5. Run bounded convergence so STP/OSPF/CDP/ARP react cleanly
+    this.topology.converge();
+
+    // Attach live engineLinkId onto resolved paths
+    const enrichedPaths: ResolvedPath[] = resolution.paths.map((p) => ({
+      ...p,
+      engineLinkId: this.linksByPathId.get(p.pathId)?.id,
+    }));
+
+    return { ok: true, resolvedPaths: enrichedPaths };
+  }
+
+  /** Gets or creates the shared CLI shell for an Academy device (shared across 2D, 3D, and Rack 2D views!). */
+  shellFor(academyDeviceId: Id, sessionId = 'console'): Shell | undefined {
+    const dev = this.devicesByAcademyId.get(academyDeviceId);
+    if (!dev) return undefined;
+    const key = `${academyDeviceId}::${sessionId}`;
+    let shell = this.shells.get(key);
+    if (!shell) {
+      shell = createShell(dev);
+      this.shells.set(key, shell);
+    }
+    return shell;
+  }
+
+  /** Executes a single CLI command line through the real upstream parser (no fake/LLM output!). */
+  executeCli(
+    state: PhysicalTopology,
+    academyDeviceId: Id,
+    line: string,
+    sessionId = 'console',
+  ): { ok: true; output: string; prompt: string; masked: boolean; instantHelp: boolean; sequence: number; renamedTo?: string } | { ok: false; code: 'DEVICE_NOT_FOUND' | 'DEVICE_POWERED_OFF' | 'CONSOLE_REQUIRED'; message: string } {
+    const dev = this.devicesByAcademyId.get(academyDeviceId);
+    const pdev = state.devices.find((d) => d.id === academyDeviceId);
+    if (!dev || !pdev) {
+      return { ok: false, code: 'DEVICE_NOT_FOUND', message: `Device "${academyDeviceId}" has no CLI console.` };
+    }
+    if (!dev.powered) {
+      return {
+        ok: false,
+        code: 'DEVICE_POWERED_OFF',
+        message: `${dev.hostname} is powered off. Restore power / PDU outlet before accessing console.`,
+      };
+    }
+
+    // Enforce physical console cable requirement when lab policy requires it (applies to infrastructure devices, not PCs/laptops)
+    const profile = getDeviceProfile(pdev.profileId);
+    const isEndHost = profile?.category === 'pc' || profile?.category === 'laptop';
+    if (state.requireConsoleCable && !isEndHost) {
+      const consoleLinks = resolveConsoleGraph(state);
+      const hasConsole = consoleLinks.some((c) => c.targetDeviceId === academyDeviceId || c.hostDeviceId === academyDeviceId);
+      if (!hasConsole) {
+        return {
+          ok: false,
+          code: 'CONSOLE_REQUIRED',
+          message: `Console cable required: connect a PC/Laptop console port to ${dev.hostname} CON port first.`,
+        };
+      }
+    }
+
+    const shell = this.shellFor(academyDeviceId, sessionId)!;
+    const beforeName = dev.hostname;
+    const output = shell.execute(line);
+    const seqKey = `${academyDeviceId}::${sessionId}`;
+    const sequence = (this.cliSequence.get(seqKey) ?? 0) + 1;
+    this.cliSequence.set(seqKey, sequence);
+
+    return {
+      ok: true,
+      output,
+      prompt: shell.prompt,
+      masked: Boolean(shell.masked),
+      instantHelp: Boolean(shell.instantHelp),
+      sequence,
+      renamedTo: dev.hostname !== beforeName ? dev.hostname : undefined,
+    };
+  }
+
+  /** Completes a partial CLI line using upstream Tab grammar. */
+  completeCli(academyDeviceId: Id, partialLine: string, sessionId = 'console'): string | undefined {
+    const shell = this.shellFor(academyDeviceId, sessionId);
+    return shell?.complete?.(partialLine);
+  }
+
+  /** Sends Ctrl+Break to console (ROMMON password recovery). */
+  sendBreak(academyDeviceId: Id, sessionId = 'console'): string {
+    const shell = this.shellFor(academyDeviceId, sessionId);
+    return shell?.sendBreak?.() ?? '';
+  }
+
+  /** Exports current running-config lines for IOS devices (for snapshot persistence & replay). */
+  exportDeviceRunningConfig(academyDeviceId: Id): string | undefined {
+    const dev = this.devicesByAcademyId.get(academyDeviceId);
+    if (!dev || !(dev instanceof IosDevice)) return undefined;
+    return runningConfig(dev);
+  }
+
+  /** Replays IOS/PC/Server config commands during snapshot restoration. */
+  replayConfigCommands(academyDeviceId: Id, commands: string[]): void {
+    const dev = this.devicesByAcademyId.get(academyDeviceId);
+    if (!dev || commands.length === 0) return;
+    const shell = dev instanceof IosDevice ? new CliSession(dev, { loggedIn: true, internal: true }) : createShell(dev);
+    for (const line of commands) {
+      shell.execute(line);
+    }
+  }
+
+  /** Builds a complete, serializable `SessionProjection` shared across 2D, 3D, Rack 2D, Inspector, and Capture. */
+  buildProjection(
+    state: PhysicalTopology,
+    meta: { sessionId: Id; revision: number; undoDepth: number; redoDepth: number },
+  ): SessionProjection {
+    const pathRes = resolvePhysicalPaths(state);
+    const powerRes = resolvePowerGraph(state);
+    const consoleLinks = resolveConsoleGraph(state);
+
+    const enrichedPaths: ResolvedPath[] = pathRes.paths.map((p) => ({
+      ...p,
+      engineLinkId: this.linksByPathId.get(p.pathId)?.id,
+    }));
+
+    // Map each portKey -> attached cable for quick lookup
+    const cableByPortKey = new Map<string, { cableId: Id; peerSummary: string }>();
+    const devById = new Map(state.devices.map((d) => [d.id, d]));
+    for (const c of state.cables) {
+      const da = devById.get(c.a.deviceId);
+      const db = devById.get(c.b.deviceId);
+      const pa = da ? resolveDevicePortSpec(da, c.a.portId) : undefined;
+      const pb = db ? resolveDevicePortSpec(db, c.b.portId) : undefined;
+      const ka = pa ? `${c.a.deviceId}::${pa.id}` : portKey(c.a);
+      const kb = pb ? `${c.b.deviceId}::${pb.id}` : portKey(c.b);
+      cableByPortKey.set(ka, { cableId: c.id, peerSummary: `${db?.hostname ?? c.b.deviceId}:${pb?.label ?? c.b.portId}` });
+      cableByPortKey.set(kb, { cableId: c.id, peerSummary: `${da?.hostname ?? c.a.deviceId}:${pa?.label ?? c.a.portId}` });
+    }
+
+    const devices: ProjectedDevice[] = state.devices.map((pdev) => {
+      const profile = getDeviceProfile(pdev.profileId)!;
+      const engineDev = this.devicesByAcademyId.get(pdev.id);
+      const placement = state.placements.find((p) => p.deviceId === pdev.id);
+      const pwr = powerRes.devicePower.get(pdev.id) ?? {
+        powered: pdev.powerSwitchOn,
+        sourceSummary: 'Virtual Bench Power (Default)',
+        connectedPduFeeds: 0,
+        activePduFeeds: 0,
+      };
+      const conLink = consoleLinks.find((c) => c.targetDeviceId === pdev.id || c.hostDeviceId === pdev.id);
+
+      const ports: ProjectedPort[] = profile.ports.map((spec) => {
+        const key = `${pdev.id}::${spec.id}`;
+        const attached = cableByPortKey.get(key);
+        const iface = spec.role === 'network' && spec.supported && engineDev ? this.resolveInterface(pdev, spec.id) : undefined;
+
+        let adminUp = true;
+        let operUp = false;
+        let forwarding = false;
+        let stpBlockedVlans: number[] = [];
+        let errDisabled: string | undefined;
+        let activityCount = 0;
+        let led: PortLedState = 'off';
+        let statusLabel = 'Disconnected';
+        let vlanSummary: string | undefined;
+        let ipSummary: string | undefined;
+        let channelGroup: string | undefined;
+        let outletOn: boolean | undefined;
+
+        if (!spec.supported) {
+          led = 'gray';
+          statusLabel = 'Unsupported';
+        } else if (spec.role === 'power') {
+          if (spec.connector === 'iec-c13') {
+            outletOn = pdev.pduOutlets?.[spec.id] !== false;
+            const live = pdev.powerSwitchOn && outletOn;
+            operUp = live && Boolean(attached);
+            led = live ? (attached ? 'green' : 'amber') : 'off';
+            statusLabel = live ? (attached ? 'Power Delivering' : 'Outlet ON (Free)') : 'Outlet OFF';
+          } else {
+            const pLink = powerRes.powerLinks.find(
+              (pl) => pl.targetDeviceId === pdev.id && pl.targetPortId === spec.id,
+            );
+            operUp = Boolean(pLink?.deliveringPower);
+            led = operUp ? 'green' : attached ? 'amber' : 'off';
+            statusLabel = operUp ? 'PSU Fed' : attached ? 'No Power from PDU' : 'Unplugged';
+          }
+        } else if (spec.role === 'console') {
+          operUp = Boolean(attached) && pwr.powered;
+          led = operUp ? 'green' : 'off';
+          statusLabel = operUp ? 'Console Attached' : 'Console Free';
+        } else if (spec.role === 'passive') {
+          const pathId = attached ? pathRes.segmentToPathId.get(attached.cableId) : undefined;
+          const rPath = pathId ? enrichedPaths.find((p) => p.pathId === pathId) : undefined;
+          const link = rPath?.engineLinkId ? this.linksByPathId.get(rPath.pathId) : undefined;
+          operUp = Boolean(link && link.a.isUp && link.b.isUp);
+          led = operUp ? 'green' : attached ? 'amber' : 'off';
+          statusLabel = operUp ? 'Patch Through (Active)' : attached ? 'Patched (No Active Link)' : 'Passive Port Free';
+        } else if (iface && engineDev) {
+          adminUp = iface.adminUp;
+          operUp = iface.isUp;
+          errDisabled = iface.errDisabled;
+          activityCount = iface.counters.in + iface.counters.out;
+          if (engineDev instanceof Switch) {
+            stpBlockedVlans = operUp ? engineDev.stp.blockedVlans(engineDev.logicalOf(iface)) : [];
+            vlanSummary = iface.mode === 'trunk' ? `Trunk (native ${iface.nativeVlan})` : `Access VLAN ${iface.accessVlan}`;
+          }
+          if (iface.ip) {
+            ipSummary = `${iface.ip.address}/${iface.ip.prefix}`;
+          }
+          if (iface.bundled && iface.channelGroup) {
+            channelGroup = `Po${iface.channelGroup.id}`;
+          }
+          forwarding = operUp && stpBlockedVlans.length === 0 && !errDisabled;
+
+          if (!pwr.powered) {
+            led = 'off';
+            statusLabel = 'Power OFF';
+          } else if (errDisabled) {
+            led = 'amber';
+            statusLabel = `Err-Disabled (${errDisabled})`;
+          } else if (!adminUp) {
+            led = 'off';
+            statusLabel = 'Admin Down (shutdown)';
+          } else if (!operUp) {
+            led = 'off';
+            statusLabel = attached ? 'Down (No Peer/Mismatch)' : 'Not Connected';
+          } else if (stpBlockedVlans.length > 0) {
+            led = 'amber';
+            statusLabel = `STP Blocking VLAN ${stpBlockedVlans.join(',')}`;
+          } else {
+            led = 'green';
+            statusLabel = 'Up / Forwarding';
+          }
+        }
+
+        return {
+          id: spec.id,
+          label: spec.label,
+          nativeName: iface ? shortName(iface.name) : undefined,
+          role: spec.role,
+          connector: spec.connector,
+          media: spec.media,
+          face: spec.face,
+          anchorMm: spec.anchorMm,
+          outwardNormal: spec.outwardNormal,
+          supported: spec.supported,
+          unsupportedReason: spec.unsupportedReason,
+          cabled: Boolean(attached),
+          cableId: attached?.cableId,
+          peerSummary: attached?.peerSummary,
+          powered: pwr.powered,
+          adminUp,
+          operUp,
+          forwarding,
+          stpBlockedVlans,
+          errDisabled,
+          activityCount,
+          led,
+          statusLabel,
+          vlanSummary,
+          ipSummary,
+          channelGroup,
+          outletOn,
+        };
+      });
+
+      return {
+        id: pdev.id,
+        hostname: engineDev?.hostname ?? pdev.hostname,
+        profileId: pdev.profileId,
+        category: profile.category,
+        engineKind: engineDev?.kind,
+        rackMountable: profile.rackMountable,
+        heightU: profile.heightU,
+        widthMm: profile.widthMm,
+        depthMm: profile.depthMm,
+        chassisColor: profile.chassisColor,
+        accentColor: profile.accentColor,
+        logicalPosition: pdev.logicalPosition,
+        placement,
+        powerSwitchOn: pdev.powerSwitchOn,
+        powerMode: pdev.powerMode,
+        powered: pwr.powered,
+        powerSourceSummary: pwr.sourceSummary,
+        consoleConnected: Boolean(conLink),
+        consolePeerId: conLink ? (conLink.hostDeviceId === pdev.id ? conLink.targetDeviceId : conLink.hostDeviceId) : undefined,
+        subtitle: computeSubtitle(engineDev, pwr.powered),
+        ports,
+      };
+    });
+
+    // Build Logical 2D links strictly as a projection of resolved complete physical paths + wireless air links
+    const logicalLinks: ProjectedLogicalLink[] = [];
+    for (const path of enrichedPaths) {
+      if (path.status !== 'complete' || !path.b || !path.engineCableType) continue;
+      const link = this.linksByPathId.get(path.pathId);
+      const da = devById.get(path.a.deviceId);
+      const db = devById.get(path.b.deviceId);
+      if (!da || !db) continue;
+      const ia = this.resolveInterface(da, path.a.portId);
+      const ib = this.resolveInterface(db, path.b.portId);
+      const blockedA = ia && ia.device instanceof Switch && ia.isUp ? ia.device.stp.blockedVlans(ia.device.logicalOf(ia)) : [];
+      const blockedB = ib && ib.device instanceof Switch && ib.isUp ? ib.device.stp.blockedVlans(ib.device.logicalOf(ib)) : [];
+      const blockedVlans = [...new Set([...blockedA, ...blockedB])].sort((x, y) => x - y);
+      const up = Boolean(ia?.isUp && ib?.isUp);
+      const errDisabled = ia?.errDisabled ?? ib?.errDisabled;
+      const po =
+        (ia?.bundled && ia.channelGroup ? `Po${ia.channelGroup.id}` : undefined) ??
+        (ib?.bundled && ib.channelGroup ? `Po${ib.channelGroup.id}` : undefined);
+
+      const lightOf = (iface: Interface | undefined, blk: number[]): 'up' | 'blocked' | 'down' => {
+        if (!iface?.isUp) return 'down';
+        return blk.length > 0 ? 'blocked' : 'up';
+      };
+
+      logicalLinks.push({
+        pathId: path.pathId,
+        engineLinkId: link?.id,
+        sourceDeviceId: path.a.deviceId,
+        sourcePortId: path.a.portId,
+        sourceNativeName: ia ? shortName(ia.name) : path.a.portId,
+        targetDeviceId: path.b.deviceId,
+        targetPortId: path.b.portId,
+        targetNativeName: ib ? shortName(ib.name) : path.b.portId,
+        cable: path.engineCableType,
+        segmentIds: path.segmentIds,
+        viaPatchPanels: path.viaPatchPanels,
+        sourceLight: lightOf(ia, blockedA),
+        targetLight: lightOf(ib, blockedB),
+        up,
+        blockedVlans,
+        errDisabled,
+        channelGroup: po,
+      });
+    }
+
+    // Add wireless air associations (pure engine projection)
+    for (const [academyId, dev] of this.devicesByAcademyId.entries()) {
+      const bss = dev instanceof Pc && dev.wifi?.connected ? dev.wifi.bss : undefined;
+      if (!bss) continue;
+      const apAcademyId = this.academyIdByEngineId.get(bss.radio.device.id);
+      if (!apAcademyId) continue;
+      logicalLinks.push({
+        pathId: `air:${apAcademyId}:${academyId}`,
+        engineLinkId: `air:${bss.radio.device.id}`,
+        sourceDeviceId: academyId,
+        sourcePortId: 'wifi0',
+        sourceNativeName: 'Wi0',
+        targetDeviceId: apAcademyId,
+        targetPortId: 'radio',
+        targetNativeName: 'Radio',
+        cable: 'straight',
+        segmentIds: [],
+        viaPatchPanels: [],
+        sourceLight: 'up',
+        targetLight: 'up',
+        up: true,
+        blockedVlans: [],
+        isWirelessAir: true,
+        wirelessLabel: `${bss.wlan.ssid} · ch ${bss.channel}`,
+      });
+    }
+
+    // Bounded trace summary projection (never clone full raw frames on every update)
+    const linkIdToPathId = new Map<string, Id>();
+    for (const [pid, link] of this.linksByPathId.entries()) linkIdToPathId.set(link.id, pid);
+
+    const recentTraces = this.topology.trace.slice(-SAFETY_LIMITS.MAX_TRACE_RETURN);
+    const traces: ProjectedTraceEntry[] = recentTraces.map((entry) => {
+      const info = summarize(entry.frame);
+      return {
+        no: entry.no,
+        at: entry.at,
+        link: entry.link,
+        pathId: linkIdToPathId.get(entry.link),
+        from: entry.from,
+        to: entry.to,
+        protocol: info.protocol,
+        summary: info.info,
+      };
+    });
+
+    return {
+      sessionId: meta.sessionId,
+      revision: meta.revision,
+      virtualTimeMs: this.topology.scheduler.now,
+      pendingEvents: this.topology.scheduler.pending,
+      requireConsoleCable: state.requireConsoleCable,
+      requirePhysicalPower: state.requirePhysicalPower,
+      racks: state.racks,
+      devices,
+      cables: state.cables,
+      passivePairs: state.passivePairs,
+      resolvedPaths: enrichedPaths,
+      logicalLinks,
+      consoleLinks,
+      powerLinks: powerRes.powerLinks,
+      traces,
+      totalTraceCount: this.topology.trace.length,
+      undoDepth: meta.undoDepth,
+      redoDepth: meta.redoDepth,
+    };
+  }
+}
+
+function computeSubtitle(d: Device | undefined, powered: boolean): string | undefined {
+  if (!d) return undefined;
+  if (!powered) return 'POWER OFF';
+  if (d instanceof LightweightAp) {
+    return d.controller ? `joined ${d.controller.name}` : d.nic.ip && !d.apipa ? 'not joined' : 'no IP';
+  }
+  if (d instanceof WirelessController) {
+    return d.management.ip ? d.management.ip.address : 'no mgmt IP';
+  }
+  if (d instanceof Pc) {
+    if (d.wifi && !d.wifi.connected) return 'Wi-Fi off';
+    const addr = d.nic.ip;
+    const v6 = d.nic.ipv6?.addresses[0];
+    return addr ? `${addr.address}/${addr.prefix}` : v6 ? `${v6.address}/${v6.prefix}` : 'no IP';
+  }
+  if (d instanceof Router) {
+    const upCount = d.interfaces.filter((i) => i.kind === 'physical' && i.isUp).length;
+    return `${upCount} up`;
+  }
+  if (d instanceof Switch) {
+    const vlanCount = d.vlans.size;
+    return `${vlanCount} VLAN${vlanCount === 1 ? '' : 's'}`;
+  }
+  return undefined;
+}

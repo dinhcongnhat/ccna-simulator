@@ -1,0 +1,71 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: network_academy
+      POSTGRES_USER: academy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_in_production}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U academy -d network_academy"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  grader:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.grader
+    restart: unless-stopped
+    environment:
+      GRADER_HOST: 0.0.0.0
+      GRADER_PORT: 4190
+      GRADER_SHARED_SECRET: ${GRADER_SHARED_SECRET:-internal_grader_secret_change_me}
+      GRADER_MAX_CONCURRENT: 4
+    networks:
+      - internal
+
+  api:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      grader:
+        condition: service_started
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://0.0.0.0:5080
+      ACADEMY_DB_CONNECTION: Host=postgres;Port=5432;Database=network_academy;Username=academy;Password=${POSTGRES_PASSWORD:-change_me_in_production}
+      ACADEMY_JWT_SECRET: ${ACADEMY_JWT_SECRET:-replace_with_at_least_32_characters_secret_key!}
+      GRADER_BASE_URL: http://grader:4190
+      GRADER_SHARED_SECRET: ${GRADER_SHARED_SECRET:-internal_grader_secret_change_me}
+      ACADEMY_CORS_ORIGINS: ${ACADEMY_CORS_ORIGINS:-http://localhost:8080}
+    ports:
+      - "5080:5080"
+    networks:
+      - internal
+      - default
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+    networks:
+      - default
+
+volumes:
+  pgdata:
+
+networks:
+  internal:
+    internal: true

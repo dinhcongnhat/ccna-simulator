@@ -3,6 +3,9 @@ dist/
 coverage/
 .DS_Store
 *.log
-coverage/
+.env
+.ui-check/
 test-results/
 playwright-report/
+server/*/bin/
+server/*/obj/

@@ -9,9 +9,10 @@
   ],
   "scripts": {
     "dev": "npm run dev -w @ccna-sim/web",
-    "build": "npm run build -w @ccna-sim/engine && npm run build -w @ccna-sim/web",
-    "test": "npm test -w @ccna-sim/engine",
-    "typecheck": "npm run typecheck --workspaces",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm test --workspaces --if-present",
+    "test:engine": "npm test -w @ccna-sim/engine",
+    "typecheck": "npm run typecheck --workspaces --if-present",
     "test:e2e": "npm run test:e2e -w @ccna-sim/web",
     "coverage": "npm run coverage -w @ccna-sim/engine"
   },

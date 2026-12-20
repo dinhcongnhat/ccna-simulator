@@ -1,0 +1,14 @@
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+WORKDIR /src
+COPY server/Academy.Api/Academy.Api.csproj server/Academy.Api/
+RUN dotnet restore server/Academy.Api/Academy.Api.csproj
+COPY server/Academy.Api/ server/Academy.Api/
+RUN dotnet publish server/Academy.Api/Academy.Api.csproj -c Release -o /app/publish --no-restore
+
+FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime
+WORKDIR /app
+RUN adduser --disabled-password --gecos "" appuser
+USER appuser
+COPY --from=build /app/publish .
+EXPOSE 5080
+ENTRYPOINT ["dotnet", "Academy.Api.dll"]

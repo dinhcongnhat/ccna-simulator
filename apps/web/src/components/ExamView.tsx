@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { DOMAINS, EXAM_LENGTHS, PASS_SCORE, SECONDS_PER_QUESTION, findLab, labsToPractise, type DomainId } from '@ccna-sim/engine';
 import { useExam } from '../state/exam';
+import { ServerExamPanel } from '../features/academy/ServerExamPanel';
 
 const DOMAIN_IDS = Object.keys(DOMAINS) as DomainId[];
 
@@ -117,6 +118,7 @@ function Setup() {
           </button>
         </section>
       )}
+      <ServerExamPanel />
     </div>
   );
 }

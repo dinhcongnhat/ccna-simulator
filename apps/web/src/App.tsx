@@ -11,11 +11,39 @@ import { PbqView } from './components/pbq/PbqView';
 import { useNetwork } from './state/network';
 import { DeviceIcon } from './components/DeviceIcon';
 import { useStudy } from './state/study';
+import { DataCenterStudio } from './features/rack/DataCenterStudio';
+import { DashboardView } from './features/academy/DashboardView';
+import { CoursesView } from './features/academy/CoursesView';
+import { QuestionBankView } from './features/academy/QuestionBankView';
+import { AuthoringView } from './features/academy/AuthoringView';
+import { AdminView } from './features/academy/AdminView';
+import { AiTutorDrawer } from './features/academy/AiTutorDrawer';
+import { t, useUiPrefs } from './i18n/locale';
 
-/** Routes: "" is the sandbox, "#/labs" the catalog, "#/labs/<id>" one lab, "#/exam" the practice exam, "#/pbq" the PBQ trainer. Links can be shared. */
-type Route = { view: 'sandbox' } | { view: 'catalog' } | { view: 'lab'; id: string } | { view: 'exam' } | { view: 'pbq' };
+/**
+ * Preserves all upstream routes ("", "#/labs", "#/labs/<id>", "#/exam", "#/pbq")
+ * and adds full Network Academy modules ("#/dashboard", "#/courses", "#/questions", "#/datacenter", "#/authoring", "#/admin").
+ */
+type Route =
+  | { view: 'sandbox' }
+  | { view: 'catalog' }
+  | { view: 'lab'; id: string }
+  | { view: 'exam' }
+  | { view: 'pbq' }
+  | { view: 'datacenter' }
+  | { view: 'dashboard' }
+  | { view: 'courses' }
+  | { view: 'questions' }
+  | { view: 'authoring' }
+  | { view: 'admin' };
 
 function parseHash(hash: string): Route {
+  if (/^#\/datacenter\b/.test(hash)) return { view: 'datacenter' };
+  if (/^#\/dashboard\b/.test(hash) || /^#\/overview\b/.test(hash)) return { view: 'dashboard' };
+  if (/^#\/courses\b/.test(hash)) return { view: 'courses' };
+  if (/^#\/questions\b/.test(hash)) return { view: 'questions' };
+  if (/^#\/authoring\b/.test(hash)) return { view: 'authoring' };
+  if (/^#\/admin\b/.test(hash)) return { view: 'admin' };
   if (/^#\/exam\b/.test(hash)) return { view: 'exam' };
   if (/^#\/pbq\b/.test(hash)) return { view: 'pbq' };
   const m = /^#\/labs(?:\/([\w-]+))?/.exec(hash);
@@ -28,14 +56,36 @@ function go(hash: string) {
 }
 
 export function App() {
-  // Subscribing to `version` re-renders the header and console bar after CLI changes (hostname etc).
-  const { topology, selectedId, error, capture, cable, setCable, addDevice, removeDevice, loadDemo, clear, openCapture, closeCapture, sendBreak } = useNetwork();
+  const {
+    topology,
+    selectedId,
+    error,
+    capture,
+    cable,
+    setCable,
+    addDevice,
+    removeDevice,
+    loadDemo,
+    clear,
+    openCapture,
+    closeCapture,
+    sendBreak,
+  } = useNetwork();
   useNetwork((s) => s.version);
   const { run, start, exit } = useStudy();
+  const { locale, theme, sidebarOpen, setLocale, setTheme, toggleSidebar } = useUiPrefs();
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
   const [gui, setGui] = useState(false);
+  const [tutorOpen, setTutorOpen] = useState(false);
 
-  // The simulated clock follows the wall clock, so `reload in 1` really reloads a minute later.
+  // Sync HTML lang & theme on mount
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+  }, [locale, theme]);
+
+  // Simulated clock follows wall clock for scheduled reloads & errdisable recovery
   useEffect(() => {
     const timer = window.setInterval(() => useNetwork.getState().tick(1000), 1000);
     return () => window.clearInterval(timer);
@@ -47,7 +97,6 @@ export function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  // Keep the engine in step with the URL: open the lab it names, or hand the canvas back to the sandbox.
   useEffect(() => {
     if (route.view === 'lab') {
       if (!findLab(route.id)) go('#/labs');
@@ -59,49 +108,118 @@ export function App() {
 
   const selected = selectedId ? topology.devices.get(selectedId) : undefined;
   const inLab = route.view === 'lab' && run;
-  const tab = route.view === 'sandbox' ? 'sandbox' : route.view === 'exam' ? 'exam' : route.view === 'pbq' ? 'pbq' : 'labs';
-  const page = route.view === 'catalog' || route.view === 'exam' || route.view === 'pbq';
+  const isUpstreamCanvas = route.view === 'sandbox' || route.view === 'lab';
+  const isExamMode = route.view === 'exam';
+  const pageHasOwnH1 =
+    route.view === 'dashboard' ||
+    route.view === 'courses' ||
+    route.view === 'questions' ||
+    route.view === 'authoring' ||
+    route.view === 'admin';
+
+  const navClick = (hash: string) => {
+    go(hash);
+    if (sidebarOpen) toggleSidebar();
+  };
 
   return (
     <div className={`layout ${route.view}`}>
-      <header>
-        <h1>CCNA Simulator</h1>
+      <a href="#main-content" className="skip-link">
+        {t(locale, 'skipToContent')}
+      </a>
+
+      <header className="academy-header">
+        <div className="academy-brand">
+          <button
+            type="button"
+            className="btn-sm"
+            aria-label={locale === 'vi' ? 'Mở menu điều hướng' : 'Toggle navigation menu'}
+            aria-expanded={sidebarOpen}
+            data-testid="sidebar-toggle"
+            onClick={toggleSidebar}
+          >
+            ☰
+          </button>
+          {pageHasOwnH1 ? (
+            <span className="academy-brand-title">{t(locale, 'brand')}</span>
+          ) : (
+            <h1>{t(locale, 'brand')}</h1>
+          )}
+        </div>
+
         <nav className="tabs" aria-label="Mode">
-          <button className={tab === 'sandbox' ? 'active' : ''} aria-current={tab === 'sandbox'} onClick={() => go('#/')}>
-            Sandbox
+          <button
+            type="button"
+            className={route.view === 'dashboard' ? 'active' : ''}
+            aria-current={route.view === 'dashboard' ? 'page' : undefined}
+            onClick={() => go('#/dashboard')}
+          >
+            {t(locale, 'navOverview')}
           </button>
-          <button className={tab === 'labs' ? 'active' : ''} aria-current={tab === 'labs'} onClick={() => go('#/labs')}>
-            Labs
+          <button
+            type="button"
+            className={route.view === 'sandbox' ? 'active' : ''}
+            aria-current={route.view === 'sandbox' ? 'page' : undefined}
+            onClick={() => go('#/')}
+          >
+            {t(locale, 'navStudio')}
           </button>
-          <button className={tab === 'exam' ? 'active' : ''} aria-current={tab === 'exam'} onClick={() => go('#/exam')}>
-            Exam
+          <button
+            type="button"
+            className={route.view === 'datacenter' ? 'active' : ''}
+            aria-current={route.view === 'datacenter' ? 'page' : undefined}
+            onClick={() => go('#/datacenter')}
+          >
+            {t(locale, 'navDatacenter')}
           </button>
-          <button className={tab === 'pbq' ? 'active' : ''} aria-current={tab === 'pbq'} onClick={() => go('#/pbq')}>
-            PBQ
+          <button
+            type="button"
+            className={route.view === 'catalog' || route.view === 'lab' ? 'active' : ''}
+            aria-current={route.view === 'catalog' || route.view === 'lab' ? 'page' : undefined}
+            onClick={() => go('#/labs')}
+          >
+            {t(locale, 'navLabs')}
+          </button>
+          <button
+            type="button"
+            className={route.view === 'exam' ? 'active' : ''}
+            aria-current={route.view === 'exam' ? 'page' : undefined}
+            onClick={() => go('#/exam')}
+          >
+            {t(locale, 'navExam')}
+          </button>
+          <button
+            type="button"
+            className={route.view === 'pbq' ? 'active' : ''}
+            aria-current={route.view === 'pbq' ? 'page' : undefined}
+            onClick={() => go('#/pbq')}
+          >
+            {t(locale, 'navPbq')}
           </button>
         </nav>
+
         {route.view === 'sandbox' && (
           <div className="toolbar" role="toolbar" aria-label="Topology">
-            <button className="add-device" onClick={() => addDevice('router')}>
-              <DeviceIcon kind="router" size={22} /> + Router
+            <button type="button" className="add-device" onClick={() => addDevice('router')}>
+              <DeviceIcon kind="router" size={20} /> + Router
             </button>
-            <button className="add-device" onClick={() => addDevice('switch')}>
-              <DeviceIcon kind="switch" size={22} /> + Switch
+            <button type="button" className="add-device" onClick={() => addDevice('switch')}>
+              <DeviceIcon kind="switch" size={20} /> + Switch
             </button>
-            <button className="add-device" onClick={() => addDevice('pc')}>
-              <DeviceIcon kind="pc" size={22} /> + PC
+            <button type="button" className="add-device" onClick={() => addDevice('pc')}>
+              <DeviceIcon kind="pc" size={20} /> + PC
             </button>
-            <button className="add-device" onClick={() => addDevice('laptop')}>
-              <DeviceIcon kind="laptop" size={22} /> + Laptop
+            <button type="button" className="add-device" onClick={() => addDevice('laptop')}>
+              <DeviceIcon kind="laptop" size={20} /> + Laptop
             </button>
-            <button className="add-device" onClick={() => addDevice('server')}>
-              <DeviceIcon kind="server" size={22} /> + Server
+            <button type="button" className="add-device" onClick={() => addDevice('server')}>
+              <DeviceIcon kind="server" size={20} /> + Server
             </button>
-            <button className="add-device" onClick={() => addDevice('wlc')}>
-              <DeviceIcon kind="wlc" size={22} /> + WLC
+            <button type="button" className="add-device" onClick={() => addDevice('wlc')}>
+              <DeviceIcon kind="wlc" size={20} /> + WLC
             </button>
-            <button className="add-device" onClick={() => addDevice('ap')}>
-              <DeviceIcon kind="ap" size={22} /> + AP
+            <button type="button" className="add-device" onClick={() => addDevice('ap')}>
+              <DeviceIcon kind="ap" size={20} /> + AP
             </button>
             <label className="cable-pick" title="The cable a drag between two devices fits">
               Cable
@@ -112,35 +230,148 @@ export function App() {
               </select>
             </label>
             <span className="sep" />
-            <button onClick={loadDemo}>Load demo</button>
-            <button onClick={() => window.confirm('Start from an empty canvas?') && clear()}>Clear</button>
+            <button type="button" onClick={loadDemo}>
+              {t(locale, 'loadDemo')}
+            </button>
+            <button
+              type="button"
+              onClick={() => window.confirm('Start from an empty canvas?') && clear()}
+            >
+              {t(locale, 'clearCanvas')}
+            </button>
           </div>
         )}
-        {!page && (
-          <button className={capture.open ? 'active' : ''} aria-pressed={capture.open} onClick={() => (capture.open ? closeCapture() : openCapture(capture.link))}>
-            Capture
+
+        <div className="header-right-tools">
+          {isUpstreamCanvas && (
+            <button
+              type="button"
+              className={capture.open ? 'active' : ''}
+              aria-pressed={capture.open}
+              onClick={() => (capture.open ? closeCapture() : openCapture(capture.link))}
+            >
+              {t(locale, 'capture')}
+            </button>
+          )}
+          {!isExamMode && (
+            <button
+              type="button"
+              className="btn-sm"
+              aria-pressed={tutorOpen}
+              onClick={() => setTutorOpen(!tutorOpen)}
+            >
+              {locale === 'vi' ? 'Trợ lý AI' : 'Tutor'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn-sm"
+            data-testid="locale-toggle"
+            aria-label={locale === 'vi' ? 'Switch language to English' : 'Chuyển sang Tiếng Việt'}
+            onClick={() => setLocale(locale === 'vi' ? 'en' : 'vi')}
+          >
+            {locale === 'vi' ? 'VI → EN' : 'EN → VI'}
           </button>
-        )}
-        {!page && (
-          <span className="hint">
-            {error ??
-              (inLab
-                ? 'Click a device to open its console, or a cable to capture its traffic. Objectives update as you type.'
-                : 'Drag between devices to cable them. Click a device to open its console, or a cable to capture its traffic.')}
+          <button
+            type="button"
+            className="btn-sm"
+            aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+            onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+          >
+            {theme === 'light' ? '☾' : '☀'}
+          </button>
+        </div>
+
+        {isUpstreamCanvas && error && (
+          <span className="hint bad-text" role="alert">
+            {error}
           </span>
         )}
       </header>
 
-      {route.view === 'pbq' ? (
-        <main className="catalog-wrap">
+      {/* Collapsible Full Platform Sidebar */}
+      {sidebarOpen && (
+        <nav className="academy-nav-drawer" aria-label="Academy Platform Modules">
+          <div className="nav-section-label">{locale === 'vi' ? 'Học tập' : 'Learning'}</div>
+          <button type="button" className={route.view === 'dashboard' ? 'active' : ''} onClick={() => navClick('#/dashboard')}>
+            <span>{t(locale, 'navOverview')}</span>
+          </button>
+          <button type="button" className={route.view === 'courses' ? 'active' : ''} onClick={() => navClick('#/courses')}>
+            <span>{t(locale, 'navCourses')}</span>
+          </button>
+          <button type="button" className={route.view === 'questions' ? 'active' : ''} onClick={() => navClick('#/questions')}>
+            <span>{t(locale, 'navQuestions')}</span>
+          </button>
+          <button type="button" className={route.view === 'exam' ? 'active' : ''} onClick={() => navClick('#/exam')}>
+            <span>{t(locale, 'navExam')}</span>
+          </button>
+          <button type="button" className={route.view === 'pbq' ? 'active' : ''} onClick={() => navClick('#/pbq')}>
+            <span>{t(locale, 'navPbq')}</span>
+          </button>
+
+          <div className="nav-section-label">{locale === 'vi' ? 'Thực hành Lab' : 'Hands-on Labs'}</div>
+          <button type="button" className={route.view === 'datacenter' ? 'active' : ''} onClick={() => navClick('#/datacenter')}>
+            <span>{t(locale, 'navDatacenter')}</span>
+            <span className="tag">3D</span>
+          </button>
+          <button type="button" className={route.view === 'sandbox' ? 'active' : ''} onClick={() => navClick('#/')}>
+            <span>{t(locale, 'navStudio')}</span>
+          </button>
+          <button type="button" className={route.view === 'catalog' || route.view === 'lab' ? 'active' : ''} onClick={() => navClick('#/labs')}>
+            <span>{t(locale, 'navLabs')}</span>
+            <span className="tag">84</span>
+          </button>
+
+          <div className="nav-section-label">{locale === 'vi' ? 'Giảng viên & Quản trị' : 'Authoring & Admin'}</div>
+          <button type="button" className={route.view === 'authoring' ? 'active' : ''} onClick={() => navClick('#/authoring')}>
+            <span>{t(locale, 'navAuthoring')}</span>
+          </button>
+          <button type="button" className={route.view === 'admin' ? 'active' : ''} onClick={() => navClick('#/admin')}>
+            <span>{t(locale, 'navAdmin')}</span>
+          </button>
+        </nav>
+      )}
+
+      {route.view === 'datacenter' ? (
+        <main id="main-content" className="catalog-wrap" style={{ overflow: 'hidden' }}>
+          <DataCenterStudio />
+        </main>
+      ) : route.view === 'dashboard' ? (
+        <main id="main-content" className="catalog-wrap">
+          <DashboardView onNavigate={go} />
+          <footer className="academy-footer-note">{t(locale, 'disclaimer')}</footer>
+        </main>
+      ) : route.view === 'courses' ? (
+        <main id="main-content" className="catalog-wrap">
+          <CoursesView onNavigate={go} />
+          <footer className="academy-footer-note">{t(locale, 'disclaimer')}</footer>
+        </main>
+      ) : route.view === 'questions' ? (
+        <main id="main-content" className="catalog-wrap">
+          <QuestionBankView />
+          <footer className="academy-footer-note">{t(locale, 'disclaimer')}</footer>
+        </main>
+      ) : route.view === 'authoring' ? (
+        <main id="main-content" className="catalog-wrap">
+          <AuthoringView onNavigate={go} />
+          <footer className="academy-footer-note">{t(locale, 'disclaimer')}</footer>
+        </main>
+      ) : route.view === 'admin' ? (
+        <main id="main-content" className="catalog-wrap">
+          <AdminView />
+          <footer className="academy-footer-note">{t(locale, 'disclaimer')}</footer>
+        </main>
+      ) : route.view === 'pbq' ? (
+        <main id="main-content" className="catalog-wrap">
           <PbqView />
         </main>
       ) : route.view === 'exam' ? (
-        <main className="catalog-wrap">
+        <main id="main-content" className="catalog-wrap">
           <ExamView />
+          <footer className="academy-footer-note">{t(locale, 'disclaimer')}</footer>
         </main>
       ) : route.view === 'catalog' ? (
-        <main className="catalog-wrap">
+        <main id="main-content" className="catalog-wrap">
           <LabCatalog onOpen={(id) => go(`#/labs/${id}`)} />
         </main>
       ) : (
@@ -150,7 +381,7 @@ export function App() {
               <LabPanel onBack={() => go('#/labs')} onOpen={(id) => go(`#/labs/${id}`)} />
             </aside>
           )}
-          <main className="canvas">
+          <main id="main-content" className="canvas">
             <div className="flow">
               <TopologyCanvas key={inLab ? run.lab.id : 'sandbox'} />
             </div>
@@ -164,18 +395,30 @@ export function App() {
                     {selected.hostname} <small>{selected.kind}</small>
                   </span>
                   {selected instanceof WirelessController && (
-                    <button aria-pressed={gui} onClick={() => setGui(!gui)}>
+                    <button type="button" aria-pressed={gui} onClick={() => setGui(!gui)}>
                       {gui ? 'CLI' : 'Web GUI'}
                     </button>
                   )}
                   {selected instanceof Router && (
-                    <button title="Ctrl+Break: within a minute of a reload, stops the boot in ROMMON" onClick={sendBreak}>
+                    <button
+                      type="button"
+                      title="Ctrl+Break: within a minute of a reload, stops the boot in ROMMON"
+                      onClick={sendBreak}
+                    >
                       Send Break
                     </button>
                   )}
-                  {!inLab && <button onClick={() => removeDevice(selected.id)}>Delete device</button>}
+                  {!inLab && (
+                    <button type="button" onClick={() => removeDevice(selected.id)}>
+                      {t(locale, 'deleteDevice')}
+                    </button>
+                  )}
                 </div>
-                {selected instanceof WirelessController && gui ? <WlcPanel wlc={selected} /> : <DeviceTerminal key={selected.id} device={selected} />}
+                {selected instanceof WirelessController && gui ? (
+                  <WlcPanel wlc={selected} />
+                ) : (
+                  <DeviceTerminal key={selected.id} device={selected} />
+                )}
               </>
             ) : inLab ? (
               <div className="empty">
@@ -184,19 +427,38 @@ export function App() {
               </div>
             ) : (
               <div className="empty">
-                <p>No device selected.</p>
+                <p>{locale === 'vi' ? 'Chưa chọn thiết bị.' : 'No device selected.'}</p>
                 <p>
-                  Try the demo: open <b>PC1</b> and run <code>ping 192.168.30.10</code> or <code>tracert 192.168.30.10</code>, then open <b>R1</b> and run{' '}
-                  <code>enable</code> and <code>show ip route</code>.
+                  {locale === 'vi' ? (
+                    <>
+                      Thử ngay: chọn <b>PC1</b> và gõ <code>ping 192.168.30.10</code>, hoặc mở{' '}
+                      <a href="#/datacenter">Data Center 3D</a> để thực hành đấu nối tủ Rack 42U + Patch Panel.
+                    </>
+                  ) : (
+                    <>
+                      Try the demo: open <b>PC1</b> and run <code>ping 192.168.30.10</code> or <code>tracert 192.168.30.10</code>, then open <b>R1</b> and run{' '}
+                      <code>enable</code> and <code>show ip route</code>.
+                    </>
+                  )}
                 </p>
                 <p>
-                  Ready for guided practice? Open the <a href="#/labs">Labs</a> tab.
+                  {locale === 'vi' ? (
+                    <>
+                      Khám phá <a href="#/labs">84 bài Lab</a> hoặc <a href="#/dashboard">Tổng quan học tập</a>.
+                    </>
+                  ) : (
+                    <>
+                      Ready for guided practice? Open the <a href="#/labs">Labs</a> tab or <a href="#/datacenter">Data Center 3D</a>.
+                    </>
+                  )}
                 </p>
               </div>
             )}
           </aside>
         </>
       )}
+
+      <AiTutorDrawer open={tutorOpen} disabledInExam={isExamMode} onClose={() => setTutorOpen(false)} />
     </div>
   );
 }

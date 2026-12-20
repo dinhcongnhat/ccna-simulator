@@ -8,22 +8,33 @@
     "build": "tsc -p tsconfig.json --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test:e2e": "npm run build && playwright test --project=chromium",
+    "test:e2e": "npm run build && playwright test --project=chromium --project=upstream-en",
     "screenshots": "npm run build && playwright test --project=screenshots"
   },
   "dependencies": {
+    "@ccna-sim/contracts": "0.1.0",
+    "@ccna-sim/device-catalog": "0.1.0",
     "@ccna-sim/engine": "0.1.0",
+    "@ccna-sim/engine-adapter": "0.1.0",
+    "@ccna-sim/lab-domain": "0.1.0",
+    "@ccna-sim/lab-runtime": "0.1.0",
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "@xyflow/react": "^12.12.0",
+    "dexie": "^4.4.7",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
+    "three": "^0.187.0",
+    "zod": "^4.6.7",
     "zustand": "^5.0.15"
   },
   "devDependencies": {
     "@playwright/test": "1.56",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.1",
     "vite": "^8.3.2"
   }

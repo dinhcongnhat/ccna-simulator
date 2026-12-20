@@ -243,14 +243,14 @@ export interface InterfaceOspfConfig {
 }
 
 /**
- * Ethernet only comes up when both ends of the cable are enabled and the pairs line up; a shut (or
- * err-disabled) far end, or the wrong cable with Auto-MDIX off at both ends, leaves us down/down.
+ * Ethernet only comes up when both ends of the cable are powered, enabled and the pairs line up; a shut (or
+ * err-disabled) far end, a powered-off peer, or the wrong cable with Auto-MDIX off at both ends, leaves us down/down.
  */
 export function peerUp(i: Interface): boolean {
   const link = i.link;
   if (!link) return false;
   const far = link.a === i ? link.b : link.a;
-  return far.adminUp && !far.errDisabled && cableWorks(link);
+  return far.device.powered && far.adminUp && !far.errDisabled && cableWorks(link);
 }
 
 export function shortName(name: string): string {
@@ -287,6 +287,8 @@ export abstract class Device {
   abstract readonly kind: DeviceKind;
   /** Stable identity: survives `hostname` changes, so the UI and topology can key on it. */
   readonly id = `dev${++deviceCounter}`;
+  /** Physical power state, separate from interface `adminUp` (`shutdown`). When false, all interfaces are down and forwarding stops. */
+  powered = true;
   readonly interfaces: Interface[] = [];
   protected topology?: Topology;
   /** Syslog-style messages, shown in the device console and the log panel. */
@@ -322,7 +324,7 @@ export abstract class Device {
       mac: nextMac(),
       adminUp,
       get isUp() {
-        return upRule(this);
+        return this.device.powered && upRule(this);
       },
       counters: { in: 0, out: 0 },
       mode: 'access',
@@ -360,6 +362,7 @@ export abstract class Device {
   }
 
   protected send(out: Interface, frame: Frame): void {
+    if (!this.powered) return;
     this.topology?.transmit(out, frame);
   }
 

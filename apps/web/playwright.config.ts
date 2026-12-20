@@ -1,7 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// End-to-end tests run against the production build (`vite preview`), the same files GitHub Pages serves.
-// Run `npm run build` first; `npm run test:e2e` does both.
+// End-to-end tests run against the production build (`vite preview`).
+// `chromium` verifies Network Academy in unmodified default Vietnamese (`vi`) locale.
+// `upstream-en` verifies all 4 original upstream specs with `en` locale selected (ADR-005).
 export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true,
@@ -16,14 +17,37 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      testIgnore: /screenshots\.spec\.ts/,
+      testMatch: /academy-.*\.spec\.ts/,
       use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, ...launchOptions() },
     },
     {
-      // `npm run screenshots` regenerates the README images in docs/img.
+      name: 'upstream-en',
+      testIgnore: [/screenshots\.spec\.ts/, /academy-.*\.spec\.ts/],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        storageState: {
+          cookies: [],
+          origins: [
+            {
+              origin: 'http://localhost:4173',
+              localStorage: [{ name: 'academy:locale', value: 'en' }],
+            },
+          ],
+        },
+        ...launchOptions(),
+      },
+    },
+    {
       name: 'screenshots',
       testMatch: /screenshots\.spec\.ts/,
-      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 860 }, deviceScaleFactor: 2, colorScheme: 'light', ...launchOptions() },
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 860 },
+        deviceScaleFactor: 2,
+        colorScheme: 'light',
+        ...launchOptions(),
+      },
     },
   ],
   webServer: {
@@ -33,7 +57,6 @@ export default defineConfig({
   },
 });
 
-/** Lets a sandbox with a preinstalled Chromium skip `playwright install`. */
 function launchOptions() {
   const executablePath = process.env.PW_CHROMIUM_PATH;
   return executablePath ? { launchOptions: { executablePath } } : {};

@@ -1,0 +1,769 @@
+using System.Security.Claims;
+using System.Text.Json;
+using System.Threading.RateLimiting;
+using Academy.Api.Data;
+using Academy.Api.Models;
+using Academy.Api.Services;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
+
+var builder = WebApplication.CreateBuilder(args);
+
+var dbConn = builder.Configuration["ACADEMY_DB_CONNECTION"];
+var useInMemory = string.Equals(builder.Configuration["ACADEMY_USE_INMEMORY_DB"], "true", StringComparison.OrdinalIgnoreCase);
+
+builder.Services.AddDbContext<AcademyDbContext>(options =>
+{
+    if (useInMemory || string.IsNullOrWhiteSpace(dbConn))
+    {
+        var dbName = builder.Configuration["ACADEMY_INMEMORY_DB_NAME"] ?? "NetworkAcademyDev";
+        options.UseInMemoryDatabase(dbName);
+    }
+    else
+    {
+        options.UseNpgsql(dbConn);
+    }
+});
+
+var tokenService = new AuthTokenService(builder.Configuration);
+builder.Services.AddSingleton(tokenService);
+builder.Services.AddSingleton<IPasswordHasher<AcademyUser>, PasswordHasher<AcademyUser>>();
+builder.Services.AddHttpClient<IGraderClient, HttpGraderClient>();
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ValidIssuer = tokenService.Issuer,
+            ValidAudience = tokenService.Audience,
+            IssuerSigningKey = tokenService.SigningKey,
+            ClockSkew = TimeSpan.FromSeconds(30)
+        };
+    });
+
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("AdminOnly", p => p.RequireRole("admin"))
+    .AddPolicy("StaffOnly", p => p.RequireRole("admin", "instructor", "editor"))
+    .AddPolicy("EditorOrAdmin", p => p.RequireRole("admin", "editor"))
+    .AddPolicy("InstructorOrAdmin", p => p.RequireRole("admin", "instructor"));
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddFixedWindowLimiter("api-standard", opt =>
+    {
+        opt.Window = TimeSpan.FromMinutes(1);
+        opt.PermitLimit = 120;
+        opt.QueueLimit = 0;
+    });
+    options.AddFixedWindowLimiter("grader-strict", opt =>
+    {
+        opt.Window = TimeSpan.FromMinutes(1);
+        opt.PermitLimit = 20;
+        opt.QueueLimit = 2;
+    });
+});
+
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen(c =>
+{
+    c.SwaggerDoc("v1", new() { Title = "Network Academy API", Version = "v1" });
+});
+
+builder.Services.AddCors(options =>
+{
+    options.AddDefaultPolicy(policy =>
+    {
+        var origins = (builder.Configuration["ACADEMY_CORS_ORIGINS"] ?? "http://localhost:5173,http://localhost:4173")
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        policy.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod().AllowCredentials();
+    });
+});
+
+var app = builder.Build();
+
+// Ensure schema & original seed data exist on startup
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<AcademyDbContext>();
+    await db.Database.EnsureCreatedAsync();
+    await SeedData.EnsureSeededAsync(db, builder.Configuration);
+}
+
+app.UseCors();
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+
+var api = app.MapGroup("/api/v1").RequireRateLimiting("api-standard");
+
+static Guid CurrentUserId(ClaimsPrincipal user) =>
+    Guid.Parse(user.FindFirstValue(ClaimTypes.NameIdentifier) ?? throw new UnauthorizedAccessException());
+
+static string CurrentUserEmail(ClaimsPrincipal user) =>
+    user.FindFirstValue(ClaimTypes.Email) ?? "unknown";
+
+static bool IsAdmin(ClaimsPrincipal user) =>
+    string.Equals(user.FindFirstValue(ClaimTypes.Role), "admin", StringComparison.OrdinalIgnoreCase);
+
+static async Task RecordAuditAsync(AcademyDbContext db, string actorEmail, string action, string entityType, string entityId, string summary)
+{
+    db.AuditEvents.Add(new AuditEvent
+    {
+        ActorEmail = actorEmail,
+        Action = action,
+        EntityType = entityType,
+        EntityId = entityId,
+        Summary = summary.Length > 380 ? summary[..380] : summary
+    });
+    await db.SaveChangesAsync();
+}
+
+// ============================================================================
+// Health & OpenAPI
+// ============================================================================
+api.MapGet("/health", async (AcademyDbContext db, IGraderClient grader, CancellationToken ct) =>
+{
+    var dbProvider = db.Database.IsNpgsql() ? "PostgreSQL 16" : "InMemory";
+    var dbOk = await db.Database.CanConnectAsync(ct);
+    var graderStatus = await grader.CheckHealthAsync(ct);
+    return Results.Ok(new
+    {
+        status = dbOk ? "healthy" : "degraded",
+        version = "1.0.0",
+        database = dbProvider,
+        grader = graderStatus
+    });
+});
+
+// ============================================================================
+// Auth (PBKDF2 salted password hash + HMAC-SHA256 JWT)
+// ============================================================================
+api.MapPost("/auth/register", async (RegisterRequest req, AcademyDbContext db, IPasswordHasher<AcademyUser> hasher, AuthTokenService tokens) =>
+{
+    var email = req.Email.Trim().ToLowerInvariant();
+    if (string.IsNullOrWhiteSpace(email) || req.Password.Length < 8)
+    {
+        return Results.BadRequest(new { message = "Valid email and password (min 8 chars) required." });
+    }
+    if (await db.Users.AnyAsync(u => u.Email == email))
+    {
+        return Results.Conflict(new { message = "An account with this email already exists." });
+    }
+    var user = new AcademyUser
+    {
+        Email = email,
+        DisplayName = ContentSanitizer.SanitizeText(req.DisplayName),
+        Role = "learner"
+    };
+    user.PasswordHash = hasher.HashPassword(user, req.Password);
+    db.Users.Add(user);
+    await db.SaveChangesAsync();
+    await RecordAuditAsync(db, user.Email, "AUTH_REGISTER", "User", user.Id.ToString(), "Registered new learner account.");
+
+    return Results.Created($"/api/v1/users/{user.Id}", new AuthResponse(
+        tokens.IssueToken(user),
+        new AuthUserDto(user.Id, user.Email, user.DisplayName, user.Role)
+    ));
+});
+
+api.MapPost("/auth/login", async (LoginRequest req, AcademyDbContext db, IPasswordHasher<AcademyUser> hasher, AuthTokenService tokens) =>
+{
+    var email = req.Email.Trim().ToLowerInvariant();
+    var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email);
+    if (user is null)
+    {
+        return Results.Unauthorized();
+    }
+    var verified = hasher.VerifyHashedPassword(user, user.PasswordHash, req.Password);
+    if (verified == PasswordVerificationResult.Failed)
+    {
+        return Results.Unauthorized();
+    }
+    await RecordAuditAsync(db, user.Email, "AUTH_LOGIN", "User", user.Id.ToString(), "User authenticated.");
+    return Results.Ok(new AuthResponse(
+        tokens.IssueToken(user),
+        new AuthUserDto(user.Id, user.Email, user.DisplayName, user.Role)
+    ));
+});
+
+api.MapGet("/auth/me", async (ClaimsPrincipal principal, AcademyDbContext db) =>
+{
+    var uid = CurrentUserId(principal);
+    var user = await db.Users.FindAsync(uid);
+    if (user is null) return Results.Unauthorized();
+    return Results.Ok(new AuthUserDto(user.Id, user.Email, user.DisplayName, user.Role));
+}).RequireAuthorization();
+
+// ============================================================================
+// Versioned Learning Catalog (Certifications, Blueprints, Courses, Lessons, Progress)
+// ============================================================================
+api.MapGet("/certifications", async (AcademyDbContext db) =>
+    Results.Ok(await db.Certifications.Include(c => c.Blueprints).ThenInclude(b => b.Domains).AsNoTracking().ToListAsync()));
+
+api.MapGet("/blueprints", async (AcademyDbContext db) =>
+    Results.Ok(await db.BlueprintVersions.Include(b => b.Domains).AsNoTracking().ToListAsync()));
+
+api.MapGet("/courses", async (AcademyDbContext db) =>
+    Results.Ok(await db.Courses.Where(c => c.Status == "published").Include(c => c.Lessons.Where(l => l.Status == "published")).AsNoTracking().ToListAsync()));
+
+api.MapGet("/lessons", async (string? domain, AcademyDbContext db) =>
+{
+    var q = db.Lessons.Where(l => l.Status == "published").AsNoTracking();
+    if (!string.IsNullOrWhiteSpace(domain)) q = q.Where(l => l.DomainCode == domain);
+    return Results.Ok(await q.OrderBy(l => l.DomainCode).ToListAsync());
+});
+
+api.MapPut("/progress/{lessonId:guid}", async (Guid lessonId, bool completed, bool bookmarked, int? quizScore, ClaimsPrincipal principal, AcademyDbContext db) =>
+{
+    var uid = CurrentUserId(principal);
+    var existing = await db.UserProgress.FirstOrDefaultAsync(p => p.UserId == uid && p.LessonId == lessonId);
+    if (existing is null)
+    {
+        existing = new UserProgress { UserId = uid, LessonId = lessonId };
+        db.UserProgress.Add(existing);
+    }
+    existing.Completed = completed;
+    existing.Bookmarked = bookmarked;
+    existing.QuizScore = quizScore;
+    existing.UpdatedAtUtc = DateTime.UtcNow;
+    await db.SaveChangesAsync();
+    return Results.Ok(existing);
+}).RequireAuthorization();
+
+// ============================================================================
+// Question Bank & Staged Import (RBAC + Duplicate Detection + Rights Confirmation)
+// ============================================================================
+api.MapGet("/questions", async (string? domain, string? difficulty, int page, int pageSize, AcademyDbContext db) =>
+{
+    var safePage = Math.Max(1, page == 0 ? 1 : page);
+    var safeSize = Math.Clamp(pageSize == 0 ? 25 : pageSize, 1, 100);
+    var q = db.Questions.Where(x => x.Status == "published").AsNoTracking();
+    if (!string.IsNullOrWhiteSpace(domain)) q = q.Where(x => x.DomainTag == domain);
+    if (!string.IsNullOrWhiteSpace(difficulty)) q = q.Where(x => x.Difficulty == difficulty);
+
+    var total = await q.CountAsync();
+    var items = await q.OrderBy(x => x.DomainTag).ThenBy(x => x.ExternalId)
+        .Skip((safePage - 1) * safeSize)
+        .Take(safeSize)
+        .Select(x => new
+        {
+            x.Id,
+            x.ExternalId,
+            x.Type,
+            x.Language,
+            x.DomainTag,
+            x.Difficulty,
+            x.Stem,
+            x.CliExhibit,
+            Choices = JsonSerializer.Deserialize<List<ChoiceDto>>(x.ChoicesJson, (JsonSerializerOptions?)null) ?? new(),
+            x.RightsStatus,
+            x.Revision
+        })
+        .ToListAsync();
+
+    return Results.Ok(new { page = safePage, pageSize = safeSize, total, items });
+});
+
+api.MapPost("/questions/imports", async (QuestionImportRequest req, ClaimsPrincipal principal, AcademyDbContext db) =>
+{
+    if (!req.RightsConfirmedByAdmin)
+    {
+        return Results.BadRequest(new { message = "Rights confirmation is mandatory before staging question imports." });
+    }
+    if (req.Questions.Count == 0 || req.Questions.Count > 500)
+    {
+        return Results.BadRequest(new { message = "Import batch must contain between 1 and 500 questions." });
+    }
+
+    var existingExt = new HashSet<string>(await db.Questions.Select(q => q.ExternalId).ToListAsync(), StringComparer.OrdinalIgnoreCase);
+    var existingFp = new HashSet<string>(await db.Questions.Select(q => q.StemFingerprint).ToListAsync(), StringComparer.OrdinalIgnoreCase);
+
+    int accepted = 0, duplicates = 0, rejected = 0;
+
+    foreach (var item in req.Questions)
+    {
+        var stem = ContentSanitizer.SanitizeText(item.Stem);
+        if (string.IsNullOrWhiteSpace(stem) || string.IsNullOrWhiteSpace(item.ExternalId))
+        {
+            rejected++;
+            continue;
+        }
+        var fp = ContentSanitizer.NormalizeFingerprint(stem);
+        if (existingExt.Contains(item.ExternalId) || existingFp.Contains(fp))
+        {
+            duplicates++;
+            continue;
+        }
+        existingExt.Add(item.ExternalId);
+        existingFp.Add(fp);
+
+        db.Questions.Add(new Question
+        {
+            ExternalId = item.ExternalId.Trim(),
+            StemFingerprint = fp,
+            Type = item.Type,
+            Language = item.Language,
+            DomainTag = item.DomainTag,
+            Difficulty = item.Difficulty,
+            Stem = stem,
+            CliExhibit = item.CliExhibit is null ? null : ContentSanitizer.SanitizeText(item.CliExhibit),
+            ChoicesJson = JsonSerializer.Serialize(item.Choices),
+            CorrectChoiceIdsJson = JsonSerializer.Serialize(item.CorrectChoiceIds),
+            NumericAnswer = item.NumericAnswer,
+            Explanation = ContentSanitizer.SanitizeText(item.Explanation),
+            RightsStatus = ContentSanitizer.SanitizeText(item.RightsStatus),
+            Status = "needs_review" // Never auto-publish untrusted imports
+        });
+        accepted++;
+    }
+
+    var job = new ImportJob
+    {
+        CreatedByUserId = CurrentUserId(principal),
+        Source = ContentSanitizer.SanitizeText(req.Source),
+        RightsStatus = ContentSanitizer.SanitizeText(req.RightsStatus),
+        RightsConfirmedByAdmin = req.RightsConfirmedByAdmin,
+        AcceptedCount = accepted,
+        DuplicateCount = duplicates,
+        RejectedCount = rejected,
+        Status = "staged"
+    };
+    db.ImportJobs.Add(job);
+    await db.SaveChangesAsync();
+    await RecordAuditAsync(db, CurrentUserEmail(principal), "QUESTION_IMPORT_STAGED", "ImportJob", job.Id.ToString(),
+        $"Staged {accepted} questions ({duplicates} duplicates, {rejected} rejected) from {job.Source}.");
+
+    return Results.Created($"/api/v1/questions/imports/{job.Id}", new
+    {
+        importJobId = job.Id,
+        accepted,
+        duplicates,
+        rejected,
+        status = job.Status
+    });
+}).RequireAuthorization("EditorOrAdmin");
+
+api.MapPost("/questions/{id:guid}/publish", async (Guid id, ClaimsPrincipal principal, AcademyDbContext db) =>
+{
+    var q = await db.Questions.FindAsync(id);
+    if (q is null) return Results.NotFound();
+    q.Status = "published";
+    q.Revision++;
+    await db.SaveChangesAsync();
+    await RecordAuditAsync(db, CurrentUserEmail(principal), "QUESTION_PUBLISHED", "Question", q.Id.ToString(), $"Published {q.ExternalId} rev {q.Revision}.");
+    return Results.Ok(new { q.Id, q.Status, q.Revision });
+}).RequireAuthorization("EditorOrAdmin");
+
+// ============================================================================
+// Server-Authoritative Exam Attempts (Zero Answer Key Leakage, Server Clock, Idempotent Submit)
+// ============================================================================
+api.MapPost("/exams/attempts", async (StartExamRequest req, ClaimsPrincipal principal, AcademyDbContext db) =>
+{
+    var uid = CurrentUserId(principal);
+    var poolQuery = db.Questions.Where(q => q.Status == "published").AsNoTracking();
+    if (!string.IsNullOrWhiteSpace(req.DomainFilter))
+    {
+        poolQuery = poolQuery.Where(q => q.DomainTag == req.DomainFilter);
+    }
+    var pool = await poolQuery.OrderBy(q => q.ExternalId).ToListAsync();
+    if (pool.Count == 0)
+    {
+        return Results.BadRequest(new { message = "No published questions available for the requested filter." });
+    }
+
+    var seed = req.Seed ?? Random.Shared.Next(1, 1_000_000);
+    var rng = new Random(seed);
+    var count = Math.Clamp(req.QuestionCount, 1, Math.Min(100, pool.Count));
+    var drawn = pool.OrderBy(_ => rng.Next()).Take(count).ToList();
+    var durationSeconds = Math.Clamp(req.DurationMinutes, 1, 180) * 60;
+    var startedAt = DateTime.UtcNow;
+
+    var attempt = new ExamAttempt
+    {
+        OwnerUserId = uid,
+        TemplateId = string.IsNullOrWhiteSpace(req.DomainFilter) ? "ccna-mock-v2" : $"ccna-domain-{req.DomainFilter}",
+        Seed = seed,
+        StartedAtUtc = startedAt,
+        ExpiresAtUtc = startedAt.AddSeconds(durationSeconds),
+        Status = "in_progress",
+        QuestionIdsJson = JsonSerializer.Serialize(drawn.Select(d => d.Id).ToList()),
+        SavedAnswersJson = "{}",
+        MaxScore = drawn.Count
+    };
+
+    db.ExamAttempts.Add(attempt);
+    await db.SaveChangesAsync();
+
+    // STRICTLY SANITIZED DTO: Zero correctChoiceIds, zero explanations!
+    var sanitized = drawn.Select(q => new ExamQuestionClientDto(
+        q.Id.ToString(),
+        $"{q.Id}:r{q.Revision}",
+        q.Type,
+        q.DomainTag,
+        q.Stem,
+        q.CliExhibit,
+        JsonSerializer.Deserialize<List<ChoiceDto>>(q.ChoicesJson) ?? new()
+    )).ToList();
+
+    return Results.Created($"/api/v1/exams/attempts/{attempt.Id}", new ExamAttemptClientResponse(
+        attempt.Id,
+        attempt.TemplateId,
+        attempt.Seed,
+        attempt.StartedAtUtc,
+        attempt.ExpiresAtUtc,
+        durationSeconds,
+        attempt.Status,
+        sanitized,
+        new Dictionary<string, List<string>>()
+    ));
+}).RequireAuthorization();
+
+api.MapPut("/exams/attempts/{id:guid}/answers", async (Guid id, SaveExamAnswerRequest req, ClaimsPrincipal principal, AcademyDbContext db) =>
+{
+    var uid = CurrentUserId(principal);
+    var attempt = await db.ExamAttempts.FindAsync(id);
+    if (attempt is null) return Results.NotFound();
+    if (attempt.OwnerUserId != uid) return Results.Forbid();
+    if (attempt.Status != "in_progress")
+    {
+        return Results.Conflict(new { message = "Exam attempt has already been submitted." });
+    }
+    if (DateTime.UtcNow > attempt.ExpiresAtUtc.AddSeconds(15))
+    {
+        return Results.Conflict(new { message = "Server exam timer has expired." });
+    }
+
+    var saved = JsonSerializer.Deserialize<Dictionary<string, List<string>>>(attempt.SavedAnswersJson) ?? new();
+    saved[req.QuestionId] = req.SelectedIds;
+    attempt.SavedAnswersJson = JsonSerializer.Serialize(saved);
+    await db.SaveChangesAsync();
+    return Results.Ok(new { saved = true });
+}).RequireAuthorization();
+
+api.MapPost("/exams/attempts/{id:guid}/submit", async (Guid id, ClaimsPrincipal principal, AcademyDbContext db) =>
+{
+    var uid = CurrentUserId(principal);
+    var attempt = await db.ExamAttempts.FindAsync(id);
+    if (attempt is null) return Results.NotFound();
+    if (attempt.OwnerUserId != uid && !IsAdmin(principal)) return Results.Forbid();
+
+    // Idempotent submit: return already-computed authoritative result without double scoring
+    if (attempt.Status == "submitted" && !string.IsNullOrEmpty(attempt.ResultBreakdownJson))
+    {
+        var cached = JsonSerializer.Deserialize<ExamResultResponse>(attempt.ResultBreakdownJson);
+        return Results.Ok(cached);
+    }
+
+    var qIds = JsonSerializer.Deserialize<List<Guid>>(attempt.QuestionIdsJson) ?? new();
+    var saved = JsonSerializer.Deserialize<Dictionary<string, List<string>>>(attempt.SavedAnswersJson) ?? new();
+    var questions = await db.Questions.Where(q => qIds.Contains(q.Id)).AsNoTracking().ToDictionaryAsync(q => q.Id);
+
+    var items = new List<ExamResultItemDto>();
+    var byDomain = new Dictionary<string, (int correct, int total)>();
+    var earned = 0;
+
+    foreach (var qid in qIds)
+    {
+        if (!questions.TryGetValue(qid, out var q)) continue;
+        var expected = (JsonSerializer.Deserialize<List<string>>(q.CorrectChoiceIdsJson) ?? new())
+            .Select(x => x.Trim().ToLowerInvariant()).OrderBy(x => x).ToList();
+        var chosen = (saved.TryGetValue(qid.ToString(), out var list) ? list : new List<string>())
+            .Select(x => x.Trim().ToLowerInvariant()).OrderBy(x => x).ToList();
+
+        var isCorrect = q.Type == "subnetting"
+            ? chosen.FirstOrDefault() == (q.NumericAnswer ?? string.Empty).Trim().ToLowerInvariant()
+            : expected.Count > 0 && expected.SequenceEqual(chosen);
+
+        if (isCorrect) earned++;
+
+        var cur = byDomain.TryGetValue(q.DomainTag, out var d) ? d : (0, 0);
+        byDomain[q.DomainTag] = (cur.Item1 + (isCorrect ? 1 : 0), cur.Item2 + 1);
+
+        items.Add(new ExamResultItemDto(qid.ToString(), isCorrect, chosen, expected, q.Explanation));
+    }
+
+    var maxScore = Math.Max(1, items.Count);
+    // Scaled score 300..1000 matching typical networking mock scale (clearly labeled practice/mock)
+    var scaled = (int)Math.Round(300 + (700.0 * earned / maxScore));
+    var passed = scaled >= 825;
+
+    var breakdown = byDomain.OrderBy(kv => kv.Key)
+        .Select(kv => new DomainBreakdownDto(kv.Key, kv.Value.correct, kv.Value.total, (int)Math.Round(100.0 * kv.Value.correct / Math.Max(1, kv.Value.total))))
+        .ToList();
+
+    attempt.SubmittedAtUtc = DateTime.UtcNow;
+    attempt.Status = "submitted";
+    attempt.EarnedScore = earned;
+    attempt.MaxScore = items.Count;
+    attempt.ScaledScore = scaled;
+    attempt.Passed = passed;
+
+    var result = new ExamResultResponse(
+        attempt.Id,
+        attempt.SubmittedAtUtc.Value,
+        earned,
+        items.Count,
+        scaled,
+        passed,
+        breakdown,
+        items
+    );
+    attempt.ResultBreakdownJson = JsonSerializer.Serialize(result);
+    await db.SaveChangesAsync();
+
+    return Results.Ok(result);
+}).RequireAuthorization();
+
+api.MapGet("/exams/attempts/{id:guid}/result", async (Guid id, ClaimsPrincipal principal, AcademyDbContext db) =>
+{
+    var uid = CurrentUserId(principal);
+    var attempt = await db.ExamAttempts.FindAsync(id);
+    if (attempt is null) return Results.NotFound();
+    if (attempt.OwnerUserId != uid && !IsAdmin(principal)) return Results.Forbid();
+    if (attempt.Status != "submitted" || string.IsNullOrEmpty(attempt.ResultBreakdownJson))
+    {
+        return Results.BadRequest(new { message = "Exam attempt has not been submitted yet." });
+    }
+    return Results.Ok(JsonSerializer.Deserialize<ExamResultResponse>(attempt.ResultBreakdownJson));
+}).RequireAuthorization();
+
+// ============================================================================
+// Lab Templates, Cloud Lab Sessions (Ownership + ETag Concurrency), Authoritative Lab Grading
+// ============================================================================
+api.MapGet("/lab-templates", async (AcademyDbContext db) =>
+{
+    // Never expose private server grading criteria in public template list
+    var list = await db.LabTemplates.Where(t => t.Status == "published").AsNoTracking()
+        .Select(t => new { t.Id, t.Slug, t.Title, t.DomainCode, t.Version, t.RightsStatus, t.UpdatedAtUtc })
+        .ToListAsync();
+    return Results.Ok(list);
+});
+
+api.MapPost("/lab-templates", async (CreateLabTemplateRequest req, ClaimsPrincipal principal, AcademyDbContext db) =>
+{
+    var maxVer = await db.LabTemplates.Where(t => t.Slug == req.Slug).MaxAsync(t => (int?)t.Version) ?? 0;
+    var tpl = new LabTemplate
+    {
+        Slug = req.Slug.Trim().ToLowerInvariant(),
+        Title = ContentSanitizer.SanitizeText(req.Title),
+        DomainCode = req.DomainCode,
+        Version = maxVer + 1,
+        SnapshotJson = req.SnapshotJson,
+        ObjectivesJson = req.ObjectivesJson,
+        RightsStatus = ContentSanitizer.SanitizeText(req.RightsStatus),
+        Status = "draft",
+        CreatedByUserId = CurrentUserId(principal),
+        UpdatedAtUtc = DateTime.UtcNow
+    };
+    db.LabTemplates.Add(tpl);
+    await db.SaveChangesAsync();
+    await RecordAuditAsync(db, CurrentUserEmail(principal), "LAB_TEMPLATE_CREATED", "LabTemplate", tpl.Id.ToString(), $"Created {tpl.Slug} v{tpl.Version}.");
+    return Results.Created($"/api/v1/lab-templates/{tpl.Id}", new { tpl.Id, tpl.Slug, tpl.Version, tpl.Status });
+}).RequireAuthorization("InstructorOrAdmin");
+
+api.MapGet("/lab-sessions", async (ClaimsPrincipal principal, AcademyDbContext db) =>
+{
+    var uid = CurrentUserId(principal);
+    var sessions = await db.LabSessions.Where(s => s.OwnerUserId == uid).OrderByDescending(s => s.UpdatedAtUtc)
+        .Select(s => new { s.Id, s.ClientSessionKey, s.Title, s.Revision, s.UpdatedAtUtc })
+        .ToListAsync();
+    return Results.Ok(sessions);
+}).RequireAuthorization();
+
+api.MapGet("/lab-sessions/{id:guid}", async (Guid id, ClaimsPrincipal principal, AcademyDbContext db) =>
+{
+    var uid = CurrentUserId(principal);
+    var session = await db.LabSessions.FindAsync(id);
+    if (session is null) return Results.NotFound();
+    if (session.OwnerUserId != uid && !IsAdmin(principal)) return Results.Forbid();
+    return Results.Ok(session);
+}).RequireAuthorization();
+
+api.MapPut("/lab-sessions/{clientSessionKey}/snapshot", async (string clientSessionKey, SaveSnapshotRequest req, ClaimsPrincipal principal, AcademyDbContext db) =>
+{
+    if (req.SnapshotJson.Length > 2 * 1024 * 1024)
+    {
+        return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+    }
+    var uid = CurrentUserId(principal);
+    var existing = await db.LabSessions.FirstOrDefaultAsync(s => s.OwnerUserId == uid && s.ClientSessionKey == clientSessionKey);
+    if (existing is null)
+    {
+        existing = new LabSession
+        {
+            OwnerUserId = uid,
+            ClientSessionKey = clientSessionKey,
+            Title = ContentSanitizer.SanitizeText(req.Title),
+            Revision = 1,
+            SnapshotJson = req.SnapshotJson,
+            UpdatedAtUtc = DateTime.UtcNow
+        };
+        db.LabSessions.Add(existing);
+        await db.SaveChangesAsync();
+        return Results.Created($"/api/v1/lab-sessions/{existing.Id}", new { existing.Id, existing.Revision, etag = $"W/\"{existing.Revision}\"" });
+    }
+
+    // Optimistic concurrency guard: never silently overwrite newer cloud snapshot!
+    if (req.ExpectedRevision >= 0 && req.ExpectedRevision != existing.Revision)
+    {
+        return Results.Conflict(new
+        {
+            code = "SYNC_CONFLICT",
+            message = $"Cloud revision is {existing.Revision}, client expected {req.ExpectedRevision}. Resolve conflict explicitly.",
+            serverRevision = existing.Revision
+        });
+    }
+
+    existing.Title = ContentSanitizer.SanitizeText(req.Title);
+    existing.SnapshotJson = req.SnapshotJson;
+    existing.Revision++;
+    existing.UpdatedAtUtc = DateTime.UtcNow;
+    await db.SaveChangesAsync();
+    return Results.Ok(new { existing.Id, existing.Revision, etag = $"W/\"{existing.Revision}\"" });
+}).RequireAuthorization();
+
+api.MapPost("/lab-submissions", async (CreateLabSubmissionRequest req, ClaimsPrincipal principal, AcademyDbContext db, IGraderClient grader, CancellationToken ct) =>
+{
+    var uid = CurrentUserId(principal);
+    var tpl = await db.LabTemplates.AsNoTracking()
+        .FirstOrDefaultAsync(t => t.Slug == req.TemplateId && t.Version == req.TemplateVersion, ct);
+    if (tpl is null)
+    {
+        return Results.NotFound(new { message = $"Lab template {req.TemplateId} v{req.TemplateVersion} not found." });
+    }
+
+    var objectives = JsonSerializer.Deserialize<List<JsonElement>>(tpl.ObjectivesJson) ?? new();
+    var submission = new LabSubmission
+    {
+        OwnerUserId = uid,
+        TemplateSlug = tpl.Slug,
+        TemplateVersion = tpl.Version,
+        Status = "grading"
+    };
+
+    try
+    {
+        using var gradeDoc = await grader.GradeAsync(new GraderJobPayload(
+            submission.Id.ToString(),
+            tpl.Slug,
+            tpl.Version,
+            req.SnapshotJson,
+            objectives,
+            10_000
+        ), ct);
+
+        var root = gradeDoc.RootElement;
+        var report = root.GetProperty("report");
+        submission.Status = "graded";
+        submission.EngineCommit = root.GetProperty("engineCommit").GetString() ?? "";
+        submission.AdapterRevision = root.GetProperty("adapterRevision").GetString() ?? "";
+        submission.EarnedPoints = report.GetProperty("earnedPoints").GetDouble();
+        submission.MaxPoints = report.GetProperty("maxPoints").GetDouble();
+        submission.Passed = report.GetProperty("passed").GetBoolean();
+        submission.ResultJson = report.GetRawText();
+
+        db.LabSubmissions.Add(submission);
+        await db.SaveChangesAsync(ct);
+
+        return Results.Created($"/api/v1/lab-submissions/{submission.Id}", new
+        {
+            submissionId = submission.Id,
+            status = submission.Status,
+            engineCommit = submission.EngineCommit,
+            adapterRevision = submission.AdapterRevision,
+            earnedPoints = submission.EarnedPoints,
+            maxPoints = submission.MaxPoints,
+            passed = submission.Passed,
+            report = JsonSerializer.Deserialize<JsonElement>(submission.ResultJson)
+        });
+    }
+    catch (Exception)
+    {
+        return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+    }
+}).RequireAuthorization().RequireRateLimiting("grader-strict");
+
+api.MapGet("/lab-submissions/{id:guid}", async (Guid id, ClaimsPrincipal principal, AcademyDbContext db) =>
+{
+    var uid = CurrentUserId(principal);
+    var sub = await db.LabSubmissions.FindAsync(id);
+    if (sub is null) return Results.NotFound();
+    if (sub.OwnerUserId != uid && !IsAdmin(principal)) return Results.Forbid();
+    return Results.Ok(sub);
+}).RequireAuthorization();
+
+// ============================================================================
+// Admin Analytics, RBAC Role Updates & Audit Log
+// ============================================================================
+api.MapGet("/admin/analytics", async (AcademyDbContext db) =>
+{
+    var submittedExams = db.ExamAttempts.Where(e => e.Status == "submitted");
+    var avgScore = await submittedExams.AnyAsync() ? await submittedExams.AverageAsync(e => (double)e.ScaledScore) : 0.0;
+    return Results.Ok(new AdminAnalyticsDto(
+        TotalUsers: await db.Users.CountAsync(),
+        TotalLessons: await db.Lessons.CountAsync(),
+        TotalQuestions: await db.Questions.CountAsync(),
+        PublishedLabTemplates: await db.LabTemplates.CountAsync(t => t.Status == "published"),
+        ExamAttemptsCount: await db.ExamAttempts.CountAsync(),
+        LabSubmissionsCount: await db.LabSubmissions.CountAsync(),
+        AvgExamScaledScore: Math.Round(avgScore, 1),
+        PendingImportsCount: await db.Questions.CountAsync(q => q.Status == "needs_review")
+    ));
+}).RequireAuthorization("StaffOnly");
+
+api.MapGet("/admin/audit", async (AcademyDbContext db) =>
+    Results.Ok(await db.AuditEvents.OrderByDescending(a => a.CreatedAtUtc).Take(100).AsNoTracking().ToListAsync()))
+    .RequireAuthorization("StaffOnly");
+
+api.MapPut("/admin/users/{id:guid}/role", async (Guid id, UpdateUserRoleRequest req, ClaimsPrincipal principal, AcademyDbContext db) =>
+{
+    var allowed = new[] { "learner", "instructor", "editor", "admin" };
+    var nextRole = req.Role.Trim().ToLowerInvariant();
+    if (!allowed.Contains(nextRole)) return Results.BadRequest(new { message = "Invalid role." });
+    var target = await db.Users.FindAsync(id);
+    if (target is null) return Results.NotFound();
+    var oldRole = target.Role;
+    target.Role = nextRole;
+    await db.SaveChangesAsync();
+    await RecordAuditAsync(db, CurrentUserEmail(principal), "USER_ROLE_CHANGED", "User", target.Id.ToString(), $"{target.Email}: {oldRole} -> {nextRole}");
+    return Results.Ok(new AuthUserDto(target.Id, target.Email, target.DisplayName, target.Role));
+}).RequireAuthorization("AdminOnly");
+
+// ============================================================================
+// Optional AI Tutor Endpoint (Strictly Disabled in Exam Mode, Read-Only)
+// ============================================================================
+api.MapPost("/tutor/ask", async (TutorAskRequest req, AcademyDbContext db) =>
+{
+    if (string.Equals(req.Mode, "exam", StringComparison.OrdinalIgnoreCase))
+    {
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+    }
+    var lessons = await db.Lessons.Where(l => l.Status == "published").AsNoTracking().Take(5).ToListAsync();
+    var citations = lessons.Select(l => l.TitleVi).ToList();
+    return Results.Ok(new
+    {
+        provider = "academy-grounded-readonly",
+        answer = $"[Read-Only Tutor] Đã đọc ngữ cảnh trạng thái Lab (không thay đổi cấu hình thiết bị và không truy cập đáp án thi). Gợi ý: kiểm tra `show ip interface brief`, `show vlan brief`, `show interfaces trunk` và đối chiếu trạng thái cổng/dây cáp Patch Panel trên thiết bị liên quan tới câu hỏi: \"{ContentSanitizer.SanitizeText(req.Question)}\".",
+        citations
+    });
+}).RequireAuthorization();
+
+app.Run();
+
+public partial class Program { }

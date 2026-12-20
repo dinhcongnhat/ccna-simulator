@@ -1,0 +1,189 @@
+import { z } from 'zod';
+import {
+  CableMediaSchema,
+  IdSchema,
+  MountFaceSchema,
+  PassivePairSchema,
+  PortRefSchema,
+  PowerModeSchema,
+  RackFrameTypeSchema,
+  SAFETY_LIMITS,
+  Vec3MmSchema,
+  XYSchema,
+} from './physical';
+
+export const RackTemplatePresetSchema = z.enum(['branch-12u', 'closet-24u', 'datacenter-42u', 'custom']);
+export type RackTemplatePreset = z.infer<typeof RackTemplatePresetSchema>;
+
+export const CommandSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('rack.create'),
+    rackId: IdSchema,
+    label: z.string().min(1).max(48),
+    units: z.number().int().min(SAFETY_LIMITS.MIN_RACK_U).max(SAFETY_LIMITS.MAX_RACK_U),
+    widthMm: z.number().min(500).max(1000).default(600),
+    depthMm: z.number().min(400).max(1400).default(1000),
+    positionMm: Vec3MmSchema.optional(),
+    rotationDeg: z.number().finite().default(0),
+    frameType: RackFrameTypeSchema.default('closed-cabinet'),
+    row: z.number().int().min(0).max(20).default(0),
+    column: z.number().int().min(0).max(20).default(0),
+    reservedU: z.array(z.number().int().min(1).max(52)).default([]),
+  }),
+  z.object({
+    type: z.literal('rack.delete'),
+    rackId: IdSchema,
+  }),
+  z.object({
+    type: z.literal('rack.generate'),
+    preset: RackTemplatePresetSchema,
+    rackCount: z.number().int().min(1).max(12),
+    units: z.number().int().min(SAFETY_LIMITS.MIN_RACK_U).max(SAFETY_LIMITS.MAX_RACK_U),
+    widthMm: z.number().min(500).max(1000).default(600),
+    depthMm: z.number().min(400).max(1400).default(1000),
+    frameType: RackFrameTypeSchema.default('closed-cabinet'),
+    racksPerRow: z.number().int().min(1).max(8).default(4),
+    aisleGapMm: z.number().min(600).max(3000).default(1200),
+    seed: z.number().int().default(42),
+    autoPlaceUnplaced: z.boolean().default(false),
+    respectLocked: z.boolean().default(true),
+    addInfrastructure: z.boolean().default(false),
+  }),
+  z.object({
+    type: z.literal('layout.autoArrange'),
+    rackId: IdSchema.optional(),
+    seed: z.number().int().default(42),
+    respectLocked: z.boolean().default(true),
+  }),
+  z.object({
+    type: z.literal('device.create'),
+    deviceId: IdSchema,
+    profileId: IdSchema,
+    hostname: z.string().min(1).max(64).optional(),
+    logicalPosition: XYSchema.optional(),
+    powerMode: PowerModeSchema.optional(),
+    placement: z
+      .object({
+        rackId: IdSchema,
+        startU: z.number().int().min(1).max(SAFETY_LIMITS.MAX_RACK_U),
+        mountFace: MountFaceSchema.default('front'),
+      })
+      .optional(),
+  }),
+  z.object({
+    type: z.literal('device.remove'),
+    deviceId: IdSchema,
+  }),
+  z.object({
+    type: z.literal('device.rename'),
+    deviceId: IdSchema,
+    hostname: z.string().min(1).max(64),
+  }),
+  z.object({
+    type: z.literal('device.place'),
+    deviceId: IdSchema,
+    rackId: IdSchema,
+    startU: z.number().int().min(1).max(SAFETY_LIMITS.MAX_RACK_U),
+    mountFace: MountFaceSchema.default('front'),
+  }),
+  z.object({
+    type: z.literal('device.unplace'),
+    deviceId: IdSchema,
+  }),
+  z.object({
+    type: z.literal('device.lockPlacement'),
+    deviceId: IdSchema,
+    locked: z.boolean(),
+  }),
+  z.object({
+    type: z.literal('device.moveLogical'),
+    deviceId: IdSchema,
+    position: XYSchema,
+  }),
+  z.object({
+    type: z.literal('device.power'),
+    deviceId: IdSchema,
+    on: z.boolean(),
+  }),
+  z.object({
+    type: z.literal('device.setPowerMode'),
+    deviceId: IdSchema,
+    powerMode: PowerModeSchema,
+  }),
+  z.object({
+    type: z.literal('pdu.outletPower'),
+    deviceId: IdSchema,
+    portId: IdSchema,
+    on: z.boolean(),
+  }),
+  z.object({
+    type: z.literal('cable.connect'),
+    cableId: IdSchema,
+    a: PortRefSchema,
+    b: PortRefSchema,
+    media: CableMediaSchema,
+    label: z.string().max(64).optional(),
+    color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  }),
+  z.object({
+    type: z.literal('cable.disconnect'),
+    cableId: IdSchema,
+  }),
+  z.object({
+    type: z.literal('cable.disconnectMany'),
+    cableIds: z.array(IdSchema).min(1).max(32),
+  }),
+  z.object({
+    type: z.literal('patch.setPairs'),
+    deviceId: IdSchema,
+    pairs: z.array(PassivePairSchema),
+  }),
+  z.object({
+    type: z.literal('cli.execute'),
+    deviceId: IdSchema,
+    sessionId: IdSchema.default('console'),
+    line: z.string().max(SAFETY_LIMITS.MAX_CLI_LINE_LENGTH),
+  }),
+  z.object({
+    type: z.literal('cli.sendBreak'),
+    deviceId: IdSchema,
+    sessionId: IdSchema.default('console'),
+  }),
+  z.object({
+    type: z.literal('sim.step'),
+    eventBudget: z.number().int().min(1).max(SAFETY_LIMITS.MAX_EVENT_BUDGET).default(1),
+  }),
+  z.object({
+    type: z.literal('sim.advance'),
+    ms: z.number().int().min(1).max(600_000),
+  }),
+  z.object({
+    type: z.literal('sim.converge'),
+    maxRounds: z.number().int().min(1).max(16).default(8),
+  }),
+  z.object({
+    type: z.literal('history.undo'),
+  }),
+  z.object({
+    type: z.literal('history.redo'),
+  }),
+  z.object({
+    type: z.literal('session.setPolicy'),
+    requireConsoleCable: z.boolean().optional(),
+    requirePhysicalPower: z.boolean().optional(),
+  }),
+  z.object({
+    type: z.literal('session.clear'),
+  }),
+]);
+
+export type DomainCommand = z.infer<typeof CommandSchema>;
+
+export const RequestEnvelopeSchema = z.object({
+  sessionId: IdSchema,
+  requestId: IdSchema,
+  /** Pass -1 for read-only / non-conflicting queries; pass current revision for optimistic concurrency protection. */
+  expectedRevision: z.number().int().min(-1),
+  command: CommandSchema,
+});
+export type RequestEnvelope = z.infer<typeof RequestEnvelopeSchema>;

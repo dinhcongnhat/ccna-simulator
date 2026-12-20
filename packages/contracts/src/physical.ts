@@ -1,0 +1,256 @@
+import { z } from 'zod';
+
+/** Engine commit pinned for adapter compatibility & snapshot reproducibility. */
+export const PINNED_UPSTREAM_COMMIT = 'f1bb32b50aff55925af42689b8ef7e0f84316c1b';
+export const ADAPTER_REVISION = '1.0.0';
+export const SNAPSHOT_SCHEMA_VERSION = 1;
+
+/** Hard safety bounds to prevent browser freezes, memory exhaustion, or malformed imports. */
+export const SAFETY_LIMITS = {
+  MAX_RACKS: 24,
+  MAX_DEVICES: 120,
+  MAX_CABLES: 480,
+  MAX_CLI_LINE_LENGTH: 2_048,
+  MAX_EVENT_BUDGET: 10_000,
+  MAX_TRACE_RETURN: 500,
+  MAX_IMPORT_BYTES: 2 * 1024 * 1024, // 2 MiB
+  MIN_RACK_U: 4,
+  MAX_RACK_U: 52,
+  STANDARD_19_INCH_MM: 482.6,
+  UNIT_HEIGHT_MM: 44.45,
+} as const;
+
+export const IdSchema = z
+  .string()
+  .min(1)
+  .max(96)
+  .regex(/^[a-zA-Z0-9._:-]+$/, 'ID must contain only alphanumeric, ., _, :, or - characters');
+
+export type Id = z.infer<typeof IdSchema>;
+
+export const PortRoleSchema = z.enum(['network', 'passive', 'console', 'power']);
+export type PortRole = z.infer<typeof PortRoleSchema>;
+
+export const ConnectorTypeSchema = z.enum([
+  'rj45',
+  'sfp',
+  'rj45-console',
+  'iec-c14',
+  'iec-c13',
+  'wifi',
+]);
+export type ConnectorType = z.infer<typeof ConnectorTypeSchema>;
+
+export const CableMediaSchema = z.enum([
+  'copper-straight',
+  'copper-crossover',
+  'fiber-sm',
+  'fiber-mm',
+  'console',
+  'power',
+]);
+export type CableMedia = z.infer<typeof CableMediaSchema>;
+
+export const MountFaceSchema = z.enum(['front', 'rear']);
+export type MountFace = z.infer<typeof MountFaceSchema>;
+
+export const RackFrameTypeSchema = z.enum(['open-frame', 'closed-cabinet']);
+export type RackFrameType = z.infer<typeof RackFrameTypeSchema>;
+
+export const Vec3MmSchema = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
+export type Vec3Mm = z.infer<typeof Vec3MmSchema>;
+
+export const XYSchema = z.object({
+  x: z.number().finite(),
+  y: z.number().finite(),
+});
+export type XY = z.infer<typeof XYSchema>;
+
+export const PortRefSchema = z.object({
+  deviceId: IdSchema,
+  portId: IdSchema,
+});
+export type PortRef = z.infer<typeof PortRefSchema>;
+
+export const PortSpecSchema = z.object({
+  id: IdSchema,
+  label: z.string().min(1).max(64),
+  role: PortRoleSchema,
+  connector: ConnectorTypeSchema,
+  media: z.array(CableMediaSchema),
+  face: MountFaceSchema,
+  anchorMm: Vec3MmSchema,
+  outwardNormal: Vec3MmSchema,
+  /** Adapter selector resolved against actual engine Device.interfaces (network role only). */
+  engineInterfaceSelector: z.string().min(1).max(128).optional(),
+  /** Explicitly marks ports modeled visually in chassis but unsupported by simulation engine (e.g. SFP optics). */
+  supported: z.boolean().default(true),
+  unsupportedReason: z.string().max(240).optional(),
+  socketCapacity: z.number().int().min(1).max(1).default(1),
+});
+export type PortSpec = z.infer<typeof PortSpecSchema>;
+
+export const InternalPairSpecSchema = z.object({
+  a: IdSchema,
+  b: IdSchema,
+});
+export type InternalPairSpec = z.infer<typeof InternalPairSpecSchema>;
+
+export const DeviceCategorySchema = z.enum([
+  'router',
+  'switch',
+  'pc',
+  'laptop',
+  'server',
+  'wlc',
+  'ap',
+  'patch-panel',
+  'pdu',
+  'cable-manager',
+  'blank-panel',
+]);
+export type DeviceCategory = z.infer<typeof DeviceCategorySchema>;
+
+export const DeviceProfileSchema = z.object({
+  id: IdSchema,
+  version: z.number().int().min(1).default(1),
+  displayName: z.string().min(1).max(96),
+  displayNameVi: z.string().min(1).max(96),
+  category: DeviceCategorySchema,
+  /** null for passive/infrastructure hardware (patch panel, PDU, cable manager, blank). */
+  engineFactoryKey: z
+    .enum(['router', 'switch', 'pc', 'laptop', 'server', 'wlc', 'ap'])
+    .nullable(),
+  enginePortCount: z.number().int().min(0).max(48).optional(),
+  rackMountable: z.boolean(),
+  heightU: z.number().int().min(0).max(12),
+  widthMm: z.number().positive().max(1200),
+  depthMm: z.number().positive().max(1400),
+  defaultMountFace: MountFaceSchema.default('front'),
+  estimatedWatts: z.number().nonnegative().max(10_000).default(0),
+  chassisColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#334155'),
+  accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#2563eb'),
+  assetSource: z.string().default('procedural-original-mit'),
+  notes: z.string().max(400).optional(),
+  ports: z.array(PortSpecSchema),
+  internalPairs: z.array(InternalPairSpecSchema).default([]),
+});
+export type DeviceProfile = z.infer<typeof DeviceProfileSchema>;
+
+export const RackSchema = z.object({
+  id: IdSchema,
+  roomId: IdSchema.default('room-main'),
+  label: z.string().min(1).max(48),
+  units: z.number().int().min(SAFETY_LIMITS.MIN_RACK_U).max(SAFETY_LIMITS.MAX_RACK_U),
+  widthMm: z.number().min(500).max(1000).default(600),
+  depthMm: z.number().min(400).max(1400).default(1000),
+  positionMm: Vec3MmSchema.default([0, 0, 0]),
+  rotationDeg: z.number().finite().default(0),
+  frameType: RackFrameTypeSchema.default('closed-cabinet'),
+  row: z.number().int().min(0).max(20).default(0),
+  column: z.number().int().min(0).max(20).default(0),
+  reservedU: z.array(z.number().int().min(1).max(52)).default([]),
+});
+export type Rack = z.infer<typeof RackSchema>;
+
+export const DevicePlacementSchema = z.object({
+  deviceId: IdSchema,
+  rackId: IdSchema,
+  /** Bottom-most occupied U (1-indexed from bottom of rack). */
+  startU: z.number().int().min(1).max(SAFETY_LIMITS.MAX_RACK_U),
+  heightU: z.number().int().min(1).max(12),
+  mountFace: MountFaceSchema.default('front'),
+  locked: z.boolean().default(false),
+});
+export type DevicePlacement = z.infer<typeof DevicePlacementSchema>;
+
+export const PowerModeSchema = z.enum(['virtual-default', 'physical-pdu']);
+export type PowerMode = z.infer<typeof PowerModeSchema>;
+
+export const PhysicalDeviceSchema = z.object({
+  id: IdSchema,
+  hostname: z.string().min(1).max(64),
+  profileId: IdSchema,
+  logicalPosition: XYSchema.default({ x: 0, y: 0 }),
+  /** User power switch state (separate from PDU supply and separate from CLI `shutdown`). */
+  powerSwitchOn: z.boolean().default(true),
+  powerMode: PowerModeSchema.default('virtual-default'),
+  /** For PDU devices only: per-outlet enable/disable map. */
+  pduOutlets: z.record(z.string(), z.boolean()).optional(),
+  /** Optional custom port alias overrides (e.g. from rack-lab fixture semantic IDs). */
+  portAliases: z.record(z.string(), z.string()).optional(),
+});
+export type PhysicalDevice = z.infer<typeof PhysicalDeviceSchema>;
+
+export const CableSegmentSchema = z.object({
+  id: IdSchema,
+  a: PortRefSchema,
+  b: PortRefSchema,
+  media: CableMediaSchema,
+  label: z.string().max(64).default(''),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#2563eb'),
+  routeWaypoints: z.array(Vec3MmSchema).default([]),
+  createdAt: z.number().int().nonnegative().default(0),
+  /** True for legacy logical-only labs whose direct links were synthesized into virtual segments. */
+  virtualSynthesized: z.boolean().default(false),
+});
+export type CableSegment = z.infer<typeof CableSegmentSchema>;
+
+export const PassivePairSchema = z.object({
+  a: PortRefSchema,
+  b: PortRefSchema,
+});
+export type PassivePair = z.infer<typeof PassivePairSchema>;
+
+export const PhysicalTopologySchema = z.object({
+  racks: z.array(RackSchema).max(SAFETY_LIMITS.MAX_RACKS),
+  devices: z.array(PhysicalDeviceSchema).max(SAFETY_LIMITS.MAX_DEVICES),
+  placements: z.array(DevicePlacementSchema),
+  cables: z.array(CableSegmentSchema).max(SAFETY_LIMITS.MAX_CABLES),
+  passivePairs: z.array(PassivePairSchema).default([]),
+  requireConsoleCable: z.boolean().default(false),
+  requirePhysicalPower: z.boolean().default(false),
+});
+export type PhysicalTopology = z.infer<typeof PhysicalTopologySchema>;
+
+/** Canonical domain validation error codes used across UI, worker, and tests. */
+export const DomainErrorCodeSchema = z.enum([
+  'VALIDATION_ERROR',
+  'REVISION_CONFLICT',
+  'LIMIT_EXCEEDED',
+  'RACK_NOT_FOUND',
+  'RACK_OVERLAP',
+  'RACK_OUT_OF_BOUNDS',
+  'RACK_RESERVED_U',
+  'RACK_DEPTH_EXCEEDED',
+  'DEVICE_NOT_FOUND',
+  'DEVICE_NOT_RACK_MOUNTABLE',
+  'DEVICE_LOCKED',
+  'DUPLICATE_ID',
+  'DUPLICATE_HOSTNAME',
+  'ENDPOINT_NOT_FOUND',
+  'PORT_UNSUPPORTED',
+  'PORT_OCCUPIED',
+  'SAME_PORT',
+  'SAME_DEVICE',
+  'ROLE_MISMATCH',
+  'WRONG_MEDIA',
+  'PATH_LOOP',
+  'PASSIVE_BRANCH',
+  'MIXED_MEDIA_PATH',
+  'CABLE_NOT_FOUND',
+  'CONSOLE_REQUIRED',
+  'DEVICE_POWERED_OFF',
+  'ENGINE_MUTATION_FAILED',
+  'UNSUPPORTED_SCHEMA_VERSION',
+  'NOTHING_TO_UNDO',
+  'NOTHING_TO_REDO',
+]);
+export type DomainErrorCode = z.infer<typeof DomainErrorCodeSchema>;
+
+export const DomainErrorSchema = z.object({
+  code: DomainErrorCodeSchema,
+  message: z.string(),
+  details: z.record(z.string(), z.unknown()).optional(),
+});
+export type DomainError = z.infer<typeof DomainErrorSchema>;

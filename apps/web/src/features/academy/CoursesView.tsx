@@ -1,0 +1,258 @@
+import { useEffect, useState } from 'react';
+import { academyDb, type LessonProgressRecord } from '../../storage/academyDb';
+import { useUiPrefs } from '../../i18n/locale';
+import { BLUEPRINT_VERSIONS, ORIGINAL_LESSONS, type AcademyLesson } from './curriculumData';
+
+export function CoursesView({ onNavigate }: { onNavigate: (hash: string) => void }) {
+  const locale = useUiPrefs((s) => s.locale);
+  const [blueprint, setBlueprint] = useState<string>(BLUEPRINT_VERSIONS[0].id);
+  const [query, setQuery] = useState('');
+  const [selectedId, setSelectedId] = useState<string>(ORIGINAL_LESSONS[0]!.id);
+  const [progressMap, setProgressMap] = useState<Record<string, LessonProgressRecord>>({});
+  const [chosenQuizOption, setChosenQuizOption] = useState<string>('');
+  const [quizChecked, setQuizChecked] = useState(false);
+
+  useEffect(() => {
+    let ignore = false;
+    academyDb.lessonProgress
+      .toArray()
+      .then((rows) => {
+        if (ignore) return;
+        setProgressMap(Object.fromEntries(rows.map((r) => [r.lessonId, r])));
+      })
+      .catch(() => {});
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
+  const filtered = ORIGINAL_LESSONS.filter((l) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      l.titleVi.toLowerCase().includes(q) ||
+      l.titleEn.toLowerCase().includes(q) ||
+      l.chapterTitleVi.toLowerCase().includes(q) ||
+      l.blueprintTag.toLowerCase().includes(q)
+    );
+  });
+
+  const lesson: AcademyLesson =
+    filtered.find((l) => l.id === selectedId) ?? filtered[0] ?? ORIGINAL_LESSONS[0]!;
+  const rec = progressMap[lesson.id];
+
+  const updateProgress = async (patch: Partial<LessonProgressRecord>) => {
+    const next: LessonProgressRecord = {
+      lessonId: lesson.id,
+      completed: rec?.completed ?? false,
+      bookmarked: rec?.bookmarked ?? false,
+      quizScore: rec?.quizScore,
+      updatedAt: Date.now(),
+      ...patch,
+    };
+    await academyDb.lessonProgress.put(next).catch(() => {});
+    setProgressMap((prev) => ({ ...prev, [lesson.id]: next }));
+  };
+
+  return (
+    <div className="academy-page" data-testid="courses-view">
+      <div className="page-header">
+        <div>
+          <h1>{locale === 'vi' ? 'Trung tâm Giáo trình (Learning Center)' : 'Learning Center'}</h1>
+          <p className="muted">
+            {locale === 'vi'
+              ? 'Giáo trình nguyên bản có kiểm chứng bản quyền, gắn trực tiếp tới phòng Lab CLI và tủ Rack 3D.'
+              : 'Original licensed curriculum modules directly linked to live CLI labs and 3D rack scenarios.'}
+          </p>
+        </div>
+        <label className="inline-select">
+          Blueprint
+          <select value={blueprint} onChange={(e) => setBlueprint(e.target.value)}>
+            {BLUEPRINT_VERSIONS.map((bv) => (
+              <option key={bv.id} value={bv.id}>
+                {bv.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="courses-layout">
+        {/* Left Chapter / Lesson Outline */}
+        <aside className="panel-card courses-outline" aria-label="Course Outline">
+          <div className="insp-search">
+            <label htmlFor="lesson-search" className="sr-only">
+              Search lessons
+            </label>
+            <input
+              id="lesson-search"
+              type="search"
+              placeholder={locale === 'vi' ? 'Tìm bài học, chủ đề…' : 'Search lessons, blueprint…'}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+          {filtered.length === 0 ? (
+            <p className="muted small">
+              {locale === 'vi' ? `Không tìm thấy bài học khớp "${query}".` : `No lessons match "${query}".`}
+            </p>
+          ) : (
+            <ul className="outline-list">
+              {filtered.map((item) => {
+                const p = progressMap[item.id];
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className={`outline-btn${item.id === lesson.id ? ' active' : ''}`}
+                      onClick={() => {
+                        setSelectedId(item.id);
+                        setChosenQuizOption('');
+                        setQuizChecked(false);
+                      }}
+                    >
+                      <span className="outline-top">
+                        <span className="tag">{item.domainCode}</span>
+                        {p?.completed && <span className="ok-text">✓</span>}
+                        {p?.bookmarked && <span aria-label="Bookmarked">★</span>}
+                      </span>
+                      <strong>{locale === 'vi' ? item.titleVi : item.titleEn}</strong>
+                      <small className="muted">{item.durationMin} min</small>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </aside>
+
+        {/* Main Lesson Reader */}
+        <article className="panel-card lesson-reader">
+          <div className="lesson-meta-bar">
+            <span className="tag">
+              {blueprint} · {lesson.blueprintTag}
+            </span>
+            <span className="tag">{lesson.rightsStatus}</span>
+            <div className="insp-btn-row">
+              <button
+                type="button"
+                className="btn-sm"
+                aria-pressed={Boolean(rec?.bookmarked)}
+                onClick={() => void updateProgress({ bookmarked: !rec?.bookmarked })}
+              >
+                {rec?.bookmarked
+                  ? locale === 'vi'
+                    ? '★ Đã đánh dấu'
+                    : '★ Bookmarked'
+                  : locale === 'vi'
+                    ? '☆ Đánh dấu'
+                    : '☆ Bookmark'}
+              </button>
+              <button
+                type="button"
+                className={rec?.completed ? 'btn-success btn-sm' : 'btn-primary btn-sm'}
+                onClick={() => void updateProgress({ completed: !rec?.completed })}
+              >
+                {rec?.completed
+                  ? locale === 'vi'
+                    ? '✓ Đã hoàn thành'
+                    : '✓ Completed'
+                  : locale === 'vi'
+                    ? 'Đánh dấu đã học xong'
+                    : 'Mark Complete'}
+              </button>
+            </div>
+          </div>
+
+          <h2>{locale === 'vi' ? lesson.titleVi : lesson.titleEn}</h2>
+          <p className="muted small">{locale === 'vi' ? lesson.chapterTitleVi : lesson.chapterTitleEn}</p>
+
+          {lesson.sections.map((sec, idx) => (
+            <section key={idx} className="lesson-section">
+              <h3>{locale === 'vi' ? sec.headingVi : sec.headingEn}</h3>
+              <p>{locale === 'vi' ? sec.bodyVi : sec.bodyEn}</p>
+              {sec.cliSnippet && (
+                <pre className="cli-code-block" translate="no">
+                  <code>{sec.cliSnippet}</code>
+                </pre>
+              )}
+            </section>
+          ))}
+
+          {/* Linked Hands-on Lab CTA */}
+          <div className="lesson-lab-cta">
+            <strong>{locale === 'vi' ? 'Thực hành trực tiếp trên Engine thật' : 'Practice on Live Simulation Engine'}</strong>
+            <div className="insp-btn-row">
+              {lesson.linkedLabId && (
+                <button
+                  type="button"
+                  className="btn-primary btn-sm"
+                  onClick={() => onNavigate(`#/labs/${lesson.linkedLabId}`)}
+                >
+                  {locale === 'vi' ? `Mở Lab: ${lesson.linkedLabId}` : `Launch Lab: ${lesson.linkedLabId}`}
+                </button>
+              )}
+              {lesson.linkedDatacenter && (
+                <button type="button" className="btn-sm" onClick={() => onNavigate('#/datacenter')}>
+                  {locale === 'vi' ? 'Mở Data Center Rack 3D' : 'Open Data Center 3D'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Embedded End-of-Lesson Quick Quiz */}
+          <div className="lesson-quiz">
+            <h3>{locale === 'vi' ? 'Kiểm tra nhanh cuối bài' : 'End-of-Lesson Check'}</h3>
+            <p>{locale === 'vi' ? lesson.checkQuiz.questionVi : lesson.checkQuiz.questionEn}</p>
+            <div className="quiz-options" role="radiogroup">
+              {lesson.checkQuiz.options.map((opt) => (
+                <label key={opt.id} className="quiz-opt-row">
+                  <input
+                    type="radio"
+                    name={`lesson-q-${lesson.id}`}
+                    checked={chosenQuizOption === opt.id}
+                    onChange={() => {
+                      setChosenQuizOption(opt.id);
+                      setQuizChecked(false);
+                    }}
+                  />
+                  <span>{locale === 'vi' ? opt.textVi : opt.textEn}</span>
+                </label>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="btn-primary btn-sm"
+              disabled={!chosenQuizOption}
+              onClick={() => {
+                setQuizChecked(true);
+                const correct = chosenQuizOption === lesson.checkQuiz.correctId;
+                void updateProgress({ quizScore: correct ? 100 : 0, completed: correct ? true : rec?.completed });
+              }}
+            >
+              {locale === 'vi' ? 'Kiểm tra đáp án' : 'Check Answer'}
+            </button>
+
+            {quizChecked && (
+              <div
+                className={`quiz-feedback ${chosenQuizOption === lesson.checkQuiz.correctId ? 'pass' : 'fail'}`}
+                role="status"
+              >
+                <strong>
+                  {chosenQuizOption === lesson.checkQuiz.correctId
+                    ? locale === 'vi'
+                      ? 'Chính xác!'
+                      : 'Correct!'
+                    : locale === 'vi'
+                      ? 'Chưa chính xác.'
+                      : 'Not quite.'}
+                </strong>{' '}
+                {locale === 'vi' ? lesson.checkQuiz.explainVi : lesson.checkQuiz.explainEn}
+              </div>
+            )}
+          </div>
+        </article>
+      </div>
+    </div>
+  );
+}

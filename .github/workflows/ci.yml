@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/network-academy]
   pull_request:
 
 permissions:
@@ -11,7 +11,7 @@ permissions:
   id-token: write
 
 jobs:
-  test:
+  web-and-engine:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -21,14 +21,17 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      - name: Unit tests with coverage
-        run: npm run coverage
+      - name: Workspace unit & integration tests
+        run: npm test
+      - name: Engine coverage verification
+        run: npx vitest run --coverage --testTimeout=15000
+        working-directory: packages/engine
       - run: npm run build
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
         working-directory: apps/web
-      - name: End-to-end tests
-        run: npx playwright test --project=chromium
+      - name: End-to-end tests (Academy VI + Upstream EN)
+        run: npx playwright test --project=chromium --project=upstream-en
         working-directory: apps/web
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -41,9 +44,19 @@ jobs:
         with:
           path: apps/web/dist
 
+  api-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Restore, build & test ASP.NET Core 8 API
+        run: dotnet test server/Academy.Tests/Academy.Tests.csproj --verbosity normal
+
   deploy:
     if: github.ref == 'refs/heads/main'
-    needs: test
+    needs: [web-and-engine, api-tests]
     runs-on: ubuntu-24.04
     environment:
       name: github-pages

@@ -1,0 +1,755 @@
+import { DeviceProfileSchema, type DeviceProfile, type PortSpec } from '@ccna-sim/contracts';
+
+const RACK_W = 482.6;
+
+/** Builds evenly spaced front RJ45 network ports for switches/routers. */
+function makeFrontEthernetPorts(
+  count: number,
+  startIndex: number,
+  options: {
+    startXMm: number;
+    pitchMm: number;
+    zMm: number;
+    rows?: 1 | 2;
+    labelPrefix: string;
+    labelBase: number;
+  },
+): PortSpec[] {
+  const rows = options.rows ?? 1;
+  const ports: PortSpec[] = [];
+  for (let i = 0; i < count; i++) {
+    const col = rows === 2 ? Math.floor(i / 2) : i;
+    const row = rows === 2 ? i % 2 : 0;
+    const x = options.startXMm + col * options.pitchMm;
+    const y = rows === 2 ? (row === 0 ? 7.5 : -7.5) : 0;
+    const portNum = options.labelBase + i;
+    ports.push({
+      id: `eth${startIndex + i}`,
+      label: `${options.labelPrefix}${portNum}`,
+      role: 'network',
+      connector: 'rj45',
+      media: ['copper-straight', 'copper-crossover'],
+      face: 'front',
+      anchorMm: [Number(x.toFixed(2)), y, options.zMm],
+      outwardNormal: [0, 0, 1],
+      engineInterfaceSelector: `physical-ethernet:${startIndex + i}`,
+      supported: true,
+      socketCapacity: 1,
+    });
+  }
+  return ports;
+}
+
+/** Builds a 24-port passive Cat6 patch panel (front01..24 paired 1-to-1 with rear01..24). */
+function buildPatchPanelProfile(id: string, portCount: number, displayName: string, displayNameVi: string): DeviceProfile {
+  const depthMm = 150;
+  const halfZ = depthMm / 2;
+  const ports: PortSpec[] = [];
+  const internalPairs: { a: string; b: string }[] = [];
+  const startX = portCount <= 8 ? -140 : -195;
+  const pitch = portCount <= 8 ? 36 : 16.5;
+
+  for (let i = 1; i <= portCount; i++) {
+    const pad = String(i).padStart(2, '0');
+    // Small group gap every 6 ports on 24-port panels for clean realistic spacing
+    const groupGap = portCount >= 24 ? Math.floor((i - 1) / 6) * 8 : 0;
+    const x = Number((startX + (i - 1) * pitch + groupGap).toFixed(2));
+    const frontId = `front${pad}`;
+    const rearId = `rear${pad}`;
+    ports.push({
+      id: frontId,
+      label: `${pad} FRONT`,
+      role: 'passive',
+      connector: 'rj45',
+      media: ['copper-straight', 'copper-crossover'],
+      face: 'front',
+      anchorMm: [x, 0, halfZ],
+      outwardNormal: [0, 0, 1],
+      supported: true,
+      socketCapacity: 1,
+    });
+    ports.push({
+      id: rearId,
+      label: `${pad} REAR`,
+      role: 'passive',
+      connector: 'rj45',
+      media: ['copper-straight', 'copper-crossover'],
+      face: 'rear',
+      anchorMm: [x, 0, -halfZ],
+      outwardNormal: [0, 0, -1],
+      supported: true,
+      socketCapacity: 1,
+    });
+    internalPairs.push({ a: frontId, b: rearId });
+  }
+
+  return DeviceProfileSchema.parse({
+    id,
+    version: 1,
+    displayName,
+    displayNameVi,
+    category: 'patch-panel',
+    engineFactoryKey: null,
+    rackMountable: true,
+    heightU: 1,
+    widthMm: RACK_W,
+    depthMm,
+    defaultMountFace: 'front',
+    estimatedWatts: 0,
+    chassisColor: '#1e293b',
+    accentColor: '#64748b',
+    assetSource: 'procedural-original-mit',
+    notes: 'Passive copper patch panel. Front ports pair 1-to-1 with rear ports; does not create a switch or L2/L3 hop.',
+    ports,
+    internalPairs,
+  });
+}
+
+function buildPduProfile(): DeviceProfile {
+  const depthMm = 140;
+  const halfZ = depthMm / 2;
+  const ports: PortSpec[] = [];
+  for (let i = 1; i <= 8; i++) {
+    const pad = String(i).padStart(2, '0');
+    const x = Number((-160 + (i - 1) * 44).toFixed(2));
+    ports.push({
+      id: `out${pad}`,
+      label: `OUT ${pad}`,
+      role: 'power',
+      connector: 'iec-c13',
+      media: ['power'],
+      face: 'rear',
+      anchorMm: [x, 0, -halfZ],
+      outwardNormal: [0, 0, -1],
+      supported: true,
+      socketCapacity: 1,
+    });
+  }
+  return DeviceProfileSchema.parse({
+    id: 'rack-pdu-8',
+    version: 1,
+    displayName: 'Rack PDU 1U (8 Outlets)',
+    displayNameVi: 'Thanh nguồn PDU 1U (8 ổ cắm)',
+    category: 'pdu',
+    engineFactoryKey: null,
+    rackMountable: true,
+    heightU: 1,
+    widthMm: RACK_W,
+    depthMm,
+    defaultMountFace: 'rear',
+    estimatedWatts: 0,
+    chassisColor: '#1f2937',
+    accentColor: '#b45309',
+    assetSource: 'procedural-original-mit',
+    notes: 'Simulated 1U rack PDU with 8 switchable IEC-C13 outlets. Educational on/off power model only; not electrical safety certification.',
+    ports,
+    internalPairs: [],
+  });
+}
+
+const RAW_PROFILES: DeviceProfile[] = [
+  DeviceProfileSchema.parse({
+    id: 'generic-router-1u',
+    version: 1,
+    displayName: 'Enterprise Router 1U (3x GE)',
+    displayNameVi: 'Router doanh nghiệp 1U (3 cổng GE)',
+    category: 'router',
+    engineFactoryKey: 'router',
+    enginePortCount: 3,
+    rackMountable: true,
+    heightU: 1,
+    widthMm: RACK_W,
+    depthMm: 300,
+    defaultMountFace: 'front',
+    estimatedWatts: 45,
+    chassisColor: '#334155',
+    accentColor: '#2563eb',
+    assetSource: 'procedural-original-mit',
+    notes: 'Original generic 1U 3-port Gigabit router chassis bound to verified upstream Router (Gi0/0..Gi0/2).',
+    ports: [
+      ...makeFrontEthernetPorts(3, 0, {
+        startXMm: -110,
+        pitchMm: 32,
+        zMm: 150,
+        labelPrefix: 'Gi0/',
+        labelBase: 0,
+      }),
+      {
+        id: 'console',
+        label: 'CON',
+        role: 'console',
+        connector: 'rj45-console',
+        media: ['console'],
+        face: 'front',
+        anchorMm: [140, 0, 150],
+        outwardNormal: [0, 0, 1],
+        supported: true,
+        socketCapacity: 1,
+      },
+      {
+        id: 'psu1',
+        label: 'PSU 1',
+        role: 'power',
+        connector: 'iec-c14',
+        media: ['power'],
+        face: 'rear',
+        anchorMm: [165, 0, -150],
+        outwardNormal: [0, 0, -1],
+        supported: true,
+        socketCapacity: 1,
+      },
+    ],
+    internalPairs: [],
+  }),
+
+  DeviceProfileSchema.parse({
+    id: 'generic-switch-8',
+    version: 1,
+    displayName: 'Access Switch 1U (8x GE)',
+    displayNameVi: 'Switch truy cập 1U (8 cổng GE)',
+    category: 'switch',
+    engineFactoryKey: 'switch',
+    enginePortCount: 8,
+    rackMountable: true,
+    heightU: 1,
+    widthMm: RACK_W,
+    depthMm: 280,
+    defaultMountFace: 'front',
+    estimatedWatts: 35,
+    chassisColor: '#374151',
+    accentColor: '#0284c7',
+    assetSource: 'procedural-original-mit',
+    notes: 'Original generic 1U 8-port Gigabit L2/L3 switch chassis bound to verified upstream Switch (Gi0/1..Gi0/8).',
+    ports: [
+      ...makeFrontEthernetPorts(8, 0, {
+        startXMm: -135,
+        pitchMm: 26,
+        zMm: 140,
+        labelPrefix: 'Gi0/',
+        labelBase: 1,
+      }),
+      {
+        id: 'console',
+        label: 'CON',
+        role: 'console',
+        connector: 'rj45-console',
+        media: ['console'],
+        face: 'front',
+        anchorMm: [155, 0, 140],
+        outwardNormal: [0, 0, 1],
+        supported: true,
+        socketCapacity: 1,
+      },
+      {
+        id: 'psu1',
+        label: 'PSU 1',
+        role: 'power',
+        connector: 'iec-c14',
+        media: ['power'],
+        face: 'rear',
+        anchorMm: [165, 0, -140],
+        outwardNormal: [0, 0, -1],
+        supported: true,
+        socketCapacity: 1,
+      },
+    ],
+    internalPairs: [],
+  }),
+
+  DeviceProfileSchema.parse({
+    id: 'generic-switch-24',
+    version: 1,
+    displayName: 'Distribution Switch 1U (24x GE + 2 SFP)',
+    displayNameVi: 'Switch phân phối 1U (24 cổng GE + 2 SFP khóa)',
+    category: 'switch',
+    engineFactoryKey: 'switch',
+    enginePortCount: 24,
+    rackMountable: true,
+    heightU: 1,
+    widthMm: RACK_W,
+    depthMm: 340,
+    defaultMountFace: 'front',
+    estimatedWatts: 65,
+    chassisColor: '#374151',
+    accentColor: '#0369a1',
+    assetSource: 'procedural-original-mit',
+    notes: '24 verified Gigabit copper ports (Gi0/1..Gi0/24). Dual SFP slots are rendered visually but locked (unsupported optics in engine). Dual redundant PSU inputs.',
+    ports: [
+      ...makeFrontEthernetPorts(24, 0, {
+        startXMm: -165,
+        pitchMm: 22,
+        zMm: 170,
+        rows: 2,
+        labelPrefix: 'Gi0/',
+        labelBase: 1,
+      }),
+      {
+        id: 'sfp1',
+        label: 'SFP 1 (Locked)',
+        role: 'network',
+        connector: 'sfp',
+        media: ['fiber-sm', 'fiber-mm'],
+        face: 'front',
+        anchorMm: [125, 0, 170],
+        outwardNormal: [0, 0, 1],
+        supported: false,
+        unsupportedReason: 'Optical SFP/fiber transceivers are not modeled by the current simulation engine.',
+        socketCapacity: 1,
+      },
+      {
+        id: 'sfp2',
+        label: 'SFP 2 (Locked)',
+        role: 'network',
+        connector: 'sfp',
+        media: ['fiber-sm', 'fiber-mm'],
+        face: 'front',
+        anchorMm: [150, 0, 170],
+        outwardNormal: [0, 0, 1],
+        supported: false,
+        unsupportedReason: 'Optical SFP/fiber transceivers are not modeled by the current simulation engine.',
+        socketCapacity: 1,
+      },
+      {
+        id: 'console',
+        label: 'CON',
+        role: 'console',
+        connector: 'rj45-console',
+        media: ['console'],
+        face: 'rear',
+        anchorMm: [-155, 0, -170],
+        outwardNormal: [0, 0, -1],
+        supported: true,
+        socketCapacity: 1,
+      },
+      {
+        id: 'psu1',
+        label: 'PSU 1',
+        role: 'power',
+        connector: 'iec-c14',
+        media: ['power'],
+        face: 'rear',
+        anchorMm: [130, 0, -170],
+        outwardNormal: [0, 0, -1],
+        supported: true,
+        socketCapacity: 1,
+      },
+      {
+        id: 'psu2',
+        label: 'PSU 2',
+        role: 'power',
+        connector: 'iec-c14',
+        media: ['power'],
+        face: 'rear',
+        anchorMm: [175, 0, -170],
+        outwardNormal: [0, 0, -1],
+        supported: true,
+        socketCapacity: 1,
+      },
+    ],
+    internalPairs: [],
+  }),
+
+  DeviceProfileSchema.parse({
+    id: 'generic-server-2u',
+    version: 1,
+    displayName: 'Rack Server 2U (Linux Services)',
+    displayNameVi: 'Máy chủ Rack 2U (Dịch vụ Linux)',
+    category: 'server',
+    engineFactoryKey: 'server',
+    rackMountable: true,
+    heightU: 2,
+    widthMm: RACK_W,
+    depthMm: 620,
+    defaultMountFace: 'front',
+    estimatedWatts: 220,
+    chassisColor: '#1f2937',
+    accentColor: '#15803d',
+    assetSource: 'procedural-original-mit',
+    notes: 'Generic 2U rack server supporting AAA, DNS, TFTP/FTP/SCP/SFTP, SNMP, and Ansible automation.',
+    ports: [
+      {
+        id: 'eth0',
+        label: 'Eth0',
+        role: 'network',
+        connector: 'rj45',
+        media: ['copper-straight', 'copper-crossover'],
+        face: 'rear',
+        anchorMm: [-120, 0, -310],
+        outwardNormal: [0, 0, -1],
+        engineInterfaceSelector: 'physical-ethernet:0',
+        supported: true,
+        socketCapacity: 1,
+      },
+      {
+        id: 'console',
+        label: 'SER',
+        role: 'console',
+        connector: 'rj45-console',
+        media: ['console'],
+        face: 'front',
+        anchorMm: [165, 0, 310],
+        outwardNormal: [0, 0, 1],
+        supported: true,
+        socketCapacity: 1,
+      },
+      {
+        id: 'psu1',
+        label: 'PSU 1',
+        role: 'power',
+        connector: 'iec-c14',
+        media: ['power'],
+        face: 'rear',
+        anchorMm: [130, 0, -310],
+        outwardNormal: [0, 0, -1],
+        supported: true,
+        socketCapacity: 1,
+      },
+      {
+        id: 'psu2',
+        label: 'PSU 2',
+        role: 'power',
+        connector: 'iec-c14',
+        media: ['power'],
+        face: 'rear',
+        anchorMm: [175, 0, -310],
+        outwardNormal: [0, 0, -1],
+        supported: true,
+        socketCapacity: 1,
+      },
+    ],
+    internalPairs: [],
+  }),
+
+  DeviceProfileSchema.parse({
+    id: 'generic-wlc-1u',
+    version: 1,
+    displayName: 'Wireless LAN Controller 1U',
+    displayNameVi: 'Bộ điều khiển Wi-Fi WLC 1U',
+    category: 'wlc',
+    engineFactoryKey: 'wlc',
+    rackMountable: true,
+    heightU: 1,
+    widthMm: RACK_W,
+    depthMm: 340,
+    defaultMountFace: 'front',
+    estimatedWatts: 55,
+    chassisColor: '#334155',
+    accentColor: '#7c3aed',
+    assetSource: 'procedural-original-mit',
+    notes: 'Generic 1U WLC bound to verified upstream WirelessController (GigabitEthernet1).',
+    ports: [
+      {
+        id: 'eth0',
+        label: 'Gi1',
+        role: 'network',
+        connector: 'rj45',
+        media: ['copper-straight', 'copper-crossover'],
+        face: 'front',
+        anchorMm: [-110, 0, 170],
+        outwardNormal: [0, 0, 1],
+        engineInterfaceSelector: 'physical-ethernet:0',
+        supported: true,
+        socketCapacity: 1,
+      },
+      {
+        id: 'console',
+        label: 'CON',
+        role: 'console',
+        connector: 'rj45-console',
+        media: ['console'],
+        face: 'front',
+        anchorMm: [140, 0, 170],
+        outwardNormal: [0, 0, 1],
+        supported: true,
+        socketCapacity: 1,
+      },
+      {
+        id: 'psu1',
+        label: 'PSU 1',
+        role: 'power',
+        connector: 'iec-c14',
+        media: ['power'],
+        face: 'rear',
+        anchorMm: [165, 0, -170],
+        outwardNormal: [0, 0, -1],
+        supported: true,
+        socketCapacity: 1,
+      },
+    ],
+    internalPairs: [],
+  }),
+
+  DeviceProfileSchema.parse({
+    id: 'generic-pc',
+    version: 1,
+    displayName: 'Workstation PC (External)',
+    displayNameVi: 'Máy trạm PC (Bàn làm việc)',
+    category: 'pc',
+    engineFactoryKey: 'pc',
+    rackMountable: false,
+    heightU: 0,
+    widthMm: 200,
+    depthMm: 380,
+    defaultMountFace: 'front',
+    estimatedWatts: 85,
+    chassisColor: '#475569',
+    accentColor: '#2563eb',
+    assetSource: 'procedural-original-mit',
+    notes: 'External desktop workstation placed on workbench outside rack. Provides Ethernet0 and RS-232 console cable port.',
+    ports: [
+      {
+        id: 'eth0',
+        label: 'Eth0',
+        role: 'network',
+        connector: 'rj45',
+        media: ['copper-straight', 'copper-crossover'],
+        face: 'rear',
+        anchorMm: [0, 0, -190],
+        outwardNormal: [0, 0, -1],
+        engineInterfaceSelector: 'physical-ethernet:0',
+        supported: true,
+        socketCapacity: 1,
+      },
+      {
+        id: 'console',
+        label: 'COM1',
+        role: 'console',
+        connector: 'rj45-console',
+        media: ['console'],
+        face: 'front',
+        anchorMm: [45, 0, 190],
+        outwardNormal: [0, 0, 1],
+        supported: true,
+        socketCapacity: 1,
+      },
+      {
+        id: 'psu1',
+        label: 'AC IN',
+        role: 'power',
+        connector: 'iec-c14',
+        media: ['power'],
+        face: 'rear',
+        anchorMm: [60, 0, -190],
+        outwardNormal: [0, 0, -1],
+        supported: true,
+        socketCapacity: 1,
+      },
+    ],
+    internalPairs: [],
+  }),
+
+  DeviceProfileSchema.parse({
+    id: 'generic-laptop',
+    version: 1,
+    displayName: 'Wireless Laptop (External)',
+    displayNameVi: 'Laptop Wi-Fi (Bàn làm việc)',
+    category: 'laptop',
+    engineFactoryKey: 'laptop',
+    rackMountable: false,
+    heightU: 0,
+    widthMm: 320,
+    depthMm: 220,
+    defaultMountFace: 'front',
+    estimatedWatts: 30,
+    chassisColor: '#64748b',
+    accentColor: '#0284c7',
+    assetSource: 'procedural-original-mit',
+    notes: 'External wireless client (Wireless0 radio; no physical Ethernet socket) with USB-serial console port.',
+    ports: [
+      {
+        id: 'wifi0',
+        label: 'Wi-Fi 0 (Radio)',
+        role: 'network',
+        connector: 'wifi',
+        media: [],
+        face: 'front',
+        anchorMm: [0, 0, 110],
+        outwardNormal: [0, 0, 1],
+        supported: false,
+        unsupportedReason: 'Wireless radio connects over the air (netsh wlan connect), not via physical cable.',
+        socketCapacity: 1,
+      },
+      {
+        id: 'console',
+        label: 'USB-CON',
+        role: 'console',
+        connector: 'rj45-console',
+        media: ['console'],
+        face: 'front',
+        anchorMm: [90, 0, 110],
+        outwardNormal: [0, 0, 1],
+        supported: true,
+        socketCapacity: 1,
+      },
+    ],
+    internalPairs: [],
+  }),
+
+  DeviceProfileSchema.parse({
+    id: 'generic-ap',
+    version: 1,
+    displayName: 'Lightweight Access Point (External)',
+    displayNameVi: 'Điểm truy cập Wi-Fi AP (Gắn trần)',
+    category: 'ap',
+    engineFactoryKey: 'ap',
+    rackMountable: false,
+    heightU: 0,
+    widthMm: 180,
+    depthMm: 180,
+    defaultMountFace: 'front',
+    estimatedWatts: 15,
+    chassisColor: '#cbd5e1',
+    accentColor: '#0ea5e9',
+    assetSource: 'procedural-original-mit',
+    notes: 'External CAPWAP access point with verified GigabitEthernet0 uplink.',
+    ports: [
+      {
+        id: 'eth0',
+        label: 'Gi0',
+        role: 'network',
+        connector: 'rj45',
+        media: ['copper-straight', 'copper-crossover'],
+        face: 'rear',
+        anchorMm: [0, 0, -90],
+        outwardNormal: [0, 0, -1],
+        engineInterfaceSelector: 'physical-ethernet:0',
+        supported: true,
+        socketCapacity: 1,
+      },
+      {
+        id: 'psu1',
+        label: 'DC/PoE',
+        role: 'power',
+        connector: 'iec-c14',
+        media: ['power'],
+        face: 'rear',
+        anchorMm: [40, 0, -90],
+        outwardNormal: [0, 0, -1],
+        supported: true,
+        socketCapacity: 1,
+      },
+    ],
+    internalPairs: [],
+  }),
+
+  buildPatchPanelProfile('passive-patch-24', 24, 'Cat6 Patch Panel 1U (24-Port)', 'Bảng đấu nối Patch Panel 1U (24 cổng)'),
+  buildPatchPanelProfile('passive-patch-1', 8, 'Compact Patch Panel 1U (8-Port)', 'Bảng đấu nối Patch Panel 1U (8 cổng)'),
+  buildPduProfile(),
+
+  DeviceProfileSchema.parse({
+    id: 'cable-manager-1u',
+    version: 1,
+    displayName: 'Horizontal Cable Manager 1U',
+    displayNameVi: 'Thanh quản lý cáp ngang 1U',
+    category: 'cable-manager',
+    engineFactoryKey: null,
+    rackMountable: true,
+    heightU: 1,
+    widthMm: RACK_W,
+    depthMm: 100,
+    defaultMountFace: 'front',
+    estimatedWatts: 0,
+    chassisColor: '#0f172a',
+    accentColor: '#475569',
+    assetSource: 'procedural-original-mit',
+    notes: '1U finger-duct horizontal cable guide for tidy routing between switches and patch panels.',
+    ports: [],
+    internalPairs: [],
+  }),
+
+  DeviceProfileSchema.parse({
+    id: 'blank-panel-1u',
+    version: 1,
+    displayName: 'Airflow Blanking Panel 1U',
+    displayNameVi: 'Tấm che khe trống 1U',
+    category: 'blank-panel',
+    engineFactoryKey: null,
+    rackMountable: true,
+    heightU: 1,
+    widthMm: RACK_W,
+    depthMm: 20,
+    defaultMountFace: 'front',
+    estimatedWatts: 0,
+    chassisColor: '#1e293b',
+    accentColor: '#334155',
+    assetSource: 'procedural-original-mit',
+    notes: '1U blanking panel for rack airflow management and thermal separation.',
+    ports: [],
+    internalPairs: [],
+  }),
+];
+
+/** Canonical alias map so fixtures like `examples/rack-lab.example.json` resolve cleanly. */
+const PROFILE_ALIASES: Record<string, string> = {
+  'generic-router': 'generic-router-1u',
+  'generic-switch': 'generic-switch-8',
+  'generic-server': 'generic-server-2u',
+  'generic-wlc': 'generic-wlc-1u',
+  'patch-panel': 'passive-patch-24',
+  pdu: 'rack-pdu-8',
+};
+
+export const DEVICE_PROFILES: readonly DeviceProfile[] = Object.freeze(RAW_PROFILES);
+
+const PROFILE_MAP = new Map<string, DeviceProfile>(DEVICE_PROFILES.map((p) => [p.id, p]));
+
+export function resolveProfileId(profileId: string): string {
+  return PROFILE_ALIASES[profileId] ?? profileId;
+}
+
+export function getDeviceProfile(profileId: string): DeviceProfile | undefined {
+  return PROFILE_MAP.get(resolveProfileId(profileId));
+}
+
+export function requireDeviceProfile(profileId: string): DeviceProfile {
+  const profile = getDeviceProfile(profileId);
+  if (!profile) {
+    throw new Error(`Unknown device profile "${profileId}"`);
+  }
+  return profile;
+}
+
+/** Maps upstream engine device kind + wireless/portCount options to a verified Academy profile. */
+export function defaultProfileForKind(
+  kind: 'router' | 'switch' | 'pc' | 'laptop' | 'server' | 'wlc' | 'ap',
+  portCount?: number,
+): DeviceProfile {
+  if (kind === 'switch' && portCount && portCount > 8) return requireDeviceProfile('generic-switch-24');
+  switch (kind) {
+    case 'router':
+      return requireDeviceProfile('generic-router-1u');
+    case 'switch':
+      return requireDeviceProfile('generic-switch-8');
+    case 'server':
+      return requireDeviceProfile('generic-server-2u');
+    case 'wlc':
+      return requireDeviceProfile('generic-wlc-1u');
+    case 'ap':
+      return requireDeviceProfile('generic-ap');
+    case 'laptop':
+      return requireDeviceProfile('generic-laptop');
+    default:
+      return requireDeviceProfile('generic-pc');
+  }
+}
+
+/** Resolves semantic selectors from fixtures (e.g. `first-supported-physical-ethernet`) into profile port IDs. */
+export function resolveSemanticPortSelector(profile: DeviceProfile, selector: string): PortSpec | undefined {
+  const networkPorts = profile.ports.filter((p) => p.role === 'network' && p.supported);
+  const ordinals: Record<string, number> = {
+    'first-supported-physical-ethernet': 0,
+    'second-supported-physical-ethernet': 1,
+    'third-supported-physical-ethernet': 2,
+    'fourth-supported-physical-ethernet': 3,
+  };
+  if (selector in ordinals) {
+    return networkPorts[ordinals[selector]!];
+  }
+  const idxMatch = /^physical-ethernet:(\d+)$/.exec(selector);
+  if (idxMatch) {
+    return networkPorts[Number(idxMatch[1])];
+  }
+  return profile.ports.find(
+    (p) => p.id.toLowerCase() === selector.toLowerCase() || p.label.toLowerCase() === selector.toLowerCase(),
+  );
+}
