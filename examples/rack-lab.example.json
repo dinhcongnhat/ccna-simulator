@@ -1,0 +1,272 @@
+{
+  "schemaVersion": 1,
+  "fixtureStatus": "illustrative-requires-engine-binding",
+  "id": "lab-rack-vlan-001",
+  "title": "Rack 42U: đấu dây và inter-VLAN routing",
+  "seed": 42,
+  "notes": "Port IDs là alias semantic. Adapter phải resolve từ interface physical thật; fail rõ nếu không có. Fixture chưa chạy bằng upstream. Không dùng trực tiếp làm production template trước khi test.",
+  "racks": [
+    {
+      "id": "rack1",
+      "label": "RACK A01",
+      "units": 42,
+      "widthMm": 600,
+      "depthMm": 1000,
+      "positionMm": [
+        0,
+        0,
+        0
+      ],
+      "rotationDeg": 0
+    }
+  ],
+  "devices": [
+    {
+      "id": "r1",
+      "hostname": "R1",
+      "profileId": "generic-router",
+      "requiredPorts": [
+        {
+          "id": "lan",
+          "selector": "first-supported-physical-ethernet"
+        }
+      ]
+    },
+    {
+      "id": "sw1",
+      "hostname": "SW1",
+      "profileId": "generic-switch",
+      "requiredPorts": [
+        {
+          "id": "uplink",
+          "selector": "first-supported-physical-ethernet"
+        },
+        {
+          "id": "access1",
+          "selector": "second-supported-physical-ethernet"
+        },
+        {
+          "id": "access2",
+          "selector": "third-supported-physical-ethernet"
+        }
+      ]
+    },
+    {
+      "id": "pp1",
+      "hostname": "PP1",
+      "profileId": "passive-patch-1"
+    },
+    {
+      "id": "pc1",
+      "hostname": "PC1",
+      "profileId": "generic-pc",
+      "requiredPorts": [
+        {
+          "id": "eth",
+          "selector": "first-supported-physical-ethernet"
+        }
+      ]
+    },
+    {
+      "id": "pc2",
+      "hostname": "PC2",
+      "profileId": "generic-pc",
+      "requiredPorts": [
+        {
+          "id": "eth",
+          "selector": "first-supported-physical-ethernet"
+        }
+      ]
+    }
+  ],
+  "placements": [
+    {
+      "deviceId": "pp1",
+      "rackId": "rack1",
+      "startU": 42,
+      "heightU": 1,
+      "mountFace": "front"
+    },
+    {
+      "deviceId": "sw1",
+      "rackId": "rack1",
+      "startU": 40,
+      "heightU": 1,
+      "mountFace": "front"
+    },
+    {
+      "deviceId": "r1",
+      "rackId": "rack1",
+      "startU": 38,
+      "heightU": 1,
+      "mountFace": "front"
+    }
+  ],
+  "passivePairs": [
+    {
+      "a": {
+        "deviceId": "pp1",
+        "portId": "front01"
+      },
+      "b": {
+        "deviceId": "pp1",
+        "portId": "rear01"
+      }
+    }
+  ],
+  "cables": [
+    {
+      "id": "c1",
+      "a": {
+        "deviceId": "sw1",
+        "portId": "uplink"
+      },
+      "b": {
+        "deviceId": "pp1",
+        "portId": "front01"
+      },
+      "media": "copper-straight",
+      "color": "#2563EB",
+      "label": "c1"
+    },
+    {
+      "id": "c2",
+      "a": {
+        "deviceId": "pp1",
+        "portId": "rear01"
+      },
+      "b": {
+        "deviceId": "r1",
+        "portId": "lan"
+      },
+      "media": "copper-straight",
+      "color": "#2563EB",
+      "label": "c2"
+    },
+    {
+      "id": "c3",
+      "a": {
+        "deviceId": "pc1",
+        "portId": "eth"
+      },
+      "b": {
+        "deviceId": "sw1",
+        "portId": "access1"
+      },
+      "media": "copper-straight",
+      "color": "#2563EB",
+      "label": "c3"
+    },
+    {
+      "id": "c4",
+      "a": {
+        "deviceId": "pc2",
+        "portId": "eth"
+      },
+      "b": {
+        "deviceId": "sw1",
+        "portId": "access2"
+      },
+      "media": "copper-straight",
+      "color": "#2563EB",
+      "label": "c4"
+    }
+  ],
+  "initialConfig": {
+    "mode": "unconfigured",
+    "note": "Use adapter-resolved actual CLI interface names. Follow objectives; do not embed unsupported CLI."
+  },
+  "addressPlan": {
+    "pc1": {
+      "ipv4": "192.168.10.10/24",
+      "gateway": "192.168.10.1",
+      "vlan": 10
+    },
+    "pc2": {
+      "ipv4": "192.168.20.20/24",
+      "gateway": "192.168.20.1",
+      "vlan": 20
+    },
+    "routerSubinterfaces": [
+      {
+        "vlan": 10,
+        "ipv4": "192.168.10.1/24"
+      },
+      {
+        "vlan": 20,
+        "ipv4": "192.168.20.1/24"
+      }
+    ]
+  },
+  "objectives": [
+    {
+      "id": "o1",
+      "type": "physicalPath",
+      "from": {
+        "deviceId": "sw1",
+        "portId": "uplink"
+      },
+      "to": {
+        "deviceId": "r1",
+        "portId": "lan"
+      },
+      "via": [
+        "pp1"
+      ],
+      "points": 20
+    },
+    {
+      "id": "o2",
+      "type": "accessVlans",
+      "ports": [
+        {
+          "port": {
+            "deviceId": "sw1",
+            "portId": "access1"
+          },
+          "vlan": 10
+        },
+        {
+          "port": {
+            "deviceId": "sw1",
+            "portId": "access2"
+          },
+          "vlan": 20
+        }
+      ],
+      "points": 20
+    },
+    {
+      "id": "o3",
+      "type": "trunk",
+      "port": {
+        "deviceId": "sw1",
+        "portId": "uplink"
+      },
+      "allowedVlans": [
+        10,
+        20
+      ],
+      "points": 20
+    },
+    {
+      "id": "o4",
+      "type": "routerOnAStick",
+      "deviceId": "r1",
+      "portId": "lan",
+      "points": 20
+    },
+    {
+      "id": "o5",
+      "type": "reachability",
+      "from": "pc1",
+      "toIpv4": "192.168.20.20",
+      "points": 20
+    }
+  ],
+  "negativeTest": {
+    "disconnectCableId": "c2",
+    "expectReachability": false,
+    "afterReconnectAndConvergence": true
+  }
+}

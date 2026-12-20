@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "source": "Original illustrative training questions",
+  "rightsStatus": "original-example",
+  "questions": [
+    {
+      "externalId": "original-vlan-001",
+      "type": "single-choice",
+      "language": "vi",
+      "domainTag": "network-access",
+      "difficulty": "beginner",
+      "stem": "Hai PC cùng subnet IPv4 nhưng thuộc hai VLAN khác nhau, không có thiết bị định tuyến giữa chúng. Điều gì xảy ra khi PC1 ping PC2?",
+      "choices": [
+        {
+          "id": "a",
+          "text": "Ping thành công chỉ vì cùng subnet."
+        },
+        {
+          "id": "b",
+          "text": "Ping thất bại vì hai VLAN là hai broadcast domain tách biệt."
+        },
+        {
+          "id": "c",
+          "text": "Switch tự động tạo router-on-a-stick."
+        },
+        {
+          "id": "d",
+          "text": "PC2 tự chuyển VLAN."
+        }
+      ],
+      "correctChoiceIds": [
+        "b"
+      ],
+      "explanation": "ARP broadcast không đi qua VLAN khác. Hai PC không thể liên lạc chỉ dựa vào cùng subnet khi bị tách ở Layer 2.",
+      "status": "draft"
+    },
+    {
+      "externalId": "original-subnet-001",
+      "type": "single-choice",
+      "language": "vi",
+      "domainTag": "network-fundamentals",
+      "difficulty": "beginner",
+      "stem": "Một subnet IPv4 /26 thông thường có bao nhiêu địa chỉ host có thể cấp phát?",
+      "choices": [
+        {
+          "id": "a",
+          "text": "30"
+        },
+        {
+          "id": "b",
+          "text": "62"
+        },
+        {
+          "id": "c",
+          "text": "64"
+        },
+        {
+          "id": "d",
+          "text": "126"
+        }
+      ],
+      "correctChoiceIds": [
+        "b"
+      ],
+      "explanation": "/26 còn 6 bit host: 2^6 = 64 địa chỉ, trừ network và broadcast còn 62 địa chỉ host.",
+      "status": "draft"
+    }
+  ]
+}

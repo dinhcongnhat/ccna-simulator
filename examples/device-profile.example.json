@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "fixtureStatus": "illustrative",
+  "notes": "Generic geometry, not a Cisco hardware specification. Validate each actual interface and selector against pinned upstream factory. Other profiles must be authored during implementation.",
+  "profiles": [
+    {
+      "id": "generic-router",
+      "engineFactoryKey": "resolve-real-router-factory",
+      "heightU": 1,
+      "widthMm": 482.6,
+      "depthMm": 300,
+      "ports": [
+        {
+          "id": "lan",
+          "label": "Resolve native CLI name",
+          "role": "network",
+          "connector": "rj45",
+          "media": [
+            "copper-straight",
+            "copper-crossover"
+          ],
+          "face": "front",
+          "anchorMm": [
+            -120,
+            0,
+            150
+          ],
+          "outwardNormal": [
+            0,
+            0,
+            1
+          ],
+          "engineInterfaceSelector": "first-supported-physical-ethernet"
+        }
+      ]
+    },
+    {
+      "id": "passive-patch-1",
+      "engineFactoryKey": null,
+      "heightU": 1,
+      "widthMm": 482.6,
+      "depthMm": 150,
+      "ports": [
+        {
+          "id": "front01",
+          "label": "01 FRONT",
+          "role": "passive",
+          "connector": "rj45",
+          "media": [
+            "copper-straight",
+            "copper-crossover"
+          ],
+          "face": "front",
+          "anchorMm": [
+            -180,
+            0,
+            75
+          ],
+          "outwardNormal": [
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "id": "rear01",
+          "label": "01 REAR",
+          "role": "passive",
+          "connector": "rj45",
+          "media": [
+            "copper-straight",
+            "copper-crossover"
+          ],
+          "face": "rear",
+          "anchorMm": [
+            -180,
+            0,
+            -75
+          ],
+          "outwardNormal": [
+            0,
+            0,
+            -1
+          ]
+        }
+      ],
+      "internalPairs": [
+        {
+          "a": "front01",
+          "b": "rear01"
+        }
+      ]
+    }
+  ]
+}
