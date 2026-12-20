@@ -145,6 +145,7 @@ export interface QuestionContextPayload {
   difficulty?: string;
   stem: string;
   cliExhibit?: string;
+  topologySummary?: string;
   choices?: { id: string; text: string }[];
   matchingPairs?: { left: string; right: string }[];
   orderedItems?: string[];

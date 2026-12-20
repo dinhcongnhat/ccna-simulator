@@ -1662,6 +1662,9 @@ header.academy-header {
   background: rgba(185, 28, 28, 0.08);
   border-color: rgba(185, 28, 28, 0.35);
 }
+.quiz-feedback .ai-md-body {
+  margin-top: 6px;
+}
 
 /* Question Bank */
 .filter-bar {
@@ -2367,6 +2370,177 @@ header.academy-header {
 .qbank-jump-btn.rev-bad:not(.active) {
   border-color: var(--danger);
   color: var(--danger);
+}
+
+/* Practice Session Length Controls (30 / 50 / 100 / Custom count) */
+.qbank-session-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  margin-bottom: 12px;
+}
+
+.qbank-session-presets {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.qbank-session-presets button.active {
+  background: var(--primary);
+  color: #ffffff;
+  border-color: var(--primary);
+}
+
+.qbank-custom-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.qbank-custom-count input {
+  width: 74px;
+  padding: 4px 8px;
+  font-size: 12.5px;
+  font-family: var(--font-mono);
+}
+
+.qbank-session-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+
+/* Recreated Crisp SVG Topology Diagram inside Questions */
+.qtopo-card {
+  margin: 10px 0 14px;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.qtopo-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.qtopo-svg {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  height: auto;
+  color: var(--text);
+}
+
+.qtopo-pill-bg {
+  fill: var(--panel);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.qtopo-link-bg {
+  fill: var(--panel);
+  stroke: rgba(37, 99, 235, 0.35);
+  stroke-width: 1;
+}
+
+.qtopo-port-txt {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  fill: var(--muted);
+}
+
+.qtopo-link-txt {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  fill: var(--primary);
+}
+
+.qtopo-node-label {
+  font-size: 11px;
+  font-weight: 700;
+  fill: var(--text);
+}
+
+.qtopo-node-sub {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  fill: var(--muted);
+}
+
+.qtopo-note {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+/* Lab Catalog Controls & 3D Launch Wrapper */
+.lab-catalog-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.lab-card-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.lab-card-wrap .card {
+  flex: 1;
+  padding-bottom: 34px;
+}
+
+.lab-3d-launch {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  z-index: 2;
+  background: var(--panel);
+  border: 1px solid rgba(37, 99, 235, 0.35);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.lab-3d-launch:hover {
+  background: rgba(37, 99, 235, 0.12);
+}
+
+.lab-core-badge {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.35);
+  font-size: 10px;
+}
+
+.quiz-opt-row.opt-correct {
+  border-color: var(--success);
+  background: rgba(22, 128, 61, 0.1);
+}
+
+.quiz-opt-row.opt-wrong {
+  border-color: var(--danger);
+  background: rgba(185, 28, 28, 0.09);
 }
 
 .ok-text {

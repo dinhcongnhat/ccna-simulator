@@ -51,6 +51,9 @@ function formatQuestionContextBlock(q: QuestionContextPayload): string {
   if (q.cliExhibit) {
     lines.push(`\n## CLI / Network Exhibit\n\`\`\`\n${q.cliExhibit}\n\`\`\``);
   }
+  if (q.topologySummary) {
+    lines.push(`\n## Topology Diagram Exhibit (Structured)\n${q.topologySummary}`);
+  }
   if (q.choices && q.choices.length > 0) {
     lines.push('\n## Choices');
     for (const c of q.choices) {

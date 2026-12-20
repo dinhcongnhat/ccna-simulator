@@ -1,5 +1,6 @@
 import type { ImportQuestionItem } from '@ccna-sim/contracts';
 import { QUESTION_BANK, type ExamQuestion } from '@ccna-sim/engine';
+import pdfQuestionsRaw from './pdfQuestionsData.json';
 
 export interface AcademyLesson {
   id: string;
@@ -1160,12 +1161,21 @@ function mapUpstreamQuestion(q: ExamQuestion): ImportQuestionItem {
 }
 
 /**
- * Full 100% legal & original CCNA 200-301 v2.0 Question Bank:
- * - 36 original Vietnamese multi-type practice questions (original-academy)
+ * 246 questions processed from the user-supplied CCNA_200-301_Cau_Hoi_Luyen_Tap.pdf
+ * via native Gemini multimodal vision: independently verified answers, detailed Vietnamese
+ * explanations, verbatim CLI exhibits, and 26 recreated crisp vector SVG topologies.
+ */
+export const PDF_CCNA_246_QUESTIONS: ImportQuestionItem[] =
+  pdfQuestionsRaw as unknown as ImportQuestionItem[];
+
+/**
+ * Complete unified CCNA 200-301 Question Bank (495 questions):
+ * - 246 questions from user-provided CCNA 200-301 PDF (26 recreated topologies, 59 CLI exhibits, 20 matching)
+ * - 41 original Vietnamese multi-type practice questions (original-academy)
  * - 208 original English CCNA 200-301 v2.0 exam questions from MIT-licensed @ccna-sim/engine
- * Total: 244 curated questions covering all 5 exam blueprint domains — zero copyrighted dumps.
  */
 export const FULL_CCNA_QUESTION_BANK: ImportQuestionItem[] = [
+  ...PDF_CCNA_246_QUESTIONS,
   ...ORIGINAL_ACADEMY_QUESTIONS,
   ...QUESTION_BANK.map(mapUpstreamQuestion),
 ];

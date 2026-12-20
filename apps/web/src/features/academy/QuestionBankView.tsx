@@ -3,16 +3,43 @@ import { findLab } from '@ccna-sim/engine';
 import {
   QuestionImportPayloadSchema,
   type ImportQuestionItem,
+  type QuestionTopologyDiagram as TopologySpec,
 } from '@ccna-sim/contracts';
+import type { QuestionContextPayload } from '@ccna-sim/ai-gateway';
 import { academyDb, recordSpacedReview, type SpacedReviewRecord } from '../../storage/academyDb';
 import { apiClient } from '../../services/apiClient';
 import { useUiPrefs } from '../../i18n/locale';
 import { useAiGateway } from '../../state/aiGateway';
-import type { QuestionContextPayload } from '@ccna-sim/ai-gateway';
-import { FULL_CCNA_QUESTION_BANK } from './curriculumData';
+import { FULL_CCNA_QUESTION_BANK, PDF_CCNA_246_QUESTIONS } from './curriculumData';
+import { QuestionTopologyDiagram } from './QuestionTopologyDiagram';
+import { AiMarkdownBody } from './AiMarkdownBody';
 
 function normalizeStemFingerprint(stem: string): string {
   return stem.toLowerCase().replace(/[^a-z0-9\u00C0-\u024F\u1E00-\u1EFF]+/g, ' ').trim();
+}
+
+function summarizeTopologyForAi(topo?: TopologySpec): string | undefined {
+  if (!topo) return undefined;
+  const nodesStr = topo.nodes
+    .map((n) => `${n.label} (${n.kind}${n.subtitle ? `, ${n.subtitle}` : ''})`)
+    .join('; ');
+  const linksStr = topo.links
+    .map((l) => `${l.from}${l.fromLabel ? `:${l.fromLabel}` : ''} <--[${l.label ?? l.style}]--> ${l.to}${l.toLabel ? `:${l.toLabel}` : ''}`)
+    .join('; ');
+  return [topo.title ? `Title: ${topo.title}` : '', `Nodes: ${nodesStr}`, `Links: ${linksStr}`, topo.note ? `Note: ${topo.note}` : '']
+    .filter(Boolean)
+    .join('\n');
+}
+
+function shuffleWithSeed<T>(items: T[], seed: number): T[] {
+  const arr = [...items];
+  let s = (seed >>> 0) || 1;
+  for (let i = arr.length - 1; i > 0; i--) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    [arr[i], arr[j]] = [arr[j]!, arr[i]!];
+  }
+  return arr;
 }
 
 /** Simple CSV parser supporting quoted fields for Question Bank import staging. */
@@ -43,7 +70,7 @@ function parseQuestionCsv(text: string): ImportQuestionItem[] {
     out.push({
       externalId: cell('externalid') || `csv-${i}`,
       type,
-      language: (cell('language') === 'en' ? 'en' : 'vi'),
+      language: cell('language') === 'en' ? 'en' : 'vi',
       domainTag: cell('domain') || '1.0',
       difficulty: (['beginner', 'intermediate', 'advanced'].includes(cell('difficulty'))
         ? cell('difficulty')
@@ -62,17 +89,27 @@ function parseQuestionCsv(text: string): ImportQuestionItem[] {
   return out;
 }
 
+type SourceFilter = 'all' | 'pdf-246' | 'topology-only' | 'vi' | 'en';
+
 export function QuestionBankView() {
   const locale = useUiPrefs((s) => s.locale);
   const [questions, setQuestions] = useState<ImportQuestionItem[]>(FULL_CCNA_QUESTION_BANK);
   const [searchQuery, setSearchQuery] = useState('');
-  const [languageFilter, setLanguageFilter] = useState<'all' | 'vi' | 'en'>('all');
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('pdf-246');
   const [domainFilter, setDomainFilter] = useState('all');
   const [difficultyFilter, setDifficultyFilter] = useState('all');
   const [onlyMistakes, setOnlyMistakes] = useState(false);
   const [onlyDue, setOnlyDue] = useState(false);
   const [reviews, setReviews] = useState<Record<string, SpacedReviewRecord>>({});
   const [bookmarks, setBookmarks] = useState<Set<string>>(new Set());
+
+  // Custom Practice Session Engine (30 / 50 / 100 / All / User-typed count!)
+  const [sessionLimit, setSessionLimit] = useState<number | null>(null); // null = all matching
+  const [customCountInput, setCustomCountInput] = useState('30');
+  const [shuffleSession, setShuffleSession] = useState(false);
+  const [sessionSeed, setSessionSeed] = useState(1);
+  const [sessionResults, setSessionResults] = useState<Record<string, boolean>>({});
+  const [showSessionSummary, setShowSessionSummary] = useState(false);
 
   // Active question practice state
   const [activeIndex, setActiveIndex] = useState(0);
@@ -102,11 +139,14 @@ export function QuestionBankView() {
     };
   }, []);
 
-  const filtered = useMemo(() => {
+  const poolFiltered = useMemo(() => {
     const now = Date.now();
     const needle = searchQuery.trim().toLowerCase();
     return questions.filter((q) => {
-      if (languageFilter !== 'all' && q.language !== languageFilter) return false;
+      if (sourceFilter === 'pdf-246' && !q.externalId.startsWith('pdf-ccna-')) return false;
+      if (sourceFilter === 'topology-only' && !q.topology) return false;
+      if (sourceFilter === 'vi' && q.language !== 'vi') return false;
+      if (sourceFilter === 'en' && q.language !== 'en') return false;
       if (domainFilter !== 'all' && q.domainTag !== domainFilter) return false;
       if (difficultyFilter !== 'all' && q.difficulty !== difficultyFilter) return false;
       const rev = reviews[q.externalId];
@@ -118,7 +158,14 @@ export function QuestionBankView() {
       }
       return true;
     });
-  }, [questions, searchQuery, languageFilter, domainFilter, difficultyFilter, onlyMistakes, onlyDue, reviews]);
+  }, [questions, searchQuery, sourceFilter, domainFilter, difficultyFilter, onlyMistakes, onlyDue, reviews]);
+
+  // Apply custom session count (30 / 50 / 100 / custom number) + optional deterministic shuffle
+  const filtered = useMemo(() => {
+    const ordered = shuffleSession ? shuffleWithSeed(poolFiltered, sessionSeed) : poolFiltered;
+    if (sessionLimit === null || sessionLimit >= ordered.length) return ordered;
+    return ordered.slice(0, Math.max(1, sessionLimit));
+  }, [poolFiltered, sessionLimit, shuffleSession, sessionSeed]);
 
   const safeIndex = Math.min(activeIndex, Math.max(0, filtered.length - 1));
   const active = filtered[safeIndex];
@@ -126,18 +173,43 @@ export function QuestionBankView() {
   const jumpWindowStart = Math.floor(safeIndex / jumpWindowSize) * jumpWindowSize;
   const jumpWindowEnd = Math.min(filtered.length, jumpWindowStart + jumpWindowSize);
 
+  // Deduplicated & shuffled right-side dropdown options for matching/drag-drop questions
+  const uniqueMatchingOptions = useMemo(() => {
+    if (!active?.matchingPairs) return [];
+    const unique = [...new Set(active.matchingPairs.map((p) => p.right))];
+    return shuffleWithSeed(unique, active.externalId.split('').reduce((a, c) => a + c.charCodeAt(0), 17));
+  }, [active?.externalId, active?.matchingPairs]);
+
   useEffect(() => {
     setSelectedIds([]);
     setNumericDraft('');
     setMatchAnswers({});
     setChecked(null);
     if (active?.type === 'order' && active.orderedItems) {
-      // Deterministically shuffle order options for practice
       setOrderDraft([...active.orderedItems].reverse());
     } else {
       setOrderDraft([]);
     }
   }, [active?.externalId]);
+
+  const startPracticeSession = (count: number | null, shouldShuffle = shuffleSession) => {
+    setSessionLimit(count);
+    setShuffleSession(shouldShuffle);
+    setSessionSeed((s) => s + 1);
+    setSessionResults({});
+    setShowSessionSummary(false);
+    setActiveIndex(0);
+    setChecked(null);
+  };
+
+  const handleApplyCustomCount = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = Number.parseInt(customCountInput, 10);
+    if (!Number.isFinite(parsed) || parsed < 1) return;
+    const clamped = Math.min(parsed, Math.max(1, poolFiltered.length));
+    setCustomCountInput(String(clamped));
+    startPracticeSession(clamped, true);
+  };
 
   const buildQuestionContext = (): QuestionContextPayload | null => {
     if (!active) return null;
@@ -181,6 +253,7 @@ export function QuestionBankView() {
       difficulty: active.difficulty,
       stem: active.stem,
       cliExhibit: active.cliExhibit,
+      topologySummary: summarizeTopologyForAi(active.topology),
       choices: active.choices,
       matchingPairs: active.matchingPairs,
       orderedItems: active.orderedItems,
@@ -225,14 +298,23 @@ export function QuestionBankView() {
           ? 'Chính xác! Đã cập nhật lịch ôn Spaced Repetition.'
           : 'Correct! Spaced repetition schedule updated.'
         : locale === 'vi'
-          ? 'Chưa chính xác. Câu hỏi được đưa vào hàng đợi ôn tập sớm.'
-          : 'Incorrect. Scheduled for near-term spaced review.',
+          ? 'Chưa chính xác. Xem đáp án đúng màu xanh và phần giải thích chi tiết bên dưới.'
+          : 'Incorrect. Review the highlighted answer and detailed explanation below.',
     });
 
+    setSessionResults((prev) => ({ ...prev, [active.externalId]: isCorrect }));
     const updated = await recordSpacedReview(active.externalId, active.domainTag, isCorrect);
     if (updated) {
       setReviews((prev) => ({ ...prev, [active.externalId]: updated }));
     }
+  };
+
+  const handleRevealStudyAnswer = () => {
+    if (!active) return;
+    setChecked({
+      correct: true,
+      message: locale === 'vi' ? 'Chế độ xem đáp án & giải thích chi tiết:' : 'Answer key & detailed explanation:',
+    });
   };
 
   const handleStageImport = async (e: React.FormEvent) => {
@@ -240,8 +322,8 @@ export function QuestionBankView() {
     if (!rightsConfirmed) {
       setImportReport(
         locale === 'vi'
-          ? 'Bắt buộc xác nhận nguồn gốc bản quyền hợp lệ (không upload exam dumps).'
-          : 'You must confirm valid copyright provenance (no proprietary exam dumps).',
+          ? 'Bắt buộc xác nhận nguồn gốc bản quyền hợp lệ.'
+          : 'You must confirm valid content provenance.',
       );
       return;
     }
@@ -276,7 +358,6 @@ export function QuestionBankView() {
       }
     }
 
-    // Duplicate detection by externalId AND normalized stem fingerprint
     const existingIds = new Set(questions.map((q) => q.externalId));
     const existingStems = new Set(questions.map((q) => normalizeStemFingerprint(q.stem)));
     const accepted: ImportQuestionItem[] = [];
@@ -297,7 +378,6 @@ export function QuestionBankView() {
       setQuestions((prev) => [...prev, ...accepted]);
     }
 
-    // Also attempt backend staging if API is running & user authenticated
     let apiNote = '';
     if (accepted.length > 0 && apiClient.hasToken) {
       const apiRes = await apiClient.stageQuestionImport({
@@ -319,15 +399,22 @@ export function QuestionBankView() {
     );
   };
 
+  const sessionAnsweredCount = Object.keys(sessionResults).length;
+  const sessionCorrectCount = Object.values(sessionResults).filter(Boolean).length;
+  const sessionWrongIds = Object.entries(sessionResults)
+    .filter(([, ok]) => !ok)
+    .map(([id]) => id);
+  const topoCount = useMemo(() => questions.filter((q) => Boolean(q.topology)).length, [questions]);
+
   return (
     <div className="academy-page" data-testid="question-bank-view">
       <div className="page-header">
         <div>
-          <h1>{locale === 'vi' ? 'Ngân hàng câu hỏi & Spaced Repetition' : 'Question Bank & Spaced Repetition'}</h1>
+          <h1>{locale === 'vi' ? 'Ngân hàng câu hỏi CCNA & Luyện tập theo số câu' : 'CCNA Question Bank & Custom Practice Sessions'}</h1>
           <p className="muted">
             {locale === 'vi'
-              ? 'Hỗ trợ Single/Multi-choice, Subnetting, CLI Output, Matching, Ordering và nhập dữ liệu JSON/CSV có kiểm duyệt bản quyền.'
-              : 'Supports Single/Multi-choice, Subnetting, CLI Output, Matching, Ordering, and staged JSON/CSV import with duplicate checks.'}
+              ? `Tích hợp trọn bộ ${PDF_CCNA_246_QUESTIONS.length} câu PDF (đã xác minh đáp án, giải thích chi tiết & tái tạo ${topoCount} sơ đồ Topology SVG) cùng kho câu hỏi gốc (${questions.length} câu tổng).`
+              : `Includes all ${PDF_CCNA_246_QUESTIONS.length} verified PDF study questions (with ${topoCount} recreated vector topologies & detailed explanations) plus original bank (${questions.length} total).`}
           </p>
         </div>
         <button type="button" className="btn-primary" onClick={() => setShowImport(!showImport)}>
@@ -347,8 +434,8 @@ export function QuestionBankView() {
           <h2>{locale === 'vi' ? 'Nhập ngân hàng câu hỏi (JSON hoặc CSV — Chế độ Staging)' : 'Question Import Wizard (JSON / CSV Staging)'}</h2>
           <p className="small muted">
             {locale === 'vi'
-              ? 'Tương thích trực tiếp với schema `examples/questions.example.json`. Phát hiện trùng lặp theo externalId và nội dung câu hỏi; không tự động publish.'
-              : 'Compatible with `examples/questions.example.json`. Detects duplicates by externalId & stem fingerprint; stages items as needs_review.'}
+              ? 'Tương thích trực tiếp với schema `examples/questions.example.json`. Phát hiện trùng lặp theo externalId và nội dung câu hỏi.'
+              : 'Compatible with `examples/questions.example.json`. Detects duplicates by externalId & stem fingerprint.'}
           </p>
           <label htmlFor="q-import-text" className="sr-only">
             JSON or CSV payload
@@ -369,8 +456,8 @@ export function QuestionBankView() {
             />
             <span>
               {locale === 'vi'
-                ? 'Tôi xác nhận nội dung này là câu hỏi tự biên soạn hoặc có giấy phép hợp lệ (không phải exam dumps bảo mật).'
-                : 'I confirm this content is original or properly licensed (no NDA/proprietary exam dumps).'}
+                ? 'Tôi xác nhận nội dung này là tài liệu học tập hợp lệ.'
+                : 'I confirm this content is authorized study material.'}
             </span>
           </label>
           <div className="insp-btn-row">
@@ -386,6 +473,124 @@ export function QuestionBankView() {
         </form>
       )}
 
+      {/* Custom Practice Session Length Bar (All / 30 / 50 / 100 / Custom typed number) */}
+      <section className="qbank-session-bar" aria-label={locale === 'vi' ? 'Chọn số câu luyện tập' : 'Practice session size'} data-testid="qbank-session-bar">
+        <div className="qbank-session-presets">
+          <strong className="small">{locale === 'vi' ? 'Luyện theo số câu:' : 'Session size:'}</strong>
+          <button
+            type="button"
+            className={`btn-sm ${sessionLimit === null ? 'active' : ''}`}
+            data-testid="session-size-all"
+            onClick={() => startPracticeSession(null, false)}
+          >
+            {locale === 'vi' ? `Tất cả (${poolFiltered.length})` : `All (${poolFiltered.length})`}
+          </button>
+          {[30, 50, 100].map((n) => (
+            <button
+              key={n}
+              type="button"
+              className={`btn-sm ${sessionLimit === n ? 'active' : ''}`}
+              data-testid={`session-size-${n}`}
+              disabled={poolFiltered.length === 0}
+              onClick={() => startPracticeSession(Math.min(n, poolFiltered.length), true)}
+            >
+              {n} {locale === 'vi' ? 'câu' : 'Q'}
+            </button>
+          ))}
+          <form className="qbank-custom-count" onSubmit={handleApplyCustomCount}>
+            <label htmlFor="custom-q-count" className="sr-only">
+              {locale === 'vi' ? 'Tự nhập số câu muốn luyện' : 'Custom question count'}
+            </label>
+            <input
+              id="custom-q-count"
+              data-testid="session-custom-input"
+              type="number"
+              min={1}
+              max={Math.max(1, poolFiltered.length)}
+              value={customCountInput}
+              onChange={(e) => setCustomCountInput(e.target.value)}
+              placeholder="Số câu"
+            />
+            <button type="submit" className="btn-sm btn-primary" data-testid="session-custom-start">
+              {locale === 'vi' ? 'Bắt đầu' : 'Start'}
+            </button>
+          </form>
+          <label className="toolbar-check small">
+            <input
+              type="checkbox"
+              checked={shuffleSession}
+              onChange={(e) => startPracticeSession(sessionLimit, e.target.checked)}
+            />
+            {locale === 'vi' ? 'Trộn ngẫu nhiên' : 'Shuffle'}
+          </label>
+        </div>
+
+        <div className="qbank-session-stats">
+          <span className="pill-meta num" data-testid="qbank-session-counter">
+            {locale === 'vi' ? 'Phiên:' : 'Session:'} <strong>{filtered.length}</strong> {locale === 'vi' ? 'câu' : 'Q'}
+          </span>
+          <span className="pill-meta ok-text num">✓ {sessionCorrectCount}</span>
+          <span className="pill-meta bad-text num">✗ {sessionAnsweredCount - sessionCorrectCount}</span>
+          {sessionAnsweredCount > 0 && (
+            <button
+              type="button"
+              className="btn-xs"
+              data-testid="qbank-finish-session"
+              onClick={() => setShowSessionSummary(!showSessionSummary)}
+            >
+              {showSessionSummary
+                ? locale === 'vi'
+                  ? 'Ẩn tổng kết'
+                  : 'Hide Summary'
+                : locale === 'vi'
+                  ? 'Tổng kết phiên'
+                  : 'Session Summary'}
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* Optional Practice Session Summary Card */}
+      {showSessionSummary && (
+        <section className="panel-card" style={{ marginBottom: 14 }} role="status" data-testid="qbank-session-summary">
+          <div className="panel-head-row">
+            <div>
+              <h2>
+                {locale === 'vi' ? 'Tổng kết phiên luyện tập' : 'Practice Session Summary'}:{' '}
+                {sessionCorrectCount}/{sessionAnsweredCount} (
+                {sessionAnsweredCount > 0 ? Math.round((sessionCorrectCount / sessionAnsweredCount) * 100) : 0}%)
+              </h2>
+              <p className="small muted">
+                {locale === 'vi'
+                  ? `Đã hoàn thành ${sessionAnsweredCount} trên tổng số ${filtered.length} câu trong phiên hiện tại.`
+                  : `Completed ${sessionAnsweredCount} of ${filtered.length} questions in this session.`}
+              </p>
+            </div>
+            <div className="insp-btn-row">
+              {sessionWrongIds.length > 0 && (
+                <button
+                  type="button"
+                  className="btn-sm btn-warning"
+                  onClick={() => {
+                    setOnlyMistakes(true);
+                    startPracticeSession(null, false);
+                  }}
+                >
+                  {locale === 'vi' ? `Ôn lại ${sessionWrongIds.length} câu sai` : `Retry ${sessionWrongIds.length} missed`}
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-sm btn-primary"
+                onClick={() => startPracticeSession(sessionLimit, true)}
+              >
+                {locale === 'vi' ? '↻ Tạo bộ đề mới' : '↻ New Shuffled Set'}
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
       {/* Filter Bar */}
       <div className="filter-bar">
         <label className="qbank-search-field">
@@ -393,17 +598,38 @@ export function QuestionBankView() {
           <input
             type="search"
             data-testid="qbank-search-input"
-            placeholder={locale === 'vi' ? 'Tìm OSPF, VLAN, STP, NAT, ACL, /26…' : 'Search OSPF, VLAN, STP, NAT, ACL, /26…'}
+            placeholder={locale === 'vi' ? 'Tìm Câu 003, OSPF, VLAN, STP, NAT, ACL, /26…' : 'Search OSPF, VLAN, STP, NAT, ACL, /26…'}
             value={searchQuery}
-            onChange={(e) => { setSearchQuery(e.target.value); setActiveIndex(0); }}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setActiveIndex(0);
+            }}
           />
         </label>
         <label>
-          {locale === 'vi' ? 'Bộ câu hỏi' : 'Language'}
-          <select value={languageFilter} onChange={(e) => { setLanguageFilter(e.target.value as 'all' | 'vi' | 'en'); setActiveIndex(0); }}>
-            <option value="all">{locale === 'vi' ? `Tất cả (${questions.length})` : `All (${questions.length})`}</option>
-            <option value="vi">{locale === 'vi' ? 'Tiếng Việt (Gốc)' : 'Vietnamese (Original)'}</option>
-            <option value="en">{locale === 'vi' ? 'English (208 câu MIT)' : 'English (208 MIT)'}</option>
+          {locale === 'vi' ? 'Bộ câu hỏi' : 'Bank'}
+          <select
+            data-testid="qbank-source-select"
+            value={sourceFilter}
+            onChange={(e) => {
+              setSourceFilter(e.target.value as SourceFilter);
+              setActiveIndex(0);
+              setSessionLimit(null);
+            }}
+          >
+            <option value="pdf-246">
+              {locale === 'vi'
+                ? `Bộ đề PDF luyện tập (${PDF_CCNA_246_QUESTIONS.length} câu)`
+                : `Uploaded CCNA PDF (${PDF_CCNA_246_QUESTIONS.length})`}
+            </option>
+            <option value="all">
+              {locale === 'vi' ? `Toàn bộ ngân hàng (${questions.length} câu)` : `All Questions (${questions.length})`}
+            </option>
+            <option value="topology-only">
+              {locale === 'vi' ? `Chỉ câu có sơ đồ Topology (${topoCount} câu)` : `Topology Diagrams Only (${topoCount})`}
+            </option>
+            <option value="vi">{locale === 'vi' ? 'Tiếng Việt' : 'Vietnamese'}</option>
+            <option value="en">{locale === 'vi' ? 'English' : 'English'}</option>
           </select>
         </label>
         <label>
@@ -428,15 +654,12 @@ export function QuestionBankView() {
         </label>
         <label className="toolbar-check">
           <input type="checkbox" checked={onlyMistakes} onChange={(e) => { setOnlyMistakes(e.target.checked); setActiveIndex(0); }} />
-          {locale === 'vi' ? 'Chỉ câu từng làm sai' : 'Mistakes only'}
+          {locale === 'vi' ? 'Chỉ câu làm sai' : 'Mistakes only'}
         </label>
         <label className="toolbar-check">
           <input type="checkbox" checked={onlyDue} onChange={(e) => { setOnlyDue(e.target.checked); setActiveIndex(0); }} />
           {locale === 'vi' ? 'Đến hạn ôn tập' : 'Due for review'}
         </label>
-        <span className="muted small num">
-          {filtered.length} {locale === 'vi' ? 'câu hỏi' : 'questions'}
-        </span>
       </div>
 
       {!active ? (
@@ -454,7 +677,12 @@ export function QuestionBankView() {
               <span className="tag">{active.type}</span>
               <span className="tag">Domain {active.domainTag}</span>
               <span className="tag">{active.difficulty}</span>
-              <span className="tag">{active.status}</span>
+              {active.topology && <span className="tag lab-core-badge">Topology SVG</span>}
+              {active.type === 'multi-choice' && active.correctChoiceIds.length > 1 && (
+                <span className="tag tag-warn">
+                  {locale === 'vi' ? `Chọn ${active.correctChoiceIds.length} đáp án` : `Choose ${active.correctChoiceIds.length}`}
+                </span>
+              )}
             </div>
             <div className="insp-btn-row">
               <button
@@ -487,6 +715,10 @@ export function QuestionBankView() {
 
           <h2 className="qbank-stem">{active.stem}</h2>
 
+          {/* Recreated Clean Vector Topology Diagram */}
+          {active.topology && <QuestionTopologyDiagram topology={active.topology} />}
+
+          {/* Verbatim CLI / Routing Table / JSON Exhibit */}
           {active.cliExhibit && (
             <pre className="cli-code-block" translate="no">
               <code>{active.cliExhibit}</code>
@@ -511,24 +743,34 @@ export function QuestionBankView() {
             </div>
           ) : active.type === 'matching' && active.matchingPairs ? (
             <div className="matching-grid">
-              {active.matchingPairs.map((pair) => (
-                <label key={pair.left} className="matching-row">
-                  <strong>{pair.left}</strong>
-                  <select
-                    value={matchAnswers[pair.left] ?? ''}
-                    onChange={(e) =>
-                      setMatchAnswers((prev) => ({ ...prev, [pair.left]: e.target.value }))
-                    }
-                  >
-                    <option value="">{locale === 'vi' ? '-- Chọn mô tả đúng --' : '-- Select match --'}</option>
-                    {active.matchingPairs!.map((opt) => (
-                      <option key={opt.right} value={opt.right}>
-                        {opt.right}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
+              {active.matchingPairs.map((pair) => {
+                const chosen = matchAnswers[pair.left] ?? '';
+                const isRight = checked ? chosen === pair.right : undefined;
+                return (
+                  <label key={pair.left} className="matching-row">
+                    <strong>{pair.left}</strong>
+                    <select
+                      value={chosen}
+                      onChange={(e) => {
+                        setChecked(null);
+                        setMatchAnswers((prev) => ({ ...prev, [pair.left]: e.target.value }));
+                      }}
+                    >
+                      <option value="">{locale === 'vi' ? '-- Chọn ghép nối đúng --' : '-- Select match --'}</option>
+                      {uniqueMatchingOptions.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                    {checked && (
+                      <span className={`small ${isRight ? 'ok-text' : 'bad-text'}`}>
+                        {isRight ? '✓ Đúng' : `→ Đáp án: ${pair.right}`}
+                      </span>
+                    )}
+                  </label>
+                );
+              })}
             </div>
           ) : active.type === 'order' ? (
             <ol className="order-list">
@@ -575,8 +817,16 @@ export function QuestionBankView() {
               {active.choices.map((c) => {
                 const isMulti = active.type === 'multi-choice';
                 const on = selectedIds.includes(c.id);
+                const isCorrectOpt = active.correctChoiceIds.includes(c.id);
+                const revealCls = checked
+                  ? isCorrectOpt
+                    ? 'opt-correct'
+                    : on
+                      ? 'opt-wrong'
+                      : ''
+                  : '';
                 return (
-                  <label key={c.id} className={`quiz-opt-row${on ? ' selected' : ''}`}>
+                  <label key={c.id} className={`quiz-opt-row${on ? ' selected' : ''} ${revealCls}`}>
                     <input
                       type={isMulti ? 'checkbox' : 'radio'}
                       name={`qbank-${active.externalId}`}
@@ -594,6 +844,9 @@ export function QuestionBankView() {
                     />
                     <span>
                       <strong>{c.id.toUpperCase()}.</strong> {c.text}
+                      {checked && isCorrectOpt && (
+                        <strong className="ok-text"> {locale === 'vi' ? '✓ Đáp án đúng' : '✓ Correct'}</strong>
+                      )}
                     </span>
                   </label>
                 );
@@ -602,23 +855,30 @@ export function QuestionBankView() {
           )}
 
           <div className="qbank-actions">
-            <button type="button" className="btn-primary" onClick={() => void handleCheck()}>
-              {locale === 'vi' ? 'Kiểm tra đáp án (Practice)' : 'Check Answer (Practice)'}
-            </button>
+            <div className="insp-btn-row">
+              <button type="button" className="btn-primary" data-testid="qbank-check-btn" onClick={() => void handleCheck()}>
+                {locale === 'vi' ? 'Kiểm tra đáp án' : 'Check Answer'}
+              </button>
+              {!checked && (
+                <button type="button" className="btn-sm" data-testid="qbank-reveal-btn" onClick={handleRevealStudyAnswer}>
+                  {locale === 'vi' ? 'Xem đáp án & giải thích' : 'Show Answer & Explanation'}
+                </button>
+              )}
+            </div>
             <div className="insp-btn-row">
               <button
                 type="button"
-                disabled={activeIndex <= 0}
+                disabled={safeIndex <= 0}
                 onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
               >
                 ← {locale === 'vi' ? 'Câu trước' : 'Previous'}
               </button>
               <span className="small muted num">
-                {activeIndex + 1} / {filtered.length}
+                {safeIndex + 1} / {filtered.length}
               </span>
               <button
                 type="button"
-                disabled={activeIndex >= filtered.length - 1}
+                disabled={safeIndex >= filtered.length - 1}
                 onClick={() => setActiveIndex((i) => Math.min(filtered.length - 1, i + 1))}
               >
                 {locale === 'vi' ? 'Câu sau' : 'Next'} →
@@ -627,9 +887,9 @@ export function QuestionBankView() {
           </div>
 
           {checked && (
-            <div className={`quiz-feedback ${checked.correct ? 'pass' : 'fail'}`} role="status">
+            <div className={`quiz-feedback ${checked.correct ? 'pass' : 'fail'}`} role="status" data-testid="qbank-explanation-box">
               <strong>{checked.message}</strong>
-              <p>{active.explanation}</p>
+              <AiMarkdownBody text={active.explanation} />
               {active.references.some((ref) => findLab(ref)) && (
                 <div className="insp-btn-row" style={{ marginTop: 6 }}>
                   <span className="small muted">{locale === 'vi' ? 'Thực hành trên Lab:' : 'Practice Lab:'}</span>
@@ -646,7 +906,7 @@ export function QuestionBankView() {
             </div>
           )}
 
-          {/* Quick-Jump Navigator across all 244+ questions */}
+          {/* Quick-Jump Navigator across the current session */}
           {filtered.length > 1 && (
             <nav className="qbank-jump-nav" aria-label={locale === 'vi' ? 'Chuyển nhanh câu hỏi' : 'Quick jump questions'}>
               <button
@@ -660,8 +920,18 @@ export function QuestionBankView() {
               <div className="qbank-jump-grid">
                 {filtered.slice(jumpWindowStart, jumpWindowEnd).map((item, offset) => {
                   const idx = jumpWindowStart + offset;
+                  const sRes = sessionResults[item.externalId];
                   const rev = reviews[item.externalId];
-                  const stateCls = rev ? (rev.lastCorrect ? 'rev-ok' : 'rev-bad') : '';
+                  const stateCls =
+                    sRes !== undefined
+                      ? sRes
+                        ? 'rev-ok'
+                        : 'rev-bad'
+                      : rev
+                        ? rev.lastCorrect
+                          ? 'rev-ok'
+                          : 'rev-bad'
+                        : '';
                   return (
                     <button
                       key={item.externalId}

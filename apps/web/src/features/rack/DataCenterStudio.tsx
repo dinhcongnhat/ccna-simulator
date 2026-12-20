@@ -1,10 +1,12 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { LABS } from '@ccna-sim/engine';
 import type { CableMedia } from '@ccna-sim/contracts';
 import { DEVICE_PROFILES } from '@ccna-sim/device-catalog';
 import { DeviceTerminal } from '../../components/DeviceTerminal';
 import { useStudio } from '../../state/studio';
 import { useAiGateway } from '../../state/aiGateway';
 import { t, useUiPrefs } from '../../i18n/locale';
+import { CORE_50_SET, getLabVi } from '../academy/ccnaLabsVi';
 import { Rack2DElevation } from './Rack2DElevation';
 import { StudioLogical2DCanvas } from './StudioLogical2DCanvas';
 import { StudioInspector } from './StudioInspector';
@@ -54,6 +56,8 @@ export function DataCenterStudio() {
     exportSnapshotJson,
     importSnapshotJson,
     loadVerticalSliceDemo,
+    loadCcnaLabIn3D,
+    activeCcnaLabId,
   } = useStudio();
 
   const [catalogOpen, setCatalogOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 1024 : true));
@@ -79,8 +83,12 @@ export function DataCenterStudio() {
   useEffect(() => {
     if (restoredOnce.current) return;
     restoredOnce.current = true;
+    const m = /[?&]lab=([\w-]+)/.exec(window.location.hash);
+    if (m?.[1] && loadCcnaLabIn3D(m[1])) {
+      return;
+    }
     void restoreSavedDraft('datacenter-default');
-  }, [restoreSavedDraft]);
+  }, [restoreSavedDraft, loadCcnaLabIn3D]);
 
   // Global keyboard shortcuts (NEVER intercepts keys when xterm terminal or inputs are focused!)
   useEffect(() => {
@@ -252,9 +260,38 @@ export function DataCenterStudio() {
 
         {/* Rack Generator, Undo/Redo, Sim, Save/Export/Import, Grade */}
         <div className="dc-toolbar-group">
-          <button type="button" data-testid="open-rack-generator" onClick={() => setRackGenOpen(true)}>
+          <button
+            type="button"
+            data-testid="open-rack-generator"
+            onClick={() => setRackGenOpen(true)}
+          >
             {t(locale, 'rackGenerator')}
           </button>
+          <label className="sr-only" htmlFor="dc-lab-preset-select">
+            Select 3D Rack Lab
+          </label>
+          <select
+            id="dc-lab-preset-select"
+            data-testid="dc-lab-preset-select"
+            value={activeCcnaLabId ?? '__rack42u__'}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === '__rack42u__') loadVerticalSliceDemo();
+              else loadCcnaLabIn3D(v);
+            }}
+            title={locale === 'vi' ? 'Chọn nhanh từ 50+ Bài Lab CCNA nạp trực tiếp vào Tủ Rack 3D' : 'Load any of 50+ CCNA Labs directly into the 3D Rack'}
+          >
+            <option value="__rack42u__">
+              {locale === 'vi' ? '🏢 Rack 42U: Patch Panel + Inter-VLAN (Mặc định)' : '🏢 Rack 42U: Patch Panel + Inter-VLAN (Default)'}
+            </option>
+            <optgroup label={locale === 'vi' ? '⭐ 50 Bài Lab CCNA Chuẩn Thi (Chạy trên Rack 3D)' : '⭐ Core 50 CCNA Labs (Live in 3D Rack)'}>
+              {LABS.filter((l) => CORE_50_SET.has(l.id)).map((l) => (
+                <option key={l.id} value={l.id}>
+                  [{l.domain}] {locale === 'vi' ? (getLabVi(l.id)?.titleVi ?? l.title) : l.title}
+                </option>
+              ))}
+            </optgroup>
+          </select>
           <button
             type="button"
             onClick={() => dispatch({ type: 'layout.autoArrange', seed: 42, respectLocked: true })}

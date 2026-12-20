@@ -67,10 +67,32 @@ test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Pro
       });
     });
 
-    // 1. Open Question Bank (249 legal original CCNA questions) and configure BYOK API Gateway (17 providers)
+    // 1. Open Question Bank (246 processed PDF questions + 495 total) and test custom session count (30/50/100/custom) & recreated SVG topology
     await page.goto('/#/questions');
     await expect(page.getByTestId('question-bank-view')).toBeVisible();
-    await expect(page.getByTestId('question-bank-view')).toContainText('249');
+    await expect(page.getByTestId('qbank-session-counter')).toContainText('246');
+
+    // Test custom session presets (30, 50, 100) and custom typed number (e.g. 15)
+    await page.getByTestId('session-size-30').click();
+    await expect(page.getByTestId('qbank-session-counter')).toContainText('30');
+    await page.getByTestId('session-custom-input').fill('15');
+    await page.getByTestId('session-custom-start').click();
+    await expect(page.getByTestId('qbank-session-counter')).toContainText('15');
+
+    // Switch to Topology-Only filter and verify recreated vector SVG diagram renders cleanly!
+    await page.getByTestId('session-size-all').click();
+    await page.getByTestId('qbank-source-select').selectOption('topology-only');
+    await expect(page.getByTestId('question-topology-diagram')).toBeVisible();
+
+    // Verify answer check + detailed Vietnamese explanation works cleanly (rendered via markdown, no raw ** markers)
+    await page.getByTestId('qbank-reveal-btn').click();
+    await expect(page.getByTestId('qbank-explanation-box')).toBeVisible();
+    await expect(page.getByTestId('qbank-explanation-box').locator('.ai-md-body')).toBeVisible();
+    const explText = await page.getByTestId('qbank-explanation-box').textContent();
+    expect(explText).not.toContain('**');
+
+    // Switch back to full PDF-246 bank for AI Gateway test
+    await page.getByTestId('qbank-source-select').selectOption('pdf-246');
 
     await page.getByTestId('header-ai-tutor-btn').click();
     await expect(page.getByTestId('ai-tutor-drawer')).toBeVisible();
@@ -151,5 +173,23 @@ test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Pro
     await page.getByRole('button', { name: 'Finish exam' }).first().click();
     await expect(page.getByTestId('header-ai-tutor-btn')).toBeVisible();
     await expect(page.getByTestId('exam-review-ai-0')).toBeVisible();
+  });
+
+  test('curates Core 50 CCNA Labs track and launches any lab live inside 3D Data Center Rack Studio', async ({ page }) => {
+    await page.goto('/#/labs');
+    await expect(page.getByTestId('lab-catalog')).toBeVisible();
+    await expect(page.locator('.lab-catalog .card')).toHaveCount(84);
+
+    // Filter to Core 50 CCNA Exam Track
+    await page.getByTestId('lab-track-core50').click();
+    await expect(page.locator('.lab-catalog .card')).toHaveCount(50);
+
+    // Launch a CCNA lab directly inside Data Center 3D Rack Studio!
+    await page.goto('/#/datacenter?lab=ospf-single-area');
+    await expect(page.getByTestId('dc-lab-preset-select')).toHaveValue('ospf-single-area');
+    await page.getByTestId('grade-rack-lab-btn').click();
+    await expect(page.getByTestId('studio-objectives-panel')).toBeVisible();
+    await expect(page.getByTestId('studio-objectives-panel')).toContainText('Rack 3D: Run single-area OSPF');
+    await expect(page.getByTestId('studio-objectives-panel')).toContainText('R1 has router ID 1.1.1.1');
   });
 });

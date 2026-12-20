@@ -25,6 +25,34 @@ export const QuestionChoiceSchema = z.object({
   explanation: z.string().max(1000).optional(),
 });
 
+export const QuestionTopologyNodeSchema = z.object({
+  id: z.string().min(1).max(48),
+  label: z.string().min(1).max(80),
+  kind: z.enum(['router', 'switch', 'l3switch', 'pc', 'server', 'ap', 'wlc', 'firewall', 'cloud']),
+  subtitle: z.string().max(160).optional(),
+  x: z.number().min(0).max(800),
+  y: z.number().min(0).max(500),
+});
+export type QuestionTopologyNode = z.infer<typeof QuestionTopologyNodeSchema>;
+
+export const QuestionTopologyLinkSchema = z.object({
+  from: z.string().min(1).max(48),
+  to: z.string().min(1).max(48),
+  fromLabel: z.string().max(64).optional(),
+  toLabel: z.string().max(64).optional(),
+  label: z.string().max(96).optional(),
+  style: z.enum(['solid', 'dashed', 'serial', 'wireless']).default('solid'),
+});
+export type QuestionTopologyLink = z.infer<typeof QuestionTopologyLinkSchema>;
+
+export const QuestionTopologyDiagramSchema = z.object({
+  title: z.string().max(160).optional(),
+  note: z.string().max(400).optional(),
+  nodes: z.array(QuestionTopologyNodeSchema).min(1).max(24),
+  links: z.array(QuestionTopologyLinkSchema).default([]),
+});
+export type QuestionTopologyDiagram = z.infer<typeof QuestionTopologyDiagramSchema>;
+
 export const ImportQuestionItemSchema = z.object({
   externalId: z.string().min(1).max(128),
   type: QuestionTypeSchema,
@@ -34,6 +62,7 @@ export const ImportQuestionItemSchema = z.object({
   difficulty: z.enum(['beginner', 'intermediate', 'advanced']).default('beginner'),
   stem: z.string().min(1).max(4000),
   cliExhibit: z.string().max(8000).optional(),
+  topology: QuestionTopologyDiagramSchema.optional(),
   choices: z.array(QuestionChoiceSchema).default([]),
   correctChoiceIds: z.array(z.string()).default([]),
   numericAnswer: z.string().max(128).optional(),

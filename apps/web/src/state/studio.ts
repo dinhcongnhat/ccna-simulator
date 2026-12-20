@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { LabRun, findLab } from '@ccna-sim/engine';
 import type {
   AcademyObjective,
   CableMedia,
@@ -10,6 +11,11 @@ import type {
   ResultEnvelope,
   SessionProjection,
 } from '@ccna-sim/contracts';
+import {
+  ADAPTER_REVISION,
+  PINNED_UPSTREAM_COMMIT,
+  wrapUpstreamLabRun,
+} from '@ccna-sim/engine-adapter';
 import {
   LabSessionRuntime,
   type WorkerRequestMessage,
@@ -96,6 +102,9 @@ let autosaveTimer: number | undefined;
 
 interface StudioState {
   runtime: LabSessionRuntime;
+  /** When a CCNA engine lab from the 84-lab catalog is opened in 3D Rack Mode, its live LabRun grades objectives directly. */
+  activeCcnaRun?: LabRun;
+  activeCcnaLabId?: string;
   projection: SessionProjection;
   viewMode: StudioViewMode;
   selectedDeviceId?: Id;
@@ -148,6 +157,7 @@ interface StudioState {
   exportSnapshotJson: () => string;
   importSnapshotJson: (json: string) => { ok: boolean; message?: string };
   loadVerticalSliceDemo: () => void;
+  loadCcnaLabIn3D: (labId: string) => boolean;
 }
 
 const initialRuntime = LabSessionRuntime.createVerticalSliceDemo('datacenter-default');
@@ -312,11 +322,35 @@ export const useStudio = create<StudioState>((set, get) => {
     },
 
     gradeNow: async (useWorker = false) => {
-      const { runtime } = get();
+      const { runtime, activeCcnaRun } = get();
       set({ gradingBusy: true });
       try {
         let report: LabGradeReport | null = null;
-        if (useWorker) {
+        if (activeCcnaRun) {
+          const engResults = activeCcnaRun.grade({ probes: true });
+          const perObj = engResults.length > 0 ? Math.round((100 / engResults.length) * 10) / 10 : 100;
+          const normalized = engResults.map((r, i) => ({
+            objectiveId: `ccna-obj-${i + 1}`,
+            title: r.objective.text,
+            status: (r.status === 'pass' ? 'pass' : 'fail') as 'pass' | 'fail',
+            earned: r.status === 'pass' ? perObj : 0,
+            max: perObj,
+            observed: r.detail ?? (r.status === 'pass' ? 'Verified on live engine' : 'Not yet satisfied'),
+            hint: r.objective.hint,
+          }));
+          const earnedPoints = Math.round(normalized.reduce((s, r) => s + r.earned, 0));
+          const maxPoints = Math.round(normalized.reduce((s, r) => s + r.max, 0));
+          report = {
+            gradedAt: Date.now(),
+            mode: 'practice',
+            engineCommit: PINNED_UPSTREAM_COMMIT,
+            adapterRevision: ADAPTER_REVISION,
+            earnedPoints,
+            maxPoints,
+            passed: normalized.every((r) => r.status === 'pass'),
+            results: normalized,
+          };
+        } else if (useWorker) {
           const snapJson = JSON.stringify(runtime.exportSnapshot());
           report = await bgWorker.verifySnapshotInWorker(snapJson, runtime.currentObjectives);
         }
@@ -395,6 +429,8 @@ export const useStudio = create<StudioState>((set, get) => {
       const fresh = LabSessionRuntime.createVerticalSliceDemo('datacenter-default');
       set({
         runtime: fresh,
+        activeCcnaRun: undefined,
+        activeCcnaLabId: undefined,
         projection: fresh.getProjection(),
         selectedDeviceId: 'r1',
         selectedRackId: 'rack1',
@@ -405,6 +441,43 @@ export const useStudio = create<StudioState>((set, get) => {
         statusNotice: 'Loaded 42U Rack Vertical Slice demo.',
       });
       scheduleAutosave();
+    },
+
+    loadCcnaLabIn3D: (labId) => {
+      const lab = findLab(labId);
+      if (!lab) return false;
+      const run = new LabRun(lab);
+      const { physical, adapter } = wrapUpstreamLabRun(run);
+      const fresh = new LabSessionRuntime({
+        sessionId: `dc-ccna-${lab.id}`,
+        title: `Rack 3D: ${lab.title}`,
+        templateId: lab.id,
+        templateVersion: 1,
+        physical,
+        adapter,
+        objectives: lab.objectives.map((o, i) => ({
+          id: `ccna-obj-${i + 1}`,
+          title: o.text,
+          points: Math.round(100 / Math.max(1, lab.objectives.length)),
+          hint: o.hint,
+          check: { type: 'reachability', from: 'noop', toIpv4: '0.0.0.0', expectReachable: false },
+        })),
+      });
+      const proj = fresh.getProjection();
+      set({
+        runtime: fresh,
+        activeCcnaRun: run,
+        activeCcnaLabId: lab.id,
+        projection: proj,
+        selectedDeviceId: proj.devices[0]?.id,
+        selectedRackId: proj.racks[0]?.id,
+        selectedCableId: undefined,
+        selectedPortRef: undefined,
+        gradeReport: undefined,
+        lastError: undefined,
+        statusNotice: `Đã nạp bài Lab "${lab.title}" vào tủ Rack 42U 3D (${proj.devices.length} thiết bị).`,
+      });
+      return true;
     },
   };
 });

@@ -400,7 +400,10 @@ export function App() {
         </main>
       ) : route.view === 'catalog' ? (
         <main id="main-content" className="catalog-wrap">
-          <LabCatalog onOpen={(id) => go(`#/labs/${id}`)} />
+          <LabCatalog
+            onOpen={(id) => go(`#/labs/${id}`)}
+            onOpen3D={(id) => go(`#/datacenter?lab=${id}`)}
+          />
         </main>
       ) : (
         <>
