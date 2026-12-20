@@ -3,6 +3,7 @@ import type { CableMedia } from '@ccna-sim/contracts';
 import { DEVICE_PROFILES } from '@ccna-sim/device-catalog';
 import { DeviceTerminal } from '../../components/DeviceTerminal';
 import { useStudio } from '../../state/studio';
+import { useAiGateway } from '../../state/aiGateway';
 import { t, useUiPrefs } from '../../i18n/locale';
 import { Rack2DElevation } from './Rack2DElevation';
 import { StudioLogical2DCanvas } from './StudioLogical2DCanvas';
@@ -314,6 +315,26 @@ export function DataCenterStudio() {
             }}
           >
             {gradingBusy ? '…' : t(locale, 'checkObjectives')}
+          </button>
+          <button
+            type="button"
+            className="btn-ai-context"
+            data-testid="dc-ai-diagnose-btn"
+            onClick={() => {
+              const file = useAiGateway.getState().refreshDataCenterContextFile();
+              useAiGateway.getState().triggerContextAsk({ kind: 'lab', file }, 'diagnose-lab');
+            }}
+          >
+            <span aria-hidden="true">✨</span>
+            {locale === 'vi' ? 'AI Phân tích Lab' : 'AI Diagnose'}
+          </button>
+          <button
+            type="button"
+            data-testid="dc-ai-context-btn"
+            onClick={() => useAiGateway.getState().openContextInspector()}
+            title={locale === 'vi' ? 'Xem tệp JSON/Markdown sơ đồ & cấu hình tự sinh cho AI' : 'Inspect live auto-generated Network Context File for AI'}
+          >
+            {locale === 'vi' ? '📄 Context AI' : '📄 Context File'}
           </button>
           <button
             type="button"

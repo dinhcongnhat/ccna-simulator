@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { DOMAINS, EXAM_LENGTHS, PASS_SCORE, SECONDS_PER_QUESTION, findLab, labsToPractise, type DomainId } from '@ccna-sim/engine';
 import { useExam } from '../state/exam';
+import { useAiGateway } from '../state/aiGateway';
 import { ServerExamPanel } from '../features/academy/ServerExamPanel';
 
 const DOMAIN_IDS = Object.keys(DOMAINS) as DomainId[];
@@ -310,7 +311,44 @@ function Results() {
                 {mine.length === 0 && <p className="muted small">Not answered.</p>}
                 <p className="explain">{item.question.explain}</p>
                 <p className="small">
-                  <span className="tag">{item.question.objective}</span> <LabLinks labs={item.question.labs ?? []} />
+                  <span className="tag">{item.question.objective}</span> <LabLinks labs={item.question.labs ?? []} />{' '}
+                  <button
+                    type="button"
+                    className="btn-ai-context"
+                    data-testid={`exam-review-ai-${i}`}
+                    aria-label={`Explain question ${i + 1} with AI`}
+                    onClick={() => {
+                      const letters = ['a', 'b', 'c', 'd', 'e', 'f'];
+                      useAiGateway.getState().triggerContextAsk(
+                        {
+                          kind: 'question',
+                          question: {
+                            source: 'exam-review',
+                            questionId: item.question.id ?? `exam-q-${i + 1}`,
+                            type: item.answer.length > 1 ? 'multi-choice' : 'single-choice',
+                            domainTag: item.question.domain,
+                            stem: item.question.prompt,
+                            cliExhibit: item.question.exhibit,
+                            choices: item.options.map((text, idx) => ({ id: letters[idx] ?? String(idx), text })),
+                            userSelectionSummary:
+                              mine.length > 0
+                                ? mine.map((idx) => `${(letters[idx] ?? String(idx)).toUpperCase()}. ${item.options[idx]}`).join(' | ')
+                                : 'Not answered',
+                            isChecked: true,
+                            isCorrect: right,
+                            correctAnswerSummary: item.answer
+                              .map((idx) => `${(letters[idx] ?? String(idx)).toUpperCase()}. ${item.options[idx]}`)
+                              .join(' | '),
+                            officialExplanation: item.question.explain,
+                            relatedLabs: item.question.labs,
+                          },
+                        },
+                        'explain-question',
+                      );
+                    }}
+                  >
+                    <span aria-hidden="true">✨</span> AI Explain
+                  </button>
                 </p>
               </li>
             );

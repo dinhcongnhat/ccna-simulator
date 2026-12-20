@@ -27,7 +27,8 @@ Nền tảng học tập, thực hành mạng máy tính toàn diện (**Network
 | `packages/lab-domain` | Hình học 19-inch Rack (mm→m, 1U=44.45mm), kiểm tra va chạm/độ sâu/cáp, trình giải đường dẫn Patch Panel đa đoạn, đồ thị nguồn/PDU & console, bộ sinh Rack theo seed (`mulberry32`) và Auto-Arrange. |
 | `packages/engine-adapter` | Cầu nối 1–1 giữa trạng thái vật lý và `@ccna-sim/engine` (reconcile nguyên tử có rollback, đèn LED thật từ engine, trace gói tin, chấm điểm vật lý + logic). |
 | `packages/lab-runtime` | Quản lý phiên làm việc (`LabSessionRuntime`), kiểm soát revision, dedup `requestId`, undo/redo có phạm vi, snapshot JSON + phục hồi cấu hình CLI/VLAN, và giao thức Web Worker. |
-| `apps/web` | Ứng dụng React 19 + Vite 8 + R3F v9 + Drei v10 + Dexie IndexedDB (Dashboard, Khóa học, Data Center 3D/2D Studio, Labs 84 bài, Exam, PBQ, Ngân hàng câu hỏi, Soạn Lab có Publish Gate, Quản trị, AI Tutor chỉ đọc). |
+| `packages/ai-gateway` | **BYOK Multi-Provider LLM API Gateway** (17 nhà cung cấp: ChatGPT, Gemini, Claude, OpenRouter, DeepInfra, Groq, Together AI, DeepSeek, Mistral, xAI Grok, Fireworks, Cerebras, Perplexity, Cohere, Moonshot/Kimi, Ollama Local, Custom OpenAI-compat), **Network Context File Compiler** tự sinh file ngữ cảnh mạng thời gian thực từ engine (không dùng xử lý ảnh), và **Harness Prompt Engine** chống prompt-injection. |
+| `apps/web` | Ứng dụng React 19 + Vite 8 + R3F v9 + Drei v10 + Dexie IndexedDB (Dashboard, Khóa học, Data Center 3D/2D Studio, Labs 84 bài, Exam, PBQ, Ngân hàng câu hỏi, Soạn Lab có Publish Gate, Quản trị, BYOK AI Tutor Drawer 3 tab). |
 | `apps/grader` | Dịch vụ chấm bài Node 22 độc lập (bundle ESM tại `apps/grader/dist/server.mjs`) chạy ở mạng nội bộ. |
 | `server/Academy.Api` | Backend ASP.NET Core 8 + EF Core 8 + Npgsql (PostgreSQL 16) + xUnit tests (`server/Academy.Tests`). |
 | `deploy/` & `docker-compose.yml` | Cấu hình triển khai containerized cho PostgreSQL 16, Node Grader, ASP.NET Core API và Nginx Web. |

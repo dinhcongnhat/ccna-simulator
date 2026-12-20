@@ -6,6 +6,8 @@ import {
 import { academyDb, recordSpacedReview, type SpacedReviewRecord } from '../../storage/academyDb';
 import { apiClient } from '../../services/apiClient';
 import { useUiPrefs } from '../../i18n/locale';
+import { useAiGateway } from '../../state/aiGateway';
+import type { QuestionContextPayload } from '@ccna-sim/ai-gateway';
 import { ORIGINAL_ACADEMY_QUESTIONS } from './curriculumData';
 
 function normalizeStemFingerprint(stem: string): string {
@@ -123,6 +125,70 @@ export function QuestionBankView() {
       setOrderDraft([]);
     }
   }, [active?.externalId]);
+
+  const buildQuestionContext = (): QuestionContextPayload | null => {
+    if (!active) return null;
+    let userSelectionSummary: string | undefined;
+    if (active.type === 'subnetting') {
+      userSelectionSummary = numericDraft.trim() || undefined;
+    } else if (active.type === 'matching' && Object.keys(matchAnswers).length > 0) {
+      userSelectionSummary = Object.entries(matchAnswers)
+        .map(([k, v]) => `${k} -> ${v}`)
+        .join('; ');
+    } else if (active.type === 'order' && orderDraft.length > 0) {
+      userSelectionSummary = orderDraft.join(' -> ');
+    } else if (selectedIds.length > 0) {
+      userSelectionSummary = selectedIds
+        .map((id) => {
+          const ch = active.choices.find((c) => c.id === id);
+          return ch ? `${ch.id.toUpperCase()}. ${ch.text}` : id;
+        })
+        .join(' | ');
+    }
+
+    const correctAnswerSummary =
+      active.type === 'subnetting'
+        ? active.numericAnswer
+        : active.type === 'matching' && active.matchingPairs
+          ? active.matchingPairs.map((p) => `${p.left} -> ${p.right}`).join('; ')
+          : active.type === 'order' && active.orderedItems
+            ? active.orderedItems.join(' -> ')
+            : active.correctChoiceIds
+                .map((id) => {
+                  const ch = active.choices.find((c) => c.id === id);
+                  return ch ? `${ch.id.toUpperCase()}. ${ch.text}` : id.toUpperCase();
+                })
+                .join(' | ');
+
+    return {
+      source: 'question-bank',
+      questionId: active.externalId,
+      type: active.type,
+      domainTag: active.domainTag,
+      difficulty: active.difficulty,
+      stem: active.stem,
+      cliExhibit: active.cliExhibit,
+      choices: active.choices,
+      matchingPairs: active.matchingPairs,
+      orderedItems: active.orderedItems,
+      userSelectionSummary,
+      isChecked: Boolean(checked),
+      isCorrect: checked?.correct,
+      correctAnswerSummary: checked ? correctAnswerSummary : undefined,
+      officialExplanation: checked ? active.explanation : undefined,
+    };
+  };
+
+  useEffect(() => {
+    useAiGateway.getState().setActiveQuestion(buildQuestionContext());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.externalId, checked, selectedIds, numericDraft, matchAnswers, orderDraft]);
+
+  const handleAskAiQuestion = (action: 'explain-question' | 'hint-question') => {
+    const qCtx = buildQuestionContext();
+    if (!qCtx) return;
+    useAiGateway.getState().triggerContextAsk({ kind: 'question', question: qCtx }, action);
+  };
 
   const handleCheck = async () => {
     if (!active) return;
@@ -359,21 +425,33 @@ export function QuestionBankView() {
               <span className="tag">{active.difficulty}</span>
               <span className="tag">{active.status}</span>
             </div>
-            <button
-              type="button"
-              className="btn-sm"
-              aria-pressed={bookmarks.has(active.externalId)}
-              onClick={() =>
-                setBookmarks((prev) => {
-                  const next = new Set(prev);
-                  if (next.has(active.externalId)) next.delete(active.externalId);
-                  else next.add(active.externalId);
-                  return next;
-                })
-              }
-            >
-              {bookmarks.has(active.externalId) ? '★ Saved' : '☆ Bookmark'}
-            </button>
+            <div className="insp-btn-row">
+              <button
+                type="button"
+                className="btn-ai-context"
+                data-testid="qbank-ai-explain-btn"
+                aria-label={locale === 'vi' ? 'Giải thích câu hỏi này bằng AI' : 'Explain this question with AI'}
+                onClick={() => handleAskAiQuestion('explain-question')}
+              >
+                <span aria-hidden="true">✨</span>
+                {locale === 'vi' ? 'Giải thích AI' : 'AI Explain'}
+              </button>
+              <button
+                type="button"
+                className="btn-sm"
+                aria-pressed={bookmarks.has(active.externalId)}
+                onClick={() =>
+                  setBookmarks((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(active.externalId)) next.delete(active.externalId);
+                    else next.add(active.externalId);
+                    return next;
+                  })
+                }
+              >
+                {bookmarks.has(active.externalId) ? '★ Saved' : '☆ Bookmark'}
+              </button>
+            </div>
           </div>
 
           <h2 className="qbank-stem">{active.stem}</h2>

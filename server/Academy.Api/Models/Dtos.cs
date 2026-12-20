@@ -127,6 +127,44 @@ public sealed record TutorAskRequest(
     [Required] string Mode
 );
 
+public sealed record LlmMessageDto(
+    [Required, MaxLength(16)] string Role,
+    [Required, MaxLength(36000)] string Content
+);
+
+public sealed record LlmChatProxyRequest(
+    [Required, MaxLength(40)] string ProviderId,
+    [Required, MaxLength(160)] string Model,
+    [MaxLength(400)] string? BaseUrl,
+    [Required, MaxLength(24)] string Mode,
+    [Required, MaxLength(12000)] string SystemPrompt,
+    [Required] List<LlmMessageDto> Messages,
+    double Temperature = 0.2,
+    int MaxTokens = 1400
+);
+
+public sealed record LlmTestProxyRequest(
+    [Required, MaxLength(40)] string ProviderId,
+    [Required, MaxLength(160)] string Model,
+    [MaxLength(400)] string? BaseUrl
+);
+
+public sealed record LlmUsageDto(
+    int? PromptTokens,
+    int? CompletionTokens,
+    int? TotalTokens
+);
+
+public sealed record LlmChatProxyResponse(
+    string ProviderId,
+    string ProviderName,
+    string Model,
+    string Answer,
+    int LatencyMs,
+    LlmUsageDto? Usage,
+    string? FinishReason
+);
+
 public sealed record AdminAnalyticsDto(
     int TotalUsers,
     int TotalLessons,

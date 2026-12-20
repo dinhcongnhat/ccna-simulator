@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { academyDb, type LessonProgressRecord } from '../../storage/academyDb';
 import { useUiPrefs } from '../../i18n/locale';
+import { useAiGateway } from '../../state/aiGateway';
 import { BLUEPRINT_VERSIONS, ORIGINAL_LESSONS, type AcademyLesson } from './curriculumData';
 
 export function CoursesView({ onNavigate }: { onNavigate: (hash: string) => void }) {
@@ -40,6 +41,17 @@ export function CoursesView({ onNavigate }: { onNavigate: (hash: string) => void
   const lesson: AcademyLesson =
     filtered.find((l) => l.id === selectedId) ?? filtered[0] ?? ORIGINAL_LESSONS[0]!;
   const rec = progressMap[lesson.id];
+
+  useEffect(() => {
+    useAiGateway.getState().setActiveLesson({
+      lessonId: lesson.id,
+      title: locale === 'vi' ? lesson.titleVi : lesson.titleEn,
+      domainTag: lesson.domainCode,
+      summary: lesson.sections.map((s) => (locale === 'vi' ? s.bodyVi : s.bodyEn)).join(' ').slice(0, 600),
+      objectives: lesson.sections.map((s) => (locale === 'vi' ? s.headingVi : s.headingEn)),
+      cliExamples: lesson.sections.map((s) => s.cliSnippet).filter((x): x is string => Boolean(x)),
+    });
+  }, [lesson, locale]);
 
   const updateProgress = async (patch: Partial<LessonProgressRecord>) => {
     const next: LessonProgressRecord = {
@@ -136,6 +148,30 @@ export function CoursesView({ onNavigate }: { onNavigate: (hash: string) => void
             <div className="insp-btn-row">
               <button
                 type="button"
+                className="btn-ai-context"
+                data-testid="lesson-ai-ask-btn"
+                onClick={() =>
+                  useAiGateway.getState().triggerContextAsk(
+                    {
+                      kind: 'lesson',
+                      lesson: {
+                        lessonId: lesson.id,
+                        title: locale === 'vi' ? lesson.titleVi : lesson.titleEn,
+                        domainTag: lesson.domainCode,
+                        summary: lesson.sections.map((s) => (locale === 'vi' ? s.bodyVi : s.bodyEn)).join(' ').slice(0, 600),
+                        objectives: lesson.sections.map((s) => (locale === 'vi' ? s.headingVi : s.headingEn)),
+                        cliExamples: lesson.sections.map((s) => s.cliSnippet).filter((x): x is string => Boolean(x)),
+                      },
+                    },
+                    'explain-lesson',
+                  )
+                }
+              >
+                <span aria-hidden="true">✨</span>
+                {locale === 'vi' ? 'Hỏi AI về bài học' : 'Ask AI'}
+              </button>
+              <button
+                type="button"
                 className="btn-sm"
                 aria-pressed={Boolean(rec?.bookmarked)}
                 onClick={() => void updateProgress({ bookmarked: !rec?.bookmarked })}
@@ -220,18 +256,55 @@ export function CoursesView({ onNavigate }: { onNavigate: (hash: string) => void
                 </label>
               ))}
             </div>
-            <button
-              type="button"
-              className="btn-primary btn-sm"
-              disabled={!chosenQuizOption}
-              onClick={() => {
-                setQuizChecked(true);
-                const correct = chosenQuizOption === lesson.checkQuiz.correctId;
-                void updateProgress({ quizScore: correct ? 100 : 0, completed: correct ? true : rec?.completed });
-              }}
-            >
-              {locale === 'vi' ? 'Kiểm tra đáp án' : 'Check Answer'}
-            </button>
+            <div className="insp-btn-row">
+              <button
+                type="button"
+                className="btn-primary btn-sm"
+                disabled={!chosenQuizOption}
+                onClick={() => {
+                  setQuizChecked(true);
+                  const correct = chosenQuizOption === lesson.checkQuiz.correctId;
+                  void updateProgress({ quizScore: correct ? 100 : 0, completed: correct ? true : rec?.completed });
+                }}
+              >
+                {locale === 'vi' ? 'Kiểm tra đáp án' : 'Check Answer'}
+              </button>
+              <button
+                type="button"
+                className="btn-ai-context"
+                onClick={() =>
+                  useAiGateway.getState().triggerContextAsk(
+                    {
+                      kind: 'question',
+                      question: {
+                        source: 'question-bank',
+                        questionId: `lesson-quiz-${lesson.id}`,
+                        type: 'single-choice',
+                        domainTag: lesson.domainCode,
+                        stem: locale === 'vi' ? lesson.checkQuiz.questionVi : lesson.checkQuiz.questionEn,
+                        choices: lesson.checkQuiz.options.map((o) => ({
+                          id: o.id,
+                          text: locale === 'vi' ? o.textVi : o.textEn,
+                        })),
+                        userSelectionSummary: chosenQuizOption || undefined,
+                        isChecked: quizChecked,
+                        isCorrect: quizChecked ? chosenQuizOption === lesson.checkQuiz.correctId : undefined,
+                        correctAnswerSummary: quizChecked ? lesson.checkQuiz.correctId.toUpperCase() : undefined,
+                        officialExplanation: quizChecked
+                          ? locale === 'vi'
+                            ? lesson.checkQuiz.explainVi
+                            : lesson.checkQuiz.explainEn
+                          : undefined,
+                      },
+                    },
+                    'explain-question',
+                  )
+                }
+              >
+                <span aria-hidden="true">✨</span>
+                {locale === 'vi' ? 'Giải thích bằng AI' : 'AI Explain'}
+              </button>
+            </div>
 
             {quizChecked && (
               <div

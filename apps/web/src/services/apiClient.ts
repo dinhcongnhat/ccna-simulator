@@ -84,6 +84,10 @@ class AcademyApiClient {
     return Boolean(this.token);
   }
 
+  getToken(): string | null {
+    return this.token;
+  }
+
   private async request<T>(path: string, init: RequestInit = {}): Promise<{ ok: true; data: T } | { ok: false; status: number; message: string }> {
     const headers = new Headers(init.headers);
     if (!headers.has('Content-Type') && init.body) {

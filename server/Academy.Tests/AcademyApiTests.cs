@@ -42,9 +42,59 @@ public sealed class StubGraderClient : IGraderClient
     }
 }
 
+public sealed class FakeLlmUpstreamHandler : HttpMessageHandler
+{
+    public HttpRequestMessage? LastRequest { get; private set; }
+    public string? LastBody { get; private set; }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        LastRequest = request;
+        LastBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
+        var url = request.RequestUri?.ToString() ?? string.Empty;
+
+        // Simulate upstream error echoing key to verify redaction!
+        if (request.Headers.TryGetValues("Authorization", out var authVals) && authVals.Any(v => v.Contains("BADKEY")))
+        {
+            return new HttpResponseMessage(HttpStatusCode.Unauthorized)
+            {
+                Content = new StringContent("{\"error\":{\"message\":\"Invalid key sk-BADKEY1234567890\"}}", System.Text.Encoding.UTF8, "application/json")
+            };
+        }
+
+        if (url.Contains(":generateContent"))
+        {
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Gemini BYOK verified\"}]},\"finishReason\":\"STOP\"}],\"usageMetadata\":{\"promptTokenCount\":22,\"candidatesTokenCount\":8,\"totalTokenCount\":30}}",
+                    System.Text.Encoding.UTF8, "application/json")
+            };
+        }
+
+        if (url.EndsWith("/messages"))
+        {
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    "{\"content\":[{\"type\":\"text\",\"text\":\"Claude BYOK verified\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":25,\"output_tokens\":9}}",
+                    System.Text.Encoding.UTF8, "application/json")
+            };
+        }
+
+        return new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                "{\"choices\":[{\"message\":{\"content\":\"OpenAI-compat BYOK verified\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":18,\"completion_tokens\":7,\"total_tokens\":25}}",
+                System.Text.Encoding.UTF8, "application/json")
+        };
+    }
+}
+
 public sealed class AcademyFactory : WebApplicationFactory<Program>
 {
     private readonly string _dbName = $"AcademyTests_{Guid.NewGuid():N}";
+    public FakeLlmUpstreamHandler LlmHandler { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -55,6 +105,7 @@ public sealed class AcademyFactory : WebApplicationFactory<Program>
                 ["ACADEMY_USE_INMEMORY_DB"] = "true",
                 ["ACADEMY_INMEMORY_DB_NAME"] = _dbName,
                 ["ACADEMY_JWT_SECRET"] = "test-suite-signing-key-minimum-32-characters-long!",
+                ["ACADEMY_LLM_SKIP_DNS_CHECK"] = "true",
             });
         });
 
@@ -62,6 +113,9 @@ public sealed class AcademyFactory : WebApplicationFactory<Program>
         {
             services.RemoveAll<IGraderClient>();
             services.AddSingleton<IGraderClient, StubGraderClient>();
+            services.RemoveAll<ILlmGatewayService>();
+            services.AddSingleton<ILlmGatewayService>(sp =>
+                new HttpLlmGatewayService(new HttpClient(LlmHandler), sp.GetRequiredService<IConfiguration>()));
         });
     }
 }
@@ -238,5 +292,85 @@ public sealed class AcademyApiTests : IClassFixture<AcademyFactory>
         var subJson = await subResp.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(subJson.GetProperty("passed").GetBoolean());
         Assert.Equal(100, subJson.GetProperty("earnedPoints").GetDouble());
+    }
+
+    [Fact]
+    public async Task Byok_Llm_Gateway_Supports_MultiProtocol_Enforces_Exam_Lock_SSRF_And_Redacts_Keys()
+    {
+        // 1. Provider catalog lists all 17 providers
+        var provResp = await _client.GetAsync("/api/v1/llm/providers");
+        Assert.Equal(HttpStatusCode.OK, provResp.StatusCode);
+        var provJson = await provResp.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.True(provJson.GetProperty("providers").GetArrayLength() >= 17);
+
+        // 2. Exam mode hard block (403)
+        using var examReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/llm/chat")
+        {
+            Content = JsonContent.Create(new LlmChatProxyRequest(
+                "openai", "gpt-4o-mini", null, "exam", "sys", [new LlmMessageDto("user", "answer?")]
+            ))
+        };
+        examReq.Headers.Add("X-LLM-API-Key", "sk-test-valid1234567890");
+        Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(examReq)).StatusCode);
+
+        // 3. SSRF protection blocks cloud metadata & loopback private hosts (400)
+        foreach (var badUrl in new[] { "http://169.254.169.254/latest/meta-data", "https://127.0.0.1:4190", "https://10.0.0.5/v1" })
+        {
+            using var ssrfReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/llm/chat")
+            {
+                Content = JsonContent.Create(new LlmChatProxyRequest(
+                    "custom", "gpt-4o-mini", badUrl, "practice", "sys", [new LlmMessageDto("user", "hi")]
+                ))
+            };
+            ssrfReq.Headers.Add("X-LLM-API-Key", "sk-test-valid1234567890");
+            var ssrfResp = await _client.SendAsync(ssrfReq);
+            Assert.Equal(HttpStatusCode.BadRequest, ssrfResp.StatusCode);
+        }
+
+        // 4. Missing API key returns 400
+        using var noKeyReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/llm/chat")
+        {
+            Content = JsonContent.Create(new LlmChatProxyRequest(
+                "groq", "llama-3.3-70b-versatile", null, "practice", "sys", [new LlmMessageDto("user", "hi")]
+            ))
+        };
+        Assert.Equal(HttpStatusCode.BadRequest, (await _client.SendAsync(noKeyReq)).StatusCode);
+
+        // 5. OpenAI-compatible (OpenRouter), Google Gemini native, and Anthropic Claude native all succeed
+        foreach (var (providerId, model, expectedText) in new[]
+        {
+            ("openrouter", "openai/gpt-4o-mini", "OpenAI-compat BYOK verified"),
+            ("gemini", "gemini-2.5-flash", "Gemini BYOK verified"),
+            ("anthropic", "claude-sonnet-4-20250514", "Claude BYOK verified"),
+        })
+        {
+            using var okReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/llm/chat")
+            {
+                Content = JsonContent.Create(new LlmChatProxyRequest(
+                    providerId, model, null, "practice", "Harness system prompt", [new LlmMessageDto("user", "Diagnose SW1")]
+                ))
+            };
+            okReq.Headers.Add("X-LLM-API-Key", "sk-valid-user-key-999999");
+            var okResp = await _client.SendAsync(okReq);
+            Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
+            var body = await okResp.Content.ReadFromJsonAsync<LlmChatProxyResponse>();
+            Assert.NotNull(body);
+            Assert.Equal(expectedText, body!.Answer);
+            Assert.True(body.Usage?.TotalTokens > 0);
+        }
+
+        // 6. Upstream error MUST redact user API key
+        using var badKeyReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/llm/chat")
+        {
+            Content = JsonContent.Create(new LlmChatProxyRequest(
+                "openai", "gpt-4o-mini", null, "practice", "sys", [new LlmMessageDto("user", "hi")]
+            ))
+        };
+        badKeyReq.Headers.Add("X-LLM-API-Key", "sk-BADKEY1234567890");
+        var badKeyResp = await _client.SendAsync(badKeyReq);
+        Assert.Equal(HttpStatusCode.Unauthorized, badKeyResp.StatusCode);
+        var errText = await badKeyResp.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("sk-BADKEY1234567890", errText);
+        Assert.Contains("REDACTED_KEY", errText);
     }
 }

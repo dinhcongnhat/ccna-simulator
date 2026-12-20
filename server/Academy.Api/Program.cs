@@ -32,6 +32,7 @@ var tokenService = new AuthTokenService(builder.Configuration);
 builder.Services.AddSingleton(tokenService);
 builder.Services.AddSingleton<IPasswordHasher<AcademyUser>, PasswordHasher<AcademyUser>>();
 builder.Services.AddHttpClient<IGraderClient, HttpGraderClient>();
+builder.Services.AddHttpClient<ILlmGatewayService, HttpLlmGatewayService>();
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -70,6 +71,12 @@ builder.Services.AddRateLimiter(options =>
         opt.Window = TimeSpan.FromMinutes(1);
         opt.PermitLimit = 20;
         opt.QueueLimit = 2;
+    });
+    options.AddFixedWindowLimiter("llm-gateway", opt =>
+    {
+        opt.Window = TimeSpan.FromMinutes(1);
+        opt.PermitLimit = 40;
+        opt.QueueLimit = 0;
     });
 });
 
@@ -744,6 +751,61 @@ api.MapPut("/admin/users/{id:guid}/role", async (Guid id, UpdateUserRoleRequest 
     await RecordAuditAsync(db, CurrentUserEmail(principal), "USER_ROLE_CHANGED", "User", target.Id.ToString(), $"{target.Email}: {oldRole} -> {nextRole}");
     return Results.Ok(new AuthUserDto(target.Id, target.Email, target.DisplayName, target.Role));
 }).RequireAuthorization("AdminOnly");
+
+// ============================================================================
+// Stateless BYOK Multi-Provider LLM API Gateway
+// - Users supply their own API Key in `X-LLM-API-Key` header (never stored or logged)
+// - Enforces SSRF IP/DNS protections, Exam-Mode 403 block, and rate limiting
+// ============================================================================
+api.MapGet("/llm/providers", (ILlmGatewayService gateway) =>
+    Results.Ok(new { providers = gateway.ListProviders() })
+);
+
+api.MapPost("/llm/chat", async (
+    LlmChatProxyRequest req,
+    HttpRequest httpRequest,
+    ILlmGatewayService gateway,
+    CancellationToken ct) =>
+{
+    var apiKey = httpRequest.Headers["X-LLM-API-Key"].FirstOrDefault();
+    var res = await gateway.ExecuteAsync(req, apiKey, ct);
+    if (!res.Ok)
+    {
+        return Results.Json(
+            new { code = res.ErrorCode, message = res.ErrorMessage },
+            statusCode: res.StatusCode
+        );
+    }
+    return Results.Ok(res.Data);
+}).RequireRateLimiting("llm-gateway");
+
+api.MapPost("/llm/test", async (
+    LlmTestProxyRequest req,
+    HttpRequest httpRequest,
+    ILlmGatewayService gateway,
+    CancellationToken ct) =>
+{
+    var apiKey = httpRequest.Headers["X-LLM-API-Key"].FirstOrDefault();
+    var pingReq = new LlmChatProxyRequest(
+        ProviderId: req.ProviderId,
+        Model: req.Model,
+        BaseUrl: req.BaseUrl,
+        Mode: "practice",
+        SystemPrompt: "Reply strictly with the single word OK.",
+        Messages: [new LlmMessageDto("user", "ping")],
+        Temperature: 0,
+        MaxTokens: 32
+    );
+    var res = await gateway.ExecuteAsync(pingReq, apiKey, ct);
+    if (!res.Ok)
+    {
+        return Results.Json(
+            new { ok = false, code = res.ErrorCode, message = res.ErrorMessage },
+            statusCode: res.StatusCode
+        );
+    }
+    return Results.Ok(new { ok = true, res.Data!.ProviderId, res.Data.ProviderName, res.Data.Model, res.Data.LatencyMs });
+}).RequireRateLimiting("llm-gateway");
 
 // ============================================================================
 // Optional AI Tutor Endpoint (Strictly Disabled in Exam Mode, Read-Only)

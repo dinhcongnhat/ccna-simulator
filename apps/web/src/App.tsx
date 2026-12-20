@@ -11,6 +11,9 @@ import { PbqView } from './components/pbq/PbqView';
 import { useNetwork } from './state/network';
 import { DeviceIcon } from './components/DeviceIcon';
 import { useStudy } from './state/study';
+import { useExam } from './state/exam';
+import { usePbq } from './state/pbq';
+import { useAiGateway } from './state/aiGateway';
 import { DataCenterStudio } from './features/rack/DataCenterStudio';
 import { DashboardView } from './features/academy/DashboardView';
 import { CoursesView } from './features/academy/CoursesView';
@@ -73,10 +76,21 @@ export function App() {
   } = useNetwork();
   useNetwork((s) => s.version);
   const { run, start, exit } = useStudy();
+  const activeClientExam = useExam((s) => Boolean(s.exam && !s.result));
+  const activePbqExam = usePbq((s) => Boolean(s.session?.mode === 'exam' && !s.session.result));
+  const {
+    drawerOpen: tutorOpen,
+    examLocked,
+    profiles: llmProfiles,
+    activeProfileId,
+    setDrawerOpen: setTutorOpen,
+    setRouteAndExamLock,
+    refreshTopologyContextFile,
+    triggerContextAsk,
+  } = useAiGateway();
   const { locale, theme, sidebarOpen, setLocale, setTheme, toggleSidebar } = useUiPrefs();
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
   const [gui, setGui] = useState(false);
-  const [tutorOpen, setTutorOpen] = useState(false);
 
   // Sync HTML lang & theme on mount
   useEffect(() => {
@@ -109,7 +123,13 @@ export function App() {
   const selected = selectedId ? topology.devices.get(selectedId) : undefined;
   const inLab = route.view === 'lab' && run;
   const isUpstreamCanvas = route.view === 'sandbox' || route.view === 'lab';
-  const isExamMode = route.view === 'exam';
+  const isActiveTimedExam = (route.view === 'exam' && activeClientExam) || (route.view === 'pbq' && activePbqExam);
+
+  useEffect(() => {
+    setRouteAndExamLock(route.view, isActiveTimedExam);
+  }, [route.view, isActiveTimedExam, setRouteAndExamLock]);
+
+  const activeLlmProfile = llmProfiles.find((p) => p.id === activeProfileId) ?? llmProfiles[0];
   const pageHasOwnH1 =
     route.view === 'dashboard' ||
     route.view === 'courses' ||
@@ -253,14 +273,22 @@ export function App() {
               {t(locale, 'capture')}
             </button>
           )}
-          {!isExamMode && (
+          {!examLocked && (
             <button
               type="button"
-              className="btn-sm"
+              className={`btn-sm ${tutorOpen ? 'active' : ''}`}
               aria-pressed={tutorOpen}
+              data-testid="header-ai-tutor-btn"
               onClick={() => setTutorOpen(!tutorOpen)}
+              title={
+                activeLlmProfile
+                  ? `BYOK Active: ${activeLlmProfile.label}`
+                  : locale === 'vi'
+                    ? 'Mở Trợ lý AI & Cấu hình API Gateway (BYOK)'
+                    : 'Open AI Tutor & BYOK API Gateway'
+              }
             >
-              {locale === 'vi' ? 'Trợ lý AI' : 'Tutor'}
+              {locale === 'vi' ? '✨ Trợ lý AI' : '✨ AI Tutor'}
             </button>
           )}
           <button
@@ -409,6 +437,18 @@ export function App() {
                     </button>
                   )}
                   {!inLab && (
+                    <button
+                      type="button"
+                      className="btn-xs"
+                      onClick={() => {
+                        const file = refreshTopologyContextFile();
+                        triggerContextAsk({ kind: 'lab', file }, 'diagnose-lab');
+                      }}
+                    >
+                      ✨ AI
+                    </button>
+                  )}
+                  {!inLab && (
                     <button type="button" onClick={() => removeDevice(selected.id)}>
                       {t(locale, 'deleteDevice')}
                     </button>
@@ -458,7 +498,7 @@ export function App() {
         </>
       )}
 
-      <AiTutorDrawer open={tutorOpen} disabledInExam={isExamMode} onClose={() => setTutorOpen(false)} />
+      <AiTutorDrawer />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import {
   type ServerExamResultResponse,
 } from '../../services/apiClient';
 import { useUiPrefs } from '../../i18n/locale';
+import { useAiGateway } from '../../state/aiGateway';
 
 /**
  * Server-Authoritative Graded Exam mode backed by ASP.NET Core 8 `/api/v1/exams/attempts`.
@@ -20,6 +21,14 @@ export function ServerExamPanel() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [remainingSec, setRemainingSec] = useState(0);
+
+  useEffect(() => {
+    const running = Boolean(attempt && !result);
+    useAiGateway.getState().setRouteAndExamLock('exam', running);
+    return () => {
+      if (running) useAiGateway.getState().setRouteAndExamLock('exam', false);
+    };
+  }, [attempt, result]);
 
   useEffect(() => {
     if (!attempt || result) return;
@@ -148,6 +157,53 @@ export function ServerExamPanel() {
             Server Result: {result.scaledScore} / 1000 ({result.earnedScore}/{result.maxScore}) ·{' '}
             {result.passed ? 'PASS' : 'NEEDS PRACTICE'}
           </strong>
+          {result.items.length > 0 && attempt && (
+            <div className="form-stack" style={{ marginTop: 10 }}>
+              {result.items.map((item, idx) => {
+                const q = attempt.questions.find((x) => x.questionId === item.questionId);
+                return (
+                  <div key={item.questionId} className="insp-card">
+                    <div className="panel-head-row">
+                      <strong>
+                        {idx + 1}. {item.correct ? '✓' : '✗'} {q?.stem ?? item.questionId}
+                      </strong>
+                      {q && (
+                        <button
+                          type="button"
+                          className="btn-ai-context"
+                          onClick={() =>
+                            useAiGateway.getState().triggerContextAsk(
+                              {
+                                kind: 'question',
+                                question: {
+                                  source: 'exam-review',
+                                  questionId: q.questionId,
+                                  type: q.type,
+                                  domainTag: q.domainTag,
+                                  stem: q.stem,
+                                  cliExhibit: q.cliExhibit,
+                                  choices: q.choices,
+                                  userSelectionSummary: item.chosenIds.join(', ') || 'Unanswered',
+                                  isChecked: true,
+                                  isCorrect: item.correct,
+                                  correctAnswerSummary: item.correctChoiceIds.join(', '),
+                                  officialExplanation: item.explanation,
+                                },
+                              },
+                              'explain-question',
+                            )
+                          }
+                        >
+                          <span aria-hidden="true">✨</span> {locale === 'vi' ? 'Giải thích AI' : 'AI Explain'}
+                        </button>
+                      )}
+                    </div>
+                    <p className="small muted">{item.explanation}</p>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <div className="insp-btn-row" style={{ marginTop: 8 }}>
             <button
               type="button"

@@ -1,5 +1,7 @@
 import { DOMAINS, LABS, PROBE_CHECKS, type ObjectiveResult } from '@ccna-sim/engine';
 import { useStudy } from '../state/study';
+import { useAiGateway } from '../state/aiGateway';
+import { useUiPrefs } from '../i18n/locale';
 import { Difficulty } from './LabCatalog';
 import { Inline, RichText } from './RichText';
 
@@ -36,6 +38,39 @@ function Objective({ result, index }: { result: ObjectiveResult; index: number }
               <Inline text={check.explain} />
             </div>
           )}
+          <div style={{ marginTop: 4 }}>
+            <button
+              type="button"
+              className="btn-xs"
+              aria-label={`Explain quiz question ${index + 1} with AI`}
+              onClick={() => {
+                const letters = ['a', 'b', 'c', 'd', 'e'];
+                useAiGateway.getState().triggerContextAsk(
+                  {
+                    kind: 'question',
+                    question: {
+                      source: 'lab-quiz',
+                      questionId: `${run?.lab.id ?? 'lab'}-quiz-${index + 1}`,
+                      type: 'single-choice',
+                      domainTag: run?.lab.domain ?? '1.0',
+                      stem: check.question,
+                      choices: check.options.map((text, idx) => ({ id: letters[idx] ?? String(idx), text })),
+                      userSelectionSummary:
+                        chosen !== undefined ? `${(letters[chosen] ?? String(chosen)).toUpperCase()}. ${check.options[chosen]}` : undefined,
+                      isChecked: chosen !== undefined,
+                      isCorrect: status === 'pass',
+                      correctAnswerSummary:
+                        status === 'pass' ? `${(letters[check.answer] ?? String(check.answer)).toUpperCase()}. ${check.options[check.answer]}` : undefined,
+                      officialExplanation: status === 'pass' ? check.explain : undefined,
+                    },
+                  },
+                  'explain-question',
+                );
+              }}
+            >
+              ✨ AI Explain
+            </button>
+          </div>
         </div>
       </li>
     );
@@ -69,6 +104,7 @@ function Objective({ result, index }: { result: ObjectiveResult; index: number }
 /** The lab sheet beside the canvas: briefing, live objectives, hints, check, reset and solution. */
 export function LabPanel({ onBack, onOpen }: { onBack: () => void; onOpen: (labId: string) => void }) {
   const { run, results, completed, progress, showSolution, check, reset, revealSolution } = useStudy();
+  const locale = useUiPrefs((s) => s.locale);
   if (!run) return null;
   const { lab } = run;
   const p = progress[lab.id];
@@ -149,6 +185,25 @@ export function LabPanel({ onBack, onOpen }: { onBack: () => void; onOpen: (labI
       <div className="lab-actions">
         <button className="primary" onClick={check}>
           Check my work
+        </button>
+        <button
+          type="button"
+          className="btn-ai-context"
+          data-testid="lab-panel-ai-diagnose"
+          onClick={() => {
+            const file = useAiGateway.getState().refreshTopologyContextFile();
+            useAiGateway.getState().triggerContextAsk({ kind: 'lab', file }, 'diagnose-lab');
+          }}
+        >
+          <span aria-hidden="true">✨</span>
+          {locale === 'vi' ? 'AI Phân tích lỗi' : 'AI Diagnose'}
+        </button>
+        <button
+          type="button"
+          className="btn-sm"
+          onClick={() => useAiGateway.getState().openContextInspector()}
+        >
+          {locale === 'vi' ? '📄 Context AI' : '📄 Context File'}
         </button>
         <button onClick={() => window.confirm('Reset this lab to its starting configuration?') && reset()}>Reset lab</button>
         {!showSolution && (

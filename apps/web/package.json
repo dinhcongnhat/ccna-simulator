@@ -12,6 +12,7 @@
     "screenshots": "npm run build && playwright test --project=screenshots"
   },
   "dependencies": {
+    "@ccna-sim/ai-gateway": "0.1.0",
     "@ccna-sim/contracts": "0.1.0",
     "@ccna-sim/device-catalog": "0.1.0",
     "@ccna-sim/engine": "0.1.0",
