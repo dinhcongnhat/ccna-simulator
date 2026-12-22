@@ -1,24 +1,36 @@
+import { Firewall } from '../devices/firewall';
 import { classfulPrefix, ipToInt, isValidIp, networkAddress, parsePrefix } from '../core/addressing';
-import type { BgpNeighbor, BgpProcess } from '../routing/bgp';
+import type { BgpNeighbor, BgpProcess, BgpTable, PeerFamily } from '../routing/bgp';
 import { STUB_KINDS, type EigrpProcess, type KValues } from '../routing/eigrp';
 import type { InterfaceEigrpConfig } from '../devices/device';
 import { sourceKey, type EigrpSeed, type PassiveSet, type Redistribution, type RouteMapEntry, type SourceProtocol } from '../routing/policy';
 import type { RipProcess } from '../routing/rip';
+import type { L3Device } from '../devices/l3-device';
+import { isValidIpv6, normaliseIpv6, parseIpv6Prefix } from '../core/ipv6';
 import { showIpProtocols } from '../routing/ospf';
 import { EXEC, IF_MODES, INVALID, abbrev, iface, int, ip, requireL3, requireRouting, type Command, type Mode, type Session } from './common';
 
 /** RIP, EIGRP, BGP, redistribution, route maps and prefix lists. */
 
 const RIP: Mode[] = ['config-router-rip'];
-const EIGRP: Mode[] = ['config-router-eigrp'];
+const RIP_ANY: Mode[] = [...RIP, 'config-rtr-rip'];
+const EIGRP: Mode[] = ['config-router-eigrp', 'config-rtr-eigrp'];
+/** Named mode keeps some commands under the address family and the others under `topology base`. */
+const EIGRP_AF: Mode[] = [...EIGRP, 'config-router-eigrp-af'];
+const EIGRP_TOPO: Mode[] = [...EIGRP, 'config-router-af-topo'];
 const BGP: Mode[] = ['config-router-bgp'];
+const FAMILY: Mode[] = [...BGP, 'config-router-af'];
 const MAP: Mode[] = ['config-route-map'];
-const ROUTERS: Mode[] = ['config', 'config-router', ...RIP, ...EIGRP, ...BGP, ...MAP];
-const SOURCES: SourceProtocol[] = ['connected', 'static', 'rip', 'eigrp', 'ospf', 'bgp'];
+export const ROUTERS: Mode[] = ['config', 'config-router', 'config-rtr', 'config-rtr-rip', 'config-router-named', ...RIP, ...EIGRP, ...BGP, ...MAP];
+const SOURCES: SourceProtocol[] = ['connected', 'static', 'rip', 'eigrp', 'ospf', 'bgp', 'isis'];
 
 const rip = (s: Session): RipProcess => s.currentRip!;
 const eigrp = (s: Session): EigrpProcess => s.currentEigrp!;
 const bgp = (s: Session): BgpProcess => s.currentBgp!;
+/** The address family being configured; IPv4 unicast outside `address-family`. */
+export const familyOf = (s: Session): BgpTable => bgp(s).family(s.mode === 'config-router-af' ? s.currentFamily! : 'ipv4', true);
+/** Whether the process being configured routes IPv6. */
+const six = (s: Session): boolean => s.mode.startsWith('config-rtr') || (s.mode === 'config-router-af' && s.currentFamily === 'ipv6') || (s.mode === 'config-router-af-topo' && eigrp(s).v6);
 
 const words = (rest: string | undefined) => (rest ?? '').trim().split(/\s+/).filter(Boolean);
 
@@ -28,7 +40,7 @@ function seed(w: string[]): EigrpSeed {
 }
 
 /** `redistribute <protocol> [id] [metric ...] [metric-type 1|2] [subnets] [route-map NAME]`. */
-function parseRedistribution(rest: string | undefined, into: SourceProtocol): Redistribution {
+function parseRedistribution(rest: string | undefined, into: SourceProtocol, v6 = false): Redistribution {
   const w = words(rest);
   const hits = SOURCES.filter((p) => w[0] && p.startsWith(w[0].toLowerCase()));
   if (hits.length !== 1) throw new Error(INVALID);
@@ -38,6 +50,10 @@ function parseRedistribution(rest: string | undefined, into: SourceProtocol): Re
     if (w[k] === undefined) throw new Error('Incomplete command.');
     out.id = int(w[k++], 1, 65535);
   }
+  if (v6 && out.protocol === 'rip') {
+    if (w[k] === undefined) throw new Error('Incomplete command.');
+    out.name = w[k++]!;
+  }
   while (k < w.length) {
     const word = w[k++]!.toLowerCase();
     if (word === 'metric') {
@@ -46,7 +62,8 @@ function parseRedistribution(rest: string | undefined, into: SourceProtocol): Re
         k += 5;
       } else out.metric = int(w[k++], 0, into === 'rip' ? 16 : 16777214);
     } else if (abbrev(word, 'metric-type') && word.length > 6 && into === 'ospf') out.metricType = int(w[k++], 1, 2) as 1 | 2;
-    else if (abbrev(word, 'subnets') && into === 'ospf') out.subnets = true;
+    else if (abbrev(word, 'subnets') && into === 'ospf' && !v6) out.subnets = true;
+    else if (abbrev(word, 'include-connected') && v6) out.includeConnected = true;
     else if (abbrev(word, 'route-map') && w[k]) out.routeMap = w[k++]!;
     else throw new Error(INVALID);
   }
@@ -56,13 +73,13 @@ function parseRedistribution(rest: string | undefined, into: SourceProtocol): Re
 function redistributeCommands(modes: Mode[], into: SourceProtocol, of: (s: Session) => { redistribute: Map<string, Redistribution> }): Command[] {
   return [
     { syntax: 'redistribute <protocol...>', modes, help: 'Redistribute information from another routing protocol', choices: SOURCES.filter((p) => p !== into || p === 'eigrp' || p === 'ospf'), run: (s, [rest]) => {
-      const r = parseRedistribution(rest, into);
+      const r = parseRedistribution(rest, into, six(s));
       of(s).redistribute.set(sourceKey(r), r);
-      if (into === 'ospf' && !r.subnets) return '% Only classful networks will be redistributed';
+      if (into === 'ospf' && !r.subnets && !six(s)) return '% Only classful networks will be redistributed';
     } },
     { syntax: 'no redistribute <protocol...>', modes, help: 'Stop redistributing', run: (s, [rest]) => {
       const w = words(rest);
-      const r = parseRedistribution(w.slice(0, /^\d+$/.test(w[1] ?? '') ? 2 : 1).join(' '), into);
+      const r = parseRedistribution(w.slice(0, /^\d+$/.test(w[1] ?? '') || (six(s) && w[0]?.startsWith('r')) ? 2 : 1).join(' '), into, six(s));
       of(s).redistribute.delete(sourceKey(r));
     } },
   ];
@@ -78,31 +95,53 @@ function passiveCommands(modes: Mode[], of: (s: Session) => PassiveSet): Command
 
 export { redistributeCommands };
 
+/** A neighbor's address, of either version of IP. */
+export function peerAddress(text: string | undefined): string {
+  return text?.includes(':') && isValidIpv6(text) ? normaliseIpv6(text) : ip(text);
+}
+
+/** A neighbor, or a peer group: groups take the same settings. */
 function peer(s: Session, address: string | undefined): BgpNeighbor {
-  const n = bgp(s).neighbors.get(ip(address));
-  if (!n?.remoteAs) throw new Error('Specify remote-as or peer-group commands first');
-  return n;
+  const group = bgp(s).groups.get(address ?? '');
+  if (group) return group;
+  const n = bgp(s).neighbors.get(peerAddress(address));
+  if (!n?.remoteAs && n?.group === undefined) throw new Error('Specify remote-as or peer-group commands first');
+  return n!;
+}
+
+/** Its settings in the address family at hand. */
+const inFamily = (s: Session, n: BgpNeighbor): PeerFamily => bgp(s).settings(n, familyOf(s).family_);
+
+/** Starts a neighbor's session again; of a group, every member's. */
+function restart(s: Session, n: BgpNeighbor, reason: string): void {
+  const p = bgp(s);
+  for (const x of p.groups.has(n.address) ? [...p.neighbors.values()].filter((m) => m.group === n.address) : [n]) p.resetNeighbor(x, reason);
 }
 
 /** The BGP process a show or clear command looks at. */
-function running(s: Session): BgpProcess {
+export function running(s: Session): BgpProcess {
   const p = requireL3(s).bgp;
   if (!p) throw new Error('BGP not active');
   return p;
 }
 
 function prefixArg(network: string | undefined, mask: string | undefined): { network: string; prefix: number } {
+  if (network?.includes(':')) {
+    const v6 = parseIpv6Prefix(network);
+    return { network: v6.address, prefix: v6.prefix };
+  }
   const [address, length] = (network ?? '').split('/');
   const net = ip(address);
   const prefix = length !== undefined ? int(length, 0, 32) : mask ? parsePrefix(mask) : classfulPrefix(net);
   return { network: net, prefix };
 }
 
-function neighborOption(syntax: string, help: string, set: (n: BgpNeighbor, value: string, s: Session) => void, unset: (n: BgpNeighbor) => void): Command[] {
+/** `neighbor <who> <option>` in an address family; `no` leaves it to the peer group, or the default. */
+function neighborOption(syntax: string, help: string, key: keyof PeerFamily, value: (v: string) => unknown = () => true): Command[] {
   const bare = syntax.replace(/ <[^>]+>$/, '');
   return [
-    { syntax: `neighbor <ip> ${syntax}`, modes: BGP, help, run: (s, [a, v]) => set(peer(s, a), v ?? '', s) },
-    { syntax: `no neighbor <ip> ${bare}`, modes: BGP, help: `Undo: ${help.toLowerCase()}`, run: (s, [a]) => unset(peer(s, a)) },
+    { syntax: `neighbor <ip> ${syntax}`, modes: FAMILY, help, run: (s, [a, v]) => void Object.assign(inFamily(s, peer(s, a)), { [key]: value(v ?? '') }) },
+    { syntax: `no neighbor <ip> ${bare}`, modes: FAMILY, help: `Undo: ${help.toLowerCase()}`, run: (s, [a]) => void delete (inFamily(s, peer(s, a)) as Partial<PeerFamily>)[key] },
   ];
 }
 
@@ -129,71 +168,78 @@ export const ROUTING_COMMANDS: Command[] = [
   { syntax: 'no auto-summary', modes: RIP, help: 'Advertise subnets', run: (s) => void (rip(s).autoSummary = false) },
   { syntax: 'default-information originate', modes: RIP, help: 'Advertise a default route', run: (s) => void (rip(s).defaultOriginate = true) },
   { syntax: 'no default-information originate', modes: RIP, help: 'Stop advertising the default route', run: (s) => void (rip(s).defaultOriginate = false) },
-  { syntax: 'default-metric <1-16>', modes: RIP, help: 'Metric of redistributed routes', run: (s, [m]) => void (rip(s).defaultMetric = int(m, 1, 16)) },
-  { syntax: 'no default-metric', modes: RIP, help: 'No default metric', run: (s) => void (rip(s).defaultMetric = undefined) },
-  { syntax: 'distance <1-255>', modes: RIP, help: 'Administrative distance', run: (s, [d]) => void (rip(s).distance = int(d, 1, 255)) },
-  { syntax: 'no distance', modes: RIP, help: 'Back to 120', run: (s) => void (rip(s).distance = 120) },
+  { syntax: 'default-metric <1-16>', modes: RIP_ANY, help: 'Metric of redistributed routes', run: (s, [m]) => void (rip(s).defaultMetric = int(m, 1, 16)) },
+  { syntax: 'no default-metric', modes: RIP_ANY, help: 'No default metric', run: (s) => void (rip(s).defaultMetric = undefined) },
+  { syntax: 'distance <1-255>', modes: RIP_ANY, help: 'Administrative distance', run: (s, [d]) => void (rip(s).distance = int(d, 1, 255)) },
+  { syntax: 'no distance', modes: RIP_ANY, help: 'Back to 120', run: (s) => void (rip(s).distance = 120) },
   ...passiveCommands(RIP, (s) => rip(s).passive),
-  ...redistributeCommands(RIP, 'rip', rip),
+  ...redistributeCommands(RIP_ANY, 'rip', rip),
   { syntax: 'show ip rip database', modes: EXEC, help: 'RIP routing database', run: (s) => requireL3(s).rip?.showDatabase() ?? '' },
 
   // ------------------------------------------------------------- EIGRP
-  { syntax: 'router eigrp <as>', modes: ROUTERS, help: 'Enhanced Interior Gateway Routing Protocol (EIGRP)', run: (s, [as]) => {
+  { syntax: 'router eigrp <as>', modes: ROUTERS, help: 'EIGRP: an autonomous system number, or a name for named mode', run: (s, [as]) => {
+    if (!/^\d+$/.test(as!)) return enterNamed(s, as!);
     s.currentEigrp = requireRouting(s).eigrpProcess(int(as, 1, 65535));
     s.mode = 'config-router-eigrp';
   } },
   { syntax: 'no router eigrp <as>', modes: ['config'], help: 'Remove an EIGRP process', run: (s, [as]) => {
+    if (!/^\d+$/.test(as!)) return dropNamed(s, as!);
     const r = requireL3(s);
     r.eigrp.get(int(as, 1, 65535))?.reset('EIGRP removed');
     r.eigrp.delete(int(as, 1, 65535));
   } },
-  { syntax: 'network <ip>', modes: EIGRP, help: 'Enable EIGRP on interfaces in a network', run: (s, [n]) => {
+  { syntax: 'network <ip>', modes: ['config-router-eigrp', 'config-router-eigrp-af'], help: 'Enable EIGRP on interfaces in a network', run: (s, [n]) => {
     const net = networkAddress(ip(n), classfulPrefix(n!));
     if (!eigrp(s).networks.some((x) => x.address === net && !x.wildcard)) eigrp(s).networks.push({ address: net });
   } },
-  { syntax: 'network <ip> <wildcard>', modes: EIGRP, help: 'Enable EIGRP on interfaces matching a wildcard', run: (s, [n, w]) => {
+  { syntax: 'network <ip> <wildcard>', modes: ['config-router-eigrp', 'config-router-eigrp-af'], help: 'Enable EIGRP on interfaces matching a wildcard', run: (s, [n, w]) => {
     let wildcard = ip(w);
     // IOS turns a subnet mask typed by habit into the wildcard it stands for.
     if (ipToInt(wildcard) >= ipToInt('128.0.0.0')) wildcard = wildcard.split('.').map((o) => 255 - Number(o)).join('.');
     if (!eigrp(s).networks.some((x) => x.address === ip(n) && x.wildcard === wildcard)) eigrp(s).networks.push({ address: ip(n), wildcard });
   } },
-  { syntax: 'no network <ip>', modes: EIGRP, help: 'Remove a network', run: (s, [n]) => {
+  { syntax: 'no network <ip>', modes: ['config-router-eigrp', 'config-router-eigrp-af'], help: 'Remove a network', run: (s, [n]) => {
     const k = eigrp(s).networks.findIndex((x) => x.address === networkAddress(ip(n), classfulPrefix(n!)) && !x.wildcard);
     if (k >= 0) eigrp(s).networks.splice(k, 1);
   } },
-  { syntax: 'no network <ip> <wildcard>', modes: EIGRP, help: 'Remove a network', run: (s, [n, w]) => {
+  { syntax: 'no network <ip> <wildcard>', modes: ['config-router-eigrp', 'config-router-eigrp-af'], help: 'Remove a network', run: (s, [n, w]) => {
     const k = eigrp(s).networks.findIndex((x) => x.address === n && x.wildcard === w);
     if (k >= 0) eigrp(s).networks.splice(k, 1);
   } },
-  { syntax: 'eigrp router-id <ip>', modes: EIGRP, help: 'Router ID for this EIGRP process', run: (s, [a]) => void (eigrp(s).configuredRouterId = ip(a)) },
-  { syntax: 'no eigrp router-id', modes: EIGRP, help: 'Choose the router ID automatically', run: (s) => void (eigrp(s).configuredRouterId = undefined) },
-  { syntax: 'variance <1-128>', modes: EIGRP, help: 'Control load balancing variance', run: (s, [v]) => void (eigrp(s).variance = int(v, 1, 128)) },
-  { syntax: 'no variance', modes: EIGRP, help: 'Equal-cost paths only', run: (s) => void (eigrp(s).variance = 1) },
-  { syntax: 'maximum-paths <1-32>', modes: EIGRP, help: 'Forward packets over multiple paths', run: (s, [v]) => void (eigrp(s).maximumPaths = int(v, 1, 32)) },
-  { syntax: 'no maximum-paths', modes: EIGRP, help: 'Four paths', run: (s) => void (eigrp(s).maximumPaths = 4) },
-  { syntax: 'metric weights <tos> <k1> <k2> <k3> <k4> <k5>', modes: EIGRP, help: 'Modify metric coefficients', run: (s, [, ...k]) => {
+  { syntax: 'eigrp router-id <ip>', modes: EIGRP_AF, help: 'Router ID for this EIGRP process', run: (s, [a]) => void (eigrp(s).configuredRouterId = ip(a)) },
+  { syntax: 'no eigrp router-id', modes: EIGRP_AF, help: 'Choose the router ID automatically', run: (s) => void (eigrp(s).configuredRouterId = undefined) },
+  { syntax: 'variance <1-128>', modes: EIGRP_TOPO, help: 'Control load balancing variance', run: (s, [v]) => void (eigrp(s).variance = int(v, 1, 128)) },
+  { syntax: 'no variance', modes: EIGRP_TOPO, help: 'Equal-cost paths only', run: (s) => void (eigrp(s).variance = 1) },
+  { syntax: 'maximum-paths <1-32>', modes: EIGRP_TOPO, help: 'Forward packets over multiple paths', run: (s, [v]) => void (eigrp(s).maximumPaths = int(v, 1, 32)) },
+  { syntax: 'no maximum-paths', modes: EIGRP_TOPO, help: 'Four paths', run: (s) => void (eigrp(s).maximumPaths = 4) },
+  { syntax: 'metric weights <tos> <k1> <k2> <k3> <k4> <k5>', modes: EIGRP_AF, help: 'Modify metric coefficients', run: (s, [, ...k]) => {
     eigrp(s).k = k.map((x) => int(x, 0, 255)) as KValues;
     eigrp(s).reset('metric changed');
   } },
-  { syntax: 'no metric weights', modes: EIGRP, help: 'K1 and K3 only', run: (s) => {
+  { syntax: 'no metric weights', modes: EIGRP_AF, help: 'K1 and K3 only', run: (s) => {
     eigrp(s).k = [1, 0, 1, 0, 0];
     eigrp(s).reset('metric changed');
   } },
-  { syntax: 'default-metric <bandwidth> <delay> <reliability> <load> <mtu>', modes: EIGRP, help: 'Metric of redistributed routes', run: (s, a) => void (eigrp(s).defaultMetric = seed(a)) },
-  { syntax: 'no default-metric', modes: EIGRP, help: 'No default metric', run: (s) => void (eigrp(s).defaultMetric = undefined) },
-  { syntax: 'distance eigrp <internal> <external>', modes: EIGRP, help: 'Administrative distances', run: (s, [i, e]) => void (eigrp(s).distance = { internal: int(i, 1, 255), external: int(e, 1, 255) }) },
-  { syntax: 'no distance eigrp', modes: EIGRP, help: 'Back to 90 and 170', run: (s) => void (eigrp(s).distance = { internal: 90, external: 170 }) },
-  { syntax: 'auto-summary', modes: EIGRP, help: 'Summarize at classful boundaries', run: (s) => void (eigrp(s).autoSummary = true) },
-  { syntax: 'no auto-summary', modes: EIGRP, help: 'Advertise subnets (the default)', run: (s) => void (eigrp(s).autoSummary = false) },
-  { syntax: 'eigrp stub', modes: EIGRP, help: 'A stub router: advertises its connected and summary routes only', run: (s) => eigrp(s).setStub(['connected', 'summary']) },
-  { syntax: 'eigrp stub <kinds...>', modes: EIGRP, help: 'connected | summary | static | redistributed | receive-only', choices: STUB_KINDS, run: (s, [rest]) => {
+  { syntax: 'default-metric <bandwidth> <delay> <reliability> <load> <mtu>', modes: EIGRP_TOPO, help: 'Metric of redistributed routes', run: (s, a) => void (eigrp(s).defaultMetric = seed(a)) },
+  { syntax: 'no default-metric', modes: EIGRP_TOPO, help: 'No default metric', run: (s) => void (eigrp(s).defaultMetric = undefined) },
+  { syntax: 'distance eigrp <internal> <external>', modes: EIGRP_TOPO, help: 'Administrative distances', run: (s, [i, e]) => void (eigrp(s).distance = { internal: int(i, 1, 255), external: int(e, 1, 255) }) },
+  { syntax: 'no distance eigrp', modes: EIGRP_TOPO, help: 'Back to 90 and 170', run: (s) => void (eigrp(s).distance = { internal: 90, external: 170 }) },
+  { syntax: 'auto-summary', modes: ['config-router-eigrp', 'config-router-af-topo'], help: 'Summarize at classful boundaries', run: (s) => void (eigrp(s).autoSummary = true) },
+  { syntax: 'no auto-summary', modes: ['config-router-eigrp', 'config-router-af-topo'], help: 'Advertise subnets (the default)', run: (s) => void (eigrp(s).autoSummary = false) },
+  { syntax: 'eigrp stub', modes: EIGRP_AF, help: 'A stub router: advertises its connected and summary routes only', run: (s) => eigrp(s).setStub(['connected', 'summary']) },
+  { syntax: 'eigrp stub <kinds...>', modes: EIGRP_AF, help: 'connected | summary | static | redistributed | receive-only', choices: STUB_KINDS, run: (s, [rest]) => {
     const kinds = words(rest).map((w) => STUB_KINDS.find((k) => k.startsWith(w.toLowerCase())));
     if (kinds.some((k) => !k) || (kinds.includes('receive-only') && kinds.length > 1)) throw new Error(INVALID);
     eigrp(s).setStub(STUB_KINDS.filter((k) => kinds.includes(k)));
   } },
-  { syntax: 'no eigrp stub', modes: EIGRP, help: 'A full router again', run: (s) => eigrp(s).setStub(undefined) },
+  { syntax: 'no eigrp stub', modes: EIGRP_AF, help: 'A full router again', run: (s) => eigrp(s).setStub(undefined) },
   ...passiveCommands(EIGRP, (s) => eigrp(s).passive),
-  ...redistributeCommands(EIGRP, 'eigrp', eigrp),
+  ...redistributeCommands(EIGRP_TOPO, 'eigrp', eigrp),
+  { syntax: 'shutdown', modes: EIGRP_AF, help: 'Stop this process', run: (s) => {
+    eigrp(s).reset('process shutdown');
+    eigrp(s).shutdown = true;
+  } },
+  { syntax: 'no shutdown', modes: EIGRP_AF, help: 'Start this process', run: (s) => void (eigrp(s).shutdown = false) },
   { syntax: 'ip hello-interval eigrp <as> <seconds>', modes: IF_MODES, help: 'EIGRP hello interval', run: (s, [as, n]) => {
     const i = iface(s);
     i.eigrp = { ...i.eigrp, [int(as, 1, 65535)]: { ...i.eigrp?.[Number(as)], hello: int(n, 1, 65535) } };
@@ -281,78 +327,115 @@ export const ROUTING_COMMANDS: Command[] = [
   { syntax: 'bgp log-neighbor-changes', modes: BGP, help: 'Log neighbor up/down (always on)', run: () => undefined },
   { syntax: 'bgp default local-preference <value>', modes: BGP, help: 'Local preference of routes from other ASes', run: (s, [v]) => void (bgp(s).defaultLocalPref = int(v, 0, 4294967295)) },
   { syntax: 'no bgp default local-preference', modes: BGP, help: 'Back to 100', run: (s) => void (bgp(s).defaultLocalPref = 100) },
-  { syntax: 'network <ip>', modes: BGP, help: 'Announce a classful network from the routing table', run: (s, [n]) => addNetwork(s, n, undefined) },
-  { syntax: 'network <ip> mask <mask>', modes: BGP, help: 'Announce a network from the routing table', run: (s, [n, m]) => addNetwork(s, n, m) },
-  { syntax: 'no network <ip>', modes: BGP, help: 'Stop announcing a network', run: (s, [n]) => dropNetwork(s, n, undefined) },
-  { syntax: 'no network <ip> mask <mask>', modes: BGP, help: 'Stop announcing a network', run: (s, [n, m]) => dropNetwork(s, n, m) },
+  { syntax: 'network <ip>', modes: FAMILY, help: 'Announce a classful network from the routing table', run: (s, [n]) => addNetwork(s, n, undefined) },
+  { syntax: 'network <ip> mask <mask>', modes: FAMILY, help: 'Announce a network from the routing table', run: (s, [n, m]) => addNetwork(s, n, m) },
+  { syntax: 'no network <ip>', modes: FAMILY, help: 'Stop announcing a network', run: (s, [n]) => dropNetwork(s, n, undefined) },
+  { syntax: 'no network <ip> mask <mask>', modes: FAMILY, help: 'Stop announcing a network', run: (s, [n, m]) => dropNetwork(s, n, m) },
   { syntax: 'neighbor <ip> remote-as <as>', modes: BGP, help: 'Specify a BGP neighbor', run: (s, [a, as]) => {
-    if (requireL3(s).ownsIp(ip(a))) throw new Error('Cannot configure the local system as neighbor');
-    const n = bgp(s).neighbor(ip(a));
+    const group = bgp(s).groups.get(a!);
+    if (!group && requireL3(s).ownsIp(peerAddress(a))) throw new Error('Cannot configure the local system as neighbor');
+    const n = group ?? bgp(s).neighbor(peerAddress(a));
     const remote = int(as, 1, 4294967295);
-    if (n.remoteAs !== undefined && n.remoteAs !== remote) bgp(s).resetNeighbor(n, 'Remote AS changed');
+    if (n.remoteAs !== undefined && n.remoteAs !== remote) restart(s, n, 'Remote AS changed');
     n.remoteAs = remote;
   } },
-  { syntax: 'no neighbor <ip>', modes: BGP, help: 'Remove a neighbor', run: (s, [a]) => bgp(s).removeNeighbor(ip(a)) },
-  { syntax: 'no neighbor <ip> remote-as <as>', modes: BGP, help: 'Remove a neighbor', run: (s, [a]) => bgp(s).removeNeighbor(ip(a)) },
+  { syntax: 'no neighbor <ip>', modes: BGP, help: 'Remove a neighbor', run: (s, [a]) => (bgp(s).groups.has(a!) ? bgp(s).removeGroup(a!) : bgp(s).removeNeighbor(peerAddress(a))) },
+  { syntax: 'no neighbor <ip> remote-as <as>', modes: BGP, help: 'Remove a neighbor', run: (s, [a]) => (bgp(s).groups.has(a!) ? bgp(s).removeGroup(a!) : bgp(s).removeNeighbor(peerAddress(a))) },
   { syntax: 'neighbor <ip> description <text...>', modes: BGP, help: 'Neighbor specific description', run: (s, [a, t]) => void (peer(s, a).description = t) },
-  { syntax: 'no neighbor <ip> description', modes: BGP, help: 'Remove the description', run: (s, [a]) => void (peer(s, a).description = undefined) },
+  { syntax: 'no neighbor <ip> description', modes: BGP, help: 'Remove the description', run: (s, [a]) => void delete peer(s, a).description },
   { syntax: 'neighbor <ip> shutdown', modes: BGP, help: 'Administratively shut down this neighbor', run: (s, [a]) => {
     const n = peer(s, a);
-    bgp(s).resetNeighbor(n, 'Admin. shutdown');
+    restart(s, n, 'Admin. shutdown');
     n.shutdown = true;
   } },
   { syntax: 'no neighbor <ip> shutdown', modes: BGP, help: 'Enable the neighbor', run: (s, [a]) => void (peer(s, a).shutdown = false) },
   { syntax: 'neighbor <ip> ebgp-multihop', modes: BGP, help: 'Allow EBGP neighbors not on directly connected networks', run: (s, [a]) => void (peer(s, a).multihop = 255) },
   { syntax: 'neighbor <ip> ebgp-multihop <1-255>', modes: BGP, help: 'Maximum hop count', run: (s, [a, h]) => void (peer(s, a).multihop = int(h, 1, 255)) },
-  { syntax: 'no neighbor <ip> ebgp-multihop', modes: BGP, help: 'Directly connected only', run: (s, [a]) => void (peer(s, a).multihop = undefined) },
+  { syntax: 'no neighbor <ip> ebgp-multihop', modes: BGP, help: 'Directly connected only', run: (s, [a]) => void delete peer(s, a).multihop },
   { syntax: 'neighbor <ip> update-source <name...>', modes: BGP, help: 'Source of routing updates', run: (s, [a, n]) => {
     const p = peer(s, a);
     p.updateSource = s.device.iface(n!).name;
-    bgp(s).resetNeighbor(p, 'Update source changed');
+    restart(s, p, 'Update source changed');
   } },
   { syntax: 'no neighbor <ip> update-source', modes: BGP, help: 'Use the outgoing interface', run: (s, [a]) => {
-    peer(s, a).updateSource = undefined;
-    bgp(s).resetNeighbor(peer(s, a), 'Update source changed');
+    delete peer(s, a).updateSource;
+    restart(s, peer(s, a), 'Update source changed');
   } },
-  ...neighborOption('next-hop-self', 'Disable the next hop calculation for this neighbor', (n) => void (n.nextHopSelf = true), (n) => void (n.nextHopSelf = false)),
-  ...neighborOption('default-originate', 'Originate default route to this neighbor', (n) => void (n.defaultOriginate = true), (n) => void (n.defaultOriginate = false)),
-  ...neighborOption('weight <0-65535>', 'Default weight for routes from this neighbor', (n, v) => void (n.weight = int(v, 0, 65535)), (n) => void (n.weight = undefined)),
-  { syntax: 'neighbor <ip> route-map <map> <direction>', modes: BGP, help: 'Apply route map to neighbor: in or out', choices: ['in', 'out'], run: (s, [a, m, d]) => {
-    const n = peer(s, a);
+  ...neighborOption('next-hop-self', 'Disable the next hop calculation for this neighbor', 'nextHopSelf'),
+  ...neighborOption('default-originate', 'Originate default route to this neighbor', 'defaultOriginate'),
+  ...neighborOption('weight <0-65535>', 'Default weight for routes from this neighbor', 'weight', (v) => int(v, 0, 65535)),
+  { syntax: 'neighbor <ip> route-map <map> <direction>', modes: FAMILY, help: 'Apply route map to neighbor: in or out', choices: ['in', 'out'], run: (s, [a, m, d]) => {
+    const n = inFamily(s, peer(s, a));
     if (d === 'in') n.mapIn = m;
     else if (d === 'out') n.mapOut = m;
     else throw new Error(INVALID);
   } },
-  { syntax: 'no neighbor <ip> route-map <map> <direction>', modes: BGP, help: 'Remove a route map', choices: ['in', 'out'], run: (s, [a, , d]) => {
-    const n = peer(s, a);
-    if (d === 'in') n.mapIn = undefined;
-    else if (d === 'out') n.mapOut = undefined;
+  { syntax: 'no neighbor <ip> route-map <map> <direction>', modes: FAMILY, help: 'Remove a route map', choices: ['in', 'out'], run: (s, [a, , d]) => {
+    const n = inFamily(s, peer(s, a));
+    if (d === 'in') delete n.mapIn;
+    else if (d === 'out') delete n.mapOut;
     else throw new Error(INVALID);
   } },
-  ...neighborOption('route-reflector-client', 'Configure a neighbor as Route Reflector client', (n) => void (n.client = true), (n) => void (n.client = undefined)),
-  ...neighborOption('send-community', 'Send Community attribute to this neighbor', (n) => void (n.sendCommunity = true), (n) => void (n.sendCommunity = undefined)),
-  ...neighborOption('password <string>', 'Set a password (TCP MD5)', (n, v, s) => {
-    n.password = v;
-    bgp(s).resetNeighbor(n, 'Password changed');
-  }, (n) => void (n.password = undefined)),
+  ...neighborOption('route-reflector-client', 'Configure a neighbor as Route Reflector client', 'client'),
+  ...neighborOption('send-community', 'Send Community attribute to this neighbor', 'sendCommunity'),
+  { syntax: 'neighbor <ip> send-community <kind>', modes: FAMILY, help: 'both | extended | standard', choices: ['both', 'extended', 'standard'], run: (s, [a, k]) => {
+    if (!['both', 'extended', 'standard'].some((x) => abbrev(k, x))) throw new Error(INVALID);
+    inFamily(s, peer(s, a)).sendCommunity = true;
+  } },
+  { syntax: 'neighbor <ip> password <string>', modes: BGP, help: 'Set a password (TCP MD5)', run: (s, [a, v]) => {
+    peer(s, a).password = v;
+    restart(s, peer(s, a), 'Password changed');
+  } },
+  { syntax: 'no neighbor <ip> password', modes: BGP, help: 'Undo: set a password (tcp md5)', run: (s, [a]) => {
+    delete peer(s, a).password;
+    restart(s, peer(s, a), 'Password changed');
+  } },
+  { syntax: 'neighbor <ip> activate', modes: FAMILY, help: 'Exchange routes of this address family with this neighbor', run: (s, [a]) => activate(s, a, true) },
+  { syntax: 'no neighbor <ip> activate', modes: FAMILY, help: 'Do not exchange routes of this address family', run: (s, [a]) => activate(s, a, false) },
+  { syntax: 'neighbor <name> peer-group', modes: BGP, help: 'Create a peer group: settings that neighbors share', run: (s, [n]) => {
+    if (/[.:]/.test(n!)) throw new Error(INVALID);
+    bgp(s).group(n!);
+  } },
+  { syntax: 'no neighbor <name> peer-group', modes: BGP, help: 'Remove a peer group', run: (s, [n]) => bgp(s).removeGroup(n!) },
+  { syntax: 'neighbor <ip> peer-group <name>', modes: BGP, help: 'Put a neighbor in a peer group', run: (s, [a, g]) => {
+    const p = bgp(s);
+    if (!p.groups.has(g!)) throw new Error(`Configure the peer-group ${g} first`);
+    const n = p.neighbor(peerAddress(a));
+    if (n.remoteAs === undefined && p.groups.get(g!)!.remoteAs === undefined) {
+      if (!Object.hasOwn(n, 'remoteAs')) p.neighbors.delete(n.address);
+      throw new Error('Specify remote-as or peer-group remote AS first');
+    }
+    p.join(n, g);
+    p.resetNeighbor(n, 'Member added to peergroup');
+  } },
+  { syntax: 'no neighbor <ip> peer-group <name>', modes: BGP, help: 'Take a neighbor out of its peer group', run: (s, [a]) => {
+    const n = peer(s, a);
+    bgp(s).join(n, undefined);
+    bgp(s).resetNeighbor(n, 'Member removed from peergroup');
+    if (n.remoteAs === undefined) bgp(s).removeNeighbor(n.address);
+  } },
+  { syntax: 'no bgp default ipv4-unicast', modes: BGP, help: 'New neighbors are not active for IPv4 until told', run: (s) => void (bgp(s).ipv4Default = false) },
+  { syntax: 'bgp default ipv4-unicast', modes: BGP, help: 'New neighbors are active for IPv4', run: (s) => void (bgp(s).ipv4Default = true) },
   { syntax: 'bgp cluster-id <ip>', modes: BGP, help: 'Configure Route-Reflector Cluster-id', run: (s, [a]) => void (bgp(s).clusterId = ip(a)) },
   { syntax: 'no bgp cluster-id', modes: BGP, help: 'Use the router ID', run: (s) => void (bgp(s).clusterId = undefined) },
-  { syntax: 'maximum-paths <1-32>', modes: BGP, help: 'Forward packets over multiple external paths', run: (s, [n]) => void (bgp(s).maximumPaths = int(n, 1, 32)) },
-  { syntax: 'no maximum-paths', modes: BGP, help: 'The best path only', run: (s) => void (bgp(s).maximumPaths = 1) },
-  { syntax: 'maximum-paths ibgp <1-32>', modes: BGP, help: 'Forward packets over multiple internal paths', run: (s, [n]) => void (bgp(s).maximumPathsIbgp = int(n, 1, 32)) },
-  { syntax: 'no maximum-paths ibgp', modes: BGP, help: 'The best path only', run: (s) => void (bgp(s).maximumPathsIbgp = 1) },
-  { syntax: 'aggregate-address <ip> <mask>', modes: BGP, help: 'Configure BGP aggregate entries', run: (s, [n, m]) => aggregate(s, n, m, false) },
-  { syntax: 'aggregate-address <ip> <mask> summary-only', modes: BGP, help: 'Filter more specific routes from updates', run: (s, [n, m]) => aggregate(s, n, m, true) },
-  { syntax: 'no aggregate-address <ip> <mask>', modes: BGP, help: 'Remove an aggregate', run: (s, [n, m]) => {
+  { syntax: 'maximum-paths <1-32>', modes: FAMILY, help: 'Forward packets over multiple external paths', run: (s, [n]) => void (familyOf(s).maximumPaths = int(n, 1, 32)) },
+  { syntax: 'no maximum-paths', modes: FAMILY, help: 'The best path only', run: (s) => void (familyOf(s).maximumPaths = 1) },
+  { syntax: 'maximum-paths ibgp <1-32>', modes: FAMILY, help: 'Forward packets over multiple internal paths', run: (s, [n]) => void (familyOf(s).maximumPathsIbgp = int(n, 1, 32)) },
+  { syntax: 'no maximum-paths ibgp', modes: FAMILY, help: 'The best path only', run: (s) => void (familyOf(s).maximumPathsIbgp = 1) },
+  { syntax: 'aggregate-address <ip> <mask>', modes: FAMILY, help: 'Configure BGP aggregate entries', run: (s, [n, m]) => aggregate(s, n, m, false) },
+  { syntax: 'aggregate-address <ip> <mask> summary-only', modes: FAMILY, help: 'Filter more specific routes from updates', run: (s, [n, m]) => aggregate(s, n, m, true) },
+  { syntax: 'aggregate-address <prefix>', modes: ['config-router-af'], help: 'IPv6: configure BGP aggregate entries', run: (s, [n]) => aggregate(s, n, undefined, false) },
+  { syntax: 'aggregate-address <prefix> summary-only', modes: ['config-router-af'], help: 'IPv6: filter more specific routes from updates', run: (s, [n]) => aggregate(s, n, undefined, true) },
+  ...['no aggregate-address <ip> <mask>', 'no aggregate-address <prefix>'].map((syntax): Command => ({ syntax, modes: FAMILY, help: 'Remove an aggregate', run: (s, [n, m]) => {
     const { network, prefix } = prefixArg(n, m);
-    const k = bgp(s).aggregates.findIndex((x) => x.network === network && x.prefix === prefix);
-    if (k >= 0) bgp(s).aggregates.splice(k, 1);
-  } },
-  { syntax: 'distance bgp <external> <internal> <local>', modes: BGP, help: 'Administrative distances', run: (s, [e, i, l]) => void (bgp(s).distance = { external: int(e, 1, 255), internal: int(i, 1, 255), local: int(l, 1, 255) }) },
-  { syntax: 'no distance bgp', modes: BGP, help: 'Back to 20, 200 and 200', run: (s) => void (bgp(s).distance = { external: 20, internal: 200, local: 200 }) },
-  { syntax: 'no auto-summary', modes: BGP, help: 'Do not summarize (the default)', run: () => undefined },
-  { syntax: 'no synchronization', modes: BGP, help: 'Do not wait for the IGP (the default)', run: () => undefined },
-  ...redistributeCommands(BGP, 'bgp', bgp),
+    const k = familyOf(s).aggregates.findIndex((x) => x.network === network && x.prefix === prefix);
+    if (k >= 0) familyOf(s).aggregates.splice(k, 1);
+  } })),
+  { syntax: 'distance bgp <external> <internal> <local>', modes: FAMILY, help: 'Administrative distances', run: (s, [e, i, l]) => void (familyOf(s).distance = { external: int(e, 1, 255), internal: int(i, 1, 255), local: int(l, 1, 255) }) },
+  { syntax: 'no distance bgp', modes: FAMILY, help: 'Back to 20, 200 and 200', run: (s) => void (familyOf(s).distance = { external: 20, internal: 200, local: 200 }) },
+  { syntax: 'no auto-summary', modes: FAMILY, help: 'Do not summarize (the default)', run: () => undefined },
+  { syntax: 'no synchronization', modes: FAMILY, help: 'Do not wait for the IGP (the default)', run: () => undefined },
+  ...redistributeCommands(FAMILY, 'bgp', familyOf),
   { syntax: 'show ip bgp', modes: EXEC, help: 'BGP table', run: (s) => running(s).showTable() },
   { syntax: 'show ip bgp <prefix>', modes: EXEC, help: 'One network and every path to it', run: (s, [p]) => {
     const [a, l] = p!.split('/');
@@ -367,7 +450,7 @@ export const ROUTING_COMMANDS: Command[] = [
   { syntax: 'clear ip bgp <target>', modes: ['privileged'], help: '* | <neighbor> | <as>', run: (s, [t]) => {
     const p = running(s);
     if (t === '*') return p.reset();
-    const hit = [...p.neighbors.values()].filter((n) => n.address === t || String(n.remoteAs) === t);
+    const hit = [...p.neighbors.values()].filter((n) => n.address === t?.toLowerCase() || n.group === t || String(n.remoteAs) === t);
     if (!hit.length) throw new Error(`Unknown neighbor - "${t}"`);
     for (const n of hit) p.resetNeighbor(n, 'User reset');
   } },
@@ -378,9 +461,9 @@ export const ROUTING_COMMANDS: Command[] = [
     run: (s, [t]) => {
       const p = running(s);
       // Policy is applied to the stored routes at every pass, so only the outbound half has work left to do.
-      const hit = [...p.neighbors.values()].filter((n) => t === '*' || n.address === t || String(n.remoteAs) === t);
+      const hit = [...p.neighbors.values()].filter((n) => t === '*' || n.address === t?.toLowerCase() || n.group === t || String(n.remoteAs) === t);
       if (!hit.length) throw new Error(`Unknown neighbor - "${t}"`);
-      if (!how.endsWith('in')) for (const n of hit) p.refresh(n);
+      if (!how.endsWith('in')) for (const n of hit) p.families.forEach((f) => f.refresh(n));
     },
   })),
 
@@ -394,6 +477,12 @@ export const ROUTING_COMMANDS: Command[] = [
   { syntax: 'no route-map <name>', modes: ['config'], help: 'Remove a route map', run: (s, [n]) => void requireL3(s).routeMaps.delete(n!) },
   { syntax: 'match ip address <acl>', modes: MAP, help: 'Match an access list', run: (s, [a]) => void (mapEntry(s).matchAcls = [...new Set([...mapEntry(s).matchAcls, a!])]) },
   { syntax: 'match ip address prefix-list <name>', modes: MAP, help: 'Match a prefix list', run: (s, [a]) => void (mapEntry(s).matchPrefixLists = [...new Set([...mapEntry(s).matchPrefixLists, a!])]) },
+  { syntax: 'match ipv6 address prefix-list <name>', modes: MAP, help: 'Match an IPv6 prefix list', run: (s, [a]) => void (mapEntry(s).matchPrefixLists = [...new Set([...mapEntry(s).matchPrefixLists, a!])]) },
+  { syntax: 'no match ipv6 address', modes: MAP, help: 'Match everything', run: (s) => void Object.assign(mapEntry(s), { matchPrefixLists: [] }) },
+  { syntax: 'set ipv6 next-hop <address>', modes: MAP, help: 'IPv6 next hop address', run: (s, [v]) => {
+    if (!v?.includes(':')) throw new Error(INVALID);
+    mapEntry(s).set.nextHop = peerAddress(v);
+  } },
   { syntax: 'no match ip address', modes: MAP, help: 'Match everything', run: (s) => void Object.assign(mapEntry(s), { matchAcls: [], matchPrefixLists: [] }) },
   { syntax: 'match community <list>', modes: MAP, help: 'Match BGP community list', run: (s, [l]) => void (mapEntry(s).matchCommunities = [...new Set([...(mapEntry(s).matchCommunities ?? []), l!])]) },
   { syntax: 'no match community', modes: MAP, help: 'Match any community', run: (s) => void (mapEntry(s).matchCommunities = undefined) },
@@ -417,7 +506,7 @@ export const ROUTING_COMMANDS: Command[] = [
     mapEntry(s).set.origin = abbrev(v, 'igp') ? 'i' : '?';
   } },
   { syntax: 'no set <what...>', modes: MAP, help: 'Remove a set clause', run: (s, [w]) => {
-    const key = ({ metric: 'metric', 'metric-type': 'metricType', 'local-preference': 'localPref', weight: 'weight', 'as-path': 'prepend', ip: 'nextHop', origin: 'origin', community: 'communities' } as const)[words(w)[0] as 'metric'];
+    const key = ({ metric: 'metric', 'metric-type': 'metricType', 'local-preference': 'localPref', weight: 'weight', 'as-path': 'prepend', ip: 'nextHop', ipv6: 'nextHop', origin: 'origin', community: 'communities' } as const)[words(w)[0] as 'metric'];
     if (!key) throw new Error(INVALID);
     delete mapEntry(s).set[key];
   } },
@@ -434,27 +523,30 @@ export const ROUTING_COMMANDS: Command[] = [
   { syntax: 'show ip community-list', modes: EXEC, help: 'Community lists', run: (s) => [...requireL3(s).communityLists].flatMap(([n, es]) => [`${/^\d+$/.test(n) ? 'Community standard list' : 'Named Community standard list'} ${n}`, ...es.map((e) => `    ${e.action} ${e.values.join(' ')}`)]).join('\n') },
   { syntax: 'show route-map', modes: EXEC, help: 'Route map information', run: (s) => showRouteMaps(s) },
   { syntax: 'show route-map <name>', modes: EXEC, help: 'One route map', run: (s, [n]) => showRouteMaps(s, n) },
-  { syntax: 'ip prefix-list <name> <rule...>', modes: ['config'], help: '[seq n] permit|deny <network/length> [ge n] [le n]', run: (s, [name, rule]) => {
+  ...['ip', 'ipv6'].flatMap((v): Command[] => [
+  { syntax: `${v} prefix-list <name> <rule...>`, modes: ['config'], help: '[seq n] permit|deny <network/length> [ge n] [le n]', run: (s, [name, rule]) => {
     const r = requireL3(s);
     const w = words(rule);
     const list = r.prefixLists.get(name!) ?? [];
     let seq = (list.at(-1)?.seq ?? 0) + 5;
     if (w[0]?.toLowerCase() === 'seq') seq = int(w.splice(0, 2)[1], 1, 4294967294);
     const action = abbrev(w[0], 'permit') ? 'permit' : abbrev(w[0], 'deny') ? 'deny' : undefined;
-    if (!action || !w[1]?.includes('/')) throw new Error(INVALID);
+    if (!action || !w[1]?.includes('/') || w[1].includes(':') !== (v === 'ipv6')) throw new Error(INVALID);
     const { network, prefix } = prefixArg(w[1], undefined);
     const entry: { seq: number; action: 'permit' | 'deny'; network: string; prefix: number; ge?: number; le?: number } = { seq, action, network: networkAddress(network, prefix), prefix };
     for (let k = 2; k < w.length; k += 2) {
       const key = w[k]!.toLowerCase();
       if (key !== 'ge' && key !== 'le') throw new Error(INVALID);
-      entry[key] = int(w[k + 1], 0, 32);
+      entry[key] = int(w[k + 1], 0, v === 'ipv6' ? 128 : 32);
     }
     if ((entry.ge !== undefined && entry.ge <= prefix) || (entry.le !== undefined && entry.le < (entry.ge ?? prefix + 1))) throw new Error(`Invalid prefix range for ${w[1]}, make sure: len < ge-value <= le-value`);
+    if (list.some((e) => e.network.includes(':') !== network.includes(':'))) throw new Error(`Prefix list ${name} already holds the other version of IP`);
     r.prefixLists.set(name!, [...list.filter((e) => e.seq !== seq), entry].sort((a, b) => a.seq - b.seq));
   } },
-  { syntax: 'no ip prefix-list <name>', modes: ['config'], help: 'Remove a prefix list', run: (s, [n]) => void requireL3(s).prefixLists.delete(n!) },
-  { syntax: 'show ip prefix-list', modes: EXEC, help: 'List IP prefix lists', run: (s) =>
-    [...requireL3(s).prefixLists].flatMap(([name, es]) => [`ip prefix-list ${name}: ${es.length} entries`, ...es.map((e) => `   seq ${e.seq} ${e.action} ${e.network}/${e.prefix}${e.ge ? ` ge ${e.ge}` : ''}${e.le ? ` le ${e.le}` : ''}`)]).join('\n') },
+  { syntax: `no ${v} prefix-list <name>`, modes: ['config'], help: 'Remove a prefix list', run: (s, [n]) => void requireL3(s).prefixLists.delete(n!) },
+  { syntax: `show ${v} prefix-list`, modes: EXEC, help: `List ${v} prefix lists`, run: (s) =>
+    [...requireL3(s).prefixLists].filter(([, es]) => es[0]!.network.includes(':') === (v === 'ipv6')).flatMap(([name, es]) => [`${v} prefix-list ${name}: ${es.length} entries`, ...es.map((e) => `   seq ${e.seq} ${e.action} ${e.network}/${e.prefix}${e.ge ? ` ge ${e.ge}` : ''}${e.le ? ` le ${e.le}` : ''}`)]).join('\n') },
+  ]),
 
   { syntax: 'show ip protocols', modes: EXEC, help: 'IP routing protocol process parameters and statistics', run: (s) => {
     const r = requireL3(s);
@@ -463,7 +555,7 @@ export const ROUTING_COMMANDS: Command[] = [
   } },
 ];
 
-function setEigrp(s: Session, as: string | undefined, patch: Partial<InterfaceEigrpConfig>): void {
+export function setEigrp(s: Session, as: string | undefined, patch: Partial<InterfaceEigrpConfig>): void {
   const i = iface(s);
   const n = int(as, 1, 65535);
   i.eigrp = { ...i.eigrp, [n]: { ...i.eigrp?.[n], ...patch } };
@@ -479,7 +571,7 @@ function summary(s: Session, as: string | undefined, net: string | undefined, ma
 function aggregate(s: Session, net: string | undefined, mask: string | undefined, summaryOnly: boolean): void {
   const { network, prefix } = prefixArg(net, mask);
   if (networkAddress(network, prefix) !== network) throw new Error('Aggregate address and mask do not match');
-  const list = bgp(s).aggregates;
+  const list = familyOf(s).aggregates;
   const have = list.find((x) => x.network === network && x.prefix === prefix);
   if (have) have.summaryOnly = summaryOnly;
   else list.push({ network, prefix, summaryOnly });
@@ -501,22 +593,53 @@ function communityList(s: Session, name: string | undefined, act: string | undef
   lists.set(name!, [...(lists.get(name!) ?? []), { action, values: words(values).map(community) }]);
 }
 
-function known(s: Session, address: string | undefined): BgpNeighbor {
-  const n = running(s).neighbors.get(ip(address));
+export function known(s: Session, address: string | undefined): BgpNeighbor {
+  const n = running(s).neighbors.get(peerAddress(address));
   if (!n) throw new Error(`No such neighbor or address family`);
   return n;
+}
+
+function activate(s: Session, address: string | undefined, on: boolean): void {
+  const n = peer(s, address);
+  const f = inFamily(s, n);
+  if (f.active === on && Object.hasOwn(f, 'active')) return;
+  f.active = on;
+  restart(s, n, 'Address Family activation changed');
+}
+
+/** The processes of a named EIGRP instance, one per address family and autonomous system. */
+const named = (d: L3Device, name: string): EigrpProcess[] => [...d.eigrp.values(), ...d.eigrp6.values()].filter((p) => p.name === name);
+
+function enterNamed(s: Session, name: string): void {
+  if (s.device instanceof Firewall || !/^[A-Za-z][\w-]{0,31}$/.test(name)) throw new Error(INVALID);
+  const r = requireRouting(s);
+  r.eigrpNames.add(name);
+  s.currentName = name;
+  s.mode = 'config-router-named';
+}
+
+function dropNamed(s: Session, name: string): void {
+  const r = requireL3(s);
+  r.eigrpNames.delete(name);
+  for (const p of named(r, name)) {
+    p.reset('EIGRP removed');
+    (p.v6 ? r.eigrp6 : r.eigrp).delete(p.as);
+  }
 }
 
 function addNetwork(s: Session, network: string | undefined, mask: string | undefined): void {
   const n = prefixArg(network, mask);
   if (networkAddress(n.network, n.prefix) !== n.network) throw new Error('BGP: Incorrect network or mask/prefix-length configured');
-  if (!bgp(s).networks.some((x) => x.network === n.network && x.prefix === n.prefix)) bgp(s).networks.push(n);
+  if (n.network.includes(':') !== six(s)) throw new Error(INVALID);
+  const { networks } = familyOf(s);
+  if (!networks.some((x) => x.network === n.network && x.prefix === n.prefix)) networks.push(n);
 }
 
 function dropNetwork(s: Session, network: string | undefined, mask: string | undefined): void {
   const n = prefixArg(network, mask);
-  const k = bgp(s).networks.findIndex((x) => x.network === n.network && x.prefix === n.prefix);
-  if (k >= 0) bgp(s).networks.splice(k, 1);
+  const { networks } = familyOf(s);
+  const k = networks.findIndex((x) => x.network === n.network && x.prefix === n.prefix);
+  if (k >= 0) networks.splice(k, 1);
 }
 
 function enterMap(s: Session, name: string, action: 'permit' | 'deny', seq: number): void {
@@ -544,7 +667,7 @@ export function setClauses(e: RouteMapEntry): string[] {
     ...(localPref !== undefined ? [`local-preference ${localPref}`] : []),
     ...(weight !== undefined ? [`weight ${weight}`] : []),
     ...(prepend ? [`as-path prepend ${prepend.join(' ')}`] : []),
-    ...(nextHop ? [`ip next-hop ${nextHop}`] : []),
+    ...(nextHop ? [`${nextHop.includes(':') ? 'ipv6' : 'ip'} next-hop ${nextHop}`] : []),
     ...(origin ? [`origin ${origin === 'i' ? 'igp' : 'incomplete'}`] : []),
   ];
 }

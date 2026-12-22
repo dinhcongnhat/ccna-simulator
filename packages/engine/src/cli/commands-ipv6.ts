@@ -25,7 +25,7 @@ function parseV6Route(r: IpDevice, prefixText: string, rest: string): Ipv6Static
   for (const w of rest.split(/\s+/)) {
     if (w.includes(':') && isValidIpv6(w)) nextHop = normaliseIpv6(w);
     else if (/^\d+$/.test(w)) ad = Number(w);
-    else exitInterface = r.iface(w).name;
+    else exitInterface = /^null\s*0$/i.test(w) ? 'Null0' : r.iface(w).name;
   }
   if (!nextHop && !exitInterface) throw new Error(INVALID);
   if (ad < 1 || ad > 254) throw new Error('Invalid distance');
@@ -94,11 +94,14 @@ export const IPV6_COMMANDS: Command[] = [
     return showIpv6Interface(d, d.iface(name!));
   } },
   { syntax: 'show ipv6 route', modes: EXEC, help: 'IPv6 routing table', run: (s) => showIpv6Route(requireIp(s)) },
-  { syntax: 'show ipv6 route <filter>', modes: EXEC, help: 'connected | static | local', choices: ['connected', 'static', 'local'], run: (s, [f]) => {
-    const codes: Record<string, string[]> = { connected: ['C'], static: ['S'], local: ['L'] };
+  { syntax: 'show ipv6 route <filter>', modes: EXEC, help: 'connected | static | local | ospf | eigrp | rip | bgp, or an address', choices: ['connected', 'static', 'local', 'ospf', 'eigrp', 'rip', 'bgp'], run: (s, [f]) => {
+    const codes: Record<string, string[]> = { connected: ['C'], static: ['S'], local: ['L'], ospf: ['O'], eigrp: ['D'], rip: ['R'], bgp: ['B'] };
     const key = Object.keys(codes).find((k) => k.startsWith(f!.toLowerCase()));
-    if (!key) throw new Error(INVALID);
-    return showIpv6Route(requireIp(s), codes[key]);
+    if (key) return showIpv6Route(requireIp(s), codes[key]);
+    if (!f!.includes(':')) throw new Error(INVALID);
+    const [address = '', len] = f!.split('/');
+    if (!isValidIpv6(address)) throw new Error(INVALID);
+    return ipv6RouteEntry(requireIp(s), normaliseIpv6(address), len === undefined ? undefined : Number(len));
   } },
   { syntax: 'show ipv6 neighbors', modes: EXEC, help: 'IPv6 neighbor cache (the ARP of IPv6)', run: (s) => showIpv6Neighbors(requireIp(s)) },
 ];
@@ -149,22 +152,57 @@ Codes: C - Connected, L - Local, S - Static, U - Per-user Static route
        OE2 - OSPF ext 2, ON1 - OSPF NSSA ext 1, ON2 - OSPF NSSA ext 2
        a - Application`;
 
-function v6RouteLines(r: Ipv6Route): string[] {
-  const head = `${r.code.padEnd(4)}${iosIpv6(r.network)}/${r.prefix} [${r.ad}/${r.metric}]`;
-  if (r.code === 'C') return [head, `     via ${r.iface!.name}, directly connected`];
-  if (r.code === 'L') return [head, `     via ${r.iface!.name}, receive`];
-  if (r.nextHop && r.iface) return [head, `     via ${iosIpv6(r.nextHop)}, ${r.iface.name}`];
-  if (r.nextHop) return [head, `     via ${iosIpv6(r.nextHop)}`];
-  return [head, `     via ${r.iface!.name}, directly connected`];
+/** The code column: `OI`, `OE2`, `EX`. */
+function v6Code(r: Ipv6Route): string {
+  if (r.code === 'O') return r.external ? `O${r.nssa ? 'N' : 'E'}${r.metricType ?? 2}` : r.interArea ? 'OI' : 'O';
+  if (r.code === 'D') return r.external ? 'EX' : 'D';
+  if (r.code === 'C' && r.prefix === 128) return 'LC';
+  return r.code === 'I' ? `I${r.level ?? 1}` : r.code;
+}
+
+function v6Via(r: Ipv6Route): string {
+  if (r.discard) return '     via Null0, directly connected';
+  if (r.code === 'C' && r.prefix < 128) return `     via ${r.iface!.name}, directly connected`;
+  if (r.code === 'L' || (r.code === 'C' && r.prefix === 128)) return `     via ${r.iface!.name}, receive`;
+  if (!r.nextHop) return `     via ${r.iface!.name}, directly connected`;
+  return `     via ${iosIpv6(r.nextHop)}${r.iface ? `, ${r.iface.name}` : ''}`;
+}
+
+/** One header line per network, and a line for every way to it. */
+function v6RouteLines(table: Ipv6Route[]): string[] {
+  const out: string[] = [];
+  let last = '';
+  for (const r of table) {
+    const head = `${v6Code(r).padEnd(4)}${iosIpv6(r.network)}/${r.prefix} [${r.ad}/${r.metric}]`;
+    if (head !== last) out.push(head);
+    last = head;
+    out.push(v6Via(r));
+  }
+  return out;
+}
+
+const V6_NAMES: Record<string, string> = { C: 'connected', L: 'connected', S: 'static', O: 'ospf', R: 'rip', D: 'eigrp', B: 'bgp', I: 'isis' };
+
+function ipv6RouteEntry(d: IpDevice, address: string, prefix: number | undefined): string {
+  const table = d.ipv6.routingTable();
+  const best = table.filter((r) => (prefix === undefined ? ipv6Network(address, r.prefix) === r.network : r.network === address && r.prefix === prefix)).sort((a, b) => b.prefix - a.prefix)[0];
+  if (!best) return '% Route not found';
+  return [
+    `Routing entry for ${iosIpv6(best.network)}/${best.prefix}`,
+    `  Known via "${V6_NAMES[best.code]}${best.process !== undefined ? ` ${best.process}` : ''}", distance ${best.ad}, metric ${best.metric}`,
+    '  Route count is 1/1, share count 0',
+    '  Routing paths:',
+    ...table.filter((r) => r.network === best.network && r.prefix === best.prefix).map((r) => `    ${r.nextHop ? iosIpv6(r.nextHop) : 'directly connected'}${r.iface ? `, ${r.nextHop ? '' : 'via '}${r.iface.name}` : ''}`),
+  ].join('\n');
 }
 
 export function showIpv6Route(d: IpDevice, codes?: string[]): string {
   const all = d.ipv6.routingTable();
-  const table = (codes ? all.filter((r) => codes.includes(r.code)) : all).sort((a, b) => compareIpv6(a.network, b.network) || a.prefix - b.prefix);
-  const lines = table.flatMap(v6RouteLines);
+  const table = (codes ? all.filter((r) => codes.includes(r.code) || (r.code === 'C' && r.prefix === 128 && codes.includes('L'))) : all).sort((a, b) => compareIpv6(a.network, b.network) || a.prefix - b.prefix);
+  const lines = v6RouteLines(table);
   // IOS always lists the multicast range as a local route once IPv6 is on.
   if (!codes || codes.includes('L')) lines.push('L   FF00::/8 [0/0]', '     via Null0, receive');
-  return [V6_CODES.replace('{n}', String(table.length + 1)), ...lines].join('\n');
+  return [V6_CODES.replace('{n}', String(new Set(table.map((r) => `${r.network}/${r.prefix}`)).size + 1)), ...lines].join('\n');
 }
 
 export function showIpv6Neighbors(d: IpDevice): string {

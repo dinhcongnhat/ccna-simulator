@@ -18,7 +18,7 @@ import {
 import { micro } from '../core/latency';
 import type { ScheduledEvent } from '../core/scheduler';
 import { isPointToPoint, type Interface, type Ipv6InterfaceAddress } from '../devices/device';
-import type { PingResult, TracerouteResult } from '../devices/ip-device';
+import type { PingResult, Route, TracerouteResult } from '../devices/ip-device';
 import { toIp } from './convert';
 
 /** How long a Neighbor Solicitation waits for an answer before queued packets are dropped. */
@@ -32,15 +32,8 @@ export interface Ipv6StaticRoute {
   ad: number;
 }
 
-export interface Ipv6Route {
-  code: 'C' | 'L' | 'S';
-  network: Ipv6Address;
-  prefix: number;
-  ad: number;
-  metric: number;
-  nextHop?: Ipv6Address;
-  iface?: Interface;
-}
+/** An installed IPv6 route: the same entry as in the IPv4 table, with IPv6 addresses. */
+export type Ipv6Route = Route;
 
 export interface NeighborEntry {
   address: Ipv6Address;
@@ -73,6 +66,12 @@ export interface Ipv6Host {
   proxies(iface: Interface, address: Ipv6Address): boolean;
   /** Routes something else on this device adds, such as a VPN client. */
   extra(): Ipv6StaticRoute[];
+  /** Routes from the routing protocols. */
+  dynamic(): Ipv6Route[];
+  /** Multicast groups the routing protocols listen to on an interface. */
+  listens(iface: Interface): Ipv6Address[];
+  /** A packet of a routing protocol. Returns true when it was one. */
+  control(iface: Interface, p: IpPacket, frame: Frame): boolean;
   schedule(delayMs: number, label: string, run: () => void): ScheduledEvent | undefined;
   cancel(e: ScheduledEvent | undefined): void;
   now(): number;
@@ -101,6 +100,8 @@ export class Ipv6Stack {
   /** IPv6 runs on an interface once it has an address, `ipv6 enable`, or autoconfig. */
   enabled(i: Interface): boolean {
     const v6 = i.ipv6;
+    // A routing protocol turns IPv6 on by itself.
+    if (i.ospf6?.process || i.rip6?.length || Object.values(i.eigrp6 ?? {}).some((e) => e.enabled)) return true;
     return v6 !== undefined && (v6.enabled || v6.addresses.length > 0 || !!v6.autoconfig || !!v6.linkLocal);
   }
 
@@ -110,7 +111,7 @@ export class Ipv6Stack {
 
   /** Global (and unique local) addresses on an interface. */
   globals(i: Interface): Ipv6InterfaceAddress[] {
-    return this.enabled(i) ? i.ipv6!.addresses : [];
+    return this.enabled(i) ? (i.ipv6?.addresses ?? []) : [];
   }
 
   activeInterfaces(): Interface[] {
@@ -129,7 +130,7 @@ export class Ipv6Stack {
   groups(i: Interface): Ipv6Address[] {
     const out = [ALL_NODES, solicitedNode(this.linkLocal(i)), ...this.globals(i).map((a) => solicitedNode(a.address))];
     if (this.host.routing()) out.push(ALL_ROUTERS);
-    return out;
+    return [...out, ...this.host.listens(i)];
   }
 
   // ---------------------------------------------------------------- routing table
@@ -138,21 +139,27 @@ export class Ipv6Stack {
     const routes: Ipv6Route[] = [];
     for (const i of this.activeInterfaces()) {
       for (const a of this.globals(i)) {
-        if (a.prefix < 128) routes.push({ code: 'C', network: ipv6Network(a.address, a.prefix), prefix: a.prefix, ad: 0, metric: 0, iface: i });
-        routes.push({ code: 'L', network: a.address, prefix: 128, ad: 0, metric: 0, iface: i });
+        routes.push({ code: 'C', network: ipv6Network(a.address, a.prefix), prefix: a.prefix, ad: 0, metric: 0, iface: i });
+        // A /128 is its own network: one route, which IOS shows as LC.
+        if (a.prefix < 128) routes.push({ code: 'L', network: a.address, prefix: 128, ad: 0, metric: 0, iface: i });
       }
     }
     const connected = [...routes];
     const statics: Ipv6StaticRoute[] = [...this.host.extra(), ...(this.host.routing() ? this.statics : this.gateway ? [{ network: '::', prefix: 0, nextHop: this.gateway, ad: 1 }] : [])];
     const candidates: Ipv6Route[] = [];
     for (const s of statics) {
+      if (s.exitInterface === 'Null0') {
+        candidates.push({ code: 'S', network: s.network, prefix: s.prefix, ad: s.ad, metric: 0, discard: true });
+        continue;
+      }
       const named = s.exitInterface ? this.host.interfaces.find((i) => i.name === s.exitInterface) : undefined;
       // A host's link-local gateway is reached on its only interface.
       const iface = named ?? (s.nextHop && isLinkLocal(s.nextHop) && !s.exitInterface ? this.activeInterfaces()[0] : undefined);
       if ((s.exitInterface || (s.nextHop && isLinkLocal(s.nextHop))) && !(iface?.isUp && this.enabled(iface))) continue;
       candidates.push({ code: 'S', network: s.network, prefix: s.prefix, ad: s.ad, metric: 0, nextHop: s.nextHop, iface });
     }
-    const usable = candidates.filter((r) => r.iface || this.resolve([...connected, ...candidates], r.nextHop!, 0));
+    if (this.host.routing()) candidates.push(...this.host.dynamic().filter((r) => r.discard || !r.iface || r.iface.isUp));
+    const usable = candidates.filter((r) => r.iface || r.discard || this.resolve([...connected, ...candidates], r.nextHop!, 0));
     for (const r of usable) {
       const competing = [...routes, ...usable].filter((o) => o.network === r.network && o.prefix === r.prefix);
       if (competing.every((o) => o.ad >= r.ad)) routes.push(r);
@@ -180,8 +187,8 @@ export class Ipv6Stack {
       if (!ipv6InPrefix(dst, r.network, r.prefix)) continue;
       if (!best || r.prefix > best.prefix || (r.prefix === best.prefix && r.ad < best.ad)) best = r;
     }
-    if (!best) return undefined;
-    if (best.code !== 'S') return { iface: best.iface!, nextHop: dst };
+    if (!best || best.discard) return undefined;
+    if (best.code === 'C' || best.code === 'L') return { iface: best.iface!, nextHop: dst };
     if (best.iface) return { iface: best.iface, nextHop: best.nextHop ?? dst };
     const via = this.resolve(table, best.nextHop!, depth + 1);
     return via && { iface: via.iface, nextHop: via.nextHop };
@@ -344,6 +351,7 @@ export class Ipv6Stack {
     const proxied = p.kind === 'icmpv6' && p.type === 'ns' && p.target !== undefined && this.host.proxies(iface, p.target);
     if (!this.enabled(iface) || !(proxied || this.accepts(iface, frame.dst))) return;
     if (p.kind === 'icmpv6' && (p.type === 'ns' || p.type === 'na' || p.type === 'rs' || p.type === 'ra')) return this.neighborDiscovery(iface, p, frame);
+    if (p.kind === 'ipv6' && (isIpv6Multicast(p.dst) || this.ownsOn(iface, p.dst) || this.owns(p.dst)) && this.host.control(iface, toIp(p), frame)) return;
     if (!isLinkLocal(p.dst) && !isLinkLocal(p.src) && !isIpv6Multicast(p.dst) && this.host.intercept(iface, p)) return;
     if (this.ownsOn(iface, p.dst) || this.owns(p.dst) || (isIpv6Multicast(p.dst) && this.groups(iface).includes(p.dst))) return this.deliverLocal(p, iface);
     if (!this.host.routing() || isLinkLocal(p.dst) || isLinkLocal(p.src)) return;

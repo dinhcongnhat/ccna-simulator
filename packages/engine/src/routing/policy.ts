@@ -1,4 +1,4 @@
-import { ipToInt, networkAddress, type Ipv4Address } from '../core/addressing';
+import { compareIp, networkAddress, type Ipv4Address } from '../core/addressing';
 import type { Route } from '../devices/ip-device';
 import type { Interface } from '../devices/device';
 import type { KeyedAuth } from '../core/frames';
@@ -18,7 +18,8 @@ export interface PrefixListEntry {
 export function prefixListPermits(entries: PrefixListEntry[], network: Ipv4Address, prefix: number): boolean {
   for (const e of entries) {
     const lo = e.ge ?? (e.le !== undefined ? e.prefix : e.prefix);
-    const hi = e.le ?? (e.ge !== undefined ? 32 : e.prefix);
+    const hi = e.le ?? (e.ge !== undefined ? (e.network.includes(':') ? 128 : 32) : e.prefix);
+    if (network.includes(':') !== e.network.includes(':')) continue;
     if (prefix >= lo && prefix <= hi && prefix >= e.prefix && networkAddress(network, e.prefix) === e.network) return e.action === 'permit';
   }
   return false; // the implicit deny
@@ -33,7 +34,7 @@ export interface RouteMapEntry {
   set: { communities?: string[]; additive?: boolean; metric?: number; localPref?: number; weight?: number; prepend?: number[]; nextHop?: Ipv4Address; origin?: 'i' | '?'; metricType?: 1 | 2 };
 }
 
-export type SourceProtocol = 'connected' | 'static' | 'rip' | 'eigrp' | 'ospf' | 'bgp';
+export type SourceProtocol = 'connected' | 'static' | 'rip' | 'eigrp' | 'ospf' | 'bgp' | 'isis';
 
 export interface EigrpSeed {
   bandwidth: number;
@@ -48,6 +49,10 @@ export interface EigrpSeed {
 export interface Redistribution {
   protocol: SourceProtocol;
   id?: number;
+  /** RIP for IPv6 processes have names. */
+  name?: string;
+  /** IPv6 only: also the networks the other protocol runs on. */
+  includeConnected?: boolean;
   metric?: number;
   seed?: EigrpSeed;
   /** OSPF: without `subnets` only classful networks are taken. */
@@ -56,7 +61,7 @@ export interface Redistribution {
   routeMap?: string;
 }
 
-export const sourceKey = (r: Pick<Redistribution, 'protocol' | 'id'>) => `${r.protocol}${r.id ?? ''}`;
+export const sourceKey = (r: Pick<Redistribution, 'protocol' | 'id' | 'name'>) => `${r.protocol}${r.id ?? r.name ?? ''}`;
 
 /** A route offered by another protocol, with whatever a route map set on it. */
 export interface OfferedRoute {
@@ -82,7 +87,7 @@ export interface RoutingHost {
 
 export function redistributionConfig(r: Redistribution): string {
   const seed = r.seed && `${r.seed.bandwidth} ${r.seed.delay} ${r.seed.reliability} ${r.seed.load} ${r.seed.mtu}`;
-  return [` redistribute ${r.protocol}`, r.id, seed ? `metric ${seed}` : r.metric !== undefined ? `metric ${r.metric}` : '', r.metricType ? `metric-type ${r.metricType}` : '', r.subnets ? 'subnets' : '', r.routeMap ? `route-map ${r.routeMap}` : ''].filter((x) => x !== '' && x !== undefined).join(' ');
+  return [` redistribute ${r.protocol}`, r.id ?? r.name, seed ? `metric ${seed}` : r.metric !== undefined ? `metric ${r.metric}` : '', r.metricType ? `metric-type ${r.metricType}` : '', r.subnets ? 'subnets' : '', r.includeConnected ? 'include-connected' : '', r.routeMap ? `route-map ${r.routeMap}` : ''].filter((x) => x !== '' && x !== undefined).join(' ');
 }
 
 /** Signs an update with the first key of a chain. A chain without keys signs with nothing, and so matches nobody. */
@@ -118,8 +123,8 @@ export class PassiveSet {
   }
 }
 
-export const prefixKey = (r: { network: Ipv4Address; prefix: number }) => `${r.network}/${r.prefix}`;
-export const byPrefix = (a: { network: Ipv4Address; prefix: number }, b: { network: Ipv4Address; prefix: number }) => ipToInt(a.network) - ipToInt(b.network) || a.prefix - b.prefix;
+export const prefixKey = (r: { network: Ipv4Address; prefix: number; rd?: string }) => `${r.rd ? `${r.rd}:` : ''}${r.network}/${r.prefix}`;
+export const byPrefix = (a: { network: Ipv4Address; prefix: number }, b: { network: Ipv4Address; prefix: number }) => compareIp(a.network, b.network) || a.prefix - b.prefix;
 
 /** hh:mm:ss, or 1d02h once it is over a day, as IOS prints ages. */
 export function age(ms: number): string {

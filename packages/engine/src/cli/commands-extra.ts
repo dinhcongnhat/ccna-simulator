@@ -24,7 +24,7 @@ function clockAge(ms: number): string {
   return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
-const CODE_NAME: Record<string, string> = { C: 'connected', L: 'connected', S: 'static', O: 'ospf', R: 'rip', D: 'eigrp', B: 'bgp' };
+const CODE_NAME: Record<string, string> = { C: 'connected', L: 'connected', S: 'static', O: 'ospf', R: 'rip', D: 'eigrp', B: 'bgp', I: 'isis' };
 
 /** `show ip route 10.1.1.1`: the longest match for an address, and where it came from. */
 export function routeEntry(d: IpDevice, address: string): string {
@@ -173,7 +173,7 @@ const LS_TYPES = {
   external: ['Type-5 AS External Link States', 'AS External Link'],
 } as const;
 
-function ospfDatabaseDetail(r: L3Device, type: Lsa['lsType']): string {
+function ospfDatabaseDetail(r: L3Device, type: keyof typeof LS_TYPES): string {
   const t = now(r);
   const out: string[] = [];
   const [title, name] = LS_TYPES[type];
@@ -192,12 +192,12 @@ function ospfDatabaseDetail(r: L3Device, type: Lsa['lsType']): string {
           for (const k of l.links) {
             if (k.type === 'stub') out.push('', '    Link connected to: a Stub Network', `     (Link ID) Network/subnet number: ${k.id}`, `     (Link Data) Network Mask: ${prefixToMask(k.prefix)}`);
             else if (k.type === 'transit') out.push('', '    Link connected to: a Transit Network', `     (Link ID) Designated Router address: ${k.id}`, `     (Link Data) Router Interface address: ${k.data}`);
-            else out.push('', '    Link connected to: another Router (point-to-point)', `     (Link ID) Neighboring Router ID: ${k.id}`, `     (Link Data) Router Interface address: ${k.data}`);
+            else out.push('', `    Link connected to: ${k.virtual ? 'a Virtual Link' : 'another Router (point-to-point)'}`, `     (Link ID) Neighboring Router ID: ${k.id}`, `     (Link Data) Router Interface address: ${k.data}`);
             out.push('      Number of MTID metrics: 0', `       TOS 0 Metrics: ${k.cost}`);
           }
         } else if (l.lsType === 'network') out.push(`  Network Mask: /${l.prefix}`, ...l.attached.map((a) => `        Attached Router: ${a}`));
         else if (l.lsType === 'summary' || l.lsType === 'asbr-summary') out.push(`  Network Mask: /${l.lsType === 'summary' ? l.prefix : 0}`, `        MTID: 0         Metric: ${l.metric}`);
-        else out.push(`  Network Mask: /${l.prefix}`, `        Metric Type: ${l.metricType === 1 ? '1 (Comparable directly to link state metric)' : '2 (Larger than any link state path)'}`, `        Metric: ${l.metric}`, '        Forward Address: 0.0.0.0');
+        else if (l.lsType === 'external' || l.lsType === 'nssa') out.push(`  Network Mask: /${l.prefix}`, `        Metric Type: ${l.metricType === 1 ? '1 (Comparable directly to link state metric)' : '2 (Larger than any link state path)'}`, `        Metric: ${l.metric}`, '        Forward Address: 0.0.0.0');
       }
     }
   }

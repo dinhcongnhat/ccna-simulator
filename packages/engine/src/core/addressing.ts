@@ -1,5 +1,7 @@
 /** MAC and IPv4 helpers. Addresses are stored as normalised strings for readability in tests and the UI. */
 
+import { compareIpv6, ipv6Network } from './ipv6';
+
 export type MacAddress = string; // "aabb.cc00.0110" (Cisco dotted format)
 export type Ipv4Address = string; // "192.168.1.1"
 
@@ -42,8 +44,15 @@ export function prefixToMask(prefix: number): Ipv4Address {
   return intToIp(prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0);
 }
 
+/** The network an address is in. Works for both versions of IP, as do the helpers built on it. */
 export function networkAddress(ip: Ipv4Address, prefix: number): Ipv4Address {
+  if (ip.includes(':')) return ipv6Network(ip, prefix);
   return intToIp(ipToInt(ip) & ipToInt(prefixToMask(prefix)));
+}
+
+/** Order of two addresses of the same version. */
+export function compareIp(a: string, b: string): number {
+  return a.includes(':') || b.includes(':') ? compareIpv6(a, b) : ipToInt(a) - ipToInt(b);
 }
 
 export function sameSubnet(a: Ipv4Address, b: Ipv4Address, prefix: number): boolean {
@@ -72,6 +81,7 @@ export function isValidIp(ip: string): boolean {
 
 /** The classful network length (A=8, B=16, C=24) used by `show ip route` to group subnets. */
 export function classfulPrefix(ip: Ipv4Address): number {
+  if (ip.includes(':')) return 128; // IPv6 has no classes
   const first = ipToInt(ip) >>> 24;
   if (first < 128) return 8;
   if (first < 192) return 16;

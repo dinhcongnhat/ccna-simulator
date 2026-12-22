@@ -1,4 +1,5 @@
 import { isValidIp, networkAddress, parsePrefix } from '../core/addressing';
+import { parseIpv6Prefix } from '../core/ipv6';
 import type { InterfaceOspfConfig } from '../devices/device';
 import {
   OspfProcess,
@@ -8,16 +9,17 @@ import {
   showOspfInterface,
   showOspfInterfaceBrief,
   showOspfNeighbor,
+  showVirtualLinks,
   type OspfArea,
 } from '../routing/ospf';
 import { redistributeCommands } from './commands-routing';
-import { EXEC, IF_MODES, INVALID, abbrev, iface, int, ip, requireL3, requireRouting, type Command, type Session } from './common';
+import { EXEC, IF_MODES, INVALID, abbrev, iface, int, ip, requireL3, requireRouting, type Command, type Mode, type Session } from './common';
 
 function proc(s: Session): OspfProcess {
   return s.currentOspf!;
 }
 
-function area(text: string | undefined): number {
+export function area(text: string | undefined): number {
   if (!text || !(/^\d+$/.test(text) || isValidIp(text))) throw new Error(INVALID);
   return parseArea(text);
 }
@@ -34,8 +36,8 @@ function processes(s: Session): OspfProcess[] {
 
 /** `area <n> ...` changes on the process. */
 const areaCommand = (syntax: string, help: string, run: (a: OspfArea, args: string[], s: Session, id: number) => void, negated?: (a: OspfArea, args: string[]) => void): Command[] => [
-  { syntax: `area <area> ${syntax}`, modes: ['config-router'], help, run: (s, [a, ...args]) => run(proc(s).area(area(a)), args, s, area(a)) },
-  ...(negated ? [{ syntax: `no area <area> ${syntax}`, modes: ['config-router'], help: `Undo: ${help}`, run: (s: Session, [a, ...args]: string[]) => negated(proc(s).area(area(a)), args) } as Command] : []),
+  { syntax: `area <area> ${syntax}`, modes: R, help, run: (s, [a, ...args]) => run(proc(s).area(area(a)), args, s, area(a)) },
+  ...(negated ? [{ syntax: `no area <area> ${syntax}`, modes: R, help: `Undo: ${help}`, run: (s: Session, [a, ...args]: string[]) => negated(proc(s).area(area(a)), args) } as Command] : []),
 ];
 
 function special(a: OspfArea, id: number, type: 'stub' | 'nssa', patch: Partial<OspfArea> = {}): void {
@@ -50,6 +52,24 @@ function range(a: OspfArea, [net, mask]: string[], advertise: boolean): void {
   a.ranges = [...a.ranges.filter((r) => r.network !== network || r.prefix !== prefix), { network, prefix, advertise }];
 }
 
+const R: Mode[] = ['config-router', 'config-rtr'];
+
+/** Keys are 32 hexadecimal digits for MD5; the SPI (at least 256) names the key at both ends. */
+export function ipsecKey(spi: string | undefined, key: string | undefined): { id: number; key: string } {
+  if (!/^[\da-f]{32}$/i.test(key ?? '')) throw new Error('OSPFv3: Key must be 32 hex digits');
+  return { id: int(spi, 256, 4294967295), key: key!.toLowerCase() };
+}
+
+function range6(a: OspfArea, [text]: string[], advertise: boolean): void {
+  const { address, prefix } = parseIpv6Prefix(text!);
+  const network = networkAddress(address, prefix);
+  a.ranges = [...a.ranges.filter((r) => r.network !== network || r.prefix !== prefix), { network, prefix, advertise }];
+}
+function dropRange6(a: OspfArea, [text]: string[]): void {
+  const { address, prefix } = parseIpv6Prefix(text!);
+  a.ranges = a.ranges.filter((r) => r.network !== networkAddress(address, prefix) || r.prefix !== prefix);
+}
+
 /** OSPFv2: `router ospf`, interface settings, and the show and clear commands. */
 export const OSPF_COMMANDS: Command[] = [
   { syntax: 'router ospf <pid>', modes: ['config', 'config-router', 'config-router-rip', 'config-router-eigrp', 'config-router-bgp', 'config-route-map'], help: 'Start an OSPF routing process', run: (s, [pid]) => {
@@ -62,8 +82,8 @@ export const OSPF_COMMANDS: Command[] = [
     p?.reset();
     r.ospf.delete(int(pid, 1, 65535));
   } },
-  { syntax: 'router-id <ip>', modes: ['config-router'], help: 'Set the OSPF router ID', run: (s, [rid]) => proc(s).setRouterId(ip(rid)) },
-  { syntax: 'no router-id', modes: ['config-router'], help: 'Choose the router ID automatically', run: (s) => proc(s).setRouterId(undefined) },
+  { syntax: 'router-id <ip>', modes: R, help: 'Set the OSPF router ID', run: (s, [rid]) => proc(s).setRouterId(ip(rid)) },
+  { syntax: 'no router-id', modes: R, help: 'Choose the router ID automatically', run: (s) => proc(s).setRouterId(undefined) },
   { syntax: 'network <ip> <wildcard> area <area>', modes: ['config-router'], help: 'Enable OSPF on interfaces matching the address and wildcard', run: (s, [addr, wc, a]) => {
     const p = proc(s);
     const st = { address: ip(addr), wildcard: ip(wc), area: area(a) };
@@ -74,7 +94,7 @@ export const OSPF_COMMANDS: Command[] = [
     const k = p.networks.findIndex((n) => n.address === addr && n.wildcard === wc);
     if (k >= 0) p.networks.splice(k, 1);
   } },
-  { syntax: 'passive-interface <name...>', modes: ['config-router'], help: 'Advertise the network but send no hellos (or "default")', run: (s, [name]) => {
+  { syntax: 'passive-interface <name...>', modes: R, help: 'Advertise the network but send no hellos (or "default")', run: (s, [name]) => {
     const p = proc(s);
     if (abbrev(name, 'default')) {
       p.passiveDefault = true;
@@ -85,7 +105,7 @@ export const OSPF_COMMANDS: Command[] = [
     if (p.passiveDefault) p.active.delete(n);
     else p.passive.add(n);
   } },
-  { syntax: 'no passive-interface <name...>', modes: ['config-router'], help: 'Send hellos on the interface again', run: (s, [name]) => {
+  { syntax: 'no passive-interface <name...>', modes: R, help: 'Send hellos on the interface again', run: (s, [name]) => {
     const p = proc(s);
     if (abbrev(name, 'default')) {
       p.passiveDefault = false;
@@ -96,20 +116,20 @@ export const OSPF_COMMANDS: Command[] = [
     if (p.passiveDefault) p.active.add(n);
     else p.passive.delete(n);
   } },
-  { syntax: 'default-information originate', modes: ['config-router'], help: 'Advertise our default route into OSPF', run: (s) => void Object.assign(proc(s), { defaultOriginate: true, defaultAlways: false }) },
-  { syntax: 'default-information originate always', modes: ['config-router'], help: 'Advertise a default route even without having one', run: (s) => void Object.assign(proc(s), { defaultOriginate: true, defaultAlways: true }) },
-  { syntax: 'default-metric <value>', modes: ['config-router'], help: 'Metric of redistributed routes', run: (s, [m]) => void (proc(s).defaultMetric = int(m, 1, 16777214)) },
-  { syntax: 'no default-metric', modes: ['config-router'], help: 'Metric 20, or 1 for BGP routes', run: (s) => void (proc(s).defaultMetric = undefined) },
-  ...redistributeCommands(['config-router'], 'ospf', proc),
-  { syntax: 'no default-information originate', modes: ['config-router'], help: 'Stop advertising the default route', run: (s) => void Object.assign(proc(s), { defaultOriginate: false, defaultAlways: false }) },
-  { syntax: 'auto-cost reference-bandwidth <mbps>', modes: ['config-router'], help: 'Bandwidth that gets cost 1, in Mbps', run: (s, [mbps]) => {
+  { syntax: 'default-information originate', modes: R, help: 'Advertise our default route into OSPF', run: (s) => void Object.assign(proc(s), { defaultOriginate: true, defaultAlways: false }) },
+  { syntax: 'default-information originate always', modes: R, help: 'Advertise a default route even without having one', run: (s) => void Object.assign(proc(s), { defaultOriginate: true, defaultAlways: true }) },
+  { syntax: 'default-metric <value>', modes: R, help: 'Metric of redistributed routes', run: (s, [m]) => void (proc(s).defaultMetric = int(m, 1, 16777214)) },
+  { syntax: 'no default-metric', modes: R, help: 'Metric 20, or 1 for BGP routes', run: (s) => void (proc(s).defaultMetric = undefined) },
+  ...redistributeCommands(R, 'ospf', proc),
+  { syntax: 'no default-information originate', modes: R, help: 'Stop advertising the default route', run: (s) => void Object.assign(proc(s), { defaultOriginate: false, defaultAlways: false }) },
+  { syntax: 'auto-cost reference-bandwidth <mbps>', modes: R, help: 'Bandwidth that gets cost 1, in Mbps', run: (s, [mbps]) => {
     proc(s).referenceBandwidth = int(mbps, 1, 4294967);
     return '% OSPF: Reference bandwidth is changed.\n        Please ensure reference bandwidth is consistent across all routers.';
   } },
-  { syntax: 'no auto-cost reference-bandwidth', modes: ['config-router'], help: 'Back to 100 Mbps', run: (s) => void (proc(s).referenceBandwidth = 100) },
+  { syntax: 'no auto-cost reference-bandwidth', modes: R, help: 'Back to 100 Mbps', run: (s) => void (proc(s).referenceBandwidth = 100) },
 
-  { syntax: 'maximum-paths <1-32>', modes: ['config-router'], help: 'Forward packets over multiple paths', run: (s, [n]) => void (proc(s).maximumPaths = int(n, 1, 32)) },
-  { syntax: 'no maximum-paths', modes: ['config-router'], help: 'Four paths', run: (s) => void (proc(s).maximumPaths = 4) },
+  { syntax: 'maximum-paths <1-32>', modes: R, help: 'Forward packets over multiple paths', run: (s, [n]) => void (proc(s).maximumPaths = int(n, 1, 32)) },
+  { syntax: 'no maximum-paths', modes: R, help: 'Four paths', run: (s) => void (proc(s).maximumPaths = 4) },
 
   // Areas
   ...areaCommand('stub', 'Stub area: no external routes, a default route instead', (a, _, _s, id) => special(a, id, 'stub'), plain),
@@ -118,7 +138,16 @@ export const OSPF_COMMANDS: Command[] = [
   ...areaCommand('nssa no-summary', 'Totally NSSA: only a default route comes in', (a, _, _s, id) => special(a, id, 'nssa', { noSummary: true }), (a) => void (a.noSummary = false)),
   ...areaCommand('nssa default-information-originate', 'NSSA with a default route from the border router', (a, _, _s, id) => special(a, id, 'nssa', { nssaDefault: true }), (a) => void (a.nssaDefault = false)),
   ...areaCommand('default-cost <0-16777215>', 'Metric of the default route sent into a stub area', (a, [c]) => void (a.defaultCost = int(c, 0, 16777215)), (a) => void (a.defaultCost = undefined)),
-  { syntax: 'no area <area> default-cost', modes: ['config-router'], help: 'Metric 1', run: (s, [a]) => void (proc(s).area(area(a)).defaultCost = undefined) },
+  { syntax: 'no area <area> default-cost', modes: R, help: 'Metric 1', run: (s, [a]) => void (proc(s).area(area(a)).defaultCost = undefined) },
+  ...areaCommand('range <prefix>', 'IPv6: summarize routes between areas', (a, args) => range6(a, args, true), (a, args) => dropRange6(a, args)),
+  ...areaCommand('range <prefix> not-advertise', 'IPv6: hide these networks from other areas', (a, args) => range6(a, args, false), (a, args) => range6(a, args, true)),
+  ...areaCommand('virtual-link <router-id>', 'Reach the backbone across this area', (a, [rid], _s, id) => {
+    if (id === 0 || a.type !== 'normal') throw new Error('OSPF: Virtual link transit area must be neither the backbone nor a stub area');
+    if (!a.virtualLinks.includes(ip(rid))) a.virtualLinks.push(ip(rid));
+  }, (a, [rid]) => void (a.virtualLinks = a.virtualLinks.filter((x) => x !== rid))),
+  ...areaCommand('authentication ipsec spi <spi> md5 <key>', 'IPv6: authenticate the area with IPsec', (a, [spi, key]) => void (a.ipsec = ipsecKey(spi, key)), (a) => void (a.ipsec = undefined)),
+  { syntax: 'distance <1-255>', modes: R, help: 'Administrative distance', run: (s, [n]) => void (proc(s).distance = int(n, 1, 255)) },
+  { syntax: 'no distance', modes: R, help: 'Back to 110', run: (s) => void (proc(s).distance = 110) },
   ...areaCommand('range <ip> <mask>', 'Summarize routes between areas', (a, args) => range(a, args, true), (a, [net, mask]) => void (a.ranges = a.ranges.filter((r) => r.network !== net || r.prefix !== parsePrefix(mask!)))),
   ...areaCommand('range <ip> <mask> not-advertise', 'Hide these networks from other areas', (a, args) => range(a, args, false), (a, args) => range(a, args, true)),
   ...areaCommand('authentication', 'Simple password authentication in the area', (a) => void (a.auth = 'simple'), (a) => void (a.auth = undefined)),
@@ -180,6 +209,7 @@ export const OSPF_COMMANDS: Command[] = [
     if (!p) return '';
     return showOspfInterface(p, i);
   } },
+  { syntax: 'show ip ospf virtual-links', modes: EXEC, help: 'Virtual links and their state', run: (s) => processes(s).map(showVirtualLinks).join('\n') },
   { syntax: 'show ip ospf database', modes: EXEC, help: 'Link-state database', run: (s) => {
     const now = s.device.network?.scheduler.now ?? 0;
     return processes(s).map((p) => showOspfDatabase(p, now)).join('\n');

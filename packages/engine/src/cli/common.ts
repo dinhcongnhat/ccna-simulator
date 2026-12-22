@@ -9,6 +9,7 @@ import { Switch, type RaGuardPolicy } from '../devices/switch';
 import type { ClassMap, PolicyClass, PolicyMap } from '../services/qos';
 import type { BgpProcess } from '../routing/bgp';
 import type { EigrpProcess } from '../routing/eigrp';
+import type { BgpFamily } from '../core/frames';
 import type { OspfProcess } from '../routing/ospf';
 import type { RouteMapEntry } from '../routing/policy';
 import type { RipProcess } from '../routing/rip';
@@ -33,6 +34,14 @@ export type Mode =
   | 'config-router-rip'
   | 'config-router-eigrp'
   | 'config-router-bgp'
+  | 'config-rtr'
+  | 'config-rtr-eigrp'
+  | 'config-rtr-rip'
+  | 'config-router-af'
+  | 'config-router-named'
+  | 'config-router-eigrp-af'
+  | 'config-router-af-if'
+  | 'config-router-af-topo'
   | 'config-route-map'
   | 'config-keychain'
   | 'config-keychain-key'
@@ -88,6 +97,8 @@ export interface Session {
   currentRip?: RipProcess;
   currentEigrp?: EigrpProcess;
   currentBgp?: BgpProcess;
+  /** `address-family ...` inside `router bgp`. */
+  currentFamily?: BgpFamily;
   /** `route-map <name> permit <seq>`. */
   currentRouteMap?: RouteMapEntry;
   voiceId?: number;
@@ -152,6 +163,14 @@ export const CONFIG_MODES: Mode[] = [
   'config-router-rip',
   'config-router-eigrp',
   'config-router-bgp',
+  'config-rtr',
+  'config-rtr-eigrp',
+  'config-rtr-rip',
+  'config-router-af',
+  'config-router-named',
+  'config-router-eigrp-af',
+  'config-router-af-if',
+  'config-router-af-topo',
   'config-route-map',
   'config-keychain',
   'config-keychain-key',
@@ -198,7 +217,7 @@ export const IF_MODES: Mode[] = ['config-if', 'config-if-range', 'config-subif']
 export const L2_IF_MODES: Mode[] = ['config-if', 'config-if-range'];
 export const EXEC: Mode[] = ['user', 'privileged'];
 
-export { INVALID, wrong };
+export { INVALID, NoSuchCommand, wrong };
 
 export function requireSwitch(s: Session): Switch {
   if (!(s.device instanceof Switch)) throw new NoSuchCommand();

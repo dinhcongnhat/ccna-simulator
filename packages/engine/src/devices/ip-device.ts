@@ -180,7 +180,7 @@ export interface StaticRoute {
 /** The interface that throws everything away. */
 export const NULL0 = 'Null0';
 
-export type RouteCode = 'C' | 'L' | 'S' | 'O' | 'R' | 'D' | 'B' | 'V';
+export type RouteCode = 'C' | 'L' | 'S' | 'O' | 'R' | 'D' | 'B' | 'V' | 'I';
 
 /** An entry in the routing table (RIB) as `show ip route` prints it. */
 export interface Route {
@@ -202,6 +202,8 @@ export interface Route {
   discard?: boolean;
   /** The OSPF process or the EIGRP or BGP autonomous system it came from. */
   process?: number;
+  /** IS-IS: the level it was learned in. */
+  level?: 1 | 2;
   /** When a dynamic route was learned, for the age column. */
   learnedAt?: number;
 }
@@ -307,6 +309,9 @@ export abstract class IpDevice extends Device {
       intercept: (iface, p) => this.interceptIpv6(iface, p),
       proxies: (iface, address) => this.answersNdFor(iface, address),
       extra: () => this.extraIpv6Statics(),
+      dynamic: () => this.dynamicIpv6Routes(),
+      listens: (iface) => this.ipv6Groups(iface),
+      control: (iface, p, frame) => this.handleIpv6Control(iface, p, frame),
       schedule: (ms, label, run) => this.schedule(ms, label, run),
       cancel: (e) => this.cancel(e),
       now: () => this.now,
@@ -343,7 +348,7 @@ export abstract class IpDevice extends Device {
   }
 
   /** `ipv6 unicast-routing`: only routers forward IPv6 and send router advertisements. */
-  protected get routesIpv6(): boolean {
+  get routesIpv6(): boolean {
     return false;
   }
 
@@ -409,6 +414,19 @@ export abstract class IpDevice extends Device {
 
   protected extraIpv6Statics(): Ipv6StaticRoute[] {
     return [];
+  }
+
+  /** The routing protocols for IPv6: their routes, the groups they listen to, and their packets. */
+  protected dynamicIpv6Routes(): Route[] {
+    return [];
+  }
+
+  protected ipv6Groups(_iface: Interface): string[] {
+    return [];
+  }
+
+  protected handleIpv6Control(_iface: Interface, _p: IpPacket, _frame: Frame): boolean {
+    return false;
   }
 
   protected intercept(_iface: Interface, _p: IpPacket, _frame: Frame): boolean {
@@ -912,9 +930,10 @@ export abstract class IpDevice extends Device {
     }
     if (!this.permits(iface, 'in', p)) return this.icmpError('unreachable', p, iface, 'admin');
     if (dhcp && this.handleDhcp(iface, p)) return void this.ipStats.delivered++;
-    if (p.kind === 'ospf' || p.kind === 'eigrp' || p.kind === 'vrrp' || multicast) this.ipStats.delivered++;
+    if ((p.kind === 'ospf' && this.ownsIp(p.dst)) || p.kind === 'eigrp' || p.kind === 'vrrp' || multicast) this.ipStats.delivered++;
     if (p.kind === 'eigrp') return this.handleEigrp(iface, p, frame);
-    if (p.kind === 'ospf') return this.handleOspf(iface, p, frame);
+    // OSPF over a virtual link is sent to an address: it passes the routers in between like any packet.
+    if (p.kind === 'ospf' && (multicast || this.ownsIp(p.dst))) return this.handleOspf(iface, p, frame);
     if (p.kind === 'vrrp') return this.handleVrrp(iface, p);
     if (p.kind === 'udp' && this.handleUdpControl(iface, p, frame)) return;
     if (multicast) return;

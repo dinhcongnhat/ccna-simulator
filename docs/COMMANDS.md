@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 1156 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 1245 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -13,13 +13,13 @@ CNETLAB có 1156 lệnh cho router, switch và tường lửa. Lệnh trong bả
 
 | Phần | Chưa có hoặc khác thiết bị thật |
 |---|---|
-| OSPF | OSPFv2 nhiều vùng: ABR, `O IA`, stub, NSSA, `area range`, xác thực. Không có virtual link, OSPFv3 |
-| EIGRP | Metric cổ điển 32 bit. Có `summary-address`, `auto-summary`, stub, xác thực MD5. Không có IPv6 và named mode |
-| BGP | Có multipath, route reflector, community, `aggregate-address`, mật khẩu. Không có peer-group, VRF, IPv6. Chính sách mới có hiệu lực ngay, không cần chờ `clear ip bgp … soft` |
-| RIP | IPv4. Xác thực chỉ với phiên bản 2 |
+| OSPF | OSPFv2 nhiều vùng: ABR, `O IA`, stub, NSSA, `area range`, xác thực. virtual link. OSPFv3 cho IPv6 làm được như vậy, xác thực bằng IPsec (chỉ MD5) |
+| EIGRP | Metric cổ điển 32 bit; named mode dùng metric rộng 64 bit. Có `summary-address`, `auto-summary`, stub, xác thực MD5, EIGRP cho IPv6 |
+| BGP | Có multipath, route reflector, community, `aggregate-address`, mật khẩu, peer-group, IPv6. Chính sách mới có hiệu lực ngay, không cần chờ `clear ip bgp … soft` |
+| RIP | RIPv1, RIPv2 và RIPng (IPv6). Xác thực chỉ với phiên bản 2 |
 | Switch | `ip routing` bật định tuyến trên SVI và cổng `no switchport`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT và chính sách QoS theo lớp |
 | ACL trên cổng switch | Chỉ chiều vào (`in`), và chỉ lọc IPv4 |
-| Tường lửa | Trạng thái kết nối, NAT (IPv4, IPv6, NAT64), chính sách, kiểm tra ứng dụng, lọc web theo tên miền và đường dẫn, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. Không có OSPFv3, sandbox |
+| Tường lửa | Trạng thái kết nối, NAT (IPv4, IPv6, NAT64), chính sách, kiểm tra ứng dụng, lọc web theo tên miền và đường dẫn, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. OSPFv3. Không có sandbox |
 | VPN | IKEv2 site-to-site và người dùng từ xa (TLS hoặc IKEv2/IPsec), IPv4 và IPv6, khóa chia sẻ trước hoặc chứng chỉ, CA nhiều cấp có thu hồi, địa chỉ dự phòng và NAT-T. Gói tin được mã hóa thật bằng khóa của phiên. Mỗi mục crypto map có một child SA |
 | `duplex` | Lệch duplex làm mất gói theo một mô hình: 10% khung khi đường dây rảnh, nhiều hơn khi bận |
 | `show processes cpu` | Tính từ số khung thiết bị đã xử lý so với 20.000 gói mỗi giây |
@@ -52,6 +52,12 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show asp drop` | F |  | Why packets were dropped |
 | `show banner login` | R, S, F |  | Display the login banner |
 | `show banner motd` | R, S, F |  | Display the MOTD banner |
+| `show bgp all summary` | R, S, F |  | Every address family |
+| `show bgp ipv6 unicast` | R, S, F |  | BGP table, IPv6 Unicast |
+| `show bgp ipv6 unicast neighbors` | R, S, F |  | BGP neighbors |
+| `show bgp ipv6 unicast neighbors <ip> advertised-routes` | R, S, F |  | Routes advertised to a neighbor |
+| `show bgp ipv6 unicast neighbors <ip> routes` | R, S, F |  | Routes accepted from a neighbor |
+| `show bgp ipv6 unicast summary` | R, S, F |  | Summary of BGP neighbor status |
 | `show boot` | R, S, F |  | Boot attributes |
 | `show bootvar` | R, S, F |  | Boot attributes |
 | `show cdp` | R, S, F |  | CDP timers and state |
@@ -120,6 +126,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show ip bgp neighbors <ip>` | R, S, F |  | One neighbor |
 | `show ip bgp neighbors <ip> advertised-routes` | R, S, F |  | Routes advertised to a neighbor |
 | `show ip bgp neighbors <ip> routes` | R, S, F |  | Routes accepted from a neighbor |
+| `show ip bgp peer-group` | R, S, F |  | BGP peer groups and their members |
 | `show ip bgp summary` | R, S, F |  | Summary of BGP neighbor status |
 | `show ip cef` | R, S, F |  | Cisco Express Forwarding table |
 | `show ip community-list` | R, S, F |  | Community lists |
@@ -156,7 +163,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show ip ospf interface brief` | R, S, F |  | Summary of OSPF interfaces |
 | `show ip ospf neighbor` | R, S, F |  | OSPF neighbors and adjacency state |
 | `show ip ospf neighbor detail` | R, S, F |  | Detail of all neighbors |
-| `show ip prefix-list` | R, S, F |  | List IP prefix lists |
+| `show ip ospf virtual-links` | R, S, F |  | Virtual links and their state |
+| `show ip prefix-list` | R, S, F |  | List ip prefix lists |
 | `show ip protocols` | R, S, F |  | IP routing protocol process parameters and statistics |
 | `show ip rip database` | R, S, F |  | RIP routing database |
 | `show ip route` | R, S, F |  | IP routing table |
@@ -168,13 +176,26 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show ip traffic` | R, S, F |  | IP protocol statistics |
 | `show ip verify source` | S |  | IP Source Guard filters per port |
 | `show ips` | F |  | Signatures, hits and the latest attacks |
+| `show ipv6 eigrp interfaces` | R, S |  | EIGRP for IPv6: interfaces |
+| `show ipv6 eigrp neighbors` | R, S |  | EIGRP for IPv6: neighbors |
+| `show ipv6 eigrp topology` | R, S |  | EIGRP for IPv6: topology |
+| `show ipv6 eigrp traffic` | R, S |  | EIGRP for IPv6: traffic |
 | `show ipv6 interface <name...>` | R, S, F |  | brief \| <interface>: IPv6 addresses and groups: brief |
 | `show ipv6 local pool` | F |  | IPv6 address pools and who has which address |
 | `show ipv6 nd raguard policy` | S |  | RA guard policies and where they are attached |
 | `show ipv6 nd raguard policy <name>` | S |  | One RA guard policy |
 | `show ipv6 neighbors` | R, S, F |  | IPv6 neighbor cache (the ARP of IPv6) |
+| `show ipv6 ospf` | R, S, F |  | OSPFv3 process summary |
+| `show ipv6 ospf database` | R, S, F |  | Link-state database |
+| `show ipv6 ospf interface` | R, S, F |  | OSPFv3 settings per interface |
+| `show ipv6 ospf interface <name...>` | R, S, F |  | brief \| <interface>: brief |
+| `show ipv6 ospf neighbor` | R, S, F |  | OSPFv3 neighbors and adjacency state |
+| `show ipv6 prefix-list` | R, S, F |  | List ipv6 prefix lists |
+| `show ipv6 protocols` | R, S, F |  | IPv6 routing protocols |
+| `show ipv6 rip` | R, S |  | RIPng processes |
+| `show ipv6 rip database` | R, S |  | RIPng routes |
 | `show ipv6 route` | R, S, F |  | IPv6 routing table |
-| `show ipv6 route <filter>` | R, S, F |  | connected \| static \| local: connected, static, local |
+| `show ipv6 route <filter>` | R, S, F |  | connected \| static \| local \| ospf \| eigrp \| rip \| bgp, or an address: connected, static, local, ospf, eigrp, rip, bgp |
 | `show key chain` | R, S, F |  | Key chains |
 | `show lacp neighbor` | S, F |  | The device at the other end of each member |
 | `show license` | R, S, F |  | Show license information |
@@ -317,6 +338,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `clear ip ospf process` | R, S, F |  | Restart OSPF (new router ID, new DR election) |
 | `clear ip route *` | R, S, F |  | Delete all routes and learn them again |
 | `clear ips statistics` | F |  | Forget hits and events |
+| `clear ipv6 eigrp neighbors` | R, S |  | Reset all EIGRP adjacencies |
+| `clear ipv6 ospf process` | R, S, F |  | Restart OSPFv3 |
 | `clear logging` | R, S, F |  | Clear logging buffer |
 | `clear mac address-table dynamic` | S |  | Clear learned addresses |
 | `clear pppoe all` | R, F |  | Hang up and dial again |
@@ -593,9 +616,21 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 
 | Lệnh | Thiết bị | `no` | Tác dụng |
 |---|---|---|---|
+| `address-family ipv4` | R, S, F |  | IPv4 unicast |
+| `address-family ipv4 autonomous-system <as>` | R, S |  | EIGRP for IPv4 in this instance |
+| `address-family ipv4 unicast` | R, S, F |  | IPv4 unicast |
+| `address-family ipv4 unicast autonomous-system <as>` | R, S | có | EIGRP for IPv4 in this instance |
+| `address-family ipv6` | R, S, F | có | IPv6 unicast |
+| `address-family ipv6 autonomous-system <as>` | R, S |  | EIGRP for IPv6 in this instance |
+| `address-family ipv6 unicast` | R, S, F |  | IPv6 unicast |
+| `address-family ipv6 unicast autonomous-system <as>` | R, S | có | EIGRP for IPv6 in this instance |
+| `af-interface <name...>` | R, S |  | default, or an interface: timers, authentication, summaries: default |
 | `aggregate-address <ip> <mask>` | R, S, F | có | Configure BGP aggregate entries |
 | `aggregate-address <ip> <mask> summary-only` | R, S, F |  | Filter more specific routes from updates |
+| `aggregate-address <prefix>` | R, S, F | có | IPv6: configure BGP aggregate entries |
+| `aggregate-address <prefix> summary-only` | R, S, F |  | IPv6: filter more specific routes from updates |
 | `area <area> authentication` | R, S, F | có | Simple password authentication in the area |
+| `area <area> authentication ipsec spi <spi> md5 <key>` | R, S, F | có | IPv6: authenticate the area with IPsec |
 | `area <area> authentication message-digest` | R, S, F | có | Message digest authentication in the area |
 | `area <area> default-cost` | R, S, F | có | Metric 1 |
 | `area <area> default-cost <0-16777215>` | R, S, F | có | Metric of the default route sent into a stub area |
@@ -604,13 +639,21 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `area <area> nssa no-summary` | R, S, F | có | Totally NSSA: only a default route comes in |
 | `area <area> range <ip> <mask>` | R, S, F | có | Summarize routes between areas |
 | `area <area> range <ip> <mask> not-advertise` | R, S, F | có | Hide these networks from other areas |
+| `area <area> range <prefix>` | R, S, F | có | IPv6: summarize routes between areas |
+| `area <area> range <prefix> not-advertise` | R, S, F | có | IPv6: hide these networks from other areas |
 | `area <area> stub` | R, S, F | có | Stub area: no external routes, a default route instead |
 | `area <area> stub no-summary` | R, S, F | có | Totally stubby area: only a default route comes in |
+| `area <area> virtual-link <router-id>` | R, S, F | có | Reach the backbone across this area |
+| `authentication key-chain` | R, S | có | Remove the key chain |
+| `authentication key-chain <chain>` | R, S |  | Key chain with the authentication keys |
+| `authentication mode` | R, S | có | No authentication |
+| `authentication mode md5` | R, S |  | Keyed message digest |
 | `auto-cost reference-bandwidth` | R, S, F | có | Back to 100 Mbps |
 | `auto-cost reference-bandwidth <mbps>` | R, S, F |  | Bandwidth that gets cost 1, in Mbps |
 | `auto-summary` | R, S, F | có | Summarize at classful boundaries |
 | `bgp cluster-id` | R, S, F | có | Use the router ID |
 | `bgp cluster-id <ip>` | R, S, F |  | Configure Route-Reflector Cluster-id |
+| `bgp default ipv4-unicast` | R, S, F | có | New neighbors are active for IPv4 |
 | `bgp default local-preference` | R, S, F | có | Back to 100 |
 | `bgp default local-preference <value>` | R, S, F |  | Local preference of routes from other ASes |
 | `bgp log-neighbor-changes` | R, S, F |  | Log neighbor up/down (always on) |
@@ -622,7 +665,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `default-metric <1-16>` | R, S, F |  | Metric of redistributed routes |
 | `default-metric <bandwidth> <delay> <reliability> <load> <mtu>` | R, S, F |  | Metric of redistributed routes |
 | `default-metric <value>` | R, S, F |  | Metric of redistributed routes |
-| `distance` | R, S, F | có | Back to 120 |
+| `distance` | R, S, F | có | Back to 110 |
 | `distance <1-255>` | R, S, F |  | Administrative distance |
 | `distance bgp` | R, S, F | có | Back to 20, 200 and 200 |
 | `distance bgp <external> <internal> <local>` | R, S, F |  | Administrative distances |
@@ -632,17 +675,29 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `eigrp router-id <ip>` | R, S, F |  | Router ID for this EIGRP process |
 | `eigrp stub` | R, S, F | có | A stub router: advertises its connected and summary routes only |
 | `eigrp stub <kinds...>` | R, S, F |  | connected \| summary \| static \| redistributed \| receive-only: connected, summary, static, redistributed, receive-only |
+| `exit-address-family` | R, S, F |  | Exit from address family configuration mode |
+| `exit-af-interface` | R, S |  | Back to the address family |
+| `exit-af-topology` | R, S |  | Back to the address family |
+| `hello-interval` | R, S | có | Default hello time |
+| `hello-interval <seconds>` | R, S |  | EIGRP hello interval |
+| `hold-time` | R, S | có | Default hold time |
+| `hold-time <seconds>` | R, S |  | EIGRP hold time |
 | `ip prefix-list <name>` | R, S, F | có | Remove a prefix list |
 | `ip prefix-list <name> <rule...>` | R, S, F |  | [seq n] permit\|deny <network/length> [ge n] [le n] |
 | `ip prefix-list <name> seq <n>` | R, S, F | có | Remove one entry |
 | `ip prefix-list <name> seq <n> <rule...>` | R, S, F | có | Remove one entry |
 | `ip route <network> <mask> <via...>` | R, S, F | có | Static route: next hop and/or exit interface [distance] |
 | `ipv6 route <prefix> <via...>` | R, S | có | Static route: exit interface and/or next hop [distance] |
+| `ipv6 router eigrp <as>` | R, S | có | EIGRP for IPv6 |
+| `ipv6 router ospf <pid>` | R, S, F | có | OSPFv3 routing process |
+| `ipv6 router rip <name>` | R, S | có | RIP for IPv6 (RIPng) process |
 | `match community` | R, S, F | có | Match any community |
 | `match community <list>` | R, S, F |  | Match BGP community list |
 | `match ip address` | R, S, F | có | Match everything |
 | `match ip address <acl>` | R, S, F |  | Match an access list |
 | `match ip address prefix-list <name>` | R, S, F |  | Match a prefix list |
+| `match ipv6 address` | R, S, F | có | Match everything |
+| `match ipv6 address prefix-list <name>` | R, S, F |  | Match an IPv6 prefix list |
 | `maximum-paths` | R, S, F | có | Four paths |
 | `maximum-paths <1-32>` | R, S, F |  | Forward packets over multiple external paths |
 | `maximum-paths ibgp` | R, S, F | có | The best path only |
@@ -650,6 +705,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `metric weights` | R, S, F | có | K1 and K3 only |
 | `metric weights <tos> <k1> <k2> <k3> <k4> <k5>` | R, S, F |  | Modify metric coefficients |
 | `neighbor <ip>` | R, S, F | có | Remove a neighbor |
+| `neighbor <ip> activate` | R, S, F | có | Exchange routes of this address family with this neighbor |
 | `neighbor <ip> default-originate` | R, S, F | có | Originate default route to this neighbor |
 | `neighbor <ip> description` | R, S, F | có | Remove the description |
 | `neighbor <ip> description <text...>` | R, S, F |  | Neighbor specific description |
@@ -658,26 +714,30 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `neighbor <ip> next-hop-self` | R, S, F | có | Disable the next hop calculation for this neighbor |
 | `neighbor <ip> password` | R, S, F | có | Undo: set a password (tcp md5) |
 | `neighbor <ip> password <string>` | R, S, F |  | Set a password (TCP MD5) |
+| `neighbor <ip> peer-group <name>` | R, S, F | có | Put a neighbor in a peer group |
 | `neighbor <ip> remote-as <as>` | R, S, F | có | Specify a BGP neighbor |
 | `neighbor <ip> route-map <map> <direction>` | R, S, F | có | Apply route map to neighbor: in or out: in, out |
 | `neighbor <ip> route-reflector-client` | R, S, F | có | Configure a neighbor as Route Reflector client |
 | `neighbor <ip> send-community` | R, S, F | có | Send Community attribute to this neighbor |
+| `neighbor <ip> send-community <kind>` | R, S, F |  | both \| extended \| standard: both, extended, standard |
 | `neighbor <ip> shutdown` | R, S, F | có | Administratively shut down this neighbor |
 | `neighbor <ip> update-source` | R, S, F | có | Use the outgoing interface |
 | `neighbor <ip> update-source <name...>` | R, S, F |  | Source of routing updates |
 | `neighbor <ip> weight` | R, S, F | có | Undo: default weight for routes from this neighbor |
 | `neighbor <ip> weight <0-65535>` | R, S, F |  | Default weight for routes from this neighbor |
+| `neighbor <name> peer-group` | R, S, F | có | Create a peer group: settings that neighbors share |
 | `network <ip>` | R, S, F | có | Announce a classful network from the routing table |
 | `network <ip> <wildcard>` | R, S, F | có | Enable EIGRP on interfaces matching a wildcard |
 | `network <ip> <wildcard> area <area>` | R, S | có | Enable OSPF on interfaces matching the address and wildcard |
 | `network <ip> mask <mask>` | R, S, F | có | Announce a network from the routing table |
 | `network <network> <mask> area <area>` | F | có | Enable OSPF on interfaces in this network (mask or wildcard) |
+| `passive-interface` | R, S | có | Suppress address family hellos here |
 | `passive-interface <name...>` | R, S, F | có | Suppress routing updates on an interface (or "default") |
 | `redistribute <protocol...>` | R, S, F | có | Redistribute information from another routing protocol |
 | `route-map <name>` | R, S, F | có | Create route-map or enter route-map command mode |
 | `route-map <name> <action> <0-65535>` | R, S, F | có | permit \| deny, and its place in the list |
 | `router bgp <as>` | R, S, F | có | Border Gateway Protocol (BGP) |
-| `router eigrp <as>` | R, S, F | có | Enhanced Interior Gateway Routing Protocol (EIGRP) |
+| `router eigrp <as>` | R, S, F | có | EIGRP: an autonomous system number, or a name for named mode |
 | `router ospf <pid>` | R, S, F | có | Start an OSPF routing process |
 | `router rip` | R, S, F | có | Routing Information Protocol (RIP) |
 | `router-id` | R, S, F | có | Choose the router ID automatically |
@@ -686,12 +746,17 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `set as-path prepend <as...>` | R, S, F |  | Prepend to the AS path |
 | `set community <values...>` | R, S, F |  | BGP community: 65001:100 \| no-export \| no-advertise [additive] |
 | `set ip next-hop <ip>` | R, S, F |  | Next hop address |
+| `set ipv6 next-hop <address>` | R, S, F |  | IPv6 next hop address |
 | `set local-preference <value>` | R, S, F |  | BGP local preference |
 | `set metric <value>` | R, S, F |  | Metric value (MED for BGP) |
 | `set metric-type <type>` | R, S, F |  | OSPF external type: type-1, type-2 |
 | `set origin <origin>` | R, S, F |  | BGP origin code: igp, incomplete |
 | `set weight <value>` | R, S, F |  | BGP weight |
+| `shutdown` | R, S, F | có | Leave this interface out of the address family |
+| `summary-address <network>` | R, S | có | Summarize, as X:X::/n |
+| `summary-address <network> <mask>` | R, S | có | Summarize, with a mask |
 | `synchronization` | R, S, F | có | Do not wait for the IGP (the default) |
+| `topology base` | R, S |  | Metrics, redistribution and load balancing |
 | `variance` | R, S, F | có | Equal-cost paths only |
 | `variance <1-128>` | R, S, F |  | Control load balancing variance |
 | `version` | R, S, F | có | Send version 1, receive both |
@@ -786,9 +851,31 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ipv6 address <prefix...>` | R, S, F | có | Remove one IPv6 address |
 | `ipv6 address <prefix>` | R, S, F |  | Global address, as X:X:X:X::X/<0-128> |
 | `ipv6 address <prefix> eui-64` | R, S, F |  | Global address with an EUI-64 interface ID |
+| `ipv6 authentication key-chain eigrp <as> <chain>` | R, S | có | Key chain with the authentication keys |
+| `ipv6 authentication mode eigrp <as> md5` | R, S | có | Keyed message digest |
+| `ipv6 eigrp <as>` | R, S | có | Run EIGRP for IPv6 on this interface |
 | `ipv6 enable` | R, S, F | có | Link-local address only |
+| `ipv6 hello-interval eigrp <as>` | R, S | có | Default EIGRP hello time |
+| `ipv6 hello-interval eigrp <as> <seconds>` | R, S |  | EIGRP hello interval |
+| `ipv6 hold-time eigrp <as>` | R, S | có | Default EIGRP hold time |
+| `ipv6 hold-time eigrp <as> <seconds>` | R, S |  | EIGRP hold time |
 | `ipv6 nd raguard attach-policy` | S | có | RA guard with the default (host) policy |
 | `ipv6 nd raguard attach-policy <name>` | S | có | RA guard with a named policy |
+| `ipv6 ospf <pid> area <area>` | R, S, F | có | Enable OSPFv3 on this interface |
+| `ipv6 ospf authentication` | R, S, F | có | As the area says |
+| `ipv6 ospf authentication ipsec spi <spi> md5 <key>` | R, S, F |  | Authenticate with IPsec; the same SPI and key at both ends |
+| `ipv6 ospf cost` | R, S, F | có | Default cost |
+| `ipv6 ospf cost <1-65535>` | R, S, F |  | Interface cost |
+| `ipv6 ospf dead-interval` | R, S, F | có | Default dead-interval |
+| `ipv6 ospf dead-interval <1-65535>` | R, S, F |  | Seconds before a silent neighbor is declared down |
+| `ipv6 ospf hello-interval` | R, S, F | có | Default hello-interval |
+| `ipv6 ospf hello-interval <1-65535>` | R, S, F |  | Seconds between hellos |
+| `ipv6 ospf network` | R, S, F | có | Network type from the interface |
+| `ipv6 ospf network <type>` | R, S, F |  | broadcast \| point-to-point: broadcast, point-to-point |
+| `ipv6 ospf priority` | R, S, F | có | Default priority |
+| `ipv6 ospf priority <0-255>` | R, S, F |  | DR election priority (0 = never DR) |
+| `ipv6 rip <name> enable` | R, S | có | Run RIPng on this interface |
+| `ipv6 summary-address eigrp <as> <prefix>` | R, S | có | Perform address summarization |
 | `lldp receive` | R, S, F | có | Accept LLDP on this port |
 | `lldp transmit` | R, S, F | có | Send LLDP on this port |
 | `management-only` | F | có | Traffic to the firewall only, never through it |
@@ -984,6 +1071,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ip tcp synwait-time` | R, S, F | có | Back to 30 seconds |
 | `ip tcp synwait-time <seconds>` | R, S, F |  | How long an outgoing connection waits for a SYN-ACK (5-300, default 30) |
 | `ipv6 nd raguard policy <name>` | S | có | Create or edit an RA guard policy |
+| `ipv6 prefix-list <name>` | R, S, F | có | Remove a prefix list |
+| `ipv6 prefix-list <name> <rule...>` | R, S, F |  | [seq n] permit\|deny <network/length> [ge n] [le n] |
 | `ipv6 unicast-routing` | R, S | có | Forward IPv6 and send router advertisements |
 | `key chain <name>` | R, S, F | có | Key-chain management |
 | `line console <n>` | R, S, F |  | The console port |

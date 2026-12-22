@@ -1,5 +1,6 @@
-import { classfulPrefix, ipToInt, networkAddress, prefixToMask, type Ipv4Address, type MacAddress } from '../core/addressing';
-import type { ExternalLsa, Lsa, LsaLink, NetworkLsa, OspfAuth, OspfHello, OspfMessage, OspfPacket, RouterLsa } from '../core/frames';
+import { netsOf, realOf } from '../ipv6/view';
+import { classfulPrefix, compareIp, ipToInt, networkAddress, prefixToMask, type Ipv4Address, type MacAddress } from '../core/addressing';
+import type { ExternalLsa, PrefixLsa, Lsa, LsaLink, NetworkLsa, OspfAuth, OspfHello, OspfMessage, OspfPacket, RouterLsa } from '../core/frames';
 import { digest } from '../core/digest';
 import { displayIfName, portSpeedMbps, shortName, type Interface } from '../devices/device';
 import type { Route } from '../devices/ip-device';
@@ -29,6 +30,8 @@ export interface OspfNeighbor {
   sentDbd: boolean;
   /** How often the database description was sent again while waiting in EXSTART. */
   retransmits?: number;
+  /** OSPFv3: the number of its interface on this link. */
+  ifId?: number;
   /** How often its state changed. */
   stateChanges: number;
 }
@@ -44,6 +47,8 @@ export interface OspfInterface {
   neighbors: Map<Ipv4Address, OspfNeighbor>;
   /** What kind of area it was when the neighbors came up. */
   areaType: AreaType;
+  /** A virtual link: the area it crosses, the router at the far end and the way there. */
+  virtual?: { area: number; routerId: Ipv4Address; remote: string; hops: NextHop[]; cost: number };
 }
 
 export type AreaType = 'normal' | 'stub' | 'nssa';
@@ -58,6 +63,10 @@ export interface OspfArea {
   /** `area <n> nssa default-information-originate`. */
   nssaDefault: boolean;
   auth?: 'simple' | 'message-digest';
+  /** OSPFv3: `area <n> authentication ipsec spi <spi> md5 <key>`. */
+  ipsec?: { id: number; key: string };
+  /** `area <n> virtual-link <router-id>`. */
+  virtualLinks: Ipv4Address[];
   /** `area <n> range`: one summary for the networks inside it, or none at all with `not-advertise`. */
   ranges: { network: Ipv4Address; prefix: number; advertise: boolean }[];
 }
@@ -99,14 +108,14 @@ export interface OspfHost {
   readonly interfaces: Interface[];
   readonly log: string[];
   readonly clock: number;
-  sendOspf(iface: Interface, msg: OspfMessage, to?: { ip: Ipv4Address; mac: MacAddress }): void;
+  sendOspf(iface: Interface, msg: OspfMessage, to?: { ip: Ipv4Address; mac: MacAddress; routed?: boolean }): void;
   /** A default route from somewhere other than OSPF, for `default-information originate`. */
   hasNonOspfDefault(): boolean;
   /** Routes other sources offer for redistribution. */
   offered(sources: Iterable<Redistribution>): OfferedRoute[];
 }
 
-interface NextHop {
+export interface NextHop {
   iface: Interface;
   gw?: Ipv4Address;
 }
@@ -149,6 +158,8 @@ export class OspfProcess {
   referenceBandwidth = 100;
   readonly areaConfig = new Map<number, OspfArea>();
   maximumPaths = 4;
+  /** `distance <n>`. */
+  distance = OSPF_AD;
   readonly ifaces = new Map<Interface, OspfInterface>();
   readonly lsdb = new Map<string, Lsa>();
   /** Sequence number of the last flush seen per LSA, so stale copies cannot bring it back. */
@@ -164,7 +175,32 @@ export class OspfProcess {
   constructor(
     readonly pid: number,
     private readonly host: OspfHost,
+    /** OSPFv3: the interfaces are IPv6 views, routers go by their router ID, and prefixes have LSAs of their own. */
+    readonly v6 = false,
   ) {}
+
+  private get anywhere(): string {
+    return this.v6 ? '::' : '0.0.0.0';
+  }
+
+  /** What stands for us, and for a neighbor, in a DR election: the address, or the router ID in OSPFv3. */
+  private self(oi: OspfInterface): string {
+    return this.v6 ? this.routerId! : oi.iface.ip!.address;
+  }
+  who(n: OspfNeighbor): string {
+    return this.v6 ? n.routerId : n.address;
+  }
+
+  /** OSPFv3 numbers interfaces instead of naming them by address. */
+  interfaceId(i: Interface): number {
+    const at = this.host.interfaces.indexOf(i);
+    return at < 0 ? 1000 : at + 1;
+  }
+
+  /** How the far end of a link knows our interface: the `data` field of a router LSA. */
+  private dataOf(oi: OspfInterface): string {
+    return this.v6 ? String(this.interfaceId(oi.iface) + (oi.virtual ? [...this.ifaces.values()].filter((x) => x.virtual).indexOf(oi) : 0)) : oi.iface.ip!.address;
+  }
 
   // ---------------------------------------------------------------- areas
 
@@ -172,7 +208,7 @@ export class OspfProcess {
   area(id: number): OspfArea {
     let a = this.areaConfig.get(id);
     if (!a) {
-      a = { type: 'normal', noSummary: false, nssaDefault: false, ranges: [] };
+      a = { type: 'normal', noSummary: false, nssaDefault: false, ranges: [], virtualLinks: [] };
       this.areaConfig.set(id, a);
     }
     return a;
@@ -195,20 +231,32 @@ export class OspfProcess {
 
   /** Whether an LSA is flooded into an area: external ones stay out of stub areas and NSSAs. */
   private belongs(l: Lsa, area: number): boolean {
+    if (l.lsType === 'link') return false;
     return l.area === undefined ? this.areaType(area) === 'normal' : l.area === area;
+  }
+
+  /** Whether an LSA goes out of an interface. */
+  private crosses(l: Lsa, oi: OspfInterface): boolean {
+    // External LSAs do not use virtual links: the transit area has them already.
+    return l.lsType === 'link' ? l.link === oi.iface.name : this.belongs(l, oi.area) && !(oi.virtual && l.area === undefined);
   }
 
   // ---------------------------------------------------------------- authentication
 
   authType(i: Interface, area: number): 'null' | 'simple' | 'message-digest' {
-    return i.ospf?.auth ?? this.areaConfig.get(area)?.auth ?? 'null';
+    return i.ospf?.auth ?? this.areaConfig.get(area)?.auth ?? (this.areaConfig.get(area)?.ipsec ? 'message-digest' : 'null');
+  }
+
+  private keysOf(oi: OspfInterface): { id: number; key: string }[] {
+    const area = this.areaConfig.get(oi.area)?.ipsec;
+    return oi.iface.ospf?.mdKeys ?? (area ? [area] : []);
   }
 
   private sign(oi: OspfInterface): OspfAuth | undefined {
     const type = this.authType(oi.iface, oi.area);
     if (type === 'simple') return { type: 1, password: oi.iface.ospf?.authKey ?? '' };
     if (type === 'null') return undefined;
-    const key = oi.iface.ospf?.mdKeys?.at(-1);
+    const key = this.keysOf(oi).at(-1);
     return { type: 2, keyId: key?.id ?? 0, digest: digest(`ospf|${key?.id ?? 0}|${key?.key ?? ''}`) };
   }
 
@@ -217,13 +265,13 @@ export class OspfProcess {
     if (type === 'null') return !auth;
     if (type === 'simple') return auth?.type === 1 && auth.password === (oi.iface.ospf?.authKey ?? '');
     if (auth?.type !== 2) return false;
-    const keys = oi.iface.ospf?.mdKeys ?? [];
+    const keys = this.keysOf(oi);
     return (keys.length ? keys : [{ id: 0, key: '' }]).some((k) => k.id === auth.keyId && digest(`ospf|${k.id}|${k.key}`) === auth.digest);
   }
 
   private transmit(oi: OspfInterface, msg: OspfMessage, to?: { ip: Ipv4Address; mac: MacAddress }): void {
     const auth = this.sign(oi);
-    this.host.sendOspf(oi.iface, auth ? { ...msg, auth } : msg, to);
+    this.host.sendOspf(oi.iface, auth ? { ...msg, auth } : msg, oi.virtual ? { ip: oi.virtual.remote, mac: '', routed: true } : to);
   }
 
   // ---------------------------------------------------------------- interfaces
@@ -231,7 +279,8 @@ export class OspfProcess {
   /** The area an interface belongs to, from `ip ospf <pid> area` or the most specific `network` statement. */
   areaFor(i: Interface): number | undefined {
     if (i.ospf?.process) return i.ospf.process.pid === this.pid ? i.ospf.process.area : undefined;
-    if (!i.ip) return undefined;
+    // OSPFv3 has no `network` statement: only what the interface says.
+    if (!i.ip || this.v6) return undefined;
     let best: OspfNetworkStatement | undefined;
     const ip = ipToInt(i.ip.address);
     for (const n of this.networks) {
@@ -253,6 +302,8 @@ export class OspfProcess {
   }
 
   cost(i: Interface): number {
+    const crossing = this.ifaces.get(i)?.virtual;
+    if (crossing) return crossing.cost;
     if (i.ospf?.cost) return i.ospf.cost;
     const kbps = i.bandwidth ?? (i.kind === 'loopback' ? 8_000_000 : portSpeedMbps(i) * 1000);
     return Math.max(1, Math.floor((this.referenceBandwidth * 1000) / kbps));
@@ -294,6 +345,50 @@ export class OspfProcess {
     }
   }
 
+  /** `area <n> virtual-link <rid>`: up while the router at the far end can be reached inside that area. */
+  private syncVirtual(): void {
+    const wanted = new Set<string>();
+    for (const [area, conf] of this.areaConfig) {
+      for (const rid of conf.virtualLinks) {
+        const path = conf.type === 'normal' ? this.trees.get(area)?.routers.get(rid) : undefined;
+        const remote = this.addressIn(area, rid);
+        const out = path?.hops[0]?.iface;
+        if (!path || !remote || !out?.isUp || !this.lsdb.get(`${area}:router:${rid}:${rid}`)) continue;
+        const key = `${area}|${rid}`;
+        wanted.add(key);
+        const virtual = { area, routerId: rid, remote, hops: path.hops, cost: path.cost };
+        const have = [...this.ifaces.values()].find((oi) => oi.virtual && `${oi.virtual.area}|${oi.virtual.routerId}` === key);
+        if (have) {
+          if (have.virtual!.cost !== path.cost || JSON.stringify(have.virtual!.hops.map((h) => [h.iface.name, h.gw])) !== JSON.stringify(path.hops.map((h) => [h.iface.name, h.gw]))) this.dirty = true;
+          have.virtual = virtual;
+          continue;
+        }
+        const used = new Set([...this.ifaces.values()].map((oi) => oi.iface.name));
+        let n = 0;
+        while (used.has(`OSPF_VL${n}`)) n++;
+        const iface = Object.create(out, { name: { value: `OSPF_VL${n}` }, isUp: { get: () => out.isUp }, ip: { get: () => out.ip }, nets: { value: [] }, ospf: { value: { network: 'point-to-point' } } }) as Interface;
+        this.ifaces.set(iface, { iface, area: 0, passive: false, age: 0, dr: NO_DR, bdr: NO_DR, neighbors: new Map(), areaType: 'normal', virtual });
+        this.dirty = true;
+      }
+    }
+    for (const oi of [...this.ifaces.values()]) if (oi.virtual && !wanted.has(`${oi.virtual.area}|${oi.virtual.routerId}`)) this.dropInterface(oi, 'Interface down or detached');
+  }
+
+  /** An address of a router that packets crossing an area can be sent to. */
+  private addressIn(area: number, rid: Ipv4Address): string | undefined {
+    for (const l of this.lsdb.values()) {
+      if (l.area !== area || l.advRouter !== rid) continue;
+      if (l.lsType === 'prefix') {
+        const own = l.prefixes.find((p) => p.host);
+        if (own) return own.network;
+      } else if (l.lsType === 'router' && !this.v6) {
+        const link = l.links.find((x) => x.type !== 'stub');
+        if (link) return link.data;
+      }
+    }
+    return undefined;
+  }
+
   private dropInterface(oi: OspfInterface, reason: string): void {
     for (const n of [...oi.neighbors.values()]) this.dropNeighbor(oi, n, reason);
     this.ifaces.delete(oi.iface);
@@ -307,7 +402,7 @@ export class OspfProcess {
   }
 
   private logAdj(n: OspfNeighbor, oi: OspfInterface, from: string, to: string, why: string): void {
-    this.host.log.push(`%OSPF-5-ADJCHG: Process ${this.pid}, Nbr ${n.routerId} on ${oi.iface.name} from ${from} to ${to}, ${why}`);
+    this.host.log.push(`%OSPF${this.v6 ? 'v3' : ''}-5-ADJCHG: Process ${this.pid}, Nbr ${n.routerId} on ${oi.iface.name} from ${from} to ${to}, ${why}`);
   }
 
   private report(key: string, message: string): void {
@@ -321,7 +416,7 @@ export class OspfProcess {
   /** Manual `router-id`, else the highest loopback address, else the highest address on an up interface. */
   private chooseRouterId(): Ipv4Address | undefined {
     if (this.configuredRouterId) return this.configuredRouterId;
-    const up = this.host.interfaces.filter((i) => i.ip && i.isUp);
+    const up = this.host.interfaces.map(realOf).filter((i) => i.ip && i.isUp);
     const pick = (list: Interface[]) => list.map((i) => i.ip!.address).sort((a, b) => ipToInt(b) - ipToInt(a))[0];
     return pick(up.filter((i) => i.kind === 'loopback')) ?? pick(up);
   }
@@ -370,6 +465,7 @@ export class OspfProcess {
         routerId: this.routerId,
         area: oi.area,
         prefix: i.ip!.prefix,
+        ...(this.v6 ? { ifId: this.interfaceId(i) } : {}),
         helloInterval: this.helloInterval(i),
         deadInterval: this.deadInterval(i),
         priority: this.priority(i),
@@ -384,9 +480,14 @@ export class OspfProcess {
   }
 
   receive(iface: Interface, p: OspfPacket, srcMac: MacAddress): void {
-    const oi = this.ifaces.get(iface);
-    if (!oi || oi.passive || !this.routerId) return;
+    let oi = this.ifaces.get(iface);
+    if (!oi || !this.routerId) return;
     const msg = p.ospf;
+    if (msg.area === 0 && oi.area !== 0) {
+      const { area } = oi;
+      oi = [...this.ifaces.values()].find((x) => x.virtual?.area === area && x.virtual.routerId === msg.routerId) ?? oi;
+    }
+    if (oi.passive) return;
     if (msg.routerId === this.routerId) {
       return this.report(`dup:${p.src}`, `%OSPF-4-DUPID: OSPF detected duplicate router-id ${this.routerId} from ${p.src} on interface ${iface.name}`);
     }
@@ -398,10 +499,12 @@ export class OspfProcess {
     if (msg.type === 'hello') return this.receiveHello(oi, p, msg, srcMac);
     const n = oi.neighbors.get(msg.routerId);
     if (!n) return;
+    const { name } = oi.iface;
+    const lsas = msg.lsas.map((l) => (l.lsType === 'link' ? { ...l, link: name } : l));
     if (msg.type === 'dbd') {
       if (n.state === 'INIT' || !this.adjacent(oi, n)) return;
-      this.dropWithdrawn(msg.routerId, msg.lsas, oi.area);
-      this.install(msg.lsas, n);
+      this.dropWithdrawn(msg.routerId, lsas, oi);
+      this.install(lsas, n);
       // Answer every DBD until we are FULL: ours may have been dropped before they were ready.
       if (!n.sentDbd || n.state !== 'FULL') this.sendDbd(oi, n);
       if (n.state !== 'FULL') {
@@ -412,7 +515,7 @@ export class OspfProcess {
       }
       return;
     }
-    if (n.state === 'FULL' || n.state === 'EXSTART') this.install(msg.lsas, n);
+    if (n.state === 'FULL' || n.state === 'EXSTART') this.install(lsas, n);
   }
 
   private receiveHello(oi: OspfInterface, p: OspfPacket, hello: OspfHello, srcMac: MacAddress): void {
@@ -420,15 +523,15 @@ export class OspfProcess {
     // Hellos must agree on timers, and on the subnet mask unless the link is point-to-point.
     if (hello.helloInterval !== this.helloInterval(i) || hello.deadInterval !== this.deadInterval(i)) return;
     if ((hello.areaType ?? 'normal') !== this.areaType(oi.area)) return;
-    if (this.networkType(i) !== 'point-to-point' && hello.prefix !== i.ip!.prefix) return;
+    if (!this.v6 && this.networkType(i) !== 'point-to-point' && hello.prefix !== i.ip!.prefix) return;
     let n = oi.neighbors.get(hello.routerId);
     if (!n) {
-      n = { routerId: hello.routerId, address: p.src, mac: srcMac, priority: hello.priority, dr: hello.dr, bdr: hello.bdr, state: 'INIT', heardInRound: this.round, sentDbd: false, stateChanges: 1 };
+      n = { routerId: hello.routerId, address: p.src, mac: srcMac, priority: hello.priority, dr: hello.dr, bdr: hello.bdr, state: 'INIT', heardInRound: this.round, sentDbd: false, stateChanges: 1, ifId: hello.ifId };
       oi.neighbors.set(n.routerId, n);
       this.dirty = true;
     }
     if (n.priority !== hello.priority || n.dr !== hello.dr || n.bdr !== hello.bdr || n.address !== p.src) this.dirty = true;
-    Object.assign(n, { address: p.src, mac: srcMac, priority: hello.priority, dr: hello.dr, bdr: hello.bdr, heardInRound: this.round });
+    Object.assign(n, { address: p.src, mac: srcMac, priority: hello.priority, dr: hello.dr, bdr: hello.bdr, heardInRound: this.round, ifId: hello.ifId });
     const twoWay = hello.neighbors.includes(this.routerId!);
     if (twoWay && n.state === 'INIT') {
       n.state = '2WAY';
@@ -447,14 +550,13 @@ export class OspfProcess {
   private adjacent(oi: OspfInterface, n: OspfNeighbor): boolean {
     if (this.networkType(oi.iface) === 'point-to-point') return true;
     if (oi.age < WAIT_ROUNDS) return false;
-    const me = oi.iface.ip!.address;
-    return [me, n.address].some((a) => a === oi.dr || a === oi.bdr);
+    return [this.self(oi), this.who(n)].some((a) => a === oi.dr || a === oi.bdr);
   }
 
   /** RFC 2328 section 9.4. Routers already claiming DR or BDR keep the job, so elections never preempt. */
   private elect(oi: OspfInterface): boolean {
-    const me = { routerId: this.routerId!, address: oi.iface.ip!.address, priority: this.priority(oi.iface), dr: oi.dr, bdr: oi.bdr };
-    const others = [...oi.neighbors.values()].filter((n) => n.state !== 'INIT');
+    const me = { routerId: this.routerId!, address: this.self(oi), priority: this.priority(oi.iface), dr: oi.dr, bdr: oi.bdr };
+    const others = [...oi.neighbors.values()].filter((n) => n.state !== 'INIT').map((n) => ({ routerId: n.routerId, address: this.who(n), priority: n.priority, dr: n.dr, bdr: n.bdr }));
     const before = `${oi.dr}/${oi.bdr}`;
     const better = (a: typeof me, b: typeof me) => a.priority > b.priority || (a.priority === b.priority && ipToInt(a.routerId) > ipToInt(b.routerId));
     const best = (list: (typeof me)[]) => list.reduce<typeof me | undefined>((acc, c) => (!acc || better(c, acc) ? c : acc), undefined);
@@ -484,12 +586,13 @@ export class OspfProcess {
 
   private sendDbd(oi: OspfInterface, n: OspfNeighbor): void {
     n.sentDbd = true;
-    this.transmit(oi, { type: 'dbd', routerId: this.routerId!, area: oi.area, lsas: [...this.lsdb.values()].filter((l) => this.belongs(l, oi.area)) }, { ip: n.address, mac: n.mac });
+    this.transmit(oi, { type: 'dbd', routerId: this.routerId!, area: oi.area, lsas: [...this.lsdb.values()].filter((l) => this.crosses(l, oi)) }, { ip: n.address, mac: n.mac });
   }
 
   /** End of a round: expire silent neighbors, elect, form adjacencies, originate LSAs and run SPF. */
   settle(): boolean {
     this.syncInterfaces();
+    this.syncVirtual();
     if (!this.routerId) return this.consumeDirty();
     for (const oi of this.ifaces.values()) {
       for (const n of [...oi.neighbors.values()]) if (n.heardInRound < this.round) this.dropNeighbor(oi, n, 'Dead timer expired');
@@ -529,6 +632,7 @@ export class OspfProcess {
   // ---------------------------------------------------------------- LSDB and flooding
 
   private key(l: Lsa): string {
+    if (l.lsType === 'link') return `${l.area}:link:${l.link}:${l.id}:${l.advRouter}`;
     const masked = l.lsType === 'external' || l.lsType === 'nssa' || l.lsType === 'summary';
     return `${l.area ?? '*'}:${l.lsType}:${l.id}${masked ? `/${l.prefix}` : ''}:${l.advRouter}`;
   }
@@ -574,10 +678,10 @@ export class OspfProcess {
    * A neighbor's database description lists every LSA it originated, so any of its LSAs we hold
    * that it no longer lists were withdrawn while we could not hear it. Real OSPF ages them out.
    */
-  private dropWithdrawn(advRouter: Ipv4Address, lsas: Lsa[], area: number): void {
+  private dropWithdrawn(advRouter: Ipv4Address, lsas: Lsa[], oi: OspfInterface): void {
     const listed = new Set(lsas.map((l) => this.key(l)));
     for (const [k, l] of this.lsdb) {
-      if (l.advRouter === advRouter && this.belongs(l, area) && !listed.has(k)) {
+      if (l.advRouter === advRouter && this.crosses(l, oi) && !listed.has(k)) {
         this.lsdb.delete(k);
         this.flushed.set(k, l.seq);
         this.dirty = true;
@@ -588,7 +692,7 @@ export class OspfProcess {
   private flood(lsas: Lsa[], except?: OspfNeighbor): void {
     for (const oi of this.ifaces.values()) {
       const targets = [...oi.neighbors.values()].filter((n) => n !== except && (n.state === 'FULL' || n.state === 'EXSTART'));
-      const here = lsas.filter((l) => this.belongs(l, oi.area));
+      const here = lsas.filter((l) => this.crosses(l, oi));
       if (targets.length && here.length) this.transmit(oi, { type: 'lsu', routerId: this.routerId!, area: oi.area, lsas: here });
     }
   }
@@ -615,8 +719,9 @@ export class OspfProcess {
   private forgetAreas(): void {
     const areas = this.areas;
     const external = areas.some((a) => this.areaType(a) === 'normal');
+    const links = new Set([...this.ifaces.values()].map((oi) => oi.iface.name));
     for (const [k, l] of this.lsdb) {
-      if (l.area === undefined ? external || !areas.length : areas.includes(l.area) && (l.lsType !== 'nssa' || this.areaType(l.area) === 'nssa')) continue;
+      if (l.lsType === 'link' ? links.has(l.link) : l.area === undefined ? external || !areas.length : areas.includes(l.area) && (l.lsType !== 'nssa' || this.areaType(l.area) === 'nssa')) continue;
       this.lsdb.delete(k);
       this.dirty = true;
     }
@@ -629,6 +734,33 @@ export class OspfProcess {
     for (const [k, l] of [...this.lsdb]) if (l.advRouter === this.routerId && types.includes(l.lsType) && !keep.has(k)) this.flush(l);
   }
 
+  /** OSPFv3: one interface in the router LSA, the link LSA, and the networks behind the router. */
+  private describe(oi: OspfInterface, full: OspfNeighbor[], links: LsaLink[], behind: PrefixLsa['prefixes'], own: Lsa[]): void {
+    const i = oi.iface;
+    const { area } = oi;
+    const cost = this.cost(i);
+    const type = this.networkType(i);
+    const nets = netsOf(i).map((n) => ({ network: networkAddress(n.address, n.prefix), prefix: n.prefix }));
+    const head = { advRouter: this.routerId!, seq: 0, originatedAt: 0, area };
+    const id = this.dataOf(oi);
+    if (type === 'loopback') return void behind.push(...netsOf(i).map((n) => ({ network: n.address, prefix: 128, cost: 0 })));
+    if (!oi.passive) own.push({ ...head, lsType: 'link', id, link: i.name, address: i.ip!.address, prefixes: nets });
+    const dr = oi.dr === this.routerId ? oi.dr : full.find((n) => n.routerId === oi.dr)?.routerId;
+    if (type === 'broadcast' && !oi.passive && full.length && dr) {
+      const drId = dr === this.routerId ? id : String(oi.neighbors.get(dr)!.ifId);
+      links.push({ type: 'transit', id: `${dr}/${drId}`, data: id, cost });
+      if (dr !== this.routerId) return;
+      own.push({ ...head, lsType: 'network', id, prefix: 0, attached: [dr, ...full.map((n) => n.routerId)] });
+      // The networks of the link: everyone on it said in a link LSA what they have there.
+      const all = new Map(nets.map((n) => [`${n.network}/${n.prefix}`, { ...n, cost: 0 }]));
+      for (const l of this.lsdb.values()) if (l.lsType === 'link' && l.link === i.name && oi.neighbors.get(l.advRouter)?.state === 'FULL') for (const n of l.prefixes) all.set(`${n.network}/${n.prefix}`, { ...n, cost: 0 });
+      if (all.size) own.push({ ...head, lsType: 'prefix', id, ref: 'network', prefixes: [...all.values()] });
+      return;
+    }
+    if (type === 'point-to-point') links.push(...full.map((n): LsaLink => ({ type: 'p2p', id: n.routerId, data: id, cost })));
+    behind.push(...nets.map((n) => ({ ...n, cost })));
+  }
+
   private originate(): void {
     const rid = this.routerId!;
     const head = { advRouter: rid, seq: 0, originatedAt: 0 };
@@ -636,14 +768,23 @@ export class OspfProcess {
     const areas = this.areas;
     for (const area of areas) {
       const links: LsaLink[] = [];
+      const behind: PrefixLsa['prefixes'] = [];
       for (const oi of this.ifaces.values()) {
         if (oi.area !== area) continue;
         const i = oi.iface;
         const { address, prefix } = i.ip!;
         const cost = this.cost(i);
-        const stub: LsaLink = { type: 'stub', id: networkAddress(address, prefix), prefix, cost };
         const type = this.networkType(i);
         const full = [...oi.neighbors.values()].filter((n) => n.state === 'FULL');
+        if (oi.virtual) {
+          links.push(...full.map((n): LsaLink => ({ type: 'p2p', id: n.routerId, data: this.dataOf(oi), cost, virtual: true })));
+          continue;
+        }
+        if (this.v6) {
+          this.describe(oi, full, links, behind, own);
+          continue;
+        }
+        const stub: LsaLink = { type: 'stub', id: networkAddress(address, prefix), prefix, cost };
         if (type === 'loopback') links.push({ type: 'stub', id: address, prefix: 32, cost });
         else if (oi.passive || !full.length) links.push(stub);
         else if (type === 'point-to-point') links.push(...full.map((n): LsaLink => ({ type: 'p2p', id: n.routerId, data: address, cost })), stub);
@@ -652,9 +793,14 @@ export class OspfProcess {
           if (oi.dr === address) own.push({ ...head, lsType: 'network', id: address, area, prefix, attached: [rid, ...full.map((n) => n.routerId)] });
         } else links.push(stub);
       }
+      if (this.areaConfig.get(area)?.virtualLinks.length && this.v6) {
+        const mine = [...this.ifaces.values()].filter((oi) => oi.area === area).flatMap((oi) => netsOf(oi.iface))[0];
+        if (mine) behind.push({ network: mine.address, prefix: 128, cost: 0, host: true });
+      }
+      if (behind.length) own.push({ ...head, lsType: 'prefix', id: '0', area, ref: 'router', prefixes: behind });
       own.push({ ...head, lsType: 'router', id: rid, area, links, ...(this.isAbr ? { abr: true } : {}), ...(this.isAsbr ? { asbr: true } : {}) });
     }
-    this.announce(['router', 'network'], own);
+    this.announce(['router', 'network', 'link', 'prefix'], own);
 
     const externals: ExternalLsa[] = this.redistributed().map((r) => ({ ...head, lsType: 'external', id: r.route.network, prefix: r.route.prefix, metric: r.metric ?? this.defaultMetric ?? (r.source.protocol === 'bgp' ? 1 : 20), ...(r.metricType === 1 ? { metricType: 1 as const } : {}) }));
     const sevens: Lsa[] = [];
@@ -662,10 +808,10 @@ export class OspfProcess {
       if (this.areaType(area) !== 'nssa') continue;
       sevens.push(...externals.map((l): Lsa => ({ ...l, lsType: 'nssa', area })));
       // A plain NSSA gets no default route by itself; it has to be asked for.
-      if (this.areaConfig.get(area)!.nssaDefault && (this.isAbr || this.host.hasNonOspfDefault())) sevens.push({ ...head, lsType: 'nssa', area, id: '0.0.0.0', prefix: 0, metric: 1 });
+      if (this.areaConfig.get(area)!.nssaDefault && (this.isAbr || this.host.hasNonOspfDefault())) sevens.push({ ...head, lsType: 'nssa', area, id: this.anywhere, prefix: 0, metric: 1 });
     }
     this.announce(['nssa'], sevens);
-    if (this.defaultOriginate && (this.defaultAlways || this.host.hasNonOspfDefault())) externals.push({ ...head, lsType: 'external', id: '0.0.0.0', prefix: 0, metric: 1 });
+    if (this.defaultOriginate && (this.defaultAlways || this.host.hasNonOspfDefault())) externals.push({ ...head, lsType: 'external', id: this.anywhere, prefix: 0, metric: 1 });
     for (const l of this.translated()) if (!externals.some((e) => e.id === l.id && e.prefix === l.prefix)) externals.push(l);
     this.announce(['external'], areas.some((a) => this.areaType(a) === 'normal') ? externals : []);
   }
@@ -709,14 +855,14 @@ export class OspfProcess {
           if (!r.advertise) continue;
           const cost = Math.min(...parts.map(([, n]) => n.cost));
           nets.set(`${r.network}/${r.prefix}`, { network: r.network, prefix: r.prefix, cost, hops: [] });
-          this.nullRoutes.push({ code: 'O', network: r.network, prefix: r.prefix, ad: OSPF_AD, metric: cost, discard: true, learnedAt: 0, process: this.pid });
+          this.nullRoutes.push({ code: 'O', network: r.network, prefix: r.prefix, ad: this.distance, metric: cost, discard: true, learnedAt: 0, process: this.pid });
         }
         inside.set(tree.area, nets);
       }
       for (const area of this.areas) {
         const conf = this.areaConfig.get(area);
         const stubby = this.areaType(area) !== 'normal';
-        if (stubby && (this.areaType(area) === 'stub' || conf!.noSummary)) wanted.push({ ...head, lsType: 'summary', area, id: '0.0.0.0', prefix: 0, metric: conf!.defaultCost ?? 1 });
+        if (stubby && (this.areaType(area) === 'stub' || conf!.noSummary)) wanted.push({ ...head, lsType: 'summary', area, id: this.anywhere, prefix: 0, metric: conf!.defaultCost ?? 1 });
         if (stubby && conf!.noSummary) continue;
         const here = inside.get(area);
         const seen = new Set<string>();
@@ -742,7 +888,7 @@ export class OspfProcess {
 
   /** Routes taken in from elsewhere. Without `subnets`, only classful networks; never a default route. */
   private redistributed(): OfferedRoute[] {
-    const own = new Set([...this.ifaces.values()].map((oi) => `${networkAddress(oi.iface.ip!.address, oi.iface.ip!.prefix)}/${oi.iface.ip!.prefix}`));
+    const own = new Set([...this.ifaces.values()].flatMap((oi) => netsOf(oi.iface).map((n) => `${networkAddress(n.address, n.prefix)}/${n.prefix}`)));
     return this.host.offered(this.redistribute.values()).filter(({ route, source }) => route.prefix > 0 && (source.subnets || route.prefix <= classfulPrefix(route.network)) && !own.has(`${route.network}/${route.prefix}`));
   }
 
@@ -767,7 +913,7 @@ export class OspfProcess {
     for (const l of this.lsdb.values()) {
       if (l.area !== area) continue;
       if (l.lsType === 'router') routers.set(l.advRouter, l);
-      else if (l.lsType === 'network') networks.set(l.id, l);
+      else if (l.lsType === 'network') networks.set(this.v6 ? `${l.advRouter}/${l.id}` : l.id, l);
     }
     type Vertex = { key: string; cost: number; hops: NextHop[] };
     const done = new Map<string, Vertex>();
@@ -792,17 +938,17 @@ export class OspfProcess {
             if (!back) continue;
             let hops = v.hops;
             if (root) {
-              const oi = [...this.ifaces.values()].find((o) => o.area === area && o.iface.ip?.address === link.data);
+              const oi = [...this.ifaces.values()].find((o) => o.area === area && this.dataOf(o) === link.data);
               const n = oi?.neighbors.get(link.id);
               if (!oi || !n) continue;
-              hops = [{ iface: oi.iface, gw: n.address }];
+              hops = oi.virtual ? oi.virtual.hops : [{ iface: oi.iface, gw: n.address }];
             }
             relax(`R:${link.id}`, v.cost + link.cost, hops);
           } else if (link.type === 'transit') {
             if (!networks.get(link.id)?.attached.includes(id)) continue;
             let hops = v.hops;
             if (root) {
-              const oi = [...this.ifaces.values()].find((o) => o.area === area && o.iface.ip?.address === link.data);
+              const oi = [...this.ifaces.values()].find((o) => o.area === area && this.dataOf(o) === link.data);
               if (!oi) continue;
               hops = [{ iface: oi.iface }];
             }
@@ -815,7 +961,7 @@ export class OspfProcess {
           const link = routers.get(r)?.links.find((l) => l.type === 'transit' && l.id === id);
           if (!link || link.type !== 'transit') continue;
           // Directly attached network: the next hop is that router's own address on it.
-          const hops = v.hops.map((h) => (h.gw ? h : { iface: h.iface, gw: link.data }));
+          const hops = v.hops.map((h) => (h.gw ? h : { iface: h.iface, gw: this.v6 ? this.ifaces.get(h.iface)?.neighbors.get(r)?.address : link.data }));
           relax(`R:${r}`, v.cost, hops);
         }
       }
@@ -823,22 +969,25 @@ export class OspfProcess {
 
     const out: AreaTree = { area, nets: new Map(), routers: new Map(), own: [] };
     for (const oi of this.ifaces.values()) {
-      if (oi.area !== area) continue;
+      if (oi.area !== area || oi.virtual) continue;
       const host = this.networkType(oi.iface) === 'loopback';
-      const { address, prefix } = oi.iface.ip!;
-      const net = { network: host ? address : networkAddress(address, prefix), prefix: host ? 32 : prefix, cost: this.cost(oi.iface), hops: [] };
-      out.own.push(net);
+      for (const { address, prefix } of netsOf(oi.iface)) out.own.push({ network: host ? address : networkAddress(address, prefix), prefix: host ? 32 : prefix, cost: this.cost(oi.iface), hops: [] });
     }
     for (const v of done.values()) {
       if (v.key === `R:${rid}`) continue;
       const [kind, id = ''] = v.key.split(/:(.*)/);
       if (kind === 'N') {
         const net = networks.get(id)!;
-        offer(out.nets, { network: networkAddress(id, net.prefix), prefix: net.prefix, cost: v.cost, hops: v.hops });
+        if (!this.v6) offer(out.nets, { network: networkAddress(id, net.prefix), prefix: net.prefix, cost: v.cost, hops: v.hops });
         continue;
       }
       out.routers.set(id, { cost: v.cost, hops: v.hops });
       for (const link of routers.get(id)?.links ?? []) if (link.type === 'stub') offer(out.nets, { network: link.id, prefix: link.prefix, cost: v.cost + link.cost, hops: v.hops });
+    }
+    if (this.v6) for (const l of this.lsdb.values()) {
+      if (l.lsType !== 'prefix' || l.area !== area) continue;
+      const v = done.get(l.ref === 'router' ? `R:${l.advRouter}` : `N:${l.advRouter}/${l.id}`);
+      if (v && l.advRouter + l.ref !== `${rid}router`) for (const p of l.prefixes) if (!p.host) offer(out.nets, { network: p.network, prefix: p.prefix, cost: v.cost + p.cost, hops: v.hops });
     }
     return out;
   }
@@ -893,7 +1042,7 @@ export class OspfProcess {
     for (const [k, r] of best) {
       const learnedAt = since(k);
       for (const h of r.hops.slice(0, this.maximumPaths)) {
-        routes.push({ code: 'O', network: r.network, prefix: r.prefix, ad: OSPF_AD, metric: r.cost, nextHop: h.gw, iface: h.iface, ...(r.external ? { external: true, metricType: r.external, ...(r.nssa ? { nssa: true } : {}) } : r.interArea ? { interArea: true } : {}), learnedAt, process: this.pid });
+        routes.push({ code: 'O', network: r.network, prefix: r.prefix, ad: this.distance, metric: r.cost, nextHop: h.gw, iface: realOf(h.iface), ...(r.external ? { external: true, metricType: r.external, ...(r.nssa ? { nssa: true } : {}) } : r.interArea ? { interArea: true } : {}), learnedAt, process: this.pid });
       }
     }
     for (const r of this.nullRoutes) if (!best.has(`${r.network}/${r.prefix}`)) routes.push({ ...r, learnedAt: since(`${r.network}/${r.prefix}`) });
@@ -925,7 +1074,7 @@ export class OspfProcess {
     if (type === 'loopback') return 'LOOP';
     if (type === 'point-to-point') return 'P2P';
     if (oi.age < WAIT_ROUNDS) return 'WAIT';
-    const me = oi.iface.ip!.address;
+    const me = this.self(oi);
     return oi.dr === me ? 'DR' : oi.bdr === me ? 'BDR' : 'DROTHER';
   }
 
@@ -940,7 +1089,7 @@ export class OspfProcess {
   /** The neighbor state as `show ip ospf neighbor` prints it: FULL/DR, 2WAY/DROTHER, FULL/  -. */
   neighborState(oi: OspfInterface, n: OspfNeighbor): string {
     if (this.networkType(oi.iface) === 'point-to-point') return `${n.state}/  -`;
-    const role = n.address === oi.dr ? 'DR' : n.address === oi.bdr ? 'BDR' : 'DROTHER';
+    const role = this.who(n) === oi.dr ? 'DR' : this.who(n) === oi.bdr ? 'BDR' : 'DROTHER';
     return `${n.state}/${role}`;
   }
 }
@@ -1049,7 +1198,7 @@ function checksum(l: Lsa): string {
 export function showOspfDatabase(p: OspfProcess, now: number): string {
   const age = (l: Lsa) => String(Math.min(3600, Math.floor((now - l.originatedAt) / 1000)));
   const seq = (l: Lsa) => `0x${l.seq.toString(16).toUpperCase()}`;
-  const all = [...p.lsdb.values()].sort((x, y) => ipToInt(x.id) - ipToInt(y.id));
+  const all = [...p.lsdb.values()].sort((x, y) => (/^\d+$/.test(x.id) || /^\d+$/.test(y.id) ? Number(x.id) - Number(y.id) : compareIp(x.id, y.id)));
   const of = (type: Lsa['lsType'], area?: number) => all.filter((l) => l.lsType === type && l.area === area);
   const line = (l: Lsa) => `${l.id.padEnd(16)}${l.advRouter.padEnd(16)}${age(l).padEnd(12)}${seq(l).padEnd(11)}${checksum(l)}`;
   const heading = 'Link ID         ADV Router      Age         Seq#       Checksum';
@@ -1098,18 +1247,35 @@ export function showIpProtocols(processes: OspfProcess[]): string {
   return out.join('\n');
 }
 
+/** `show ip ospf virtual-links`. */
+export function showVirtualLinks(p: OspfProcess): string {
+  const out: string[] = [];
+  for (const [area, conf] of p.areaConfig) {
+    for (const rid of conf.virtualLinks) {
+      const oi = [...p.ifaces.values()].find((x) => x.virtual?.area === area && x.virtual.routerId === rid);
+      const n = oi && [...oi.neighbors.values()][0];
+      out.push(`Virtual Link ${oi?.iface.name ?? 'OSPF_VL'} to router ${rid} is ${oi ? 'up' : 'down'}`, '  Run as demand circuit', '  DoNotAge LSA allowed.', `  Transit area ${area}${oi ? `, via interface ${oi.virtual!.hops[0]!.iface.name}` : ''}`);
+      if (oi) out.push(' Topology-MTID    Cost    Disabled     Shutdown      Topology Name', `        0           ${String(oi.virtual!.cost).padEnd(10)}no          no            Base`, '  Transmit Delay is 1 sec, State POINT_TO_POINT,', '  Timer intervals configured, Hello 10, Dead 40, Wait 40, Retransmit 5', `    Adjacency State ${n ? n.state : 'DOWN'}`);
+    }
+  }
+  return out.join('\n');
+}
+
 /** Running-config lines for the process. */
 export function ospfConfig(p: OspfProcess): string[] {
-  const out = [`router ospf ${p.pid}`];
+  const out = [`${p.v6 ? 'ipv6 ' : ''}router ospf ${p.pid}`];
   if (p.configuredRouterId) out.push(` router-id ${p.configuredRouterId}`);
   if (p.referenceBandwidth !== 100) out.push(` auto-cost reference-bandwidth ${p.referenceBandwidth}`);
   if (p.maximumPaths !== 4) out.push(` maximum-paths ${p.maximumPaths}`);
+  if (p.distance !== OSPF_AD) out.push(` distance ${p.distance}`);
   for (const [id, a] of [...p.areaConfig].sort(([x], [y]) => x - y)) {
+    if (a.ipsec) out.push(` area ${id} authentication ipsec spi ${a.ipsec.id} md5 ${a.ipsec.key}`);
     if (a.auth) out.push(` area ${id} authentication${a.auth === 'simple' ? '' : ' message-digest'}`);
     if (a.type === 'stub') out.push(` area ${id} stub${a.noSummary ? ' no-summary' : ''}`);
     if (a.type === 'nssa') out.push(` area ${id} nssa${a.nssaDefault ? ' default-information-originate' : ''}${a.noSummary ? ' no-summary' : ''}`);
     if (a.defaultCost !== undefined) out.push(` area ${id} default-cost ${a.defaultCost}`);
-    for (const r of a.ranges) out.push(` area ${id} range ${r.network} ${prefixToMask(r.prefix)}${r.advertise ? '' : ' not-advertise'}`);
+    for (const rid of a.virtualLinks) out.push(` area ${id} virtual-link ${rid}`);
+    for (const r of a.ranges) out.push(` area ${id} range ${p.v6 ? `${r.network}/${r.prefix}` : `${r.network} ${prefixToMask(r.prefix)}`}${r.advertise ? '' : ' not-advertise'}`);
   }
   if (p.passiveDefault) out.push(' passive-interface default');
   for (const name of p.passiveDefault ? p.active : p.passive) out.push(` ${p.passiveDefault ? 'no ' : ''}passive-interface ${displayName(name)}`);

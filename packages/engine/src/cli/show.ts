@@ -1,3 +1,4 @@
+import { routing6InterfaceConfig } from './commands-routing6';
 import { Firewall } from '../devices/firewall';
 import { firewallConfig, firewallInterfaceConfig } from './show-firewall';
 import { routeTrack, trackingConfig } from './commands-tracking';
@@ -364,7 +365,10 @@ export function runningConfig(d: Device & IpDevice): string {
     if (i.delay !== undefined) out.push(` delay ${i.delay}`);
     if (i.rip?.authMode) out.push(` ip rip authentication mode ${i.rip.authMode}`);
     if (i.rip?.keyChain) out.push(` ip rip authentication key-chain ${i.rip.keyChain}`);
+    out.push(...routing6InterfaceConfig(d, i));
     for (const [as, t] of Object.entries(i.eigrp ?? {})) {
+      // Named mode has these under af-interface.
+      if (d instanceof L3Device && d.eigrp.get(Number(as))?.name !== undefined) continue;
       if (t.hello !== undefined) out.push(` ip hello-interval eigrp ${as} ${t.hello}`);
       if (t.hold !== undefined) out.push(` ip hold-time eigrp ${as} ${t.hold}`);
       if (t.authMode) out.push(` ip authentication mode eigrp ${as} ${t.authMode}`);
@@ -416,10 +420,14 @@ export function runningConfig(d: Device & IpDevice): string {
   }
   if (d instanceof Firewall) out.push(...trackingConfig(d), ...firewallConfig(d));
   if (d instanceof L3Device) {
-    for (const p of d.eigrp.values()) out.push(...p.config());
+    for (const p of d.eigrp.values()) if (p.name === undefined) out.push(...p.config());
+    for (const name of d.eigrpNames) out.push(`router eigrp ${name}`, ...[...d.eigrp.values(), ...d.eigrp6.values()].filter((p) => p.name === name).flatMap((p) => p.config()), '!');
     for (const p of d.ospf.values()) out.push(...ospfConfig(p));
     if (d.rip) out.push(...d.rip.config());
     if (d.bgp) out.push(...d.bgp.config());
+    for (const p of d.ospf6.values()) out.push(...ospfConfig(p));
+    for (const p of d.eigrp6.values()) if (p.name === undefined) out.push(...p.config());
+    for (const p of d.rip6.values()) out.push(...p.config());
   }
   if (d instanceof Switch && d.defaultGateway) out.push(`ip default-gateway ${d.defaultGateway}`);
   if (d instanceof Router) {
@@ -439,11 +447,11 @@ export function runningConfig(d: Device & IpDevice): string {
   }
   for (const r of d.ipv6.statics) out.push(d instanceof Firewall ? `ipv6 route ${d.interfaces.find((i) => i.name === r.exitInterface)?.nameif ?? r.exitInterface} ${r.network}/${r.prefix} ${r.nextHop} ${r.ad}` : ipv6RouteConfig(r));
   if (d instanceof L3Device) {
-    for (const [name, es] of d.prefixLists) for (const e of es) out.push(`ip prefix-list ${name} seq ${e.seq} ${e.action} ${e.network}/${e.prefix}${e.ge ? ` ge ${e.ge}` : ''}${e.le ? ` le ${e.le}` : ''}`);
+    for (const [name, es] of d.prefixLists) for (const e of es) out.push(`${e.network.includes(':') ? 'ipv6' : 'ip'} prefix-list ${name} seq ${e.seq} ${e.action} ${e.network}/${e.prefix}${e.ge ? ` ge ${e.ge}` : ''}${e.le ? ` le ${e.le}` : ''}`);
     for (const [name, es] of d.routeMaps) for (const e of es) {
       out.push('!', `route-map ${name} ${e.action} ${e.seq}`);
       for (const a of e.matchAcls) out.push(` match ip address ${a}`);
-      for (const p of e.matchPrefixLists) out.push(` match ip address prefix-list ${p}`);
+      for (const p of e.matchPrefixLists) out.push(` match ${d.prefixLists.get(p)?.[0]?.network.includes(':') ? 'ipv6' : 'ip'} address prefix-list ${p}`);
       for (const c of e.matchCommunities ?? []) out.push(` match community ${c}`);
       for (const c of setClauses(e)) out.push(` set ${c}`);
     }

@@ -1,6 +1,7 @@
 import { classfulPrefix, networkAddress, sameSubnet, type Ipv4Address } from '../core/addressing';
 import type { RipMessage, RipRoute } from '../core/frames';
 import type { Interface } from '../devices/device';
+import { netsOf, realOf } from '../ipv6/view';
 import type { Route } from '../devices/ip-device';
 import { age, byPrefix, PassiveSet, prefixKey, signedBy, signWith, redistributionConfig, type Redistribution, type RoutingHost } from './policy';
 
@@ -53,9 +54,21 @@ export class RipProcess {
   private local = new Map<string, RipRoute>();
   private readonly asked = new Set<Interface>();
 
-  constructor(private readonly host: RipHost) {}
+  constructor(
+    private readonly host: RipHost,
+    /** RIPng: the name of an `ipv6 router rip` process. Its interfaces are IPv6 views. */
+    readonly name?: string,
+  ) {}
+
+  private get v6(): boolean {
+    return this.name !== undefined;
+  }
+  private get anywhere(): string {
+    return this.v6 ? '::' : '0.0.0.0';
+  }
 
   enabled(i: Interface): boolean {
+    if (this.v6) return i.ip !== undefined && i.isUp && (realOf(i).rip6?.includes(this.name!) ?? false);
     return i.ip !== undefined && i.isUp && this.networks.includes(classfulOf(i.ip.address));
   }
 
@@ -64,7 +77,7 @@ export class RipProcess {
   }
 
   private get sends(): 1 | 2 {
-    return this.version ?? 1;
+    return this.v6 ? 2 : (this.version ?? 1);
   }
 
   /** Start of a round: the regular update out of every active interface. */
@@ -112,14 +125,14 @@ export class RipProcess {
       const have = best.get(key);
       if (!have || r.metric < have.metric) best.set(key, { network, prefix, metric: r.metric });
     };
-    const own = `${networkAddress(out.ip!.address, out.ip!.prefix)}/${out.ip!.prefix}`;
-    for (const [key, r] of this.local) if (key !== own) add(r);
+    const own = new Set(netsOf(out).map((n) => `${networkAddress(n.address, n.prefix)}/${n.prefix}`));
+    for (const [key, r] of this.local) if (!own.has(key)) add(r);
     for (const p of this.poisoned.values()) if (!this.local.has(prefixKey(p.route))) add(p.route);
     for (const [key, e] of this.table) {
       if (this.local.has(key)) continue;
       // Split horizon: never tell a network about a route learned from it. Poison is the exception.
       if (e.metric < RIP_INFINITY && e.gateways.some((g) => g.iface === out)) continue;
-      add({ network: e.network, prefix: e.prefix, metric: Math.min(RIP_INFINITY, e.metric + 1) });
+      add({ network: e.network, prefix: e.prefix, metric: Math.min(RIP_INFINITY, e.metric + (this.v6 ? 0 : 1)) });
     }
     return [...best.values()].sort(byPrefix);
   }
@@ -133,6 +146,8 @@ export class RipProcess {
       return;
     }
     const routes = msg.routes.map((r) => {
+      // RIPng adds the link when it receives a route, RIP when it sends one.
+      if (this.v6) return { ...r, metric: Math.min(RIP_INFINITY, r.metric + 1) };
       if (msg.version === 2 || r.network === '0.0.0.0') return r;
       // RIPv1: the mask is the interface's own inside the same major network, the class elsewhere.
       const major = classfulOf(r.network);
@@ -156,10 +171,12 @@ export class RipProcess {
       if (metric < RIP_INFINITY && !this.table.has(prefixKey(route))) out.set(prefixKey(route), { network: route.network, prefix: route.prefix, metric });
     }
     for (const i of this.interfaces()) {
-      const r = { network: networkAddress(i.ip!.address, i.ip!.prefix), prefix: i.ip!.prefix, metric: 1 };
-      out.set(prefixKey(r), r);
+      for (const n of netsOf(i)) {
+        const r = { network: networkAddress(n.address, n.prefix), prefix: n.prefix, metric: 1 };
+        out.set(prefixKey(r), r);
+      }
     }
-    if (this.defaultOriginate) out.set('0.0.0.0/0', { network: '0.0.0.0', prefix: 0, metric: 1 });
+    if (this.defaultOriginate) out.set(`${this.anywhere}/0`, { network: this.anywhere, prefix: 0, metric: 1 });
     return out;
   }
 
@@ -214,10 +231,11 @@ export class RipProcess {
   }
 
   get routes(): Route[] {
-    return [...this.table.values()].filter((e) => e.metric < RIP_INFINITY).flatMap((e) => e.gateways.map((g): Route => ({ code: 'R', network: e.network, prefix: e.prefix, ad: this.distance, metric: e.metric, nextHop: g.address, iface: g.iface, learnedAt: e.heardAt })));
+    return [...this.table.values()].filter((e) => e.metric < RIP_INFINITY).flatMap((e) => e.gateways.map((g): Route => ({ code: 'R', network: e.network, prefix: e.prefix, ad: this.distance, metric: e.metric, nextHop: g.address, iface: realOf(g.iface), learnedAt: e.heardAt })));
   }
 
   config(): string[] {
+    if (this.v6) return [`ipv6 router rip ${this.name}`, ...[...this.redistribute.values()].map(redistributionConfig), ...(this.distance !== RIP_AD ? [` distance ${this.distance}`] : []), '!'];
     return [
       'router rip',
       ...(this.version ? [` version ${this.version}`] : []),
@@ -264,7 +282,7 @@ export class RipProcess {
     const t = this.host.clock;
     const rows: { network: Ipv4Address; prefix: number; lines: string[] }[] = [];
     for (const r of this.local.values()) {
-      const i = this.interfaces().find((x) => networkAddress(x.ip!.address, x.ip!.prefix) === r.network && x.ip!.prefix === r.prefix);
+      const i = this.interfaces().find((x) => netsOf(x).some((n) => networkAddress(n.address, n.prefix) === r.network && n.prefix === r.prefix));
       rows.push({ ...r, lines: [`${prefixKey(r)}    ${i ? `directly connected, ${i.name}` : 'redistributed'}`] });
     }
     for (const e of this.table.values()) {

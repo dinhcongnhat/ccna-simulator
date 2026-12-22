@@ -54,7 +54,7 @@ export const VIEWS: View[] = [
     id: 'routes', label: ['Bảng định tuyến', 'Routing table'], empty: ['Chưa có route nào.', 'No routes yet.'],
     read: (d) => ({
       columns: [['Nguồn', 'Source'], ['Mạng', 'Network'], ['Next hop', 'Next hop'], ['Cổng', 'Interface'], ['AD/Metric', 'AD/Metric'], ['Tuổi', 'Age']],
-      rows: d.routingTable().map((r) => [`${r.code} ${ROUTE_SOURCE[r.code] ?? ''}`.trim(), `${r.network}/${r.prefix}`, r.nextHop ?? '', r.discard ? 'Null0' : r.iface ? r.iface.nameif ?? shortName(r.iface.name) : '', `${r.ad}/${r.metric}`, r.learnedAt === undefined ? '' : age(clock(d) - r.learnedAt)]),
+      rows: [...d.routingTable(), ...(d.ipv6.activeInterfaces().length ? d.ipv6.routingTable() : [])].map((r) => [`${r.code} ${ROUTE_SOURCE[r.code] ?? ''}`.trim(), `${r.network}/${r.prefix}`, r.nextHop ?? '', r.discard ? 'Null0' : r.iface ? r.iface.nameif ?? shortName(r.iface.name) : '', `${r.ad}/${r.metric}`, r.learnedAt === undefined ? '' : age(clock(d) - r.learnedAt)]),
     }),
   },
   {
@@ -76,8 +76,8 @@ export const VIEWS: View[] = [
     read: (d) => {
       const rows: string[][] = [];
       if (d instanceof L3Device) {
-        for (const p of d.ospf.values()) for (const { oi, n } of p.neighbors()) rows.push([`OSPF ${p.pid}`, n.routerId, n.address, shortName(oi.iface.name), n.state]);
-        for (const p of d.eigrp.values()) for (const n of p.neighborTable.values()) rows.push([`EIGRP ${p.as}`, '', n.address, shortName(n.iface.name), n.up ? 'Up' : 'Pending']);
+        for (const p of [...d.ospf.values(), ...d.ospf6.values()]) for (const { oi, n } of p.neighbors()) rows.push([`${p.v6 ? 'OSPFv3' : 'OSPF'} ${p.pid}`, n.routerId, n.address, shortName(oi.iface.name), n.state]);
+        for (const p of [...d.eigrp.values(), ...d.eigrp6.values()]) for (const n of p.neighborTable.values()) rows.push([`EIGRP${p.v6 ? ' IPv6' : ''} ${p.as}`, '', n.address, shortName(n.iface.name), n.up ? 'Up' : 'Pending']);
         for (const n of d.bgp?.neighbors.values() ?? []) rows.push([`BGP AS ${n.remoteAs}`, '', n.address, '', n.state]);
       }
       for (const kind of ['cdp', 'lldp'] as const) for (const n of d.discovery.neighbors(kind)) rows.push([kind.toUpperCase(), n.pdu.deviceId, '', shortName(n.local.name), shortName(n.pdu.portId)]);
@@ -232,7 +232,7 @@ const COUNTERS = ['in', 'inBytes', 'out', 'outBytes'] as const;
 /** `show` commands offered as text, by device kind. */
 export const SHOW_COMMANDS: Record<'router' | 'switch' | 'firewall', string[]> = {
   firewall: ['show running-config', 'show startup-config', 'show interface ip brief', 'show nameif', 'show route', 'show ipv6 interface brief', 'show ipv6 route', 'show ipv6 neighbors', 'show port-channel summary', 'show lacp neighbor', 'show access-list', 'show nat', 'show xlate', 'show conn', 'show service-policy', 'show url-filter', 'show asp drop', 'show failover', 'show vpn-sessiondb anyconnect', 'show vpn-sessiondb ra-ikev2-ipsec', 'show ssl-policy', 'show crypto ca certificates', 'show vpdn session pppoe state', 'show ip local pool', 'show sla monitor operational-state', 'show track', 'show ips', 'show threat-detection scanning-threat', 'show time-range', 'show crypto ikev2 sa', 'show crypto ipsec sa', 'show timeout', 'show arp', 'show ip ospf neighbor', 'show logging', 'show version'],
-  router: ['show running-config', 'show startup-config', 'show ip interface brief', 'show interfaces', 'show ip protocols', 'show ip ospf neighbor', 'show ip ospf interface brief', 'show ip ospf database', 'show ip eigrp topology', 'show ip rip database', 'show ip bgp', 'show ip bgp summary', 'show ip dhcp binding', 'show ip nat translations', 'show pppoe session', 'show ppp all', 'show ip local pool', 'show ip sla statistics', 'show track', 'show time-range', 'show access-lists', 'show standby brief', 'show policy-map interface', 'show ipv6 route', 'show ntp status', 'show version'],
+  router: ['show running-config', 'show startup-config', 'show ip interface brief', 'show interfaces', 'show ip protocols', 'show ip ospf neighbor', 'show ip ospf interface brief', 'show ip ospf database', 'show ip eigrp topology', 'show ip rip database', 'show ipv6 route', 'show ipv6 ospf neighbor', 'show ipv6 ospf interface brief', 'show ipv6 ospf database', 'show ipv6 protocols', 'show bgp all summary', 'show ip bgp', 'show ip bgp summary', 'show ip dhcp binding', 'show ip nat translations', 'show pppoe session', 'show ppp all', 'show ip local pool', 'show ip sla statistics', 'show track', 'show time-range', 'show access-lists', 'show standby brief', 'show policy-map interface', 'show ntp status', 'show version'],
   switch: ['show running-config', 'show startup-config', 'show interfaces status', 'show vlan brief', 'show interfaces trunk', 'show spanning-tree', 'show etherchannel summary', 'show port-security', 'show ip dhcp snooping', 'show ip arp inspection', 'show storm-control', 'show power inline', 'show ip route', 'show ip ospf neighbor', 'show standby brief', 'show access-lists', 'show cdp neighbors', 'show vtp status', 'show ip interface brief', 'show version'],
 };
 

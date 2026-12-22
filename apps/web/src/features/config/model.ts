@@ -242,7 +242,10 @@ export function readDraft(blocks: readonly BlockSpec[], nodes: ConfigNode[]): Dr
 }
 
 export function emptyBlock(spec: BlockSpec, keys: Values = {}): BlockDraft {
-  return { keys, values: readItems(spec, []) };
+  const values = readItems(spec, []);
+  // A part that is always there (no name of its own, and nobody adds it) starts out there, empty.
+  for (const i of spec.items) if (i.type === 'nested' && !i.block.keys && !i.block.editable) values[i.id] = [emptyBlock(i.block)];
+  return { keys, values };
 }
 
 // ---------------------------------------------------------------- draft -> commands

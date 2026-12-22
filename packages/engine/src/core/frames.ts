@@ -376,7 +376,7 @@ export interface UdpPacket extends IpHeader {
 
 export type LsaLink =
   /** A point-to-point adjacency: `id` is the neighbor's router ID, `data` our interface address. */
-  | { type: 'p2p'; id: Ipv4Address; data: Ipv4Address; cost: number }
+  | { type: 'p2p'; id: Ipv4Address; data: Ipv4Address; cost: number; virtual?: boolean }
   /** A link to a multi-access network: `id` is the DR's interface address, `data` ours. */
   | { type: 'transit'; id: Ipv4Address; data: Ipv4Address; cost: number }
   /** A network with no OSPF neighbors on it (a LAN, a loopback, a passive interface). */
@@ -445,7 +445,26 @@ export interface ExternalLsa extends LsaHeader {
   metricType?: 1 | 2;
 }
 
-export type Lsa = RouterLsa | NetworkLsa | SummaryLsa | AsbrSummaryLsa | ExternalLsa | NssaLsa;
+/** OSPFv3 type 8: what a router has on one link. It never leaves that link. */
+export interface LinkLsa extends LsaHeader {
+  lsType: 'link';
+  id: string;
+  /** The interface of whoever holds the copy. */
+  link: string;
+  address: string;
+  prefixes: { network: string; prefix: number }[];
+}
+
+/** OSPFv3 type 9: the networks behind a router or on a multi-access link; in OSPFv2 types 1 and 2 carry them. */
+export interface PrefixLsa extends LsaHeader {
+  lsType: 'prefix';
+  id: string;
+  ref: 'router' | 'network';
+  /** `host`: an address of the router itself, for the far end of a virtual link (the LA bit). */
+  prefixes: { network: string; prefix: number; cost: number; host?: boolean }[];
+}
+
+export type Lsa = LinkLsa | PrefixLsa | RouterLsa | NetworkLsa | SummaryLsa | AsbrSummaryLsa | ExternalLsa | NssaLsa;
 
 /** OSPF authentication: a password in the clear (type 1), or a keyed digest that never shows the key (type 2). */
 export type OspfAuth = { type: 1; password: string } | { type: 2; keyId: number; digest: string };
@@ -458,6 +477,8 @@ export interface OspfHello {
   /** The E and N bits: both ends must agree on what kind of area this is. */
   areaType?: 'stub' | 'nssa';
   prefix: number;
+  /** OSPFv3: the number of the sending interface, which stands where OSPFv2 has its address. */
+  ifId?: number;
   helloInterval: number;
   deadInterval: number;
   priority: number;
@@ -538,12 +559,19 @@ export interface BgpPath {
   /** Set by a route reflector: who brought the route into the AS, and the clusters it has crossed. */
   originatorId?: Ipv4Address;
   clusterList?: Ipv4Address[];
+  /** VPNv4: the route distinguisher, the MPLS label to reach it with, and the VRFs it is meant for. */
+  rd?: string;
+  label?: number;
+  routeTargets?: string[];
 }
 
+/** The kinds of routes one BGP session can carry. */
+export type BgpFamily = 'ipv4' | 'ipv6' | 'vpnv4';
+
 export type BgpMessage =
-  | { type: 'open'; as: number; routerId: Ipv4Address; hold: number; md5?: string }
+  | { type: 'open'; as: number; routerId: Ipv4Address; hold: number; md5?: string; families?: BgpFamily[] }
   | { type: 'keepalive' }
-  | { type: 'update'; paths: BgpPath[]; withdrawn: { network: Ipv4Address; prefix: number }[] }
+  | { type: 'update'; paths: BgpPath[]; withdrawn: { network: Ipv4Address; prefix: number; rd?: string }[]; family?: BgpFamily }
   | { type: 'notification'; code: string };
 
 export interface VrrpPacket extends IpHeader {
@@ -671,6 +699,10 @@ export interface FailoverMessage {
 
 export const OSPF_ALL_ROUTERS: Ipv4Address = '224.0.0.5';
 export const OSPF_ALL_ROUTERS_MAC: MacAddress = '0100.5e00.0005';
+/** The same groups in IPv6: OSPFv3, RIPng and EIGRP. */
+export const OSPF6_GROUP = 'ff02::5';
+export const RIP6_GROUP = 'ff02::9';
+export const EIGRP6_GROUP = 'ff02::a';
 
 export interface ArpPacket {
   kind: 'arp';
@@ -799,7 +831,7 @@ export interface Ipv6DataPacket {
   src: string;
   dst: string;
   hopLimit: number;
-  inner: TcpPacket | UdpPacket | EspPacket;
+  inner: TcpPacket | UdpPacket | EspPacket | OspfPacket | EigrpPacket;
 }
 
 export type Ipv6Packet = Icmpv6Packet | Ipv6DataPacket;

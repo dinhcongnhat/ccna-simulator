@@ -146,6 +146,9 @@ export interface Interface {
   vlan?: number;
   // Layer 2 (switches)
   mode: SwitchportMode;
+  /** Set on the IPv6 view of an interface (see `ipv6/view.ts`): the interface itself, and its global prefixes. */
+  real?: Interface;
+  nets?: Ipv6InterfaceAddress[];
   accessVlan: number;
   allowedVlans: Set<number> | 'all';
   nativeVlan: number;
@@ -154,7 +157,7 @@ export interface Interface {
   bandwidth?: number;
   /** `delay`, in tens of microseconds, used for the EIGRP metric. */
   delay?: number;
-  /** EIGRP timers by AS number (`ip hello-interval eigrp`, `ip hold-time eigrp`). */
+  /** EIGRP settings by AS number (`ip hello-interval eigrp`, `ip hold-time eigrp`). */
   eigrp?: Record<number, InterfaceEigrpConfig>;
   /** RIP authentication (`ip rip authentication ...`). */
   rip?: { authMode?: 'text' | 'md5'; keyChain?: string };
@@ -162,6 +165,10 @@ export interface Interface {
   routed?: boolean;
   /** Per-interface OSPF settings (`ip ospf ...`). */
   ospf?: InterfaceOspfConfig;
+  /** The same for IPv6: `ipv6 ospf ...`, `ipv6 eigrp ...` and `ipv6 rip <name> enable`. */
+  ospf6?: InterfaceOspfConfig;
+  eigrp6?: Record<number, InterfaceEigrpConfig>;
+  rip6?: string[];
   /** `no ip unreachables` sets this to false: packets this interface receives are dropped without an ICMP error. */
   unreachables?: boolean;
   /** `ip access-group <acl> in|out`. */
@@ -385,6 +392,8 @@ export interface HsrpInterfaceConfig {
 }
 
 export interface InterfaceEigrpConfig {
+  /** IPv6: `ipv6 eigrp <as>`. */
+  enabled?: boolean;
   hello?: number;
   hold?: number;
   /** `ip summary-address eigrp <as> <network> <mask> [distance]`. */

@@ -1,5 +1,5 @@
 import type { Tcb, TcpEvent } from '../core/tcp';
-import { BROADCAST_MAC, prefixToMask, type Ipv4Address, type MacAddress } from '../core/addressing';
+import { BROADCAST_MAC, networkAddress, prefixToMask, type Ipv4Address, type MacAddress } from '../core/addressing';
 import {
   EIGRP_GROUP,
   EIGRP_MAC,
@@ -10,6 +10,9 @@ import {
   HSRP_V2_MAC,
   OSPF_ALL_ROUTERS,
   OSPF_ALL_ROUTERS_MAC,
+  EIGRP6_GROUP,
+  OSPF6_GROUP,
+  RIP6_GROUP,
   RIP_GROUP,
   RIP_MAC,
   VRRP_GROUP,
@@ -25,7 +28,7 @@ import {
   type RipMessage,
   type UdpPacket,
 } from '../core/frames';
-import { BgpProcess, BGP_PORT } from '../routing/bgp';
+import { BgpProcess, BGP_PORT, type BgpHost } from '../routing/bgp';
 import { EigrpProcess } from '../routing/eigrp';
 import { prefixListPermits, type OfferedRoute, type PrefixListEntry, type Redistribution, type RouteMapEntry, type RoutingHost } from '../routing/policy';
 import { RipProcess } from '../routing/rip';
@@ -34,6 +37,9 @@ import { Hsrp } from '../routing/hsrp';
 import { Vrrp } from '../routing/vrrp';
 import { OspfProcess } from '../routing/ospf';
 import { aclLogLine, evaluateAcl, type Acl, type AclEntry } from '../services/acl';
+import { ipv6View } from '../ipv6/view';
+import { ipv6MulticastMac } from '../core/ipv6';
+import { toIpv6 } from '../ipv6/convert';
 import { DhcpClient, DhcpServer } from '../services/dhcp';
 import { inTimeRange, type TimeRange } from '../services/time-range';
 import { Tracking } from '../services/tracking';
@@ -43,6 +49,7 @@ import { IosDevice } from './ios-device';
 import { LIMITED_BROADCAST, type Route, type StaticRoute } from './ip-device';
 
 const RIP_PORT = 520;
+const RIP6_PORT = 521;
 
 /** `ip access-list log-update` default: how often counts of a logged flow are reported. */
 const ACL_LOG_INTERVAL_MS = 300_000;
@@ -58,6 +65,12 @@ export abstract class L3Device extends IosDevice {
   rip?: RipProcess;
   readonly eigrp = new Map<number, EigrpProcess>();
   bgp?: BgpProcess;
+  /** The same for IPv6: `ipv6 router ospf <pid>`, `ipv6 router eigrp <as>`, `ipv6 router rip <name>`. */
+  readonly ospf6 = new Map<number, OspfProcess>();
+  readonly eigrp6 = new Map<number, EigrpProcess>();
+  readonly rip6 = new Map<string, RipProcess>();
+  /** `router eigrp <name>`: the names in use; the processes carry them. */
+  readonly eigrpNames = new Set<string>();
   readonly routeMaps = new Map<string, RouteMapEntry[]>();
   readonly prefixLists = new Map<string, PrefixListEntry[]>();
   /** `ip community-list`. */
@@ -154,7 +167,7 @@ export abstract class L3Device extends IosDevice {
   /** DHCP client interfaces that were down at the last round, so a lease is requested when they come up. */
   private readonly dhcpWasDown = new Set<Interface>();
 
-  protected override get routesIpv6(): boolean {
+  override get routesIpv6(): boolean {
     return this.ipv6Routing;
   }
 
@@ -180,9 +193,9 @@ export abstract class L3Device extends IosDevice {
   }
 
   private tickRouting(): void {
-    for (const p of this.ospf.values()) p.tick();
-    this.rip?.tick();
-    for (const p of this.eigrp.values()) p.tick();
+    for (const p of [...this.ospf.values(), ...(this.routesIpv6 ? this.ospf6.values() : [])]) p.tick();
+    for (const p of [...(this.rip ? [this.rip] : []), ...this.rip6.values()]) p.tick();
+    for (const p of [...this.eigrp.values(), ...this.eigrp6.values()]) p.tick();
     this.bgp?.tick();
   }
 
@@ -193,9 +206,9 @@ export abstract class L3Device extends IosDevice {
     changed = this.vrrp.settle() || changed;
     changed = this.glbp.settle() || changed;
     if (this.routingSuspended) return changed;
-    for (const p of this.ospf.values()) changed = p.settle() || changed;
-    changed = this.rip?.settle() || changed;
-    for (const p of this.eigrp.values()) changed = p.settle() || changed;
+    for (const p of [...this.ospf.values(), ...(this.routesIpv6 ? this.ospf6.values() : [])]) changed = p.settle() || changed;
+    for (const p of [...(this.rip ? [this.rip] : []), ...this.rip6.values()]) changed = p.settle() || changed;
+    for (const p of [...this.eigrp.values(), ...this.eigrp6.values()]) changed = p.settle() || changed;
     changed = this.bgp?.settle() || changed;
     return changed;
   }
@@ -235,16 +248,19 @@ export abstract class L3Device extends IosDevice {
   }
 
   /** What RIP, EIGRP and BGP share (the clock, the table, the routes other sources offer), plus what `extra` adds. */
-  protected routingHost<T extends object>(extra: T): RoutingHost & T {
+  protected routingHost<T extends object>(extra: T, six = false): RoutingHost & T {
     const now = () => this.now;
+    const mine = () => this.routedInterfaces(six);
     const host: RoutingHost = {
-      interfaces: this.interfaces,
+      get interfaces() {
+        return mine();
+      },
       log: this.log,
       get clock() {
         return now();
       },
-      table: () => this.routingTable(),
-      offered: (sources) => this.offered(sources),
+      table: () => (six ? this.ipv6.routingTable() : this.routingTable()),
+      offered: (sources) => this.offered(sources, six),
       keyChain: (name) => this.keyChains.get(name),
       report: (key, message) => {
         if (this.reportedOnce.has(key)) return;
@@ -252,7 +268,78 @@ export abstract class L3Device extends IosDevice {
         this.log.push(message);
       },
     };
-    return Object.assign(host, extra);
+    return Object.defineProperties(extra, Object.getOwnPropertyDescriptors(host)) as RoutingHost & T;
+  }
+
+  /** What the routing protocols run on: our interfaces, or their IPv6 side. */
+  protected routedInterfaces(six: boolean): Interface[] {
+    return six ? this.interfaces.map((i) => ipv6View(this.ipv6, i)) : this.interfaces;
+  }
+
+  /** Multicasts a routing protocol packet over IPv6 from the link-local address, or sends it to one neighbor. */
+  private send6(iface: Interface, group: string, p: IpPacket, to?: { ip: string; mac: MacAddress }): void {
+    this.transmitL3(iface.real!, to?.mac ?? ipv6MulticastMac(group), toIpv6(p)!);
+  }
+
+  rip6Process(name: string): RipProcess {
+    let p = this.rip6.get(name);
+    if (!p) {
+      p = new RipProcess(this.routingHost({
+        sendRip: (iface: Interface, rip: RipMessage) => this.send6(iface, RIP6_GROUP, { kind: 'udp', src: iface.ip!.address, dst: RIP6_GROUP, ttl: 255, srcPort: RIP6_PORT, dstPort: RIP6_PORT, rip }),
+      }, true), name);
+      this.rip6.set(name, p);
+    }
+    return p;
+  }
+
+  eigrp6Process(as: number): EigrpProcess {
+    let p = this.eigrp6.get(as);
+    if (!p) {
+      p = new EigrpProcess(as, this.routingHost({
+        sendEigrp: (iface: Interface, eigrp: EigrpMessage, to?: { ip: string; mac: MacAddress }) => this.send6(iface, EIGRP6_GROUP, { kind: 'eigrp', src: iface.ip!.address, dst: to?.ip ?? EIGRP6_GROUP, ttl: 1, eigrp }, to),
+      }, true), true);
+      this.eigrp6.set(as, p);
+    }
+    return p;
+  }
+
+  ospf6Process(pid: number): OspfProcess {
+    let p = this.ospf6.get(pid);
+    if (!p) {
+      p = new OspfProcess(pid, this.routingHost({
+        sendOspf: (iface: Interface, ospf: OspfMessage, to?: { ip: string; mac: MacAddress; routed?: boolean }) => {
+          if (!to?.routed) return this.send6(iface, OSPF6_GROUP, { kind: 'ospf', src: iface.ip!.address, dst: to?.ip ?? OSPF6_GROUP, ttl: 1, ospf }, to);
+          const src = this.ipv6.globals(iface.real!)[0]?.address;
+          if (src) this.sendIp({ kind: 'ospf', src, dst: to.ip, ttl: 64, ospf });
+        },
+        hasNonOspfDefault: () => this.ipv6.routingTable().some((r) => r.prefix === 0 && r.code !== 'O'),
+      }, true), true);
+      this.ospf6.set(pid, p);
+    }
+    return p;
+  }
+
+  protected override dynamicIpv6Routes(): Route[] {
+    if (this.routingSuspended) return [];
+    return [...[...this.ospf6.values()].flatMap((p) => p.routes), ...[...this.rip6.values()].flatMap((p) => p.routes), ...[...this.eigrp6.values()].flatMap((p) => p.routes), ...(this.bgp?.family('ipv6')?.routes ?? [])];
+  }
+
+  protected override ipv6Groups(iface: Interface): string[] {
+    const v = ipv6View(this.ipv6, iface);
+    return [
+      ...([...this.ospf6.values()].some((p) => p.ifaces.get(v)?.passive === false) ? [OSPF6_GROUP] : []),
+      ...([...this.rip6.values()].some((p) => p.enabled(v)) ? [RIP6_GROUP] : []),
+      ...([...this.eigrp6.values()].some((p) => p.enabled(v)) ? [EIGRP6_GROUP] : []),
+    ];
+  }
+
+  protected override handleIpv6Control(iface: Interface, p: IpPacket, frame: Frame): boolean {
+    const v = ipv6View(this.ipv6, iface);
+    if (p.kind === 'ospf') for (const proc of this.ospf6.values()) proc.receive(v, p, frame.src);
+    else if (p.kind === 'eigrp') for (const proc of this.eigrp6.values()) proc.receive(v, p.src, frame.src, p.eigrp);
+    else if (p.kind === 'udp' && p.rip && p.dstPort === RIP6_PORT) for (const proc of this.rip6.values()) proc.receive(v, p.src, p.rip);
+    else return false;
+    return true;
   }
 
   ripProcess(): RipProcess {
@@ -280,7 +367,16 @@ export abstract class L3Device extends IosDevice {
     const syn = (local: Ipv4Address, port: number, remote: Ipv4Address, ttl: number) => this.sendIp({ kind: 'tcp', ttl, ...this.tcp.open(local, port, remote, BGP_PORT) });
     return (this.bgp ??= new BgpProcess(as, this.routingHost({
       findIface: (name: string) => this.findIface(name),
+      six: { table: () => this.ipv6.routingTable(), offered: (sources: Iterable<Redistribution>) => this.offered(sources, true) },
+      exports: () => this.vpnRoutes(),
+      addressOn: (i: Interface, peer: string) => (peer.includes(':') ? this.ipv6.globals(i)[0]?.address : i.ip?.address),
       pathTo: (ip: Ipv4Address) => {
+        if (ip.includes(':')) {
+          const table = this.ipv6.routingTable();
+          const way = this.ipv6.lookup(ip, table);
+          const route = way && table.filter((r) => networkAddress(ip, r.prefix) === r.network).sort((a, b) => b.prefix - a.prefix || a.ad - b.ad)[0];
+          return route && { iface: way.iface, connected: route.code === 'C', metric: route.code === 'C' ? 0 : route.metric, code: route.code };
+        }
         const path = this.lookup(ip);
         if (!path) return undefined;
         const { route } = path;
@@ -299,6 +395,11 @@ export abstract class L3Device extends IosDevice {
     })));
   }
 
+  /** Routes of this router's VRFs that BGP carries to other provider edge routers. */
+  protected vpnRoutes(): ReturnType<BgpHost['exports']> {
+    return [];
+  }
+
   /** A community list line matches a route that carries every community on it. */
   private communityMatch(list: string, communities: string[]): boolean {
     const hit = this.communityLists.get(list)?.find((l) => l.values.every((v) => v === 'internet' || communities.includes(v)));
@@ -312,27 +413,30 @@ export abstract class L3Device extends IosDevice {
   }
 
   /** The routes `redistribute` lines take in: installed routes of that source, plus the networks it runs on. */
-  private offered(sources: Iterable<Redistribution>): OfferedRoute[] {
+  private offered(sources: Iterable<Redistribution>, six = false): OfferedRoute[] {
     const list = [...sources];
     if (!list.length) return [];
-    const table = this.routingTable();
+    const table = six ? this.ipv6.routingTable() : this.routingTable();
+    const [ospf, eigrp] = six ? [this.ospf6, this.eigrp6] : [this.ospf, this.eigrp];
     const connected = table.filter((r) => r.code === 'C');
-    const from = (code: Route['code'], enabled: (i: Interface) => boolean, id?: number) => [...table.filter((r) => r.code === code && (id === undefined || r.process === id)), ...connected.filter((r) => enabled(r.iface!))];
-    const routesOf = ({ protocol, id }: Redistribution): Route[] => {
+    const routesOf = ({ protocol, id, name, includeConnected }: Redistribution): Route[] => {
+      const from = (code: Route['code'], enabled: (i: Interface) => boolean, pid?: number) => [...table.filter((r) => r.code === code && (pid === undefined || r.process === pid)), ...(six && !includeConnected ? [] : connected.filter((r) => enabled(six ? ipv6View(this.ipv6, r.iface!) : r.iface!)))];
       switch (protocol) {
         case 'connected':
           return connected;
         case 'static':
           return table.filter((r) => r.code === 'S');
         case 'rip':
-          return from('R', (i) => this.rip?.enabled(i) ?? false);
+          return from('R', (i) => (six ? this.rip6.get(name!) : this.rip)?.enabled(i) ?? false);
         case 'eigrp':
-          return from('D', (i) => this.eigrp.get(id!)?.enabled(i) ?? false, id);
+          return from('D', (i) => eigrp.get(id!)?.enabled(i) ?? false, id);
         case 'ospf':
-          return from('O', (i) => this.ospf.get(id!)?.ifaces.has(i) ?? false, id);
+          return from('O', (i) => ospf.get(id!)?.ifaces.has(i) ?? false, id);
         case 'bgp':
           // Only external BGP routes leave BGP, or an iBGP mesh would feed itself through the IGP.
-          return table.filter((r) => r.code === 'B' && r.process === id && r.ad === this.bgp?.distance.external);
+          return table.filter((r) => r.code === 'B' && r.process === id && r.ad === (six ? this.bgp?.family('ipv6') : this.bgp)?.distance.external);
+        case 'isis':
+          return table.filter((r) => r.code === 'I');
       }
     };
     const out: OfferedRoute[] = [];
@@ -366,24 +470,18 @@ export abstract class L3Device extends IosDevice {
   ospfProcess(pid: number): OspfProcess {
     let p = this.ospf.get(pid);
     if (!p) {
-      const clock = () => this.now;
-      p = new OspfProcess(pid, {
-        interfaces: this.interfaces,
-        log: this.log,
-        get clock() {
-          return clock();
-        },
-        sendOspf: (iface, msg, to) => this.sendOspf(iface, msg, to),
-        offered: (sources) => this.offered(sources),
+      p = new OspfProcess(pid, this.routingHost({
+        sendOspf: (iface: Interface, msg: OspfMessage, to?: { ip: Ipv4Address; mac: MacAddress; routed?: boolean }) => this.sendOspf(iface, msg, to),
         hasNonOspfDefault: () => this.routingTable().some((r) => r.prefix === 0 && r.code !== 'O'),
-      });
+      }));
       this.ospf.set(pid, p);
     }
     return p;
   }
 
-  private sendOspf(iface: Interface, ospf: OspfMessage, to?: { ip: Ipv4Address; mac: MacAddress }): void {
+  private sendOspf(iface: Interface, ospf: OspfMessage, to?: { ip: Ipv4Address; mac: MacAddress; routed?: boolean }): void {
     if (!iface.ip) return;
+    if (to?.routed) return this.sendIp({ kind: 'ospf', src: iface.ip.address, dst: to.ip, ttl: 255, ospf });
     const packet: IpPacket = { kind: 'ospf', src: iface.ip.address, dst: to?.ip ?? OSPF_ALL_ROUTERS, ttl: 1, ospf };
     this.transmitL3(iface, to?.mac ?? OSPF_ALL_ROUTERS_MAC, packet);
   }

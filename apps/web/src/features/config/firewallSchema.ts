@@ -1,5 +1,6 @@
 /** The configuration forms only a firewall has: zones, objects, policies, NAT, inspection, VPN and failover. */
 import { SIGNATURES, type Firewall, type IosDevice } from '@ccna-sim/engine';
+import { ROUTING6_IF } from './routing6Schema';
 import { ACL_NAME, DESCRIPTION, IPV6_IF, DUPLEX, ENABLED, IFACE, IFACE_PATTERN, IP, MASK, METRICS, NAME, NAME_IF, NET, OSPF_IF, SECRET, SPEED, flag, isSub, timeRanges, list, p, pick, value } from './fields';
 import type { Item, Label, Param } from './model';
 import type { Section } from './schema';
@@ -51,6 +52,7 @@ const ADDRESS_ITEMS: Item[] = [
   flag('mgmtOnly', ['Chỉ dùng để quản trị', 'Management only'], 'management-only'),
   ...METRICS,
   ...OSPF_IF,
+  ...ROUTING6_IF.slice(0, 7),
 ];
 
 export const FIREWALL_SECTIONS: Section[] = [

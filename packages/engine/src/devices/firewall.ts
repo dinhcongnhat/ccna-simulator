@@ -339,7 +339,7 @@ export class Firewall extends Router {
     super.transmitL3(iface, dstMac, payload, srcMac);
   }
 
-  protected override get routesIpv6(): boolean {
+  override get routesIpv6(): boolean {
     return true;
   }
 

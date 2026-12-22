@@ -1,5 +1,5 @@
-import { classfulPrefix, ipToInt, networkAddress, type Ipv4Address } from '../core/addressing';
-import type { BgpMessage, BgpPath } from '../core/frames';
+import { classfulPrefix, compareIp, ipToInt, networkAddress, type Ipv4Address } from '../core/addressing';
+import type { BgpFamily, BgpMessage, BgpPath } from '../core/frames';
 import type { Tcb } from '../core/tcp';
 import type { Interface } from '../devices/device';
 import type { Route } from '../devices/ip-device';
@@ -15,7 +15,13 @@ export type BgpState = 'Idle' | 'Active' | 'OpenSent' | 'OpenConfirm' | 'Establi
 export interface BgpHost extends RoutingHost {
   /** The connected interface that leads to an address, and whether it is on that link. */
   pathTo(ip: Ipv4Address): { iface: Interface; connected: boolean; metric: number; code: Route['code'] } | undefined;
+  /** The IPv6 table, and what it offers for redistribution. */
+  readonly six: Pick<RoutingHost, 'table' | 'offered'>;
+  /** Routes of the VRFs, for the VPNv4 family. */
+  exports(): (Pick<BgpPath, 'network' | 'prefix' | 'rd' | 'label' | 'routeTargets' | 'med'>)[];
   findIface(name: string): Interface | undefined;
+  /** The address of an interface to speak to `peer` from. */
+  addressOn(i: Interface, peer: string): string | undefined;
   open(local: Ipv4Address, remote: Ipv4Address, ttl: number): Tcb;
   retry(tcb: Tcb, ttl: number): void;
   send(tcb: Tcb, msg: BgpMessage, ttl: number): void;
@@ -38,22 +44,36 @@ export interface HeldPath extends BgpPath {
   reach?: number;
 }
 
-export interface BgpNeighbor {
-  address: Ipv4Address;
-  remoteAs?: number;
-  description?: string;
-  updateSource?: string;
+/** What is set for a neighbor in one address family, and what was exchanged there. */
+export interface PeerFamily {
+  /** `neighbor ... activate`. */
+  active: boolean;
   nextHopSelf: boolean;
-  multihop?: number;
   weight?: number;
-  shutdown: boolean;
   defaultOriginate: boolean;
   mapIn?: string;
   mapOut?: string;
   /** `route-reflector-client`: iBGP routes are passed on to it, and its routes to the others. */
   client?: boolean;
   sendCommunity?: boolean;
+  /** Paths as received, before our own policy. */
+  adjIn: Map<string, BgpPath>;
+  /** What we last sent, to send only changes. */
+  adjOut: Map<string, { path: BgpPath; text: string }>;
+}
+
+/** The IPv4 family's settings are on the neighbor itself, those of the others in `families`. */
+export interface BgpNeighbor extends PeerFamily {
+  address: Ipv4Address;
+  remoteAs?: number;
+  description?: string;
+  updateSource?: string;
+  multihop?: number;
+  shutdown: boolean;
   password?: string;
+  /** `neighbor ... peer-group <name>`: whatever is not set here comes from the group. */
+  group?: string;
+  families: Map<BgpFamily, PeerFamily>;
 
   state: BgpState;
   tcb?: Tcb;
@@ -62,31 +82,31 @@ export interface BgpNeighbor {
   heardInRound: number;
   /** Rounds spent trying, to decide who opens the connection. */
   tries: number;
-  /** Paths as received, before our own policy. */
-  adjIn: Map<string, BgpPath>;
-  /** What we last sent, to send only changes. */
-  adjOut: Map<string, { path: BgpPath; text: string }>;
+  /** The families both ends support. */
+  agreed: BgpFamily[];
   sent: number;
   received: number;
   established: number;
   dropped: number;
   lastReset?: string;
-  complained?: string;
+  complained?: Set<string>;
 }
 
+/** Settings nobody has touched. Neighbors and groups inherit from here, so only what was typed is their own. */
+const PLAIN = { nextHopSelf: false, shutdown: false, defaultOriginate: false };
+
+export const FAMILY_NAMES: Record<BgpFamily, string> = { ipv4: 'IPv4 Unicast', ipv6: 'IPv6 Unicast', vpnv4: 'VPNv4 Unicast' };
 const RANK = { i: 0, e: 1, '?': 2 } as const;
 
-/** `router bgp <as>`: sessions over TCP 179, best path selection, and eBGP and iBGP advertisement. */
-export class BgpProcess {
-  configuredRouterId?: Ipv4Address;
-  readonly neighbors = new Map<Ipv4Address, BgpNeighbor>();
+/** The routes of one address family: best path selection and what the neighbors are told. */
+export abstract class BgpTable {
+  abstract readonly proc: BgpProcess;
+  abstract readonly family_: BgpFamily;
   readonly networks: { network: Ipv4Address; prefix: number }[] = [];
   readonly redistribute = new Map<string, Redistribution>();
-  defaultLocalPref = 100;
   /** `maximum-paths` and `maximum-paths ibgp`. */
   maximumPaths = 1;
   maximumPathsIbgp = 1;
-  clusterId?: Ipv4Address;
   readonly aggregates: { network: Ipv4Address; prefix: number; summaryOnly: boolean }[] = [];
   /** Networks hidden behind a `summary-only` aggregate. */
   private readonly suppressed = new Set<string>();
@@ -96,15 +116,453 @@ export class BgpProcess {
   version = 1;
   /** Best paths learned from neighbors, for the routing table. */
   routes: Route[] = [];
-
-  private round = 0;
-  private dirty = false;
   private readonly since = new Map<string, { text: string; at: number }>();
+
+  private get anywhere(): string {
+    return this.family_ === 'ipv6' ? '::' : '0.0.0.0';
+  }
+
+  /** A neighbor's settings in this family. */
+  of(n: BgpNeighbor): PeerFamily {
+    return this.proc.settings(n, this.family_);
+  }
+
+  /** Neighbors this family is exchanged with now. */
+  private peers(): BgpNeighbor[] {
+    return [...this.proc.neighbors.values()].filter((n) => n.state === 'Established' && n.agreed.includes(this.family_));
+  }
+
+  /** The routing table entries paths come from and go to. */
+  private rib(): Route[] {
+    return this.family_ === 'ipv6' ? this.proc.host.six.table() : this.family_ === 'ipv4' ? this.proc.host.table() : [];
+  }
+
+  // ---------------------------------------------------------------- paths
+
+  /** Runs a route map over a path. `undefined`: denied. A map that does not exist changes nothing. */
+  private policy(name: string | undefined, p: HeldPath): HeldPath | undefined {
+    const map = name === undefined ? undefined : this.proc.host.routeMap(name);
+    if (!map) return p;
+    for (const e of map) {
+      if (!this.proc.host.matches(e, p.network, p.prefix, p.communities ?? [])) continue;
+      if (e.action === 'deny') return undefined;
+      const { metric, localPref, weight, prepend, nextHop, origin, communities, additive } = e.set;
+      return { ...p, med: metric ?? p.med, localPref: localPref ?? p.localPref, weight: weight ?? p.weight, asPath: prepend ? [...prepend, ...p.asPath] : p.asPath, nextHop: nextHop ?? p.nextHop, origin: origin ?? p.origin, communities: communities ? [...new Set([...(additive ? (p.communities ?? []) : []), ...communities])] : p.communities };
+    }
+    return undefined;
+  }
+
+  private ownPaths(): HeldPath[] {
+    if (this.family_ === 'vpnv4') return this.proc.host.exports().map((x) => ({ ...x, nextHop: this.anywhere, asPath: [], origin: '?', localPref: this.proc.defaultLocalPref, weight: 32768, ebgp: false, at: this.proc.host.clock }));
+    const rib = this.rib();
+    const own = (network: Ipv4Address, prefix: number, origin: 'i' | '?', med: number | undefined): HeldPath => ({ network, prefix, nextHop: this.anywhere, asPath: [], origin, med, localPref: this.proc.defaultLocalPref, weight: 32768, ebgp: false, at: this.proc.host.clock });
+    const out: HeldPath[] = [];
+    for (const n of this.networks) {
+      // `network` only announces what the routing table really holds.
+      const r = rib.find((x) => x.network === n.network && x.prefix === n.prefix && x.code !== 'B' && x.code !== 'L');
+      if (r) out.push({ ...own(n.network, n.prefix, 'i', r.metric), nextHop: r.nextHop ?? this.anywhere });
+    }
+    for (const o of (this.family_ === 'ipv6' ? this.proc.host.six : this.proc.host).offered(this.redistribute.values())) {
+      if (out.some((p) => prefixKey(p) === prefixKey(o.route))) continue;
+      out.push({ ...own(o.route.network, o.route.prefix, '?', o.metric ?? o.route.metric), nextHop: o.route.nextHop ?? this.anywhere });
+    }
+    return out;
+  }
+
+  /** The IGP metric to a next hop; undefined when it cannot be reached. */
+  private reach(p: HeldPath): number | undefined {
+    if (!p.from) return 0;
+    const path = this.proc.host.pathTo(p.nextHop);
+    // A next hop that only BGP itself knows is no next hop.
+    if (!path || path.code === 'B') return undefined;
+    return path.metric;
+  }
+
+  /** Negative when `a` is the better path; the rule that decided goes into `why`. */
+  compare(a: HeldPath, b: HeldPath, why?: { reason?: string }): number {
+    const rule = (reason: string, d: number) => {
+      if (d !== 0 && why) why.reason = reason;
+      return d;
+    };
+    return (
+      rule('Weight', b.weight - a.weight) ||
+      rule('Local Preference', b.localPref - a.localPref) ||
+      rule('Locally Originated', Number(!!a.from) - Number(!!b.from)) ||
+      rule('AS Path', a.asPath.length - b.asPath.length) ||
+      rule('Origin', RANK[a.origin] - RANK[b.origin]) ||
+      (a.asPath[0] === b.asPath[0] ? rule('MED', (a.med ?? 0) - (b.med ?? 0)) : 0) ||
+      rule('External', Number(b.ebgp) - Number(a.ebgp)) ||
+      rule('IGP Metric', (a.reach ?? 0) - (b.reach ?? 0)) ||
+      rule('Router ID', ipToInt(a.originatorId ?? a.from?.routerId ?? '0.0.0.0') - ipToInt(b.originatorId ?? b.from?.routerId ?? '0.0.0.0')) ||
+      rule('Cluster List', (a.clusterList?.length ?? 0) - (b.clusterList?.length ?? 0)) ||
+      rule('Neighbor Address', compareIp(a.from?.address ?? '0.0.0.0', b.from?.address ?? '0.0.0.0'))
+    );
+  }
+
+  /** Whether a path can be used at all. */
+  valid(p: HeldPath): boolean {
+    return p.reach !== undefined;
+  }
+
+  /** Chooses the best paths again and tells the neighbors what changed. */
+  recompute(): void {
+    const all = new Map<string, HeldPath[]>();
+    const add = (p: HeldPath) => all.set(prefixKey(p), [...(all.get(prefixKey(p)) ?? []), p]);
+    for (const p of this.ownPaths()) add(p);
+    for (const n of this.peers()) {
+      const f = this.of(n);
+      for (const raw of f.adjIn.values()) {
+        const ebgp = this.proc.external(n);
+        const p = this.policy(f.mapIn, { ...raw, weight: f.weight ?? 0, localPref: ebgp ? this.proc.defaultLocalPref : (raw.localPref ?? 100), from: n, ebgp, at: this.proc.host.clock });
+        if (p) add(p);
+      }
+    }
+    for (const p of [...all.values()].flat()) p.reach = this.reach(p);
+    this.suppressed.clear();
+    for (const a of this.aggregates) {
+      const parts = [...all].filter(([, ps]) => ps[0]!.prefix > a.prefix && networkAddress(ps[0]!.network, a.prefix) === a.network && ps.some((p) => this.valid(p)));
+      if (!parts.length) continue;
+      if (a.summaryOnly) for (const [k] of parts) this.suppressed.add(k);
+      add({ network: a.network, prefix: a.prefix, nextHop: this.anywhere, asPath: [], origin: 'i', localPref: this.proc.defaultLocalPref, weight: 32768, ebgp: false, at: this.proc.host.clock, reach: 0, aggregate: true });
+    }
+    const before = this.signature();
+    this.table.clear();
+    for (const [key, paths] of [...all].sort((a, b) => byPrefix(a[1][0]!, b[1][0]!))) {
+      const usable = paths.filter((p) => this.valid(p)).sort((a, b) => this.compare(a, b));
+      this.table.set(key, [...usable, ...paths.filter((p) => !this.valid(p))]);
+      const best = usable[0];
+      const text = best ? `${best.from?.address}|${this.multipaths(key).map((p) => p.nextHop)}|${best.med}|${best.asPath}` : '';
+      if (this.since.get(key)?.text !== text) this.since.set(key, { text, at: this.proc.host.clock });
+    }
+    for (const key of this.since.keys()) if (!this.table.has(key)) this.since.delete(key);
+    if (this.signature() !== before) {
+      this.version++;
+      this.proc.dirty = true;
+    }
+    this.routes = this.learned();
+    for (const n of this.peers()) this.advertise(n);
+  }
+
+  private signature(): string {
+    return [...this.table].map(([k, ps]) => `${k}=${ps.map((p) => [p.from?.address, p.nextHop, p.med, p.localPref, p.weight, p.asPath, p.origin, p.communities, p.originatorId, this.valid(p)].join('|')).join(';')}`).join('\n');
+  }
+
+  best(key: string): HeldPath | undefined {
+    const p = this.table.get(key)?.[0];
+    return p && this.valid(p) ? p : undefined;
+  }
+
+  /** The best path and, with `maximum-paths`, the others that tie with it down to the IGP metric. */
+  multipaths(key: string): HeldPath[] {
+    const best = this.best(key);
+    if (!best) return [];
+    const limit = best.ebgp ? this.maximumPaths : this.maximumPathsIbgp;
+    if (!best.from || limit < 2) return [best];
+    const same = (p: HeldPath) => p.weight === best.weight && p.localPref === best.localPref && p.asPath.join() === best.asPath.join() && p.origin === best.origin && (p.med ?? 0) === (best.med ?? 0) && p.ebgp === best.ebgp && p.reach === best.reach;
+    const out: HeldPath[] = [];
+    for (const p of this.table.get(key)!) if (p.from && this.valid(p) && same(p) && !out.some((o) => o.nextHop === p.nextHop)) out.push(p);
+    return out.slice(0, limit);
+  }
+
+  /** `clear ip bgp ... soft out`: everything is sent again without dropping the session. */
+  refresh(n: BgpNeighbor): void {
+    this.of(n).adjOut.clear();
+    this.proc.dirty = true;
+  }
+
+  /** What a neighbor should hold from us; only the difference is sent. */
+  private advertise(n: BgpNeighbor): void {
+    const want = new Map<string, { path: BgpPath; text: string }>();
+    const ebgp = this.proc.external(n);
+    const f = this.of(n);
+    const spoken = n.tcb?.local ?? '0.0.0.0';
+    // IPv6 routes over an IPv4 session name our IPv6 address on the way to the neighbor.
+    const out = this.family_ === 'ipv6' && !spoken.includes(':') ? this.proc.host.pathTo(n.address)?.iface : undefined;
+    const self = (out && this.proc.host.addressOn(out, '::')) ?? spoken;
+    const offer = (p: HeldPath) => {
+      const out = this.policy(f.mapOut, { ...p, asPath: [...p.asPath], med: ebgp && p.from ? undefined : p.med });
+      if (!out) return;
+      const local = p.nextHop === this.anywhere || !p.from;
+      const reflected = !ebgp && !!p.from && !p.ebgp;
+      const nextHop = out.nextHop !== p.nextHop ? out.nextHop : ebgp || local || (f.nextHopSelf && !reflected) ? self : p.nextHop;
+      const reflection = reflected ? { originatorId: p.originatorId ?? p.from!.routerId, clusterList: [this.proc.cluster, ...(p.clusterList ?? [])] } : {};
+      const communities = f.sendCommunity && out.communities?.length ? { communities: out.communities } : {};
+      const path: BgpPath = { network: p.network, prefix: p.prefix, nextHop, asPath: ebgp ? [this.proc.as, ...out.asPath] : out.asPath, origin: out.origin, med: out.med, ...(ebgp ? {} : { localPref: out.localPref }), ...communities, ...reflection, ...(p.rd ? { rd: p.rd, label: p.label, routeTargets: p.routeTargets } : {}) };
+      want.set(prefixKey(p), { path, text: JSON.stringify(path) });
+    };
+    for (const key of this.table.keys()) {
+      const p = this.best(key);
+      // Never back to the teacher, and iBGP routes stay out of iBGP unless one end is a route reflector client.
+      if (!p || p.from === n || this.suppressed.has(key) || (p.from && !p.ebgp && !ebgp && !this.of(p.from).client && !f.client)) continue;
+      if (p.communities?.includes('no-advertise') || (ebgp && p.communities?.includes('no-export'))) continue;
+      offer(p);
+    }
+    if (f.defaultOriginate) offer({ network: this.anywhere, prefix: 0, nextHop: this.anywhere, asPath: [], origin: 'i', localPref: this.proc.defaultLocalPref, weight: 32768, ebgp: false, at: this.proc.host.clock });
+    const paths = [...want].filter(([k, v]) => f.adjOut.get(k)?.text !== v.text).map(([, v]) => v.path);
+    const withdrawn = [...f.adjOut].filter(([k]) => !want.has(k)).map(([, v]) => ({ network: v.path.network, prefix: v.path.prefix, ...(v.path.rd ? { rd: v.path.rd } : {}) }));
+    if (!paths.length && !withdrawn.length) return;
+    f.adjOut = want;
+    this.proc.send(n, { type: 'update', paths, withdrawn, ...(this.family_ === 'ipv4' ? {} : { family: this.family_ }) });
+    this.proc.dirty = true;
+  }
+
+  private learned(): Route[] {
+    const out: Route[] = [];
+    if (this.family_ === 'vpnv4') return out;
+    for (const key of this.table.keys()) {
+      const learnedAt = this.since.get(key)?.at;
+      const best = this.best(key);
+      if (best?.aggregate) out.push({ code: 'B', network: best.network, prefix: best.prefix, ad: this.distance.local, metric: 0, discard: true, learnedAt, process: this.proc.as });
+      if (!best?.from) continue;
+      for (const p of this.multipaths(key)) out.push({ code: 'B', network: p.network, prefix: p.prefix, ad: p.ebgp ? this.distance.external : this.distance.internal, metric: p.med ?? 0, nextHop: p.nextHop, learnedAt, process: this.proc.as });
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- output
+
+  private static readonly LEGEND = [
+    'Status codes: s suppressed, d damped, h history, * valid, > best, i - internal, ',
+    '              r RIB-failure, S Stale, m multipath, b backup-path, f RT-Filter, ',
+    '              x best-external, a additional-path, c RIB-compressed, ',
+    'Origin codes: i - IGP, e - EGP, ? - incomplete',
+    'RPKI validation codes: V valid, I invalid, N Not found',
+    '',
+    '     Network          Next Hop            Metric LocPrf Weight Path',
+  ];
+
+  private rows(paths: Iterable<{ p: HeldPath; best: boolean; first: boolean }>): string[] {
+    const rib = this.rib();
+    const out: string[] = [];
+    for (const { p, best, first } of paths) {
+      const failed = best && p.from && !rib.some((r) => r.code === 'B' && r.network === p.network && r.prefix === p.prefix);
+      const multi = !best && this.multipaths(prefixKey(p)).includes(p);
+      const status = `${this.suppressed.has(prefixKey(p)) ? 's' : ' '}${this.valid(p) ? (failed ? 'r' : '*') : ' '}${best ? '>' : multi ? 'm' : ' '}${p.from && !p.ebgp ? 'i' : ' '}`;
+      const net = first ? (p.prefix === classfulPrefix(p.network) || p.prefix === 0 ? p.network : prefixKey(p)) : '';
+      // The metric is blank when none was sent, and local preference only shows inside the AS.
+      const pref = p.from && !p.ebgp ? String(p.localPref) : p.localPref !== this.proc.defaultLocalPref ? String(p.localPref) : '';
+      const numbers = `${String(p.med ?? '').padStart(10)}${pref.padStart(7)}${String(p.weight).padStart(7)} ${[...p.asPath, p.origin].join(' ')}`;
+      const tail = `${p.nextHop.padEnd(16)}${numbers}`;
+      if (this.family_ === 'ipv6') {
+        out.push(`${status} ${net.toUpperCase().padEnd(17)}${p.nextHop.toUpperCase()}`, `${' '.repeat(36)}${numbers}`);
+        continue;
+      }
+      if (net.length > 16) out.push(`${status} ${net}`, `${' '.repeat(22)}${tail}`);
+      else out.push(`${status} ${net.padEnd(17)}${tail}`);
+    }
+    return out;
+  }
+
+  showTable(): string {
+    if (!this.table.size) return '';
+    const list = [...this.table].flatMap(([key, ps]) => ps.map((p, k) => ({ p, best: k === 0 && this.best(key) === p, first: k === 0 })));
+    return [`BGP table version is ${this.version}, local router ID is ${this.proc.routerId}`, ...BgpTable.LEGEND, ...this.rows(list)].join('\n');
+  }
+
+  showPrefix(network: Ipv4Address, prefix?: number): string {
+    const hit = [...this.table.values()].map((ps) => ps[0]!).filter((p) => (prefix === undefined ? networkAddress(network, p.prefix) === p.network : p.network === network && p.prefix === prefix)).sort((a, b) => b.prefix - a.prefix)[0];
+    if (!hit) return '% Network not in table';
+    const key = prefixKey(hit);
+    const paths = this.table.get(key)!;
+    const best = this.best(key);
+    const out = [`BGP routing table entry for ${key}, version ${this.version}`, `Paths: (${paths.length} available, ${best ? `best #${paths.indexOf(best) + 1}, table default` : 'no best path'})`];
+    const told = [...this.proc.neighbors.values()].filter((n) => this.of(n).adjOut.has(key)).map((n) => n.address);
+    out.push(...(told.length ? ['  Advertised to:', `     ${told.join(' ')}`] : ['  Not advertised to any peer']));
+    for (const p of paths) {
+      out.push(`  ${p.asPath.length ? p.asPath.join(' ') : 'Local'}`);
+      out.push(`    ${p.nextHop}${this.valid(p) ? '' : ' (inaccessible)'} from ${p.from?.address ?? '0.0.0.0'} (${p.from?.routerId ?? this.proc.routerId})`);
+      out.push(`      Origin ${p.origin === 'i' ? 'IGP' : p.origin === 'e' ? 'EGP' : 'incomplete'}, ${p.med === undefined ? '' : `metric ${p.med}, `}localpref ${p.localPref}${p.weight ? `, weight ${p.weight}` : ''}, ${this.valid(p) ? 'valid, ' : ''}${p.from ? (p.ebgp ? 'external' : 'internal') : 'sourced, local'}${p.aggregate ? ', atomic-aggregate' : ''}${this.multipaths(key).length > 1 && this.multipaths(key).includes(p) ? ', multipath' : ''}${p === best ? ', best' : ''}`);
+      if (p.communities?.length) out.push(`      Community: ${p.communities.join(' ')}`);
+      if (p.originatorId) out.push(`      Originator: ${p.originatorId}, Cluster list: ${(p.clusterList ?? []).join(', ')}`);
+      if (best && p !== best && this.valid(p) && !this.multipaths(key).includes(p)) {
+        const why: { reason?: string } = {};
+        this.compare(best, p, why);
+        out.push(`      not chosen: ${why.reason}`);
+      }
+    }
+    return out.join('\n');
+  }
+
+  prefixesFrom(n: BgpNeighbor): number {
+    return [...this.table.values()].flat().filter((p) => p.from === n).length;
+  }
+
+  showSummary(): string {
+    const t = this.proc.host.clock;
+    const paths = [...this.table.values()].flat().length;
+    const rows = [...this.proc.neighbors.values()].filter((n) => n.remoteAs !== undefined && this.of(n).active).map((n) => {
+      const up = n.established ? age(t - n.since) : 'never';
+      const state = n.state === 'Established' ? String(this.prefixesFrom(n)) : n.shutdown ? 'Idle (Admin)' : n.state;
+      const who = n.address.length > 15 ? `${n.address.toUpperCase()}\n${' '.repeat(16)}` : n.address.toUpperCase().padEnd(16);
+      return `${who}4${String(n.remoteAs).padStart(13)}${String(n.received).padStart(8)}${String(n.sent).padStart(8)}${String(n.state === 'Established' ? this.version : 1).padStart(9)}    0    0 ${up.padStart(8)} ${state.padStart(8)}`;
+    });
+    return [
+      `BGP router identifier ${this.proc.routerId}, local AS number ${this.proc.as}`,
+      `BGP table version is ${this.version}, main routing table version ${this.version}`,
+      ...(this.table.size ? [`${this.table.size} network entries`, `${paths} path entries`] : []),
+      '',
+      'Neighbor        V           AS MsgRcvd MsgSent   TblVer  InQ OutQ Up/Down  State/PfxRcd',
+      ...rows,
+    ].join('\n');
+  }
+
+  showNeighbor(n: BgpNeighbor): string {
+    const t = this.proc.host.clock;
+    const up = n.state === 'Established';
+    return [
+      `BGP neighbor is ${n.address.toUpperCase()},  remote AS ${n.remoteAs ?? 0}, ${this.proc.external(n) ? 'external' : 'internal'} link`,
+      ...(n.description ? [` Description: ${n.description}`] : []),
+      `  BGP version 4, remote router ID ${n.routerId}`,
+      `  BGP state = ${n.shutdown ? 'Idle (shutdown)' : n.state}${up ? `, up for ${age(t - n.since)}` : ''}`,
+      '  Hold time is 180, keepalive interval is 60 seconds',
+      '  Message statistics:',
+      `    Total messages sent ${n.sent}, received ${n.received}`,
+      ...(n.group ? [`  Member of peer-group ${n.group} for session parameters`] : []),
+      ...(n.agreed.length ? ['  Neighbor capabilities:', ...n.agreed.map((x) => `    Address family ${FAMILY_NAMES[x]}: advertised and received`)] : []),
+      ...(n.updateSource ? [`  Update source is ${n.updateSource}`] : []),
+      ...(this.of(n).client ? ['  Route-Reflector Client'] : []),
+      ...(this.of(n).sendCommunity ? ['  Community attribute sent to this neighbor'] : []),
+      ...(this.of(n).nextHopSelf ? ['  NEXT_HOP is always this router for eBGP paths'] : []),
+      ...(this.of(n).mapIn ? [`  Route map for incoming advertisements is ${this.of(n).mapIn}`] : []),
+      ...(this.of(n).mapOut ? [`  Route map for outgoing advertisements is ${this.of(n).mapOut}`] : []),
+      ...(this.of(n).weight !== undefined ? [`  Default weight ${this.of(n).weight}`] : []),
+      `  Prefixes: ${this.of(n).adjOut.size} sent, ${this.prefixesFrom(n)} received and accepted`,
+      `  Connections established ${n.established}; dropped ${n.dropped}`,
+      `  Last reset ${n.lastReset ? `due to ${n.lastReset}` : 'never'}`,
+      ...(this.proc.external(n) ? [`  External BGP neighbor ${n.multihop ? `may be up to ${n.multihop} hops away.` : 'must be directly connected.'}`] : []),
+      ...(n.tcb ? [`Connection state is ESTAB, Local host: ${n.tcb.local}, Local port: ${n.tcb.localPort}`, `Foreign host: ${n.tcb.remote}, Foreign port: ${n.tcb.remotePort}`] : ['  No active TCP connection']),
+    ].join('\n');
+  }
+
+  /** `advertised-routes` and `routes`. */
+  showNeighborRoutes(n: BgpNeighbor, which: 'out' | 'in'): string {
+    const list: { p: HeldPath; best: boolean; first: boolean }[] = [];
+    if (which === 'in') for (const [key, ps] of this.table) for (const p of ps) if (p.from === n) list.push({ p, best: this.best(key) === p, first: true });
+    if (which === 'out') for (const key of this.of(n).adjOut.keys()) {
+      const p = this.best(key);
+      if (p) list.push({ p, best: true, first: true });
+    }
+    return [`BGP table version is ${this.version}, local router ID is ${this.proc.routerId}`, ...BgpTable.LEGEND, ...this.rows(list), '', `Total number of prefixes ${list.length}`].join('\n');
+  }
+
+  showProtocols(): string[] {
+    return [
+      `Routing Protocol is "bgp ${this.proc.as}"`,
+      '  Outgoing update filter list for all interfaces is not set',
+      '  Incoming update filter list for all interfaces is not set',
+      '  IGP synchronization is disabled',
+      '  Automatic route summarization is disabled',
+      ...(this.redistribute.size ? [`  Redistributing: ${[...this.redistribute.values()].map((r) => `${r.protocol}${r.id ? ` ${r.id}` : ''}`).join(', ')}`] : []),
+      '  Neighbor(s):',
+      '    Address          FiltIn FiltOut DistIn DistOut Weight RouteMap',
+      ...[...this.proc.neighbors.values()].map((n) => `    ${n.address.padEnd(41)}${String(n.weight ?? '').padEnd(7)}${[n.mapIn, n.mapOut].filter(Boolean).join(' ')}`.trimEnd()),
+      `  Maximum path: ${this.maximumPaths}`,
+      '  Routing Information Sources:',
+      '    Gateway         Distance      Last Update',
+      ...[...this.proc.neighbors.values()].filter((n) => n.state === 'Established').map((n) => `    ${n.address.padEnd(16)}${String(this.proc.external(n) ? this.distance.external : this.distance.internal).padEnd(14)}${age(this.proc.host.clock - n.since)}`),
+      `  Distance: external ${this.distance.external} internal ${this.distance.internal} local ${this.distance.local}`,
+      '',
+    ];
+  }
+}
+
+function maskOf(prefix: number): string {
+  const n = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+  return [24, 16, 8, 0].map((s) => (n >>> s) & 255).join('.');
+}
+
+/** `router bgp <as>`: sessions over TCP 179, best path selection, and eBGP and iBGP advertisement. */
+export class BgpProcess extends BgpTable {
+  readonly family_: BgpFamily = 'ipv4';
+  get proc(): BgpProcess {
+    return this;
+  }
+  private readonly others = new Map<BgpFamily, BgpTable>();
+  /** `neighbor <name> peer-group`: settings that neighbors share. */
+  readonly groups = new Map<string, BgpNeighbor>();
+  /** `no bgp default ipv4-unicast`: neighbors are not active for IPv4 until told. */
+  ipv4Default = true;
+  configuredRouterId?: Ipv4Address;
+  readonly neighbors = new Map<Ipv4Address, BgpNeighbor>();
+  defaultLocalPref = 100;
+  clusterId?: Ipv4Address;
+
+  round = 0;
+  dirty = false;
 
   constructor(
     readonly as: number,
-    private readonly host: BgpHost,
-  ) {}
+    readonly host: BgpHost,
+  ) {
+    super();
+  }
+
+  /** An address family; made on first use with `make`. */
+  family(name: BgpFamily): BgpTable | undefined;
+  family(name: BgpFamily, make: true): BgpTable;
+  family(name: BgpFamily, make = false): BgpTable | undefined {
+    if (name === 'ipv4') return this;
+    let t = this.others.get(name);
+    if (!t && make) {
+      t = new FamilyTable(this, name);
+      this.others.set(name, t);
+    }
+    return t;
+  }
+
+  removeFamily(name: BgpFamily): void {
+    if (!this.others.delete(name)) return;
+    for (const n of [...this.neighbors.values(), ...this.groups.values()]) n.families.delete(name);
+    this.reset('Address family removed');
+  }
+
+  get families(): BgpTable[] {
+    return [this, ...this.others.values()];
+  }
+
+  /** A neighbor's settings in a family. In a group, what the neighbor does not say itself comes from the group. */
+  settings(n: BgpNeighbor, family: BgpFamily): PeerFamily {
+    if (family === 'ipv4') return n;
+    let f = n.families.get(family);
+    if (!f) {
+      const group = n.group === undefined ? undefined : this.groups.get(n.group);
+      f = Object.assign(Object.create(group ? this.settings(group, family) : { ...PLAIN, active: false }) as PeerFamily, { adjIn: new Map(), adjOut: new Map() });
+      n.families.set(family, f);
+    }
+    return f;
+  }
+
+  /** `neighbor <ip> peer-group <name>`, or out of its group again. */
+  join(n: BgpNeighbor, name: string | undefined): void {
+    n.group = name;
+    const group = name === undefined ? undefined : this.groups.get(name);
+    Object.setPrototypeOf(n, group ?? PLAIN);
+    if (group && Object.hasOwn(group, 'remoteAs')) delete n.remoteAs;
+    for (const [family, f] of n.families) Object.setPrototypeOf(f, group ? this.settings(group, family) : { ...PLAIN, active: false });
+  }
+
+  group(name: string): BgpNeighbor {
+    let g = this.groups.get(name);
+    if (!g) {
+      g = this.blank(name);
+      this.groups.set(name, g);
+    }
+    return g;
+  }
+
+  removeGroup(name: string): void {
+    for (const n of this.neighbors.values()) if (n.group === name) this.join(n, undefined);
+    this.groups.delete(name);
+  }
+
+  private blank(address: string): BgpNeighbor {
+    return Object.assign(Object.create(PLAIN) as BgpNeighbor, { address, active: this.ipv4Default && !address.includes(':'), families: new Map(), agreed: [], state: 'Idle' as const, routerId: '0.0.0.0', since: this.host.clock, heardInRound: 0, tries: 0, adjIn: new Map(), adjOut: new Map(), sent: 0, received: 0, established: 0, dropped: 0 });
+  }
+
+  /** The families a neighbor is active for. */
+  private wanted(n: BgpNeighbor): BgpFamily[] {
+    return this.families.map((t) => t.family_).filter((f) => this.settings(n, f).active);
+  }
 
   get routerId(): Ipv4Address {
     if (this.configuredRouterId) return this.configuredRouterId;
@@ -116,7 +574,7 @@ export class BgpProcess {
   neighbor(address: Ipv4Address): BgpNeighbor {
     let n = this.neighbors.get(address);
     if (!n) {
-      n = { address, nextHopSelf: false, shutdown: false, defaultOriginate: false, state: 'Idle', routerId: '0.0.0.0', since: this.host.clock, heardInRound: 0, tries: 0, adjIn: new Map(), adjOut: new Map(), sent: 0, received: 0, established: 0, dropped: 0 };
+      n = this.blank(address);
       this.neighbors.set(address, n);
     }
     return n;
@@ -127,7 +585,7 @@ export class BgpProcess {
     return this.clusterId ?? this.routerId;
   }
 
-  private external(n: BgpNeighbor): boolean {
+  external(n: BgpNeighbor): boolean {
     return n.remoteAs !== this.as;
   }
 
@@ -144,7 +602,12 @@ export class BgpProcess {
     // An eBGP peer must sit on a connected network unless `ebgp-multihop` says otherwise.
     if (this.external(n) && !n.multihop && !path.connected) return undefined;
     const i = n.updateSource ? this.host.findIface(n.updateSource) : path.iface;
-    return i?.isUp ? i.ip?.address : undefined;
+    return i?.isUp ? this.host.addressOn(i, n.address) : undefined;
+  }
+
+  /** A neighbor without an active address family stays Idle. */
+  private ready(n: BgpNeighbor): boolean {
+    return n.remoteAs !== undefined && !n.shutdown && (n.state === 'Established' || this.wanted(n).length > 0);
   }
 
   private setState(n: BgpNeighbor, state: BgpState): void {
@@ -157,7 +620,7 @@ export class BgpProcess {
   tick(): void {
     this.round++;
     for (const n of this.neighbors.values()) {
-      if (n.remoteAs === undefined || n.shutdown) continue;
+      if (!this.ready(n)) continue;
       const src = this.source(n);
       if (n.state === 'Established') {
         if (!src && this.external(n) && !n.multihop) this.down(n, 'Interface flap');
@@ -178,7 +641,7 @@ export class BgpProcess {
       }
       this.setState(n, 'Active');
       // Both ends may open; the lower address goes first so that two connections do not cross.
-      if (ipToInt(src) < ipToInt(n.address) || n.tries > 2) n.tcb = this.host.open(src, n.address, this.ttl(n));
+      if (compareIp(src, n.address) < 0 || n.tries > 2) n.tcb = this.host.open(src, n.address, this.ttl(n));
     }
   }
 
@@ -188,7 +651,7 @@ export class BgpProcess {
     n.tries = 0;
   }
 
-  private send(n: BgpNeighbor, msg: BgpMessage): void {
+  send(n: BgpNeighbor, msg: BgpMessage): void {
     if (!n.tcb) return;
     n.sent++;
     this.host.send(n.tcb, msg, this.ttl(n));
@@ -197,7 +660,7 @@ export class BgpProcess {
   /** Whether a SYN from this address is answered: only configured neighbors get a session. */
   accepts(src: Ipv4Address): boolean {
     const n = this.neighbors.get(src);
-    return n !== undefined && n.remoteAs !== undefined && !n.shutdown;
+    return n !== undefined && this.ready(n);
   }
 
   private byTcb(t: Tcb): BgpNeighbor | undefined {
@@ -207,14 +670,14 @@ export class BgpProcess {
   /** The connection is up: whoever we are, say OPEN. */
   connected(t: Tcb): void {
     const n = this.neighbors.get(t.remote);
-    if (!n || n.remoteAs === undefined || n.shutdown) return;
+    if (!n || !this.ready(n)) return;
     if (n.tcb && n.tcb !== t) {
       if (n.state === 'Established') return;
       this.host.close(n.tcb);
     }
     n.tcb = t;
     this.setState(n, 'OpenSent');
-    this.send(n, { type: 'open', as: this.as, routerId: this.routerId, hold: 180, ...(n.password ? { md5: digest(`bgp|${n.password}`) } : {}) });
+    this.send(n, { type: 'open', as: this.as, routerId: this.routerId, hold: 180, families: this.wanted(n), ...(n.password ? { md5: digest(`bgp|${n.password}`) } : {}) });
   }
 
   disconnected(t: Tcb): void {
@@ -249,6 +712,9 @@ export class BgpProcess {
       }
       if (msg.as !== n.remoteAs) return refuse(`as${msg.as}`, `2/2 (peer in wrong AS) 2 bytes ${msg.as.toString(16).toUpperCase().padStart(4, '0')}`);
       if (msg.routerId === this.routerId) return refuse('id', `2/3 (BGP identifier wrong) 4 bytes ${ipToInt(msg.routerId).toString(16).toUpperCase().padStart(8, '0')}`);
+      const mine = this.wanted(n);
+      n.agreed = (msg.families ?? ['ipv4']).filter((f) => mine.includes(f));
+      if (!n.agreed.length) return refuse('af', '2/7 (unsupported/disjoint capability) 0 bytes');
       n.routerId = msg.routerId;
       this.setState(n, 'OpenConfirm');
       this.send(n, { type: 'keepalive' });
@@ -260,20 +726,21 @@ export class BgpProcess {
       if (n.state === 'Established') this.down(n, 'BGP Notification received');
       else this.setState(n, 'Idle');
     } else if (msg.type === 'update') {
-      for (const w of msg.withdrawn) n.adjIn.delete(prefixKey(w));
+      const { adjIn } = this.settings(n, msg.family ?? 'ipv4');
+      for (const w of msg.withdrawn) adjIn.delete(prefixKey(w));
       for (const p of msg.paths) {
         // Our own AS in the path: the route has been here before.
         const looped = this.external(n) ? p.asPath.includes(this.as) : p.originatorId === this.routerId || p.clusterList?.includes(this.cluster);
-        if (looped) n.adjIn.delete(prefixKey(p));
-        else n.adjIn.set(prefixKey(p), p);
+        if (looped) adjIn.delete(prefixKey(p));
+        else adjIn.set(prefixKey(p), p);
       }
       this.dirty = true;
     }
   }
 
   private complain(n: BgpNeighbor, key: string, text: string): void {
-    if (n.complained === key) return;
-    n.complained = key;
+    if (n.complained?.has(key)) return;
+    (n.complained ??= new Set()).add(key);
     this.host.log.push(text);
   }
 
@@ -282,8 +749,10 @@ export class BgpProcess {
     n.established++;
     n.tries = 0;
     n.complained = undefined;
-    n.adjIn.clear();
-    n.adjOut.clear();
+    for (const f of [n, ...n.families.values()]) {
+      f.adjIn.clear();
+      f.adjOut.clear();
+    }
     this.host.log.push(`%BGP-5-ADJCHANGE: neighbor ${n.address} Up`);
   }
 
@@ -294,8 +763,10 @@ export class BgpProcess {
       this.host.log.push(`%BGP-5-ADJCHANGE: neighbor ${n.address} Down ${reason}`);
     }
     this.release(n);
-    n.adjIn.clear();
-    n.adjOut.clear();
+    for (const f of [n, ...n.families.values()]) {
+      f.adjIn.clear();
+      f.adjOut.clear();
+    }
     this.setState(n, 'Idle');
     this.dirty = true;
   }
@@ -318,72 +789,6 @@ export class BgpProcess {
     for (const n of this.neighbors.values()) this.resetNeighbor(n, reason);
   }
 
-  // ---------------------------------------------------------------- paths
-
-  /** Runs a route map over a path. `undefined`: denied. A map that does not exist changes nothing. */
-  private policy(name: string | undefined, p: HeldPath): HeldPath | undefined {
-    const map = name === undefined ? undefined : this.host.routeMap(name);
-    if (!map) return p;
-    for (const e of map) {
-      if (!this.host.matches(e, p.network, p.prefix, p.communities ?? [])) continue;
-      if (e.action === 'deny') return undefined;
-      const { metric, localPref, weight, prepend, nextHop, origin, communities, additive } = e.set;
-      return { ...p, med: metric ?? p.med, localPref: localPref ?? p.localPref, weight: weight ?? p.weight, asPath: prepend ? [...prepend, ...p.asPath] : p.asPath, nextHop: nextHop ?? p.nextHop, origin: origin ?? p.origin, communities: communities ? [...new Set([...(additive ? (p.communities ?? []) : []), ...communities])] : p.communities };
-    }
-    return undefined;
-  }
-
-  private ownPaths(): HeldPath[] {
-    const rib = this.host.table();
-    const own = (network: Ipv4Address, prefix: number, origin: 'i' | '?', med: number | undefined): HeldPath => ({ network, prefix, nextHop: '0.0.0.0', asPath: [], origin, med, localPref: this.defaultLocalPref, weight: 32768, ebgp: false, at: this.host.clock });
-    const out: HeldPath[] = [];
-    for (const n of this.networks) {
-      // `network` only announces what the routing table really holds.
-      const r = rib.find((x) => x.network === n.network && x.prefix === n.prefix && x.code !== 'B' && x.code !== 'L');
-      if (r) out.push({ ...own(n.network, n.prefix, 'i', r.metric), nextHop: r.nextHop ?? '0.0.0.0' });
-    }
-    for (const o of this.host.offered(this.redistribute.values())) {
-      if (out.some((p) => prefixKey(p) === prefixKey(o.route))) continue;
-      out.push({ ...own(o.route.network, o.route.prefix, '?', o.metric ?? o.route.metric), nextHop: o.route.nextHop ?? '0.0.0.0' });
-    }
-    return out;
-  }
-
-  /** The IGP metric to a next hop; undefined when it cannot be reached. */
-  private reach(p: HeldPath): number | undefined {
-    if (!p.from) return 0;
-    const path = this.host.pathTo(p.nextHop);
-    // A next hop that only BGP itself knows is no next hop.
-    if (!path || path.code === 'B') return undefined;
-    return path.metric;
-  }
-
-  /** Negative when `a` is the better path; the rule that decided goes into `why`. */
-  compare(a: HeldPath, b: HeldPath, why?: { reason?: string }): number {
-    const rule = (reason: string, d: number) => {
-      if (d !== 0 && why) why.reason = reason;
-      return d;
-    };
-    return (
-      rule('Weight', b.weight - a.weight) ||
-      rule('Local Preference', b.localPref - a.localPref) ||
-      rule('Locally Originated', Number(!!a.from) - Number(!!b.from)) ||
-      rule('AS Path', a.asPath.length - b.asPath.length) ||
-      rule('Origin', RANK[a.origin] - RANK[b.origin]) ||
-      (a.asPath[0] === b.asPath[0] ? rule('MED', (a.med ?? 0) - (b.med ?? 0)) : 0) ||
-      rule('External', Number(b.ebgp) - Number(a.ebgp)) ||
-      rule('IGP Metric', (a.reach ?? 0) - (b.reach ?? 0)) ||
-      rule('Router ID', ipToInt(a.originatorId ?? a.from?.routerId ?? '0.0.0.0') - ipToInt(b.originatorId ?? b.from?.routerId ?? '0.0.0.0')) ||
-      rule('Cluster List', (a.clusterList?.length ?? 0) - (b.clusterList?.length ?? 0)) ||
-      rule('Neighbor Address', ipToInt(a.from?.address ?? '0.0.0.0') - ipToInt(b.from?.address ?? '0.0.0.0'))
-    );
-  }
-
-  /** Whether a path can be used at all. */
-  valid(p: HeldPath): boolean {
-    return p.reach !== undefined;
-  }
-
   settle(): boolean {
     for (const n of this.neighbors.values()) {
       if (n.state !== 'Established') continue;
@@ -393,289 +798,91 @@ export class BgpProcess {
         this.down(n, 'BGP Notification sent');
       } else if (silent > 0) this.dirty = true;
     }
-
-    const all = new Map<string, HeldPath[]>();
-    const add = (p: HeldPath) => all.set(prefixKey(p), [...(all.get(prefixKey(p)) ?? []), p]);
-    for (const p of this.ownPaths()) add(p);
-    for (const n of this.neighbors.values()) {
-      if (n.state !== 'Established') continue;
-      for (const raw of n.adjIn.values()) {
-        const ebgp = this.external(n);
-        const p = this.policy(n.mapIn, { ...raw, weight: n.weight ?? 0, localPref: ebgp ? this.defaultLocalPref : (raw.localPref ?? 100), from: n, ebgp, at: this.host.clock });
-        if (p) add(p);
-      }
-    }
-    for (const p of [...all.values()].flat()) p.reach = this.reach(p);
-    this.suppressed.clear();
-    for (const a of this.aggregates) {
-      const parts = [...all].filter(([, ps]) => ps[0]!.prefix > a.prefix && networkAddress(ps[0]!.network, a.prefix) === a.network && ps.some((p) => this.valid(p)));
-      if (!parts.length) continue;
-      if (a.summaryOnly) for (const [k] of parts) this.suppressed.add(k);
-      add({ network: a.network, prefix: a.prefix, nextHop: '0.0.0.0', asPath: [], origin: 'i', localPref: this.defaultLocalPref, weight: 32768, ebgp: false, at: this.host.clock, reach: 0, aggregate: true });
-    }
-    const before = this.signature();
-    this.table.clear();
-    for (const [key, paths] of [...all].sort((a, b) => byPrefix(a[1][0]!, b[1][0]!))) {
-      const usable = paths.filter((p) => this.valid(p)).sort((a, b) => this.compare(a, b));
-      this.table.set(key, [...usable, ...paths.filter((p) => !this.valid(p))]);
-      const best = usable[0];
-      const text = best ? `${best.from?.address}|${this.multipaths(key).map((p) => p.nextHop)}|${best.med}|${best.asPath}` : '';
-      if (this.since.get(key)?.text !== text) this.since.set(key, { text, at: this.host.clock });
-    }
-    for (const key of this.since.keys()) if (!this.table.has(key)) this.since.delete(key);
-    if (this.signature() !== before) {
-      this.version++;
-      this.dirty = true;
-    }
-    this.routes = this.learned();
-    for (const n of this.neighbors.values()) if (n.state === 'Established') this.advertise(n);
+    for (const t of this.families) t.recompute();
     const d = this.dirty;
     this.dirty = false;
     return d;
   }
-
-  private signature(): string {
-    return [...this.table].map(([k, ps]) => `${k}=${ps.map((p) => [p.from?.address, p.nextHop, p.med, p.localPref, p.weight, p.asPath, p.origin, p.communities, p.originatorId, this.valid(p)].join('|')).join(';')}`).join('\n');
-  }
-
-  best(key: string): HeldPath | undefined {
-    const p = this.table.get(key)?.[0];
-    return p && this.valid(p) ? p : undefined;
-  }
-
-  /** The best path and, with `maximum-paths`, the others that tie with it down to the IGP metric. */
-  multipaths(key: string): HeldPath[] {
-    const best = this.best(key);
-    if (!best) return [];
-    const limit = best.ebgp ? this.maximumPaths : this.maximumPathsIbgp;
-    if (!best.from || limit < 2) return [best];
-    const same = (p: HeldPath) => p.weight === best.weight && p.localPref === best.localPref && p.asPath.join() === best.asPath.join() && p.origin === best.origin && (p.med ?? 0) === (best.med ?? 0) && p.ebgp === best.ebgp && p.reach === best.reach;
-    const out: HeldPath[] = [];
-    for (const p of this.table.get(key)!) if (p.from && this.valid(p) && same(p) && !out.some((o) => o.nextHop === p.nextHop)) out.push(p);
-    return out.slice(0, limit);
-  }
-
-  /** `clear ip bgp ... soft out`: everything is sent again without dropping the session. */
-  refresh(n: BgpNeighbor): void {
-    n.adjOut.clear();
-    this.dirty = true;
-  }
-
-  /** What a neighbor should hold from us; only the difference is sent. */
-  private advertise(n: BgpNeighbor): void {
-    const want = new Map<string, { path: BgpPath; text: string }>();
-    const ebgp = this.external(n);
-    const self = n.tcb?.local ?? '0.0.0.0';
-    const offer = (p: HeldPath) => {
-      const out = this.policy(n.mapOut, { ...p, asPath: [...p.asPath], med: ebgp && p.from ? undefined : p.med });
-      if (!out) return;
-      const local = p.nextHop === '0.0.0.0' || !p.from;
-      const reflected = !ebgp && !!p.from && !p.ebgp;
-      const nextHop = out.nextHop !== p.nextHop ? out.nextHop : ebgp || local || (n.nextHopSelf && !reflected) ? self : p.nextHop;
-      const reflection = reflected ? { originatorId: p.originatorId ?? p.from!.routerId, clusterList: [this.cluster, ...(p.clusterList ?? [])] } : {};
-      const communities = n.sendCommunity && out.communities?.length ? { communities: out.communities } : {};
-      const path: BgpPath = { network: p.network, prefix: p.prefix, nextHop, asPath: ebgp ? [this.as, ...out.asPath] : out.asPath, origin: out.origin, med: out.med, ...(ebgp ? {} : { localPref: out.localPref }), ...communities, ...reflection };
-      want.set(prefixKey(p), { path, text: JSON.stringify(path) });
-    };
-    for (const key of this.table.keys()) {
-      const p = this.best(key);
-      // Never back to the teacher, and iBGP routes stay out of iBGP unless one end is a route reflector client.
-      if (!p || p.from === n || this.suppressed.has(key) || (p.from && !p.ebgp && !ebgp && !p.from.client && !n.client)) continue;
-      if (p.communities?.includes('no-advertise') || (ebgp && p.communities?.includes('no-export'))) continue;
-      offer(p);
-    }
-    if (n.defaultOriginate) offer({ network: '0.0.0.0', prefix: 0, nextHop: '0.0.0.0', asPath: [], origin: 'i', localPref: this.defaultLocalPref, weight: 32768, ebgp: false, at: this.host.clock });
-    const paths = [...want].filter(([k, v]) => n.adjOut.get(k)?.text !== v.text).map(([, v]) => v.path);
-    const withdrawn = [...n.adjOut].filter(([k]) => !want.has(k)).map(([, v]) => ({ network: v.path.network, prefix: v.path.prefix }));
-    if (!paths.length && !withdrawn.length) return;
-    n.adjOut = want;
-    this.send(n, { type: 'update', paths, withdrawn });
-    this.dirty = true;
-  }
-
-  private learned(): Route[] {
-    const out: Route[] = [];
-    for (const key of this.table.keys()) {
-      const learnedAt = this.since.get(key)?.at;
-      const best = this.best(key);
-      if (best?.aggregate) out.push({ code: 'B', network: best.network, prefix: best.prefix, ad: this.distance.local, metric: 0, discard: true, learnedAt, process: this.as });
-      if (!best?.from) continue;
-      for (const p of this.multipaths(key)) out.push({ code: 'B', network: p.network, prefix: p.prefix, ad: p.ebgp ? this.distance.external : this.distance.internal, metric: p.med ?? 0, nextHop: p.nextHop, learnedAt, process: this.as });
-    }
-    return out;
-  }
-
-  // ---------------------------------------------------------------- output
 
   config(): string[] {
     const out = [`router bgp ${this.as}`];
     if (this.configuredRouterId) out.push(` bgp router-id ${this.configuredRouterId}`);
     if (this.clusterId) out.push(` bgp cluster-id ${this.clusterId}`);
     out.push(' bgp log-neighbor-changes');
+    if (!this.ipv4Default) out.push(' no bgp default ipv4-unicast');
     if (this.defaultLocalPref !== 100) out.push(` bgp default local-preference ${this.defaultLocalPref}`);
-    for (const n of this.networks) out.push(` network ${n.network}${n.prefix === classfulPrefix(n.network) ? '' : ` mask ${maskOf(n.prefix)}`}`);
-    for (const a of this.aggregates) out.push(` aggregate-address ${a.network} ${maskOf(a.prefix)}${a.summaryOnly ? ' summary-only' : ''}`);
-    out.push(...[...this.redistribute.values()].map(redistributionConfig));
-    for (const n of this.neighbors.values()) {
-      const line = (t: string) => out.push(` neighbor ${n.address} ${t}`);
-      if (n.remoteAs !== undefined) line(`remote-as ${n.remoteAs}`);
-      if (n.description) line(`description ${n.description}`);
-      if (n.password) line(`password ${n.password}`);
-      if (n.shutdown) line('shutdown');
-      if (n.multihop) line(`ebgp-multihop ${n.multihop}`);
-      if (n.updateSource) line(`update-source ${n.updateSource}`);
-      if (n.client) line('route-reflector-client');
-      if (n.nextHopSelf) line('next-hop-self');
-      if (n.sendCommunity) line('send-community');
-      if (n.defaultOriginate) line('default-originate');
-      if (n.weight !== undefined) line(`weight ${n.weight}`);
-      if (n.mapIn) line(`route-map ${n.mapIn} in`);
-      if (n.mapOut) line(`route-map ${n.mapOut} out`);
+    out.push(...this.familyLines(this));
+    for (const g of this.groups.values()) out.push(` neighbor ${g.address} peer-group`, ...this.sessionLines(g), ...this.peerLines(g, 'ipv4'));
+    for (const n of this.neighbors.values()) out.push(...this.sessionLines(n), ...this.peerLines(n, 'ipv4'));
+    out.push(...this.limitLines(this));
+    const odd = [...this.neighbors.values()].filter((n) => n.remoteAs !== undefined && n.active !== (this.ipv4Default && !n.address.includes(':')));
+    if (odd.length) out.push(' !', ' address-family ipv4', ...odd.map((n) => `  ${n.active ? '' : 'no '}neighbor ${n.address} activate`), ' exit-address-family');
+    for (const t of this.others.values()) {
+      const peers = [...this.groups.values(), ...this.neighbors.values()].filter((n) => n.families.has(t.family_));
+      const lines = [
+        ...this.familyLines(t),
+        ...peers.flatMap((n) => [...(Object.hasOwn(this.settings(n, t.family_), 'active') && this.settings(n, t.family_).active ? [` neighbor ${n.address} activate`] : []), ...this.peerLines(n, t.family_)]),
+        ...this.limitLines(t),
+      ];
+      out.push(' !', ` address-family ${t.family_}`, ...lines.map((l) => ` ${l}`), ' exit-address-family');
     }
-    if (this.maximumPaths !== 1) out.push(` maximum-paths ${this.maximumPaths}`);
-    if (this.maximumPathsIbgp !== 1) out.push(` maximum-paths ibgp ${this.maximumPathsIbgp}`);
-    if (this.distance.external !== 20 || this.distance.internal !== 200 || this.distance.local !== 200) out.push(` distance bgp ${this.distance.external} ${this.distance.internal} ${this.distance.local}`);
     return [...out, '!'];
   }
 
-  private static readonly LEGEND = [
-    'Status codes: s suppressed, d damped, h history, * valid, > best, i - internal, ',
-    '              r RIB-failure, S Stale, m multipath, b backup-path, f RT-Filter, ',
-    '              x best-external, a additional-path, c RIB-compressed, ',
-    'Origin codes: i - IGP, e - EGP, ? - incomplete',
-    'RPKI validation codes: V valid, I invalid, N Not found',
-    '',
-    '     Network          Next Hop            Metric LocPrf Weight Path',
-  ];
-
-  private rows(paths: Iterable<{ p: HeldPath; best: boolean; first: boolean }>): string[] {
-    const rib = this.host.table();
-    const out: string[] = [];
-    for (const { p, best, first } of paths) {
-      const failed = best && p.from && !rib.some((r) => r.code === 'B' && r.network === p.network && r.prefix === p.prefix);
-      const multi = !best && this.multipaths(prefixKey(p)).includes(p);
-      const status = `${this.suppressed.has(prefixKey(p)) ? 's' : ' '}${this.valid(p) ? (failed ? 'r' : '*') : ' '}${best ? '>' : multi ? 'm' : ' '}${p.from && !p.ebgp ? 'i' : ' '}`;
-      const net = first ? (p.prefix === classfulPrefix(p.network) || p.prefix === 0 ? p.network : prefixKey(p)) : '';
-      // The metric is blank when none was sent, and local preference only shows inside the AS.
-      const pref = p.from && !p.ebgp ? String(p.localPref) : p.localPref !== this.defaultLocalPref ? String(p.localPref) : '';
-      const tail = `${p.nextHop.padEnd(16)}${String(p.med ?? '').padStart(10)}${pref.padStart(7)}${String(p.weight).padStart(7)} ${[...p.asPath, p.origin].join(' ')}`;
-      if (net.length > 16) out.push(`${status} ${net}`, `${' '.repeat(22)}${tail}`);
-      else out.push(`${status} ${net.padEnd(17)}${tail}`);
-    }
-    return out;
-  }
-
-  showTable(): string {
-    if (!this.table.size) return '';
-    const list = [...this.table].flatMap(([key, ps]) => ps.map((p, k) => ({ p, best: k === 0 && this.best(key) === p, first: k === 0 })));
-    return [`BGP table version is ${this.version}, local router ID is ${this.routerId}`, ...BgpProcess.LEGEND, ...this.rows(list)].join('\n');
-  }
-
-  showPrefix(network: Ipv4Address, prefix?: number): string {
-    const hit = [...this.table.values()].map((ps) => ps[0]!).filter((p) => (prefix === undefined ? networkAddress(network, p.prefix) === p.network : p.network === network && p.prefix === prefix)).sort((a, b) => b.prefix - a.prefix)[0];
-    if (!hit) return '% Network not in table';
-    const key = prefixKey(hit);
-    const paths = this.table.get(key)!;
-    const best = this.best(key);
-    const out = [`BGP routing table entry for ${key}, version ${this.version}`, `Paths: (${paths.length} available, ${best ? `best #${paths.indexOf(best) + 1}, table default` : 'no best path'})`];
-    const told = [...this.neighbors.values()].filter((n) => n.adjOut.has(key)).map((n) => n.address);
-    out.push(...(told.length ? ['  Advertised to:', `     ${told.join(' ')}`] : ['  Not advertised to any peer']));
-    for (const p of paths) {
-      out.push(`  ${p.asPath.length ? p.asPath.join(' ') : 'Local'}`);
-      out.push(`    ${p.nextHop}${this.valid(p) ? '' : ' (inaccessible)'} from ${p.from?.address ?? '0.0.0.0'} (${p.from?.routerId ?? this.routerId})`);
-      out.push(`      Origin ${p.origin === 'i' ? 'IGP' : p.origin === 'e' ? 'EGP' : 'incomplete'}, ${p.med === undefined ? '' : `metric ${p.med}, `}localpref ${p.localPref}${p.weight ? `, weight ${p.weight}` : ''}, ${this.valid(p) ? 'valid, ' : ''}${p.from ? (p.ebgp ? 'external' : 'internal') : 'sourced, local'}${p.aggregate ? ', atomic-aggregate' : ''}${this.multipaths(key).length > 1 && this.multipaths(key).includes(p) ? ', multipath' : ''}${p === best ? ', best' : ''}`);
-      if (p.communities?.length) out.push(`      Community: ${p.communities.join(' ')}`);
-      if (p.originatorId) out.push(`      Originator: ${p.originatorId}, Cluster list: ${(p.clusterList ?? []).join(', ')}`);
-      if (best && p !== best && this.valid(p) && !this.multipaths(key).includes(p)) {
-        const why: { reason?: string } = {};
-        this.compare(best, p, why);
-        out.push(`      not chosen: ${why.reason}`);
-      }
-    }
-    return out.join('\n');
-  }
-
-  prefixesFrom(n: BgpNeighbor): number {
-    return [...this.table.values()].flat().filter((p) => p.from === n).length;
-  }
-
-  showSummary(): string {
-    const t = this.host.clock;
-    const paths = [...this.table.values()].flat().length;
-    const rows = [...this.neighbors.values()].filter((n) => n.remoteAs !== undefined).map((n) => {
-      const up = n.established ? age(t - n.since) : 'never';
-      const state = n.state === 'Established' ? String(this.prefixesFrom(n)) : n.shutdown ? 'Idle (Admin)' : n.state;
-      return `${n.address.padEnd(16)}4${String(n.remoteAs).padStart(13)}${String(n.received).padStart(8)}${String(n.sent).padStart(8)}${String(n.state === 'Established' ? this.version : 1).padStart(9)}    0    0 ${up.padStart(8)} ${state.padStart(8)}`;
-    });
+  private familyLines(t: BgpTable): string[] {
+    const net = (n: { network: string; prefix: number }) => (t.family_ === 'ipv6' ? `${n.network}/${n.prefix}` : undefined);
     return [
-      `BGP router identifier ${this.routerId}, local AS number ${this.as}`,
-      `BGP table version is ${this.version}, main routing table version ${this.version}`,
-      ...(this.table.size ? [`${this.table.size} network entries`, `${paths} path entries`] : []),
-      '',
-      'Neighbor        V           AS MsgRcvd MsgSent   TblVer  InQ OutQ Up/Down  State/PfxRcd',
-      ...rows,
-    ].join('\n');
-  }
-
-  showNeighbor(n: BgpNeighbor): string {
-    const t = this.host.clock;
-    const up = n.state === 'Established';
-    return [
-      `BGP neighbor is ${n.address},  remote AS ${n.remoteAs ?? 0}, ${this.external(n) ? 'external' : 'internal'} link`,
-      ...(n.description ? [` Description: ${n.description}`] : []),
-      `  BGP version 4, remote router ID ${n.routerId}`,
-      `  BGP state = ${n.shutdown ? 'Idle (shutdown)' : n.state}${up ? `, up for ${age(t - n.since)}` : ''}`,
-      '  Hold time is 180, keepalive interval is 60 seconds',
-      '  Message statistics:',
-      `    Total messages sent ${n.sent}, received ${n.received}`,
-      ...(n.updateSource ? [`  Update source is ${n.updateSource}`] : []),
-      ...(n.client ? ['  Route-Reflector Client'] : []),
-      ...(n.sendCommunity ? ['  Community attribute sent to this neighbor'] : []),
-      ...(n.nextHopSelf ? ['  NEXT_HOP is always this router for eBGP paths'] : []),
-      ...(n.mapIn ? [`  Route map for incoming advertisements is ${n.mapIn}`] : []),
-      ...(n.mapOut ? [`  Route map for outgoing advertisements is ${n.mapOut}`] : []),
-      ...(n.weight !== undefined ? [`  Default weight ${n.weight}`] : []),
-      `  Prefixes: ${n.adjOut.size} sent, ${this.prefixesFrom(n)} received and accepted`,
-      `  Connections established ${n.established}; dropped ${n.dropped}`,
-      `  Last reset ${n.lastReset ? `due to ${n.lastReset}` : 'never'}`,
-      ...(this.external(n) ? [`  External BGP neighbor ${n.multihop ? `may be up to ${n.multihop} hops away.` : 'must be directly connected.'}`] : []),
-      ...(n.tcb ? [`Connection state is ESTAB, Local host: ${n.tcb.local}, Local port: ${n.tcb.localPort}`, `Foreign host: ${n.tcb.remote}, Foreign port: ${n.tcb.remotePort}`] : ['  No active TCP connection']),
-    ].join('\n');
-  }
-
-  /** `advertised-routes` and `routes`. */
-  showNeighborRoutes(n: BgpNeighbor, which: 'out' | 'in'): string {
-    const list: { p: HeldPath; best: boolean; first: boolean }[] = [];
-    if (which === 'in') for (const [key, ps] of this.table) for (const p of ps) if (p.from === n) list.push({ p, best: this.best(key) === p, first: true });
-    if (which === 'out') for (const key of n.adjOut.keys()) {
-      const p = this.best(key);
-      if (p) list.push({ p, best: true, first: true });
-    }
-    return [`BGP table version is ${this.version}, local router ID is ${this.routerId}`, ...BgpProcess.LEGEND, ...this.rows(list), '', `Total number of prefixes ${list.length}`].join('\n');
-  }
-
-  showProtocols(): string[] {
-    return [
-      `Routing Protocol is "bgp ${this.as}"`,
-      '  Outgoing update filter list for all interfaces is not set',
-      '  Incoming update filter list for all interfaces is not set',
-      '  IGP synchronization is disabled',
-      '  Automatic route summarization is disabled',
-      ...(this.redistribute.size ? [`  Redistributing: ${[...this.redistribute.values()].map((r) => `${r.protocol}${r.id ? ` ${r.id}` : ''}`).join(', ')}`] : []),
-      '  Neighbor(s):',
-      '    Address          FiltIn FiltOut DistIn DistOut Weight RouteMap',
-      ...[...this.neighbors.values()].map((n) => `    ${n.address.padEnd(41)}${String(n.weight ?? '').padEnd(7)}${[n.mapIn, n.mapOut].filter(Boolean).join(' ')}`.trimEnd()),
-      `  Maximum path: ${this.maximumPaths}`,
-      '  Routing Information Sources:',
-      '    Gateway         Distance      Last Update',
-      ...[...this.neighbors.values()].filter((n) => n.state === 'Established').map((n) => `    ${n.address.padEnd(16)}${String(this.external(n) ? this.distance.external : this.distance.internal).padEnd(14)}${age(this.host.clock - n.since)}`),
-      `  Distance: external ${this.distance.external} internal ${this.distance.internal} local ${this.distance.local}`,
-      '',
+      ...t.networks.map((n) => ` network ${net(n) ?? `${n.network}${n.prefix === classfulPrefix(n.network) ? '' : ` mask ${maskOf(n.prefix)}`}`}`),
+      ...t.aggregates.map((a) => ` aggregate-address ${net(a) ?? `${a.network} ${maskOf(a.prefix)}`}${a.summaryOnly ? ' summary-only' : ''}`),
+      ...[...t.redistribute.values()].map(redistributionConfig),
     ];
   }
+
+  private limitLines(t: BgpTable): string[] {
+    const { external, internal, local } = t.distance;
+    return [
+      ...(t.maximumPaths !== 1 ? [` maximum-paths ${t.maximumPaths}`] : []),
+      ...(t.maximumPathsIbgp !== 1 ? [` maximum-paths ibgp ${t.maximumPathsIbgp}`] : []),
+      ...(external !== 20 || internal !== 200 || local !== 200 ? [` distance bgp ${external} ${internal} ${local}`] : []),
+    ];
+  }
+
+  /** Only what was typed for this neighbor or group itself, not what it inherits. */
+  private sessionLines(n: BgpNeighbor): string[] {
+    const own = <K extends keyof BgpNeighbor>(key: K, text: (v: NonNullable<BgpNeighbor[K]>) => string) => (Object.hasOwn(n, key) && n[key] ? [` neighbor ${n.address} ${text(n[key]!)}`] : []);
+    return [
+      ...own('remoteAs', (v) => `remote-as ${v}`),
+      ...own('group', (v) => `peer-group ${v}`),
+      ...own('description', (v) => `description ${v}`),
+      ...own('password', (v) => `password ${v}`),
+      ...own('shutdown', () => 'shutdown'),
+      ...own('multihop', (v) => `ebgp-multihop ${v}`),
+      ...own('updateSource', (v) => `update-source ${v}`),
+    ];
+  }
+
+  private peerLines(n: BgpNeighbor, family: BgpFamily): string[] {
+    const f = this.settings(n, family);
+    const own = (key: keyof PeerFamily) => Object.hasOwn(f, key) && f[key] !== undefined && f[key] !== false;
+    return [
+      ...(own('client') ? ['route-reflector-client'] : []),
+      ...(own('nextHopSelf') ? ['next-hop-self'] : []),
+      ...(own('sendCommunity') ? [family === 'vpnv4' ? 'send-community extended' : 'send-community'] : []),
+      ...(own('defaultOriginate') ? ['default-originate'] : []),
+      ...(own('weight') ? [`weight ${f.weight}`] : []),
+      ...(own('mapIn') ? [`route-map ${f.mapIn} in`] : []),
+      ...(own('mapOut') ? [`route-map ${f.mapOut} out`] : []),
+    ].map((l) => ` neighbor ${n.address} ${l}`);
+  }
 }
 
-function maskOf(prefix: number): string {
-  const n = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
-  return [24, 16, 8, 0].map((s) => (n >>> s) & 255).join('.');
+/** Any family but IPv4 unicast. */
+class FamilyTable extends BgpTable {
+  constructor(
+    readonly proc: BgpProcess,
+    readonly family_: BgpFamily,
+  ) {
+    super();
+  }
 }
+

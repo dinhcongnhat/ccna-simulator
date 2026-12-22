@@ -112,7 +112,7 @@ router ~bogus
 router ospf ~abc
 router ospf ~0
 router ospf ~99999
-router eigrp ~abc
+router eigrp ~1abc
 router bgp ~abc
 router rip ~5
 ip ~rute 10.0.0.0 255.0.0.0 10.1.1.1

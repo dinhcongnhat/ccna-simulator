@@ -66,8 +66,11 @@ const PREPARE: Record<string, string> = {
   'access/ssh/version': 'hostname R9\nip domain-name lab.test\ncrypto key generate rsa modulus 1024',
 };
 /** Commands that leave something else behind on a real device too: a new VLAN, a new OSPF process, the port-channel. */
-const SIDE_EFFECT = /^(vlan \d+|router ospf 1|interface Port-channel1| switchport mode access|!)$/;
-const BGP_NEIGHBOR = 'router bgp 65001\nneighbor 10.99.0.2 remote-as 65002';
+const SIDE_EFFECT = /^(vlan \d+|router ospf 1|ipv6 router (?:ospf 1|rip CONG-TY|eigrp 100)|interface Port-channel1| switchport mode access|!)$/;
+const BGP_NEIGHBOR = 'router bgp 65001\nneighbor 10.99.0.2 remote-as 65002\nneighbor KHACH-HANG peer-group';
+
+/** Without the header a block came from: only the device knows it. */
+const bare = (v: unknown): unknown => JSON.parse(JSON.stringify(v, (k, x: unknown) => (k === 'origin' ? undefined : x)));
 
 const said = (errors: ReturnType<typeof applyCommands>) => errors.map((e) => `[${e.command}] ${e.message}`).join('; ');
 
@@ -87,8 +90,9 @@ function* cases(): Generator<[string, DeviceClass, Section, BlockSpec, Item]> {
 describe('configuration forms', () => {
   it.each([...cases()])('%s on a %s goes to the device, shows in the running-config, and comes back', (name, kind, section, block, item) => {
     const d = make(kind);
+    if (/6(\/|$)|6[A-Z]\w*$/.test(name) && kind !== 'firewall') type(d, 'ipv6 unicast-routing');
     if (PREPARE[name]) type(d, PREPARE[name]);
-    if (name.startsWith('bgp/bgp/') && !['neighbors', 'rid', 'networks', 'localpref', 'redist'].includes(item.id)) type(d, BGP_NEIGHBOR);
+    if (name.startsWith('bgp/bgp/') && !['neighbors', 'groups', 'rid', 'networks', 'localpref', 'redist'].includes(item.id)) type(d, BGP_NEIGHBOR);
     const before = readDraft(section.blocks, readConfig(d));
     const config = body(d);
     const keys = example(block.keys ?? [], kind);
@@ -108,7 +112,7 @@ describe('configuration forms', () => {
     expect(now, runningConfig(d)).toBeDefined();
     const secret = item.type !== 'flag' && item.type !== 'nested' && item.params.some((p) => p.kind === 'secret');
     if (secret) expect(JSON.stringify(now!.values[item.id])).not.toBe(JSON.stringify(emptyBlock(block).values[item.id]));
-    else if (item.type === 'nested') expect((now!.values[item.id] as BlockDraft[])[0]!.values).toEqual((target.values[item.id] as BlockDraft[])[0]!.values);
+    else if (item.type === 'nested') expect(bare((now!.values[item.id] as BlockDraft[])[0]!.values)).toEqual(bare((target.values[item.id] as BlockDraft[])[0]!.values));
     else expect(now!.values[item.id]).toEqual(target.values[item.id]);
     // Reading back leaves nothing to change.
     expect(draftCommands(section.blocks, after, readDraft(section.blocks, readConfig(d)))).toEqual([]);

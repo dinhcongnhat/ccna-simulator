@@ -15,6 +15,7 @@ import type { ClassMap, PolicyClass, PolicyMap } from '../services/qos';
 import { L2_TRAFFIC_COMMANDS } from './commands-l2traffic';
 import { QOS_COMMANDS } from './commands-qos';
 import type { BgpProcess } from '../routing/bgp';
+import type { BgpFamily } from '../core/frames';
 import type { EigrpProcess } from '../routing/eigrp';
 import type { OspfProcess } from '../routing/ospf';
 import type { RouteMapEntry } from '../routing/policy';
@@ -55,6 +56,7 @@ import { PPP_COMMANDS } from './commands-ppp';
 import { TRACKING_COMMANDS } from './commands-tracking';
 import { EXTRA_COMMANDS, routeEntry, showIpInterfaceFull } from './commands-extra';
 import { ROUTING_COMMANDS } from './commands-routing';
+import { ROUTING6_COMMANDS } from './commands-routing6';
 import { LOGGING_COMMANDS } from './commands-logging';
 import { iosPingJob, iosTraceJob, type IosPing } from './ping';
 import {
@@ -83,6 +85,14 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   'config-router-rip': '(config-router)#',
   'config-router-eigrp': '(config-router)#',
   'config-router-bgp': '(config-router)#',
+  'config-rtr': '(config-rtr)#',
+  'config-rtr-eigrp': '(config-rtr)#',
+  'config-rtr-rip': '(config-rtr)#',
+  'config-router-af': '(config-router-af)#',
+  'config-router-named': '(config-router)#',
+  'config-router-eigrp-af': '(config-router-af)#',
+  'config-router-af-if': '(config-router-af-interface)#',
+  'config-router-af-topo': '(config-router-af-topology)#',
   'config-route-map': '(config-route-map)#',
   'config-keychain': '(config-keychain)#',
   'config-keychain-key': '(config-keychain-key)#',
@@ -128,7 +138,7 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
 };
 
 /** Sub-modes inside sub-modes: a command the inner one does not know is tried in its parent first. */
-const PARENT_MODE: Partial<Record<Mode, Mode>> = { 'config-archive-log-cfg': 'config-archive', 'config-fw-pmap-c': 'config-fw-pmap' };
+const PARENT_MODE: Partial<Record<Mode, Mode>> = { 'config-archive-log-cfg': 'config-archive', 'config-fw-pmap-c': 'config-fw-pmap', 'config-router-af': 'config-router-bgp' };
 
 let sessionCounter = 0;
 
@@ -169,6 +179,7 @@ export class CliSession implements Shell, Session {
   currentRip?: RipProcess;
   currentEigrp?: EigrpProcess;
   currentBgp?: BgpProcess;
+  currentFamily?: BgpFamily;
   currentRouteMap?: RouteMapEntry;
   currentPool?: DhcpPool;
   currentAcl?: Acl;
@@ -872,6 +883,9 @@ const COMMANDS: Command[] = [
     if (s.mode === 'config-pmap-c') s.mode = 'config-pmap';
     else if (s.mode === 'config-fw-pmap-c') s.mode = 'config-fw-pmap';
     else if (s.mode === 'config-archive-log-cfg') s.mode = 'config-archive';
+    else if (s.mode === 'config-router-af') s.mode = 'config-router-bgp';
+    else if (s.mode === 'config-router-eigrp-af') s.mode = 'config-router-named';
+    else if (s.mode === 'config-router-af-if' || s.mode === 'config-router-af-topo') s.mode = 'config-router-eigrp-af';
     else if (s.mode !== 'config' && CONFIG_MODES.includes(s.mode)) s.mode = 'config';
     else if (s.mode === 'config') s.mode = 'privileged';
     else if (s.remote) s.closed = true;
@@ -1067,6 +1081,7 @@ const COMMANDS: Command[] = [
   ...LOGGING_COMMANDS,
   ...OSPF_COMMANDS,
   ...ROUTING_COMMANDS,
+  ...ROUTING6_COMMANDS,
   ...NO_COMMANDS,
   ...PPP_COMMANDS,
   ...TRACKING_COMMANDS,
