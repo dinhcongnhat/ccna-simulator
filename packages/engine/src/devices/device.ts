@@ -279,6 +279,16 @@ export interface Interface {
   raGuard?: string;
   /** `service-policy input|output <policy-map>`. */
   servicePolicy?: { input?: string; output?: string };
+  /** What the interface does with groups: memberships of the device itself, and settings of a router. */
+  igmp?: {
+    joins?: { group: string; source?: string }[];
+    statics?: string[];
+    version?: number;
+    accessGroup?: string;
+    limit?: number;
+  };
+  /** `ip pim ...`: multicast routing on this interface. */
+  pim?: { mode: 'sparse' | 'dense' | 'sparse-dense'; priority?: number; passive?: boolean; boundary?: string };
   /** `zone-member security <zone>`. */
   zone?: string;
   /** `switchport voice vlan <id>`: the auxiliary VLAN for an IP phone on an access port. */

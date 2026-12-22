@@ -82,6 +82,8 @@ export interface LabDeviceSpec {
   rommon?: boolean;
   /** PCs only: traffic generator flows, as typed after `traffic add` ("VOICE 172.16.0.10 rate 240 udp 16384 size 200"). */
   flows?: string[];
+  /** PCs only: multicast groups it listens to, each with a sender when it wants only that one ("232.1.1.1 10.0.0.5"). */
+  groups?: string[];
 }
 
 export interface LabTopology {

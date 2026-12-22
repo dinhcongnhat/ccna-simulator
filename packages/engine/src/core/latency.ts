@@ -78,7 +78,7 @@ function dataBytes(p: Packet): number {
       return 20 + Math.min(body, 1460);
     }
     case 'udp':
-      return 8 + (p.esp ? p.esp.size : p.dtls ? 13 + (p.dtls.esp?.size ?? 24) : p.dhcp ? 300 : p.syslog ? p.syslog.text.length + 5 : p.rip ? 4 + 20 * p.rip.routes.length : p.rtp !== undefined ? 172 : (p.tftp?.data?.length ?? 0) > 0 ? 516 : 48);
+      return 8 + (p.esp ? p.esp.size : p.dtls ? 13 + (p.dtls.esp?.size ?? 24) : p.dhcp ? 300 : p.syslog ? p.syslog.text.length + 5 : p.rip ? 4 + 20 * p.rip.routes.length : p.rtp !== undefined ? 172 : p.stream ? p.stream.bytes : (p.tftp?.data?.length ?? 0) > 0 ? 516 : 48);
     case 'ospf':
       return 64;
     case 'eigrp':
@@ -91,6 +91,8 @@ function dataBytes(p: Packet): number {
     case 'gre':
     case 'ipip':
       return (p.kind === 'gre' ? 4 + (p.key === undefined ? 0 : 4) : 0) + (p.inner ? (isIpPacket(p.inner) ? 20 : 40) + dataBytes(p.inner) : 0);
+    case 'pim':
+      return p.pim.type === 'register' ? 8 + (p.pim.inner ? 20 + dataBytes(p.pim.inner) : 20) : 34;
     case 'pppoe':
       // Six bytes of PPPoE and two of PPP in front of what they carry.
       return p.ppp?.protocol === 'IP' ? 8 + 20 + dataBytes(p.ppp.packet) : 32;

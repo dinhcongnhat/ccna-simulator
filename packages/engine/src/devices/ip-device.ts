@@ -14,12 +14,13 @@ import { isIpPacket, isIpv6Packet } from '../core/frames';
 import { normaliseIpv6 } from '../core/ipv6';
 import { isV6, toIp, toIpv6 } from '../ipv6/convert';
 import { Pki, type PkiMessage } from '../security/pki';
-import type { ArpPacket, DnsMessage, DnsType, Frame, EigrpPacket, IcmpPacket, IpPacket, Ipv6Packet, Packet, PppoePacket, TcpData, TcpPacket, TftpMessage, TransferMessage, UdpPacket } from '../core/frames';
+import type { ArpPacket, DnsMessage, DnsType, Frame, EigrpPacket, IcmpPacket, IpPacket, Ipv6Packet, Packet, PimPacket, PppoePacket, TcpData, TcpPacket, TftpMessage, TransferMessage, UdpPacket } from '../core/frames';
 import { micro } from '../core/latency';
 import type { ScheduledEvent } from '../core/scheduler';
 import { TcpStack, type Tcb, type TcpEvent } from '../core/tcp';
 import { Ipv6Stack, type Ipv6StaticRoute } from '../ipv6/stack';
 import { Device, isPointToPoint, type Interface } from './device';
+import { IgmpHost, echoFrom, groupMac, isGroup, isGroupMac } from '../services/igmp';
 
 /** How long a ping or traceroute probe waits for an answer (IOS and Windows both use 2 seconds). */
 export const ICMP_TIMEOUT_MS = 2_000;
@@ -540,8 +541,8 @@ export abstract class IpDevice extends Device {
   }
 
   /** Multicast groups this interface listens to (OSPF's 224.0.0.5). */
-  protected acceptsMulticast(_mac: MacAddress, _iface: Interface): boolean {
-    return false;
+  protected acceptsMulticast(mac: MacAddress, iface: Interface): boolean {
+    return isGroupMac(mac) && this.igmp.hears(iface, mac);
   }
 
   /** Virtual MACs this interface also receives frames for (HSRP). */
@@ -569,6 +570,9 @@ export abstract class IpDevice extends Device {
 
   /** UDP addressed to us (NTP, RADIUS, SNMP, CAPWAP). */
   protected handleUdp(_p: UdpPacket): void {}
+
+  /** PIM sent to one of our addresses. */
+  protected handlePim(_p: PimPacket): void {}
 
   /** A TCP data segment addressed to us (TACACS+). */
   protected connectionClosed(_conn: Tcb): void {}
@@ -928,6 +932,9 @@ export abstract class IpDevice extends Device {
     return reply ? { status: 'answer', reply } : { status: 'timeout' };
   }
 
+  /** Everybody who answered a ping to a group, by `id:seq`. */
+  readonly groupReplies = new Map<string, { from: Ipv4Address; at: number }[]>();
+
   /** A DNS response addressed to us. Routers running `ip dns server` override this to relay forwarded answers. */
   protected receiveDnsReply(p: UdpPacket): void {
     this.dnsReplies.set(p.dns!.id, p.dns!);
@@ -967,6 +974,7 @@ export abstract class IpDevice extends Device {
       return this.marking && p.dscp === undefined ? { ...p, dscp: this.marking } : p;
     };
     if (isV6(dst)) return this.ipv6.originate(dst, (src) => toIpv6(marked(src))!);
+    if (isGroup(dst)) return this.originateGroup(marked);
     if (this.ownsIp(dst)) {
       // Talking to yourself never touches the wire.
       const p = marked(dst);
@@ -1023,6 +1031,7 @@ export abstract class IpDevice extends Device {
     if (p.kind === 'ospf' && (multicast || this.ownsIp(p.dst))) return this.handleOspf(iface, p, frame);
     if (p.kind === 'vrrp') return this.handleVrrp(iface, p);
     if (p.kind === 'udp' && this.handleUdpControl(iface, p, frame)) return;
+    if (isGroup(p.dst)) return this.handleGroup(iface, p);
     if (multicast) return;
     if (this.intercept(iface, p, frame)) return;
     if (p.flow !== undefined && this.forwarding) flowTrace.hop(iface, 'input', p);
@@ -1032,6 +1041,57 @@ export abstract class IpDevice extends Device {
     if (this.ownsIp(q.dst) || q.dst === LIMITED_BROADCAST || this.ownsVirtualIp(q.dst)) return this.deliverLocal(q);
     if (frame.dst === BROADCAST_MAC || !this.forwarding) return;
     this.forward(q, iface);
+  }
+
+  // ---------------------------------------------------------------- multicast
+
+  /** The groups this device is a member of. */
+  readonly igmp: IgmpHost = new IgmpHost({
+    now: () => this.now,
+    emit: (i, p) => this.toGroup(i, p),
+    schedule: (ms, label, run) => void this.schedule(ms, label, run),
+  });
+
+  /** Puts a packet to a group on the wire. */
+  protected toGroup(i: Interface, p: IpPacket): void {
+    this.transmitL3(i, isPointToPoint(i) ? BROADCAST_MAC : groupMac(p.dst), p);
+  }
+
+  /** A packet to a group that is not for a routing protocol. */
+  protected handleGroup(iface: Interface, p: IpPacket): void {
+    if (p.kind === 'igmp') {
+      if (p.igmp.type === 'query') this.igmp.query(iface, p.igmp);
+    } else this.deliverGroup(iface, p);
+  }
+
+  /** Whether we answer a ping to a group. Windows hosts do not, routers do. */
+  protected answersGroupPing = false;
+
+  protected deliverGroup(iface: Interface, p: IpPacket): void {
+    if (!this.igmp.wants(iface, p.dst, p.src)) return;
+    this.ipStats.delivered++;
+    if (p.kind === 'udp') this.igmp.take(p);
+    if (p.kind === 'icmp' && p.type === 'echo-request' && this.answersGroupPing && !this.ownsIp(p.src)) this.sendIp(echoFrom(iface.ip!.address, p, this.initialTtl));
+  }
+
+  /** Sends to a group: out of the first interface with an address. False when there is none. */
+  protected originateGroup(build: (src: Ipv4Address) => IpPacket): boolean {
+    const i = this.ipInterfaces()[0];
+    if (!i) return false;
+    this.toGroup(i, build(i.ip!.address));
+    return true;
+  }
+
+  private streams = 0;
+
+  /** Sends a test stream to a group: `count` UDP packets, `interval` milliseconds apart. */
+  stream(group: Ipv4Address, { count = 10, interval = 100, ttl = 32, bytes = 200, port = 5004 } = {}): boolean {
+    if (!this.ipInterfaces().length) return false;
+    const id = ++this.streams;
+    for (let seq = 0; seq < count; seq++) {
+      this.schedule(seq * interval, `stream ${group}`, () => void this.originateGroup((src) => ({ kind: 'udp', src, dst: group, ttl, srcPort: port, dstPort: port, stream: { id, seq, bytes }, ...(this.marking ? { dscp: this.marking } : {}) })));
+    }
+    return true;
   }
 
   protected deliverLocal(p: IpPacket): void {
@@ -1044,6 +1104,7 @@ export abstract class IpDevice extends Device {
   private accept(p: IpPacket): void {
     if (p.flow !== undefined) return flowTrace.arrive(this, p);
     if (p.kind === 'icmp') {
+      if (p.type === 'echo-reply') this.groupReplies.get(`${p.id}:${p.seq}`)?.push({ from: p.src, at: this.now });
       if (p.type === 'echo-request') return this.sendIp({ ...p, type: 'echo-reply', src: p.dst, dst: p.src, ttl: this.initialTtl });
       if (p.type === 'echo-reply') return this.resolveWaiter(`icmp:${p.id}:${p.seq}`, p);
       // An error: match it to whatever we sent, using the quoted original.
@@ -1054,6 +1115,7 @@ export abstract class IpDevice extends Device {
       const ev = this.tcp.receive(p);
       return this.tcpEvent(p, ev);
     }
+    if (p.kind === 'pim') return this.handlePim(p);
     if (p.kind === 'udp' && p.tftp && p.dstPort !== 69) return void this.transferReplies.set(p.tftp.id, p.tftp);
     if (p.kind === 'udp' && p.dns?.response && p.srcPort === 53) return this.receiveDnsReply(p);
     if (p.kind === 'udp') this.handleUdp(p);
@@ -1114,7 +1176,7 @@ export abstract class IpDevice extends Device {
   protected icmpError(type: 'time-exceeded' | 'unreachable', p: IpPacket, ingress: Interface, code?: IcmpPacket['code']): void {
     if (code === 'admin') this.ipStats.denied++;
     if (code === 'frag') this.ipStats.cantFragment++;
-    if (p.kind === 'ospf' || p.kind === 'eigrp' || p.kind === 'vrrp' || p.kind === 'esp' || p.kind === 'gre' || p.kind === 'ipip' || p.kind === 'udp') return;
+    if (p.kind === 'ospf' || p.kind === 'eigrp' || p.kind === 'vrrp' || p.kind === 'esp' || p.kind === 'gre' || p.kind === 'ipip' || p.kind === 'igmp' || p.kind === 'pim' || p.kind === 'udp' || isGroup(p.dst)) return;
     if (p.kind === 'icmp' && p.type !== 'echo-request' && p.type !== 'echo-reply') return;
     // `no ip unreachables`: drop silently, so the sender has to time out.
     if (type === 'unreachable' && ingress.unreachables === false) return;
@@ -1144,7 +1206,7 @@ export abstract class IpDevice extends Device {
     // Protocols with their own retransmission (RADIUS, SNMP, CAPWAP, DNS, TFTP, and TCP once the SYN is through)
     // survive the dropped first packet on IOS, so they wait for ARP here instead of modeling retries.
     // A SYN is dropped like a ping, and the connection retransmits it.
-    const hold = this.queueDuringArp || (p.kind === 'tcp' && p.flags !== 'syn' && p.flow === undefined) || (p.kind === 'udp' && (p.dhcp?.op === 'release' || (p.syslog ?? p.radius ?? p.snmp ?? p.capwap ?? p.tftp ?? p.dns ?? p.ike) !== undefined));
+    const hold = this.queueDuringArp || p.kind === 'pim' || (p.kind === 'tcp' && p.flags !== 'syn' && p.flow === undefined) || (p.kind === 'udp' && (p.dhcp?.op === 'release' || (p.syslog ?? p.radius ?? p.snmp ?? p.capwap ?? p.tftp ?? p.dns ?? p.ike) !== undefined));
     this.askArp(iface, arpTarget, hold ? p : undefined);
   }
 

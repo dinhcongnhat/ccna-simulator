@@ -16,6 +16,7 @@ import { Switch } from '../devices/switch';
 import { DEFAULT_CONFIG_REGISTER, IosDevice } from '../devices/ios-device';
 import type { Vrf } from '../devices/vrf';
 import { mplsConfig } from './commands-mpls';
+import { multicastConfig, multicastInterfaceConfig } from './commands-multicast';
 import { zoneConfig } from './commands-zone';
 import { tunnelConfig } from './commands-tunnel';
 import { vrfConfig, vrfFamilies } from './commands-vrf';
@@ -276,6 +277,8 @@ export function runningConfig(d: Device & IpDevice): string {
   if (d instanceof L3Device && d.ipv6Routing) out.push('ipv6 unicast-routing', '!');
   if (d instanceof L3Device) out.push(...dhcp6Config(d));
   if (d instanceof Switch) {
+    const snooping = d.igmpSnooping.config();
+    if (snooping.length) out.push(...snooping, '!');
     const vtp = vtpConfig(d);
     if (vtp.length) out.push(...vtp, '!');
     const stp = d.stp;
@@ -371,6 +374,7 @@ export function runningConfig(d: Device & IpDevice): string {
     if (i.accessGroup?.out) out.push(` ip access-group ${i.accessGroup.out} out`);
     for (const dir of ['in', 'out'] as const) if (i.trafficFilter?.[dir]) out.push(` ipv6 traffic-filter ${i.trafficFilter[dir]} ${dir}`);
     if (i.nat) out.push(` ip nat ${i.nat}`);
+    out.push(...multicastInterfaceConfig(i));
     if (i.zone !== undefined) out.push(` zone-member security ${i.zone}`);
     if (i.mpls) out.push(' mpls ip');
     out.push(...tunnelConfig(i));
@@ -456,6 +460,7 @@ export function runningConfig(d: Device & IpDevice): string {
     for (const r of nat.rules) out.push(`ip nat inside source list ${r.acl} ${r.iface ? `interface ${r.iface}` : `pool ${r.pool}`}${vrf}${r.overload ? ' overload' : ''}`);
     for (const st of nat.statics) out.push(`ip nat inside source static ${st.local} ${st.global}${vrf}`);
   }
+  if (!(d instanceof Firewall)) for (const [x] of routers) if (x instanceof L3Device) out.push(...multicastConfig(x, x === d ? undefined : (x as Vrf).vrfName));
   for (const [x, vrf] of routers) for (const r of x.staticRoutes) {
     const via = [r.exitInterface, r.nextHop].filter(Boolean).join(' ');
     const zoneName = d instanceof Firewall && r.nextHop && r.exitInterface ? d.findIface(r.exitInterface)?.nameif : undefined;

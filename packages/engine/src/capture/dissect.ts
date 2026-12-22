@@ -1,4 +1,4 @@
-import type { LdpMessage } from '../core/frames';
+import type { LdpMessage, PimEntry, PimMessage } from '../core/frames';
 import { BROADCAST_MAC } from '../core/addressing';
 import { ipOf, isIpPacket, isIpv6Packet } from '../core/frames';
 import type { BgpMessage, DnsMessage, DnsRecord, Frame, IpPacket, Packet, PppoePacket, PppPayload, TcpData, TcpFlags, TcpPacket, UdpPacket } from '../core/frames';
@@ -31,6 +31,10 @@ export function protocolOf(p: Packet): string {
       return p.bgp ? 'BGP' : p.ldp ? 'LDP' : p.tacacs ? 'TACACS+' : p.transfer ? (p.transfer.protocol === 'ftp' ? 'FTP' : 'SSHv2') : 'TCP';
     case 'udp':
       return p.syslog ? 'Syslog' : p.rip ? 'RIPv2' : p.rtp ? 'RTP' : p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.dhcp6 ? 'DHCPv6' : p.ldp ? 'LDP' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.ike ? (/^(MM|QM)/.test(p.ike.exchange) ? 'ISAKMP' : 'IKEv2') : p.esp ? 'ESP' : p.dtls ? 'DTLSv1.2' : p.failover ? 'Failover' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
+    case 'igmp':
+      return p.igmp.version === 3 ? 'IGMPv3' : 'IGMPv2';
+    case 'pim':
+      return 'PIMv2';
     case 'ospf':
       return 'OSPF';
     case 'vrrp':
@@ -63,6 +67,9 @@ export function protocolOf(p: Packet): string {
       return p.subtype === 'eapol-key' || p.subtype === 'eap' ? 'EAPOL' : '802.11';
   }
 }
+
+/** PIM message types: the number, and Wireshark's name. */
+const PIM_TYPES: Record<PimMessage['type'], [number, string]> = { hello: [0, 'Hello'], register: [1, 'Register'], 'register-stop': [2, 'Register-stop'], 'join-prune': [3, 'Join/Prune'], bootstrap: [4, 'Bootstrap'], assert: [5, 'Assert'], graft: [6, 'Graft'], 'rp-advertise': [8, 'Candidate-RP-Advertisement'] };
 
 const APP_PROTOCOL: Record<TcpData['app'], string> = { ipp:'IPP',escl:'eSCL',jetdirect:'JetDirect',share: 'File Share', sccp:'SCCP', telnet: 'TELNET', ssh: 'SSHv2', http: 'HTTP', https: 'TLSv1.2' };
 
@@ -253,7 +260,7 @@ function pppoeLayers(p: PppoePacket): Layer[] {
 }
 
 function ipLayers(p: IpPacket): Layer[] {
-  const proto = p.kind === 'icmp' ? 'ICMP (1)' : p.kind === 'tcp' ? 'TCP (6)' : p.kind === 'udp' ? 'UDP (17)' : p.kind === 'vrrp' ? 'VRRP (112)' : p.kind === 'eigrp' ? 'EIGRP (88)' : p.kind === 'esp' ? 'Encap Security Payload (50)' : p.kind === 'gre' ? 'Generic Routing Encapsulation (47)' : p.kind === 'ipip' ? 'IPIP (4)' : 'OSPF (89)';
+  const proto = p.kind === 'icmp' ? 'ICMP (1)' : p.kind === 'tcp' ? 'TCP (6)' : p.kind === 'udp' ? 'UDP (17)' : p.kind === 'vrrp' ? 'VRRP (112)' : p.kind === 'eigrp' ? 'EIGRP (88)' : p.kind === 'esp' ? 'Encap Security Payload (50)' : p.kind === 'gre' ? 'Generic Routing Encapsulation (47)' : p.kind === 'ipip' ? 'IPIP (4)' : p.kind === 'igmp' ? 'IGMP (2)' : p.kind === 'pim' ? 'PIM (103)' : 'OSPF (89)';
   const dscp = p.dscp ?? 0;
   const ds = `0x${(dscp << 2).toString(16).padStart(2, '0')} (DSCP: ${dscp ? dscpName(dscp).toUpperCase() : 'CS0'}, ECN: Not-ECT)`;
   return [{ title: `Internet Protocol Version 4, Src: ${p.src}, Dst: ${p.dst}`, fields: [['Differentiated Services Field', ds], ['Time to Live', String(p.ttl)], ['Protocol', proto], ['Source Address', p.src], ['Destination Address', p.dst]] }, ...transport(p)];
@@ -359,6 +366,15 @@ function info(p: Packet): string {
       if (p.failover) return p.failover.config !== undefined ? 'Configuration replication' : `Hello, ${p.failover.unit} unit, ${p.failover.role}`;
       return `${p.srcPort} → ${p.dstPort}`;
     }
+    case 'igmp': {
+      const m = p.igmp;
+      if (m.type === 'query') return m.group ? `Membership Query, specific for group ${m.group}` : 'Membership Query, general';
+      if (m.type === 'leave') return `Leave Group ${m.group}`;
+      if (m.version < 3) return `Membership Report group ${m.records[0]!.group}`;
+      return `Membership Report / ${m.records.map((r) => (r.mode === 'include' && !r.sources.length ? `Leave group ${r.group}` : `Join group ${r.group} for ${r.mode === 'exclude' ? 'any sources' : `source {${r.sources.join(', ')}}`}`)).join(' / ')}`;
+    }
+    case 'pim':
+      return PIM_TYPES[p.pim.type][1];
     case 'ospf':
       return p.ospf.type === 'hello' ? 'Hello Packet' : p.ospf.type === 'dbd' ? 'DB Description' : 'LS Update';
     case 'vrrp':
@@ -540,6 +556,27 @@ function transport(p: IpPacket): Layer[] {
       if (o.type === 'hello') fields.push(['Hello Interval', `${o.helloInterval} sec`], ['Dead Interval', `${o.deadInterval} sec`], ['Router Priority', String(o.priority)], ['Designated Router', o.dr], ['Backup Designated Router', o.bdr]);
       else fields.push(['LSAs', String(o.lsas.length)]);
       return [{ title: 'Open Shortest Path First', fields }];
+    }
+    case 'igmp': {
+      const m = p.igmp;
+      const own: [string, string][] = [['IGMP Version', String(m.version)], ['Type', info(p)]];
+      if (m.type === 'query') own.push(['Max Resp Time', `${m.maxResp} sec`], ['Multicast Address', m.group ?? '0.0.0.0']);
+      else if (m.type === 'leave') own.push(['Multicast Address', m.group]);
+      else for (const r of m.records) own.push([m.version < 3 ? 'Multicast Address' : 'Group Record', m.version < 3 ? r.group : `${r.group}, ${r.mode === 'include' ? 'Mode Is Include' : 'Mode Is Exclude'}${r.sources.length ? `, ${r.sources.join(', ')}` : ''}`]);
+      return [{ title: 'Internet Group Management Protocol', fields: own }];
+    }
+    case 'pim': {
+      const m = p.pim;
+      const entry = (e: PimEntry) => `${e.source ?? '*'}, ${e.group}${e.rpt ? ' (RPT)' : ''}`;
+      const own: [string, string][] = [['Version', '2'], ['Type', `${PIM_TYPES[m.type][1]} (${PIM_TYPES[m.type][0]})`]];
+      if (m.type === 'hello') own.push(['Hold Time', String(m.holdtime)], ['DR Priority', String(m.priority)]);
+      if (m.type === 'join-prune' || m.type === 'graft') own.push(['Upstream-neighbor', m.upstream], ...m.joins.map((e): [string, string] => ['Join', entry(e)]));
+      if (m.type === 'join-prune') own.push(...m.prunes.map((e): [string, string] => ['Prune', entry(e)]));
+      if (m.type === 'register' || m.type === 'register-stop' || m.type === 'assert') own.push(['Source', m.source], ['Group', m.group]);
+      if (m.type === 'assert') own.push(['RP Tree', String(m.rpt)], ['Metric Preference', String(m.ad)], ['Metric', String(m.metric)]);
+      if (m.type === 'bootstrap') own.push(['BSR', m.bsr], ['BSR priority', String(m.priority)], ['Hash mask len', String(m.hash)], ...m.rps.map((r): [string, string] => ['RP', `${r.address}, priority ${r.priority}, ${r.groups.map((g) => `${g.network}/${g.prefix}`).join(' ')}`]));
+      if (m.type === 'rp-advertise') own.push(['RP', m.rp.address], ['Priority', String(m.rp.priority)]);
+      return [{ title: 'Protocol Independent Multicast', fields: own }, ...(m.type === 'register' && m.inner ? ipLayers(m.inner) : [])];
     }
     case 'vrrp':
       return [{ title: 'Virtual Router Redundancy Protocol', fields: [['Version', '2'], ['Packet type', 'Advertisement (1)'], ['Virtual Rtr ID', String(p.vrrp.group)], ['Priority', `${p.vrrp.priority}${p.vrrp.priority === 255 ? ' (Current Master, IP address owner)' : ''}`], ['Adver Int', String(p.vrrp.interval)], ['IP Address', p.vrrp.vip]] }];

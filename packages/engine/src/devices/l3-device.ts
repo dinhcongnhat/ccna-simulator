@@ -1,10 +1,10 @@
-import type { LdpMessage, MplsLabel, Packet } from '../core/frames';
+import type { LdpMessage, MplsLabel, Packet, PimPacket } from '../core/frames';
 import { LDP_GROUP, LDP_PORT, Mpls, packetBytes } from '../services/mpls';
 import type { BgpPath } from '../core/frames';
 import type { Resolved } from './ip-device';
 import type { Vrf } from './vrf';
 import type { Tcb, TcpEvent } from '../core/tcp';
-import { BROADCAST_MAC, networkAddress, prefixToMask, type Ipv4Address, type MacAddress } from '../core/addressing';
+import { BROADCAST_MAC, ipToInt, networkAddress, prefixToMask, type Ipv4Address, type MacAddress } from '../core/addressing';
 import { Ipv6Packet,
   EIGRP_GROUP,
   EIGRP_MAC,
@@ -42,6 +42,8 @@ import { Glbp } from '../routing/glbp';
 import { Hsrp } from '../routing/hsrp';
 import { Vrrp } from '../routing/vrrp';
 import { OspfProcess } from '../routing/ospf';
+import { isGroupMac, isLinkGroup } from '../services/igmp';
+import { Multicast } from '../services/multicast';
 import { aclLogLine, evaluateAcl, evaluateAcl6, type Acl, type AclEntry } from '../services/acl';
 import type { Ipv6StaticRoute } from '../ipv6/stack';
 import { ipv6View } from '../ipv6/view';
@@ -214,6 +216,61 @@ export abstract class L3Device extends IosDevice {
     super.receiveL3(iface, frame);
   }
 
+  // ---------------------------------------------------------------- multicast
+
+  protected override answersGroupPing = true;
+
+  readonly multicast: Multicast = new Multicast({
+    interfaces: this.ownView,
+    now: () => this.now,
+    log: (line) => void this.log.push(line),
+    debug: (what, line) => this.debug.event(what, line),
+    lookup: (ip) => this.lookup(ip),
+    owns: (ip) => this.ownsIp(ip),
+    findIface: (name) => this.findIface(name),
+    aclGroup: (name, group, source) => {
+      const acl = this.acls.get(name);
+      // A standard list names groups; an extended one names the source and the group.
+      return acl && evaluateAcl(acl, { kind: 'udp', src: acl.type === 'standard' ? group : (source ?? '0.0.0.0'), dst: group, ttl: 1, srcPort: 0, dstPort: 0 }) === 'permit';
+    },
+    aclPrefixes: (name) => (this.acls.get(name)?.entries ?? []).flatMap((e) => (e.action === 'permit' ? [{ network: e.src.address, prefix: 32 - ipToInt(e.src.wildcard).toString(2).replace(/^0$/, '').length }] : [])),
+    emit: (i, p) => this.toGroup(i, p),
+    route: (p) => this.sendIp(p),
+    forward: (i, p) => {
+      if (!this.permits(i, 'out', p)) return;
+      const q = this.qosOut(i, p);
+      if (!q) return;
+      this.ipStats.forwarded++;
+      this.toGroup(i, q);
+    },
+    deliver: (i, p) => this.deliverGroup(i, p),
+    schedule: (ms, label, run) => void this.schedule(ms, label, run),
+  });
+
+  protected override handleGroup(iface: Interface, p: IpPacket): void {
+    if (p.kind === 'pim') return this.multicast.receive(iface, p.src, p.pim);
+    if (p.kind === 'igmp') this.multicast.igmp(iface, p.src, p.igmp);
+    if (p.kind === 'igmp' || isLinkGroup(p.dst)) return super.handleGroup(iface, p);
+    const q = this.qosIn(iface, p);
+    if (q) this.multicast.data(iface, q);
+  }
+
+  protected override handlePim(p: PimPacket): void {
+    this.multicast.unicast(p.src, p.dst, p.pim);
+  }
+
+  /** A router sends to a group out of every interface that runs PIM, and forwards it like a stream from there. */
+  protected override originateGroup(build: (src: Ipv4Address) => IpPacket): boolean {
+    const links = this.multicast.links;
+    if (!links.length) return super.originateGroup(build);
+    for (const i of links) {
+      const p = build(i.ip!.address);
+      if (i.kind !== 'loopback') this.toGroup(i, p);
+      this.multicast.data(i, p);
+    }
+    return true;
+  }
+
   // ---------------------------------------------------------------- MPLS
 
   readonly mpls: Mpls = new Mpls({
@@ -338,6 +395,8 @@ export abstract class L3Device extends IosDevice {
     for (const p of [...this.eigrp.values(), ...this.eigrp6.values()]) p.tick();
     this.mpls.tick();
     this.bgp?.tick();
+    this.multicast.tick();
+    for (const i of this.ownInterfaces) if (i.igmp?.joins) this.igmp.announce(i);
   }
 
   override settle(): boolean {
@@ -353,6 +412,7 @@ export abstract class L3Device extends IosDevice {
     for (const p of [...this.eigrp.values(), ...this.eigrp6.values()]) changed = p.settle() || changed;
     changed = this.mpls.settle() || changed;
     changed = this.bgp?.settle() || changed;
+    changed = this.multicast.settle() || changed;
     return changed;
   }
 
@@ -666,6 +726,8 @@ export abstract class L3Device extends IosDevice {
   }
 
   protected override acceptsMulticast(mac: MacAddress, iface: Interface): boolean {
+    if (iface.pim && isGroupMac(mac)) return true;
+    if (super.acceptsMulticast(mac, iface)) return true;
     if (mac === VRRP_MAC) return (iface.vrrp?.length ?? 0) > 0;
     if (mac === RIP_MAC) return this.rip?.enabled(iface) ?? false;
     if (mac === EIGRP_MAC) return [...this.eigrp.values()].some((p) => p.enabled(iface));

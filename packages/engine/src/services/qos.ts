@@ -116,6 +116,7 @@ export const CLASS_DEFAULT = 'class-default';
 export function packetBytes(p: IpPacket): number {
   if (p.kind === 'icmp') return 100;
   if (p.kind === 'tcp') return 40 + (p.transfer?.data?.length ?? 0);
+  if (p.kind === 'udp' && p.stream) return 28 + p.stream.bytes;
   if (p.kind === 'udp') return 28 + (p.tftp?.data?.length ?? 0) + 64;
   if (p.kind === 'esp') return 20 + p.size;
   if (p.kind === 'gre' || p.kind === 'ipip') return 20 + (p.kind === 'gre' ? 4 + (p.key === undefined ? 0 : 4) : 0) + (!p.inner ? 0 : 'ttl' in p.inner ? packetBytes(p.inner) : 100);

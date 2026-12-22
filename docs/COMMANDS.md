@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 1547 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 1653 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -19,6 +19,7 @@ CNETLAB có 1547 lệnh cho router, switch và tường lửa. Lệnh trong bả
 | RIP | RIPv1, RIPv2 và RIPng (IPv6). Xác thực chỉ với phiên bản 2 |
 | Tunnel và IPsec trên router | GRE, IP trong IP, VTI, keepalive, khóa tunnel; OSPF, EIGRP và IPv6 chạy qua GRE. IPsec dùng IKEv1 (main mode) hoặc IKEv2, khóa chung hoặc chứng chỉ, PFS, DPD, crypto map và `tunnel protection`, nối được với tường lửa. DES và GCM bị từ chối |
 | Tường lửa theo vùng trên router (ZBF) | Zone, zone-pair (kể cả `self`), class-map và policy-map `type inspect`, `parameter-map`, IPv4 và IPv6. Kiểm tra đến lớp 4: giao thức nhận biết theo cổng, không đọc nội dung như tường lửa chuyên dụng |
+| Multicast | IPv4: IGMPv2 và IGMPv3, IGMP snooping (có querier), PIM sparse (RP tĩnh hoặc BSR, chuyển sang đường ngắn nhất), SSM, PIM dense, assert, qua GRE và trong VRF. Không có Auto-RP, MSDP và multicast IPv6 (MLD, PIM6). |
 | VRF và MPLS | VRF cho định tuyến tĩnh, RIP, EIGRP, OSPF, BGP, DHCP, HSRP/VRRP/GLBP, chuyển route giữa các VRF. MPLS dùng LDP, gỡ nhãn ở chặng áp chót, VPN lớp 3 qua BGP VPNv4 với `as-override` và `allowas-in`. VPN qua MPLS chở IPv4; route OSPF từ PE sang CE là `O E2` |
 | Switch | `ip routing` bật định tuyến trên SVI và cổng `no switchport`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT và chính sách QoS theo lớp |
 | Tường lửa | Trạng thái kết nối, NAT (IPv4, IPv6, NAT64), chính sách, kiểm tra ứng dụng, lọc web theo tên miền và đường dẫn, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. OSPFv3. Không có sandbox |
@@ -30,7 +31,7 @@ CNETLAB có 1547 lệnh cho router, switch và tường lửa. Lệnh trong bả
 
 ## Không hỗ trợ
 
-IS-IS, multicast, StackWise. Các lệnh này bị từ chối, không in kết quả giả.
+IS-IS, StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 
 ## show
 
@@ -183,9 +184,31 @@ IS-IS, multicast, StackWise. Các lệnh này bị từ chối, không in kết 
 | `show ip eigrp vrf <vrf> topology <prefix>` | R, S |  | One route, as 10.0.0.0/24, in a VRF |
 | `show ip eigrp vrf <vrf> topology all-links` | R, S |  | Every path, loop-free or not, in a VRF |
 | `show ip eigrp vrf <vrf> traffic` | R, S |  | Packets sent and received, in a VRF |
+| `show ip igmp groups` | R, S |  | Groups the hosts joined |
+| `show ip igmp groups <group>` | R, S |  | One group |
+| `show ip igmp groups detail` | R, S |  | With the sources they asked for |
+| `show ip igmp interface` | R, S |  | IGMP settings, querier and designated router |
+| `show ip igmp interface <name...>` | R, S |  | One interface |
+| `show ip igmp snooping` | S |  | IGMP snooping settings |
+| `show ip igmp snooping groups` | S |  | Groups and their ports |
+| `show ip igmp snooping groups vlan <id>` | S |  | Groups of one VLAN |
+| `show ip igmp snooping mrouter` | S |  | Ports with a multicast router |
+| `show ip igmp snooping querier` | S |  | Who asks in each VLAN |
+| `show ip igmp snooping vlan <id>` | S |  | Settings of one VLAN |
+| `show ip igmp vrf <vrf> groups` | R, S |  | Groups the hosts joined, in a VRF |
+| `show ip igmp vrf <vrf> groups <group>` | R, S |  | One group, in a VRF |
+| `show ip igmp vrf <vrf> groups detail` | R, S |  | With the sources they asked for, in a VRF |
+| `show ip igmp vrf <vrf> interface` | R, S |  | IGMP settings, querier and designated router, in a VRF |
+| `show ip igmp vrf <vrf> interface <name...>` | R, S |  | One interface, in a VRF |
 | `show ip interface` | R, S, F |  | IP settings of every interface |
 | `show ip interface <name...>` | R, S, F |  | brief \| <interface>: IP settings, ACLs and NAT: brief |
 | `show ip local pool` | R, F |  | Address pools and who has which address |
+| `show ip mroute` | R, S |  | Multicast routing table |
+| `show ip mroute <group>` | R, S |  | One group |
+| `show ip mroute count` | R, S |  | Packets per source and group |
+| `show ip mroute vrf <vrf>` | R, S |  | Multicast routing table, in a VRF |
+| `show ip mroute vrf <vrf> <group>` | R, S |  | One group, in a VRF |
+| `show ip mroute vrf <vrf> count` | R, S |  | Packets per source and group, in a VRF |
 | `show ip nat statistics` | R |  | NAT counters and pools |
 | `show ip nat translations` | R |  | NAT translation table |
 | `show ip nat translations verbose` | R |  | Translations with their flags |
@@ -205,6 +228,16 @@ IS-IS, multicast, StackWise. Các lệnh này bị từ chối, không in kết 
 | `show ip ospf neighbor` | R, S, F |  | OSPF neighbors and adjacency state |
 | `show ip ospf neighbor detail` | R, S, F |  | Detail of all neighbors |
 | `show ip ospf virtual-links` | R, S, F |  | Virtual links and their state |
+| `show ip pim bsr-router` | R, S |  | The bootstrap router |
+| `show ip pim interface` | R, S |  | Interfaces that run PIM |
+| `show ip pim neighbor` | R, S |  | PIM neighbors |
+| `show ip pim rp` | R, S |  | Rendezvous points in use |
+| `show ip pim rp mapping` | R, S |  | Which rendezvous point serves which groups |
+| `show ip pim vrf <vrf> bsr-router` | R, S |  | The bootstrap router, in a VRF |
+| `show ip pim vrf <vrf> interface` | R, S |  | Interfaces that run PIM, in a VRF |
+| `show ip pim vrf <vrf> neighbor` | R, S |  | PIM neighbors, in a VRF |
+| `show ip pim vrf <vrf> rp` | R, S |  | Rendezvous points in use, in a VRF |
+| `show ip pim vrf <vrf> rp mapping` | R, S |  | Which rendezvous point serves which groups, in a VRF |
 | `show ip prefix-list` | R, S, F |  | List ip prefix lists |
 | `show ip protocols` | R, S, F |  | IP routing protocol process parameters and statistics |
 | `show ip protocols vrf <vrf>` | R, S |  | IP routing protocol process parameters and statistics, in a VRF |
@@ -216,6 +249,8 @@ IS-IS, multicast, StackWise. Các lệnh này bị từ chối, không in kết 
 | `show ip route vrf <vrf>` | R, S |  | IP routing table, in a VRF |
 | `show ip route vrf <vrf> <filter>` | R, S |  | connected \| static \| rip \| eigrp \| ospf \| bgp \| <address>, in a VRF: connected, static, rip, eigrp, ospf, bgp |
 | `show ip route vrf <vrf> summary` | R, S |  | Summary of all routes, in a VRF |
+| `show ip rpf <ip>` | R, S |  | Where packets from an address should come in |
+| `show ip rpf vrf <vrf> <ip>` | R, S |  | Where packets from an address should come in, in a VRF |
 | `show ip sla statistics` | R, S |  | What the probes measured |
 | `show ip source binding` | S |  | DHCP snooping and static bindings |
 | `show ip ssh` | R, S, F |  | SSH server state and version |
@@ -428,6 +463,9 @@ IS-IS, multicast, StackWise. Các lệnh này bị từ chối, không in kết 
 | `clear ip dhcp binding <which>` | R, S, F |  | * \| <address> |
 | `clear ip eigrp neighbors` | R, S, F |  | Reset all EIGRP adjacencies |
 | `clear ip eigrp vrf <vrf> neighbors` | R, S |  | Reset all EIGRP adjacencies, in a VRF |
+| `clear ip igmp group` | R, S |  | Forget the memberships until hosts report again |
+| `clear ip mroute <group>` | R, S |  | * or one group |
+| `clear ip mroute vrf <vrf> <group>` | R, S |  | * or one group, in a VRF |
 | `clear ip nat translation <which>` | R |  | Clear dynamic translations (*) |
 | `clear ip ospf process` | R, S, F |  | Restart OSPF (new router ID, new DR election) |
 | `clear ip route *` | R, S, F |  | Delete all routes and learn them again |
@@ -453,10 +491,12 @@ IS-IS, multicast, StackWise. Các lệnh này bị từ chối, không in kết 
 | `debug ip bgp updates` | R, S, F | có | BGP updates |
 | `debug ip dhcp server packet` | R, S, F | có | DHCP server packets |
 | `debug ip icmp` | R, S, F | có | ICMP transactions |
+| `debug ip igmp` | R, S | có | IGMP reports and leaves |
 | `debug ip nat` | R | có | NAT events |
 | `debug ip ospf adj` | R, S, F | có | OSPF adjacency events |
 | `debug ip ospf hello` | R, S, F | có | OSPF hello events |
 | `debug ip packet` | R, S, F | có | General IP debugging and IPSO security transactions |
+| `debug ip pim` | R, S | có | PIM joins, prunes and registers |
 | `debug ip rip` | R, S, F | có | RIP protocol transactions |
 | `debug ppp authentication` | R | có | CHAP and PAP |
 | `debug ppp negotiation` | R | có | PPP link setup (LCP, IPCP) |
@@ -471,10 +511,12 @@ IS-IS, multicast, StackWise. Các lệnh này bị từ chối, không in kết 
 | `undebug ip bgp updates` | R, S, F |  | BGP updates |
 | `undebug ip dhcp server packet` | R, S, F |  | DHCP server packets |
 | `undebug ip icmp` | R, S, F |  | ICMP transactions |
+| `undebug ip igmp` | R, S |  | IGMP reports and leaves |
 | `undebug ip nat` | R |  | NAT events |
 | `undebug ip ospf adj` | R, S, F |  | OSPF adjacency events |
 | `undebug ip ospf hello` | R, S, F |  | OSPF hello events |
 | `undebug ip packet` | R, S, F |  | General IP debugging and IPSO security transactions |
+| `undebug ip pim` | R, S |  | PIM joins, prunes and registers |
 | `undebug ip rip` | R, S, F |  | RIP protocol transactions |
 | `undebug ppp authentication` | R |  | CHAP and PAP |
 | `undebug ppp negotiation` | R |  | PPP link setup (LCP, IPCP) |
@@ -971,8 +1013,19 @@ IS-IS, multicast, StackWise. Các lệnh này bị từ chối, không in kết 
 | `ip helper-address <ip>` | R, S, F | có | Relay DHCP broadcasts to this server |
 | `ip hold-time eigrp <as>` | R, S, F | có | Default EIGRP hold time |
 | `ip hold-time eigrp <as> <seconds>` | R, S, F | có | EIGRP hold time |
+| `ip igmp access-group` | R, S | có | Any group |
+| `ip igmp access-group <acl>` | R, S | có | Groups hosts here may join (standard access list) |
+| `ip igmp join-group <group>` | R, S | có | The device itself joins, and answers pings to the group |
+| `ip igmp join-group <group> source <ip>` | R, S | có | Join for one sender only (IGMPv3) |
+| `ip igmp limit` | R, S | có | No limit |
+| `ip igmp limit <n>` | R, S | có | Most groups on the interface |
+| `ip igmp static-group <group>` | R, S | có | Always send the group here, asked or not |
+| `ip igmp version` | R, S | có | IGMP version 2 |
+| `ip igmp version <n>` | R, S |  | IGMP version: 2 (default), or 3 for source-specific groups: 2, 3 |
 | `ip mtu` | R, S, F | có | Default IP MTU |
 | `ip mtu <bytes>` | R, S, F |  | Set IP Maximum Transmission Unit |
+| `ip multicast boundary` | R, S | có | No boundary |
+| `ip multicast boundary <acl>` | R, S | có | Only the groups of a standard access list may pass |
 | `ip nat <side>` | R | có | inside \| outside: inside, outside |
 | `ip ospf <pid> area <area>` | R, S, F | có | Enable OSPF on this interface |
 | `ip ospf authentication` | R, S, F | có | Simple password authentication |
@@ -991,6 +1044,12 @@ IS-IS, multicast, StackWise. Các lệnh này bị từ chối, không in kết 
 | `ip ospf network <type>` | R, S, F |  | broadcast \| point-to-point: broadcast, point-to-point |
 | `ip ospf priority` | R, S, F | có | Priority 1 |
 | `ip ospf priority <0-255>` | R, S, F |  | DR election priority (0 = never DR) |
+| `ip pim dense-mode` | R, S | có | Send everywhere until told to stop |
+| `ip pim dr-priority` | R, S | có | Priority 1 |
+| `ip pim dr-priority <n>` | R, S | có | Highest becomes the designated router (default 1) |
+| `ip pim passive` | R, S | có | Hosts only: no PIM neighbors here |
+| `ip pim sparse-dense-mode` | R, S | có | Sparse for groups with a rendezvous point, dense for the rest |
+| `ip pim sparse-mode` | R, S | có | Send only where asked, by a rendezvous point |
 | `ip rip authentication key-chain` | R, S, F | có | No authentication |
 | `ip rip authentication key-chain <chain>` | R, S, F |  | Key chain with the authentication keys (RIP version 2) |
 | `ip rip authentication mode` | R, S, F | có | Clear text |
@@ -1285,12 +1344,60 @@ IS-IS, multicast, StackWise. Các lệnh này bị từ chối, không in kết 
 | `ip http authentication local` | R, S, F |  | Check web and API logins against the local users |
 | `ip http secure-server` | R, S, F | có | Run the HTTPS server (TCP 443), needed for RESTCONF |
 | `ip http server` | R, S, F | có | Run the HTTP server (TCP 80) |
+| `ip igmp snooping` | S | có | Send groups only to the ports that asked (on by default) |
+| `ip igmp snooping querier` | S | có | Ask the hosts where there is no multicast router (needs an address in the VLAN) |
+| `ip igmp snooping vlan <id>` | S | có | Snooping in one VLAN |
+| `ip igmp snooping vlan <id> mrouter interface <name...>` | S | có | A port with a multicast router behind it |
+| `ip igmp snooping vlan <id> static <group> interface <name...>` | S | có | A port that always gets the group |
 | `ip inspect log drop-pkt` | R | có | Log every packet the zone policy drops |
 | `ip local pool <name>` | R, F | có | Remove the pool |
 | `ip local pool <name> <low> <high>` | R | có | Addresses for dial-up users: first and last |
+| `ip mroute <network> <mask> <next-hop>` | R, S | có | Where packets from these sources should come in (RPF) |
+| `ip mroute <network> <mask> <next-hop> <distance>` | R, S | có | Where packets from these sources should come in (RPF) |
+| `ip mroute vrf <vrf> <network> <mask> <next-hop>` | R, S | có | Where packets from these sources should come in (RPF), in a VRF |
+| `ip mroute vrf <vrf> <network> <mask> <next-hop> <distance>` | R, S | có | Where packets from these sources should come in (RPF), in a VRF |
+| `ip multicast-routing` | R, S | có | Forward multicast |
+| `ip multicast-routing distributed` | R, S |  | Forward multicast (Layer 3 switches) |
+| `ip multicast-routing vrf <vrf>` | R, S | có | Forward multicast, in a VRF |
 | `ip name-server` | R, S, F | có | Remove every name server |
 | `ip name-server <servers...>` | R, S, F | có | DNS servers to ask (up to 6) |
 | `ip nat <rest...>` | R | có | inside source static\|list ... \| pool <name> <start> <end> netmask <mask> |
+| `ip pim bsr-candidate` | R, S | có | Do not offer to be the bootstrap router |
+| `ip pim bsr-candidate <interface>` | R, S |  | Offer to be the bootstrap router, which tells everybody the rendezvous points |
+| `ip pim bsr-candidate <interface> <hash>` | R, S |  | Offer to be the bootstrap router, which tells everybody the rendezvous points |
+| `ip pim bsr-candidate <interface> <hash> <priority>` | R, S |  | Offer to be the bootstrap router, which tells everybody the rendezvous points |
+| `ip pim bsr-candidate <rest...>` | R, S | có | Do not offer to be the bootstrap router |
+| `ip pim rp-address <ip>` | R, S | có | The rendezvous point for all groups |
+| `ip pim rp-address <ip> <acl>` | R, S |  | The rendezvous point for the groups of an access list |
+| `ip pim rp-address <ip> <acl> override` | R, S |  | For these groups, whatever the bootstrap router says |
+| `ip pim rp-address <ip> <rest...>` | R, S | có | Remove a rendezvous point |
+| `ip pim rp-address <ip> override` | R, S |  | Prefer it to what the bootstrap router says |
+| `ip pim rp-candidate <interface>` | R, S | có | Offer to be a rendezvous point |
+| `ip pim rp-candidate <interface> <options...>` | R, S |  | [group-list <acl>] [priority <0-255>], lowest first |
+| `ip pim rp-candidate <interface> <rest...>` | R, S | có | Do not offer to be a rendezvous point |
+| `ip pim spt-threshold` | R, S | có | Leave the shared tree at the first packet |
+| `ip pim spt-threshold <when>` | R, S | có | When to leave the shared tree: 0 (first packet) or infinity (never): 0, infinity |
+| `ip pim ssm` | R, S | có | No source-specific range |
+| `ip pim ssm default` | R, S | có | Source-specific multicast for 232.0.0.0/8 |
+| `ip pim ssm range <acl>` | R, S | có | Source-specific multicast for the groups of an access list |
+| `ip pim vrf <vrf> bsr-candidate` | R, S | có | Do not offer to be the bootstrap router, in a VRF |
+| `ip pim vrf <vrf> bsr-candidate <interface>` | R, S |  | Offer to be the bootstrap router, which tells everybody the rendezvous points, in a VRF |
+| `ip pim vrf <vrf> bsr-candidate <interface> <hash>` | R, S |  | Offer to be the bootstrap router, which tells everybody the rendezvous points, in a VRF |
+| `ip pim vrf <vrf> bsr-candidate <interface> <hash> <priority>` | R, S |  | Offer to be the bootstrap router, which tells everybody the rendezvous points, in a VRF |
+| `ip pim vrf <vrf> bsr-candidate <rest...>` | R, S | có | Do not offer to be the bootstrap router, in a VRF |
+| `ip pim vrf <vrf> rp-address <ip>` | R, S | có | The rendezvous point for all groups, in a VRF |
+| `ip pim vrf <vrf> rp-address <ip> <acl>` | R, S |  | The rendezvous point for the groups of an access list, in a VRF |
+| `ip pim vrf <vrf> rp-address <ip> <acl> override` | R, S |  | For these groups, whatever the bootstrap router says, in a VRF |
+| `ip pim vrf <vrf> rp-address <ip> <rest...>` | R, S | có | Remove a rendezvous point, in a VRF |
+| `ip pim vrf <vrf> rp-address <ip> override` | R, S |  | Prefer it to what the bootstrap router says, in a VRF |
+| `ip pim vrf <vrf> rp-candidate <interface>` | R, S | có | Offer to be a rendezvous point, in a VRF |
+| `ip pim vrf <vrf> rp-candidate <interface> <options...>` | R, S |  | [group-list <acl>] [priority <0-255>], lowest first, in a VRF |
+| `ip pim vrf <vrf> rp-candidate <interface> <rest...>` | R, S | có | Do not offer to be a rendezvous point, in a VRF |
+| `ip pim vrf <vrf> spt-threshold` | R, S | có | Leave the shared tree at the first packet, in a VRF |
+| `ip pim vrf <vrf> spt-threshold <when>` | R, S | có | When to leave the shared tree: 0 (first packet) or infinity (never), in a VRF: 0, infinity |
+| `ip pim vrf <vrf> ssm` | R, S | có | No source-specific range, in a VRF |
+| `ip pim vrf <vrf> ssm default` | R, S | có | Source-specific multicast for 232.0.0.0/8, in a VRF |
+| `ip pim vrf <vrf> ssm range <acl>` | R, S | có | Source-specific multicast for the groups of an access list, in a VRF |
 | `ip routing` | S | có | Enable IP routing (Layer 3 switch) |
 | `ip sla <1-2147483647>` | R, S | có | Remove a probe |
 | `ip sla schedule <1-2147483647>` | R, S | có | Stop the probe |

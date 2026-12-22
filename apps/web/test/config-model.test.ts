@@ -36,6 +36,8 @@ const PREPARE: Record<string, string> = {
   ...Object.fromEntries(['profile', 'map'].flatMap((b) => [[`ipsec/${b}/transform`, 'crypto ipsec transform-set AES256 esp-aes 256 esp-sha256-hmac'], [`ipsec/${b}/ikev2`, 'crypto ikev2 profile DOI-TAC']])),
   ...Object.fromEntries(['interfaces/if', 'dialer/dialer', 'tunnels/tunnel'].map((i) => [`${i}/zone`, 'zone security TRONG'])), 'zones/class/classes': 'class-map type inspect match-any KHAC', 'zones/policy/classes': 'class-map type inspect match-any WEB\nmatch protocol tcp',
   ...Object.fromEntries(['note', 'policy'].map((i) => [`zones/pair/${i}`, 'zone security TRONG\nzone security NGOAI\npolicy-map type inspect RA-INTERNET'])),
+  ...Object.fromEntries(['pimDr', 'pimPassive', 'mcastBoundary'].flatMap((i) => [['interfaces/if', 'interface g0/0'], ['subinterfaces/sub', 'interface g0/0.10\nencapsulation dot1q 10'], ['svi/svi', 'interface vlan 10'], ['tunnels/tunnel', 'interface tunnel0']].map(([b, at]) => [`${b}/${i}`, `${at}\nip pim sparse-mode`]))),
+  'multicast/bsr/bsr': 'interface g0/0\nip pim sparse-mode', 'multicast/bsr/rps': 'interface g0/0\nip pim sparse-mode',
   'mpls/mpls/rid': 'interface Loopback0', 'bgp/bgp/vrfs': 'vrf definition KHACH-A\nrd 65000:1\naddress-family ipv4',
   'ospf/ospf/active': 'router ospf 1\npassive-interface default',
   'aaa/aaa/login': 'aaa new-model', 'aaa/aaa/exec': 'aaa new-model',

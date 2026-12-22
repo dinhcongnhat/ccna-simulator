@@ -4,7 +4,7 @@ import { protocolOf } from './dissect';
 export type FramePredicate = (frame: Frame) => boolean;
 
 /** Words a filter accepts on their own, like Wireshark's protocol filters. */
-const PROTOCOLS = ['arp', 'icmp', 'tcp', 'udp', 'dhcp', 'hsrp', 'vrrp', 'glbp', 'tftp', 'ftp', 'ssh', 'ntp', 'ospf', 'icmpv6', 'stp', 'lacp', 'pagp', 'cdp', 'lldp', 'radius', 'tacacs', 'snmp', 'dns', 'capwap', 'eapol', 'wlan', 'telnet', 'http', 'tls', 'syslog', 'rip', 'eigrp', 'bgp', 'pppoe', 'pppoed', 'ppp', 'lcp', 'pap', 'chap', 'ipcp', 'esp', 'ike', 'gre', 'ipip', 'mpls', 'ldp', 'isakmp'];
+const PROTOCOLS = ['arp', 'icmp', 'tcp', 'udp', 'dhcp', 'hsrp', 'vrrp', 'glbp', 'tftp', 'ftp', 'ssh', 'ntp', 'ospf', 'icmpv6', 'stp', 'lacp', 'pagp', 'cdp', 'lldp', 'radius', 'tacacs', 'snmp', 'dns', 'capwap', 'eapol', 'wlan', 'telnet', 'http', 'tls', 'syslog', 'rip', 'eigrp', 'bgp', 'pppoe', 'pppoed', 'ppp', 'lcp', 'pap', 'chap', 'ipcp', 'esp', 'ike', 'gre', 'ipip', 'mpls', 'ldp', 'isakmp', 'igmp', 'pim'];
 
 const FIELDS = ['ip.dsfield.dscp', 'ip.addr', 'ip.src', 'ip.dst', 'eth.addr', 'eth.src', 'eth.dst', 'vlan', 'vlan.id', 'tcp.port', 'udp.port', 'tcp.flags.syn', 'tcp.flags.ack', 'tcp.flags.fin', 'tcp.flags.reset', 'tcp.flags.push'];
 
@@ -42,6 +42,7 @@ function plainMatch(word: string): FramePredicate {
   if (word === 'ssh') return (f) => f.payload.kind === 'tcp' && (f.payload.srcPort === 22 || f.payload.dstPort === 22);
   if (word === 'vlan') return (f) => f.vlan !== undefined;
   if (word === 'tacacs') return (f) => f.payload.kind === 'tcp' && f.payload.tacacs !== undefined;
+  if (word === 'igmp' || word === 'pim') return (f) => f.payload.kind === word;
   if (word === 'rip') return (f) => f.payload.kind === 'udp' && f.payload.rip !== undefined;
   if (word === 'capwap') return (f) => f.payload.kind === 'udp' && f.payload.capwap !== undefined;
   if (word === 'wlan') return (f) => f.payload.kind === 'dot11';
@@ -181,6 +182,8 @@ export function isKeepalive(f: Frame): boolean {
   if (p.kind === 'bpdu' || p.kind === 'lacp' || p.kind === 'pagp' || p.kind === 'cdp' || p.kind === 'lldp') return true;
   if (p.kind === 'ospf') return p.ospf.type === 'hello';
   if (p.kind === 'vrrp') return true;
+  if (p.kind === 'pim') return p.pim.type === 'hello' || p.pim.type === 'bootstrap' || p.pim.type === 'rp-advertise';
+  if (p.kind === 'igmp') return p.igmp.type === 'query' && p.igmp.group === undefined;
   if (p.kind === 'udp' && p.capwap) return p.capwap.type === 'echo-request' || p.capwap.type === 'echo-response';
   return p.kind === 'udp' && (p.hsrp !== undefined || p.glbp !== undefined || p.ntp !== undefined || (p.failover !== undefined && p.failover.config === undefined) || (p.ike?.exchange === 'INFORMATIONAL' && p.ike.notify === 'ALIVE'));
 }

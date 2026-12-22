@@ -106,6 +106,8 @@ export function captureDevice(dev: Device): DeviceSpec {
     else if (dev.nic.ip) spec.ip = `${dev.nic.ip.address}/${dev.nic.ip.prefix}`;
     if (dev.defaultGateway) spec.gateway = dev.defaultGateway;
     if (dev.dnsServer) spec.dns = dev.dnsServer;
+    const groups = dev.igmp.joins(dev.nic).map((j) => `${j.group}${j.source ? ` ${j.source}` : ''}`);
+    if (groups.length) spec.groups = groups;
     const g6 = dev.nic.ipv6?.addresses[0];
     if (dev.nic.ipv6?.autoconfig) spec.ipv6 = 'auto';
     else if (g6) spec.ipv6 = `${g6.address}/${g6.prefix}`;
@@ -203,6 +205,10 @@ export function configureDevice(d: Device, spec: Partial<DeviceSpec>): void {
     d.configure(address, parsePrefix(len), spec.gateway);
   }
   if (d instanceof Pc && spec.dns) d.dnsServer = spec.dns;
+  for (const line of d instanceof Pc ? (spec.groups ?? []) : []) {
+    const [group = '', source] = line.split(' ');
+    (d as Pc).igmp.join((d as Pc).nic, group, source);
+  }
   for (const line of d instanceof Pc ? (spec.flows ?? []) : []) {
     const [name = '', dst = '', ...opts] = line.split(/\s+/);
     (d as Pc).flows.push(parseFlow(name, dst, opts));

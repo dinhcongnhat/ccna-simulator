@@ -1,4 +1,5 @@
 import type { IpDevice, PingOptions, PingResult, TraceHop, TracerouteResult } from '../devices/ip-device';
+import { isGroup } from '../services/igmp';
 import type { ShellJob } from './job';
 
 /** Ping, traceroute and pathping as Windows, IOS and Linux print them, whole or one reply at a time. */
@@ -196,12 +197,26 @@ export function iosPingJob(d: IpDevice, dst: string, count: number, o: IosPing, 
   const results: PingResult[] = [];
   o = { ...o, id: d.newEchoId() };
   let started = false;
+  /** A ping to a group: everybody who joined answers, and each is listed. */
+  const toGroup = (): { text: string; waitMs: number; done: boolean } => {
+    const seq = results.length;
+    const key = `${o.id}:${seq}`;
+    const heard: { from: string; at: number }[] = [];
+    d.groupReplies.set(key, heard);
+    const sentAt = d.network?.scheduler.now ?? 0;
+    results.push(probe(d, dst, seq, o));
+    d.groupReplies.delete(key);
+    // A router that sends out of several interfaces may hear the same member more than once.
+    const rows = heard.map((h) => `Reply to request ${seq} from ${h.from}, ${iosMs(h.at - sentAt)} ms\n`).join('');
+    return { text: rows ? `${seq ? '' : '\n'}${rows}` : '.', waitMs: rows ? 40 : (o.timeoutMs ?? 2_000), done: results.length >= count };
+  };
   return {
     next() {
       if (!started) {
         started = true;
         return { text: `${banner}${iosHead(isV6(dst) ? dst.toUpperCase() : dst, count, o)}\n`, waitMs: 0, done: false };
       }
+      if (isGroup(dst)) return toGroup();
       const r = probe(d, dst, results.length, o);
       results.push(r);
       const done = results.length >= count;

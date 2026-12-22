@@ -58,6 +58,7 @@ import { EXTRA_COMMANDS, routeEntry, showIpInterfaceFull } from './commands-extr
 import { ROUTING_COMMANDS } from './commands-routing';
 import { Vrf } from '../devices/vrf';
 import { MPLS_COMMANDS } from './commands-mpls';
+import { MULTICAST_COMMANDS } from './commands-multicast';
 import { ZONE_COMMANDS } from './commands-zone';
 import { TUNNEL_COMMANDS } from './commands-tunnel';
 import { VRF_COMMANDS, commandContext, leaveVrf, on, processVrf, vrfForms } from './commands-vrf';
@@ -754,7 +755,7 @@ let onFirewalls: Command[] | undefined;
 const LAYER3 = /^(no )?(ip (ospf|summary-address|hello-interval|hold-time|authentication|rip|helper-address|dhcp relay|address dhcp)|ipv6 (address|enable|ospf|nd (?!raguard))|standby|vrrp|glbp)/;
 const layer2 = (d: Device, i: Interface): boolean => d instanceof Switch && !i.routed && (i.kind === 'physical' || i.kind === 'port-channel');
 
-const SWITCH_ONLY = /^(show |clear |debug |undebug )?(ip arp inspection|arp access-list|ip verify source|ip source binding|ip dhcp snooping|errdisable|storm-control|ipv6 nd raguard|device-role|mls qos|switchport|port-security|vlan|vtp|mac address-table|interfaces (<\S+ )?(status|trunk|switchport)|spanning-tree|etherchannel|channel-group|lacp|pagp|interfaces? port-channel|monitor|power inline|ip routing|ip default-gateway)/;
+const SWITCH_ONLY = /^(show |clear |debug |undebug )?(ip igmp snooping|ip arp inspection|arp access-list|ip verify source|ip source binding|ip dhcp snooping|errdisable|storm-control|ipv6 nd raguard|device-role|mls qos|switchport|port-security|vlan|vtp|mac address-table|interfaces (<\S+ )?(status|trunk|switchport)|spanning-tree|etherchannel|channel-group|lacp|pagp|interfaces? port-channel|monitor|power inline|ip routing|ip default-gateway)/;
 const ROUTER_ONLY = /^(show |clear |debug |undebug )?(zone|zone-pair|zone-member|parameter-map|policy-firewall|ip inspect|mpls|ip bgp vpnv4 all|tunnel|keepalive|crypto (?:isakmp|ipsec|map|ikev2|session|sa)|class-map|policy-map|service-policy|random-detect|ip nat|encapsulation|ephone|telephony-service|ppp|pppoe|pppoe-client|bba-group|dialer|dialer-group|peer default|ip unnumbered|ip address negotiated|ip local pool|aaa authentication ppp)/;
 const ROUTER_MODES: Mode[] = ['config-cmap-inspect', 'config-pmap-inspect', 'config-pmap-c-inspect', 'config-sec-zone', 'config-sec-zone-pair', 'config-profile', 'config-subif', 'config-cmap', 'config-pmap', 'config-pmap-c', 'config-ephone', 'config-ephone-dn', 'config-telephony', 'config-bba-group', 'config-isakmp', 'config-crypto-map', 'ipsec-profile', 'cfg-crypto-trans', 'config-ikev2-proposal', 'config-ikev2-keyring', 'config-ikev2-keyring-peer', 'config-ikev2-profile'];
 /** Whether help and completion offer a command on a switch or on a router. */
@@ -1133,7 +1134,7 @@ const COMMANDS: Command[] = [
   ...LOGGING_COMMANDS,
   ...OSPF_COMMANDS,
   ...ROUTING_COMMANDS,
-  ...VRF_COMMANDS, ...MPLS_COMMANDS, ...TUNNEL_COMMANDS, ...ZONE_COMMANDS, ...DHCP6_COMMANDS, ...ROUTING6_COMMANDS,
+  ...VRF_COMMANDS, ...MPLS_COMMANDS, ...TUNNEL_COMMANDS, ...ZONE_COMMANDS, ...MULTICAST_COMMANDS, ...DHCP6_COMMANDS, ...ROUTING6_COMMANDS,
   ...NO_COMMANDS,
   ...PPP_COMMANDS,
   ...TRACKING_COMMANDS,

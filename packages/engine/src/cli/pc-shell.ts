@@ -6,6 +6,7 @@ import type { Device } from '../devices/device';
 import { IpDevice, type ConnectResult } from '../devices/ip-device';
 import { Pc } from '../devices/pc';
 import { CliSession } from './session';
+import { mcastCommand } from './pc-multicast';
 import { finished, runToEnd, type ShellJob } from './job';
 import { pathping, windowsPingJob, windowsTraceJob, type WindowsPing } from './ping';
 import { rasdial, remoteAdapters, vpnCommand } from './pc-remote';
@@ -63,6 +64,9 @@ const PC_HELP = `Available commands:
   arpspoof <ip> [-n count]               Lab attack tool: gratuitous ARP claiming <ip> (ARP poisoning)
   fake_router6 <prefix>/64               Lab attack tool: rogue IPv6 router advertisement
   flood broadcast|multicast|unicast [-n count]   Lab traffic generator: count frames in one second (default 1000)
+  mcast join <group> [source] | leave <group>    Listen to a multicast group (IGMP)
+  mcast send <group> [-n count] [-i ttl]         Send a test stream to a group (10 packets, TTL 32)
+  mcast show                             Groups joined, and what arrived
   traffic add <name> <ip> rate <kbps> [dscp <v>] [udp|tcp <port>] [size <bytes>] [burst <on-ms> <off-ms>]
   traffic [delete <name> | clear]        List or remove this host's traffic flows
   traffic run [seconds]                  Run every host's flows at once: rates, loss, delay and jitter`;
@@ -188,6 +192,8 @@ export class PcShell implements Shell {
         return this.arpspoof(args);
       case 'fake_router6':
         return this.fakeRouter6(args);
+      case 'mcast':
+        return mcastCommand(this.pc, args);
       case 'flood':
         return this.flood(args);
       case 'traffic':

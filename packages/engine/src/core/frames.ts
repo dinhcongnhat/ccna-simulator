@@ -378,6 +378,8 @@ export interface UdpPacket extends IpHeader {
   hsrp?: HsrpMessage;
   glbp?: GlbpMessage;
   rtp?: number;
+  /** One packet of a test stream to a multicast group. */
+  stream?: { id: number; seq: number; bytes: number };
   dtmf?: string;
   syslog?: SyslogMessage;
   rip?: RipMessage;
@@ -739,7 +741,7 @@ export interface ArpPacket {
 }
 
 /** IP packets, i.e. everything that is routed (ARP is not). */
-export type IpPacket = IcmpPacket | TcpPacket | UdpPacket | OspfPacket | VrrpPacket | EigrpPacket | EspPacket | GrePacket | IpipPacket;
+export type IpPacket = IcmpPacket | TcpPacket | UdpPacket | OspfPacket | VrrpPacket | EigrpPacket | EspPacket | GrePacket | IpipPacket | IgmpPacket | PimPacket;
 
 /** GRE (IP protocol 47), or an IP packet right inside another (`ipip`, protocol 4). Without `inner` it is a keepalive coming home. */
 export interface GrePacket extends IpHeader {
@@ -754,7 +756,56 @@ export interface IpipPacket extends IpHeader {
   inner?: IpPacket | Ipv6Packet;
 }
 
-const IP_KINDS = new Set<string>(['icmp', 'tcp', 'udp', 'ospf', 'vrrp', 'eigrp', 'esp', 'gre', 'ipip']);
+/** One group in an IGMP report. `include` nobody means leaving; `exclude` nobody means anybody may send. */
+export interface IgmpRecord {
+  group: Ipv4Address;
+  mode: 'include' | 'exclude';
+  sources: Ipv4Address[];
+}
+
+export type IgmpMessage =
+  /** Without `group` it asks about all of them. `maxResp` in seconds. */
+  | { type: 'query'; version: number; group?: Ipv4Address; maxResp: number }
+  | { type: 'report'; version: number; records: IgmpRecord[] }
+  | { type: 'leave'; version: 2; group: Ipv4Address };
+
+/** IGMP (IP protocol 2): hosts tell the routers and switches on their link which groups they listen to. */
+export interface IgmpPacket extends IpHeader {
+  kind: 'igmp';
+  igmp: IgmpMessage;
+}
+
+/** (*, G) without a source. `rpt`: this source on the shared tree. */
+export interface PimEntry {
+  group: Ipv4Address;
+  source?: Ipv4Address;
+  rpt?: boolean;
+}
+
+/** A rendezvous point a bootstrap router tells everybody about. */
+export interface PimRp {
+  address: Ipv4Address;
+  priority: number;
+  groups: { network: Ipv4Address; prefix: number }[];
+}
+
+export type PimMessage =
+  | { type: 'hello'; holdtime: number; priority: number }
+  | { type: 'join-prune'; upstream: Ipv4Address; joins: PimEntry[]; prunes: PimEntry[] }
+  | { type: 'graft'; upstream: Ipv4Address; joins: PimEntry[] }
+  | { type: 'register'; source: Ipv4Address; group: Ipv4Address; inner?: IpPacket }
+  | { type: 'register-stop'; source: Ipv4Address; group: Ipv4Address }
+  | { type: 'assert'; source: Ipv4Address; group: Ipv4Address; rpt: boolean; ad: number; metric: number }
+  | { type: 'bootstrap'; bsr: Ipv4Address; priority: number; hash: number; rps: PimRp[] }
+  | { type: 'rp-advertise'; rp: PimRp };
+
+/** PIM version 2 (IP protocol 103): routers build the trees multicast follows. */
+export interface PimPacket extends IpHeader {
+  kind: 'pim';
+  pim: PimMessage;
+}
+
+const IP_KINDS = new Set<string>(['icmp', 'tcp', 'udp', 'ospf', 'vrrp', 'eigrp', 'esp', 'gre', 'ipip', 'igmp', 'pim']);
 export function isIpPacket(p: Packet): p is IpPacket {
   return IP_KINDS.has(p.kind);
 }

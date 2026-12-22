@@ -1,9 +1,11 @@
 import { BROADCAST_MAC, type MacAddress } from '../core/addressing';
-import { isIpv6Packet, STP_MAC, type BpduPacket, type Frame, type IpPacket, type Packet, type UdpPacket } from '../core/frames';
+import { isIpPacket, isIpv6Packet, STP_MAC, type BpduPacket, type Frame, type IpPacket, type Packet, type UdpPacket } from '../core/frames';
 import { ArpInspection } from '../switching/arp-inspection';
 import { sourceGuardAllows, type SourceBinding } from '../switching/source-guard';
 import { Bundles, copyL2, sameL2, type ChannelView } from '../switching/etherchannel';
 import { SpanningTree } from '../switching/stp';
+import { IgmpSnooping } from '../switching/igmp-snooping';
+import { groupMac, isGroupMac } from '../services/igmp';
 import { StormControl } from '../switching/storm-control';
 import { displayIfName, normaliseIfName, portSpeedMbps, shortName, type ErrDisableReason, type Interface } from './device';
 import { parseLayout, portNames, setPortType, type PortPlan, type PortType } from './ports';
@@ -102,6 +104,15 @@ export class Switch extends L3Device {
   /** `ip routing`: turns the switch into a Layer 3 switch that routes between its SVIs. */
   ipRouting = false;
   readonly stp: SpanningTree;
+  readonly igmpSnooping: IgmpSnooping = new IgmpSnooping({
+    now: () => this.now,
+    vlans: () => this.vlans.keys(),
+    address: (vlan) => {
+      const svi = this.svi(vlan);
+      return svi?.isUp ? svi.ip?.address : undefined;
+    },
+    query: (vlan, p) => this.switchFrame(vlan, { src: this.svi(vlan)!.mac, dst: groupMac(p.dst), payload: p }, undefined),
+  });
   readonly bundles: Bundles = new Bundles({
     interfaces: this.interfaces,
     system: () => this.bridgeMac,
@@ -456,6 +467,11 @@ export class Switch extends L3Device {
       if (ours) return;
     }
 
+    const steered = isGroupMac(frame.dst) && isIpPacket(frame.payload) ? this.igmpSnooping.steer(vlan, ingress, frame.payload) : undefined;
+    if (steered) {
+      for (const port of steered) if (port !== ingress && port.isUp && this.carriesVlan(port, vlan) && this.stp.forwarding(port, vlan)) this.egress(port, vlan, frame);
+      return;
+    }
     const known = frame.dst === BROADCAST_MAC ? undefined : this.macLookup(vlan, frame.dst);
     if (known) {
       if (known.port !== ingress && this.stp.forwarding(known.port, vlan)) this.egress(known.port, vlan, frame);
@@ -556,6 +572,7 @@ export class Switch extends L3Device {
   override tickSwitching(): void {
     this.bundles.tick();
     this.stp.tick();
+    this.igmpSnooping.tick();
   }
 
   override settle(): boolean {

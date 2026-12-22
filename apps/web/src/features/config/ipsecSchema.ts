@@ -4,6 +4,7 @@ import { ACL_IF, DESCRIPTION, ENABLED, IFACE_PATTERN, IP, IPV6_IF, L3_BASIC, MAS
 import type { Item, Param } from './model';
 import type { Section } from './schema';
 import { VRF_IF } from './vrfSchema';
+import { MULTICAST_IF } from './multicastSchema';
 import { ZONE_IF } from './zoneSchema';
 
 const names = (of: (d: Router) => Iterable<string>) => (d: unknown): string[] => (d instanceof Router ? [...of(d)] : []);
@@ -36,7 +37,7 @@ export const IPSEC_SECTIONS: Section[] = [
         value('key', ['Số khóa (hai đầu giống nhau)', 'Key number (the same at both ends)'], 'tunnel key {n}', [p('n', ['Số', 'Number'], 'number', '7')], { clear: 'no tunnel key' }),
         value('keepalive', ['Keepalive: phát hiện đầu kia mất', 'Keepalive: notice a dead far end'], 'keepalive {period} {retries}', [p('period', ['Giây', 'Seconds'], 'number', '10'), p('retries', ['Số lần', 'Retries'], 'number', '3')], { clear: 'no keepalive' }),
         value('protect', ['Mã hóa bằng IPsec profile', 'Encrypt with IPsec profile'], 'tunnel protection ipsec profile {name}', [p('name', NAME, 'text', 'BAO-VE', { suggest: names((d) => d.ipsec.profiles.keys()) })], { clear: 'no tunnel protection' }),
-        MSS, MTU, ZONE_IF, ...ACL_IF, ...OSPF_IF, ...IPV6_IF.slice(1, 2),
+        MSS, MTU, ZONE_IF, ...ACL_IF, ...OSPF_IF, ...IPV6_IF.slice(1, 2), ...MULTICAST_IF,
       ],
     }],
   },
