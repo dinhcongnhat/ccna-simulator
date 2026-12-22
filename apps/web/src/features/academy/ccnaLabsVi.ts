@@ -167,6 +167,18 @@ export const LAB_VI_CATALOG: Record<string, LabViMeta> = {
     titleVi: 'Gỡ lỗi OSPF không lên Neighbor Adjacency',
     summaryVi: 'Khắc phục lỗi lệch Area ID, Hello/Dead timer, wildcard mask và passive-interface.',
   },
+  'rip-to-the-edge': {
+    titleVi: 'RIPv2 và default route ra Internet',
+    summaryVi: 'Chạy RIPv2 trên ba router, tắt auto-summary và quảng bá default route cho hai văn phòng.',
+  },
+  'eigrp-feasible-successor': {
+    titleVi: 'EIGRP và đường dự phòng (Feasible Successor)',
+    summaryVi: 'Dựng EIGRP trên tam giác ba router, lái lưu lượng bằng delay và đọc topology table.',
+  },
+  'bgp-two-providers': {
+    titleVi: 'BGP với hai nhà cung cấp Internet',
+    summaryVi: 'Quảng bá mạng của công ty tới hai ISP và chọn đường ra bằng local preference.',
+  },
   'hsrp-basic': {
     titleVi: 'Dự phòng Default Gateway bằng HSRP',
     summaryVi: 'Cấu hình Virtual IP, Priority và Preempt giúp mạng LAN không gián đoạn khi 1 router hỏng.',

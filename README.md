@@ -41,7 +41,7 @@ HTTP và HTTPS chỉ chạy trên mạng IPv4 mô phỏng. TLS mô phỏng bản
 
 | Thư mục / Package | Vai trò |
 |---|---|
-| `packages/engine` | Bộ mô phỏng mạng thuần TypeScript (84 labs, 208 câu hỏi thi, 31 PBQ) với các hook vật lý tối thiểu (`powered`, link-liveness, `portCount`). |
+| `packages/engine` | Bộ mô phỏng mạng thuần TypeScript (87 labs, 208 câu hỏi thi, 31 PBQ) với các hook vật lý tối thiểu (`powered`, link-liveness, `portCount`). |
 | `packages/contracts` | Schema Zod định kiểu cho không gian vật lý, command envelope, projection, snapshot + migration và grading DSL. |
 | `packages/device-catalog` | Danh mục 12 thiết bị procedural tổng quát (Router 1U, Switch 8/24 cổng, Server 2U, WLC, PC, Laptop, AP, Patch Panel 1U/24p, PDU 8 ổ, Cable Manager, Blank Panel). |
 | `packages/lab-domain` | Hình học 19-inch Rack (mm→m, 1U=44.45mm), kiểm tra va chạm/độ sâu/cáp, trình giải đường dẫn Patch Panel đa đoạn, đồ thị nguồn/PDU & console, bộ sinh Rack theo seed (`mulberry32`) và Auto-Arrange. |

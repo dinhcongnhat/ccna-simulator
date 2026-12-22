@@ -104,6 +104,10 @@ export interface Interface {
   description?: string;
   /** `bandwidth` in kbps, used for the OSPF cost. Defaults to the port speed. */
   bandwidth?: number;
+  /** `delay`, in tens of microseconds, used for the EIGRP metric. */
+  delay?: number;
+  /** EIGRP timers by AS number (`ip hello-interval eigrp`, `ip hold-time eigrp`). */
+  eigrp?: Record<number, { hello?: number; hold?: number }>;
   /** Per-interface OSPF settings (`ip ospf ...`). */
   ospf?: InterfaceOspfConfig;
   /** `no ip unreachables` sets this to false: packets this interface receives are dropped without an ICMP error. */

@@ -178,7 +178,7 @@ test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Pro
   test('curates Core 50 CCNA Labs track and launches any lab live inside 3D Data Center Rack Studio', async ({ page }) => {
     await page.goto('/#/labs');
     await expect(page.getByTestId('lab-catalog')).toBeVisible();
-    await expect(page.locator('.lab-catalog .card')).toHaveCount(84);
+    await expect(page.locator('.lab-catalog .card')).toHaveCount(87);
 
     // Filter to Core 50 CCNA Exam Track
     await page.getByTestId('lab-track-core50').click();

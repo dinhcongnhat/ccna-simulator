@@ -136,7 +136,7 @@ export function hideKeys(command: string): string {
 /** Lines that are part of every configuration file but not commands. */
 function ignored(line: string): boolean {
   const t = line.trim();
-  return t === '' || t.startsWith('!') || t === 'end' || /^version /.test(t) || /^(Building configuration|Current configuration)/.test(t) || t === 'boot-start-marker' || t === 'boot-end-marker';
+  return t === '' || t.startsWith('!') || t === 'end' || /^version \d+\./.test(t) || /^(Building configuration|Current configuration)/.test(t) || t === 'boot-start-marker' || t === 'boot-end-marker';
 }
 
 /** Parses configuration text into lines and their sub-mode lines (by indentation). */

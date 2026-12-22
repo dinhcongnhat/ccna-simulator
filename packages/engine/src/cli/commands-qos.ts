@@ -1,3 +1,4 @@
+import { interfaceDelay } from '../routing/eigrp';
 import { mediaFault } from '../core/topology';
 import { newCounters, portSpeedMbps, type Interface } from '../devices/device';
 import type { Router } from '../devices/router';
@@ -129,7 +130,7 @@ export function showInterfaceDetail(i: Interface): string {
     `  Hardware is iGbE, address is ${i.mac} (bia ${i.mac})`,
     ...(i.description ? [`  Description: ${i.description}`] : []),
     ...(i.ip ? [`  Internet address is ${i.ip.address}/${i.ip.prefix}`] : []),
-    `  MTU ${i.mtu ?? 1500} bytes, BW ${bw} Kbit/sec, DLY 10 usec,`,
+    `  MTU ${i.mtu ?? 1500} bytes, BW ${bw} Kbit/sec, DLY ${interfaceDelay(i)} usec,`,
     `     reliability 255/255, txload ${share(outBps)}/255, rxload ${share(inBps)}/255`,
     '  Encapsulation ARPA, loopback not set',
     `  Full Duplex, ${mbps >= 1000 ? '1000Mbps' : `${mbps}Mbps`}, ${i.speed ? 'link type is force-up' : 'link type is auto'}, media type is ${i.media==='fiber'?i.link?.cable==='sfp-dac'?'SFP DAC':i.transceiver?.type??'SFP empty':'RJ45'}`,

@@ -1,8 +1,10 @@
 import { Cme } from '../services/cme';
-import type { Tcb } from '../core/tcp';
+import type { Tcb, TcpEvent } from '../core/tcp';
 import type { TcpData } from '../core/frames';
 import { BROADCAST_MAC, prefixToMask, sameSubnet, type Ipv4Address, type MacAddress } from '../core/addressing';
 import {
+  EIGRP_GROUP,
+  EIGRP_MAC,
   GLBP_GROUP,
   HSRP_V1_GROUP,
   HSRP_V1_MAC,
@@ -10,15 +12,25 @@ import {
   HSRP_V2_MAC,
   OSPF_ALL_ROUTERS,
   OSPF_ALL_ROUTERS_MAC,
+  RIP_GROUP,
+  RIP_MAC,
   VRRP_GROUP,
   VRRP_MAC,
+  type BgpMessage,
   type DhcpMessage,
+  type EigrpMessage,
+  type EigrpPacket,
   type Frame,
   type IpPacket,
   type TcpPacket,
   type OspfMessage,
+  type RipMessage,
   type UdpPacket,
 } from '../core/frames';
+import { BgpProcess, BGP_PORT } from '../routing/bgp';
+import { EigrpProcess } from '../routing/eigrp';
+import { prefixListPermits, type OfferedRoute, type PrefixListEntry, type Redistribution, type RouteMapEntry, type RoutingHost } from '../routing/policy';
+import { RipProcess } from '../routing/rip';
 import { Glbp } from '../routing/glbp';
 import { Hsrp } from '../routing/hsrp';
 import { Vrrp } from '../routing/vrrp';
@@ -30,6 +42,8 @@ import { Qos } from '../services/qos';
 import { displayIfName, normaliseIfName, type Interface } from './device';
 import { IosDevice } from './ios-device';
 import { LIMITED_BROADCAST, type Route, type StaticRoute } from './ip-device';
+
+const RIP_PORT = 520;
 
 /** `ip access-list log-update` default: how often counts of a logged flow are reported. */
 const ACL_LOG_INTERVAL_MS = 300_000;
@@ -45,6 +59,13 @@ export class Router extends IosDevice {
   readonly platform = 'cisco ISR4331';
   readonly software = 'Cisco IOS Software, ISR Software (X86_64_LINUX_IOSD-UNIVERSALK9-M), Version 15.2(4)M, RELEASE SOFTWARE (fc1)';
   readonly ospf = new Map<number, OspfProcess>();
+  /** `router rip`, `router eigrp <as>` and `router bgp <as>`. */
+  rip?: RipProcess;
+  readonly eigrp = new Map<number, EigrpProcess>();
+  bgp?: BgpProcess;
+  readonly routeMaps = new Map<string, RouteMapEntry[]>();
+  readonly prefixLists = new Map<string, PrefixListEntry[]>();
+  private readonly reportedOnce = new Set<string>();
   readonly acls = new Map<string, Acl>();
   readonly dhcpServer = new DhcpServer();
   readonly cme = new Cme(this);
@@ -72,6 +93,7 @@ export class Router extends IosDevice {
 
   /** `access-class <acl> in` on the VTY lines filters Telnet and SSH by source address. An ACL that does not exist permits all. */
   protected override acceptsConnection(p: TcpPacket): boolean {
+    if (p.dstPort === BGP_PORT) return this.bgp?.accepts(p.src) ?? false;
     if (!super.acceptsConnection(p)) return false;
     const name = this.mgmt.vty.accessClass;
     const acl = name !== undefined && (p.dstPort === 22 || p.dstPort === 23) ? this.acls.get(name) : undefined;
@@ -194,6 +216,9 @@ export class Router extends IosDevice {
     this.vrrp.tick();
     this.glbp.tick();
     for (const p of this.ospf.values()) p.tick();
+    this.rip?.tick();
+    for (const p of this.eigrp.values()) p.tick();
+    this.bgp?.tick();
     for (const [iface, client] of this.dhcpClients) {
       if (!iface.isUp) this.dhcpWasDown.add(iface);
       else if (this.dhcpWasDown.delete(iface) && client.state !== 'bound') client.start();
@@ -206,6 +231,9 @@ export class Router extends IosDevice {
     changed = this.vrrp.settle() || changed;
     changed = this.glbp.settle() || changed;
     for (const p of this.ospf.values()) changed = p.settle() || changed;
+    changed = this.rip?.settle() || changed;
+    for (const p of this.eigrp.values()) changed = p.settle() || changed;
+    changed = this.bgp?.settle() || changed;
     return changed;
   }
 
@@ -222,6 +250,10 @@ export class Router extends IosDevice {
   protected override handleUdpControl(iface: Interface, p: UdpPacket): boolean {
     if (p.hsrp && p.dstPort === 1985) {
       this.hsrp.receive(iface, p.hsrp, p.src);
+      return true;
+    }
+    if (p.rip && p.dstPort === RIP_PORT) {
+      this.rip?.receive(iface, p.src, p.rip);
       return true;
     }
     if (p.glbp && p.dstPort === 3222) {
@@ -247,6 +279,127 @@ export class Router extends IosDevice {
     return this.hsrp.ownsVip(ip) || this.vrrp.ownsVip(ip) || this.glbp.ownsVip(ip);
   }
 
+  /** What RIP, EIGRP and BGP share (the clock, the table, the routes other sources offer), plus what `extra` adds. */
+  private routingHost<T extends object>(extra: T): RoutingHost & T {
+    const now = () => this.now;
+    const host: RoutingHost = {
+      interfaces: this.interfaces,
+      log: this.log,
+      get clock() {
+        return now();
+      },
+      table: () => this.routingTable(),
+      offered: (sources) => this.offered(sources),
+      report: (key, message) => {
+        if (this.reportedOnce.has(key)) return;
+        this.reportedOnce.add(key);
+        this.log.push(message);
+      },
+    };
+    return Object.assign(host, extra);
+  }
+
+  ripProcess(): RipProcess {
+    return (this.rip ??= new RipProcess(this.routingHost({
+      sendRip: (iface: Interface, rip: RipMessage) => {
+        const v2 = rip.version === 2;
+        this.transmitL3(iface, v2 ? RIP_MAC : BROADCAST_MAC, { kind: 'udp', src: iface.ip!.address, dst: v2 ? RIP_GROUP : LIMITED_BROADCAST, ttl: 2, srcPort: RIP_PORT, dstPort: RIP_PORT, rip });
+      },
+    })));
+  }
+
+  eigrpProcess(as: number): EigrpProcess {
+    let p = this.eigrp.get(as);
+    if (!p) {
+      p = new EigrpProcess(as, this.routingHost({
+        sendEigrp: (iface: Interface, eigrp: EigrpMessage, to?: { ip: Ipv4Address; mac: MacAddress }) =>
+          this.transmitL3(iface, to?.mac ?? EIGRP_MAC, { kind: 'eigrp', src: iface.ip!.address, dst: to?.ip ?? EIGRP_GROUP, ttl: 2, eigrp }),
+      }));
+      this.eigrp.set(as, p);
+    }
+    return p;
+  }
+
+  bgpProcess(as: number): BgpProcess {
+    const syn = (local: Ipv4Address, port: number, remote: Ipv4Address, ttl: number) => this.sendIp({ kind: 'tcp', ttl, ...this.tcp.open(local, port, remote, BGP_PORT) });
+    return (this.bgp ??= new BgpProcess(as, this.routingHost({
+      findIface: (name: string) => this.findIface(name),
+      pathTo: (ip: Ipv4Address) => {
+        const path = this.lookup(ip);
+        if (!path) return undefined;
+        const { route } = path;
+        return { iface: path.iface, connected: route.code === 'C', metric: route.code === 'C' ? 0 : route.metric, code: route.code };
+      },
+      open: (local: Ipv4Address, remote: Ipv4Address, ttl: number) => {
+        const port = this.newPort();
+        syn(local, port, remote, ttl);
+        return this.tcp.find(local, port, remote, BGP_PORT)!;
+      },
+      retry: (t: Tcb, ttl: number) => syn(t.local, t.localPort, t.remote, ttl),
+      send: (t: Tcb, bgp: BgpMessage, ttl: number) => this.sendIp({ kind: 'tcp', ttl, src: t.local, dst: t.remote, srcPort: t.localPort, dstPort: t.remotePort, flags: 'psh', bgp }),
+      close: (t: Tcb) => this.tcp.close(t),
+      routeMap: (name: string) => this.routeMaps.get(name),
+      matches: (e: RouteMapEntry, network: Ipv4Address, prefix: number) => this.routeMapMatches(e, network, prefix),
+    })));
+  }
+
+  private routeMapMatches(e: RouteMapEntry, network: Ipv4Address, prefix: number): boolean {
+    if (!e.matchAcls.length && !e.matchPrefixLists.length) return true;
+    return e.matchAcls.some((a) => this.standardAclPermits(a, network) ?? true) || e.matchPrefixLists.some((l) => prefixListPermits(this.prefixLists.get(l) ?? [], network, prefix));
+  }
+
+  /** The routes `redistribute` lines take in: installed routes of that source, plus the networks it runs on. */
+  private offered(sources: Iterable<Redistribution>): OfferedRoute[] {
+    const list = [...sources];
+    if (!list.length) return [];
+    const table = this.routingTable();
+    const connected = table.filter((r) => r.code === 'C');
+    const from = (code: Route['code'], enabled: (i: Interface) => boolean, id?: number) => [...table.filter((r) => r.code === code && (id === undefined || r.process === id)), ...connected.filter((r) => enabled(r.iface!))];
+    const routesOf = ({ protocol, id }: Redistribution): Route[] => {
+      switch (protocol) {
+        case 'connected':
+          return connected;
+        case 'static':
+          return table.filter((r) => r.code === 'S');
+        case 'rip':
+          return from('R', (i) => this.rip?.enabled(i) ?? false);
+        case 'eigrp':
+          return from('D', (i) => this.eigrp.get(id!)?.enabled(i) ?? false, id);
+        case 'ospf':
+          return from('O', (i) => this.ospf.get(id!)?.ifaces.has(i) ?? false, id);
+        case 'bgp':
+          // Only external BGP routes leave BGP, or an iBGP mesh would feed itself through the IGP.
+          return table.filter((r) => r.code === 'B' && r.process === id && r.ad === this.bgp?.distance.external);
+      }
+    };
+    const out: OfferedRoute[] = [];
+    for (const source of list) {
+      const seen = new Set<string>();
+      for (const route of routesOf(source)) {
+        const key = `${route.network}/${route.prefix}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const map = source.routeMap === undefined ? undefined : this.routeMaps.get(source.routeMap);
+        const entry = map?.find((e) => this.routeMapMatches(e, route.network, route.prefix));
+        if (map && entry?.action !== 'permit') continue;
+        out.push({ route, source, metric: entry?.set.metric ?? source.metric, metricType: entry?.set.metricType ?? source.metricType });
+      }
+    }
+    return out;
+  }
+
+  protected override handleEigrp(iface: Interface, p: EigrpPacket, frame: Frame): void {
+    for (const proc of this.eigrp.values()) proc.receive(iface, p.src, frame.src, p.eigrp);
+  }
+
+  /** BGP lives on TCP port 179, on either side of the connection. */
+  protected override transportEvent(ev: TcpEvent, p: TcpPacket): void {
+    if (ev.type === 'none' || !this.bgp || (ev.tcb.localPort !== BGP_PORT && ev.tcb.remotePort !== BGP_PORT)) return;
+    if (ev.type === 'open' || ev.type === 'accepted') this.bgp.connected(ev.tcb);
+    else if (ev.type === 'data' && p.bgp) this.bgp.receive(ev.tcb, p.bgp);
+    else if (ev.type !== 'data') this.bgp.disconnected(ev.tcb);
+  }
+
   ospfProcess(pid: number): OspfProcess {
     let p = this.ospf.get(pid);
     if (!p) {
@@ -258,6 +411,7 @@ export class Router extends IosDevice {
           return clock();
         },
         sendOspf: (iface, msg, to) => this.sendOspf(iface, msg, to),
+        offered: (sources) => this.offered(sources),
         hasNonOspfDefault: () => this.routingTable().some((r) => r.prefix === 0 && r.code !== 'O'),
       });
       this.ospf.set(pid, p);
@@ -273,6 +427,8 @@ export class Router extends IosDevice {
 
   protected override acceptsMulticast(mac: MacAddress, iface: Interface): boolean {
     if (mac === VRRP_MAC) return (iface.vrrp?.length ?? 0) > 0;
+    if (mac === RIP_MAC) return this.rip?.enabled(iface) ?? false;
+    if (mac === EIGRP_MAC) return [...this.eigrp.values()].some((p) => p.enabled(iface));
     const hsrp = (v: 1 | 2) => (iface.hsrp?.groups.length ?? 0) > 0 && iface.hsrp!.version === v;
     if (mac === HSRP_V1_MAC) return hsrp(1);
     if (mac === HSRP_V2_MAC) return hsrp(2) || (iface.glbp?.length ?? 0) > 0;
@@ -289,7 +445,7 @@ export class Router extends IosDevice {
   }
 
   protected override dynamicRoutes(): Route[] {
-    return [...this.ospf.values()].flatMap((p) => p.routes);
+    return [...[...this.ospf.values()].flatMap((p) => p.routes), ...(this.rip?.routes ?? []), ...[...this.eigrp.values()].flatMap((p) => p.routes), ...(this.bgp?.routes ?? [])];
   }
 
   // ---------------------------------------------------------------- ACLs and NAT

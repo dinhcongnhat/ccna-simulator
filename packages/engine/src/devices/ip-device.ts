@@ -8,7 +8,7 @@ import {
   type Ipv4Address,
   type MacAddress,
 } from '../core/addressing';
-import type { ArpPacket, DnsMessage, DnsType, Frame, IcmpPacket, IpPacket, Packet, TcpData, TcpPacket, TftpMessage, TransferMessage, UdpPacket } from '../core/frames';
+import type { ArpPacket, DnsMessage, DnsType, Frame, EigrpPacket, IcmpPacket, IpPacket, Packet, TcpData, TcpPacket, TftpMessage, TransferMessage, UdpPacket } from '../core/frames';
 import { micro } from '../core/latency';
 import type { ScheduledEvent } from '../core/scheduler';
 import { TcpStack, type Tcb, type TcpEvent } from '../core/tcp';
@@ -168,7 +168,7 @@ export interface StaticRoute {
   ad: number;
 }
 
-export type RouteCode = 'C' | 'L' | 'S' | 'O';
+export type RouteCode = 'C' | 'L' | 'S' | 'O' | 'R' | 'D' | 'B';
 
 /** An entry in the routing table (RIB) as `show ip route` prints it. */
 export interface Route {
@@ -179,8 +179,12 @@ export interface Route {
   metric: number;
   nextHop?: Ipv4Address;
   iface?: Interface;
-  /** OSPF external type 2, shown as `O E2`. */
+  /** Redistributed into OSPF or EIGRP: shown as `O E2` or `D EX`. */
   external?: boolean;
+  /** OSPF external type 1 or 2. */
+  metricType?: 1 | 2;
+  /** The OSPF process or the EIGRP or BGP autonomous system it came from. */
+  process?: number;
   /** When a dynamic route was learned, for the age column. */
   learnedAt?: number;
 }
@@ -389,6 +393,16 @@ export abstract class IpDevice extends Device {
 
   protected handleTcpData(_p: TcpPacket): void {}
 
+  protected handleEigrp(_iface: Interface, _p: EigrpPacket, _frame: Frame): void {}
+
+  /** Every event of a TCP connection, for protocols that live on one (BGP). */
+  protected transportEvent(_ev: TcpEvent, _p: TcpPacket): void {}
+
+  /** A fresh local port. */
+  protected newPort(): number {
+    return this.nextPort++;
+  }
+
   /** Addresses we answer ARP for besides our own, such as NAT global addresses. */
   protected answersArpFor(_iface: Interface, _ip: Ipv4Address): boolean {
     return false;
@@ -429,7 +443,7 @@ export abstract class IpDevice extends Device {
     // Statics that recurse through other statics are checked again now that all are known.
     const usable = [
       ...candidates.filter((r) => r.iface || this.resolveVia([...connected, ...candidates], r.nextHop!, 0)),
-      ...(this.forwarding ? this.dynamicRoutes().filter((r) => r.iface?.isUp) : []),
+      ...(this.forwarding ? this.usableDynamic([...connected, ...candidates]) : []),
     ];
     // For each prefix only the lowest administrative distance is installed (floating statics wait).
     for (const r of usable) {
@@ -437,6 +451,14 @@ export abstract class IpDevice extends Device {
       if (competing.every((o) => o.ad >= r.ad)) routes.push(r);
     }
     return routes;
+  }
+
+  /** Dynamic routes out of an interface that is up. A BGP route names only a next hop, which the rest of the table must reach. */
+  private usableDynamic(known: Route[]): Route[] {
+    const all = this.dynamicRoutes();
+    const direct = all.filter((r) => r.iface?.isUp);
+    const recursive = all.filter((r) => !r.iface && r.nextHop && this.resolveVia([...known, ...direct], r.nextHop, 0));
+    return [...direct, ...recursive];
   }
 
   /** Longest-prefix match, then recursive resolution of the next hop to an exit interface. */
@@ -757,7 +779,8 @@ export abstract class IpDevice extends Device {
     }
     if (!this.permits(iface, 'in', p)) return this.icmpError('unreachable', p, iface, 'admin');
     if (dhcp && this.handleDhcp(iface, p)) return void this.ipStats.delivered++;
-    if (p.kind === 'ospf' || p.kind === 'vrrp' || multicast) this.ipStats.delivered++;
+    if (p.kind === 'ospf' || p.kind === 'eigrp' || p.kind === 'vrrp' || multicast) this.ipStats.delivered++;
+    if (p.kind === 'eigrp') return this.handleEigrp(iface, p, frame);
     if (p.kind === 'ospf') return this.handleOspf(iface, p, frame);
     if (p.kind === 'vrrp') return this.handleVrrp(iface, p);
     if (p.kind === 'udp' && this.handleUdpControl(iface, p, frame)) return;
@@ -792,6 +815,7 @@ export abstract class IpDevice extends Device {
   }
 
   private tcpEvent(p: TcpPacket, ev: TcpEvent): void {
+    if (ev.type !== 'none') this.transportEvent(ev, p);
     if (ev.type === 'open' || ev.type === 'refused') return this.resolveWaiter(`tcp:${p.dstPort}`, p);
     if (ev.type === 'closed' || ev.type === 'reset') this.connectionClosed(ev.tcb);
     if (ev.type === 'data' && p.data) return this.applicationData(ev.tcb, p.data);
@@ -933,7 +957,7 @@ export abstract class IpDevice extends Device {
   /** Counts what `output` does not see: ARP, and what goes straight to a group address or an OSPF neighbor. */
   protected countSent(dstMac: MacAddress, p: Packet): void {
     if (p.kind === 'arp') this.ipStats.arpOut[p.op]++;
-    else if ((p.kind === 'udp' || p.kind === 'ospf' || p.kind === 'vrrp') && (p.kind === 'ospf' || (parseInt(dstMac.slice(0, 2), 16) & 1) === 1)) this.ipStats.sent++;
+    else if ((p.kind === 'udp' || p.kind === 'ospf' || p.kind === 'eigrp' || p.kind === 'vrrp') && (p.kind === 'ospf' || p.kind === 'eigrp' || (parseInt(dstMac.slice(0, 2), 16) & 1) === 1)) this.ipStats.sent++;
   }
 
   /** Puts a packet on the wire from a Layer 3 interface. Sub-interfaces tag; switches override for SVIs. */

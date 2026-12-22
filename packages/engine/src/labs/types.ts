@@ -3,6 +3,7 @@ import type { DnsType } from '../core/frames';
 import type { Device } from '../devices/device';
 import type { LinkConditions } from '../core/latency';
 import type { CableType } from '../core/topology';
+import type { RouteCode } from '../devices/ip-device';
 
 /** The five domains of the CCNA 200-301 v2.0 blueprint. */
 export const DOMAINS = {
@@ -99,7 +100,7 @@ export type Check =
   | { type: 'subinterface'; device: string; interface: string; vlan: number; native?: boolean }
   | { type: 'ipRouting'; device: string }
   /** A route installed in the routing table. With `absent`, passes only when no such route is installed. */
-  | { type: 'route'; device: string; network: string; prefix: number; code?: 'C' | 'L' | 'S' | 'O'; nextHop?: string; absent?: boolean }
+  | { type: 'route'; device: string; network: string; prefix: number; code?: RouteCode; nextHop?: string; absent?: boolean }
   /** A static route as configured (installed or not), for floating statics. */
   | { type: 'staticRoute'; device: string; network: string; prefix: number; nextHop?: string; ad?: number }
   | { type: 'ping'; from: string; to: string; expect: 'success' | 'fail' }
@@ -108,6 +109,11 @@ export type Check =
   /** An OSPF neighbor (by router ID) in the given state, FULL by default. */
   | { type: 'ospfNeighbor'; device: string; neighbor: string; state?: 'FULL' | '2WAY' }
   | { type: 'ospfRouterId'; device: string; routerId: string }
+  /** An EIGRP neighbor that is up, or a BGP session that is established. */
+  | { type: 'eigrpNeighbor'; device: string; as: number; neighbor: string }
+  | { type: 'bgpNeighbor'; device: string; neighbor: string; remoteAs?: number }
+  /** The neighbor BGP chose for a prefix (`203.0.113.0/24`). */
+  | { type: 'bgpBestPath'; device: string; prefix: string; via: string }
   /** OSPF runs on the interface, optionally in a given DR role, passive state or priority. */
   | { type: 'ospfInterface'; device: string; interface: string; role?: 'DR' | 'BDR' | 'DROTHER' | 'P2P'; passive?: boolean; priority?: number }
   /** A PC holds a DHCP lease inside `network`, optionally with this default gateway. */

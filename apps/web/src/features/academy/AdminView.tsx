@@ -851,7 +851,7 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
                     <select value={labSourceFilter} onChange={(e) => setLabSourceFilter(e.target.value as typeof labSourceFilter)}>
                       <option value="all">{isVi ? 'Tất cả nguồn' : 'All Sources'}</option>
                       <option value="admin">{isVi ? 'Admin tạo' : 'Admin Created'}</option>
-                      <option value="builtin">{isVi ? 'Chuẩn CCNA (84)' : 'Built-in (84)'}</option>
+                      <option value="builtin">{isVi ? 'Chuẩn CCNA (87)' : 'Built-in (87)'}</option>
                       <option value="personal">{isVi ? 'Lab cá nhân' : 'Personal'}</option>
                     </select>
                   </div>

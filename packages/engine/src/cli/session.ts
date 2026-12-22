@@ -8,7 +8,11 @@ import { Switch, type RaGuardPolicy } from '../devices/switch';
 import type { ClassMap, PolicyClass, PolicyMap } from '../services/qos';
 import { L2_TRAFFIC_COMMANDS } from './commands-l2traffic';
 import { QOS_COMMANDS } from './commands-qos';
+import type { BgpProcess } from '../routing/bgp';
+import type { EigrpProcess } from '../routing/eigrp';
 import type { OspfProcess } from '../routing/ospf';
+import type { RouteMapEntry } from '../routing/policy';
+import type { RipProcess } from '../routing/rip';
 import type { Acl } from '../services/acl';
 import type { ArpAcl } from '../switching/arp-inspection';
 import type { DhcpPool } from '../services/dhcp';
@@ -41,6 +45,7 @@ import { L2_SECURITY_COMMANDS } from './commands-l2security';
 import { INVALID_INPUT, applyFilter, caret, diagnose, faultyArgument, helpRows, isCliError } from './parser';
 import { finished, runToEnd, type ShellJob } from './job';
 import { EXTRA_COMMANDS, routeEntry, showIpInterfaceFull } from './commands-extra';
+import { ROUTING_COMMANDS } from './commands-routing';
 import { LOGGING_COMMANDS } from './commands-logging';
 import { iosPingJob, iosTraceJob, type IosPing } from './ping';
 import {
@@ -66,6 +71,10 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   'config-subif': '(config-subif)#',
   'config-vlan': '(config-vlan)#',
   'config-router': '(config-router)#',
+  'config-router-rip': '(config-router)#',
+  'config-router-eigrp': '(config-router)#',
+  'config-router-bgp': '(config-router)#',
+  'config-route-map': '(config-route-map)#',
   'config-telephony': '(config-telephony)#',
   'config-ephone-dn': '(config-ephone-dn)#',
   'config-ephone': '(config-ephone)#',
@@ -125,6 +134,10 @@ export class CliSession implements Shell, Session {
   currentRange?: Interface[];
   currentVlan?: number;
   currentOspf?: OspfProcess;
+  currentRip?: RipProcess;
+  currentEigrp?: EigrpProcess;
+  currentBgp?: BgpProcess;
+  currentRouteMap?: RouteMapEntry;
   currentPool?: DhcpPool;
   currentAcl?: Acl;
   currentArpAcl?: ArpAcl;
@@ -215,6 +228,7 @@ export class CliSession implements Shell, Session {
   private resetContext(): void {
     this.mode = 'user';
     this.currentInterface = this.currentRange = this.currentVlan = this.currentOspf = this.currentPool = undefined;
+    this.currentRip = this.currentEigrp = this.currentBgp = this.currentRouteMap = undefined;
     this.currentAcl = this.currentArpAcl = this.currentLine = this.currentAaaServer = this.currentAaaGroup = undefined;
     this.currentRaGuard = this.currentClassMap = this.currentPolicyMap = this.currentPolicyClass = undefined;
   }
@@ -619,6 +633,7 @@ export class CliSession implements Shell, Session {
     if (/class-map|policy-map|service-policy/.test(c.syntax)) return !isSwitch;
     if (/switchport|vlan|mac address|trunk|default-gateway|ip routing|spanning-tree|channel|port-security|interfaces status/.test(c.syntax)) return isSwitch;
     if (/snooping/.test(c.syntax)) return isSwitch;
+    if (/^(no )?router |eigrp|bgp| rip|route-map|prefix-list|ip protocols/.test(c.syntax)) return !isSwitch;
     if (/encapsulation|ospf|nat|dhcp|access|helper|bandwidth|router-id|passive|network|default-information|auto-cost|ipv6|standby|vrrp|glbp/.test(c.syntax)) return !isSwitch;
     return true;
   }
@@ -915,9 +930,9 @@ const COMMANDS: Command[] = [
     if (name && 'brief'.startsWith(name.toLowerCase())) return showIpIntBrief(s.device);
     return showIpInterfaceFull(s.device.iface(name!));
   } },
-  { syntax: 'show ip route <filter>', modes: EXEC, help: 'connected | static | ospf | <address>', choices: ['connected', 'static', 'ospf'], run: (s, [f]) => {
+  { syntax: 'show ip route <filter>', modes: EXEC, help: 'connected | static | rip | eigrp | ospf | bgp | <address>', choices: ['connected', 'static', 'rip', 'eigrp', 'ospf', 'bgp'], run: (s, [f]) => {
     if (isValidIp(f!)) return routeEntry(requireIp(s), f!);
-    const codes: Record<string, string[]> = { connected: ['C', 'L'], static: ['S'], ospf: ['O'] };
+    const codes: Record<string, string[]> = { connected: ['C', 'L'], static: ['S'], rip: ['R'], eigrp: ['D'], ospf: ['O'], bgp: ['B'] };
     const key = Object.keys(codes).find((k) => k.startsWith(f!.toLowerCase()));
     if (!key) throw new Error(`Invalid input detected at '^' marker.`);
     return showIpRoute(requireIp(s), codes[key]);
@@ -936,6 +951,7 @@ const COMMANDS: Command[] = [
   { syntax: 'show logging', modes: EXEC, help: 'Show the contents of logging buffers', run: (s) => showLogging(s.device) },
   ...LOGGING_COMMANDS,
   ...OSPF_COMMANDS,
+  ...ROUTING_COMMANDS,
   ...SERVICE_COMMANDS,
   ...SWITCHING_COMMANDS,
   ...IPV6_COMMANDS,

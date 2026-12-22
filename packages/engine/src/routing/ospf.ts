@@ -1,7 +1,9 @@
-import { ipToInt, networkAddress, type Ipv4Address, type MacAddress } from '../core/addressing';
+import { classfulPrefix, ipToInt, networkAddress, type Ipv4Address, type MacAddress } from '../core/addressing';
 import type { ExternalLsa, Lsa, LsaLink, NetworkLsa, OspfHello, OspfMessage, OspfPacket, RouterLsa } from '../core/frames';
 import { portSpeedMbps, shortName, type Interface } from '../devices/device';
 import type { Route } from '../devices/ip-device';
+
+import { redistributionConfig, type OfferedRoute, type Redistribution } from './policy';
 
 export const OSPF_AD = 110;
 export const NO_DR: Ipv4Address = '0.0.0.0';
@@ -51,6 +53,8 @@ export interface OspfHost {
   sendOspf(iface: Interface, msg: OspfMessage, to?: { ip: Ipv4Address; mac: MacAddress }): void;
   /** A default route from somewhere other than OSPF, for `default-information originate`. */
   hasNonOspfDefault(): boolean;
+  /** Routes other sources offer for redistribution. */
+  offered(sources: Iterable<Redistribution>): OfferedRoute[];
 }
 
 interface NextHop {
@@ -74,6 +78,11 @@ export class OspfProcess {
   /** With `passive-interface default`: the interfaces made active again. */
   readonly active = new Set<string>();
   defaultOriginate = false;
+  /** `default-information originate always`: even without a default route of our own. */
+  defaultAlways = false;
+  readonly redistribute = new Map<string, Redistribution>();
+  /** `default-metric`, for redistributed routes; 20 (1 for BGP) otherwise. */
+  defaultMetric?: number;
   /** `auto-cost reference-bandwidth`, in Mbps. */
   referenceBandwidth = 100;
   readonly ifaces = new Map<Interface, OspfInterface>();
@@ -385,7 +394,7 @@ export class OspfProcess {
   // ---------------------------------------------------------------- LSDB and flooding
 
   private key(l: Lsa): string {
-    return `${l.lsType}:${l.id}:${l.advRouter}`;
+    return `${l.lsType}:${l.id}${l.lsType === 'external' ? `/${l.prefix}` : ''}:${l.advRouter}`;
   }
 
   /** Installs newer LSAs and floods them on. Our own LSAs coming back stale are ignored. */
@@ -489,10 +498,22 @@ export class OspfProcess {
     for (const l of this.lsdb.values()) {
       if (l.advRouter === rid && l.lsType === 'network' && !networks.some((n) => n.id === l.id)) this.flush(l);
     }
-    const external: ExternalLsa = { lsType: 'external', id: '0.0.0.0', advRouter: rid, seq: 0, originatedAt: 0, prefix: 0, metric: 1 };
-    const haveExternal = this.lsdb.get(this.key(external));
-    if (this.defaultOriginate && this.host.hasNonOspfDefault()) this.originateLsa(external);
-    else if (haveExternal) this.flush(haveExternal);
+    const externals: ExternalLsa[] = this.redistributed().map((r) => ({ lsType: 'external', id: r.route.network, advRouter: rid, seq: 0, originatedAt: 0, prefix: r.route.prefix, metric: r.metric ?? this.defaultMetric ?? (r.source.protocol === 'bgp' ? 1 : 20), ...(r.metricType === 1 ? { metricType: 1 as const } : {}) }));
+    if (this.defaultOriginate && (this.defaultAlways || this.host.hasNonOspfDefault())) externals.push({ lsType: 'external', id: '0.0.0.0', advRouter: rid, seq: 0, originatedAt: 0, prefix: 0, metric: 1 });
+    for (const l of externals) this.originateLsa(l);
+    const wanted = new Set(externals.map((l) => this.key(l)));
+    for (const [k, l] of [...this.lsdb]) if (l.advRouter === rid && l.lsType === 'external' && !wanted.has(k)) this.flush(l);
+  }
+
+  /** Routes taken in from elsewhere. Without `subnets`, only classful networks; never a default route. */
+  private redistributed(): OfferedRoute[] {
+    const own = new Set([...this.ifaces.values()].map((oi) => `${networkAddress(oi.iface.ip!.address, oi.iface.ip!.prefix)}/${oi.iface.ip!.prefix}`));
+    return this.host.offered(this.redistribute.values()).filter(({ route, source }) => route.prefix > 0 && (source.subnets || route.prefix <= classfulPrefix(route.network)) && !own.has(`${route.network}/${route.prefix}`));
+  }
+
+  /** An autonomous system boundary router brings outside routes in. */
+  get isAsbr(): boolean {
+    return this.redistribute.size > 0 || this.defaultOriginate;
   }
 
   // ---------------------------------------------------------------- SPF
@@ -558,13 +579,16 @@ export class OspfProcess {
       }
     }
 
-    const best = new Map<string, { network: Ipv4Address; prefix: number; cost: number; hops: NextHop[]; external?: boolean }>();
-    const offer = (network: Ipv4Address, prefix: number, cost: number, hops: NextHop[], external?: boolean) => {
+    const best = new Map<string, { network: Ipv4Address; prefix: number; cost: number; hops: NextHop[]; external?: 1 | 2; via?: number }>();
+    const offer = (network: Ipv4Address, prefix: number, cost: number, hops: NextHop[], external?: 1 | 2, via = 0) => {
       if (!hops.length || hops.some((h) => !h.gw)) return;
       const k = `${network}/${prefix}`;
       const cur = best.get(k);
-      if (!cur || cost < cur.cost) best.set(k, { network, prefix, cost, hops: [...hops], external });
-      else if (cost === cur.cost) for (const h of hops) if (!cur.hops.some((x) => x.iface === h.iface && x.gw === h.gw)) cur.hops.push(h);
+      // Inside the area beats type 1, which beats type 2, whatever the metric; equal type 2 metrics go to the nearer router.
+      const rank = (e?: 1 | 2) => e ?? 0;
+      const order = cur ? rank(external) - rank(cur.external) || cost - cur.cost || via - (cur.via ?? 0) : -1;
+      if (order < 0) best.set(k, { network, prefix, cost, hops: [...hops], external, via });
+      else if (order === 0 && cur) for (const h of hops) if (!cur.hops.some((x) => x.iface === h.iface && x.gw === h.gw)) cur.hops.push(h);
     };
     for (const v of done.values()) {
       if (v.key === `R:${rid}`) continue;
@@ -576,11 +600,13 @@ export class OspfProcess {
       }
       for (const link of routers.get(id)?.links ?? []) if (link.type === 'stub') offer(link.id, link.prefix, v.cost + link.cost, v.hops);
     }
-    // Externals are type 2: the metric stays as advertised, whatever the internal path cost.
+    // The metric of a type 2 external stays as advertised, whatever the internal path cost.
     for (const l of this.lsdb.values()) {
       if (l.lsType !== 'external' || l.advRouter === rid) continue;
       const asbr = done.get(`R:${l.advRouter}`);
-      if (asbr) offer(l.id, l.prefix, l.metric, asbr.hops, true);
+      if (!asbr) continue;
+      if (l.metricType === 1) offer(l.id, l.prefix, l.metric + asbr.cost, asbr.hops, 1);
+      else offer(l.id, l.prefix, l.metric, asbr.hops, 2, asbr.cost);
     }
 
     const routes: Route[] = [];
@@ -589,7 +615,7 @@ export class OspfProcess {
       seen.add(k);
       if (!this.learnedAt.has(k)) this.learnedAt.set(k, this.host.clock);
       for (const h of r.hops.slice(0, 4)) {
-        routes.push({ code: 'O', network: r.network, prefix: r.prefix, ad: OSPF_AD, metric: r.cost, nextHop: h.gw, iface: h.iface, external: r.external, learnedAt: this.learnedAt.get(k) });
+        routes.push({ code: 'O', network: r.network, prefix: r.prefix, ad: OSPF_AD, metric: r.cost, nextHop: h.gw, iface: h.iface, ...(r.external ? { external: true, metricType: r.external } : {}), learnedAt: this.learnedAt.get(k), process: this.pid });
       }
     }
     for (const k of [...this.learnedAt.keys()]) if (!seen.has(k)) this.learnedAt.delete(k);
@@ -690,7 +716,7 @@ export function showIpOspf(p: OspfProcess): string {
     ' Start time: 00:00:00.000, Time elapsed: 00:00:00.000',
     ' Supports only single TOS(TOS0) routes',
     ' Supports opaque LSA',
-    p.defaultOriginate ? ' It is an autonomous system boundary router' : '',
+    p.isAsbr ? ' It is an autonomous system boundary router' : '',
     ' Router is not originating router-LSAs with maximum metric',
     ` Reference bandwidth unit is ${p.referenceBandwidth} mbps`,
     ` Number of areas in this router is ${new Set(areaIfaces.map((oi) => oi.area)).size}. ${new Set(areaIfaces.map((oi) => oi.area)).size} normal 0 stub 0 nssa`,
@@ -761,7 +787,9 @@ export function ospfConfig(p: OspfProcess): string[] {
   if (p.passiveDefault) out.push(' passive-interface default');
   for (const name of p.passiveDefault ? p.active : p.passive) out.push(` ${p.passiveDefault ? 'no ' : ''}passive-interface ${displayName(name)}`);
   for (const n of p.networks) out.push(` network ${n.address} ${n.wildcard} area ${n.area}`);
-  if (p.defaultOriginate) out.push(' default-information originate');
+  out.push(...[...p.redistribute.values()].map(redistributionConfig));
+  if (p.defaultMetric !== undefined) out.push(` default-metric ${p.defaultMetric}`);
+  if (p.defaultOriginate) out.push(` default-information originate${p.defaultAlways ? ' always' : ''}`);
   out.push('!');
   return out;
 }

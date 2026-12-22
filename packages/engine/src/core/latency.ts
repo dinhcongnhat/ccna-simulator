@@ -1,4 +1,5 @@
 import type { Device, Interface } from '../devices/device';
+import { bgpBytes } from './tcp';
 import { portSpeedMbps } from '../devices/device';
 import type { Frame, Packet } from './frames';
 
@@ -68,7 +69,7 @@ function dataBytes(p: Packet): number {
     case 'icmpv6':
       return 8 + (p.type.startsWith('echo') ? 32 : 24);
     case 'tcp': {
-      const body = (p.data?.text.length ?? 0) + (p.data?.web?.body.length ?? 0) + (p.transfer?.data?.length ?? 0);
+      const body = (p.data?.text.length ?? 0) + (p.data?.web?.body.length ?? 0) + (p.transfer?.data?.length ?? 0) + (p.bgp ? bgpBytes(p.bgp) : 0);
       return 20 + Math.min(body, 1460);
     }
     case 'udp':

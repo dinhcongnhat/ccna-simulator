@@ -16,7 +16,8 @@ test('uses DHCP, DNS and the browser to download a lab page into This PC', async
     await page.keyboard.press('Enter');
     await expect(page.locator('dialog .xterm-rows')).toContainText(expected);
   };
-  await cmd('ipconfig release', '0.0.0.0');
+  await cmd('ipconfig release', 'Connection-specific DNS Suffix');
+  await expect(page.locator('dialog .xterm-rows')).not.toContainText('IPv4 Address');
   await cmd('ipconfig /renew', '192.168.10.21');
   await cmd('nslookup www.office.lab', 'ns.office.lab');
   await expect(page.locator('dialog .xterm-rows')).toContainText('192.168.10.100');

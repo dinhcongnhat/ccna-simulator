@@ -5,7 +5,11 @@ import { IpDevice } from '../devices/ip-device';
 import { Router } from '../devices/router';
 import { Switch, type RaGuardPolicy } from '../devices/switch';
 import type { ClassMap, PolicyClass, PolicyMap } from '../services/qos';
+import type { BgpProcess } from '../routing/bgp';
+import type { EigrpProcess } from '../routing/eigrp';
 import type { OspfProcess } from '../routing/ospf';
+import type { RouteMapEntry } from '../routing/policy';
+import type { RipProcess } from '../routing/rip';
 import type { Acl } from '../services/acl';
 import type { ArpAcl } from '../switching/arp-inspection';
 import type { DhcpPool } from '../services/dhcp';
@@ -24,6 +28,10 @@ export type Mode =
   | 'config-subif'
   | 'config-vlan'
   | 'config-router'
+  | 'config-router-rip'
+  | 'config-router-eigrp'
+  | 'config-router-bgp'
+  | 'config-route-map'
   | 'dhcp-config'
   | 'config-telephony'
   | 'config-ephone-dn'
@@ -52,6 +60,11 @@ export interface Session {
   currentRange?: Interface[];
   currentVlan?: number;
   currentOspf?: OspfProcess;
+  currentRip?: RipProcess;
+  currentEigrp?: EigrpProcess;
+  currentBgp?: BgpProcess;
+  /** `route-map <name> permit <seq>`. */
+  currentRouteMap?: RouteMapEntry;
   voiceId?: number;
   currentPool?: DhcpPool;
   currentAcl?: Acl;
@@ -109,6 +122,10 @@ export const CONFIG_MODES: Mode[] = [
   'config-subif',
   'config-vlan',
   'config-router',
+  'config-router-rip',
+  'config-router-eigrp',
+  'config-router-bgp',
+  'config-route-map',
   'dhcp-config',
   'config-telephony',
   'config-ephone-dn',

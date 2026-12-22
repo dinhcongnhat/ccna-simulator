@@ -237,7 +237,7 @@ describe('IPv6 routing', () => {
     expect(shell.execute('ipv6config bogus')).toBe('Invalid Command.');
     expect(shell.execute('ipv6config fe80::9/64')).toContain('link-local');
     expect(shell.execute('ipv6config 2001:db8:2::20/64 zz::')).toBe('Invalid gateway address.');
-    expect(shell.execute('ipv6config')).toContain('2001:DB8:2::20/64');
+    expect(shell.execute('ipv6config')).toContain('   IPv6 Address. . . . . . . . . . . : 2001:db8:2::20/64');
     expect(shell.execute('ping 2001:db8:2::zz')).toContain('could not find host');
     expect(shell.execute('tracert zz::1')).toContain('Unable to resolve');
   });

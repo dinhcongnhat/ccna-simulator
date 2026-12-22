@@ -13,6 +13,7 @@ import { stpLabs } from './stp';
 import { operationsLabs } from './operations';
 import { ospfLabs } from './ospf';
 import { routingLabs } from './routing';
+import { routingProtocolLabs } from './routing-protocols';
 import { serviceLabs } from './services';
 import { switchingLabs } from './switching';
 import { wirelessLabs } from './wireless';
@@ -49,6 +50,9 @@ const ORDER = [
   'ospf-single-area',
   'ospf-dr-bdr',
   'ospf-troubleshoot',
+  'rip-to-the-edge',
+  'eigrp-feasible-successor',
+  'bgp-two-providers',
   'hsrp-basic',
   'hsrp-troubleshoot',
   'vrrp-basic',
@@ -111,7 +115,7 @@ const ORDER = [
   'capstone-branch-internet',
 ];
 
-const ALL = [...infrastructureLabs, ...ipv6Labs, ...switchingLabs, ...stpLabs, ...discoveryLabs, ...routingLabs, ...ospfLabs, ...fhrpLabs, ...serviceLabs, ...securityLabs, ...arpSecurityLabs, ...operationsLabs, ...wirelessLabs, ...managementLabs, ...netconfLabs, ...dnsLabs, ...l2ProtectionLabs, ...qosLabs, ...qosCongestionLabs, ...fileLabs, ...reloadLabs, ...archiveLabs, ...tcpLabs];
+const ALL = [...infrastructureLabs, ...ipv6Labs, ...switchingLabs, ...stpLabs, ...discoveryLabs, ...routingLabs, ...routingProtocolLabs, ...ospfLabs, ...fhrpLabs, ...serviceLabs, ...securityLabs, ...arpSecurityLabs, ...operationsLabs, ...wirelessLabs, ...managementLabs, ...netconfLabs, ...dnsLabs, ...l2ProtectionLabs, ...qosLabs, ...qosCongestionLabs, ...fileLabs, ...reloadLabs, ...archiveLabs, ...tcpLabs];
 
 export const LABS: LabDefinition[] = [
   ...ORDER.map((id) => ALL.find((l) => l.id === id)).filter((l): l is LabDefinition => l !== undefined),

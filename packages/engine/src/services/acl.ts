@@ -12,7 +12,7 @@ export interface PortMatch {
   ports: number[];
 }
 
-export type AclProtocol = 'ip' | 'icmp' | 'tcp' | 'udp' | 'ospf';
+export type AclProtocol = 'ip' | 'icmp' | 'tcp' | 'udp' | 'ospf' | 'eigrp';
 
 export interface AclEntry {
   seq: number;
@@ -134,7 +134,7 @@ export function parseAclEntry(type: Acl['type'], words: string[], seq: number): 
     return { seq, action, protocol: 'ip', src, log, matches: 0 };
   }
   const protocol = w.next().toLowerCase();
-  if (!['ip', 'icmp', 'tcp', 'udp', 'ospf'].includes(protocol)) throw new Error(`Invalid input detected at '^' marker.`);
+  if (!['ip', 'icmp', 'tcp', 'udp', 'ospf', 'eigrp'].includes(protocol)) throw new Error(`Invalid input detected at '^' marker.`);
   const ported = protocol === 'tcp' || protocol === 'udp';
   const entry: AclEntry = { seq, action, protocol: protocol as AclProtocol, src: parseAddress(w, false), matches: 0 };
   if (ported) entry.srcPort = parsePortMatch(w);

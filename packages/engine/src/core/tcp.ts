@@ -1,5 +1,5 @@
 import type { Ipv4Address } from './addressing';
-import type { TcpData, TcpFlags, TcpPacket } from './frames';
+import type { BgpMessage, TcpData, TcpFlags, TcpPacket } from './frames';
 
 /**
  * TCP connection state (RFC 793), per host. The simulator opens connections with the three-way
@@ -66,16 +66,26 @@ function key(local: Ipv4Address, localPort: number, remote: Ipv4Address, remoteP
 }
 
 /** Bytes a segment carries, for sequence numbers: data, plus one each for SYN and FIN. */
-export function segmentLength(p: Pick<TcpPacket, 'flags' | 'data' | 'transfer' | 'tacacs'>): number {
+export function segmentLength(p: Pick<TcpPacket, 'flags' | 'data' | 'transfer' | 'tacacs' | 'bgp'>): number {
   const control = p.flags === 'syn' || p.flags === 'syn-ack' || p.flags === 'fin' ? 1 : 0;
   return control + payloadLength(p);
 }
 
+/** Length of a BGP message: the 19-byte header and its body. */
+export function bgpBytes(m: BgpMessage): number {
+  if (m.type === 'open') return 29;
+  if (m.type === 'notification') return 21;
+  if (m.type === 'keepalive') return 19;
+  const nlri = (list: { prefix: number }[]) => list.reduce((n, r) => n + 1 + Math.ceil(r.prefix / 8), 0);
+  return 23 + nlri(m.withdrawn) + nlri(m.paths) + m.paths.reduce((n, p) => n + 20 + 4 * p.asPath.length, 0);
+}
+
 /** Application bytes in a segment. */
-export function payloadLength(p: Pick<TcpPacket, 'data' | 'transfer' | 'tacacs'>): number {
+export function payloadLength(p: Pick<TcpPacket, 'data' | 'transfer' | 'tacacs' | 'bgp'>): number {
   if (p.data) return p.data.text.length;
   if (p.transfer) return 32 + p.transfer.file.length + (p.transfer.data?.length ?? 0);
   if (p.tacacs) return 40;
+  if (p.bgp) return bgpBytes(p.bgp);
   return 0;
 }
 

@@ -384,6 +384,8 @@ export interface ExternalLsa extends LsaHeader {
   id: Ipv4Address;
   prefix: number;
   metric: number;
+  /** Type 1 adds the cost to reach the advertising router; type 2 (the default) does not. */
+  metricType?: 1 | 2;
 }
 
 export type Lsa = RouterLsa | NetworkLsa | ExternalLsa;

@@ -77,6 +77,12 @@ export interface TraceEntry {
 /** While the clock runs on its own, the network re-converges this often (in virtual ms). */
 export const CONVERGE_EVERY_MS = 30_000;
 
+/**
+ * Rounds a convergence may take. It stops as soon as nothing changes; the limit is for RIP, whose news
+ * travels one router per round (up to 15) and whose lost routes are held down, and for real loops.
+ */
+export const MAX_ROUNDS = 40;
+
 /** The trace keeps this many recent frames; older ones are dropped in chunks. */
 export const TRACE_LIMIT = 20_000;
 
@@ -209,7 +215,7 @@ export class Topology {
    * reacts (expires silent neighbors, elects a DR, floods LSAs, runs SPF). Rounds repeat until
    * nothing changes, so the CLI and the grader always see a converged network.
    */
-  converge(maxRounds = 8): void {
+  converge(maxRounds = MAX_ROUNDS): void {
     this.run();
     for (let round = 0; round < maxRounds; round++) {
       for (const d of this.devices.values()) {

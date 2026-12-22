@@ -4,6 +4,7 @@ import { peerUp, shortName, type Device, type Interface } from '../devices/devic
 import type { IpDevice, PingResult, Route, TracerouteResult } from '../devices/ip-device';
 import { Router } from '../devices/router';
 import { ospfConfig } from '../routing/ospf';
+import { setClauses } from './commands-routing';
 import { formatAclEntry } from '../services/acl';
 import { Switch } from '../devices/switch';
 import { DEFAULT_CONFIG_REGISTER, IosDevice } from '../devices/ios-device';
@@ -45,7 +46,9 @@ function age(ms: number): string {
 
 /** One route line. Inside a group the code column is wider, and single-mask groups drop the prefix. */
 function routeLine(r: Route, indent: boolean, showPrefix: boolean, now: number, continuation: boolean): string {
-  const code = r.code + (r.prefix === 0 && r.code !== 'C' && r.code !== 'L' ? '*' : '') + (r.external ? 'E2' : '');
+  const star = r.prefix === 0 && r.code !== 'C' && r.code !== 'L' ? '*' : '';
+  const kind = !r.external ? '' : r.code === 'D' ? 'EX' : `E${r.metricType ?? 2}`;
+  const code = r.code + (star || (kind && ' ')) + kind;
   const dest = `${code.padEnd(indent ? 9 : 6)}${r.network}${showPrefix ? `/${r.prefix}` : ''}`;
   if (r.code === 'C' || r.code === 'L' || !r.nextHop) return `${dest} is directly connected, ${r.iface!.name}`;
   const learned = r.learnedAt !== undefined ? `, ${age(now - r.learnedAt)}` : '';
@@ -87,8 +90,10 @@ export function showIpRoute(d: IpDevice, codes?: string[]): string {
       lines.push(...render(false, true));
       continue;
     }
-    const masks = new Set(routes.map((r) => r.prefix));
-    const subnets = new Set(routes.map((r) => `${r.network}/${r.prefix}`)).size;
+    // `show ip route ospf` still counts the whole network, not just the OSPF part of it.
+    const inside = full.filter((r) => r.prefix >= Number(cp) && networkAddress(r.network, Number(cp)) === net);
+    const masks = new Set(inside.map((r) => r.prefix));
+    const subnets = new Set(inside.map((r) => `${r.network}/${r.prefix}`)).size;
     const plural = subnets > 1 ? 's' : '';
     if (masks.size === 1) lines.push(`      ${net}/${[...masks][0]} is subnetted, ${subnets} subnet${plural}`);
     else lines.push(`      ${net}/${cp} is variably subnetted, ${subnets} subnet${plural}, ${masks.size} masks`);
@@ -335,6 +340,11 @@ export function runningConfig(d: Device & IpDevice): string {
     if (i.servicePolicy?.output) out.push(` service-policy output ${i.servicePolicy.output}`);
     if (i.bandwidth) out.push(` bandwidth ${i.bandwidth}`);
     const o = i.ospf;
+    if (i.delay !== undefined) out.push(` delay ${i.delay}`);
+    for (const [as, t] of Object.entries(i.eigrp ?? {})) {
+      if (t.hello !== undefined) out.push(` ip hello-interval eigrp ${as} ${t.hello}`);
+      if (t.hold !== undefined) out.push(` ip hold-time eigrp ${as} ${t.hold}`);
+    }
     if (o?.process) out.push(` ip ospf ${o.process.pid} area ${o.process.area}`);
     if (o?.network) out.push(` ip ospf network ${o.network}`);
     if (o?.cost) out.push(` ip ospf cost ${o.cost}`);
@@ -374,7 +384,12 @@ export function runningConfig(d: Device & IpDevice): string {
     if (d instanceof Router && i.kind === 'physical') out.push(' duplex auto', ` speed ${i.speed ?? 'auto'}`);
     out.push('!');
   }
-  if (d instanceof Router) for (const p of d.ospf.values()) out.push(...ospfConfig(p));
+  if (d instanceof Router) {
+    for (const p of d.eigrp.values()) out.push(...p.config());
+    for (const p of d.ospf.values()) out.push(...ospfConfig(p));
+    if (d.rip) out.push(...d.rip.config());
+    if (d.bgp) out.push(...d.bgp.config());
+  }
   if (d instanceof Switch && d.defaultGateway) out.push(`ip default-gateway ${d.defaultGateway}`);
   if (d instanceof Router) {
     const nat = d.nat;
@@ -388,6 +403,13 @@ export function runningConfig(d: Device & IpDevice): string {
   }
   for (const r of d.ipv6.statics) out.push(ipv6RouteConfig(r));
   if (d instanceof Router) {
+    for (const [name, es] of d.prefixLists) for (const e of es) out.push(`ip prefix-list ${name} seq ${e.seq} ${e.action} ${e.network}/${e.prefix}${e.ge ? ` ge ${e.ge}` : ''}${e.le ? ` le ${e.le}` : ''}`);
+    for (const [name, es] of d.routeMaps) for (const e of es) {
+      out.push('!', `route-map ${name} ${e.action} ${e.seq}`);
+      for (const a of e.matchAcls) out.push(` match ip address ${a}`);
+      for (const p of e.matchPrefixLists) out.push(` match ip address prefix-list ${p}`);
+      for (const c of setClauses(e)) out.push(` set ${c}`);
+    }
     for (const acl of d.acls.values()) {
       if (/^\d+$/.test(acl.name)) {
         out.push('!');

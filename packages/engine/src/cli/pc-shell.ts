@@ -60,6 +60,13 @@ const PC_HELP = `Available commands:
   traffic [delete <name> | clear]        List or remove this host's traffic flows
   traffic run [seconds]                  Run every host's flows at once: rates, loss, delay and jitter`;
 
+/** A label dotted out to Windows' fixed column, then the value. */
+function dottedRow(label: string, value: string): string {
+  let out = label;
+  while (out.length < 34) out += out.length % 2 === 0 && out.length !== label.length + (label.endsWith('Suffix') ? 0 : -1) ? '.' : ' ';
+  return `   ${out}: ${value}`;
+}
+
 const WIFI_HELP = `
 Wi-Fi (laptops):
   netsh wlan show networks               WLANs in range
@@ -286,11 +293,7 @@ export class PcShell implements Shell {
   private ipconfig(all: boolean): string {
     const pc = this.pc;
     const { nic } = pc;
-    const row = (label: string, value: string) => {
-      let out = label;
-      while (out.length < 34) out += out.length % 2 === 0 && out.length !== label.length + (label.endsWith('Suffix') ? 0 : -1) ? '.' : ' ';
-      return `   ${out}: ${value}`;
-    };
+    const row = dottedRow;
     const suffix = pc.dnsSuffix ?? pc.lease?.domain ?? '';
     const out = ['', 'Windows IP Configuration', ''];
     if (all) out.push(row('Host Name', pc.hostname), row('Primary Dns Suffix', suffix), row('IP Routing Enabled', 'No'), '');
@@ -356,11 +359,10 @@ export class PcShell implements Shell {
       return '';
     }
     const v6 = pc.nic.ipv6!;
-    const lines = ['', 'Ethernet0 Connection:(default port)', ''];
-    lines.push(`   IPv6 configuration..............: ${v6.autoconfig ? 'Automatic (SLAAC)' : 'Static'}`);
-    lines.push(`   Link-local IPv6 Address.........: ${pc.ipv6.linkLocal(pc.nic).toUpperCase()}`);
-    for (const a of pc.ipv6.globals(pc.nic)) lines.push(`   IPv6 Address....................: ${a.address.toUpperCase()}/${a.prefix}`);
-    lines.push(`   Default Gateway.................: ${pc.gateway6?.toUpperCase() ?? '::'}`, '');
+    const lines = ['', `${pc.wifi ? 'Wireless LAN' : 'Ethernet'} adapter ${pc.nic.name}:`, ''];
+    lines.push(dottedRow('IPv6 Configuration', v6.autoconfig ? 'Automatic (SLAAC)' : 'Static'));
+    for (const a of pc.ipv6.globals(pc.nic)) lines.push(dottedRow('IPv6 Address', `${a.address}/${a.prefix}`));
+    lines.push(dottedRow('Link-local IPv6 Address', pc.ipv6.linkLocal(pc.nic)), dottedRow('Default Gateway', pc.gateway6 ?? ''), '');
     return lines.join('\n');
   }
 

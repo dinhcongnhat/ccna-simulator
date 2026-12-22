@@ -21,7 +21,7 @@ function clockAge(ms: number): string {
   return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
-const CODE_NAME: Record<string, string> = { C: 'connected', L: 'connected', S: 'static', O: 'ospf 1', R: 'rip', D: 'eigrp', B: 'bgp' };
+const CODE_NAME: Record<string, string> = { C: 'connected', L: 'connected', S: 'static', O: 'ospf', R: 'rip', D: 'eigrp', B: 'bgp' };
 
 /** `show ip route 10.1.1.1`: the longest match for an address, and where it came from. */
 export function routeEntry(d: IpDevice, address: string): string {
@@ -40,7 +40,7 @@ export function routeEntry(d: IpDevice, address: string): string {
   };
   return [
     `Routing entry for ${best.network}/${best.prefix}`,
-    `  Known via "${CODE_NAME[best.code] ?? best.code}", distance ${best.ad}, metric ${best.metric}${best.code === 'C' || best.code === 'L' ? ' (connected, via interface)' : ''}`,
+    `  Known via "${CODE_NAME[best.code]}${best.process !== undefined ? ` ${best.process}` : ''}", distance ${best.ad}, metric ${best.metric}${best.code === 'C' || best.code === 'L' ? ' (connected, via interface)' : ''}`,
     '  Routing Descriptor Blocks:',
     ...paths.flatMap(via),
   ].join('\n');
@@ -345,6 +345,8 @@ export const EXTRA_COMMANDS: Command[] = [
   { syntax: 'clear ip route *', modes: ['privileged'], help: 'Delete all routes and learn them again', run: (s) => {
     const r = requireRouter(s);
     for (const p of r.ospf.values()) p.reset();
+    for (const p of r.eigrp.values()) p.reset();
+    r.rip?.reset();
   } },
 
   // OSPF

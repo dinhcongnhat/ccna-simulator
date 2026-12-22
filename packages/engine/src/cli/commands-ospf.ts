@@ -4,12 +4,12 @@ import {
   OspfProcess,
   parseArea,
   showIpOspf,
-  showIpProtocols,
   showOspfDatabase,
   showOspfInterface,
   showOspfInterfaceBrief,
   showOspfNeighbor,
 } from '../routing/ospf';
+import { redistributeCommands } from './commands-routing';
 import { EXEC, IF_MODES, INVALID, abbrev, iface, int, ip, requireRouter, type Command, type Session } from './common';
 
 function proc(s: Session): OspfProcess {
@@ -33,7 +33,7 @@ function processes(s: Session): OspfProcess[] {
 
 /** Single-area OSPFv2: `router ospf`, interface settings, and the show and clear commands. */
 export const OSPF_COMMANDS: Command[] = [
-  { syntax: 'router ospf <pid>', modes: ['config', 'config-router'], help: 'Start an OSPF routing process', run: (s, [pid]) => {
+  { syntax: 'router ospf <pid>', modes: ['config', 'config-router', 'config-router-rip', 'config-router-eigrp', 'config-router-bgp', 'config-route-map'], help: 'Start an OSPF routing process', run: (s, [pid]) => {
     s.currentOspf = requireRouter(s).ospfProcess(int(pid, 1, 65535));
     s.mode = 'config-router';
   } },
@@ -77,8 +77,12 @@ export const OSPF_COMMANDS: Command[] = [
     if (p.passiveDefault) p.active.add(n);
     else p.passive.delete(n);
   } },
-  { syntax: 'default-information originate', modes: ['config-router'], help: 'Advertise our default route into OSPF', run: (s) => void (proc(s).defaultOriginate = true) },
-  { syntax: 'no default-information originate', modes: ['config-router'], help: 'Stop advertising the default route', run: (s) => void (proc(s).defaultOriginate = false) },
+  { syntax: 'default-information originate', modes: ['config-router'], help: 'Advertise our default route into OSPF', run: (s) => void Object.assign(proc(s), { defaultOriginate: true, defaultAlways: false }) },
+  { syntax: 'default-information originate always', modes: ['config-router'], help: 'Advertise a default route even without having one', run: (s) => void Object.assign(proc(s), { defaultOriginate: true, defaultAlways: true }) },
+  { syntax: 'default-metric <value>', modes: ['config-router'], help: 'Metric of redistributed routes', run: (s, [m]) => void (proc(s).defaultMetric = int(m, 1, 16777214)) },
+  { syntax: 'no default-metric', modes: ['config-router'], help: 'Metric 20, or 1 for BGP routes', run: (s) => void (proc(s).defaultMetric = undefined) },
+  ...redistributeCommands(['config-router'], 'ospf', proc),
+  { syntax: 'no default-information originate', modes: ['config-router'], help: 'Stop advertising the default route', run: (s) => void Object.assign(proc(s), { defaultOriginate: false, defaultAlways: false }) },
   { syntax: 'auto-cost reference-bandwidth <mbps>', modes: ['config-router'], help: 'Bandwidth that gets cost 1, in Mbps', run: (s, [mbps]) => {
     proc(s).referenceBandwidth = int(mbps, 1, 4294967);
     return '% OSPF: Reference bandwidth is changed.\n        Please ensure reference bandwidth is consistent across all routers.';
@@ -125,7 +129,6 @@ export const OSPF_COMMANDS: Command[] = [
     const now = s.device.network?.scheduler.now ?? 0;
     return processes(s).map((p) => showOspfDatabase(p, now)).join('\n');
   } },
-  { syntax: 'show ip protocols', modes: EXEC, help: 'Routing protocol settings', run: (s) => showIpProtocols(processes(s)) },
   { syntax: 'clear ip ospf process', modes: ['privileged'], help: 'Restart OSPF (new router ID, new DR election)', run: (s) => {
     for (const p of processes(s)) p.reset();
     return 'Reset ALL OSPF processes? [no]: yes';

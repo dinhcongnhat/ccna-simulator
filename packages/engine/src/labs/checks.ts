@@ -206,6 +206,27 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       if (!found) return fail(`${r.hostname} has no OSPF neighbor ${check.neighbor}`);
       return found.n.state === want ? ok : fail(`${r.hostname} sees ${check.neighbor} in state ${found.n.state}`);
     }
+    case 'eigrpNeighbor': {
+      const r = routerOf(device(check.device));
+      const p = r.eigrp.get(check.as);
+      if (!p) return fail(`EIGRP ${check.as} is not running on ${r.hostname}`);
+      return p.neighborTable.get(check.neighbor)?.up ? ok : fail(`${r.hostname} has no EIGRP neighbor ${check.neighbor}`);
+    }
+    case 'bgpNeighbor': {
+      const r = routerOf(device(check.device));
+      const n = r.bgp?.neighbors.get(check.neighbor);
+      if (!r.bgp) return fail(`BGP is not running on ${r.hostname}`);
+      if (!n) return fail(`${r.hostname} has no BGP neighbor ${check.neighbor}`);
+      if (check.remoteAs !== undefined && n.remoteAs !== check.remoteAs) return fail(`${check.neighbor} is configured in AS ${n.remoteAs}`);
+      return n.state === 'Established' ? ok : fail(`The session with ${check.neighbor} is ${n.state}`);
+    }
+    case 'bgpBestPath': {
+      const r = routerOf(device(check.device));
+      const best = r.bgp?.best(check.prefix);
+      if (!best) return fail(`${r.hostname} has no BGP path to ${check.prefix}`);
+      const via = best.from?.address ?? 'itself';
+      return via === check.via ? ok : fail(`${r.hostname} prefers the path from ${via}`);
+    }
     case 'ospfInterface': {
       const r = routerOf(device(check.device));
       const i = findIface(r, check.interface);

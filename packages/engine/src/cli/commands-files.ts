@@ -69,7 +69,7 @@ export function applyConfigLines(shell: Shell, text: string): string[] {
   const errors: string[] = [];
   for (const line of text.split('\n')) {
     const t = line.trim();
-    if (!t || t.startsWith('!') || t === 'end' || t.startsWith('version ')) continue;
+    if (!t || t.startsWith('!') || t === 'end' || /^version \d+\./.test(t)) continue;
     const out = shell.execute(line);
     // Like IOS, show the line that failed above the error.
     if (out.startsWith('%') || isCliError(out)) errors.push(isCliError(out) ? `${t}\n${out}` : out);
