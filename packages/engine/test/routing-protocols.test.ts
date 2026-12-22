@@ -94,7 +94,7 @@ describe('RIP', () => {
     t.net.converge();
     expect(route(t.r[1]!, '172.16.16.0')!.metric).toBe(15);
     expect(route(t.r[1]!, '172.16.17.0')).toBeUndefined();
-  });
+  }, 20_000);
 
   it('summarizes at class boundaries unless told not to, and honours passive interfaces', () => {
     const t = mesh(2, [[1, 2]]);

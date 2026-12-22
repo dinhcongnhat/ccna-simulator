@@ -209,6 +209,9 @@ interface Waiter {
   timer?: ScheduledEvent;
 }
 
+/** A resolver repeats a question nobody answered this many times. */
+const DNS_RETRIES = 2;
+
 /**
  * The IPv4 stack shared by PCs, routers and switches (through their SVIs): ARP, a routing
  * table with connected, local, static and dynamic routes, packet forwarding with TTL handling,
@@ -707,8 +710,17 @@ export abstract class IpDevice extends Device {
       const out = this.ipInterfaces();
       if (!out.length) return { status: 'no-route' };
       for (const i of out) this.transmitL3(i, BROADCAST_MAC, { kind: 'udp', src: i.ip!.address, dst: server, ttl: this.initialTtl, srcPort, dstPort: 53, dns });
-    } else if (!this.originate(server, (src) => ({ kind: 'udp', src, dst: server, ttl: this.initialTtl, srcPort, dstPort: 53, dns }))) return { status: 'no-route' };
-    this.network?.run();
+      this.network?.run();
+    } else {
+      const ask = () => this.originate(server, (src) => ({ kind: 'udp', src, dst: server, ttl: this.initialTtl, srcPort, dstPort: 53, dns }));
+      if (!ask()) return { status: 'no-route' };
+      this.network?.run();
+      // The first question may be lost (a tunnel being negotiated): ask again a second later, twice.
+      for (let again = 0; again < DNS_RETRIES && !this.dnsReplies.has(id); again++) {
+        this.schedule(1000, 'dns retry', () => void ask());
+        this.network?.run();
+      }
+    }
     const reply = this.dnsReplies.get(id);
     this.dnsReplies.delete(id);
     return reply ? { status: 'answer', reply } : { status: 'timeout' };

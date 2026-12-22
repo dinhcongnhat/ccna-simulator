@@ -267,7 +267,7 @@ export class SpanningTree {
         const was = prev.ports.get(p);
         return !was || was.role !== info.role || was.rootInconsistent !== info.rootInconsistent;
       });
-    if (changed && prev) this.host.flushMacs(vlan);
+    if (changed) this.host.flushMacs(vlan);
     return changed;
   }
 }

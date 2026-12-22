@@ -86,6 +86,12 @@ export const MAX_ROUNDS = 40;
 /** The trace keeps this many recent frames; older ones are dropped in chunks. */
 export const TRACE_LIMIT = 20_000;
 
+/** Frames on their way at once. Beyond this every buffer is full (a forwarding loop) and frames are dropped. */
+export const MAX_IN_FLIGHT = 4_000;
+
+/** Events one run may take before it counts as a forwarding loop. */
+const RUN_LIMIT = 10_000;
+
 /** Owns devices, cables and the clock. The UI and the lab grader talk to the network through this. */
 export class Topology {
   readonly scheduler = new Scheduler();
@@ -168,6 +174,7 @@ export class Topology {
     from.counters.outBytes += bytes;
     if (isGroup(frame.dst)) from.counters.outGroup++;
     from.device.watchFrame?.('out', from, frame);
+    if (this.scheduler.pending >= MAX_IN_FLIGHT) return void to.counters.lost++;
     const at = this.latency.arrival(this.scheduler.now, from, to, frame, air, air ? undefined : from.link?.conditions);
     if (at === undefined) return void to.counters.lost++;
     this.scheduler.schedule(at - this.scheduler.now, `${from.fullName} -> ${to.fullName}`, () => {
@@ -206,7 +213,7 @@ export class Topology {
   }
 
   run(): number {
-    return this.scheduler.runUntilIdle();
+    return this.scheduler.runUntilIdle(RUN_LIMIT);
   }
 
   private held = 0;
@@ -235,6 +242,24 @@ export class Topology {
   }
 
   /**
+   * Switches that have just started block until spanning tree has decided, so that nothing goes round a
+   * ring of them. Bundles and spanning tree run first; the traffic already on its way waits for them.
+   */
+  private openSwitches(maxRounds: number): void {
+    const devices = [...this.devices.values()].filter((d) => d.powered);
+    if (devices.every((d) => d.switchingReady)) return;
+    this.scheduler.before(() => {
+      for (let round = 0; round < maxRounds; round++) {
+        for (const d of devices) d.tickSwitching();
+        this.run();
+        let changed = false;
+        for (const d of devices) changed = d.settleSwitching() || changed;
+        if (!changed) break;
+      }
+    });
+  }
+
+  /**
    * Lets control-plane protocols (OSPF) catch up after a change. Each round stands in for one
    * hello interval: every device sends its periodic messages, the network runs, then each device
    * reacts (expires silent neighbors, elects a DR, floods LSAs, runs SPF). Rounds repeat until
@@ -242,12 +267,14 @@ export class Topology {
    */
   converge(maxRounds = MAX_ROUNDS): void {
     if (this.held) return;
-    this.run();
-    for (let round = 0; round < maxRounds; round++) {
+    this.openSwitches(maxRounds);
+    // In a storm nothing settles, however many rounds it gets.
+    let storms = this.run() >= RUN_LIMIT ? 1 : 0;
+    for (let round = 0; round < maxRounds && storms < 3; round++) {
       for (const d of this.devices.values()) {
         if (d.powered) d.tick();
       }
-      this.run();
+      if (this.run() >= RUN_LIMIT) storms++;
       let changed = false;
       for (const d of this.devices.values()) {
         if (d.powered) changed = d.settle() || changed;

@@ -511,6 +511,18 @@ export abstract class Device {
   /** Start of a convergence round: send periodic control-plane messages (OSPF hellos). */
   tick(): void {}
 
+  /** False for a switch that has just started: spanning tree has yet to say which ports may forward. */
+  get switchingReady(): boolean {
+    return true;
+  }
+
+  /** The part of `tick` and `settle` that decides which switch ports forward: bundles and spanning tree. */
+  tickSwitching(): void {}
+
+  settleSwitching(): boolean {
+    return false;
+  }
+
   /** End of a convergence round. Returns true when state changed and another round is needed. */
   settle(): boolean {
     return false;

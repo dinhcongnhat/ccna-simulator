@@ -280,6 +280,17 @@ export type Check =
   | { type: 'archive'; device: string; path?: string; writeMemory?: boolean; timePeriod?: number; minFiles?: number; logging?: boolean }
   /** A `configure terminal revert timer` rollback is pending, or not. */
   | { type: 'revertPending'; device: string; pending: boolean }
+  /** A firewall interface with this zone name, optionally at this security level. */
+  | { type: 'firewallZone'; device: string; interface: string; zone: string; level?: number }
+  /**
+   * What the firewall's policy does with a packet arriving in `zone` (as `packet-tracer` works it out:
+   * no traffic is sent). `mapped` is the source address it leaves with, after NAT.
+   */
+  | { type: 'firewallPolicy'; device: string; zone: string; protocol: 'tcp' | 'udp' | 'icmp'; from: string; to: string; port?: number; expect: 'allow' | 'drop'; mapped?: string }
+  /** An IPsec tunnel to this peer is up. */
+  | { type: 'vpnTunnel'; device: string; peer: string }
+  /** The firewall is half of a working failover pair, optionally in this role. */
+  | { type: 'failover'; device: string; role?: 'active' | 'standby' }
   /** A multiple-choice question; `answer` is the index of the right option. */
   | { type: 'quiz'; question: string; options: string[]; answer: number; explain?: string };
 

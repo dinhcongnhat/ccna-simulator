@@ -6,6 +6,9 @@ import { IpDevice } from '../devices/ip-device';
 import { Pc } from '../devices/pc';
 import { L3Device } from '../devices/l3-device';
 import { Router } from '../devices/router';
+import { Firewall } from '../devices/firewall';
+import { DROP_TEXT } from '../security/engine';
+import type { IpPacket } from '../core/frames';
 import { Switch } from '../devices/switch';
 import { IosDevice } from '../devices/ios-device';
 import { deviceAt } from '../cli/remote';
@@ -52,6 +55,11 @@ function l3Of(d: Device): L3Device {
 
 function routerOf(d: Device): Router {
   if (!(d instanceof Router)) throw new Error(`${d.hostname} is not a router`);
+  return d;
+}
+
+function firewallOf(d: Device): Firewall {
+  if (!(d instanceof Firewall)) throw new Error(`${d.hostname} is not a firewall`);
   return d;
 }
 
@@ -994,6 +1002,40 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       if (check.expect === 'fail') return address ? fail(`${d.hostname} resolved ${check.name} to ${address}`) : ok;
       if (!address) return fail(`${d.hostname} cannot resolve ${check.name}`);
       return address === check.expect ? ok : fail(`${d.hostname} resolves ${check.name} to ${address}`);
+    }
+    case 'firewallZone': {
+      const d = firewallOf(device(check.device));
+      const i = findIface(d, check.interface);
+      if (!i) return fail(`${check.interface} does not exist`);
+      if (i.nameif !== check.zone) return fail(i.nameif ? `${i.name} is the zone ${i.nameif}` : `${i.name} has no name (nameif)`);
+      return check.level === undefined || i.securityLevel === check.level ? ok : fail(`${check.zone} has security level ${i.securityLevel}`);
+    }
+    case 'firewallPolicy': {
+      const d = firewallOf(device(check.device));
+      const i = d.interfaceNamed(check.zone);
+      if (!i) return fail(`${d.hostname} has no zone named ${check.zone}`);
+      if (!i.isUp) return fail(`${check.zone} is down`);
+      const base = { src: check.from, dst: check.to, ttl: 64 };
+      const ports = { srcPort: 51000, dstPort: check.port ?? 80 };
+      const p: IpPacket = check.protocol === 'icmp' ? { kind: 'icmp', type: 'echo-request', id: 1, seq: 0, ...base } : check.protocol === 'tcp' ? { kind: 'tcp', flags: 'syn', ...ports, ...base } : { kind: 'udp', ...ports, ...base };
+      const v = d.engine.process(i, p, { dry: true });
+      // A tunnel that has yet to come up is no refusal: the first packet brings it up.
+      const drop = v.drop === 'vpn-down' ? undefined : v.drop;
+      const what = `${check.protocol} ${check.from} -> ${check.to}${check.port === undefined ? '' : `:${check.port}`}`;
+      if (check.expect === 'drop') return drop ? ok : fail(`${d.hostname} lets ${what} through`);
+      if (drop) return fail(`${d.hostname} drops ${what}: ${DROP_TEXT[drop]}`);
+      return check.mapped === undefined || v.out?.src === check.mapped ? ok : fail(`${what} leaves from ${v.out?.src ?? check.from}`);
+    }
+    case 'vpnTunnel': {
+      const d = firewallOf(device(check.device));
+      return d.vpn.isUp(check.peer) ? ok : fail(`${d.hostname} has no tunnel up to ${check.peer}`);
+    }
+    case 'failover': {
+      const { failover, hostname } = firewallOf(device(check.device));
+      if (!failover.enabled) return fail(`Failover is off on ${hostname}`);
+      if (failover.role !== 'active' && failover.role !== 'standby') return fail(`${hostname} is ${failover.role}`);
+      if (!failover.peer) return fail(`${hostname} does not hear the other unit`);
+      return check.role && failover.role !== check.role ? fail(`${hostname} is ${failover.role}`) : ok;
     }
     case 'quiz':
       throw new Error('Quiz checks are graded from the answer, not the network');

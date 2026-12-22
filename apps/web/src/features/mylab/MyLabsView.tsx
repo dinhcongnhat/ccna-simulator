@@ -1,4 +1,5 @@
 import branchesLab from '../../../../../docs/examples/three-branches.cnetlab.json';
+import securityLab from '../../../../../docs/examples/enterprise-security.cnetlab.json';
 import enterpriseLab from '../../../../../docs/examples/enterprise-hq.cnetlab.json';
 import hardwareLab from '../../../../../docs/examples/office-hardware.cnetlab.json';
 import officeLab from '../../../../../docs/examples/office-network.cnetlab.json';
@@ -11,7 +12,7 @@ import { snapshotTopologyToLabDefinition } from '../../state/customContent';
 import { useUiPrefs } from '../../i18n/locale';
 import type { UserLabSummary } from '../../services/apiClient';
 
-const starters = { enterprise: enterpriseLab, branches: branchesLab, hardware: hardwareLab, office: officeLab };
+const starters = { security: securityLab, enterprise: enterpriseLab, branches: branchesLab, hardware: hardwareLab, office: officeLab };
 type Source = keyof typeof starters | 'blank' | 'sandbox' | 'template' | 'file';
 
 export function relativeTime(iso: string | null | undefined, isVi: boolean): string {
@@ -132,7 +133,7 @@ function CreateLabDialog({ onClose, onCreated }: { onClose: () => void; onCreate
     setBusy(true);
     const res = await myLabsRepo.create({
       title: name,
-      description: description || (source === 'enterprise' || source === 'branches' ? starters[source].summary : ''),
+      description: description || (source === 'security' || source === 'enterprise' || source === 'branches' ? starters[source].summary : ''),
       tags,
       definitionJson: JSON.stringify(def),
     });
@@ -193,6 +194,9 @@ function CreateLabDialog({ onClose, onCreated }: { onClose: () => void; onCreate
                   isVi
                     ? `Sao chép ${sandboxDevices} thiết bị cùng cấu hình đang có`
                     : `Copy the ${sandboxDevices} devices and their configuration`,
+                ],
+                [
+                  'security', securityLab.title, isVi ? '34 thiết bị · Cặp firewall · 2 ISP · DMZ · VPN chi nhánh' : '34 devices · Firewall pair · 2 ISPs · DMZ · Branch VPN',
                 ],
                 [
                   'enterprise', enterpriseLab.title, 'Core L3 · 6 VLAN · DHCP · DNS · Wi-Fi',

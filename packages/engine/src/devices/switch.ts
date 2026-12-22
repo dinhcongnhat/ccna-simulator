@@ -54,6 +54,8 @@ export interface RaGuardPolicy {
 
 /** MAC address table aging time, matching the Catalyst default of 300 seconds. */
 export const MAC_AGING_MS = 300_000;
+/** Moves within a second that count as flapping. A failover or a roaming client moves an address once. */
+const MAC_FLAP_MOVES = 10;
 
 /**
  * A Catalyst-style switch: VLAN-aware MAC learning, flooding and 802.1Q trunking, plus
@@ -84,6 +86,7 @@ export class Switch extends L3Device {
   private readonly snoopWarnings = new Set<string>();
   readonly vlans = new Map<number, string>([[1, 'default']]);
   readonly macTable: MacTableEntry[] = [];
+  private readonly flap = { since: 0, moves: 0, said: -Infinity };
   /** `mls qos`: with QoS on, ports that do not trust the marking reset the DSCP to 0. */
   mlsQos = false;
   /** `ip routing`: turns the switch into a Layer 3 switch that routes between its SVIs. */
@@ -489,11 +492,21 @@ export class Switch extends L3Device {
   private learn(vlan: number, mac: MacAddress, port: Interface): void {
     const existing = this.macTable.find((e) => e.vlan === vlan && e.mac === mac);
     if (existing) {
+      if (existing.port !== port) this.moved(existing, port);
       existing.port = port;
       existing.learnedAt = this.now;
     } else {
       this.macTable.push({ vlan, mac, port, learnedAt: this.now });
     }
+  }
+
+  /** An address that keeps changing ports is the sign of a loop. Said once every 15 seconds. */
+  private moved(entry: MacTableEntry, to: Interface): void {
+    const f = this.flap;
+    if (this.now - f.since > 1000) Object.assign(f, { since: this.now, moves: 0 });
+    if (++f.moves < MAC_FLAP_MOVES || this.now - f.said < 15_000) return;
+    f.said = this.now;
+    this.log.push(`%SW_MATM-4-MACFLAP_NOTIF: Host ${entry.mac} in vlan ${entry.vlan} is flapping between port ${shortName(entry.port.name)} and port ${shortName(to.name)}`);
   }
 
   private flushMacs(match: (e: MacTableEntry) => boolean): void {
@@ -543,8 +556,16 @@ export class Switch extends L3Device {
     return port.mode === 'trunk' ? port.nativeVlan : port.accessVlan;
   }
 
+  override get switchingReady(): boolean {
+    return this.stp.computed;
+  }
+
   override tick(): void {
     super.tick();
+    this.tickSwitching();
+  }
+
+  override tickSwitching(): void {
     this.channelHeard.clear();
     for (const p of this.ports) {
       const cg = p.channelGroup;
@@ -558,10 +579,14 @@ export class Switch extends L3Device {
 
   override settle(): boolean {
     let changed = super.settle();
-    changed = this.settleChannels() || changed;
-    changed = this.stp.settle() || changed;
+    changed = this.settleSwitching() || changed;
     for (const p of this.ports) if (!p.isUp) this.clearDynamicSecure(p);
     return this.recoverErrDisabled() || changed;
+  }
+
+  override settleSwitching(): boolean {
+    const bundled = this.settleChannels();
+    return this.stp.settle() || bundled;
   }
 
   /** The VLAN database as vlan.dat holds it: one "id name" line per VLAN. */

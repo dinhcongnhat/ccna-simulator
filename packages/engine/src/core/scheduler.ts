@@ -13,6 +13,8 @@ export interface ScheduledEvent {
 export class Scheduler {
   private queue: ScheduledEvent[] = [];
   private seq = 0;
+  /** Events set aside by `suspend`. */
+  private waiting: ScheduledEvent[] = [];
   now = 0;
 
   schedule(delayMs: number, label: string, run: () => void): ScheduledEvent {
@@ -31,18 +33,43 @@ export class Scheduler {
 
   /** Removes an event that has not run yet (a timer that is no longer needed). */
   cancel(event: ScheduledEvent): void {
-    const i = this.queue.indexOf(event);
-    if (i >= 0) this.queue.splice(i, 1);
+    for (const list of [this.queue, this.waiting]) {
+      const i = list.indexOf(event);
+      if (i >= 0) list.splice(i, 1);
+    }
   }
 
   /** Removes every pending event that matches (a device's timers when it reloads). */
   cancelWhere(match: (event: ScheduledEvent) => boolean): void {
     this.queue = this.queue.filter((e) => !match(e));
+    this.waiting = this.waiting.filter((e) => !match(e));
   }
 
-  /** Lets virtual time pass: runs the events due by then and moves the clock to `time`. */
-  advanceTo(time: number): void {
-    while (this.queue[0] && this.queue[0].at <= time) this.step();
+  /** Sets every pending event aside while `first` runs, then lets them follow it. */
+  before(first: () => void): void {
+    const held = this.waiting;
+    this.waiting = this.queue;
+    this.queue = [];
+    try {
+      first();
+    } finally {
+      for (const e of this.waiting) e.at = Math.max(e.at, this.now);
+      this.queue = [...this.waiting, ...this.queue].sort((a, b) => a.at - b.at || a.seq - b.seq);
+      this.waiting = held;
+    }
+  }
+
+  /**
+   * Lets virtual time pass: runs the events due by then and moves the clock to `time`. A forwarding
+   * loop never runs out of events, so what is left after `maxEvents` is late and waits for the next call.
+   */
+  advanceTo(time: number, maxEvents = 10_000): void {
+    let left = maxEvents;
+    while (left-- > 0 && this.queue[0] && this.queue[0].at <= time) this.step();
+    for (const e of this.queue) {
+      if (e.at >= time) break;
+      e.at = time;
+    }
     this.now = Math.max(this.now, time);
   }
 
