@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import {
+  AnnotationSchema,
   CableMediaSchema,
   IdSchema,
   LinkConditionsSchema,
   MountFaceSchema,
+  OpticSchema,
   PassivePairSchema,
   PortRefSchema,
   PowerModeSchema,
@@ -79,7 +81,18 @@ export const BasicCommandSchema = z.discriminatedUnion('type', [
     type: z.literal('device.optic'),
     deviceId: IdSchema,
     portId: IdSchema,
-    fiber: z.enum(['mm','sm']).nullable(),
+    fiber: OpticSchema.nullable(),
+  }),
+  z.object({
+    type: z.literal('device.icon'),
+    deviceId: IdSchema,
+    /** Null goes back to the model's own drawing. */
+    icon: z.string().regex(/^[a-z0-9-]{1,32}$/).nullable(),
+  }),
+  z.object({
+    /** Replaces every zone and note on the logical diagram. */
+    type: z.literal('annotations.set'),
+    annotations: z.array(AnnotationSchema).max(200),
   }),
   z.object({
     type: z.literal('device.rename'),

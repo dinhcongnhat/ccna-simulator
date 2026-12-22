@@ -1,3 +1,4 @@
+import { readAnnotations, type Annotation } from './annotations';
 import { linkConditions } from '../core/latency';
 import { fitOptic } from '../core/topology';
 import { isOptic } from '../devices/ports';
@@ -35,12 +36,14 @@ export class LabRun {
   readonly topology = new Topology();
   /** Canvas positions keyed by device id. */
   readonly positions = new Map<string, { x: number; y: number }>();
+  readonly annotations: Annotation[];
   /** Quiz answers by objective index. */
   readonly answers = new Map<number, number>();
   /** Devices by the hostname the lab defines, which survives a `hostname` change. */
   private readonly byLabName = new Map<string, Device>();
 
   constructor(readonly lab: LabDefinition) {
+    this.annotations = readAnnotations(lab.topology.annotations);
     for (const spec of lab.topology.devices) {
       const d = createDevice(spec.kind, spec.hostname, {
         wireless: spec.wireless,

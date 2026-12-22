@@ -4,7 +4,7 @@ import { Desktop, type DesktopApp } from '../features/devices/pc/Desktop';
 import { useUiPrefs } from '../i18n/locale';
 import { Glyph } from './Glyph';
 import { LightweightAp, Pc, WirelessController, type Device, type Shell } from '@ccna-sim/engine';
-import { DeviceIcon, ICON_LABEL, iconKindOf } from './DeviceIcon';
+import { DeviceIcon, baseIcon, ICON_LABEL, iconKindOf } from './DeviceIcon';
 import { DeviceConfigView } from './DeviceConfigView';
 import { useNetwork } from '../state/network';
 import { useStudio } from '../state/studio';
@@ -84,7 +84,7 @@ export function DeviceConfigModal({
             <div className="devcfg-title-text">
               <strong>{device.hostname}</strong>
               <span>
-                {[ICON_LABEL[kind], subtitle].filter(Boolean).join(' · ')}
+                {[ICON_LABEL[baseIcon(device)], subtitle].filter(Boolean).join(' · ')}
               </span>
             </div>
           </div>

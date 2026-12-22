@@ -96,7 +96,7 @@ function CreateLabDialog({ onClose, onCreated }: { onClose: () => void; onCreate
     else if (starter) {
       def = { ...structuredClone(starter as LabDefinition), id: 'my-' + Date.now().toString(36), title: name };
     } else if (source === 'sandbox') {
-      const { topology, positions } = useNetwork.getState();
+      const { topology, positions, annotations } = useNetwork.getState();
       def = snapshotTopologyToLabDefinition({
         id: `my-${Date.now().toString(36)}`,
         title: name,
@@ -107,6 +107,7 @@ function CreateLabDialog({ onClose, onCreated }: { onClose: () => void; onCreate
         kind: 'guided',
         topology,
         positions,
+        annotations,
         objectives: [],
       });
       def.objectives = [];

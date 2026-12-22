@@ -1,7 +1,7 @@
 import {CablePicker, useRackCandidates} from './CablePicker';
 import {hardwareDrag} from './hardwareDrop';
 import {CallOverlay} from '../devices/phone/CallOverlay';
-import { DeviceIcon } from '../../components/DeviceIcon';
+import { DeviceIcon, type IconKind } from '../../components/DeviceIcon';
 import { Glyph } from '../../components/Glyph';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { LABS } from '@ccna-sim/engine';
@@ -531,7 +531,7 @@ export function DataCenterStudio() {
                     if (res.ok) selectDevice(id);
                   }}
                 >
-                  <DeviceIcon kind={profile.id === 'generic-core-switch-24' ? 'l3switch' : profile.id === 'generic-network-scanner' ? 'scanner' : profile.category} size={32} />
+                  <DeviceIcon kind={profile.icon ? (profile.icon as IconKind) : profile.id === 'generic-core-switch-24' ? 'l3switch' : profile.id === 'generic-network-scanner' ? 'scanner' : profile.category} size={32} />
                   <span className="dc-cat-text">
                     <strong>{(isVi ? profile.displayNameVi : profile.displayName).replace(/\s*\(.*\)$/, '').replace(/\s+\d+U$/, '')}</strong>
                     <small>

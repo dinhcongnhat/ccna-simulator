@@ -1,9 +1,9 @@
 import {hardwareOver,dropHardware} from './hardwareDrop';
 import { MonitorButton } from '../devices/pc/Desktop';
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import type { Annotation } from '@ccna-sim/engine';
 import {
   Background,
-  BaseEdge,
   ConnectionMode,
   Controls,
   Handle,
@@ -11,14 +11,15 @@ import {
   Panel,
   Position,
   ReactFlow,
-  getBezierPath,
-  type Edge,
-  type EdgeProps,
   type Node,
   type NodeProps,
 } from '@xyflow/react';
 import type { CableMedia, ProjectedDevice, ProjectedLogicalLink } from '@ccna-sim/contracts';
-import { ProjectedIcon } from '../../components/DeviceIcon';
+import { ProjectedIcon, projectedChoices, projectedIcon } from '../../components/DeviceIcon';
+import { AnnotationPanel, annotationNodes, annotationTypes, zoneAt, type AnnotationNode } from '../../components/canvas/Annotations';
+import { edgeTypes, type CableEdge } from '../../components/canvas/CableEdge';
+import { facing, layoutCables, type CableInput } from '../../components/canvas/cableLayout';
+import { useCanvas } from '../../components/canvas/useCanvas';
 import { cableTargets } from '@ccna-sim/lab-domain';
 import { useStudio, type CableChoice } from '../../state/studio';
 import { connect } from './actions';
@@ -49,79 +50,10 @@ function StudioDeviceNode({ data, selected }: NodeProps<StudioNode>) {
   );
 }
 
-const nodeTypes = { studioDevice: StudioDeviceNode };
+const nodeTypes = { studioDevice: StudioDeviceNode, ...annotationTypes };
 
-type StudioEdgeData = {
-  link: ProjectedLogicalLink;
-  title: string;
-};
-type StudioEdge = Edge<StudioEdgeData, 'studioCable'>;
-
-function lightAt(x: number, y: number, side: Position): [number, number] {
-  const d = 11;
-  if (side === Position.Top) return [x, y - d];
-  if (side === Position.Bottom) return [x, y + d];
-  if (side === Position.Left) return [x - d, y];
-  return [x + d, y];
-}
-
-function StudioCableEdge({
-  id,
-  sourceX,
-  sourceY,
-  targetX,
-  targetY,
-  sourcePosition,
-  targetPosition,
-  data,
-  label,
-  style,
-}: EdgeProps<StudioEdge>) {
-  const [path, labelX, labelY] = getBezierPath({
-    sourceX,
-    sourceY,
-    sourcePosition,
-    targetX,
-    targetY,
-    targetPosition,
-  });
-  const [ax, ay] = lightAt(sourceX, sourceY, sourcePosition);
-  const [bx, by] = lightAt(targetX, targetY, targetPosition);
-  const la = data?.link.sourceLight ?? 'down';
-  const lb = data?.link.targetLight ?? 'down';
-
-  return (
-    <>
-      <BaseEdge
-        id={id}
-        path={path}
-        label={label}
-        labelX={labelX}
-        labelY={labelY}
-        labelShowBg
-        labelBgPadding={[4, 2]}
-        labelBgBorderRadius={4}
-        style={style}
-        interactionWidth={18}
-      />
-      <circle className={`port-light ${la}`} cx={ax} cy={ay} r={4.5}>
-        <title>{la}</title>
-      </circle>
-      <circle className={`port-light ${lb}`} cx={bx} cy={by} r={4.5}>
-        <title>{lb}</title>
-      </circle>
-    </>
-  );
-}
-
-const edgeTypes = { studioCable: StudioCableEdge };
-
-function pickHandles(a: { x: number; y: number }, b: { x: number; y: number }): [string, string] {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  if (Math.abs(dy) >= Math.abs(dx)) return dy > 0 ? ['b', 't'] : ['t', 'b'];
-  return dx > 0 ? ['r', 'l'] : ['l', 'r'];
-}
+type StudioEdge = CableEdge & { data?: { link: ProjectedLogicalLink } };
+type CanvasNode = StudioNode | AnnotationNode;
 
 /**
  * Logical 2D Topology View backed by the exact same `LabSessionRuntime` as Rack 3D and Rack 2D.
@@ -149,51 +81,68 @@ export function StudioLogical2DCanvas({media}:{media:CableChoice}) {
     [projection.devices],
   );
 
+  const setAnnotations = useCallback((annotations: Annotation[]) => dispatch({ type: 'annotations.set', annotations }), [dispatch]);
+  const devices = useMemo(() => activeDevices.map((d) => ({ id: d.id, at: d.logicalPosition })), [activeDevices]);
+  const view = useCanvas({
+    devices,
+    annotations: projection.annotations as Annotation[],
+    selectedId: selectedDeviceId,
+    onMove: (moves) => {
+      const commands = [...moves].map(([deviceId, position]) => ({ type: 'device.moveLogical' as const, deviceId, position }));
+      dispatch(commands.length === 1 ? commands[0]! : { type: 'batch', commands });
+    },
+    onAnnotations: setAnnotations,
+  });
+  const { rects, picked } = view;
+
   const { nodes, edges } = useMemo(() => {
-    const posMap = new Map(activeDevices.map((d) => [d.id, d.logicalPosition]));
     const devName = new Map(projection.devices.map((d) => [d.id, d.hostname]));
-
-    const nodes: StudioNode[] = activeDevices.map((d) => ({
-      id: d.id,
-      type: 'studioDevice',
-      position: d.logicalPosition,
-      data: { device: d },
-      selected: d.id === selectedDeviceId,
-    }));
-
-    const edges: StudioEdge[] = projection.logicalLinks.map((l) => {
-      const pa = posMap.get(l.sourceDeviceId) ?? { x: 0, y: 0 };
-      const pb = posMap.get(l.targetDeviceId) ?? { x: 0, y: 0 };
-      const [sh, th] = pickHandles(pa, pb);
-      const viaNames = l.viaPatchPanels.map((id) => devName.get(id) ?? id);
-      const blocked = l.blockedVlans.length > 0;
-      const label = l.isWirelessAir
+    const change = (id: string, patch: object) =>
+      setAnnotations((useStudio.getState().projection.annotations as Annotation[]).map((a) => (a.id === id ? { ...a, ...patch } : a)));
+    const nodes: CanvasNode[] = [
+      ...annotationNodes(view.annotations, picked, change),
+      ...activeDevices.map((d): StudioNode => {
+        const r = rects.get(d.id);
+        return { id: d.id, type: 'studioDevice', position: { x: r?.x ?? 0, y: r?.y ?? 0 }, data: { device: d }, selected: picked.has(d.id) };
+      }),
+    ];
+    const cables: CableInput[] = projection.logicalLinks.map((l) => ({
+      id: l.pathId,
+      a: l.sourceDeviceId,
+      b: l.targetDeviceId,
+      la: l.isWirelessAir ? '' : l.sourceNativeName,
+      lb: l.isWirelessAir ? '' : l.targetNativeName,
+      mid: l.isWirelessAir
         ? l.wirelessLabel
         : [
-            `${l.sourceNativeName} – ${l.targetNativeName}`,
-            viaNames.length > 0 ? `via ${viaNames.join('→')}` : undefined,
+            l.viaPatchPanels.length > 0 ? `via ${l.viaPatchPanels.map((id) => devName.get(id) ?? id).join('→')}` : undefined,
             l.channelGroup,
-            blocked ? `STP blk VLAN ${l.blockedVlans.join(',')}` : undefined,
+            l.blockedVlans.length > 0 ? `STP blk VLAN ${l.blockedVlans.join(',')}` : undefined,
             l.errDisabled ? 'err-disabled' : undefined,
           ]
             .filter(Boolean)
-            .join(' · ');
-
+            .join(' · '),
+    }));
+    const shapes = layoutCables(rects, cables);
+    const edges: StudioEdge[] = projection.logicalLinks.map((l) => {
+      const [ra, rb] = [rects.get(l.sourceDeviceId), rects.get(l.targetDeviceId)];
+      const [sourceHandle, targetHandle] = ra && rb ? facing(ra, rb) : (['b', 't'] as const);
       return {
         id: l.pathId,
-        type: 'studioCable',
+        type: 'cable',
         source: l.sourceDeviceId,
         target: l.targetDeviceId,
-        sourceHandle: sh,
-        targetHandle: th,
-        label,
+        sourceHandle,
+        targetHandle,
         data: {
           link: l,
+          shape: shapes.get(l.pathId),
+          lights: [l.sourceLight, l.targetLight],
           title: `${l.sourceNativeName} ↔ ${l.targetNativeName}`,
         },
         className: [
           l.isWirelessAir ? 'link-air' : `cable-${l.cable}`,
-          !l.up ? 'link-down' : blocked ? 'link-blocked' : l.channelGroup ? 'link-up link-bundled' : 'link-up',
+          !l.up ? 'link-down' : l.blockedVlans.length > 0 ? 'link-blocked' : l.channelGroup ? 'link-up link-bundled' : 'link-up',
         ]
           .filter(Boolean)
           .join(' '),
@@ -201,7 +150,8 @@ export function StudioLogical2DCanvas({media}:{media:CableChoice}) {
     });
 
     return { nodes, edges };
-  }, [activeDevices, projection.devices, projection.logicalLinks, selectedDeviceId]);
+  }, [activeDevices, projection.devices, projection.logicalLinks, rects, view.annotations, picked, setAnnotations]);
+  const alone = picked.size === 1 ? activeDevices.find((d) => picked.has(d.id)) : undefined;
 
   const handleEdgeDeleteRequest = (link: ProjectedLogicalLink) => {
     if (link.isWirelessAir || link.segmentIds.length === 0) return;
@@ -228,22 +178,27 @@ export function StudioLogical2DCanvas({media}:{media:CableChoice}) {
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         connectionMode={ConnectionMode.Loose}
-        onNodeClick={(_, n) => selectDevice(n.id)}
+        onNodeClick={(_, n) => {
+          if (n.type === 'studioDevice') selectDevice(n.id);
+        }}
         onNodeDoubleClick={(_, n) => {
+          if (n.type !== 'studioDevice') return;
           selectDevice(n.id);
           openGuiConfig(n.id,true);
         }}
-        onPaneClick={() => {
+        onPaneClick={(e) => {
+          const p = project.current?.({ x: e.clientX, y: e.clientY });
+          const zone = p && zoneAt(view.annotations, p.x, p.y);
+          if (zone) return view.pick([zone.id]);
           selectDevice(undefined);
           selectCable(undefined);
         }}
-        onNodesChange={(changes) => {
-          for (const c of changes) {
-            if (c.type === 'position' && c.position && !c.dragging) {
-              dispatch({ type: 'device.moveLogical', deviceId: c.id, position: c.position });
-            }
-          }
+        onNodesChange={view.onNodesChange}
+        onNodesDelete={(ns) => {
+          const gone = new Set(ns.filter((n) => n.type !== 'studioDevice').map((n) => n.id));
+          if (gone.size) setAnnotations(view.annotations.filter((a) => !gone.has(a.id)));
         }}
+        onBeforeDelete={async (what) => ({ ...what, nodes: what.nodes.filter((n) => n.type !== 'studioDevice') })}
         onConnect={(conn) => {
           if (!conn.source || !conn.target) return;
           if (media === 'auto') {
@@ -285,6 +240,14 @@ export function StudioLogical2DCanvas({media}:{media:CableChoice}) {
       >
         <Background />
         <Controls />
+        <AnnotationPanel
+          items={projection.annotations as Annotation[]}
+          picked={picked}
+          rects={rects}
+          device={alone && { id: alone.id, icon: projectedIcon(alone), icons: projectedChoices(alone), choose: (icon) => dispatch({ type: 'device.icon', deviceId: alone.id, icon }) }}
+          onChange={setAnnotations}
+          pick={view.pick}
+        />
         {nodes.length > 8 && <MiniMap pannable zoomable />}
         <Panel position="bottom-right" className="cable-legend" aria-label="Legend">
           <span className="lg-lights">

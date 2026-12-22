@@ -137,9 +137,9 @@ const CATEGORY_NAME: Partial<Record<ProjectedDevice['category'], string>> = {
 /** Generic silkscreen line: category and port make-up, never a vendor model name. */
 function modelLine(device: ProjectedDevice): string {
   const net = device.ports.filter((p) => p.role === 'network');
-  const sfp = net.filter((p) => p.connector === 'sfp').length;
-  const copper = net.length - sfp;
-  const parts = [copper ? `${copper}×GE` : '', sfp ? `${sfp}×SFP` : ''].filter(Boolean).join(' + ');
+  const copper = net.filter((p) => p.connector !== 'sfp').length;
+  const cages = (['sfp', 'sfp+', 'sfp28', 'qsfp28'] as const).map((c) => [net.filter((p) => p.connector === 'sfp' && (p.cage ?? 'sfp') === c).length, c.toUpperCase()] as const);
+  const parts = [[copper, 'GE'] as const, ...cages].flatMap(([n, what]) => (n ? [`${n}×${what}`] : [])).join(' + ');
   return `${CATEGORY_NAME[device.category] ?? device.category.toUpperCase()}${parts ? ` · ${parts}` : ''}`;
 }
 
@@ -195,7 +195,7 @@ export function makeFaceplateTexture(s: FaceplateSpec): THREE.CanvasTexture {
   const portBoxes = ports.map((p) => {
     const big = p.role === 'power';
     const sfp = p.connector === 'sfp';
-    const w = big ? 22 : 14;
+    const w = big ? 22 : p.cage === 'qsfp28' ? 19 : 13;
     const h = big ? 15 : sfp ? 9 : 12;
     return { p, x: toX(p.anchorMm[0]), y: toY(p.anchorMm[1]), w: mm(w), h: mm(h), sfp, big };
   });

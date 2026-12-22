@@ -840,7 +840,7 @@ function DeviceChassisMesh({
         const isSelectedPort = selectedPortRef?.deviceId === device.id && selectedPortRef?.portId === port.id;
         const isCandidate = compatiblePortKeys.has(`${device.id}::${port.id}`);
 
-        const portW = port.role === 'power' ? 0.022 : 0.014;
+        const portW = port.role === 'power' ? 0.022 : port.cage === 'qsfp28' ? 0.019 : 0.0135;
         const portH = port.role === 'power' ? 0.015 : port.connector === 'sfp' ? 0.009 : 0.012;
         // The socket itself is painted on the faceplate; this flush overlay is the hit target and
         // shows tool state (cable source, compatible target, selected, unsupported) on top of it.

@@ -16,7 +16,7 @@ export interface SaveCustomLabModalProps {
 export function SaveCustomLabModal({ open, defaultScope = 'personal', onClose, onSaved }: SaveCustomLabModalProps) {
   const locale = useUiPrefs((s) => s.locale);
   const isVi = locale === 'vi';
-  const { topology, positions } = useNetwork();
+  const { topology, positions, annotations } = useNetwork();
   const { user } = useAuth();
   const saveCustomLab = useCustomContent((s) => s.saveCustomLab);
 
@@ -62,6 +62,7 @@ export function SaveCustomLabModal({ open, defaultScope = 'personal', onClose, o
       kind,
       topology,
       positions,
+      annotations,
       objectives,
     });
     const now = new Date().toISOString();

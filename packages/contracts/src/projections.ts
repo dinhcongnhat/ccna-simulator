@@ -1,12 +1,15 @@
 import type {
+  AnnotationSpec,
   CableMedia,
   CableSegment,
+  CageType,
   ConnectorType,
   DeviceCategory,
   DevicePlacement,
   DomainError,
   Id,
   MountFace,
+  OpticSpec,
   PassivePair,
   PortRef,
   PortRole,
@@ -44,7 +47,8 @@ export interface ProjectedPort {
   errDisabled?: string;
   activityCount: number;
   led: PortLedState;
-  optic?: 'mm'|'sm';
+  optic?: OpticSpec;
+  cage?: CageType;
   statusLabel: string;
   vlanSummary?: string;
   ipSummary?: string;
@@ -59,6 +63,7 @@ export interface ProjectedDevice {
   profileId: Id;
   category: DeviceCategory;
   ipRouting?: boolean;
+  icon?: string;
   phoneRegistered?: boolean;
   wifiConnected?: boolean;
   hasFault?: boolean;
@@ -157,6 +162,7 @@ export interface SessionProjection {
   pendingEvents: number;
   requireConsoleCable: boolean;
   requirePhysicalPower: boolean;
+  annotations: AnnotationSpec[];
   racks: Rack[];
   devices: ProjectedDevice[];
   cables: CableSegment[];

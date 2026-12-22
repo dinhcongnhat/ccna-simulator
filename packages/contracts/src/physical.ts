@@ -73,6 +73,13 @@ export const PortRefSchema = z.object({
 });
 export type PortRef = z.infer<typeof PortRefSchema>;
 
+/** What an optical port takes. `sfp` alone is the 1G cage. */
+export const CageSchema = z.enum(['sfp', 'sfp+', 'sfp28', 'qsfp28']);
+export type CageType = z.infer<typeof CageSchema>;
+/** An optical module: its fiber, and its rate in Mb/s when that is lower than the cage's. */
+export const OpticSchema = z.string().regex(/^(mm|sm)(@\d{4,6})?$/) as unknown as z.ZodType<'mm' | 'sm' | `${'mm' | 'sm'}@${number}`>;
+export type OpticSpec = z.infer<typeof OpticSchema>;
+
 export const PortSpecSchema = z.object({
   id: IdSchema,
   label: z.string().min(1).max(64),
@@ -88,6 +95,8 @@ export const PortSpecSchema = z.object({
   supported: z.boolean().default(true),
   unsupportedReason: z.string().max(240).optional(),
   socketCapacity: z.number().int().min(1).max(1).default(1),
+  /** Optical ports: the kind of cage. */
+  cage: CageSchema.optional(),
 });
 export type PortSpec = z.infer<typeof PortSpecSchema>;
 
@@ -127,6 +136,12 @@ export const DeviceProfileSchema = z.object({
     .enum(['router', 'firewall', 'switch', 'pc', 'laptop', 'camera', 'printer', 'voip', 'server', 'wlc', 'ap'])
     .nullable(),
   enginePortCount: z.number().int().min(0).max(52).optional(),
+  /** Ports of a model with more than RJ45 and 1G SFP, in engine order: `24ge+4sfp+`. */
+  engineLayout: z.string().max(64).optional(),
+  /** Servers: the cage of a faster network card. */
+  engineNic: CageSchema.optional(),
+  /** The drawing for this model, when it has its own. */
+  icon: z.string().max(32).optional(),
   rackMountable: z.boolean(),
   heightU: z.number().int().min(0).max(12),
   widthMm: z.number().positive().max(1200),
@@ -183,7 +198,9 @@ export const PhysicalDeviceSchema = z.object({
   /** For PDU devices only: per-outlet enable/disable map. */
   pduOutlets: z.record(z.string(), z.boolean()).optional(),
   /** Optional custom port alias overrides (e.g. from rack-lab fixture semantic IDs). */
-  optics: z.record(z.string(),z.enum(['mm','sm'])).optional(),
+  optics: z.record(z.string(), OpticSchema).optional(),
+  /** The drawing a person chose, when it is not the model's. */
+  icon: z.string().regex(/^[a-z0-9-]{1,32}$/).optional(),
   portAliases: z.record(z.string(), z.string()).optional(),
 });
 export type PhysicalDevice = z.infer<typeof PhysicalDeviceSchema>;
@@ -218,6 +235,27 @@ export const PassivePairSchema = z.object({
 });
 export type PassivePair = z.infer<typeof PassivePairSchema>;
 
+const DrawnSchema = z.object({
+  id: IdSchema,
+  at: z.tuple([z.number().finite(), z.number().finite()]),
+  size: z.tuple([z.number().min(40).max(20_000), z.number().min(40).max(20_000)]),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  opacity: z.number().min(0).max(1),
+  locked: z.boolean().optional(),
+});
+/** Coloured zones and notes on the logical diagram. They never affect the network. */
+export const AnnotationSchema = z.discriminatedUnion('type', [
+  DrawnSchema.extend({
+    type: z.literal('zone'),
+    title: z.string().max(80),
+    shape: z.enum(['rect', 'ellipse']),
+    border: z.enum(['solid', 'dashed', 'none']),
+    alone: z.boolean().optional(),
+  }),
+  DrawnSchema.extend({ type: z.literal('note'), text: z.string().max(2_000), fontSize: z.number().min(10).max(40) }),
+]);
+export type AnnotationSpec = z.infer<typeof AnnotationSchema>;
+
 export const PhysicalTopologySchema = z.object({
   racks: z.array(RackSchema).max(SAFETY_LIMITS.MAX_RACKS),
   devices: z.array(PhysicalDeviceSchema).max(SAFETY_LIMITS.MAX_DEVICES),
@@ -226,6 +264,7 @@ export const PhysicalTopologySchema = z.object({
   passivePairs: z.array(PassivePairSchema).default([]),
   requireConsoleCable: z.boolean().default(false),
   requirePhysicalPower: z.boolean().default(false),
+  annotations: z.array(AnnotationSchema).max(200).optional(),
 });
 export type PhysicalTopology = z.infer<typeof PhysicalTopologySchema>;
 

@@ -4,6 +4,7 @@ import {
   captureDevice,
   findLab,
   shortName,
+  type Annotation,
   type Check,
   type DomainId,
   type LabDefinition,
@@ -75,6 +76,7 @@ export function snapshotTopologyToLabDefinition(params: {
   kind: LabDefinition['kind'];
   topology: Topology;
   positions: Map<string, XY>;
+  annotations?: Annotation[];
   objectives: Objective[];
 }): LabDefinition {
   const devices: LabDeviceSpec[] = [];
@@ -111,7 +113,7 @@ export function snapshotTopologyToLabDefinition(params: {
     kind: params.kind,
     summary: params.summary.trim() || params.title.trim(),
     briefing: params.briefing.trim() || params.summary.trim() || params.title.trim(),
-    topology: { devices, links },
+    topology: { devices, links, ...(params.annotations?.length ? { annotations: params.annotations } : {}) },
     objectives: safeObjectives,
     solution: {},
   };

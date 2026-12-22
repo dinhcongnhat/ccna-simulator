@@ -1,4 +1,4 @@
-import { DeviceProfileSchema, type DeviceProfile, type PortSpec } from '@ccna-sim/contracts';
+import { DeviceProfileSchema, type CageType, type DeviceProfile, type PortSpec } from '@ccna-sim/contracts';
 
 const RACK_W = 482.6;
 
@@ -147,11 +147,14 @@ function buildPduProfile(): DeviceProfile {
   });
 }
 
-function optics(first:number,count:number,x:number,z:number):PortSpec[] {
+const CAGE_NAME: Record<CageType, string> = { sfp: 'SFP', 'sfp+': 'SFP+', sfp28: 'SFP28', qsfp28: 'QSFP28' };
+
+/** Two rows of cages. `before` counts the cages already on the panel, so that every port id stays unique. */
+function optics(first:number,count:number,x:number,z:number,cage:CageType='sfp',before=0,pitch=19):PortSpec[] {
   return Array.from({length:count},(_,i)=>({
-    id:'sfp'+(i+1), label:'SFP '+(i+1), role:'network', connector:'sfp',
+    id:'sfp'+(before+i+1), label:CAGE_NAME[cage]+' '+(before+i+1), ...(cage==='sfp'?{}:{cage}), role:'network', connector:'sfp',
     media:['fiber-mm','fiber-sm','sfp-dac'], face:'front', outwardNormal:[0,0,1],
-    anchorMm:[x+Math.floor(i/2)*19,i%2?-8:8,z],
+    anchorMm:[Number((x+Math.floor(i/2)*pitch).toFixed(2)),i%2?-8:8,z],
     engineInterfaceSelector:'physical-ethernet:'+(first+i),supported:true,socketCapacity:1,
   }));
 }
@@ -844,6 +847,62 @@ RAW_PROFILES.splice(RAW_PROFILES.indexOf(router) + 1, 0, DeviceProfileSchema.par
     ...at(router.ports.filter(p=>p.role==='console'),160,0,225),...at(serverPower,165,0,-225)],
 }));
 
+// Models with 10G, 25G and 100G ports. Port numbers run on across the types, as on the CLI.
+const switchBack = sw24.ports.filter((p) => p.role !== 'network');
+const routerBack = router.ports.filter((p) => p.role !== 'network');
+const insertAfter = (id: string, ...profiles: DeviceProfile[]) => RAW_PROFILES.splice(RAW_PROFILES.findIndex((p) => p.id === id) + 1, 0, ...profiles);
+
+insertAfter('generic-switch-24', DeviceProfileSchema.parse({
+  ...sw24,id:'generic-switch-24x',enginePortCount:undefined,engineLayout:'24ge+4sfp+',
+  displayName:'Access Switch 24 GE + 4 SFP+ 10G',displayNameVi:'Switch truy cập 24 GE + 4 SFP+ 10G',
+  notes:'24 copper ports for users (Gi0/1 to Gi0/24) and four 10G uplinks (Te0/25 to Te0/28).',
+  ports:[...makeFrontEthernetPorts(24,0,{startXMm:-180,pitchMm:22,zMm:170,rows:2,labelPrefix:'Gi0/',labelBase:1}),...optics(24,4,140,170,'sfp+'),...switchBack],
+}));
+insertAfter('generic-core-switch-24', DeviceProfileSchema.parse({
+  ...sw24,id:'generic-core-switch-fiber',enginePortCount:undefined,engineLayout:'24sfp++6qsfp28',icon:'core-chassis',accentColor:'#4338ca',estimatedWatts:320,
+  displayName:'Core Switch L3 24 SFP+ 10G + 6 QSFP28 100G',displayNameVi:'Core Switch L3 24 SFP+ 10G + 6 QSFP28 100G',
+  notes:'Multilayer core with IP routing. Te0/1 to Te0/24 at 10G, Hu0/25 to Hu0/30 at 100G.',
+  ports:[...optics(0,24,-195,170,'sfp+',0,22),...optics(24,6,120,170,'qsfp28',24,26),...switchBack],
+}), DeviceProfileSchema.parse({
+  ...sw24,id:'generic-leaf-switch',enginePortCount:undefined,engineLayout:'48sfp28+6qsfp28',accentColor:'#4338ca',estimatedWatts:380,
+  displayName:'Leaf Switch 48 SFP28 25G + 6 QSFP28 100G',displayNameVi:'Switch Leaf 48 SFP28 25G + 6 QSFP28 100G',
+  notes:'Top of a server rack: Twe0/1 to Twe0/48 at 25G for servers, Hu0/49 to Hu0/54 at 100G to the spines.',
+  ports:[...optics(0,48,-215,170,'sfp28',0,14.6),...optics(48,6,146,170,'qsfp28',48,26),...switchBack],
+}), DeviceProfileSchema.parse({
+  ...sw24,id:'generic-spine-switch',enginePortCount:undefined,engineLayout:'32qsfp28',icon:'core-chassis',accentColor:'#4338ca',estimatedWatts:450,
+  displayName:'Spine Switch L3 32 QSFP28 100G',displayNameVi:'Switch Spine L3 32 QSFP28 100G',
+  notes:'Joins every leaf at 100G with IP routing. Hu0/1 to Hu0/32.',
+  ports:[...optics(0,32,-192,170,'qsfp28',0,25.6),...switchBack],
+}));
+insertAfter('generic-router-1u', DeviceProfileSchema.parse({
+  ...router,id:'generic-router-10g',enginePortCount:undefined,engineLayout:'4ge+4sfp++2qsfp28',estimatedWatts:180,
+  displayName:'WAN Router 4 GE + 4 SFP+ 10G + 2 QSFP28 100G',displayNameVi:'Router WAN 4 GE + 4 SFP+ 10G + 2 QSFP28 100G',
+  notes:'Head office or provider edge. Gi0/0 to Gi0/3, Te0/4 to Te0/7, Hu0/8 and Hu0/9.',
+  ports:[...makeFrontEthernetPorts(4,0,{startXMm:-170,pitchMm:28,zMm:150,labelPrefix:'Gi0/',labelBase:0}),...optics(4,4,-30,150,'sfp+'),...optics(8,2,40,150,'qsfp28',4,26),...routerBack],
+}));
+const firewall2u = RAW_PROFILES.find((p) => p.id === 'generic-firewall-2u')!;
+insertAfter('generic-firewall-1u', DeviceProfileSchema.parse({
+  ...RAW_PROFILES.find((p) => p.id === 'generic-firewall-1u')!,id:'generic-firewall-1u-sfp',enginePortCount:undefined,engineLayout:'8ge+2sfp+2sfp+',icon:'firewall-flame',
+  displayName:'Next-Gen Firewall 1U 8 GE + 2 SFP + 2 SFP+ 10G',displayNameVi:'Tường lửa 1U 8 GE + 2 SFP + 2 SFP+ 10G',
+  notes:'Office firewall with optical uplinks. Gi0/0 to Gi0/7 copper, Gi0/8 and Gi0/9 SFP, Te0/10 and Te0/11 at 10G.',
+  ports:[...makeFrontEthernetPorts(8,0,{startXMm:-150,pitchMm:24,zMm:160,labelPrefix:'Gi0/',labelBase:0}),...optics(8,2,60,160),...optics(10,2,90,160,'sfp+',2),
+    ...at(router.ports.filter(p=>p.role==='console'),150,0,160),...at(router.ports.filter(p=>p.role==='power'),165,0,-160)],
+}));
+insertAfter('generic-firewall-2u', DeviceProfileSchema.parse({
+  ...firewall2u,id:'generic-firewall-dc',enginePortCount:undefined,engineLayout:'8ge+8sfp++4qsfp28',icon:'firewall-chassis',estimatedWatts:650,
+  displayName:'Data Center Firewall 2U 8 GE + 8 SFP+ 10G + 4 QSFP28 100G',displayNameVi:'Tường lửa Data Center 2U 8 GE + 8 SFP+ 10G + 4 QSFP28 100G',
+  notes:'For the core of a data center. Gi0/0 to Gi0/7, Te0/8 to Te0/15, Hu0/16 to Hu0/19.',
+  ports:[...makeFrontEthernetPorts(8,0,{startXMm:-190,pitchMm:22,zMm:225,rows:2,labelPrefix:'Gi0/',labelBase:0}),...optics(8,8,-75,225,'sfp+'),...optics(16,4,35,225,'qsfp28',8,26),
+    ...at(router.ports.filter(p=>p.role==='console'),160,0,225),...at(serverPower,165,0,-225)],
+}));
+const server2u = RAW_PROFILES.find((p) => p.id === 'generic-server-2u')!;
+insertAfter('generic-server-2u', ...([['10g','sfp+','10G'],['25g','sfp28','25G']] as const).map(([id, cage, rate]) => DeviceProfileSchema.parse({
+  ...server2u,id:`generic-server-${id}`,engineNic:cage,
+  displayName:`Rack Server 2U · ${CAGE_NAME[cage]} ${rate}`,displayNameVi:`Máy chủ Rack 2U · ${CAGE_NAME[cage]} ${rate}`,
+  notes:`The same server with a ${rate} network card.`,
+  ports:server2u.ports.map((p) => (p.id === 'eth0' ? { ...p, connector:'sfp', media:['fiber-mm','fiber-sm','sfp-dac'], cage } : p)),
+})));
+
 const PROFILE_ALIASES: Record<string, string> = {
   'generic-router': 'generic-router-1u',
   'generic-switch': 'generic-switch-8',
@@ -886,7 +945,11 @@ export function requireDeviceProfile(profileId: string): DeviceProfile {
 export function defaultProfileForKind(
   kind: 'router' | 'firewall' | 'switch' | 'pc' | 'laptop' | 'camera' | 'printer' | 'voip' | 'server' | 'wlc' | 'ap',
   portCount?: number,
+  /** The ports in full, for models with more than RJ45 and 1G SFP. */
+  layout?: string,
 ): DeviceProfile {
+  const exact = layout ? DEVICE_PROFILES.find((p) => p.engineFactoryKey === kind && (p.engineLayout === layout || (p.engineNic && `1${p.engineNic}` === layout))) : undefined;
+  if (exact) return exact;
   if (kind==='switch' && portCount && portCount>26) return requireDeviceProfile('generic-switch-48');
   if (kind==='firewall' && portCount && portCount>8) return requireDeviceProfile('generic-firewall-2u');
   if (kind==='router' && portCount===5) return requireDeviceProfile('generic-router-sfp');

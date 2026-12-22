@@ -60,7 +60,8 @@ function hardware(device: ProjectedDevice, cables: CableSegment[]) {
     const fiber = p.connector === 'sfp',
       power = p.role === 'power',
       con = p.role === 'console';
-    const width = power ? 22 : 13.8,
+    const quad = p.cage === 'qsfp28';
+    const width = power ? 22 : quad ? 19 : fiber && p.cage ? 13 : 13.8,
       height = power ? 15 : fiber ? 10 : 12;
     const rim = con ? '#77d1f2' : power ? trim : steel;
     const cable = cables.find((c) => c.id === p.cableId);
@@ -87,7 +88,7 @@ function hardware(device: ProjectedDevice, cables: CableSegment[]) {
         box(0, 0, 6, 6, 3, 2, trim);
       } else {
         box(0, 0, 5, 12, 8, 7, steel);
-        const bail = p.optic === 'sm' ? '#1585f3' : '#111111';
+        const bail = p.optic.startsWith('sm') ? '#1585f3' : '#111111';
         for (const side of [-1, 1]) {
           box(side * 2.9, 0, 8.7, 5, 5, 0.9, shadow);
           box(side * 5.8, 0, 10, 0.8, 7, 1, bail);

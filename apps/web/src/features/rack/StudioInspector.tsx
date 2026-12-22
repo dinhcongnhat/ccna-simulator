@@ -1,4 +1,6 @@
 import { ProjectedIcon } from '../../components/DeviceIcon';
+import { OpticSelect } from '../../components/OpticSelect';
+import { CAGE } from './PortButton';
 import { useState,useEffect } from 'react';
 import type { MountFace } from '@ccna-sim/contracts';
 import { estimateCableLengthMeters } from '@ccna-sim/lab-domain';
@@ -351,11 +353,8 @@ export function StudioInspector() {
                       </div>
                       <div className="insp-port-meta small">
                         <span>{port.statusLabel}</span>
-                        {port.connector==='sfp' && (projection.cables.some(c=>c.id===port.cableId&&c.media==='sfp-dac')?<strong>SFP · DAC</strong>:<label>SFP
-                          <select aria-label={'SFP '+port.label} value={port.optic??''} onChange={e=>dispatch({type:'device.optic',deviceId:device.id,portId:port.id,fiber:e.target.value==='mm'?'mm':e.target.value==='sm'?'sm':null})}>
-                            <option value="">{locale==='vi'?'Tháo module':'Remove module'}</option>
-                            <option value="mm">1000BASE-SX · MM</option><option value="sm">1000BASE-LX · SM</option>
-                          </select>
+                        {port.connector==='sfp' && (projection.cables.some(c=>c.id===port.cableId&&c.media==='sfp-dac')?<strong>SFP · DAC</strong>:<label>{CAGE[port.cage ?? 'sfp']}{' '}
+                          <OpticSelect cage={port.cage ?? 'sfp'} value={port.optic} name={port.label} onChange={(optic) => dispatch({ type: 'device.optic', deviceId: device.id, portId: port.id, fiber: optic ?? null })} />
                         </label>)}
                         {port.vlanSummary && <span> · {port.vlanSummary}</span>}
                         {port.ipSummary && <span> · {port.ipSummary}</span>}

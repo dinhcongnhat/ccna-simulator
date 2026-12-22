@@ -8,6 +8,9 @@ const short = (p: ProjectedPort) =>
     .replace('Ethernet', 'Eth')
     .replace(/ (FRONT|REAR)$/, '');
 
+/** Cage names with the rate a person looks for. */
+export const CAGE = { sfp: 'SFP 1G', 'sfp+': 'SFP+ 10G', sfp28: 'SFP28 25G', qsfp28: 'QSFP28 100G' } as const;
+
 export type PortMark = 'source' | 'fits' | 'no' | undefined;
 
 interface Props {
@@ -28,7 +31,7 @@ interface Props {
 export const PortButton = memo(function PortButton({ device, port, mark, selected, dense, big, exit, onClick, onPlug }: Props) {
   const name = short(port);
   const ref = { deviceId: device.id, portId: port.id };
-  const sfp = port.connector === 'sfp' ? (port.optic?.toUpperCase() ?? 'SFP') : undefined;
+  const sfp = port.connector === 'sfp' ? `${CAGE[port.cage ?? 'sfp']}${port.optic ? ` ${port.optic.slice(0, 2).toUpperCase()}` : ''}` : undefined;
   return (
     <button
       type="button"
@@ -40,6 +43,7 @@ export const PortButton = memo(function PortButton({ device, port, mark, selecte
         'r2d-port-btn',
         `role-${port.role}`,
         `connector-${port.connector}`,
+        port.cage ? `cage-${port.cage.replace('+', 'p')}` : '',
         `led-${port.led}`,
         dense ? 'dense' : '',
         big ? 'big' : '',
@@ -81,7 +85,12 @@ export function portBlocks(ports: ProjectedPort[]): { ports: ProjectedPort[]; ro
   const passive = ports.filter((p) => p.role === 'passive');
   if (passive.length) blocks.push({ ports: passive, rows: passive.length > 12 ? 2 : 1, dense: true });
   const sfp = ports.filter((p) => p.connector === 'sfp');
-  rest(sfp, sfp.length > 1 ? 2 : 1);
+  // Each kind of cage apart, and long rows of them as numbers only, the way the panel prints them.
+  for (const cage of ['sfp', 'sfp+', 'sfp28', 'qsfp28'] as const) {
+    const list = sfp.filter((p) => (p.cage ?? 'sfp') === cage);
+    for (let i = 0; i < list.length; i += 24)
+      blocks.push({ ports: list.slice(i, i + 24), rows: list.length > 1 ? 2 : 1, dense: ports.length > 12 && sfp.length > 4 });
+  }
   rest(ports.filter((p) => p.role !== 'network' && p.role !== 'passive'));
   return blocks;
 }

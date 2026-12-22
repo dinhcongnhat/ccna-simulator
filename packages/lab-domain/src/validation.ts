@@ -196,6 +196,13 @@ export function validateCableConnect(state: PhysicalTopology, cable: CableSegmen
     }
   }
 
+  // A QSFP module is twice as wide as an SFP one, and no cable or fiber pair joins the two.
+  if ((portA.cage === 'qsfp28') !== (portB.cage === 'qsfp28') && portA.connector === 'sfp' && portB.connector === 'sfp') {
+    return {
+      ok: false,
+      error: { code: 'WRONG_MEDIA', message: `${devA.hostname}:${portA.label} (${portA.cage ?? 'sfp'}) and ${devB.hostname}:${portB.label} (${portB.cage ?? 'sfp'}) take modules of different sizes.` },
+    };
+  }
   if(cable.media==='sfp-dac' && (devA.optics?.[portA.id]||devB.optics?.[portB.id])){
     return {ok:false,error:{code:'WRONG_MEDIA',message:'Remove optical modules before installing the SFP DAC.'}};
   }

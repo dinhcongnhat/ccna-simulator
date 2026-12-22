@@ -21,6 +21,11 @@ export type IconKind =
   | "wlc"
   | "ap"
   | "firewall"
+  | "firewall-shield"
+  | "firewall-flame"
+  | "firewall-chassis"
+  | "core-chassis"
+  | "core-stack"
   | "patch-panel"
   | "pdu"
   | "cable-manager"
@@ -41,6 +46,11 @@ export const ICON_LABEL: Record<IconKind, string> = {
   wlc: "Wireless LAN controller",
   ap: "Access point",
   firewall: "Firewall",
+  "firewall-shield": "Firewall (shield)",
+  "firewall-flame": "Next-generation firewall",
+  "firewall-chassis": "Data center firewall",
+  "core-chassis": "Modular core switch",
+  "core-stack": "Core switch stack",
   cloud: "Cloud",
   "patch-panel": "Patch panel",
   pdu: "Power distribution unit",
@@ -48,15 +58,38 @@ export const ICON_LABEL: Record<IconKind, string> = {
   "blank-panel": "Blanking panel",
 };
 
-/** The symbol for a live device: laptops are Wi-Fi PCs, cameras/printers/voip are specialized end hosts, and L3 switches have `ip routing`. */
-export function iconKindOf(d: Device): IconKind {
+/** The drawings a person can choose between, for the kinds of device that have more than one. */
+const VARIANTS: Partial<Record<IconKind, readonly IconKind[]>> = {
+  firewall: ["firewall", "firewall-shield", "firewall-flame", "firewall-chassis"],
+  l3switch: ["l3switch", "core-chassis", "core-stack"],
+};
+
+/** What a device is, whatever drawing was chosen for it. */
+export function baseIcon(d: Device): IconKind {
   if (d instanceof Pc && d.isCamera) return "camera";
-  if(d instanceof Pc && d.scannerOnly)return "scanner";
+  if (d instanceof Pc && d.scannerOnly) return "scanner";
   if (d instanceof Pc && d.isPrinter) return "printer";
   if (d instanceof Pc && d.isVoip) return "voip";
   if (d instanceof Pc && d.wifi) return "laptop";
   if (d instanceof Switch && d.ipRouting) return "l3switch";
   return d.kind;
+}
+
+const FAST = ["sfp28", "qsfp28"];
+/** The drawing of a model that is not the plain one: big boxes look like big boxes. */
+function modelIcon(d: Device, base: IconKind): IconKind {
+  if (base === "firewall" && d.interfaces.some((i) => i.cage && FAST.includes(i.cage))) return "firewall-chassis";
+  if (base === "l3switch" && d.interfaces.some((i) => i.cage === "qsfp28")) return "core-chassis";
+  return base;
+}
+
+export const iconChoices = (d: Device): readonly IconKind[] => VARIANTS[baseIcon(d)] ?? [];
+
+/** The symbol for a live device: laptops are Wi-Fi PCs, cameras/printers/voip are specialized end hosts, and L3 switches have `ip routing`. */
+export function iconKindOf(d: Device): IconKind {
+  const base = baseIcon(d);
+  const chosen = VARIANTS[base]?.find((k) => k === d.icon);
+  return chosen ?? modelIcon(d, base);
 }
 
 const BADGE_LABEL = { off: "Power off", fault: "Port fault", voip: "Registered", wifi: "Connected" };
@@ -76,8 +109,16 @@ export function badgeOf(d: Device) {
     host?.voipConfig?.registered, host?.wifi?.connected);
 }
 
+const plainProjected = (d: ProjectedDevice): IconKind =>
+  d.profileId === "generic-network-scanner" ? "scanner" : d.ipRouting ? "l3switch" : d.category;
+export const projectedChoices = (d: ProjectedDevice): readonly IconKind[] => VARIANTS[plainProjected(d)] ?? [];
+export function projectedIcon(d: ProjectedDevice): IconKind {
+  const plain = plainProjected(d);
+  return projectedChoices(d).find((k) => k === d.icon) ?? plain;
+}
+
 export function ProjectedIcon({ device: d, size, className }: { device: ProjectedDevice; size: number; className?: string }) {
-  return <DeviceIcon kind={d.profileId==="generic-network-scanner"?"scanner":d.ipRouting ? "l3switch" : d.category} size={size} className={className}
+  return <DeviceIcon kind={projectedIcon(d)} size={size} className={className}
     badge={statusBadge(d.powered, d.hasFault, d.phoneRegistered, d.wifiConnected)} />;
 }
 
@@ -249,35 +290,63 @@ function Shape({ kind }: { kind: IconKind }) {
       );
     }
     case "l3switch": {
-      const lid: Face = { o: [17, 3], u: [40, 0], v: [-11, 11] };
+      // A tall box: the four-way arrows of a multilayer switch on its face, and a row of uplinks.
+      const face: Face = { o: [6, 13], u: [40, 0], v: [0, 24] };
       return (
         <>
           {slab(
-            [
-              [17, 3],
-              [57, 3],
-              [46, 14],
-              [6, 14],
-            ],
-            [
-              [6, 14],
-              [46, 14],
-              [46, 45],
-              [6, 45],
-            ],
-            [
-              [46, 14],
-              [57, 3],
-              [57, 34],
-              [46, 45],
-            ],
+            [[17, 3], [59, 3], [48, 12], [4, 12]],
+            [[4, 12], [48, 12], [48, 45], [4, 45]],
+            [[48, 12], [59, 3], [59, 36], [48, 45]],
           )}
-          {crossArrows(lid, [13, 32, 22])}
-          <path fill="none" stroke="white" strokeWidth="4.2" strokeLinejoin="round"
-            d="M13 20 V38 H24 M28 21 H39 L30 29 H35 Q40 29 40 33.5 Q40 38 35 38 H28" />
+          {crossArrows(face, [11, 30, 20])}
+          <rect className="ico-bays" x="7" y="38" width="38" height="4.5" rx="1" />
+          {[10, 16, 22, 28].map((x) => <rect key={x} className="ico-led" x={x} y="39.4" width="3.4" height="1.8" rx="0.5" />)}
+          <path className="ico-uplink" d="M34 40.3 H43" />
         </>
       );
     }
+    case "core-chassis":
+      // A modular chassis: supervisor on top, line cards under it, a fan tray at the side.
+      return (
+        <>
+          {slab(
+            [[16, 1], [56, 1], [47, 7], [7, 7]],
+            [[7, 7], [47, 7], [47, 47], [7, 47]],
+            [[47, 7], [56, 1], [56, 41], [47, 47]],
+          )}
+          <g className="ico-arrows">
+            <polygon points={arrow({ o: [9, 8], u: [36, 0], v: [0, 9] }, [8, 50], [46, 50], 22, 70, 16)} />
+            <polygon points={arrow({ o: [9, 8], u: [36, 0], v: [0, 9] }, [92, 50], [54, 50], 22, 70, 16)} />
+          </g>
+          {[19, 26, 33, 40].map((y) => (
+            <g key={y}>
+              <rect className="ico-bays" x="10" y={y} width="34" height="5" rx="0.8" />
+              {[13, 18, 23, 28, 33].map((x) => <rect key={x} className="ico-led" x={x} y={y + 1.6} width="3" height="1.8" rx="0.4" />)}
+              <circle className="ico-uplight" cx="41" cy={y + 2.5} r="1.2" />
+            </g>
+          ))}
+        </>
+      );
+    case "core-stack":
+      // Two switches joined into one.
+      return (
+        <>
+          {[25, 6].map((y) => (
+            <g key={y}>
+              {slab(
+                [[16, y - 4], [60, y - 4], [49, y + 4], [4, y + 4]],
+                [[4, y + 4], [49, y + 4], [49, y + 15], [4, y + 15]],
+                [[49, y + 4], [60, y - 4], [60, y + 7], [49, y + 15]],
+              )}
+              {[8, 14, 20, 26, 32].map((x) => <rect key={x} className="ico-bays" x={x} y={y + 7.5} width="4.4" height="4.4" rx="0.8" />)}
+              <circle className="ico-uplight" cx="44" cy={y + 9.7} r="1.8" />
+            </g>
+          ))}
+          {crossArrows({ o: [16, 2], u: [44, 0], v: [-12, 8] }, [13, 34, 20])}
+          <path className="ico-uplink" d="M54.5 14 V28" />
+        </>
+      );
     case "wlc": {
       return (
         <>
@@ -481,13 +550,62 @@ function Shape({ kind }: { kind: IconKind }) {
     case "firewall":
       return (
         <>
-          <polygon className="ico-top" points="12,8 56,8 50,14 6,14" />
-          <polygon className="ico-side" points="50,14 56,8 56,38 50,44" />
-          <rect className="ico-front" x="6" y="14" width="44" height="30" />
+          <polygon className="ico-top" points="14,5 58,5 50,12 6,12" />
+          <polygon className="ico-side" points="50,12 58,5 58,38 50,45" />
+          <rect className="ico-front" x="6" y="12" width="44" height="33" />
+          <path className="ico-brick" d="M6 12H20V20.2H6Z M36 12H50V20.2H36Z M13 20.2H28V28.5H13Z M20 28.5H36V36.7H20Z M28 36.7H43V45H28Z" />
           <g className="ico-mortar">
-            <path d="M6 21.5 H50 M6 29 H50 M6 36.5 H50" />
-            <path d="M20 14 V21.5 M36 14 V21.5 M13 21.5 V29 M28 21.5 V29 M43 21.5 V29 M20 29 V36.5 M36 29 V36.5 M13 36.5 V44 M28 36.5 V44 M43 36.5 V44" />
+            <path d="M6 20.2 H50 M6 28.5 H50 M6 36.7 H50 M50 20.2 L58 13.2 M50 28.5 L58 21.5 M50 36.7 L58 29.7" />
+            <path d="M20 12 V20.2 M36 12 V20.2 M13 20.2 V28.5 M28 20.2 V28.5 M43 20.2 V28.5 M20 28.5 V36.7 M36 28.5 V36.7 M13 36.7 V45 M28 36.7 V45 M43 36.7 V45" />
           </g>
+        </>
+      );
+    case "firewall-shield":
+      return (
+        <>
+          <path className="ico-front" d="M32 2 L54 9 V22 C54 34 45 42 32 47 C19 42 10 34 10 22 V9 Z" />
+          <path className="ico-side" d="M32 2 L54 9 V22 C54 34 45 42 32 47 Z" />
+          <g className="ico-mortar">
+            <path d="M10.4 17 H53.6 M12.6 27 H51.4 M20 37 H44 M32 2 V8 M22 7 V17 M42 7 V17 M32 17 V27 M16 17 V27 M48 17 V27 M24 27 V37 M40 27 V37 M32 37 V46" />
+          </g>
+          <circle className="ico-lock" cx="32" cy="22" r="9" />
+          <path className="ico-lockmark" d="M28.5 21 V18.8 a3.5 3.5 0 0 1 7 0 V21 M27.4 21 h9.2 v6.4 h-9.2 Z" />
+        </>
+      );
+    case "firewall-flame":
+      return (
+        <>
+          {slab(
+            [[14, 17], [61, 17], [50, 25], [3, 25]],
+            [[3, 25], [50, 25], [50, 43], [3, 43]],
+            [[50, 25], [61, 17], [61, 35], [50, 43]],
+          )}
+          {[8, 14, 20, 26].map((x) => <rect key={x} className="ico-bays" x={x} y="33" width="4.6" height="5" rx="0.8" />)}
+          <circle className="ico-uplight" cx="36" cy="35.5" r="1.7" />
+          <circle className="ico-led" cx="42" cy="35.5" r="1.7" />
+          <path className="ico-flame" d="M32 1 C34 7 42 9.500 42 17 C42 23 37.500 26 32 26 C26.500 26 22 23 22 17.500 C22 14 24 12 25.500 9.500 C26.500 11.500 27.500 12.500 29 13 C28.500 8.500 29.500 4 32 1 Z" />
+          <path className="ico-flame-core" d="M32.500 14 C33.500 17 36.500 18 36.500 21 C36.500 23.500 34.500 25 32 25 C29.500 25 27.500 23.500 27.500 21 C27.500 19 29 18.500 30 17 C30.800 17.800 31.300 18 31.800 18 C31.500 16.500 31.700 15 32.500 14 Z" />
+        </>
+      );
+    case "firewall-chassis":
+      return (
+        <>
+          {slab(
+            [[15, 2], [60, 2], [50, 9], [4, 9]],
+            [[4, 9], [50, 9], [50, 46], [4, 46]],
+            [[50, 9], [60, 2], [60, 39], [50, 46]],
+          )}
+          <rect className="ico-brick" x="7" y="12" width="40" height="13" />
+          <g className="ico-mortar">
+            <path d="M7 16.300 H47 M7 20.700 H47 M17 12 V16.300 M31 12 V16.300 M41 12 V16.300 M12 16.300 V20.700 M24 16.300 V20.700 M36 16.300 V20.700 M17 20.700 V25 M31 20.700 V25 M41 20.700 V25" />
+          </g>
+          {[28, 36.500].map((y) => (
+            <g key={y}>
+              <rect className="ico-bays" x="7" y={y} width="40" height="6.500" rx="0.8" />
+              {[10, 16, 22, 28].map((x) => <rect key={x} className="ico-led" x={x} y={y + 2} width="4" height="2.500" rx="0.5" />)}
+              <circle className="ico-uplight" cx="42" cy={y + 3.200} r="1.500" />
+            </g>
+          ))}
         </>
       );
     case "cloud":

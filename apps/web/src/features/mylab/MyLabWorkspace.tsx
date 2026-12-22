@@ -28,7 +28,7 @@ const ACTIVITY_LABEL: Record<string, { vi: string; en: string }> = {
 function loadIntoCanvas(def: LabDefinition): string | null {
   try {
     const run = new LabRun(def);
-    useNetwork.getState().load(run.topology, run.positions);
+    useNetwork.getState().load(run.topology, run.positions, run.annotations);
     return null;
   } catch (err) {
     return (err as Error).message;
@@ -36,7 +36,7 @@ function loadIntoCanvas(def: LabDefinition): string | null {
 }
 
 function snapshot(lab: UserLabDetail, objectives: Objective[]): string {
-  const { topology, positions } = useNetwork.getState();
+  const { topology, positions, annotations } = useNetwork.getState();
   const original = parseDefinition(lab.definitionJson);
   const def = snapshotTopologyToLabDefinition({
     id: lab.id,
@@ -48,6 +48,7 @@ function snapshot(lab: UserLabDetail, objectives: Objective[]): string {
     kind: original?.kind ?? 'guided',
     topology,
     positions,
+    annotations,
     objectives,
   });
   // Keep an authored training profile across saves. Never export a password typed in the laptop UI.
@@ -264,6 +265,7 @@ export function MyLabWorkspace({ labId, onBack }: { labId: string; onBack: () =>
   const parked = useRef<{
     topology: ReturnType<typeof useNetwork.getState>['topology'];
     positions: ReturnType<typeof useNetwork.getState>['positions'];
+    annotations: ReturnType<typeof useNetwork.getState>['annotations'];
   } | null>(null);
   labRef.current = lab;
   objectivesRef.current = objectives;
@@ -302,8 +304,8 @@ export function MyLabWorkspace({ labId, onBack }: { labId: string; onBack: () =>
       // Parked here rather than on mount: a lab being exited in the same render restores the
       // sandbox in its own effect first, and that sandbox is what must come back afterwards.
       if (!parked.current) {
-        const { topology, positions } = useNetwork.getState();
-        parked.current = { topology, positions };
+        const { topology, positions, annotations } = useNetwork.getState();
+        parked.current = { topology, positions, annotations };
       }
       if (!res.ok) {
         setError(
@@ -370,7 +372,7 @@ export function MyLabWorkspace({ labId, onBack }: { labId: string; onBack: () =>
       // save() snapshots the canvas synchronously, so the sandbox can be restored right after.
       if (baseline.current && useNetwork.getState().version !== baseline.current.version) void save();
       baseline.current = null;
-      if (parked.current) useNetwork.getState().load(parked.current.topology, parked.current.positions);
+      if (parked.current) useNetwork.getState().load(parked.current.topology, parked.current.positions, parked.current.annotations);
       parked.current = null;
     },
     [save],

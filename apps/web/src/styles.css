@@ -436,13 +436,6 @@ button.primary:hover:not(:disabled),
   stroke: var(--accent);
   stroke-width: 4;
 }
-.react-flow__edge-text {
-  font-size: var(--fs-sm);
-  fill: var(--text);
-}
-.react-flow__edge-textbg {
-  fill: var(--panel);
-}
 .react-flow__controls {
   box-shadow: var(--shadow-xs);
   border: 1px solid var(--border);

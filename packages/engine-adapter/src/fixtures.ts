@@ -1,5 +1,7 @@
 import {
   LabRun,
+  layoutOf,
+  opticOf,
   Pc,
   type LabDefinition,
 } from '@ccna-sim/engine';
@@ -214,7 +216,7 @@ export function wrapUpstreamLabRun(run: LabRun): { physical: PhysicalTopology; a
               ? 'laptop'
               : eng.kind;
     const physIfaces = eng.interfaces.filter((i) => i.kind === 'physical');
-    const profile = eng instanceof Pc && eng.scannerOnly ? requireDeviceProfile('generic-network-scanner') : defaultProfileForKind(kind, physIfaces.length);
+    const profile = eng instanceof Pc && eng.scannerOnly ? requireDeviceProfile('generic-network-scanner') : defaultProfileForKind(kind, physIfaces.length, layoutOf(physIfaces));
 
     adapter.bindExistingDevice(academyId, eng);
     engineIdToAcademyId.set(eng.id, academyId);
@@ -232,7 +234,8 @@ export function wrapUpstreamLabRun(run: LabRun): { physical: PhysicalTopology; a
       hostname: eng.hostname,
       profileId: profile.id,
       logicalPosition: pos,
-      optics: Object.fromEntries(physIfaces.flatMap((i,n)=>i.transceiver && netPorts[n] ? [[netPorts[n].id,i.transceiver.fiber] as const] : [])),
+      ...(eng.icon ? { icon: eng.icon } : {}),
+      optics: Object.fromEntries(physIfaces.flatMap((i,n)=>i.transceiver && netPorts[n] ? [[netPorts[n].id,opticOf(i)!] as const] : [])),
       powerSwitchOn: true,
       powerMode: 'virtual-default',
     });

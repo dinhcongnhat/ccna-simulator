@@ -72,6 +72,7 @@ function extractReplayableIosConfig(dev: IosDevice): string | undefined {
 /** Everything a person configured on a device, whichever window or shell they used. */
 export function captureDevice(dev: Device): DeviceSpec {
   const spec: DeviceSpec = { hostname: dev.hostname, kind: dev.kind };
+  if (dev.icon) spec.icon = dev.icon;
   if (dev instanceof IosDevice) {
     const log = dev.syslog.saved();
     if (log.length) spec.log = log;
@@ -186,6 +187,7 @@ function configure(device: Device, commands: string): void {
 
 /** Puts a written-down configuration on a device fresh from the factory. */
 export function configureDevice(d: Device, spec: Partial<DeviceSpec>): void {
+  if (typeof spec.icon === 'string' && /^[a-z0-9-]{1,32}$/.test(spec.icon)) d.icon = spec.icon;
   if (d instanceof Pc && spec.printerSettings) d.office.restore(spec.printerSettings);
   if (d instanceof Pc && spec.cameraSettings) d.configureCamera(spec.cameraSettings);
   if (d instanceof Pc && spec.officeAddress) d.office.restoreTarget(spec.officeAddress);

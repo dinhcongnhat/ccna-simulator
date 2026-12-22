@@ -7,7 +7,7 @@ import {
   Switch,
   Topology,
   WirelessController,
-  createDevice, fitOptic, mediaFault,
+  createDevice, fitOptic, mediaFault, opticOf, setPortType,
   createShell,
   LINK_LIMITS,
   linkConditions,
@@ -76,6 +76,9 @@ export function resolveEngineInterfaceForSelector(
   return engineDevice.findIface(selector);
 }
 
+/** Multilayer models that leave the factory routing. */
+const ROUTING_SWITCHES = new Set(['generic-core-switch-24', 'generic-core-switch-fiber', 'generic-spine-switch', 'generic-core-chassis']);
+
 /** Instantiates a live upstream engine `Device` from an Academy `DeviceProfile`. */
 export function instantiateEngineDevice(profile: DeviceProfile, hostname: string): Device | null {
   if (!profile.engineFactoryKey) return null;
@@ -91,11 +94,11 @@ export function instantiateEngineDevice(profile: DeviceProfile, hostname: string
   if (profile.engineFactoryKey === 'voip') {
     return createDevice('pc', hostname, { voip: true });
   }
-  const dev=createDevice(profile.engineFactoryKey, hostname, {portCount:profile.enginePortCount});
-  if (dev instanceof Switch && profile.id === 'generic-core-switch-24') dev.ipRouting = true;
+  const dev=createDevice(profile.engineFactoryKey, hostname, {portCount:profile.engineLayout ?? profile.enginePortCount, nic:profile.engineNic});
+  if (dev instanceof Switch && ROUTING_SWITCHES.has(profile.id)) dev.ipRouting = true;
   for(const spec of profile.ports) if(spec.connector==='sfp' && spec.engineInterfaceSelector) {
     const port=resolveEngineInterfaceForSelector(dev,spec.engineInterfaceSelector);
-    if (port) port.media='fiber';
+    if (port && !port.cage) setPortType(port, spec.cage ?? 'sfp');
   }
   return dev;
 }
@@ -633,7 +636,8 @@ export class EngineAdapter {
           errDisabled,
           activityCount,
           led,
-          optic:iface?.transceiver?.fiber,
+          optic:iface && opticOf(iface),
+          cage:spec.connector==='sfp' ? (spec.cage ?? 'sfp') : undefined,
           statusLabel:iface?.link ? mediaFault(iface.link)??statusLabel : statusLabel,
           vlanSummary,
           ipSummary,
@@ -648,6 +652,7 @@ export class EngineAdapter {
         profileId: pdev.profileId,
         category: profile.category,
         engineKind: engineDev?.kind,
+        icon: pdev.icon ?? engineDev?.icon ?? profile.icon,
         ipRouting: engineDev instanceof Switch && engineDev.ipRouting,
         phoneRegistered: engineDev instanceof Pc && engineDev.voipConfig?.registered,
         wifiConnected: engineDev instanceof Pc && engineDev.wifi?.connected,
@@ -769,6 +774,7 @@ export class EngineAdapter {
       pendingEvents: this.topology.scheduler.pending,
       requireConsoleCable: state.requireConsoleCable,
       requirePhysicalPower: state.requirePhysicalPower,
+      annotations: state.annotations ?? [],
       racks: state.racks,
       devices,
       cables: state.cables,

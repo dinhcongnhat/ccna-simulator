@@ -63,11 +63,19 @@ function defaultHostnameForCategory(state: PhysicalTopology, profileId: string):
     'cable-manager': 'CM',
     'blank-panel': 'BLK',
   };
-  const prefix = profileId === 'generic-core-switch-24' ? 'CORE' : prefixMap[profile?.category ?? ''] ?? 'DEV';
+  const prefix = profileId.startsWith('generic-core-switch-') ? 'CORE' : prefixMap[profile?.category ?? ''] ?? 'DEV';
   const existing = new Set(state.devices.map((d) => d.hostname.toLowerCase()));
   for (let n = 1; ; n++) {
     const candidate = `${prefix}${n}`;
     if (!existing.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
+/** The first place on the diagram, in reading order from where the nth device would go, that covers no other device. */
+function freeSpot(state: PhysicalTopology, n: number): { x: number; y: number } {
+  for (let k = n; ; k++) {
+    const at = { x: 80 + (k % 5) * 170, y: 100 + Math.floor(k / 5) * 150 };
+    if (!state.devices.some((d) => Math.abs(d.logicalPosition.x - at.x) < 160 && Math.abs(d.logicalPosition.y - at.y) < 135)) return at;
   }
 }
 
@@ -206,7 +214,7 @@ export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCo
         id: command.deviceId,
         hostname,
         profileId: resolvedProfileId,
-        logicalPosition: command.logicalPosition ?? { x: 80 + (n % 5) * 160, y: 100 + Math.floor(n / 5) * 140 },
+        logicalPosition: command.logicalPosition ?? freeSpot(state, n),
         powerSwitchOn: true,
         powerMode: command.powerMode ?? (state.requirePhysicalPower ? 'physical-pdu' : 'virtual-default'),
         ...(profile.category === 'pdu'
@@ -275,6 +283,26 @@ export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCo
       else delete optics[command.portId];
       return {ok:true,state:{...state,devices:state.devices.map(d=>d===target?{...target,optics}:d)},mutatesEngine:true,undoable:true};
     }
+    case 'device.icon': {
+      if (!state.devices.some((d) => d.id === command.deviceId))
+        return { ok: false, error: { code: 'DEVICE_NOT_FOUND', message: `Device "${command.deviceId}" not found.` } };
+      return {
+        ok: true,
+        state: { ...state, devices: state.devices.map((d) => (d.id === command.deviceId ? { ...d, icon: command.icon ?? undefined } : d)) },
+        mutatesEngine: false,
+        undoable: true,
+      };
+    }
+
+    case 'annotations.set':
+      return {
+        ok: true,
+        state: { ...state, annotations: command.annotations },
+        mutatesEngine: false,
+        // Every letter typed in a note is a command: only adding and removing are steps to undo.
+        undoable: command.annotations.length !== (state.annotations?.length ?? 0),
+      };
+
     case 'device.rename': {
       const target = state.devices.find((d) => d.id === command.deviceId);
       if (!target) {

@@ -11,6 +11,7 @@ import './styles/explorer.css';
 import './styles/hardware.css';
 import './styles/config.css';
 import './styles/rack.css';
+import './styles/canvas.css';
 import { App } from './App';
 
 createRoot(document.getElementById('root')!).render(

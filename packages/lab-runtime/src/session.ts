@@ -412,8 +412,8 @@ export class LabSessionRuntime {
     const device = this.adapter.getEngineDevice(deviceId);
     if (!device) return undefined;
     // A copy keeps its own name, address on the wire and log.
-    const { hostname, kind, mac, log, ports, optics, ...spec } = captureDevice(device);
-    void [hostname, kind, mac, log, ports, optics];
+    const { hostname, kind, mac, log, ports, layout, nic, optics, icon, ...spec } = captureDevice(device);
+    void [hostname, kind, mac, log, ports, layout, nic, optics, icon];
     if (spec.config && device instanceof IosDevice) spec.config = spec.config.split('\n').filter((l) => !/^hostname /.test(l)).join('\n');
     return JSON.parse(JSON.stringify(spec)) as Record<string, unknown>;
   }

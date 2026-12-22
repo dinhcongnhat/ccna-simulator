@@ -1,0 +1,139 @@
+/* Cables: port names, zones, notes and their panel */
+.cable-tag {
+  position: absolute;
+  pointer-events: none;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  color: var(--text);
+  font: 600 10.5px/15px var(--font-mono);
+  letter-spacing: -0.2px;
+  white-space: nowrap;
+}
+.cable-tag.about { color: var(--muted); font-weight: 500; }
+
+.react-flow__node-zone,
+.react-flow__node-note { cursor: move; }
+.zone,
+.canvas-note { width: 100%; height: 100%; box-sizing: border-box; }
+.zone { position: relative; border-width: 2px; border-radius: 14px; }
+.zone-ellipse { border-radius: 50%; }
+.zone.selected,
+.canvas-note.selected { box-shadow: 0 0 0 3px var(--accent-soft); }
+/* Only the border and the name catch the pointer: see annotationNodes. */
+.zone-grip,
+.zone-title { pointer-events: auto; }
+.zone-grip { position: absolute; }
+.zone-grip.t,
+.zone-grip.b { left: 0; right: 0; height: 12px; }
+.zone-grip.l,
+.zone-grip.r { top: 0; bottom: 0; width: 12px; }
+.zone-grip.t { top: -4px; }
+.zone-grip.b { bottom: -4px; }
+.zone-grip.l { left: -4px; }
+.zone-grip.r { right: -4px; }
+.zone-title {
+  position: absolute;
+  top: -2px;
+  left: 14px;
+  max-width: calc(100% - 28px);
+  padding: 3px 12px 4px;
+  overflow: hidden;
+  border-radius: 0 0 8px 8px;
+  font-size: 13px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zone-ellipse .zone-title { left: 50%; border-radius: 8px; transform: translate(-50%, -40%); }
+.zone-handle { width: 10px !important; height: 10px !important; border-radius: 3px !important; pointer-events: auto; }
+
+.canvas-note { padding: 8px 10px; overflow: hidden; border: 1px solid; border-radius: 4px 14px 4px 4px; box-shadow: var(--shadow-sm); line-height: 1.4; }
+.canvas-note p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.canvas-note textarea { width: 100%; height: 100%; padding: 0; border: 0; outline: 0; resize: none; background: transparent; color: inherit; font: inherit; }
+.canvas-note textarea::placeholder { color: inherit; opacity: 0.7; }
+
+.canvas-tools { display: grid; gap: 8px; justify-items: start; }
+.canvas-tools-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.canvas-tools button:not([aria-pressed]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 4px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+.canvas-tools button:not([aria-pressed]):hover:not(:disabled) { border-color: var(--accent); }
+.canvas-tools button.danger { color: #dc2626; }
+.tool-zone { width: 16px; height: 12px; border: 1.5px dashed #2563eb; border-radius: 3px; background: rgba(37, 99, 235, 0.2); }
+.tool-note { width: 14px; height: 13px; border-radius: 2px 6px 2px 2px; background: #fbbf24; }
+.canvas-props {
+  display: grid;
+  gap: 9px;
+  width: 264px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.canvas-props label { display: grid; grid-template-columns: 68px 1fr auto; align-items: center; gap: 8px; }
+.canvas-props label.check { display: flex; }
+.canvas-props label input:not([type='checkbox'], [type='range']),
+.canvas-props label select { min-width: 0; width: 100%; }
+.canvas-props input[type='range'] { min-width: 0; width: 100%; }
+.canvas-props output { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+.swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.swatches button { flex: none; width: 20px; min-height: 0; height: 20px; padding: 0; border: 2px solid var(--panel); border-radius: 50%; box-shadow: 0 0 0 1px var(--border); }
+.swatches button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--accent); }
+.swatches input { width: 28px; height: 24px; padding: 0; border: 1px solid var(--border); border-radius: 5px; background: none; }
+.icon-choices { display: flex; gap: 2px; padding: 0 3px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); }
+.icon-choices button { display: grid; place-items: center; width: 34px; min-height: 30px; height: 30px; padding: 0; border: 0; border-radius: 5px; background: none; }
+.icon-choices button:hover { background: var(--accent-soft); }
+.icon-choices button[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* A model menu: drawing, name, ports. */
+.tb-menu[popover]:has(.device-icon) { width: min(350px, 95vw); }
+.tb-menu button:has(.device-icon) { display: grid; grid-template-columns: 34px 1fr; column-gap: 10px; align-items: center; }
+.tb-menu button:has(.device-icon) .device-icon { grid-row: 1 / 3; }
+
+/* Kinds of port, by speed */
+.port-type { display: inline-block; margin: 6px 0 4px; padding: 1px 8px; border-radius: 99px; background: var(--surface-subtle); color: var(--muted); font-size: 11px; font-weight: 700; }
+.port-type.sfpp { background: #dbeafe; color: #1e40af; }
+.port-type.sfp28 { background: #ede9fe; color: #5b21b6; }
+.port-type.qsfp28 { background: #fef3c7; color: #92400e; }
+.port-pick-groups { max-height: 280px; overflow-y: auto; }
+.port-pick-add { display: flex; gap: 6px; align-items: center; }
+.port-pick-optic { display: grid; gap: 4px; margin-top: 8px; font-size: var(--fs-sm); }
+.r2d-port-btn.cage-sfpp { border-color: #60a5fa; }
+.r2d-port-btn.cage-sfp28 { border-color: #a78bfa; }
+.r2d-port-btn.cage-qsfp28 { border-color: #fbbf24; }
+
+/* Firewalls are red wherever they are drawn; core switches are indigo. */
+[class*='ico-firewall'].device-icon .ico-top { fill: #f87171; }
+[class*='ico-firewall'].device-icon .ico-front { fill: #dc2626; }
+[class*='ico-firewall'].device-icon .ico-side { fill: #7f1d1d; }
+[class*='ico-firewall'].device-icon :is(.ico-top, .ico-front, .ico-side) { stroke: #450a0a; }
+.device-icon .ico-brick { fill: #ef4444; }
+[class*='ico-firewall'].device-icon .ico-mortar path { stroke: #fee2e2; stroke-width: 1.3; }
+[class*='ico-firewall'].device-icon .ico-bays { fill: #450a0a; }
+[class*='ico-firewall'].device-icon .ico-led { fill: #fecaca; }
+.device-icon.ico-firewall-shield .ico-side { fill: #991b1b; }
+.device-icon .ico-uplight { fill: #4ade80; }
+.device-icon .ico-lock { fill: #ffffff; stroke: #7f1d1d; stroke-width: 1.2; }
+.device-icon .ico-lockmark { fill: #b91c1c; stroke: #b91c1c; stroke-width: 1.4; }
+.device-icon .ico-flame { fill: #f97316; stroke: #7c2d12; stroke-width: 0.8; }
+.device-icon .ico-flame-core { fill: #fde047; }
+.device-icon:is(.ico-l3switch, .ico-core-chassis, .ico-core-stack) .ico-front { fill: #4338ca; }
+.device-icon:is(.ico-l3switch, .ico-core-chassis, .ico-core-stack) .ico-top { fill: #818cf8; }
+.device-icon:is(.ico-l3switch, .ico-core-chassis, .ico-core-stack) .ico-side { fill: #1e1b4b; }
+.device-icon:is(.ico-l3switch, .ico-core-chassis, .ico-core-stack) .ico-bays { fill: #1e1b4b; }
+.device-icon:is(.ico-l3switch, .ico-core-chassis, .ico-core-stack) .ico-led { fill: #a5b4fc; }
+.device-icon .ico-uplink { fill: none; stroke: #facc15; stroke-width: 2.2; stroke-linecap: round; }

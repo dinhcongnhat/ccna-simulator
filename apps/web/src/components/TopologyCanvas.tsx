@@ -3,17 +3,13 @@ import {deviceMime,readDeviceDrop} from "./SandboxToolbar";
 import { useEffect, useMemo, useRef } from "react";
 import {
   Background,
-  BaseEdge,
   ConnectionMode,
   Controls,
   Handle,
   Panel,
   Position,
   ReactFlow,
-  getBezierPath,
   type ReactFlowInstance,
-  type Edge,
-  type EdgeProps,
   type Node,
   type NodeProps,
 } from "@xyflow/react";
@@ -29,7 +25,11 @@ import {
 } from "@ccna-sim/engine";
 import { useNetwork } from "../state/network";
 import { conditionsLabel } from "./LinkConditionsForm";
-import { DeviceIcon, ICON_LABEL, iconKindOf, badgeOf } from "./DeviceIcon";
+import { DeviceIcon, ICON_LABEL, iconChoices, iconKindOf, badgeOf } from "./DeviceIcon";
+import { AnnotationPanel, annotationNodes, annotationTypes, zoneAt, type AnnotationNode } from "./canvas/Annotations";
+import { edgeTypes, type CableEdge, type PortLight } from "./canvas/CableEdge";
+import { facing, layoutCables, type CableInput } from "./canvas/cableLayout";
+import { useCanvas } from "./canvas/useCanvas";
 
 /** The small grey line under a node's name. */
 function subtitle(d: Device): string | undefined {
@@ -54,6 +54,7 @@ function subtitle(d: Device): string | undefined {
   return undefined;
 }
 
+type CanvasNode = DeviceNode | AnnotationNode;
 type DeviceNode = Node<{ device: Device; open?: (id:string)=>void }, "device">;
 
 function DeviceNodeView({ data, selected }: NodeProps<DeviceNode>) {
@@ -79,10 +80,7 @@ function DeviceNodeView({ data, selected }: NodeProps<DeviceNode>) {
   );
 }
 
-const nodeTypes = { device: DeviceNodeView };
-
-/** A port's link light: green forwarding, amber up but STP-blocking, red down. */
-type PortLight = "up" | "blocked" | "down";
+const nodeTypes = { device: DeviceNodeView, ...annotationTypes };
 
 function light(i: Interface): PortLight {
   if (!i.isUp) return "down";
@@ -97,79 +95,6 @@ export const CABLE_LABEL: Record<CableType, string> = {
   "fiber-mm": "Fiber MM",
 };
 
-type CableEdgeData = {
-  cable: CableType;
-  lights: [PortLight, PortLight];
-  title: string;
-};
-type CableEdgeType = Edge<CableEdgeData, "cable">;
-
-/** Where a port's light sits: just off the node, on the side the cable leaves from. */
-function lightAt(x: number, y: number, side: Position): [number, number] {
-  const d = 11;
-  if (side === Position.Top) return [x, y - d];
-  if (side === Position.Bottom) return [x, y + d];
-  if (side === Position.Left) return [x - d, y];
-  return [x + d, y];
-}
-
-/**
- * A cable drawn the way network diagrams draw it: solid for straight-through, dashed for
- * crossover, with a link light at each end for that port's state.
- */
-function CableEdgeView({
-  id,
-  sourceX,
-  sourceY,
-  targetX,
-  targetY,
-  sourcePosition,
-  targetPosition,
-  data,
-  label,
-  markerEnd,
-  style,
-  interactionWidth,
-}: EdgeProps<CableEdgeType>) {
-  const [path, labelX, labelY] = getBezierPath({
-    sourceX,
-    sourceY,
-    sourcePosition,
-    targetX,
-    targetY,
-    targetPosition,
-  });
-  const [ax, ay] = lightAt(sourceX, sourceY, sourcePosition);
-  const [bx, by] = lightAt(targetX, targetY, targetPosition);
-  const [la, lb] = data?.lights ?? ["up", "up"];
-  return (
-    <>
-      <BaseEdge
-        id={id}
-        path={path}
-        label={label}
-        labelX={labelX}
-        labelY={labelY}
-        labelShowBg
-        labelBgPadding={[4, 2]}
-        labelBgBorderRadius={3}
-        markerEnd={markerEnd}
-        style={style}
-        interactionWidth={interactionWidth ?? 16}
-      />
-      <circle className={`port-light ${la}`} cx={ax} cy={ay} r={4.5}>
-        <title>{la}</title>
-      </circle>
-      <circle className={`port-light ${lb}`} cx={bx} cy={by} r={4.5}>
-        <title>{lb}</title>
-      </circle>
-      {data && <title>{data.title}</title>}
-    </>
-  );
-}
-
-const edgeTypes = { cable: CableEdgeView };
-
 /** VLANs spanning tree discards in on this end of a cable. */
 function blockedVlans(i: Interface): number[] {
   const d = i.device;
@@ -181,21 +106,13 @@ function channel(i: Interface): string | undefined {
   return i.bundled && i.channelGroup ? `Po${i.channelGroup.id}` : undefined;
 }
 
-/** Picks the handle pair that faces each other, so cables do not cross over their own nodes. */
-function handles(
-  a: { x: number; y: number },
-  b: { x: number; y: number },
-): [string, string] {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  if (Math.abs(dy) >= Math.abs(dx)) return dy > 0 ? ["b", "t"] : ["t", "b"];
-  return dx > 0 ? ["r", "l"] : ["l", "r"];
-}
-
 export function TopologyCanvas({ onOpenGui }: { onOpenGui?: (deviceId: string) => void } = {}) {
   const {
     topology,
     positions,
+    annotations,
+    setAnnotations,
+    setIcon,
     version,
     selectedId,
     capture,
@@ -207,7 +124,7 @@ export function TopologyCanvas({ onOpenGui }: { onOpenGui?: (deviceId: string) =
     openCapture,
   } = useNetwork();
 
-  const canvas = useRef<ReactFlowInstance<DeviceNode, Edge> | null>(null);
+  const canvas = useRef<ReactFlowInstance<CanvasNode, CableEdge> | null>(null);
   const lastSize = useRef(topology.devices.size);
   const placedByDrop = useRef(false);
   const deviceCount = topology.devices.size;
@@ -220,15 +137,42 @@ export function TopologyCanvas({ onOpenGui }: { onOpenGui?: (deviceId: string) =
     placedByDrop.current = false;
   }, [deviceCount, topology]);
 
+  const devices = useMemo(
+    () => [...topology.devices.values()].map((d) => ({ id: d.id, at: positions.get(d.id) ?? { x: 0, y: 0 } })),
+    // `version` is the signal that positions changed inside the same map.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [topology, positions, version],
+  );
+  const view = useCanvas({
+    devices,
+    annotations,
+    selectedId,
+    onMove: (moves) => {
+      for (const [id, at] of moves) if (topology.devices.has(id)) move(id, at);
+      useNetwork.getState().touch(false);
+    },
+    onAnnotations: setAnnotations,
+  });
+  const { rects, picked } = view;
+
   const { nodes, edges } = useMemo(() => {
-    const nodes: DeviceNode[] = [...topology.devices.values()].map((d) => ({
-      id: d.id,
-      type: "device",
-      position: positions.get(d.id) ?? { x: 0, y: 0 },
-      data: { device: d, open: onOpenGui },
-      selected: d.id === selectedId,
-    }));
-    const edges: Edge[] = topology.links.map((l): Edge => {
+    const change = (id: string, patch: object) =>
+      setAnnotations(useNetwork.getState().annotations.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+    const nodes: CanvasNode[] = [
+      ...annotationNodes(view.annotations, picked, change),
+      ...[...topology.devices.values()].map((d): DeviceNode => {
+        const r = rects.get(d.id);
+        return {
+          id: d.id,
+          type: "device",
+          position: { x: r?.x ?? 0, y: r?.y ?? 0 },
+          data: { device: d, open: onOpenGui },
+          selected: picked.has(d.id),
+        };
+      }),
+    ];
+    const cables: CableInput[] = [];
+    const edges: CableEdge[] = topology.links.map((l) => {
       const up = l.a.isUp && l.b.isUp;
       const vlans = up
         ? [...new Set([...blockedVlans(l.a), ...blockedVlans(l.b)])].sort(
@@ -238,23 +182,13 @@ export function TopologyCanvas({ onOpenGui }: { onOpenGui?: (deviceId: string) =
       const blocked = vlans.length > 0;
       const po = channel(l.a) ?? channel(l.b);
       const errDisabled = l.a.errDisabled ?? l.b.errDisabled;
-      const pa = positions.get(l.a.device.id) ?? { x: 0, y: 0 };
-      const pb = positions.get(l.b.device.id) ?? { x: 0, y: 0 };
-      const [sh, th] = handles(pa, pb);
-      return {
+      cables.push({
         id: l.id,
-        type: "cable",
-        data: {
-          cable: l.cable,
-          lights: [light(l.a), light(l.b)],
-          title: `${CABLE_LABEL[l.cable]}: ${l.a.fullName} to ${l.b.fullName}`,
-        },
-        source: l.a.device.id,
-        target: l.b.device.id,
-        sourceHandle: sh,
-        targetHandle: th,
-        label: [
-          `${shortName(l.a.name)} – ${shortName(l.b.name)}`,
+        a: l.a.device.id,
+        b: l.b.device.id,
+        la: shortName(l.a.name),
+        lb: shortName(l.b.name),
+        mid: [
           po,
           blocked && `STP blocks VLAN ${vlans.join(", ")}`,
           errDisabled && "err-disabled",
@@ -262,6 +196,16 @@ export function TopologyCanvas({ onOpenGui }: { onOpenGui?: (deviceId: string) =
         ]
           .filter(Boolean)
           .join(" · "),
+      });
+      return {
+        id: l.id,
+        type: "cable",
+        data: {
+          lights: [light(l.a), light(l.b)],
+          title: `${CABLE_LABEL[l.cable]}: ${l.a.fullName} to ${l.b.fullName}`,
+        },
+        source: l.a.device.id,
+        target: l.b.device.id,
         className: [
           `cable-${l.cable}`,
           !up
@@ -275,24 +219,21 @@ export function TopologyCanvas({ onOpenGui }: { onOpenGui?: (deviceId: string) =
         ]
           .filter(Boolean)
           .join(" "),
-      } satisfies CableEdgeType;
+      };
     });
     // Wi-Fi: a dashed line from each associated laptop to its AP. Clicking it captures that AP's air.
     for (const d of topology.devices.values()) {
       const bss = d instanceof Pc && d.wifi?.connected ? d.wifi.bss : undefined;
       if (!bss) continue;
       const ap = bss.radio.device;
-      const [sh, th] = handles(
-        positions.get(d.id) ?? { x: 0, y: 0 },
-        positions.get(ap.id) ?? { x: 0, y: 0 },
-      );
+      const id = `air:${ap.id}:${d.id}`;
+      cables.push({ id, a: d.id, b: ap.id, la: "", lb: "", mid: `${bss.wlan.ssid} · ch ${bss.channel}` });
       edges.push({
-        id: `air:${ap.id}:${d.id}`,
+        id,
+        type: "cable",
+        data: {},
         source: d.id,
         target: ap.id,
-        sourceHandle: sh,
-        targetHandle: th,
-        label: `${bss.wlan.ssid} · ch ${bss.channel}`,
         className: [
           "link-air",
           capture.open && capture.link === `air:${ap.id}` && "link-captured",
@@ -302,11 +243,19 @@ export function TopologyCanvas({ onOpenGui }: { onOpenGui?: (deviceId: string) =
         deletable: false,
       });
     }
+    const shapes = layoutCables(rects, cables);
+    for (const e of edges) {
+      e.data!.shape = shapes.get(e.id);
+      // The cable is drawn from its own spot; the handles only tell the canvas which sides it joins.
+      const [ra, rb] = [rects.get(e.source), rects.get(e.target)];
+      if (ra && rb) [e.sourceHandle, e.targetHandle] = facing(ra, rb);
+    }
     return { nodes, edges };
     // `version` is the signal that engine state changed underneath the same topology object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [topology, positions, version, selectedId, capture, onOpenGui]);
+  }, [topology, version, rects, view.annotations, picked, capture, onOpenGui, setAnnotations]);
 
+  const alone = picked.size === 1 ? topology.devices.get([...picked][0]!) : undefined;
   return (
     <ReactFlow
       onInit={(flow) => { canvas.current = flow; }}
@@ -317,28 +266,34 @@ export function TopologyCanvas({ onOpenGui }: { onOpenGui?: (deviceId: string) =
         e.preventDefault();
         const p = canvas.current.screenToFlowPosition({ x: e.clientX, y: e.clientY });
         placedByDrop.current = true;
-        useNetwork.getState().addDevice(drop.kind,{x:Math.round(p.x-48),y:Math.round(p.y-40)},{ports:drop.ports});
+        useNetwork.getState().addDevice(drop.kind,{x:Math.round(p.x-48),y:Math.round(p.y-40)},{ports:drop.ports,nic:drop.nic});
       }}
       nodes={nodes}
       edges={edges}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
       connectionMode={ConnectionMode.Loose}
-      onNodeClick={(_, n) => select(n.id)}
+      onNodeClick={(_, n) => {
+        if (n.type === "device") select(n.id);
+      }}
       onNodeDoubleClick={(_, n) => {
+        if (n.type !== "device") return;
         select(n.id);
         onOpenGui?.(n.id);
       }}
-      onPaneClick={() => select(undefined)}
-      onNodesChange={(changes) => {
-        for (const c of changes) {
-          if (c.type === "position" && c.position) move(c.id, c.position);
-        }
-        if (changes.some((c) => c.type === "position"))
-          useNetwork.getState().touch(false);
+      onPaneClick={(e) => {
+        const p = canvas.current?.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+        const zone = p && zoneAt(view.annotations, p.x, p.y);
+        if (zone) view.pick([zone.id]);
+        else select(undefined);
       }}
+      onNodesChange={view.onNodesChange}
       onConnect={(c) => requestConnect(c.source, c.target)}
-      onNodesDelete={(ns) => ns.forEach((n) => removeDevice(n.id))}
+      onNodesDelete={(ns) => {
+        const gone = new Set(ns.filter((n) => n.type !== "device").map((n) => n.id));
+        if (gone.size) setAnnotations(annotations.filter((a) => !gone.has(a.id)));
+        for (const n of ns) if (n.type === "device") removeDevice(n.id);
+      }}
       onEdgeClick={(_, e) =>
         openCapture(
           e.id.startsWith("air:")
@@ -353,6 +308,14 @@ export function TopologyCanvas({ onOpenGui }: { onOpenGui?: (deviceId: string) =
     >
       <Background />
       <Controls />
+      <AnnotationPanel
+        items={annotations}
+        picked={picked}
+        rects={rects}
+        device={alone && { id: alone.id, icon: iconKindOf(alone), icons: iconChoices(alone), choose: (icon) => setIcon(alone.id, icon) }}
+        onChange={setAnnotations}
+        pick={view.pick}
+      />
       <Panel
         position="bottom-right"
         className="cable-legend"

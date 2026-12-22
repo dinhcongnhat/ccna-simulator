@@ -6,7 +6,7 @@ import { Pc, Router, WirelessController } from '@ccna-sim/engine';
 import { TopologyCanvas } from './components/TopologyCanvas';
 import { startSimClock } from './state/clock';
 import { DeviceTerminal } from './components/DeviceTerminal';
-import { iconKindOf } from './components/DeviceIcon';
+import { baseIcon } from './components/DeviceIcon';
 import { DeviceConfigModal } from './components/DeviceConfigModal';
 import { DeviceConfigView } from './components/DeviceConfigView';
 import { SaveCustomLabModal } from './components/SaveCustomLabModal';
@@ -525,7 +525,7 @@ export function App() {
                 <>
                   <div className="console-bar">
                     <span>
-                      {selected.hostname} <small>{iconKindOf(selected)}</small>
+                      {selected.hostname} <small>{baseIcon(selected)}</small>
                     </span>
                     <div className="segmented-control" role="tablist" aria-label="Config Mode">
                       <button

@@ -40,6 +40,8 @@ export interface LabDeviceSpec {
   gateway6?: string;
   /** PCs only: a fixed MAC address, for labs whose solution has to name it (ARP ACLs, static bindings). */
   mac?: string;
+  /** The drawing chosen for the device, when it is not its model's own. */
+  icon?: string;
   /** Routers and switches only: physical port count when the model differs from the default (switch 8, router 3). */
   ports?: number;
   share?: import('../services/shares').ShareConfig;
@@ -90,6 +92,8 @@ export interface LabTopology {
    * a long or poor circuit: distance, extra delay, jitter and loss.
    */
   links: ([string, string] | [string, string, CableType | undefined] | [string, string, CableType | null | undefined, LinkConditions])[];
+  /** Coloured zones and notes on the canvas. */
+  annotations?: import('./annotations').Annotation[];
 }
 
 /**

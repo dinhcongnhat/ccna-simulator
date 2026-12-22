@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { compatibleMedia, fitOptic, linkConditions, mediaFault, correctCable, CliSession, Pc, Router, Switch, Topology, createDevice, createShell, type CableType, type Device, type Interface, type LinkConditions, type Shell } from '@ccna-sim/engine';
+import { cageOf, compatibleMedia, fitOptic, fitPair, handyCable, linkConditions, mediaFault, opticsFor, CliSession, Pc, Router, Switch, Topology, createDevice, createShell, type Annotation, type CableType, type Cage, type Optic, type PortPlan, type PortType, type Device, type Interface, type LinkConditions, type Shell } from '@ccna-sim/engine';
 
 export type DeviceKind = Device['kind'];
 /** What the toolbar can add: every device kind, plus a laptop (a PC with Wi-Fi). */
@@ -112,9 +112,40 @@ function nextHostname(topology: Topology, kind: PaletteKind): string {
   for (let n = 1; ; n++) if (!topology.find(`${PREFIX[kind]}${n}`)) return `${PREFIX[kind]}${n}`;
 }
 
+/**
+ * Someone who picks a fiber has the modules for it at hand: empty cages at both ends get a pair,
+ * and one empty cage gets a match for the module across from it. Modules already in stay put.
+ */
+function fitModules(a: Interface, b: Interface, cable: 'auto' | CableType): void {
+  if (cable !== 'auto' && !cable.startsWith('fiber-')) return;
+  const [ca, cb] = [cageOf(a), cageOf(b)];
+  if (!ca || !cb) return;
+  if (!a.transceiver && !b.transceiver) {
+    if (cable !== 'auto') fitPair(a, b, cable === 'fiber-sm' ? 'sm' : 'mm');
+    return;
+  }
+  if (a.transceiver && b.transceiver) return;
+  const [full, empty] = a.transceiver ? [a, b] : [b, a];
+  const twin = opticsFor(cageOf(empty)!).find((o) => o.module.type === full.transceiver!.type);
+  if (twin && (cable === 'auto' || cable === `fiber-${twin.module.fiber}`)) fitOptic(empty, twin.optic);
+}
+
+/** Below what is drawn so far, the first place in reading order that covers no other device. */
+function freeSpot(positions: Map<string, XY>): XY {
+  for (let k = 0; ; k++) {
+    const at = { x: 60 + (k % 5) * 190, y: 480 + Math.floor(k / 5) * 140 };
+    if (![...positions.values()].some((p) => Math.abs(p.x - at.x) < 170 && Math.abs(p.y - at.y) < 125)) return at;
+  }
+}
+
 interface NetworkState {
   topology: Topology;
   positions: Map<string, XY>;
+  /** Coloured zones and notes on the canvas. */
+  annotations: Annotation[];
+  setAnnotations: (next: Annotation[]) => void;
+  /** Picks another drawing for a device. */
+  setIcon: (id: string, icon: string) => void;
   /** One shell per device so the CLI mode survives switching between consoles. */
   shells: Map<string, Shell>;
   selectedId?: string;
@@ -139,12 +170,12 @@ interface NetworkState {
   /** Sets a cable's distance, delay, jitter and loss. Throws when a value is out of range. */
   setLinkConditions: (linkId: string, conditions: LinkConditions | undefined) => void;
   /** Swaps in another network, such as a lab's. */
-  load: (topology: Topology, positions: Map<string, XY>) => void;
-  addDevice: (kind: PaletteKind, at?: XY, options?: { ports?: number }) => void;
+  load: (topology: Topology, positions: Map<string, XY>, annotations?: Annotation[]) => void;
+  addDevice: (kind: PaletteKind, at?: XY, options?: { ports?: PortPlan; nic?: Cage }) => void;
   removeDevice: (id: string) => void;
   /** Adds physical ports to a switch or router (a bigger model or an expansion module). */
-  addPorts: (id: string, count: number) => void;
-  setOptic: (iface: Interface, fiber?: 'mm'|'sm') => void;
+  addPorts: (id: string, count: number, type?: PortType) => void;
+  setOptic: (iface: Interface, optic?: Optic) => void;
   /** A cable dragged between two devices, waiting for the learner to pick the ports. */
   pendingLink?: { aId: string; bId: string };
   requestConnect: (aId: string, bId: string) => void;
@@ -163,6 +194,14 @@ interface NetworkState {
 
 export const useNetwork = create<NetworkState>((set, get) => ({
   ...demoTopology(),
+  annotations: [],
+  setAnnotations: (annotations) => set((s) => ({ annotations, version: s.version + 1 })),
+  setIcon: (id, icon) => {
+    const device = get().topology.devices.get(id);
+    if (!device) return;
+    device.icon = icon;
+    get().touch(false);
+  },
   shells: new Map(),
   version: 0,
   configVersion: 0,
@@ -176,8 +215,8 @@ export const useNetwork = create<NetworkState>((set, get) => ({
     if (!shell) shells.set(device.id, (shell = createShell(device)));
     return shell;
   },
-  setOptic: (iface, fiber) => {
-    fitOptic(iface, fiber);
+  setOptic: (iface, optic) => {
+    fitOptic(iface, optic);
     get().topology.converge();
     get().touch();
   },
@@ -193,10 +232,11 @@ export const useNetwork = create<NetworkState>((set, get) => ({
     link.conditions = linkConditions(conditions);
     get().touch();
   },
-  load: (topology, positions) =>
+  load: (topology, positions, annotations = []) =>
     set((s) => ({
       topology,
       positions,
+      annotations,
       shells: new Map(),
       selectedId: undefined,
       error: undefined,
@@ -220,12 +260,11 @@ export const useNetwork = create<NetworkState>((set, get) => ({
             ? createDevice('pc', hostname, { printer: true })
             : kind === 'voip'
               ? createDevice('pc', hostname, { voip: true })
-              : createDevice(kind, hostname),
+              : createDevice(kind, hostname, { nic: options?.nic }),
     );
     if (kind === 'l3switch') script(device, 'configure terminal\nip routing\nend');
     topology.converge();
-    const n = topology.devices.size;
-    positions.set(device.id, at ?? { x: 60 + (n % 5) * 140, y: 480 + Math.floor(n / 5) * 120 });
+    positions.set(device.id, at ?? freeSpot(positions));
     set((s) => ({ version: s.version + 1, configVersion: s.configVersion + 1, selectedId: device.id, error: undefined }));
   },
   removeDevice: (id) => {
@@ -238,11 +277,11 @@ export const useNetwork = create<NetworkState>((set, get) => ({
     shells.delete(id);
     set((s) => ({ version: s.version + 1, configVersion: s.configVersion + 1, selectedId: selectedId === id ? undefined : selectedId }));
   },
-  addPorts: (id, count) => {
+  addPorts: (id, count, type) => {
     const device = get().topology.devices.get(id);
     if (!(device instanceof Switch || device instanceof Router)) return;
     try {
-      device.addPorts(count);
+      device.addPorts(count, type);
       get().topology.converge();
       set((s) => ({ version: s.version + 1, configVersion: s.configVersion + 1, error: undefined }));
     } catch (err) {
@@ -270,7 +309,8 @@ export const useNetwork = create<NetworkState>((set, get) => ({
       return false;
     }
     const chosen = cableChoice ?? cable;
-    const wire=chosen==='auto'?correctCable(pa,pb):chosen;
+    fitModules(pa, pb, chosen);
+    const wire = chosen === 'auto' ? handyCable(pa, pb) : chosen;
     const fault=mediaFault({a:pa,b:pb,cable:wire});
     if(!compatibleMedia(pa,pb,wire)||(wire==='sfp-dac'&&fault)){set({error:fault});return false;}
     topology.connect(pa,pb,wire);

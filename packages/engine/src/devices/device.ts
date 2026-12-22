@@ -463,6 +463,8 @@ export abstract class Device {
   /** Physical power state, separate from interface `adminUp` (`shutdown`). When false, all interfaces are down and forwarding stops. */
   powered = true;
   readonly interfaces: Interface[] = [];
+  /** The drawing a person chose for it, for whoever draws the network. */
+  icon?: string;
   protected topology?: Topology;
   /** Syslog-style messages, shown in the device console and the log panel. */
   readonly log: string[] = [];

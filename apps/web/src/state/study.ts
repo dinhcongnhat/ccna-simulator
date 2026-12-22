@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import {
+  type Annotation,
   LabRun,
   PROBE_CHECKS,
   Progress,
@@ -31,7 +32,7 @@ function saveProgress(progress: ProgressStore): void {
 }
 
 /** The sandbox network, parked while a lab borrows the canvas. */
-let parked: { topology: Topology; positions: Map<string, XY> } | undefined;
+let parked: { topology: Topology; positions: Map<string, XY>; annotations: Annotation[] } | undefined;
 
 interface StudyState {
   run?: LabRun;
@@ -67,19 +68,19 @@ export const useStudy = create<StudyState>((set, get) => ({
     const lab = findAnyLab(labId);
     if (!lab) return;
     const net = useNetwork.getState();
-    if (!get().run) parked = { topology: net.topology, positions: net.positions };
+    if (!get().run) parked = { topology: net.topology, positions: net.positions, annotations: net.annotations };
     const run = new LabRun(lab);
     const progress = Progress.start(get().progress, lab.id);
     saveProgress(progress);
     set({ run, progress, probes: new Map(), probesAt: undefined, completed: false, hints: new Set(), showSolution: false });
-    net.load(run.topology, run.positions);
+    net.load(run.topology, run.positions, run.annotations);
     get().regrade();
   },
 
   exit: () => {
     if (!get().run) return;
     set({ run: undefined, results: [], probes: new Map(), probesAt: undefined, completed: false });
-    if (parked) useNetwork.getState().load(parked.topology, parked.positions);
+    if (parked) useNetwork.getState().load(parked.topology, parked.positions, parked.annotations);
     parked = undefined;
   },
 
@@ -88,7 +89,7 @@ export const useStudy = create<StudyState>((set, get) => ({
     if (!run) return;
     const fresh = new LabRun(run.lab);
     set({ run: fresh, probes: new Map(), probesAt: undefined, completed: false, showSolution: false });
-    useNetwork.getState().load(fresh.topology, fresh.positions);
+    useNetwork.getState().load(fresh.topology, fresh.positions, fresh.annotations);
     get().regrade();
   },
 

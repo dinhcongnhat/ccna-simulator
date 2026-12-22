@@ -1,23 +1,26 @@
 import { useId, useRef } from 'react';
 import { useNetwork, type PaletteKind } from '../state/network';
 import { useUiPrefs } from '../i18n/locale';
+import type { Cage, PortPlan } from '@ccna-sim/engine';
 import { DeviceIcon, type IconKind } from './DeviceIcon';
 
 export const deviceMime='application/x-cnet-device';
-function drag(kind:PaletteKind,ports?:number){
+type Model = { ports?: PortPlan; nic?: Cage };
+const modelKey = (m: Model) => String(m.ports ?? m.nic ?? 'rj45');
+function drag(kind:PaletteKind,model?:Model){
   return {draggable:true,onDragStart:(e:React.DragEvent)=>{
     e.dataTransfer.effectAllowed='copy';
-    e.dataTransfer.setData(deviceMime,kind+(ports?'/'+ports:''));
+    e.dataTransfer.setData(deviceMime,kind+(model?'/'+modelKey(model):''));
   }};
 }
-export function readDeviceDrop(data:DataTransfer){
+export function readDeviceDrop(data:DataTransfer): ({kind:PaletteKind} & Model) | undefined {
   const value=data.getData(deviceMime);
-  const choices=[...END_DEVICES.map(d=>d.kind),'ap','wlc','router','firewall','switch','l3switch'] as PaletteKind[];
+  const choices=[...END_DEVICES.map(d=>d.kind),'server','ap','wlc','router','firewall','switch','l3switch'] as PaletteKind[];
   const kind=choices.find(k=>k===value);
   if(kind)return {kind};
-  for(const k of ['router','firewall','switch','l3switch'] as const){
-    const m=MODELS[k].find(m=>value===k+'/'+m.ports);
-    if(m)return {kind:k,ports:m.ports};
+  for(const k of Object.keys(MODELS) as (keyof typeof MODELS)[]){
+    const m=MODELS[k].find(m=>value===k+'/'+modelKey(m));
+    if(m)return {kind:k,ports:m.ports,nic:m.nic};
   }
 }
 // The browser top layer keeps menus outside the horizontally scrolling toolbar.
@@ -27,42 +30,53 @@ function positionMenu(e: React.MouseEvent<HTMLButtonElement>) {
   if (!menu) return;
   const rect = trigger.getBoundingClientRect();
   menu.style.top = `${rect.bottom + 4}px`;
-  menu.style.left = `${Math.max(4, Math.min(rect.left, window.innerWidth - 250))}px`;
+  menu.style.left = `${Math.max(4, Math.min(rect.left, window.innerWidth - 360))}px`;
   menu.style.maxHeight = `${Math.max(80, window.innerHeight - rect.bottom - 12)}px`;
 }
 
-interface ModelOption {
+interface ModelOption extends Model {
   label: string;
   detail: string;
-  ports: number;
+  icon?: IconKind;
 }
 
-const ROUTER_MODELS: ModelOption[] = [
-  { label: 'ISR 4331', detail: '3 × GigabitEthernet', ports: 3 },
-  { label: 'Generic 3 GE + SFP', detail: '2 × SFP', ports: 5 },
-  { label: 'ISR 4351', detail: '4 × GigabitEthernet', ports: 4 },
-  { label: 'ISR 4451 + NIM', detail: '8 × GigabitEthernet', ports: 8 },
-];
-
-const SWITCH_MODELS: ModelOption[] = [
-  { label: 'Catalyst 2960-8TC', detail: '8 × GigabitEthernet', ports: 8 },
-  { label: 'Catalyst 2960-16', detail: '16 × GigabitEthernet', ports: 16 },
-  { label: 'Catalyst 2960-24TT', detail: '24 × GigabitEthernet', ports: 24 },
-  { label: 'Generic 24 GE + SFP', detail: '2 × SFP', ports: 26 },
-  { label: 'Catalyst 2960-48TT', detail: '48 × GigabitEthernet', ports: 48 },
-  { label: 'Generic 48 GE + SFP', detail: '4 × SFP', ports: 52 },
-];
-
-const MODELS = {
-  router: ROUTER_MODELS,
-  firewall: [
-    { label: 'Firewall 1U', detail: '8 × GigabitEthernet', ports: 8 },
-    { label: 'Firewall 2U', detail: '12 × GE + 4 × SFP', ports: 16 },
+const MODELS: Record<'router' | 'firewall' | 'switch' | 'l3switch' | 'server', ModelOption[]> = {
+  router: [
+    { label: 'ISR 4331', detail: '3 × RJ45 1G', ports: 3 },
+    { label: 'Router 3 GE + SFP', detail: '3 × RJ45 1G + 2 × SFP 1G', ports: 5 },
+    { label: 'ISR 4351', detail: '4 × RJ45 1G', ports: 4 },
+    { label: 'ISR 4451 + NIM', detail: '8 × RJ45 1G', ports: 8 },
+    { label: 'WAN Router 10G', detail: '4 × RJ45 1G + 4 × SFP+ 10G', ports: '4ge+4sfp+' },
+    { label: 'WAN Router 100G', detail: '4 × RJ45 1G + 4 × SFP+ 10G + 2 × QSFP28 100G', ports: '4ge+4sfp++2qsfp28' },
   ],
-  switch: SWITCH_MODELS,
+  firewall: [
+    { label: 'Firewall 1U', detail: '8 × RJ45 1G', ports: 8 },
+    { label: 'Firewall 1U SFP', detail: '8 × RJ45 1G + 2 × SFP 1G + 2 × SFP+ 10G', ports: '8ge+2sfp+2sfp+' },
+    { label: 'Firewall 2U', detail: '12 × RJ45 1G + 4 × SFP 1G', ports: 16 },
+    { label: 'Firewall Data Center', detail: '8 × RJ45 1G + 8 × SFP+ 10G + 4 × QSFP28 100G', ports: '8ge+8sfp++4qsfp28', icon: 'firewall-chassis' },
+  ],
+  switch: [
+    { label: 'Catalyst 2960-8TC', detail: '8 × RJ45 1G', ports: 8 },
+    { label: 'Catalyst 2960-16', detail: '16 × RJ45 1G', ports: 16 },
+    { label: 'Catalyst 2960-24TT', detail: '24 × RJ45 1G', ports: 24 },
+    { label: 'Access 24 GE + SFP', detail: '24 × RJ45 1G + 2 × SFP 1G', ports: 26 },
+    { label: 'Access 24 GE + 10G', detail: '24 × RJ45 1G + 4 × SFP+ 10G', ports: '24ge+4sfp+' },
+    { label: 'Catalyst 2960-48TT', detail: '48 × RJ45 1G', ports: 48 },
+    { label: 'Access 48 GE + SFP', detail: '48 × RJ45 1G + 4 × SFP 1G', ports: 52 },
+    { label: 'Access 48 GE + 10G', detail: '48 × RJ45 1G + 4 × SFP+ 10G', ports: '48ge+4sfp+' },
+  ],
   l3switch: [
-    { label: 'Core Switch L3', detail: '24 × GE + 2 × SFP', ports: 26 },
-    { label: 'Core Switch L3', detail: '48 × GE + 4 × SFP', ports: 52 },
+    { label: 'Core 24 GE + SFP', detail: '24 × RJ45 1G + 2 × SFP 1G', ports: 26 },
+    { label: 'Core 48 GE + SFP', detail: '48 × RJ45 1G + 4 × SFP 1G', ports: 52 },
+    { label: 'Core 10G/100G', detail: '24 × SFP+ 10G + 6 × QSFP28 100G', ports: '24sfp++6qsfp28', icon: 'core-chassis' },
+    { label: 'Leaf 25G/100G', detail: '48 × SFP28 25G + 6 × QSFP28 100G', ports: '48sfp28+6qsfp28', icon: 'core-chassis' },
+    { label: 'Spine 100G', detail: '32 × QSFP28 100G', ports: '32qsfp28', icon: 'core-chassis' },
+  ],
+  server: [
+    { label: 'Server 1G', detail: '1 × RJ45 1G' },
+    { label: 'Server 10G', detail: '1 × SFP+ 10G', nic: 'sfp+' },
+    { label: 'Server 25G', detail: '1 × SFP28 25G', nic: 'sfp28' },
+    { label: 'Server 100G', detail: '1 × QSFP28 100G', nic: 'qsfp28' },
   ],
 };
 
@@ -93,15 +107,16 @@ function ModelButton({ kind, label }: { kind: keyof typeof MODELS; label: string
       <div popover="auto" ref={menu} id={menuId} className="tb-menu" role="menu">
         {models.map((m) => (
           <button
-            key={m.ports} {...drag(kind,m.ports)}
+            key={modelKey(m)} {...drag(kind,m)}
             type="button"
             role="menuitem"
-            data-testid={`add-${kind}-${m.ports}`}
+            data-testid={`add-${kind}-${modelKey(m)}`}
             onClick={() => {
-              addDevice(kind, undefined, { ports: m.ports });
+              addDevice(kind, undefined, m);
               menu.current?.hidePopover();
             }}
           >
+            <DeviceIcon kind={m.icon ?? kind} size={30} />
             <strong>{m.label}</strong>
             <span>{m.detail}</span>
           </button>
@@ -114,7 +129,6 @@ function ModelButton({ kind, label }: { kind: keyof typeof MODELS; label: string
 const END_DEVICES: { kind: PaletteKind; icon: IconKind; vi: string; en: string; testId?: string }[] = [
   { kind: 'pc', icon: 'pc', vi: 'PC', en: 'PC', testId: 'add-pc-btn' },
   { kind: 'laptop', icon: 'laptop', vi: 'Laptop', en: 'Laptop' },
-  { kind: 'server', icon: 'server', vi: 'Server', en: 'Server' },
   { kind: 'printer', icon: 'printer', vi: 'Máy in', en: 'Printer', testId: 'add-printer-btn' },
   { kind:'scanner',icon:'scanner',vi:'Máy quét',en:'Scanner',testId:'add-scanner-btn' },
   { kind: 'camera', icon: 'camera', vi: 'Camera', en: 'Camera', testId: 'add-camera-btn' },
@@ -155,6 +169,7 @@ export function SandboxToolbar({
       </div>
       <div className="tb-group" aria-label={isVi ? 'Thiết bị đầu cuối' : 'End devices'}>
         <span className="tb-group-label">{isVi ? 'Đầu cuối' : 'Hosts'}</span>
+        <ModelButton kind="server" label="Server" />
         {END_DEVICES.map((d) => (
           <button
             key={d.kind} {...drag(d.kind)}
@@ -175,8 +190,8 @@ export function SandboxToolbar({
           <select value={cable} onChange={(e) => setCable(e.target.value as typeof cable)}>
             <option value="auto">Auto</option>
             <option value="sfp-dac">SFP · DAC</option>
-            <option value="fiber-mm">{isVi ? 'Quang MM' : 'Fiber MM'} · SX</option>
-            <option value="fiber-sm">{isVi ? 'Quang SM' : 'Fiber SM'} · LX</option>
+            <option value="fiber-mm">{isVi ? 'Quang MM' : 'Fiber MM'} · SX/SR</option>
+            <option value="fiber-sm">{isVi ? 'Quang SM' : 'Fiber SM'} · LX/LR</option>
             <option value="straight">RJ45 · Straight</option>
             <option value="crossover">RJ45 · Crossover</option>
           </select>

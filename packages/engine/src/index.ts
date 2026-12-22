@@ -98,3 +98,4 @@ export * from './security/threats';
 export * from './services/vpn-client';
 export * from './services/time-range';
 export * from './services/tracking';
+export * from './labs/annotations';

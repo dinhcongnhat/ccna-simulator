@@ -41,7 +41,7 @@ function pickMedia(a: PhysicalDevice, pa: PortSpec, b: PhysicalDevice, pb: PortS
   if (!isData(pa) || !isData(pb)) return undefined;
   if (pa.connector === 'sfp' && pb.connector === 'sfp') {
     const fiber = a.optics?.[pa.id] ?? b.optics?.[pb.id];
-    return fiber ? `fiber-${fiber}` : 'sfp-dac';
+    return fiber ? (fiber.startsWith('sm') ? 'fiber-sm' : 'fiber-mm') : 'sfp-dac';
   }
   const wanted: CableMedia =
     pa.role === 'network' && pb.role === 'network' && isMdix(a) === isMdix(b) ? 'copper-crossover' : 'copper-straight';
@@ -204,6 +204,7 @@ export function planDuplicate(state: PhysicalTopology, deviceId: Id, newId: Id, 
       powerMode: source.powerMode,
       placement: at && startU ? { rackId: at.rackId, startU, mountFace: at.mountFace } : undefined,
     },
+    ...(source.icon ? [{ type: 'device.icon', deviceId: newId, icon: source.icon } as const] : []),
     ...Object.entries(source.optics ?? {}).map(
       ([portId, fiber]): BasicCommand => ({ type: 'device.optic', deviceId: newId, portId, fiber }),
     ),
