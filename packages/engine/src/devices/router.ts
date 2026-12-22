@@ -2,6 +2,8 @@ import { Cme } from '../services/cme';
 import type { Tcb } from '../core/tcp';
 import type { Frame, IpPacket, PppoePacket, TcpData, UdpPacket } from '../core/frames';
 import { sameSubnet, type Ipv4Address } from '../core/addressing';
+import { nthPrefix } from '../services/dhcp6';
+import type { Ipv6StaticRoute } from '../ipv6/stack';
 import { evaluateAcl } from '../services/acl';
 import { Nat } from '../services/nat';
 import { Qos } from '../services/qos';
@@ -95,6 +97,7 @@ export class Router extends L3Device {
     now: () => this.now,
     frame: (ether, to, p) => this.transmitFrame(ether, to, p),
     deliver: (link, from, p) => this.receiveL3(link, { src: from, dst: link.mac, payload: p }),
+    interfaceId: (link) => (this.ipv6.enabled(link) ? this.ipv6.linkLocal(link).replace(/^fe80::/, '') : undefined),
     clients: () => this.dialSpecs(),
     server: (ether) => this.serverSpec(ether),
     authenticate: (login, done) => {
@@ -175,6 +178,15 @@ export class Router extends L3Device {
     link.ppp = { ...t.ppp, cloned: t.name, unnumbered: t.ppp?.unnumbered ?? t.name };
     if (spec.address) link.ip = { address: spec.address, prefix: 32 };
     link.nat = t.nat;
+    if (t.ipv6) {
+      const prefixes = t.ppp?.pool6 ? this.dhcp6.prefixes.get(t.ppp.pool6) : undefined;
+      const taken = new Set(this.interfaces.flatMap((i) => i.ipv6?.nd?.extra?.map((x) => x.prefix) ?? []));
+      let extra: { prefix: string; length: number }[] | undefined;
+      for (let k = 0; prefixes && !extra && k < 2 ** Math.min(16, prefixes.length - prefixes.prefix); k++) if (!taken.has(nthPrefix(prefixes, k))) extra = [{ prefix: nthPrefix(prefixes, k), length: prefixes.length }];
+      link.ipv6 = { enabled: true, addresses: [], nd: { ...t.ipv6.nd, ...(extra ? { extra } : {}) } };
+      link.dhcp6 = t.dhcp6;
+      link.trafficFilter = t.trafficFilter;
+    }
     link.accessGroup = t.accessGroup;
     link.mtu = t.mtu;
     link.ipMtu = t.ipMtu;
@@ -185,6 +197,11 @@ export class Router extends L3Device {
 
   protected override handlePppoe(ether: Interface, frame: Frame, p: PppoePacket): void {
     this.pppoe.receive(ether, frame, p);
+  }
+
+  /** The prefix each dial-up user got is behind the user's own interface. */
+  protected override extraIpv6Statics(): Ipv6StaticRoute[] {
+    return [...super.extraIpv6Statics(), ...this.interfaces.flatMap((i) => (i.kind === 'virtual-access' && i.isUp ? (i.ipv6?.nd?.extra ?? []).map((x) => ({ network: x.prefix, prefix: x.length, exitInterface: i.name, ad: 1 })) : []))];
   }
 
   protected override pppRoutes(): StaticRoute[] {

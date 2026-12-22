@@ -119,7 +119,9 @@ export class RemoteClient {
       hostname: () => pc.hostname,
       now: () => hooks.now(),
       frame: hooks.frame,
-      deliver: (link, _from, p) => hooks.deliver(link, p),
+      // The dialler of a PC only negotiates IPv4, so nothing else arrives here.
+      deliver: (link, _from, p) => void ('ttl' in p && hooks.deliver(link, p)),
+      interfaceId: () => undefined,
       clients: () => {
         const d = this.dial;
         if (!d || !this.dialling || !this.line) return [];

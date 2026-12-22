@@ -223,6 +223,10 @@ export abstract class IosDevice extends IpDevice {
     };
   }
 
+  protected override pkiLog(line: string): void {
+    this.log.push(line);
+  }
+
   /** The device's messages: the buffer (`log`), the terminals and the syslog servers. */
   readonly syslog: Syslog;
   /** `debug ...`. */

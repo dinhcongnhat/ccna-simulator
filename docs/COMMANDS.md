@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 1253 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 1284 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -177,10 +177,14 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show ips` | F |  | Signatures, hits and the latest attacks |
 | `show ipv6 access-list` | R, S |  | IPv6 access lists with match counters |
 | `show ipv6 access-list <name>` | R, S |  | One IPv6 access list |
+| `show ipv6 dhcp binding` | R, S |  | Addresses and prefixes given to clients |
+| `show ipv6 dhcp interface` | R, S |  | DHCPv6 role of each interface |
+| `show ipv6 dhcp pool` | R, S |  | DHCPv6 pools |
 | `show ipv6 eigrp interfaces` | R, S |  | EIGRP for IPv6: interfaces |
 | `show ipv6 eigrp neighbors` | R, S |  | EIGRP for IPv6: neighbors |
 | `show ipv6 eigrp topology` | R, S |  | EIGRP for IPv6: topology |
 | `show ipv6 eigrp traffic` | R, S |  | EIGRP for IPv6: traffic |
+| `show ipv6 general-prefix` | R, S |  | Prefixes delegated to this router |
 | `show ipv6 interface <name...>` | R, S, F |  | brief \| <interface>: IPv6 addresses and groups: brief |
 | `show ipv6 local pool` | F |  | IPv6 address pools and who has which address |
 | `show ipv6 nd raguard policy` | S |  | RA guard policies and where they are attached |
@@ -340,6 +344,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `clear ip route *` | R, S, F |  | Delete all routes and learn them again |
 | `clear ips statistics` | F |  | Forget hits and events |
 | `clear ipv6 access-list` | R, S |  | Reset the match counters of IPv6 access lists |
+| `clear ipv6 dhcp binding <which>` | R, S |  | *: forget every client |
 | `clear ipv6 eigrp neighbors` | R, S |  | Reset all EIGRP adjacencies |
 | `clear ipv6 ospf process` | R, S, F |  | Restart OSPFv3 |
 | `clear logging` | R, S, F |  | Clear logging buffer |
@@ -477,6 +482,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ips` | F | có | Stop looking for attacks |
 | `ips <mode> fail-open` | F |  | inline blocks attacks in web traffic, promiscuous only reports them: inline, promiscuous |
 | `ips signature <id> disable` | F | có | Ignore one signature |
+| `ipv6 dhcp pool <name>` | R, S |  | DHCPv6 pool: addresses, DNS, prefixes to delegate |
 | `ipv6 icmp <action> <source...>` | F | có | permit\|deny any\|host <ipv6>\|<prefix> <nameif>: who may ping the firewall over IPv6 |
 | `ipv6 local pool <name>` | F | có | Remove the pool |
 | `ipv6 local pool <name> <first/prefix> <count>` | F |  | IPv6 addresses for VPN users: the first one, and how many |
@@ -850,17 +856,31 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ip verify source <options...>` | S |  | port-security: filter on the source IP and MAC |
 | `ipv6 address` | R, S, F | có | Remove every IPv6 address |
 | `ipv6 address <address> link-local` | R, S, F |  | Set the link-local address (FE80::/10) |
+| `ipv6 address <name> <rest>` | R, S |  | An address in the prefix DHCPv6 delegates to us: <prefix name> ::1/64 |
 | `ipv6 address <prefix...>` | R, S, F | có | Remove one IPv6 address |
 | `ipv6 address <prefix>` | R, S, F |  | Global address, as X:X:X:X::X/<0-128> |
 | `ipv6 address <prefix> eui-64` | R, S, F |  | Global address with an EUI-64 interface ID |
+| `ipv6 address autoconfig` | R, S, F | có | An address from router advertisements (SLAAC) |
+| `ipv6 address autoconfig default` | R, S, F | có | Also a default route to the router that advertises |
+| `ipv6 address dhcp` | R, S | có | An address from a DHCPv6 server |
 | `ipv6 authentication key-chain eigrp <as> <chain>` | R, S | có | Key chain with the authentication keys |
 | `ipv6 authentication mode eigrp <as> md5` | R, S | có | Keyed message digest |
+| `ipv6 dhcp client pd` | R, S | có | Give the prefix back |
+| `ipv6 dhcp client pd <name>` | R, S | có | Ask the provider for a prefix, and call it this |
+| `ipv6 dhcp relay destination <address>` | R, S | có | Pass requests on to a server elsewhere |
+| `ipv6 dhcp server` | R, S | có | Stop serving here |
+| `ipv6 dhcp server <name>` | R, S | có | Answer DHCPv6 clients here from this pool |
 | `ipv6 eigrp <as>` | R, S | có | Run EIGRP for IPv6 on this interface |
 | `ipv6 enable` | R, S, F | có | Link-local address only |
 | `ipv6 hello-interval eigrp <as>` | R, S | có | Default EIGRP hello time |
 | `ipv6 hello-interval eigrp <as> <seconds>` | R, S |  | EIGRP hello interval |
 | `ipv6 hold-time eigrp <as>` | R, S | có | Default EIGRP hold time |
 | `ipv6 hold-time eigrp <as> <seconds>` | R, S |  | EIGRP hold time |
+| `ipv6 nd managed-config-flag` | R, S, F | có | Hosts should use DHCPv6 for addresses |
+| `ipv6 nd other-config-flag` | R, S, F | có | Hosts should use DHCPv6 for DNS and the domain |
+| `ipv6 nd prefix <prefix> no-autoconfig` | R, S, F | có | Hosts build no address from this prefix (or "default": from any) |
+| `ipv6 nd ra suppress` | R, S, F | có | Send no router advertisements here |
+| `ipv6 nd ra suppress all` | R, S, F | có | Send no router advertisements here |
 | `ipv6 nd raguard attach-policy` | S | có | RA guard with the default (host) policy |
 | `ipv6 nd raguard attach-policy <name>` | S | có | RA guard with a named policy |
 | `ipv6 ospf <pid> area <area>` | R, S, F | có | Enable OSPFv3 on this interface |
@@ -891,6 +911,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `nameif <name>` | F |  | Name the interface: policies know it by this name |
 | `peer default ip address` | R | có | Give users no address |
 | `peer default ip address pool <name>` | R |  | Addresses for the users |
+| `peer default ipv6 pool` | R | có | Give users no IPv6 prefix |
+| `peer default ipv6 pool <name>` | R |  | A prefix for each user, from an "ipv6 local pool" |
 | `power inline <mode>` | S |  | Inline power (PoE) configuration: auto, never |
 | `ppp authentication` | R | có | Let anyone in without a password |
 | `ppp authentication <methods...>` | R |  | chap \| pap, in order of preference [callin]: chap, pap, chap pap, pap chap, chap callin, pap callin, chap pap callin |
@@ -1074,6 +1096,9 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ip tcp synwait-time` | R, S, F | có | Back to 30 seconds |
 | `ip tcp synwait-time <seconds>` | R, S, F |  | How long an outgoing connection waits for a SYN-ACK (5-300, default 30) |
 | `ipv6 access-list <name>` | R, S | có | IPv6 access list, by name |
+| `ipv6 dhcp pool <name>` | R, S | có | Delete a DHCPv6 pool |
+| `ipv6 local pool <name>` | R, S, F | có | Remove the pool |
+| `ipv6 local pool <name> <prefix> <length>` | R, S | có | Prefixes to give away: from this one, each of this length |
 | `ipv6 nd raguard policy <name>` | S | có | Create or edit an RA guard policy |
 | `ipv6 prefix-list <name>` | R, S, F | có | Remove a prefix list |
 | `ipv6 prefix-list <name> <rule...>` | R, S, F |  | [seq n] permit\|deny <network/length> [ge n] [le n] |
@@ -1180,6 +1205,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `access-class <acl> in` | R, S, F | có | Filter incoming VTY connections with an IP access list |
 | `address ipv4 <ip>` | R, S, F |  | The server address |
 | `address ipv4 <ip> auth-port <port> acct-port <port>` | R, S, F |  | The server address and its RADIUS ports |
+| `address prefix` | R, S | có | Give no addresses |
+| `address prefix <prefix>` | R, S | có | Prefix to give addresses from |
 | `anyconnect enable` | F | có | Allow tunnels from VPN clients |
 | `authorization exec` | R, S, F | có | Back to the default authorization list |
 | `authorization exec <list>` | R, S, F |  | Use this AAA method list for EXEC authorization |
@@ -1206,9 +1233,11 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `deny <entry...>` | R, S, F | có | ip host <ip> mac host <mac> |
 | `device-role <role>` | S |  | host (drop RAs, the default) \| router (allow RAs): host, router |
 | `dns-server` | F | có | Users keep their own DNS |
+| `dns-server <address>` | R, S | có | DNS server for the clients |
 | `dns-server <ip>` | R, S, F |  | DNS server handed to clients |
 | `dns-server value <ip>` | F |  | DNS server for the users |
 | `dns-server value <ip> <ip>` | F |  | DNS servers for the users |
+| `domain-name` | R, S | có | No DNS domain |
 | `domain-name <name>` | R, S, F |  | DNS domain handed to clients |
 | `enable <nameif>` | F | có | Let VPN clients connect on this interface |
 | `enrollment self` | R, S, F |  | An authority that signs itself (a root) |
@@ -1267,6 +1296,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `permit <entry...>` | R, S, F | có | ip host <ip> mac host <mac> |
 | `police` | R | có | Remove the policer |
 | `police <args...>` | R | có | [cir] <bps> [conform-action transmit] [exceed-action drop \| transmit \| set-dscp-transmit <dscp>] |
+| `prefix-delegation pool` | R, S | có | Delegate no prefixes |
+| `prefix-delegation pool <name>` | R, S | có | Give whole prefixes to routers, from an "ipv6 local pool" |
 | `priority` | R | có | Remove the priority queue |
 | `priority <args...>` | R |  | <kbps> \| percent <n>: low-latency queue (LLQ) |
 | `queue-limit` | R | có | Back to 64 packets |

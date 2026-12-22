@@ -14,6 +14,7 @@ import { setClauses } from './commands-routing';
 import { formatAclEntry } from '../services/acl';
 import { Switch } from '../devices/switch';
 import { DEFAULT_CONFIG_REGISTER, IosDevice } from '../devices/ios-device';
+import { dhcp6Config, dhcp6InterfaceConfig } from './commands-dhcp6';
 import { ipv6InterfaceConfig, ipv6RouteConfig } from './commands-ipv6';
 import { daiInterfaceConfig } from '../switching/arp-inspection';
 import { TRAFFIC_CLASSES, stormLevelConfig } from '../switching/storm-control';
@@ -266,6 +267,7 @@ export function runningConfig(d: Device & IpDevice): string {
   }
   if (d instanceof Router) out.push(...d.qos.config(), ...d.cme.config());
   if (d instanceof L3Device && d.ipv6Routing) out.push('ipv6 unicast-routing', '!');
+  if (d instanceof L3Device) out.push(...dhcp6Config(d));
   if (d instanceof Switch) {
     const vtp = vtpConfig(d);
     if (vtp.length) out.push(...vtp, '!');
@@ -350,7 +352,7 @@ export function runningConfig(d: Device & IpDevice): string {
       if (d instanceof Firewall) out.push(...firewallInterfaceConfig(i));
       const pair = i.failoverIp;
       out.push(i.ppp?.negotiated ? ' ip address negotiated' : i.ppp?.unnumbered ? ` ip unnumbered ${i.ppp.unnumbered}` : i.dhcpClient ? ' ip address dhcp' : i.pppoe?.client ? ` ip address pppoe${i.pppoe.setroute ? ' setroute' : ''}` : pair ? ` ip address ${pair.active} ${prefixToMask(pair.prefix)} standby ${pair.standby}` : i.ip ? ` ip address ${i.ip.address} ${prefixToMask(i.ip.prefix)}` : ' no ip address');
-      out.push(...ipv6InterfaceConfig(i));
+      out.push(...ipv6InterfaceConfig(i), ...dhcp6InterfaceConfig(i));
       if (i.routed && i.channelGroup) out.push(` channel-group ${i.channelGroup.id} mode ${i.channelGroup.mode}`);
     }
     out.push(...interfaceExtrasConfig(d, i));

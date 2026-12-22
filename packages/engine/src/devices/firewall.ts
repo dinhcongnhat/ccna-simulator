@@ -351,10 +351,11 @@ export class Firewall extends Router {
   }
 
   protected override extraIpv6Statics(): Ipv6StaticRoute[] {
-    return [...(this.users?.sessions.values() ?? [])].flatMap((s) => {
+    const own = super.extraIpv6Statics();
+    return own.concat([...(this.users?.sessions.values() ?? [])].flatMap((s) => {
       const [iface, six] = [this.interfaceNamed(s.iface), isV6(s.address) ? s.address : s.address6];
       return six && iface?.isUp ? [{ network: six, prefix: 128, exitInterface: iface.name, ad: 1 }] : [];
-    });
+    }));
   }
 
   private six(path: { iface: Interface; nextHop: string } | undefined, dst: string): Resolved | undefined {

@@ -26,6 +26,8 @@ export const WAN_SECTIONS: Section[] = [
         flag('negotiated', ['Nhận IP từ nhà cung cấp', 'Address from the provider'], 'ip address negotiated'),
         ...PPP,
         value('pool', ['Dialer pool', 'Dialer pool'], 'dialer pool {n}', [p('n', ['Pool', 'Pool'], 'number', '1')], { clear: 'no dialer pool' }),
+        value('v6auto', ['Nhận IPv6 từ nhà mạng', 'IPv6 from the provider'], 'ipv6 address autoconfig[ {route}]', [{ key: 'route', label: ['Default route', 'Default route'], kind: 'select', options: [['', ['Không', 'No']], ['default', ['Có', 'Yes']]], example: 'default' }]),
+        value('dhcp6Pd', ['Xin prefix IPv6, đặt tên là', 'Ask for an IPv6 prefix, named'], 'ipv6 dhcp client pd {name}', [p('name', NAME, 'text', 'NHA-MANG')], { clear: 'no ipv6 dhcp client pd' }),
         value('group', ['Dialer group', 'Dialer group'], 'dialer-group {n}', [p('n', ['Nhóm', 'Group'], 'number', '1')], { clear: 'no dialer-group' }),
         value('chapName', ['CHAP: tên đăng nhập', 'CHAP user name'], 'ppp chap hostname {name}', [p('name', NAME, 'text', 'congty@isp')], { clear: 'no ppp chap hostname' }),
         value('chapPass', ['CHAP: mật khẩu', 'CHAP password'], 'ppp chap password 0 {password}', [p('password', ['Mật khẩu', 'Password'], 'secret', 'Lab-Pass1')], { clear: 'no ppp chap password' }),
@@ -46,6 +48,8 @@ export const WAN_SECTIONS: Section[] = [
         items: [
           value('unnumbered', ['Mượn IP của cổng', 'Borrow the address of'], 'ip unnumbered {iface}', [p('iface', IFACE, 'interface', 'Loopback0', { pattern: IFACE_PATTERN })], { clear: 'no ip unnumbered' }),
           value('pool', ['Cấp IP từ pool', 'Addresses from pool'], 'peer default ip address pool {name}', [p('name', NAME, 'text', 'SUBSCRIBERS')], { clear: 'no peer default ip address' }),
+          flag('v6on', ['Bật IPv6 cho thuê bao', 'IPv6 for subscribers'], 'ipv6 enable'),
+          value('pool6', ['Cấp prefix IPv6 từ kho', 'IPv6 prefixes from pool'], 'peer default ipv6 pool {name}', [p('name', NAME, 'text', 'KHACH')], { clear: 'no peer default ipv6 pool' }),
           PPP[1]!,
           value('dns', ['DNS cấp cho thuê bao', 'DNS servers handed out'], 'ppp ipcp dns {a}[ {b}]', [p('a', ['Chính', 'First'], 'ip', '8.8.8.8'), p('b', ['Phụ', 'Second'], 'ip', '')], { clear: 'no ppp ipcp dns' }),
           MTU, MSS,

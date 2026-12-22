@@ -56,6 +56,7 @@ import { PPP_COMMANDS } from './commands-ppp';
 import { TRACKING_COMMANDS } from './commands-tracking';
 import { EXTRA_COMMANDS, routeEntry, showIpInterfaceFull } from './commands-extra';
 import { ROUTING_COMMANDS } from './commands-routing';
+import { DHCP6_COMMANDS } from './commands-dhcp6';
 import { ROUTING6_COMMANDS } from './commands-routing6';
 import { LOGGING_COMMANDS } from './commands-logging';
 import { iosPingJob, iosTraceJob, type IosPing } from './ping';
@@ -100,6 +101,7 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   'config-ephone-dn': '(config-ephone-dn)#',
   'config-ephone': '(config-ephone)#',
   'dhcp-config': '(dhcp-config)#',
+  'config-dhcpv6': '(config-dhcpv6)#',
   'config-std-nacl': '(config-std-nacl)#',
   'config-ext-nacl': '(config-ext-nacl)#',
   'config-ipv6-acl': '(config-ipv6-acl)#',
@@ -1082,7 +1084,7 @@ const COMMANDS: Command[] = [
   ...LOGGING_COMMANDS,
   ...OSPF_COMMANDS,
   ...ROUTING_COMMANDS,
-  ...ROUTING6_COMMANDS,
+  ...DHCP6_COMMANDS, ...ROUTING6_COMMANDS,
   ...NO_COMMANDS,
   ...PPP_COMMANDS,
   ...TRACKING_COMMANDS,

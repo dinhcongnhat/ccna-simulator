@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
+  runningConfig,
   CliSession,
   Pc,
   PcShell,
@@ -200,7 +201,8 @@ describe('IPv6 routing', () => {
     expect(() => ios(t.r1, 'conf t\nint g0/2\nipv6 address fe80::5/64')).toThrow(/link-local/);
     expect(() => ios(t.r1, 'conf t\nint g0/2\nipv6 address 2001:db8:9::/96 eui-64')).toThrow(/EUI-64/);
     expect(() => ios(t.r1, 'conf t\nint g0/2\nipv6 address 2001:db8:9::1 link-local')).toThrow(/link-local/);
-    expect(() => ios(t.r1, 'conf t\nint g0/2\nipv6 address autoconfig')).toThrow();
+    ios(t.r1, 'conf t\nint g0/2\nipv6 address autoconfig');
+    expect(runningConfig(t.r1)).toContain(' ipv6 address autoconfig\n');
     expect(() => ios(t.r1, 'conf t\nipv6 route ::/0 fe80::2')).toThrow(/Interface has to be specified/);
     expect(() => ios(t.r1, 'conf t\nipv6 route 2001:db8:2::1/64 2001:db8:12::2')).toThrow();
     expect(() => ios(t.r1, 'conf t\nipv6 route 2001:db8:2::/64 2001:db8:12::2 300')).toThrow(/distance/);

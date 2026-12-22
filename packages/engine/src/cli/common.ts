@@ -46,6 +46,7 @@ export type Mode =
   | 'config-keychain'
   | 'config-keychain-key'
   | 'dhcp-config'
+  | 'config-dhcpv6'
   | 'config-telephony'
   | 'config-ephone-dn'
   | 'config-ephone'
@@ -176,6 +177,7 @@ export const CONFIG_MODES: Mode[] = [
   'config-keychain',
   'config-keychain-key',
   'dhcp-config',
+  'config-dhcpv6',
   'config-telephony',
   'config-ephone-dn',
   'config-ephone',

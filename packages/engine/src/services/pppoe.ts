@@ -1,7 +1,8 @@
 import { BROADCAST_MAC, type Ipv4Address, type MacAddress } from '../core/addressing';
 import { digest } from '../core/digest';
-import type { ChapProof, Frame, IpPacket, PppoePacket, PppPayload } from '../core/frames';
+import type { ChapProof, Frame, IpPacket, Ipv6Packet, PppoePacket, PppPayload } from '../core/frames';
 import { shortName, type Interface } from '../devices/device';
+import { toIp } from '../ipv6/convert';
 import { chapValue } from './aaa';
 import type { IpPool } from './ip-pool';
 
@@ -72,6 +73,8 @@ export interface PppSession {
   mru: number;
   lcp: { sent: boolean; ours: boolean; theirs: boolean; magic: string };
   ipcp: { ours: boolean; theirs: boolean };
+  /** IPV6CP: agreed once both ends run IPv6 on the link. */
+  ipv6cp: { sent: boolean; ours: boolean; theirs: boolean; peerId?: string };
   challenge?: string;
   local?: Ipv4Address;
   peer?: Ipv4Address;
@@ -101,7 +104,9 @@ export interface PppoeHost {
   hostname(): string;
   now(): number;
   frame(ether: Interface, to: MacAddress, p: PppoePacket): void;
-  deliver(link: Interface, from: MacAddress, p: IpPacket): void;
+  deliver(link: Interface, from: MacAddress, p: IpPacket | Ipv6Packet): void;
+  /** Our interface identifier on a link, when it runs IPv6. */
+  interfaceId(link: Interface): string | undefined;
   /** What this device should be dialling now. */
   clients(): PppoeClientSpec[];
   /** The group served on an Ethernet interface, if any. */
@@ -158,7 +163,7 @@ export class Pppoe {
 
   private blank(role: PppSession['role'], ether: Interface, mac: MacAddress, hostUniq: string, mru: number): PppSession {
     return {
-      role, id: 0, ether, mac, state: 'discovery', hostUniq, mru, lcp: { sent: false, ours: false, theirs: false, magic: this.nonce() }, ipcp: { ours: false, theirs: false }, dns: [], since: this.host.now(), silent: 0,
+      role, id: 0, ether, mac, state: 'discovery', hostUniq, mru, lcp: { sent: false, ours: false, theirs: false, magic: this.nonce() }, ipcp: { ours: false, theirs: false }, ipv6cp: { sent: false, ours: false, theirs: false }, dns: [], since: this.host.now(), silent: 0,
       sent: { packets: 0, bytes: 0 }, received: { packets: 0, bytes: 0 },
     };
   }
@@ -185,7 +190,7 @@ export class Pppoe {
 
   /** Our sessions, for the unit that would take over. */
   mirror(): MirroredDial[] {
-    return [...this.dials.values()].flatMap(({ session: s }) => (s?.state === 'up' && s.link ? [{ ...s, lcp: { ...s.lcp }, ipcp: { ...s.ipcp }, sent: { ...s.sent }, received: { ...s.received }, ether: s.ether.name, link: s.link.name }] : []));
+    return [...this.dials.values()].flatMap(({ session: s }) => (s?.state === 'up' && s.link ? [{ ...s, lcp: { ...s.lcp }, ipcp: { ...s.ipcp }, ipv6cp: { ...s.ipv6cp }, sent: { ...s.sent }, received: { ...s.received }, ether: s.ether.name, link: s.link.name }] : []));
   }
 
   /** Goes on with sessions another unit opened, from the same MAC address: the provider notices nothing. */
@@ -227,7 +232,29 @@ export class Pppoe {
 
   private echo(s: PppSession): void {
     s.silent++;
+    this.openIpv6(s);
     this.ppp(s, { protocol: 'LCP', code: 'Echo-Request', id: ++this.counter & 0xff, magic: s.lcp.magic });
+  }
+
+  /** IPv6 is agreed on separately from IPv4, whenever it is turned on. */
+  private openIpv6(s: PppSession): void {
+    const interfaceId = s.link && this.host.interfaceId(s.link);
+    if (!interfaceId || s.ipv6cp.sent) return;
+    s.ipv6cp.sent = true;
+    this.ppp(s, { protocol: 'IPV6CP', code: 'Configure-Request', id: ++this.counter & 0xff, interfaceId });
+  }
+
+  private ipv6cp(s: PppSession, p: Extract<PppPayload, { protocol: 'IPV6CP' }>): void {
+    if (s.state !== 'up' || !s.link) return;
+    if (p.code === 'Configure-Request') {
+      if (!this.host.interfaceId(s.link)) return this.ppp(s, { ...p, code: 'Configure-Reject' });
+      Object.assign(s.ipv6cp, { theirs: true, peerId: p.interfaceId });
+      this.ppp(s, { ...p, code: 'Configure-Ack' });
+      // They may have been refused before we turned IPv6 on: ask again.
+      if (!s.ipv6cp.ours) s.ipv6cp.sent = false;
+      this.openIpv6(s);
+    } else if (p.code === 'Configure-Ack') s.ipv6cp.ours = true;
+    if (s.ipv6cp.ours && s.ipv6cp.theirs) this.changed = true;
   }
 
   private forget(name: string, d: DialState): void {
@@ -385,6 +412,13 @@ export class Pppoe {
           s.link.counters.inBytes += ipBytes(p.packet);
         }
         return this.host.deliver(s.link, s.mac, p.packet);
+      case 'IPv6':
+        if (s.state !== 'up' || !s.link || !s.ipv6cp.ours) return;
+        s.received.packets++;
+        s.received.bytes += 40 + ipBytes(toIp(p.packet)) - 20;
+        return this.host.deliver(s.link, s.mac, p.packet);
+      case 'IPV6CP':
+        return this.ipv6cp(s, p);
       case 'LCP':
         return this.lcp(s, p);
       case 'PAP':
@@ -584,7 +618,14 @@ export class Pppoe {
         }
         this.ppp(s, { protocol: 'IP', packet: p });
       },
+      send6: (p) => {
+        if (s.state !== 'up' || !s.ipv6cp.ours || !s.ipv6cp.theirs) return;
+        s.sent.packets++;
+        s.sent.bytes += 40 + ipBytes(toIp(p)) - 20;
+        this.ppp(s, { protocol: 'IPv6', packet: p });
+      },
     };
+    this.openIpv6(s);
   }
 }
 

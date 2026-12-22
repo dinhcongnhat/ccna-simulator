@@ -1,3 +1,4 @@
+import { Dhcp6, DHCP6_SERVERS, fromDelegated, isDhcp6, type Dhcp6Lease } from '../services/dhcp6';
 import { flowTrace } from '../core/flow-trace';
 import {
   BROADCAST_MAC,
@@ -180,7 +181,7 @@ export interface StaticRoute {
 /** The interface that throws everything away. */
 export const NULL0 = 'Null0';
 
-export type RouteCode = 'C' | 'L' | 'S' | 'O' | 'R' | 'D' | 'B' | 'V' | 'I';
+export type RouteCode = 'C' | 'L' | 'S' | 'O' | 'R' | 'D' | 'B' | 'V' | 'I' | 'ND';
 
 /** An entry in the routing table (RIB) as `show ip route` prints it. */
 export interface Route {
@@ -272,6 +273,8 @@ export abstract class IpDevice extends Device {
   /** Hop limit for locally originated IPv6 packets: 64 on IOS, 128 on Windows. */
   protected readonly ipv6HopLimit: number = 64;
   readonly ipv6: Ipv6Stack;
+  /** DHCP for IPv6: client everywhere; server and relay on routers. */
+  readonly dhcp6: Dhcp6;
   /** Keys and certificates of this device, and the authority it may be itself. */
   readonly pki: Pki;
   /** Requests to an authority, by the port they leave from. */
@@ -311,11 +314,23 @@ export abstract class IpDevice extends Device {
       proxies: (iface, address) => this.answersNdFor(iface, address),
       extra: () => this.extraIpv6Statics(),
       dynamic: () => this.dynamicIpv6Routes(),
-      listens: (iface) => this.ipv6Groups(iface),
-      control: (iface, p, frame) => this.handleIpv6Control(iface, p, frame),
+      listens: (iface) => (iface.dhcp6?.server || iface.dhcp6?.relay ? [...this.ipv6Groups(iface), DHCP6_SERVERS] : this.ipv6Groups(iface)),
+      control: (iface, p, frame) => (isDhcp6(p) ? this.dhcp6.receive(iface, p, frame) : this.handleIpv6Control(iface, p, frame)),
+      log: (line) => this.pkiLog(line),
       schedule: (ms, label, run) => this.schedule(ms, label, run),
       cancel: (e) => this.cancel(e),
       now: () => this.now,
+    });
+    this.dhcp6 = new Dhcp6({
+      interfaces: this.interfaces,
+      now: () => this.now,
+      linkLocal: (i) => this.ipv6.linkLocal(i),
+      globals: (i) => this.ipv6.globals(i).map((a) => a.address),
+      owns: (address) => this.ipv6.owns(address),
+      emit: (iface, p, mac) => (mac ? this.transmitL3(iface, mac, toIpv6(p)!) : this.ipv6.output(toIpv6(p)!, { iface, nextHop: p.dst })),
+      route: (p) => this.sendIp(p),
+      wants: (i) => this.wantsDhcp6(i),
+      changed: (i, lease, before) => this.dhcp6Changed(i, lease, before),
     });
     this.pki = new Pki({
       now: () => this.now,
@@ -326,6 +341,32 @@ export abstract class IpDevice extends Device {
       hostname: () => this.hostname,
       ask: (host, port, message, done) => this.askAuthority(host, port, message, done),
     });
+  }
+
+  /** What to ask DHCPv6 for: a host goes by the flags of the router advertisement. */
+  protected wantsDhcp6(i: Interface): { address: boolean; prefix: boolean; other: boolean } | undefined {
+    const c = i.dhcp6;
+    const ra = i.ipv6?.autoconfig ? this.ipv6.heard.get(i) : undefined;
+    const want = { address: Boolean(c?.client || (ra?.managed && !this.routesIpv6)), prefix: c?.prefixName !== undefined, other: Boolean(ra?.other || ra?.managed) };
+    return want.address || want.prefix || want.other ? want : undefined;
+  }
+
+  protected dhcp6Changed(i: Interface, lease: Dhcp6Lease, before?: Dhcp6Lease): void {
+    const v6 = (i.ipv6 ??= { enabled: false, addresses: [] });
+    if (before?.address) v6.addresses = v6.addresses.filter((a) => a.address !== before.address);
+    if (lease.address) v6.addresses.push({ address: lease.address, prefix: 128, dhcp: true });
+    this.renumber(i, lease, before);
+  }
+
+  /** The networks behind us get their addresses from the prefix we were given. */
+  renumber(i: Interface, lease: Dhcp6Lease, before?: Dhcp6Lease): void {
+    const name = i.dhcp6?.prefixName;
+    for (const x of this.interfaces) {
+      const from = x.ipv6?.fromPrefix;
+      if (!from?.length || (name === undefined && !before?.delegated)) continue;
+      x.ipv6!.addresses = x.ipv6!.addresses.filter((a) => a.delegated === undefined || a.delegated !== (name ?? a.delegated));
+      if (lease.delegated) for (const f of from) if (f.name === name) x.ipv6!.addresses.push({ address: fromDelegated(lease.delegated, f.rest), prefix: f.prefix, delegated: f.name });
+    }
   }
 
   protected pkiLog(_line: string): void {}
@@ -355,6 +396,7 @@ export abstract class IpDevice extends Device {
 
   override tick(): void {
     this.ipv6.tick();
+    this.dhcp6.tick();
   }
 
   /** Pings an IPv4 or IPv6 address. */
@@ -1147,6 +1189,7 @@ export abstract class IpDevice extends Device {
     if (isPointToPoint(iface)) {
       // Only IP fits in the session; without one (still dialling) the packet is lost.
       if (isIpPacket(payload)) iface.overlay?.send(payload);
+      else if (isIpv6Packet(payload) && iface.overlay?.send6) iface.overlay.send6(payload);
       else if (isIpv6Packet(payload) && (payload.kind === 'ipv6' || payload.type.startsWith('echo') || payload.original)) iface.overlay?.send(toIp(payload));
       return;
     }

@@ -1,5 +1,5 @@
 /** Every configuration form for routers and switches. See `model.ts` for what the templates mean. */
-import { ACL6_IF, ACL_IF, CDP, DESC, DESCRIPTION, DUPLEX, ENABLED, FHRP, IFACE, IFACE_PATTERN, IP, IPV6_IF, L3_BASIC, LLDP_RX, LLDP_TX, MASK, METRICS, MSS, MTU, NAME, NAME_IF, NET, OSPF_IF, PRIO, REDIST, REDIST_IGP, ROUTER_L3, SECRET, SPEED, V6, VLANS, WILD, flag, isSub, list, p, pick, value } from './fields';
+import { ACL6_IF, ACL_IF, AUTO6_IF, DHCP6_IF, CDP, DESC, DESCRIPTION, DUPLEX, ENABLED, FHRP, IFACE, IFACE_PATTERN, IP, IPV6_IF, L3_BASIC, LLDP_RX, LLDP_TX, MASK, METRICS, MSS, MTU, NAME, NAME_IF, NET, OSPF_IF, PRIO, REDIST, REDIST_IGP, ROUTER_L3, SECRET, SPEED, V6, VLANS, WILD, flag, isSub, list, p, pick, value } from './fields';
 import { FIREWALL_SECTIONS, SHARED_WITH_FIREWALL } from './firewallSchema';
 import type { BlockSpec, Item, Label, ListItem } from './model';
 import { pkiSection } from './pkiSchema';
@@ -107,7 +107,7 @@ export const SECTIONS: Section[] = [
     intro: ['Dùng để quản trị switch, hoặc làm gateway khi bật định tuyến.', 'For managing the switch, or as a gateway once routing is on.'],
     blocks: [
       { id: 'l3', label: ['Lớp 3', 'Layer 3'], items: [flag('routing', ['Bật định tuyến (ip routing)', 'Routing between VLANs (ip routing)'], 'ip routing'), value('gateway', ['Default gateway của switch', 'Default gateway of the switch'], 'ip default-gateway {ip}', [p('ip', IP, 'ip', '10.99.0.254')], { clear: 'no ip default-gateway' })] },
-      { id: 'svi', label: ['Interface VLAN', 'VLAN interface'], header: 'interface {name}', keys: [NAME_IF('Vlan10', 'Vlan\\d+')], editable: true, items: [ENABLED, DESCRIPTION, ...L3_BASIC.slice(1), ...ACL_IF, ...ACL6_IF, ...METRICS, ...OSPF_IF, ...FHRP, ...IPV6_IF, ...ROUTING6_IF] },
+      { id: 'svi', label: ['Interface VLAN', 'VLAN interface'], header: 'interface {name}', keys: [NAME_IF('Vlan10', 'Vlan\\d+')], editable: true, items: [ENABLED, DESCRIPTION, ...L3_BASIC.slice(1), ...ACL_IF, ...ACL6_IF, ...METRICS, ...OSPF_IF, ...FHRP, ...IPV6_IF, ...AUTO6_IF, ...DHCP6_IF, ...ROUTING6_IF] },
     ],
   },
   // ---- switching
@@ -299,6 +299,22 @@ export const SECTIONS: Section[] = [
           value('lease', ['Thời gian thuê (ngày)', 'Lease (days)'], 'lease {days}', [p('days', ['Ngày', 'Days'], 'number', '3')], { clear: 'no lease' }),
           value('tftp', ['Option 150 (tổng đài IP phone)', 'Option 150 (IP phones)'], 'option 150 ip {ip}', [p('ip', IP, 'ip', '10.99.0.5')], { clear: 'no option 150' }),
           value('wlc', ['Option 43 (WLC cho AP, hex)', 'Option 43 (WLC for APs, hex)'], 'option 43 hex {hex}', [p('hex', ['Hex', 'Hex'], 'text', 'f1040a630005')], { clear: 'no option 43' }),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'dhcp6', group: 'services', label: ['DHCPv6 server', 'DHCPv6 server'],
+    intro: ['Tạo pool ở đây, rồi chọn pool ở cổng (mục IPv6 của cổng). PC chỉ hỏi DHCPv6 khi cổng báo như vậy trong Router Advertisement.', 'Make the pool here, then choose it on the interface. Hosts only ask DHCPv6 when the router advertisements of the interface say so.'],
+    blocks: [
+      { id: 'prefixes', label: ['Kho prefix để cấp cho router khách', 'Prefixes to give to customer routers'], items: [list('pools', ['Kho prefix', 'Prefix pools'], 'ipv6 local pool {name} {prefix} {len}', [p('name', NAME, 'text', 'KHACH'), p('prefix', NET, 'text', '2001:DB8:4000::/40', { pattern: `${V6}/\\d+` }), p('len', ['Độ dài cấp cho mỗi khách', 'Length for each customer'], 'number', '56')])] },
+      {
+        id: 'pool6', label: ['Pool DHCPv6', 'DHCPv6 pool'], header: 'ipv6 dhcp pool {name}', keys: [p('name', NAME, 'text', 'LAN6')], editable: true,
+        items: [
+          value('address', ['Cấp địa chỉ trong prefix', 'Addresses from prefix'], 'address prefix {prefix}', [p('prefix', NET, 'text', '2001:DB8:99::/64', { pattern: `${V6}/\\d+` })], { clear: 'no address prefix' }),
+          value('pd', ['Cấp prefix từ kho', 'Delegate prefixes from'], 'prefix-delegation pool {name}', [p('name', NAME, 'text', 'KHACH')], { clear: 'no prefix-delegation pool' }),
+          list('dns', ['DNS server', 'DNS servers'], 'dns-server {ip}', [p('ip', ['Địa chỉ', 'Address'], 'text', '2001:DB8:99::53', { pattern: V6 })]),
+          value('domain', ['Tên miền', 'Domain name'], 'domain-name {name}', [p('name', NAME, 'text', 'office.lab')], { clear: 'no domain-name' }),
         ],
       },
     ],

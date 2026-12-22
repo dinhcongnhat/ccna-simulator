@@ -1,3 +1,4 @@
+import { renumber } from './commands-dhcp6';
 import { compareIpv6, iosIpv6, ipv6Network, isLinkLocal, isValidIpv6, normaliseIpv6, parseIpv6Prefix } from '../core/ipv6';
 import { shortName, type Interface } from '../devices/device';
 import type { IpDevice } from '../devices/ip-device';
@@ -46,7 +47,6 @@ export const IPV6_COMMANDS: Command[] = [
 
   { syntax: 'ipv6 address <prefix>', modes: IF_MODES, help: 'Global address, as X:X:X:X::X/<0-128>', run: (s, [text]) => {
     const { r, i } = v6iface(s);
-    if (text && abbrevAutoconfig(text)) throw new Error('Use a static address on router interfaces in this simulator');
     const { address, prefix } = parseIpv6Prefix(text!);
     if (isLinkLocal(address)) throw new Error('Use "ipv6 address <address> link-local" for a link-local address');
     r.ipv6.addAddress(i, address, prefix);
@@ -71,13 +71,23 @@ export const IPV6_COMMANDS: Command[] = [
   } },
   { syntax: 'no ipv6 address', modes: IF_MODES, help: 'Remove every IPv6 address', run: (s) => {
     const { i } = v6iface(s);
-    if (i.ipv6) Object.assign(i.ipv6, { addresses: [], linkLocal: undefined });
+    if (i.ipv6) Object.assign(i.ipv6, { addresses: [], linkLocal: undefined, autoconfig: undefined, autoconfigDefault: undefined, fromPrefix: undefined });
   } },
   { syntax: 'no ipv6 address <prefix...>', modes: IF_MODES, help: 'Remove one IPv6 address', run: (s, [text]) => {
     const { i } = v6iface(s);
     const [addr = ''] = text!.split(/\s+/);
     if (/link-local/i.test(text!)) {
       if (i.ipv6) i.ipv6.linkLocal = undefined;
+      return;
+    }
+    const rest = text!.split(/\s+/)[1];
+    if (!addr.includes(':') && rest) {
+      // `<prefix name> <rest>/<length>`: an address in a delegated prefix.
+      const own = normaliseIpv6(rest.split('/')[0]!);
+      if (!i.ipv6) return;
+      i.ipv6.fromPrefix = i.ipv6.fromPrefix?.filter((x) => x.name !== addr || x.rest !== own);
+      i.ipv6.addresses = i.ipv6.addresses.filter((x) => x.delegated !== addr);
+      renumber(s, addr);
       return;
     }
     const { address, prefix } = parseIpv6Prefix(addr);
@@ -106,10 +116,6 @@ export const IPV6_COMMANDS: Command[] = [
   { syntax: 'show ipv6 neighbors', modes: EXEC, help: 'IPv6 neighbor cache (the ARP of IPv6)', run: (s) => showIpv6Neighbors(requireIp(s)) },
 ];
 
-function abbrevAutoconfig(text: string): boolean {
-  return text.length > 1 && 'autoconfig'.startsWith(text.toLowerCase());
-}
-
 // ---------------------------------------------------------------- show output
 
 export function showIpv6IntBrief(d: IpDevice): string {
@@ -128,13 +134,14 @@ export function showIpv6Interface(d: IpDevice, i: Interface): string {
   const { status, protocol } = interfaceStatus(i);
   const lines = [`${i.name} is ${status}, line protocol is ${protocol}`];
   if (!d.ipv6.enabled(i)) return [...lines, '  IPv6 is disabled'].join('\n');
-  const stalled = !i.isUp ? ' [TEN]' : '';
+  const stalled = i.ipv6?.linkLocalDuplicate ? ' [DUP]' : !i.isUp ? ' [TEN]' : '';
+  if (i.ipv6?.linkLocalDuplicate) lines[0] += '\n  IPv6 is stalled: another device has our link-local address';
   lines.push(`  IPv6 is enabled, link-local address is ${iosIpv6(d.ipv6.linkLocal(i))}${stalled}`, '  No Virtual link-local address(es):');
-  const globals = d.ipv6.globals(i);
+  const globals = i.ipv6?.addresses ?? [];
   if (globals.length) {
     lines.push('  Global unicast address(es):');
     for (const a of globals) {
-      const tag = a.eui64 ? ' [EUI]' : a.slaac ? ' [EUI/CAL/PRE]' : '';
+      const tag = a.duplicate ? ' [DUP]' : a.eui64 ? ' [EUI]' : a.slaac ? ' [EUI/CAL/PRE]' : a.delegated ? ' [CAL]' : '';
       lines.push(`    ${iosIpv6(a.address)}, subnet is ${iosIpv6(ipv6Network(a.address, a.prefix))}/${a.prefix}${tag}`);
     }
   }
@@ -181,7 +188,7 @@ function v6RouteLines(table: Ipv6Route[]): string[] {
   return out;
 }
 
-const V6_NAMES: Record<string, string> = { C: 'connected', L: 'connected', S: 'static', O: 'ospf', R: 'rip', D: 'eigrp', B: 'bgp', I: 'isis' };
+const V6_NAMES: Record<string, string> = { C: 'connected', L: 'connected', S: 'static', O: 'ospf', R: 'rip', D: 'eigrp', B: 'bgp', I: 'isis', ND: 'nd' };
 
 function ipv6RouteEntry(d: IpDevice, address: string, prefix: number | undefined): string {
   const table = d.ipv6.routingTable();
@@ -220,7 +227,7 @@ export function ipv6InterfaceConfig(i: Interface): string[] {
   const out: string[] = [];
   if (v6.linkLocal) out.push(` ipv6 address ${iosIpv6(v6.linkLocal)} link-local`);
   for (const a of v6.addresses) {
-    if (a.slaac) continue;
+    if (a.slaac || a.dhcp || a.delegated) continue;
     out.push(a.eui64 ? ` ipv6 address ${iosIpv6(ipv6Network(a.address, a.prefix))}/${a.prefix} eui-64` : ` ipv6 address ${iosIpv6(a.address)}/${a.prefix}`);
   }
   if (v6.enabled) out.push(' ipv6 enable');

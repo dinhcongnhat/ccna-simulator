@@ -99,7 +99,7 @@ export class Pc extends IpDevice {
   });
   /** The DNS server in use: the VPN's or the dial-up provider's comes first. */
   get resolver(): Ipv4Address | undefined {
-    return this.remote.dns ?? this.dnsServer;
+    return this.remote.dns ?? this.dnsServer ?? this.dhcp6.leases.get(this.nic)?.dns[0];
   }
   protected override extraStatics(): StaticRoute[] {
     return this.remote.routes();
@@ -357,7 +357,7 @@ export class Pc extends IpDevice {
 
   /** The suffix added to single-label names ("srv" becomes "srv.ccna.lab"). */
   get searchSuffix(): string | undefined {
-    return this.remote.domain ?? this.dnsSuffix ?? this.lease?.domain;
+    return this.remote.domain ?? this.dnsSuffix ?? this.lease?.domain ?? this.dhcp6.leases.get(this.nic)?.domain;
   }
 
   /**

@@ -320,8 +320,8 @@ function HostConfigView({
       notify(
         first
           ? isVi
-            ? `SLAAC thành công: ${first.address}/${first.prefix}`
-            : `SLAAC bound: ${first.address}/${first.prefix}`
+            ? `Đã nhận IPv6 (${first.dhcp ? 'DHCPv6' : 'SLAAC'}): ${first.address}/${first.prefix}`
+            : `IPv6 received (${first.dhcp ? 'DHCPv6' : 'SLAAC'}): ${first.address}/${first.prefix}`
           : isVi
             ? 'Chưa nhận được Router Advertisement (SLAAC).'
             : 'No Router Advertisement received.',
@@ -523,7 +523,7 @@ function HostConfigView({
               </div>
               <div>
                 <button type="submit" className="btn-primary">
-                  {v6Mode === 'slaac' ? 'Auto Config (SLAAC)' : isVi ? 'Áp dụng IPv6' : 'Apply IPv6'}
+                  {v6Mode === 'slaac' ? 'Auto Config (SLAAC / DHCPv6)' : isVi ? 'Áp dụng IPv6' : 'Apply IPv6'}
                 </button>
               </div>
             </form>

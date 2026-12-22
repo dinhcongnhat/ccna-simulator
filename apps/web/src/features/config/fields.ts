@@ -60,6 +60,24 @@ export const IPV6_IF: Item[] = [
   value('v6ll', ['Link-local đặt tay', 'Link-local address'], 'ipv6 address {addr} link-local', [p('addr', ['Địa chỉ', 'Address'], 'text', 'FE80::99', { pattern: V6 })]),
 ];
 
+/** How an interface gets its own IPv6 address, and what its router advertisements tell the hosts. */
+export const AUTO6_IF: Item[] = [
+  value('v6auto', ['Tự nhận IPv6 từ router khác (SLAAC)', 'IPv6 address from another router (SLAAC)'], 'ipv6 address autoconfig[ {route}]', [{ key: 'route', label: ['Default route', 'Default route'], kind: 'select', options: [['', ['Không', 'No']], ['default', ['Có', 'Yes']]], example: 'default' }]),
+  flag('raManaged', ['Báo PC lấy địa chỉ từ DHCPv6', 'Tell hosts to use DHCPv6 for addresses'], 'ipv6 nd managed-config-flag'),
+  flag('raOther', ['Báo PC lấy DNS từ DHCPv6', 'Tell hosts to use DHCPv6 for DNS'], 'ipv6 nd other-config-flag'),
+  flag('raSuppress', ['Không gửi Router Advertisement', 'Send no router advertisements'], 'ipv6 nd ra suppress'),
+  list('raNoAuto', ['Prefix không cho PC tự tạo địa chỉ', 'Prefixes hosts may not build an address from'], 'ipv6 nd prefix {prefix} no-autoconfig', [p('prefix', ['Prefix, hoặc default', 'Prefix, or default'], 'text', 'default', { pattern: `default|${V6}/\\d+` })]),
+];
+
+/** DHCPv6 on an interface: server, relay, client, and prefixes from the provider. */
+export const DHCP6_IF: Item[] = [
+  flag('v6dhcp', ['Nhận IPv6 từ DHCPv6', 'Get an IPv6 address from DHCPv6'], 'ipv6 address dhcp'),
+  value('dhcp6Server', ['Cấp DHCPv6 từ pool', 'Serve DHCPv6 from pool'], 'ipv6 dhcp server {name}', [p('name', NAME, 'text', 'LAN6')], { clear: 'no ipv6 dhcp server' }),
+  list('dhcp6Relay', ['Chuyển tiếp DHCPv6 tới', 'Relay DHCPv6 to'], 'ipv6 dhcp relay destination {ip}', [p('ip', ['DHCPv6 server', 'DHCPv6 server'], 'text', '2001:DB8:9::2', { pattern: V6 })]),
+  value('dhcp6Pd', ['Xin prefix từ nhà mạng, đặt tên là', 'Ask the provider for a prefix, named'], 'ipv6 dhcp client pd {name}', [p('name', NAME, 'text', 'NHA-MANG')], { clear: 'no ipv6 dhcp client pd' }),
+  list('v6pd', ['Địa chỉ lấy từ prefix nhà mạng', 'Addresses from the provider prefix'], 'ipv6 address {name} {rest}', [p('name', ['Tên prefix', 'Prefix name'], 'text', 'NHA-MANG', { pattern: '[^\\s:]+' }), p('rest', ['Phần còn lại', 'The rest'], 'text', '::1:0:0:0:1/64', { pattern: `${V6}/\\d+` })]),
+];
+
 export const SECRET: Label = ['Khóa', 'Key'];
 export const DUPLEX = value('duplex', ['Duplex', 'Duplex'], 'duplex {mode}', [pick('mode', ['Chế độ', 'Mode'], ['auto', 'full', 'half'], 'half')], { clear: 'no duplex' });
 export const SPEED = value('speed', ['Tốc độ (Mbit/s)', 'Speed (Mbit/s)'], 'speed {mbps}', [pick('mbps', ['Mbit/s', 'Mbit/s'], ['auto', '10', '100', '1000'], '100')], { clear: 'no speed' });
@@ -105,7 +123,7 @@ export const ROUTER_L3: Item[] = [
   ...METRICS,
   ...OSPF_IF,
   ...FHRP,
-  ...IPV6_IF,
+  ...IPV6_IF, ...AUTO6_IF, ...DHCP6_IF,
   value('qosIn', ['QoS chiều vào', 'Inbound service policy'], 'service-policy input {policy}', [p('policy', ['Policy map', 'Policy map'], 'text', 'WAN')]),
   value('qosOut', ['QoS chiều ra', 'Outbound service policy'], 'service-policy output {policy}', [p('policy', ['Policy map', 'Policy map'], 'text', 'WAN')]),
 ];

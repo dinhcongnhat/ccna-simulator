@@ -27,6 +27,8 @@ export interface Overlay {
   /** The largest packet that fits. */
   mtu: number;
   send(p: import('../core/frames').IpPacket): void;
+  /** Links that carry IPv6 as it is (PPP); without it, what fits in the common form goes through `send`. */
+  send6?(p: import('../core/frames').Ipv6Packet): void;
 }
 
 /** PPP settings of a dialer or a virtual template. */
@@ -53,6 +55,8 @@ export interface PppConfig {
   /** Templates: `ppp ipcp dns <first> [second]` and `peer default ip address pool <name>`. */
   dns?: Ipv4Address[];
   pool?: string;
+  /** `peer default ipv6 pool <name>`: a prefix of an `ipv6 local pool` for each user. */
+  pool6?: string;
   /** Virtual-access interfaces: the template they were made from. */
   cloned?: string;
 }
@@ -106,6 +110,12 @@ export interface Ipv6InterfaceAddress {
   eui64?: boolean;
   /** Learned from a router advertisement (SLAAC). */
   slaac?: boolean;
+  /** From a DHCPv6 server. */
+  dhcp?: boolean;
+  /** Built from the delegated prefix of this name. */
+  delegated?: string;
+  /** Another device on the link had it first. */
+  duplicate?: boolean;
 }
 
 export interface Ipv6InterfaceConfig {
@@ -116,6 +126,31 @@ export interface Ipv6InterfaceConfig {
   linkLocal?: Ipv6Address;
   /** `ipv6 address autoconfig` on a router, or SLAAC on a PC. */
   autoconfig?: boolean;
+  /** `ipv6 address autoconfig default`: also a default route to the router that advertises. */
+  autoconfigDefault?: boolean;
+  /** Another device on the link uses our link-local address: IPv6 does not work here. */
+  linkLocalDuplicate?: boolean;
+  /** `ipv6 address <prefix name> <rest>/<length>`: an address in a prefix that DHCPv6 delegates to us. */
+  fromPrefix?: { name: string; rest: Ipv6Address; prefix: number }[];
+  /** `ipv6 nd ...`: what our router advertisements say. */
+  nd?: {
+    managed?: boolean;
+    other?: boolean;
+    suppress?: boolean;
+    /** `ipv6 nd prefix <prefix> no-autoconfig` (or `default`): hosts build no address from it. */
+    noAuto?: string[];
+    /** Prefixes for a dial-up user, which are not ours. */
+    extra?: { prefix: Ipv6Address; length: number }[];
+  };
+}
+
+/** `ipv6 dhcp server|relay|client` and `ipv6 address dhcp`. */
+export interface InterfaceDhcp6 {
+  server?: string;
+  relay?: Ipv6Address[];
+  client?: boolean;
+  /** `ipv6 dhcp client pd <name>`. */
+  prefixName?: string;
 }
 
 export interface Interface {
@@ -175,6 +210,7 @@ export interface Interface {
   accessGroup?: { in?: string; out?: string };
   /** `ipv6 traffic-filter <acl> in|out`. */
   trafficFilter?: { in?: string; out?: string };
+  dhcp6?: InterfaceDhcp6;
   /** Firewalls: `nameif`, the name policies know this interface by. Without one the interface passes nothing. */
   nameif?: string;
   /** Firewalls: `security-level`, 0 (untrusted) to 100 (trusted). */

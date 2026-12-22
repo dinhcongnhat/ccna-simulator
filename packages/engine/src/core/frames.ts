@@ -348,11 +348,31 @@ export interface RipMessage {
 /** Key-chain authentication (RIP, EIGRP): the password itself, or a digest that does not show it. */
 export type KeyedAuth = { mode: 'text'; key: string } | { mode: 'md5'; keyId: number; digest: string };
 
+/** DHCP for IPv6 (RFC 8415), with the options the simulator uses in plain fields. */
+export interface Dhcp6Message {
+  type: 'solicit' | 'advertise' | 'request' | 'reply' | 'release' | 'information-request';
+  xid: number;
+  /** The client's identifier, and the server's. */
+  duid: string;
+  serverDuid?: string;
+  /** IA_NA and IA_PD: the client asks for an address, for a prefix. */
+  wantAddress?: boolean;
+  wantPrefix?: boolean;
+  address?: string;
+  delegated?: { network: string; prefix: number };
+  dns?: string[];
+  domain?: string;
+  status?: 'NoAddrsAvail' | 'NoPrefixAvail';
+  /** Inside a Relay-forward or Relay-reply: the client's link, and its link-local address. */
+  relay?: { link: string; peer: string };
+}
+
 export interface UdpPacket extends IpHeader {
   kind: 'udp';
   srcPort: number;
   dstPort: number;
   dhcp?: DhcpMessage;
+  dhcp6?: Dhcp6Message;
   hsrp?: HsrpMessage;
   glbp?: GlbpMessage;
   rtp?: number;
@@ -651,7 +671,9 @@ export type PppPayload =
   | { protocol: 'PAP'; code: 'Authenticate-Request' | 'Authenticate-Ack' | 'Authenticate-Nak'; id: number; username?: string; password?: string; message?: string }
   | { protocol: 'CHAP'; code: 'Challenge' | 'Response' | 'Success' | 'Failure'; id: number; name?: string; value?: string; message?: string }
   | { protocol: 'IPCP'; code: PppCode; id: number; address?: Ipv4Address; dns?: Ipv4Address[] }
-  | { protocol: 'IP'; packet: IpPacket };
+  | { protocol: 'IPV6CP'; code: PppCode; id: number; interfaceId: string }
+  | { protocol: 'IP'; packet: IpPacket }
+  | { protocol: 'IPv6'; packet: Ipv6Packet };
 
 export type PppCode = 'Configure-Request' | 'Configure-Ack' | 'Configure-Nak' | 'Configure-Reject';
 
@@ -820,7 +842,10 @@ export interface Icmpv6Packet {
   /** NA and RA: the sender's link-layer address. */
   mac?: MacAddress;
   /** RA: on-link prefixes for SLAAC. */
-  prefixes?: { prefix: string; length: number }[];
+  prefixes?: { prefix: string; length: number; noAuto?: boolean }[];
+  /** RA: addresses (M) or only other settings (O) come from DHCPv6. */
+  managed?: boolean;
+  other?: boolean;
   /** Errors only: the packet that caused the error. */
   original?: Ipv6Packet;
   /** Why a packet was unreachable. */

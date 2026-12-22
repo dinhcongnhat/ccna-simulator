@@ -1,6 +1,6 @@
 import type { MacAddress } from '../core/addressing';
 import type { IcmpPacket, Frame, Icmpv6Packet, IpPacket, Ipv6Packet } from '../core/frames';
-import {
+import { iosIpv6,
   ALL_NODES,
   ALL_ROUTERS,
   eui64Address,
@@ -22,7 +22,10 @@ import type { PingResult, Route, TracerouteResult } from '../devices/ip-device';
 import { toIp } from './convert';
 
 /** How long a Neighbor Solicitation waits for an answer before queued packets are dropped. */
-export const ND_TIMEOUT_MS = 2_000;
+export /** RetransTimer: how long an address waits for somebody to object. */
+const DAD_MS = 1000;
+const UNSPECIFIED: Ipv6Address = '::';
+const ND_TIMEOUT_MS = 2_000;
 
 export interface Ipv6StaticRoute {
   network: Ipv6Address;
@@ -74,6 +77,8 @@ export interface Ipv6Host {
   listens(iface: Interface): Ipv6Address[];
   /** A packet of a routing protocol. Returns true when it was one. */
   control(iface: Interface, p: IpPacket, frame: Frame): boolean;
+  /** Something for the device's log. */
+  log(line: string): void;
   schedule(delayMs: number, label: string, run: () => void): ScheduledEvent | undefined;
   cancel(e: ScheduledEvent | undefined): void;
   now(): number;
@@ -84,7 +89,8 @@ export interface Ipv6Host {
  * Neighbor Discovery in place of ARP, router advertisements, static routes, forwarding with
  * hop limit handling, and the ICMPv6 behind ping and traceroute.
  *
- * Simplifications: no duplicate address detection, no DHCPv6, and neighbors never go stale.
+ * Addresses are checked for duplicates when they appear on a link; they work while the check runs
+ * (optimistic, RFC 4429). Simplification: neighbors never go stale.
  */
 export class Ipv6Stack {
   readonly statics: Ipv6StaticRoute[] = [];
@@ -94,6 +100,11 @@ export class Ipv6Stack {
   private pending = new Map<string, Ipv6Packet[]>();
   private waiters = new Map<string, { resolve: (p: Icmpv6Packet | undefined) => void; timer?: ScheduledEvent }>();
   private echoId = 1;
+
+  /** What routers on each link advertised: whether to ask DHCPv6, on-link prefixes, and who they are. */
+  readonly heard = new Map<Interface, { router: Ipv6Address; managed: boolean; other: boolean; onLink: { network: Ipv6Address; prefix: number }[] }>();
+  /** Addresses whose check for duplicates started or ended. */
+  private readonly checked = new Map<string, number>();
 
   constructor(private readonly host: Ipv6Host) {}
 
@@ -113,7 +124,7 @@ export class Ipv6Stack {
 
   /** Global (and unique local) addresses on an interface. */
   globals(i: Interface): Ipv6InterfaceAddress[] {
-    return this.enabled(i) ? (i.ipv6?.addresses ?? []) : [];
+    return this.enabled(i) ? (i.ipv6?.addresses ?? []).filter((a) => !a.duplicate) : [];
   }
 
   activeInterfaces(): Interface[] {
@@ -121,7 +132,7 @@ export class Ipv6Stack {
   }
 
   ownsOn(i: Interface, address: Ipv6Address): boolean {
-    return this.enabled(i) && (this.linkLocal(i) === address || this.globals(i).some((a) => a.address === address));
+    return this.enabled(i) && ((this.linkLocal(i) === address && !i.ipv6?.linkLocalDuplicate) || this.globals(i).some((a) => a.address === address));
   }
 
   owns(address: Ipv6Address): boolean {
@@ -146,6 +157,10 @@ export class Ipv6Stack {
         if (a.prefix < 128) routes.push({ code: 'L', network: a.address, prefix: 128, ad: 0, metric: 0, iface: i });
       }
     }
+    for (const [iface, h] of this.heard) {
+      if (!iface.isUp || !iface.ipv6?.autoconfig) continue;
+      for (const n of h.onLink) if (!routes.some((r) => r.code === 'C' && r.network === n.network && r.prefix === n.prefix)) routes.push({ code: 'C', ...n, ad: 0, metric: 0, iface });
+    }
     const connected = [...routes];
     const statics: Ipv6StaticRoute[] = [...this.host.extra(), ...(this.host.routing() ? this.statics : this.gateway ? [{ network: '::', prefix: 0, nextHop: this.gateway, ad: 1 }] : [])];
     const candidates: Ipv6Route[] = [];
@@ -161,6 +176,7 @@ export class Ipv6Stack {
       candidates.push({ code: 'S', network: s.network, prefix: s.prefix, ad: s.ad, metric: 0, nextHop: s.nextHop, iface });
     }
     if (this.host.routing()) candidates.push(...this.host.dynamic().filter((r) => r.discard || !r.iface || r.iface.isUp));
+    if (this.host.routing()) for (const [iface, h] of this.heard) if (iface.isUp && iface.ipv6?.autoconfigDefault) candidates.push({ code: 'ND', network: '::', prefix: 0, ad: 2, metric: 0, nextHop: h.router, iface });
     const usable = candidates.filter((r) => r.iface || r.discard || this.resolve([...connected, ...candidates], r.nextHop!, 0));
     for (const r of usable) {
       const competing = [...routes, ...usable].filter((o) => o.network === r.network && o.prefix === r.prefix);
@@ -363,12 +379,18 @@ export class Ipv6Stack {
 
   private neighborDiscovery(iface: Interface, p: Icmpv6Packet, frame: Frame): void {
     if (p.type === 'ns') {
-      if (!p.target || !(this.ownsOn(iface, p.target) || this.host.proxies(iface, p.target))) return;
+      if (!p.target || frame.src === iface.mac || !(this.ownsOn(iface, p.target) || this.host.proxies(iface, p.target))) return;
+      if (p.src === UNSPECIFIED) {
+        // Somebody wants this address too. While we are still asking ourselves, neither may have it.
+        if (this.tentative(p.target, iface)) return this.duplicate(iface, p.target);
+        return this.host.transmit(iface, ipv6MulticastMac(ALL_NODES), { kind: 'icmpv6', type: 'na', src: p.target, dst: ALL_NODES, hopLimit: 255, id: 0, seq: 0, target: p.target, mac: iface.mac });
+      }
       this.learn(p.src, frame.src, iface);
       this.host.transmit(iface, frame.src, { kind: 'icmpv6', type: 'na', src: p.target, dst: p.src, hopLimit: 255, id: 0, seq: 0, target: p.target, mac: iface.mac });
       return;
     }
     if (p.type === 'na') {
+      if (p.target && p.mac !== iface.mac && this.tentative(p.target, iface) && this.ownsOn(iface, p.target)) return this.duplicate(iface, p.target);
       if (p.target && p.mac) this.learn(p.target, p.mac, iface);
       return;
     }
@@ -378,22 +400,66 @@ export class Ipv6Stack {
       this.advertise(iface, p.src, frame.src);
       return;
     }
-    // Router advertisement: hosts learn their default router and, with autoconfig on, SLAAC addresses.
-    if (this.host.routing()) return;
+    // Router advertisement: hosts learn their default router and, with autoconfig on, SLAAC addresses. So does
+    // a router, but only on an interface told to (`ipv6 address autoconfig`).
+    const wanted = Boolean(iface.ipv6?.autoconfig);
+    if (this.host.routing() && !wanted && !iface.dhcp6) return;
     this.learn(p.src, p.mac ?? frame.src, iface, true);
-    if (!iface.ipv6?.autoconfig) return;
-    this.gateway = p.src;
+    if (!wanted) return;
+    if (!this.host.routing()) this.gateway = p.src;
+    this.heard.set(iface, { router: p.src, managed: Boolean(p.managed), other: Boolean(p.other), onLink: (p.prefixes ?? []).map((x) => ({ network: ipv6Network(x.prefix, x.length), prefix: x.length })) });
     for (const pre of p.prefixes ?? []) {
-      if (pre.length !== 64) continue; // SLAAC only works with a /64
+      if (pre.length !== 64 || pre.noAuto) continue; // SLAAC only works with a /64
       const address = eui64Address(pre.prefix, iface.mac);
-      if (!iface.ipv6.addresses.some((a) => a.address === address)) iface.ipv6.addresses.push({ address, prefix: 64, slaac: true });
+      if (!iface.ipv6!.addresses.some((a) => a.address === address)) iface.ipv6!.addresses.push({ address, prefix: 64, slaac: true });
     }
+  }
+
+  // ---------------------------------------------------------------- duplicate address detection
+
+  /** Still being asked about: the clock does not have to run for this, so nothing is scheduled. */
+  private tentative(address: Ipv6Address, i: Interface): boolean {
+    const since = this.checked.get(this.key(address, i));
+    return since !== undefined && this.host.now() < since + DAD_MS;
+  }
+
+  /** Asks the link about each new address, once (RFC 4862), from the unspecified address. */
+  private checkDuplicates(): void {
+    for (const i of this.host.interfaces) {
+      if (!i.isUp) {
+        // Plugging the cable in again starts over.
+        for (const k of [...this.checked.keys()]) if (k.endsWith(`%${i.name}`)) this.checked.delete(k);
+        if (i.ipv6?.linkLocalDuplicate) i.ipv6.linkLocalDuplicate = undefined;
+        for (const a of i.ipv6?.addresses ?? []) if (a.duplicate) a.duplicate = undefined;
+        continue;
+      }
+      if (!this.enabled(i) || i.kind === 'loopback' || isPointToPoint(i)) continue;
+      // An interface nobody set up for IPv6 only has the link-local address made from its own MAC: stay quiet.
+      if (!i.ipv6?.addresses.length && !i.ipv6?.autoconfig && !i.ipv6?.linkLocal && !this.host.routing()) continue;
+      const mine = [...(i.ipv6?.linkLocalDuplicate ? [] : [this.linkLocal(i)]), ...this.globals(i).map((a) => a.address)];
+      for (const address of mine) {
+        const key = this.key(address, i);
+        if (this.checked.has(key)) continue;
+        this.checked.set(key, this.host.now());
+        const group = solicitedNode(address);
+        this.host.transmit(i, ipv6MulticastMac(group), { kind: 'icmpv6', type: 'ns', src: UNSPECIFIED, dst: group, hopLimit: 255, id: 0, seq: 0, target: address });
+      }
+    }
+  }
+
+  private duplicate(i: Interface, address: Ipv6Address): void {
+    const own = i.ipv6?.addresses.find((a) => a.address === address);
+    if (own) own.duplicate = true;
+    else if (i.ipv6) i.ipv6.linkLocalDuplicate = true;
+    this.host.log(`%IPV6_ND-4-DUPLICATE: Duplicate address ${iosIpv6(address)} on ${i.name}`);
   }
 
   /** Sends a router advertisement listing the interface's prefixes. */
   advertise(iface: Interface, dst: Ipv6Address = ALL_NODES, dstMac: MacAddress = ipv6MulticastMac(ALL_NODES)): void {
-    const prefixes = this.globals(iface).map((a) => ({ prefix: ipv6Network(a.address, a.prefix), length: a.prefix }));
-    this.host.transmit(iface, dstMac, { kind: 'icmpv6', type: 'ra', src: this.linkLocal(iface), dst, hopLimit: 255, id: 0, seq: 0, mac: iface.mac, prefixes });
+    const nd = iface.ipv6?.nd;
+    const own = this.globals(iface).filter((a) => a.prefix < 128).map((a) => ({ prefix: ipv6Network(a.address, a.prefix), length: a.prefix }));
+    const prefixes = [...own, ...(nd?.extra ?? [])].map((x) => (nd?.noAuto?.some((n) => n === 'default' || n === `${x.prefix}/${x.length}`) ? { ...x, noAuto: true } : x));
+    this.host.transmit(iface, dstMac, { kind: 'icmpv6', type: 'ra', src: this.linkLocal(iface), dst, hopLimit: 255, id: 0, seq: 0, mac: iface.mac, prefixes, ...(nd?.managed ? { managed: true } : {}), ...(nd?.other ? { other: true } : {}) });
   }
 
   /** Asks for a router advertisement, as a host does when its interface comes up. */
@@ -404,8 +470,10 @@ export class Ipv6Stack {
 
   /** Periodic router advertisements (each convergence round stands in for the RA interval). */
   tick(): void {
+    this.checkDuplicates();
+    for (const [i] of this.heard) if (!i.isUp || !i.ipv6?.autoconfig) this.heard.delete(i);
     if (!this.host.routing()) return;
-    for (const i of this.activeInterfaces()) if (i.kind !== 'loopback' && this.globals(i).length) this.advertise(i);
+    for (const i of this.activeInterfaces()) if (i.kind !== 'loopback' && !i.ipv6?.nd?.suppress && !i.ipv6?.autoconfig && (this.globals(i).length || i.ipv6?.nd?.extra?.length)) this.advertise(i);
   }
 
   deliverLocal(p: Ipv6Packet, ingress: Interface | undefined): void {

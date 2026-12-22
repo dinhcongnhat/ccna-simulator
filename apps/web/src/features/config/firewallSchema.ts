@@ -1,7 +1,7 @@
 /** The configuration forms only a firewall has: zones, objects, policies, NAT, inspection, VPN and failover. */
 import { SIGNATURES, type Firewall, type IosDevice } from '@ccna-sim/engine';
 import { ROUTING6_IF } from './routing6Schema';
-import { ACL_NAME, DESCRIPTION, IPV6_IF, DUPLEX, ENABLED, IFACE, IFACE_PATTERN, IP, MASK, METRICS, NAME, NAME_IF, NET, OSPF_IF, SECRET, SPEED, flag, isSub, timeRanges, list, p, pick, value } from './fields';
+import { ACL_NAME, AUTO6_IF, DESCRIPTION, IPV6_IF, DUPLEX, ENABLED, IFACE, IFACE_PATTERN, IP, MASK, METRICS, NAME, NAME_IF, NET, OSPF_IF, SECRET, SPEED, flag, isSub, timeRanges, list, p, pick, value } from './fields';
 import type { Item, Label, Param } from './model';
 import type { Section } from './schema';
 import { pkiSection } from './pkiSchema';
@@ -48,7 +48,7 @@ const ADDRESS_ITEMS: Item[] = [
   value('ip', ['IPv4', 'IPv4'], 'ip address {ip} {mask}[ standby {stby}]', [p('ip', IP, 'ip', '10.99.0.1'), p('mask', MASK, 'mask', '255.255.255.0'), p('stby', ['IP của máy dự phòng', 'Standby unit'], 'ip', '10.99.0.2')], { clear: 'no ip address' }),
   value('vpdn', ['PPPoE: nhà cung cấp', 'PPPoE: provider group'], 'pppoe client vpdn group {group}', [p('group', ['Nhóm vpdn', 'vpdn group'], 'text', 'ISP', { suggest: (d) => [...(d as Firewall).vpdnGroups.keys()] })], { clear: 'no pppoe client vpdn group' }),
   value('pppoe', ['PPPoE: quay số ở cổng này', 'PPPoE: dial on this port'], 'ip address pppoe[ {route}]', [{ key: 'route', label: ['Default route', 'Default route'], kind: 'select', options: [['', ['Không lấy', 'Not taken']], ['setroute', ['Lấy từ nhà cung cấp', 'From the provider']]], example: 'setroute' }], { hint: ['Khai báo tài khoản ở mục Quay PPPoE.', 'Enter the account under PPPoE dial-up.'] }),
-  ...IPV6_IF,
+  ...IPV6_IF, ...AUTO6_IF,
   flag('mgmtOnly', ['Chỉ dùng để quản trị', 'Management only'], 'management-only'),
   ...METRICS,
   ...OSPF_IF,

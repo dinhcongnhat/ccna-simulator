@@ -29,7 +29,7 @@ export function protocolOf(p: Packet): string {
       if (p.data) return APP_PROTOCOL[p.data.app];
       return p.bgp ? 'BGP' : p.tacacs ? 'TACACS+' : p.transfer ? (p.transfer.protocol === 'ftp' ? 'FTP' : 'SSHv2') : 'TCP';
     case 'udp':
-      return p.syslog ? 'Syslog' : p.rip ? 'RIPv2' : p.rtp ? 'RTP' : p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.ike ? 'IKEv2' : p.esp ? 'ESP' : p.dtls ? 'DTLSv1.2' : p.failover ? 'Failover' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
+      return p.syslog ? 'Syslog' : p.rip ? 'RIPv2' : p.rtp ? 'RTP' : p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.dhcp6 ? 'DHCPv6' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.ike ? 'IKEv2' : p.esp ? 'ESP' : p.dtls ? 'DTLSv1.2' : p.failover ? 'Failover' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
     case 'ospf':
       return 'OSPF';
     case 'vrrp':
@@ -44,7 +44,7 @@ export function protocolOf(p: Packet): string {
       return 'ICMPv6';
     case 'pppoe':
       if (!p.ppp) return 'PPPoED';
-      return p.ppp.protocol === 'IP' ? protocolOf(p.ppp.packet) : `PPP ${p.ppp.protocol}`;
+      return p.ppp.protocol === 'IP' || p.ppp.protocol === 'IPv6' ? protocolOf(p.ppp.packet) : `PPP ${p.ppp.protocol}`;
     case 'bpdu':
       return 'STP';
     case 'lacp':
@@ -196,12 +196,15 @@ const PPP_PROTOCOLS: Record<PppPayload['protocol'], [string, string]> = {
   PAP: ['Password Authentication Protocol', '0xc023'],
   CHAP: ['Challenge Handshake Authentication Protocol', '0xc223'],
   IPCP: ['Internet Protocol Control Protocol', '0x8021'],
+  IPV6CP: ['IPv6 Control Protocol', '0x8057'],
   IP: ['Internet Protocol version 4', '0x0021'],
+  IPv6: ['Internet Protocol version 6', '0x0057'],
 };
 
 function pppInfo(x: PppPayload): string {
   switch (x.protocol) {
     case 'IP':
+    case 'IPv6':
       return info(x.packet);
     case 'PAP':
       return `${x.code}${x.username !== undefined ? ` (Peer-ID='${x.username}', Password='${x.password ?? ''}')` : ''}`;
@@ -225,6 +228,7 @@ function pppoeLayers(p: PppoePacket): Layer[] {
   const [title, protocol] = PPP_PROTOCOLS[x.protocol];
   const out: Layer[] = [{ title: 'PPP-over-Ethernet Session', fields }, { title: 'Point-to-Point Protocol', fields: [['Protocol', `${title} (${protocol})`]] }];
   if (x.protocol === 'IP') return [...out, ...ipLayers(x.packet)];
+  if (x.protocol === 'IPv6') return [...out, ...dissect({ src: '', dst: '', payload: x.packet }).slice(1)];
   const own: [string, string][] = [['Code', x.code], ['Identifier', String(x.id)]];
   if (x.protocol === 'LCP') {
     if (x.mru !== undefined) own.push(['Maximum Receive Unit', String(x.mru)]);
@@ -234,6 +238,8 @@ function pppoeLayers(p: PppoePacket): Layer[] {
     if (x.username !== undefined) own.push(['Peer-ID', x.username], ['Password', `${x.password ?? ''} (sent in clear text)`]);
   } else if (x.protocol === 'CHAP') {
     if (x.name !== undefined) own.push(['Name', x.name], ['Value', `${x.value} (the password itself is never sent)`]);
+  } else if (x.protocol === 'IPV6CP') {
+    own.push(['Interface Identifier', x.interfaceId]);
   } else {
     if (x.address !== undefined) own.push(['IP Address', x.address]);
     (x.dns ?? []).forEach((d, k) => own.push([k ? 'Secondary DNS Server IP Address' : 'Primary DNS Server IP Address', d]));
@@ -323,6 +329,7 @@ function info(p: Packet): string {
         if (c.type === 'data') return c.inner ? `CAPWAP-Data (${summarize(c.inner).protocol}: ${summarize(c.inner).info})` : 'CAPWAP-Data keep-alive';
         return `CAPWAP-Control - ${c.type.split('-').map(capitalised).join(' ')}${c.apName ? ` (${c.apName})` : ''}`;
       }
+      if (p.dhcp6) return `${p.dhcp6.relay ? `Relay-${p.dhcp6.type === 'reply' || p.dhcp6.type === 'advertise' ? 'reply' : 'forw'} L: ${p.dhcp6.relay.link} ` : ''}${capitalised(p.dhcp6.type)} XID: 0x${p.dhcp6.xid.toString(16)} CID: ${p.dhcp6.duid.toLowerCase()}${p.dhcp6.address ? ` IAA: ${p.dhcp6.address}` : ''}`;
       if (p.dhcp) return `DHCP ${p.dhcp.op[0]!.toUpperCase()}${p.dhcp.op.slice(1)}  - Transaction ID 0x${p.dhcp.xid.toString(16)}`;
       if (p.rtp) return 'RTP sequence '+p.rtp+(p.dtmf?' · DTMF '+p.dtmf:'');
       if (p.tftp) return tftpInfo(p.tftp);
@@ -410,7 +417,7 @@ export function dissect(frame: Frame): Layer[] {
       layers.push({ title: `Internet Protocol Version 6, Src: ${p.src}, Dst: ${p.dst}`, fields: [['Hop Limit', String(p.hopLimit)], ['Next Header', 'ICMPv6 (58)']] });
       layers.push({
         title: 'Internet Control Message Protocol v6',
-        fields: [['Type', ICMPV6_NAMES[p.type]!], ...(p.target ? [['Target Address', p.target] as [string, string]] : []), ...(p.prefixes ?? []).map((x) => ['Prefix', `${x.prefix}/${x.length}`] as [string, string])],
+        fields: [['Type', ICMPV6_NAMES[p.type]!], ...(p.target ? [['Target Address', p.target] as [string, string]] : []), ...(p.prefixes ?? []).map((x) => ['Prefix', `${x.prefix}/${x.length}${x.noAuto ? ' (no autoconfiguration)' : ''}`] as [string, string]), ...(p.type === 'ra' ? [['Flags', [p.managed && 'Managed address configuration', p.other && 'Other configuration'].filter(Boolean).join(', ') || 'none'] as [string, string]] : [])],
       });
       break;
     case 'bpdu':
@@ -535,6 +542,11 @@ function transport(p: IpPacket): Layer[] {
       if (p.rip) layers.push({ title: 'Routing Information Protocol', fields: [['Command', capitalised(p.rip.command)], ['Version', `RIPv${p.rip.version}`], ...p.rip.routes.map((r): [string, string] => ['IP Address', `${r.network}/${r.prefix}, Metric: ${r.metric}`])] });
       if (p.esp) layers.push({ title: 'Encapsulating Security Payload (UDP encapsulated, NAT-T)', fields: [['ESP SPI', `0x${p.esp.spi.toString(16).padStart(8, '0')}`], ['ESP Sequence', String(p.esp.seq)], ['Encrypted Data', hidden(p.esp.sealed)]] });
       if (p.dtls) layers.push({ title: 'Datagram Transport Layer Security', fields: [['Content Type', 'Application Data (23)'], ['Encrypted Application Data', p.dtls.esp ? hidden(p.dtls.esp.sealed) : '(control message)']] });
+      if (p.dhcp6) {
+        const d = p.dhcp6;
+        const opt = (name: string, v: string | undefined): [string, string][] => (v === undefined ? [] : [[name, v]]);
+        layers.push({ title: `DHCPv6 (${d.type})`, fields: [['Transaction ID', `0x${d.xid.toString(16)}`], ['Client Identifier', d.duid], ...opt('Server Identifier', d.serverDuid), ...opt('Relay: link address', d.relay?.link), ...opt('Relay: peer address', d.relay?.peer), ...opt('IA Address', d.address ?? (d.wantAddress ? '(requested)' : undefined)), ...opt('IA Prefix', d.delegated ? `${d.delegated.network}/${d.delegated.prefix}` : d.wantPrefix ? '(requested)' : undefined), ...opt('DNS recursive name server', d.dns?.join(', ')), ...opt('Domain search list', d.domain), ...opt('Status Message', d.status)] });
+      }
       if (p.dhcp) {
         const d = p.dhcp;
         const opt = (name: string, v: string | number | undefined): [string, string][] => (v === undefined ? [] : [[name, String(v)]]);

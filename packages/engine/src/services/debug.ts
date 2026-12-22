@@ -105,7 +105,7 @@ export class Debug {
     const name = shortName(i.name);
     const x = p.ppp;
     if (!x) return this.event('pppoe events', `PPPoE ${p.session}: ${recv ? 'I' : 'O'} ${p.code} ${recv ? 'R' : 'L'}:${i.mac} ${name}`);
-    if (x.protocol === 'IP') return;
+    if (x.protocol === 'IP' || x.protocol === 'IPv6') return;
     const line = `${name} ${x.protocol === 'PAP' || x.protocol === 'CHAP' ? x.protocol : `PPP: ${x.protocol}`}: ${recv ? 'I' : 'O'} ${x.code.toUpperCase().replace('CONFIGURE-', 'CONF').replace('REQUEST', 'REQ').replace('REJECT', 'REJ')} id ${x.id}`;
     if (x.protocol === 'LCP') this.event('ppp negotiation', `${line}${x.mru ? `\n${name} LCP:    MRU ${x.mru}` : ''}${x.auth ? `\n${name} LCP:    AuthProto ${x.auth.toUpperCase()}` : ''}`);
     else if (x.protocol === 'IPCP') this.event('ppp negotiation', `${line}${x.address ? `\n${name} IPCP:    Address ${x.address}` : ''}${x.dns?.length ? `\n${name} IPCP:    PrimaryDNS ${x.dns[0]}` : ''}`);

@@ -376,8 +376,10 @@ export class PcShell implements Shell {
     }
     const v6 = pc.nic.ipv6!;
     const lines = ['', `${pc.wifi ? 'Wireless LAN' : 'Ethernet'} adapter ${pc.nic.name}:`, ''];
-    lines.push(dottedRow('IPv6 Configuration', v6.autoconfig ? 'Automatic (SLAAC)' : 'Static'));
-    for (const a of pc.ipv6.globals(pc.nic)) lines.push(dottedRow('IPv6 Address', `${a.address}/${a.prefix}`));
+    const lease = pc.dhcp6.leases.get(pc.nic);
+    lines.push(dottedRow('IPv6 Configuration', v6.autoconfig ? `Automatic (${lease?.address ? 'DHCPv6' : lease ? 'SLAAC + DHCPv6 options' : 'SLAAC'})` : 'Static'));
+    for (const a of v6.addresses) lines.push(dottedRow('IPv6 Address', `${a.address}/${a.prefix}${a.duplicate ? ' (Duplicate)' : ''}`));
+    for (const d of lease?.dns ?? []) lines.push(dottedRow('DNS Servers', d));
     lines.push(dottedRow('Link-local IPv6 Address', pc.ipv6.linkLocal(pc.nic)), dottedRow('Default Gateway', pc.gateway6 ?? ''), '');
     return lines.join('\n');
   }

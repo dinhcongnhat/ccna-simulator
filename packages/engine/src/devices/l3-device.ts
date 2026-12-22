@@ -37,6 +37,7 @@ import { Hsrp } from '../routing/hsrp';
 import { Vrrp } from '../routing/vrrp';
 import { OspfProcess } from '../routing/ospf';
 import { aclLogLine, evaluateAcl, evaluateAcl6, type Acl, type AclEntry } from '../services/acl';
+import type { Ipv6StaticRoute } from '../ipv6/stack';
 import { ipv6View } from '../ipv6/view';
 import { ipv6MulticastMac } from '../core/ipv6';
 import { toIpv6 } from '../ipv6/convert';
@@ -552,6 +553,10 @@ export abstract class L3Device extends IosDevice {
       if (!f.count) this.aclFlows.delete(key);
       else Object.assign(f, { count: 0, at: this.now });
     }
+  }
+
+  protected override extraIpv6Statics(): Ipv6StaticRoute[] {
+    return this.dhcp6.routes();
   }
 
   // ---------------------------------------------------------------- DHCP
