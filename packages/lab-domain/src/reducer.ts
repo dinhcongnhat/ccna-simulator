@@ -63,7 +63,7 @@ function defaultHostnameForCategory(state: PhysicalTopology, profileId: string):
     'cable-manager': 'CM',
     'blank-panel': 'BLK',
   };
-  const prefix = profileId.startsWith('generic-core-switch-') ? 'CORE' : prefixMap[profile?.category ?? ''] ?? 'DEV';
+  const prefix = profileId.startsWith('generic-switch-stack-') ? 'STACK' : profileId.startsWith('generic-core-switch-') ? 'CORE' : prefixMap[profile?.category ?? ''] ?? 'DEV';
   const existing = new Set(state.devices.map((d) => d.hostname.toLowerCase()));
   for (let n = 1; ; n++) {
     const candidate = `${prefix}${n}`;

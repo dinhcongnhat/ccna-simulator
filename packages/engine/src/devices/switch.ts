@@ -5,10 +5,12 @@ import { sourceGuardAllows, type SourceBinding } from '../switching/source-guard
 import { Bundles, copyL2, sameL2, type ChannelView } from '../switching/etherchannel';
 import { SpanningTree } from '../switching/stp';
 import { IgmpSnooping } from '../switching/igmp-snooping';
+import { flowTrace } from '../core/flow-trace';
 import { groupMac, isGroupMac } from '../services/igmp';
 import { StormControl } from '../switching/storm-control';
 import { displayIfName, normaliseIfName, portSpeedMbps, shortName, type ErrDisableReason, type Interface } from './device';
 import { parseLayout, portNames, setPortType, type PortPlan, type PortType } from './ports';
+import { isStackPlan, memberPorts, Stack } from './stack';
 import { L3Device } from './l3-device';
 import type { Ipv4Address } from '../core/addressing';
 
@@ -82,8 +84,8 @@ export class Switch extends L3Device {
    * the VLANs change, as IOS rewrites it; until then, the next reload starts with VLAN 1 only.
    */
   vlanDatDeleted?: string;
-  readonly platform = 'cisco WS-C2960-24TT-L';
-  readonly software = 'Cisco IOS Software, C2960 Software (C2960-LANBASEK9-M), Version 15.0(2)SE4, RELEASE SOFTWARE (fc1)';
+  readonly platform: string = 'cisco WS-C2960-24TT-L';
+  readonly software: string = 'Cisco IOS Software, C2960 Software (C2960-LANBASEK9-M), Version 15.0(2)SE4, RELEASE SOFTWARE (fc1)';
   readonly snooping: DhcpSnooping = { enabled: false, vlans: new Set(), option82: true, bindings: [] };
   /** `ip source binding ...`: static entries for IP Source Guard. */
   readonly staticBindings: SourceBinding[] = [];
@@ -113,10 +115,12 @@ export class Switch extends L3Device {
     },
     query: (vlan, p) => this.switchFrame(vlan, { src: this.svi(vlan)!.mac, dst: groupMac(p.dst), payload: p }, undefined),
   });
+  /** Set when this is a stack of switches rather than one. */
+  readonly stack?: Stack;
   readonly bundles: Bundles = new Bundles({
     interfaces: this.interfaces,
     system: () => this.bridgeMac,
-    send: (port, frame) => this.send(port, frame),
+    send: (port, frame) => this.sendOut(port, frame),
     matches: sameL2,
     changed: (po) => {
       this.reportLinks();
@@ -133,7 +137,23 @@ export class Switch extends L3Device {
 
   constructor(hostname: string, plan: PortPlan = 8) {
     super(hostname);
-    for (const { name, type } of portNames(parseLayout('switch', plan), 1)) setPortType(this.addInterface(name, true), type);
+    if (isStackPlan(plan)) {
+      const layouts = plan.split('|');
+      layouts.forEach((layout, place) => {
+        for (const { name, type } of memberPorts(layout, place + 1)) {
+          const port = this.addInterface(name, true);
+          setPortType(port, type);
+          port.place = place;
+        }
+      });
+      this.platform = 'cisco WS-C3850-24T';
+      this.software = 'Cisco IOS Software, IOS-XE Software, Catalyst L3 Switch Software (CAT3K_CAA-UNIVERSALK9-M), Version 03.07.05E, RELEASE SOFTWARE (fc1)';
+      this.stack = this.buildStack(layouts);
+    } else {
+      // A reload rebuilds this same object.
+      this.stack = undefined;
+      for (const { name, type } of portNames(parseLayout('switch', plan), 1)) setPortType(this.addInterface(name, true), type);
+    }
     this.configureInterface('Vlan1'); // every Catalyst ships with a (shut down) management SVI
     const sw = this;
     this.storm = new StormControl({
@@ -159,9 +179,38 @@ export class Switch extends L3Device {
       carriesVlan: (p, v) => this.carriesVlan(p, v),
       sendBpdu: (port, bpdu) => this.egress(port, bpdu.vlan, { src: port.mac, dst: STP_MAC, payload: bpdu }),
       defaultCost: (p) => stpCost(p, p.kind === 'port-channel' ? this.bundledMembers(p) : [p]),
-      portNumber: (p) => (p.kind === 'port-channel' ? 64 : 0) + Number(/(\d+)$/.exec(p.name)?.[1] ?? 0),
+      portNumber: (p) => {
+        const n = Number(/(\d+)$/.exec(p.name)?.[1] ?? 0);
+        // Every port of a stack needs a number of its own: 64 to a member, the uplinks from 53.
+        const [, member, module] = /(\d+)\/(\d+)\/\d+$/.exec(p.name) ?? [];
+        if (member) return (Number(member) - 1) * 64 + (module === '1' ? 52 : 0) + n;
+        return (p.kind === 'port-channel' ? (this.stack ? 640 : 64) : 0) + n;
+      },
       flushMacs: (vlan) => this.flushMacs((e) => e.vlan === vlan && !this.stp.portfast(e.port)),
     });
+  }
+
+  private buildStack(layouts: string[]): Stack {
+    const stack = new Stack(layouts, {
+      now: () => this.now,
+      log: (line) => void this.log.push(line),
+      ports: () => this.ports,
+      spare: (name, type) => {
+        const port = this.addInterface(name, true);
+        this.interfaces.pop();
+        setPortType(port, type);
+        port.offline = true;
+        return port;
+      },
+      changed: (ports) => {
+        if (!ports.length) return;
+        const gone = new Set(ports);
+        this.flushMacs((e) => gone.has(e.port));
+        this.reportLinks();
+      },
+    });
+    stack.boot();
+    return stack;
   }
 
   get forwarding(): boolean {
@@ -175,11 +224,12 @@ export class Switch extends L3Device {
 
   /** The switch's base MAC, used in its bridge ID. */
   get bridgeMac(): MacAddress {
-    return this.interfaces[0]!.mac;
+    return this.stack?.mac ?? this.interfaces[0]!.mac;
   }
 
   /** Adds `count` ports (Gi0/9, Gi0/10, ...): up to {@link Switch.MAX_PORTS} of copper, more with SFP or QSFP modules. */
   addPorts(count: number, type: PortType = 'ge'): Interface[] {
+    if (this.stack) throw new Error('A stack grows by a whole switch, not by a module');
     return this.addModule(count, type, 1, type === 'ge' ? Switch.MAX_PORTS : Switch.MAX_WITH_MODULES, true);
   }
 
@@ -231,6 +281,11 @@ export class Switch extends L3Device {
 
   svi(vlan: number): Interface | undefined {
     return this.interfaces.find((i) => i.kind === 'svi' && i.vlan === vlan);
+  }
+
+  /** Also finds the ports provisioned for a stack member that is not there. */
+  override findIface(name: string): Interface | undefined {
+    return super.findIface(name) ?? this.stack?.provisionedPort(name);
   }
 
   override configureInterface(name: string): Interface {
@@ -320,6 +375,11 @@ export class Switch extends L3Device {
     let out: Frame | undefined = this.trustBoundary(on, ingress, frame);
     if (p.kind === 'udp' && p.dhcp && this.snoopingOn(vlan)) out = this.snoop(on, ingress, vlan, frame, p);
     if (!out) return;
+    if (on.servicePolicy?.input && isIpv4(out.payload)) {
+      const q = this.switchedQos(on, 'input', out.payload);
+      if (!q) return;
+      if (q !== out.payload) out = { ...out, payload: q };
+    }
     this.learn(vlan, frame.src, ingress);
     this.switchFrame(vlan, out, ingress);
   }
@@ -333,7 +393,8 @@ export class Switch extends L3Device {
    */
   private trustBoundary(on: Interface, ingress: Interface, frame: Frame): Frame {
     const p = frame.payload;
-    if (!this.mlsQos || !isIpv4(p) || !p.dscp) return frame;
+    // A policy that classifies what comes in takes the place of the trust setting.
+    if (!this.mlsQos || !isIpv4(p) || !p.dscp || on.servicePolicy?.input) return frame;
     const trust = ingress.qosTrust ?? on.qosTrust;
     if (trust === 'dscp' || (trust === 'cos' && ingress.mode === 'trunk')) return frame;
     return { ...frame, payload: { ...p, dscp: 0 } };
@@ -542,8 +603,20 @@ export class Switch extends L3Device {
     const tagged = port.mode === 'trunk' ? vlan !== port.nativeVlan : vlan === port.voiceVlan;
     const { vlan: _drop, ...untagged } = frame;
     const out = tagged ? { ...untagged, vlan } : untagged;
-    if (port.kind !== 'port-channel') return this.send(port, out);
+    if (port.kind !== 'port-channel') return this.sendOut(port, out);
     this.bundles.carry(port, out);
+  }
+
+  /** Puts a frame on the wire, past the service policy of the port. */
+  private sendOut(port: Interface, frame: Frame): void {
+    if (!port.servicePolicy?.output || !isIpv4(frame.payload)) return this.send(port, frame);
+    const p = this.switchedQos(port, 'output', frame.payload);
+    if (p) this.send(port, p === frame.payload ? frame : { ...frame, payload: p });
+  }
+
+  private switchedQos(port: Interface, dir: 'input' | 'output', p: IpPacket): IpPacket | undefined {
+    if (p.flow !== undefined) flowTrace.hop(port, dir, p);
+    return this.qos.apply(port, dir, p);
   }
 
   // ---------------------------------------------------------------- control plane rounds
@@ -602,14 +675,21 @@ export class Switch extends L3Device {
   /** VLANs live in vlan.dat in flash, not in the startup-config, so they survive `erase startup-config` and a reload. */
   protected override preserveAcrossReload(): () => void {
     const keep = this.hasVlanDat ? [...this.vlans] : undefined;
+    const members = this.stack?.save();
+    const fed = this.stack?.members.map((m) => m.fed);
     return () => {
+      if (members && this.stack) {
+        for (const m of this.stack.members) m.fed = fed![m.place]!;
+        this.stack.restore(members, true);
+      }
       if (keep) for (const [id, name] of keep) this.vlans.set(id, name);
     };
   }
 
   /** errdisable recovery: a port whose timer ran out comes back on the next convergence. */
   override runTimers(): boolean {
-    return super.runTimers() || this.recoveryTimers().some((t) => t.secondsLeft <= 0);
+    const joined = this.stack?.runTimers() ?? false;
+    return super.runTimers() || joined || this.recoveryTimers().some((t) => t.secondsLeft <= 0);
   }
 
   /** Seconds until each err-disabled port with recovery enabled comes back, for `show errdisable recovery`. */

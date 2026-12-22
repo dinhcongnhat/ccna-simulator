@@ -6,6 +6,8 @@ import type { BgpMessage, TcpData, TcpFlags, TcpPacket } from './frames';
  * handshake and closes them with FIN in each direction, so captures, `show tcp brief` and
  * `netstat` show real states. It tracks sequence numbers for the capture, but there is no
  * windowing, retransmission of data or reordering: a data segment either arrives or it does not.
+ * The exception is path MTU discovery: segments go out with Don't Fragment set, and one that a router
+ * reports as too big is cut smaller and sent again. When that report never comes, neither does the data.
  *
  * The close is the common three-segment form: the side that closes sends FIN, ACK; the other side
  * answers with its own FIN, ACK at once (there is nothing left to send), and the first side ACKs
@@ -28,6 +30,8 @@ export interface Tcb {
   since: number;
   /** True for the side that sent the SYN. */
   active: boolean;
+  /** The most data one segment may carry: what both ends announced, less if the path turned out narrower. */
+  mss: number;
   /** A number for `show tcp brief` (IOS prints the TCB's memory address). */
   id: number;
 }
@@ -41,6 +45,8 @@ export interface TcpHost {
   accepts(port: number, src: Ipv4Address): boolean;
   /** Routes a segment this stack generated. */
   send(segment: TcpSegment): void;
+  /** The largest segment that fits the interface toward `remote`. */
+  mss(remote: Ipv4Address): number;
   /** Receive window this host advertises. */
   readonly window: number;
 }
@@ -50,6 +56,9 @@ export const TIME_WAIT_MS = 60_000;
 /** Half-open and half-closed connections are dropped after this long without progress. */
 const STALE_MS = 75_000;
 export const DEFAULT_MSS = 1460;
+/** Below this no link in the simulator is too narrow, so nothing is said about the segment size. */
+const ALWAYS_FITS = 500;
+const headers = (address: Ipv4Address) => (address.includes(':') ? 60 : 40);
 
 /** What a received segment meant for the connection it belongs to. */
 export type TcpEvent =
@@ -87,6 +96,14 @@ export function payloadLength(p: Pick<TcpPacket, 'data' | 'transfer' | 'tacacs' 
   if (p.tacacs) return 40;
   if (p.bgp) return bgpBytes(p.bgp);
   return 0;
+}
+
+/** Everything a data segment has to carry, a web page included. */
+export const tcpBytes = (p: Pick<TcpPacket, 'data' | 'transfer' | 'tacacs' | 'bgp'>): number => payloadLength(p) + (p.data && !p.data.record ? (p.data.web?.body.length ?? 0) : 0);
+
+/** The size of the IP packet with the largest segment of this data. */
+export function tcpPacketSize(p: TcpPacket): number {
+  return (p.segment ?? 0) + headers(p.dst);
 }
 
 export class TcpStack {
@@ -127,10 +144,10 @@ export class TcpStack {
   /** Starts an active open: records SYN_SENT and returns the SYN (resent as is on retransmission). */
   open(local: Ipv4Address, localPort: number, remote: Ipv4Address, remotePort: number): TcpSegment {
     const k = key(local, localPort, remote, remotePort);
-    const t: Tcb = this.tcbs.get(k) ?? { local, localPort, remote, remotePort, state: 'SYN_SENT', snd: 0, rcv: 0, since: this.host.now(), active: true, id: this.nextId++ * 4 };
+    const t: Tcb = this.tcbs.get(k) ?? { local, localPort, remote, remotePort, state: 'SYN_SENT', snd: 0, rcv: 0, since: this.host.now(), active: true, mss: this.host.mss(remote), id: this.nextId++ * 4 };
     this.tcbs.set(k, t);
     t.snd = 1;
-    return this.segment(t, 'syn', { mss: DEFAULT_MSS, seq: 0 });
+    return this.segment(t, 'syn', { mss: t.mss, seq: 0 });
   }
 
   /** Gives up on a connection without telling the peer (a SYN that timed out, an ICMP error). */
@@ -141,7 +158,7 @@ export class TcpStack {
   /** Sends application data on an open connection. */
   send(t: Tcb, data: TcpData): void {
     if (t.state !== 'ESTABLISHED' && t.state !== 'CLOSE_WAIT') return;
-    const seg = this.segment(t, 'psh', { data });
+    const seg = this.segment(t, 'psh', { data, ...this.sized(t, { data }) });
     t.snd += data.text.length;
     this.host.send(seg);
   }
@@ -171,9 +188,24 @@ export class TcpStack {
     if (p.seq !== undefined) return p;
     const t = this.tcbs.get(key(p.src, p.srcPort, p.dst, p.dstPort));
     if (!t) return p;
-    const out = { ...p, seq: t.snd, ack: t.rcv, window: this.host.window };
+    const out = { ...p, seq: t.snd, ack: t.rcv, window: this.host.window, ...this.sized(t, p) };
     t.snd += segmentLength(p);
     return out;
+  }
+
+  private sized(t: Tcb, p: Parameters<typeof tcpBytes>[0]): { segment?: number } {
+    const segment = Math.min(tcpBytes(p), t.mss);
+    return segment > ALWAYS_FITS ? { segment } : {};
+  }
+
+  /** A router on the way says our data did not fit a link that takes `mtu`: send it again in smaller segments. */
+  tooBig(sent: TcpPacket, mtu: number): void {
+    const t = this.find(sent.src, sent.srcPort, sent.dst, sent.dstPort) ?? this.list().find((x) => x.localPort === sent.srcPort && x.remotePort === sent.dstPort);
+    const mss = mtu - headers(sent.dst);
+    if (!t || mss >= t.mss || mss < 28) return;
+    t.mss = mss;
+    const { kind: _k, ttl: _t, segment: _s, ...rest } = sent;
+    this.host.send({ ...rest, src: t.local, dst: t.remote, ack: t.rcv, ...this.sized(t, sent) });
   }
 
   /** Handles a segment addressed to us and answers it as the state machine says. */
@@ -189,13 +221,14 @@ export class TcpStack {
       case 'SYN_SENT':
         if (p.flags !== 'syn-ack') return { type: 'none' };
         t.rcv = (p.seq ?? 0) + 1;
+        t.mss = Math.min(t.mss, p.mss ?? DEFAULT_MSS);
         this.set(t, 'ESTABLISHED');
         this.host.send(this.segment(t, 'ack'));
         return { type: 'open', tcb: t };
       case 'SYN_RCVD':
         if (p.flags === 'syn') {
           // The SYN was retransmitted: our SYN-ACK was lost.
-          this.host.send({ ...this.segment(t, 'syn-ack', { mss: DEFAULT_MSS }), seq: 0 });
+          this.host.send({ ...this.segment(t, 'syn-ack', { mss: this.host.mss(t.remote) }), seq: 0 });
           return { type: 'none' };
         }
         this.set(t, 'ESTABLISHED');
@@ -250,14 +283,14 @@ export class TcpStack {
   private unknown(p: TcpPacket): TcpEvent {
     if (p.flags === 'syn') {
       const accepted = this.host.accepts(p.dstPort, p.src);
-      const t: Tcb = { local: p.dst, localPort: p.dstPort, remote: p.src, remotePort: p.srcPort, state: 'SYN_RCVD', snd: 0, rcv: (p.seq ?? 0) + 1, since: this.host.now(), active: false, id: this.nextId++ * 4 };
+      const t: Tcb = { local: p.dst, localPort: p.dstPort, remote: p.src, remotePort: p.srcPort, state: 'SYN_RCVD', snd: 0, rcv: (p.seq ?? 0) + 1, since: this.host.now(), active: false, mss: Math.min(this.host.mss(p.src), p.mss ?? DEFAULT_MSS), id: this.nextId++ * 4 };
       if (!accepted) {
         // RFC 793: a SYN to a closed port is answered RST, ACK.
         this.host.send({ src: p.dst, dst: p.src, srcPort: p.dstPort, dstPort: p.srcPort, flags: 'rst-ack', seq: 0, ack: t.rcv, window: 0 });
         return { type: 'none' };
       }
       this.tcbs.set(key(t.local, t.localPort, t.remote, t.remotePort), t);
-      this.host.send(this.segment(t, 'syn-ack', { mss: DEFAULT_MSS }));
+      this.host.send(this.segment(t, 'syn-ack', { mss: this.host.mss(t.remote) }));
       t.snd = 1;
       return { type: 'none' };
     }

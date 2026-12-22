@@ -592,7 +592,7 @@ export abstract class IosDevice extends IpDevice {
     const rsa = this.mgmt.rsaModulus;
     const clock = { offset: this.ntp.offset, userSet: this.ntp.userSet };
     const bootCount = this.bootCount;
-    const ports = new Map(this.interfaces.filter((i) => i.kind === 'physical').map((i) => [i.name, i]));
+    const ports = this.interfaces.filter((i) => i.kind === 'physical');
     const restore = this.preserveAcrossReload();
     this.interfaces.length = 0;
     // The constructor wraps log.push again; drop the old wrapper so messages are stamped once.
@@ -600,12 +600,14 @@ export abstract class IosDevice extends IpDevice {
     this.log.length = 0;
     const Ctor = this.constructor as new (hostname: string, ports: PortPlan) => IosDevice;
     const name = this.defaultHostname;
-    const layout = layoutOf([...ports.values()]);
+    const layout = layoutOf(ports);
     rebuildInPlace(this, () => new Ctor(name, layout));
     this.hostname = name;
-    for (const i of this.interfaces) {
-      const old = ports.get(i.name);
-      if (!old) continue;
+    // Matched by position: the members of a stack may be numbered differently now.
+    const fresh = this.interfaces.filter((i) => i.kind === 'physical');
+    for (const [k, old] of ports.entries()) {
+      const i = fresh[k];
+      if (!i) continue;
       i.mac = old.mac;
       i.media = old.media;
       i.cage = old.cage;

@@ -1,3 +1,4 @@
+import { stackInventory } from './commands-stack';
 import { shortName, type Interface } from '../devices/device';
 import { PORT_TYPES, cageOf } from '../devices/ports';
 import { hardwareName } from './commands-qos';
@@ -187,6 +188,7 @@ function optics(d: IosDevice) {
 function showInventory(d: IosDevice): string {
   const pid = d.platform.replace(/^cisco\s+/i, '');
   const sn = `FTX${d.id.replace(/\D/g, '').padStart(4, '0')}A1B2`;
+  if (d instanceof Switch && d.stack) return [...stackInventory(d, sn), ...optics(d)].join('\n');
   return [
     `NAME: "${d instanceof Switch ? '1' : 'Chassis'}", DESCR: "${d instanceof Switch ? 'Catalyst 2960 Series Switch' : 'Cisco ISR4331 Chassis'}"`,
     `PID: ${pid.padEnd(19)}, VID: V01  , SN: ${sn}`,

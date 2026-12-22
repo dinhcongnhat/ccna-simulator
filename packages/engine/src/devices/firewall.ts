@@ -18,7 +18,8 @@ import { NATT_PORT, selectorText, Vpn, type Tunnel } from '../security/vpn';
 import { BGP_PORT } from '../routing/bgp';
 import { Bundles, type ChannelView } from '../switching/etherchannel';
 import { displayIfName, normaliseIfName, type Interface } from './device';
-import { LIMITED_BROADCAST, type ArpEntry, type Resolved, type Route } from './ip-device';
+import { ESP_OVERHEAD } from '../services/tunnels';
+import { ipMtu, LIMITED_BROADCAST, type ArpEntry, type Resolved, type Route } from './ip-device';
 import type { PortPlan } from './ports';
 import { Router } from './router';
 
@@ -410,6 +411,8 @@ export class Firewall extends Router {
     }
     const { out, path, egress } = v;
     if (!out || !path || !egress) return;
+    const mtu = out.kind === 'tcp' ? this.tooLong(out, egress) : undefined;
+    if (mtu) return isV6(p.src) ? this.ipv6.error('unreachable', toIpv6(p)!, iface, 'frag', mtu) : this.icmpError('unreachable', p, iface, 'frag', mtu);
     if (p.flow !== undefined) {
       flowTrace.hop(iface, 'input', p);
       flowTrace.hop(egress, 'output', out);
@@ -436,6 +439,10 @@ export class Firewall extends Router {
     const path = this.pathVia(egress, peer);
     if (path && isV6(peer)) this.ipv6.output(toIpv6(sealed)!, { iface: path.iface, nextHop: path.arpTarget });
     else if (path) this.output(sealed, path, false);
+  }
+
+  protected override linkMtu(iface: Interface, p: IpPacket): number {
+    return ipMtu(iface) - (this.vpn.match(iface, p) ? ESP_OVERHEAD : 0);
   }
 
   private vpnPeer(egress: Interface, p: IpPacket): Ipv4Address | undefined {

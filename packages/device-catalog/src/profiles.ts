@@ -887,6 +887,36 @@ insertAfter('generic-core-switch-24', DeviceProfileSchema.parse({
   notes:'Joins every leaf at 100G with IP routing. Hu0/1 to Hu0/32.',
   ports:[...optics(0,32,-192,170,'qsfp28',0,25.6),...switchBack],
 }));
+/** Switches in one stack: a chassis and a power supply each, the stack cables already in place behind them. */
+function stackProfile(id: string, members: number, member: { ge: number; sfp: number }, name: string, nameVi: string): DeviceProfile {
+  const each = member.ge + member.sfp;
+  const rows = Array.from({ length: members }, (_, k) => {
+    const y = ((members - 1) / 2 - k) * 44.45;
+    const base = k * each;
+    const wide = member.ge > 24;
+    const uplinks = member.ge
+      ? optics(base + member.ge, member.sfp, wide ? 166 : 140, 170, 'sfp+', k * member.sfp)
+      : optics(base, member.sfp, -170, 170, 'sfp+', k * member.sfp, 24);
+    const ports = [
+      ...makeFrontEthernetPorts(member.ge, base, { startXMm: wide ? -192 : -180, pitchMm: wide ? 14.5 : 22, zMm: 170, rows: 2, labelPrefix: `Gi${k + 1}/0/`, labelBase: 1 }),
+      ...uplinks.map((p, i) => ({ ...p, label: `Te${k + 1}/${member.ge ? 1 : 0}/${i + 1}` })),
+      ...switchBack.filter((p) => p.id === 'psu1').map((p) => ({ ...p, id: `psu${k + 1}`, label: `PSU ${k + 1}` })),
+      ...(k ? [] : switchBack.filter((p) => p.role === 'console')),
+    ];
+    return ports.map((p) => ({ ...p, anchorMm: [p.anchorMm[0], Number((p.anchorMm[1] + y).toFixed(2)), p.anchorMm[2]] }));
+  });
+  const layout = [...(member.ge ? [`${member.ge}ge`] : []), `${member.sfp}sfp+`].join('+');
+  return DeviceProfileSchema.parse({
+    ...sw24, id, enginePortCount: undefined, engineLayout: Array(members).fill(layout).join('|'), heightU: members, icon: 'core-stack', accentColor: '#0f766e', estimatedWatts: members * 120,
+    displayName: name, displayNameVi: nameVi,
+    notes: `${members} switches that act as one over a StackWise ring. Ports are named by member: ${member.ge ? 'Gi2/0/1 and Te2/1/1 are' : 'Te2/0/1 is'} on the second one. Each member has its own power supply.`,
+    ports: rows.flat(),
+  });
+}
+insertAfter('generic-switch-24x',
+  ...[2, 3, 4].map((n) => stackProfile(`generic-switch-stack-${n}`, n, { ge: 24, sfp: 4 }, `Switch Stack ${n} × 24 GE + 4 SFP+ 10G`, `Cụm switch xếp chồng ${n} × 24 GE + 4 SFP+ 10G`)),
+  stackProfile('generic-switch-stack-48', 2, { ge: 48, sfp: 4 }, 'Switch Stack 2 × 48 GE + 4 SFP+ 10G', 'Cụm switch xếp chồng 2 × 48 GE + 4 SFP+ 10G'),
+  stackProfile('generic-switch-stack-fiber', 2, { ge: 0, sfp: 24 }, 'Core Switch Stack 2 × 24 SFP+ 10G', 'Cụm core xếp chồng 2 × 24 SFP+ 10G'));
 insertAfter('generic-router-1u', DeviceProfileSchema.parse({
   ...router,id:'generic-router-10g',enginePortCount:undefined,engineLayout:'4ge+4sfp++2qsfp28',estimatedWatts:180,
   displayName:'WAN Router 4 GE + 4 SFP+ 10G + 2 QSFP28 100G',displayNameVi:'Router WAN 4 GE + 4 SFP+ 10G + 2 QSFP28 100G',
@@ -1014,7 +1044,10 @@ function withModules(profile: DeviceProfile, modules: string[]): PortSpec[] {
 
 /** The expansion modules that still fit in a device. */
 export function modulesFor(device: Fitted): string[] {
-  const rule = EXPANDABLE[getDeviceProfile(device.profileId)?.category ?? 'pc'];
+  const profile = getDeviceProfile(device.profileId);
+  // A stack grows by a whole switch.
+  if (profile?.engineLayout?.includes('|')) return [];
+  const rule = EXPANDABLE[profile?.category ?? 'pc'];
   const have = portsOf(device).filter((p) => p.role === 'network' && p.supported).length;
   return (device.modules?.length ?? 0) >= 16 ? [] : (rule?.modules ?? []).filter((m) => {
     const [count, type] = splitModule(m);

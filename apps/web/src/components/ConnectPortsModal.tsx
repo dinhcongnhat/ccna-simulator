@@ -7,6 +7,7 @@ import { DeviceIcon, iconKindOf } from './DeviceIcon';
 
 /** What can be plugged into the chassis: a switch grows in blocks, a router one card at a time. */
 function modulesFor(device: Device): [count: number, type: PortType][] {
+  if (device instanceof Switch && device.stack) return [];
   return device instanceof Switch
     ? [[8, 'ge'], [4, 'sfp'], [4, 'sfp+'], [4, 'sfp28'], [2, 'qsfp28']]
     : [[1, 'ge'], [2, 'sfp'], [2, 'sfp+'], [2, 'sfp28'], [2, 'qsfp28']];

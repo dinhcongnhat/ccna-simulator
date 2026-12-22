@@ -354,7 +354,7 @@ export function makeFaceplateTexture(s: FaceplateSpec): THREE.CanvasTexture {
     }
     if (b.p.role === 'console') {
       label(ctx, 'CON', b.x, b.y + b.h / 2 + mm(2.6), Math.max(6, mm(2.2)), '#7dd3fc', { align: 'center', weight: 800 });
-    } else if (cat !== 'patch-panel' && data.length <= 52) {
+    } else if (cat !== 'patch-panel' && data.length <= 52 * device.heightU) {
       const short = (b.p.nativeName ?? b.p.label).replace(/^[A-Za-z]+/, '').replace(/^0\//, '');
       label(ctx, short, b.x, b.y - b.h / 2 - mm(2.4), Math.max(6, mm(2)), 'rgba(226,232,240,0.75)', { align: 'center', weight: 600 });
     }

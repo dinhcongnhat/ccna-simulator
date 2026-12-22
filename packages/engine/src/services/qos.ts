@@ -1,3 +1,4 @@
+import { tcpBytes } from '../core/tcp';
 import type { IpPacket } from '../core/frames';
 import type { Interface } from '../devices/device';
 import { dscpName } from './dscp';
@@ -112,10 +113,10 @@ export interface QosHooks {
 
 export const CLASS_DEFAULT = 'class-default';
 
-/** Approximate sizes, used for byte counters and policing: IOS pings are 100 bytes. */
+/** Approximate sizes, used for byte counters and policing: IOS pings are 100 bytes, more when asked for. */
 export function packetBytes(p: IpPacket): number {
-  if (p.kind === 'icmp') return 100;
-  if (p.kind === 'tcp') return 40 + (p.transfer?.data?.length ?? 0);
+  if (p.kind === 'icmp') return Math.max(100, (p.bytes ?? 0) + 28);
+  if (p.kind === 'tcp') return 40 + tcpBytes(p);
   if (p.kind === 'udp' && p.stream) return 28 + p.stream.bytes;
   if (p.kind === 'udp') return 28 + (p.tftp?.data?.length ?? 0) + 64;
   if (p.kind === 'esp') return 20 + p.size;
@@ -141,11 +142,11 @@ const PROTOCOLS: Record<string, (p: IpPacket) => boolean> = {
 export const QOS_PROTOCOLS = Object.keys(PROTOCOLS);
 
 /**
- * Modular QoS CLI on a router: class maps classify packets (by DSCP, IP precedence, an ACL or a
+ * Modular QoS CLI: class maps classify packets (by DSCP, IP precedence, an ACL or a
  * protocol), policy maps mark them (`set dscp`), police them, and describe how the output queue
  * should share the link (`priority`, `bandwidth`, `fair-queue`, `shape`). A service policy runs on
- * packets entering or leaving an interface. Links in the simulator never congest, so the queuing
- * settings are validated and shown but do not change delivery.
+ * packets entering or leaving an interface. Single
+ * packets never meet a queue; the traffic generator models congestion with these settings (queuing.ts).
  */
 export class Qos {
   readonly classMaps = new Map<string, ClassMap>();

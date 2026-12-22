@@ -1,3 +1,4 @@
+import { stackVersion } from './commands-stack';
 import { IosDevice, portInventory, type ScheduledReload } from '../devices/ios-device';
 import { Router } from '../devices/router';
 import { Switch } from '../devices/switch';
@@ -154,6 +155,7 @@ function showVersion(d: IosDevice): string {
     ...(d instanceof Switch ? [`Base ethernet MAC Address       : ${d.bridgeMac}`] : []),
     '255K bytes of non-volatile configuration memory.',
     `${d instanceof Router ? '250880K' : '65536K'} bytes of flash memory.`,
+    ...(d instanceof Switch ? stackVersion(d) : []),
     '',
     `Configuration register is ${register}${next}`,
   ].join('\n');

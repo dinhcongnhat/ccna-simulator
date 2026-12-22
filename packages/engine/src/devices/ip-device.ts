@@ -17,7 +17,7 @@ import { Pki, type PkiMessage } from '../security/pki';
 import type { ArpPacket, DnsMessage, DnsType, Frame, EigrpPacket, IcmpPacket, IpPacket, Ipv6Packet, Packet, PimPacket, PppoePacket, TcpData, TcpPacket, TftpMessage, TransferMessage, UdpPacket } from '../core/frames';
 import { micro } from '../core/latency';
 import type { ScheduledEvent } from '../core/scheduler';
-import { TcpStack, type Tcb, type TcpEvent } from '../core/tcp';
+import { DEFAULT_MSS, TcpStack, tcpPacketSize, type Tcb, type TcpEvent } from '../core/tcp';
 import { Ipv6Stack, type Ipv6StaticRoute } from '../ipv6/stack';
 import { Device, isPointToPoint, type Interface } from './device';
 import { IgmpHost, echoFrom, groupMac, isGroup, isGroupMac } from '../services/igmp';
@@ -302,6 +302,7 @@ export abstract class IpDevice extends Device {
       now: () => this.now,
       accepts: (port, src) => this.acceptsConnection({ kind: 'tcp', src, dst: '0.0.0.0', ttl: 0, srcPort: 0, dstPort: port, flags: 'syn' }),
       send: (seg) => this.sendIp({ kind: 'tcp', ttl: this.initialTtl, ...seg }),
+      mss: (remote) => Math.min(DEFAULT_MSS, Math.max(68, this.pathMtu(remote)) - 40) - (isV6(remote) ? 20 : 0),
       get window() {
         return device.tcpWindow;
       },
@@ -319,6 +320,7 @@ export abstract class IpDevice extends Device {
       intercept: (iface, p) => this.interceptIpv6(iface, p),
       permits: (iface, dir, p) => this.permits6(iface, dir, p),
       crosses: (from, to, p) => this.crosses(from, to, toIp(p)),
+      tooLong: (p, iface) => this.tooLong(toIp(p), iface),
       proxies: (iface, address) => this.answersNdFor(iface, address),
       extra: () => this.extraIpv6Statics(),
       dynamic: () => this.dynamicIpv6Routes(),
@@ -757,7 +759,7 @@ export abstract class IpDevice extends Device {
 
   /** MTU of the interface packets to `dst` leave by. */
   private pathMtu(dst: Ipv4Address): number {
-    const out = this.ownsIp(dst) ? undefined : this.lookup(dst)?.iface;
+    const out = isV6(dst) ? this.ipv6.lookup(dst)?.iface : this.ownsIp(dst) ? undefined : this.lookup(dst)?.iface;
     return ipMtu(out);
   }
 
@@ -1109,6 +1111,7 @@ export abstract class IpDevice extends Device {
       if (p.type === 'echo-reply') return this.resolveWaiter(`icmp:${p.id}:${p.seq}`, p);
       // An error: match it to whatever we sent, using the quoted original.
       const o = p.original;
+      if (p.code === 'frag' && p.mtu && o?.kind === 'tcp') return this.tcp.tooBig(o, p.mtu);
       return this.resolveWaiter(o?.kind === 'tcp' ? `tcp:${o.srcPort}` : `icmp:${p.id}:${p.seq}`, p);
     }
     if (p.kind === 'tcp') {
@@ -1159,7 +1162,8 @@ export abstract class IpDevice extends Device {
       this.ipStats.noRoute++;
       return this.icmpError('unreachable', p, ingress, 'net');
     }
-    if (p.kind === 'icmp' && p.df && (p.bytes ?? 0) + 28 > ipMtu(path.iface)) return this.icmpError('unreachable', p, ingress, 'frag');
+    const mtu = this.tooLong(p, path.iface);
+    if (mtu) return this.icmpError('unreachable', p, ingress, 'frag', mtu);
     if (!this.crosses(ingress, path.iface, p)) return;
     const out = this.natOutbound(ingress, path.iface, clampMss({ ...p, ttl }, ingress, path.iface));
     if (!out) return;
@@ -1172,8 +1176,21 @@ export abstract class IpDevice extends Device {
     }
   }
 
+  /** The largest packet that leaves by an interface whole; less where it is encrypted on the way out. */
+  protected linkMtu(iface: Interface, _p: IpPacket): number {
+    return ipMtu(iface);
+  }
+
+  /** The MTU a packet that may not be fragmented is too long for. TCP always sets Don't Fragment. */
+  protected tooLong(p: IpPacket, iface: Interface): number | undefined {
+    const size = p.kind === 'icmp' ? (p.df ? (p.bytes ?? 0) + 28 : 0) : p.kind === 'tcp' && p.segment ? tcpPacketSize(p) : 0;
+    if (size <= 576) return size > ipMtu(iface) ? ipMtu(iface) : undefined;
+    const mtu = this.linkMtu(iface, p);
+    return size > mtu ? mtu : undefined;
+  }
+
   /** Errors are sourced from the interface the offending packet arrived on. Never error about an error. */
-  protected icmpError(type: 'time-exceeded' | 'unreachable', p: IpPacket, ingress: Interface, code?: IcmpPacket['code']): void {
+  protected icmpError(type: 'time-exceeded' | 'unreachable', p: IpPacket, ingress: Interface, code?: IcmpPacket['code'], mtu?: number): void {
     if (code === 'admin') this.ipStats.denied++;
     if (code === 'frag') this.ipStats.cantFragment++;
     if (p.kind === 'ospf' || p.kind === 'eigrp' || p.kind === 'vrrp' || p.kind === 'esp' || p.kind === 'gre' || p.kind === 'ipip' || p.kind === 'igmp' || p.kind === 'pim' || p.kind === 'udp' || isGroup(p.dst)) return;
@@ -1184,7 +1201,7 @@ export abstract class IpDevice extends Device {
     const src = ingress.ip?.address;
     if (!path || !src) return;
     const [id, seq] = p.kind === 'icmp' ? [p.id, p.seq] : [0, 0];
-    this.output({ kind: 'icmp', type, src, dst: p.src, ttl: this.initialTtl, id, seq, original: p, ...(code ? { code } : {}) }, path);
+    this.output({ kind: 'icmp', type, src, dst: p.src, ttl: this.initialTtl, id, seq, original: p, ...(code ? { code } : {}), ...(mtu ? { mtu } : {}) }, path);
   }
 
   // ---------------------------------------------------------------- ARP and transmit

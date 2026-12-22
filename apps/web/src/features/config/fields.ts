@@ -115,6 +115,11 @@ export const ACL6_IF: Item[] = [
   value('acl6Out', ['ACL IPv6 chiều ra', 'Outbound IPv6 ACL'], 'ipv6 traffic-filter {acl} out', [p('acl', ['ACL IPv6', 'IPv6 ACL'], 'text', 'WEB6-ONLY')]),
 ];
 
+export const QOS_IF: Item[] = [
+  value('qosIn', ['QoS chiều vào', 'Inbound service policy'], 'service-policy input {policy}', [p('policy', ['Policy map', 'Policy map'], 'text', 'WAN')]),
+  value('qosOut', ['QoS chiều ra', 'Outbound service policy'], 'service-policy output {policy}', [p('policy', ['Policy map', 'Policy map'], 'text', 'WAN')]),
+];
+
 export const ROUTER_L3: Item[] = [
   ...L3_BASIC,
   NAT_SIDE,
@@ -124,8 +129,7 @@ export const ROUTER_L3: Item[] = [
   ...OSPF_IF,
   ...FHRP,
   ...IPV6_IF, ...AUTO6_IF, ...DHCP6_IF,
-  value('qosIn', ['QoS chiều vào', 'Inbound service policy'], 'service-policy input {policy}', [p('policy', ['Policy map', 'Policy map'], 'text', 'WAN')]),
-  value('qosOut', ['QoS chiều ra', 'Outbound service policy'], 'service-policy output {policy}', [p('policy', ['Policy map', 'Policy map'], 'text', 'WAN')]),
+  ...QOS_IF,
 ];
 
 export const isSub = (k: Values) => /\.\d+$/.test(k.name ?? '');

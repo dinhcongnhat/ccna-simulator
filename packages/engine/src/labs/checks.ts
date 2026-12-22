@@ -915,7 +915,8 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       return fail(attached ? `${i.name} uses ${attached} for ${check.direction}` : `${i.name} has no ${check.direction} service policy`);
     }
     case 'qosClass': {
-      const r = routerOf(device(check.device));
+      const r = device(check.device);
+      if (!(r instanceof L3Device)) return fail(`${r.hostname} has no QoS policies`);
       const pm = r.qos.policyMaps.get(check.policy);
       if (!pm) return fail(`Policy map ${check.policy} does not exist on ${r.hostname}`);
       const c = pm.classes.find((x) => x.name === check.class);

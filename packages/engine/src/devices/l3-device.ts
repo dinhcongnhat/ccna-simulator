@@ -46,6 +46,7 @@ import { Vrrp } from '../routing/vrrp';
 import { OspfProcess } from '../routing/ospf';
 import { isGroupMac, isLinkGroup } from '../services/igmp';
 import { Multicast } from '../services/multicast';
+import { Qos } from '../services/qos';
 import { aclLogLine, evaluateAcl, evaluateAcl6, type Acl, type AclEntry } from '../services/acl';
 import type { Ipv6StaticRoute } from '../ipv6/stack';
 import { ipv6View } from '../ipv6/view';
@@ -254,6 +255,23 @@ export abstract class L3Device extends IosDevice {
     deliver: (i, p) => this.deliverGroup(i, p),
     schedule: (ms, label, run) => void this.schedule(ms, label, run),
   });
+
+  /** Class maps, policy maps and service policies. */
+  readonly qos = new Qos({
+    aclPermits: (name, p) => {
+      const acl = this.acls.get(name);
+      return acl ? evaluateAcl(acl, p) === 'permit' : undefined;
+    },
+    now: () => this.now,
+  });
+
+  protected override qosIn(iface: Interface, p: IpPacket): IpPacket | undefined {
+    return this.qos.apply(iface, 'input', p);
+  }
+
+  protected override qosOut(iface: Interface, p: IpPacket): IpPacket | undefined {
+    return this.qos.apply(iface, 'output', p);
+  }
 
   protected override handleGroup(iface: Interface, p: IpPacket): void {
     if (p.kind === 'pim') return this.multicast.receive(iface, p.src, p.pim);

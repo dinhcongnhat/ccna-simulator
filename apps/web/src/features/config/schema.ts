@@ -1,5 +1,5 @@
 /** Every configuration form for routers and switches. See `model.ts` for what the templates mean. */
-import { ACL6_IF, ACL_IF, AUTO6_IF, DHCP6_IF, CDP, DESC, DESCRIPTION, DUPLEX, ENABLED, FHRP, IFACE, IFACE_PATTERN, IP, IPV6_IF, L3_BASIC, LLDP_RX, LLDP_TX, MASK, METRICS, MSS, MTU, NAME, NAME_IF, NET, OSPF_IF, PRIO, REDIST, REDIST_IGP, ROUTER_L3, SECRET, SPEED, V6, VLANS, WILD, flag, isSub, list, p, pick, value } from './fields';
+import { ACL6_IF, ACL_IF, AUTO6_IF, DHCP6_IF, CDP, DESC, DESCRIPTION, DUPLEX, ENABLED, FHRP, IFACE, IFACE_PATTERN, IP, IPV6_IF, L3_BASIC, LLDP_RX, LLDP_TX, MASK, METRICS, MSS, MTU, NAME, NAME_IF, QOS_IF, NET, OSPF_IF, PRIO, REDIST, REDIST_IGP, ROUTER_L3, SECRET, SPEED, V6, VLANS, WILD, flag, isSub, list, p, pick, value } from './fields';
 import { FIREWALL_SECTIONS, SHARED_WITH_FIREWALL } from './firewallSchema';
 import type { BlockSpec, Item, Label, ListItem } from './model';
 import { pkiSection } from './pkiSchema';
@@ -106,6 +106,7 @@ export const SECTIONS: Section[] = [
         value('stormAction', ['Storm control: xử lý', 'Storm control: action'], 'storm-control action {action}', [pick('action', ['Xử lý', 'Action'], ['shutdown', 'trap'])]),
         value('poe', ['PoE', 'PoE'], 'power inline {mode}', [pick('mode', ['Chế độ', 'Mode'], [['never', ['Không cấp nguồn', 'Never']]])], { clear: 'power inline auto' }),
         value('qosTrust', ['QoS: tin nhãn', 'QoS trust'], 'mls qos trust {what}', [pick('what', ['Nhãn', 'Marking'], ['dscp', 'cos'])], { clear: 'no mls qos trust' }),
+        ...QOS_IF,
         SPEED, DUPLEX, CDP, LLDP_TX, LLDP_RX,
       ],
     }],
@@ -343,7 +344,7 @@ export const SECTIONS: Section[] = [
     }],
   },
   {
-    id: 'qos', group: 'services', only: 'router', label: ['QoS', 'QoS'],
+    id: 'qos', group: 'services', label: ['QoS', 'QoS'],
     intro: ['Tạo class map, gộp vào policy map, rồi gắn policy vào cổng.', 'Create class maps, use them in a policy map, then attach the policy to a port.'],
     blocks: [
       { id: 'class', label: ['Class map', 'Class map'], header: 'class-map match-{how} {name}', keys: [pick('how', ['Khớp', 'Match'], [['all', ['Mọi điều kiện', 'All lines']], ['any', ['Một điều kiện', 'Any line']]]), p('name', NAME, 'text', 'VOICE')], editable: true, items: [list('match', ['Điều kiện', 'Match'], 'match {what}', [p('what', ['Điều kiện', 'Condition'], 'rest', 'dscp ef')], { hint: ['Ví dụ: dscp ef, access-group 100, protocol http, ip precedence 5', 'For example: dscp ef, access-group 100, protocol http, ip precedence 5'] })] },

@@ -14,7 +14,8 @@ import { Pc } from '../devices/pc';
 import { cageOf, layoutOf, layoutText, opticOf } from '../devices/ports';
 import { Server } from '../devices/server';
 import { WirelessController } from '../devices/wlc';
-import { parseFlow } from '../services/traffic';
+import { flowText, parseFlow } from '../services/traffic';
+import { Switch } from '../devices/switch';
 import type { LabDeviceSpec } from './types';
 
 /** A device written down and built again: saved labs, rack snapshots and copies of a device all use this. */
@@ -56,6 +57,7 @@ function extractReplayableIosConfig(dev: IosDevice): string | undefined {
 
   // Dry-run against a fresh clone so ONLY 100% error-free IOS commands are persisted
   const probe = createDevice(dev.kind, dev.hostname, { portCount: layoutOf(dev.interfaces.filter((i) => i.kind === 'physical')) });
+  if (probe instanceof Switch && dev instanceof Switch && dev.stack) probe.stack?.restore(dev.stack.save());
   const cli = new CliSession(probe, { loggedIn: true, internal: true });
   cli.execute('enable');
   cli.execute('conf t');
@@ -83,6 +85,7 @@ export function captureDevice(dev: Device): DeviceSpec {
       if (dev.wifi?.profile) spec.wifi = { ...dev.wifi.profile };
     }
     if (dev.marking) spec.dscp = dev.marking;
+    if (dev.flows.length) spec.flows = dev.flows.map(flowText);
     if (dev.isCamera) {
       spec.camera = true;
       if (dev.cameraConfig) spec.cameraSettings = { ...dev.cameraConfig };
@@ -146,7 +149,8 @@ export function captureDevice(dev: Device): DeviceSpec {
     if (modules.length) spec.optics = Object.fromEntries(modules);
     if (physical !== defaultPorts) spec.ports = physical;
     const layout = layoutOf(ports);
-    if ((dev.kind === 'router' || dev.kind === 'firewall' || dev.kind === 'switch') && layout !== layoutText(dev.kind, physical)) spec.layout = layout;
+    if (dev instanceof Switch && dev.stack) spec.stack = dev.stack.save();
+    if ((dev.kind === 'router' || dev.kind === 'firewall' || dev.kind === 'switch') && (layout.includes('|') || layout !== layoutText(dev.kind, physical))) spec.layout = layout;
     spec.config = extractReplayableIosConfig(dev);
   }
   return spec;
@@ -209,6 +213,7 @@ export function configureDevice(d: Device, spec: Partial<DeviceSpec>): void {
     const [group = '', source] = line.split(' ');
     (d as Pc).igmp.join((d as Pc).nic, group, source);
   }
+  if (d instanceof Pc && spec.flows) d.flows.length = 0;
   for (const line of d instanceof Pc ? (spec.flows ?? []) : []) {
     const [name = '', dst = '', ...opts] = line.split(/\s+/);
     (d as Pc).flows.push(parseFlow(name, dst, opts));
@@ -220,6 +225,7 @@ export function configureDevice(d: Device, spec: Partial<DeviceSpec>): void {
   if (d instanceof Server) for (const [path, text] of Object.entries(spec.files ?? {})) d.files.set(path, text.replace(/^\n/, ''));
   // A saved Wi-Fi profile: the laptop joins on its own once the APs are up.
   if (d instanceof Pc && d.wifi && spec.wifi) d.wifi.profile = { ...spec.wifi };
+  if (d instanceof Switch && spec.stack) d.stack?.restore(spec.stack);
   if (spec.config) configure(d, spec.config);
   // Power-cycled with a break during boot: the router waits in ROMMON.
   if (spec.rommon && d instanceof IosDevice) d.reload('power-on', { rommon: true });

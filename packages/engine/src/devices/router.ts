@@ -8,10 +8,10 @@ import { evaluateAcl, evaluateAcl6 } from '../services/acl';
 import { ZonePolicy } from '../security/zone-policy';
 import { IosVpn, rangeOf } from '../security/ios-vpn';
 import { NATT_PORT, selectorText } from '../security/vpn';
-import { Tunnels } from '../services/tunnels';
+import { ESP_OVERHEAD, Tunnels } from '../services/tunnels';
 import { isV6, toIp, toIpv6 } from '../ipv6/convert';
 import { Nat } from '../services/nat';
-import { packetBytes, Qos } from '../services/qos';
+import { packetBytes } from '../services/qos';
 import { displayIfName, normaliseIfName, shortName, type Interface } from './device';
 import { ipMtu, type Resolved, type StaticRoute } from './ip-device';
 import { L3Device } from './l3-device';
@@ -68,13 +68,6 @@ export class Router extends L3Device {
       return acl ? evaluateAcl(acl, p) === 'permit' : undefined;
     },
     interfaceAddress: (name) => this.findIface(name)?.ip?.address,
-  });
-  readonly qos = new Qos({
-    aclPermits: (name, p) => {
-      const acl = this.acls.get(name);
-      return acl ? evaluateAcl(acl, p) === 'permit' : undefined;
-    },
-    now: () => this.now,
   });
 
   /** The zone-based policy firewall. */
@@ -246,6 +239,10 @@ export class Router extends L3Device {
     if (!sealed) return this.ipsec.start(e, egress);
     const path = this.lookup(peer);
     if (path) super.output(sealed, path, false);
+  }
+
+  protected override linkMtu(iface: Interface, p: IpPacket): number {
+    return ipMtu(iface) - (this.ipsec.active && this.ipsec.match(iface, p) ? ESP_OVERHEAD : 0);
   }
 
   protected override output(p: IpPacket, path: Resolved, ours = true): void {
@@ -454,14 +451,6 @@ export class Router extends L3Device {
   }
 
   // ---------------------------------------------------------------- QoS and NAT
-
-  protected override qosIn(iface: Interface, p: IpPacket): IpPacket | undefined {
-    return this.qos.apply(iface, 'input', p);
-  }
-
-  protected override qosOut(iface: Interface, p: IpPacket): IpPacket | undefined {
-    return this.qos.apply(iface, 'output', p);
-  }
 
   protected override natInbound(iface: Interface, p: IpPacket): IpPacket {
     if (iface.nat !== 'outside' || !this.nat.configured) return p;

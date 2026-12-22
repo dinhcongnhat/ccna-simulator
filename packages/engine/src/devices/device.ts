@@ -175,6 +175,10 @@ export interface Interface {
   cage?: Cage;
   /** The optical module in the cage. */
   transceiver?: Transceiver;
+  /** Stacks: which member the port is on, counted from the top. */
+  place?: number;
+  /** The stack member with this port is off or gone. */
+  offline?: boolean;
   link?: Link;
   /** Line protocol state. Physical ports need a cable; virtual interfaces follow their own rules. */
   readonly isUp: boolean;
@@ -488,7 +492,7 @@ export function peerUp(i: Interface): boolean {
   const link = i.link;
   if (!link) return false;
   const far = link.a === i ? link.b : link.a;
-  return far.device.powered && far.adminUp && !far.errDisabled && cableWorks(link);
+  return far.device.powered && !far.offline && far.adminUp && !far.errDisabled && cableWorks(link);
 }
 
 export function shortName(name: string): string {
@@ -600,7 +604,7 @@ export abstract class Device {
       adminUp,
       media: 'copper',
       get isUp() {
-        return this.device.powered && upRule(this);
+        return this.device.powered && !this.offline && upRule(this);
       },
       counters: newCounters(),
       mode: 'access',

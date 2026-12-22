@@ -4,7 +4,7 @@ import type { IpPacket } from '../core/frames';
 import type { Topology } from '../core/topology';
 import { portSpeedMbps, shortName, type Interface } from '../devices/device';
 import { Pc } from '../devices/pc';
-import { Router } from '../devices/router';
+import { L3Device } from '../devices/l3-device';
 import { DSCP_VALUES, dscpName } from './dscp';
 import { Stage, TICK_MS, bytesPerTick, type Chunk } from './queuing';
 
@@ -230,7 +230,7 @@ export function runTraffic(net: Topology, { seconds = 10, record = true } = {}):
       };
     }
     for (const hop of traced.hops) {
-      const router = hop.iface.device instanceof Router ? hop.iface.device : undefined;
+      const router = hop.iface.device instanceof L3Device ? hop.iface.device : undefined;
       // Input stages only matter where a service policy polices or marks.
       if (hop.dir === 'input' && !hop.iface.servicePolicy?.input) continue;
       const key = `${hop.iface.device.id}|${hop.iface.name}|${hop.dir}`;
@@ -407,7 +407,7 @@ function packetOf(flows: ActiveFlow[], c: Chunk): IpPacket {
 function recordStage(s: Stage, seconds: number): void {
   const bps = (bytes: number) => Math.round((bytes * 8) / seconds);
   const round = Math.round;
-  const router = s.iface.device instanceof Router ? s.iface.device : undefined;
+  const router = s.iface.device instanceof L3Device ? s.iface.device : undefined;
   if (s.policed && router) {
     for (const c of s.root.all()) {
       const k = router.qos.counter(s.iface, s.dir, c.key);
@@ -557,6 +557,11 @@ export function parseFlow(name: string, dst: string, words: string[]): TrafficFl
   if (!flow.rateKbps) throw new Error('A flow needs a rate: rate <kbps>.');
   if (flow.rttMs !== undefined && flow.protocol !== 'tcp') throw new Error('rtt applies to TCP flows only.');
   return flow;
+}
+
+/** A flow as `traffic add` takes it. */
+export function flowText(f: TrafficFlow): string {
+  return [f.name, f.dst, 'rate', f.rateKbps, f.protocol, f.port, 'size', f.size, ...(f.dscp !== undefined ? ['dscp', f.dscp] : []), ...(f.burst ? ['burst', f.burst.on, f.burst.off] : []), ...(f.rttMs !== undefined ? ['rtt', f.rttMs] : [])].join(' ');
 }
 
 function describeFlow(f: TrafficFlow, host: Pc): string {

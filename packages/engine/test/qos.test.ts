@@ -230,7 +230,9 @@ describe('QoS marking and trust', () => {
     expect(cli.execute('do show policy-map NOPE')).toBe('% Policy map NOPE not configured');
     const sw = new CliSession(t.sw);
     for (const l of ['enable', 'conf t']) sw.execute(l);
-    expect(sw.execute('policy-map X')).toContain('% Invalid input');
+    // Switches take class and policy maps too (path-mtu.test.ts), but not the zone firewall's.
+    expect(sw.execute('policy-map type inspect X')).toContain('% Invalid input');
+    expect(sw.execute('policy-map X')).toBe('');
     sw.execute('int g0/1');
     expect(sw.execute('mls qos trust ip-precedence')).toContain('% Invalid input');
     expect(new CliSession(t.r1).execute('show mls qos')).toContain('% Invalid input');

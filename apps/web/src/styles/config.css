@@ -105,3 +105,21 @@
 
 /* More columns than fit: the table scrolls sideways instead of cutting names off. */
 .fw-table[data-wide] { min-width: 1120px; }
+
+/* Switch stack: the members from top to bottom, with the cable to the next one under each. */
+.stack-ring { display: grid; gap: 0; margin: 12px 0; max-width: 760px; }
+.stack-ring > strong { color: #b45309; margin-bottom: 8px; font-size: 13px; }
+.stack-ring[data-full] > strong { color: #15803d; }
+:root[data-theme='dark'] .stack-ring > strong { color: #fbbf24; }
+:root[data-theme='dark'] .stack-ring[data-full] > strong { color: #4ade80; }
+.stack-member { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 12px; border: 1px solid var(--border); border-left: 4px solid #64748b; border-radius: 6px; background: var(--panel); }
+.stack-member[data-role='Active'] { border-left-color: #16a34a; }
+.stack-member[data-role='Standby'] { border-left-color: #2563eb; }
+.stack-member[data-role='gone'] { border-left-color: #dc2626; border-style: dashed; }
+.stack-member > b { font: 600 20px var(--font-mono); min-width: 20px; }
+.stack-member > span { flex: 1 1 190px; display: grid; font-size: 13px; }
+.stack-member small { color: var(--muted); font-family: var(--font-mono); }
+.stack-cable { margin: 0 0 0 26px; padding: 5px 12px; text-align: left; font-size: 12px; color: var(--muted); background: none; border: 0; border-left: 4px dashed #dc2626; border-radius: 0; cursor: pointer; }
+.stack-cable[data-up] { border-left: 4px solid #0d9488; }
+.stack-cable:disabled { cursor: default; opacity: .75; }
+.stack-cable:hover:not(:disabled) { color: var(--text); }

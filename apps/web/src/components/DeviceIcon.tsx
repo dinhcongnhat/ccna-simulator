@@ -79,6 +79,7 @@ const FAST = ["sfp28", "qsfp28"];
 /** The drawing of a model that is not the plain one: big boxes look like big boxes. */
 function modelIcon(d: Device, base: IconKind): IconKind {
   if (base === "firewall" && d.interfaces.some((i) => i.cage && FAST.includes(i.cage))) return "firewall-chassis";
+  if (d instanceof Switch && d.stack) return "core-stack";
   if (base === "l3switch" && d.interfaces.some((i) => i.cage === "qsfp28")) return "core-chassis";
   return base;
 }

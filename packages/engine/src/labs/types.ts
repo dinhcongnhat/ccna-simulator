@@ -51,6 +51,8 @@ export interface LabDeviceSpec {
   dnsEnabled?: boolean;
   /** Ports other than a known model's, in order: `8ge+4sfp++2qsfp28`. */
   layout?: string;
+  /** Stacks only: the number, priority and state of each member, from the top. */
+  stack?: import('../devices/stack').SavedMember[];
   /** Servers only: a 10G or faster network card instead of the RJ45 port. */
   nic?: import('../devices/ports').Cage;
   /** Optical modules by port: `sm`, or `sm@1000` for a slower module than the cage takes. */

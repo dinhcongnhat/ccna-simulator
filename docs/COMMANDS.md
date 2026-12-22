@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 1726 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 1746 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -19,6 +19,9 @@ CNETLAB có 1726 lệnh cho router, switch và tường lửa. Lệnh trong bả
 | RIP | RIPv1, RIPv2 và RIPng (IPv6). Xác thực chỉ với phiên bản 2 |
 | Tunnel và IPsec trên router | GRE, IP trong IP, VTI, keepalive, khóa tunnel; OSPF, EIGRP và IPv6 chạy qua GRE. IPsec dùng IKEv1 (main mode) hoặc IKEv2, khóa chung hoặc chứng chỉ, PFS, DPD, crypto map và `tunnel protection`, nối được với tường lửa. DES và GCM bị từ chối |
 | Tường lửa theo vùng trên router (ZBF) | Zone, zone-pair (kể cả `self`), class-map và policy-map `type inspect`, `parameter-map`, IPv4 và IPv6. Kiểm tra đến lớp 4: giao thức nhận biết theo cổng, không đọc nội dung như tường lửa chuyên dụng |
+| StackWise | Cụm 2 đến 8 switch (thư viện có sẵn 2, 3 và 4). Bầu active và standby theo ưu tiên rồi MAC, chuyển quyền không gián đoạn, đổi số, khai báo trước, vòng cáp stack, nguồn riêng từng thành viên. Thành viên không còn đường cáp nào tới máy active thì ngừng, không tự lập cụm thứ hai |
+| QoS theo lớp | `class-map`, `policy-map`, `service-policy` trên router và switch, cả hai chiều. Trên port-channel thì gắn vào từng cổng thành viên |
+| MTU của đường đi | TCP đặt bit cấm phân mảnh. Router báo gói quá lớn thì bên gửi chia nhỏ hơn; ICMP bị chặn (`no ip unreachables`) thì trang dài treo còn ping vẫn chạy, sửa bằng `ip tcp adjust-mss` |
 | IS-IS | Hai mức, metric narrow và wide, DIS và pseudonode trên mạng LAN, IPv4 và IPv6 (một hoặc hai topology), tóm tắt, route leaking, xác thực, qua GRE và trong VRF. Mỗi router một mảnh LSP. Tường lửa không chạy IS-IS |
 | Multicast | IPv4: IGMPv2 và IGMPv3, IGMP snooping (có querier), PIM sparse (RP tĩnh hoặc BSR, chuyển sang đường ngắn nhất), SSM, PIM dense, assert, qua GRE và trong VRF. Không có Auto-RP, MSDP và multicast IPv6 (MLD, PIM6). |
 | VRF và MPLS | VRF cho định tuyến tĩnh, RIP, EIGRP, OSPF, BGP, DHCP, HSRP/VRRP/GLBP, chuyển route giữa các VRF. MPLS dùng LDP, gỡ nhãn ở chặng áp chót, VPN lớp 3 qua BGP VPNv4 với `as-override` và `allowas-in`. VPN qua MPLS chở IPv4; route OSPF từ PE sang CE là `O E2` |
@@ -32,7 +35,7 @@ CNETLAB có 1726 lệnh cho router, switch và tường lửa. Lệnh trong bả
 
 ## Không hỗ trợ
 
-StackWise. Các lệnh này bị từ chối, không in kết quả giả.
+NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NAT ở router hoặc tường lửa. Lệnh bị từ chối, không in kết quả giả.
 
 ## show
 
@@ -67,7 +70,7 @@ StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 | `show cdp` | R, S, F |  | CDP timers and state |
 | `show cdp neighbors` | R, S, F |  | Directly connected Cisco devices |
 | `show cdp neighbors detail` | R, S, F |  | Neighbors with addresses, platform and version |
-| `show class-map` | R |  | Class maps and their match lines |
+| `show class-map` | R, S |  | Class maps and their match lines |
 | `show class-map type inspect` | R |  | Class maps of the zone policy |
 | `show class-map type inspect <name>` | R |  | One class map |
 | `show clns interface` | R, S |  | Interfaces and their IS-IS settings |
@@ -349,10 +352,10 @@ StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 | `show platform software yang-management process` | R, S, F |  | State of the model-driven programmability processes |
 | `show policy-firewall sessions` | R |  | Sessions of the zone policy |
 | `show policy-firewall stats` | R |  | Session counts and drops outside any policy |
-| `show policy-map` | R |  | Policy maps and their actions |
-| `show policy-map <name>` | R |  | One policy map |
-| `show policy-map interface` | R |  | Service policies with per-class counters |
-| `show policy-map interface <name...>` | R |  | One interface: per-class counters |
+| `show policy-map` | R, S |  | Policy maps and their actions |
+| `show policy-map <name>` | R, S |  | One policy map |
+| `show policy-map interface` | R, S |  | Service policies with per-class counters |
+| `show policy-map interface <name...>` | R, S |  | One interface: per-class counters |
 | `show policy-map type inspect` | R |  | Policy maps of the zone policy |
 | `show policy-map type inspect <name>` | R |  | Policy maps of the zone policy |
 | `show policy-map type inspect zone-pair` | R |  | What the zone policy did, with its sessions |
@@ -374,6 +377,8 @@ StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 | `show processes cpu history` | R, S, F |  | CPU use over the last minute, hour and three days |
 | `show processes cpu sorted` | R, S, F |  | Show CPU use per process, busiest first |
 | `show protocols` | R, S, F |  | Active network routing protocols |
+| `show redundancy` | R, S, F |  | Active and standby supervisor |
+| `show redundancy states` | R, S, F |  | Redundancy state in short |
 | `show reload` | R, S, F |  | Scheduled reload information |
 | `show route` | F |  | Routing table with interface names |
 | `show route-map` | R, S, F |  | Route map information |
@@ -404,6 +409,13 @@ StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 | `show startup-config` | R, S, F |  | The saved configuration |
 | `show storm-control` | S |  | Storm-control thresholds and state (broadcast) |
 | `show storm-control <args...>` | S |  | [interface] [broadcast \| multicast \| unicast] |
+| `show switch` | R, S, F |  | Members of the switch stack |
+| `show switch <1-9>` | R, S, F |  | One member of the stack |
+| `show switch detail` | R, S, F |  | Members, stack ports and neighbors |
+| `show switch neighbors` | R, S, F |  | Which member each stack port reaches |
+| `show switch stack-ports` | R, S, F |  | State of the stack ports |
+| `show switch stack-ports summary` | R, S, F |  | State of the stack ports and cables |
+| `show switch stack-ring speed` | R, S, F |  | Speed of the stack ring, and whether it is closed |
 | `show tacacs` | R, S, F |  | TACACS+ servers and their counters |
 | `show tcp brief` | R, S, F |  | TCP connections: local and foreign address and state |
 | `show tcp brief all` | R, S, F |  | TCP connections, plus the ports listening |
@@ -610,6 +622,8 @@ StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 | `crypto pki server <name>` | R, S |  | Make this device a certificate authority |
 | `crypto pki trustpoint <name>` | R, S |  | An authority: our own, or one that signs our certificate |
 | `default deny` | F | có | What happens to sites that are not listed |
+| `default interface <name...>` | R, S, F |  | Give a port its factory settings back |
+| `default interface range <list...>` | R, S, F |  | Give several ports their factory settings back |
 | `default permit` | F | có | What happens to sites that are not listed |
 | `default-group-policy` | F | có | Back to DfltGrpPolicy |
 | `default-group-policy <name>` | F |  | Policy for users of this profile |
@@ -723,8 +737,14 @@ StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 | `ssl trust-point` | F | có | Show a temporary certificate again |
 | `ssl trust-point <trustpoint>` | F | có | The certificate VPN users are shown |
 | `ssl-policy <name>` | F | có | Which HTTPS connections the firewall reads |
+| `stack-mac persistent timer` | R, S, F | có | Take the MAC address of a new active switch after 4 minutes |
+| `stack-mac persistent timer <0-60>` | R, S, F |  | Minutes until the stack changes its MAC address, 0 for never |
 | `subnet <network> <mask>` | F | có | A network and its mask |
 | `subnet <prefix>` | F | có | An IPv6 network: X:X::/<0-128> |
+| `switch <1-9> priority <1-15>` | R, S, F |  | Priority in the election of the active switch |
+| `switch <1-9> provision` | R, S, F | có | Stop expecting a switch under this number |
+| `switch <1-9> provision <type>` | R, S, F |  | Expect a switch of a type under this number |
+| `switch <1-9> renumber <1-9>` | R, S, F |  | New number for a member, from its next boot |
 | `sysopt connection permit-vpn` | F | có | Traffic from a tunnel skips the interface access lists (default) |
 | `sysopt connection tcpmss` | F | có | Leave the segment size alone |
 | `sysopt connection tcpmss <500-1460>` | F |  | Largest TCP segment for connections through the firewall |
@@ -797,14 +817,17 @@ StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 | `ping ipv6 <host>` | R, S, F |  | IPv6 echo |
 | `ping vrf <vrf> <host>` | R, S |  | Send echo messages, in a VRF |
 | `ping vrf <vrf> <host> <options...>` | R, S |  | Echo options, in a VRF: repeat, size, source, timeout, df-bit |
+| `redundancy force-switchover` | R, S, F |  | Hand over to the standby switch |
 | `reload` | R, S, F |  | Halt and perform a cold restart |
 | `reload at <hh:mm>` | R, S, F |  | Reload at a specific time |
 | `reload at <hh:mm> <day-month-reason...>` | R, S, F |  | Reload at a time and date, with a reason |
 | `reload cancel` | R, S, F |  | Cancel a scheduled reload |
 | `reload in <mmm\|hhh:mm>` | R, S, F |  | Reload after a time interval |
 | `reload in <mmm\|hhh:mm> <reason...>` | R, S, F |  | Reload after a time interval, with a reason |
+| `reload slot <1-9>` | R, S, F |  | Reload one member of the stack |
 | `shun <ip>` | F | có | Drop everything from a host at once |
 | `ssh <args...>` | R, S, F |  | -l <user> <ip>: open an SSH session |
+| `switch <1-9> stack port <1-2> <enable\|disable>` | R, S, F |  | Enable or disable a stack port: enable, disable |
 | `telnet <host>` | R, S, F |  | Open a telnet connection (address or name) |
 | `telnet <host> <port>` | R, S, F |  | Open a TCP connection to a port |
 | `terminal history size <lines>` | R, S, F |  | Set history buffer size |
@@ -1224,7 +1247,7 @@ StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 | `pppoe-client dial-pool-number` | R | có | Stop dialling through this port |
 | `pppoe-client dial-pool-number <1-255>` | R | có | Dial PPPoE through this port for a dialer pool |
 | `security-level <0-100>` | F |  | Trust: 0 for the Internet, 100 for the inside |
-| `service-policy <direction> <name>` | R | có | input \| output <policy-map> |
+| `service-policy <direction> <name>` | R, S | có | input \| output <policy-map> |
 | `shutdown` | R, S, F | có | Shut down the interface |
 | `spanning-tree bpduguard` | S | có | Use the global BPDU guard default |
 | `spanning-tree bpduguard <state>` | S |  | enable \| disable: err-disable the port if a BPDU arrives: enable, disable |
@@ -1319,10 +1342,10 @@ StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 | `boot system <file>` | R, S, F |  | flash:<file>: the system image to boot |
 | `boot system flash <file>` | R, S, F |  | The system image to boot from flash |
 | `cdp run` | R, S, F | có | Enable CDP (on by default) |
-| `class-map <args...>` | R | có | Delete a class map |
-| `class-map <name>` | R |  | Create a class map (match-all) |
-| `class-map match-all <name>` | R |  | Every match line must match |
-| `class-map match-any <name>` | R |  | Any match line may match |
+| `class-map <args...>` | R, S | có | Delete a class map |
+| `class-map <name>` | R, S |  | Create a class map (match-all) |
+| `class-map match-all <name>` | R, S |  | Every match line must match |
+| `class-map match-any <name>` | R, S |  | Any match line may match |
 | `class-map type inspect <args...>` | R | có | Delete a class map |
 | `class-map type inspect <name>` | R |  | Traffic to inspect (match-all) |
 | `class-map type inspect match-all <name>` | R |  | Every match line must match |
@@ -1528,7 +1551,7 @@ StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 | `ntp master <stratum>` | R, S, F |  | Serve this clock as the reference at this stratum |
 | `ntp server <ip>` | R, S, F | có | Synchronize the clock from this server |
 | `parameter-map type inspect <name>` | R | có | Timeouts and limits for inspected sessions |
-| `policy-map <name>` | R, F | có | Create or edit a policy map |
+| `policy-map <name>` | R, S, F | có | Create or edit a policy map |
 | `policy-map type inspect <name>` | R | có | What to do with each class: inspect, pass or drop |
 | `radius server <name>` | R, S, F | có | Define a RADIUS server |
 | `radius-server host <ip>` | R, S, F | có | Legacy RADIUS server definition |
@@ -1614,8 +1637,8 @@ StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 | `authorization exec` | R, S, F | có | Back to the default authorization list |
 | `authorization exec <list>` | R, S, F |  | Use this AAA method list for EXEC authorization |
 | `auto assign <first> to <last>` | R |  | Assign free DNs |
-| `bandwidth` | R, F | có | Remove the bandwidth guarantee |
-| `bandwidth <args...>` | R |  | <kbps> \| percent <n> \| remaining percent <n>: guaranteed share (CBWFQ) |
+| `bandwidth` | R, S, F | có | Remove the bandwidth guarantee |
+| `bandwidth <args...>` | R, S |  | <kbps> \| percent <n> \| remaining percent <n>: guaranteed share (CBWFQ) |
 | `banner` | F | có | Remove the text |
 | `banner value <text...>` | F |  | Text users see after logging in |
 | `button <mapping>` | R |  | Line 1:DN |
@@ -1623,7 +1646,7 @@ StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 | `ca-certificate` | R, S, F | có | Ask for a certificate that may sign others: an authority below another one |
 | `certificate <data>` | R, S, F |  | Our own certificate |
 | `certificate ca <data>` | R, S, F |  | The authority; one line each, up to the root |
-| `class <name>` | R, F | có | Actions for a class map (or class-default) |
+| `class <name>` | R, S, F | có | Actions for a class map (or class-default) |
 | `class type inspect <name>` | R | có | Actions for a class map |
 | `create cnf-files` | R |  | Serve SEP device profiles |
 | `database entry <serial> <state> <expires> <subject...>` | R, S, F |  | A certificate that was issued (written by the device) |
@@ -1657,7 +1680,7 @@ StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 | `exec-timeout <minutes>` | R, S, F |  | Log idle sessions out |
 | `exec-timeout <minutes> <seconds>` | R, S, F | có | Log idle sessions out |
 | `exit-address-family` | R, S, F |  | Back to the VRF |
-| `fair-queue` | R | có | Flow-based fair queuing |
+| `fair-queue` | R, S | có | Flow-based fair queuing |
 | `frequency <1-604800>` | R, S, F |  | Seconds between probes (a probe also runs each time the network changes) |
 | `grant auto` | R, S, F | có | Sign every request; those of other authorities still wait |
 | `group <number>` | R, F |  | Diffie-Hellman group: 1, 2, 5, 14, 15, 16, 19, 20, 21: 1, 2, 5, 14, 15, 16, 19, 20, 21 |
@@ -1691,7 +1714,7 @@ StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 | `login authentication <list>` | R, S, F |  | Use this AAA method list for logins on the line |
 | `login local` | R, S, F | có | Ask for a username and password from the local user database |
 | `mac-address <mac>` | R |  | Phone MAC |
-| `match <args...>` | R | có | dscp <values> \| ip precedence <values> \| access-group [name] <acl> \| protocol <name> \| any |
+| `match <args...>` | R, S | có | dscp <values> \| ip precedence <values> \| access-group [name] <acl> \| protocol <name> \| any |
 | `match address` | R | có | Protect nothing |
 | `match address <acl>` | R | có | Extended access list: the traffic to protect |
 | `max-dn <count>` | R |  | Directory capacity |
@@ -1716,23 +1739,23 @@ StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 | `path <url>` | R, S, F |  | flash:$h-config \| tftp://<ip>/$h-config ($h hostname, $t time) |
 | `periodic <when...>` | R, S, F | có | daily \| weekdays \| weekend \| <days> hh:mm to hh:mm |
 | `permit <entry...>` | R, S, F | có | ip host <ip> mac host <mac> |
-| `police` | R | có | Remove the policer |
-| `police <args...>` | R | có | [cir] <bps> [conform-action transmit] [exceed-action drop \| transmit \| set-dscp-transmit <dscp>] |
+| `police` | R, S | có | Remove the policer |
+| `police <args...>` | R, S | có | [cir] <bps> [conform-action transmit] [exceed-action drop \| transmit \| set-dscp-transmit <dscp>] |
 | `prefix-delegation pool` | R, S | có | Delegate no prefixes |
 | `prefix-delegation pool <name>` | R, S | có | Give whole prefixes to routers, from an "ipv6 local pool" |
-| `priority` | R | có | Remove the priority queue |
-| `priority <args...>` | R |  | <kbps> \| percent <n>: low-latency queue (LLQ) |
-| `queue-limit` | R | có | Back to 64 packets |
-| `queue-limit <args...>` | R | có | Back to 64 packets |
-| `queue-limit <packets>` | R |  | Class queue depth in packets before tail drop (default 64) |
-| `queue-limit <packets> packets` | R |  | Class queue depth in packets |
-| `random-detect` | R | có | WRED by IP precedence |
-| `random-detect dscp <value> <min> <max>` | R |  | Thresholds in packets for one DSCP |
-| `random-detect dscp <value> <min> <max> <denominator>` | R |  | Thresholds and mark probability denominator |
-| `random-detect dscp-based` | R |  | WRED by DSCP (AFx3 drops before AFx1) |
-| `random-detect precedence <value> <min> <max>` | R |  | Thresholds in packets for one precedence |
-| `random-detect precedence <value> <min> <max> <denominator>` | R |  | Thresholds and mark probability denominator |
-| `random-detect precedence-based` | R |  | WRED by IP precedence |
+| `priority` | R, S | có | Remove the priority queue |
+| `priority <args...>` | R, S |  | <kbps> \| percent <n>: low-latency queue (LLQ) |
+| `queue-limit` | R, S | có | Back to 64 packets |
+| `queue-limit <args...>` | R, S | có | Back to 64 packets |
+| `queue-limit <packets>` | R, S |  | Class queue depth in packets before tail drop (default 64) |
+| `queue-limit <packets> packets` | R, S |  | Class queue depth in packets |
+| `random-detect` | R, S | có | WRED by IP precedence |
+| `random-detect dscp <value> <min> <max>` | R, S |  | Thresholds in packets for one DSCP |
+| `random-detect dscp <value> <min> <max> <denominator>` | R, S |  | Thresholds and mark probability denominator |
+| `random-detect dscp-based` | R, S |  | WRED by DSCP (AFx3 drops before AFx1) |
+| `random-detect precedence <value> <min> <max>` | R, S |  | Thresholds in packets for one precedence |
+| `random-detect precedence <value> <min> <max> <denominator>` | R, S |  | Thresholds and mark probability denominator |
+| `random-detect precedence-based` | R, S |  | WRED by IP precedence |
 | `rd` | R, S | có | Remove the route distinguisher |
 | `rd <rd>` | R, S | có | Route distinguisher, as <asn>:<n> |
 | `remark <text...>` | R, S |  | Add a comment |
@@ -1746,26 +1769,26 @@ StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 | `server name <name>` | R, S, F | có | Add a server (by name) to this group |
 | `service name` | R, F | có | Remove the service name |
 | `service name <name>` | R, F |  | Service clients may ask for |
-| `service-policy <name>` | R | có | Child policy: queue inside this class (hierarchical QoS under a shaper) |
+| `service-policy <name>` | R, S | có | Child policy: queue inside this class (hierarchical QoS under a shaper) |
 | `service-policy type inspect` | R | có | Remove the policy: nothing passes |
 | `service-policy type inspect <name>` | R | có | The policy map that decides |
 | `sessions maximum` | R | có | Back to the default |
 | `sessions maximum <n>` | R |  | Most sessions of a class at a time |
 | `sessions per-mac limit` | R, F | có | Default limit |
 | `sessions per-mac limit <1-1000>` | R, F |  | Sessions one MAC address may open |
-| `set <args...>` | R | có | Stop marking |
-| `set dscp <value>` | R |  | Mark the class: ef \| af11-af43 \| cs1-cs7 \| default \| 0-63 |
+| `set <args...>` | R, S | có | Stop marking |
+| `set dscp <value>` | R, S |  | Mark the class: ef \| af11-af43 \| cs1-cs7 \| default \| 0-63 |
 | `set ikev2-profile` | R | có | Use IKEv1 |
 | `set ikev2-profile <name>` | R |  | Use IKEv2 with this profile |
-| `set ip dscp <value>` | R |  | Mark the class with a DSCP |
-| `set ip precedence <value>` | R |  | Mark the class with an IP precedence (0-7) |
+| `set ip dscp <value>` | R, S |  | Mark the class with a DSCP |
+| `set ip precedence <value>` | R, S |  | Mark the class with an IP precedence (0-7) |
 | `set peer <ip>` | R | có | The far end; another one is a backup |
 | `set pfs` | R | có | No second key exchange |
 | `set pfs <group>` | R |  | A second key exchange for the tunnel itself (IKEv1): group1, group2, group5, group14, group15, group16, group19, group20, group21 |
 | `set transform-set` | R | có | Offer nothing |
 | `set transform-set <names...>` | R |  | Transform sets to offer, best first |
-| `shape average <args...>` | R | có | Remove shaping |
-| `shape average <bps>` | R |  | Shape the class to an average rate |
+| `shape average <args...>` | R, S | có | Remove shaping |
+| `shape average <bps>` | R, S |  | Shape the class to an average rate |
 | `shutdown` | R, S, F | có | Stop answering |
 | `split-tunnel-network-list` | F | có | Remove the list |
 | `split-tunnel-network-list value <name>` | F |  | Standard access list with the networks behind the VPN |

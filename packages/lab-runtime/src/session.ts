@@ -1,4 +1,4 @@
-import { captureDevice, configureDevice, IosDevice, Pc, startClients, Switch, type DeviceSpec } from '@ccna-sim/engine';
+import { captureDevice, configureDevice, IosDevice, Pc, startClients, Switch, type DeviceSpec, type SavedMember } from '@ccna-sim/engine';
 import {
   ADAPTER_REVISION,
   CommandSchema,
@@ -464,6 +464,8 @@ export class LabSessionRuntime {
         }
         const log = eng.syslog.saved();
         if (log.length) entry.log = log;
+        // Member numbers and priorities are kept by the switches, not by the configuration.
+        if (eng instanceof Switch && eng.stack) entry.host = { stack: eng.stack.save() };
       }
       if (eng instanceof Switch) {
         entry.vlans = [...eng.vlans.entries()];
@@ -525,6 +527,7 @@ export class LabSessionRuntime {
         if (cfg.startupConfig !== undefined && eng instanceof IosDevice) {
           eng.startupConfig = cfg.startupConfig;
         }
+        if (eng instanceof Switch && Array.isArray(cfg.host?.stack)) eng.stack?.restore(cfg.host.stack as SavedMember[]);
         if (eng instanceof Switch && cfg.vlans) {
           for (const [vid, vname] of cfg.vlans) {
             eng.vlans.set(vid, vname);

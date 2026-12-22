@@ -27,6 +27,8 @@ export interface IcmpPacket extends IpHeader {
   df?: boolean;
   /** Why a packet was unreachable: `frag` is "fragmentation needed and DF set". */
   code?: 'net' | 'host' | 'admin' | 'frag';
+  /** With `frag`: the largest packet the next link takes. */
+  mtu?: number;
 }
 
 /**
@@ -75,6 +77,8 @@ export interface TcpPacket extends IpHeader {
   window?: number;
   /** Maximum segment size option, on SYN and SYN-ACK. */
   mss?: number;
+  /** Data that fills whole segments travels as one packet here: how long the largest of those segments is. */
+  segment?: number;
   /** Telnet keystrokes and output, SSH records or an HTTP request and response. */
   data?: TcpData;
   /** A data segment (`psh`) carrying TACACS+. The simulator skips the handshake for these. */
@@ -987,8 +991,9 @@ export interface Icmpv6Packet {
   other?: boolean;
   /** Errors only: the packet that caused the error. */
   original?: Ipv6Packet;
-  /** Why a packet was unreachable. */
+  /** Why a packet was unreachable. With `frag` this is a Packet Too Big message. */
   code?: IcmpPacket['code'];
+  mtu?: number;
 }
 
 /** IPv6 with TCP or UDP inside; the addresses of `inner` are the same as those of the header. */

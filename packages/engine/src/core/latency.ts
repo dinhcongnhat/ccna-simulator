@@ -75,7 +75,7 @@ function dataBytes(p: Packet): number {
       return 8 + (p.type.startsWith('echo') ? 32 : 24);
     case 'tcp': {
       const body = (p.data?.record ? p.data.record.sealed.length / 2 : (p.data?.text.length ?? 0) + (p.data?.web?.body.length ?? 0)) + (p.transfer?.data?.length ?? 0) + (p.bgp ? bgpBytes(p.bgp) : 0);
-      return 20 + Math.min(body, 1460);
+      return 20 + Math.min(body, p.segment ?? 1460);
     }
     case 'udp':
       return 8 + (p.esp ? p.esp.size : p.dtls ? 13 + (p.dtls.esp?.size ?? 24) : p.dhcp ? 300 : p.syslog ? p.syslog.text.length + 5 : p.rip ? 4 + 20 * p.rip.routes.length : p.rtp !== undefined ? 172 : p.stream ? p.stream.bytes : (p.tftp?.data?.length ?? 0) > 0 ? 516 : 48);

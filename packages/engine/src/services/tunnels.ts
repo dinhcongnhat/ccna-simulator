@@ -41,7 +41,7 @@ export interface TunnelHost {
 const IP = 20;
 const GRE = 4;
 /** ESP in tunnel mode with AES and SHA, padding included: IOS answers 1438 for a 1500 byte line. */
-const IPSEC = 62;
+export const ESP_OVERHEAD = 62;
 
 const RECURSIVE = 'recursive routing';
 
@@ -86,7 +86,7 @@ export class Tunnels {
     const t = i.tunnel!;
     const way = t.destination && this.host.way(t.destination, t.vrf);
     const line = way && way !== i ? this.host.mtu(way) : 1500;
-    return line - (t.mode === 'ipsec' ? IPSEC : IP + (t.mode === 'gre' ? GRE + (t.key !== undefined ? 4 : 0) : 0));
+    return line - (t.mode === 'ipsec' ? ESP_OVERHEAD : IP + (t.mode === 'gre' ? GRE + (t.key !== undefined ? 4 : 0) : 0));
   }
 
   private check(i: Interface): string | undefined {

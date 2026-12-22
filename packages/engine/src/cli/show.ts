@@ -234,6 +234,7 @@ export function runningConfig(d: Device & IpDevice): string {
   }
   if (ios?.mgmt.passwordEncryption) out.push('service password-encryption');
   out.push('!', `hostname ${d.hostname}`, '!');
+  if (d instanceof Switch && d.stack) out.push(...d.stack.config(), '!');
   if (ios?.bootSystem.length) out.push('boot-start-marker', ...ios.bootSystem.map((f) => `boot system flash:${f}`), 'boot-end-marker', '!');
   if (ios) {
     const access = ios.mgmt.globalConfig().filter((l) => l !== 'service password-encryption');
@@ -272,7 +273,8 @@ export function runningConfig(d: Device & IpDevice): string {
     if (d.mlsQos) out.push('mls qos', '!');
     for (const p of d.raGuardPolicies.values()) if (p.name !== 'default') out.push(`ipv6 nd raguard policy ${p.name}`, ` device-role ${p.role}`, '!');
   }
-  if (d instanceof Router) out.push(...d.qos.config(), ...d.cme.config());
+  if (d instanceof L3Device) out.push(...d.qos.config());
+  if (d instanceof Router) out.push(...d.cme.config());
   if (d instanceof Router && !(d instanceof Firewall)) out.push(...zoneConfig(d));
   if (d instanceof L3Device) out.push(...vrfConfig(d));
   if (d instanceof L3Device && d.ipv6Routing) out.push('ipv6 unicast-routing', '!');
@@ -320,7 +322,8 @@ export function runningConfig(d: Device & IpDevice): string {
   if (d instanceof Router && !(d instanceof Firewall)) out.push(...bbaConfig(d), ...d.ipsec.config());
   // A probe names an interface, so on a firewall it waits for the names.
   if (d instanceof L3Device && !(d instanceof Firewall)) out.push(...trackingConfig(d));
-  for (const i of d.interfaces) {
+  const listed = d instanceof Switch && d.stack ? [...d.stack.configuredPorts(), ...d.interfaces.filter((i) => i.kind !== 'physical')] : d.interfaces;
+  for (const i of listed) {
     // Made for a dial-up user, from the template; not part of the configuration.
     if (i.kind === 'virtual-access') continue;
     out.push(`interface ${i.name}`);

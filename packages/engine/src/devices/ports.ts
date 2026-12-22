@@ -133,6 +133,9 @@ export function parseLayout(family: Family, plan: PortPlan): PortGroup[] {
 export const typeOfPort = (i: Interface): PortType => cageOf(i) ?? 'ge';
 
 export function layoutOf(ports: Interface[]): string {
+  // The members of a stack each have their own, with `|` in between.
+  const places = new Set(ports.map((p) => p.place));
+  if (places.size > 1) return [...places].map((k) => layoutOf(ports.filter((p) => p.place === k))).join('|');
   const groups: PortGroup[] = [];
   for (const p of ports) {
     const type = typeOfPort(p);

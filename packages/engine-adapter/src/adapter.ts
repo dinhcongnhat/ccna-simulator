@@ -96,7 +96,7 @@ export function instantiateEngineDevice(profile: DeviceProfile, hostname: string
     return createDevice('pc', hostname, { voip: true });
   }
   const dev=createDevice(profile.engineFactoryKey, hostname, {portCount:profile.engineLayout ?? profile.enginePortCount, nic:profile.engineNic});
-  if (dev instanceof Switch && ROUTING_SWITCHES.has(profile.id)) dev.ipRouting = true;
+  if (dev instanceof Switch && (ROUTING_SWITCHES.has(profile.id) || dev.stack)) dev.ipRouting = true;
   for(const spec of profile.ports) if(spec.connector==='sfp' && spec.engineInterfaceSelector) {
     const port=resolveEngineInterfaceForSelector(dev,spec.engineInterfaceSelector);
     if (port && !port.cage) setPortType(port, spec.cage ?? 'sfp');
@@ -401,6 +401,13 @@ export class EngineAdapter {
       const pState = powerRes.devicePower.get(pdev.id);
       const nextPowered = pState?.powered ?? true;
       const prevPowered = this.lastPowerState.get(pdev.id) ?? engineDev.powered;
+      if (engineDev instanceof Switch && engineDev.stack && nextPowered) {
+        // Every member of a stack has a power supply of its own.
+        const cables = powerRes.powerLinks.filter((l) => l.targetDeviceId === pdev.id);
+        const fed = engineDev.stack.members.map((m) => !cables.length || cables.some((l) => l.deliveringPower && l.targetPortId === `psu${m.place + 1}`));
+        if (prevPowered) engineDev.stack.feed(fed);
+        else engineDev.stack.powerUp(fed);
+      }
       if (nextPowered !== prevPowered) {
         engineDev.powered = nextPowered;
         this.lastPowerState.set(pdev.id, nextPowered);
@@ -640,6 +647,9 @@ export class EngineAdapter {
           if (!pwr.powered) {
             led = 'off';
             statusLabel = 'Power OFF';
+          } else if (iface.offline) {
+            led = 'off';
+            statusLabel = 'Stack Member Down';
           } else if (errDisabled) {
             led = 'amber';
             statusLabel = `Err-Disabled (${errDisabled})`;

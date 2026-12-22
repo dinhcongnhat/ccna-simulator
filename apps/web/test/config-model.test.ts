@@ -28,7 +28,7 @@ const PREPARE: Record<string, string> = {
   ...Object.fromEntries(['psMax', 'psViolation', 'psSticky'].map((i) => [`ports/port/${i}`, 'interface g0/1\nswitchport mode access\nswitchport port-security'])),
   ...Object.fromEntries(['hsrp', 'vrrp', 'glbp'].flatMap((i) => [[`interfaces/if/${i}`, 'interface g0/0\nip address 10.99.0.1 255.255.255.0'], [`subinterfaces/sub/${i}`, 'interface g0/0.10\nencapsulation dot1q 10\nip address 10.99.0.1 255.255.255.0']])),
   ...Object.fromEntries(['ip', 'v6on', 'v6', 'v6ll'].map((i) => [`subinterfaces/sub/${i}`, 'interface g0/0.10\nencapsulation dot1q 10'])),
-  'interfaces/if/qosIn': 'policy-map WAN', 'interfaces/if/qosOut': 'policy-map WAN', 'subinterfaces/sub/qosIn': 'policy-map WAN', 'subinterfaces/sub/qosOut': 'policy-map WAN',
+  'ports/port/qosIn': 'policy-map WAN', 'ports/port/qosOut': 'policy-map WAN', 'interfaces/if/qosIn': 'policy-map WAN', 'interfaces/if/qosOut': 'policy-map WAN', 'subinterfaces/sub/qosIn': 'policy-map WAN', 'subinterfaces/sub/qosOut': 'policy-map WAN',
   ...Object.fromEntries(['interfaces/if', 'subinterfaces/sub', 'loopbacks/lo', 'svi/svi'].map((i) => [`${i}/vrf`, 'vrf definition KHACH-A\naddress-family ipv4'])), 'subinterfaces/sub/mpls': 'interface g0/0.10\nencapsulation dot1q 10',
   'vrf/routes/routes': 'vrf definition KHACH-A\naddress-family ipv4', ...Object.fromEntries(['rid', 'networks', 'redist'].map((i) => [`vrf/ospf/${i}`, 'vrf definition KHACH-A\naddress-family ipv4\nrouter ospf 10 vrf KHACH-A'])),
   'tunnels/tunnel/vrf': 'vrf definition KHACH-A\naddress-family ipv4', 'tunnels/tunnel/protect': 'crypto ipsec transform-set AES256 esp-aes 256 esp-sha256-hmac\ncrypto ipsec profile BAO-VE\nset transform-set AES256',

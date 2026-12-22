@@ -3,15 +3,23 @@ import { interfaceDelay } from '../routing/eigrp';
 import { mediaFault } from '../core/topology';
 import { duplexOf, newCounters, portSpeedMbps, type Interface } from '../devices/device';
 import { PORT_TYPES, cageOf } from '../devices/ports';
+import { L3Device } from '../devices/l3-device';
 import { Router } from '../devices/router';
+import { Switch } from '../devices/switch';
 import { parseDscp } from '../services/dscp';
 import { CLASS_DEFAULT, QOS_PROTOCOLS, interfacesWithPolicy, showClassMap, showPolicyMap, showPolicyMapInterface, type ClassMatch, type PolicyClass, type Rate } from '../services/qos';
-import { EXEC, IF_MODES, INVALID, L2_IF_MODES, abbrev, iface, int, requireIos, requireRouter, requireSwitch, type Command, type Session } from './common';
+import { EXEC, IF_MODES, INVALID, L2_IF_MODES, abbrev, iface, int, requireIos, requireSwitch, type Command, type Session } from './common';
 
 /**
- * QoS: the Modular QoS CLI on routers (class maps, policy maps, `service-policy`) and the
+ * QoS: the Modular QoS CLI (class maps, policy maps, `service-policy`) and the
  * Catalyst trust boundary on switches (`mls qos`, `mls qos trust`).
  */
+
+/** Class and policy maps work on routers and on switches. */
+function requireQos(s: Session): L3Device {
+  if (!(s.device instanceof L3Device)) throw new Error(INVALID);
+  return s.device;
+}
 
 /** Kbps of an interface, for percentages: its `bandwidth`, or the port speed. */
 export function linkKbps(i: Interface): number {
@@ -70,10 +78,11 @@ function parsePolice(words: string[]): NonNullable<PolicyClass['police']> {
 
 /** `service-policy input|output <name>`: the policy must exist and fit the interface. */
 function attach(s: Session, dir: string, name: string): void {
-  const r = requireRouter(s);
+  const r = requireQos(s);
   const i = iface(s);
   const d = abbrev(dir, 'input') ? 'input' : abbrev(dir, 'output') ? 'output' : undefined;
   if (!d) throw new Error(INVALID);
+  if (r instanceof Switch && i.kind === 'port-channel') throw new Error('Service policies go on the member ports, not on the port-channel');
   const pm = r.qos.policyMaps.get(name);
   if (!pm) throw new Error(`policy map ${name} not configured`);
   const err = r.qos.admission(pm, i, d, linkKbps(i));
@@ -90,7 +99,7 @@ function detach(s: Session, dir: string): void {
 }
 
 /** Queuing in a class also has to fit every interface the policy (or a parent of it) is already attached to. */
-function recheck(r: Router, policy: string): void {
+function recheck(r: L3Device, policy: string): void {
   for (const name of [policy, ...r.qos.parentsOf(policy)]) {
     const pm = r.qos.policyMaps.get(name)!;
     for (const i of r.interfaces) {
@@ -191,7 +200,7 @@ export function showInterfaceDetail(i: Interface): string {
 
 /** Runs a change to the current class, undoing it if the policy no longer fits where it is attached. */
 function changeClass(s: Session, change: (c: PolicyClass) => void): void {
-  const r = requireRouter(s);
+  const r = requireQos(s);
   const c = policyClass(s);
   const before = { ...c };
   change(c);
@@ -223,7 +232,7 @@ function wredThreshold(s: Session, dscpBased: boolean, value: string, min: strin
 
 /** `service-policy <child>` in a class: the child must exist and must not loop back to this policy. */
 function setChild(s: Session, name: string): void {
-  const r = requireRouter(s);
+  const r = requireQos(s);
   const child = r.qos.policyMaps.get(name);
   if (!child) throw new Error(`policy map ${name} not configured`);
   const parent = s.currentPolicyMap!;
@@ -251,7 +260,7 @@ export const QOS_COMMANDS: Command[] = [
   { syntax: 'class-map match-all <name>', modes: ['config'], help: 'Every match line must match', run: (s, [name]) => classMap(s, name!, true) },
   { syntax: 'class-map match-any <name>', modes: ['config'], help: 'Any match line may match', run: (s, [name]) => classMap(s, name!, false) },
   { syntax: 'no class-map <args...>', modes: ['config'], help: 'Delete a class map', run: (s, [args]) => {
-    const r = requireRouter(s);
+    const r = requireQos(s);
     const name = args!.split(/\s+/).at(-1)!;
     const users = r.qos.usedBy(name);
     if (users.length) throw new Error(`Class-map ${name} is being used by policy-map ${users[0]}`);
@@ -270,7 +279,7 @@ export const QOS_COMMANDS: Command[] = [
 
   // Policy maps
   { syntax: 'policy-map <name>', modes: ['config'], help: 'Create or edit a policy map', run: (s, [name]) => {
-    const r = requireRouter(s);
+    const r = requireQos(s);
     let pm = r.qos.policyMaps.get(name!);
     if (!pm) {
       pm = { name: name!, classes: [] };
@@ -280,14 +289,14 @@ export const QOS_COMMANDS: Command[] = [
     s.mode = 'config-pmap';
   } },
   { syntax: 'no policy-map <name>', modes: ['config'], help: 'Delete a policy map', run: (s, [name]) => {
-    const r = requireRouter(s);
+    const r = requireQos(s);
     const parents = r.qos.parentsOf(name!);
     if (parents.length) throw new Error(`Policy map ${name} is in use as a child of policy-map ${parents[0]}`);
     if (r.interfaces.some((i) => i.servicePolicy?.input === name || i.servicePolicy?.output === name)) throw new Error(`Policy map ${name} is in use; remove the service-policy first`);
     r.qos.policyMaps.delete(name!);
   } },
   { syntax: 'class <name>', modes: ['config-pmap', 'config-pmap-c'], help: 'Actions for a class map (or class-default)', run: (s, [name]) => {
-    const r = requireRouter(s);
+    const r = requireQos(s);
     const pm = s.currentPolicyMap!;
     if (name !== CLASS_DEFAULT && !r.qos.classMaps.has(name!)) throw new Error(`class-map ${name} not configured`);
     let c = pm.classes.find((x) => x.name === name);
@@ -357,7 +366,7 @@ export const QOS_COMMANDS: Command[] = [
   { syntax: 'show interfaces <type> <number>', modes: EXEC, help: 'Interface state, load and output queue', run: (s, [t, n]) => showInterfaceDetail(requireIos(s).iface(t! + n!)) },
   { syntax: 'clear counters', modes: ['privileged'], help: 'Reset interface and QoS counters', run: (s) => {
     const d = requireIos(s);
-    if (d instanceof Router) d.qos.clearCounters();
+    if (d instanceof L3Device) d.qos.clearCounters();
     for (const i of d.interfaces) {
       i.queueStats = undefined;
       i.counters = newCounters();
@@ -366,15 +375,15 @@ export const QOS_COMMANDS: Command[] = [
   } },
 
   // Show
-  { syntax: 'show class-map', modes: EXEC, help: 'Class maps and their match lines', run: (s) => showClassMap(requireRouter(s).qos) },
-  { syntax: 'show policy-map', modes: EXEC, help: 'Policy maps and their actions', run: (s) => showPolicyMap(requireRouter(s).qos) },
-  { syntax: 'show policy-map <name>', modes: EXEC, help: 'One policy map', run: (s, [name]) => showPolicyMap(requireRouter(s).qos, name) },
+  { syntax: 'show class-map', modes: EXEC, help: 'Class maps and their match lines', run: (s) => showClassMap(requireQos(s).qos) },
+  { syntax: 'show policy-map', modes: EXEC, help: 'Policy maps and their actions', run: (s) => showPolicyMap(requireQos(s).qos) },
+  { syntax: 'show policy-map <name>', modes: EXEC, help: 'One policy map', run: (s, [name]) => showPolicyMap(requireQos(s).qos, name) },
   { syntax: 'show policy-map interface', modes: EXEC, help: 'Service policies with per-class counters', run: (s) => {
-    const r = requireRouter(s);
+    const r = requireQos(s);
     return showPolicyMapInterface(r.qos, interfacesWithPolicy(r.interfaces), linkKbps);
   } },
   { syntax: 'show policy-map interface <name...>', modes: EXEC, help: 'One interface: per-class counters', run: (s, [name]) => {
-    const r = requireRouter(s);
+    const r = requireQos(s);
     return showPolicyMapInterface(r.qos, [r.iface(name!)], linkKbps);
   } },
 
@@ -394,7 +403,7 @@ export const QOS_COMMANDS: Command[] = [
 ];
 
 function classMap(s: Session, name: string, matchAll: boolean | undefined): void {
-  const r = requireRouter(s);
+  const r = requireQos(s);
   if (name.toLowerCase() === CLASS_DEFAULT) throw new Error('class-default is predefined and cannot be changed');
   let cm = r.qos.classMaps.get(name);
   if (!cm) {

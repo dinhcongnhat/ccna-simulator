@@ -59,6 +59,8 @@ import { ROUTING_COMMANDS } from './commands-routing';
 import { Vrf } from '../devices/vrf';
 import { MPLS_COMMANDS } from './commands-mpls';
 import { ISIS_COMMANDS } from './commands-isis';
+import { STACK_COMMANDS } from './commands-stack';
+import { configurePortLike } from '../devices/stack';
 import { MULTICAST_COMMANDS } from './commands-multicast';
 import { ZONE_COMMANDS } from './commands-zone';
 import { TUNNEL_COMMANDS } from './commands-tunnel';
@@ -760,8 +762,8 @@ const LAYER3 = /^(no )?(ip (ospf|summary-address|hello-interval|hold-time|authen
 const layer2 = (d: Device, i: Interface): boolean => d instanceof Switch && !i.routed && (i.kind === 'physical' || i.kind === 'port-channel');
 
 const SWITCH_ONLY = /^(show |clear |debug |undebug )?(ip igmp snooping|ip arp inspection|arp access-list|ip verify source|ip source binding|ip dhcp snooping|errdisable|storm-control|ipv6 nd raguard|device-role|mls qos|switchport|port-security|vlan|vtp|mac address-table|interfaces (<\S+ )?(status|trunk|switchport)|spanning-tree|etherchannel|channel-group|lacp|pagp|interfaces? port-channel|monitor|power inline|ip routing|ip default-gateway)/;
-const ROUTER_ONLY = /^(show |clear |debug |undebug )?(zone|zone-pair|zone-member|parameter-map|policy-firewall|ip inspect|mpls|ip bgp vpnv4 all|tunnel|keepalive|crypto (?:isakmp|ipsec|map|ikev2|session|sa)|class-map|policy-map|service-policy|random-detect|ip nat|encapsulation|ephone|telephony-service|ppp|pppoe|pppoe-client|bba-group|dialer|dialer-group|peer default|ip unnumbered|ip address negotiated|ip local pool|aaa authentication ppp)/;
-const ROUTER_MODES: Mode[] = ['config-cmap-inspect', 'config-pmap-inspect', 'config-pmap-c-inspect', 'config-sec-zone', 'config-sec-zone-pair', 'config-profile', 'config-subif', 'config-cmap', 'config-pmap', 'config-pmap-c', 'config-ephone', 'config-ephone-dn', 'config-telephony', 'config-bba-group', 'config-isakmp', 'config-crypto-map', 'ipsec-profile', 'cfg-crypto-trans', 'config-ikev2-proposal', 'config-ikev2-keyring', 'config-ikev2-keyring-peer', 'config-ikev2-profile'];
+const ROUTER_ONLY = /^(show |clear |debug |undebug )?(zone|zone-pair|zone-member|parameter-map|policy-firewall|ip inspect|mpls|ip bgp vpnv4 all|tunnel|keepalive|crypto (?:isakmp|ipsec|map|ikev2|session|sa)|(?:class-map|policy-map|service-policy) type|ip nat|encapsulation|ephone|telephony-service|ppp|pppoe|pppoe-client|bba-group|dialer|dialer-group|peer default|ip unnumbered|ip address negotiated|ip local pool|aaa authentication ppp)/;
+const ROUTER_MODES: Mode[] = ['config-cmap-inspect', 'config-pmap-inspect', 'config-pmap-c-inspect', 'config-sec-zone', 'config-sec-zone-pair', 'config-profile', 'config-subif', 'config-ephone', 'config-ephone-dn', 'config-telephony', 'config-bba-group', 'config-isakmp', 'config-crypto-map', 'ipsec-profile', 'cfg-crypto-trans', 'config-ikev2-proposal', 'config-ikev2-keyring', 'config-ikev2-keyring-peer', 'config-ikev2-profile'];
 /** Whether help and completion offer a command on a switch or on a router. */
 function supports(c: Command, isSwitch: boolean): boolean {
   const syntax = c.syntax.replace(/^no /, '');
@@ -839,6 +841,18 @@ function setAdmin(s: Session, up: boolean): void {
 /** Switchport settings typed on a port-channel are copied to its members, as IOS does. */
 function synced(s: Session): void {
   requireSwitch(s).syncChannel(iface(s));
+}
+
+/** `default interface`: routers ship with their ports shut, switches with them on. */
+function defaultPorts(s: Session, ports: Interface[]): string {
+  if (ports.some((p) => p.kind !== 'physical')) throw new Error('Only physical ports have default settings');
+  for (const p of ports) {
+    if (s.device instanceof Switch && p.channelGroup) s.device.leaveChannel(p);
+    configurePortLike(p);
+    p.adminUp = s.device instanceof Switch;
+  }
+  s.device.network?.converge();
+  return ports.map((p) => `Interface ${p.name} set to default configuration`).join('\n');
 }
 
 /** `interface range g0/1 - 2, g0/5`: every port in the list. */
@@ -1047,6 +1061,8 @@ const COMMANDS: Command[] = [
     s.currentInterface = range[0];
     s.mode = 'config-if-range';
   } },
+  { syntax: 'default interface <name...>', modes: CONFIG_MODES, help: 'Give a port its factory settings back', run: (s, [name]) => defaultPorts(s, [s.device.iface(name!)]) },
+  { syntax: 'default interface range <list...>', modes: CONFIG_MODES, help: 'Give several ports their factory settings back', run: (s, [list]) => defaultPorts(s, parseRange(s.device, list!)) },
   { syntax: 'shutdown', modes: IF_MODES, help: 'Shut down the interface', run: (s) => setAdmin(s, false) },
   { syntax: 'no shutdown', modes: IF_MODES, help: 'Enable the interface', run: (s) => setAdmin(s, true) },
   { syntax: 'description <text...>', modes: IF_MODES, help: 'Interface description', run: (s, [text]) => void (iface(s).description = text) },
@@ -1143,7 +1159,7 @@ const COMMANDS: Command[] = [
   ...LOGGING_COMMANDS,
   ...OSPF_COMMANDS,
   ...ROUTING_COMMANDS,
-  ...VRF_COMMANDS, ...MPLS_COMMANDS, ...TUNNEL_COMMANDS, ...ZONE_COMMANDS, ...MULTICAST_COMMANDS, ...ISIS_COMMANDS, ...DHCP6_COMMANDS, ...ROUTING6_COMMANDS,
+  ...VRF_COMMANDS, ...MPLS_COMMANDS, ...TUNNEL_COMMANDS, ...ZONE_COMMANDS, ...MULTICAST_COMMANDS, ...ISIS_COMMANDS, ...STACK_COMMANDS, ...DHCP6_COMMANDS, ...ROUTING6_COMMANDS,
   ...NO_COMMANDS,
   ...PPP_COMMANDS,
   ...TRACKING_COMMANDS,

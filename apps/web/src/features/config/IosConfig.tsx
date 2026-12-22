@@ -9,6 +9,7 @@ import { useStudio } from '../../state/studio';
 import { applyCommands, draftCommands, emptyBlock, formatLine, hasRequired, incomplete, invalidParams, RAW, readConfig, readDraft, type ApplyError, type BlockDraft, type BlockSpec, type Command, type Draft, type Item, type ItemValue, type Label, type ListItem, type ValueItem, type Values } from './model';
 import { GROUPS, sectionsFor, type Section } from './schema';
 import { PacketTracer, RuleTable } from './FirewallPanels';
+import { StackPanel } from './StackPanel';
 import { WizardForm } from './Wizards';
 import { ParamInput } from './ParamInput';
 import { LiveTable, ShowOutput } from './Tables';
@@ -26,6 +27,7 @@ interface Props {
 const OVERVIEW = 'overview';
 const SHOW = 'show';
 const TRACER = 'packet-tracer';
+const STACK = 'stack';
 
 export const classOf = (d: IosNode) => (d instanceof Firewall ? 'firewall' : d instanceof Router ? 'router' : 'switch');
 
@@ -98,6 +100,8 @@ export function IosConfig({ device, isVi, onChanged, onRename }: Props) {
   const needle = filter.trim().toLowerCase();
   const shown = sections.filter((s) => !needle || [...s.label, ...s.blocks.flatMap((b) => [...b.label, ...b.items.flatMap((i) => [...i.label])])].some((x) => x.toLowerCase().includes(needle)));
   const views = viewsFor(kind);
+  const stack = device instanceof Switch ? device.stack : undefined;
+  const stackLabel: Label = ['Cụm stack', 'Switch stack'];
   const tracer: Label = ['Packet tracer', 'Packet tracer'];
   const navItem = (id: string, label: Label) => (
     <button key={id} type="button" data-testid={`cfg-nav-${id}`} aria-current={sectionId === id ? 'page' : undefined} className={sectionId === id ? 'active' : ''} onClick={() => go(id)}>
@@ -124,6 +128,7 @@ export function IosConfig({ device, isVi, onChanged, onRename }: Props) {
             <div role="group">
               <h4>{isVi ? 'Theo dõi' : 'Monitor'}</h4>
               {views.map((v) => navItem(`view:${v.id}`, v.label))}
+              {stack && navItem(STACK, stackLabel)}
               {kind === 'firewall' && navItem(TRACER, tracer)}
               {navItem(SHOW, ['Lệnh show', 'Show commands'])}
             </div>
@@ -138,6 +143,7 @@ export function IosConfig({ device, isVi, onChanged, onRename }: Props) {
           ))}
           <optgroup label={isVi ? 'Theo dõi' : 'Monitor'}>
             {views.map((v) => <option key={v.id} value={`view:${v.id}`}>{t(v.label)}</option>)}
+            {stack && <option value={STACK}>{t(stackLabel)}</option>}
             {kind === 'firewall' && <option value={TRACER}>{t(tracer)}</option>}
             <option value={SHOW}>{isVi ? 'Lệnh show' : 'Show commands'}</option>
           </optgroup>
@@ -146,6 +152,7 @@ export function IosConfig({ device, isVi, onChanged, onRename }: Props) {
           {sectionId === OVERVIEW && <Overview device={device} isVi={isVi} go={go} onDone={(m) => { refresh(); setMessage(m); }} />}
           {sectionId.startsWith('view:') && <LiveView device={device} isVi={isVi} view={views.find((v) => `view:${v.id}` === sectionId)!} />}
           {sectionId === TRACER && device instanceof Firewall && <PacketTracer device={device} isVi={isVi} />}
+          {sectionId === STACK && stack && <StackPanel device={device as Switch} stack={stack} isVi={isVi} onDone={(m) => { refresh(); setMessage(m); }} />}
           {sectionId === SHOW && <ShowOutput isVi={isVi} title={isVi ? 'Lệnh show' : 'Show commands'} commands={SHOW_COMMANDS[kind]} read={(c) => runShow(device, c)} />}
           {section && (
             <>
@@ -516,7 +523,7 @@ function Overview({ device, isVi, go, onDone }: { device: IosNode; isVi: boolean
         {canAddPorts && device instanceof Router && !(device instanceof Firewall) && (
           <button type="button" className="btn-sm" data-testid="cfg-add-router-port" disabled={ports.length >= 8} onClick={() => { const [p] = device.addPorts(1); onDone(isVi ? `Đã thêm cổng ${p?.name}` : `Added ${p?.name}`); }}>+ {isVi ? 'Thêm 1 cổng (tối đa 8)' : 'Add a port (max 8)'}</button>
         )}
-        {canAddPorts && device instanceof Switch && (
+        {canAddPorts && device instanceof Switch && !device.stack && (
           <button type="button" className="btn-sm" data-testid="cfg-add-switch-ports" disabled={ports.length >= 48} onClick={() => { const n = Math.min(8, 48 - ports.length); device.addPorts(n); onDone(isVi ? `Đã thêm ${n} cổng` : `Added ${n} ports`); }}>+ {isVi ? 'Thêm 8 cổng (tối đa 48)' : 'Add 8 ports (max 48)'}</button>
         )}
       </div>

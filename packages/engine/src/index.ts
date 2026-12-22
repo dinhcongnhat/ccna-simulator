@@ -6,6 +6,7 @@ export * from './core/latency';
 export * from './core/tcp';
 export * from './devices/device';
 export * from './devices/ports';
+export { isStackPlan, MAX_MEMBER_NUMBER, memberPorts, modelOf, STACK_MODELS, type SavedMember, type Stack, type StackMember } from './devices/stack';
 export * from './devices/ip-device';
 export * from './devices/switch';
 export * from './devices/l3-device';

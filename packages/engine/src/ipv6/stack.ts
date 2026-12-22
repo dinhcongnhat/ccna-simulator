@@ -68,6 +68,8 @@ export interface Ipv6Host {
   /** Access lists: whether a packet may come in, or go out after being routed. */
   permits(iface: Interface, dir: 'in' | 'out', p: Ipv6Packet): boolean;
   /** Zones of a router: whether a packet may go from one interface to another. No `from`: we send it ourselves. */
+  /** The MTU a packet is too long for on an interface, if it is. */
+  tooLong(p: Ipv6Packet, iface: Interface): number | undefined;
   crosses(from: Interface | undefined, to: Interface, p: Ipv6Packet): boolean;
   /** Addresses that are not ours but are reached through us, such as translated ones. */
   proxies(iface: Interface, address: Ipv6Address): boolean;
@@ -496,15 +498,17 @@ export class Ipv6Stack {
     if (!path) return this.error('unreachable', p, ingress);
     if (!this.host.crosses(ingress, path.iface, p)) return;
     if (!this.host.permits(path.iface, 'out', p)) return this.error('unreachable', p, ingress, 'admin');
+    const mtu = this.host.tooLong(p, path.iface);
+    if (mtu) return this.error('unreachable', p, ingress, 'frag', mtu);
     this.output({ ...p, hopLimit }, path);
   }
 
   /** Tells the sender why its packet went nowhere. */
-  error(type: 'time-exceeded' | 'unreachable', p: Ipv6Packet, ingress: Interface, code?: IcmpPacket['code']): void {
+  error(type: 'time-exceeded' | 'unreachable', p: Ipv6Packet, ingress: Interface, code?: IcmpPacket['code'], mtu?: number): void {
     if (isIpv6Multicast(p.dst)) return;
     if (p.kind === 'icmpv6' && p.type !== 'echo-request' && p.type !== 'echo-reply') return;
     const src = this.sourceFor(ingress, p.src);
-    this.send({ kind: 'icmpv6', type, src, dst: p.src, hopLimit: this.host.hopLimit, id: p.kind === 'icmpv6' ? p.id : 0, seq: p.kind === 'icmpv6' ? p.seq : 0, original: p, ...(code ? { code } : {}) }, ingress);
+    this.send({ kind: 'icmpv6', type, src, dst: p.src, hopLimit: this.host.hopLimit, id: p.kind === 'icmpv6' ? p.id : 0, seq: p.kind === 'icmpv6' ? p.seq : 0, original: p, ...(code ? { code } : {}), ...(mtu ? { mtu } : {}) }, ingress);
   }
 
   // ---------------------------------------------------------------- Neighbor Discovery
