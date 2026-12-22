@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 1495 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 1547 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -18,6 +18,7 @@ CNETLAB có 1495 lệnh cho router, switch và tường lửa. Lệnh trong bả
 | BGP | Có multipath, route reflector, community, `aggregate-address`, mật khẩu, peer-group, IPv6. Chính sách mới có hiệu lực ngay, không cần chờ `clear ip bgp … soft` |
 | RIP | RIPv1, RIPv2 và RIPng (IPv6). Xác thực chỉ với phiên bản 2 |
 | Tunnel và IPsec trên router | GRE, IP trong IP, VTI, keepalive, khóa tunnel; OSPF, EIGRP và IPv6 chạy qua GRE. IPsec dùng IKEv1 (main mode) hoặc IKEv2, khóa chung hoặc chứng chỉ, PFS, DPD, crypto map và `tunnel protection`, nối được với tường lửa. DES và GCM bị từ chối |
+| Tường lửa theo vùng trên router (ZBF) | Zone, zone-pair (kể cả `self`), class-map và policy-map `type inspect`, `parameter-map`, IPv4 và IPv6. Kiểm tra đến lớp 4: giao thức nhận biết theo cổng, không đọc nội dung như tường lửa chuyên dụng |
 | VRF và MPLS | VRF cho định tuyến tĩnh, RIP, EIGRP, OSPF, BGP, DHCP, HSRP/VRRP/GLBP, chuyển route giữa các VRF. MPLS dùng LDP, gỡ nhãn ở chặng áp chót, VPN lớp 3 qua BGP VPNv4 với `as-override` và `allowas-in`. VPN qua MPLS chở IPv4; route OSPF từ PE sang CE là `O E2` |
 | Switch | `ip routing` bật định tuyến trên SVI và cổng `no switchport`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT và chính sách QoS theo lớp |
 | Tường lửa | Trạng thái kết nối, NAT (IPv4, IPv6, NAT64), chính sách, kiểm tra ứng dụng, lọc web theo tên miền và đường dẫn, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. OSPFv3. Không có sandbox |
@@ -29,7 +30,7 @@ CNETLAB có 1495 lệnh cho router, switch và tường lửa. Lệnh trong bả
 
 ## Không hỗ trợ
 
-IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này bị từ chối, không in kết quả giả.
+IS-IS, multicast, StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 
 ## show
 
@@ -65,6 +66,8 @@ IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này 
 | `show cdp neighbors` | R, S, F |  | Directly connected Cisco devices |
 | `show cdp neighbors detail` | R, S, F |  | Neighbors with addresses, platform and version |
 | `show class-map` | R |  | Class maps and their match lines |
+| `show class-map type inspect` | R |  | Class maps of the zone policy |
+| `show class-map type inspect <name>` | R |  | One class map |
 | `show clock` | R, S, F |  | The time on this device |
 | `show clock detail` | R, S, F |  | The time and where it came from |
 | `show conn` | F |  | Connections passing through the firewall |
@@ -287,11 +290,21 @@ IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này 
 | `show ntp associations detail` | R, S, F |  | Each NTP server in full |
 | `show ntp status` | R, S, F |  | NTP synchronization and stratum |
 | `show pagp neighbor` | S |  | Partners heard over PAgP |
+| `show parameter-map type inspect` | R |  | Timeouts and limits |
+| `show parameter-map type inspect <name>` | R |  | One parameter map |
 | `show platform software yang-management process` | R, S, F |  | State of the model-driven programmability processes |
+| `show policy-firewall sessions` | R |  | Sessions of the zone policy |
+| `show policy-firewall stats` | R |  | Session counts and drops outside any policy |
 | `show policy-map` | R |  | Policy maps and their actions |
 | `show policy-map <name>` | R |  | One policy map |
 | `show policy-map interface` | R |  | Service policies with per-class counters |
 | `show policy-map interface <name...>` | R |  | One interface: per-class counters |
+| `show policy-map type inspect` | R |  | Policy maps of the zone policy |
+| `show policy-map type inspect <name>` | R |  | Policy maps of the zone policy |
+| `show policy-map type inspect zone-pair` | R |  | What the zone policy did, with its sessions |
+| `show policy-map type inspect zone-pair <name>` | R |  | One zone pair |
+| `show policy-map type inspect zone-pair <name> sessions` | R |  | Only the sessions of one zone pair |
+| `show policy-map type inspect zone-pair sessions` | R |  | Only the sessions |
 | `show port-channel` | F |  | Port-channels, their members and which ones carry traffic |
 | `show port-channel summary` | F |  | Port-channels, their members and which ones carry traffic |
 | `show port-security` | S |  | Port security on every port |
@@ -372,6 +385,10 @@ IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này 
 | `show vtp status` | S |  | VTP domain status |
 | `show webvpn anyconnect` | F |  | Whether VPN clients are allowed, and where |
 | `show xlate` | F |  | Address translations in use |
+| `show zone security` | R |  | Zones and their interfaces |
+| `show zone security <name>` | R |  | One zone |
+| `show zone-pair security` | R |  | Zone pairs and their policies |
+| `show zone-pair security source <zone> destination <zone>` | R |  | The zone pair between two zones |
 
 ## debug, clear
 
@@ -425,6 +442,8 @@ IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này 
 | `clear pppoe all` | R, F |  | Hang up and dial again |
 | `clear threat-detection shun` | F |  | Let every scanner back in |
 | `clear xlate` | F |  | Forget dynamic translations and their connections |
+| `clear zone-pair counter` | R |  | Reset the packet counters |
+| `clear zone-pair inspect sessions` | R |  | End every session |
 | `debug all` | R, S, F | có | Turn all debugging off |
 | `debug arp` | R, S, F | có | IP ARP and HP Probe transactions |
 | `debug crypto ikev2` | R | có | IKEv2 negotiation |
@@ -1133,6 +1152,8 @@ IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này 
 | `vrf forwarding` | R, S | có | Back to the global routing table (its address goes) |
 | `vrf forwarding <name>` | R, S | có | Put the interface in a VRF (its address goes) |
 | `vrrp <args...>` | R, S | có | <group> ip <vip> \| priority <n> \| preempt \| description <text> |
+| `zone-member security` | R | có | Take the interface out of its zone |
+| `zone-member security <zone>` | R | có | Put the interface in a security zone |
 
 ## Cấu hình chung
 
@@ -1169,6 +1190,10 @@ IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này 
 | `class-map <name>` | R |  | Create a class map (match-all) |
 | `class-map match-all <name>` | R |  | Every match line must match |
 | `class-map match-any <name>` | R |  | Any match line may match |
+| `class-map type inspect <args...>` | R | có | Delete a class map |
+| `class-map type inspect <name>` | R |  | Traffic to inspect (match-all) |
+| `class-map type inspect match-all <name>` | R |  | Every match line must match |
+| `class-map type inspect match-any <name>` | R |  | Any match line may match |
 | `clock timezone` | R, S, F | có | Back to UTC |
 | `clock timezone <name> <hours>` | R, S, F |  | Time zone name and offset from UTC |
 | `clock timezone <name> <hours> <minutes>` | R, S, F |  | Time zone name and offset from UTC |
@@ -1260,6 +1285,7 @@ IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này 
 | `ip http authentication local` | R, S, F |  | Check web and API logins against the local users |
 | `ip http secure-server` | R, S, F | có | Run the HTTPS server (TCP 443), needed for RESTCONF |
 | `ip http server` | R, S, F | có | Run the HTTP server (TCP 80) |
+| `ip inspect log drop-pkt` | R | có | Log every packet the zone policy drops |
 | `ip local pool <name>` | R, F | có | Remove the pool |
 | `ip local pool <name> <low> <high>` | R | có | Addresses for dial-up users: first and last |
 | `ip name-server` | R, S, F | có | Remove every name server |
@@ -1320,7 +1346,9 @@ IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này 
 | `ntp master` | R, S, F | có | Serve this clock as the reference (stratum 8) |
 | `ntp master <stratum>` | R, S, F |  | Serve this clock as the reference at this stratum |
 | `ntp server <ip>` | R, S, F | có | Synchronize the clock from this server |
+| `parameter-map type inspect <name>` | R | có | Timeouts and limits for inspected sessions |
 | `policy-map <name>` | R, F | có | Create or edit a policy map |
+| `policy-map type inspect <name>` | R | có | What to do with each class: inspect, pass or drop |
 | `radius server <name>` | R, S, F | có | Define a RADIUS server |
 | `radius-server host <ip>` | R, S, F | có | Legacy RADIUS server definition |
 | `radius-server host <ip> <options...>` | R, S, F |  | [auth-port n] [acct-port n] [key secret] |
@@ -1376,6 +1404,10 @@ IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này 
 | `vtp mode <mode>` | S |  | Configure VTP device mode: server, client, transparent, off |
 | `vtp password <password>` | S |  | Set the password for the VTP administrative domain |
 | `vtp version <version>` | S |  | Set the administrative domain VTP version |
+| `zone security <name>` | R | có | Security zone: a group of interfaces that trust each other |
+| `zone-pair security <args...>` | R | có | Remove a zone pair |
+| `zone-pair security <name>` | R |  | Edit a zone pair |
+| `zone-pair security <name> source <zone> destination <zone>` | R |  | Policy for traffic from one zone to another; self is the router |
 
 ## Các chế độ con khác
 
@@ -1395,6 +1427,7 @@ IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này 
 | `address-family ipv4` | R, S, F | có | The VRF carries IPv4 |
 | `address-family ipv6` | R, S, F | có | The VRF carries IPv6 |
 | `anyconnect enable` | F | có | Allow tunnels from VPN clients |
+| `audit-trail <state>` | R |  | Log every session that starts and stops: on, off |
 | `authentication pre-share` | R |  | A key both sides know |
 | `authentication rsa-sig` | R |  | Certificates (default) |
 | `authorization exec` | R, S, F | có | Back to the default authorization list |
@@ -1410,6 +1443,7 @@ IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này 
 | `certificate <data>` | R, S, F |  | Our own certificate |
 | `certificate ca <data>` | R, S, F |  | The authority; one line each, up to the root |
 | `class <name>` | R, F | có | Actions for a class map (or class-default) |
+| `class type inspect <name>` | R | có | Actions for a class map |
 | `create cnf-files` | R |  | Serve SEP device profiles |
 | `database entry <serial> <state> <expires> <subject...>` | R, S, F |  | A certificate that was issued (written by the device) |
 | `decrypt known-key <server...>` | F | có | host <ip> \| object <name> \| object-group <name>: one of our own servers, whose key the firewall holds |
@@ -1421,7 +1455,7 @@ IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này 
 | `default-router <ip>` | R, S, F |  | Default gateway handed to clients |
 | `deny <entry...>` | R, S, F | có | ip host <ip> mac host <mac> |
 | `description` | R, S, F | có | Remove the description |
-| `description <text...>` | R, S, F |  | Describe the VRF |
+| `description <text...>` | R, S, F |  | What the zone pair is for |
 | `device-role <role>` | S |  | host (drop RAs, the default) \| router (allow RAs): host, router |
 | `dns-server` | F | có | Users keep their own DNS |
 | `dns-server <address>` | R, S | có | DNS server for the clients |
@@ -1430,6 +1464,8 @@ IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này 
 | `dns-server value <ip> <ip>` | F |  | DNS servers for the users |
 | `domain-name` | R, S | có | No DNS domain |
 | `domain-name <name>` | R, S, F |  | DNS domain handed to clients |
+| `drop` | R | có | Drop it |
+| `drop log` | R | có | Drop it and write it to the log |
 | `enable <nameif>` | F | có | Let VPN clients connect on this interface |
 | `encryption <algorithm...>` | R |  | aes [128 \| 192 \| 256] or 3des: aes, 3des |
 | `enrollment self` | R, S, F |  | An authority that signs itself (a root) |
@@ -1446,8 +1482,12 @@ IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này 
 | `group <number>` | R, F |  | Diffie-Hellman group: 1, 2, 5, 14, 15, 16, 19, 20, 21: 1, 2, 5, 14, 15, 16, 19, 20, 21 |
 | `hash <algorithm>` | R |  | sha \| sha256 \| sha384 \| sha512: sha, sha256, sha384, sha512 |
 | `hidekeys` | R, S, F | có | Log passwords and keys as ***** |
+| `icmp idle-time` | R | có | Back to the default |
+| `icmp idle-time <n>` | R |  | How long a silent ping session lasts |
 | `icmp-echo <ip>` | R, S, F |  | Ping this address |
 | `icmp-echo <ip> source-interface <name...>` | R, S, F |  | Ping this address from an interface |
+| `inspect` | R | có | Let it pass and remember the session, so the answers come back |
+| `inspect <parameter-map>` | R | có | Inspect with the limits of a parameter map |
 | `ip source-address <address> port 2000` | R |  | SCCP source address |
 | `ipv6 access-class <acl> in` | R, S | có | Filter IPv6 logins with an IPv6 access list |
 | `issuer-name <name...>` | R, S, F |  | The name of the authority: CN=... |
@@ -1488,6 +1528,7 @@ IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này 
 | `option 150 ip <address>` | R, S, F |  | Phone TFTP server |
 | `option 43` | R, S, F | có | Remove option 43 |
 | `option 43 hex <hex>` | R, S, F |  | Vendor option 43: controller addresses for lightweight APs (f104 + the WLC IP in hex) |
+| `pass` | R | có | Let it pass in this direction only |
 | `password` | R, S, F | có | Remove the line password |
 | `password <password...>` | R, S, F |  | Line password (used by `login`) |
 | `path` | R, S, F | có | Stop archiving |
@@ -1525,6 +1566,10 @@ IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này 
 | `service name` | R, F | có | Remove the service name |
 | `service name <name>` | R, F |  | Service clients may ask for |
 | `service-policy <name>` | R | có | Child policy: queue inside this class (hierarchical QoS under a shaper) |
+| `service-policy type inspect` | R | có | Remove the policy: nothing passes |
+| `service-policy type inspect <name>` | R | có | The policy map that decides |
+| `sessions maximum` | R | có | Back to the default |
+| `sessions maximum <n>` | R |  | Most sessions of a class at a time |
 | `sessions per-mac limit` | R, F | có | Default limit |
 | `sessions per-mac limit <1-1000>` | R, F |  | Sessions one MAC address may open |
 | `set <args...>` | R | có | Stop marking |
@@ -1548,6 +1593,12 @@ IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này 
 | `subject-alt-name <names...>` | R, S, F | có | Other names and addresses the certificate is good for |
 | `subject-name` | R, S, F | có | Back to the name of the trustpoint |
 | `subject-name <name...>` | R, S, F | có | Who the certificate is for: CN=... |
+| `tcp finwait-time` | R | có | Back to the default |
+| `tcp finwait-time <n>` | R |  | How long a TCP session lasts after a FIN |
+| `tcp idle-time` | R | có | Back to the default |
+| `tcp idle-time <n>` | R |  | How long a silent TCP session lasts, in seconds |
+| `tcp synwait-time` | R | có | Back to the default |
+| `tcp synwait-time <n>` | R |  | How long a TCP session may take to open |
 | `time-period` | R, S, F | có | Stop periodic archives |
 | `time-period <minutes>` | R, S, F |  | Archive every so many minutes (1-525600) |
 | `timeout <1-604800000>` | R, S, F |  | Milliseconds to wait for the answer |
@@ -1555,6 +1606,8 @@ IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này 
 | `tunnel-group-list enable` | F |  | Let users pick their group |
 | `type <model>` | R |  | Handset model |
 | `type echo protocol ipicmpecho <ip> interface <nameif>` | F |  | Ping this address out of a named interface |
+| `udp idle-time` | R | có | Back to the default |
+| `udp idle-time <n>` | R |  | How long a silent UDP session lasts |
 | `virtual-template` | R, F | có | Remove the template |
 | `virtual-template <1-200>` | R, F |  | Template for the interface each user gets |
 | `vpn-filter` | F | có | No filter |

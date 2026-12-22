@@ -1,10 +1,11 @@
 import { Cme } from '../services/cme';
 import type { Tcb } from '../core/tcp';
-import { isIpv6Packet, type Frame, type IpPacket, type PppoePacket, type TcpData, type UdpPacket } from '../core/frames';
+import { isIpv6Packet, type Frame, type IpPacket, type Ipv6Packet, type PppoePacket, type TcpData, type UdpPacket } from '../core/frames';
 import { sameSubnet, type Ipv4Address } from '../core/addressing';
 import { nthPrefix } from '../services/dhcp6';
 import type { Ipv6StaticRoute } from '../ipv6/stack';
-import { evaluateAcl } from '../services/acl';
+import { evaluateAcl, evaluateAcl6 } from '../services/acl';
+import { ZonePolicy } from '../security/zone-policy';
 import { IosVpn, rangeOf } from '../security/ios-vpn';
 import { NATT_PORT, selectorText } from '../security/vpn';
 import { Tunnels } from '../services/tunnels';
@@ -75,6 +76,34 @@ export class Router extends L3Device {
     },
     now: () => this.now,
   });
+
+  /** The zone-based policy firewall. */
+  readonly zones = new ZonePolicy({
+    aclPermits: (name, p) => {
+      const six = isV6(p.src) ? this.acls6.get(name) : undefined;
+      if (six) return evaluateAcl6(six, toIpv6(p)!) === 'permit';
+      const acl = this.acls.get(name);
+      return acl ? evaluateAcl(acl, p) === 'permit' : undefined;
+    },
+    now: () => this.now,
+    log: (line) => void this.log.push(line),
+  });
+
+  protected override crosses(from: Interface | undefined, to: Interface, p: IpPacket): boolean {
+    return this.zones.allows(from, to, p);
+  }
+
+  protected override admits(iface: Interface, p: IpPacket, frame: Frame): boolean {
+    if (!this.zones.active || iface.zone === undefined) return true;
+    const ours = frame.dst !== iface.mac || this.ownsIp(p.dst) || this.ownsVirtualIp(p.dst);
+    // Behind port translation our address also serves hosts inside: those packets are forwarded, not ours.
+    if (!ours || (this.ownsIp(p.dst) && this.natInbound(iface, p).dst !== p.dst)) return true;
+    return this.zones.allows(iface, undefined, p);
+  }
+
+  protected override interceptIpv6(iface: Interface, p: Ipv6Packet): boolean {
+    return this.ipv6.owns(p.dst) && !this.zones.allows(iface, undefined, toIp(p));
+  }
 
   /** Most GigabitEthernet ports a router model in the simulator carries (with NIM modules). */
   static readonly MAX_PORTS = 8;
@@ -222,6 +251,7 @@ export class Router extends L3Device {
   protected override output(p: IpPacket, path: Resolved, ours = true): void {
     const plain = p.kind !== 'esp' && !(p.kind === 'udp' && (p.ike || (p.esp && p.srcPort === NATT_PORT)));
     const e = plain && this.ipsec.active ? this.ipsec.match(path.iface, p) : undefined;
+    if (ours && this.zones.active && this.contextOf(path.iface) === this && !this.crosses(undefined, path.iface, p)) return;
     if (e) return this.seal(e, path.iface, p);
     super.output(p, path, ours);
   }
@@ -229,6 +259,7 @@ export class Router extends L3Device {
   protected override tickServices(): void {
     super.tickServices();
     this.tunnels.tick();
+    if (this.zones.sessions.size) this.zones.tick();
     if (this.ipsec.active) this.ipsec.tick();
   }
 

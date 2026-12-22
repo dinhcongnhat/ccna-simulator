@@ -317,6 +317,7 @@ export abstract class IpDevice extends Device {
       deliver: (p) => this.accept(p),
       intercept: (iface, p) => this.interceptIpv6(iface, p),
       permits: (iface, dir, p) => this.permits6(iface, dir, p),
+      crosses: (from, to, p) => this.crosses(from, to, toIp(p)),
       proxies: (iface, address) => this.answersNdFor(iface, address),
       extra: () => this.extraIpv6Statics(),
       dynamic: () => this.dynamicIpv6Routes(),
@@ -475,6 +476,16 @@ export abstract class IpDevice extends Device {
    * it. Returns true when it did.
    */
   protected permits6(_iface: Interface, _dir: 'in' | 'out', _p: Ipv6Packet): boolean {
+    return true;
+  }
+
+  /** Zones of a router: whether a packet may go from one interface to another. No `from`: we send it ourselves. */
+  protected crosses(_from: Interface | undefined, _to: Interface, _p: IpPacket): boolean {
+    return true;
+  }
+
+  /** Zones of a router: whether a packet for the router itself may come in. */
+  protected admits(_iface: Interface, _p: IpPacket, _frame: Frame): boolean {
     return true;
   }
 
@@ -1004,6 +1015,7 @@ export abstract class IpDevice extends Device {
       return;
     }
     if (!this.permits(iface, 'in', p)) return this.icmpError('unreachable', p, iface, 'admin');
+    if (!this.admits(iface, p, frame)) return;
     if (dhcp && this.handleDhcp(iface, p)) return void this.ipStats.delivered++;
     if ((p.kind === 'ospf' && this.ownsIp(p.dst)) || p.kind === 'eigrp' || p.kind === 'vrrp' || multicast) this.ipStats.delivered++;
     if (p.kind === 'eigrp') return this.handleEigrp(iface, p, frame);
@@ -1086,6 +1098,7 @@ export abstract class IpDevice extends Device {
       return this.icmpError('unreachable', p, ingress, 'net');
     }
     if (p.kind === 'icmp' && p.df && (p.bytes ?? 0) + 28 > ipMtu(path.iface)) return this.icmpError('unreachable', p, ingress, 'frag');
+    if (!this.crosses(ingress, path.iface, p)) return;
     const out = this.natOutbound(ingress, path.iface, clampMss({ ...p, ttl }, ingress, path.iface));
     if (!out) return;
     if (!this.permits(path.iface, 'out', out)) return this.icmpError('unreachable', p, ingress, 'admin');

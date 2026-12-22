@@ -413,7 +413,7 @@ export interface ApplyError {
 }
 
 /** Remarks the device prints after accepting a command, as opposed to refusing it. */
-const NOTICE = /^% ?(?:NOTE: This new crypto map|Interface \S+ IPv\d (?:disabled|address)|Warning|Access VLAN does not exist|Voice VLAN does not exist|Login disabled on line|OSPF: Reference bandwidth|Generating|The key modulus)/;
+const NOTICE = /^% ?(?:NOTE: This new crypto map|No specific protocol configured|Interface \S+ IPv\d (?:disabled|address)|Warning|Access VLAN does not exist|Voice VLAN does not exist|Login disabled on line|OSPF: Reference bandwidth|Generating|The key modulus)/;
 
 /** Types the commands into a privileged session, as a person at the console would, and collects what was refused. */
 export function applyCommands(device: IosDevice, commands: readonly Command[]): ApplyError[] {

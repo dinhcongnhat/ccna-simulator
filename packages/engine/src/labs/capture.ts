@@ -155,7 +155,7 @@ export const SHELL_ERROR = /^(% |%Error|Invalid Command|Incorrect input|Request 
 
 /** IOS notices that start with `%` but report success: an access or voice VLAN created on the fly, a crypto map that is still empty. */
 export function isVlanCreatedNotice(out: string): boolean {
-  return /^% (?:(Access|Voice) VLAN does not exist\. Creating vlan|NOTE: This new crypto map)/.test(out);
+  return /^% (?:(Access|Voice) VLAN does not exist\. Creating vlan|NOTE: This new crypto map|No specific protocol configured)/.test(out);
 }
 
 /** True when a command's output is an error, not one of IOS's informational `%` notices. */

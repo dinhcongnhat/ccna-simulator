@@ -89,6 +89,7 @@ export * from './security/nat';
 export * from './security/policy';
 export * from './security/vpn';
 export * from './security/failover';
+export { INSPECT_PROTOCOLS, ZonePolicy, type ZoneSession } from './security/zone-policy';
 export * from './security/web-filter';
 export { connections } from './cli/show-firewall';
 export * from './services/pppoe';

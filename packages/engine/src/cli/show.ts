@@ -16,6 +16,7 @@ import { Switch } from '../devices/switch';
 import { DEFAULT_CONFIG_REGISTER, IosDevice } from '../devices/ios-device';
 import type { Vrf } from '../devices/vrf';
 import { mplsConfig } from './commands-mpls';
+import { zoneConfig } from './commands-zone';
 import { tunnelConfig } from './commands-tunnel';
 import { vrfConfig, vrfFamilies } from './commands-vrf';
 import { dhcp6Config, dhcp6InterfaceConfig } from './commands-dhcp6';
@@ -270,6 +271,7 @@ export function runningConfig(d: Device & IpDevice): string {
     for (const p of d.raGuardPolicies.values()) if (p.name !== 'default') out.push(`ipv6 nd raguard policy ${p.name}`, ` device-role ${p.role}`, '!');
   }
   if (d instanceof Router) out.push(...d.qos.config(), ...d.cme.config());
+  if (d instanceof Router && !(d instanceof Firewall)) out.push(...zoneConfig(d));
   if (d instanceof L3Device) out.push(...vrfConfig(d));
   if (d instanceof L3Device && d.ipv6Routing) out.push('ipv6 unicast-routing', '!');
   if (d instanceof L3Device) out.push(...dhcp6Config(d));
@@ -369,6 +371,7 @@ export function runningConfig(d: Device & IpDevice): string {
     if (i.accessGroup?.out) out.push(` ip access-group ${i.accessGroup.out} out`);
     for (const dir of ['in', 'out'] as const) if (i.trafficFilter?.[dir]) out.push(` ipv6 traffic-filter ${i.trafficFilter[dir]} ${dir}`);
     if (i.nat) out.push(` ip nat ${i.nat}`);
+    if (i.zone !== undefined) out.push(` zone-member security ${i.zone}`);
     if (i.mpls) out.push(' mpls ip');
     out.push(...tunnelConfig(i));
     if (i.servicePolicy?.input) out.push(` service-policy input ${i.servicePolicy.input}`);

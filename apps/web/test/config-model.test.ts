@@ -34,6 +34,8 @@ const PREPARE: Record<string, string> = {
   'tunnels/tunnel/vrf': 'vrf definition KHACH-A\naddress-family ipv4', 'tunnels/tunnel/protect': 'crypto ipsec transform-set AES256 esp-aes 256 esp-sha256-hmac\ncrypto ipsec profile BAO-VE\nset transform-set AES256',
   ...Object.fromEntries(['interfaces/if', 'dialer/dialer'].map((i) => [`${i}/crypto`, 'crypto map VPN-MAP 10 ipsec-isakmp\nset peer 203.0.113.2'])), 'ipsec/v2policy/proposals': 'crypto ikev2 proposal MANH',
   ...Object.fromEntries(['profile', 'map'].flatMap((b) => [[`ipsec/${b}/transform`, 'crypto ipsec transform-set AES256 esp-aes 256 esp-sha256-hmac'], [`ipsec/${b}/ikev2`, 'crypto ikev2 profile DOI-TAC']])),
+  ...Object.fromEntries(['interfaces/if', 'dialer/dialer', 'tunnels/tunnel'].map((i) => [`${i}/zone`, 'zone security TRONG'])), 'zones/class/classes': 'class-map type inspect match-any KHAC', 'zones/policy/classes': 'class-map type inspect match-any WEB\nmatch protocol tcp',
+  ...Object.fromEntries(['note', 'policy'].map((i) => [`zones/pair/${i}`, 'zone security TRONG\nzone security NGOAI\npolicy-map type inspect RA-INTERNET'])),
   'mpls/mpls/rid': 'interface Loopback0', 'bgp/bgp/vrfs': 'vrf definition KHACH-A\nrd 65000:1\naddress-family ipv4',
   'ospf/ospf/active': 'router ospf 1\npassive-interface default',
   'aaa/aaa/login': 'aaa new-model', 'aaa/aaa/exec': 'aaa new-model',

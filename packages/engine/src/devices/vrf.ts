@@ -32,7 +32,7 @@ export class Vrf extends Router {
     live('topology', () => box.network);
     const shared = ['acls', 'acls6', 'routeMaps', 'prefixLists', 'communityLists', 'keyChains', 'timeRanges', 'pools', 'tracking', 'mgmt', 'aaa', 'extras', 'ntp', 'dns', 'syslog', 'debug', 'http', 'netconf', 'snmp', 'flash', 'pki'] as const;
     for (const key of shared) live(key, () => box[key]);
-    if (box instanceof Router) for (const key of ['tunnels', 'ipsec'] as const) live(key, () => box[key]);
+    if (box instanceof Router) for (const key of ['tunnels', 'ipsec', 'zones'] as const) live(key, () => box[key]);
     this.log.push = (...lines: string[]) => box.log.push(...lines);
   }
 

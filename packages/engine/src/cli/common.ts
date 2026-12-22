@@ -92,6 +92,12 @@ export type Mode =
   | 'config-ikev2-keyring'
   | 'config-ikev2-keyring-peer'
   | 'config-ikev2-profile'
+  | 'config-cmap-inspect'
+  | 'config-pmap-inspect'
+  | 'config-pmap-c-inspect'
+  | 'config-sec-zone'
+  | 'config-sec-zone-pair'
+  | 'config-profile'
   | 'config-ca-trustpoint'
   | 'config-ca-chain'
   | 'config-ca-server'
@@ -204,6 +210,12 @@ export const CONFIG_MODES: Mode[] = [
   'config-sg-tacacs+',
   'config-ra-guard',
   'config-cmap',
+  'config-cmap-inspect',
+  'config-pmap-inspect',
+  'config-pmap-c-inspect',
+  'config-sec-zone',
+  'config-sec-zone-pair',
+  'config-profile',
   'config-pmap',
   'config-pmap-c',
   'config-network-object',

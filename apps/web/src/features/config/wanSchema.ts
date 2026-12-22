@@ -2,6 +2,7 @@
 import { Router } from '@ccna-sim/engine';
 import { ACL_IF, DESCRIPTION, ENABLED, IFACE, IFACE_PATTERN, IP, MSS, MTU, NAME, NAME_IF, NAT_SIDE, flag, list, p, pick, value } from './fields';
 import { CRYPTO_IF } from './ipsecSchema';
+import { ZONE_IF } from './zoneSchema';
 import type { Item } from './model';
 import type { DeviceClass, Section } from './schema';
 
@@ -35,7 +36,7 @@ export const WAN_SECTIONS: Section[] = [
         value('pap', ['PAP: tên và mật khẩu', 'PAP name and password'], 'ppp pap sent-username {name} password 0 {password}', [p('name', NAME, 'text', 'congty@isp'), p('password', ['Mật khẩu', 'Password'], 'secret', 'Lab-Pass1')], { clear: 'no ppp pap sent-username' }),
         flag('dns', ['Xin DNS của nhà cung cấp', 'Ask for DNS servers'], 'ppp ipcp dns request'),
         flag('route', ['Lấy default route', 'Take a default route'], 'ppp ipcp route default'),
-        NAT_SIDE, MTU, MSS, ...ACL_IF, CRYPTO_IF,
+        NAT_SIDE, MTU, MSS, ...ACL_IF, ZONE_IF, CRYPTO_IF,
       ],
     }],
   },

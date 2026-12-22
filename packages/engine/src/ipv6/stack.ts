@@ -67,6 +67,8 @@ export interface Ipv6Host {
   intercept(iface: Interface, p: Ipv6Packet): boolean;
   /** Access lists: whether a packet may come in, or go out after being routed. */
   permits(iface: Interface, dir: 'in' | 'out', p: Ipv6Packet): boolean;
+  /** Zones of a router: whether a packet may go from one interface to another. No `from`: we send it ourselves. */
+  crosses(from: Interface | undefined, to: Interface, p: Ipv6Packet): boolean;
   /** Addresses that are not ours but are reached through us, such as translated ones. */
   proxies(iface: Interface, address: Ipv6Address): boolean;
   /** Routes something else on this device adds, such as a VPN client. */
@@ -340,7 +342,8 @@ export class Ipv6Stack {
     if (isLinkLocal(dst)) return false; // needs an output interface, which this simulator does not ask for
     const path = this.lookup(dst);
     if (!path) return false;
-    this.output(build(this.sourceFor(path.iface, dst)), path);
+    const p = build(this.sourceFor(path.iface, dst));
+    if (this.host.crosses(undefined, path.iface, p)) this.output(p, path);
     return true;
   }
 
@@ -355,7 +358,7 @@ export class Ipv6Stack {
       return;
     }
     const path = this.lookup(p.dst);
-    if (path) this.output(p, path);
+    if (path && this.host.crosses(undefined, path.iface, p)) this.output(p, path);
   }
 
   // ---------------------------------------------------------------- receive path
@@ -491,6 +494,7 @@ export class Ipv6Stack {
     if (hopLimit <= 0) return this.error('time-exceeded', p, ingress);
     const path = this.lookup(p.dst);
     if (!path) return this.error('unreachable', p, ingress);
+    if (!this.host.crosses(ingress, path.iface, p)) return;
     if (!this.host.permits(path.iface, 'out', p)) return this.error('unreachable', p, ingress, 'admin');
     this.output({ ...p, hopLimit }, path);
   }

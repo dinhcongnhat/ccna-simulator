@@ -279,6 +279,8 @@ export interface Interface {
   raGuard?: string;
   /** `service-policy input|output <policy-map>`. */
   servicePolicy?: { input?: string; output?: string };
+  /** `zone-member security <zone>`. */
+  zone?: string;
   /** `switchport voice vlan <id>`: the auxiliary VLAN for an IP phone on an access port. */
   voiceVlan?: number;
   /** `switchport nonegotiate`: DTP frames are not sent. */

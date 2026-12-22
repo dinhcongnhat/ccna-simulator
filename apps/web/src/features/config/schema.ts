@@ -5,6 +5,7 @@ import type { BlockSpec, Item, Label, ListItem } from './model';
 import { pkiSection } from './pkiSchema';
 import { BGP_GROUPS, BGP_IPV6, EIGRP6_BLOCK, NAMED_EIGRP_BLOCK, OSPF6_BLOCK, PEER, RIP6_BLOCK, ROUTING6_IF, VIRTUAL_LINKS } from './routing6Schema';
 import { CRYPTO_IF, IPSEC_SECTIONS } from './ipsecSchema';
+import { ZONE_IF, ZONE_SECTIONS } from './zoneSchema';
 import { BGP_VPN, MPLS_IF, VRF_IF, VRF_SECTIONS } from './vrfSchema';
 import { PPPOE_PORT, WAN_SECTIONS, trackSection } from './wanSchema';
 import type { WizardId } from './Wizards';
@@ -48,7 +49,7 @@ export const SECTIONS: Section[] = [
     id: 'interfaces', group: 'interfaces', only: 'router', label: ['Cổng vật lý', 'Physical ports'],
     blocks: [{
       id: 'if', label: ['Cổng', 'Interface'], header: 'interface {name}', keys: [NAME_IF('GigabitEthernet0/0', '[A-Za-z]*(?:Ethernet|GigE)[\\d/]+')],
-      items: [ENABLED, DESCRIPTION, VRF_IF, ...ROUTER_L3, ...ROUTING6_IF, MPLS_IF, CRYPTO_IF, MSS, ...PPPOE_PORT, SPEED, DUPLEX, CDP, LLDP_TX, LLDP_RX, MTU],
+      items: [ENABLED, DESCRIPTION, VRF_IF, ...ROUTER_L3, ...ROUTING6_IF, MPLS_IF, ZONE_IF, CRYPTO_IF, MSS, ...PPPOE_PORT, SPEED, DUPLEX, CDP, LLDP_TX, LLDP_RX, MTU],
     }],
   },
   {
@@ -60,6 +61,7 @@ export const SECTIONS: Section[] = [
     }],
   },
   ...WAN_SECTIONS,
+  ...ZONE_SECTIONS,
   ...IPSEC_SECTIONS,
   {
     id: 'loopbacks', group: 'interfaces', label: ['Loopback', 'Loopbacks'],

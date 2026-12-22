@@ -114,7 +114,8 @@ export class Nat {
     }
     if (p.kind === 'ospf' || p.kind === 'vrrp' || p.kind === 'eigrp' || p.kind === 'esp' || p.kind === 'gre' || p.kind === 'ipip') return p;
     const port = portOf(p, 'dst');
-    const e = this.find(p.kind, p.dst, port);
+    // A translation belongs to one far end: somebody else sending to the same port does not reach the inside.
+    const e = this.entries.find((x) => x.proto === p.kind && x.insideGlobal === p.dst && x.globalPort === port && (x.outside === undefined || x.outside === p.src));
     if (e) return this.hit(withPort({ ...p, dst: e.insideLocal }, 'dst', e.localPort));
     const simple = this.entries.find((x) => !x.proto && x.insideGlobal === p.dst);
     const fixed = simple ? { local: simple.insideLocal } : this.statics.find((s) => s.global === p.dst);
