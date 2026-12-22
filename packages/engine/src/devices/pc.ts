@@ -99,11 +99,24 @@ export class Pc extends IpDevice {
     if (data.app === 'http' || data.app === 'https') this.web.receive(conn, data);
   }
 
+  /** Settings of an IP camera. Throws on a port or path a camera would refuse. */
+  configureCamera(next: CameraSettings): void {
+    if (!this.isCamera) throw new Error(`${this.hostname} is not a camera`);
+    const { location, resolution, rtspPort, httpPort, motionDetect, streamPath } = next;
+    const port = (n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 65535;
+    if (!port(rtspPort) || !port(httpPort) || [80, 443].includes(rtspPort)) throw new Error('Invalid RTSP port');
+    if (!['720p', '1080p', '4K'].includes(resolution)) throw new Error('Invalid resolution');
+    if (typeof streamPath !== 'string' || !/^\/[\w./-]{1,63}$/.test(streamPath)) throw new Error('Invalid stream path');
+    if (typeof location !== 'string' || location.length > 80) throw new Error('Invalid location');
+    this.cameraConfig = { location, resolution, rtspPort, httpPort, motionDetect: Boolean(motionDetect), streamPath };
+  }
+
   protected override get listeningPorts(): readonly number[] {
     const ports = this.httpEnabled ? [80] : [];
     if (this.isPrinter) return this.scannerOnly ? ports : [...ports, 631, 9100];
     if (!this.isVoip && this.httpsEnabled) ports.push(443);
     if (this.shares.enabled) ports.push(445);
+    if (this.cameraConfig) ports.push(this.cameraConfig.rtspPort);
     return ports;
   }
   /** Windows resends a SYN after 3 s and 6 s, then gives up 21 s after the first. */

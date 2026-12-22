@@ -81,7 +81,10 @@ export function captureDevice(dev: Device): DeviceSpec {
       if (dev.wifi.profile) spec.wifi = { ...dev.wifi.profile };
     }
     if (dev.marking) spec.dscp = dev.marking;
-    if (dev.isCamera) spec.camera = true;
+    if (dev.isCamera) {
+      spec.camera = true;
+      if (dev.cameraConfig) spec.cameraSettings = { ...dev.cameraConfig };
+    }
     if (dev.kind === 'ap' && dev instanceof LightweightAp && dev.primaryBase) spec.primaryBase={...dev.primaryBase};
     if (dev.isPrinter && dev.printerConfig) {
       spec.printer=true;
@@ -175,6 +178,7 @@ function configure(device: Device, commands: string): void {
 /** Puts a written-down configuration on a device fresh from the factory. */
 export function configureDevice(d: Device, spec: Partial<DeviceSpec>): void {
   if (d instanceof Pc && spec.printerSettings) d.office.restore(spec.printerSettings);
+  if (d instanceof Pc && spec.cameraSettings) d.configureCamera(spec.cameraSettings);
   if (d instanceof Pc && spec.officeAddress) d.office.restoreTarget(spec.officeAddress);
   if (d instanceof LightweightAp && spec.primaryBase && typeof spec.primaryBase.name==='string' && spec.primaryBase.name.length<=64 && typeof spec.primaryBase.address==='string' && isValidIp(spec.primaryBase.address)) d.primaryBase={...spec.primaryBase};
   if (d instanceof Pc && spec.share) d.shares.restore(spec.share);

@@ -121,7 +121,7 @@ function HostConfigView({
     } else if (isServer) {
       list.push({ id: 'services', label: isVi ? 'Dịch vụ Server' : 'Services' }, { id: 'ip', label: 'IP Config' }, { id: 'tools', label: isVi ? 'Công cụ' : 'Tools' });
     } else if (isAp) {
-      list.push({ id: 'ap', label: 'IP & CAPWAP' });
+      list.push({ id: 'ap', label: 'IP & CAPWAP' }, { id: 'tools', label: isVi ? 'Kiểm tra' : 'Tools' });
     } else if (isWlc) {
       list.push({ id: 'wlc', label: 'WLC GUI' });
     } else {
@@ -388,6 +388,27 @@ function HostConfigView({
       </div>
     </form>
   );
+  const identity = (
+    <div className="devcfg-section">
+      <div className="devcfg-section-head">
+        <h3>{isVi ? 'Định danh thiết bị' : 'Device Identity'}</h3>
+        <span className="muted small">MAC: {pc?.nic.mac ?? ap?.nic.mac ?? wlc?.interfaces[0]?.mac}</span>
+      </div>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <input
+          type="text"
+          data-testid="cfg-hostname-input"
+          value={hostnameDraft}
+          onChange={(e) => setHostnameDraft(e.target.value)}
+          style={{ flex: 1 }}
+        />
+        <button type="button" data-testid="cfg-hostname-apply" onClick={applyHostname}>
+          {isVi ? 'Đổi tên' : 'Rename'}
+        </button>
+      </div>
+    </div>
+  );
+
   // AP & WLC handlers
   const applyApConfig = (e: React.FormEvent) => {
     e.preventDefault();
@@ -461,7 +482,7 @@ function HostConfigView({
         )}
 
         {/* ==================== CAMERA & IP TAB ==================== */}
-        {tab === 'camera' && pc && <CameraPanel key={pc.id} pc={pc} isVi={isVi} notify={notify} ipForm={ipForm} />}
+        {tab === 'camera' && pc && <CameraPanel key={pc.id} pc={pc} isVi={isVi} notify={notify} ipForm={<>{identity}{ipForm}</>} />}
 
         {/* ==================== LAPTOP WI-FI TAB ==================== */}
         {tab === 'wifi' && pc && <WirelessPanel key={pc.id} pc={pc} isVi={isVi} notify={notify} />}
@@ -469,24 +490,7 @@ function HostConfigView({
         {/* ==================== HOST IP CONFIG TAB (PC / Laptop / Server) ==================== */}
         {tab === 'ip' && pc && (
           <>
-            <div className="devcfg-section">
-              <div className="devcfg-section-head">
-                <h3>{isVi ? 'Định danh thiết bị' : 'Device Identity'}</h3>
-                <span className="muted small">MAC: {pc.nic.mac}</span>
-              </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  type="text"
-                  data-testid="cfg-hostname-input"
-                  value={hostnameDraft}
-                  onChange={(e) => setHostnameDraft(e.target.value)}
-                  style={{ flex: 1 }}
-                />
-                <button type="button" data-testid="cfg-hostname-apply" onClick={applyHostname}>
-                  {isVi ? 'Đổi tên' : 'Rename'}
-                </button>
-              </div>
-            </div>
+            {identity}
 
             {ipForm}
 
@@ -522,10 +526,16 @@ function HostConfigView({
         )}
 
         {/* ==================== PRINTER & IP TAB ==================== */}
-        {tab === 'printer' && pc && <PrinterPanel key={pc.id} pc={pc} isVi={isVi} notify={notify} ipForm={ipForm} />}
+        {tab === 'printer' && pc && <PrinterPanel key={pc.id} pc={pc} isVi={isVi} notify={notify} ipForm={<>{identity}{ipForm}</>} />}
 
         {/* ==================== VOIP IP PHONE TAB ==================== */}
-        {tab === 'voip' && pc && <PhonePanel key={pc.id} pc={pc} isVi={isVi} notify={notify} />}
+        {tab === 'voip' && pc && (
+          <>
+            <PhonePanel key={pc.id} pc={pc} isVi={isVi} notify={notify} />
+            {identity}
+            {ipForm}
+          </>
+        )}
 
         {/* ==================== SERVER SERVICES SUITE (Packet Tracer Style) ==================== */}
         {tab === 'services' && srv && <ServerServices key={srv.id} srv={srv} isVi={isVi} notify={notify} />}
@@ -537,6 +547,8 @@ function HostConfigView({
         {tab === 'tools' && pc && <HostTools key={pc.id} pc={pc} isVi={isVi} notify={notify} />}
 
         {/* ==================== AP CAPWAP TAB ==================== */}
+        {tab === 'tools' && ap && <HostTools key={ap.id} pc={ap} isVi={isVi} notify={notify} />}
+        {tab === 'ap' && ap && identity}
         {tab === 'ap' && ap && (
           <form className="devcfg-section" onSubmit={applyApConfig}>
             <div className="devcfg-section-head">
@@ -592,6 +604,7 @@ function HostConfigView({
         {/* ==================== WLC GUI TAB ==================== */}
         {tab === 'wlc' && wlc && (
           <>
+            {identity}
             <form className="devcfg-section" onSubmit={applyWlcMgmt}>
               <h3>WLC Management Interface</h3>
               <div className="devcfg-grid-3">

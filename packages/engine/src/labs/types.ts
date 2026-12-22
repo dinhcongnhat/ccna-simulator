@@ -52,6 +52,7 @@ export interface LabDeviceSpec {
   wireless?: boolean;
   /** PCs only: an IP camera end host. */
   camera?: boolean;
+  cameraSettings?: import('../devices/pc').CameraSettings;
   /** PCs only: a network printer end host. */
   printer?: boolean;
   scannerOnly?: boolean;

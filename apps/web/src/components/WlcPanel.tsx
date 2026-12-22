@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { wlanSecurity, type WirelessController } from '@ccna-sim/engine';
+import { useUiPrefs } from '../i18n/locale';
 import { useNetwork } from '../state/network';
 
 type Preset = 'open' | 'wpa2-psk' | 'wpa3-sae' | 'wpa2-enterprise';
@@ -32,15 +33,37 @@ function presetCommands(id: number, preset: Preset, key: string, radius: string)
   }
 }
 
+/** The commands that bring an existing (disabled) WLAN to a preset, whatever it was before. */
+function editCommands(id: number, preset: Preset, key: string, radius: string): string[] {
+  const c = (s: string) => `config wlan security wpa ${s} ${id}`;
+  if (preset === 'open') return [c('disable')];
+  const [wpa3, psk, sae, dot1x] = [preset === 'wpa3-sae', preset === 'wpa2-psk', preset === 'wpa3-sae', preset === 'wpa2-enterprise'].map((x) => (x ? 'enable' : 'disable'));
+  return [
+    c('enable'),
+    c(`wpa3 ${wpa3}`),
+    c(`wpa2 ${preset === 'wpa3-sae' ? 'disable' : 'enable'}`),
+    c(`akm 802.1x ${dot1x}`),
+    c(`akm psk ${psk}`),
+    c(`akm sae ${sae}`),
+    ...(key && preset !== 'wpa2-enterprise' ? [`config wlan security wpa akm psk set-key ascii ${key} ${id}`] : []),
+    ...(radius && preset === 'wpa2-enterprise' ? [`config wlan radius_server auth add ${id} ${radius}`] : []),
+  ];
+}
+
+const CHANNELS = { b: [1, 6, 11], a: [36, 40, 44, 48, 52, 56, 60, 64, 149, 153, 157, 161, 165] };
+
 /**
  * A controller's web GUI, cut down to the WLANs, APs and clients pages. Every change runs as the
  * equivalent CLI command, and the panel shows those commands so the two views teach each other.
  */
 export function WlcPanel({ wlc }: { wlc: WirelessController }) {
   useNetwork((s) => s.version);
+  const isVi = useUiPrefs((s) => s.locale) === 'vi';
   const { shellFor, touch } = useNetwork.getState();
   const [log, setLog] = useState<{ cmd: string; out: string }[]>([]);
-  const [form, setForm] = useState({ id: '', ssid: '', preset: 'wpa2-psk' as Preset, key: '', iface: 'management', radius: '' });
+  const [editing, setEditing] = useState<number | null>(null);
+  const blank = { id: '', ssid: '', preset: 'wpa2-psk' as Preset, key: '', iface: 'management', radius: '' };
+  const [form, setForm] = useState(blank);
 
   const run = (cmds: string[]) => {
     const shell = shellFor(wlc);
@@ -68,6 +91,42 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
       `config wlan enable ${id}`,
     ]);
   };
+
+  const edit = (w: (typeof wlans)[number]) => {
+    const sec = wlanSecurity(w);
+    setEditing(w.id);
+    setForm({ id: String(w.id), ssid: w.ssid, preset: typeof sec === 'string' ? sec : 'wpa2-psk', key: '', iface: w.interface, radius: '' });
+  };
+  const stopEditing = () => {
+    setEditing(null);
+    setForm(blank);
+  };
+  /** A WLAN has to be stopped to be changed, and is started again if it was running. */
+  const save = (id: number) => {
+    const was = wlc.wlans.get(id);
+    if (!was) return stopEditing();
+    run([
+      ...(was.enabled ? [`config wlan disable ${id}`] : []),
+      ...(form.iface !== was.interface ? [`config wlan interface ${id} ${form.iface}`] : []),
+      ...editCommands(id, form.preset, form.key, form.radius),
+      ...(was.enabled ? [`config wlan enable ${id}`] : []),
+    ]);
+    stopEditing();
+  };
+  const channel = (band: 'a' | 'b', ap: string, now: number | undefined) => {
+    const byHand = wlc.radioConfig.get(ap)?.[band];
+    return (
+      <select aria-label={`${ap} ${band === 'b' ? '2.4 GHz' : '5 GHz'}`} value={byHand ?? 'global'} onChange={(e) => run([`config 802.11${band} channel ap ${ap} ${e.target.value}`])}>
+        <option value="global">{isVi ? 'Tự động' : 'Auto'}{now && byHand === undefined ? ` (${now})` : ''}</option>
+        {[...new Set([...CHANNELS[band], ...(byHand === undefined ? [] : [byHand])])].map((ch) => (
+          <option key={ch} value={ch}>
+            {ch}
+          </option>
+        ))}
+      </select>
+    );
+  };
+  const radius = [...wlc.aaa.servers].filter(([, srv]) => srv.protocol === 'radius');
 
   const interfaces = wlc.wlcInterfaces();
   const wlans = [...wlc.wlans.values()].sort((a, b) => a.id - b.id);
@@ -107,6 +166,7 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
                 <td>{w.enabled ? 'Enabled' : 'Disabled'}</td>
                 <td>
                   <button onClick={() => run([`config wlan ${w.enabled ? 'disable' : 'enable'} ${w.id}`])}>{w.enabled ? 'Disable' : 'Enable'}</button>
+                  <button onClick={() => edit(w)}>{isVi ? 'Sửa' : 'Edit'}</button>
                   {!w.enabled && <button onClick={() => run([`config wlan delete ${w.id}`])}>Delete</button>}
                 </td>
               </tr>
@@ -116,12 +176,12 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
       </table>
 
       <fieldset className="wlc-form">
-        <legend>New WLAN</legend>
+        <legend>{editing === null ? 'New WLAN' : `WLAN ${editing}`}</legend>
         <label>
-          ID <input aria-label="WLAN ID" value={form.id} placeholder="auto" size={4} onChange={(e) => setForm({ ...form, id: e.target.value })} />
+          ID <input aria-label="WLAN ID" value={form.id} disabled={editing !== null} placeholder="auto" size={4} onChange={(e) => setForm({ ...form, id: e.target.value })} />
         </label>
         <label>
-          SSID <input aria-label="SSID" value={form.ssid} onChange={(e) => setForm({ ...form, ssid: e.target.value })} />
+          SSID <input aria-label="SSID" value={form.ssid} disabled={editing !== null} onChange={(e) => setForm({ ...form, ssid: e.target.value })} />
         </label>
         <label>
           Security{' '}
@@ -135,7 +195,7 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
         </label>
         {(form.preset === 'wpa2-psk' || form.preset === 'wpa3-sae') && (
           <label>
-            Passphrase <input aria-label="Passphrase" type="password" value={form.key} onChange={(e) => setForm({ ...form, key: e.target.value })} />
+            Passphrase <input aria-label="Passphrase" type="password" value={form.key} placeholder={editing === null ? '' : isVi ? 'giữ nguyên' : 'unchanged'} onChange={(e) => setForm({ ...form, key: e.target.value })} />
           </label>
         )}
         {form.preset === 'wpa2-enterprise' && (
@@ -143,13 +203,11 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
             RADIUS{' '}
             <select aria-label="RADIUS server" value={form.radius} onChange={(e) => setForm({ ...form, radius: e.target.value })}>
               <option value="">all servers</option>
-              {[...wlc.aaa.servers]
-                .filter(([, srv]) => srv.protocol === 'radius')
-                .map(([index, srv]) => (
-                  <option key={index} value={index}>
-                    {index}: {srv.address}
-                  </option>
-                ))}
+              {radius.map(([index, srv]) => (
+                <option key={index} value={index}>
+                  {index}: {srv.address}
+                </option>
+              ))}
             </select>
           </label>
         )}
@@ -163,7 +221,8 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
             ))}
           </select>
         </label>
-        <button onClick={create}>Apply</button>
+        <button onClick={editing === null ? create : () => save(editing)}>Apply</button>
+        {editing !== null && <button onClick={stopEditing}>{isVi ? 'Hủy' : 'Cancel'}</button>}
       </fieldset>
 
       {log.length > 0 && (
@@ -213,6 +272,18 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
         <button type="submit">Save VLAN</button>
       </form>
       <h3>RADIUS · 802.1X</h3>
+      {radius.length > 0 && (
+        <ul>
+          {radius.map(([index, srv]) => (
+            <li key={index}>
+              {index} · {srv.address}{' '}
+              <button onClick={() => run([`config radius auth delete ${index}`])}>
+                {isVi ? 'Xóa' : 'Delete'} RADIUS {index}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <form
         className="wlc-form"
         onSubmit={(e) => {
@@ -257,8 +328,8 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
               <tr key={ap.name}>
                 <td>{ap.name}</td>
                 <td>{ap.address}</td>
-                <td>{b ? `ch ${b}` : ''}</td>
-                <td>{a ? `ch ${a}` : ''}</td>
+                <td>{channel('b', ap.name, b)}</td>
+                <td>{channel('a', ap.name, a)}</td>
               </tr>
             );
           })}
@@ -274,12 +345,13 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
             <th>WLAN</th>
             <th>State</th>
             <th>IP</th>
+            <th />
           </tr>
         </thead>
         <tbody>
           {wlc.clients.size === 0 && (
             <tr>
-              <td colSpan={5} className="muted">
+              <td colSpan={6} className="muted">
                 No clients.
               </td>
             </tr>
@@ -291,10 +363,17 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
               <td>{c.wlan}</td>
               <td>{c.state}</td>
               <td>{c.ip ?? ''}</td>
+              <td>
+                <button onClick={() => run([`config client deauthenticate ${c.mac}`])}>{isVi ? 'Ngắt' : 'Disconnect'}</button>
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
+      <details>
+        <summary>{isVi ? 'Nhật ký sự kiện' : 'Event log'}</summary>
+        <pre className="wlc-log">{wlc.msglog.slice(-40).join('\n') || '—'}</pre>
+      </details>
     </div>
   );
 }

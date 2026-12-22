@@ -2,24 +2,26 @@ import { useState } from 'react';
 import { type HostProps } from '../shared';
 
 export function CameraPanel({ pc, isVi, notify, ipForm }: HostProps & { ipForm: React.ReactNode }) {
-  // Camera, Printer & VoIP state
   const [camLoc, setCamLoc] = useState(() => pc?.cameraConfig?.location ?? 'Main Entrance');
   const [camRes, setCamRes] = useState<'720p' | '1080p' | '4K'>(() => pc?.cameraConfig?.resolution ?? '1080p');
   const [camRtsp, setCamRtsp] = useState(() => String(pc?.cameraConfig?.rtspPort ?? 554));
-  const [camHttp, setCamHttp] = useState(() => String(pc?.cameraConfig?.httpPort ?? 80));
   const [camPath, setCamPath] = useState(() => pc?.cameraConfig?.streamPath ?? '/stream1');
   const [camMotion, setCamMotion] = useState(() => pc?.cameraConfig?.motionDetect ?? true);
   const applyCameraMeta = (e: React.FormEvent) => {
     e.preventDefault();
     if (!pc) return;
-    pc.cameraConfig = {
-      location: camLoc.trim() || 'Camera 1',
-      resolution: camRes,
-      rtspPort: Math.max(1, Math.min(65535, Number(camRtsp) || 554)),
-      httpPort: Math.max(1, Math.min(65535, Number(camHttp) || 80)),
-      streamPath: camPath.trim().startsWith('/') ? camPath.trim() : `/${camPath.trim() || 'stream1'}`,
-      motionDetect: camMotion,
-    };
+    try {
+      pc.configureCamera({
+        location: camLoc.trim() || pc.hostname,
+        resolution: camRes,
+        rtspPort: Number(camRtsp),
+        httpPort: pc.cameraConfig?.httpPort ?? 80,
+        streamPath: camPath.trim().startsWith('/') ? camPath.trim() : `/${camPath.trim()}`,
+        motionDetect: camMotion,
+      });
+    } catch {
+      return notify(isVi ? 'Kiểm tra cổng RTSP (1-65535, khác 80 và 443) và đường dẫn luồng.' : 'Check the RTSP port (1-65535, not 80 or 443) and the stream path.');
+    }
     notify(isVi ? 'Đã lưu cấu hình Camera IP.' : 'Saved IP Camera stream settings.');
   };
 
@@ -37,11 +39,11 @@ export function CameraPanel({ pc, isVi, notify, ipForm }: HostProps & { ipForm: 
             </div>
           </div>
           <span className="devcfg-camera-badge">
-            ● LIVE · {camRes} · {pc.nic.isUp ? 'LINK UP' : 'NO LINK'}
+            {camRes} · {!pc.nic.isUp ? (isVi ? 'Chưa nối cáp' : 'No link') : pc.nic.ip ? (isVi ? 'Đang phát' : 'Streaming') : isVi ? 'Chưa có IP' : 'No IP'}
           </span>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 'var(--fs-sm)', color: '#cbd5e1' }}>
-          <span>HTTP: :{camHttp}</span>
+          <span>RTSP {pc.cameraConfig?.rtspPort} · HTTP {pc.httpEnabled ? 80 : '—'}</span>
           <span>MAC: {pc.nic.mac}</span>
           <span>{camMotion ? (isVi ? 'Phát hiện chuyển động: BẬT' : 'Motion: ON') : isVi ? 'Chuyển động: TẮT' : 'Motion: OFF'}</span>
         </div>
