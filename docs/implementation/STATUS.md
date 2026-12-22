@@ -192,3 +192,24 @@ Commits: `a2b3ebf` firewall engine; `f83b24e` routing and Layer 3 switching; `28
 | Playwright, `chromium` and `upstream-en`, 3 workers | 85 of 86. The one failure (interface names in the VLAN list) was fixed and its spec passes; the full run after it is recorded in the next section |
 
 Not measured: frame rate on a real GPU, coverage. Not supported: OSPF virtual links and OSPFv3, EIGRP and BGP for IPv6, BGP peer groups, VRF, MPLS, IS-IS, multicast, IPsec and zone-based firewall on routers, StackWise. The firewall forwards IPv4 only and has no NAT-T, remote-access VPN, IPS or TLS decryption. VPN traffic is encapsulated, not encrypted.
+
+## Enterprise operations (2026-12-22, branch `feature/realism-v2`, not pushed, not deployed)
+
+Commits: `c741c12` canvas; `77fc87d` forms and PC applications; `e61010c` the new lab, checks and guide; the acceptance commit after it.
+
+- **Firewall**: every feature of the CLI that a branch or a head office needs also has a form: PPPoE, staff VPN, IPS, scan detection, line tracking, time ranges. Setup helpers for site-to-site VPN, staff VPN, PPPoE and two Internet lines. Live tables with actions (disconnect a user, let a scanner back in).
+- **PPPoE**: a provider router accepts subscribers; routers, firewalls and PCs dial in, with PAP or CHAP, local users or RADIUS.
+- **PC**: a VPN application with saved connections, and a dial-up application.
+- **Ports**: SFP, SFP+, SFP28, QSFP+ and QSFP28 models of switches, firewalls and servers.
+- **Canvas**: port names beside their device, parallel cables apart, coloured zones with opacity, notes, new core switch icon, four red firewall icons.
+- **Example**: 22 devices, 25 links, 17 objectives. See [the guide](../examples/enterprise-operations.md).
+
+| Gate | Result on 2026-12-22 |
+|---|---|
+| Typecheck, 9 workspaces | PASS |
+| Unit tests | PASS, 2,259: engine 1,376, web 830, lab-runtime 17, lab-domain 16, engine-adapter 9, ai-gateway 6, contracts 2, device-catalog 2, grader 1 |
+| `vite build` | PASS, still warns about chunks over 500 kB |
+| `dotnet test` | PASS, 21 tests |
+| Playwright, `chromium` and `upstream-en`, 2 workers | PASS, 91 of 91 |
+
+Not measured: frame rate on a real GPU, coverage. Not supported on the firewall: IPv6 forwarding, port channels, TLS decryption, IPsec clients, a second peer for site-to-site VPN, PPPoE together with failover. IPS reads clear HTTP only. VPN traffic is encapsulated, not encrypted. A wrong MTU does not stall TCP. This replaces the firewall limits of the section above for IPS and remote-access VPN.
