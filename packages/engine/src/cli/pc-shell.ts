@@ -603,7 +603,7 @@ export class PcShell implements Shell {
     if (sealed) this.pc.tcpSend(r, { app, tls: 'ClientHello', text: `ClientHello ${r.destination}`, share: ours.share });
     else this.pc.tcpSend(r, { app, text: request });
     this.pc.network?.run();
-    const server = c && [...(this.pc.network?.devices.values() ?? [])].find((d): d is IpDevice => d instanceof IpDevice && d.ownsIp(c.remote));
+    const server = c && [...(this.pc.network?.devices.values() ?? [])].find((d): d is IpDevice => d instanceof IpDevice && d.answersTo(c.remote));
     const tcb = c && server?.tcp.find(c.remote, c.remotePort, c.local, c.localPort);
     if (server && tcb && sealed) {
       server.tcpSend(tcb, { app, tls: 'ServerHello', text: 'ServerHello', share: theirs.share });

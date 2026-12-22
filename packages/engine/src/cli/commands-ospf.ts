@@ -31,7 +31,8 @@ function setOspf(s: Session, patch: Partial<InterfaceOspfConfig>): void {
 }
 
 function processes(s: Session): OspfProcess[] {
-  return [...requireL3(s).ospf.values()];
+  const d = requireL3(s);
+  return [d, ...d.vrfs.values()].flatMap((r) => [...r.ospf.values()]);
 }
 
 /** `area <n> ...` changes on the process. */

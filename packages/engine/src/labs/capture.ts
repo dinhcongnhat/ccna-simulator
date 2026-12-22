@@ -33,7 +33,7 @@ function extractReplayableIosConfig(dev: IosDevice): string | undefined {
       trimmed === 'end' ||
       trimmed.startsWith('Building configuration') ||
       trimmed.startsWith('Current configuration') ||
-      trimmed.startsWith('version ') ||
+      /^version \d+\./.test(trimmed) ||
       trimmed === 'duplex auto' ||
       trimmed === 'speed auto'
     ) {

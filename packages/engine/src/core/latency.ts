@@ -111,7 +111,7 @@ export function serialisationMs(bytes: number, mbps: number): number {
 /** Time the sending device spends on a frame before it reaches the port, before jitter. */
 function processingMs(device: Device, frame: Frame): number {
   const p = frame.payload;
-  const own = 'src' in p && 'ownsIp' in device && (device as unknown as { ownsIp(ip: string): boolean }).ownsIp(p.src);
+  const own = 'src' in p && 'answersTo' in device && (device as unknown as { answersTo(ip: string): boolean }).answersTo(p.src);
   switch (device.kind) {
     case 'switch':
       // Hardware switching; anything the switch itself writes comes from its CPU.

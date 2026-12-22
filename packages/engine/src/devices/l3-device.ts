@@ -1,3 +1,5 @@
+import type { Packet } from '../core/frames';
+import type { Vrf } from './vrf';
 import type { Tcb, TcpEvent } from '../core/tcp';
 import { BROADCAST_MAC, networkAddress, prefixToMask, type Ipv4Address, type MacAddress } from '../core/addressing';
 import { Ipv6Packet,
@@ -61,6 +63,16 @@ const ACL_LOG_INTERVAL_MS = 300_000;
  * and client.
  */
 export abstract class L3Device extends IosDevice {
+  /** `vrf definition <name>`: routers of their own inside this one. */
+  readonly vrfs = new Map<string, Vrf>();
+  /** `ownInterfaces` as one array that follows it, for what is built once and asks again and again. */
+  private readonly ownView: Interface[] = new Proxy([] as Interface[], {
+    get: (_t, key) => {
+      const list = this.ownInterfaces;
+      const v = Reflect.get(list, key, list) as unknown;
+      return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(list) : v;
+    },
+  });
   readonly ospf = new Map<number, OspfProcess>();
   /** `router rip`, `router eigrp <as>` and `router bgp <as>`. */
   rip?: RipProcess;
@@ -121,6 +133,7 @@ export abstract class L3Device extends IosDevice {
   }
   override runTimers(): boolean {
     this.reportAclFlows();
+    for (const v of this.vrfs.values()) v.runTimers();
     return super.runTimers() || this.tracking.due();
   }
   /** `access-class <acl> in` on the VTY lines filters Telnet and SSH by source address. An ACL that does not exist permits all. */
@@ -135,7 +148,7 @@ export abstract class L3Device extends IosDevice {
   }
   readonly dhcpClients = new Map<Interface, DhcpClient>();
   readonly hsrp = new Hsrp({
-    interfaces: this.interfaces,
+    interfaces: this.ownView,
     log: this.log,
     now: () => this.now,
     // `standby track <n>` names a track object.
@@ -148,7 +161,7 @@ export abstract class L3Device extends IosDevice {
     },
   });
   readonly vrrp = new Vrrp({
-    interfaces: this.interfaces,
+    interfaces: this.ownView,
     log: this.log,
     now: () => this.now,
     send: (iface, vrrp, srcMac) => {
@@ -157,7 +170,7 @@ export abstract class L3Device extends IosDevice {
     },
   });
   readonly glbp = new Glbp({
-    interfaces: this.interfaces,
+    interfaces: this.ownView,
     log: this.log,
     now: () => this.now,
     send: (iface, glbp, srcMac) => {
@@ -172,6 +185,36 @@ export abstract class L3Device extends IosDevice {
 
   override get routesIpv6(): boolean {
     return this.ipv6Routing;
+  }
+
+  // ---------------------------------------------------------------- VRFs
+
+  override get ownInterfaces(): Interface[] {
+    return this.vrfs.size ? this.interfaces.filter((i) => i.vrf === undefined) : this.interfaces;
+  }
+
+  override contextOf(iface: Interface): L3Device {
+    return (iface.vrf !== undefined && this.vrfs.get(iface.vrf)) || this;
+  }
+
+  override answersTo(ip: Ipv4Address): boolean {
+    return this.ownsIp(ip) || [...this.vrfs.values()].some((v) => v.ownsIp(ip));
+  }
+
+  protected override receiveL3(iface: Interface, frame: Frame): void {
+    const at = this.contextOf(iface);
+    // The box itself dials and answers PPPoE; what comes out of the session belongs to the VRF.
+    if (at !== this && frame.payload.kind !== 'pppoe') return at.receiveL3(iface, frame);
+    super.receiveL3(iface, frame);
+  }
+
+  /** Lets a VRF use the ports of the box. */
+  transmitFor(iface: Interface, dstMac: MacAddress, payload: Packet, srcMac?: MacAddress): void {
+    this.transmitL3(iface, dstMac, payload, srcMac);
+  }
+
+  sendFor(out: Interface, frame: Frame): void {
+    this.send(out, frame);
   }
 
   // ---------------------------------------------------------------- control plane rounds
@@ -193,6 +236,7 @@ export abstract class L3Device extends IosDevice {
       if (!iface.isUp) this.dhcpWasDown.add(iface);
       else if (this.dhcpWasDown.delete(iface) && client.state !== 'bound') client.start();
     }
+    for (const v of this.vrfs.values()) v.tick();
   }
 
   private tickRouting(): void {
@@ -204,6 +248,7 @@ export abstract class L3Device extends IosDevice {
 
   override settle(): boolean {
     let changed = this.settleServices();
+    for (const v of this.vrfs.values()) changed = v.settle() || changed;
     changed = this.tracking.settle() || changed;
     changed = this.hsrp.settle() || changed;
     changed = this.vrrp.settle() || changed;
@@ -239,6 +284,8 @@ export abstract class L3Device extends IosDevice {
   }
 
   protected override acceptsMac(mac: MacAddress, iface: Interface): boolean {
+    const at = this.contextOf(iface);
+    if (at !== this) return at.acceptsMac(mac, iface);
     return this.hsrp.ownsMac(iface, mac) || this.vrrp.ownsMac(iface, mac) || this.glbp.ownsMac(iface, mac);
   }
 
@@ -276,7 +323,7 @@ export abstract class L3Device extends IosDevice {
 
   /** What the routing protocols run on: our interfaces, or their IPv6 side. */
   protected routedInterfaces(six: boolean): Interface[] {
-    return six ? this.interfaces.map((i) => ipv6View(this.ipv6, i)) : this.interfaces;
+    return six ? this.ownInterfaces.map((i) => ipv6View(this.ipv6, i)) : this.ownInterfaces;
   }
 
   /** Multicasts a routing protocol packet over IPv6 from the link-local address, or sends it to one neighbor. */
@@ -546,7 +593,7 @@ export abstract class L3Device extends IosDevice {
     this.log.push(aclLogLine(acl, entry, packet, 1));
   }
 
-  private reportAclFlows(): void {
+  protected reportAclFlows(): void {
     for (const [key, f] of this.aclFlows) {
       if (this.now - f.at < ACL_LOG_INTERVAL_MS) continue;
       if (f.count) this.log.push(aclLogLine(f.acl, f.entry, f.packet, f.count));
@@ -630,7 +677,7 @@ export abstract class L3Device extends IosDevice {
     // Client-to-server. Serve it if a pool covers the client's subnet, otherwise relay it.
     const via = msg.giaddr ?? iface.ip.address;
     if (this.dhcpServer.poolFor(via) || msg.op === 'release') {
-      const reply = this.dhcpServer.respond(msg, via, iface.ip.address, this.interfaces.flatMap((i) => (i.ip ? [i.ip.address] : [])), this.now);
+      const reply = this.dhcpServer.respond(msg, via, iface.ip.address, this.ownInterfaces.flatMap((i) => (i.ip ? [i.ip.address] : [])), this.now);
       if (reply) this.dhcpReply(iface, reply);
       return true;
     }

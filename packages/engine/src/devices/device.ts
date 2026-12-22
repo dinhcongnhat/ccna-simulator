@@ -157,6 +157,8 @@ export interface Interface {
   name: string; // "GigabitEthernet0/1"
   readonly fullName: string; // "SW1 Gi0/1"
   kind: InterfaceKind;
+  /** `vrf forwarding <name>`. */
+  vrf?: string;
   device: Device;
   mac: MacAddress;
   adminUp: boolean;

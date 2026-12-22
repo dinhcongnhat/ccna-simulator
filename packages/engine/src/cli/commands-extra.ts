@@ -153,7 +153,7 @@ function capabilities(d: IosDevice, name?: string): string {
 }
 
 function ospfNeighborDetail(r: L3Device): string {
-  return [...r.ospf.values()]
+  return [r, ...r.vrfs.values()].flatMap((x) => [...x.ospf.values()])
     .flatMap((p) => p.neighbors().map(({ oi, n }) => [
       ` Neighbor ${n.routerId}, interface address ${n.address}`,
       `    In the area ${oi.area} via interface ${oi.iface.name}`,
@@ -369,7 +369,7 @@ export const EXTRA_COMMANDS: Command[] = [
 
   // OSPF
   { syntax: 'show ip ospf neighbor detail', modes: EXEC, help: 'Detail of all neighbors', run: (s) => ospfNeighborDetail(requireL3(s)) },
-  { syntax: 'show ip ospf interface brief', modes: EXEC, help: 'Summary of OSPF interfaces', run: (s) => showOspfInterfaceBrief([...requireL3(s).ospf.values()]) },
+  { syntax: 'show ip ospf interface brief', modes: EXEC, help: 'Summary of OSPF interfaces', run: (s) => showOspfInterfaceBrief([requireL3(s), ...requireL3(s).vrfs.values()].flatMap((x) => [...x.ospf.values()])) },
   { syntax: 'show ip ospf database router', modes: EXEC, help: 'Router link states', run: (s) => ospfDatabaseDetail(requireL3(s), 'router') },
   { syntax: 'show ip ospf database network', modes: EXEC, help: 'Network link states', run: (s) => ospfDatabaseDetail(requireL3(s), 'network') },
   { syntax: 'show ip ospf database summary', modes: EXEC, help: 'Network summary link states', run: (s) => ospfDatabaseDetail(requireL3(s), 'summary') },

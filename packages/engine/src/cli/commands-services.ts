@@ -55,6 +55,14 @@ const allAcls = (d: L3Device): Acl[] => [...d.acls.values(), ...d.acls6.values()
 
 function natCommand(r: Router, rest: string, remove: boolean): string | void {
   const w = rest.split(/\s+/);
+  const at = w.findIndex((x) => x.toLowerCase() === 'vrf');
+  if (at > 0) {
+    const v = r.vrfs.get(w[at + 1] ?? '');
+    if (!v) throw new Error(`VRF ${w[at + 1]} does not exist or is not configured`);
+    // Pools belong to the whole router.
+    for (const [name, p] of r.nat.pools) if (w.includes(name)) v.nat.pools.set(name, p);
+    return natCommand(v, [...w.slice(0, at), ...w.slice(at + 2)].join(' '), remove);
+  }
   const nat = r.nat;
   if (abbrev(w[0], 'pool')) {
     const [, name, start, end, kw, val] = w;

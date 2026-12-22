@@ -14,6 +14,8 @@ import { setClauses } from './commands-routing';
 import { formatAclEntry } from '../services/acl';
 import { Switch } from '../devices/switch';
 import { DEFAULT_CONFIG_REGISTER, IosDevice } from '../devices/ios-device';
+import type { Vrf } from '../devices/vrf';
+import { vrfConfig, vrfFamilies } from './commands-vrf';
 import { dhcp6Config, dhcp6InterfaceConfig } from './commands-dhcp6';
 import { ipv6InterfaceConfig, ipv6RouteConfig } from './commands-ipv6';
 import { daiInterfaceConfig } from '../switching/arp-inspection';
@@ -266,6 +268,7 @@ export function runningConfig(d: Device & IpDevice): string {
     for (const p of d.raGuardPolicies.values()) if (p.name !== 'default') out.push(`ipv6 nd raguard policy ${p.name}`, ` device-role ${p.role}`, '!');
   }
   if (d instanceof Router) out.push(...d.qos.config(), ...d.cme.config());
+  if (d instanceof L3Device) out.push(...vrfConfig(d));
   if (d instanceof L3Device && d.ipv6Routing) out.push('ipv6 unicast-routing', '!');
   if (d instanceof L3Device) out.push(...dhcp6Config(d));
   if (d instanceof Switch) {
@@ -289,10 +292,12 @@ export function runningConfig(d: Device & IpDevice): string {
     }
   }
   if (d instanceof L3Device) {
-    for (const [lo, hi] of d.dhcpServer.excluded) out.push(`ip dhcp excluded-address ${lo}${hi !== lo ? ` ${hi}` : ''}`);
-    if (d.dhcpServer.excluded.length) out.push('!');
-    for (const pool of d.dhcpServer.pools.values()) {
+    const excluded = [d, ...d.vrfs.values()].flatMap((x) => x.dhcpServer.excluded.map(([lo, hi]) => `ip dhcp excluded-address ${x === d ? '' : `vrf ${(x as Vrf).vrfName} `}${lo}${hi !== lo ? ` ${hi}` : ''}`));
+    if (excluded.length) out.push(...excluded, '!');
+    const servers = [d, ...d.vrfs.values()].flatMap((x) => [...x.dhcpServer.pools.values()].map((p) => [p, x === d ? undefined : (x as Vrf).vrfName] as const));
+    for (const [pool, vrf] of servers) {
       out.push(`ip dhcp pool ${pool.name}`);
+      if (vrf) out.push(` vrf ${vrf}`);
       if (pool.network) out.push(` network ${pool.network} ${prefixToMask(pool.prefix!)}`);
       if (pool.defaultRouter) out.push(` default-router ${pool.defaultRouter}`);
       if (pool.dns) out.push(` dns-server ${pool.dns}`);
@@ -311,6 +316,7 @@ export function runningConfig(d: Device & IpDevice): string {
     // Made for a dial-up user, from the template; not part of the configuration.
     if (i.kind === 'virtual-access') continue;
     out.push(`interface ${i.name}`);
+    if (i.vrf !== undefined) out.push(` ${d instanceof L3Device && (d.vrfs.get(i.vrf) as Vrf | undefined)?.oldStyle ? 'ip ' : ''}vrf forwarding ${i.vrf}`);
     if (i.description) out.push(` description ${i.description}`);
     if (i.kind === 'subinterface' && i.encapVlan !== undefined) out.push(` encapsulation dot1Q ${i.encapVlan}${i.encapNative ? ' native' : ''}`);
     if (i.routed) out.push(' no switchport');
@@ -423,32 +429,36 @@ export function runningConfig(d: Device & IpDevice): string {
   }
   if (d instanceof Firewall) out.push(...trackingConfig(d), ...firewallConfig(d));
   if (d instanceof L3Device) {
-    for (const p of d.eigrp.values()) if (p.name === undefined) out.push(...p.config());
+    const inside = (lines: string[], more: string[]) => (more.length ? [...(lines.at(-1) === '!' ? lines.slice(0, -1) : lines), ...more, '!'] : lines);
+    const vrfs = [...d.vrfs.values()] as Vrf[];
+    [...d.eigrp.values()].filter((p) => p.name === undefined).forEach((p, k) => out.push(...inside(p.config(), k ? [] : vrfFamilies(d, 'eigrp'))));
     for (const name of d.eigrpNames) out.push(`router eigrp ${name}`, ...[...d.eigrp.values(), ...d.eigrp6.values()].filter((p) => p.name === name).flatMap((p) => p.config()), '!');
     for (const p of d.ospf.values()) out.push(...ospfConfig(p));
-    if (d.rip) out.push(...d.rip.config());
-    if (d.bgp) out.push(...d.bgp.config());
+    for (const v of vrfs) for (const p of v.ospf.values()) out.push(...ospfConfig(p).map((l, k) => (k ? l : `${l} vrf ${v.vrfName}`)));
+    if (d.rip) out.push(...inside(d.rip.config(), vrfFamilies(d, 'rip')));
+    if (d.bgp) out.push(...inside(d.bgp.config(), vrfFamilies(d, 'bgp')));
     for (const p of d.ospf6.values()) out.push(...ospfConfig(p));
     for (const p of d.eigrp6.values()) if (p.name === undefined) out.push(...p.config());
     for (const p of d.rip6.values()) out.push(...p.config());
   }
   if (d instanceof Switch && d.defaultGateway) out.push(`ip default-gateway ${d.defaultGateway}`);
-  if (d instanceof Router) {
-    const nat = d.nat;
-    for (const pool of nat.pools.values()) out.push(`ip nat pool ${pool.name} ${pool.start} ${pool.end} netmask ${prefixToMask(pool.prefix)}`);
-    for (const r of nat.rules) out.push(`ip nat inside source list ${r.acl} ${r.iface ? `interface ${r.iface}` : `pool ${r.pool}`}${r.overload ? ' overload' : ''}`);
-    for (const st of nat.statics) out.push(`ip nat inside source static ${st.local} ${st.global}`);
+  const routers: [IpDevice, string][] = [[d, ''], ...(d instanceof L3Device ? ([...d.vrfs.values()] as Vrf[]).map((v): [IpDevice, string] => [v, ` vrf ${v.vrfName}`]) : [])];
+  for (const [x, vrf] of routers) if (x instanceof Router) {
+    const nat = x.nat;
+    if (x === d) for (const pool of nat.pools.values()) out.push(`ip nat pool ${pool.name} ${pool.start} ${pool.end} netmask ${prefixToMask(pool.prefix)}`);
+    for (const r of nat.rules) out.push(`ip nat inside source list ${r.acl} ${r.iface ? `interface ${r.iface}` : `pool ${r.pool}`}${vrf}${r.overload ? ' overload' : ''}`);
+    for (const st of nat.statics) out.push(`ip nat inside source static ${st.local} ${st.global}${vrf}`);
   }
-  for (const r of d.staticRoutes) {
+  for (const [x, vrf] of routers) for (const r of x.staticRoutes) {
     const via = [r.exitInterface, r.nextHop].filter(Boolean).join(' ');
     const zoneName = d instanceof Firewall && r.nextHop && r.exitInterface ? d.findIface(r.exitInterface)?.nameif : undefined;
     if (zoneName) {
       out.push(`route ${zoneName} ${r.network} ${prefixToMask(r.prefix)} ${r.nextHop} ${r.ad}${routeTrack(r)}`);
       continue;
     }
-    out.push(`ip route ${r.network} ${prefixToMask(r.prefix)} ${via}${r.ad !== 1 ? ` ${r.ad}` : ''}${routeTrack(r)}`);
+    out.push(`ip route${vrf} ${r.network} ${prefixToMask(r.prefix)} ${via}${r.ad !== 1 ? ` ${r.ad}` : ''}${r.global ? ' global' : ''}${routeTrack(r)}`);
   }
-  for (const r of d.ipv6.statics) out.push(d instanceof Firewall ? `ipv6 route ${d.interfaces.find((i) => i.name === r.exitInterface)?.nameif ?? r.exitInterface} ${r.network}/${r.prefix} ${r.nextHop} ${r.ad}` : ipv6RouteConfig(r));
+  for (const [x, vrf] of routers) for (const r of x.ipv6.statics) out.push(d instanceof Firewall ? `ipv6 route ${d.interfaces.find((i) => i.name === r.exitInterface)?.nameif ?? r.exitInterface} ${r.network}/${r.prefix} ${r.nextHop} ${r.ad}` : ipv6RouteConfig(r).replace('ipv6 route', `ipv6 route${vrf}`));
   if (d instanceof L3Device) {
     for (const [name, es] of d.prefixLists) for (const e of es) out.push(`${e.network.includes(':') ? 'ipv6' : 'ip'} prefix-list ${name} seq ${e.seq} ${e.action} ${e.network}/${e.prefix}${e.ge ? ` ge ${e.ge}` : ''}${e.le ? ` le ${e.le}` : ''}`);
     for (const [name, es] of d.routeMaps) for (const e of es) {

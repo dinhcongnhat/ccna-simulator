@@ -180,7 +180,7 @@ export class Interaction {
 
 /** The router or switch that owns `ip`, if any. */
 export function deviceAt(from: Device, ip: string): IosDevice | undefined {
-  return [...(from.network?.devices.values() ?? [])].find((d): d is IosDevice => d instanceof IosDevice && d.ownsIp(ip));
+  return [...(from.network?.devices.values() ?? [])].find((d): d is IosDevice => d instanceof IosDevice && d.answersTo(ip));
 }
 
 /**

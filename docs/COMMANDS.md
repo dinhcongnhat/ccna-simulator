@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 1284 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 1362 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -119,6 +119,10 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show ip arp inspection` | S |  | DAI checks, VLANs and counters |
 | `show ip arp inspection interfaces` | S |  | Trust state and rate limit per port |
 | `show ip arp inspection vlan <list>` | S |  | DAI for some VLANs |
+| `show ip arp vrf <vrf>` | R, S |  | ARP table, in a VRF |
+| `show ip arp vrf <vrf> inspection` | R, S |  | DAI checks, VLANs and counters, in a VRF |
+| `show ip arp vrf <vrf> inspection interfaces` | R, S |  | Trust state and rate limit per port, in a VRF |
+| `show ip arp vrf <vrf> inspection vlan <list>` | R, S |  | DAI for some VLANs, in a VRF |
 | `show ip bgp` | R, S, F |  | BGP table |
 | `show ip bgp <prefix>` | R, S, F |  | One network and every path to it |
 | `show ip bgp neighbors` | R, S, F |  | Detailed information on TCP and BGP neighbor connections |
@@ -127,9 +131,18 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show ip bgp neighbors <ip> routes` | R, S, F |  | Routes accepted from a neighbor |
 | `show ip bgp peer-group` | R, S, F |  | BGP peer groups and their members |
 | `show ip bgp summary` | R, S, F |  | Summary of BGP neighbor status |
+| `show ip bgp vpnv4 vrf <vrf>` | R, S |  | BGP table, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> <prefix>` | R, S |  | One network and every path to it, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> neighbors` | R, S |  | Detailed information on TCP and BGP neighbor connections, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> neighbors <ip>` | R, S |  | One neighbor, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> neighbors <ip> advertised-routes` | R, S |  | Routes advertised to a neighbor, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> neighbors <ip> routes` | R, S |  | Routes accepted from a neighbor, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> summary` | R, S |  | Summary of BGP neighbor status, in a VRF |
 | `show ip cef` | R, S, F |  | Cisco Express Forwarding table |
+| `show ip cef vrf <vrf>` | R, S |  | Cisco Express Forwarding table, in a VRF |
 | `show ip community-list` | R, S, F |  | Community lists |
 | `show ip dhcp binding` | R, S, F |  | Addresses leased by this DHCP server |
+| `show ip dhcp binding vrf <vrf>` | R, S |  | Addresses leased by this DHCP server, in a VRF |
 | `show ip dhcp conflict` | R, S, F |  | Address conflicts found by the server |
 | `show ip dhcp pool` | R, S, F |  | DHCP pools and their usage |
 | `show ip dhcp server statistics` | R, S, F |  | Messages and bindings |
@@ -142,12 +155,20 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show ip eigrp topology <prefix>` | R, S, F |  | One route, as 10.0.0.0/24 |
 | `show ip eigrp topology all-links` | R, S, F |  | Every path, loop-free or not |
 | `show ip eigrp traffic` | R, S, F |  | Packets sent and received |
+| `show ip eigrp vrf <vrf> interfaces` | R, S |  | EIGRP interfaces, in a VRF |
+| `show ip eigrp vrf <vrf> neighbors` | R, S |  | EIGRP neighbors, in a VRF |
+| `show ip eigrp vrf <vrf> neighbors detail` | R, S |  | EIGRP neighbors, with stub information, in a VRF |
+| `show ip eigrp vrf <vrf> topology` | R, S |  | Topology table: successors and feasible successors, in a VRF |
+| `show ip eigrp vrf <vrf> topology <prefix>` | R, S |  | One route, as 10.0.0.0/24, in a VRF |
+| `show ip eigrp vrf <vrf> topology all-links` | R, S |  | Every path, loop-free or not, in a VRF |
+| `show ip eigrp vrf <vrf> traffic` | R, S |  | Packets sent and received, in a VRF |
 | `show ip interface` | R, S, F |  | IP settings of every interface |
 | `show ip interface <name...>` | R, S, F |  | brief \| <interface>: IP settings, ACLs and NAT: brief |
 | `show ip local pool` | R, F |  | Address pools and who has which address |
 | `show ip nat statistics` | R |  | NAT counters and pools |
 | `show ip nat translations` | R |  | NAT translation table |
 | `show ip nat translations verbose` | R |  | Translations with their flags |
+| `show ip nat translations vrf <vrf>` | R |  | NAT translation table, in a VRF |
 | `show ip ospf` | R, S, F |  | OSPF process summary |
 | `show ip ospf border-routers` | R, S, F |  | Border and boundary router information |
 | `show ip ospf database` | R, S, F |  | Link-state database |
@@ -165,15 +186,23 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show ip ospf virtual-links` | R, S, F |  | Virtual links and their state |
 | `show ip prefix-list` | R, S, F |  | List ip prefix lists |
 | `show ip protocols` | R, S, F |  | IP routing protocol process parameters and statistics |
+| `show ip protocols vrf <vrf>` | R, S |  | IP routing protocol process parameters and statistics, in a VRF |
 | `show ip rip database` | R, S, F |  | RIP routing database |
+| `show ip rip database vrf <vrf>` | R, S |  | RIP routing database, in a VRF |
 | `show ip route` | R, S, F |  | IP routing table |
 | `show ip route <filter>` | R, S, F |  | connected \| static \| rip \| eigrp \| ospf \| bgp \| <address>: connected, static, rip, eigrp, ospf, bgp |
 | `show ip route summary` | R, S, F |  | Summary of all routes |
+| `show ip route vrf <vrf>` | R, S |  | IP routing table, in a VRF |
+| `show ip route vrf <vrf> <filter>` | R, S |  | connected \| static \| rip \| eigrp \| ospf \| bgp \| <address>, in a VRF: connected, static, rip, eigrp, ospf, bgp |
+| `show ip route vrf <vrf> summary` | R, S |  | Summary of all routes, in a VRF |
 | `show ip sla statistics` | R, S |  | What the probes measured |
 | `show ip source binding` | S |  | DHCP snooping and static bindings |
 | `show ip ssh` | R, S, F |  | SSH server state and version |
 | `show ip traffic` | R, S, F |  | IP protocol statistics |
 | `show ip verify source` | S |  | IP Source Guard filters per port |
+| `show ip vrf` | R, S |  | VRFs and their interfaces |
+| `show ip vrf detail` | R, S |  | VRFs with route targets |
+| `show ip vrf interfaces` | R, S |  | Interfaces in VRFs |
 | `show ips` | F |  | Signatures, hits and the latest attacks |
 | `show ipv6 access-list` | R, S |  | IPv6 access lists with match counters |
 | `show ipv6 access-list <name>` | R, S |  | One IPv6 access list |
@@ -190,6 +219,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show ipv6 nd raguard policy` | S |  | RA guard policies and where they are attached |
 | `show ipv6 nd raguard policy <name>` | S |  | One RA guard policy |
 | `show ipv6 neighbors` | R, S, F |  | IPv6 neighbor cache (the ARP of IPv6) |
+| `show ipv6 neighbors vrf <vrf>` | R, S |  | IPv6 neighbor cache (the ARP of IPv6), in a VRF |
 | `show ipv6 ospf` | R, S, F |  | OSPFv3 process summary |
 | `show ipv6 ospf database` | R, S, F |  | Link-state database |
 | `show ipv6 ospf interface` | R, S, F |  | OSPFv3 settings per interface |
@@ -201,6 +231,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show ipv6 rip database` | R, S |  | RIPng routes |
 | `show ipv6 route` | R, S, F |  | IPv6 routing table |
 | `show ipv6 route <filter>` | R, S, F |  | connected \| static \| local \| ospf \| eigrp \| rip \| bgp, or an address: connected, static, local, ospf, eigrp, rip, bgp |
+| `show ipv6 route vrf <vrf>` | R, S |  | IPv6 routing table, in a VRF |
+| `show ipv6 route vrf <vrf> <filter>` | R, S |  | connected \| static \| local \| ospf \| eigrp \| rip \| bgp, or an address, in a VRF: connected, static, local, ospf, eigrp, rip, bgp |
 | `show key chain` | R, S, F |  | Key chains |
 | `show lacp neighbor` | S, F |  | The device at the other end of each member |
 | `show license` | R, S, F |  | Show license information |
@@ -306,6 +338,10 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show vpn-sessiondb anyconnect` | F |  | Users connected with a VPN client |
 | `show vpn-sessiondb l2l` | F |  | Site-to-site tunnels |
 | `show vpn-sessiondb ra-ikev2-ipsec` | F |  | Users connected with IKEv2 and IPsec |
+| `show vrf` | R, S |  | VRFs and their interfaces |
+| `show vrf brief` | R, S |  | VRFs and their interfaces |
+| `show vrf detail` | R, S |  | VRFs with route targets |
+| `show vrf interfaces` | R, S |  | Interfaces in VRFs |
 | `show vrrp` | R, S |  | VRRP groups in detail |
 | `show vrrp brief` | R, S |  | One line per VRRP group |
 | `show vtp password` | S |  | VTP password |
@@ -331,17 +367,26 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `clear crypto ipsec sa` | F |  | Take all tunnels down |
 | `clear host <name>` | R, S, F |  | <name> \| *: remove names from the DNS cache |
 | `clear ip arp inspection statistics` | S |  | Reset the DAI counters |
+| `clear ip arp vrf <vrf> inspection statistics` | R, S |  | Reset the DAI counters, in a VRF |
 | `clear ip bgp <target>` | R, S, F |  | * \| <neighbor> \| <as> |
 | `clear ip bgp <target> in` | R, S, F |  | Reapply inbound policy without dropping the session |
 | `clear ip bgp <target> out` | R, S, F |  | Reapply policy and send routes again without dropping the session |
 | `clear ip bgp <target> soft` | R, S, F |  | Reapply policy and send routes again without dropping the session |
 | `clear ip bgp <target> soft in` | R, S, F |  | Reapply inbound policy without dropping the session |
 | `clear ip bgp <target> soft out` | R, S, F |  | Reapply policy and send routes again without dropping the session |
+| `clear ip bgp vpnv4 vrf <vrf> <target>` | R, S |  | * \| <neighbor> \| <as>, in a VRF |
+| `clear ip bgp vpnv4 vrf <vrf> <target> in` | R, S |  | Reapply inbound policy without dropping the session, in a VRF |
+| `clear ip bgp vpnv4 vrf <vrf> <target> out` | R, S |  | Reapply policy and send routes again without dropping the session, in a VRF |
+| `clear ip bgp vpnv4 vrf <vrf> <target> soft` | R, S |  | Reapply policy and send routes again without dropping the session, in a VRF |
+| `clear ip bgp vpnv4 vrf <vrf> <target> soft in` | R, S |  | Reapply inbound policy without dropping the session, in a VRF |
+| `clear ip bgp vpnv4 vrf <vrf> <target> soft out` | R, S |  | Reapply policy and send routes again without dropping the session, in a VRF |
 | `clear ip dhcp binding <which>` | R, S, F |  | * \| <address> |
 | `clear ip eigrp neighbors` | R, S, F |  | Reset all EIGRP adjacencies |
+| `clear ip eigrp vrf <vrf> neighbors` | R, S |  | Reset all EIGRP adjacencies, in a VRF |
 | `clear ip nat translation <which>` | R |  | Clear dynamic translations (*) |
 | `clear ip ospf process` | R, S, F |  | Restart OSPF (new router ID, new DR election) |
 | `clear ip route *` | R, S, F |  | Delete all routes and learn them again |
+| `clear ip route vrf <vrf> *` | R, S |  | Delete all routes and learn them again, in a VRF |
 | `clear ips statistics` | F |  | Forget hits and events |
 | `clear ipv6 access-list` | R, S |  | Reset the match counters of IPv6 access lists |
 | `clear ipv6 dhcp binding <which>` | R, S |  | *: forget every client |
@@ -479,6 +524,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ip local pool <name>` | F | có | Remove the pool |
 | `ip local pool <name> <range> mask <mask>` | F | có | Addresses for VPN users: <first>-<last> |
 | `ip sla <1-2147483647>` | R, S |  | A probe that measures a path |
+| `ip vrf <name>` | R, S |  | VRF for IPv4 (older form of vrf definition) |
 | `ips` | F | có | Stop looking for attacks |
 | `ips <mode> fail-open` | F |  | inline blocks attacks in web traffic, promiscuous only reports them: inline, promiscuous |
 | `ips signature <id> disable` | F | có | Ignore one signature |
@@ -558,6 +604,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `vpdn group <name> request dialout pppoe` | F | có | A provider to dial with PPPoE |
 | `vpdn username <name>` | F | có | Remove a subscriber name |
 | `vpdn username <name> password <password>` | F |  | Password of a subscriber name |
+| `vrf definition <name>` | R, S |  | VRF: a routing table, and a router, of its own |
 | `webvpn` | F | có | VPN over TLS for users |
 
 ## EXEC khác
@@ -597,6 +644,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ping <host> <options...>` | R, S, F |  | Echo options: repeat, size, source, timeout, df-bit |
 | `ping ip <host>` | R, S, F |  | IP echo |
 | `ping ipv6 <host>` | R, S, F |  | IPv6 echo |
+| `ping vrf <vrf> <host>` | R, S |  | Send echo messages, in a VRF |
+| `ping vrf <vrf> <host> <options...>` | R, S |  | Echo options, in a VRF: repeat, size, source, timeout, df-bit |
 | `reload` | R, S, F |  | Halt and perform a cold restart |
 | `reload at <hh:mm>` | R, S, F |  | Reload at a specific time |
 | `reload at <hh:mm> <day-month-reason...>` | R, S, F |  | Reload at a time and date, with a reason |
@@ -615,6 +664,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `test aaa group <group> <user> <password> legacy` | R, S, F |  | Ask the servers in a group to authenticate a user |
 | `traceroute <host>` | R, S, F |  | Trace route to destination |
 | `traceroute <host> <options...>` | R, S, F |  | Trace options: timeout, ttl |
+| `traceroute vrf <vrf> <host>` | R, S |  | Trace route to destination, in a VRF |
+| `traceroute vrf <vrf> <host> <options...>` | R, S |  | Trace options, in a VRF: timeout, ttl |
 | `vpn-sessiondb logoff all` | F |  | Disconnect every user |
 | `vpn-sessiondb logoff name <name>` | F |  | Disconnect one user |
 | `write erase` | R, S, F |  | Erase the startup configuration |
@@ -628,10 +679,14 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `address-family ipv4 autonomous-system <as>` | R, S |  | EIGRP for IPv4 in this instance |
 | `address-family ipv4 unicast` | R, S, F |  | IPv4 unicast |
 | `address-family ipv4 unicast autonomous-system <as>` | R, S | có | EIGRP for IPv4 in this instance |
+| `address-family ipv4 unicast vrf <vrf> autonomous-system <as>` | R, S |  | EIGRP in a VRF |
+| `address-family ipv4 vrf <vrf>` | R, S | có | BGP in a VRF, IPv4 |
+| `address-family ipv4 vrf <vrf> autonomous-system <as>` | R, S |  | EIGRP in a VRF |
 | `address-family ipv6` | R, S, F | có | IPv6 unicast |
 | `address-family ipv6 autonomous-system <as>` | R, S |  | EIGRP for IPv6 in this instance |
 | `address-family ipv6 unicast` | R, S, F |  | IPv6 unicast |
 | `address-family ipv6 unicast autonomous-system <as>` | R, S | có | EIGRP for IPv6 in this instance |
+| `address-family ipv6 vrf <vrf>` | R, S |  | BGP in a VRF, IPv6 |
 | `af-interface <name...>` | R, S |  | default, or an interface: timers, authentication, summaries: default |
 | `aggregate-address <ip> <mask>` | R, S, F | có | Configure BGP aggregate entries |
 | `aggregate-address <ip> <mask> summary-only` | R, S, F |  | Filter more specific routes from updates |
@@ -695,7 +750,9 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ip prefix-list <name> seq <n>` | R, S, F | có | Remove one entry |
 | `ip prefix-list <name> seq <n> <rule...>` | R, S, F | có | Remove one entry |
 | `ip route <network> <mask> <via...>` | R, S, F | có | Static route: next hop and/or exit interface [distance] |
+| `ip route vrf <vrf> <network> <mask> <via...>` | R, S | có | Static route: next hop and/or exit interface [distance], in a VRF |
 | `ipv6 route <prefix> <via...>` | R, S | có | Static route: exit interface and/or next hop [distance] |
+| `ipv6 route vrf <vrf> <prefix> <via...>` | R, S | có | Static route: exit interface and/or next hop [distance], in a VRF |
 | `ipv6 router eigrp <as>` | R, S | có | EIGRP for IPv6 |
 | `ipv6 router ospf <pid>` | R, S, F | có | OSPFv3 routing process |
 | `ipv6 router rip <name>` | R, S | có | RIP for IPv6 (RIPng) process |
@@ -747,6 +804,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `router bgp <as>` | R, S, F | có | Border Gateway Protocol (BGP) |
 | `router eigrp <as>` | R, S, F | có | EIGRP: an autonomous system number, or a name for named mode |
 | `router ospf <pid>` | R, S, F | có | Start an OSPF routing process |
+| `router ospf <pid> vrf <vrf>` | R, S | có | OSPF process of a VRF |
 | `router rip` | R, S, F | có | Routing Information Protocol (RIP) |
 | `router-id` | R, S, F | có | Choose the router ID automatically |
 | `router-id <ip>` | R, S, F |  | Set the OSPF router ID |
@@ -854,6 +912,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ip unreachables` | R, S, F | có | Send ICMP unreachables for packets dropped here (default) |
 | `ip verify source` | S | có | IP Source Guard: filter on the source IP |
 | `ip verify source <options...>` | S |  | port-security: filter on the source IP and MAC |
+| `ip vrf forwarding` | R, S | có | Back to the global routing table (its address goes) |
+| `ip vrf forwarding <name>` | R, S | có | Put the interface in a VRF (its address goes) |
 | `ipv6 address` | R, S, F | có | Remove every IPv6 address |
 | `ipv6 address <address> link-local` | R, S, F |  | Set the link-local address (FE80::/10) |
 | `ipv6 address <name> <rest>` | R, S |  | An address in the prefix DHCPv6 delegates to us: <prefix name> ::1/64 |
@@ -978,6 +1038,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `switchport voice vlan <vlan>` | S |  | Voice VLAN for an attached IP phone |
 | `udld port` | R, S, F | có | Enable UDLD on this port |
 | `vlan <vlan>` | F |  | 802.1Q VLAN of this sub-interface |
+| `vrf forwarding` | R, S | có | Back to the global routing table (its address goes) |
+| `vrf forwarding <name>` | R, S | có | Put the interface in a VRF (its address goes) |
 | `vrrp <args...>` | R, S | có | <group> ip <vip> \| priority <n> \| preempt \| description <text> |
 
 ## Cấu hình chung
@@ -1059,6 +1121,9 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ip dhcp excluded-address <low...>` | R, S, F | có | Remove an excluded range |
 | `ip dhcp excluded-address <low>` | R, S, F |  | Never lease this address |
 | `ip dhcp excluded-address <low> <high>` | R, S, F |  | Never lease addresses in this range |
+| `ip dhcp excluded-address vrf <vrf> <low...>` | R, S | có | Remove an excluded range, in a VRF |
+| `ip dhcp excluded-address vrf <vrf> <low>` | R, S |  | Never lease this address, in a VRF |
+| `ip dhcp excluded-address vrf <vrf> <low> <high>` | R, S |  | Never lease addresses in this range, in a VRF |
 | `ip dhcp pool <name>` | R, S, F | có | Create or edit a DHCP pool |
 | `ip dhcp relay information trust-all` | R, S, F | có | Accept DHCP option 82 on every interface |
 | `ip dhcp snooping` | S | có | Enable DHCP snooping globally |
@@ -1095,6 +1160,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ip ssh version <n>` | R, S, F |  | 1 \| 2 |
 | `ip tcp synwait-time` | R, S, F | có | Back to 30 seconds |
 | `ip tcp synwait-time <seconds>` | R, S, F |  | How long an outgoing connection waits for a SYN-ACK (5-300, default 30) |
+| `ip vrf <name>` | R, S | có | Remove a VRF |
 | `ipv6 access-list <name>` | R, S | có | IPv6 access list, by name |
 | `ipv6 dhcp pool <name>` | R, S | có | Delete a DHCPv6 pool |
 | `ipv6 local pool <name>` | R, S, F | có | Remove the pool |
@@ -1187,6 +1253,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `username <name>` | R, S, F | có | Delete a local user |
 | `username <name> <rest...>` | R, S, F |  | <name> [privilege <0-15>] secret\|password <password> |
 | `vlan <id>` | S | có | Create or modify a VLAN |
+| `vrf definition <name>` | R, S | có | Remove a VRF; its interfaces go back to the global table |
 | `vtp domain <name>` | S |  | Set the name of the VTP administrative domain |
 | `vtp mode <mode>` | S |  | Configure VTP device mode: server, client, transparent, off |
 | `vtp password <password>` | S |  | Set the password for the VTP administrative domain |
@@ -1207,6 +1274,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `address ipv4 <ip> auth-port <port> acct-port <port>` | R, S, F |  | The server address and its RADIUS ports |
 | `address prefix` | R, S | có | Give no addresses |
 | `address prefix <prefix>` | R, S | có | Prefix to give addresses from |
+| `address-family ipv4` | R, S, F | có | The VRF carries IPv4 |
+| `address-family ipv6` | R, S, F | có | The VRF carries IPv6 |
 | `anyconnect enable` | F | có | Allow tunnels from VPN clients |
 | `authorization exec` | R, S, F | có | Back to the default authorization list |
 | `authorization exec <list>` | R, S, F |  | Use this AAA method list for EXEC authorization |
@@ -1231,6 +1300,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `default-router` | R, S, F | có | Remove the default gateway |
 | `default-router <ip>` | R, S, F |  | Default gateway handed to clients |
 | `deny <entry...>` | R, S, F | có | ip host <ip> mac host <mac> |
+| `description` | R, S, F | có | Remove the description |
+| `description <text...>` | R, S, F |  | Describe the VRF |
 | `device-role <role>` | S |  | host (drop RAs, the default) \| router (allow RAs): host, router |
 | `dns-server` | F | có | Users keep their own DNS |
 | `dns-server <address>` | R, S | có | DNS server for the clients |
@@ -1247,6 +1318,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `exec-timeout` | R, S, F | có | Back to 10 minutes |
 | `exec-timeout <minutes>` | R, S, F |  | Log idle sessions out |
 | `exec-timeout <minutes> <seconds>` | R, S, F | có | Log idle sessions out |
+| `exit-address-family` | R, S, F |  | Back to the VRF |
 | `fair-queue` | R | có | Flow-based fair queuing |
 | `frequency <1-604800>` | R, S, F |  | Seconds between probes (a probe also runs each time the network changes) |
 | `grant auto` | R, S, F | có | Sign every request; those of other authorities still wait |
@@ -1311,9 +1383,14 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `random-detect precedence <value> <min> <max>` | R |  | Thresholds in packets for one precedence |
 | `random-detect precedence <value> <min> <max> <denominator>` | R |  | Thresholds and mark probability denominator |
 | `random-detect precedence-based` | R |  | WRED by IP precedence |
+| `rd` | R, S | có | Remove the route distinguisher |
+| `rd <rd>` | R, S | có | Route distinguisher, as <asn>:<n> |
 | `remark <text...>` | R, S |  | Add a comment |
 | `revocation-check` | R, S, F | có | Do not check |
 | `revocation-check <method>` | R, S, F | có | crl (ask the authority which certificates it took back) \| none |
+| `route-target both <target>` | R, S | có | Export and import this community, as <asn>:<n> |
+| `route-target export <target>` | R, S | có | Mark our routes with this community, as <asn>:<n> |
+| `route-target import <target>` | R, S | có | Take in routes marked with this community, as <asn>:<n> |
 | `sequence <seq>` | R, S | có | Delete an entry by its sequence number |
 | `sequence <seq> <entry...>` | R, S |  | An entry with its sequence number |
 | `server name <name>` | R, S, F | có | Add a server (by name) to this group |
@@ -1351,4 +1428,5 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `vpn-simultaneous-logins <1-100>` | F |  | Connections one user may have |
 | `vpn-tunnel-protocol` | F | có | Back to ssl-client |
 | `vpn-tunnel-protocol <protocols...>` | F | có | ikev2 and/or ssl-client: how the users may connect: ikev2, ssl-client |
+| `vrf <name>` | R, S |  | The pool serves clients in this VRF |
 | `write-memory` | R, S, F | có | Archive every time the configuration is saved |

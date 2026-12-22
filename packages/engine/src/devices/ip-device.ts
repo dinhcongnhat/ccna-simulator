@@ -176,6 +176,8 @@ export interface StaticRoute {
   ad: number;
   /** `track <n>`: the route is only there while that object is up. */
   track?: number;
+  /** `ip route vrf <name> ... global`: the next hop is outside the VRF. */
+  global?: boolean;
 }
 
 /** The interface that throws everything away. */
@@ -302,7 +304,9 @@ export abstract class IpDevice extends Device {
       },
     });
     this.ipv6 = new Ipv6Stack({
-      interfaces: this.interfaces,
+      get interfaces() {
+        return device.ownInterfaces;
+      },
       routing: () => this.routesIpv6,
       get hopLimit() {
         return device.ipv6HopLimit;
@@ -322,7 +326,9 @@ export abstract class IpDevice extends Device {
       now: () => this.now,
     });
     this.dhcp6 = new Dhcp6({
-      interfaces: this.interfaces,
+      get interfaces() {
+        return device.ownInterfaces;
+      },
       now: () => this.now,
       linkLocal: (i) => this.ipv6.linkLocal(i),
       globals: (i) => this.ipv6.globals(i).map((a) => a.address),
@@ -361,7 +367,7 @@ export abstract class IpDevice extends Device {
   /** The networks behind us get their addresses from the prefix we were given. */
   renumber(i: Interface, lease: Dhcp6Lease, before?: Dhcp6Lease): void {
     const name = i.dhcp6?.prefixName;
-    for (const x of this.interfaces) {
+    for (const x of this.ownInterfaces) {
       const from = x.ipv6?.fromPrefix;
       if (!from?.length || (name === undefined && !before?.delegated)) continue;
       x.ipv6!.addresses = x.ipv6!.addresses.filter((a) => a.delegated === undefined || a.delegated !== (name ?? a.delegated));
@@ -410,14 +416,29 @@ export abstract class IpDevice extends Device {
     return dst.includes(':') ? this.ipv6.traceroute(dst, maxHops, probesPerHop, timeoutMs, firstTtl) : this.traceroute(dst, maxHops, probesPerHop, timeoutMs, firstTtl);
   }
 
+  /** The interfaces this router routes between: all of them, except those in a VRF. */
+  get ownInterfaces(): Interface[] {
+    return this.interfaces;
+  }
+
+  /** The router that has this interface: this one, or one of its VRFs. */
+  contextOf(_iface: Interface): IpDevice {
+    return this;
+  }
+
+  /** An address of ours, in whichever VRF. */
+  answersTo(ip: Ipv4Address): boolean {
+    return this.ownsIp(ip);
+  }
+
   /** Interfaces that are up and have an address. */
   ipInterfaces(): Interface[] {
-    return this.interfaces.filter((i) => i.ip && i.isUp);
+    return this.ownInterfaces.filter((i) => i.ip && i.isUp);
   }
 
   ownsIp(ip: Ipv4Address): boolean {
     if (isV6(ip)) return this.ipv6.owns(ip);
-    return this.interfaces.some((i) => i.ip?.address === ip && i.isUp);
+    return this.ownInterfaces.some((i) => i.ip?.address === ip && i.isUp);
   }
 
   // ---------------------------------------------------------------- hooks for routers
@@ -425,6 +446,11 @@ export abstract class IpDevice extends Device {
   /** Extra static routes from the control plane, such as the default route DHCP hands a router. */
   protected extraStatics(): StaticRoute[] {
     return [];
+  }
+
+  /** The way out of a VRF for a static route marked `global`. */
+  protected globalExit(_s: StaticRoute): Interface | undefined {
+    return undefined;
   }
 
   /** Routes from a routing protocol, competing with statics on administrative distance. */
@@ -617,8 +643,8 @@ export abstract class IpDevice extends Device {
         candidates.push({ code: 'S', network: s.network, prefix: s.prefix, ad: s.ad, metric: 0, discard: true });
         continue;
       }
-      const iface = s.exitInterface ? this.findIface(s.exitInterface) : undefined;
-      if (s.exitInterface && !iface?.isUp) continue;
+      const iface = s.global ? this.globalExit(s) : s.exitInterface ? this.findIface(s.exitInterface) : undefined;
+      if ((s.exitInterface || s.global) && !iface?.isUp) continue;
       if (!iface && s.nextHop && !this.resolveVia([...connected, ...candidates], s.nextHop, 0)) continue;
       candidates.push({ code: 'S', network: s.network, prefix: s.prefix, ad: s.ad, metric: 0, nextHop: s.nextHop, iface });
     }
@@ -1089,6 +1115,9 @@ export abstract class IpDevice extends Device {
   /** `ours`: we built this packet (rather than forwarding it, or releasing it after ARP). */
   protected output(p: IpPacket, path: Resolved, ours = true): void {
     const { iface, arpTarget } = path;
+    // A route that leaks into another VRF: the packet leaves by the router that has the interface.
+    const other = this.contextOf(iface);
+    if (other !== this) return other.output(p, path, ours);
     if (ours) {
       this.ipStats.sent++;
       if (p.kind === 'icmp') this.ipStats.icmpOut[p.type]++;
@@ -1230,7 +1259,7 @@ export abstract class IpDevice extends Device {
     ipToInt(address);
     const net = networkAddress(address, prefix);
     if (prefix < 31 && (address === net || address === broadcastOf(address, prefix))) throw new Error('Bad mask /' + prefix + ' for address ' + address);
-    for (const other of this.interfaces) {
+    for (const other of this.ownInterfaces) {
       if (other === iface || !other.ip || isPointToPoint(other)) continue;
       const shorter = Math.min(prefix, other.ip.prefix);
       if (sameSubnet(address, other.ip.address, shorter)) {

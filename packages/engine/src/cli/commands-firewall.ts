@@ -948,7 +948,7 @@ const ROUTER_ONLY_MODES: Mode[] = ['config-std-nacl', 'config-ext-nacl', 'config
 export function firewallCommands(router: Command[]): Command[] {
   const own = new Set(FIREWALL_COMMANDS.flatMap((c) => c.modes.map((m) => `${m}|${shape(c.syntax)}`)));
   const kept = router.flatMap((c): Command[] => {
-    if (NOT_ON_FIREWALLS.test(c.syntax.replace(/^no /, '')) || /^(no )?ipv6 route /.test(c.syntax)) return [];
+    if (/\bvrf\b/.test(c.syntax) || c.modes[0]?.startsWith('config-vrf') || NOT_ON_FIREWALLS.test(c.syntax.replace(/^no /, '')) || /^(no )?ipv6 route /.test(c.syntax)) return [];
     const modes = c.modes.filter((m) => !ROUTER_ONLY_MODES.includes(m) && !own.has(`${m}|${shape(c.syntax)}`));
     return modes.length ? [{ ...c, modes }] : [];
   });

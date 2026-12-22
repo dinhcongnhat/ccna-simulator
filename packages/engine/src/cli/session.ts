@@ -56,6 +56,8 @@ import { PPP_COMMANDS } from './commands-ppp';
 import { TRACKING_COMMANDS } from './commands-tracking';
 import { EXTRA_COMMANDS, routeEntry, showIpInterfaceFull } from './commands-extra';
 import { ROUTING_COMMANDS } from './commands-routing';
+import { Vrf } from '../devices/vrf';
+import { VRF_COMMANDS, commandContext, leaveVrf, on, processVrf, vrfForms } from './commands-vrf';
 import { DHCP6_COMMANDS } from './commands-dhcp6';
 import { ROUTING6_COMMANDS } from './commands-routing6';
 import { LOGGING_COMMANDS } from './commands-logging';
@@ -102,6 +104,8 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   'config-ephone': '(config-ephone)#',
   'dhcp-config': '(dhcp-config)#',
   'config-dhcpv6': '(config-dhcpv6)#',
+  'config-vrf': '(config-vrf)#',
+  'config-vrf-af': '(config-vrf-af)#',
   'config-std-nacl': '(config-std-nacl)#',
   'config-ext-nacl': '(config-ext-nacl)#',
   'config-ipv6-acl': '(config-ipv6-acl)#',
@@ -141,7 +145,7 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
 };
 
 /** Sub-modes inside sub-modes: a command the inner one does not know is tried in its parent first. */
-const PARENT_MODE: Partial<Record<Mode, Mode>> = { 'config-archive-log-cfg': 'config-archive', 'config-fw-pmap-c': 'config-fw-pmap', 'config-router-af': 'config-router-bgp' };
+const PARENT_MODE: Partial<Record<Mode, Mode>> = { 'config-vrf-af': 'config-vrf', 'config-archive-log-cfg': 'config-archive', 'config-fw-pmap-c': 'config-fw-pmap', 'config-router-af': 'config-router-bgp' };
 
 let sessionCounter = 0;
 
@@ -497,7 +501,8 @@ export class CliSession implements Shell, Session {
       const saved = this.mode;
       this.mode = parent;
       match = this.match(negated ? words.slice(1) : words, negated);
-      if (!match) this.mode = saved;
+      // In a VRF the neighbors themselves are made inside the address family.
+      if (!match || (saved === 'config-router-af' && processVrf(this))) this.mode = saved;
     }
     if (!match && this.mode !== 'config' && CONFIG_MODES.includes(this.mode)) {
       // Like IOS, a global configuration command typed in a sub-mode drops back to global config.
@@ -532,7 +537,7 @@ export class CliSession implements Shell, Session {
       this.currentInterface = target;
       try {
         if (LAYER3.test(match.cmd.syntax) && this.currentInterface && IF_MODES.includes(this.mode) && layer2(this.device, this.currentInterface)) throw new Error(INVALID);
-        outputs.push(match.cmd.run(this, match.args) ?? '');
+        outputs.push(this.runHere(match.cmd, match.args) ?? '');
       } catch (err) {
         const message = (err as Error).message;
         const syntax = match.cmd.syntax;
@@ -552,6 +557,19 @@ export class CliSession implements Shell, Session {
       record.log.push(`%SYS-5-CONFIG_I: Configured from console by ${this.remote ? `${this.user.split('@')[0]} on vty0` : 'console'}`);
     }
     return [out, ...this.messages(from)].filter(Boolean).join('\n');
+  }
+
+  /** Runs a command; one about an interface or a routing process in a VRF runs on the router that the VRF is. */
+  private runHere(cmd: Command, args: string[]): string | void {
+    const vrf = commandContext(this, cmd);
+    if (!vrf) return cmd.run(this, args);
+    try {
+      return on(this, vrf, (s) => cmd.run(s, args));
+    } catch (err) {
+      // Something only the box itself has, such as DHCP snooping on a switch.
+      if (err instanceof NoSuchCommand) return cmd.run(this, args);
+      throw err;
+    }
   }
 
   /** Length of a `do ` in front of the line being run. */
@@ -847,17 +865,18 @@ function parseRouteTarget(d: IpDevice, network: string, mask: string, rest: stri
     if (words.length !== at + 2) throw wrong(words[at + 2]);
     words.length = at;
   }
+  const global = d instanceof Vrf && words.length > 1 && words.at(-1)!.toLowerCase() === 'global' ? (words.pop(), true) : false;
   let exitInterface: string | undefined;
   let nextHop: string | undefined;
   let ad = 1;
   for (const w of words) {
     if (isValidIp(w)) nextHop = w;
     else if (/^\d+$/.test(w)) ad = Number(w);
-    else exitInterface = /^nu\w*0$/i.test(w) && 'null0'.startsWith(w.toLowerCase().replace(/0$/, '')) ? NULL0 : d.iface(w).name;
+    else exitInterface = /^nu\w*0$/i.test(w) && 'null0'.startsWith(w.toLowerCase().replace(/0$/, '')) ? NULL0 : (global ? (d as Vrf).box : d).iface(w).name;
   }
   if (!nextHop && !exitInterface) throw wrong();
   if (ad < 1 || ad > 255) throw wrong(String(ad));
-  return { network, prefix, nextHop, exitInterface, ad, ...(track !== undefined ? { track } : {}) };
+  return { network, prefix, nextHop, exitInterface, ad, ...(track !== undefined ? { track } : {}), ...(global ? { global } : {}) };
 }
 
 const COMMANDS: Command[] = [
@@ -886,7 +905,11 @@ const COMMANDS: Command[] = [
     if (s.mode === 'config-pmap-c') s.mode = 'config-pmap';
     else if (s.mode === 'config-fw-pmap-c') s.mode = 'config-fw-pmap';
     else if (s.mode === 'config-archive-log-cfg') s.mode = 'config-archive';
-    else if (s.mode === 'config-router-af') s.mode = 'config-router-bgp';
+    else if (s.mode === 'config-vrf-af') s.mode = 'config-vrf';
+    else if (s.mode === 'config-router-af') {
+      leaveVrf(s);
+      s.mode = 'config-router-bgp';
+    }
     else if (s.mode === 'config-router-eigrp-af') s.mode = 'config-router-named';
     else if (s.mode === 'config-router-af-if' || s.mode === 'config-router-af-topo') s.mode = 'config-router-eigrp-af';
     else if (s.mode !== 'config' && CONFIG_MODES.includes(s.mode)) s.mode = 'config';
@@ -1084,7 +1107,7 @@ const COMMANDS: Command[] = [
   ...LOGGING_COMMANDS,
   ...OSPF_COMMANDS,
   ...ROUTING_COMMANDS,
-  ...DHCP6_COMMANDS, ...ROUTING6_COMMANDS,
+  ...VRF_COMMANDS, ...DHCP6_COMMANDS, ...ROUTING6_COMMANDS,
   ...NO_COMMANDS,
   ...PPP_COMMANDS,
   ...TRACKING_COMMANDS,
@@ -1108,6 +1131,7 @@ const COMMANDS: Command[] = [
   ...SYSTEM_COMMANDS,
   ...pkiCommands('pki', (s) => requireIos(s).pki, () => undefined),
 ];
+COMMANDS.push(...vrfForms(COMMANDS));
 
 /** An IPv6 address, an IPv4 address, or a host name to resolve first. */
 function target(s: Session, dst: string): { address: string; banner: string } | { error: string } {

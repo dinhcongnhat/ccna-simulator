@@ -1,3 +1,4 @@
+import { leaveVrf } from './commands-vrf';
 import { iosIpv6, compareIpv6 } from '../core/ipv6';
 import type { BgpFamily, Lsa, RouterLsa } from '../core/frames';
 import type { Interface, InterfaceEigrpConfig, InterfaceOspfConfig } from '../devices/device';
@@ -257,6 +258,7 @@ export const ROUTING6_COMMANDS: Command[] = [
 ];
 
 function leaveFamily(s: Session): void {
+  leaveVrf(s);
   s.mode = s.mode === 'config-router-af' ? 'config-router-bgp' : 'config-router-named';
 }
 
