@@ -33,7 +33,8 @@ export function commandContext(s: Session, c: Command): IpDevice | undefined {
   const syntax = c.syntax.replace(/^no /, '');
   if (IF_MODES.includes(s.mode)) return s.currentInterface?.vrf !== undefined && /^(ip (?!vrf)|ipv6 |standby|vrrp|glbp)/.test(syntax) ? d.contextOf(s.currentInterface) : undefined;
   if (!s.mode.startsWith('config-router') && !s.mode.startsWith('config-rtr')) return undefined;
-  return processVrf(s);
+  // Going from one family to another is up to the router itself.
+  return /^(exit-)?address-family( |$)/.test(syntax) ? undefined : processVrf(s);
 }
 
 /** The VRF whose routing process the session is in. */

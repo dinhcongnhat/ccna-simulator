@@ -4,6 +4,7 @@ import { FIREWALL_SECTIONS, SHARED_WITH_FIREWALL } from './firewallSchema';
 import type { BlockSpec, Item, Label, ListItem } from './model';
 import { pkiSection } from './pkiSchema';
 import { BGP_GROUPS, BGP_IPV6, EIGRP6_BLOCK, NAMED_EIGRP_BLOCK, OSPF6_BLOCK, PEER, RIP6_BLOCK, ROUTING6_IF, VIRTUAL_LINKS } from './routing6Schema';
+import { BGP_VPN, MPLS_IF, VRF_IF, VRF_SECTIONS } from './vrfSchema';
 import { PPPOE_PORT, WAN_SECTIONS, trackSection } from './wanSchema';
 import type { WizardId } from './Wizards';
 
@@ -46,7 +47,7 @@ export const SECTIONS: Section[] = [
     id: 'interfaces', group: 'interfaces', only: 'router', label: ['Cổng vật lý', 'Physical ports'],
     blocks: [{
       id: 'if', label: ['Cổng', 'Interface'], header: 'interface {name}', keys: [NAME_IF('GigabitEthernet0/0', '[A-Za-z]*(?:Ethernet|GigE)[\\d/]+')],
-      items: [ENABLED, DESCRIPTION, ...ROUTER_L3, ...ROUTING6_IF, MSS, ...PPPOE_PORT, SPEED, DUPLEX, CDP, LLDP_TX, LLDP_RX, MTU],
+      items: [ENABLED, DESCRIPTION, VRF_IF, ...ROUTER_L3, ...ROUTING6_IF, MPLS_IF, MSS, ...PPPOE_PORT, SPEED, DUPLEX, CDP, LLDP_TX, LLDP_RX, MTU],
     }],
   },
   {
@@ -54,13 +55,13 @@ export const SECTIONS: Section[] = [
     intro: ['Mỗi sub-interface là gateway của một VLAN (router-on-a-stick). Cổng cha phải được bật.', 'Each subinterface is the gateway of one VLAN (router on a stick). The parent port must be enabled.'],
     blocks: [{
       id: 'sub', label: ['Sub-interface', 'Subinterface'], header: 'interface {name}', keys: [NAME_IF('GigabitEthernet0/0.10', '[A-Za-z]*(?:Ethernet|GigE)[\\d/]+\\.\\d+')], match: isSub, editable: true,
-      items: [value('encap', ['VLAN (802.1Q)', 'VLAN (802.1Q)'], 'encapsulation dot1Q {vlan}[ {native}]', [p('vlan', ['VLAN', 'VLAN'], 'number', '10'), { key: 'native', label: ['Native', 'Native'], kind: 'select', options: [['', ['Không', 'No']], 'native'], example: '' }]), ENABLED, DESCRIPTION, ...ROUTER_L3, ...ROUTING6_IF],
+      items: [value('encap', ['VLAN (802.1Q)', 'VLAN (802.1Q)'], 'encapsulation dot1Q {vlan}[ {native}]', [p('vlan', ['VLAN', 'VLAN'], 'number', '10'), { key: 'native', label: ['Native', 'Native'], kind: 'select', options: [['', ['Không', 'No']], 'native'], example: '' }]), ENABLED, DESCRIPTION, VRF_IF, ...ROUTER_L3, ...ROUTING6_IF, MPLS_IF],
     }],
   },
   ...WAN_SECTIONS,
   {
     id: 'loopbacks', group: 'interfaces', label: ['Loopback', 'Loopbacks'],
-    blocks: [{ id: 'lo', label: ['Loopback', 'Loopback'], header: 'interface {name}', keys: [NAME_IF('Loopback0', 'Loopback\\d+')], editable: true, items: [ENABLED, DESCRIPTION, ...L3_BASIC.slice(1, 2), ...IPV6_IF.slice(1, 2), ...OSPF_IF.slice(0, 1), ...ROUTING6_IF.slice(0, 1), ...ROUTING6_IF.slice(7, 9)] }],
+    blocks: [{ id: 'lo', label: ['Loopback', 'Loopback'], header: 'interface {name}', keys: [NAME_IF('Loopback0', 'Loopback\\d+')], editable: true, items: [ENABLED, DESCRIPTION, VRF_IF, ...L3_BASIC.slice(1, 2), ...IPV6_IF.slice(1, 2), ...OSPF_IF.slice(0, 1), ...ROUTING6_IF.slice(0, 1), ...ROUTING6_IF.slice(7, 9)] }],
   },
   {
     id: 'ports', group: 'interfaces', only: 'switch', label: ['Cổng switch', 'Switch ports'],
@@ -107,7 +108,7 @@ export const SECTIONS: Section[] = [
     intro: ['Dùng để quản trị switch, hoặc làm gateway khi bật định tuyến.', 'For managing the switch, or as a gateway once routing is on.'],
     blocks: [
       { id: 'l3', label: ['Lớp 3', 'Layer 3'], items: [flag('routing', ['Bật định tuyến (ip routing)', 'Routing between VLANs (ip routing)'], 'ip routing'), value('gateway', ['Default gateway của switch', 'Default gateway of the switch'], 'ip default-gateway {ip}', [p('ip', IP, 'ip', '10.99.0.254')], { clear: 'no ip default-gateway' })] },
-      { id: 'svi', label: ['Interface VLAN', 'VLAN interface'], header: 'interface {name}', keys: [NAME_IF('Vlan10', 'Vlan\\d+')], editable: true, items: [ENABLED, DESCRIPTION, ...L3_BASIC.slice(1), ...ACL_IF, ...ACL6_IF, ...METRICS, ...OSPF_IF, ...FHRP, ...IPV6_IF, ...AUTO6_IF, ...DHCP6_IF, ...ROUTING6_IF] },
+      { id: 'svi', label: ['Interface VLAN', 'VLAN interface'], header: 'interface {name}', keys: [NAME_IF('Vlan10', 'Vlan\\d+')], editable: true, items: [ENABLED, DESCRIPTION, VRF_IF, ...L3_BASIC.slice(1), ...ACL_IF, ...ACL6_IF, ...METRICS, ...OSPF_IF, ...FHRP, ...IPV6_IF, ...AUTO6_IF, ...DHCP6_IF, ...ROUTING6_IF] },
     ],
   },
   // ---- switching
@@ -256,9 +257,11 @@ export const SECTIONS: Section[] = [
         value('localpref', ['Local preference mặc định', 'Default local preference'], 'bgp default local-preference {n}', [p('n', ['Giá trị', 'Value'], 'number', '150')], { clear: 'no bgp default local-preference' }),
         list('redist', REDIST, 'redistribute {proto}[ metric {metric}][ route-map {map}]', [p('proto', ['Nguồn', 'Source'], 'text', 'static', { pattern: REDIST_IGP }), p('metric', ['MED', 'MED'], 'number', '5'), p('map', ['Route map', 'Route map'], 'text', '')], { clear: 'no redistribute {proto}' }),
         BGP_IPV6,
+        ...BGP_VPN,
       ],
     }],
   },
+  ...VRF_SECTIONS,
   {
     id: 'policy', group: 'routing', label: ['Route map, prefix list', 'Route maps, prefix lists'],
     blocks: [

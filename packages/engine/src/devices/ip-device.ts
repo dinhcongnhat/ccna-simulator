@@ -207,6 +207,8 @@ export interface Route {
   process?: number;
   /** IS-IS: the level it was learned in. */
   level?: 1 | 2;
+  /** BGP, in a VRF: the packet goes to this router with this label. */
+  vpn?: { pe: Ipv4Address; label: number };
   /** When a dynamic route was learned, for the age column. */
   learnedAt?: number;
 }
@@ -282,7 +284,7 @@ export abstract class IpDevice extends Device {
   /** Requests to an authority, by the port they leave from. */
   private readonly pkiAsks = new Map<number, { message: PkiMessage; done: (a: PkiMessage | undefined) => void; timer?: ScheduledEvent }>();
 
-  private pendingArp = new Map<Ipv4Address, IpPacket[]>();
+  private pendingArp = new Map<Ipv4Address, (IpPacket | ((mac: MacAddress) => void))[]>();
   private readonly arpTimers = new Map<Ipv4Address, ScheduledEvent | undefined>();
   private waiters = new Map<string, Waiter>();
   private echoId = 1;
@@ -1072,7 +1074,7 @@ export abstract class IpDevice extends Device {
     if (p.transfer || p.tacacs) this.handleTcpData(p);
   }
 
-  private forward(p: IpPacket, ingress: Interface): void {
+  protected forward(p: IpPacket, ingress: Interface): void {
     const ttl = p.ttl - 1;
     if (ttl <= 0) {
       this.ipStats.ttlExpired++;
@@ -1124,18 +1126,28 @@ export abstract class IpDevice extends Device {
     }
     if (isPointToPoint(iface)) return this.transmitL3(iface, BROADCAST_MAC, p);
     const entry = this.arpTable.get(arpTarget);
-    if (entry && entry.iface === iface) return this.transmitL3(iface, entry.mac, p);
+    if (entry && entry.iface === iface) return this.transmitIp(iface, entry.mac, p, path);
 
     // Protocols with their own retransmission (RADIUS, SNMP, CAPWAP, DNS, TFTP, and TCP once the SYN is through)
     // survive the dropped first packet on IOS, so they wait for ARP here instead of modeling retries.
     // A SYN is dropped like a ping, and the connection retransmits it.
     const hold = this.queueDuringArp || (p.kind === 'tcp' && p.flags !== 'syn' && p.flow === undefined) || (p.kind === 'udp' && (p.dhcp?.op === 'release' || (p.syslog ?? p.radius ?? p.snmp ?? p.capwap ?? p.tftp ?? p.dns ?? p.ike) !== undefined));
+    this.askArp(iface, arpTarget, hold ? p : undefined);
+  }
+
+  /** Hands an IP packet to the link; a label switching router may put labels in front. */
+  protected transmitIp(iface: Interface, mac: MacAddress, p: IpPacket, _path: Resolved): void {
+    this.transmitL3(iface, mac, p);
+  }
+
+  /** Finds a neighbor's MAC address; `held` waits for it. */
+  protected askArp(iface: Interface, arpTarget: Ipv4Address, held?: IpPacket | ((mac: MacAddress) => void)): void {
     const queue = this.pendingArp.get(arpTarget);
     if (queue) {
-      if (hold) queue.push(p);
+      if (held) queue.push(held);
       return;
     }
-    this.pendingArp.set(arpTarget, hold ? [p] : []);
+    this.pendingArp.set(arpTarget, held ? [held] : []);
     const ip = iface.ip!;
     this.transmitL3(iface, BROADCAST_MAC, {
       kind: 'arp',
@@ -1201,6 +1213,10 @@ export abstract class IpDevice extends Device {
     this.cancel(this.arpTimers.get(ip));
     this.arpTimers.delete(ip);
     for (const p of queue) {
+      if (typeof p === 'function') {
+        p(this.arpTable.get(ip)!.mac);
+        continue;
+      }
       const path = this.lookup(p.dst);
       if (path) this.output(p, path, false);
     }

@@ -1,3 +1,4 @@
+import type { LdpMessage } from '../core/frames';
 import { BROADCAST_MAC } from '../core/addressing';
 import { ipOf, isIpPacket } from '../core/frames';
 import type { BgpMessage, DnsMessage, DnsRecord, Frame, IpPacket, Packet, PppoePacket, PppPayload, TcpData, TcpFlags, TcpPacket, UdpPacket } from '../core/frames';
@@ -27,9 +28,9 @@ export function protocolOf(p: Packet): string {
       return 'ICMP';
     case 'tcp':
       if (p.data) return APP_PROTOCOL[p.data.app];
-      return p.bgp ? 'BGP' : p.tacacs ? 'TACACS+' : p.transfer ? (p.transfer.protocol === 'ftp' ? 'FTP' : 'SSHv2') : 'TCP';
+      return p.bgp ? 'BGP' : p.ldp ? 'LDP' : p.tacacs ? 'TACACS+' : p.transfer ? (p.transfer.protocol === 'ftp' ? 'FTP' : 'SSHv2') : 'TCP';
     case 'udp':
-      return p.syslog ? 'Syslog' : p.rip ? 'RIPv2' : p.rtp ? 'RTP' : p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.dhcp6 ? 'DHCPv6' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.ike ? 'IKEv2' : p.esp ? 'ESP' : p.dtls ? 'DTLSv1.2' : p.failover ? 'Failover' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
+      return p.syslog ? 'Syslog' : p.rip ? 'RIPv2' : p.rtp ? 'RTP' : p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.dhcp6 ? 'DHCPv6' : p.ldp ? 'LDP' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.ike ? 'IKEv2' : p.esp ? 'ESP' : p.dtls ? 'DTLSv1.2' : p.failover ? 'Failover' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
     case 'ospf':
       return 'OSPF';
     case 'vrrp':
@@ -305,6 +306,15 @@ function dnsLayer(d: DnsMessage): Layer {
   return { title: `Domain Name System (${d.response ? 'response' : 'query'})`, fields };
 }
 
+const LDP_NAMES: Record<LdpMessage['type'], string> = { hello: 'Hello Message', init: 'Initialization Message', mapping: 'Label Mapping Message' };
+
+const ldpInfo = (m: LdpMessage): string => `${LDP_NAMES[m.type]}${m.type === 'mapping' ? ` (${m.labels.length} labels${m.withdrawn.length ? `, ${m.withdrawn.length} withdrawn` : ''})` : ''}`;
+
+function ldpFields(m: LdpMessage): [string, string][] {
+  if (m.type !== 'mapping') return [['LSR ID', `${m.id}:0`], ...(m.type === 'hello' ? [['Transport Address', m.transport] as [string, string]] : [])];
+  return [...m.labels.map((l): [string, string] => [`${l.network}/${l.prefix}`, l.label === 3 ? 'Implicit-Null (3)' : `Label ${l.label}`]), ...m.withdrawn.map((l): [string, string] => [`${l.network}/${l.prefix}`, 'Label Withdraw']), ...(m.addresses ? [['Addresses', m.addresses.join(', ')] as [string, string]] : [])];
+}
+
 function info(p: Packet): string {
   switch (p.kind) {
     case 'arp':
@@ -315,6 +325,7 @@ function info(p: Packet): string {
     case 'tcp':
       if (p.transfer) return transferInfo(p);
       if (p.bgp) return bgpInfo(p.bgp);
+      if (p.ldp) return ldpInfo(p.ldp);
       if (p.tacacs) return `TACACS+ ${p.tacacs.type === 'authen' ? 'Authentication' : p.tacacs.type === 'author' ? 'Authorization' : 'Accounting'} ${p.dstPort === 49 ? 'Request' : 'Reply'} (body encrypted)`;
       if (p.data) return appInfo(p, p.data);
       return tcpInfo(p);
@@ -329,6 +340,7 @@ function info(p: Packet): string {
         if (c.type === 'data') return c.inner ? `CAPWAP-Data (${summarize(c.inner).protocol}: ${summarize(c.inner).info})` : 'CAPWAP-Data keep-alive';
         return `CAPWAP-Control - ${c.type.split('-').map(capitalised).join(' ')}${c.apName ? ` (${c.apName})` : ''}`;
       }
+      if (p.ldp) return ldpInfo(p.ldp);
       if (p.dhcp6) return `${p.dhcp6.relay ? `Relay-${p.dhcp6.type === 'reply' || p.dhcp6.type === 'advertise' ? 'reply' : 'forw'} L: ${p.dhcp6.relay.link} ` : ''}${capitalised(p.dhcp6.type)} XID: 0x${p.dhcp6.xid.toString(16)} CID: ${p.dhcp6.duid.toLowerCase()}${p.dhcp6.address ? ` IAA: ${p.dhcp6.address}` : ''}`;
       if (p.dhcp) return `DHCP ${p.dhcp.op[0]!.toUpperCase()}${p.dhcp.op.slice(1)}  - Transaction ID 0x${p.dhcp.xid.toString(16)}`;
       if (p.rtp) return 'RTP sequence '+p.rtp+(p.dtmf?' · DTMF '+p.dtmf:'');
@@ -393,7 +405,9 @@ export function dissect(frame: Frame): Layer[] {
       ['Type', frame.vlan !== undefined ? '802.1Q Virtual LAN (0x8100)' : ethertype],
     ],
   });
-  if (frame.vlan !== undefined) layers.push({ title: `802.1Q Virtual LAN, ID: ${frame.vlan}`, fields: [['VLAN ID', String(frame.vlan)], ['Type', ethertype]] });
+  if (frame.mpls?.length) layers[0]!.fields[2] = ['Type', frame.vlan !== undefined ? '802.1Q Virtual LAN (0x8100)' : 'MPLS label switched packet (0x8847)'];
+  if (frame.vlan !== undefined) layers.push({ title: `802.1Q Virtual LAN, ID: ${frame.vlan}`, fields: [['VLAN ID', String(frame.vlan)], ['Type', frame.mpls?.length ? 'MPLS label switched packet (0x8847)' : ethertype]] });
+  frame.mpls?.forEach((l, k) => layers.push({ title: `MultiProtocol Label Switching Header, Label: ${l.label}, S: ${k === frame.mpls!.length - 1 ? 1 : 0}, TTL: ${l.ttl}`, fields: [['Label', String(l.label)], ['Bottom of Label Stack', k === frame.mpls!.length - 1 ? '1' : '0'], ['TTL', String(l.ttl)]] }));
 
   switch (p.kind) {
     case 'arp':
@@ -507,6 +521,7 @@ function transport(p: IpPacket): Layer[] {
       else if (d?.app === 'https') layers.push({ title: 'Transport Layer Security', fields: [['Content Type', 'Application Data (23)'], ['Encrypted Application Data', d.record ? hidden(d.record.sealed) : `(${d.text.length} bytes hidden by encryption)`]] });
       if (p.transfer?.protocol === 'ftp') layers.push({ title: 'File Transfer Protocol (FTP)', fields: [['Request/Response', transferInfo(p)], ...(p.transfer.data !== undefined ? [['Data', `${p.transfer.data.length} bytes (clear text)`] as [string, string]] : [])] });
       else if (p.transfer) layers.push({ title: 'SSH Protocol', fields: [['Protocol', 'SSH-2.0'], ['Encrypted Packet', `(${p.transfer.protocol.toUpperCase()} session hidden by encryption)`]] });
+      if (p.ldp) layers.push({ title: `Label Distribution Protocol (${p.ldp.type})`, fields: ldpFields(p.ldp) });
       if (p.bgp) layers.push({ title: `Border Gateway Protocol - ${p.bgp.type.toUpperCase()} Message`, fields: bgpFields(p.bgp) });
       if (p.tacacs) layers.push({ title: 'TACACS+', fields: [['Packet type', p.tacacs.type === 'authen' ? 'Authentication (1)' : p.tacacs.type === 'author' ? 'Authorization (2)' : 'Accounting (3)'], ['Session ID', String(p.tacacs.session)], ['Flags', 'Encrypted payload'], ['Encrypted Reply/Request', '(entire body hidden by the shared key)']] });
       return layers;
@@ -542,6 +557,7 @@ function transport(p: IpPacket): Layer[] {
       if (p.rip) layers.push({ title: 'Routing Information Protocol', fields: [['Command', capitalised(p.rip.command)], ['Version', `RIPv${p.rip.version}`], ...p.rip.routes.map((r): [string, string] => ['IP Address', `${r.network}/${r.prefix}, Metric: ${r.metric}`])] });
       if (p.esp) layers.push({ title: 'Encapsulating Security Payload (UDP encapsulated, NAT-T)', fields: [['ESP SPI', `0x${p.esp.spi.toString(16).padStart(8, '0')}`], ['ESP Sequence', String(p.esp.seq)], ['Encrypted Data', hidden(p.esp.sealed)]] });
       if (p.dtls) layers.push({ title: 'Datagram Transport Layer Security', fields: [['Content Type', 'Application Data (23)'], ['Encrypted Application Data', p.dtls.esp ? hidden(p.dtls.esp.sealed) : '(control message)']] });
+      if (p.ldp) layers.push({ title: 'Label Distribution Protocol (hello)', fields: ldpFields(p.ldp) });
       if (p.dhcp6) {
         const d = p.dhcp6;
         const opt = (name: string, v: string | undefined): [string, string][] => (v === undefined ? [] : [[name, v]]);

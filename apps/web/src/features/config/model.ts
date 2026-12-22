@@ -27,6 +27,8 @@ interface ItemBase {
   id: string;
   label: Label;
   hint?: Label;
+  /** Other items the device empties when this one changes: they are typed again. */
+  wipes?: readonly string[];
 }
 
 /**
@@ -304,7 +306,9 @@ function itemCommands(item: Item, before: ItemValue, after: ItemValue, field: st
 }
 
 function bodyCommands(spec: BlockSpec, before: Record<string, ItemValue>, after: Record<string, ItemValue>, field: string): Command[] {
-  const parts = spec.items.map((i) => itemCommands(i, before[i.id], after[i.id], `${field}/${i.id}`));
+  const wiped = new Set(spec.items.flatMap((i) => (i.wipes && itemCommands(i, before[i.id], after[i.id], '').add.length + itemCommands(i, before[i.id], after[i.id], '').remove.length ? i.wipes : [])));
+  const none = wiped.size ? readItems(spec, []) : {};
+  const parts = spec.items.map((i) => itemCommands(i, wiped.has(i.id) ? none[i.id] : before[i.id], after[i.id], `${field}/${i.id}`));
   // What was built last is taken away first: a translation goes before the address it translates.
   return [...parts.map((p) => p.remove).reverse().flat(), ...parts.flatMap((p) => p.add)];
 }
@@ -409,7 +413,7 @@ export interface ApplyError {
 }
 
 /** Remarks the device prints after accepting a command, as opposed to refusing it. */
-const NOTICE = /^% ?(?:Warning|Access VLAN does not exist|Voice VLAN does not exist|Login disabled on line|OSPF: Reference bandwidth|Generating|The key modulus)/;
+const NOTICE = /^% ?(?:Interface \S+ IPv\d (?:disabled|address)|Warning|Access VLAN does not exist|Voice VLAN does not exist|Login disabled on line|OSPF: Reference bandwidth|Generating|The key modulus)/;
 
 /** Types the commands into a privileged session, as a person at the console would, and collects what was refused. */
 export function applyCommands(device: IosDevice, commands: readonly Command[]): ApplyError[] {

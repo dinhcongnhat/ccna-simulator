@@ -80,6 +80,7 @@ export interface TcpPacket extends IpHeader {
   /** A data segment (`psh`) carrying TACACS+. The simulator skips the handshake for these. */
   tacacs?: TacacsMessage;
   bgp?: BgpMessage;
+  ldp?: LdpMessage;
   /** A data segment carrying a whole FTP, SCP or SFTP file transfer (or its reply). */
   transfer?: TransferMessage;
 }
@@ -373,6 +374,7 @@ export interface UdpPacket extends IpHeader {
   dstPort: number;
   dhcp?: DhcpMessage;
   dhcp6?: Dhcp6Message;
+  ldp?: LdpMessage;
   hsrp?: HsrpMessage;
   glbp?: GlbpMessage;
   rtp?: number;
@@ -900,5 +902,18 @@ export interface Frame {
   src: MacAddress;
   dst: MacAddress;
   vlan?: number;
+  /** MPLS labels in front of an IP packet, top of the stack first. */
+  mpls?: MplsLabel[];
   payload: Packet;
 }
+
+export interface MplsLabel {
+  label: number;
+  ttl: number;
+}
+
+/** LDP: hellos to all routers on a link (UDP 646), then a session (TCP 646) that hands out labels. */
+export type LdpMessage =
+  | { type: 'hello'; id: Ipv4Address; transport: Ipv4Address }
+  | { type: 'init'; id: Ipv4Address }
+  | { type: 'mapping'; labels: { network: Ipv4Address; prefix: number; label: number }[]; withdrawn: { network: Ipv4Address; prefix: number }[]; addresses?: Ipv4Address[] };

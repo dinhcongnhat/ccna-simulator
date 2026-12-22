@@ -19,7 +19,7 @@ const make = (kind: DeviceClass) => {
 const local = (kind: DeviceClass, v: string) => (kind === 'switch' ? v.replace('GigabitEthernet0/0', 'GigabitEthernet0/5') : v);
 const example = (params: readonly Param[], kind: DeviceClass = 'router'): Values => Object.fromEntries(params.map((p) => [p.key, local(kind, p.example)]));
 const sample = (item: Item, kind: DeviceClass): ItemValue =>
-  item.type === 'flag' ? !item.invert : item.type === 'value' ? example(item.params, kind) : item.type === 'list' ? [example(item.params, kind)] : [{ ...emptyBlock(item.block, example(item.block.keys ?? [])), values: { ...emptyBlock(item.block).values, [item.block.items[0]!.id]: sample(item.block.items[0]!, kind) } }];
+  item.type === 'flag' ? !item.invert : item.type === 'value' ? example(item.params, kind) : item.type === 'list' ? [example(item.params, kind)] : [{ ...emptyBlock(item.block, example(item.block.keys ?? [])), values: { ...emptyBlock(item.block).values, ...(item.block.items[0] && { [item.block.items[0].id]: sample(item.block.items[0], kind) }) } }];
 
 const ZONES = 'interface g0/0\nnameif outside\nip address 10.99.0.1 255.255.255.0\ninterface g0/1\nnameif inside\nexit\n';
 /** What a device needs before some settings are accepted. */
@@ -29,6 +29,9 @@ const PREPARE: Record<string, string> = {
   ...Object.fromEntries(['hsrp', 'vrrp', 'glbp'].flatMap((i) => [[`interfaces/if/${i}`, 'interface g0/0\nip address 10.99.0.1 255.255.255.0'], [`subinterfaces/sub/${i}`, 'interface g0/0.10\nencapsulation dot1q 10\nip address 10.99.0.1 255.255.255.0']])),
   ...Object.fromEntries(['ip', 'v6on', 'v6', 'v6ll'].map((i) => [`subinterfaces/sub/${i}`, 'interface g0/0.10\nencapsulation dot1q 10'])),
   'interfaces/if/qosIn': 'policy-map WAN', 'interfaces/if/qosOut': 'policy-map WAN', 'subinterfaces/sub/qosIn': 'policy-map WAN', 'subinterfaces/sub/qosOut': 'policy-map WAN',
+  ...Object.fromEntries(['interfaces/if', 'subinterfaces/sub', 'loopbacks/lo', 'svi/svi'].map((i) => [`${i}/vrf`, 'vrf definition KHACH-A\naddress-family ipv4'])), 'subinterfaces/sub/mpls': 'interface g0/0.10\nencapsulation dot1q 10',
+  'vrf/routes/routes': 'vrf definition KHACH-A\naddress-family ipv4', ...Object.fromEntries(['rid', 'networks', 'redist'].map((i) => [`vrf/ospf/${i}`, 'vrf definition KHACH-A\naddress-family ipv4\nrouter ospf 10 vrf KHACH-A'])),
+  'mpls/mpls/rid': 'interface Loopback0', 'bgp/bgp/vrfs': 'vrf definition KHACH-A\nrd 65000:1\naddress-family ipv4',
   'ospf/ospf/active': 'router ospf 1\npassive-interface default',
   'aaa/aaa/login': 'aaa new-model', 'aaa/aaa/exec': 'aaa new-model',
   'interfaces/if/duplex': 'interface g0/0\nspeed 100', 'ports/port/duplex': 'interface g0/1\nspeed 100', 'fw-zones/if/duplex': 'interface g0/1\nspeed 100',
@@ -123,6 +126,17 @@ describe('configuration forms', () => {
     if (name === 'fw-zones/if/channel') type(d, 'no interface port-channel1');
     const [was, is] = [config, body(d)].map((c) => c.split('\n').filter((l) => !SIDE_EFFECT.test(l)));
     expect(is).toEqual(was);
+  });
+
+  it('types the address of an interface again when it moves to a VRF', () => {
+    const d = make('router');
+    type(d, 'vrf definition KHACH-A\naddress-family ipv4\ninterface g0/0\nip address 10.99.0.1 255.255.255.0');
+    const { blocks } = sectionsFor('router').find((s) => s.id === 'interfaces')!;
+    const before = readDraft(blocks, readConfig(d));
+    const draft = structuredClone(before);
+    draft.if![0]!.values.vrf = { vrf: 'KHACH-A' };
+    expect(said(applyCommands(d, draftCommands(blocks, before, draft)))).toBe('');
+    expect(readDraft(blocks, readConfig(d))).toEqual(draft);
   });
 
   it('changes the inspection policy of a firewall in place', () => {

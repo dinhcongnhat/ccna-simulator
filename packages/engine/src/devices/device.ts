@@ -159,6 +159,8 @@ export interface Interface {
   kind: InterfaceKind;
   /** `vrf forwarding <name>`. */
   vrf?: string;
+  /** `mpls ip`: LDP and labelled packets here. */
+  mpls?: boolean;
   device: Device;
   mac: MacAddress;
   adminUp: boolean;

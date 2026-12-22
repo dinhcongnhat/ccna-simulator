@@ -1,8 +1,9 @@
 import type { MacAddress } from '../core/addressing';
-import type { Frame, Packet } from '../core/frames';
+import type { Frame, IpPacket, Packet } from '../core/frames';
 import type { Interface } from './device';
 import type { L3Device } from './l3-device';
-import type { StaticRoute } from './ip-device';
+import type { HeldPath } from '../routing/bgp';
+import type { Resolved, StaticRoute } from './ip-device';
 import { Router } from './router';
 
 /**
@@ -40,6 +41,32 @@ export class Vrf extends Router {
 
   override contextOf(iface: Interface): L3Device {
     return iface.vrf === this.vrfName ? this : this.box.contextOf(iface);
+  }
+
+  /** What BGP in this VRF knows of its own sites, for the other routers of the VPN. */
+  exported(): HeldPath[] {
+    return [...(this.bgp?.table.keys() ?? [])].flatMap((k) => {
+      const p = this.bgp!.best(k);
+      return p && !p.way && !p.aggregate ? [p] : [];
+    });
+  }
+
+  protected override importedRoutes(): ReturnType<L3Device['vpnImports']> {
+    return this.box.vpnImports(this);
+  }
+
+  /** A packet whose VPN label was ours: from here on this VRF routes it. */
+  fromCore(p: IpPacket): void {
+    const ingress = this.ipInterfaces()[0];
+    if (this.ownsIp(p.dst)) return this.deliverLocal(p);
+    if (ingress) this.forward(p, ingress);
+  }
+
+  protected override output(p: IpPacket, path: Resolved, ours = true): void {
+    const { vpn } = path.route;
+    if (!vpn) return super.output(p, path, ours);
+    if (ours) this.ipStats.sent++;
+    this.box.sendVpn(p, vpn);
   }
 
   /** `ip route vrf ... global`: out of an interface, or towards a next hop, that the global table knows. */

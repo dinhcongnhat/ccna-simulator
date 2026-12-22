@@ -15,6 +15,7 @@ import { formatAclEntry } from '../services/acl';
 import { Switch } from '../devices/switch';
 import { DEFAULT_CONFIG_REGISTER, IosDevice } from '../devices/ios-device';
 import type { Vrf } from '../devices/vrf';
+import { mplsConfig } from './commands-mpls';
 import { vrfConfig, vrfFamilies } from './commands-vrf';
 import { dhcp6Config, dhcp6InterfaceConfig } from './commands-dhcp6';
 import { ipv6InterfaceConfig, ipv6RouteConfig } from './commands-ipv6';
@@ -65,7 +66,7 @@ function routeLine(r: Route, indent: boolean, showPrefix: boolean, now: number, 
   if (r.code === 'V') return `${dest} connected by VPN (advertised), ${r.iface!.name}`;
   if (r.code === 'C' || r.code === 'L' || !r.nextHop) return `${dest} is directly connected, ${r.iface!.name}`;
   const learned = r.learnedAt !== undefined ? `, ${age(now - r.learnedAt)}` : '';
-  const via = `[${r.ad}/${r.metric}] via ${r.nextHop}${learned}${r.iface ? `, ${r.iface.name}` : ''}`;
+  const via = `[${r.ad}/${r.metric}] via ${r.nextHop}${learned}${r.iface && !r.vpn ? `, ${r.iface.name}` : ''}`;
   // Equal-cost paths: IOS prints the extra next hops under the first, aligned with its "[AD/metric]".
   return continuation ? `${' '.repeat(dest.length + 1)}${via}` : `${dest} ${via}`;
 }
@@ -367,6 +368,7 @@ export function runningConfig(d: Device & IpDevice): string {
     if (i.accessGroup?.out) out.push(` ip access-group ${i.accessGroup.out} out`);
     for (const dir of ['in', 'out'] as const) if (i.trafficFilter?.[dir]) out.push(` ipv6 traffic-filter ${i.trafficFilter[dir]} ${dir}`);
     if (i.nat) out.push(` ip nat ${i.nat}`);
+    if (i.mpls) out.push(' mpls ip');
     if (i.servicePolicy?.input) out.push(` service-policy input ${i.servicePolicy.input}`);
     if (i.servicePolicy?.output) out.push(` service-policy output ${i.servicePolicy.output}`);
     if (i.bandwidth) out.push(` bandwidth ${i.bandwidth}`);
@@ -501,6 +503,7 @@ export function runningConfig(d: Device & IpDevice): string {
   if (pki.length) out.push('!', ...pki);
   const trailing = ios?.extras.trailingConfig() ?? [];
   if (trailing.length) out.push('!', ...trailing);
+  if (d instanceof L3Device) out.push(...mplsConfig(d));
   out.push('!', ...(ios ? ios.mgmt.lineConfig() : ['line con 0', '!', 'line vty 0 4', ' login']), '!');
   const ntp = ios?.ntp.config().filter((l) => l.startsWith('ntp')) ?? [];
   if (ntp.length) out.push(...ntp, '!');

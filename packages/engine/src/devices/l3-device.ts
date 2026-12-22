@@ -1,4 +1,7 @@
-import type { Packet } from '../core/frames';
+import type { LdpMessage, MplsLabel, Packet } from '../core/frames';
+import { LDP_GROUP, LDP_PORT, Mpls, packetBytes } from '../services/mpls';
+import type { BgpPath } from '../core/frames';
+import type { Resolved } from './ip-device';
 import type { Vrf } from './vrf';
 import type { Tcb, TcpEvent } from '../core/tcp';
 import { BROADCAST_MAC, networkAddress, prefixToMask, type Ipv4Address, type MacAddress } from '../core/addressing';
@@ -23,6 +26,7 @@ import { Ipv6Packet,
   type DhcpMessage,
   type EigrpMessage,
   type EigrpPacket,
+  isIpPacket,
   type Frame,
   type IpPacket,
   type TcpPacket,
@@ -139,6 +143,7 @@ export abstract class L3Device extends IosDevice {
   /** `access-class <acl> in` on the VTY lines filters Telnet and SSH by source address. An ACL that does not exist permits all. */
   protected override acceptsConnection(p: TcpPacket): boolean {
     if (p.dstPort === BGP_PORT) return this.bgp?.accepts(p.src) ?? false;
+    if (p.dstPort === LDP_PORT) return this.mpls.accepts(p.src);
     if (!super.acceptsConnection(p)) return false;
     // An IPv4 access-class says nothing about IPv6 (`ipv6 access-class` does): a gap real networks forget about too.
     const six = p.src.includes(':');
@@ -202,10 +207,98 @@ export abstract class L3Device extends IosDevice {
   }
 
   protected override receiveL3(iface: Interface, frame: Frame): void {
+    if (frame.mpls?.length) return this.receiveMpls(iface, frame);
     const at = this.contextOf(iface);
     // The box itself dials and answers PPPoE; what comes out of the session belongs to the VRF.
     if (at !== this && frame.payload.kind !== 'pppoe') return at.receiveL3(iface, frame);
     super.receiveL3(iface, frame);
+  }
+
+  // ---------------------------------------------------------------- MPLS
+
+  readonly mpls: Mpls = new Mpls({
+    interfaces: this.ownView,
+    now: () => this.now,
+    log: (line) => void this.log.push(line),
+    table: () => this.routingTable(),
+    lookup: (ip) => this.lookup(ip),
+    owns: (ip) => this.ownsIp(ip),
+    findIface: (name) => this.findIface(name),
+    hello: (i, ldp) => this.transmitL3(i, HSRP_V1_MAC, { kind: 'udp', src: i.ip!.address, dst: LDP_GROUP, ttl: 1, srcPort: LDP_PORT, dstPort: LDP_PORT, ldp }),
+    open: (local, remote) => {
+      const port = this.newPort();
+      this.sendIp({ kind: 'tcp', ttl: 255, ...this.tcp.open(local, port, remote, LDP_PORT) });
+      return this.tcp.find(local, port, remote, LDP_PORT)!;
+    },
+    retry: (t) => this.sendIp({ kind: 'tcp', ttl: 255, ...this.tcp.open(t.local, t.localPort, t.remote, LDP_PORT) }),
+    send: (t: Tcb, ldp: LdpMessage) => this.sendIp({ kind: 'tcp', ttl: 255, src: t.local, dst: t.remote, srcPort: t.localPort, dstPort: t.remotePort, flags: 'psh', ldp }),
+    close: (t) => this.tcp.close(t),
+  });
+
+  protected override transmitIp(iface: Interface, mac: MacAddress, p: IpPacket, path: Resolved): void {
+    // LDP itself, and whatever stays on the link, goes without a label.
+    const stack = this.mpls.active && !(p.kind === 'tcp' && p.ldp) ? this.mpls.impose(path, p.ttl) : [];
+    if (stack?.length) return this.sendLabelled(iface, mac, p, stack);
+    super.transmitIp(iface, mac, p, path);
+  }
+
+  private sendLabelled(iface: Interface, mac: MacAddress, p: IpPacket, mpls: MplsLabel[]): void {
+    const vlan = iface.kind === 'subinterface' && !iface.encapNative ? { vlan: iface.encapVlan } : {};
+    this.send(iface.kind === 'subinterface' ? iface.parent! : iface, { src: iface.mac, dst: mac, ...vlan, mpls, payload: p });
+  }
+
+  /** Sends a packet along a path with these labels under the one the next hop wants; without that label it is lost. */
+  private sendOn(path: Resolved, p: IpPacket, below: MplsLabel[]): void {
+    const stack = this.mpls.impose(path, below[0]?.ttl ?? p.ttl, below);
+    if (!stack) return;
+    const go = (mac: MacAddress) => (stack.length ? this.sendLabelled(path.iface, mac, p, stack) : this.transmitL3(path.iface, mac, p));
+    const known = this.arpTable.get(path.arpTarget);
+    if (known && known.iface === path.iface) return go(known.mac);
+    this.askArp(path.iface, path.arpTarget, go);
+  }
+
+  /** A packet from a VRF for a site behind another provider edge router. */
+  sendVpn(p: IpPacket, { pe, label }: { pe: Ipv4Address; label: number }): void {
+    const path = this.lookup(pe);
+    if (path) this.sendOn(path, p, [{ label, ttl: p.ttl }]);
+  }
+
+  private receiveMpls(iface: Interface, frame: Frame): void {
+    const [top, ...rest] = frame.mpls!;
+    const p = frame.payload;
+    if (!top || !this.mpls.enabled || !iface.mpls || frame.dst !== iface.mac || !isIpPacket(p)) return;
+    this.mpls.count(top.label, packetBytes(p));
+    const ttl = top.ttl - 1;
+    const vrf = this.vpnLabel(top.label);
+    if (ttl <= 0) {
+      // The answer follows the labels to the end of the path, and comes back from there.
+      // At the end of a VPN the customer sees the address on its own side.
+      const from = (vrf ? (vrf.lookup(p.dst)?.iface ?? vrf.ipInterfaces()[0]) : iface)?.ip?.address;
+      const err = from && this.timeExceeded(p, from);
+      if (!err) return;
+      const path = this.mpls.routeOf(top.label);
+      if (path && rest.length) return this.sendOn(path, err, rest.map((l) => ({ ...l, ttl: 255 })));
+      if (vrf) return vrf.fromCore({ ...err, ttl: 255 });
+      return this.sendIp(err);
+    }
+    if (vrf) return vrf.fromCore({ ...p, ttl: ttl + 1 });
+    const path = this.mpls.routeOf(top.label);
+    if (!path) return;
+    if (rest.length) return this.sendOn(path, p, [{ ...rest[0]!, ttl: Math.min(ttl, rest[0]!.ttl) }, ...rest.slice(1)]);
+    this.output({ ...p, ttl }, path, false);
+  }
+
+  protected timeExceeded(p: IpPacket, src: Ipv4Address): IpPacket | undefined {
+    if (p.kind !== 'icmp' && p.kind !== 'udp' && p.kind !== 'tcp') return undefined;
+    if (p.kind === 'udp' || (p.kind === 'icmp' && p.type !== 'echo-request' && p.type !== 'echo-reply')) return undefined;
+    const [id, seq] = p.kind === 'icmp' ? [p.id, p.seq] : [0, 0];
+    return { kind: 'icmp', type: 'time-exceeded', src, dst: p.src, ttl: 255, id, seq, original: p };
+  }
+
+  /** The VRF a label of ours stands for. */
+  private vpnLabel(label: number): Vrf | undefined {
+    const key = this.mpls.keyOf(label);
+    return key?.startsWith('vrf ') ? this.vrfs.get(key.slice(4, key.lastIndexOf(' '))) : undefined;
   }
 
   /** Lets a VRF use the ports of the box. */
@@ -243,6 +336,7 @@ export abstract class L3Device extends IosDevice {
     for (const p of [...this.ospf.values(), ...(this.routesIpv6 ? this.ospf6.values() : [])]) p.tick();
     for (const p of [...(this.rip ? [this.rip] : []), ...this.rip6.values()]) p.tick();
     for (const p of [...this.eigrp.values(), ...this.eigrp6.values()]) p.tick();
+    this.mpls.tick();
     this.bgp?.tick();
   }
 
@@ -257,6 +351,7 @@ export abstract class L3Device extends IosDevice {
     for (const p of [...this.ospf.values(), ...(this.routesIpv6 ? this.ospf6.values() : [])]) changed = p.settle() || changed;
     for (const p of [...(this.rip ? [this.rip] : []), ...this.rip6.values()]) changed = p.settle() || changed;
     for (const p of [...this.eigrp.values(), ...this.eigrp6.values()]) changed = p.settle() || changed;
+    changed = this.mpls.settle() || changed;
     changed = this.bgp?.settle() || changed;
     return changed;
   }
@@ -270,6 +365,10 @@ export abstract class L3Device extends IosDevice {
     }
     if (p.rip && p.dstPort === RIP_PORT) {
       this.rip?.receive(iface, p.src, p.rip);
+      return true;
+    }
+    if (p.ldp && p.dstPort === LDP_PORT) {
+      this.mpls.heardHello(iface, p.src, p.ldp);
       return true;
     }
     if (p.glbp && p.dstPort === 3222) {
@@ -419,6 +518,7 @@ export abstract class L3Device extends IosDevice {
       findIface: (name: string) => this.findIface(name),
       six: { table: () => this.ipv6.routingTable(), offered: (sources: Iterable<Redistribution>) => this.offered(sources, true) },
       exports: () => this.vpnRoutes(),
+      imports: () => this.importedRoutes(),
       addressOn: (i: Interface, peer: string) => (peer.includes(':') ? this.ipv6.globals(i)[0]?.address : i.ip?.address),
       pathTo: (ip: Ipv4Address) => {
         if (ip.includes(':')) {
@@ -447,6 +547,29 @@ export abstract class L3Device extends IosDevice {
 
   /** Routes of this router's VRFs that BGP carries to other provider edge routers. */
   protected vpnRoutes(): ReturnType<BgpHost['exports']> {
+    return [...this.vrfs.values()].flatMap((v) => (v.rd === undefined || !v.exportTargets.size ? [] : v.exported().map((p) => ({ network: p.network, prefix: p.prefix, rd: v.rd, label: this.mpls.labelFor(`vrf ${v.vrfName} ${p.network}/${p.prefix}`), routeTargets: [...v.exportTargets], med: p.med, asPath: p.asPath, origin: p.origin }))));
+  }
+
+  /** The routes a VRF takes in: from the other VRFs here, and from VPNv4, by route target. */
+  vpnImports(v: Vrf): ReturnType<NonNullable<BgpHost['imports']>> {
+    if (!v.importTargets.size) return [];
+    const wanted = (targets: Iterable<string>) => [...targets].some((t) => v.importTargets.has(t));
+    const near = [...this.vrfs.values()].filter((o) => o !== v && wanted(o.exportTargets)).flatMap((o) => o.exported().flatMap((p) => {
+      const r = o.routingTable().find((x) => x.network === p.network && x.prefix === p.prefix && x.code !== 'L');
+      const at = r && (r.iface ? { iface: r.iface, nextHop: r.nextHop } : r.nextHop ? { iface: o.lookup(r.nextHop)?.iface, nextHop: r.nextHop } : undefined);
+      return at?.iface ? [{ network: p.network, prefix: p.prefix, nextHop: at.nextHop ?? '0.0.0.0', asPath: p.asPath, origin: p.origin, med: p.med, ebgp: true, way: { iface: at.iface, nextHop: at.nextHop } }] : [];
+    }));
+    const vpn = this.bgp?.family('vpnv4');
+    const far = [...(vpn?.table.values() ?? [])].flatMap((ps): (BgpPath | undefined)[] => [ps[0]]).flatMap((p) => {
+      if (!p || !p.rd || !wanted(p.routeTargets ?? []) || !vpn!.best(`${p.rd}:${p.network}/${p.prefix}`)?.from || p.label === undefined) return [];
+      const iface = this.lookup(p.nextHop)?.iface;
+      return iface ? [{ network: p.network, prefix: p.prefix, nextHop: p.nextHop, asPath: p.asPath, origin: p.origin, med: p.med, localPref: p.localPref, ebgp: false, way: { iface, vpn: { pe: p.nextHop, label: p.label } } }] : [];
+    });
+    return [...near, ...far];
+  }
+
+  /** In a VRF: what `vpnImports` found for it. */
+  protected importedRoutes(): ReturnType<NonNullable<BgpHost['imports']>> {
     return [];
   }
 
@@ -484,7 +607,7 @@ export abstract class L3Device extends IosDevice {
           return from('O', (i) => ospf.get(id!)?.ifaces.has(i) ?? false, id);
         case 'bgp':
           // Only external BGP routes leave BGP, or an iBGP mesh would feed itself through the IGP.
-          return table.filter((r) => r.code === 'B' && r.process === id && r.ad === (six ? this.bgp?.family('ipv6') : this.bgp)?.distance.external);
+          return table.filter((r) => r.code === 'B' && r.process === id && (r.ad === (six ? this.bgp?.family('ipv6') : this.bgp)?.distance.external || r.vpn !== undefined));
         case 'isis':
           return table.filter((r) => r.code === 'I');
       }
@@ -511,6 +634,12 @@ export abstract class L3Device extends IosDevice {
 
   /** BGP lives on TCP port 179, on either side of the connection. */
   protected override transportEvent(ev: TcpEvent, p: TcpPacket): void {
+    if (ev.type !== 'none' && (ev.tcb.localPort === LDP_PORT || ev.tcb.remotePort === LDP_PORT)) {
+      if (ev.type === 'open' || ev.type === 'accepted') this.mpls.connected(ev.tcb);
+      else if (ev.type === 'data' && p.ldp) this.mpls.receive(ev.tcb, p.ldp);
+      else if (ev.type !== 'data') this.mpls.disconnected(ev.tcb);
+      return;
+    }
     if (ev.type === 'none' || !this.bgp || (ev.tcb.localPort !== BGP_PORT && ev.tcb.remotePort !== BGP_PORT)) return;
     if (ev.type === 'open' || ev.type === 'accepted') this.bgp.connected(ev.tcb);
     else if (ev.type === 'data' && p.bgp) this.bgp.receive(ev.tcb, p.bgp);
@@ -541,7 +670,7 @@ export abstract class L3Device extends IosDevice {
     if (mac === RIP_MAC) return this.rip?.enabled(iface) ?? false;
     if (mac === EIGRP_MAC) return [...this.eigrp.values()].some((p) => p.enabled(iface));
     const hsrp = (v: 1 | 2) => (iface.hsrp?.groups.length ?? 0) > 0 && iface.hsrp!.version === v;
-    if (mac === HSRP_V1_MAC) return hsrp(1);
+    if (mac === HSRP_V1_MAC) return hsrp(1) || iface.mpls === true;
     if (mac === HSRP_V2_MAC) return hsrp(2) || (iface.glbp?.length ?? 0) > 0;
     if (mac !== OSPF_ALL_ROUTERS_MAC) return false;
     return [...this.ospf.values()].some((p) => {

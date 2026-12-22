@@ -18,7 +18,9 @@ export interface BgpHost extends RoutingHost {
   /** The IPv6 table, and what it offers for redistribution. */
   readonly six: Pick<RoutingHost, 'table' | 'offered'>;
   /** Routes of the VRFs, for the VPNv4 family. */
-  exports(): (Pick<BgpPath, 'network' | 'prefix' | 'rd' | 'label' | 'routeTargets' | 'med'>)[];
+  exports(): (Pick<BgpPath, 'network' | 'prefix' | 'rd' | 'label' | 'routeTargets' | 'med'> & Partial<Pick<BgpPath, 'asPath' | 'origin'>>)[];
+  /** In a VRF: routes of other sites, from VPNv4 or from another VRF of this router. */
+  imports?(): (Pick<BgpPath, 'network' | 'prefix' | 'nextHop' | 'asPath' | 'origin' | 'med' | 'localPref'> & { way: Partial<Route>; ebgp: boolean })[];
   findIface(name: string): Interface | undefined;
   /** The address of an interface to speak to `peer` from. */
   addressOn(i: Interface, peer: string): string | undefined;
@@ -38,6 +40,8 @@ export interface HeldPath extends BgpPath {
   from?: BgpNeighbor;
   ebgp: boolean;
   at: number;
+  /** Imported into a VRF: how to get there. */
+  way?: Partial<Route>;
   /** Made here by `aggregate-address`. */
   aggregate?: boolean;
   /** IGP metric to the next hop when best paths were last chosen; undefined when it could not be reached. */
@@ -56,6 +60,10 @@ export interface PeerFamily {
   /** `route-reflector-client`: iBGP routes are passed on to it, and its routes to the others. */
   client?: boolean;
   sendCommunity?: boolean;
+  /** `as-override`: the neighbor's own AS in a path becomes ours, so its other sites take the route. */
+  asOverride?: boolean;
+  /** `allowas-in [n]`: accept paths with our own AS in them, so many times. */
+  allowAsIn?: number;
   /** Paths as received, before our own policy. */
   adjIn: Map<string, BgpPath>;
   /** What we last sent, to send only changes. */
@@ -153,7 +161,7 @@ export abstract class BgpTable {
   }
 
   private ownPaths(): HeldPath[] {
-    if (this.family_ === 'vpnv4') return this.proc.host.exports().map((x) => ({ ...x, nextHop: this.anywhere, asPath: [], origin: '?', localPref: this.proc.defaultLocalPref, weight: 32768, ebgp: false, at: this.proc.host.clock }));
+    if (this.family_ === 'vpnv4') return this.proc.host.exports().map((x) => ({ asPath: [], origin: '?', ...x, nextHop: this.anywhere, localPref: this.proc.defaultLocalPref, weight: 32768, ebgp: false, at: this.proc.host.clock }));
     const rib = this.rib();
     const own = (network: Ipv4Address, prefix: number, origin: 'i' | '?', med: number | undefined): HeldPath => ({ network, prefix, nextHop: this.anywhere, asPath: [], origin, med, localPref: this.proc.defaultLocalPref, weight: 32768, ebgp: false, at: this.proc.host.clock });
     const out: HeldPath[] = [];
@@ -209,6 +217,7 @@ export abstract class BgpTable {
     const all = new Map<string, HeldPath[]>();
     const add = (p: HeldPath) => all.set(prefixKey(p), [...(all.get(prefixKey(p)) ?? []), p]);
     for (const p of this.ownPaths()) add(p);
+    if (this.family_ === 'ipv4') for (const p of this.proc.host.imports?.() ?? []) add({ ...p, localPref: p.localPref ?? 100, weight: 0, at: this.proc.host.clock });
     for (const n of this.peers()) {
       const f = this.of(n);
       for (const raw of f.adjIn.values()) {
@@ -244,7 +253,7 @@ export abstract class BgpTable {
   }
 
   private signature(): string {
-    return [...this.table].map(([k, ps]) => `${k}=${ps.map((p) => [p.from?.address, p.nextHop, p.med, p.localPref, p.weight, p.asPath, p.origin, p.communities, p.originatorId, this.valid(p)].join('|')).join(';')}`).join('\n');
+    return [...this.table].map(([k, ps]) => `${k}=${ps.map((p) => [p.from?.address, p.nextHop, p.label, p.routeTargets, p.way?.vpn?.label, p.way?.iface?.name, p.med, p.localPref, p.weight, p.asPath, p.origin, p.communities, p.originatorId, this.valid(p)].join('|')).join(';')}`).join('\n');
   }
 
   best(key: string): HeldPath | undefined {
@@ -287,7 +296,7 @@ export abstract class BgpTable {
       const nextHop = out.nextHop !== p.nextHop ? out.nextHop : ebgp || local || (f.nextHopSelf && !reflected) ? self : p.nextHop;
       const reflection = reflected ? { originatorId: p.originatorId ?? p.from!.routerId, clusterList: [this.proc.cluster, ...(p.clusterList ?? [])] } : {};
       const communities = f.sendCommunity && out.communities?.length ? { communities: out.communities } : {};
-      const path: BgpPath = { network: p.network, prefix: p.prefix, nextHop, asPath: ebgp ? [this.proc.as, ...out.asPath] : out.asPath, origin: out.origin, med: out.med, ...(ebgp ? {} : { localPref: out.localPref }), ...communities, ...reflection, ...(p.rd ? { rd: p.rd, label: p.label, routeTargets: p.routeTargets } : {}) };
+      const path: BgpPath = { network: p.network, prefix: p.prefix, nextHop, asPath: ebgp ? [this.proc.as, ...(f.asOverride ? out.asPath.map((x) => (x === n.remoteAs ? this.proc.as : x)) : out.asPath)] : out.asPath, origin: out.origin, med: out.med, ...(ebgp ? {} : { localPref: out.localPref }), ...communities, ...reflection, ...(p.rd ? { rd: p.rd, label: p.label, routeTargets: p.routeTargets } : {}) };
       want.set(prefixKey(p), { path, text: JSON.stringify(path) });
     };
     for (const key of this.table.keys()) {
@@ -313,6 +322,7 @@ export abstract class BgpTable {
       const learnedAt = this.since.get(key)?.at;
       const best = this.best(key);
       if (best?.aggregate) out.push({ code: 'B', network: best.network, prefix: best.prefix, ad: this.distance.local, metric: 0, discard: true, learnedAt, process: this.proc.as });
+      if (best?.way) out.push({ code: 'B', network: best.network, prefix: best.prefix, ad: best.ebgp ? this.distance.external : this.distance.internal, metric: best.med ?? 0, nextHop: best.nextHop, learnedAt, process: this.proc.as, ...best.way });
       if (!best?.from) continue;
       for (const p of this.multipaths(key)) out.push({ code: 'B', network: p.network, prefix: p.prefix, ad: p.ebgp ? this.distance.external : this.distance.internal, metric: p.med ?? 0, nextHop: p.nextHop, learnedAt, process: this.proc.as });
     }
@@ -335,7 +345,7 @@ export abstract class BgpTable {
     const rib = this.rib();
     const out: string[] = [];
     for (const { p, best, first } of paths) {
-      const failed = best && p.from && !rib.some((r) => r.code === 'B' && r.network === p.network && r.prefix === p.prefix);
+      const failed = best && p.from && this.family_ !== 'vpnv4' && !rib.some((r) => r.code === 'B' && r.network === p.network && r.prefix === p.prefix);
       const multi = !best && this.multipaths(prefixKey(p)).includes(p);
       const status = `${this.suppressed.has(prefixKey(p)) ? 's' : ' '}${this.valid(p) ? (failed ? 'r' : '*') : ' '}${best ? '>' : multi ? 'm' : ' '}${p.from && !p.ebgp ? 'i' : ' '}`;
       const net = first ? (p.prefix === classfulPrefix(p.network) || p.prefix === 0 ? p.network : prefixKey(p)) : '';
@@ -351,6 +361,11 @@ export abstract class BgpTable {
       else out.push(`${status} ${net.padEnd(17)}${tail}`);
     }
     return out;
+  }
+
+  /** Table lines of some prefixes. */
+  rowsFor(list: HeldPath[][]): string[] {
+    return this.rows(list.flatMap((ps) => ps.map((p, k) => ({ p, best: k === 0 && this.valid(p), first: k === 0 }))));
   }
 
   showTable(): string {
@@ -730,7 +745,7 @@ export class BgpProcess extends BgpTable {
       for (const w of msg.withdrawn) adjIn.delete(prefixKey(w));
       for (const p of msg.paths) {
         // Our own AS in the path: the route has been here before.
-        const looped = this.external(n) ? p.asPath.includes(this.as) : p.originatorId === this.routerId || p.clusterList?.includes(this.cluster);
+        const looped = this.external(n) ? p.asPath.filter((x) => x === this.as).length > (this.settings(n, msg.family ?? 'ipv4').allowAsIn ?? 0) : p.originatorId === this.routerId || p.clusterList?.includes(this.cluster);
         if (looped) adjIn.delete(prefixKey(p));
         else adjIn.set(prefixKey(p), p);
       }
@@ -867,6 +882,8 @@ export class BgpProcess extends BgpTable {
     return [
       ...(own('client') ? ['route-reflector-client'] : []),
       ...(own('nextHopSelf') ? ['next-hop-self'] : []),
+      ...(own('asOverride') ? ['as-override'] : []),
+      ...(own('allowAsIn') ? [`allowas-in${f.allowAsIn === 3 ? '' : ` ${f.allowAsIn}`}`] : []),
       ...(own('sendCommunity') ? [family === 'vpnv4' ? 'send-community extended' : 'send-community'] : []),
       ...(own('defaultOriginate') ? ['default-originate'] : []),
       ...(own('weight') ? [`weight ${f.weight}`] : []),

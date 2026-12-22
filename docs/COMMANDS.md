@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 1362 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 1385 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -17,6 +17,7 @@ CNETLAB có 1362 lệnh cho router, switch và tường lửa. Lệnh trong bả
 | EIGRP | Metric cổ điển 32 bit; named mode dùng metric rộng 64 bit. Có `summary-address`, `auto-summary`, stub, xác thực MD5, EIGRP cho IPv6 |
 | BGP | Có multipath, route reflector, community, `aggregate-address`, mật khẩu, peer-group, IPv6. Chính sách mới có hiệu lực ngay, không cần chờ `clear ip bgp … soft` |
 | RIP | RIPv1, RIPv2 và RIPng (IPv6). Xác thực chỉ với phiên bản 2 |
+| VRF và MPLS | VRF cho định tuyến tĩnh, RIP, EIGRP, OSPF, BGP, DHCP, HSRP/VRRP/GLBP, chuyển route giữa các VRF. MPLS dùng LDP, gỡ nhãn ở chặng áp chót, VPN lớp 3 qua BGP VPNv4 với `as-override` và `allowas-in`. VPN qua MPLS chở IPv4; route OSPF từ PE sang CE là `O E2` |
 | Switch | `ip routing` bật định tuyến trên SVI và cổng `no switchport`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT và chính sách QoS theo lớp |
 | Tường lửa | Trạng thái kết nối, NAT (IPv4, IPv6, NAT64), chính sách, kiểm tra ứng dụng, lọc web theo tên miền và đường dẫn, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. OSPFv3. Không có sandbox |
 | VPN | IKEv2 site-to-site và người dùng từ xa (TLS hoặc IKEv2/IPsec), IPv4 và IPv6, khóa chia sẻ trước hoặc chứng chỉ, CA nhiều cấp có thu hồi, địa chỉ dự phòng và NAT-T. Gói tin được mã hóa thật bằng khóa của phiên. Mỗi mục crypto map có một child SA |
@@ -27,7 +28,7 @@ CNETLAB có 1362 lệnh cho router, switch và tường lửa. Lệnh trong bả
 
 ## Không hỗ trợ
 
-MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWise. Các lệnh này bị từ chối, không in kết quả giả.
+IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 
 ## show
 
@@ -131,6 +132,9 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show ip bgp neighbors <ip> routes` | R, S, F |  | Routes accepted from a neighbor |
 | `show ip bgp peer-group` | R, S, F |  | BGP peer groups and their members |
 | `show ip bgp summary` | R, S, F |  | Summary of BGP neighbor status |
+| `show ip bgp vpnv4 all` | R |  | VPN routes, by route distinguisher |
+| `show ip bgp vpnv4 all labels` | R |  | Labels of the VPN routes |
+| `show ip bgp vpnv4 all summary` | R |  | Summary of VPNv4 neighbors |
 | `show ip bgp vpnv4 vrf <vrf>` | R, S |  | BGP table, in a VRF |
 | `show ip bgp vpnv4 vrf <vrf> <prefix>` | R, S |  | One network and every path to it, in a VRF |
 | `show ip bgp vpnv4 vrf <vrf> neighbors` | R, S |  | Detailed information on TCP and BGP neighbor connections, in a VRF |
@@ -138,6 +142,9 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show ip bgp vpnv4 vrf <vrf> neighbors <ip> advertised-routes` | R, S |  | Routes advertised to a neighbor, in a VRF |
 | `show ip bgp vpnv4 vrf <vrf> neighbors <ip> routes` | R, S |  | Routes accepted from a neighbor, in a VRF |
 | `show ip bgp vpnv4 vrf <vrf> summary` | R, S |  | Summary of BGP neighbor status, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> vpnv4 all` | R, S |  | VPN routes, by route distinguisher, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> vpnv4 all labels` | R, S |  | Labels of the VPN routes, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> vpnv4 all summary` | R, S |  | Summary of VPNv4 neighbors, in a VRF |
 | `show ip cef` | R, S, F |  | Cisco Express Forwarding table |
 | `show ip cef vrf <vrf>` | R, S |  | Cisco Express Forwarding table, in a VRF |
 | `show ip community-list` | R, S, F |  | Community lists |
@@ -255,6 +262,12 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show mls qos interface <name...>` | S |  | Trust state of one port |
 | `show monitor` | S |  | SPAN session information |
 | `show monitor session <id>` | S |  | One SPAN session |
+| `show mpls forwarding-table` | R |  | What happens to each incoming label |
+| `show mpls forwarding-table vrf <vrf>` | R |  | Labels of the routes of a VRF |
+| `show mpls interfaces` | R |  | Interfaces with MPLS |
+| `show mpls ldp bindings` | R |  | Labels: ours, and those of each neighbor |
+| `show mpls ldp discovery` | R |  | LDP hellos by interface |
+| `show mpls ldp neighbor` | R |  | LDP sessions |
 | `show nameif` | F |  | Interface names and security levels |
 | `show nat` | F |  | NAT rules and how often they were used |
 | `show netconf-yang sessions` | R, S, F |  | Open NETCONF sessions and datastore locks |
@@ -687,6 +700,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `address-family ipv6 unicast` | R, S, F |  | IPv6 unicast |
 | `address-family ipv6 unicast autonomous-system <as>` | R, S | có | EIGRP for IPv6 in this instance |
 | `address-family ipv6 vrf <vrf>` | R, S |  | BGP in a VRF, IPv6 |
+| `address-family vpnv4` | R, S | có | Routes of the VRFs, to the other provider edge routers |
+| `address-family vpnv4 unicast` | R, S |  | Routes of the VRFs, to the other provider edge routers |
 | `af-interface <name...>` | R, S |  | default, or an interface: timers, authentication, summaries: default |
 | `aggregate-address <ip> <mask>` | R, S, F | có | Configure BGP aggregate entries |
 | `aggregate-address <ip> <mask> summary-only` | R, S, F |  | Filter more specific routes from updates |
@@ -771,6 +786,9 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `metric weights <tos> <k1> <k2> <k3> <k4> <k5>` | R, S, F |  | Modify metric coefficients |
 | `neighbor <ip>` | R, S, F | có | Remove a neighbor |
 | `neighbor <ip> activate` | R, S, F | có | Exchange routes of this address family with this neighbor |
+| `neighbor <ip> allowas-in` | R, S | có | Accept paths with our own AS in them, up to three times |
+| `neighbor <ip> allowas-in <1-10>` | R, S |  | Accept paths with our own AS in them |
+| `neighbor <ip> as-override` | R, S | có | Put our AS in place of the neighbor's own in paths (sites with the same AS) |
 | `neighbor <ip> default-originate` | R, S, F | có | Originate default route to this neighbor |
 | `neighbor <ip> description` | R, S, F | có | Remove the description |
 | `neighbor <ip> description <text...>` | R, S, F |  | Neighbor specific description |
@@ -965,6 +983,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `mdix auto` | R, S, F | có | Detect the cable type and swap pairs automatically (default) |
 | `mls qos trust` | S | có | Stop trusting markings on this port |
 | `mls qos trust <what>` | S |  | dscp \| cos: keep the marking that arrives on this port: dscp, cos |
+| `mpls ip` | R | có | LDP and labelled packets on this interface |
+| `mpls label protocol ldp` | R |  | Label Distribution Protocol (the only one here, and the default) |
 | `mtu` | R, S, F | có | Default MTU (1500) |
 | `mtu <bytes>` | R, S, F |  | Set the interface Maximum Transmission Unit |
 | `nameif` | F | có | Take the interface out of use |
@@ -1198,6 +1218,10 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `monitor session <id> destination interface <name>` | S | có | SPAN destination interface |
 | `monitor session <id> source interface <name>` | S | có | SPAN source interface |
 | `monitor session <id> source interface <name> <direction>` | S | có | SPAN source interface and direction |
+| `mpls ip` | R | có | Label switching on this router (the default) |
+| `mpls ldp router-id` | R | có | Highest loopback address |
+| `mpls ldp router-id <interface>` | R | có | The address LDP goes by: usually Loopback0 |
+| `mpls ldp router-id <interface> force` | R | có | The address LDP goes by: usually Loopback0 |
 | `netconf-yang` | R, S, F | có | Enable NETCONF over SSH on TCP 830 (logins need aaa new-model) |
 | `ntp master` | R, S, F | có | Serve this clock as the reference (stratum 8) |
 | `ntp master <stratum>` | R, S, F |  | Serve this clock as the reference at this stratum |

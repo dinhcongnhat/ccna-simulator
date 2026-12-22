@@ -100,7 +100,7 @@ function dataBytes(p: Packet): number {
 export function frameBytes(frame: Frame): number {
   const p = frame.payload;
   const ip = p.kind === 'icmpv6' || p.kind === 'ipv6' ? 40 : isIpPacket(p) ? 20 : 0;
-  return Math.max(64, 18 + (frame.vlan !== undefined ? 4 : 0) + ip + dataBytes(p));
+  return Math.max(64, 18 + (frame.vlan !== undefined ? 4 : 0) + 4 * (frame.mpls?.length ?? 0) + ip + dataBytes(p));
 }
 
 /** Milliseconds to clock `bytes` out of a port. */

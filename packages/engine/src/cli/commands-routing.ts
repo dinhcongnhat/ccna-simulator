@@ -362,6 +362,9 @@ export const ROUTING_COMMANDS: Command[] = [
     restart(s, peer(s, a), 'Update source changed');
   } },
   ...neighborOption('next-hop-self', 'Disable the next hop calculation for this neighbor', 'nextHopSelf'),
+  ...neighborOption('as-override', 'Put our AS in place of the neighbor\'s own in paths (sites with the same AS)', 'asOverride'),
+  ...neighborOption('allowas-in <1-10>', 'Accept paths with our own AS in them', 'allowAsIn', (v) => int(v, 1, 10)),
+  { syntax: 'neighbor <ip> allowas-in', modes: FAMILY, help: 'Accept paths with our own AS in them, up to three times', run: (s, [a]) => void (inFamily(s, peer(s, a)).allowAsIn = 3) },
   ...neighborOption('default-originate', 'Originate default route to this neighbor', 'defaultOriginate'),
   ...neighborOption('weight <0-65535>', 'Default weight for routes from this neighbor', 'weight', (v) => int(v, 0, 65535)),
   { syntax: 'neighbor <ip> route-map <map> <direction>', modes: FAMILY, help: 'Apply route map to neighbor: in or out', choices: ['in', 'out'], run: (s, [a, m, d]) => {

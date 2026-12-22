@@ -57,6 +57,7 @@ import { TRACKING_COMMANDS } from './commands-tracking';
 import { EXTRA_COMMANDS, routeEntry, showIpInterfaceFull } from './commands-extra';
 import { ROUTING_COMMANDS } from './commands-routing';
 import { Vrf } from '../devices/vrf';
+import { MPLS_COMMANDS } from './commands-mpls';
 import { VRF_COMMANDS, commandContext, leaveVrf, on, processVrf, vrfForms } from './commands-vrf';
 import { DHCP6_COMMANDS } from './commands-dhcp6';
 import { ROUTING6_COMMANDS } from './commands-routing6';
@@ -737,7 +738,7 @@ const LAYER3 = /^(no )?(ip (ospf|summary-address|hello-interval|hold-time|authen
 const layer2 = (d: Device, i: Interface): boolean => d instanceof Switch && !i.routed && (i.kind === 'physical' || i.kind === 'port-channel');
 
 const SWITCH_ONLY = /^(show |clear |debug |undebug )?(ip arp inspection|arp access-list|ip verify source|ip source binding|ip dhcp snooping|errdisable|storm-control|ipv6 nd raguard|device-role|mls qos|switchport|port-security|vlan|vtp|mac address-table|interfaces (<\S+ )?(status|trunk|switchport)|spanning-tree|etherchannel|channel-group|lacp|pagp|interfaces? port-channel|monitor|power inline|ip routing|ip default-gateway)/;
-const ROUTER_ONLY = /^(show |clear |debug |undebug )?(class-map|policy-map|service-policy|random-detect|ip nat|encapsulation|ephone|telephony-service|ppp|pppoe|pppoe-client|bba-group|dialer|dialer-group|peer default|ip unnumbered|ip address negotiated|ip local pool|aaa authentication ppp)/;
+const ROUTER_ONLY = /^(show |clear |debug |undebug )?(mpls|ip bgp vpnv4 all|class-map|policy-map|service-policy|random-detect|ip nat|encapsulation|ephone|telephony-service|ppp|pppoe|pppoe-client|bba-group|dialer|dialer-group|peer default|ip unnumbered|ip address negotiated|ip local pool|aaa authentication ppp)/;
 const ROUTER_MODES: Mode[] = ['config-subif', 'config-cmap', 'config-pmap', 'config-pmap-c', 'config-ephone', 'config-ephone-dn', 'config-telephony', 'config-bba-group'];
 /** Whether help and completion offer a command on a switch or on a router. */
 function supports(c: Command, isSwitch: boolean): boolean {
@@ -1107,7 +1108,7 @@ const COMMANDS: Command[] = [
   ...LOGGING_COMMANDS,
   ...OSPF_COMMANDS,
   ...ROUTING_COMMANDS,
-  ...VRF_COMMANDS, ...DHCP6_COMMANDS, ...ROUTING6_COMMANDS,
+  ...VRF_COMMANDS, ...MPLS_COMMANDS, ...DHCP6_COMMANDS, ...ROUTING6_COMMANDS,
   ...NO_COMMANDS,
   ...PPP_COMMANDS,
   ...TRACKING_COMMANDS,

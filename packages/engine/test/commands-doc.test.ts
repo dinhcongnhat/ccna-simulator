@@ -60,6 +60,7 @@ CNETLAB có ${count} lệnh cho router, switch và tường lửa. Lệnh trong 
 | EIGRP | Metric cổ điển 32 bit; named mode dùng metric rộng 64 bit. Có \`summary-address\`, \`auto-summary\`, stub, xác thực MD5, EIGRP cho IPv6 |
 | BGP | Có multipath, route reflector, community, \`aggregate-address\`, mật khẩu, peer-group, IPv6. Chính sách mới có hiệu lực ngay, không cần chờ \`clear ip bgp … soft\` |
 | RIP | RIPv1, RIPv2 và RIPng (IPv6). Xác thực chỉ với phiên bản 2 |
+| VRF và MPLS | VRF cho định tuyến tĩnh, RIP, EIGRP, OSPF, BGP, DHCP, HSRP/VRRP/GLBP, chuyển route giữa các VRF. MPLS dùng LDP, gỡ nhãn ở chặng áp chót, VPN lớp 3 qua BGP VPNv4 với \`as-override\` và \`allowas-in\`. VPN qua MPLS chở IPv4; route OSPF từ PE sang CE là \`O E2\` |
 | Switch | \`ip routing\` bật định tuyến trên SVI và cổng \`no switchport\`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT và chính sách QoS theo lớp |
 | Tường lửa | Trạng thái kết nối, NAT (IPv4, IPv6, NAT64), chính sách, kiểm tra ứng dụng, lọc web theo tên miền và đường dẫn, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. OSPFv3. Không có sandbox |
 | VPN | IKEv2 site-to-site và người dùng từ xa (TLS hoặc IKEv2/IPsec), IPv4 và IPv6, khóa chia sẻ trước hoặc chứng chỉ, CA nhiều cấp có thu hồi, địa chỉ dự phòng và NAT-T. Gói tin được mã hóa thật bằng khóa của phiên. Mỗi mục crypto map có một child SA |
@@ -70,7 +71,7 @@ CNETLAB có ${count} lệnh cho router, switch và tường lửa. Lệnh trong 
 
 ## Không hỗ trợ
 
-MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWise. Các lệnh này bị từ chối, không in kết quả giả.
+IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 `;
   await expect([intro, ...body].join('\n')).toMatchFileSnapshot('../../../docs/COMMANDS.md');
 });

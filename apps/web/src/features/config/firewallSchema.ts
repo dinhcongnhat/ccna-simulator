@@ -363,6 +363,6 @@ export const FIREWALL_SECTIONS: Section[] = [
 /** Forms a firewall shares with routers, and the fields it does not have. */
 export const SHARED_WITH_FIREWALL: Record<string, string[]> = {
   hours: [],
-  ospf: ['networks'], eigrp: [], rip: [], bgp: [], policy: ['matchAcl'], dhcp: [], dns: [], ntp: [], logging: [], snmp: [], users: [], access: ['acl', 'acl6'], aaa: ['ppp'], system: ['restconf', 'netconf'],
+  ospf: ['networks'], eigrp: [], rip: [], bgp: ['vpnv4', 'vrfs'], policy: ['matchAcl'], dhcp: [], dns: [], ntp: [], logging: [], snmp: [], users: [], access: ['acl', 'acl6'], aaa: ['ppp'], system: ['restconf', 'netconf'],
 };
 

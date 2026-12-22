@@ -232,12 +232,23 @@ export const ROUTING6_COMMANDS: Command[] = [
   } })),
 
   // ------------------------------------------------------------- BGP address families
-  { syntax: 'address-family ipv4', modes: ['config-router-bgp', 'config-router-af'], help: 'IPv4 unicast', run: (s) => enterFamily(s, 'ipv4') },
-  { syntax: 'address-family ipv4 unicast', modes: ['config-router-bgp', 'config-router-af'], help: 'IPv4 unicast', run: (s) => enterFamily(s, 'ipv4') },
+  { syntax: 'address-family ipv4', modes: ['config-router-bgp', 'config-router-af'], help: 'IPv4 unicast', run: (s) => {
+    leaveVrf(s);
+    enterFamily(s, 'ipv4');
+  } },
+  { syntax: 'address-family ipv4 unicast', modes: ['config-router-bgp', 'config-router-af'], help: 'IPv4 unicast', run: (s) => {
+    leaveVrf(s);
+    enterFamily(s, 'ipv4');
+  } },
   ...['address-family ipv6', 'address-family ipv6 unicast'].map((syntax): Command => ({ syntax, modes: ['config-router-bgp', 'config-router-af'], help: 'IPv6 unicast', run: (s) => {
     routing6(s);
     enterFamily(s, 'ipv6');
   } })),
+  ...['address-family vpnv4', 'address-family vpnv4 unicast'].map((syntax): Command => ({ syntax, modes: ['config-router-bgp', 'config-router-af'], help: 'Routes of the VRFs, to the other provider edge routers', run: (s) => {
+    leaveVrf(s);
+    enterFamily(s, 'vpnv4');
+  } })),
+  { syntax: 'no address-family vpnv4', modes: ['config-router-bgp'], help: 'Remove the VPNv4 address family', run: (s) => s.currentBgp!.removeFamily('vpnv4') },
   { syntax: 'no address-family ipv6', modes: ['config-router-bgp'], help: 'Remove the IPv6 address family', run: (s) => s.currentBgp!.removeFamily('ipv6') },
   { syntax: 'exit-address-family', modes: ['config-router-af', 'config-router-eigrp-af', 'config-router-af-if', 'config-router-af-topo'], help: 'Exit from address family configuration mode', run: (s) => leaveFamily(s) },
   ...showFamily('ipv6 unicast', 'ipv6'),
