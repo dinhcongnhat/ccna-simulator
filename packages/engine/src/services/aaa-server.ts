@@ -1,5 +1,5 @@
 import type { Ipv4Address } from '../core/addressing';
-import type { RadiusMessage, TacacsMessage } from '../core/frames';
+import type { RadiusAttributes, RadiusMessage, TacacsMessage } from '../core/frames';
 import { provesPassword } from './aaa';
 
 /**
@@ -14,6 +14,8 @@ export interface AaaUserEntry {
   privilege: number;
   /** Commands this user may not run, whatever the level (each covers everything that begins with it). */
   denied?: string[];
+  /** What a switch port becomes when this user or device logs in with 802.1X or MAB. */
+  port?: RadiusAttributes;
 }
 
 /** A network device (NAS) allowed to ask this server, and the secret it must use. */
@@ -65,9 +67,9 @@ export class AaaServerService {
     if (msg.code !== 'access-request') return undefined;
     const known = msg.username !== undefined ? this.users.get(msg.username) : undefined;
     const u = known && provesPassword(known.password, msg) ? known : undefined;
-    const how = msg.portType === 'Wireless-802.11' ? '802.1X (wireless)' : msg.portType === 'PPPoEoE' ? `PPPoE dial-up (${msg.chap ? 'CHAP' : 'PAP'})` : 'device login';
+    const how = msg.portType === 'Wireless-802.11' ? '802.1X (wireless)' : msg.portType === 'PPPoEoE' ? `PPPoE dial-up (${msg.chap ? 'CHAP' : 'PAP'})` : msg.callCheck ? `MAB on ${msg.portName}` : msg.portType === 'Ethernet' ? `802.1X on ${msg.portName} (${msg.station})` : 'device login';
     this.stamp(`RADIUS ${u ? 'Passed' : 'Failed'} authentication: ${msg.username ?? '?'} from ${src}, ${how}`);
-    return u ? { ...base, code: 'access-accept', privilege: u.privilege } : { ...base, code: 'access-reject' };
+    return u ? { ...base, code: 'access-accept', privilege: u.privilege, ...(msg.portType === 'Ethernet' && u.port ? { attributes: { ...u.port } } : {}) } : { ...base, code: 'access-reject' };
   }
 
   tacacs(src: Ipv4Address, msg: TacacsMessage): TacacsMessage | undefined {

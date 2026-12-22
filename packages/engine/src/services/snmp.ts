@@ -11,6 +11,8 @@ export type WireLevel = NonNullable<SnmpMessage['level']>;
 export interface SnmpCommunity {
   name: string;
   access: 'ro' | 'rw';
+  /** `view <name>`: what the community shows. */
+  view?: string;
   /** A standard ACL (name or number) that limits which managers may use the community. */
   acl?: string;
 }
@@ -169,6 +171,8 @@ export interface SnmpAgentHooks {
 export class SnmpAgent {
   readonly communities = new Map<string, SnmpCommunity>();
   readonly groups = new Map<string, SnmpGroup>();
+  /** `snmp-server view`: the subtrees a name shows or hides. */
+  readonly views = new Map<string, { oid: string; label: string; included: boolean }[]>();
   readonly users = new Map<string, SnmpUser>();
   readonly hosts: TrapHost[] = [];
   location?: string;
@@ -193,6 +197,7 @@ export class SnmpAgent {
       return { version: msg.version, community: msg.community, user: msg.user, level: msg.level, authKey: msg.authKey, privKey: msg.privKey, requestId: msg.requestId, pdu: 'response', varbinds: msg.varbinds, error: 'noError', ...fields };
     };
     let canWrite: boolean;
+    let view: string | undefined;
     if (msg.version === '3') {
       const u = msg.user !== undefined ? this.users.get(msg.user) : undefined;
       if (!u) {
@@ -210,6 +215,7 @@ export class SnmpAgent {
       // A wrong privacy key cannot decrypt the PDU, so the agent cannot even answer.
       if (LEVEL_RANK[level] === 2 && u.priv?.password !== msg.privKey) return undefined;
       canWrite = g.write !== undefined;
+      view = msg.pdu === 'set' ? g.write : g.read;
     } else {
       const c = msg.community !== undefined ? this.communities.get(msg.community) : undefined;
       if (!c) {
@@ -218,9 +224,10 @@ export class SnmpAgent {
       }
       if (c.acl && this.hooks.aclPermits(c.acl, src) === false) return undefined;
       canWrite = c.access === 'rw';
+      view = c.view;
     }
 
-    const mib = this.hooks.mib();
+    const mib = this.hooks.mib().filter((e) => this.visible(view, e.oid));
     if (msg.pdu === 'get') {
       const varbinds = msg.varbinds.map((v): SnmpVarbind => {
         const e = mib.find((x) => x.oid === v.oid);
@@ -247,6 +254,14 @@ export class SnmpAgent {
     return reply({});
   }
 
+  /** The longest matching subtree decides; a name that is no view hides nothing. */
+  private visible(name: string | undefined, oid: string): boolean {
+    const view = name === undefined ? undefined : this.views.get(name);
+    if (!view) return true;
+    const hit = view.filter((v) => oid === v.oid || oid.startsWith(`${v.oid}.`)).sort((a, b) => b.oid.length - a.oid.length)[0];
+    return hit?.included ?? false;
+  }
+
   /** The keys a v3 user signs and encrypts with, for traps. */
   userKeys(name: string): { level: WireLevel; authKey?: string; privKey?: string } | undefined {
     const u = this.users.get(name);
@@ -256,8 +271,9 @@ export class SnmpAgent {
 
   config(): string[] {
     const out: string[] = [];
+    for (const [name, trees] of this.views) for (const t of trees) out.push(`snmp-server view ${name} ${t.label} ${t.included ? 'included' : 'excluded'}`);
     for (const g of this.groups.values()) out.push(`snmp-server group ${g.name} v3 ${g.level}${g.read ? ` read ${g.read}` : ''}${g.write ? ` write ${g.write}` : ''}`);
-    for (const c of this.communities.values()) out.push(`snmp-server community ${c.name} ${c.access.toUpperCase()}${c.acl ? ` ${c.acl}` : ''}`);
+    for (const c of this.communities.values()) out.push(`snmp-server community ${c.name}${c.view ? ` view ${c.view}` : ''} ${c.access.toUpperCase()}${c.acl ? ` ${c.acl}` : ''}`);
     if (this.location) out.push(`snmp-server location ${this.location}`);
     if (this.contact) out.push(`snmp-server contact ${this.contact}`);
     if (this.trapsEnabled) out.push('snmp-server enable traps snmp linkdown linkup');

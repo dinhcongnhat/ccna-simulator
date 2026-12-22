@@ -1,4 +1,4 @@
-import { showSnmp, showSnmpGroup, showSnmpUser, type SnmpLevel, type TrapHost } from '../services/snmp';
+import { resolveOid, showSnmp, showSnmpGroup, showSnmpUser, type SnmpLevel, type TrapHost } from '../services/snmp';
 import { EXEC, INVALID, abbrev, int, ip, requireIos, type Command, type Session } from './common';
 
 /** The SNMP agent: communities, v3 groups and users, location and contact, and trap hosts. */
@@ -18,9 +18,11 @@ function level(word: string | undefined): SnmpLevel {
 function community(s: Session, name: string, rest: string): void {
   const w = rest.split(/\s+/).filter(Boolean);
   let access: 'ro' | 'rw' = 'ro';
+  let view: string | undefined;
+  if (w.length > 1 && w[0] === 'view') [, view] = w.splice(0, 2);
   if (w[0] && (abbrev(w[0], 'ro') || abbrev(w[0], 'rw'))) access = w.shift()!.toLowerCase().startsWith('rw') ? 'rw' : 'ro';
   if (w.length > 1) throw new Error(INVALID);
-  agent(s).communities.set(name, { name, access, acl: w[0] });
+  agent(s).communities.set(name, { name, access, acl: w[0], view });
 }
 
 /** `snmp-server group <name> v3 <level> [read <view>] [write <view>]`. */
@@ -103,6 +105,16 @@ export const SNMP_COMMANDS: Command[] = [
   { syntax: 'no snmp-server location', modes: ['config'], help: 'Clear sysLocation', run: (s) => void (agent(s).location = undefined) },
   { syntax: 'snmp-server contact <text...>', modes: ['config'], help: 'sysContact', run: (s, [t]) => void (agent(s).contact = t) },
   { syntax: 'no snmp-server contact', modes: ['config'], help: 'Clear sysContact', run: (s) => void (agent(s).contact = undefined) },
+  { syntax: 'snmp-server view <name> <tree> <how>', modes: ['config'], help: 'Subtree a view shows or hides: included | excluded', choices: ['included', 'excluded'], run: (s, [name, label, how]) => {
+    const included = abbrev(how, 'included');
+    if (!included && !abbrev(how, 'excluded')) throw new Error(INVALID);
+    const oid = label!.toLowerCase() === 'iso' ? '1' : label!.toLowerCase() === 'internet' ? '1.3.6.1' : label!.toLowerCase() === 'mib-2' ? '1.3.6.1.2.1' : resolveOid(label!);
+    if (!oid) throw new Error(`Unknown MIB object ${label}`);
+    const { views } = agent(s);
+    views.set(name!, [...(views.get(name!) ?? []).filter((v) => v.oid !== oid), { oid, label: label!, included }]);
+  } },
+  { syntax: 'no snmp-server view <name>', modes: ['config'], help: 'Delete a view', run: (s, [name]) => void agent(s).views.delete(name!) },
+  { syntax: 'show snmp view', modes: EXEC, help: 'SNMP views', run: (s) => [...agent(s).views].flatMap(([n, t]) => t.map((x) => `${n} ${x.label} - ${x.included ? 'included' : 'excluded'} nonvolatile active`)).join('\n') },
   { syntax: 'snmp-server group <name> v3 <level>', modes: ['config'], help: 'SNMPv3 group: noauth | auth | priv', choices: ['noauth', 'auth', 'priv'], run: (s, [name, lvl]) => group(s, name!, lvl!, '') },
   { syntax: 'snmp-server group <name> v3 <level> <views...>', modes: ['config'], help: '[read <view>] [write <view>]', run: (s, [name, lvl, rest]) => group(s, name!, lvl!, rest!) },
   { syntax: 'no snmp-server group <name> v3', modes: ['config'], help: 'Delete a v3 group', run: (s, [name]) => void agent(s).groups.delete(name!) },

@@ -40,7 +40,19 @@ export function copyL2(from: Interface, to: Interface): void {
 }
 
 /** Why a member is or is not in its bundle, as the flags in `show etherchannel summary`. */
-export type MemberFlag = 'P' | 'I' | 's' | 'D';
+export type MemberFlag = 'P' | 'I' | 's' | 'D' | 'H';
+
+export const LOAD_BALANCE = ['src-mac', 'dst-mac', 'src-dst-mac', 'src-ip', 'dst-ip', 'src-dst-ip'] as const;
+export type LoadBalance = (typeof LOAD_BALANCE)[number];
+
+/** Which link a frame takes. Without an IPv4 header the IP methods fall back to the MAC addresses. */
+export function bundleHash(method: LoadBalance, f: Frame): number {
+  const p = f.payload as { src?: string; dst?: string };
+  const ip = method.endsWith('ip') && typeof p.src === 'string' && p.src.includes('.') && typeof p.dst === 'string';
+  const low = (x: string) => (ip ? Number(x.split('.')[3]) : parseInt(x.slice(-4), 16));
+  const [src, dst] = ip ? [low(p.src!), low(p.dst!)] : [low(f.src), low(f.dst)];
+  return method.startsWith('src-dst') ? src ^ dst : method.startsWith('src') ? src : dst;
+}
 
 export interface ChannelView {
   id: number;
@@ -62,6 +74,9 @@ export interface BundleHost {
 
 /** The port-channels of one device: who is a member, what the far end said, and which links carry traffic. */
 export class Bundles {
+  /** `port-channel load-balance <method>` and `lacp system-priority`. */
+  method: LoadBalance = 'src-mac';
+  systemPriority = 32768;
   /** What arrived on each member since the last round. */
   private readonly heard = new Map<Interface, ChannelPdu>();
   private readonly last = new Map<Interface, ChannelPdu>();
@@ -97,9 +112,9 @@ export class Bundles {
     return port.bundled && port.channelGroup ? (this.find(port.channelGroup.id) ?? port) : port;
   }
 
-  /** A member whose settings do not match its port-channel passes no traffic at all. */
+  /** A member whose settings do not match its port-channel, or that waits in reserve, passes no traffic at all. */
   suspended(p: Interface): boolean {
-    return p.channelGroup !== undefined && this.flags.get(p) === 's';
+    return p.channelGroup !== undefined && (this.flags.get(p) === 's' || this.flags.get(p) === 'H');
   }
 
   /** Refuses a mode that speaks another protocol than the members there are. */
@@ -140,8 +155,7 @@ export class Bundles {
   /** Sends a frame over one member: the same conversation always takes the same link. */
   carry(po: Interface, out: Frame): void {
     const members = this.working(po);
-    const hash = parseInt(out.src.slice(-4), 16) ^ parseInt(out.dst.slice(-4), 16);
-    const member = members[hash % members.length];
+    const member = members[bundleHash(this.method, out) % members.length];
     if (member) this.host.send(member, out);
   }
 
@@ -151,9 +165,9 @@ export class Bundles {
     for (const p of this.host.interfaces) {
       const cg = p.channelGroup;
       // A suspended member stays quiet, so the far end does not bundle a link this end will not use.
-      if (!cg || cg.mode === 'on' || !p.isUp || this.suspended(p)) continue;
+      if (!cg || cg.mode === 'on' || !p.isUp || this.flags.get(p) === 's') continue;
       const kind = channelProtocol(cg.mode) as 'lacp' | 'pagp';
-      this.host.send(p, { src: p.mac, dst: SLOW_PROTOCOLS_MAC, payload: { kind, mode: cg.mode as ChannelPdu['mode'], system: this.host.system(), group: cg.id } });
+      this.host.send(p, { src: p.mac, dst: SLOW_PROTOCOLS_MAC, payload: { kind, mode: cg.mode as ChannelPdu['mode'], system: this.host.system(), group: cg.id, priority: p.lacp?.priority ?? 32768, fast: p.lacp?.fast } });
     }
   }
 
@@ -162,6 +176,7 @@ export class Bundles {
     let changed = false;
     for (const po of this.channels) {
       const wasUp = this.up.get(po) ?? false;
+      const before = this.members(po).map((m) => m.bundled);
       let partner: string | undefined;
       for (const m of this.members(po)) {
         const mode = m.channelGroup!.mode;
@@ -175,12 +190,22 @@ export class Bundles {
         else flag = 'P';
         if (flag === 'P' && heard) partner ??= heard.system;
         const bundled = flag === 'P';
-        if (bundled !== m.bundled) {
-          m.bundled = bundled;
-          changed = true;
-        }
+        m.bundled = bundled;
         this.flags.set(m, flag);
       }
+      // `lacp max-bundle`: the ports with the lowest priority carry traffic, the others stand by.
+      const max = po.lacp?.maxBundle ?? (po.lacp?.minLinks ? 8 : undefined) ?? 8;
+      const working = this.members(po).filter((m) => m.bundled).sort((a, b) => (a.lacp?.priority ?? 32768) - (b.lacp?.priority ?? 32768) || this.host.interfaces.indexOf(a) - this.host.interfaces.indexOf(b));
+      for (const m of working.slice(max)) {
+        m.bundled = false;
+        this.flags.set(m, 'H');
+      }
+      // `port-channel min-links`: too few links left take the whole bundle down.
+      if (working.length && working.length < (po.lacp?.minLinks ?? 1)) for (const m of working) {
+        m.bundled = false;
+        this.flags.set(m, 's');
+      }
+      if (before.some((b, k) => b !== this.members(po)[k]?.bundled)) changed = true;
       this.up.set(po, po.isUp);
       if (po.isUp !== wasUp) this.host.changed(po);
     }

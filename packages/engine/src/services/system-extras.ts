@@ -17,12 +17,23 @@ export const FACILITIES = ['kern', 'user', 'mail', 'daemon', 'auth', 'syslog', '
 export interface StaticMacEntry {
   mac: string;
   vlan: number;
-  port: string;
+  /** Undefined: `drop`. */
+  port?: string;
 }
 
 export interface SpanSession {
   sources: { name: string; direction: SpanDirection }[];
   destination?: string;
+  /** `source vlan <list>`. */
+  vlans?: { vlan: number; direction: SpanDirection }[];
+  /** `filter vlan <list>`. */
+  filter?: number[];
+  /** RSPAN: `source remote vlan` and `destination remote vlan`. */
+  sourceRemote?: number;
+  remote?: number;
+  /** `encapsulation replicate`, and `ingress`: the analyzer may send. */
+  replicate?: boolean;
+  ingress?: boolean;
 }
 
 export class IosExtras {
@@ -57,10 +68,11 @@ export class IosExtras {
   sequenceNumbers = false;
   loginBlock?: { seconds: number; attempts: number; within: number };
   passwordMinLength?: number;
-  readonly vtp = { mode: 'server' as VtpMode, domain: '', password: '', version: 1, revision: 0 };
+  readonly vtp: import('../switching/vtp').VtpSettings = { mode: 'server', domain: '', password: '', version: 1, revision: 0 };
   readonly staticMacs: StaticMacEntry[] = [];
   readonly span = new Map<number, SpanSession>();
   udld = false;
+  udldAggressive = false;
 
   /** Global running-config lines, in the order IOS prints them. */
   globalConfig(): string[] {
@@ -93,10 +105,17 @@ export class IosExtras {
       const o = this.logging.hostOptions.get(h);
       out.push(`logging host ${h}${o?.vrf ? ` vrf ${o.vrf}` : ''}${o?.protocol ? ` transport ${o.protocol}${o.port !== undefined ? ` port ${o.port}` : ''}` : ''}`);
     }
-    for (const m of this.staticMacs) out.push(`mac address-table static ${m.mac} vlan ${m.vlan} interface ${m.port}`);
+    for (const m of this.staticMacs) out.push(`mac address-table static ${m.mac} vlan ${m.vlan} ${m.port === undefined ? 'drop' : `interface ${m.port}`}`);
     for (const [id, s] of [...this.span].sort(([a], [b]) => a - b)) {
       for (const src of s.sources) out.push(`monitor session ${id} source interface ${src.name}${src.direction === 'both' ? '' : ` ${src.direction}`}`);
-      if (s.destination) out.push(`monitor session ${id} destination interface ${s.destination}`);
+      for (const dir of ['both', 'rx', 'tx'] as const) {
+        const v = (s.vlans ?? []).filter((x) => x.direction === dir).map((x) => x.vlan);
+        if (v.length) out.push(`monitor session ${id} source vlan ${v.join(',')}${dir === 'both' ? '' : ` ${dir}`}`);
+      }
+      if (s.sourceRemote !== undefined) out.push(`monitor session ${id} source remote vlan ${s.sourceRemote}`);
+      if (s.filter) out.push(`monitor session ${id} filter vlan ${s.filter.join(',')}`);
+      if (s.destination) out.push(`monitor session ${id} destination interface ${s.destination}${s.replicate ? ' encapsulation replicate' : ''}${s.ingress ? ' ingress' : ''}`);
+      if (s.remote !== undefined) out.push(`monitor session ${id} destination remote vlan ${s.remote}`);
     }
     for (const kind of ['exec', 'login', 'motd'] as const) {
       const text = this.banners[kind];

@@ -102,7 +102,7 @@ describe('spanning tree', () => {
     expect(ios(t.sw1, 'show spanning-tree vlan 99')).toContain('does not exist');
     ios(t.sw1, 'conf t\nspanning-tree mode pvst');
     expect(t.sw1.stp.mode).toBe('pvst');
-    expect(() => ios(t.sw1, 'conf t\nspanning-tree mode mst')).toThrow(/MST/);
+    expect(() => ios(t.sw1, 'conf t\nspanning-tree mode bogus')).toThrow(/Invalid input/);
   });
 
   it('runs one instance per VLAN, with its own root', () => {
@@ -200,7 +200,7 @@ describe('spanning tree', () => {
     expect(t.sw2.log.join('\n')).toContain('ROOTGUARD_UNBLOCK');
     ios(t.sw2, 'conf t\nint g0/1\nspanning-tree guard root\nno spanning-tree guard');
     expect(t.sw2.iface('g0/1').stp?.guardRoot).toBeUndefined();
-    expect(() => ios(t.sw2, 'conf t\nint g0/1\nspanning-tree guard loop')).toThrow(/Loop guard/);
+    expect(() => ios(t.sw2, 'conf t\nint g0/1\nspanning-tree guard bogus')).toThrow(/Invalid input/);
   });
 
   it('lists nothing before any port carries a VLAN', () => {

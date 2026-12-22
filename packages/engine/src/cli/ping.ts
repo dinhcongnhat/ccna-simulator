@@ -96,6 +96,9 @@ export function formatWindowsTracert(t: TracerouteResult, name?: string, maxHops
 
 interface TraceOptions {
   maxHops?: number;
+  firstTtl?: number;
+  probes?: number;
+  source?: string;
   timeoutMs?: number;
 }
 
@@ -103,17 +106,18 @@ interface TraceOptions {
 function traceJob(d: IpDevice, dst: string, o: TraceOptions, head: string, line: (h: TraceHop) => string, tail: string): ShellJob {
   const maxHops = o.maxHops ?? 30;
   let ttl = 0;
+  const probes = o.probes ?? 3;
   return {
     next() {
       if (ttl === 0) {
-        ttl = 1;
+        ttl = o.firstTtl ?? 1;
         return { text: `${head}\n`, waitMs: 0, done: false };
       }
-      const t = d.tracerouteAny(dst, ttl, 3, o.timeoutMs, ttl);
+      const t = d.tracerouteAny(dst, ttl, probes, o.timeoutMs, ttl, o.source);
       d.network?.run();
       const hop = t.hops[t.hops.length - 1]!;
       const waitMs = hop.probes.reduce((ms, p) => ms + (p.from ? (p.rttMs ?? 0) : (o.timeoutMs ?? 2_000)), 0);
-      const done = t.reached || ttl >= maxHops || hop.probes.some((p) => p.unreachable) || !hop.probes.length || (hop.probes.length < 3 && !hop.probes[0]!.from);
+      const done = t.reached || ttl >= maxHops || hop.probes.some((p) => p.unreachable) || !hop.probes.length || (hop.probes.length < probes && !hop.probes[0]!.from);
       ttl++;
       return { text: `${line(hop)}\n${done ? tail : ''}`, waitMs: Math.max(120, waitMs), done };
     },

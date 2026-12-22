@@ -145,7 +145,8 @@ describe('HSRP', () => {
     expect(cli.execute('standby 2 ip 10.9.9.9')).toBe('% Address 10.9.9.9 in group 2 not within a subnet on this interface');
     expect(cli.execute('standby 2 ip 192.168.1.2')).toBe('% address cannot equal interface IP address');
     expect(cli.execute('standby 300 ip 192.168.1.250')).toContain('% Invalid input');
-    expect(cli.execute('standby 1 timers 1 3')).toContain('% Invalid input');
+    expect(cli.execute('standby 1 timers 5 4')).toBe('% Hold time must be greater than hello time');
+    expect(cli.execute('standby 1 timers 0 3')).toContain('%');
     expect(cli.execute('no standby 1 bogus')).toContain('% Invalid input');
     cli.execute('standby version 2');
     cli.execute('standby 300 ip 192.168.1.250');

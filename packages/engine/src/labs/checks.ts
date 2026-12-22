@@ -366,15 +366,15 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
     }
     case 'stpRoot': {
       const sw = switchOf(device(check.device));
-      const st = sw.stp.vlans.get(check.vlan);
+      const st = sw.stp.tree(check.vlan);
       if (!st) return fail(`Spanning tree is not running for VLAN ${check.vlan} on ${sw.hostname}`);
-      return sw.stp.isRoot(check.vlan) ? ok : fail(`The root bridge for VLAN ${check.vlan} is ${st.root.mac} (priority ${st.root.priority})`);
+      return sw.stp.isRoot(sw.stp.treeOf(check.vlan)) ? ok : fail(`The root bridge for VLAN ${check.vlan} is ${st.root.mac} (priority ${st.root.priority})`);
     }
     case 'stpPortRole': {
       const sw = switchOf(device(check.device));
       const i = findIface(sw, check.interface);
       if (!i) return fail(`${check.interface} does not exist`);
-      const info = sw.stp.vlans.get(check.vlan)?.ports.get(sw.logicalOf(i));
+      const info = sw.stp.tree(check.vlan)?.ports.get(sw.logicalOf(i));
       if (!info) return fail(`${i.name} is not in the VLAN ${check.vlan} spanning tree`);
       return info.role === check.role ? ok : fail(`${i.name} is a ${info.role} port in VLAN ${check.vlan}`);
     }

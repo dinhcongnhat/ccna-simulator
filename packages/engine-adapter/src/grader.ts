@@ -246,7 +246,7 @@ export function gradeAcademyObjectives(
           const eng = adapter.getEngineDevice(check.deviceId);
           const iface = pdev ? adapter.resolveInterface(pdev, check.portId) : undefined;
           if (!(eng instanceof Switch) || !iface) return fail('Switch port not found.');
-          const info = eng.stp.vlans.get(check.vlan)?.ports.get(eng.logicalOf(iface));
+          const info = eng.stp.tree(check.vlan)?.ports.get(eng.logicalOf(iface));
           if (!info) return fail(`STP not active on ${iface.fullName} for VLAN ${check.vlan}.`);
           return info.role === check.role
             ? pass(`${iface.fullName} VLAN ${check.vlan} STP role is ${info.role}.`)

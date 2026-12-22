@@ -1,3 +1,4 @@
+import { Dot1x } from '../switching/dot1x';
 import { BROADCAST_MAC, type MacAddress } from '../core/addressing';
 import { isIpPacket, isIpv6Packet, STP_MAC, type BpduPacket, type Frame, type IpPacket, type Packet, type UdpPacket } from '../core/frames';
 import { ArpInspection } from '../switching/arp-inspection';
@@ -8,6 +9,9 @@ import { IgmpSnooping } from '../switching/igmp-snooping';
 import { flowTrace } from '../core/flow-trace';
 import { groupMac, isGroupMac } from '../services/igmp';
 import { StormControl } from '../switching/storm-control';
+import { L2Filters } from '../switching/filters';
+import { Span } from '../switching/span';
+import { Vtp } from '../switching/vtp';
 import { displayIfName, normaliseIfName, portSpeedMbps, shortName, type ErrDisableReason, type Interface } from './device';
 import { parseLayout, portNames, setPortType, type PortPlan, type PortType } from './ports';
 import { isStackPlan, memberPorts, Stack } from './stack';
@@ -47,7 +51,35 @@ export interface ErrRecovery {
 }
 
 /** Causes `errdisable recovery cause` accepts, in the order `show errdisable recovery` lists them. */
-export const ERR_RECOVERY_CAUSES = ['arp-inspection', 'bpduguard', 'channel-misconfig', 'dhcp-rate-limit', 'link-flap', 'psecure-violation', 'storm-control'];
+export const ERR_RECOVERY_CAUSES = ['arp-inspection', 'bpduguard', 'channel-misconfig', 'dhcp-rate-limit', 'link-flap', 'psecure-violation', 'security-violation', 'storm-control'];
+
+/** What a VLAN has beside its name. */
+export interface VlanInfo {
+  suspended?: boolean;
+  shutdown?: boolean;
+  remoteSpan?: boolean;
+  /** `private-vlan primary|isolated|community`, and the secondaries of a primary one. */
+  type?: 'primary' | 'isolated' | 'community';
+  association?: number[];
+  mtu?: number;
+}
+
+/** `ipv6 dhcp guard policy <name>`. */
+export interface Dhcp6GuardPolicy {
+  name: string;
+  role: 'client' | 'server';
+  dropped: number;
+}
+
+/** Who was seen behind a port (`show device-tracking database`). */
+export interface TrackedHost {
+  ip: string;
+  mac: MacAddress;
+  port: Interface;
+  vlan: number;
+  at: number;
+  how: 'ARP' | 'ND' | 'DHCP';
+}
 
 /** `ipv6 nd raguard policy <name>`: ports with a host policy drop router advertisements. */
 export interface RaGuardPolicy {
@@ -68,12 +100,23 @@ const MAC_FLAP_MOVES = 10;
  * Runs per-VLAN spanning tree, bundles ports into EtherChannels (LACP, PAgP or static) and
  * enforces port security, DHCP snooping, Dynamic ARP Inspection and IP Source Guard.
  */
+/** The long ones: 20000 for 1G, less for more. */
+function longCost(_p: Interface, members: Interface[]): number {
+  const mbps = members.reduce((n, i) => n + portSpeedMbps(i), 0) || 1000;
+  return Math.max(1, Math.round(20_000_000 / mbps));
+}
+
 /** The short path costs of IEEE 802.1D: 4 for 1G, 3 for two or more of them together, 2 for 10G, 1 above. */
 function stpCost(p: Interface, members: Interface[]): number {
   const mbps = members.length ? Math.max(...members.map((i) => (i.media === 'fiber' ? portSpeedMbps(i) : 1000))) : 1000;
   if (mbps > 10_000) return 1;
   if (mbps === 10_000) return members.length > 1 ? 1 : 2;
   return p.kind === 'port-channel' && members.length > 1 ? 3 : 4;
+}
+
+/** The untagged VLAN of an access port. */
+function dataVlan(p: Interface): number {
+  return p.authVlan ?? p.accessVlan;
 }
 
 export class Switch extends L3Device {
@@ -98,6 +141,62 @@ export class Switch extends L3Device {
   /** Snooping drops already logged, so retransmits do not flood the console. */
   private readonly snoopWarnings = new Set<string>();
   readonly vlans = new Map<number, string>([[1, 'default']]);
+  readonly vlanInfo = new Map<number, VlanInfo>();
+  /** `mac address-table aging-time <s> [vlan <id>]`; 0 never forgets. */
+  macAging = 300;
+  readonly vlanAging = new Map<number, number>();
+  /** `ip dhcp snooping verify mac-address`, on by default. */
+  verifySnoopMac = true;
+  /** DHCP messages passed and dropped by snooping. */
+  readonly snoopStats = { forwarded: 0, dropped: 0, untrusted: 0 };
+  /** `ip dhcp snooping database flash:<file>`. */
+  snoopDatabase?: string;
+  /** `no errdisable detect cause <cause>`. */
+  readonly errUndetected = new Set<string>();
+  /** `vlan dot1q tag native`. */
+  tagNative = false;
+  readonly linkStateGroups = new Set<number>();
+  /** `define interface-range`. */
+  readonly rangeNames = new Map<string, string>();
+  /** `sdm prefer`: what runs, and what will after a reload. */
+  readonly sdm = { now: 'default', next: 'default' };
+  readonly dhcp6Guards = new Map<string, Dhcp6GuardPolicy>();
+  /** `device-tracking` or `ip device tracking`, and who was seen. */
+  deviceTracking = false;
+  readonly tracked = new Map<string, TrackedHost>();
+  readonly l2: L2Filters = new L2Filters((name) => this.acls.get(name), this.log);
+  readonly vtp: Vtp = new Vtp({
+    vlans: this.vlans,
+    settings: this.extras.vtp,
+    log: this.log,
+    id: () => this.interfaces.find((i) => i.kind === 'svi' && i.ip)?.ip?.address ?? '0.0.0.0',
+    now: () => this.now,
+    trunks: () => this.logicalPorts().filter((p) => p.isUp && p.mode === 'trunk'),
+    send: (port, frame) => this.carryOut(port, frame),
+  });
+  readonly spanner: Span = new Span({
+    sessions: this.extras.span,
+    findIface: (name) => this.findIface(name),
+    members: (po) => this.members(po),
+    send: (port, frame) => this.send(port, frame),
+    flood: (vlan, frame) => {
+      for (const p of this.logicalPorts()) if (p.isUp && p.mode === 'trunk' && this.carriesVlan(p, vlan) && this.stp.forwarding(p, vlan)) this.carryOut(p, vlan === p.nativeVlan ? frame : { ...frame, vlan });
+    },
+  });
+  readonly dot1x: Dot1x = new Dot1x({
+    ports: this.interfaces,
+    aaa: this.aaa,
+    log: this.log,
+    now: () => this.now,
+    vlanExists: (v) => [...this.vlans].find(([id, name]) => String(id) === String(v) || name === v)?.[0],
+    acl: (name) => this.acls.get(name),
+    send: (port, frame) => this.send(port, frame),
+    errDisable: (port, reason) => this.errDisable(port, reason),
+    flush: (port) => this.flushMacs((e) => e.port === port),
+    address: () => this.interfaces.find((i) => i.ip)?.ip?.address ?? '0.0.0.0',
+  });
+  /** Which port of a `switchport backup` pair carries traffic, by the name of the first one. */
+  private readonly flexActive = new Map<string, { backup: boolean; since: number }>();
   readonly macTable: MacTableEntry[] = [];
   private switchingSettled = false;
   private readonly flap = { since: 0, moves: 0, said: -Infinity };
@@ -175,10 +274,10 @@ export class Switch extends L3Device {
       },
       log: this.log,
       vlanIds: () => [...this.vlans.keys()],
-      logicalPorts: () => this.logicalPorts(),
+      logicalPorts: () => this.logicalPorts().filter((p) => !this.flexPair(p)),
       carriesVlan: (p, v) => this.carriesVlan(p, v),
-      sendBpdu: (port, bpdu) => this.egress(port, bpdu.vlan, { src: port.mac, dst: STP_MAC, payload: bpdu }),
-      defaultCost: (p) => stpCost(p, p.kind === 'port-channel' ? this.bundledMembers(p) : [p]),
+      sendBpdu: (port, bpdu, vlan) => this.egress(port, vlan, { src: port.mac, dst: STP_MAC, payload: bpdu }),
+      defaultCost: (p, long) => (long ? longCost : stpCost)(p, p.kind === 'port-channel' ? this.bundledMembers(p) : [p]),
       portNumber: (p) => {
         const n = Number(/(\d+)$/.exec(p.name)?.[1] ?? 0);
         // Every port of a stack needs a number of its own: 64 to a member, the uplinks from 53.
@@ -244,7 +343,7 @@ export class Switch extends L3Device {
 
   /** What frames are switched between: unbundled physical ports and port-channels with a bundled member. Routed ports are not among them. */
   logicalPorts(): Interface[] {
-    return [...this.ports.filter((p) => !p.bundled && !p.routed && !this.suspended(p)), ...this.portChannels.filter((po) => !po.routed && this.bundledMembers(po).length > 0)];
+    return [...this.ports.filter((p) => !p.bundled && !p.routed && !this.suspended(p) && !this.spanner.isDestination(p)), ...this.portChannels.filter((po) => !po.routed && this.bundledMembers(po).length > 0)];
   }
 
   /** `no switchport` turns a port into a router interface; `switchport` turns it back. */
@@ -300,7 +399,7 @@ export class Switch extends L3Device {
     const vlan = Number(m[1]);
     if (vlan < 1 || vlan > 4094) throw new Error('Invalid VLAN');
     // SVI autostate: up only while the VLAN exists and some port carrying it is up. New SVIs start shut down.
-    const iface = this.addInterface(`Vlan${vlan}`, false, 'svi', (i) => i.adminUp && this.vlanActive(i.vlan!));
+    const iface = this.addInterface(`Vlan${vlan}`, false, 'svi', (i) => i.adminUp && ((i.alwaysUp === true && this.vlans.has(i.vlan!)) || this.vlanActive(i.vlan!)));
     iface.vlan = vlan;
     return iface;
   }
@@ -349,31 +448,46 @@ export class Switch extends L3Device {
   // ---------------------------------------------------------------- frames in
 
   receive(on: Interface, frame: Frame): void {
+    if (this.spanner.isDestination(on)) return;
+    if (this.extras.span.size) this.spanner.copy(on, 'rx', frame, on.routed ? undefined : (frame.vlan ?? (on.mode === 'trunk' ? on.nativeVlan : dataVlan(on))));
     if (this.receiveDiscovery(on, frame)) return;
     const p = frame.payload;
+    if (p.kind === 'vtp') return this.vtp.receive(this.logicalOf(on), p);
     if (p.kind === 'lacp' || p.kind === 'pagp') {
       return this.bundles.hear(on, p);
     }
     if (this.suspended(on)) return;
     if (on.portSecurity?.enabled && !this.portSecurityAllows(on, frame)) return;
     if (p.kind === 'bpdu') return this.receiveBpdu(on, p);
+    if (p.kind === 'eapol') return this.dot1x.receive(on, frame, p);
+    if (on.auth && this.dot1x.controls(on) && !this.dot1x.admits(on, frame)) return;
     if (!this.storm.admit(on, frame)) return;
 
     const ingress = this.logicalOf(on);
     // A routed port takes untagged frames for itself; nothing is switched through it.
     if (ingress.routed) return frame.vlan === undefined ? this.receiveL3(ingress, frame) : undefined;
+    if (ingress.qinq) frame = frame.vlan === undefined ? frame : { ...frame, vlan: undefined, innerVlan: frame.vlan };
     const vlan = this.ingressVlan(ingress, frame);
     if (vlan === undefined) return; // dropped: VLAN not allowed on this port
-    if (!this.stp.forwarding(ingress, vlan)) return; // a discarding port neither learns nor forwards
+    if (this.vlanInfo.get(vlan)?.remoteSpan) return void this.relayRspan(vlan, ingress, frame);
+    if (!this.passes(ingress, vlan)) return; // a discarding port neither learns nor forwards
     if (p.kind === 'icmpv6' && p.type === 'ra' && this.raGuardDrops(on)) return;
+    if (p.kind === 'udp' && this.dhcp6GuardDrops(on, p as never)) return;
+    if (!this.l2.portPermits(ingress.macAccessGroup ?? on.macAccessGroup, frame)) return;
+    if (this.extras.staticMacs.some((m) => m.port === undefined && m.vlan === vlan && (m.mac === frame.src || m.mac === frame.dst))) return;
     // A port ACL filters what comes in, whether it is switched or routed.
     if (!this.portAcl(ingress, 'in', p)) return;
 
     if (p.kind === 'arp' && this.dai.enabled(vlan) && !(ingress.arpInspection?.trust ?? on.arpInspection?.trust) && !this.dai.inspect(on, vlan, frame, p)) return;
     if (isIpv4(p) && !sourceGuardAllows(this, ingress, vlan, frame, p)) return;
 
+    if (this.deviceTracking) this.see(ingress, vlan, frame);
+
     let out: Frame | undefined = this.trustBoundary(on, ingress, frame);
-    if (p.kind === 'udp' && p.dhcp && this.snoopingOn(vlan)) out = this.snoop(on, ingress, vlan, frame, p);
+    if (p.kind === 'udp' && p.dhcp && this.snoopingOn(vlan)) {
+      out = this.snoop(on, ingress, vlan, frame, p);
+      this.snoopStats[out ? 'forwarded' : 'dropped']++;
+    }
     if (!out) return;
     if (on.servicePolicy?.input && isIpv4(out.payload)) {
       const q = this.switchedQos(on, 'input', out.payload);
@@ -433,12 +547,27 @@ export class Switch extends L3Device {
     return [...this.snooping.bindings.map((b) => ({ ...b, type: 'dhcp-snooping' as const })), ...this.staticBindings];
   }
 
+  /** Reads the bindings `ip dhcp snooping database` saved. */
+  loadSnooping(): void {
+    for (const line of (this.flash.get(this.snoopDatabase ?? '') ?? '').split('\n')) {
+      const [ip, mac, vlan, port, seconds] = line.split(' ');
+      const on = port && this.findIface(port);
+      if (!on || !mac || this.snooping.bindings.some((b) => b.mac === mac && b.vlan === Number(vlan))) continue;
+      this.snooping.bindings.push({ ip: ip!, mac, vlan: Number(vlan), port: on, leaseSeconds: Number(seconds) });
+    }
+  }
+
+  private saveSnooping(): void {
+    if (this.snoopDatabase) this.flash.set(this.snoopDatabase, this.snooping.bindings.map((b) => `${b.ip} ${b.mac} ${b.vlan} ${b.port.name} ${b.leaseSeconds}`).join('\n'));
+  }
+
   /** Trusted ports pass everything; untrusted ports pass client messages only, and get option 82 added. */
   private snoop(on: Interface, ingress: Interface, vlan: number, frame: Frame, p: UdpPacket): Frame | undefined {
     const msg = p.dhcp!;
     const trusted = Boolean(ingress.dhcpSnooping?.trust ?? on.dhcpSnooping?.trust);
     const fromServer = msg.op === 'offer' || msg.op === 'ack' || msg.op === 'nak';
     const drop = (why: string) => {
+      if (why === 'UNTRUSTED_PORT') this.snoopStats.untrusted++;
       const key = `${on.name}|${why}|${frame.src}`;
       if (!this.snoopWarnings.has(key)) {
         this.snoopWarnings.add(key);
@@ -456,13 +585,14 @@ export class Switch extends L3Device {
       const client = this.macLookup(vlan, msg.chaddr)?.port;
       if (msg.op === 'ack' && msg.yiaddr && client) {
         forget(msg.chaddr);
-        bindings.push({ mac: msg.chaddr, ip: msg.yiaddr, vlan, port: client, leaseSeconds: (msg.leaseDays ?? 1) * 86_400 });
+        bindings.push({ mac: msg.chaddr, ip: msg.yiaddr, vlan, port: client, leaseSeconds: Math.min(0xffffffff, Math.round((msg.leaseDays ?? 1) * 86_400)) });
+        this.saveSnooping();
       }
       return frame;
     }
     if (trusted) return frame;
     // An untrusted client must use its own MAC as the DHCP hardware address.
-    if (msg.chaddr !== frame.src) return drop('MATCH_MAC_FAIL');
+    if (this.verifySnoopMac && msg.chaddr !== frame.src) return drop('MATCH_MAC_FAIL');
     if (msg.op === 'release') forget(msg.chaddr);
     if (!this.snooping.option82 || msg.option82) return frame;
     return { ...frame, payload: { ...p, dhcp: { ...msg, option82: { circuitId: `${vlan}-${shortName(on.name)}`, remoteId: this.bridgeMac } } } };
@@ -480,11 +610,17 @@ export class Switch extends L3Device {
   private portSecurityAllows(port: Interface, frame: Frame): boolean {
     const ps = port.portSecurity!;
     if (port.mode !== 'access') return true;
-    const vlan = port.accessVlan;
+    const vlan = frame.vlan !== undefined && frame.vlan === port.voiceVlan ? frame.vlan : dataVlan(port);
+    this.ageSecure(ps);
     ps.lastSource = { mac: frame.src, vlan };
-    if (ps.addresses.some((a) => a.mac === frame.src)) return true;
-    if (ps.addresses.length < ps.maximum) {
-      ps.addresses.push({ mac: frame.src, vlan, type: ps.sticky ? 'sticky' : 'dynamic' });
+    const known = ps.addresses.find((a) => a.mac === frame.src);
+    if (known) {
+      known.heard = this.now;
+      return true;
+    }
+    const limit = vlan === port.voiceVlan && vlan !== dataVlan(port) ? ps.vlanMax?.voice : ps.vlanMax?.access;
+    if (ps.addresses.length < ps.maximum && (limit === undefined || ps.addresses.filter((a) => a.vlan === vlan).length < limit)) {
+      ps.addresses.push({ mac: frame.src, vlan, type: ps.sticky ? 'sticky' : 'dynamic', since: this.now, heard: this.now });
       return true;
     }
     if (ps.violation === 'protect') return false;
@@ -498,9 +634,141 @@ export class Switch extends L3Device {
     return false;
   }
 
+  /** `switchport port-security aging`: forgets addresses that are due. */
+  ageSecure(ps: NonNullable<Interface['portSecurity']>): void {
+    const { minutes, inactivity, statics } = ps.aging ?? {};
+    if (!minutes) return;
+    ps.addresses = ps.addresses.filter((a) => a.type === 'sticky' || (a.type === 'static' && !statics) || this.now - ((inactivity ? a.heard : a.since) ?? this.now) < minutes * 60_000);
+  }
+
+  /** Copies in a remote SPAN VLAN travel on over trunks, and to the sessions that take them; nobody learns from them. */
+  private relayRspan(vlan: number, ingress: Interface, frame: Frame): void {
+    for (const p of this.logicalPorts()) if (p !== ingress && p.isUp && p.mode === 'trunk' && this.carriesVlan(p, vlan) && this.passes(p, vlan)) this.egress(p, vlan, frame);
+  }
+
+  /** DHCPv6 guard: only a port with a server behind it may offer addresses. */
+  private dhcp6GuardDrops(port: Interface, p: { dhcp6?: { type: string } }): boolean {
+    const policy = port.dhcp6Guard === undefined ? undefined : this.dhcp6Guards.get(port.dhcp6Guard);
+    if (policy?.role !== 'client' || !p.dhcp6 || (p.dhcp6.type !== 'advertise' && p.dhcp6.type !== 'reply')) return false;
+    policy.dropped++;
+    return true;
+  }
+
+  private see(port: Interface, vlan: number, f: Frame): void {
+    const p = f.payload;
+    if (port.mode === 'trunk') return;
+    if (p.kind === 'arp' && p.senderIp && p.senderIp !== '0.0.0.0') this.tracked.set(p.senderIp, { ip: p.senderIp, mac: f.src, port, vlan, at: this.now, how: 'ARP' });
+    if (p.kind === 'icmpv6' && (p.type === 'ns' || p.type === 'na') && p.src !== '::') this.tracked.set(p.src, { ip: p.src, mac: f.src, port, vlan, at: this.now, how: 'ND' });
+  }
+
+  // ---------------------------------------------------------------- which ports pass a VLAN
+
+  /** The other port of a `switchport backup` pair, when this port is in one. */
+  private flexPair(port: Interface): { first: Interface; second: Interface } | undefined {
+    if (port.flexBackup) {
+      const second = this.findIface(port.flexBackup.name);
+      return second && { first: port, second };
+    }
+    const first = this.ports.concat(this.portChannels).find((p) => p.flexBackup?.name === port.name);
+    return first && { first, second: port };
+  }
+
+  /** Spanning tree, or the active port of a backup pair, which spanning tree leaves alone. */
+  passes(port: Interface, vlan: number): boolean {
+    const pair = this.flexPair(port);
+    if (!pair) return this.stp.forwarding(port, vlan);
+    return (this.flexActive.get(pair.first.name)?.backup ?? false) === (port === pair.second);
+  }
+
+  /** Which of a pair is active, for `show interfaces switchport backup`. */
+  flexState(first: Interface): 'first' | 'second' {
+    return this.flexActive.get(first.name)?.backup ? 'second' : 'first';
+  }
+
+  private settleFlex(): boolean {
+    let changed = false;
+    for (const first of [...this.ports, ...this.portChannels]) {
+      const b = first.flexBackup;
+      const second = b && this.findIface(b.name);
+      if (!b || !second) continue;
+      const st = this.flexActive.get(first.name) ?? { backup: false, since: this.now };
+      this.flexActive.set(first.name, st);
+      const active = st.backup ? second : first;
+      const other = st.backup ? first : second;
+      if (first.isUp && !st.backup) st.since = this.now;
+      if (!first.isUp) st.since = this.now;
+      const back = st.backup && b.preempt && first.isUp && this.now - st.since >= (b.delay ?? 35) * 1000;
+      if ((active.isUp || !other.isUp) && !back) continue;
+      st.backup = !st.backup;
+      st.since = this.now;
+      changed = true;
+      this.flushMacs((e) => e.port === active);
+      this.log.push(`%BACKUP_INTERFACE-5-PREEMPT: Preempting interface ${shortName(active.name)} in backup pair (${shortName(first.name)}, ${shortName(second.name)}), preemption mode is ${b.preempt ? 'forced' : 'off'}`);
+    }
+    return changed;
+  }
+
+  /** Link-state tracking: when every upstream link of a group is down, its downstream ports go down with it. */
+  private settleLinkState(): boolean {
+    let changed = false;
+    const all = [...this.ports, ...this.portChannels];
+    for (const p of all) {
+      const g = p.linkState;
+      const up = !g || g.side === 'upstream' || !this.linkStateGroups.has(g.group) || all.some((u) => u.linkState?.group === g.group && u.linkState.side === 'upstream' && u.isUp);
+      if (up === (p.errDisabled !== 'link-state')) continue;
+      if (up) p.errDisabled = undefined;
+      else if (!p.errDisabled) p.errDisabled = 'link-state';
+      else continue;
+      changed = true;
+      this.reportLinks();
+      this.flushMacs((e) => e.port === p);
+    }
+    return changed;
+  }
+
+  /** DTP: a dynamic port becomes a trunk when the far end wants one, or agrees to one. */
+  private settleDtp(): boolean {
+    let changed = false;
+    for (const p of this.ports) {
+      if (!p.dtp || p.routed) continue;
+      const far = p.isUp && p.link ? (p.link.a === p ? p.link.b : p.link.a) : undefined;
+      const peer = far?.device instanceof Switch && !far.routed && !far.nonegotiate ? far : undefined;
+      const theirs = peer && (peer.dtp ?? (peer.mode === 'trunk' ? 'trunk' : undefined));
+      const domains = peer ? [this.extras.vtp.domain, (peer.device as Switch).extras.vtp.domain] : ['', ''];
+      const trunk = theirs !== undefined && !(theirs === 'auto' && p.dtp === 'auto') && (!domains[0] || !domains[1] || domains[0] === domains[1]);
+      const mode = trunk ? 'trunk' : 'access';
+      if (p.mode === mode) continue;
+      p.mode = mode;
+      this.flushMacs((e) => e.port === p);
+      if (trunk) this.log.push(`%DTP-5-TRUNKPORTON: Port ${shortName(p.name)} has become dot1q trunk`);
+      changed = true;
+    }
+    return changed;
+  }
+
+  // ---------------------------------------------------------------- private VLANs
+
+  /** The VLAN whose address table a VLAN shares: its primary. */
+  private family(vlan: number): number {
+    for (const [id, v] of this.vlanInfo) if (v.type === 'primary' && v.association?.includes(vlan)) return id;
+    return vlan;
+  }
+
+  /** Whether a frame in a VLAN may leave by a port: private VLAN ports see less than they carry. */
+  private delivers(port: Interface, vlan: number): boolean {
+    if (!this.carriesVlan(port, vlan) || (port.auth && !this.dot1x.authorized(port))) return false;
+    const pv = port.privateVlan;
+    return pv?.mode !== 'host' || vlan !== pv.host?.[1] || this.vlanInfo.get(vlan)?.type === 'community';
+  }
+
+  /** Two protected ports do not talk to each other. */
+  private reaches(from: Interface | undefined, to: Interface, vlan: number): boolean {
+    return to !== from && to.isUp && !(from?.isolated && to.isolated) && this.delivers(to, vlan) && this.passes(to, vlan);
+  }
+
   /** Shuts a port down after a violation. `shutdown` followed by `no shutdown` recovers it. */
   errDisable(port: Interface, reason: ErrDisableReason): void {
-    if (port.errDisabled) return;
+    if (port.errDisabled || this.errUndetected.has(reason)) return;
     port.errDisabled = reason;
     this.errDisabledAt.set(port, this.now);
     const short = shortName(port.name);
@@ -517,7 +785,10 @@ export class Switch extends L3Device {
 
   /** Forwards a frame within a VLAN. `ingress` is undefined when the frame comes from our own SVI. */
   private switchFrame(vlan: number, frame: Frame, ingress: Interface | undefined): void {
-    const svi = this.svi(vlan);
+    if (!this.l2.vlanPermits(vlan, frame)) return;
+    const primary = this.family(vlan);
+    const own = this.svi(primary);
+    const svi = primary === vlan || own?.privateMapping?.includes(vlan) ? own : undefined;
     if (ingress && svi?.isUp) {
       // Ours: the SVI's own address, and a virtual one (HSRP, VRRP, GLBP) while we answer for it.
       const ours = frame.dst === svi.mac || this.acceptsMac(frame.dst, svi);
@@ -530,16 +801,17 @@ export class Switch extends L3Device {
 
     const steered = isGroupMac(frame.dst) && isIpPacket(frame.payload) ? this.igmpSnooping.steer(vlan, ingress, frame.payload) : undefined;
     if (steered) {
-      for (const port of steered) if (port !== ingress && port.isUp && this.carriesVlan(port, vlan) && this.stp.forwarding(port, vlan)) this.egress(port, vlan, frame);
+      for (const port of steered) if (this.reaches(ingress, port, vlan)) this.egress(port, vlan, frame);
       return;
     }
     const known = frame.dst === BROADCAST_MAC ? undefined : this.macLookup(vlan, frame.dst);
     if (known) {
-      if (known.port !== ingress && this.stp.forwarding(known.port, vlan)) this.egress(known.port, vlan, frame);
+      if (this.reaches(ingress, known.port, vlan)) this.egress(known.port, vlan, frame);
       return;
     }
     for (const port of this.logicalPorts()) {
-      if (port !== ingress && port.isUp && this.carriesVlan(port, vlan) && this.stp.forwarding(port, vlan)) this.egress(port, vlan, frame);
+      if (frame.dst !== BROADCAST_MAC && port.blockUnknown?.[isMulticast(frame.dst) ? 'multicast' : 'unicast']) continue;
+      if (this.reaches(ingress, port, vlan)) this.egress(port, vlan, frame);
     }
   }
 
@@ -552,7 +824,16 @@ export class Switch extends L3Device {
 
   /** MAC table lookup (`lookup` on the base class is the routing table lookup). */
   macLookup(vlan: number, mac: MacAddress): MacTableEntry | undefined {
-    return this.macTable.find((e) => e.vlan === vlan && e.mac === mac && this.now - e.learnedAt < MAC_AGING_MS);
+    const fixed = this.extras.staticMacs.find((m) => m.vlan === vlan && m.mac === mac && m.port !== undefined);
+    const port = fixed && this.findIface(fixed.port!);
+    if (port) return { vlan, mac, port: this.logicalOf(port), learnedAt: this.now };
+    const primary = this.vlanInfo.size ? this.family(vlan) : vlan;
+    return this.macTable.find((e) => e.mac === mac && (e.vlan === vlan || (this.vlanInfo.size > 0 && this.family(e.vlan) === primary)) && this.fresh(e));
+  }
+
+  private fresh(e: MacTableEntry): boolean {
+    const seconds = this.vlanAging.get(e.vlan) ?? this.macAging;
+    return seconds === 0 || this.now - e.learnedAt < seconds * 1000;
   }
 
   private learn(vlan: number, mac: MacAddress, port: Interface): void {
@@ -580,35 +861,60 @@ export class Switch extends L3Device {
   }
 
   private ingressVlan(port: Interface, frame: Frame): number | undefined {
-    if (port.mode === 'access') return frame.vlan === undefined ? port.accessVlan : frame.vlan === port.voiceVlan && this.vlans.has(frame.vlan) ? frame.vlan : undefined;
+    const pv = port.privateVlan;
+    if (pv?.mode) {
+      const own = pv.mode === 'host' ? pv.host?.[1] : pv.mapping?.primary;
+      return frame.vlan === undefined && own !== undefined && this.carriesVlan(port, own) ? own : undefined;
+    }
+    if (this.tagNative && port.mode === 'trunk' && frame.vlan === undefined) return undefined;
+    if (port.mode === 'access') return frame.vlan === undefined ? dataVlan(port) : frame.vlan === port.voiceVlan && this.vlans.has(frame.vlan) ? frame.vlan : undefined;
     const vlan = frame.vlan ?? port.nativeVlan;
     return this.carriesVlan(port, vlan) ? vlan : undefined;
   }
 
   carriesVlan(port: Interface, vlan: number): boolean {
-    if (!this.vlans.has(vlan)) return false;
-    if (port.mode === 'access') return port.accessVlan === vlan || port.voiceVlan === vlan;
+    const info = this.vlanInfo.get(vlan);
+    if (!this.vlans.has(vlan) || info?.suspended || info?.shutdown) return false;
+    const pv = port.privateVlan;
+    if (pv?.mode === 'host') return pv.host !== undefined && pv.host.includes(vlan) && this.associated(...pv.host);
+    if (pv?.mode === 'promiscuous') return pv.mapping !== undefined && (vlan === pv.mapping.primary || (pv.mapping.secondaries.includes(vlan) && this.associated(pv.mapping.primary, vlan)));
+    if (port.mode === 'access') return dataVlan(port) === vlan || port.voiceVlan === vlan;
     return port.allowedVlans === 'all' || port.allowedVlans.has(vlan);
   }
 
-  /** Sends a frame out of a logical port: tagged on a trunk outside the native VLAN, hashed across a bundle. */
+  private associated(primary: number, secondary: number): boolean {
+    return this.vlanInfo.get(primary)?.type === 'primary' && this.vlanInfo.get(primary)!.association?.includes(secondary) === true;
+  }
+
   /** The ACLs of a switch port: they see every packet of their version of IP, whatever its destination. */
   private portAcl(port: Interface, dir: 'in' | 'out', p: Packet): boolean {
     if (isIpv4(p)) return !port.accessGroup?.[dir] || this.permits(port, dir, p);
     return !isIpv6Packet(p) || this.permits6(port, dir, p);
   }
 
+  /** Sends a frame out of a logical port: tagged on a trunk outside the native VLAN, hashed across a bundle. */
   private egress(port: Interface, vlan: number, frame: Frame): void {
     if (!this.portAcl(port, 'out', frame.payload)) return;
-    const tagged = port.mode === 'trunk' ? vlan !== port.nativeVlan : vlan === port.voiceVlan;
+    const tagged = port.mode === 'trunk' ? vlan !== port.nativeVlan || this.tagNative : vlan === port.voiceVlan && !port.privateVlan?.mode;
     const { vlan: _drop, ...untagged } = frame;
-    const out = tagged ? { ...untagged, vlan } : untagged;
+    let out: Frame = tagged ? { ...untagged, vlan } : untagged;
+    if (port.qinq && frame.innerVlan !== undefined) out = { ...untagged, vlan: frame.innerVlan, innerVlan: undefined };
+    if (this.extras.span.size) this.outVlan = vlan;
+    this.carryOut(port, out);
+    this.outVlan = undefined;
+  }
+
+  /** The VLAN of the frame on its way out, for SPAN. */
+  private outVlan?: number;
+
+  private carryOut(port: Interface, out: Frame): void {
     if (port.kind !== 'port-channel') return this.sendOut(port, out);
     this.bundles.carry(port, out);
   }
 
   /** Puts a frame on the wire, past the service policy of the port. */
   private sendOut(port: Interface, frame: Frame): void {
+    if (this.extras.span.size) this.spanner.copy(port, 'tx', frame, this.outVlan);
     if (!port.servicePolicy?.output || !isIpv4(frame.payload)) return this.send(port, frame);
     const p = this.switchedQos(port, 'output', frame.payload);
     if (p) this.send(port, p === frame.payload ? frame : { ...frame, payload: p });
@@ -630,7 +936,7 @@ export class Switch extends L3Device {
   }
 
   protected override nativeVlanOf(port: Interface): number {
-    return port.mode === 'trunk' ? port.nativeVlan : port.accessVlan;
+    return port.mode === 'trunk' ? port.nativeVlan : dataVlan(port);
   }
 
   override get switchingReady(): boolean {
@@ -644,6 +950,8 @@ export class Switch extends L3Device {
 
   override tickSwitching(): void {
     this.bundles.tick();
+    this.vtp.tick();
+    this.dot1x.tick();
     this.stp.tick();
     this.igmpSnooping.tick();
   }
@@ -656,8 +964,9 @@ export class Switch extends L3Device {
   }
 
   override settleSwitching(): boolean {
-    const bundled = this.bundles.settle();
-    const changed = this.stp.settle() || bundled;
+    for (const v of [...this.vlanInfo.keys()]) if (!this.vlans.has(v)) this.vlanInfo.delete(v);
+    const linked = [this.settleDtp(), this.bundles.settle(), this.settleFlex(), this.settleLinkState(), this.vtp.settle(), this.dot1x.settle()].some(Boolean);
+    const changed = this.stp.settle() || linked;
     this.switchingSettled = !changed;
     return changed;
   }
@@ -675,21 +984,29 @@ export class Switch extends L3Device {
   /** VLANs live in vlan.dat in flash, not in the startup-config, so they survive `erase startup-config` and a reload. */
   protected override preserveAcrossReload(): () => void {
     const keep = this.hasVlanDat ? [...this.vlans] : undefined;
+    const info = [...this.vlanInfo];
+    const sdm = this.sdm.next;
+    const { revision } = this.extras.vtp;
     const members = this.stack?.save();
     const fed = this.stack?.members.map((m) => m.fed);
     return () => {
+      this.sdm.now = sdm;
       if (members && this.stack) {
         for (const m of this.stack.members) m.fed = fed![m.place]!;
         this.stack.restore(members, true);
       }
-      if (keep) for (const [id, name] of keep) this.vlans.set(id, name);
+      if (!keep) return;
+      for (const [id, name] of keep) this.vlans.set(id, name);
+      for (const [id, v] of info) this.vlanInfo.set(id, v);
+      this.extras.vtp.revision = revision;
     };
   }
 
   /** errdisable recovery: a port whose timer ran out comes back on the next convergence. */
   override runTimers(): boolean {
     const joined = this.stack?.runTimers() ?? false;
-    return super.runTimers() || joined || this.recoveryTimers().some((t) => t.secondsLeft <= 0);
+    const auth = this.dot1x.runTimers();
+    return super.runTimers() || joined || auth || this.recoveryTimers().some((t) => t.secondsLeft <= 0);
   }
 
   /** Seconds until each err-disabled port with recovery enabled comes back, for `show errdisable recovery`. */

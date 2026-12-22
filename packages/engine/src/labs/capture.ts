@@ -1,3 +1,4 @@
+import type { AaaUserEntry } from '../services/aaa-server';
 import { isValidIp, parsePrefix, prefixToMask } from '../core/addressing';
 import { parseIpv6Prefix } from '../core/ipv6';
 import type { Interaction, Shell } from '../cli/remote';
@@ -71,6 +72,17 @@ function extractReplayableIosConfig(dev: IosDevice): string | undefined {
   return verified.length > 2 ? verified.join('\n') : undefined;
 }
 
+function portLines(u: AaaUserEntry): string[] {
+  const p = u.port;
+  if (!p) return [];
+  return [
+    ...(p.vlan !== undefined ? [`aaa user vlan ${u.name} ${p.vlan}`] : []),
+    ...(p.filter ? [`aaa user filter ${u.name} ${p.filter}`] : []),
+    ...(p.voice ? [`aaa user voice ${u.name}`] : []),
+    ...(p.timeout ? [`aaa user timeout ${u.name} ${p.timeout}`] : []),
+  ];
+}
+
 /** Everything a person configured on a device, whichever window or shell they used. */
 export function captureDevice(dev: Device): DeviceSpec {
   const spec: DeviceSpec = { hostname: dev.hostname, kind: dev.kind };
@@ -84,6 +96,7 @@ export function captureDevice(dev: Device): DeviceSpec {
       spec.wireless = true;
       if (dev.wifi?.profile) spec.wifi = { ...dev.wifi.profile };
     }
+    if (dev.wiredProfile) spec.dot1x = { ...dev.wiredProfile };
     if (dev.marking) spec.dscp = dev.marking;
     if (dev.flows.length) spec.flows = dev.flows.map(flowText);
     if (dev.isCamera) {
@@ -137,7 +150,7 @@ export function captureDevice(dev: Device): DeviceSpec {
     for (const [lo, hi] of dev.dhcpServer.excluded) srvLines.push(`dhcp exclude ${lo} ${hi}`);
     for (const [u, p] of dev.fileUsers.entries()) srvLines.push(`adduser ${u} ${p}`);
     for (const [ip, cl] of dev.aaa.clients.entries()) srvLines.push(`aaa client add ${ip} ${cl.key}`);
-    for (const u of dev.aaa.users.values()) srvLines.push(`aaa user add ${u.name} ${u.password} privilege ${u.privilege}`, ...(u.denied ?? []).map((c) => `aaa user deny ${u.name} ${c}`));
+    for (const u of dev.aaa.users.values()) srvLines.push(`aaa user add ${u.name} ${u.password} privilege ${u.privilege}`, ...portLines(u), ...(u.denied ?? []).map((c) => `aaa user deny ${u.name} ${c}`));
     if (srvLines.length > 0) spec.config = srvLines.join('\n');
   } else if (dev instanceof WirelessController) {
     spec.config = new WlcShell(dev).config({ forLabReplay: true }).join('\n');
@@ -225,6 +238,7 @@ export function configureDevice(d: Device, spec: Partial<DeviceSpec>): void {
   if (d instanceof Server) for (const [path, text] of Object.entries(spec.files ?? {})) d.files.set(path, text.replace(/^\n/, ''));
   // A saved Wi-Fi profile: the laptop joins on its own once the APs are up.
   if (d instanceof Pc && d.wifi && spec.wifi) d.wifi.profile = { ...spec.wifi };
+  if (d instanceof Pc && spec.dot1x) d.setWiredProfile(spec.dot1x);
   if (d instanceof Switch && spec.stack) d.stack?.restore(spec.stack);
   if (spec.config) configure(d, spec.config);
   // Power-cycled with a break during boot: the router waits in ROMMON.

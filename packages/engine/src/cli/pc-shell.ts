@@ -80,6 +80,8 @@ function dottedRow(label: string, value: string): string {
 
 const WIFI_HELP = `
 Wi-Fi (laptops):
+  netsh lan add profile user=<name> password=<password>   Log in to a wired port with 802.1X
+  netsh lan show interfaces | show profiles | reconnect | delete profile
   netsh wlan show networks               WLANs in range
   netsh wlan connect ssid=<ssid> key=<passphrase>
   netsh wlan connect ssid=<ssid> user=<name> password=<password>   (WPA2-Enterprise)
@@ -250,6 +252,7 @@ export class PcShell implements Shell {
       if (option === 'dns' || option === 'dnsservers') return 'DNS Servers: ' + (this.pc.dnsServer ?? 'None');
     }
     if (ctx === 'interface') return this.netshDns(args);
+    if (ctx === 'lan') return this.netshLan(verb, rest);
     if (ctx !== 'wlan') return 'The following command was not found: netsh ' + args.join(' ');
     if (!wifi) return 'There is no wireless interface on the system.';
     if (verb === 'show' && rest[0]?.toLowerCase() === 'networks') return this.networks();
@@ -338,6 +341,35 @@ export class PcShell implements Shell {
   }
 
   /** `netsh interface ip show config`. */
+  /** The wired 802.1X profile. Windows keeps it in an XML file; the simulator takes the account itself. */
+  private netshLan(verb: string | undefined, rest: string[]): string {
+    const { pc } = this;
+    const what = rest[0]?.toLowerCase();
+    const opts = Object.fromEntries(rest.filter((x) => x.includes('=')).map((x) => [x.slice(0, x.indexOf('=')).toLowerCase(), x.slice(x.indexOf('=') + 1)]));
+    if (verb === 'add' && what === 'profile') {
+      if (!opts.user || !opts.password) return 'Usage: netsh lan add profile user=<name> password=<password>';
+      pc.setWiredProfile({ username: opts.user, password: opts.password });
+      pc.network?.run();
+      return `The profile was added successfully on the interface ${pc.nic.name}.`;
+    }
+    if (verb === 'delete' && what === 'profile') {
+      pc.setWiredProfile(undefined);
+      pc.network?.run();
+      return `The profile was deleted successfully on the interface ${pc.nic.name}.`;
+    }
+    if (verb === 'reconnect') {
+      if (pc.wiredProfile) pc.setWiredProfile(pc.wiredProfile);
+      pc.network?.run();
+      return 'Request to reconnect has been sent successfully.';
+    }
+    if (verb === 'show' && what === 'profiles') return pc.wiredProfile ? `Profile on interface ${pc.nic.name}\n${'='.repeat(55)}\nApplied: User Profile\n    802.1X            : Enabled\n    802.1X            : Enforced\n    EAP type          : Microsoft: Protected EAP (PEAP)\n    User name         : ${pc.wiredProfile.username}` : `There is no profile on interface ${pc.nic.name}.`;
+    if (verb === 'show' && what === 'interfaces') {
+      const state = !pc.nic.isUp ? 'Network cable unplugged.' : !pc.wiredProfile || pc.wiredState === 'none' ? 'Connected. Network does not support authentication.' : pc.wiredState === 'authenticated' ? 'Connected. Authentication succeeded.' : pc.wiredState === 'failed' ? 'Connected. Authentication failed.' : 'Authenticating.';
+      return ['There is 1 interface on the system:', '', `    Name             : ${pc.nic.name}`, `    Physical Address : ${pc.nic.mac.replace(/\./g, '').replace(/(..)(?=.)/g, '$1-').toUpperCase()}`, `    State            : ${state}`].join('\n');
+    }
+    return 'Usage: netsh lan show interfaces|profiles, netsh lan add profile user=<name> password=<password>, netsh lan delete profile, netsh lan reconnect';
+  }
+
   private netshConfig(): string {
     const { pc } = this;
     const { ip } = pc.nic;

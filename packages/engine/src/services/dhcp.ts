@@ -17,7 +17,27 @@ export interface DhcpPool {
   /** `option 43 hex f104.<ip>`: tells Cisco lightweight APs where their controller is. */
   option150?: string;
   option43?: string;
+  /** Days, with hours and minutes as a fraction; Infinity for `lease infinite`. */
   leaseDays: number;
+  moreRouters?: Ipv4Address[];
+  moreDns?: Ipv4Address[];
+  /** `option <n> ascii|hex|ip ...`, as typed. */
+  options?: Record<number, string>;
+  nextServer?: Ipv4Address;
+  bootfile?: string;
+  /** A manual binding: this address for that one client. */
+  host?: { address: Ipv4Address; prefix: number; mac?: MacAddress; byClientId?: boolean };
+}
+
+/** `0100.1122.3344.55`: hex in groups of four. */
+export const dotted = (hex: string): string => hex.replace(/(.{4})(?=.)/g, '$1.');
+
+/** `1 12 30`: days, hours, minutes. */
+export function leaseText(days: number): string {
+  if (!Number.isFinite(days)) return 'infinite';
+  const m = Math.round(days * 1440);
+  const [d, h, min] = [Math.floor(m / 1440), Math.floor(m / 60) % 24, m % 60];
+  return min ? `${d} ${h} ${min}` : h ? `${d} ${h}` : String(d);
 }
 
 export interface DhcpBinding {
@@ -25,6 +45,8 @@ export interface DhcpBinding {
   mac: MacAddress;
   pool: string;
   leasedAt: number;
+  leaseDays?: number;
+  manual?: boolean;
 }
 
 /** The IOS DHCP server: pools, excluded ranges and bindings. */
@@ -64,7 +86,11 @@ export class DhcpServer {
       for (const [ip, b] of this.bindings) if (b.mac === msg.chaddr) this.bindings.delete(ip);
       return undefined;
     }
-    const pool = this.poolFor(via);
+    const net = this.poolFor(via);
+    const manual = [...this.pools.values()].find((p) => p.host?.mac === msg.chaddr && networkAddress(via, p.host.prefix) === networkAddress(p.host.address, p.host.prefix));
+    // A manual binding takes what it does not set itself from the pool of the subnet.
+    const own = manual && Object.fromEntries(Object.entries(manual).filter(([, v]) => v !== undefined));
+    const pool: DhcpPool | undefined = manual ? { ...net, ...own, name: manual.name, leaseDays: Infinity, network: networkAddress(manual.host!.address, manual.host!.prefix), prefix: manual.host!.prefix } : net;
     if (!pool) return undefined;
     const reply = (op: DhcpMessage['op'], yiaddr?: Ipv4Address): DhcpMessage => ({
       op,
@@ -80,10 +106,13 @@ export class DhcpServer {
       option150: pool.option150,
       domain: pool.domain,
       leaseDays: pool.leaseDays,
+      options: pool.options,
+      siaddr: pool.nextServer,
+      bootfile: pool.bootfile,
     });
     if (msg.op === 'discover') {
       const bound = [...this.bindings.values()].find((b) => b.mac === msg.chaddr && b.pool === pool.name)?.address;
-      const address = bound ?? this.offers.get(msg.chaddr) ?? this.allocate(pool, ownAddresses);
+      const address = manual?.host!.address ?? bound ?? this.offers.get(msg.chaddr) ?? this.allocate(pool, ownAddresses);
       if (!address) return undefined;
       this.offers.set(msg.chaddr, address);
       return reply('offer', address);
@@ -96,12 +125,17 @@ export class DhcpServer {
       }
       const ip = msg.requested;
       const holder = ip ? this.bindings.get(ip) : undefined;
-      if (!ip || ownAddresses.includes(ip) || networkAddress(ip, pool.prefix!) !== pool.network || this.isExcluded(ip) || (holder && holder.mac !== msg.chaddr)) return reply('nak');
+      if (!ip || ownAddresses.includes(ip) || networkAddress(ip, pool.prefix!) !== pool.network || (manual ? ip !== manual.host!.address : this.isExcluded(ip) || this.reserved(ip)) || (holder && holder.mac !== msg.chaddr)) return reply('nak');
       this.offers.delete(msg.chaddr);
-      this.bindings.set(ip, { address: ip, mac: msg.chaddr, pool: pool.name, leasedAt: now });
+      this.bindings.set(ip, { address: ip, mac: msg.chaddr, pool: pool.name, leasedAt: now, leaseDays: pool.leaseDays, manual: manual && true });
       return reply('ack', ip);
     }
     return undefined;
+  }
+
+  /** An address kept for one client by a manual binding. */
+  private reserved(ip: Ipv4Address): boolean {
+    return [...this.pools.values()].some((p) => p.host?.address === ip);
   }
 
   /** The lowest free host address in the pool: not excluded, not leased, not one of ours. */
@@ -117,7 +151,7 @@ export class DhcpServer {
         continue;
       }
       const ip = intToIp(n);
-      if (!this.bindings.has(ip) && !offered.has(ip) && !ownAddresses.includes(ip)) return ip;
+      if (!this.bindings.has(ip) && !offered.has(ip) && !this.reserved(ip) && !ownAddresses.includes(ip)) return ip;
     }
     return undefined;
   }
@@ -199,10 +233,10 @@ export class DhcpClient {
   }
 }
 
-export function showDhcpBinding(server: DhcpServer): string {
+export function showDhcpBinding(server: DhcpServer, date: (ms: number) => string = () => 'Infinite'): string {
   const rows = [...server.bindings.values()]
     .sort((a, b) => ipToInt(a.address) - ipToInt(b.address))
-    .map((b) => `${b.address.padEnd(21)}${`01${b.mac.replace(/\./g, '')}`.replace(/(.{4})(?=.)/g, '$1.').padEnd(24)}Infinite                Automatic  Active     Unknown`);
+    .map((b) => `${b.address.padEnd(21)}${`01${b.mac.replace(/\./g, '')}`.replace(/(.{4})(?=.)/g, '$1.').padEnd(24)}${(b.manual || !Number.isFinite(b.leaseDays ?? 1) ? 'Infinite' : date(b.leasedAt + (b.leaseDays ?? 1) * 86_400_000)).padEnd(24)}${b.manual ? 'Manual   ' : 'Automatic'}  Active     Unknown`);
   return [
     'Bindings from all pools not associated with VRF:',
     'IP address           Client-ID/              Lease expiration        Type       State      Interface',
@@ -217,6 +251,10 @@ export function showDhcpPool(server: DhcpServer): string {
   for (const pool of server.pools.values()) {
     const leased = [...server.bindings.values()].filter((b) => b.pool === pool.name).length;
     out.push('', `Pool ${pool.name} :`);
+    if (pool.host) {
+      out.push(' Total addresses                : 1', ` Leased addresses               : ${leased}`, ` Manual binding                 : ${pool.host.address}/${pool.host.prefix}`);
+      continue;
+    }
     if (!pool.network) {
       out.push(' Total addresses                : 0');
       continue;

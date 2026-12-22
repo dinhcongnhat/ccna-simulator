@@ -1,3 +1,4 @@
+import { dotted, leaseText } from '../services/dhcp';
 import { routing6InterfaceConfig } from './commands-routing6';
 import { Firewall } from '../devices/firewall';
 import { firewallConfig, firewallInterfaceConfig } from './show-firewall';
@@ -10,6 +11,7 @@ import type { IpDevice, PingResult, Route, TracerouteResult } from '../devices/i
 import { L3Device } from '../devices/l3-device';
 import { Router } from '../devices/router';
 import { observeConfig, observeInterfaceConfig } from './commands-observe';
+import { campusConfig, campusPortConfig, flexConfig, vlanDetailConfig } from './commands-campus';
 import { ospfConfig } from '../routing/ospf';
 import { natConfig } from '../services/nat';
 import { groupLines, policyInterfaceConfig } from './commands-policy';
@@ -80,9 +82,9 @@ function routeLine(r: Route, indent: boolean, showPrefix: boolean, now: number, 
   return continuation ? `${' '.repeat(dest.length + 1)}${via}` : `${dest} ${via}`;
 }
 
-export function showIpRoute(d: IpDevice, codes?: string[]): string {
+export function showIpRoute(d: IpDevice, codes?: string[], only: (r: Route) => boolean = () => true): string {
   const full = d.routingTable();
-  const table = codes ? full.filter((r) => codes.includes(r.code)) : full;
+  const table = full.filter((r) => (!codes || codes.includes(r.code)) && only(r));
   const now = d.network?.scheduler.now ?? 0;
   const glr = d.gatewayOfLastResort(full);
   const lines = [ROUTE_CODES, ''];
@@ -188,7 +190,7 @@ export function showTrunks(sw: Switch): string {
 
 export function showInterfacesSwitchport(sw: Switch, i: Interface): string {
   if (i.routed) return `Name: ${shortName(i.name)}\nSwitchport: Disabled`;
-  const admin = i.mode === 'trunk' ? 'trunk' : 'static access';
+  const admin = i.dtp ? `dynamic ${i.dtp}` : i.privateVlan?.mode ? `private-vlan ${i.privateVlan.mode}` : i.qinq ? 'tunnel' : i.mode === 'trunk' ? 'trunk' : 'static access';
   const oper = i.isUp ? (i.mode === 'trunk' ? 'trunk' : 'static access') : 'down';
   return [
     `Name: ${shortName(i.name)}`,
@@ -196,9 +198,16 @@ export function showInterfacesSwitchport(sw: Switch, i: Interface): string {
     `Administrative Mode: ${admin}`,
     `Operational Mode: ${oper}`,
     'Administrative Trunking Encapsulation: dot1q',
+    `Negotiation of Trunking: ${i.nonegotiate || (!i.dtp && i.mode === 'access') ? 'Off' : 'On'}`,
     `Access Mode VLAN: ${i.accessVlan} (${sw.vlans.get(i.accessVlan) ?? 'Inactive'})`,
     `Trunking Native Mode VLAN: ${i.nativeVlan} (${sw.vlans.get(i.nativeVlan) ?? 'Inactive'})`,
+    ...(i.voiceVlan !== undefined ? [`Voice VLAN: ${i.voiceVlan} (${sw.vlans.get(i.voiceVlan) ?? 'Inactive'})`] : []),
+    ...(i.privateVlan?.host ? [`Administrative private-vlan host-association: ${i.privateVlan.host.join(' ')}`] : []),
+    ...(i.privateVlan?.mapping ? [`Administrative private-vlan mapping: ${i.privateVlan.mapping.primary} ${formatVlanList(i.privateVlan.mapping.secondaries)}`] : []),
     `Trunking VLANs Enabled: ${i.allowedVlans === 'all' ? 'ALL' : formatVlanList(i.allowedVlans)}`,
+    `Protected: ${!!i.isolated}`,
+    `Unknown unicast blocked: ${i.blockUnknown?.unicast ? 'enabled' : 'disabled'}`,
+    `Unknown multicast blocked: ${i.blockUnknown?.multicast ? 'enabled' : 'disabled'}`,
   ].join('\n');
 }
 
@@ -211,7 +220,7 @@ function interfaceExtrasConfig(d: Device, i: Interface): string[] {
     if (i.voiceVlan !== undefined) out.push(` switchport voice vlan ${i.voiceVlan}`);
     if (i.nonegotiate) out.push(' switchport nonegotiate');
     if (i.powerInline === 'never') out.push(' power inline never');
-    if (i.udld) out.push(' udld port');
+    if (i.udld) out.push(` udld port${i.udldAggressive ? ' aggressive' : ''}`);
   }
   if (i.mtu !== undefined) out.push(` mtu ${i.mtu}`);
   if (i.ipMtu !== undefined) out.push(` ip mtu ${i.ipMtu}`);
@@ -299,11 +308,14 @@ export function runningConfig(d: Device & IpDevice): string {
     for (const [v, p] of stp.priorities) byPriority.set(p, [...(byPriority.get(p) ?? []), v]);
     for (const [p, vlans] of [...byPriority].sort(([a], [b]) => a - b)) out.push(`spanning-tree vlan ${formatVlanList(vlans)} priority ${p}`);
     out.push('!');
+    const campus = campusConfig(d);
+    if (campus.length) out.push(...campus, '!');
     if (d.ipRouting) out.push('ip routing', '!');
     for (const [id, name] of [...d.vlans].sort(([a], [b]) => a - b)) {
       if (id === 1) continue;
       out.push(`vlan ${id}`);
       if (name !== `VLAN${String(id).padStart(4, '0')}`) out.push(` name ${name}`);
+      out.push(...vlanDetailConfig(d, id));
       out.push('!');
     }
   }
@@ -315,12 +327,17 @@ export function runningConfig(d: Device & IpDevice): string {
       out.push(`ip dhcp pool ${pool.name}`);
       if (vrf) out.push(` vrf ${vrf}`);
       if (pool.network) out.push(` network ${pool.network} ${prefixToMask(pool.prefix!)}`);
-      if (pool.defaultRouter) out.push(` default-router ${pool.defaultRouter}`);
-      if (pool.dns) out.push(` dns-server ${pool.dns}`);
+      if (pool.host) out.push(` host ${pool.host.address} ${prefixToMask(pool.host.prefix)}`);
+      if (pool.host?.mac) out.push(pool.host.byClientId ? ` client-identifier ${dotted(`01${pool.host.mac.replace(/\./g, '')}`)}` : ` hardware-address ${pool.host.mac}`);
+      if (pool.defaultRouter) out.push(` default-router ${[pool.defaultRouter, ...(pool.moreRouters ?? [])].join(' ')}`);
+      if (pool.dns) out.push(` dns-server ${[pool.dns, ...(pool.moreDns ?? [])].join(' ')}`);
       if (pool.domain) out.push(` domain-name ${pool.domain}`);
       if (pool.option150) out.push(` option 150 ip ${pool.option150}`);
       if (pool.option43) out.push(` option 43 hex ${pool.option43}`);
-      if (pool.leaseDays !== 1) out.push(` lease ${pool.leaseDays}`);
+      for (const [k, v] of Object.entries(pool.options ?? {})) out.push(` option ${k} ${v}`);
+      if (pool.nextServer) out.push(` next-server ${pool.nextServer}`);
+      if (pool.bootfile) out.push(` bootfile ${pool.bootfile}`);
+      if (pool.leaseDays !== 1) out.push(` lease ${leaseText(pool.leaseDays)}`);
       out.push('!');
     }
   }
@@ -342,7 +359,10 @@ export function runningConfig(d: Device & IpDevice): string {
       if (i.trunkEncapsulation) out.push(` switchport trunk encapsulation ${i.trunkEncapsulation}`);
       if (i.nativeVlan !== 1) out.push(` switchport trunk native vlan ${i.nativeVlan}`);
       if (i.allowedVlans !== 'all') out.push(` switchport trunk allowed vlan ${formatVlanList(i.allowedVlans)}`);
-      if (i.mode === 'trunk') out.push(' switchport mode trunk');
+      if (i.dtp) out.push(` switchport mode dynamic ${i.dtp}`);
+      else if (i.privateVlan?.mode) out.push(` switchport mode private-vlan ${i.privateVlan.mode}`);
+      else if (i.qinq) out.push(' switchport mode dot1q-tunnel');
+      else if (i.mode === 'trunk') out.push(' switchport mode trunk');
       else if (i.mode === 'access') out.push(' switchport mode access');
       const ps = i.portSecurity;
       if (ps?.enabled) {
@@ -368,6 +388,7 @@ export function runningConfig(d: Device & IpDevice): string {
       if (i.sourceGuard) out.push(` ip verify source${i.sourceGuard === 'ip-mac' ? ' port-security' : ''}`);
       if (i.qosTrust) out.push(` mls qos trust ${i.qosTrust}`);
       if (i.raGuard) out.push(` ipv6 nd raguard attach-policy${i.raGuard === 'default' ? '' : ` ${i.raGuard}`}`);
+      out.push(...campusPortConfig(i));
       const sc = i.stormControl;
       for (const cls of TRAFFIC_CLASSES) if (sc?.[cls]) out.push(stormLevelConfig(cls, sc[cls]));
       if (sc?.action) out.push(` storm-control action ${sc.action}`);
@@ -375,6 +396,8 @@ export function runningConfig(d: Device & IpDevice): string {
       if (d instanceof Firewall) out.push(...firewallInterfaceConfig(i));
       const pair = i.failoverIp;
       out.push(i.ppp?.negotiated ? ' ip address negotiated' : i.ppp?.unnumbered ? ` ip unnumbered ${i.ppp.unnumbered}` : i.dhcpClient ? ' ip address dhcp' : i.pppoe?.client ? ` ip address pppoe${i.pppoe.setroute ? ' setroute' : ''}` : pair ? ` ip address ${pair.active} ${prefixToMask(pair.prefix)} standby ${pair.standby}` : i.ip ? ` ip address ${i.ip.address} ${prefixToMask(i.ip.prefix)}` : ' no ip address', ...(i.secondary ?? []).map((x) => ` ip address ${x.address} ${prefixToMask(x.prefix)} secondary`));
+      if (i.privateMapping) out.push(` private-vlan mapping ${formatVlanList(i.privateMapping)}`);
+      if (i.alwaysUp) out.push(' no autostate');
       out.push(...ipv6InterfaceConfig(i), ...dhcp6InterfaceConfig(i));
       if (i.routed && i.channelGroup) out.push(` channel-group ${i.channelGroup.id} mode ${i.channelGroup.mode}`);
     }
@@ -437,7 +460,10 @@ export function runningConfig(d: Device & IpDevice): string {
         const n = g.group === 0 ? '' : ` ${g.group}`;
         out.push(` standby${n} ip${g.vip ? ` ${g.vip}` : ''}`);
         if (g.priority !== 100) out.push(` standby${n} priority ${g.priority}`);
-        if (g.preempt) out.push(` standby${n} preempt`);
+        if (g.preempt) out.push(` standby${n} preempt${g.preemptDelay ? ` delay minimum ${g.preemptDelay}` : ''}`);
+        if (g.timers) out.push(` standby${n} timers ${[g.timers.hello, g.timers.hold].map((t) => (t % 1000 || t < 1000 ? `msec ${t}` : t / 1000)).join(' ')}`);
+        if (g.auth) out.push(` standby${n} authentication ${g.auth.md5 ? 'md5 key-string ' : ''}${g.auth.key}`);
+        if (g.name) out.push(` standby${n} name ${g.name}`);
         for (const t of g.tracks) out.push(` standby${n} track ${t.iface}${t.decrement !== 10 ? ` ${t.decrement}` : ''}`);
       }
     }
@@ -541,6 +567,7 @@ export function runningConfig(d: Device & IpDevice): string {
   const trailing = ios?.extras.trailingConfig() ?? [];
   if (trailing.length) out.push('!', ...trailing);
   if (d instanceof L3Device) out.push(...mplsConfig(d));
+  if (d instanceof Switch) out.push(...d.l2.config((v) => formatVlanList([...v])), ...flexConfig(d));
   if (d instanceof L3Device && !(d instanceof Firewall)) out.push(...observeConfig(d));
   out.push('!', ...(ios ? ios.mgmt.lineConfig() : ['line con 0', '!', 'line vty 0 4', ' login']), '!');
   const ntp = ios?.ntp.config().filter((l) => l.startsWith('ntp')) ?? [];

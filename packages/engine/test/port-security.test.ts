@@ -39,7 +39,7 @@ describe('port security', () => {
   it('learns the first address and err-disables the port when a second one appears', () => {
     ios(t.sw, 'conf t\nint g0/1\nswitchport mode access\nswitchport port-security');
     expect(ping(t.pc1, '10.0.0.100')).toBe(true);
-    expect(t.sw.iface('g0/1').portSecurity!.addresses).toEqual([{ mac: t.pc1.nic.mac, vlan: 1, type: 'dynamic' }]);
+    expect(t.sw.iface('g0/1').portSecurity!.addresses).toMatchObject([{ mac: t.pc1.nic.mac, vlan: 1, type: 'dynamic' }]);
     expect(ios(t.sw, 'show port-security interface g0/1')).toMatch(/Port Status\s+: Secure-up/);
 
     swap(t);

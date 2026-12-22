@@ -54,11 +54,14 @@ function standby(s: Session, rest: string, remove: boolean): string | void {
     if (!g) return;
     if (abbrev(kw, 'ip')) g.vip = undefined;
     else if (abbrev(kw, 'priority')) g.priority = HSRP_DEFAULT_PRIORITY;
-    else if (abbrev(kw, 'preempt')) g.preempt = false;
+    else if (abbrev(kw, 'preempt')) [g.preempt, g.preemptDelay] = [args.length ? g.preempt : false, undefined];
+    else if (abbrev(kw, 'authentication')) g.auth = undefined;
+    else if (abbrev(kw, 'timers')) g.timers = undefined;
+    else if (abbrev(kw, 'name')) g.name = undefined;
     else if (abbrev(kw, 'track')) g.tracks = args[0] ? g.tracks.filter((t) => t.iface !== tracked(i, args[0]!)) : [];
     else throw new Error(INVALID);
     // A group whose last setting is gone is gone itself.
-    if (g.vip === undefined && g.priority === HSRP_DEFAULT_PRIORITY && !g.preempt && !g.tracks.length) i.hsrp!.groups = i.hsrp!.groups.filter((x) => x !== g);
+    if (g.vip === undefined && g.priority === HSRP_DEFAULT_PRIORITY && !g.preempt && !g.tracks.length && !g.auth && !g.timers && !g.name) i.hsrp!.groups = i.hsrp!.groups.filter((x) => x !== g);
     return;
   }
   if (abbrev(kw, 'ip')) {
@@ -74,7 +77,43 @@ function standby(s: Session, rest: string, remove: boolean): string | void {
     return;
   }
   if (abbrev(kw, 'priority')) return void (group(i, n, true)!.priority = int(args[0], 0, 255));
-  if (abbrev(kw, 'preempt')) return void (group(i, n, true)!.preempt = true);
+  if (abbrev(kw, 'preempt')) {
+    let delay: number | undefined;
+    if (args.length) {
+      if (!abbrev(args[0], 'delay')) throw wrong(args[0]!);
+      const rest = args.slice(1).filter((x) => !abbrev(x, 'minimum'));
+      delay = int(rest[0], 0, 3600);
+      if (rest.length > 1) throw wrong(rest[1]!);
+    }
+    const g = group(i, n, true)!;
+    g.preempt = true;
+    if (delay !== undefined) g.preemptDelay = delay || undefined;
+    return;
+  }
+  if (abbrev(kw, 'authentication')) {
+    const md5 = abbrev(args[0], 'md5');
+    if (md5 && !abbrev(args[1], 'key-string')) throw args[1] === undefined ? new Error('Incomplete command.') : wrong(args[1]);
+    const words = (md5 ? args.slice(2) : abbrev(args[0], 'text') && args[1] !== undefined ? args.slice(1) : args).filter((x, k, all) => !(all.length > 1 && k === 0 && (x === '0' || x === '7')));
+    if (!words[0]) throw new Error('Incomplete command.');
+    if (words.length > 1) throw wrong(words[1]!);
+    if (!md5 && words[0].length > 8) throw new Error(INVALID);
+    group(i, n, true)!.auth = { md5, key: words[0] };
+    return;
+  }
+  if (abbrev(kw, 'timers')) {
+    const w = [...args];
+    const time = (min: number, max: number) => (w[0] !== undefined && 'msec'.startsWith(w[0].toLowerCase()) && w[0].length > 1 ? (w.shift(), int(w.shift(), min < 50 ? 15 : 50, 3000)) : int(w.shift(), min, max) * 1000);
+    const hello = time(1, 254);
+    const hold = time(2, 255);
+    if (w.length) throw wrong(w[0]!);
+    if (hold <= hello) throw new Error('Hold time must be greater than hello time');
+    group(i, n, true)!.timers = { hello, hold };
+    return;
+  }
+  if (abbrev(kw, 'name')) {
+    if (!args[0]) throw new Error('Incomplete command.');
+    return void (group(i, n, true)!.name = args[0]);
+  }
   if (abbrev(kw, 'track')) {
     const target = tracked(i, args[0] ?? '');
     const value = abbrev(args[1], 'decrement') ? args[2] : args[1];
@@ -88,7 +127,7 @@ function standby(s: Session, rest: string, remove: boolean): string | void {
 }
 
 export const HSRP_COMMANDS: Command[] = [
-  { syntax: 'standby <args...>', modes: HSRP_MODES, help: '[group] ip <vip> | priority <n> | preempt | track <if> [decrement n] | version 1|2', run: (s, [rest]) => standby(s, rest!, false) },
+  { syntax: 'standby <args...>', modes: HSRP_MODES, help: '[group] ip <vip> | priority <n> | preempt [delay minimum <s>] | timers [msec] <hello> [msec] <hold> | authentication [md5 key-string] <key> | name <name> | track <if> [decrement n] | version 1|2', run: (s, [rest]) => standby(s, rest!, false) },
   { syntax: 'no standby <args...>', modes: HSRP_MODES, help: 'Remove an HSRP group or setting', run: (s, [rest]) => standby(s, rest!, true) },
   { syntax: 'show standby', modes: EXEC, help: 'HSRP groups in detail', run: (s) => {
     const r = requireL3(s);

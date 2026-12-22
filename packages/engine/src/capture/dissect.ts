@@ -57,6 +57,8 @@ export function protocolOf(p: Packet): string {
       return 'IS-IS';
     case 'bpdu':
       return 'STP';
+    case 'vtp':
+      return 'VTP';
     case 'lacp':
       return 'LACP';
     case 'pagp':
@@ -65,6 +67,8 @@ export function protocolOf(p: Packet): string {
       return 'CDP';
     case 'lldp':
       return 'LLDP';
+    case 'eapol':
+      return 'EAPOL';
     case 'dot11':
       return p.subtype === 'eapol-key' || p.subtype === 'eap' ? 'EAPOL' : '802.11';
   }
@@ -407,18 +411,30 @@ function info(p: Packet): string {
     case 'isis':
       return isisSummary(p.isis);
     case 'bpdu':
-      return `RST. Root = ${p.root.priority}/${p.root.mac}  Cost = ${p.rootCost}  Port = 0x${(p.portId.priority * 256 + p.portId.number).toString(16)}`;
+      return `${p.mst ? `MST${p.vlan}` : 'RST'}. Root = ${p.root.priority}/${p.root.mac}  Cost = ${p.rootCost}  Port = 0x${(p.portId.priority * 256 + p.portId.number).toString(16)}`;
+    case 'vtp':
+      return `Summary Advertisement, Revision: ${p.revision}, Domain: ${p.domain}`;
     case 'lacp':
     case 'pagp':
       return `${p.mode}, group ${p.group}`;
     case 'cdp':
     case 'lldp':
       return `Device ID: ${p.deviceId}  Port ID: ${p.portId}`;
+    case 'eapol':
+      return p.type === 'eap' ? eapInfo(p.eap, p.identity) : p.type === 'start' ? 'Start' : 'Logoff';
     case 'dot11':
       if (p.subtype === 'eapol-key') return `Key (Message ${p.message} of 4)`;
-      if (p.subtype === 'eap') return `EAP ${p.eap === 'request-identity' ? 'Request, Identity' : p.eap === 'response-identity' ? `Response, Identity (${p.identity})` : p.eap === 'credentials' ? 'Response, Protected EAP (PEAP)' : capitalised(p.eap ?? '')}`;
+      if (p.subtype === 'eap') return eapInfo(p.eap, p.identity);
       return `${DOT11_NAMES[p.subtype]}${p.algorithm === 'sae' ? ' (SAE)' : ''}${p.ssid ? `, SSID "${p.ssid}"` : ''}${p.status ? `, status ${p.status}` : ''}${p.reason ? `, reason: ${p.reason}` : ''}`;
   }
+}
+
+function eapInfo(eap: string | undefined, identity?: string): string {
+  if (eap === 'request-identity') return 'EAP Request, Identity';
+  if (eap === 'response-identity') return `EAP Response, Identity (${identity})`;
+  if (eap === 'request') return 'EAP Request, Protected EAP (PEAP)';
+  if (eap === 'credentials') return 'EAP Response, Protected EAP (PEAP)';
+  return `EAP ${capitalised(eap ?? '')}`;
 }
 
 export function summarize(frame: Frame): FrameSummary {
@@ -476,8 +492,9 @@ export function dissect(frame: Frame): Layer[] {
       layers.push({
         title: 'Spanning Tree Protocol',
         fields: [
-          ['Protocol', 'Rapid Spanning Tree (PVST+)'],
-          ['VLAN', String(p.vlan)],
+          ['Protocol', p.mst ? 'Multiple Spanning Tree' : 'Rapid Spanning Tree (PVST+)'],
+          [p.mst ? 'Instance' : 'VLAN', String(p.vlan)],
+          ...(p.mst ? ([['MST Config name', p.mst.name], ['MST Config revision', String(p.mst.revision)], ['MST Config digest', p.mst.digest]] as [string, string][]) : []),
           ['Root Identifier', `${p.root.priority} / ${p.root.mac}`],
           ['Root Path Cost', String(p.rootCost)],
           ['Bridge Identifier', `${p.bridge.priority} / ${p.bridge.mac}`],
@@ -485,6 +502,9 @@ export function dissect(frame: Frame): Layer[] {
           ['Message Age', String(p.messageAge)],
         ],
       });
+      break;
+    case 'vtp':
+      layers.push({ title: 'VLAN Trunking Protocol', fields: [['Version', String(p.version)], ['Management Domain', p.domain], ['Configuration Revision Number', String(p.revision)], ['Updater Identity', p.updater], ['VLANs', p.vlans.map(([id, name]) => `${id} ${name}`).join(', ')]] });
       break;
     case 'lacp':
     case 'pagp':
@@ -503,6 +523,17 @@ export function dissect(frame: Frame): Layer[] {
           ...(p.voiceVlan !== undefined ? [['Voice VLAN', String(p.voiceVlan)] as [string, string]] : []),
           ...(p.nativeVlan !== undefined ? [['Native VLAN', String(p.nativeVlan)] as [string, string]] : []),
           ['Holdtime', `${p.holdtime} sec`],
+        ],
+      });
+      break;
+    case 'eapol':
+      layers.push({
+        title: '802.1X Authentication',
+        fields: [
+          ['Type', p.type === 'eap' ? 'EAP Packet (0)' : p.type === 'start' ? 'Start (1)' : 'Logoff (2)'],
+          ...(p.eap ? [['Extensible Authentication Protocol', info(p)] as [string, string]] : []),
+          ...(p.eap === 'response-identity' ? [['Identity', p.identity ?? ''] as [string, string]] : []),
+          ...(p.eap === 'credentials' ? [['Data', 'TLS tunnel (inner credentials encrypted)'] as [string, string]] : []),
         ],
       });
       break;
@@ -649,6 +680,9 @@ function transport(p: IpPacket): Layer[] {
             ...opt('Domain Name Server', d.dns),
             ...opt('Vendor Specific Information (43)', d.option43),
             ...opt('TFTP Server Address (150)', d.option150),
+            ...Object.entries(d.options ?? {}).map(([k, v]) => [`Option (${k})`, v] as [string, string]),
+            ...opt('Next server IP address', d.siaddr),
+            ...opt('Boot file name', d.bootfile),
             ...(d.option82 ? [['Relay Agent Information (82)', `circuit-id ${d.option82.circuitId}, remote-id ${d.option82.remoteId}`] as [string, string]] : []),
           ],
         });
@@ -675,6 +709,13 @@ function transport(p: IpPacket): Layer[] {
             ...opt('User-Name', r.username),
             ...(r.password !== undefined ? [['User-Password', '(encrypted with the shared secret)'] as [string, string]] : []),
             ...opt('NAS-Port-Type', r.portType),
+            ...opt('Service-Type', r.callCheck ? 'Call-Check (10)' : undefined),
+            ...opt('Calling-Station-Id', r.station),
+            ...opt('NAS-Port-Id', r.portName),
+            ...opt('Tunnel-Private-Group-ID', r.attributes?.vlan),
+            ...opt('Filter-Id', r.attributes?.filter),
+            ...opt('Session-Timeout', r.attributes?.timeout),
+            ...opt('Cisco-AVPair', r.attributes?.voice ? 'device-traffic-class=voice' : undefined),
             ...opt('Acct-Status-Type', r.record && capitalised(r.record)),
             ...opt('Cisco-AVPair', r.privilege !== undefined ? `shell:priv-lvl=${r.privilege}` : undefined),
           ],

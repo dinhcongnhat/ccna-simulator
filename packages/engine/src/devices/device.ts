@@ -1,3 +1,4 @@
+import type { PortAuth } from '../switching/dot1x';
 import { cageMbps, portNames, setPortType, type Cage, type PortType, type Transceiver } from './ports';
 import type { Frame } from '../core/frames';
 import { cableWorks, type Link, type Topology } from '../core/topology';
@@ -73,7 +74,7 @@ export const isPointToPoint = (i: Interface): boolean => i.overlay !== undefined
 export type DeviceKind = 'pc' | 'server' | 'switch' | 'router' | 'firewall' | 'wlc' | 'ap';
 
 /** Why a port was err-disabled. `shutdown` then `no shutdown` brings it back. */
-export type ErrDisableReason = 'bpduguard' | 'psecure-violation' | 'arp-inspection' | 'storm-control';
+export type ErrDisableReason = 'link-state' | 'security-violation' | 'bpduguard' | 'psecure-violation' | 'arp-inspection' | 'storm-control';
 
 export type ChannelMode = 'on' | 'active' | 'passive' | 'desirable' | 'auto';
 
@@ -83,6 +84,9 @@ export interface SecureMac {
   mac: MacAddress;
   vlan: number;
   type: 'static' | 'sticky' | 'dynamic';
+  /** When it was learned, and last heard. */
+  since?: number;
+  heard?: number;
 }
 
 /** `switchport port-security ...` on an access port. */
@@ -95,12 +99,25 @@ export interface PortSecurityConfig {
   violations: number;
   /** The source MAC and VLAN of the last frame seen, as `show port-security interface` reports it. */
   lastSource?: { mac: MacAddress; vlan: number };
+  /** `aging time <min>`, `aging type inactivity`, `aging static`. */
+  aging?: { minutes?: number; inactivity?: boolean; statics?: boolean };
+  /** `maximum <n> vlan access|voice`. */
+  vlanMax?: { access?: number; voice?: number };
 }
 
 /** Per-port spanning tree settings. */
 export interface InterfaceStpConfig {
   portfast?: boolean;
   bpduGuard?: boolean;
+  /** `spanning-tree guard loop|none`. */
+  guardLoop?: boolean;
+  /** `spanning-tree bpdufilter enable|disable`. */
+  bpduFilter?: boolean;
+  /** `spanning-tree portfast network`: a port to another switch, checked by bridge assurance. */
+  network?: boolean;
+  linkType?: 'point-to-point' | 'shared';
+  /** `spanning-tree vlan|mst <n> cost|port-priority`, by tree: `vlan 10`, `mst 1`. */
+  trees?: Record<string, { cost?: number; priority?: number }>;
   /** `spanning-tree guard root`: never let this port become the root port. */
   guardRoot?: boolean;
   cost?: number;
@@ -210,6 +227,10 @@ export interface Interface {
   real?: Interface;
   nets?: Ipv6InterfaceAddress[];
   accessVlan: number;
+  /** The VLAN a RADIUS server or the port's fallback put it in, in place of `accessVlan`. */
+  authVlan?: number;
+  /** `authentication port-control`, `mab` and `dot1x` settings of a switch port. */
+  auth?: PortAuth;
   allowedVlans: Set<number> | 'all';
   nativeVlan: number;
   description?: string;
@@ -328,8 +349,34 @@ export interface Interface {
   ipMtu?: number;
   /** `power inline auto|never`: PoE on this port (default auto). */
   powerInline?: 'auto' | 'never';
-  /** `udld port`. */
+  /** `udld port [aggressive]`. */
   udld?: boolean;
+  udldAggressive?: boolean;
+  /** `power inline static max <mW>`. */
+  powerMax?: { mode: 'auto' | 'static'; milliwatts: number };
+  /** `switchport mode dynamic auto|desirable`: `mode` is then what DTP agreed on. */
+  dtp?: 'auto' | 'desirable';
+  /** `switchport protected`, `switchport block unicast|multicast`. */
+  isolated?: boolean;
+  blockUnknown?: { unicast?: boolean; multicast?: boolean };
+  /** `switchport mode private-vlan host|promiscuous` and what belongs to it. */
+  privateVlan?: { mode?: 'host' | 'promiscuous'; host?: [number, number]; mapping?: { primary: number; secondaries: number[] } };
+  /** `private-vlan mapping <list>` on an SVI. */
+  privateMapping?: number[];
+  /** `switchport mode dot1q-tunnel`. */
+  qinq?: boolean;
+  /** `switchport backup interface <name> [preemption mode forced [delay]]`. */
+  flexBackup?: { name: string; preempt?: boolean; delay?: number };
+  /** `link state group <n> upstream|downstream`. */
+  linkState?: { group: number; side: 'upstream' | 'downstream' };
+  /** `mac access-group <name> in`. */
+  macAccessGroup?: string;
+  /** `ipv6 dhcp guard attach-policy <name>`. */
+  dhcp6Guard?: string;
+  /** `no autostate` on an SVI. */
+  alwaysUp?: boolean;
+  /** `lacp port-priority`, `lacp rate fast`; on a port-channel `port-channel min-links` and `lacp max-bundle`. */
+  lacp?: { priority?: number; fast?: boolean; minLinks?: number; maxBundle?: number };
   /** `mls qos trust dscp|cos`: keep the marking that arrives (with `mls qos` on, untrusted ports reset DSCP to 0). */
   qosTrust?: 'dscp' | 'cos';
   /** `speed 10|100|1000` in Mbps: the rate the port really sends at. Unset means auto (the port's full speed). */
@@ -467,6 +514,13 @@ export interface HsrpGroupConfig {
   preempt: boolean;
   /** `standby <g> track <interface> [decrement]`: lower the priority while that interface is down. */
   tracks: { iface: string; decrement: number }[];
+  /** `standby <g> authentication text <word>` or `md5 key-string <key>`. */
+  auth?: { md5: boolean; key: string };
+  /** `standby <g> timers`, in milliseconds. */
+  timers?: { hello: number; hold: number };
+  name?: string;
+  /** `preempt delay minimum <s>`. */
+  preemptDelay?: number;
 }
 
 export interface HsrpInterfaceConfig {

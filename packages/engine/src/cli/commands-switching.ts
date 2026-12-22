@@ -2,7 +2,7 @@ import type { ChannelMode, Interface, PortSecurityConfig, ViolationMode } from '
 import type { Switch } from '../devices/switch';
 import { showEtherchannelSummary } from '../switching/etherchannel';
 import { DEFAULT_BRIDGE_PRIORITY, compareBridge, showSpanningTree, showSpanningTreeSummary, showSpanningTreeVlan } from '../switching/stp';
-import { EXEC, INVALID, L2_IF_MODES, abbrev, iface, int, parseVlanList, requireSwitch, vlanId, type Command, type Session } from './common';
+import { EXEC, INVALID, L2_IF_MODES, abbrev, iface, int, parseVlanList, requireSwitch, vlanId, type Command, type Session, wrong } from './common';
 import { showDhcpSnooping, showDhcpSnoopingBinding, showInterfacesStatus, showPortSecurity, showPortSecurityAddress, showPortSecurityInterface } from './show-switching';
 
 /** Commands for spanning tree, EtherChannel and port security (Catalyst switches only). */
@@ -58,12 +58,14 @@ const CHANNEL_MODES: ChannelMode[] = ['on', 'active', 'passive', 'desirable', 'a
 
 export const SWITCHING_COMMANDS: Command[] = [
   // Spanning tree, global
-  { syntax: 'spanning-tree mode <mode>', modes: ['config'], help: 'pvst | rapid-pvst', choices: ['pvst', 'rapid-pvst'], run: (s, [mode]) => {
+  { syntax: 'spanning-tree mode <mode>', modes: ['config'], help: 'pvst | rapid-pvst | mst', choices: ['pvst', 'rapid-pvst', 'mst'], run: (s, [mode]) => {
     const sw = requireSwitch(s);
     const m = mode!.toLowerCase();
     if (m === 'rapid-pvst' || (m.length > 1 && 'rapid-pvst'.startsWith(m))) sw.stp.mode = 'rapid-pvst';
     else if ('pvst'.startsWith(m)) sw.stp.mode = 'pvst';
-    else throw new Error(m.startsWith('m') ? 'MST is not supported by this simulator' : INVALID);
+    else if ('mst'.startsWith(m)) sw.stp.mode = 'mst';
+    else throw wrong(mode);
+    sw.stp.forget();
   } },
   { syntax: 'spanning-tree vlan <list> priority <n>', modes: ['config'], help: 'Bridge priority (0-61440, in steps of 4096)', run: (s, [list, n]) => {
     const sw = requireSwitch(s);
@@ -110,12 +112,14 @@ export const SWITCHING_COMMANDS: Command[] = [
     else throw new Error(INVALID);
   } },
   { syntax: 'no spanning-tree bpduguard', modes: L2_IF_MODES, help: 'Use the global BPDU guard default', run: (s) => void delete stpConfig(s).bpduGuard },
-  { syntax: 'spanning-tree guard <kind>', modes: L2_IF_MODES, help: 'root | none: block the port if it would lead to a new root', choices: ['root', 'none'], run: (s, [kind]) => {
-    if (abbrev(kind, 'root')) stpConfig(s).guardRoot = true;
-    else if (abbrev(kind, 'none')) delete stpConfig(s).guardRoot;
-    else throw new Error(kind && abbrev(kind, 'loop') ? 'Loop guard is not supported by this simulator' : INVALID);
+  { syntax: 'spanning-tree guard <kind>', modes: L2_IF_MODES, help: 'root (block a port that would lead to a new root) | loop (block a port whose BPDUs stop) | none', choices: ['root', 'loop', 'none'], run: (s, [kind]) => {
+    const st = stpConfig(s);
+    if (abbrev(kind, 'root')) Object.assign(st, { guardRoot: true, guardLoop: undefined });
+    else if (abbrev(kind, 'loop')) Object.assign(st, { guardRoot: undefined, guardLoop: true });
+    else if (abbrev(kind, 'none')) Object.assign(st, { guardRoot: undefined, guardLoop: false });
+    else throw wrong(kind);
   } },
-  { syntax: 'no spanning-tree guard', modes: L2_IF_MODES, help: 'Remove root guard', run: (s) => void delete stpConfig(s).guardRoot },
+  { syntax: 'no spanning-tree guard', modes: L2_IF_MODES, help: 'Remove the guard', run: (s) => void Object.assign(stpConfig(s), { guardRoot: undefined, guardLoop: undefined }) },
   { syntax: 'spanning-tree cost <n>', modes: L2_IF_MODES, help: 'Port path cost', run: (s, [n]) => void (stpConfig(s).cost = int(n, 1, 200000000)) },
   { syntax: 'no spanning-tree cost', modes: L2_IF_MODES, help: 'Cost from the link speed', run: (s) => void delete stpConfig(s).cost },
   { syntax: 'spanning-tree port-priority <n>', modes: L2_IF_MODES, help: 'Port priority (0-240, in steps of 16)', run: (s, [n]) => {

@@ -1,6 +1,6 @@
 import type { Ipv4Address } from '../core/addressing';
 import { digest } from '../core/digest';
-import type { ChapProof, RadiusMessage, TacacsMessage } from '../core/frames';
+import type { ChapProof, RadiusAttributes, RadiusMessage, TacacsMessage } from '../core/frames';
 import type { ScheduledEvent } from '../core/scheduler';
 import type { LocalUser } from './management';
 
@@ -51,7 +51,7 @@ export interface AccountingList {
  * - `pass` / `fail`: a method answered (a server accepted or rejected, the local password matched or not).
  * - `error`: no method could answer (servers unreachable, no such user anywhere).
  */
-export type AaaOutcome = { status: 'pass'; method: string; privilege?: number } | { status: 'fail'; method: string } | { status: 'error' };
+export type AaaOutcome = { status: 'pass'; method: string; privilege?: number; attributes?: RadiusAttributes } | { status: 'fail'; method: string } | { status: 'error' };
 
 /** How long to wait for a server before trying the next one. */
 export const AAA_TIMEOUT_MS = 5_000;
@@ -99,6 +99,10 @@ export interface AaaContext {
   radiusPrivilege?: number;
   /** NAS-Port-Type for RADIUS: a VTY login or a wireless 802.1X client. */
   portType?: RadiusMessage['portType'];
+  /** A device on a switch port: its address, the port, and whether the address is all it has. */
+  station?: string;
+  portName?: string;
+  callCheck?: boolean;
   /** Dial-up users prove their password with CHAP instead of sending it. */
   chap?: ChapProof;
   /** Command authorization: the command and its level. */
@@ -294,13 +298,13 @@ export class Aaa {
         if (pass) s.stats.accepts++;
         else s.stats.rejects++;
         if ('code' in reply && pass) ctx.radiusPrivilege = reply.privilege;
-        done(pass ? { status: 'pass', method: s.protocol, privilege: reply.privilege } : { status: 'fail', method: s.protocol });
+        done(pass ? { status: 'pass', method: s.protocol, privilege: reply.privilege, ...('code' in reply && reply.attributes ? { attributes: reply.attributes } : {}) } : { status: 'fail', method: s.protocol });
       };
       // A server with no key cannot be used at all.
       const sent =
         key !== undefined &&
         (s.protocol === 'radius'
-          ? this.hooks.sendRadius(s, s.authPort, { code: 'access-request', id: id & 0xff, username: ctx.username, password: ctx.password, ...(ctx.chap ? { chap: ctx.chap } : {}), portType: ctx.portType ?? 'Virtual', key })
+          ? this.hooks.sendRadius(s, s.authPort, { code: 'access-request', id: id & 0xff, ...(ctx.station ? { station: ctx.station, portName: ctx.portName, ...(ctx.callCheck ? { callCheck: true } : {}) } : {}), username: ctx.username, password: ctx.password, ...(ctx.chap ? { chap: ctx.chap } : {}), portType: ctx.portType ?? 'Virtual', key })
           : this.hooks.sendTacacs(s, { type: kind, session: id, username: ctx.username, password: kind === 'authen' ? ctx.password : undefined, ...(ctx.command !== undefined ? { command: ctx.command, level: ctx.level } : {}), key }));
       if (!sent) {
         s.stats.timeouts++;

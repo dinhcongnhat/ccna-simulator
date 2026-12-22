@@ -123,7 +123,7 @@ function switching(d: Switch, device: string, add: Add): void {
     if (i.mode === 'trunk') add('switching', `${device} · Trunk ${shortName(i.name)}`, { type: 'trunk', device, interface: i.name, nativeVlan: i.nativeVlan, ...(i.allowedVlans === 'all' ? {} : { allowed: [...i.allowedVlans] }) });
     else if (i.accessVlan !== 1) add('switching', `${device} · ${shortName(i.name)} → VLAN ${i.accessVlan}`, { type: 'accessVlan', device, interface: i.name, vlan: i.accessVlan });
   }
-  for (const vlan of d.stp.vlans.keys()) if (vlan !== 1 && d.stp.isRoot(vlan)) add('switching', `${device} · STP root VLAN ${vlan}`, { type: 'stpRoot', device, vlan });
+  for (const vlan of d.stp.mst ? d.vlans.keys() : d.stp.vlans.keys()) if (vlan !== 1 && d.stp.isRoot(d.stp.treeOf(vlan))) add('switching', `${device} · STP root VLAN ${vlan}`, { type: 'stpRoot', device, vlan });
 }
 
 function host(d: Pc, device: string, add: Add): void {

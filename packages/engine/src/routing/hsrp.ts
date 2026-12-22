@@ -27,6 +27,10 @@ export interface HsrpGroupStatus {
   heard: Map<Ipv4Address, Peer>;
   /** Virtual IPs we already complained about, so the log is not flooded every round. */
   warned?: Ipv4Address;
+  badAuth?: string;
+  learnedTimers?: { hello: number; hold: number };
+  /** Since when this router could take over, for `preempt delay`. */
+  readySince?: number;
 }
 
 export interface HsrpHooks {
@@ -103,7 +107,7 @@ export class Hsrp {
     for (const st of this.groups()) {
       st.heard.clear();
       if (!st.iface.isUp || !st.iface.ip) continue;
-      const msg: HsrpMessage = { version: st.iface.hsrp!.version, group: st.config.group, state: WIRE_STATE[st.state], priority: this.priority(st), vip: this.vip(st) };
+      const msg: HsrpMessage = { version: st.iface.hsrp!.version, group: st.config.group, state: WIRE_STATE[st.state], priority: this.priority(st), vip: this.vip(st), auth: st.config.auth, timers: st.config.timers };
       this.hooks.send(st.iface, msg, st.state === 'Active' ? this.virtualMac(st) : st.iface.mac);
     }
   }
@@ -111,7 +115,18 @@ export class Hsrp {
   receive(iface: Interface, msg: HsrpMessage, src: Ipv4Address): void {
     if ((iface.hsrp?.version ?? 1) !== msg.version) return;
     const st = this.groups().find((g) => g.iface === iface && g.config.group === msg.group);
-    st?.heard.set(src, { ip: src, priority: msg.priority, state: msg.state, vip: msg.vip });
+    if (!st) return;
+    // Without a key of its own a group uses the clear text "cisco".
+    const mine = st.config.auth ?? { md5: false, key: 'cisco' };
+    const theirs = msg.auth ?? { md5: false, key: 'cisco' };
+    if (mine.md5 !== theirs.md5 || mine.key !== theirs.key) {
+      if (st.badAuth !== src) this.hooks.log.push(`%HSRP-4-BADAUTH: Bad authentication from ${src}, group ${msg.group}, remote state ${msg.state === 'active' ? 'Active' : msg.state === 'standby' ? 'Standby' : 'Speak'}`);
+      st.badAuth = src;
+      return;
+    }
+    st.badAuth = undefined;
+    if (msg.state === 'active') st.learnedTimers = msg.timers;
+    st.heard.set(src, { ip: src, priority: msg.priority, state: msg.state, vip: msg.vip });
   }
 
   settle(): boolean {
@@ -160,7 +175,12 @@ export class Hsrp {
     let next: HsrpState;
     if (st.state === 'Active') next = bestActive && outranks(bestActive, me) ? backup() : 'Active';
     else if (!bestActive) next = others.every((p) => outranks(me, p)) ? 'Active' : backup();
-    else next = st.config.preempt && outranks(me, bestActive) ? 'Active' : backup();
+    else {
+      const ready = st.config.preempt && outranks(me, bestActive);
+      st.readySince = ready ? (st.readySince ?? this.hooks.now()) : undefined;
+      next = ready && this.hooks.now() - st.readySince! >= (st.config.preemptDelay ?? 0) * 1000 ? 'Active' : backup();
+    }
+    if (next === 'Active') st.readySince = undefined;
 
     st.active = next === 'Active' ? 'local' : bestActive?.ip;
     const standbyPeer = others.filter((p) => p.state === 'standby').sort((a, b) => (outranks(a, b) ? -1 : 1))[0];
@@ -223,12 +243,15 @@ function ago(ms: number): string {
   return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
+const seconds = (ms: number) => (ms % 1000 ? `${ms} msec` : `${ms / 1000} sec`);
+
 export function showStandby(h: Hsrp, now: number): string {
   const out: string[] = [];
   for (const st of h.groups()) {
     const version = st.iface.hsrp?.version ?? 1;
     const mac = h.virtualMac(st);
     const prio = h.priority(st);
+    const timers = st.config.timers ?? st.learnedTimers ?? { hello: 3000, hold: 10_000 };
     out.push(
       `${st.iface.name} - Group ${st.config.group}${version === 2 ? ' (version 2)' : ''}`,
       `  State is ${st.state}`,
@@ -236,13 +259,14 @@ export function showStandby(h: Hsrp, now: number): string {
       `  Virtual IP address is ${h.vip(st) ?? 'unknown'}`,
       `  Active virtual MAC address is ${st.active ? mac : 'unknown'}${st.state === 'Active' ? ' (MAC In Use)' : ''}`,
       `    Local virtual MAC address is ${mac} (v${version} default)`,
-      '  Hello time 3 sec, hold time 10 sec',
-      `  Preemption ${st.config.preempt ? 'enabled' : 'disabled'}`,
+      `  Hello time ${seconds(timers.hello)}, hold time ${seconds(timers.hold)}`,
+      ...(st.config.auth ? [st.config.auth.md5 ? '  Authentication MD5, key-string' : `  Authentication text, string "${st.config.auth.key}"`] : []),
+      `  Preemption ${st.config.preempt ? `enabled${st.config.preemptDelay ? `, delay min ${st.config.preemptDelay} secs` : ''}` : 'disabled'}`,
       `  Active router is ${st.active === 'local' ? 'local' : st.active ?? 'unknown'}`,
       `  Standby router is ${st.standby === 'local' ? 'local' : st.standby ? `${st.standby}, priority ${st.standbyPriority}` : 'unknown'}`,
       `  Priority ${prio} (configured ${st.config.priority})`,
       ...st.config.tracks.map((t) => `    Track interface ${t.iface} state ${h.trackUp(t.iface) ? 'Up' : 'Down'} decrement ${t.decrement}`),
-      `  Group name is "hsrp-${shortName(st.iface.name)}-${st.config.group}" (default)`,
+      st.config.name ? `  Group name is "${st.config.name}" (cfgd)` : `  Group name is "hsrp-${shortName(st.iface.name)}-${st.config.group}" (default)`,
     );
   }
   return out.join('\n');

@@ -76,6 +76,8 @@ export interface LabDeviceSpec {
   voip?: boolean;
   /** Laptops only: a saved Wi-Fi profile, joined automatically once an AP beacons the SSID. */
   wifi?: { ssid: string; key?: string; username?: string; password?: string };
+  /** PCs only: the account for a wired port that asks for 802.1X. */
+  dot1x?: { username: string; password: string };
   /** Servers only: files to put on the server (inventories, playbooks, config backups), by name. */
   files?: Record<string, string>;
   /** PCs only: the DSCP value the PC marks its own traffic with (a softphone marks EF, 46). */

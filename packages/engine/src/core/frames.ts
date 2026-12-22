@@ -150,11 +150,30 @@ export interface RadiusMessage {
   /** Accounting-Request: Acct-Status-Type. */
   record?: 'start' | 'stop';
   /** NAS-Port-Type: a VTY login, or a wireless client authenticating with 802.1X. */
-  portType?: 'Virtual' | 'Wireless-802.11' | 'PPPoEoE';
+  portType?: 'Virtual' | 'Wireless-802.11' | 'PPPoEoE' | 'Ethernet';
+  /** Service-Type Call-Check: the name and password are the address of a device (MAB). */
+  callCheck?: boolean;
+  /** Calling-Station-Id and NAS-Port-Id: the device, and the switch port it is on. */
+  station?: string;
+  portName?: string;
+  /** Access-Accept: what the switch port should become. */
+  attributes?: RadiusAttributes;
   /** CHAP-Password: the answer to a challenge, when the user did not send the password itself. */
   chap?: ChapProof;
   /** The secret the sender signed with (the Request/Response Authenticator stands in for it). */
   key: string;
+}
+
+/** What a server may say about a device it lets in. */
+export interface RadiusAttributes {
+  /** Tunnel-Private-Group-ID: the number or the name of a VLAN. */
+  vlan?: string;
+  /** Filter-Id: an ACL of the switch. */
+  filter?: string;
+  /** `device-traffic-class=voice`. */
+  voice?: boolean;
+  /** Session-Timeout. */
+  timeout?: number;
 }
 
 /** A CHAP answer: a digest of the password and the challenge. */
@@ -235,6 +254,11 @@ export interface DhcpMessage {
   dns?: Ipv4Address;
   domain?: string;
   leaseDays?: number;
+  /** Other options by number, as text. */
+  options?: Record<number, string>;
+  /** Boot server and file (`next-server`, `bootfile`). */
+  siaddr?: Ipv4Address;
+  bootfile?: string;
   /** Relay agent information (option 82), inserted by a DHCP snooping switch. */
   option82?: { circuitId: string; remoteId: string };
   /** Vendor-specific option 43, as hex: Cisco APs read their controller addresses from it. */
@@ -250,6 +274,10 @@ export interface HsrpMessage {
   priority: number;
   /** The virtual IP, when the sender knows it. */
   vip?: Ipv4Address;
+  /** The key the hello is signed with, or the clear text it carries. */
+  auth?: { md5: boolean; key: string };
+  /** The sender's hello and hold time in milliseconds, when it was told its own. */
+  timers?: { hello: number; hold: number };
 }
 
 /** A VRRP advertisement (IP protocol 112). Only the master sends them, from the virtual MAC. */
@@ -984,6 +1012,10 @@ export interface BpduPacket {
   portId: { priority: number; number: number };
   /** Bridges the BPDU has crossed since the root. Stale information dies at max age (20). */
   messageAge: number;
+  /** The timers of the root bridge, in seconds, when they are not 2, 20 and 15. */
+  timers?: { hello: number; maxAge: number; forward: number };
+  /** Multiple spanning tree: the region of the sender. `vlan` is the instance then. */
+  mst?: { name: string; revision: number; digest: string };
 }
 
 /** PAgP or LACP: each member port tells the far end how it is set up, so both sides agree to bundle. */
@@ -992,6 +1024,9 @@ interface ChannelPduFields {
   /** The sending switch, so ports wired to different switches never bundle together. */
   system: MacAddress;
   group: number;
+  /** LACP: `lacp port-priority`, and whether it wants a message every second. */
+  priority?: number;
+  fast?: boolean;
 }
 
 export type ChannelPdu = (ChannelPduFields & { kind: 'lacp' }) | (ChannelPduFields & { kind: 'pagp' });
@@ -1024,6 +1059,7 @@ interface DiscoveryFields {
 export type DiscoveryPdu = (DiscoveryFields & { kind: 'cdp' }) | (DiscoveryFields & { kind: 'lldp' });
 
 export const STP_MAC: MacAddress = '0100.0ccc.cccd';
+export const VTP_MAC: MacAddress = '0100.0ccc.cccc';
 export const CDP_MAC: MacAddress = '0100.0ccc.cccc';
 export const LLDP_MAC: MacAddress = '0180.c200.000e';
 export const HSRP_V1_GROUP: Ipv4Address = '224.0.0.2';
@@ -1109,13 +1145,40 @@ export interface Dot11Frame {
 }
 
 /** Layer 3 payloads the engine understands. New protocols extend this union. */
-export type Packet = ArpPacket | IpPacket | PppoePacket | Ipv6Packet | BpduPacket | ChannelPdu | DiscoveryPdu | IsisPacket | Dot11Frame;
+/** VTP between switches: a summary and the VLANs in one. */
+/** The group address of the port access entity (IEEE 802.1X). */
+export const EAPOL_MAC: MacAddress = '0180.c200.0003';
+
+/** EAP over LAN between a device and the switch port it is plugged into. */
+export interface EapolFrame {
+  kind: 'eapol';
+  type: 'start' | 'logoff' | 'eap';
+  /** `credentials` stands in for the PEAP exchange. */
+  eap?: 'request-identity' | 'response-identity' | 'request' | 'credentials' | 'success' | 'failure';
+  identity?: string;
+  password?: string;
+}
+
+export interface VtpPacket {
+  kind: 'vtp';
+  domain: string;
+  version: number;
+  revision: number;
+  /** Stands for the MD5 digest with the password in it. */
+  digest: string;
+  updater: string;
+  vlans: [number, string][];
+}
+
+export type Packet = VtpPacket | EapolFrame | ArpPacket | IpPacket | PppoePacket | Ipv6Packet | BpduPacket | ChannelPdu | DiscoveryPdu | IsisPacket | Dot11Frame;
 
 /** An Ethernet II frame, optionally carrying an 802.1Q tag while on a trunk. */
 export interface Frame {
   src: MacAddress;
   dst: MacAddress;
   vlan?: number;
+  /** The customer's own tag inside a provider's (802.1Q tunneling). */
+  innerVlan?: number;
   /** MPLS labels in front of an IP packet, top of the stack first. */
   mpls?: MplsLabel[];
   payload: Packet;

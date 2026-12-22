@@ -430,8 +430,8 @@ export abstract class IpDevice extends Device {
   }
 
   /** Traceroute to an IPv4 or IPv6 address. */
-  tracerouteAny(dst: string, maxHops = 30, probesPerHop = 3, timeoutMs = ICMP_TIMEOUT_MS, firstTtl = 1): TracerouteResult {
-    return dst.includes(':') ? this.ipv6.traceroute(dst, maxHops, probesPerHop, timeoutMs, firstTtl) : this.traceroute(dst, maxHops, probesPerHop, timeoutMs, firstTtl);
+  tracerouteAny(dst: string, maxHops = 30, probesPerHop = 3, timeoutMs = ICMP_TIMEOUT_MS, firstTtl = 1, source?: string): TracerouteResult {
+    return dst.includes(':') ? this.ipv6.traceroute(dst, maxHops, probesPerHop, timeoutMs, firstTtl) : this.traceroute(dst, maxHops, probesPerHop, timeoutMs, firstTtl, source);
   }
 
   /** The interfaces this router routes between: all of them, except those in a VRF. */
@@ -828,7 +828,7 @@ export abstract class IpDevice extends Device {
   }
 
   /** Probes with rising TTL until the destination answers, it is unreachable, or `maxHops` is hit. */
-  traceroute(dst: Ipv4Address, maxHops = 30, probesPerHop = 3, timeoutMs = ICMP_TIMEOUT_MS, firstTtl = 1): TracerouteResult {
+  traceroute(dst: Ipv4Address, maxHops = 30, probesPerHop = 3, timeoutMs = ICMP_TIMEOUT_MS, firstTtl = 1, source?: Ipv4Address): TracerouteResult {
     ipToInt(dst);
     const id = this.echoId++;
     const result: TracerouteResult = { destination: dst, hops: [], done: false, reached: false };
@@ -850,7 +850,7 @@ export abstract class IpDevice extends Device {
         hop.probes.push(reply ? { from: reply.src, rttMs: micro(this.now - sentAt), unreachable } : {});
         next();
       });
-      if (!this.originate(dst, (src) => ({ kind: 'icmp', type: 'echo-request', src, dst, ttl, id, seq }))) {
+      if (!this.originate(dst, (src) => ({ kind: 'icmp', type: 'echo-request', src: source ?? src, dst, ttl, id, seq }))) {
         this.forget(`icmp:${id}:${seq}`);
         hop.probes.push({});
         Object.assign(result, { done: true });
@@ -1078,7 +1078,7 @@ export abstract class IpDevice extends Device {
   protected receiveL3(iface: Interface, frame: Frame): void {
     const p = frame.payload;
     if (isIpv6Packet(p)) return this.ipv6.receive(iface, p, frame);
-    if (p.kind === 'bpdu' || p.kind === 'lacp' || p.kind === 'pagp' || p.kind === 'cdp' || p.kind === 'lldp' || p.kind === 'isis' || p.kind === 'dot11') return; // link-local protocols
+    if (p.kind === 'bpdu' || p.kind === 'lacp' || p.kind === 'pagp' || p.kind === 'vtp' || p.kind === 'cdp' || p.kind === 'lldp' || p.kind === 'isis' || p.kind === 'eapol' || p.kind === 'dot11') return; // link-local protocols
     const multicast = this.acceptsMulticast(frame.dst, iface);
     if (frame.dst !== iface.mac && frame.dst !== BROADCAST_MAC && !multicast && !this.acceptsMac(frame.dst, iface)) return;
     if (p.kind === 'arp') return this.handleArp(iface, p);

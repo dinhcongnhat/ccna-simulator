@@ -1,7 +1,7 @@
 import { pkiCommands } from './commands-pki';
 import { requireIos } from './common';
 import { NoSuchCommand } from '../core/input-error';
-import { isValidIp, parsePrefix, networkAddress } from '../core/addressing';
+import { maskToPrefix, isValidIp, parsePrefix, networkAddress } from '../core/addressing';
 import { isValidIpv6, normaliseIpv6 } from '../core/ipv6';
 import type { Interface } from '../devices/device';
 import type { Device } from '../devices/device';
@@ -53,6 +53,10 @@ import { INVALID_INPUT, applyFilter, caret, diagnose, faultyArgument, helpRows, 
 import { finished, runToEnd, type ShellJob } from './job';
 import { NO_COMMANDS } from './commands-no';
 import { PPP_COMMANDS } from './commands-ppp';
+import { CAMPUS_COMMANDS } from './commands-campus';
+import { SWITCH_SHOW_COMMANDS } from './commands-switch-show';
+import { DOT1X_COMMANDS } from './commands-dot1x';
+import { OPS_COMMANDS } from './commands-ops';
 import { OBSERVE_COMMANDS } from './commands-observe';
 import { DMVPN_COMMANDS } from './commands-dmvpn';
 import { MANAGE_COMMANDS, mayRun, privilegeName } from './commands-manage';
@@ -92,6 +96,10 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   user: '>',
   privileged: '#',
   config: '(config)#',
+  'config-dhcp-guard': '(config-dhcp-guard)#',
+  'config-access-map': '(config-access-map)#',
+  'config-ext-macl': '(config-ext-macl)#',
+  'config-mst': '(config-mst)#',
   'config-kron-occurrence': '(config-kron-occurrence)#',
   'config-kron-policy': '(config-kron-policy)#',
   'config-applet': '(config-applet)#',
@@ -237,6 +245,10 @@ export class CliSession implements Shell, Session {
   currentLine?: LineConfig;
   currentAaaServer?: AaaServer;
   currentAaaGroup?: AaaGroup;
+  /** `spanning-tree mst configuration` being typed; it counts from `exit` on. */
+  mstDraft?: import('../switching/stp').MstRegion;
+  currentMacAcl?: import('../switching/filters').MacAcl;
+  currentAccessMap?: import('../switching/filters').AccessMapEntry;
   currentRaGuard?: RaGuardPolicy;
   currentClassMap?: ClassMap;
   currentPolicyMap?: PolicyMap;
@@ -648,6 +660,10 @@ export class CliSession implements Shell, Session {
     }
     if (record && selectsInterface) log(`interface ${this.currentInterface?.name ?? match.args[0]}`);
     const out = [...new Set(outputs)].filter(Boolean).join('\n');
+    if (this.mstDraft && this.mode !== 'config-mst') {
+      if (this.device instanceof Switch) this.device.stp.region = this.mstDraft;
+      this.mstDraft = undefined;
+    }
     // Let routing protocols react, then show the console messages this device logged meanwhile.
     this.device.network?.converge();
     if (record && !this.internal && CONFIG_MODES.includes(typedIn) && !CONFIG_MODES.includes(this.mode)) {
@@ -820,7 +836,7 @@ export class CliSession implements Shell, Session {
 
   /** A firewall has commands of its own, and lacks some a router has. */
   private get commands(): Command[] {
-    return this.device instanceof Firewall ? (onFirewalls ??= firewallCommands(COMMANDS)) : COMMANDS;
+    return this.device instanceof Firewall ? (onFirewalls ??= firewallCommands(COMMANDS.filter((c) => !SWITCH_COMMANDS.has(c)))) : COMMANDS;
   }
 
   /** The commands this device accepts in `mode`; configuration modes also take `do <EXEC command>`. */
@@ -838,7 +854,7 @@ let onFirewalls: Command[] | undefined;
 const LAYER3 = /^(no )?(ip (nat|policy|verify unicast|proxy-arp|local-proxy-arp|ospf|summary-address|hello-interval|hold-time|authentication|rip|helper-address|dhcp relay|address dhcp)|ipv6 (address|enable|ospf|nd (?!raguard))|standby|vrrp|glbp)/;
 const layer2 = (d: Device, i: Interface): boolean => d instanceof Switch && !i.routed && (i.kind === 'physical' || i.kind === 'port-channel');
 
-const SWITCH_ONLY = /^(show |clear |debug |undebug )?(ip igmp snooping|ip arp inspection|arp access-list|ip verify source|ip source binding|ip dhcp snooping|errdisable|storm-control|ipv6 nd raguard|device-role|mls qos|switchport|port-security|vlan|vtp|mac address-table|interfaces (<\S+ )?(status|trunk|switchport)|spanning-tree|etherchannel|channel-group|lacp|pagp|interfaces? port-channel|monitor|power inline|ip routing|ip default-gateway)/;
+const SWITCH_ONLY = /^(show |clear |debug |undebug )?(ip igmp snooping|ip arp inspection|arp access-list|ip verify source|ip source binding|ip dhcp snooping|errdisable|storm-control|ipv6 nd raguard|device-role|mls qos|switchport|port-security|vlan|vtp|mac address-table|interfaces (<\S+ )?(status|trunk|switchport)|spanning-tree|etherchannel|channel-group|lacp|pagp|interfaces? port-channel|monitor|power inline|ip routing|ip default-gateway|authentication (?:port-control|host-mode|order|priority|violation|open|periodic|timer|event|sessions|mac-move|critical|control-direction)|mab|dot1x|private-vlan|mac access-list|mac access-group|vlan access-map|link state|sdm|udld|device-tracking|ip device tracking|define interface-range|l2protocol-tunnel|remote-span|ipv6 dhcp guard|access-map|auto qos)/;
 const ROUTER_ONLY = /^(show |clear |debug |undebug )?(zone|zone-pair|zone-member|parameter-map|policy-firewall|ip inspect|mpls|ip bgp vpnv4 all|tunnel|keepalive|crypto (?:isakmp|ipsec|map|ikev2|session|sa)|(?:class-map|policy-map|service-policy) type|encapsulation|ephone|telephony-service|ppp|pppoe|pppoe-client|bba-group|dialer|dialer-group|peer default|ip unnumbered|ip address negotiated|ip local pool|aaa authentication ppp)/;
 const ROUTER_MODES: Mode[] = ['config-cmap-inspect', 'config-pmap-inspect', 'config-pmap-c-inspect', 'config-sec-zone', 'config-sec-zone-pair', 'config-profile', 'config-subif', 'config-ephone', 'config-ephone-dn', 'config-telephony', 'config-bba-group', 'config-isakmp', 'config-crypto-map', 'ipsec-profile', 'cfg-crypto-trans', 'config-ikev2-proposal', 'config-ikev2-keyring', 'config-ikev2-keyring-peer', 'config-ikev2-profile'];
 /** Whether help and completion offer a command on a switch or on a router. */
@@ -1002,6 +1018,9 @@ function parseRouteTarget(d: IpDevice, network: string, mask: string, rest: stri
   return { network, prefix, nextHop, exitInterface, ad, ...(track !== undefined ? { track } : {}), ...(name !== undefined ? { name } : {}), ...(tag !== undefined ? { tag } : {}), ...(permanent ? { permanent } : {}), ...(global ? { global } : {}) };
 }
 
+/** Commands of a switch that a firewall never has. */
+const SWITCH_COMMANDS = new Set<Command>([...CAMPUS_COMMANDS, ...DOT1X_COMMANDS, ...SWITCH_SHOW_COMMANDS]);
+
 export const COMMANDS: Command[] = [
   // Mode navigation
   { syntax: 'enable', modes: EXEC, help: 'Turn on privileged commands', run: (s) => {
@@ -1106,13 +1125,16 @@ export const COMMANDS: Command[] = [
   { syntax: 'ping ipv6 <host>', modes: EXEC, help: 'IPv6 echo', run: (s, [dst]) => iosPing(s, dst!, {}, true) },
   { syntax: 'ping <host> <options...>', modes: EXEC, help: 'Echo options', choices: ['repeat', 'size', 'source', 'timeout', 'df-bit'], run: (s, [dst, rest]) => iosPing(s, dst!, pingOptions(s, rest!.split(/\s+/))) },
   { syntax: 'traceroute <host>', modes: EXEC, help: 'Trace route to destination', run: (s, [dst]) => iosTrace(s, dst!, {}) },
-  { syntax: 'traceroute <host> <options...>', modes: EXEC, help: 'Trace options', choices: ['timeout', 'ttl'], run: (s, [dst, rest]) => {
+  { syntax: 'traceroute <host> <options...>', modes: EXEC, help: '[source <address|interface>] [probe <n>] [timeout <s>] [ttl <min> <max>] [numeric]', choices: ['source', 'numeric', 'probe', 'timeout', 'ttl'], run: (s, [dst, rest]) => {
     const w = rest!.split(/\s+/);
-    const o: { maxHops?: number; timeoutMs?: number } = {};
+    const o: Parameters<typeof iosTrace>[2] = {};
     for (let k = 0; k < w.length; k++) {
       if (abbrev(w[k], 'timeout')) o.timeoutMs = int(w[++k], 1, 3600) * 1000;
+      else if (abbrev(w[k], 'source')) o.source = sourceAddress(s, /^[a-z-]+$/i.test(w[k + 1] ?? '') && /^\d/.test(w[k + 2] ?? '') ? `${w[(k += 2) - 1]}${w[k]}` : w[++k]);
+      else if (abbrev(w[k], 'probe')) o.probes = int(w[++k], 1, 10);
+      else if (abbrev(w[k], 'numeric')) continue;
       else if (abbrev(w[k], 'ttl')) {
-        int(w[++k], 0, 255);
+        o.firstTtl = Math.max(1, int(w[++k], 0, 255));
         o.maxHops = int(w[++k], 1, 255);
       } else throw new Error(INVALID_RANGE);
     }
@@ -1139,6 +1161,8 @@ export const COMMANDS: Command[] = [
     const sw = requireSwitch(s);
     // `vlan 10,20,30-32` creates them all.
     const list = [...parseVlanList(id!)];
+    const no = sw.vtp.refusal();
+    if (no) return no;
     for (const n of list) if (!sw.vlans.has(n)) sw.vlans.set(n, `VLAN${String(n).padStart(4, '0')}`);
     s.currentVlan = list.at(-1);
     s.mode = 'config-vlan';
@@ -1146,6 +1170,8 @@ export const COMMANDS: Command[] = [
   { syntax: 'no vlan <id>', modes: ['config'], help: 'Delete a VLAN', run: (s, [id]) => {
     const list = parseVlanList(id!);
     if (list.has(1)) throw new Error('Default VLAN 1 may not be deleted.');
+    const no = requireSwitch(s).vtp.refusal();
+    if (no) return no;
     for (const n of list) requireSwitch(s).vlans.delete(n);
   } },
   { syntax: 'name <name>', modes: ['config-vlan'], help: 'Name the VLAN', run: (s, [name]) => {
@@ -1192,12 +1218,15 @@ export const COMMANDS: Command[] = [
   { syntax: 'encapsulation dot1q <vlan> native', modes: ['config-subif'], help: 'Untagged (native) VLAN for this sub-interface', run: (s, [v]) => {
     Object.assign(iface(s), { encapVlan: vlanId(v), encapNative: true });
   } },
-  { syntax: 'switchport mode <mode>', modes: L2_IF_MODES, help: 'access | trunk', choices: ['access', 'trunk'], run: (s, [mode]) => {
+  { syntax: 'switchport mode <mode>', modes: L2_IF_MODES, help: 'access | trunk | dynamic | private-vlan | dot1q-tunnel', choices: ['access', 'trunk', 'dynamic', 'private-vlan', 'dot1q-tunnel'], run: (s, [mode]) => {
     requireSwitch(s);
     const m = mode?.toLowerCase();
     if (m !== undefined && 'access'.startsWith(m)) iface(s).mode = 'access';
     else if (m !== undefined && 'trunk'.startsWith(m)) iface(s).mode = 'trunk';
     else throw wrong(mode);
+    const i = iface(s);
+    i.dtp = i.qinq = undefined;
+    if (i.privateVlan) delete i.privateVlan.mode;
     synced(s);
   } },
   { syntax: 'switchport access vlan <id>', modes: L2_IF_MODES, help: 'Set the access VLAN', run: (s, [id]) => {
@@ -1205,7 +1234,7 @@ export const COMMANDS: Command[] = [
     const n = vlanId(id);
     iface(s).accessVlan = n;
     synced(s);
-    if (!sw.vlans.has(n)) {
+    if (!sw.vlans.has(n) && !sw.vtp.refusal()) {
       sw.vlans.set(n, `VLAN${String(n).padStart(4, '0')}`);
       return `% Access VLAN does not exist. Creating vlan ${n}`;
     }
@@ -1242,6 +1271,10 @@ export const COMMANDS: Command[] = [
     if (name && 'brief'.startsWith(name.toLowerCase())) return showIpIntBrief(s.device);
     return showIpInterfaceFull(s.device.iface(name!));
   } },
+  { syntax: 'show ip route <network-address> <mask> longer-prefixes', modes: EXEC, help: 'Routes inside a network', run: (s, [net, mask]) => {
+    const prefix = maskToPrefix(mask!);
+    return showIpRoute(requireIp(s), undefined, (r) => r.prefix >= prefix && networkAddress(r.network, prefix) === networkAddress(ip(net), prefix));
+  } },
   { syntax: 'show ip route <filter>', modes: EXEC, help: 'connected | static | rip | eigrp | ospf | isis | bgp | <address>', choices: ['connected', 'static', 'rip', 'eigrp', 'ospf', 'isis', 'bgp'], run: (s, [f]) => {
     if (isValidIp(f!)) return routeEntry(requireIp(s), f!);
     const codes: Record<string, string[]> = { connected: ['C', 'L'], static: ['S'], rip: ['R'], eigrp: ['D'], ospf: ['O'], isis: ['I'], bgp: ['B'] };
@@ -1272,6 +1305,10 @@ export const COMMANDS: Command[] = [
   ...MANAGE_COMMANDS,
   ...DMVPN_COMMANDS,
   ...OBSERVE_COMMANDS,
+  ...OPS_COMMANDS,
+  ...CAMPUS_COMMANDS,
+  ...DOT1X_COMMANDS,
+  ...SWITCH_SHOW_COMMANDS,
   ...SERVICE_COMMANDS,
   ...SWITCHING_COMMANDS,
   ...IPV6_COMMANDS,
@@ -1312,7 +1349,7 @@ function pingOptions(s: Session, w: string[]): IosPing {
     else if (abbrev(w[k], 'size')) o.size = int(w[++k], 36, 18024);
     else if (abbrev(w[k], 'timeout')) o.timeoutMs = int(w[++k], 0, 3600) * 1000;
     else if (abbrev(w[k], 'df-bit')) o.df = true;
-    else if (abbrev(w[k], 'source')) o.source = sourceAddress(s, w[++k]);
+    else if (abbrev(w[k], 'source')) o.source = sourceAddress(s, /^[a-z-]+$/i.test(w[k + 1] ?? '') && /^\d/.test(w[k + 2] ?? '') ? `${w[(k += 2) - 1]}${w[k]}` : w[++k]);
     else throw new Error(INVALID_RANGE);
   }
   return o;
@@ -1349,7 +1386,7 @@ function iosPing(s: Session, dst: string, o: IosPing, v6 = false): string {
   return launch(s, iosPingJob(requireIp(s), t.address, o.count ?? 5, { ...o, bytes }, t.banner));
 }
 
-function iosTrace(s: Session, dst: string, o: { maxHops?: number; timeoutMs?: number }): string {
+function iosTrace(s: Session, dst: string, o: { maxHops?: number; firstTtl?: number; probes?: number; source?: string; timeoutMs?: number }): string {
   const t = target(s, dst);
   if ('error' in t) return t.error;
   return launch(s, iosTraceJob(requireIp(s), t.address, o, t.banner));

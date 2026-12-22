@@ -273,7 +273,7 @@ export class WirelessController extends IpDevice {
   receive(on: Interface, frame: Frame): void {
     if (on !== this.port) return;
     const p = frame.payload;
-    if (p.kind === 'cdp' || p.kind === 'lldp' || p.kind === 'bpdu' || p.kind === 'lacp' || p.kind === 'pagp') return;
+    if (p.kind === 'cdp' || p.kind === 'lldp' || p.kind === 'bpdu' || p.kind === 'lacp' || p.kind === 'pagp' || p.kind === 'vtp' || p.kind === 'eapol') return;
     const vlan = frame.vlan ?? 0;
     const { vlan: _tag, ...untagged } = frame;
     // Frames for wireless clients in this VLAN go down the CAPWAP tunnel to their AP.

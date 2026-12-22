@@ -1,3 +1,4 @@
+import { EAPOL_MAC, type EapolFrame } from '../core/frames';
 import type { Ipv6StaticRoute } from '../ipv6/stack';
 import { isV6, toIpv6 } from '../ipv6/convert';
 import { OfficeService } from '../services/office';
@@ -515,11 +516,49 @@ export class Pc extends IpDevice {
     return super.settle() || remote;
   }
   override runTimers() {
+    if (!this.nic.isUp) this.wiredState = 'none';
     this.phone?.advance(this.now);
     const remote = this.remote.runTimers();
     return super.runTimers() || remote;
   }
+  /** The account for a wired port that asks for 802.1X (the "Wired AutoConfig" service of Windows). */
+  private account?: { username: string; password: string };
+  wiredState: 'none' | 'authenticating' | 'authenticated' | 'failed' = 'none';
+
+  get wiredProfile() {
+    return this.account;
+  }
+
+  /** Sets or removes the 802.1X account and tells the switch. */
+  setWiredProfile(p: { username: string; password: string } | undefined): void {
+    if (!p && this.account) this.eapol({ kind: 'eapol', type: 'logoff' });
+    this.account = p && { ...p };
+    this.wiredState = 'none';
+    if (p) this.eapol({ kind: 'eapol', type: 'start' });
+  }
+
+  private eapol(payload: EapolFrame): void {
+    if (this.nic.isUp && this.nic.kind === 'physical') this.send(this.nic, { src: this.nic.mac, dst: EAPOL_MAC, payload });
+  }
+
+  private answer(p: EapolFrame): void {
+    const a = this.account;
+    if (!a || p.type !== 'eap') return;
+    if (p.eap === 'request-identity') {
+      this.wiredState = 'authenticating';
+      this.eapol({ kind: 'eapol', type: 'eap', eap: 'response-identity', identity: a.username });
+    } else if (p.eap === 'request') this.eapol({ kind: 'eapol', type: 'eap', eap: 'credentials', identity: a.username, password: a.password });
+    else if (p.eap === 'failure') this.wiredState = 'failed';
+    else if (p.eap === 'success') {
+      const first = this.wiredState !== 'authenticated';
+      this.wiredState = 'authenticated';
+      // The port may be in another VLAN now.
+      if (first && this.dhcp) this.renew();
+    }
+  }
+
   receive(on: Interface, frame: Frame, from?: Interface): void {
+    if (frame.payload.kind === 'eapol') return this.answer(frame.payload);
     if (this.phone) {
       if (frame.payload.kind==='cdp') return this.phone.learn(frame.payload.voiceVlan);
       if (!this.phone.poe || frame.vlan!==this.phone.vlan) return;

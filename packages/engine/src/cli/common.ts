@@ -115,6 +115,10 @@ export type Mode =
   | 'config-applet'
   | 'config-kron-policy'
   | 'config-kron-occurrence'
+  | 'config-mst'
+  | 'config-ext-macl'
+  | 'config-access-map'
+  | 'config-dhcp-guard'
   | 'config-ssl-policy';
 
 /** The parts of a CLI session that commands read and change. */
@@ -146,6 +150,10 @@ export interface Session {
   /** `aaa group server radius|tacacs+ <name>`. */
   currentAaaGroup?: AaaGroup;
   /** `ipv6 nd raguard policy <name>`. */
+  /** `spanning-tree mst configuration` being typed; it counts from `exit` on. */
+  mstDraft?: import('../switching/stp').MstRegion;
+  currentMacAcl?: import('../switching/filters').MacAcl;
+  currentAccessMap?: import('../switching/filters').AccessMapEntry;
   currentRaGuard?: RaGuardPolicy;
   /** `class-map <name>`, `policy-map <name>` and a `class` inside it. */
   currentClassMap?: ClassMap;
@@ -281,6 +289,10 @@ export const CONFIG_MODES: Mode[] = [
   'config-applet',
   'config-kron-policy',
   'config-kron-occurrence',
+  'config-mst',
+  'config-ext-macl',
+  'config-access-map',
+  'config-dhcp-guard',
   'config-ssl-policy',
 ];
 export const IF_MODES: Mode[] = ['config-if', 'config-if-range', 'config-subif'];

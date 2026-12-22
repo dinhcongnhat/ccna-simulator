@@ -1,3 +1,4 @@
+import { showSpan } from './commands-switch-show';
 import { stackInventory } from './commands-stack';
 import { shortName, type Interface } from '../devices/device';
 import { PORT_TYPES, cageOf } from '../devices/ports';
@@ -317,7 +318,7 @@ function macRows(sw: Switch, filter: (e: { vlan: number; mac: string; port: stri
   const live = sw.macTable
     .filter((e) => sw.macLookup(e.vlan, e.mac) === e)
     .map((e) => ({ vlan: e.vlan, mac: e.mac, port: shortName(e.port.name), type: 'DYNAMIC' as const }));
-  const statics = sw.extras.staticMacs.map((m) => ({ vlan: m.vlan, mac: m.mac, port: shortName(m.port), type: 'STATIC' as const }));
+  const statics = sw.extras.staticMacs.map((m) => ({ vlan: m.vlan, mac: m.mac, port: m.port === undefined ? 'Drop' : shortName(m.port), type: 'STATIC' as const }));
   const rows = [...statics, ...live].filter(filter).sort((a, b) => a.vlan - b.vlan);
   return [
     '          Mac Address Table',
@@ -349,30 +350,6 @@ function showPowerInline(sw: Switch): string {
     '--------- ------ ---------- ------- ------------------- ----- ----',
     ...rows,
   ].join('\n');
-}
-
-function showMonitor(d: IosDevice, id?: number): string {
-  const sessions = [...d.extras.span].filter(([n]) => id === undefined || n === id).sort(([a], [b]) => a - b);
-  if (!sessions.length) return id === undefined ? '' : `% Session ${id} not configured`;
-  return sessions
-    .map(([n, s]) => {
-      const both = s.sources.filter((x) => x.direction === 'both').map((x) => shortName(x.name));
-      const rx = s.sources.filter((x) => x.direction === 'rx').map((x) => shortName(x.name));
-      const tx = s.sources.filter((x) => x.direction === 'tx').map((x) => shortName(x.name));
-      return [
-        `Session ${n}`,
-        '---------',
-        'Type                   : Local Session',
-        'Source Ports           :',
-        ...(both.length ? [`    Both               : ${both.join(',')}`] : []),
-        ...(rx.length ? [`    RX Only            : ${rx.join(',')}`] : []),
-        ...(tx.length ? [`    TX Only            : ${tx.join(',')}`] : []),
-        `Destination Ports      : ${s.destination ? shortName(s.destination) : ''}`,
-        '    Encapsulation      : Native',
-        '          Ingress      : Disabled',
-      ].join('\n');
-    })
-    .join('\n\n');
 }
 
 // ---------------------------------------------------------------------------
@@ -662,8 +639,8 @@ export const SYSTEM_COMMANDS: Command[] = [
     session.destination = port.name;
   } },
   { syntax: 'no monitor session <id>', modes: ['config'], help: 'Remove a SPAN session', run: (s, [id]) => void requireSwitch(s).extras.span.delete(int(id, 1, 66)) },
-  { syntax: 'show monitor', modes: EXEC, help: 'SPAN session information', run: (s) => showMonitor(requireSwitch(s)) },
-  { syntax: 'show monitor session <id>', modes: EXEC, help: 'One SPAN session', run: (s, [id]) => showMonitor(requireSwitch(s), int(id, 1, 66)) },
+  { syntax: 'show monitor', modes: EXEC, help: 'SPAN session information', run: (s) => showSpan(requireSwitch(s).extras.span) },
+  { syntax: 'show monitor session <id>', modes: EXEC, help: 'One SPAN session', run: (s, [id]) => showSpan(requireSwitch(s).extras.span, int(id, 1, 66)) },
 ];
 
 export { formatVlanList };

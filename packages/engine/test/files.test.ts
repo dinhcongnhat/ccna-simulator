@@ -141,7 +141,8 @@ describe('copy to and from file servers', () => {
     expect(run('')).toMatch(/bytes copied/);
     expect(run('show flash:')).toContain('c2900-universalk9-mz.SPA.157-3.M3.bin');
     expect(run('dir')).toContain('r1-confg');
-    expect(run('dir nvram:')).toContain('% Invalid input');
+    expect(run('dir nvram:')).toContain('startup-config');
+    expect(run('dir cua-toi:')).toContain('% Invalid input');
     expect(run('copy flash: tftp:')).toBe('%Error opening flash:/ (Is a directory)');
     expect(run('copy flash:none.cfg tftp:')).toBe('%Error opening flash:/none.cfg (No such file or directory)');
     expect(run('copy tftp: ftp:')).toContain('% Invalid input');

@@ -8,7 +8,7 @@ import type { L3Device } from '../devices/l3-device';
 import type { Lsa } from '../core/frames';
 import { Switch } from '../devices/switch';
 import { showOspfInterfaceBrief, type OspfNeighbor, type OspfProcess } from '../routing/ospf';
-import { showSpanningTreeVlan } from '../switching/stp';
+import { showSpanningTreeOf } from '../switching/stp';
 import { EXEC, INVALID, requireIos, requireIp, requireL3, requireRouter, requireSwitch, type Command, type Session } from './common';
 import { runningConfig, showArp, showIpIntBrief, showIpRoute } from './show';
 import { flashImage } from './commands-files';
@@ -62,7 +62,7 @@ function routeSummary(d: IpDevice): string {
 }
 
 /** `show ip cef`: what the router does with a packet, prefix by prefix, next hops resolved. */
-function showCef(d: IpDevice): string {
+export function showCef(d: IpDevice): string {
   const rows: [string, string, string][] = [];
   const table = d.routingTable();
   if (!table.some((r) => r.prefix === 0)) rows.push(['0.0.0.0/0', 'no route', '']);
@@ -86,7 +86,7 @@ function showCef(d: IpDevice): string {
   return [`${'Prefix'.padEnd(21)}${'Next Hop'.padEnd(21)}Interface`, ...rows.map(([p, h, i]) => `${p.padEnd(21)}${h.padEnd(21)}${i}`.trimEnd())].join('\n');
 }
 
-function showAdjacency(d: IpDevice): string {
+export function showAdjacency(d: IpDevice): string {
   const rows = [...d.arpTable].map(([ip, e]) => `IP       ${e.iface.name.padEnd(26)}${ip}(${3 + d.routingTable().filter((r) => r.nextHop === ip).length})`);
   return ['Protocol Interface                 Address', ...rows].join('\n');
 }
@@ -217,16 +217,16 @@ export function ospfBorderRouters(r: L3Device): string {
 }
 
 function stpRoot(sw: Switch): string {
-  const rows = [...sw.stp.vlans.values()].sort((a, b) => a.vlan - b.vlan).map((v) => `VLAN${String(v.vlan).padStart(4, '0')}         ${`${v.root.priority} ${v.root.mac}`.padEnd(22)}${String(v.rootCost).padStart(8)}    2   20  15  ${v.rootPort ? shortName(v.rootPort.name) : ''}`);
+  const rows = [...sw.stp.vlans.values()].sort((a, b) => a.vlan - b.vlan).map((v) => `${sw.stp.label(v.vlan)}         ${`${v.root.priority} ${v.root.mac}`.padEnd(22)}${String(v.rootCost).padStart(8)}    2   20  15  ${v.rootPort ? shortName(v.rootPort.name) : ''}`);
   return ['                                        Root    Hello Max Fwd', 'Vlan                   Root ID          Cost    Time  Age Dly  Root Port', '---------------- -------------------- --------- ----- --- ---  ------------', ...rows].join('\n');
 }
 
 function stpBlocked(sw: Switch): string {
   let total = 0;
   const rows = [...sw.stp.vlans.values()].sort((a, b) => a.vlan - b.vlan).flatMap((v) => {
-    const blocked = [...v.ports.keys()].filter((p) => !sw.stp.forwarding(p, v.vlan));
+    const blocked = [...v.ports.keys()].filter((p) => !sw.stp.open(p, v.vlan));
     total += blocked.length;
-    return blocked.length ? [`VLAN${String(v.vlan).padStart(4, '0')}             ${blocked.map((p) => shortName(p.name)).join(', ')}`] : [];
+    return blocked.length ? [`${sw.stp.label(v.vlan)}             ${blocked.map((p) => shortName(p.name)).join(', ')}`] : [];
   });
   return ['Name                 Blocked Interfaces List', '-------------------- ------------------------------------', ...rows, '', `Number of blocked ports (segments) in the system : ${total}`].join('\n');
 }
@@ -238,12 +238,12 @@ function stpDetail(sw: Switch, only?: Interface): string {
   for (const v of [...sw.stp.vlans.values()].sort((a, b) => a.vlan - b.vlan)) {
     const me = sw.stp.bridgeId(v.vlan);
     if (!only) {
-      out.push(` VLAN${String(v.vlan).padStart(4, '0')} is executing the ${sw.stp.mode === 'rapid-pvst' ? 'rstp' : 'ieee'} compatible Spanning Tree protocol`, `  Bridge Identifier has priority ${me.priority}, address ${me.mac}`, '  Configured hello time 2, max age 20, forward delay 15');
-      out.push(sw.stp.isRoot(v.vlan) ? '  We are the root of the spanning tree' : `  Current root has priority ${v.root.priority}, address ${v.root.mac}\n  Root port is ${sw.stp.portId(v.rootPort!).number} (${v.rootPort!.name}), cost of root path is ${v.rootCost}`, '');
+      out.push(` ${sw.stp.label(v.vlan)} is executing the ${sw.stp.mode === 'rapid-pvst' ? 'rstp' : 'ieee'} compatible Spanning Tree protocol`, `  Bridge Identifier has priority ${me.priority}, address ${me.mac}`, '  Configured hello time 2, max age 20, forward delay 15');
+      out.push(sw.stp.isRoot(v.vlan) ? '  We are the root of the spanning tree' : `  Current root has priority ${v.root.priority}, address ${v.root.mac}\n  Root port is ${sw.stp.portId(v.rootPort!, v.vlan).number} (${v.rootPort!.name}), cost of root path is ${v.rootCost}`, '');
     }
     for (const [p, i] of v.ports) {
       if (only && p !== only) continue;
-      out.push(` Port ${i.portId.number} (${p.name}) of VLAN${String(v.vlan).padStart(4, '0')} is ${ROLE_NAME[i.role]} ${sw.stp.forwarding(p, v.vlan) ? 'forwarding' : 'blocking'}`, `   Port path cost ${i.cost}, Port priority ${i.portId.priority}, Port Identifier ${i.portId.priority}.${i.portId.number}.`, `   Designated root has priority ${v.root.priority}, address ${v.root.mac}`, `   The port is ${i.edge ? '' : 'not '}in the portfast mode`, `   Link type is point-to-point by default`, '');
+      out.push(` Port ${i.portId.number} (${p.name}) of ${sw.stp.label(v.vlan)} is ${ROLE_NAME[i.role]} ${sw.stp.open(p, v.vlan) ? 'forwarding' : 'blocking'}`, `   Port path cost ${i.cost}, Port priority ${i.portId.priority}, Port Identifier ${i.portId.priority}.${i.portId.number}.`, `   Designated root has priority ${v.root.priority}, address ${v.root.mac}`, `   The port is ${i.edge ? '' : 'not '}in the portfast mode`, `   Link type is point-to-point by default`, '');
     }
   }
   return out.join('\n') || 'No spanning tree instance exists.';
@@ -251,8 +251,8 @@ function stpDetail(sw: Switch, only?: Interface): string {
 
 function stpInterface(sw: Switch, i: Interface): string {
   const rows = [...sw.stp.vlans.values()].sort((a, b) => a.vlan - b.vlan).flatMap((v) => {
-    const line = showSpanningTreeVlan(sw.stp, v.vlan).split('\n').find((l) => l.startsWith(`${shortName(i.name)} `));
-    return line ? [`VLAN${String(v.vlan).padStart(4, '0')}            ${line.slice(20)}`] : [];
+    const line = showSpanningTreeOf(sw.stp, v.vlan).split('\n').find((l) => l.startsWith(`${shortName(i.name)} `));
+    return line ? [`${sw.stp.label(v.vlan)}            ${line.slice(20)}`] : [];
   });
   return rows.length ? ['Vlan                Role Sts Cost      Prio.Nbr Type', '------------------- ---- --- --------- -------- --------------------------------', ...rows].join('\n') : `no spanning tree info available for ${i.name}`;
 }

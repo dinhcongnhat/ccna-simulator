@@ -13,9 +13,9 @@ export function showInterfacesStatus(sw: Switch, onlyErrDisabled = false): strin
     ].join('\n');
   }
   const rows = ports.map((p) => {
-    const status = p.errDisabled ? 'err-disabled' : !p.adminUp ? 'disabled' : p.isUp || (p.kind === 'physical' && peerUp(p)) ? 'connected' : 'notconnect';
-    const vlan = p.routed ? 'routed' : p.mode === 'trunk' ? 'trunk' : String(p.accessVlan);
-    const up = status === 'connected';
+    const status = p.errDisabled ? 'err-disabled' : sw.spanner.isDestination(p) && p.isUp ? 'monitoring' : !p.adminUp ? 'disabled' : p.isUp || (p.kind === 'physical' && peerUp(p)) ? 'connected' : 'notconnect';
+    const vlan = p.routed ? 'routed' : p.mode === 'trunk' ? 'trunk' : String(p.authVlan ?? p.accessVlan);
+    const up = status === 'connected' || status === 'monitoring';
     const duplex = p.duplex ?? (up ? `a-${duplexOf(p)}` : 'auto');
     const speed = p.speed ? String(p.speed) : up ? `a-${portSpeedMbps(p)}` : 'auto';
     const type = p.kind === 'port-channel' ? '' : '10/100/1000BaseTX';

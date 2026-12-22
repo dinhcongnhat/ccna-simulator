@@ -1,9 +1,10 @@
 import { IosDevice } from '../devices/ios-device';
-import { ipToInt, isValidIp, parsePrefix, networkAddress, prefixToMask } from '../core/addressing';
+import { ipToInt, isValidIp, maskToPrefix, parsePrefix, networkAddress, prefixToMask } from '../core/addressing';
 import { Switch } from '../devices/switch';
 import type { L3Device } from '../devices/l3-device';
 import { numberedAclType, parseAclEntry, showAccessLists, type Acl } from '../services/acl';
-import { showDhcpBinding, showDhcpPool } from '../services/dhcp';
+import { dotted, showDhcpBinding, showDhcpPool } from '../services/dhcp';
+import { knobs } from './kept';
 import { EXEC, IF_MODES, INVALID, abbrev, iface, int, ip, requireIp, requireL3, requireRouter, type Command, type Session, wrong } from './common';
 import { resolveHost } from './commands-dns';
 import { SessionLink, beginLogin } from './remote';
@@ -39,6 +40,20 @@ function aclType(word: string | undefined): Acl['type'] {
 function currentAcl(s: Session): Acl {
   return s.currentAcl!;
 }
+
+/** Names the client of a manual binding. */
+function manual(s: Session, mac: string, byClientId: boolean): void {
+  const pool = s.currentPool!;
+  if (!pool.host) throw new Error('Specify the host address first');
+  Object.assign(pool.host, { mac, byClientId });
+}
+
+const bindings = (d: L3Device): string => showDhcpBinding(d.dhcpServer, (at) => {
+  // "*13:04:05.000 UTC Tue Dec 22 2026" becomes "Dec 22 2026 01:04 PM".
+  const [time = '', , , month, day, year] = d.ntp.format(d.ntp.time + at - (d.network?.scheduler.now ?? 0)).split(' ');
+  const h = Number(time.slice(0, 2));
+  return `${month} ${day} ${year} ${String(h % 12 || 12).padStart(2, '0')}:${time.slice(3, 5)} ${h < 12 ? 'AM' : 'PM'}`;
+});
 
 const ACL_MODES: Session['mode'][] = ['config-std-nacl', 'config-ext-nacl', 'config-ipv6-acl'];
 
@@ -117,9 +132,16 @@ export const SERVICE_COMMANDS: Command[] = [
     s.currentPool!.network = networkAddress(ip(net), prefix);
     s.currentPool!.prefix = prefix;
   } },
-  { syntax: 'default-router <ip>', modes: ['dhcp-config'], help: 'Default gateway handed to clients', run: (s, [gw]) => void (s.currentPool!.defaultRouter = ip(gw)) },
-  { syntax: 'no default-router', modes: ['dhcp-config'], help: 'Remove the default gateway', run: (s) => void (s.currentPool!.defaultRouter = undefined) },
-  { syntax: 'dns-server <ip>', modes: ['dhcp-config'], help: 'DNS server handed to clients', run: (s, [dns]) => void (s.currentPool!.dns = ip(dns)) },
+  { syntax: 'default-router <ip...>', modes: ['dhcp-config'], help: 'Default gateways handed to clients, the first one used', run: (s, [list]) => {
+    const [first, ...more] = list!.split(/\s+/).map((x) => ip(x));
+    Object.assign(s.currentPool!, { defaultRouter: first, moreRouters: more.length ? more : undefined });
+  } },
+  { syntax: 'no default-router', modes: ['dhcp-config'], help: 'Remove the default gateway', run: (s) => void Object.assign(s.currentPool!, { defaultRouter: undefined, moreRouters: undefined }) },
+  { syntax: 'dns-server <ip...>', modes: ['dhcp-config'], help: 'DNS servers handed to clients, the first one used', run: (s, [list]) => {
+    const [first, ...more] = list!.split(/\s+/).map((x) => ip(x));
+    Object.assign(s.currentPool!, { dns: first, moreDns: more.length ? more : undefined });
+  } },
+  { syntax: 'no dns-server', modes: ['dhcp-config'], help: 'Hand out no DNS server', run: (s) => void Object.assign(s.currentPool!, { dns: undefined, moreDns: undefined }) },
   { syntax: 'option 43 hex <hex>', modes: ['dhcp-config'], help: 'Vendor option 43: controller addresses for lightweight APs (f104 + the WLC IP in hex)', run: (s, [hex]) => {
     const clean = hex!.toLowerCase();
     if (!/^[0-9a-f.]+$/.test(clean) || clean.replace(/\./g, '').length % 2) throw new Error('Invalid hex string, expected digits such as f104.0a00.0005');
@@ -127,8 +149,53 @@ export const SERVICE_COMMANDS: Command[] = [
   } },
   { syntax: 'no option 43', modes: ['dhcp-config'], help: 'Remove option 43', run: (s) => void (s.currentPool!.option43 = undefined) },
   { syntax: 'domain-name <name>', modes: ['dhcp-config'], help: 'DNS domain handed to clients', run: (s, [name]) => void (s.currentPool!.domain = name) },
-  { syntax: 'lease <days>', modes: ['dhcp-config'], help: 'Lease time in days', run: (s, [days]) => void (s.currentPool!.leaseDays = int(days, 0, 365)) },
-  { syntax: 'show ip dhcp binding', modes: EXEC, help: 'Addresses leased by this DHCP server', run: (s) => showDhcpBinding(requireL3(s).dhcpServer) },
+  { syntax: 'lease infinite', modes: ['dhcp-config'], help: 'Leases that never end', run: (s) => void (s.currentPool!.leaseDays = Infinity) },
+  ...['lease <0-365>', 'lease <0-365> <0-23>', 'lease <0-365> <0-23> <0-59>'].map((syntax): Command => ({ syntax, modes: ['dhcp-config'], help: 'Lease time in days, hours and minutes', run: (s, [days, h, m]) => {
+    const minutes = int(days, 0, 365) * 1440 + (h === undefined ? 0 : int(h, 0, 23) * 60) + (m === undefined ? 0 : int(m, 0, 59));
+    if (!minutes) throw new Error(INVALID);
+    s.currentPool!.leaseDays = minutes / 1440;
+  } })),
+  { syntax: 'no lease', modes: ['dhcp-config'], help: 'Back to one day', run: (s) => void (s.currentPool!.leaseDays = 1) },
+  { syntax: 'host <ip> <mask>', modes: ['dhcp-config'], help: 'Keep this address for one client (manual binding)', run: (s, [a, mask]) => {
+    const pool = s.currentPool!;
+    if (pool.network) throw new Error('This command may not be used with network, origin, vrf or relay pools.');
+    pool.host = { ...pool.host, address: ip(a), prefix: maskToPrefix(mask!) };
+  } },
+  { syntax: 'no host', modes: ['dhcp-config'], help: 'Drop the manual binding', run: (s) => void delete s.currentPool!.host },
+  { syntax: 'client-identifier <id>', modes: ['dhcp-config'], help: 'The client of a manual binding: 01 and its MAC address', run: (s, [id]) => {
+    const hex = id!.replace(/[.:-]/g, '').toLowerCase();
+    if (!/^01[0-9a-f]{12}$/.test(hex)) throw new Error(INVALID);
+    manual(s, dotted(hex.slice(2)), true);
+  } },
+  ...['hardware-address <mac>', 'hardware-address <mac> ethernet'].map((syntax): Command => ({ syntax, modes: ['dhcp-config'], help: 'The client of a manual binding, by MAC address', run: (s, [mac]) => {
+    const hex = mac!.replace(/[.:-]/g, '').toLowerCase();
+    if (!/^[0-9a-f]{12}$/.test(hex)) throw new Error(INVALID);
+    manual(s, dotted(hex), false);
+  } })),
+  ...['ascii', 'hex', 'ip'].map((type): Command => ({ syntax: `option <n> ${type} <value...>`, modes: ['dhcp-config'], help: `DHCP option as ${type}`, run: (s, [n, value]) => {
+    const pool = s.currentPool!;
+    const k = int(n, 1, 254);
+    if (type === 'ip') value!.split(/\s+/).forEach((x) => ip(x));
+    if (type === 'hex' && !/^[0-9a-f.]+$/i.test(value!)) throw new Error(INVALID);
+    pool.options = { ...pool.options, [k]: `${type} ${value}` };
+  } })),
+  { syntax: 'no option <n>', modes: ['dhcp-config'], help: 'Remove a DHCP option', run: (s, [n]) => void delete s.currentPool!.options?.[int(n, 1, 254)] },
+  { syntax: 'next-server <ip>', modes: ['dhcp-config'], help: 'Boot server for clients that start from the network', run: (s, [a]) => void (s.currentPool!.nextServer = ip(a)) },
+  { syntax: 'no next-server', modes: ['dhcp-config'], help: 'No boot server', run: (s) => void delete s.currentPool!.nextServer },
+  { syntax: 'bootfile <name>', modes: ['dhcp-config'], help: 'Boot file for clients that start from the network', run: (s, [n]) => void (s.currentPool!.bootfile = n) },
+  { syntax: 'no bootfile', modes: ['dhcp-config'], help: 'No boot file', run: (s) => void delete s.currentPool!.bootfile },
+  ...knobs([
+    { syntax: 'netbios-name-server <ip...>', modes: ['dhcp-config'], help: 'WINS servers' },
+    { syntax: 'netbios-node-type <type>', modes: ['dhcp-config'], help: 'NetBIOS node type' },
+    { syntax: 'import all', modes: ['dhcp-config'], help: 'Take options from the provider' },
+    { syntax: 'update arp', modes: ['dhcp-config'], help: 'Secure ARP entries for leases' },
+    { syntax: 'utilization mark high <1-100>', modes: ['dhcp-config'], help: 'Log when the pool is this full' },
+    { syntax: 'utilization mark low <1-100>', modes: ['dhcp-config'], help: 'Log when the pool is this empty again' },
+    { syntax: 'ip dhcp ping packets <0-10>', modes: ['config'], help: 'Pings before an address is offered' },
+    { syntax: 'ip dhcp ping timeout <100-10000>', modes: ['config'], help: 'How long to wait for them' },
+    { syntax: 'ip dhcp conflict logging', modes: ['config'], help: 'Remember address conflicts', on: true },
+  ]),
+  { syntax: 'show ip dhcp binding', modes: EXEC, help: 'Addresses leased by this DHCP server', run: (s) => bindings(requireL3(s)) },
   { syntax: 'show ip dhcp pool', modes: EXEC, help: 'DHCP pools and their usage', run: (s) => showDhcpPool(requireL3(s).dhcpServer) },
   { syntax: 'clear ip dhcp binding <which>', modes: ['privileged'], help: '* | <address>', run: (s, [which]) => {
     const b = requireL3(s).dhcpServer.bindings;

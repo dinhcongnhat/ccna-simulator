@@ -7,7 +7,7 @@ import { DEFAULT_PROPOSAL, transformText, type IosVpn, type Ikev2Profile, type I
 import { DH_GROUPS, type CryptoEntry, type Tunnel } from '../security/vpn';
 import { nhrpConfig } from './commands-dmvpn';
 import type { TunnelConfig } from '../services/tunnels';
-import { CONFIG_MODES, EXEC, IF_MODES, INVALID, NoSuchCommand, iface, int, ip, requireRouter, wrong, type Command, type Mode, type Session } from './common';
+import { CONFIG_MODES, EXEC, IF_MODES, INVALID, NoSuchCommand, iface, int, ip, requireRouter, wrong, type Command, type Mode, type Session, requireIos } from './common';
 
 /** Tunnel interfaces, and IPsec as routers configure it: crypto maps and tunnel protection, with IKEv1 or IKEv2. */
 
@@ -137,9 +137,15 @@ export const TUNNEL_COMMANDS: Command[] = [
   } },
   ...['no tunnel protection', 'no tunnel protection ipsec profile <profile>'].map((syntax): Command => ({ syntax, modes: IF_MODES, help: 'No encryption', run: (s) => void delete tunnel(s).protection })),
   ...['keepalive', 'keepalive <1-32767>', 'keepalive <1-32767> <1-255>'].map((syntax): Command => ({ syntax, modes: IF_MODES, help: 'Take a GRE tunnel down when the far end does not answer', run: (s, [p, n]) => {
+    const i = iface(s);
+    if (!i.tunnel) return void requireIos(s).kept.set(`interface ${i.name}`, 'keepalive', `keepalive${p === undefined ? '' : ` ${int(p, 1, 32_767)}`}`);
     tunnel(s).keepalive = { period: p === undefined ? 10 : int(p, 1, 32_767), retries: n === undefined ? 3 : int(n, 1, 255) };
   } })),
-  { syntax: 'no keepalive', modes: IF_MODES, help: 'No keepalives', run: (s) => void delete tunnel(s).keepalive },
+  { syntax: 'no keepalive', modes: IF_MODES, help: 'No keepalives', run: (s) => {
+    const i = iface(s);
+    if (i.tunnel) delete i.tunnel.keepalive;
+    else requireIos(s).kept.set(`interface ${i.name}`, 'keepalive', 'no keepalive');
+  } },
 
   // ---- IKEv1
   { syntax: 'crypto isakmp enable', modes: ['config'], help: 'Turn on ISAKMP (default)', run: (s) => void (vpn(s).isakmpOff = false) },
@@ -464,6 +470,12 @@ function showMaps(d: Router): string {
       ...[...new Set(used.map((p) => p.i.name))].map((x) => `                ${x}`),
     ].join('\n');
   }).join('\n\n');
+}
+
+/** The same with the SA counters of each flow. */
+export function showSessionsDetail(d: Router): string {
+  const sa = [...d.ipsec.tunnels.values()].filter((t) => t.state === 'up');
+  return [showSessions(d), ...(sa.length ? ['', 'Code: C - IKE Configuration mode, D - Dead Peer Detection, N - NAT-traversal', ...sa.map((t) => `Peer: ${t.peer}  Capabilities: ${t.natt === undefined ? '(none)' : 'N'}\n        Inbound:  #pkts dec'ed ${t.received.packets}\n        Outbound: #pkts enc'ed ${t.sent.packets}`)] : [])].join('\n');
 }
 
 function showSessions(d: Router): string {

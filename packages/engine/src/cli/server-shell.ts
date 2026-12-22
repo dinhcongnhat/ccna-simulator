@@ -29,6 +29,8 @@ const SERVER_HELP = `Server commands (the PC commands work too: ping, traceroute
   snmpset -v 2c -c <community> <ip> <oid> s|i|a <value>  Change an object (needs RW)
   cat /var/log/snmptrapd.log                            Traps received from devices
   aaa user add <name> <password> [privilege <0-15>]     AAA server: add a user
+  aaa user vlan|filter|timeout <name> <value>|none      AAA server: VLAN, ACL and session time on 802.1X/MAB ports
+  aaa user voice <name> [none]                          AAA server: this device is a phone
   aaa client add <ip> <shared-secret>                   AAA server: allow a network device
   aaa show | aaa log                                    AAA server: settings and live log
   curl -k -u <user>:<pw> https://<ip>/restconf/data/<path>   RESTCONF GET
@@ -399,6 +401,21 @@ export class ServerShell extends PcShell {
       svc.users.set(name, { name, password, privilege });
       return `User ${name} added (privilege ${privilege}).`;
     }
+    if (what === 'user' && (verb === 'vlan' || verb === 'filter' || verb === 'voice' || verb === 'timeout')) {
+      const [name, value] = rest;
+      const u = svc.users.get(name ?? '');
+      if (!u) return name ? `aaa: no user ${name}` : 'usage: aaa user vlan|filter|timeout <name> <value>|none, aaa user voice <name> [none]';
+      const off = value === 'none';
+      if (!value && verb !== 'voice') return `usage: aaa user ${verb} <name> <value>|none`;
+      if (verb === 'timeout' && !off && !/^[1-9]\d{0,5}$/.test(value!)) return 'aaa: the timeout is a number of seconds';
+      const p = { ...u.port };
+      if (verb === 'voice') p.voice = !off || undefined;
+      else if (verb === 'timeout') p.timeout = off ? undefined : Number(value);
+      else p[verb] = off ? undefined : value;
+      u.port = Object.values(p).some((x) => x !== undefined) ? p : undefined;
+      const what2 = { vlan: `gets VLAN ${value}`, filter: `gets ACL ${value}`, voice: 'is a phone', timeout: `is checked again after ${value} seconds` }[verb];
+      return off ? `User ${name}: ${verb} removed.` : `User ${name} ${what2} on 802.1X and MAB ports.`;
+    }
     if (what === 'user' && verb === 'deny') {
       const [name, ...words] = rest;
       const u = svc.users.get(name ?? '');
@@ -429,7 +446,7 @@ export class ServerShell extends PcShell {
       for (const u of svc.users.values()) lines.push(`  ${u.name.padEnd(16)} privilege ${u.privilege}${u.denied?.length ? `, denied: ${u.denied.join(', ')}` : ''}`);
       return lines.join('\n');
     }
-    return 'usage: aaa user add|delete|deny|allow ..., aaa client add|delete ..., aaa show, aaa log';
+    return 'usage: aaa user add|delete|deny|allow|vlan|filter|voice|timeout ..., aaa client add|delete ..., aaa show, aaa log';
   }
 
   // ---------------------------------------------------------------- HTTP and RESTCONF
