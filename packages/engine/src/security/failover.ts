@@ -65,6 +65,11 @@ export class Failover {
     return this.monitored().filter((i) => i.isUp).length;
   }
 
+  /** Interfaces that should be up and are not. One that was shut down on purpose is not a failure. */
+  get failures(): number {
+    return this.monitored().filter((i) => !i.isUp).length;
+  }
+
   /** The primary's burned-in addresses are the ones in use, whichever unit is active. */
   private macsFor(active: boolean): Record<string, MacAddress> {
     const mine = this.unit === 'primary' ? this.ownMacs : this.peerMacs;
@@ -105,7 +110,7 @@ export class Failover {
   }
 
   private message(extra: Partial<FailoverMessage> = {}): FailoverMessage {
-    return { unit: this.unit, hostname: this.host.hostname(), role: this.role, term: this.term, health: this.health, ...(this.yielding ? { yield: true } : {}), macs: this.ownMacs, configDigest: digest(this.host.sharedConfig()), ...extra };
+    return { unit: this.unit, hostname: this.host.hostname(), role: this.role, term: this.term, health: this.health, failures: this.failures, ...(this.yielding ? { yield: true } : {}), macs: this.ownMacs, configDigest: digest(this.host.sharedConfig()), ...extra };
   }
 
   linkInterface(): Interface | undefined {
@@ -180,12 +185,12 @@ export class Failover {
       if (!peer) {
         if (this.health > 0) this.become('active', 'No hello from the active unit', this.term + 1);
         else this.role = 'failed';
-      } else if (theirs && (peer.yield || this.health > peer.health)) {
+      } else if (theirs && (peer.yield || (this.failures < peer.failures && this.health > peer.health))) {
         this.become('active', peer.yield ? 'Other unit wants me Active' : 'Other unit has more failed interfaces', Math.max(this.term, peer.term) + 1);
       } else if (!theirs && peer.role !== 'negotiation' && this.unit === 'primary') this.become('active', 'No Active mate', Math.max(this.term, peer.term) + 1);
       else if (theirs) {
         this.term = peer.term;
-        const role = this.health < peer.health ? 'failed' : 'standby';
+        const role = this.failures > peer.failures ? 'failed' : 'standby';
         if (role !== this.role) {
           this.role = role;
           this.host.log(role === 'failed' ? `%FW-1-105006: (${this.unitName}) Standby unit has failed interfaces` : `%FW-1-105003: (${this.unitName}) Standby unit is ready`);

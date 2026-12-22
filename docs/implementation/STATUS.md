@@ -168,6 +168,27 @@ Measured with 42 devices and 36 cables in one 42U rack, OSPF on 18 routers, on t
 | Select a device in Rack 2D, script time | about 50 ms |
 | Select a device with 3D beside it, software rendering | 0.1 to 0.6 s |
 
-Not measured: frame rate on a real GPU, coverage. Known gaps: the Data Center consoles do not refresh the drawing while a ping runs, command history is shared by all modes, and grading has no EIGRP or BGP checks for instructor-authored exercises. Limits per command are in [COMMANDS.md](../COMMANDS.md).
+Not measured: frame rate on a real GPU, coverage. Known gaps at that time, closed by the next section: the Data Center consoles did not refresh the drawing while a ping ran, command history was shared by all modes, and grading had no EIGRP or BGP checks for instructor-authored exercises. Limits per command are in [COMMANDS.md](../COMMANDS.md).
 
 Correction: commit `214d835` broke the production build and every browser test (0 of 72) until `29d7ea7` fixed it.
+
+## Firewalls and the enterprise network (2026-12-22, branch `feature/realism-v2`, not pushed, not deployed)
+
+Commits: `a2b3ebf` firewall engine; `f83b24e` routing and Layer 3 switching; `28d5423` firewall windows; `8b89b4d` duplicate with configuration; `bb3a7d6` enterprise network and loop handling; `6ae9315` configured rack kits and network checks; `d574925` controller, AP, phone, camera and printer windows; the acceptance commit after it.
+
+- **Firewall**: zones with trust levels, objects and groups, ordered policies with hit counts, object and policy NAT, connection table, inspection with a web filter by domain, limits, IKEv2 site-to-site VPN, active/standby pair with state, packet tracer. Hardware profiles of 1U and 2U.
+- **Routing and switching**: OSPF areas with stub, NSSA, ranges and authentication; EIGRP summaries, stub and MD5; BGP multipath, route reflector, community, aggregates; IP on switch ports and SVIs; duplex mismatch loss.
+- **Switch loops**: spanning tree settles before other traffic, so a redundant network no longer starts with a storm. A loop without spanning tree still storms, within fixed limits, and stops when it is cut.
+- **Enterprise example**: 34 devices, 41 links, 19 objectives. See [the guide](../examples/enterprise-security.md).
+- **Racks**: kits come configured, each at its own site number; new security kit; a device can be duplicated with its configuration.
+- **Grading**: exercises written by instructors can use the same network checks as the labs. Objectives can be picked from the running network.
+
+| Gate | Result on 2026-12-22 |
+|---|---|
+| Typecheck, 9 workspaces | PASS |
+| Unit tests | PASS, 2,111: engine 1,338, web 720, lab-runtime 17, lab-domain 16, engine-adapter 9, ai-gateway 6, contracts 2, device-catalog 2, grader 1 |
+| `vite build` | PASS, still warns about chunks over 500 kB |
+| `dotnet test` | PASS, 21 tests |
+| Playwright, `chromium` and `upstream-en`, 3 workers | 85 of 86. The one failure (interface names in the VLAN list) was fixed and its spec passes; the full run after it is recorded in the next section |
+
+Not measured: frame rate on a real GPU, coverage. Not supported: OSPF virtual links and OSPFv3, EIGRP and BGP for IPv6, BGP peer groups, VRF, MPLS, IS-IS, multicast, IPsec and zone-based firewall on routers, StackWise. The firewall forwards IPv4 only and has no NAT-T, remote-access VPN, IPS or TLS decryption. VPN traffic is encapsulated, not encrypted.

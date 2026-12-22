@@ -354,7 +354,7 @@ function BlockEditor({ spec, blocks, prefix, errors, device, isVi, titled, onCha
   );
 }
 
-const title = (spec: BlockSpec, b: BlockDraft): string => (b.keys.name && /\d/.test(b.keys.name) && spec.header?.startsWith('interface') ? shortName(b.keys.name) : Object.values(b.keys).filter(Boolean).join(' ') || spec.label[1]);
+const title = (spec: BlockSpec, b: BlockDraft): string => (b.keys.name && /^(?!Vlan)\D+\d/.test(b.keys.name) && spec.header?.startsWith('interface') ? shortName(b.keys.name) : Object.values(b.keys).filter(Boolean).join(' ') || spec.label[1]);
 const led = (i: Interface): string => (!i.adminUp ? 'off' : i.isUp ? 'up' : 'down');
 
 /** Fields whose label starts with a protocol name (`OSPF: cost`) fold away together under that name. */
@@ -463,7 +463,7 @@ function ListEditor({ item, rows, label, notes, testid, device, isVi, onChange }
         return (
           <div key={k} className="ioscfg-row">
             {r[RAW] !== undefined ? (
-              <label className="ioscfg-param wide"><span>{isVi ? 'Dòng lệnh' : 'Line'}</span><input value={r[RAW]} onChange={(e) => put({ [RAW]: e.target.value })} /></label>
+              <label className="ioscfg-param wide"><span>{isVi ? 'Dòng lệnh' : 'Line'}</span><input type="text" value={r[RAW]} onChange={(e) => put({ [RAW]: e.target.value })} /></label>
             ) : (
               item.params.map((p) => <ParamInput key={p.key} param={p} value={r[p.key] ?? ''} isVi={isVi} device={device} bad={wrong.includes(p.key)} testid={`${testid}-${k}-${p.key}`} onChange={(v) => put({ ...r, [p.key]: v })} />)
             )}

@@ -124,7 +124,7 @@ button:focus-visible {
   .sandbox-bar .tb-model-name { display: none; }
   .sandbox-bar .cable-pick select { max-width: 108px; }
 }
-@container device-tools (max-width: 900px) {
+@container device-tools (max-width: 1040px) {
   .sandbox-bar .cable-pick select { max-width: 92px; }
   .sandbox-bar .tb-group { gap: 1px; padding-inline: 2px; }
   .sandbox-bar .tb-group .add-device { padding-inline: 3px; }
@@ -227,6 +227,11 @@ dialog.devcfg-backdrop::backdrop {
   height: min(700px, 100%);
   width: min(940px, 100%);
   box-shadow: 0 25px 100px #08163852;
+}
+/* The router, switch and firewall forms hold tables. */
+.devcfg-window:has(.ioscfg) {
+  height: min(800px, 100%);
+  width: min(1200px, 100%);
 }
 .devcfg-window .devcfg-section {
   background: var(--panel);

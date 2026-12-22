@@ -6,7 +6,7 @@
 .ioscfg-nav h4 { margin: 12px 8px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
 .ioscfg-nav button { display: block; width: 100%; text-align: left; padding: 6px 10px; min-height: 30px; border: 0; border-radius: 6px; background: none; color: inherit; font-size: 13px; }
 .ioscfg-nav button:hover { background: var(--accent-soft); }
-.ioscfg-nav button.active { background: var(--accent); color: #fff; }
+.ioscfg-nav button.active, .ioscfg-nav button.active:hover { background: var(--accent); color: #fff; }
 .ioscfg-jump { display: none; }
 .ioscfg-content { overflow-y: auto; padding: 14px 18px 24px; min-width: 0; }
 .ioscfg-content h3 { margin: 0 0 6px; font-size: 16px; }
@@ -30,6 +30,8 @@
 .ioscfg-params, .ioscfg-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
 .ioscfg-param { display: grid; gap: 3px; font-size: 12px; flex: 0 1 170px; min-width: 0; }
 .ioscfg-param.number { flex-basis: 120px; }
+.ioscfg-params > .ioscfg-param.number:only-child { flex-basis: 100%; }
+.ioscfg-params > .ioscfg-param.number:only-child input { max-width: 120px; }
 .ioscfg-param.rest, .ioscfg-param.wide { flex: 1 1 220px; }
 .ioscfg-param span { color: var(--muted); overflow-wrap: anywhere; }
 .ioscfg-param :is(input, select) { width: 100%; min-height: 32px; font-size: 13px; }
@@ -75,8 +77,11 @@
 .fw-table .ioscfg-param { display: block; }
 .fw-table :is(th, td) { padding: 4px 6px 4px 0; vertical-align: middle; }
 .fw-table td:first-child { color: var(--muted); }
-.fw-table input { min-width: 128px; }
-.fw-table select { min-width: 92px; }
+.fw-table input { min-width: 104px; }
+.fw-table td:nth-child(3) input { min-width: 68px; }
+.fw-table select { min-width: 84px; }
+.fw-table td:nth-child(2) select { min-width: 108px; }
+.fw-table tr > :last-child:not([colspan]) { position: sticky; right: 0; padding-left: 6px; background: var(--panel); }
 .fw-table tr[data-action='permit'] td:nth-child(2) select { color: #15803d; font-weight: 600; }
 .fw-table tr[data-action='deny'] td:nth-child(2) select { color: #b91c1c; font-weight: 600; }
 :root[data-theme='dark'] .fw-table tr[data-action='permit'] td:nth-child(2) select { color: #4ade80; }

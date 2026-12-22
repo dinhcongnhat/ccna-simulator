@@ -57,7 +57,7 @@ export function DeviceConfigModal({
     if (pc?.nic.ip) return `${pc.nic.ip.address}/${pc.nic.ip.prefix}`;
     if (ap?.nic.ip) return `${ap.nic.ip.address}/${ap.nic.ip.prefix}`;
     if (wlc?.management.ip) return `${wlc.management.ip.address}/${wlc.management.ip.prefix}`;
-    return ICON_LABEL[kind];
+    return '';
   })();
 
   return (
@@ -84,7 +84,7 @@ export function DeviceConfigModal({
             <div className="devcfg-title-text">
               <strong>{device.hostname}</strong>
               <span>
-                {ICON_LABEL[kind]} · {subtitle}
+                {[ICON_LABEL[kind], subtitle].filter(Boolean).join(' · ')}
               </span>
             </div>
           </div>

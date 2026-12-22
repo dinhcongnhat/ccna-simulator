@@ -120,10 +120,10 @@ export function ObjectiveBuilder({ topology, objectives, onAdd }: { topology: To
               <option>udp</option>
               <option>icmp</option>
             </select>
-            <input value={source} onChange={(e) => setSource(e.target.value)} placeholder={isVi ? 'IP nguồn' : 'Source IP'} aria-label={isVi ? 'IP nguồn' : 'Source IP'} />
+            <input type="text" value={source} onChange={(e) => setSource(e.target.value)} placeholder={isVi ? 'IP nguồn' : 'Source IP'} aria-label={isVi ? 'IP nguồn' : 'Source IP'} />
           </>
         )}
-        <input
+        <input type="text"
           value={value}
           onChange={(e) => setValue(e.target.value)}
           placeholder={kind === 'config' ? 'ip routing' : kind === 'hostname' ? 'R1-HQ' : '192.168.1.1'}
@@ -131,7 +131,7 @@ export function ObjectiveBuilder({ topology, objectives, onAdd }: { topology: To
           data-testid="objb-value"
         />
         {(kind === 'port' || (kind === 'policy' && protocol !== 'icmp')) && (
-          <input className="objb-port" value={port} onChange={(e) => setPort(e.target.value)} inputMode="numeric" aria-label={isVi ? 'Cổng' : 'Port'} />
+          <input type="text" className="objb-port" value={port} onChange={(e) => setPort(e.target.value)} inputMode="numeric" aria-label={isVi ? 'Cổng' : 'Port'} />
         )}
         {kind === 'policy' && (
           <select value={expect} onChange={(e) => setExpect(e.target.value as typeof expect)} aria-label={isVi ? 'Kết quả đúng' : 'Expected'}>
@@ -141,7 +141,7 @@ export function ObjectiveBuilder({ topology, objectives, onAdd }: { topology: To
         )}
       </div>
       <div className="objb-row">
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder={isVi ? 'Mô tả (không bắt buộc)' : 'Description (optional)'} aria-label={isVi ? 'Mô tả mục tiêu' : 'Objective description'} />
+        <input type="text" value={text} onChange={(e) => setText(e.target.value)} placeholder={isVi ? 'Mô tả (không bắt buộc)' : 'Description (optional)'} aria-label={isVi ? 'Mô tả mục tiêu' : 'Objective description'} />
         <button type="button" className="btn-sm" onClick={add} disabled={!built} data-testid="objb-add">
           {isVi ? 'Thêm' : 'Add'}
         </button>

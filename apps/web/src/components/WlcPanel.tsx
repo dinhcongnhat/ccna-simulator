@@ -178,10 +178,10 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
       <fieldset className="wlc-form">
         <legend>{editing === null ? 'New WLAN' : `WLAN ${editing}`}</legend>
         <label>
-          ID <input aria-label="WLAN ID" value={form.id} disabled={editing !== null} placeholder="auto" size={4} onChange={(e) => setForm({ ...form, id: e.target.value })} />
+          ID <input type="text" aria-label="WLAN ID" value={form.id} disabled={editing !== null} placeholder="auto" size={4} onChange={(e) => setForm({ ...form, id: e.target.value })} />
         </label>
         <label>
-          SSID <input aria-label="SSID" value={form.ssid} disabled={editing !== null} onChange={(e) => setForm({ ...form, ssid: e.target.value })} />
+          SSID <input type="text" aria-label="SSID" value={form.ssid} disabled={editing !== null} onChange={(e) => setForm({ ...form, ssid: e.target.value })} />
         </label>
         <label>
           Security{' '}
@@ -255,19 +255,19 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
         }}
       >
         <label>
-          Name <input required name="name" pattern="[a-zA-Z0-9_]+" />
+          Name <input type="text" required name="name" pattern="[a-zA-Z0-9_]+" />
         </label>
         <label>
           VLAN <input required type="number" min={1} max={4094} name="vlan" />
         </label>
         <label>
-          IPv4 <input required name="ip" />
+          IPv4 <input type="text" required name="ip" />
         </label>
         <label>
-          Mask <input required name="mask" defaultValue="255.255.255.0" />
+          Mask <input type="text" required name="mask" defaultValue="255.255.255.0" />
         </label>
         <label>
-          Gateway <input required name="gateway" />
+          Gateway <input type="text" required name="gateway" />
         </label>
         <button type="submit">Save VLAN</button>
       </form>
@@ -297,7 +297,7 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
           Index <input required type="number" name="id" min={1} max={17} />
         </label>
         <label>
-          Server IP <input required name="address" />
+          Server IP <input type="text" required name="address" />
         </label>
         <label>
           Shared secret <input type="password" required name="secret" pattern="\S+" />

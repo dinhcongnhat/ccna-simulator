@@ -51,7 +51,7 @@ export function RuleTable({ item, rows, name, device, isVi, testid, onChange }: 
                   <tr key={k} data-action={r.action} data-off={r.inactive ? true : undefined}>
                     <td>{k + 1}</td>
                     {r[RAW] !== undefined ? (
-                      <td colSpan={params.length}><input className="fw-remark" value={r[RAW].replace(/^remark ?/, '')} aria-label={isVi ? 'Ghi chú' : 'Remark'} onChange={(e) => put(k, { [RAW]: `remark ${e.target.value}` })} /></td>
+                      <td colSpan={params.length}><input type="text" className="fw-remark" value={r[RAW].replace(/^remark ?/, '')} aria-label={isVi ? 'Ghi chú' : 'Remark'} onChange={(e) => put(k, { [RAW]: `remark ${e.target.value}` })} /></td>
                     ) : (
                       params.map((p) => (
                         <td key={p.key}><ParamInput param={p} bare value={r[p.key] ?? ''} isVi={isVi} device={device} bad={wrong.includes(p.key)} testid={`${testid}-${k}-${p.key}`} onChange={(v) => put(k, { ...r, [p.key]: v })} /></td>
@@ -199,7 +199,7 @@ export function PacketTracer({ device, isVi }: { device: Firewall; isVi: boolean
     setResult({ zone: q.zone, v: i.isUp ? device.engine.process(i, p, { dry: true }) : { phases: [], drop: 'interface-down' } });
   };
   const input = (key: 'src' | 'sport' | 'dst' | 'dport', label: Label, example: string) => (
-    <label className="ioscfg-param"><span>{t(label)}</span><input value={q[key]} placeholder={example} data-testid={`fw-trace-${key}`} spellCheck={false} onChange={(e) => setQ({ ...q, [key]: e.target.value.trim() })} /></label>
+    <label className="ioscfg-param"><span>{t(label)}</span><input type="text" value={q[key]} placeholder={example} data-testid={`fw-trace-${key}`} spellCheck={false} onChange={(e) => setQ({ ...q, [key]: e.target.value.trim() })} /></label>
   );
   const drop = result?.v.drop;
   return (

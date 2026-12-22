@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CliSession, Firewall, Pc, Router, Server, Switch, Topology, runningConfig } from '../src';
+import { CliSession, Firewall, Pc, Router, Server, Switch, Topology, runningConfig, summarize } from '../src';
 
 const run = (d: ConstructorParameters<typeof CliSession>[0], text: string): string[] => {
   const s = new CliSession(d, { privilege: 15, loggedIn: true });
@@ -355,6 +355,31 @@ describe('failover', () => {
     expect(a.failover.role).toBe('failed');
     expect(ping(net, pc, '203.0.113.10', 4)).toBeGreaterThanOrEqual(2);
     expect(show(b, 'show failover')).toMatch(/This host: Secondary - Active/);
+  });
+
+  it('copies a shutdown to the standby instead of taking it for a failure', () => {
+    const { net, a, b } = pair();
+    expect(run(a, 'configure terminal\ninterface g0/1\nshutdown')).toEqual([]);
+    for (let k = 0; k < 20; k++) net.advance(1000);
+    net.converge();
+    expect([a.failover.role, b.failover.role]).toEqual(['active', 'standby']);
+    expect([a.iface('g0/1').adminUp, b.iface('g0/1').adminUp]).toEqual([false, false]);
+    expect(show(a, 'show failover')).toMatch(/Interface inside \(10\.0\.0\.1\): Link Down \(Shutdown\)/);
+    expect(run(a, 'configure terminal\ninterface g0/1\nno shutdown')).toEqual([]);
+    for (let k = 0; k < 20; k++) net.advance(1000);
+    net.converge();
+    expect([a.failover.role, b.failover.role]).toEqual(['active', 'standby']);
+    expect(b.iface('g0/1').isUp).toBe(true);
+  });
+});
+
+describe('failover traffic', () => {
+  it('asks no name server while a configuration is replicated or after a typo', () => {
+    const { net, a, b } = pair();
+    show(a, 'shwo');
+    net.converge();
+    expect(net.trace.filter((e) => /DNS/.test(summarize(e.frame).protocol))).toEqual([]);
+    expect(b.iface('g0/1').ip?.address).toBe('10.0.0.2');
   });
 });
 

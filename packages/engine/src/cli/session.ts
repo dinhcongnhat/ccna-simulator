@@ -478,7 +478,8 @@ export class CliSession implements Shell, Session {
       if (!match) this.mode = saved;
     }
     if (match === 'ambiguous') return `% Ambiguous command:  "${input}"`;
-    if (!match && EXEC.includes(this.mode) && words.length === 1 && !this.startsCommand(words[0]!)) {
+    // A firewall does not take a mistyped word for a host name.
+    if (!match && !(this.device instanceof Firewall) && EXEC.includes(this.mode) && words.length === 1 && !this.startsCommand(words[0]!)) {
       const out = unknownWord(this, words[0]!, telnet);
       this.device.network?.converge();
       return out;

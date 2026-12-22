@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { compileFilter, dissect, isKeepalive, shortName, summarize, type FramePredicate, type Link, type TraceEntry } from '@ccna-sim/engine';
 import { LinkConditionsForm } from './LinkConditionsForm';
+import { useUiPrefs } from '../i18n/locale';
 import { useNetwork } from '../state/network';
 
 /** Rows drawn at most; older matches scroll off the top, like a live Wireshark capture. */
@@ -16,6 +17,7 @@ function linkName(l: Link): string {
  */
 export function CapturePanel({ canEdit }: { canEdit: boolean }) {
   const { topology, version, capture, openCapture, closeCapture, disconnect } = useNetwork();
+  const isVi = useUiPrefs((s) => s.locale) === 'vi';
   const [filterText, setFilterText] = useState('');
   const [hideKeepalives, setHideKeepalives] = useState(true);
   /** Frames numbered at or below this were cleared from view. */
@@ -49,11 +51,11 @@ export function CapturePanel({ canEdit }: { canEdit: boolean }) {
   const link = topology.links.find((l) => l.id === capture.link);
 
   return (
-    <section className="capture" aria-label="Packet capture">
+    <section className="capture" aria-label={isVi ? 'Bắt gói tin' : 'Packet capture'}>
       <div className="capture-bar">
-        <strong>Capture</strong>
-        <select aria-label="Cable" value={capture.link ?? ''} onChange={(e) => openCapture(e.target.value || undefined)}>
-          <option value="">All cables</option>
+        <strong>{isVi ? 'Gói tin' : 'Capture'}</strong>
+        <select aria-label={isVi ? 'Cáp' : 'Cable'} value={capture.link ?? ''} onChange={(e) => openCapture(e.target.value || undefined)}>
+          <option value="">{isVi ? 'Mọi cáp' : 'All cables'}</option>
           {topology.links.map((l) => (
             <option key={l.id} value={l.id}>
               {linkName(l)}
@@ -68,19 +70,19 @@ export function CapturePanel({ canEdit }: { canEdit: boolean }) {
             ))}
         </select>
         <input
-          aria-label="Display filter"
+          aria-label={isVi ? 'Bộ lọc hiển thị' : 'Display filter'}
           className={filterError ? 'filter invalid' : 'filter'}
-          placeholder="Filter: icmp, arp, dhcp, ip.addr == 10.0.0.1, vlan == 10, !stp"
+          placeholder={`${isVi ? 'Lọc' : 'Filter'}: icmp, arp, dhcp, ip.addr == 10.0.0.1, vlan == 10, !stp`}
           title={filterError}
           value={filterText}
           onChange={(e) => setFilterText(e.target.value)}
         />
         <label className="small">
-          <input type="checkbox" checked={hideKeepalives} onChange={(e) => setHideKeepalives(e.target.checked)} /> Hide keepalives
+          <input type="checkbox" checked={hideKeepalives} onChange={(e) => setHideKeepalives(e.target.checked)} /> {isVi ? 'Ẩn gói duy trì' : 'Hide keepalives'}
         </label>
-        <button onClick={() => setClearedAt(topology.trace.at(-1)?.no ?? 0)}>Clear</button>
-        {canEdit && link && <button onClick={() => window.confirm(`Remove the cable ${linkName(link)}?`) && disconnect(link.id)}>Remove cable</button>}
-        <button aria-label="Close capture" onClick={closeCapture}>
+        <button onClick={() => setClearedAt(topology.trace.at(-1)?.no ?? 0)}>{isVi ? 'Xóa' : 'Clear'}</button>
+        {canEdit && link && <button onClick={() => window.confirm(isVi ? `Tháo cáp ${linkName(link)}?` : `Remove the cable ${linkName(link)}?`) && disconnect(link.id)}>{isVi ? 'Tháo cáp' : 'Remove cable'}</button>}
+        <button aria-label={isVi ? 'Đóng bảng gói tin' : 'Close capture'} onClick={closeCapture}>
           ✕
         </button>
       </div>
@@ -91,12 +93,12 @@ export function CapturePanel({ canEdit }: { canEdit: boolean }) {
             <thead>
               <tr>
                 <th>No.</th>
-                <th>Time</th>
-                <th>From → To</th>
-                <th>Source</th>
-                <th>Destination</th>
-                <th>Protocol</th>
-                <th>Info</th>
+                <th>{isVi ? 'Thời gian' : 'Time'}</th>
+                <th>{isVi ? 'Từ → Đến' : 'From → To'}</th>
+                <th>{isVi ? 'Nguồn' : 'Source'}</th>
+                <th>{isVi ? 'Đích' : 'Destination'}</th>
+                <th>{isVi ? 'Giao thức' : 'Protocol'}</th>
+                <th>{isVi ? 'Nội dung' : 'Info'}</th>
               </tr>
             </thead>
             <tbody>
@@ -118,7 +120,7 @@ export function CapturePanel({ canEdit }: { canEdit: boolean }) {
               })}
             </tbody>
           </table>
-          {!rows.length && <p className="muted small capture-empty">No frames yet. Send some traffic (a ping, a DHCP renew) and it shows up here.</p>}
+          {!rows.length && <p className="muted small capture-empty">{isVi ? 'Chưa có gói nào. Hãy tạo lưu lượng, ví dụ ping hoặc xin lại DHCP.' : 'No frames yet. Send some traffic (a ping, a DHCP renew) and it shows up here.'}</p>}
         </div>
         <div className="capture-detail">
           {selected ? (
@@ -135,7 +137,7 @@ export function CapturePanel({ canEdit }: { canEdit: boolean }) {
               </details>
             ))
           ) : (
-            <p className="muted small">Click a frame to see its headers, layer by layer.</p>
+            <p className="muted small">{isVi ? 'Bấm một gói để xem phần đầu của từng lớp.' : 'Click a frame to see its headers, layer by layer.'}</p>
           )}
         </div>
       </div>

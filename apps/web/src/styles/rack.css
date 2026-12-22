@@ -337,7 +337,8 @@
 .r2d-port-btn.cabled {
   background: #1d3354;
 }
-.r2d-port-btn:hover {
+.r2d-port-btn:hover:not(:disabled) {
+  color: #fff;
   background: #164863;
 }
 .r2d-port-btn.unsupported,

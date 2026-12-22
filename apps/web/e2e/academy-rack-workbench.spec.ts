@@ -187,3 +187,21 @@ test('drops a ready-made core rack in one step', async ({ page }) => {
   await id('studio-undo').click();
   await expect(page.locator('.r2d-rack-tabs button')).toHaveCount(1);
 });
+
+test('duplicates a device with its configuration, under a new name and without its cables', async ({ page }) => {
+  const id = await open(page);
+  await id('open-rack-generator').click();
+  await id('rack-kit-security').click();
+  const tab = page.locator('.r2d-rack-tabs button').nth(1);
+  await tab.click();
+  const core = page.locator('.r2d-dev-select', { hasText: 'CORE1' });
+  await core.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Nhân bản kèm cấu hình' }).click();
+  const copy = page.locator('.r2d-dev-select', { hasText: 'CORE2' });
+  await expect(copy).toHaveCount(1);
+  await copy.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Cấu hình GUI' }).click();
+  await id('cfg-nav-overview').click();
+  await expect(page.locator('.ioscfg')).toContainText('CORE2');
+  await expect(page.locator('.ioscfg')).toContainText('10.101.10.1');
+});

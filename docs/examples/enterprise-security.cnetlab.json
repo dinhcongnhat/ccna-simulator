@@ -2,7 +2,7 @@
   "id": "enterprise-security",
   "title": "Enterprise · Firewall, DMZ, VPN",
   "summary": "Cặp firewall dự phòng · 2 ISP BGP · DMZ · Core HSRP · Chi nhánh VPN · Wi-Fi khách",
-  "briefing": "FW1 và FW2 chia sẻ một cấu hình. Rút cáp FW1 Gi0/1, chờ vài giây rồi gõ show failover trên FW2: kết nối đang mở vẫn chạy. Từ BPC1, ping 10.80.40.10 rồi xem show crypto ipsec sa trên BFW1. Trên FW1, mở Cấu hình > Kiểm tra gói tin để biết vì sao một gói tin được cho qua hay bị chặn.",
+  "briefing": "FW1 và FW2 chia sẻ một cấu hình. Rút cáp FW1 Gi0/1, chờ vài giây rồi gõ show failover trên FW2: kết nối đang mở vẫn chạy. Từ BPC1, ping 10.80.40.10 rồi xem show crypto ipsec sa trên BFW1. Trên FW1, mở Cấu hình > Packet tracer để biết vì sao một gói tin được cho qua hay bị chặn.",
   "domain": "4.0",
   "blueprint": [
     "2.0",
@@ -27,7 +27,7 @@
         "hostname": "ISP2",
         "kind": "router",
         "at": [
-          640,
+          680,
           0
         ],
         "ports": 4,
@@ -37,7 +37,7 @@
         "hostname": "INET",
         "kind": "server",
         "at": [
-          60,
+          0,
           0
         ],
         "ip": "198.51.100.10/24",
@@ -83,7 +83,7 @@
         "kind": "router",
         "at": [
           330,
-          130
+          140
         ],
         "ports": 4,
         "config": "configure terminal\ninterface Gi0/0\n description ISP1\n ip address 100.64.1.2 255.255.255.252\n no shutdown\n exit\ninterface Gi0/1\n description OUTSIDE\n ip address 203.0.113.12 255.255.255.240\n standby 1 ip 203.0.113.1\n standby 1 priority 120\n standby 1 preempt\n standby 1 track Gi0/0 30\n no shutdown\n exit\nrouter bgp 65080\n neighbor 100.64.1.1 remote-as 64501\n neighbor 100.64.1.1 description ISP1\n neighbor 203.0.113.13 remote-as 65080\n neighbor 203.0.113.13 next-hop-self\n network 203.0.113.0 mask 255.255.255.240\n exit\nlogging host 10.80.40.30\nend"
@@ -92,8 +92,8 @@
         "hostname": "EDGE2",
         "kind": "router",
         "at": [
-          640,
-          130
+          680,
+          140
         ],
         "ports": 4,
         "config": "configure terminal\ninterface Gi0/0\n description ISP2\n ip address 100.64.2.2 255.255.255.252\n no shutdown\n exit\ninterface Gi0/1\n description OUTSIDE\n ip address 203.0.113.13 255.255.255.240\n standby 1 ip 203.0.113.1\n standby 1 priority 100\n standby 1 preempt\n standby 1 track Gi0/0 30\n no shutdown\n exit\nrouter bgp 65080\n neighbor 100.64.2.1 remote-as 64502\n neighbor 100.64.2.1 description ISP2\n neighbor 203.0.113.12 remote-as 65080\n neighbor 203.0.113.12 next-hop-self\n network 203.0.113.0 mask 255.255.255.240\n exit\nlogging host 10.80.40.30\nend"
@@ -102,8 +102,8 @@
         "hostname": "OSW1",
         "kind": "switch",
         "at": [
-          485,
-          250
+          505,
+          280
         ],
         "ports": 8,
         "config": "configure terminal\nvlan 200\n name OUTSIDE\n exit\ninterface Gi0/1\n description EDGE1\n switchport mode access\n switchport access vlan 200\n spanning-tree portfast\n exit\ninterface Gi0/2\n description EDGE2\n switchport mode access\n switchport access vlan 200\n spanning-tree portfast\n exit\ninterface Gi0/3\n description FW1\n switchport mode access\n switchport access vlan 200\n spanning-tree portfast\n exit\ninterface Gi0/4\n description FW2\n switchport mode access\n switchport access vlan 200\n spanning-tree portfast\n exit\nend"
@@ -113,7 +113,7 @@
         "kind": "firewall",
         "at": [
           330,
-          370
+          430
         ],
         "ports": 8,
         "config": "configure terminal\ninterface Gi0/0\n nameif outside\n security-level 0\n ip address 203.0.113.2 255.255.255.240 standby 203.0.113.3\n no shutdown\n exit\ninterface Gi0/1\n nameif inside\n security-level 100\n ip address 10.80.100.1 255.255.255.248 standby 10.80.100.2\n no shutdown\n exit\ninterface Gi0/2\n nameif dmz\n security-level 50\n ip address 172.20.10.1 255.255.255.0 standby 172.20.10.2\n no shutdown\n exit\ninterface Gi0/3\n nameif guest\n security-level 20\n ip address 10.90.60.1 255.255.255.0 standby 10.90.60.2\n no shutdown\n exit\nroute outside 0 0 203.0.113.1\nroute inside 10.80.0.0 255.255.0.0 10.80.100.3\nip dhcp excluded-address 10.90.60.1 10.90.60.99\nip dhcp pool GUEST\n network 10.90.60.0 255.255.255.0\n default-router 10.90.60.1\n dns-server 198.51.100.10\n exit\nobject network HQ-NET\n subnet 10.80.0.0 255.255.0.0\n nat (inside,outside) dynamic interface\n exit\nobject network GUEST-NET\n subnet 10.90.60.0 255.255.255.0\n nat (guest,outside) dynamic 203.0.113.9\n exit\nobject network BRANCH-NET\n subnet 10.81.0.0 255.255.0.0\n exit\nobject network WEB1\n host 172.20.10.10\n nat (dmz,outside) static 203.0.113.10\n exit\nobject network WEB1-GUEST\n host 172.20.10.10\n nat (dmz,guest) static 203.0.113.10\n exit\nobject network MAIL1\n host 172.20.10.20\n nat (dmz,outside) static 203.0.113.11\n exit\nobject network DMZ-NET\n subnet 172.20.10.0 255.255.255.0\n exit\nobject network DC1\n host 10.80.40.10\n exit\nobject network LOG1\n host 10.80.40.30\n exit\nobject-group network PRIVATE\n network-object 10.0.0.0 255.0.0.0\n network-object 172.16.0.0 255.240.0.0\n exit\nobject-group service WEB-PORTS tcp\n port-object eq 80\n port-object eq 443\n exit\nnat (inside,outside) source static HQ-NET HQ-NET destination static BRANCH-NET BRANCH-NET\nnat (dmz,outside) source static DMZ-NET DMZ-NET destination static BRANCH-NET BRANCH-NET\naccess-list OUTSIDE-IN remark Published servers\naccess-list OUTSIDE-IN extended permit tcp any object WEB1 object-group WEB-PORTS\naccess-list OUTSIDE-IN extended permit tcp any object MAIL1 eq 25\naccess-list OUTSIDE-IN remark Edge router logs\naccess-list OUTSIDE-IN extended permit udp 203.0.113.0 255.255.255.240 object LOG1 eq 514\naccess-list OUTSIDE-IN extended deny ip any any log\naccess-group OUTSIDE-IN in interface outside\naccess-list DMZ-IN extended permit udp 172.20.10.0 255.255.255.0 object DC1 eq 53\naccess-list DMZ-IN extended permit udp 172.20.10.0 255.255.255.0 object LOG1 eq 514\naccess-list DMZ-IN extended deny ip any object-group PRIVATE log\naccess-list DMZ-IN extended permit ip any any\naccess-group DMZ-IN in interface dmz\naccess-list GUEST-IN extended permit tcp any object WEB1 object-group WEB-PORTS\naccess-list GUEST-IN extended deny ip any object-group PRIVATE log\naccess-list GUEST-IN extended permit ip any any\naccess-group GUEST-IN in interface guest\naccess-list VPN-TRAFFIC extended permit ip object HQ-NET object BRANCH-NET\naccess-list VPN-TRAFFIC extended permit ip object DMZ-NET object BRANCH-NET\nicmp permit 10.80.0.0 255.255.0.0 inside\nicmp deny any outside\nssh 10.80.99.0 255.255.255.0 inside\nlogging host 10.80.40.30\nurl-filter WEB\n deny domain games.lab\n default permit\n exit\npolicy-map global_policy\n class inspection_default\n  inspect icmp\n  inspect http WEB\n  exit\n exit\ncrypto ikev2 policy 10\n encryption aes-256\n integrity sha256\n group 14\n exit\ncrypto ipsec ikev2 ipsec-proposal AES256\n protocol esp encryption aes-256\n protocol esp integrity sha256\n exit\ncrypto map WAN 10 match address VPN-TRAFFIC\ncrypto map WAN 10 set peer 192.0.2.2\ncrypto map WAN 10 set ikev2 ipsec-proposal AES256\ncrypto map WAN interface outside\ncrypto ikev2 enable outside\ntunnel-group 192.0.2.2 type ipsec-l2l\ntunnel-group 192.0.2.2 ipsec-attributes\n ikev2 pre-shared-key LabVpn2026\n exit\nfailover lan unit primary\nfailover lan interface FO Gi0/7\nfailover interface ip FO 169.254.80.1 255.255.255.252 standby 169.254.80.2\ninterface Gi0/7\n description FAILOVER\n no shutdown\n exit\nfailover\nend"
@@ -122,8 +122,8 @@
         "hostname": "FW2",
         "kind": "firewall",
         "at": [
-          640,
-          370
+          680,
+          430
         ],
         "ports": 8,
         "config": "configure terminal\nfailover lan unit secondary\nfailover lan interface FO Gi0/7\nfailover interface ip FO 169.254.80.1 255.255.255.252 standby 169.254.80.2\ninterface Gi0/7\n description FAILOVER\n no shutdown\n exit\nfailover\nend"
@@ -132,8 +132,8 @@
         "hostname": "DSW1",
         "kind": "switch",
         "at": [
-          120,
-          370
+          0,
+          430
         ],
         "ports": 8,
         "config": "configure terminal\nvlan 210\n name DMZ\n exit\ninterface Gi0/1\n description WEB1\n switchport mode access\n switchport access vlan 210\n spanning-tree portfast\n exit\ninterface Gi0/2\n description MAIL1\n switchport mode access\n switchport access vlan 210\n spanning-tree portfast\n exit\ninterface Gi0/3\n description FW1\n switchport mode access\n switchport access vlan 210\n spanning-tree portfast\n exit\ninterface Gi0/4\n description FW2\n switchport mode access\n switchport access vlan 210\n spanning-tree portfast\n exit\nend"
@@ -142,8 +142,8 @@
         "hostname": "WEB1",
         "kind": "server",
         "at": [
-          0,
-          250
+          -120,
+          280
         ],
         "ip": "172.20.10.10/24",
         "gateway": "172.20.10.1",
@@ -182,8 +182,8 @@
         "hostname": "MAIL1",
         "kind": "server",
         "at": [
-          150,
-          250
+          60,
+          280
         ],
         "ip": "172.20.10.20/24",
         "gateway": "172.20.10.1",
@@ -215,7 +215,7 @@
         "kind": "switch",
         "at": [
           330,
-          500
+          590
         ],
         "ports": 26,
         "config": "configure terminal\nvlan 10\n name STAFF\n exit\nvlan 20\n name FINANCE\n exit\nvlan 30\n name VOICE\n exit\nvlan 40\n name SERVERS\n exit\nvlan 50\n name WIFI\n exit\nvlan 60\n name GUEST\n exit\nvlan 99\n name MGMT\n exit\nvlan 100\n name FIREWALL\n exit\nip routing\nip name-server 10.80.40.10\nspanning-tree mode rapid-pvst\nspanning-tree vlan 10,30,40,60,99,100 priority 4096\nspanning-tree vlan 20,50 priority 8192\ninterface Gi0/1\n description FW1-INSIDE\n switchport mode access\n switchport access vlan 100\n spanning-tree portfast\n exit\ninterface Gi0/2\n description FW1-GUEST\n switchport mode access\n switchport access vlan 60\n spanning-tree portfast\n exit\ninterface Gi0/3\n description SSW1\n switchport mode trunk\n switchport trunk allowed vlan 40,50,60,99\n exit\ninterface Gi0/4\n description ASW1\n switchport mode trunk\n switchport trunk allowed vlan 10,30,99\n exit\ninterface Gi0/5\n description ASW2\n switchport mode trunk\n switchport trunk allowed vlan 20,30,99\n exit\ninterface range Gi0/6 - 22\n shutdown\n exit\ninterface range Gi0/23 - 24\n description CORE2\n switchport mode trunk\n channel-group 1 mode active\n exit\ninterface Port-channel1\n switchport mode trunk\n exit\ninterface vlan 10\n description STAFF\n ip address 10.80.10.2 255.255.255.0\n standby 10 ip 10.80.10.1\n standby 10 priority 120\n standby 10 preempt\n ip helper-address 10.80.40.10\n no shutdown\n exit\ninterface vlan 20\n description FINANCE\n ip address 10.80.20.2 255.255.255.0\n standby 20 ip 10.80.20.1\n standby 20 priority 100\n standby 20 preempt\n ip helper-address 10.80.40.10\n no shutdown\n exit\ninterface vlan 30\n description VOICE\n ip address 10.80.30.2 255.255.255.0\n standby 30 ip 10.80.30.1\n standby 30 priority 120\n standby 30 preempt\n ip helper-address 10.80.40.10\n no shutdown\n exit\ninterface vlan 40\n description SERVERS\n ip address 10.80.40.2 255.255.255.0\n standby 40 ip 10.80.40.1\n standby 40 priority 120\n standby 40 preempt\n no shutdown\n exit\ninterface vlan 50\n description WIFI\n ip address 10.80.50.2 255.255.255.0\n standby 50 ip 10.80.50.1\n standby 50 priority 100\n standby 50 preempt\n ip helper-address 10.80.40.10\n no shutdown\n exit\ninterface vlan 99\n description MGMT\n ip address 10.80.99.2 255.255.255.0\n standby 99 ip 10.80.99.1\n standby 99 priority 120\n standby 99 preempt\n ip helper-address 10.80.40.10\n no shutdown\n exit\ninterface vlan 100\n description FIREWALL\n ip address 10.80.100.4 255.255.255.248\n standby 100 ip 10.80.100.3\n standby 100 priority 120\n standby 100 preempt\n no shutdown\n exit\nip route 0.0.0.0 0.0.0.0 10.80.100.1\nlogging host 10.80.40.30\nntp master 3\nend"
@@ -224,8 +224,8 @@
         "hostname": "CORE2",
         "kind": "switch",
         "at": [
-          640,
-          500
+          680,
+          590
         ],
         "ports": 26,
         "config": "configure terminal\nvlan 10\n name STAFF\n exit\nvlan 20\n name FINANCE\n exit\nvlan 30\n name VOICE\n exit\nvlan 40\n name SERVERS\n exit\nvlan 50\n name WIFI\n exit\nvlan 60\n name GUEST\n exit\nvlan 99\n name MGMT\n exit\nvlan 100\n name FIREWALL\n exit\nip routing\nip name-server 10.80.40.10\nspanning-tree mode rapid-pvst\nspanning-tree vlan 20,50 priority 4096\nspanning-tree vlan 10,30,40,60,99,100 priority 8192\ninterface Gi0/1\n description FW2-INSIDE\n switchport mode access\n switchport access vlan 100\n spanning-tree portfast\n exit\ninterface Gi0/2\n description FW2-GUEST\n switchport mode access\n switchport access vlan 60\n spanning-tree portfast\n exit\ninterface Gi0/3\n description SSW1\n switchport mode trunk\n switchport trunk allowed vlan 40,50,60,99\n exit\ninterface Gi0/4\n description ASW1\n switchport mode trunk\n switchport trunk allowed vlan 10,30,99\n exit\ninterface Gi0/5\n description ASW2\n switchport mode trunk\n switchport trunk allowed vlan 20,30,99\n exit\ninterface range Gi0/6 - 22\n shutdown\n exit\ninterface range Gi0/23 - 24\n description CORE1\n switchport mode trunk\n channel-group 1 mode active\n exit\ninterface Port-channel1\n switchport mode trunk\n exit\ninterface vlan 10\n description STAFF\n ip address 10.80.10.3 255.255.255.0\n standby 10 ip 10.80.10.1\n standby 10 priority 100\n standby 10 preempt\n ip helper-address 10.80.40.10\n no shutdown\n exit\ninterface vlan 20\n description FINANCE\n ip address 10.80.20.3 255.255.255.0\n standby 20 ip 10.80.20.1\n standby 20 priority 120\n standby 20 preempt\n ip helper-address 10.80.40.10\n no shutdown\n exit\ninterface vlan 30\n description VOICE\n ip address 10.80.30.3 255.255.255.0\n standby 30 ip 10.80.30.1\n standby 30 priority 100\n standby 30 preempt\n ip helper-address 10.80.40.10\n no shutdown\n exit\ninterface vlan 40\n description SERVERS\n ip address 10.80.40.3 255.255.255.0\n standby 40 ip 10.80.40.1\n standby 40 priority 100\n standby 40 preempt\n no shutdown\n exit\ninterface vlan 50\n description WIFI\n ip address 10.80.50.3 255.255.255.0\n standby 50 ip 10.80.50.1\n standby 50 priority 120\n standby 50 preempt\n ip helper-address 10.80.40.10\n no shutdown\n exit\ninterface vlan 99\n description MGMT\n ip address 10.80.99.3 255.255.255.0\n standby 99 ip 10.80.99.1\n standby 99 priority 100\n standby 99 preempt\n ip helper-address 10.80.40.10\n no shutdown\n exit\ninterface vlan 100\n description FIREWALL\n ip address 10.80.100.5 255.255.255.248\n standby 100 ip 10.80.100.3\n standby 100 priority 100\n standby 100 preempt\n no shutdown\n exit\nip route 0.0.0.0 0.0.0.0 10.80.100.1\nlogging host 10.80.40.30\nntp server 10.80.99.2\nend"
@@ -234,8 +234,8 @@
         "hostname": "SSW1",
         "kind": "switch",
         "at": [
-          900,
-          500
+          1010,
+          590
         ],
         "ports": 24,
         "config": "configure terminal\nvlan 40\n name SERVERS\n exit\nvlan 50\n name WIFI\n exit\nvlan 60\n name GUEST\n exit\nvlan 99\n name MGMT\n exit\nip default-gateway 10.80.99.1\ninterface vlan 99\n ip address 10.80.99.13 255.255.255.0\n no shutdown\n exit\ninterface Gi0/1\n description DC1\n switchport mode access\n switchport access vlan 40\n spanning-tree portfast\n exit\ninterface Gi0/2\n description AAA1\n switchport mode access\n switchport access vlan 40\n spanning-tree portfast\n exit\ninterface Gi0/3\n description LOG1\n switchport mode access\n switchport access vlan 40\n spanning-tree portfast\n exit\ninterface Gi0/4\n description WLC1\n switchport mode trunk\n switchport trunk allowed vlan 50,60,99\n exit\ninterface Gi0/23\n description CORE1\n switchport mode trunk\n switchport trunk allowed vlan 40,50,60,99\n exit\ninterface Gi0/24\n description CORE2\n switchport mode trunk\n switchport trunk allowed vlan 40,50,60,99\n exit\nspanning-tree mode rapid-pvst\nlogging host 10.80.40.30\nntp server 10.80.99.2\nend"
@@ -245,7 +245,7 @@
         "kind": "switch",
         "at": [
           230,
-          640
+          760
         ],
         "ports": 24,
         "config": "configure terminal\nvlan 10\n name STAFF\n exit\nvlan 30\n name VOICE\n exit\nvlan 99\n name MGMT\n exit\nip default-gateway 10.80.99.1\ninterface vlan 99\n ip address 10.80.99.11 255.255.255.0\n no shutdown\n exit\ninterface Gi0/1\n description PC1\n switchport mode access\n switchport access vlan 10\n spanning-tree portfast\n exit\ninterface Gi0/2\n description PHONE1\n switchport mode access\n switchport access vlan 30\n spanning-tree portfast\n exit\ninterface Gi0/3\n description AP1\n switchport mode access\n switchport access vlan 99\n spanning-tree portfast\n exit\ninterface Gi0/4\n description PRN1\n switchport mode access\n switchport access vlan 10\n spanning-tree portfast\n exit\ninterface Gi0/23\n description CORE1\n switchport mode trunk\n switchport trunk allowed vlan 10,30,99\n exit\ninterface Gi0/24\n description CORE2\n switchport mode trunk\n switchport trunk allowed vlan 10,30,99\n exit\nspanning-tree mode rapid-pvst\nlogging host 10.80.40.30\nntp server 10.80.99.2\nend"
@@ -254,8 +254,8 @@
         "hostname": "ASW2",
         "kind": "switch",
         "at": [
-          640,
-          640
+          680,
+          760
         ],
         "ports": 24,
         "config": "configure terminal\nvlan 20\n name FINANCE\n exit\nvlan 30\n name VOICE\n exit\nvlan 99\n name MGMT\n exit\nip default-gateway 10.80.99.1\ninterface vlan 99\n ip address 10.80.99.12 255.255.255.0\n no shutdown\n exit\ninterface Gi0/1\n description PC2\n switchport mode access\n switchport access vlan 20\n spanning-tree portfast\n exit\ninterface Gi0/2\n description PHONE2\n switchport mode access\n switchport access vlan 30\n spanning-tree portfast\n exit\ninterface Gi0/3\n description CAM1\n switchport mode access\n switchport access vlan 20\n spanning-tree portfast\n exit\ninterface Gi0/4\n description ADMIN1\n switchport mode access\n switchport access vlan 99\n spanning-tree portfast\n exit\ninterface Gi0/23\n description CORE1\n switchport mode trunk\n switchport trunk allowed vlan 20,30,99\n exit\ninterface Gi0/24\n description CORE2\n switchport mode trunk\n switchport trunk allowed vlan 20,30,99\n exit\nspanning-tree mode rapid-pvst\nlogging host 10.80.40.30\nntp server 10.80.99.2\nend"
@@ -264,8 +264,8 @@
         "hostname": "DC1",
         "kind": "server",
         "at": [
-          1080,
-          420
+          1230,
+          440
         ],
         "ip": "10.80.40.10/24",
         "gateway": "10.80.40.1",
@@ -302,8 +302,8 @@
         "hostname": "AAA1",
         "kind": "server",
         "at": [
-          1080,
-          500
+          1230,
+          580
         ],
         "ip": "10.80.40.20/24",
         "gateway": "10.80.40.1",
@@ -335,8 +335,8 @@
         "hostname": "LOG1",
         "kind": "server",
         "at": [
-          1080,
-          580
+          1230,
+          720
         ],
         "ip": "10.80.40.30/24",
         "gateway": "10.80.40.1",
@@ -367,8 +367,8 @@
         "hostname": "WLC1",
         "kind": "wlc",
         "at": [
-          900,
-          640
+          1010,
+          760
         ],
         "config": "config interface address management 10.80.99.5 255.255.255.0 10.80.99.1\nconfig interface vlan management 99\nconfig interface create staff 50\nconfig interface address dynamic-interface staff 10.80.50.5 255.255.255.0 10.80.50.1\nconfig interface create guest 60\nconfig interface address dynamic-interface guest 10.90.60.5 255.255.255.0 10.90.60.1\nconfig radius auth add 1 10.80.40.20 1812 ascii LabRadius80\nconfig wlan create 1 Corp Corp\nconfig wlan interface 1 staff\nconfig wlan radius_server auth add 1 1\nconfig wlan enable 1\nconfig wlan create 2 Guest Guest\nconfig wlan interface 2 guest\nconfig wlan security wpa akm 802.1x disable 2\nconfig wlan security wpa akm psk enable 2\nconfig wlan security wpa akm psk set-key ascii LabGuest80 2\nconfig wlan enable 2"
       },
@@ -377,7 +377,7 @@
         "kind": "ap",
         "at": [
           230,
-          770
+          900
         ],
         "ip": "dhcp",
         "primaryBase": {
@@ -389,8 +389,8 @@
         "hostname": "PC1",
         "kind": "pc",
         "at": [
-          0,
-          640
+          -120,
+          760
         ],
         "ip": "dhcp"
       },
@@ -398,8 +398,8 @@
         "hostname": "PHONE1",
         "kind": "pc",
         "at": [
-          0,
-          730
+          -120,
+          900
         ],
         "ip": "dhcp",
         "voip": true
@@ -408,8 +408,8 @@
         "hostname": "PRN1",
         "kind": "pc",
         "at": [
-          110,
-          810
+          50,
+          900
         ],
         "ip": "10.80.10.20/24",
         "gateway": "10.80.10.1",
@@ -420,8 +420,8 @@
         "hostname": "LAPTOP1",
         "kind": "pc",
         "at": [
-          230,
-          890
+          140,
+          1050
         ],
         "ip": "dhcp",
         "wireless": true,
@@ -435,8 +435,8 @@
         "hostname": "GUEST1",
         "kind": "pc",
         "at": [
-          380,
-          890
+          330,
+          1050
         ],
         "ip": "dhcp",
         "wireless": true,
@@ -449,8 +449,8 @@
         "hostname": "PC2",
         "kind": "pc",
         "at": [
-          540,
-          770
+          500,
+          900
         ],
         "ip": "dhcp"
       },
@@ -458,8 +458,8 @@
         "hostname": "PHONE2",
         "kind": "pc",
         "at": [
-          650,
-          770
+          670,
+          900
         ],
         "ip": "dhcp",
         "voip": true
@@ -468,8 +468,8 @@
         "hostname": "CAM1",
         "kind": "pc",
         "at": [
-          760,
-          770
+          840,
+          900
         ],
         "ip": "10.80.20.30/24",
         "gateway": "10.80.20.1",
@@ -479,8 +479,8 @@
         "hostname": "ADMIN1",
         "kind": "pc",
         "at": [
-          870,
-          770
+          1010,
+          900
         ],
         "ip": "dhcp"
       },
@@ -488,8 +488,8 @@
         "hostname": "BFW1",
         "kind": "firewall",
         "at": [
-          940,
-          130
+          1010,
+          140
         ],
         "ports": 8,
         "config": "configure terminal\ninterface Gi0/0\n nameif outside\n security-level 0\n ip address 192.0.2.2 255.255.255.252\n no shutdown\n exit\ninterface Gi0/1\n nameif inside\n security-level 100\n ip address 10.81.10.1 255.255.255.0\n no shutdown\n exit\nroute outside 0 0 192.0.2.1\nip dhcp excluded-address 10.81.10.1 10.81.10.99\nip dhcp pool BRANCH\n network 10.81.10.0 255.255.255.0\n default-router 10.81.10.1\n dns-server 10.80.40.10\n exit\nobject network BRANCH-LAN\n subnet 10.81.10.0 255.255.255.0\n nat (inside,outside) dynamic interface\n exit\nobject network BRANCH-NET\n subnet 10.81.0.0 255.255.0.0\n exit\nobject network HQ-NET\n subnet 10.80.0.0 255.255.0.0\n exit\nobject network DMZ-NET\n subnet 172.20.10.0 255.255.255.0\n exit\nnat (inside,outside) source static BRANCH-NET BRANCH-NET destination static HQ-NET HQ-NET\nnat (inside,outside) source static BRANCH-NET BRANCH-NET destination static DMZ-NET DMZ-NET\naccess-list VPN-TRAFFIC extended permit ip object BRANCH-NET object HQ-NET\naccess-list VPN-TRAFFIC extended permit ip object BRANCH-NET object DMZ-NET\nicmp deny any outside\nurl-filter WEB\n deny domain games.lab\n default permit\n exit\npolicy-map global_policy\n class inspection_default\n  inspect icmp\n  inspect http WEB\n  exit\n exit\ncrypto ikev2 policy 10\n encryption aes-256\n integrity sha256\n group 14\n exit\ncrypto ipsec ikev2 ipsec-proposal AES256\n protocol esp encryption aes-256\n protocol esp integrity sha256\n exit\ncrypto map WAN 10 match address VPN-TRAFFIC\ncrypto map WAN 10 set peer 203.0.113.2\ncrypto map WAN 10 set ikev2 ipsec-proposal AES256\ncrypto map WAN interface outside\ncrypto ikev2 enable outside\ntunnel-group 203.0.113.2 type ipsec-l2l\ntunnel-group 203.0.113.2 ipsec-attributes\n ikev2 pre-shared-key LabVpn2026\n exit\nend"
@@ -498,8 +498,8 @@
         "hostname": "BSW1",
         "kind": "switch",
         "at": [
-          1080,
-          130
+          1230,
+          140
         ],
         "ports": 8,
         "config": "configure terminal\nvlan 10\n name BRANCH\n exit\ninterface Gi0/1\n description BFW1\n switchport mode access\n switchport access vlan 10\n spanning-tree portfast\n exit\ninterface Gi0/2\n description BPC1\n switchport mode access\n switchport access vlan 10\n spanning-tree portfast\n exit\ninterface Gi0/3\n description BPRN1\n switchport mode access\n switchport access vlan 10\n spanning-tree portfast\n exit\nend"
@@ -508,8 +508,8 @@
         "hostname": "BPC1",
         "kind": "pc",
         "at": [
-          1080,
-          250
+          1130,
+          280
         ],
         "ip": "dhcp"
       },
@@ -517,8 +517,8 @@
         "hostname": "BPRN1",
         "kind": "pc",
         "at": [
-          1200,
-          250
+          1310,
+          280
         ],
         "ip": "10.81.10.20/24",
         "gateway": "10.81.10.1",

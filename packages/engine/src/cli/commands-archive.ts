@@ -98,7 +98,6 @@ export function replaceConfig(d: IosDevice, target: string): ReplaceResult {
     const steps = replaceSteps(parseConfig(configFile(d)), want);
     if (!steps.length) break;
     listing.push(`!Pass ${passes + 1}`, '!List of Commands:');
-    shell.execute('end');
     shell.execute('configure terminal');
     let context: string[] = [];
     const type = (parents: string[], line: string): string => {

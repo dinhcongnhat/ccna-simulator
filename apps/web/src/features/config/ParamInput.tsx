@@ -28,6 +28,7 @@ export function ParamInput({ param: p, value, unset, bare, isVi, device, bad, te
           list={p.kind === 'interface' ? `ifs-${device.id}` : names.length ? listId : undefined}
           aria-label={bare ? t(p.label) : undefined}
           value={stored ? '' : value}
+          title={bare && value && p.kind !== 'secret' ? value : undefined}
           placeholder={stored ? (isVi ? '(đã đặt)' : '(set)') : p.example}
           data-testid={testid}
           disabled={disabled}

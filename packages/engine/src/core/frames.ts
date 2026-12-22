@@ -566,6 +566,8 @@ export interface FailoverMessage {
   term: number;
   /** Monitored interfaces that work. */
   health: number;
+  /** Monitored interfaces that are enabled and do not work. */
+  failures: number;
   /** The active unit was told to step down. */
   yield?: boolean;
   /** Burned-in MAC addresses by interface, so the active unit can always use the primary's. */

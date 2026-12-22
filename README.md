@@ -8,7 +8,7 @@ Nền tảng học tập, thực hành mạng máy tính toàn diện (**Network
 
 ## Thực hành dịch vụ CNETLAB
 
-Để bắt đầu nhanh, mở **My Lab → Lab mới → Nhập file JSON** rồi chọn một tệp mẫu. Cả năm tệp đều chứa cấu hình khởi đầu và dùng được khi chưa đăng nhập.
+Để bắt đầu nhanh, mở **My Lab → Lab mới → Nhập file JSON** rồi chọn một tệp mẫu. Cả sáu tệp đều chứa cấu hình khởi đầu và dùng được khi chưa đăng nhập.
 
 **Chỉ sử dụng thông tin đăng nhập dành cho bài tập.** Tệp JSON và các phiên bản My Lab có thể chứa khóa Wi-Fi, khóa RADIUS và tài khoản mô phỏng. Hãy kiểm tra nội dung trước khi chia sẻ. Lệnh `show run-config commands` trên WLC che khóa khi hiển thị.
 
@@ -18,6 +18,7 @@ Nền tảng học tập, thực hành mạng máy tính toàn diện (**Network
 | [Điện thoại CME](docs/examples/phone-cme.cnetlab.json) | Trên PHONE1 nhập 1002 rồi chọn Gọi. Mở PHONE2 và chọn Trả lời. |
 | [Wi-Fi Enterprise](docs/examples/wifi-enterprise.cnetlab.json) | Trên LAPTOP1 kiểm tra SSID Corp, IP VLAN 20 và mở `http://192.168.10.100`. Dùng tài khoản lab `alice` với mật khẩu `Wonder1` để kết nối lại. |
 | [Ba chi nhánh](docs/examples/three-branches.cnetlab.json) | Trên PC1 chạy `tracert 10.2.10.10`, tháo cáp HQ–BR1 rồi chạy lại để thấy đường vòng qua BR2 và thời gian tăng từ 6 ms lên 21 ms. Xem `show logging` trên HQ. |
+| [Doanh nghiệp có firewall](docs/examples/enterprise-security.cnetlab.json) | 34 thiết bị: cặp firewall dự phòng, DMZ, hai ISP, Wi-Fi khách và chi nhánh qua VPN. Làm theo [hướng dẫn](docs/examples/enterprise-security.md). |
 | [SFP-LX](docs/examples/sfp-lx.cnetlab.json) | Kiểm tra Gi0/25 của SW1 và Gi0/52 của SW2, sau đó thay cáp SM bằng MM để xem trạng thái lỗi. |
 
 - Mở `#/labs/dns-records`. Trên SRV, vào GUI → Services → DNS để thêm bản ghi A trỏ tới IP của SRV. Trong HTTP, sửa `/index.html` và lưu. Đặt DNS của PC1 trỏ tới SRV rồi mở Web Browser hoặc gõ `curl http://www.ccna.lab`. Tên host phải khớp bản ghi vừa tạo. Dùng `ipconfig /displaydns`, `ipconfig /flushdns`, `nslookup -type=MX ccna.lab` và `curl -Iv https://www.ccna.lab` để chẩn đoán. Chứng chỉ dùng thời gian mô phỏng bắt đầu ngày 01/01/2026 UTC.
@@ -44,7 +45,7 @@ HTTP và HTTPS chỉ chạy trên mạng IPv4 mô phỏng. TLS mô phỏng bản
 |---|---|
 | `packages/engine` | Bộ mô phỏng mạng thuần TypeScript (87 labs, 208 câu hỏi thi, 31 PBQ) với các hook vật lý tối thiểu (`powered`, link-liveness, `portCount`). |
 | `packages/contracts` | Schema Zod định kiểu cho không gian vật lý, command envelope, projection, snapshot + migration và grading DSL. |
-| `packages/device-catalog` | Danh mục 12 thiết bị procedural tổng quát (Router 1U, Switch 8/24 cổng, Server 2U, WLC, PC, Laptop, AP, Patch Panel 1U/24p, PDU 8 ổ, Cable Manager, Blank Panel). |
+| `packages/device-catalog` | Danh mục thiết bị procedural tổng quát (Router 1U, Firewall 1U/2U, Switch 8/24 cổng, Core Switch L3, Server 2U, WLC, PC, Laptop, AP, Patch Panel 1U/24p, PDU 8 ổ, Cable Manager, Blank Panel). |
 | `packages/lab-domain` | Hình học 19-inch Rack (mm→m, 1U=44.45mm), kiểm tra va chạm/độ sâu/cáp, trình giải đường dẫn Patch Panel đa đoạn, đồ thị nguồn/PDU & console, bộ sinh Rack theo seed (`mulberry32`) và Auto-Arrange. |
 | `packages/engine-adapter` | Cầu nối 1–1 giữa trạng thái vật lý và `@ccna-sim/engine` (reconcile nguyên tử có rollback, đèn LED thật từ engine, trace gói tin, chấm điểm vật lý + logic). |
 | `packages/lab-runtime` | Quản lý phiên làm việc (`LabSessionRuntime`), kiểm soát revision, dedup `requestId`, undo/redo có phạm vi, snapshot JSON + phục hồi cấu hình CLI/VLAN, và giao thức Web Worker. |

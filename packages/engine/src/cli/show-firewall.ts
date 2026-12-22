@@ -190,7 +190,7 @@ export function showFailover(d: Firewall): string {
     `Last Failover at: ${clock(f.since)} (${f.lastReason})`,
     `  This host: ${unit} - ${title(f.role)}`,
     `    Active time: ${active ? Math.floor((now - f.since) / 1000) : 0} (sec)`,
-    ...side(active).map((l, k) => `${l}: ${mine[k]!.isUp ? 'Normal' : 'Failed'} (${f.unmonitored.has(mine[k]!.nameif!) ? 'Not-Monitored' : 'Monitored'})`),
+    ...side(active).map((l, k) => `${l}: ${mine[k]!.isUp ? 'Normal' : mine[k]!.adminUp ? 'Failed' : 'Link Down (Shutdown)'} (${f.unmonitored.has(mine[k]!.nameif!) ? 'Not-Monitored' : 'Monitored'})`),
     `  Other host: ${other} - ${f.peer ? title(f.peer.role) : 'Not Detected'}`,
     ...(f.peer ? side(!active) : []),
     `Stateful Failover: ${link?.isUp && f.peer ? 'up' : 'down'}, ${d.engine.conns.size} connections, ${d.engine.nat.xlates.length} translations`,

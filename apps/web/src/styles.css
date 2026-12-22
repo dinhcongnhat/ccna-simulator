@@ -119,7 +119,8 @@ button:hover:not(:disabled) {
   border-color: var(--accent);
   color: var(--accent-hover);
 }
-:root[data-theme='dark'] button:hover:not(:disabled) {
+/* :where keeps this no stronger than the light rule, so buttons with their own colours win in both themes. */
+:where(:root[data-theme='dark']) button:hover:not(:disabled) {
   color: var(--accent);
 }
 button:disabled {
