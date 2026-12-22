@@ -43,7 +43,7 @@
 | Enterprise HQ | verified simulation | docs/examples/enterprise-hq.cnetlab.json, enterprise.test.ts and enterprise.spec.ts. One routed core, two access switches, six VLANs, four DHCP scopes via SVI relay, internal DNS, RADIUS WLAN, portal and read-only file share. The 27 checks evaluate configuration and connectivity. Separate tests send print and scan jobs. No external Internet, ACL isolation or core redundancy in this sample. |
 | Core Switch palette | verified simulation | SandboxToolbar and DataCenterStudio. Click or drag the L3 icon in Sandbox and My Lab for 24 GE + 2 SFP or 48 GE + 4 SFP. The hardware catalog provides a 1U 24 GE + 2 SFP profile. New cores start with IP routing enabled. Live switch symbols follow the routing state. |
 
-## Realism v2 (2026-12-22, branch `feature/realism-v2`, not deployed)
+## Realism v2 (2026-12-22, branch `feature/realism-v2`, deployed on 2026-12-22)
 The command list with its limits is generated from the source: [docs/COMMANDS.md](../COMMANDS.md).
 
 | Area | Support | Evidence / limits |

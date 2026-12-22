@@ -246,3 +246,17 @@ Scope of every feature, with what differs from a real device: the table at the t
 - **Build**: an earlier commit of this branch put the cryptography library in a chunk that imported the engine, so the built site died on load. The library has its own chunk, and `vite build` now fails when chunks import each other.
 
 Still not modelled: MSDP and IPv6 multicast (MLD, PIM6), IPv6 over the MPLS VPN, a second stack forming after a split, NAT on switches. The sandbox reads the text of a file and runs nothing.
+
+| Gate | Result on 2026-12-22 |
+|---|---|
+| Typecheck, 9 workspaces | PASS |
+| Unit tests | PASS, 3,006: engine 1,515, web 1,427, lab-runtime 20, lab-domain 18, engine-adapter 15, ai-gateway 6, contracts 2, device-catalog 2, grader 1 |
+| `dotnet test` | PASS, 21 tests |
+| Playwright, `chromium` and `upstream-en`, 3 workers | PASS, 98 of 98 |
+
+## Production release 20261222T182500Z
+
+- Built from commit `1134df9`. Web and grader are new; the API image and the database are unchanged. Deployed to the same host and address as the release before, with the same steps.
+- Before: pg_dump with a readable table of contents, previous images tagged `before-20261222T182500Z`, the new images started apart from the live ones. A lab saved by the old release opened in the new one with 27 of 27 objectives. The first grader image did not start (a library was missing from its single file); this was found here and fixed, and a real submission was graded before going live.
+- After: health is good inside and through the public address, 27 of 27 objectives twice in a browser, stack window and 3D rack checked. The page still refuses the Cloudflare analytics script, as in the release before; no function depends on it. No real account was signed in.
+- Rollback: `/root/.local/state/cnetlab/releases/20261222T182500Z/rollback.sh`.
