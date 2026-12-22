@@ -114,7 +114,7 @@ function hardware(device: ProjectedDevice, cables: CableSegment[]) {
     }
   }
   const z = device.depthMm / 2;
-  if (device.placement && ['switch', 'router', 'server'].includes(device.category)) {
+  if (device.placement && ['switch', 'router', 'firewall', 'server'].includes(device.category)) {
     for (const side of [-1, 1]) shell.push([0, side * 19, z + 1, 464, 1.3, 2, trim]);
     for (let i = 0; i < 3; i++) {
       const x = -76 + i * 52;
@@ -134,6 +134,11 @@ function hardware(device: ProjectedDevice, cables: CableSegment[]) {
         shell.push([x, y, z + 2, 86, 21, 4, shadow], [x, y, z + 5, 76, 12, 3, trim], [x + 25, y, z + 7, 14, 8, 2, steel]);
         for (let j = 0; j < 8; j++) shell.push([x - 32 + j * 5, y, z + 7, 2, 8, 2, shadow]);
       }
+    } else if (device.category === 'firewall') {
+      // A brick pattern on the left, a fan grille and a lock-shaped status window.
+      for (let row = 0; row < 3; row++)
+        for (let k = 0; k < 3; k++) shell.push([-205 + k * 17 + (row % 2) * 8, 10 - row * 10, z + 1.5, 15, 8, 2, row === 1 ? trim : '#b4413b']);
+      shell.push([198, 0, z + 1.5, 16, 22, 2, shadow], [198, 0, z + 2.6, 10, 10, 1, trim]);
     } else if (device.category === 'router') {
       shell.push([24, 0, z + 1, 88, 26, 2, trim], [24, 0, z + 2, 80, 21, 1, shadow], [165, 0, z + 2, 11, 11, 3, trim]);
     } else {

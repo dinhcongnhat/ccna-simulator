@@ -47,6 +47,12 @@ function networkObject(s: Session): NetworkObject {
   return fw(s).engine.policy.networks.get(editing(s))!;
 }
 
+function clearValue(s: Session): void {
+  const o = networkObject(s);
+  if (fw(s).engine.nat.byObject.has(o.name)) throw new Error(`object ${o.name} is translated: remove its nat first`);
+  o.value = undefined;
+}
+
 function group(s: Session): ObjectGroup {
   return fw(s).engine.policy.groups.get(editing(s))!;
 }
@@ -395,6 +401,9 @@ export const FIREWALL_COMMANDS: Command[] = [
     if (n(from) > n(to)) throw new Error('The first address is higher than the last');
     networkObject(s).value = { k: 'range', from, to };
   } },
+  { syntax: 'no host <ip>', modes: NET_OBJ, help: 'Remove the address', run: (s) => clearValue(s) },
+  { syntax: 'no subnet <network> <mask>', modes: NET_OBJ, help: 'Remove the network', run: (s) => clearValue(s) },
+  { syntax: 'no range <low> <high>', modes: NET_OBJ, help: 'Remove the range', run: (s) => clearValue(s) },
   { syntax: 'description <text...>', modes: [...NET_OBJ, 'config-service-object', ...NET_GRP, ...SVC_GRP], help: 'What this object is for', run: (s, [t]) => void (described(s).description = t) },
   { syntax: 'no description', modes: [...NET_OBJ, 'config-service-object', ...NET_GRP, ...SVC_GRP], help: 'Remove the description', run: (s) => void (described(s).description = undefined) },
   { syntax: 'nat <pair> static <mapped...>', modes: NET_OBJ, help: '(real,mapped) static <address|object|interface> [service tcp|udp <real port> <mapped port>]', run: (s, [pair, rest]) => objectNat(s, pair!, 'static', rest!) },
@@ -421,6 +430,7 @@ export const FIREWALL_COMMANDS: Command[] = [
   { syntax: 'access-list <name> extended <rule...>', modes: ['config'], help: 'permit|deny <protocol> <source> [ports] <destination> [ports] [log] [inactive]', run: (s, [name, rule]) => addRule(s, name!, rule!) },
   { syntax: 'access-list <name> line <number> extended <rule...>', modes: ['config'], help: 'Put a rule at this place in the list', run: (s, [name, n, rule]) => addRule(s, name!, rule!, n) },
   { syntax: 'access-list <name> remark <text...>', modes: ['config'], help: 'A comment in the list', run: (s, [name, text]) => addRule(s, name!, `remark ${text}`) },
+  { syntax: 'access-list <name> line <number> remark <text...>', modes: ['config'], help: 'Put a comment at this place in the list', run: (s, [name, n, text]) => addRule(s, name!, `remark ${text}`, n) },
   { syntax: 'no access-list <name> extended <rule...>', modes: ['config'], help: 'Remove one rule', run: (s, [name, rule]) => removeRule(s, name!, rule!) },
   { syntax: 'no access-list <name> remark <text...>', modes: ['config'], help: 'Remove a comment', run: (s, [name, text]) => removeRule(s, name!, `remark ${text}`) },
   { syntax: 'no access-list <name>', modes: ['config'], help: 'Remove the whole list', run: (s, [name]) => removeList(s, name!) },
@@ -597,7 +607,10 @@ export const FIREWALL_COMMANDS: Command[] = [
     s.mode = 'config-tunnel-ipsec';
   } },
   { syntax: 'no tunnel-group <ip>', modes: ['config'], help: 'Remove the peer', run: (s, [p]) => void fw(s).vpn.groups.delete(p!) },
-  { syntax: 'no tunnel-group <ip> <part...>', modes: ['config'], help: 'Remove the peer', run: (s, [p]) => void fw(s).vpn.groups.delete(p!) },
+  { syntax: 'no tunnel-group <ip> <part...>', modes: ['config'], help: 'Remove the peer, or only its key (ipsec-attributes)', run: (s, [p, part]) => {
+    const g = fw(s).vpn.groups.get(p!);
+    if (part?.toLowerCase().startsWith('ipsec')) { if (g) g.key = undefined; } else fw(s).vpn.groups.delete(p!);
+  } },
   { syntax: 'ikev2 pre-shared-key <key>', modes: TUNNEL, help: 'The same key on both sides', run: (s, [k]) => void (fw(s).vpn.groups.get(editing(s))!.key = k) },
   { syntax: 'ikev2 local-authentication pre-shared-key <key>', modes: TUNNEL, help: 'The same key on both sides', run: (s, [k]) => void (fw(s).vpn.groups.get(editing(s))!.key = k) },
   { syntax: 'ikev2 remote-authentication pre-shared-key <key>', modes: TUNNEL, help: 'The same key on both sides', run: (s, [k]) => {

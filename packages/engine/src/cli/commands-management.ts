@@ -2,6 +2,7 @@ import { isValidIp } from '../core/addressing';
 import { showCdp, showCdpNeighbors, showLldp, showLldpNeighbors } from '../services/discovery';
 import { decodeType7, fromMd5Crypt, type Transport } from '../services/management';
 import { parseClockSet } from '../services/ntp';
+import { L3Device } from '../devices/l3-device';
 import { EXEC, INVALID, abbrev, iface, int, ip, requireIos, requireIp, type Command, type Session, wrong } from './common';
 import { beginLogin, parseSsh } from './remote';
 import { resolveHost } from './commands-dns';
@@ -172,7 +173,7 @@ export const MANAGEMENT_COMMANDS: Command[] = [
     modes: ['config-line'],
     help: 'Filter incoming VTY connections with an IP access list',
     run: (s, [acl]) => {
-      if (s.device.kind !== 'router' || line(s) !== requireIos(s).mgmt.vty) throw new Error(INVALID);
+      if (!(s.device instanceof L3Device) || s.device.kind === 'firewall' || line(s) !== requireIos(s).mgmt.vty) throw new Error(INVALID);
       line(s).accessClass = acl!;
     },
   },

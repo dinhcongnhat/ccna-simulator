@@ -12,10 +12,10 @@ function drag(kind:PaletteKind,ports?:number){
 }
 export function readDeviceDrop(data:DataTransfer){
   const value=data.getData(deviceMime);
-  const choices=[...END_DEVICES.map(d=>d.kind),'ap','wlc','router','switch','l3switch'] as PaletteKind[];
+  const choices=[...END_DEVICES.map(d=>d.kind),'ap','wlc','router','firewall','switch','l3switch'] as PaletteKind[];
   const kind=choices.find(k=>k===value);
   if(kind)return {kind};
-  for(const k of ['router','switch','l3switch'] as const){
+  for(const k of ['router','firewall','switch','l3switch'] as const){
     const m=MODELS[k].find(m=>value===k+'/'+m.ports);
     if(m)return {kind:k,ports:m.ports};
   }
@@ -55,6 +55,10 @@ const SWITCH_MODELS: ModelOption[] = [
 
 const MODELS = {
   router: ROUTER_MODELS,
+  firewall: [
+    { label: 'Firewall 1U', detail: '8 × GigabitEthernet', ports: 8 },
+    { label: 'Firewall 2U', detail: '12 × GE + 4 × SFP', ports: 16 },
+  ],
   switch: SWITCH_MODELS,
   l3switch: [
     { label: 'Core Switch L3', detail: '24 × GE + 2 × SFP', ports: 26 },
@@ -139,6 +143,7 @@ export function SandboxToolbar({
       <div className="tb-group" aria-label={isVi ? 'Thiết bị mạng' : 'Network devices'}>
         <span className="tb-group-label">{isVi ? 'Mạng' : 'Network'}</span>
         <ModelButton kind="router" label="Router" />
+        <ModelButton kind="firewall" label="Firewall" />
         <ModelButton kind="switch" label="Switch" />
         <ModelButton kind="l3switch" label="Core Switch" />
         <button type="button" className="add-device" {...drag('wlc')} title="WLC" aria-label="+ WLC" onClick={() => addDevice('wlc')}>

@@ -1,116 +1,31 @@
 /** Every configuration form for routers and switches. See `model.ts` for what the templates mean. */
-import type { BlockSpec, FlagItem, Item, Label, ListItem, Param, ParamKind, ValueItem, Values } from './model';
+import { ACL_IF, CDP, DESC, DESCRIPTION, DUPLEX, ENABLED, FHRP, IFACE, IFACE_PATTERN, IP, IPV6_IF, L3_BASIC, LLDP_RX, LLDP_TX, MASK, METRICS, NAME, NAME_IF, NET, OSPF_IF, PRIO, REDIST, REDIST_IGP, ROUTER_L3, SECRET, SPEED, V6, VLANS, WILD, flag, isSub, list, p, pick, value } from './fields';
+import { FIREWALL_SECTIONS, SHARED_WITH_FIREWALL } from './firewallSchema';
+import type { BlockSpec, Item, Label, ListItem } from './model';
+
+export type DeviceClass = 'router' | 'switch' | 'firewall';
 
 export interface Section {
   id: string;
   label: Label;
-  group: 'interfaces' | 'routing' | 'switching' | 'services' | 'security' | 'system';
-  /** Which devices have it; both when absent. */
-  only?: 'router' | 'switch';
+  group: 'interfaces' | 'policy' | 'routing' | 'switching' | 'services' | 'security' | 'system';
+  /** Which devices have it; routers and switches when absent. */
+  only?: DeviceClass;
   intro?: Label;
   blocks: BlockSpec[];
+  /** A helper above the form that types several settings at once. */
+  wizard?: 'vpn';
 }
 
 export const GROUPS: Record<Section['group'], Label> = {
   interfaces: ['Cổng', 'Interfaces'],
+  policy: ['Tường lửa', 'Firewall'],
   routing: ['Định tuyến', 'Routing'],
   switching: ['Chuyển mạch', 'Switching'],
   services: ['Dịch vụ', 'Services'],
   security: ['Bảo mật', 'Security'],
   system: ['Hệ thống', 'System'],
 };
-
-// ---------------------------------------------------------------- shorthands
-
-const p = (key: string, label: Label, kind: ParamKind, example: string, more: Partial<Param> = {}): Param => ({ key, label, kind, example, ...more });
-const pick = (key: string, label: Label, options: Param['options'], example?: string): Param => ({ key, label, kind: 'select', options, example: example ?? (typeof options![0] === 'string' ? options![0] : options![0]![0]) });
-const value = (id: string, label: Label, line: string, params: Param[], more: Partial<ValueItem> = {}): ValueItem => ({ type: 'value', id, label, line, params, ...more });
-const flag = (id: string, label: Label, line: string, more: Partial<FlagItem> = {}): FlagItem => ({ type: 'flag', id, label, line, ...more });
-const list = (id: string, label: Label, line: string, params: Param[], more: Partial<ListItem> = {}): ListItem => ({ type: 'list', id, label, line, params, ...more });
-
-const IP: Label = ['Địa chỉ IP', 'IP address'];
-const MASK: Label = ['Subnet mask', 'Subnet mask'];
-const WILD: Label = ['Wildcard mask', 'Wildcard mask'];
-const NET: Label = ['Mạng', 'Network'];
-const IFACE: Label = ['Cổng', 'Interface'];
-const PRIO: Label = ['Độ ưu tiên', 'Priority'];
-const DESC: Label = ['Mô tả', 'Description'];
-const NAME: Label = ['Tên', 'Name'];
-const GROUP: Label = ['Nhóm', 'Group'];
-const REDIST: Label = ['Phân phối lại (redistribute)', 'Redistribute'];
-const V6 = '[\\da-fA-F:]+';
-const VLANS = '[\\d,-]+';
-const IFACE_PATTERN = '[A-Za-z][A-Za-z-]*\\s?\\d[\\d/.]*';
-
-const DESCRIPTION = value('description', DESC, 'description {text}', [p('text', DESC, 'rest', 'Uplink')], { clear: 'no description' });
-const ENABLED = flag('enabled', ['Bật cổng', 'Enabled'], 'shutdown', { invert: true });
-const CDP = flag('cdp', ['Gửi CDP ở cổng này', 'CDP on this port'], 'no cdp enable', { invert: true });
-const LLDP_TX = flag('lldpTx', ['Gửi LLDP', 'Send LLDP'], 'no lldp transmit', { invert: true });
-const LLDP_RX = flag('lldpRx', ['Nhận LLDP', 'Receive LLDP'], 'no lldp receive', { invert: true });
-
-/** Address and routing settings of a layer 3 interface, on routers and on VLAN interfaces. */
-const L3_BASIC: Item[] = [
-  flag('dhcp', ['Nhận IP từ DHCP', 'Get an address from DHCP'], 'ip address dhcp'),
-  value('ip', ['IPv4', 'IPv4'], 'ip address {ip} {mask}', [p('ip', IP, 'ip', '10.99.0.1'), p('mask', MASK, 'mask', '255.255.255.0')], { clear: 'no ip address' }),
-  list('helpers', ['Chuyển tiếp DHCP (helper)', 'DHCP relay (helper)'], 'ip helper-address {ip}', [p('ip', ['DHCP server', 'DHCP server'], 'ip', '10.99.9.9')]),
-];
-
-const FHRP: Item[] = [
-  flag('hsrpV2', ['HSRP phiên bản 2', 'HSRP version 2'], 'standby version 2'),
-  list('hsrp', ['HSRP: IP ảo', 'HSRP: virtual IP'], 'standby[ {group}] ip {vip}', [p('group', GROUP, 'number', '10'), p('vip', ['IP ảo', 'Virtual IP'], 'ip', '10.99.0.254')]),
-  list('hsrpPrio', ['HSRP: ưu tiên', 'HSRP: priority'], 'standby[ {group}] priority {prio}', [p('group', GROUP, 'number', '10'), p('prio', PRIO, 'number', '110')]),
-  list('hsrpPre', ['HSRP: giành lại vai trò (preempt)', 'HSRP: preempt'], 'standby {group} preempt', [p('group', GROUP, 'number', '10')]),
-  list('hsrpTrack', ['HSRP: theo dõi cổng', 'HSRP: track'], 'standby {group} track {iface}[ {dec}]', [p('group', GROUP, 'number', '10'), p('iface', IFACE, 'interface', 'GigabitEthernet0/1', { pattern: '\\S+' }), p('dec', ['Trừ đi', 'Decrement'], 'number', '20')]),
-  list('vrrp', ['VRRP: IP ảo', 'VRRP: virtual IP'], 'vrrp {group} ip {vip}', [p('group', GROUP, 'number', '20'), p('vip', ['IP ảo', 'Virtual IP'], 'ip', '10.99.0.253')]),
-  list('vrrpPrio', ['VRRP: ưu tiên', 'VRRP: priority'], 'vrrp {group} priority {prio}', [p('group', GROUP, 'number', '20'), p('prio', PRIO, 'number', '120')]),
-  list('glbp', ['GLBP: IP ảo', 'GLBP: virtual IP'], 'glbp {group} ip {vip}', [p('group', GROUP, 'number', '30'), p('vip', ['IP ảo', 'Virtual IP'], 'ip', '10.99.0.252')]),
-  list('glbpPrio', ['GLBP: ưu tiên', 'GLBP: priority'], 'glbp {group} priority {prio}', [p('group', GROUP, 'number', '30'), p('prio', PRIO, 'number', '130')]),
-  list('glbpPre', ['GLBP: preempt', 'GLBP: preempt'], 'glbp {group} preempt', [p('group', GROUP, 'number', '30')]),
-];
-
-const IPV6_IF: Item[] = [
-  flag('v6on', ['Bật IPv6 (chỉ link-local)', 'Enable IPv6 (link-local only)'], 'ipv6 enable'),
-  list('v6', ['Địa chỉ IPv6', 'IPv6 addresses'], 'ipv6 address {addr}/{len}[ {eui}]', [p('addr', ['Địa chỉ', 'Address'], 'text', '2001:DB8:99::1', { pattern: V6 }), p('len', ['Độ dài', 'Length'], 'number', '64'), { key: 'eui', label: ['EUI-64', 'EUI-64'], kind: 'select', options: [['', ['Không', 'No']], 'eui-64'], example: '' }]),
-  value('v6ll', ['Link-local đặt tay', 'Link-local address'], 'ipv6 address {addr} link-local', [p('addr', ['Địa chỉ', 'Address'], 'text', 'FE80::99', { pattern: V6 })]),
-];
-
-const OSPF_IF: Item[] = [
-  value('ospfArea', ['OSPF: tham gia vùng', 'OSPF: join area'], 'ip ospf {pid} area {area}', [p('pid', ['Tiến trình', 'Process'], 'number', '1'), p('area', ['Vùng', 'Area'], 'number', '0')]),
-  value('ospfCost', ['OSPF: cost', 'OSPF: cost'], 'ip ospf cost {cost}', [p('cost', ['Cost', 'Cost'], 'number', '25')], { clear: 'no ip ospf cost' }),
-  value('ospfPrio', ['OSPF: ưu tiên bầu DR', 'OSPF: DR priority'], 'ip ospf priority {prio}', [p('prio', PRIO, 'number', '50')], { clear: 'no ip ospf priority' }),
-  value('ospfNet', ['OSPF: kiểu mạng', 'OSPF: network type'], 'ip ospf network {type}', [pick('type', ['Kiểu', 'Type'], ['point-to-point', 'broadcast'])], { clear: 'no ip ospf network' }),
-  value('ospfHello', ['OSPF: hello (giây)', 'OSPF: hello (seconds)'], 'ip ospf hello-interval {sec}', [p('sec', ['Giây', 'Seconds'], 'number', '5')], { clear: 'no ip ospf hello-interval' }),
-  value('ospfDead', ['OSPF: dead (giây)', 'OSPF: dead (seconds)'], 'ip ospf dead-interval {sec}', [p('sec', ['Giây', 'Seconds'], 'number', '20')], { clear: 'no ip ospf dead-interval' }),
-  list('eigrpHello', ['EIGRP: hello (giây)', 'EIGRP: hello (seconds)'], 'ip hello-interval eigrp {as} {sec}', [p('as', ['AS', 'AS'], 'number', '100'), p('sec', ['Giây', 'Seconds'], 'number', '10')], { clear: 'no ip hello-interval eigrp {as}' }),
-  list('eigrpHold', ['EIGRP: hold (giây)', 'EIGRP: hold (seconds)'], 'ip hold-time eigrp {as} {sec}', [p('as', ['AS', 'AS'], 'number', '100'), p('sec', ['Giây', 'Seconds'], 'number', '30')], { clear: 'no ip hold-time eigrp {as}' }),
-];
-
-const METRICS: Item[] = [
-  value('bandwidth', ['Bandwidth (kbit/s, để tính metric)', 'Bandwidth (kbit/s, for metrics)'], 'bandwidth {kbps}', [p('kbps', ['kbit/s', 'kbit/s'], 'number', '10000')], { clear: 'no bandwidth' }),
-  value('delay', ['Delay (chục micro giây, để tính metric)', 'Delay (tens of microseconds, for metrics)'], 'delay {tens}', [p('tens', ['x10 µs', 'x10 µs'], 'number', '200')], { clear: 'no delay' }),
-];
-
-const ACL_IF: Item[] = [
-  value('aclIn', ['ACL chiều vào', 'Inbound ACL'], 'ip access-group {acl} in', [p('acl', ['ACL', 'ACL'], 'text', '10')]),
-  value('aclOut', ['ACL chiều ra', 'Outbound ACL'], 'ip access-group {acl} out', [p('acl', ['ACL', 'ACL'], 'text', '20')]),
-];
-
-const ROUTER_L3: Item[] = [
-  ...L3_BASIC,
-  value('nat', ['Vai trò NAT', 'NAT side'], 'ip nat {side}', [pick('side', ['Phía', 'Side'], ['inside', 'outside'])]),
-  ...ACL_IF,
-  ...METRICS,
-  ...OSPF_IF,
-  ...FHRP,
-  ...IPV6_IF,
-  value('qosIn', ['QoS chiều vào', 'Inbound service policy'], 'service-policy input {policy}', [p('policy', ['Policy map', 'Policy map'], 'text', 'WAN')]),
-  value('qosOut', ['QoS chiều ra', 'Outbound service policy'], 'service-policy output {policy}', [p('policy', ['Policy map', 'Policy map'], 'text', 'WAN')]),
-];
-
-const isSub = (k: Values) => /\.\d+$/.test(k.name ?? '');
-const NAME_IF = (example: string, pattern: string): Param => p('name', IFACE, 'interface', example, { pattern });
-
-const REDIST_IGP = 'static|connected|rip|bgp \\d+|eigrp \\d+|ospf \\d+';
 
 // ---------------------------------------------------------------- the sections
 
@@ -120,7 +35,7 @@ export const SECTIONS: Section[] = [
     id: 'interfaces', group: 'interfaces', only: 'router', label: ['Cổng vật lý', 'Physical ports'],
     blocks: [{
       id: 'if', label: ['Cổng', 'Interface'], header: 'interface {name}', keys: [NAME_IF('GigabitEthernet0/0', '[A-Za-z]*Ethernet[\\d/]+')],
-      items: [ENABLED, DESCRIPTION, ...ROUTER_L3, CDP, LLDP_TX, LLDP_RX, value('mtu', ['MTU', 'MTU'], 'mtu {bytes}', [p('bytes', ['Byte', 'Bytes'], 'number', '1400')], { clear: 'no mtu' })],
+      items: [ENABLED, DESCRIPTION, ...ROUTER_L3, SPEED, DUPLEX, CDP, LLDP_TX, LLDP_RX, value('mtu', ['MTU', 'MTU'], 'mtu {bytes}', [p('bytes', ['Byte', 'Bytes'], 'number', '1400')], { clear: 'no mtu' })],
     }],
   },
   {
@@ -132,7 +47,7 @@ export const SECTIONS: Section[] = [
     }],
   },
   {
-    id: 'loopbacks', group: 'interfaces', only: 'router', label: ['Loopback', 'Loopbacks'],
+    id: 'loopbacks', group: 'interfaces', label: ['Loopback', 'Loopbacks'],
     blocks: [{ id: 'lo', label: ['Loopback', 'Loopback'], header: 'interface {name}', keys: [NAME_IF('Loopback0', 'Loopback\\d+')], editable: true, items: [ENABLED, DESCRIPTION, ...L3_BASIC.slice(1, 2), ...IPV6_IF.slice(1, 2), ...OSPF_IF.slice(0, 1)] }],
   },
   {
@@ -143,6 +58,9 @@ export const SECTIONS: Section[] = [
       items: [
         ENABLED,
         DESCRIPTION,
+        flag('routed', ['Lớp 3: cổng định tuyến (no switchport)', 'Layer 3: routed port (no switchport)'], 'no switchport'),
+        value('ip', ['Lớp 3: IPv4 (cổng định tuyến)', 'Layer 3: IPv4 (routed port)'], 'ip address {ip} {mask}', [p('ip', IP, 'ip', '10.99.0.1'), p('mask', MASK, 'mask', '255.255.255.0')], { clear: 'no ip address' }),
+        value('aclIn', ['Lớp 3: ACL chiều vào', 'Layer 3: inbound ACL'], 'ip access-group {acl} in', [p('acl', ['ACL', 'ACL'], 'text', '10')]),
         value('mode', ['Chế độ', 'Mode'], 'switchport mode {mode}', [pick('mode', ['Chế độ', 'Mode'], [['access', ['Access (thiết bị cuối)', 'Access (end device)']], ['trunk', ['Trunk (nhiều VLAN)', 'Trunk (many VLANs)']]], 'trunk')], {}),
         value('access', ['VLAN access', 'Access VLAN'], 'switchport access vlan {vlan}', [p('vlan', ['VLAN', 'VLAN'], 'number', '10')], { clear: 'no switchport access vlan' }),
         value('voice', ['Voice VLAN', 'Voice VLAN'], 'switchport voice vlan {vlan}', [p('vlan', ['VLAN', 'VLAN'], 'number', '20')], { clear: 'no switchport voice vlan' }),
@@ -167,7 +85,7 @@ export const SECTIONS: Section[] = [
         value('stormAction', ['Storm control: xử lý', 'Storm control: action'], 'storm-control action {action}', [pick('action', ['Xử lý', 'Action'], ['shutdown', 'trap'])]),
         value('poe', ['PoE', 'PoE'], 'power inline {mode}', [pick('mode', ['Chế độ', 'Mode'], [['never', ['Không cấp nguồn', 'Never']]])], { clear: 'power inline auto' }),
         value('qosTrust', ['QoS: tin nhãn', 'QoS trust'], 'mls qos trust {what}', [pick('what', ['Nhãn', 'Marking'], ['dscp', 'cos'])], { clear: 'no mls qos trust' }),
-        CDP, LLDP_TX, LLDP_RX,
+        SPEED, DUPLEX, CDP, LLDP_TX, LLDP_RX,
       ],
     }],
   },
@@ -176,7 +94,7 @@ export const SECTIONS: Section[] = [
     intro: ['Dùng để quản trị switch, hoặc làm gateway khi bật định tuyến.', 'For managing the switch, or as a gateway once routing is on.'],
     blocks: [
       { id: 'l3', label: ['Lớp 3', 'Layer 3'], items: [flag('routing', ['Bật định tuyến (ip routing)', 'Routing between VLANs (ip routing)'], 'ip routing'), value('gateway', ['Default gateway của switch', 'Default gateway of the switch'], 'ip default-gateway {ip}', [p('ip', IP, 'ip', '10.99.0.254')], { clear: 'no ip default-gateway' })] },
-      { id: 'svi', label: ['Interface VLAN', 'VLAN interface'], header: 'interface {name}', keys: [NAME_IF('Vlan10', 'Vlan\\d+')], editable: true, items: [ENABLED, DESCRIPTION, ...L3_BASIC.slice(1)] },
+      { id: 'svi', label: ['Interface VLAN', 'VLAN interface'], header: 'interface {name}', keys: [NAME_IF('Vlan10', 'Vlan\\d+')], editable: true, items: [ENABLED, DESCRIPTION, ...L3_BASIC.slice(1), ...ACL_IF, ...METRICS, ...OSPF_IF, ...FHRP, ...IPV6_IF] },
     ],
   },
   // ---- switching
@@ -245,12 +163,17 @@ export const SECTIONS: Section[] = [
     }],
   },
   {
-    id: 'ospf', group: 'routing', only: 'router', label: ['OSPF', 'OSPF'],
+    id: 'ospf', group: 'routing', label: ['OSPF', 'OSPF'],
     blocks: [{
       id: 'ospf', label: ['Tiến trình OSPF', 'OSPF process'], header: 'router ospf {pid}', keys: [p('pid', ['Process ID', 'Process ID'], 'number', '1')], editable: true,
       items: [
         value('rid', ['Router ID', 'Router ID'], 'router-id {rid}', [p('rid', ['Router ID', 'Router ID'], 'ip', '1.1.1.1')], { clear: 'no router-id' }),
         list('networks', ['Mạng quảng bá', 'Networks'], 'network {net} {wild} area {area}', [p('net', NET, 'ip', '10.99.0.0'), p('wild', WILD, 'wildcard', '0.0.0.255'), p('area', ['Vùng', 'Area'], 'number', '0')]),
+        list('stub', ['Vùng: stub', 'Area: stub'], 'area {area} stub[ {mode}]', [p('area', ['Vùng', 'Area'], 'number', '10'), { key: 'mode', label: ['Kiểu', 'Type'], kind: 'select', options: [['', ['Stub', 'Stub']], ['no-summary', ['Totally stubby', 'Totally stubby']]], example: 'no-summary' }], { clear: 'no area {area} stub' }),
+        list('nssa', ['Vùng: NSSA', 'Area: NSSA'], 'area {area} nssa[ {mode}]', [p('area', ['Vùng', 'Area'], 'number', '20'), { key: 'mode', label: ['Kiểu', 'Type'], kind: 'select', options: [['', ['NSSA', 'NSSA']], ['no-summary', ['Totally NSSA', 'Totally NSSA']], ['default-information-originate', ['Kèm default route', 'With a default route']]], example: '' }], { clear: 'no area {area} nssa' }),
+        list('range', ['Vùng: tóm tắt route', 'Area: summary range'], 'area {area} range {net} {mask}[ {mode}]', [p('area', ['Vùng', 'Area'], 'number', '10'), p('net', NET, 'ip', '10.10.0.0'), p('mask', MASK, 'mask', '255.255.0.0'), { key: 'mode', label: ['Quảng bá', 'Advertise'], kind: 'select', options: [['', ['Có', 'Yes']], ['not-advertise', ['Không', 'No']]], example: '' }], { clear: 'no area {area} range {net} {mask}' }),
+        list('areaAuth', ['Vùng: xác thực', 'Area: authentication'], 'area {area} authentication[ {type}]', [p('area', ['Vùng', 'Area'], 'number', '0'), { key: 'type', label: ['Kiểu', 'Type'], kind: 'select', options: [['', ['Mật khẩu', 'Password']], ['message-digest', ['MD5', 'MD5']]], example: 'message-digest' }], { clear: 'no area {area} authentication' }),
+        value('paths', ['Số đường bằng nhau tối đa', 'Maximum equal paths'], 'maximum-paths {n}', [p('n', ['Số đường', 'Paths'], 'number', '2')], { clear: 'no maximum-paths' }),
         flag('passiveDefault', ['Mọi cổng đều passive', 'Every interface passive'], 'passive-interface default'),
         list('passive', ['Cổng passive', 'Passive interfaces'], 'passive-interface {iface}', [p('iface', IFACE, 'interface', 'GigabitEthernet0/0', { pattern: IFACE_PATTERN })]),
         list('active', ['Cổng không passive (khi mặc định là passive)', 'Active interfaces (when passive by default)'], 'no passive-interface {iface}', [p('iface', IFACE, 'interface', 'GigabitEthernet0/1', { pattern: IFACE_PATTERN })]),
@@ -261,7 +184,7 @@ export const SECTIONS: Section[] = [
     }],
   },
   {
-    id: 'eigrp', group: 'routing', only: 'router', label: ['EIGRP', 'EIGRP'],
+    id: 'eigrp', group: 'routing', label: ['EIGRP', 'EIGRP'],
     blocks: [{
       id: 'eigrp', label: ['Tiến trình EIGRP', 'EIGRP process'], header: 'router eigrp {as}', keys: [p('as', ['Số AS', 'AS number'], 'number', '100')], editable: true,
       items: [
@@ -269,6 +192,8 @@ export const SECTIONS: Section[] = [
         value('rid', ['Router ID', 'Router ID'], 'eigrp router-id {rid}', [p('rid', ['Router ID', 'Router ID'], 'ip', '1.1.1.1')], { clear: 'no eigrp router-id' }),
         flag('passiveDefault', ['Mọi cổng đều passive', 'Every interface passive'], 'passive-interface default'),
         list('passive', ['Cổng passive', 'Passive interfaces'], 'passive-interface {iface}', [p('iface', IFACE, 'interface', 'GigabitEthernet0/0', { pattern: IFACE_PATTERN })]),
+        flag('autoSummary', ['Tự tóm tắt mạng (auto-summary)', 'Automatic summarization'], 'auto-summary'),
+        value('stub', ['Router stub', 'Stub router'], 'eigrp stub[ {kinds}]', [p('kinds', ['Quảng bá', 'Advertise'], 'rest', 'connected summary')], { clear: 'no eigrp stub', hint: ['connected, static, summary, redistributed hoặc receive-only.', 'connected, static, summary, redistributed or receive-only.'] }),
         value('variance', ['Variance (chia tải không đều)', 'Variance (unequal cost)'], 'variance {n}', [p('n', ['Hệ số', 'Factor'], 'number', '2')], { clear: 'no variance' }),
         value('paths', ['Số đường tối đa', 'Maximum paths'], 'maximum-paths {n}', [p('n', ['Số đường', 'Paths'], 'number', '2')], { clear: 'no maximum-paths' }),
         list('redist', REDIST, 'redistribute {proto}[ metric {metric}][ route-map {map}]', [p('proto', ['Nguồn', 'Source'], 'text', 'static', { pattern: REDIST_IGP }), p('metric', ['Metric: BW delay tin cậy tải MTU', 'Metric: BW delay reliability load MTU'], 'text', '10000 100 255 1 1500', { pattern: '\\d+ \\d+ \\d+ \\d+ \\d+' }), p('map', ['Route map', 'Route map'], 'text', '')], { clear: 'no redistribute {proto}' }),
@@ -276,7 +201,7 @@ export const SECTIONS: Section[] = [
     }],
   },
   {
-    id: 'rip', group: 'routing', only: 'router', label: ['RIP', 'RIP'],
+    id: 'rip', group: 'routing', label: ['RIP', 'RIP'],
     blocks: [{
       id: 'rip', label: ['RIP', 'RIP'], header: 'router rip', editable: true,
       items: [
@@ -291,7 +216,7 @@ export const SECTIONS: Section[] = [
     }],
   },
   {
-    id: 'bgp', group: 'routing', only: 'router', label: ['BGP', 'BGP'],
+    id: 'bgp', group: 'routing', label: ['BGP', 'BGP'],
     blocks: [{
       id: 'bgp', label: ['BGP', 'BGP'], header: 'router bgp {as}', keys: [p('as', ['AS của bạn', 'Your AS'], 'number', '65001')], editable: true,
       items: [
@@ -304,20 +229,34 @@ export const SECTIONS: Section[] = [
         list('weight', ['Weight', 'Weight'], 'neighbor {ip} weight {n}', [p('ip', IP, 'ip', '10.99.0.2'), p('n', ['Weight', 'Weight'], 'number', '100')], { clear: 'no neighbor {ip} weight' }),
         list('maps', ['Route map theo láng giềng', 'Neighbor route maps'], 'neighbor {ip} route-map {map} {dir}', [p('ip', IP, 'ip', '10.99.0.2'), p('map', ['Route map', 'Route map'], 'text', 'POLICY'), pick('dir', ['Chiều', 'Direction'], ['in', 'out'])]),
         list('networks', ['Mạng quảng bá', 'Networks'], 'network {net}[ mask {mask}]', [p('net', NET, 'ip', '172.31.99.0'), p('mask', MASK, 'mask', '255.255.255.0')], { hint: ['Mạng phải có đúng như vậy trong bảng định tuyến.', 'The exact network must be in the routing table.'] }),
+        list('aggregates', ['Gộp mạng (aggregate)', 'Aggregates'], 'aggregate-address {net} {mask}[ {mode}]', [p('net', NET, 'ip', '172.31.0.0'), p('mask', MASK, 'mask', '255.255.0.0'), { key: 'mode', label: ['Quảng bá', 'Advertise'], kind: 'select', options: [['', ['Cả mạng con', 'Also the parts']], ['summary-only', ['Chỉ mạng gộp', 'Summary only']]], example: 'summary-only' }], { clear: 'no aggregate-address {net} {mask}' }),
+        value('paths', ['Số đường eBGP song song', 'Parallel eBGP paths'], 'maximum-paths {n}', [p('n', ['Số đường', 'Paths'], 'number', '2')], { clear: 'no maximum-paths' }),
+        value('pathsIbgp', ['Số đường iBGP song song', 'Parallel iBGP paths'], 'maximum-paths ibgp {n}', [p('n', ['Số đường', 'Paths'], 'number', '2')], { clear: 'no maximum-paths ibgp' }),
+        list('clients', ['Route reflector: client', 'Route reflector: clients'], 'neighbor {ip} route-reflector-client', [p('ip', IP, 'ip', '10.99.0.2')], { hint: ['Láng giềng phải cùng AS (iBGP).', 'The neighbor must be in the same AS (iBGP).'] }),
+        value('cluster', ['Route reflector: cluster ID', 'Route reflector: cluster ID'], 'bgp cluster-id {id}', [p('id', ['Cluster ID', 'Cluster ID'], 'ip', '1.1.1.1')], { clear: 'no bgp cluster-id' }),
+        list('community', ['Gửi community', 'Send communities'], 'neighbor {ip} send-community', [p('ip', IP, 'ip', '10.99.0.2')]),
+        list('passwords', ['Mật khẩu phiên (MD5)', 'Session password (MD5)'], 'neighbor {ip} password {key}', [p('ip', IP, 'ip', '10.99.0.2'), p('key', SECRET, 'secret', 'PeerKey1')], { clear: 'no neighbor {ip} password' }),
         value('localpref', ['Local preference mặc định', 'Default local preference'], 'bgp default local-preference {n}', [p('n', ['Giá trị', 'Value'], 'number', '150')], { clear: 'no bgp default local-preference' }),
         list('redist', REDIST, 'redistribute {proto}[ metric {metric}][ route-map {map}]', [p('proto', ['Nguồn', 'Source'], 'text', 'static', { pattern: REDIST_IGP }), p('metric', ['MED', 'MED'], 'number', '5'), p('map', ['Route map', 'Route map'], 'text', '')], { clear: 'no redistribute {proto}' }),
       ],
     }],
   },
   {
-    id: 'policy', group: 'routing', only: 'router', label: ['Route map, prefix list', 'Route maps, prefix lists'],
+    id: 'policy', group: 'routing', label: ['Route map, prefix list', 'Route maps, prefix lists'],
     blocks: [
       { id: 'prefix', label: ['Prefix list', 'Prefix lists'], items: [list('entries', ['Mục', 'Entries'], 'ip prefix-list {name} seq {seq} {action} {prefix}[ ge {ge}][ le {le}]', [p('name', NAME, 'text', 'LAN'), p('seq', ['Thứ tự', 'Sequence'], 'number', '5'), pick('action', ['Xử lý', 'Action'], ['permit', 'deny']), p('prefix', ['Prefix', 'Prefix'], 'text', '10.0.0.0/8'), p('ge', ['ge', 'ge'], 'number', '16'), p('le', ['le', 'le'], 'number', '24')], { clear: 'no ip prefix-list {name} seq {seq}' })] },
+      { id: 'community', label: ['Community list', 'Community lists'], items: [list('entries', ['Mục', 'Entries'], 'ip community-list standard {name} {action} {values}', [p('name', NAME, 'text', 'CUSTOMERS'), pick('action', ['Xử lý', 'Action'], ['permit', 'deny']), p('values', ['Community', 'Communities'], 'rest', '65001:100')])] },
+      {
+        id: 'chain', label: ['Key chain', 'Key chain'], header: 'key chain {name}', keys: [p('name', NAME, 'text', 'WAN-KEYS')], editable: true,
+        items: [{ type: 'nested', id: 'keys', label: ['Khóa', 'Keys'], block: { id: 'key', label: ['Khóa', 'Key'], header: 'key {id}', keys: [p('id', ['Số khóa', 'Key ID'], 'number', '1')], editable: true, items: [value('text', SECRET, 'key-string {text}', [p('text', SECRET, 'secret', 'WanKey1')], { clear: 'no key-string' })] } }],
+      },
       {
         id: 'map', label: ['Route map', 'Route map'], header: 'route-map {name} {action} {seq}', keys: [p('name', NAME, 'text', 'POLICY'), pick('action', ['Xử lý', 'Action'], ['permit', 'deny']), p('seq', ['Thứ tự', 'Sequence'], 'number', '10')], editable: true,
         items: [
           list('matchPrefix', ['Khớp prefix list', 'Match prefix list'], 'match ip address prefix-list {name}', [p('name', NAME, 'text', 'LAN')]),
           list('matchAcl', ['Khớp ACL', 'Match ACL'], 'match ip address {acl}', [p('acl', ['ACL', 'ACL'], 'text', '10')]),
+          value('matchCommunity', ['Khớp community list', 'Match community list'], 'match community {name}', [p('name', NAME, 'text', 'CUSTOMERS')]),
+          value('setCommunity', ['Gắn community', 'Set communities'], 'set community {values}', [p('values', ['Community', 'Communities'], 'rest', '65001:100')], { clear: 'no set community' }),
           value('localpref', ['Local preference', 'Local preference'], 'set local-preference {n}', [p('n', ['Giá trị', 'Value'], 'number', '200')], { clear: 'no set local-preference' }),
           value('metric', ['Metric / MED', 'Metric / MED'], 'set metric {n}', [p('n', ['Giá trị', 'Value'], 'number', '50')], { clear: 'no set metric' }),
           value('weight', ['Weight', 'Weight'], 'set weight {n}', [p('n', ['Giá trị', 'Value'], 'number', '100')], { clear: 'no set weight' }),
@@ -329,7 +268,7 @@ export const SECTIONS: Section[] = [
   },
   // ---- services
   {
-    id: 'dhcp', group: 'services', only: 'router', label: ['DHCP server', 'DHCP server'],
+    id: 'dhcp', group: 'services', label: ['DHCP server', 'DHCP server'],
     blocks: [
       { id: 'excluded', label: ['Địa chỉ không cấp', 'Excluded addresses'], items: [list('ranges', ['Dải', 'Ranges'], 'ip dhcp excluded-address {low}[ {high}]', [p('low', ['Từ', 'From'], 'ip', '10.99.0.1'), p('high', ['Đến', 'To'], 'ip', '10.99.0.20')])] },
       {
@@ -433,7 +372,7 @@ export const SECTIONS: Section[] = [
   },
   // ---- security
   {
-    id: 'acl', group: 'security', only: 'router', label: ['Danh sách truy cập (ACL)', 'Access lists (ACL)'],
+    id: 'acl', group: 'security', label: ['Danh sách truy cập (ACL)', 'Access lists (ACL)'],
     intro: ['Các dòng được xét từ trên xuống, và cuối danh sách luôn có deny any ngầm. Gắn ACL vào cổng ở mục Cổng.', 'Lines are checked from the top, and every list ends with an implicit deny any. Attach a list to a port under Physical ports.'],
     blocks: [
       {
@@ -526,4 +465,13 @@ function extendedEntries(named: boolean): ListItem {
   ]);
 }
 
-export const sectionsFor = (kind: 'router' | 'switch'): Section[] => SECTIONS.filter((s) => !s.only || s.only === kind);
+/** Forms of routers and switches that a firewall has too, without the settings it refuses. */
+const forFirewall = (s: Section): Section => ({ ...s, blocks: s.blocks.map((b) => ({ ...b, items: b.items.filter((i) => !SHARED_WITH_FIREWALL[s.id]!.includes(i.id)) })) });
+
+export const sectionsFor = (kind: DeviceClass): Section[] =>
+  kind === 'firewall'
+    ? [...FIREWALL_SECTIONS, ...SECTIONS.filter((s) => s.id in SHARED_WITH_FIREWALL).map(forFirewall)].sort((a, b) => ORDER.indexOf(a.group) - ORDER.indexOf(b.group))
+    : SECTIONS.filter((s) => !s.only || s.only === kind).map((s) => (kind === 'switch' && s.id === 'system' ? { ...s, blocks: s.blocks.map((b) => ({ ...b, items: b.items.filter((i) => !ROUTER_APIS.includes(i.id)) })) } : s));
+/** Programmable interfaces only the routers here have. */
+const ROUTER_APIS = ['restconf', 'netconf'];
+const ORDER = Object.keys(GROUPS);

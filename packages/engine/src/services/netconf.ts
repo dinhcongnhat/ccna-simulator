@@ -506,7 +506,7 @@ function editNative(d: IosDevice, top: XmlNode, parentOp: string): void {
         break;
       case 'hostname': {
         if (removing) {
-          d.hostname = d.kind === 'router' ? 'Router' : 'Switch';
+          d.hostname = d.defaultHostname;
           break;
         }
         const name = leaf.text;

@@ -1,5 +1,5 @@
 /** Live tables beside the forms: what the device knows right now, straight from the engine. */
-import { CliSession, createShell, IosDevice, LightweightAp, Pc, Router, Server, Switch, WirelessController, prefixToMask, shortName, type Device, type IpDevice } from '@ccna-sim/engine';
+import { CliSession, DROP_TEXT, Firewall, L3Device, connections, createShell, formatAce, formatNat, IosDevice, LightweightAp, Pc, Server, Switch, WirelessController, prefixToMask, shortName, type Device, type IpDevice } from '@ccna-sim/engine';
 import type { Label } from './model';
 
 export interface Table {
@@ -12,7 +12,7 @@ export interface Table {
 export interface View {
   id: string;
   label: Label;
-  only?: 'router' | 'switch';
+  only?: 'router' | 'switch' | 'firewall';
   empty: Label;
   read: (d: IosDevice & IpDevice) => Table;
 }
@@ -43,7 +43,7 @@ export const VIEWS: View[] = [
     id: 'routes', label: ['Bảng định tuyến', 'Routing table'], empty: ['Chưa có route nào.', 'No routes yet.'],
     read: (d) => ({
       columns: [['Nguồn', 'Source'], ['Mạng', 'Network'], ['Next hop', 'Next hop'], ['Cổng', 'Interface'], ['AD/Metric', 'AD/Metric'], ['Tuổi', 'Age']],
-      rows: d.routingTable().map((r) => [`${r.code} ${ROUTE_SOURCE[r.code] ?? ''}`.trim(), `${r.network}/${r.prefix}`, r.nextHop ?? '', r.iface ? shortName(r.iface.name) : '', `${r.ad}/${r.metric}`, r.learnedAt === undefined ? '' : age(clock(d) - r.learnedAt)]),
+      rows: d.routingTable().map((r) => [`${r.code} ${ROUTE_SOURCE[r.code] ?? ''}`.trim(), `${r.network}/${r.prefix}`, r.nextHop ?? '', r.discard ? 'Null0' : r.iface ? r.iface.nameif ?? shortName(r.iface.name) : '', `${r.ad}/${r.metric}`, r.learnedAt === undefined ? '' : age(clock(d) - r.learnedAt)]),
     }),
   },
   {
@@ -64,7 +64,7 @@ export const VIEWS: View[] = [
     id: 'neighbors', label: ['Láng giềng', 'Neighbors'], empty: ['Chưa thấy láng giềng nào.', 'No neighbors yet.'],
     read: (d) => {
       const rows: string[][] = [];
-      if (d instanceof Router) {
+      if (d instanceof L3Device) {
         for (const p of d.ospf.values()) for (const { oi, n } of p.neighbors()) rows.push([`OSPF ${p.pid}`, n.routerId, n.address, shortName(oi.iface.name), n.state]);
         for (const p of d.eigrp.values()) for (const n of p.neighborTable.values()) rows.push([`EIGRP ${p.as}`, '', n.address, shortName(n.iface.name), n.up ? 'Up' : 'Pending']);
         for (const n of d.bgp?.neighbors.values() ?? []) rows.push([`BGP AS ${n.remoteAs}`, '', n.address, '', n.state]);
@@ -80,14 +80,43 @@ export const VIEWS: View[] = [
       rows: d.interfaces.map((i) => [shortName(i.name), !i.adminUp ? 'admin down' : i.isUp ? 'up' : 'down', i.ip ? `${i.ip.address} ${prefixToMask(i.ip.prefix)}` : '', ...COUNTERS.map((k) => String(i.counters[k]))]),
     }),
   },
+  {
+    id: 'conns', only: 'firewall', label: ['Kết nối đang mở', 'Connections'], empty: ['Chưa có kết nối nào đi qua.', 'Nothing is passing through.'],
+    read: (d) => ({
+      columns: [['Giao thức', 'Protocol'], ['Từ', 'From'], ['Nguồn', 'Source'], ['Đến', 'To'], ['Đích', 'Destination'], ['Trạng thái', 'State'], ['Rảnh', 'Idle'], ['Byte', 'Bytes']],
+      rows: d instanceof Firewall ? connections(d).map((c) => [c.protocol.toUpperCase(), c.inIf.nameif ?? '', `${c.src}:${c.srcPort}${c.mappedSrc !== c.src ? ` (${c.mappedSrc}:${c.mappedSrcPort})` : ''}`, c.outIf.nameif ?? '', `${c.dst}:${c.dstPort}${c.mappedDst !== c.dst ? ` (${c.mappedDst})` : ''}`, `${c.state}${c.inVpn || c.outVpn ? ', VPN' : ''}`, age(clock(d) - c.last), String(c.bytes)]) : [],
+    }),
+  },
+  {
+    id: 'rules', only: 'firewall', label: ['Lượt khớp chính sách', 'Policy hits'], empty: ['Chưa có quy tắc nào.', 'No rules yet.'],
+    read: (d) => ({
+      columns: [['Danh sách', 'List'], ['#', '#'], ['Quy tắc', 'Rule'], ['Số lần khớp', 'Hits']],
+      rows: d instanceof Firewall ? [...[...d.engine.policy.acls.values()].flatMap((a) => a.entries.flatMap((e, k) => (e.action === 'remark' ? [] : [[a.name, String(k + 1), formatAce(e), String(e.hits)]]))), ...d.engine.nat.rules().map((r, k) => ['NAT', String(k + 1), `${r.object ? `${r.object}: ` : ''}${formatNat(r)}`, String(r.translated + r.untranslated)])] : [],
+    }),
+  },
+  {
+    id: 'drops', only: 'firewall', label: ['Gói bị chặn', 'Dropped packets'], empty: ['Chưa chặn gói nào.', 'Nothing dropped yet.'],
+    read: (d) => ({
+      columns: [['Lý do', 'Reason'], ['Mã', 'Code'], ['Số gói', 'Packets']],
+      rows: d instanceof Firewall ? [...d.engine.drops].sort((a, b) => b[1] - a[1]).map(([code, n]) => [DROP_TEXT[code], code, String(n)]) : [],
+    }),
+  },
+  {
+    id: 'tunnels', only: 'firewall', label: ['Đường hầm VPN', 'VPN tunnels'], empty: ['Chưa có đường hầm nào. Đường hầm lên khi có gói đầu tiên cần đi qua.', 'No tunnels yet. One comes up with the first packet that needs it.'],
+    read: (d) => ({
+      columns: [['Đầu bên kia', 'Peer'], ['Trạng thái', 'State'], ['Mã hóa', 'Encryption'], ['Lên từ', 'Up for'], ['Gói gửi', 'Sent'], ['Gói nhận', 'Received'], ['Lỗi', 'Error']],
+      rows: d instanceof Firewall ? [...d.vpn.tunnels.values()].map((t) => [t.peer, t.state, (t.state === 'up' && t.esp) || '', t.upSince === undefined ? '' : age(clock(d) - t.upSince), String(t.sent.packets), String(t.received.packets), t.error ?? '']) : [],
+    }),
+  },
 ];
 
 const COUNTERS = ['in', 'inBytes', 'out', 'outBytes'] as const;
 
 /** `show` commands offered as text, by device kind. */
-export const SHOW_COMMANDS: Record<'router' | 'switch', string[]> = {
+export const SHOW_COMMANDS: Record<'router' | 'switch' | 'firewall', string[]> = {
+  firewall: ['show running-config', 'show startup-config', 'show interface ip brief', 'show nameif', 'show route', 'show access-list', 'show nat', 'show xlate', 'show conn', 'show service-policy', 'show url-filter', 'show asp drop', 'show failover', 'show crypto ikev2 sa', 'show crypto ipsec sa', 'show timeout', 'show arp', 'show ip ospf neighbor', 'show logging', 'show version'],
   router: ['show running-config', 'show startup-config', 'show ip interface brief', 'show interfaces', 'show ip protocols', 'show ip ospf neighbor', 'show ip ospf interface brief', 'show ip ospf database', 'show ip eigrp topology', 'show ip rip database', 'show ip bgp', 'show ip bgp summary', 'show ip dhcp binding', 'show ip nat translations', 'show access-lists', 'show standby brief', 'show policy-map interface', 'show ipv6 route', 'show ntp status', 'show version'],
-  switch: ['show running-config', 'show startup-config', 'show interfaces status', 'show vlan brief', 'show interfaces trunk', 'show spanning-tree', 'show etherchannel summary', 'show port-security', 'show ip dhcp snooping', 'show ip arp inspection', 'show storm-control', 'show power inline', 'show cdp neighbors', 'show vtp status', 'show ip interface brief', 'show version'],
+  switch: ['show running-config', 'show startup-config', 'show interfaces status', 'show vlan brief', 'show interfaces trunk', 'show spanning-tree', 'show etherchannel summary', 'show port-security', 'show ip dhcp snooping', 'show ip arp inspection', 'show storm-control', 'show power inline', 'show ip route', 'show ip ospf neighbor', 'show standby brief', 'show access-lists', 'show cdp neighbors', 'show vtp status', 'show ip interface brief', 'show version'],
 };
 
 /** Read-only commands of hosts, servers and wireless devices, each run in the device's own shell. */

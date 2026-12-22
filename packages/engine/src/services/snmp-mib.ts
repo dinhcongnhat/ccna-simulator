@@ -38,13 +38,16 @@ function setAdmin(i: Interface, v: string | number): 'wrongValue' | undefined {
   return undefined;
 }
 
+/** sysObjectID. Firewalls answer with a number under the documentation enterprise (RFC 5612). */
+const OBJECT_ID: Partial<Record<string, string>> = { router: '1.3.6.1.4.1.9.1.2068', switch: '1.3.6.1.4.1.9.1.1208', firewall: '1.3.6.1.4.1.32473.1.1' };
+
 /** The MIB-II objects a router or switch serves: system, the interfaces table, ifXTable and the IP address table. */
 export function buildMib(d: IosDevice): MibEntry[] {
   const snmp = d.snmp;
   const str = (v: string | number) => String(v);
   const entries: MibEntry[] = [
     { oid: `${SYS}.1.0`, type: 'STRING', value: d.software.replace(/\n/g, ' ') },
-    { oid: `${SYS}.2.0`, type: 'OID', value: d.kind === 'router' ? '1.3.6.1.4.1.9.1.2068' : '1.3.6.1.4.1.9.1.1208' },
+    { oid: `${SYS}.2.0`, type: 'OID', value: OBJECT_ID[d.kind] ?? OBJECT_ID.switch! },
     { oid: `${SYS}.3.0`, type: 'Timeticks', value: Math.floor((d.network?.scheduler.now ?? 0) / 10) },
     { oid: `${SYS}.4.0`, type: 'STRING', value: snmp.contact ?? '', set: (v) => void (snmp.contact = str(v)) },
     {
@@ -60,7 +63,7 @@ export function buildMib(d: IosDevice): MibEntry[] {
       },
     },
     { oid: `${SYS}.6.0`, type: 'STRING', value: snmp.location ?? '', set: (v) => void (snmp.location = str(v)) },
-    { oid: `${SYS}.7.0`, type: 'INTEGER', value: d.kind === 'router' ? 78 : 2 },
+    { oid: `${SYS}.7.0`, type: 'INTEGER', value: d.kind === 'router' ? 78 : d.kind === 'firewall' ? 76 : 2 },
     { oid: '1.3.6.1.2.1.2.1.0', type: 'INTEGER', value: d.interfaces.length },
   ];
   d.interfaces.forEach((i, k) => {

@@ -423,6 +423,13 @@ export const ROUTING_COMMANDS: Command[] = [
   } },
   { syntax: 'ip community-list <name> <action> <values...>', modes: ['config'], help: '<1-99> or a name, permit | deny, and the communities', run: (s, [n, a, v]) => communityList(s, n, a, v) },
   { syntax: 'ip community-list standard <name> <action> <values...>', modes: ['config'], help: 'Named community list: permit | deny, and the communities', run: (s, [n, a, v]) => communityList(s, n, a, v) },
+  ...['no ip community-list <name> <action> <values...>', 'no ip community-list standard <name> <action> <values...>'].map((syntax): Command => ({ syntax, modes: ['config'], help: 'Remove one line of a community list', run: (s, [n, a, v]) => {
+    const lists = requireL3(s).communityLists;
+    const values = v!.split(/\s+/).join(' ');
+    const left = (lists.get(n!) ?? []).filter((e) => !(e.action === a && e.values.join(' ') === values));
+    if (left.length) lists.set(n!, left);
+    else lists.delete(n!);
+  } })),
   { syntax: 'no ip community-list <name>', modes: ['config'], help: 'Remove a community list', run: (s, [n]) => void requireL3(s).communityLists.delete(n!) },
   { syntax: 'show ip community-list', modes: EXEC, help: 'Community lists', run: (s) => [...requireL3(s).communityLists].flatMap(([n, es]) => [`${/^\d+$/.test(n) ? 'Community standard list' : 'Named Community standard list'} ${n}`, ...es.map((e) => `    ${e.action} ${e.values.join(' ')}`)]).join('\n') },
   { syntax: 'show route-map', modes: EXEC, help: 'Route map information', run: (s) => showRouteMaps(s) },

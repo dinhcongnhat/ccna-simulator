@@ -29,6 +29,7 @@ const CATEGORY_PRIORITY: Record<DeviceCategory, number> = {
   'cable-manager': 20,
   switch: 30,
   router: 40,
+  firewall: 45,
   wlc: 50,
   'blank-panel': 60,
   server: 70,

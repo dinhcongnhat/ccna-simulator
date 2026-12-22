@@ -197,7 +197,7 @@ export function snapshotTopologyToLabDefinition(params: {
       spec.config = new WlcShell(dev).config({ forLabReplay: true }).join('\n');
     } else if (dev instanceof IosDevice) {
       const physical = dev.interfaces.filter((i) => i.kind === 'physical').length;
-      const defaultPorts = dev.kind === 'switch' ? 8 : dev.kind === 'router' ? 3 : physical;
+      const defaultPorts = dev.kind === 'switch' ? 8 : dev.kind === 'router' ? 3 : dev.kind === 'firewall' ? 8 : physical;
       const modules = dev.interfaces.flatMap(i => i.transceiver ? [[i.name, i.transceiver.fiber] as const] : []);
       if (modules.length) spec.optics = Object.fromEntries(modules);
       if (physical !== defaultPorts) spec.ports = physical;

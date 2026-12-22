@@ -189,7 +189,8 @@ export function compactRunningConfig(raw: string): string {
     .map((l) =>
       l
         .replace(/(\b(?:enable\s+secret|secret|password)\s+(?:\d+\s+)?)(\S+)/gi, '$1[REDACTED]')
-        .replace(/(\bkey\s+)(\S+)/gi, '$1[REDACTED]'),
+        .replace(/(\bkey\s+\d+\s+md5\s+(?:\d+\s+)?|\bkey-string\s+(?:\d+\s+)?|\bcommunity\s+)(\S+)/gi, '$1[REDACTED]')
+        .replace(/(\bkey\s+)(?!\d+ md5 )(\S+)/gi, '$1[REDACTED]'),
     )
     .filter((l) => {
       const t = l.trim();
@@ -250,7 +251,7 @@ function buildDeviceContextFromEngine(
   const relevantIfaces = dev.interfaces.filter((i) => {
     if (i.kind !== 'physical') return true;
     if (i.link || i.ip || (i.ipv6 && i.ipv6.addresses.length > 0) || i.errDisabled || i.channelGroup) return true;
-    if (dev instanceof Router) return true; // Routers only have 3 ports — include all
+    if (dev instanceof Router) return true; // Routers and firewalls have few ports — include all
     if (dev instanceof Switch && (i.mode !== 'access' || i.accessVlan !== 1 || !i.adminUp)) return true;
     if (dev instanceof Pc) return true;
     return false;

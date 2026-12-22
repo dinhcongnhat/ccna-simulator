@@ -99,6 +99,7 @@ export type InternalPairSpec = z.infer<typeof InternalPairSpecSchema>;
 
 export const DeviceCategorySchema = z.enum([
   'router',
+  'firewall',
   'switch',
   'pc',
   'laptop',
@@ -123,7 +124,7 @@ export const DeviceProfileSchema = z.object({
   category: DeviceCategorySchema,
   /** null for passive/infrastructure hardware (patch panel, PDU, cable manager, blank). */
   engineFactoryKey: z
-    .enum(['router', 'switch', 'pc', 'laptop', 'camera', 'printer', 'voip', 'server', 'wlc', 'ap'])
+    .enum(['router', 'firewall', 'switch', 'pc', 'laptop', 'camera', 'printer', 'voip', 'server', 'wlc', 'ap'])
     .nullable(),
   enginePortCount: z.number().int().min(0).max(52).optional(),
   rackMountable: z.boolean(),

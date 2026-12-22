@@ -828,9 +828,27 @@ RAW_PROFILES.push(DeviceProfileSchema.parse({
   ports:[...router.ports,...optics(3,2,100,150)],notes:'SFP uplinks at Gi0/3 and Gi0/4.',
 }));
 
+const serverPower = RAW_PROFILES.find(p=>p.id==='generic-server-2u')!.ports.filter(p=>p.role==='power');
+const at = (ports: PortSpec[], x: number, y: number, z: number): PortSpec[] => ports.map((p,i)=>({...p,anchorMm:[x-i*45,y,z]}));
+RAW_PROFILES.splice(RAW_PROFILES.indexOf(router) + 1, 0, DeviceProfileSchema.parse({
+  ...router,id:'generic-firewall-1u',category:'firewall',engineFactoryKey:'firewall',enginePortCount:8,depthMm:320,estimatedWatts:60,
+  displayName:'Next-Gen Firewall 1U (8 GE)',displayNameVi:'Tường lửa 1U (8 cổng GE)',chassisColor:'#3b2a2a',accentColor:'#dc2626',
+  notes:'Stateful firewall: zones, policies, NAT, inspection, web filter, IPsec VPN and failover. Gi0/0 to Gi0/7.',
+  ports:[...makeFrontEthernetPorts(8,0,{startXMm:-110,pitchMm:28,zMm:160,labelPrefix:'Gi0/',labelBase:0}),
+    ...at(router.ports.filter(p=>p.role==='console'),150,0,160),...at(router.ports.filter(p=>p.role==='power'),165,0,-160)],
+}),DeviceProfileSchema.parse({
+  ...router,id:'generic-firewall-2u',category:'firewall',engineFactoryKey:'firewall',enginePortCount:16,heightU:2,depthMm:450,estimatedWatts:220,
+  displayName:'Data Center Firewall 2U (12 GE + 4 SFP)',displayNameVi:'Tường lửa trung tâm 2U (12 GE + 4 SFP)',chassisColor:'#3b2a2a',accentColor:'#dc2626',
+  notes:'The same firewall with more ports and two power supplies. Gi0/0 to Gi0/11 copper, Gi0/12 to Gi0/15 SFP.',
+  ports:[...makeFrontEthernetPorts(12,0,{startXMm:-110,pitchMm:22,zMm:225,rows:2,labelPrefix:'Gi0/',labelBase:0}),...optics(12,4,60,225),
+    ...at(router.ports.filter(p=>p.role==='console'),160,0,225),...at(serverPower,165,0,-225)],
+}));
+
 const PROFILE_ALIASES: Record<string, string> = {
   'generic-router': 'generic-router-1u',
   'generic-switch': 'generic-switch-8',
+  'generic-firewall': 'generic-firewall-1u',
+  firewall: 'generic-firewall-1u',
   'generic-server': 'generic-server-2u',
   'generic-wlc': 'generic-wlc-1u',
   'generic-camera': 'generic-ip-camera',
@@ -866,15 +884,18 @@ export function requireDeviceProfile(profileId: string): DeviceProfile {
 
 /** Maps upstream engine device kind + wireless/portCount options to a verified Academy profile. */
 export function defaultProfileForKind(
-  kind: 'router' | 'switch' | 'pc' | 'laptop' | 'camera' | 'printer' | 'voip' | 'server' | 'wlc' | 'ap',
+  kind: 'router' | 'firewall' | 'switch' | 'pc' | 'laptop' | 'camera' | 'printer' | 'voip' | 'server' | 'wlc' | 'ap',
   portCount?: number,
 ): DeviceProfile {
   if (kind==='switch' && portCount && portCount>26) return requireDeviceProfile('generic-switch-48');
+  if (kind==='firewall' && portCount && portCount>8) return requireDeviceProfile('generic-firewall-2u');
   if (kind==='router' && portCount===5) return requireDeviceProfile('generic-router-sfp');
   if (kind === 'switch' && portCount && portCount > 8) return requireDeviceProfile('generic-switch-24');
   switch (kind) {
     case 'router':
       return requireDeviceProfile('generic-router-1u');
+    case 'firewall':
+      return requireDeviceProfile('generic-firewall-1u');
     case 'switch':
       return requireDeviceProfile('generic-switch-8');
     case 'server':

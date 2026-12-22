@@ -126,6 +126,7 @@ function assetTag(ctx: CanvasRenderingContext2D, text: string, x: number, y: num
 
 const CATEGORY_NAME: Partial<Record<ProjectedDevice['category'], string>> = {
   router: 'ROUTER',
+  firewall: 'FIREWALL',
   switch: 'SWITCH',
   server: 'SERVER',
   wlc: 'WLC',

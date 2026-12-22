@@ -100,7 +100,8 @@ export class Firewall extends Router {
 
   constructor(hostname: string, portCount = 8) {
     super(hostname, portCount);
-    for (const i of this.interfaces) i.media = 'copper';
+    // The large model has four SFP cages after its copper ports.
+    this.interfaces.forEach((i, k) => (i.media = portCount === 16 && k >= 12 ? 'fiber' : 'copper'));
     this.proxyArp = false;
     // Quiet by default: a neighbour on the Internet side learns nothing, and built connections stay off the console.
     this.discovery.cdpEnabled = false;

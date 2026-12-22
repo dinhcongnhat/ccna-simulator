@@ -3,11 +3,13 @@
  * a bar that shows the IOS commands a change means before they are typed into the device.
  */
 import { useMemo, useState, type ReactNode } from 'react';
-import { CliSession, Router, Switch, shortName, type Interface } from '@ccna-sim/engine';
+import { CliSession, Firewall, L3Device, Router, Switch, shortName, type Interface } from '@ccna-sim/engine';
 import { useNetwork } from '../../state/network';
 import { useStudio } from '../../state/studio';
-import { applyCommands, draftCommands, emptyBlock, formatLine, hasRequired, incomplete, invalidParams, RAW, readConfig, readDraft, type ApplyError, type BlockDraft, type BlockSpec, type Command, type Draft, type Item, type ItemValue, type Label, type ListItem, type Param, type ValueItem, type Values } from './model';
+import { applyCommands, draftCommands, emptyBlock, formatLine, hasRequired, incomplete, invalidParams, RAW, readConfig, readDraft, type ApplyError, type BlockDraft, type BlockSpec, type Command, type Draft, type Item, type ItemValue, type Label, type ListItem, type ValueItem, type Values } from './model';
 import { GROUPS, sectionsFor, type Section } from './schema';
+import { PacketTracer, RuleTable, VpnWizard } from './FirewallPanels';
+import { ParamInput } from './ParamInput';
 import { LiveTable, ShowOutput } from './Tables';
 import { SHOW_COMMANDS, VIEWS, runShow } from './views';
 
@@ -22,10 +24,13 @@ interface Props {
 
 const OVERVIEW = 'overview';
 const SHOW = 'show';
+const TRACER = 'packet-tracer';
+
+export const classOf = (d: IosNode) => (d instanceof Firewall ? 'firewall' : d instanceof Router ? 'router' : 'switch');
 
 export function IosConfig({ device, isVi, onChanged, onRename }: Props) {
   const t = (l: Label) => (isVi ? l[0] : l[1]);
-  const kind = device instanceof Router ? 'router' : 'switch';
+  const kind = classOf(device);
   const sections = useMemo(() => sectionsFor(kind), [kind]);
   const [sectionId, setSectionId] = useState<string>(sections[0]!.id);
   const [filter, setFilter] = useState('');
@@ -92,6 +97,7 @@ export function IosConfig({ device, isVi, onChanged, onRename }: Props) {
   const needle = filter.trim().toLowerCase();
   const shown = sections.filter((s) => !needle || [...s.label, ...s.blocks.flatMap((b) => [...b.label, ...b.items.flatMap((i) => [...i.label])])].some((x) => x.toLowerCase().includes(needle)));
   const views = VIEWS.filter((v) => !v.only || v.only === kind);
+  const tracer: Label = ['Packet tracer', 'Packet tracer'];
   const navItem = (id: string, label: Label) => (
     <button key={id} type="button" data-testid={`cfg-nav-${id}`} aria-current={sectionId === id ? 'page' : undefined} className={sectionId === id ? 'active' : ''} onClick={() => go(id)}>
       {t(label)}
@@ -117,6 +123,7 @@ export function IosConfig({ device, isVi, onChanged, onRename }: Props) {
             <div role="group">
               <h4>{isVi ? 'Theo dõi' : 'Monitor'}</h4>
               {views.map((v) => navItem(`view:${v.id}`, v.label))}
+              {kind === 'firewall' && navItem(TRACER, tracer)}
               {navItem(SHOW, ['Lệnh show', 'Show commands'])}
             </div>
           )}
@@ -130,17 +137,20 @@ export function IosConfig({ device, isVi, onChanged, onRename }: Props) {
           ))}
           <optgroup label={isVi ? 'Theo dõi' : 'Monitor'}>
             {views.map((v) => <option key={v.id} value={`view:${v.id}`}>{t(v.label)}</option>)}
+            {kind === 'firewall' && <option value={TRACER}>{t(tracer)}</option>}
             <option value={SHOW}>{isVi ? 'Lệnh show' : 'Show commands'}</option>
           </optgroup>
         </select>
         <div className="ioscfg-content" key={sectionId}>
           {sectionId === OVERVIEW && <Overview device={device} isVi={isVi} go={go} onDone={(m) => { refresh(); setMessage(m); }} />}
           {sectionId.startsWith('view:') && <LiveView device={device} isVi={isVi} view={views.find((v) => `view:${v.id}` === sectionId)!} />}
+          {sectionId === TRACER && device instanceof Firewall && <PacketTracer device={device} isVi={isVi} />}
           {sectionId === SHOW && <ShowOutput isVi={isVi} title={isVi ? 'Lệnh show' : 'Show commands'} commands={SHOW_COMMANDS[kind]} read={(c) => runShow(device, c)} />}
           {section && (
             <>
               <h3>{t(section.label)}</h3>
               {section.intro && <p className="ioscfg-intro">{t(section.intro)}</p>}
+              {section.wizard === 'vpn' && device instanceof Firewall && <VpnWizard device={device} isVi={isVi} onDone={(m) => { drop(); refresh(); setMessage(m); }} />}
               {moved && !errors.length && (
                 <p className="ioscfg-note" role="status">
                   {isVi ? 'Cấu hình vừa được đổi từ CLI. Khi áp dụng, chỉ những ô bạn sửa được gửi đi.' : 'The configuration was just changed from the CLI. Only the fields you edited will be sent.'}
@@ -327,7 +337,12 @@ function BlockEditor({ spec, blocks, prefix, errors, device, isVi, titled, onCha
       {blockErrors.map((e) => <p key={e.command} className="ioscfg-error" role="alert">{e.command}: {e.message}</p>)}
       {block && (
         <>
-          <Items spec={spec} block={block} path={`${path}/${at}`} errors={errors} device={device} isVi={isVi} onChange={set} />
+          {spec.flat && device instanceof Firewall ? (
+            <>
+              <RuleTable key={title(spec, block)} item={spec.items[0] as ListItem} rows={(block.values[spec.items[0]!.id] ?? []) as Values[]} name={block.keys.name ?? ''} device={device} isVi={isVi} testid={`cfg-${spec.id}-${spec.items[0]!.id}`} onChange={(v) => set(spec.items[0]!, v)} />
+              {errors.filter((e) => e.field?.startsWith(`${path}/${at}/`)).map((e) => <p key={e.command} className="ioscfg-error" role="alert">{e.command}: {e.message}</p>)}
+            </>
+          ) : <Items spec={spec} block={block} path={`${path}/${at}`} errors={errors} device={device} isVi={isVi} onChange={set} />}
           {spec.editable && (
             <button type="button" className="btn-sm ioscfg-delete" data-testid={`cfg-delete-${spec.id}`} onClick={() => { onChange(blocks.filter((_, k) => k !== at)); setPicked([0]); }}>
               {isVi ? 'Xóa' : 'Delete'} {title(spec, block)}
@@ -462,39 +477,6 @@ function ListEditor({ item, rows, label, notes, testid, device, isVi, onChange }
   );
 }
 
-function ParamInput({ param: p, value, unset, isVi, device, bad, testid, disabled, onChange }: { param: Param; value: string; unset?: boolean; isVi: boolean; device: IosNode; bad?: boolean; testid: string; disabled?: boolean; onChange: (v: string) => void }) {
-  const t = (l: Label) => (isVi ? l[0] : l[1]);
-  const options = p.options?.map((o) => (typeof o === 'string' ? ([o, [o, o]] as const) : o));
-  // A stored password is shown as what it is on the device: a hash, or hidden. Typing replaces it.
-  const stored = p.kind === 'secret' && /^[57] \S+$/.test(value);
-  return (
-    <label className={`ioscfg-param ${p.kind ?? 'text'}`}>
-      <span>{t(p.label)}</span>
-      {options ? (
-        <select value={value} data-testid={testid} disabled={disabled} aria-invalid={bad || undefined} onChange={(e) => onChange(e.target.value)}>
-          {(unset || (value === '' && !options.some(([v]) => v === ''))) && <option value="">{isVi ? '(mặc định)' : '(default)'}</option>}
-          {value && !options.some(([v]) => v === value) && <option value={value}>{value}</option>}
-          {options.map(([v, l]) => <option key={v} value={v}>{t(l)}</option>)}
-        </select>
-      ) : (
-        <input
-          type={p.kind === 'secret' && !stored ? 'password' : 'text'}
-          inputMode={p.kind === 'number' ? 'numeric' : undefined}
-          autoComplete={p.kind === 'secret' ? 'new-password' : 'off'}
-          spellCheck={false}
-          list={p.kind === 'interface' ? `ifs-${device.id}` : undefined}
-          value={stored ? '' : value}
-          placeholder={stored ? (isVi ? '(đã đặt)' : '(set)') : p.example}
-          data-testid={testid}
-          disabled={disabled}
-          aria-invalid={bad || undefined}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      )}
-    </label>
-  );
-}
-
 // ---------------------------------------------------------------- overview and live views
 
 function Overview({ device, isVi, go, onDone }: { device: IosNode; isVi: boolean; go: (id: string) => void; onDone: (message: string) => void }) {
@@ -506,9 +488,13 @@ function Overview({ device, isVi, go, onDone }: { device: IosNode; isVi: boolean
     ['Hostname', device.hostname],
     [isVi ? 'Cổng đang hoạt động' : 'Ports up', `${up}/${ports.length}`],
     [isVi ? 'Địa chỉ IP' : 'IP addresses', device.interfaces.filter((i) => i.ip).map((i) => `${shortName(i.name)} ${i.ip!.address}/${i.ip!.prefix}`).join(', ') || (isVi ? 'chưa có' : 'none')],
-    ...(device instanceof Router
+    ...(device instanceof Firewall ? firewallFacts(device, isVi) : []),
+    ...(device instanceof Router || device.ipRouting
       ? ([[isVi ? 'Số route' : 'Routes', String(device.routingTable().length)], [isVi ? 'Giao thức định tuyến' : 'Routing protocols', [...[...device.ospf.keys()].map((p) => `OSPF ${p}`), ...[...device.eigrp.keys()].map((a) => `EIGRP ${a}`), ...(device.rip ? ['RIP'] : []), ...(device.bgp ? [`BGP ${device.bgp.as}`] : [])].join(', ') || (isVi ? 'không có' : 'none')]] as [string, string][])
-      : ([['VLAN', [...device.vlans.keys()].sort((a, b) => a - b).join(', ')], [isVi ? 'MAC đã học' : 'MACs learned', String(device.macTable.length)]] as [string, string][])),
+      : []),
+    ...(device instanceof Switch
+      ? ([['VLAN', [...device.vlans.keys()].sort((a, b) => a - b).join(', ')], [isVi ? 'MAC đã học' : 'MACs learned', String(device.macTable.length)]] as [string, string][])
+      : []),
     ['SSH', device.mgmt.sshEnabled ? `v${device.mgmt.sshVersionLabel}, RSA ${device.mgmt.rsaModulus} bit` : isVi ? 'chưa bật' : 'off'],
   ];
   const makeKeys = () => {
@@ -520,13 +506,13 @@ function Overview({ device, isVi, go, onDone }: { device: IosNode; isVi: boolean
       <h3>{isVi ? 'Tổng quan' : 'Overview'}</h3>
       <dl className="ioscfg-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
       <div className="ioscfg-faceplate" aria-label={isVi ? 'Trạng thái cổng' : 'Port status'}>
-        {ports.map((i) => <button key={i.name} type="button" title={`${i.name}: ${led(i)}${i.description ? `, ${i.description}` : ''}`} onClick={() => go(device instanceof Router ? 'interfaces' : 'ports')}><i className={`led ${led(i)}`} />{shortName(i.name)}</button>)}
+        {ports.map((i) => <button key={i.name} type="button" title={`${i.name}: ${led(i)}${i.description ? `, ${i.description}` : ''}`} onClick={() => go({ router: 'interfaces', switch: 'ports', firewall: 'fw-zones' }[classOf(device)])}><i className={`led ${led(i)}`} />{shortName(i.name)}</button>)}
       </div>
       <div className="ioscfg-actions">
         <button type="button" className="btn-sm" data-testid="cfg-rsa" onClick={makeKeys}>{isVi ? 'Tạo khóa RSA (bật SSH)' : 'Generate RSA keys (SSH)'}</button>
         <button type="button" className="btn-sm" onClick={() => { for (const i of device.interfaces) run(device, `clear counters ${i.name}`); onDone(isVi ? 'Đã xóa bộ đếm.' : 'Counters cleared.'); }}>{isVi ? 'Xóa bộ đếm cổng' : 'Clear port counters'}</button>
         <button type="button" className="btn-sm" onClick={() => { run(device, 'clear logging'); onDone(isVi ? 'Đã xóa log.' : 'Log cleared.'); }}>{isVi ? 'Xóa log' : 'Clear log'}</button>
-        {canAddPorts && device instanceof Router && (
+        {canAddPorts && device instanceof Router && !(device instanceof Firewall) && (
           <button type="button" className="btn-sm" data-testid="cfg-add-router-port" disabled={ports.length >= 8} onClick={() => { const [p] = device.addPorts(1); onDone(isVi ? `Đã thêm cổng ${p?.name}` : `Added ${p?.name}`); }}>+ {isVi ? 'Thêm 1 cổng (tối đa 8)' : 'Add a port (max 8)'}</button>
         )}
         {canAddPorts && device instanceof Switch && (
@@ -535,6 +521,20 @@ function Overview({ device, isVi, go, onDone }: { device: IosNode; isVi: boolean
       </div>
     </>
   );
+}
+
+function firewallFacts(d: Firewall, isVi: boolean): [string, string][] {
+  const zones = d.interfaces.filter((i) => i.nameif).sort((a, b) => (b.securityLevel ?? 0) - (a.securityLevel ?? 0));
+  const e = d.engine;
+  const role = { active: isVi ? 'đang chạy' : 'active', standby: isVi ? 'dự phòng' : 'standby', negotiation: isVi ? 'đang tìm máy kia' : 'negotiating' } as Record<string, string>;
+  return [
+    [isVi ? 'Vùng (mức tin cậy)' : 'Zones (trust)', zones.map((i) => `${i.nameif} (${i.securityLevel ?? 0})`).join(', ') || (isVi ? 'chưa có' : 'none')],
+    [isVi ? 'Quy tắc truy cập' : 'Access rules', String([...e.policy.acls.values()].reduce((n, a) => n + a.entries.filter((x) => x.action !== 'remark').length, 0))],
+    [isVi ? 'Kết nối đang mở' : 'Connections', `${e.conns.size} (${isVi ? 'cao nhất' : 'peak'} ${e.peak})`],
+    [isVi ? 'Gói bị chặn' : 'Packets dropped', String([...e.drops.values()].reduce((a, b) => a + b, 0))],
+    ['VPN', `${[...d.vpn.tunnels.values()].filter((t) => t.state === 'up').length}/${d.vpn.groups.size}`],
+    [isVi ? 'Dự phòng' : 'Failover', d.failover.enabled ? role[d.failover.role] ?? d.failover.role : isVi ? 'tắt' : 'off'],
+  ];
 }
 
 function LiveView({ device, isVi, view }: { device: IosNode; isVi: boolean; view: (typeof VIEWS)[number] }) {

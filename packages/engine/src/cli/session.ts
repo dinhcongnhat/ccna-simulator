@@ -846,6 +846,7 @@ const COMMANDS: Command[] = [
   } },
   { syntax: 'exit', modes: [...EXEC, ...CONFIG_MODES], help: 'Exit from the current mode', run: (s) => {
     if (s.mode === 'config-pmap-c') s.mode = 'config-pmap';
+    else if (s.mode === 'config-fw-pmap-c') s.mode = 'config-fw-pmap';
     else if (s.mode === 'config-archive-log-cfg') s.mode = 'config-archive';
     else if (s.mode !== 'config' && CONFIG_MODES.includes(s.mode)) s.mode = 'config';
     else if (s.mode === 'config') s.mode = 'privileged';

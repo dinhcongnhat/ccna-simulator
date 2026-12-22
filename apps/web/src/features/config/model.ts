@@ -17,6 +17,8 @@ export interface Param {
   options?: readonly (string | readonly [value: string, label: Label])[];
   /** What it looks like in the configuration, when the kind's own pattern does not fit. */
   pattern?: string;
+  /** Names the device knows, offered while typing. */
+  suggest?: (device: IosDevice) => string[];
   /** An example shown in the empty field. It must be a value the device accepts. */
   example: string;
 }
@@ -72,6 +74,11 @@ export interface BlockSpec {
   editable?: boolean;
   /** Entries whose order matters (access lists): any change types the whole list again. */
   ordered?: boolean;
+  /**
+   * The block is not indented under its header: every line repeats it (`access-list NAME ...` on a
+   * firewall). Lines keep their place, and a change moves only the lines it has to.
+   */
+  flat?: boolean;
   /** Several blocks may be selected and changed together (switch ports). */
   multi?: boolean;
   /** Restricts which blocks of the running-config belong here. */
@@ -200,6 +207,7 @@ function readItems(spec: BlockSpec, lines: ConfigNode[], header?: string): Recor
 
 export function readBlocks(spec: BlockSpec, nodes: ConfigNode[]): BlockDraft[] {
   if (!spec.header) return [{ keys: {}, origin: '', values: readItems(spec, nodes) }];
+  if (spec.flat) return readFlat(spec, nodes);
   const out: BlockDraft[] = [];
   for (const n of nodes) {
     const keys = parseLine(n.line, spec.header, spec.keys ?? []);
@@ -207,6 +215,22 @@ export function readBlocks(spec: BlockSpec, nodes: ConfigNode[]): BlockDraft[] {
     out.push({ origin: n.line, keys, values: readItems(spec, n.children, n.line) });
   }
   return out;
+}
+
+function readFlat(spec: BlockSpec, nodes: ConfigNode[]): BlockDraft[] {
+  const item = spec.items[0] as ListItem;
+  const words = spec.header!.split(' ').length;
+  const out = new Map<string, BlockDraft>();
+  for (const n of nodes) {
+    const head = n.line.split(' ').slice(0, words).join(' ');
+    const keys = parseLine(head, spec.header!, spec.keys ?? []);
+    if (!keys || head === n.line) continue;
+    const block = out.get(head) ?? { origin: head, keys, values: { [item.id]: [] } };
+    out.set(head, block);
+    const rest = n.line.slice(head.length + 1);
+    (block.values[item.id] as Values[]).push(parseLine(rest, item.line, item.params) ?? { [RAW]: rest });
+  }
+  return [...out.values()];
 }
 
 export function readDraft(blocks: readonly BlockSpec[], nodes: ConfigNode[]): Draft {
@@ -273,7 +297,64 @@ function itemCommands(item: Item, before: ItemValue, after: ItemValue, field: st
 
 function bodyCommands(spec: BlockSpec, before: Record<string, ItemValue>, after: Record<string, ItemValue>, field: string): Command[] {
   const parts = spec.items.map((i) => itemCommands(i, before[i.id], after[i.id], `${field}/${i.id}`));
-  return [...parts.flatMap((p) => p.remove), ...parts.flatMap((p) => p.add)];
+  // What was built last is taken away first: a translation goes before the address it translates.
+  return [...parts.map((p) => p.remove).reverse().flat(), ...parts.flatMap((p) => p.add)];
+}
+
+/** What makes a rule the same rule: turning logging on or off does not. */
+const ruleId = (line: string): string => line.replace(/( log)?( inactive)?$/, '');
+
+/** The positions of a longest run of lines that keep their order. */
+function keptLines(before: string[], after: string[]): Set<string> {
+  const at = new Map(before.map((l, k) => [l, k]));
+  const best: { line: string; at: number; length: number; prev?: number }[] = [];
+  for (const line of after) {
+    const k = at.get(line);
+    if (k === undefined) continue;
+    let prev: number | undefined;
+    best.forEach((b, j) => {
+      if (b.at < k && b.length > (prev === undefined ? 0 : best[prev]!.length)) prev = j;
+    });
+    best.push({ line, at: k, length: prev === undefined ? 1 : best[prev]!.length + 1, prev });
+  }
+  const kept = new Set<string>();
+  let j: number | undefined = best.length ? best.reduce((a, b, k) => (b.length > best[a]!.length ? k : a), 0) : undefined;
+  while (j !== undefined) {
+    kept.add(best[j]!.line);
+    j = best[j]!.prev;
+  }
+  return kept;
+}
+
+/** Changes a list whose lines have a position, touching as few lines as possible so counters survive. */
+function flatCommands(spec: BlockSpec, header: string, before: Values[], after: Values[], field: string): Command[] {
+  const item = spec.items[0] as ListItem;
+  const old = before.map((r) => rowLine(item, r)!);
+  const seen = new Set<string>();
+  const now = after.flatMap((r, k) => {
+    const line = rowLine(item, r);
+    if (!line || seen.has(ruleId(line))) return [];
+    seen.add(ruleId(line));
+    return [{ line, field: `${field}/${item.id}/${k}` }];
+  });
+  const kept = keptLines(old.map(ruleId), now.map((l) => ruleId(l.line)));
+  const removed = old.filter((l) => !kept.has(ruleId(l)));
+  // A list that loses its last line disappears from the zones it is attached to, so one stays until the new ones are in.
+  const last = !kept.size && now.length ? removed.pop() : undefined;
+  const remove = (line: string): Command => ({ text: `no ${header} ${line}`, field });
+  const same = new Set(old);
+  let end = kept.size + (last ? 1 : 0);
+  return [
+    ...removed.map(remove),
+    ...now.flatMap((l, k): Command[] => {
+      if (same.has(l.line) && kept.has(ruleId(l.line))) return [];
+      if (kept.has(ruleId(l.line))) return [{ text: `${header} ${l.line}`, field: l.field }];
+      const text = k < end ? `${header} line ${k + 1} ${l.line}` : `${header} ${l.line}`;
+      end++;
+      return [{ text, field: l.field }];
+    }),
+    ...(last ? [remove(last)] : []),
+  ];
 }
 
 export function blockCommands(spec: BlockSpec, before: BlockDraft[], after: BlockDraft[], prefix = ''): Command[] {
@@ -287,6 +368,10 @@ export function blockCommands(spec: BlockSpec, before: BlockDraft[], after: Bloc
     const old = a.origin === undefined ? undefined : before.find((b) => b.origin === a.origin);
     const header = formatLine(spec.header, a.keys);
     if (!header) return;
+    if (spec.flat) {
+      const id = spec.items[0]!.id;
+      return void out.push(...flatCommands(spec, header, (old?.values[id] ?? []) as Values[], (a.values[id] ?? []) as Values[], field));
+    }
     let body = bodyCommands(spec, old?.values ?? none, a.values, field);
     if (old && !body.length) return;
     if (spec.ordered && old) {
@@ -321,7 +406,7 @@ export function applyCommands(device: IosDevice, commands: readonly Command[]): 
   const errors: ApplyError[] = [];
   for (const c of commands) {
     const out = cli.execute(c.text);
-    if (isCliComplaint(out) && !NOTICE.test(out)) errors.push({ command: c.text, message: out.split('\n').map((l) => l.trim()).filter((l) => l && l !== '^').join(' '), field: c.field });
+    if ((isCliComplaint(out) && !NOTICE.test(out)) || /can ?not be set until/i.test(out)) errors.push({ command: c.text, message: out.split('\n').map((l) => l.trim()).filter((l) => l && l !== '^').join(' '), field: c.field });
   }
   cli.execute('end');
   return errors;

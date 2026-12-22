@@ -48,6 +48,7 @@ function defaultHostnameForCategory(state: PhysicalTopology, profileId: string):
   const profile = getDeviceProfile(profileId);
   const prefixMap: Record<string, string> = {
     router: 'R',
+    firewall: 'FW',
     switch: 'SW',
     pc: 'PC',
     laptop: 'LAPTOP',

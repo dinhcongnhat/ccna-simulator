@@ -94,6 +94,7 @@ function demoTopology(): { topology: Topology; positions: Map<string, XY> } {
 
 const PREFIX: Record<PaletteKind, string> = {
   router: 'R',
+  firewall: 'FW',
   switch: 'SW',
   l3switch: 'CORE',
   pc: 'PC',
@@ -209,7 +210,7 @@ export const useNetwork = create<NetworkState>((set, get) => ({
     const device = topology.add(
       kind === 'l3switch'
         ? createDevice('switch', hostname, { portCount: options?.ports ?? 26 })
-        : (kind === 'switch' || kind === 'router') && options?.ports
+        : (kind === 'switch' || kind === 'router' || kind === 'firewall') && options?.ports
         ? createDevice(kind, hostname, { portCount: options.ports })
         : kind === 'laptop'
         ? createDevice('pc', hostname, { wireless: true })

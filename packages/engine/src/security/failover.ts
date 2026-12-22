@@ -225,7 +225,7 @@ export class Failover {
 
   config(): string[] {
     const out: string[] = [];
-    if (this.link || this.enabled) out.push(`failover lan unit ${this.unit}`);
+    if (this.link || this.enabled || this.unit === 'primary') out.push(`failover lan unit ${this.unit}`);
     if (this.link) out.push(`failover lan interface ${this.link.name} ${this.link.iface}`);
     if (this.link && this.linkIp) out.push(`failover interface ip ${this.link.name} ${this.linkIp.active} ${this.linkIp.mask} standby ${this.linkIp.standby}`);
     for (const n of this.unmonitored) out.push(`no monitor-interface ${n}`);

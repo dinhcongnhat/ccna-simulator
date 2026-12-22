@@ -62,7 +62,7 @@ export interface ProjectedDevice {
   phoneRegistered?: boolean;
   wifiConnected?: boolean;
   hasFault?: boolean;
-  engineKind?: 'router' | 'switch' | 'pc' | 'server' | 'wlc' | 'ap';
+  engineKind?: 'router' | 'firewall' | 'switch' | 'pc' | 'server' | 'wlc' | 'ap';
   rackMountable: boolean;
   heightU: number;
   widthMm: number;
