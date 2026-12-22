@@ -14,6 +14,8 @@ export const DEBUG_FLAGS = {
   'ip ospf adj': 'OSPF adjacency debugging is on',
   'ip rip': 'RIP protocol debugging is on',
   'eigrp packets': 'EIGRP Packet debugging is on\n    (UPDATE, REQUEST, QUERY, REPLY, HELLO, UNKNOWN, PROBE, ACK, STUB, SIAQUERY, SIAREPLY)',
+  'isis adj-packets': 'IS-IS Adjacency related packets debugging is on',
+  'isis update-packets': 'IS-IS Update related packet debugging is on',
   'ip bgp updates': 'BGP updates debugging is on for address family: IPv4 Unicast',
   'ip bgp events': 'BGP events debugging is on',
   'ip dhcp server packet': 'DHCP server packet debugging is on.',
@@ -66,6 +68,11 @@ export class Debug {
       return this.event('arp', recv ? `IP ARP: rcvd ${what} src ${p.senderIp} ${p.senderMac}, dst ${p.targetIp} ${name}` : `IP ARP: sent ${what} src ${p.senderIp} ${p.senderMac},\n                 dst ${p.targetIp} ${p.targetMac} ${name}`);
     }
     if (p.kind === 'bpdu') return this.event('spanning-tree events', `STP: ${recv ? 'rcvd' : 'sent'} BPDU ${recv ? 'on' : 'from'} ${name}`);
+    if (p.kind === 'isis') {
+      const m = p.isis;
+      if (m.type === 'hello') return this.event('isis adj-packets', `ISIS-Adj: ${recv ? 'Rec' : 'Sending'} ${m.lan ? `L${m.levels[0]} LAN` : 'serial'} IIH ${recv ? `from ${frame.src} (${name})` : `on ${name}`}, cir type L${m.levels.join('L')}, length ${m.mtu || 60}`);
+      return this.event('isis update-packets', m.type === 'lsp' ? `ISIS-Upd: ${recv ? 'Rec' : 'Sending'} L${m.level} LSP ${m.lsp.id}, seq ${m.lsp.seq.toString(16).toUpperCase()}, ht ${m.lsp.lifetime}, ${recv ? `from SNPA ${frame.src} (${name})` : `on ${name}`}` : `ISIS-SNP: ${recv ? 'Rec' : 'Sending'} L${m.level} ${m.type.toUpperCase()} ${recv ? `from ${m.system} (${name})` : `on ${name}`}`);
+    }
     if (p.kind === 'pppoe') return this.pppoe(recv, i, p);
     if (!isIp(p)) return;
     const mine = this.env.owns(p.dst);

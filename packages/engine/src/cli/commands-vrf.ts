@@ -214,7 +214,7 @@ export const VRF_COMMANDS: Command[] = [
   ...['show vrf interfaces', 'show ip vrf interfaces'].map((syntax): Command => ({ syntax, modes: EXEC, help: 'Interfaces in VRFs', run: (s) => showInterfaces(requireL3(s)) })),
 ];
 
-function layer3(s: Session): Interface {
+export function layer3(s: Session): Interface {
   const i = iface(s);
   if (i.kind === 'port-channel' && !i.routed && !(s.device instanceof Router)) throw new Error(INVALID);
   if (i.kind === 'physical' && !i.routed && !(s.device instanceof Router)) throw new Error(INVALID);

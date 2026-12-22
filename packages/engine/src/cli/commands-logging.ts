@@ -39,6 +39,8 @@ const DEBUG_HELP: Record<DebugFlag, string> = {
   'ip ospf adj': 'OSPF adjacency events',
   'ip rip': 'RIP protocol transactions',
   'eigrp packets': 'EIGRP packets',
+  'isis adj-packets': 'IS-IS adjacency related packets',
+  'isis update-packets': 'IS-IS update related packets',
   'ip bgp updates': 'BGP updates',
   'ip bgp events': 'BGP events',
   'ip dhcp server packet': 'DHCP server packets',

@@ -73,7 +73,7 @@ function dropRange6(a: OspfArea, [text]: string[]): void {
 
 /** OSPFv2: `router ospf`, interface settings, and the show and clear commands. */
 export const OSPF_COMMANDS: Command[] = [
-  { syntax: 'router ospf <pid>', modes: ['config', 'config-router', 'config-router-rip', 'config-router-eigrp', 'config-router-bgp', 'config-route-map'], help: 'Start an OSPF routing process', run: (s, [pid]) => {
+  { syntax: 'router ospf <pid>', modes: ['config', 'config-router', 'config-router-rip', 'config-router-eigrp', 'config-router-bgp', 'config-router-isis', 'config-route-map'], help: 'Start an OSPF routing process', run: (s, [pid]) => {
     s.currentOspf = requireRouting(s).ospfProcess(int(pid, 1, 65535));
     s.mode = 'config-router';
   } },

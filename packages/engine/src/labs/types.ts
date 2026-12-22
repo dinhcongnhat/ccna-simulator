@@ -126,6 +126,8 @@ export type Check =
   | { type: 'ospfNeighbor'; device: string; neighbor: string; state?: 'FULL' | '2WAY' }
   | { type: 'ospfRouterId'; device: string; routerId: string }
   /** An EIGRP neighbor that is up, or a BGP session that is established. */
+  /** An IS-IS adjacency that is up, by hostname or system ID. */
+  | { type: 'isisNeighbor'; device: string; neighbor: string; level?: 1 | 2 }
   | { type: 'eigrpNeighbor'; device: string; as: number; neighbor: string }
   | { type: 'bgpNeighbor'; device: string; neighbor: string; remoteAs?: number }
   /** The neighbor BGP chose for a prefix (`203.0.113.0/24`). */

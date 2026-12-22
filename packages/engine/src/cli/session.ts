@@ -58,6 +58,7 @@ import { EXTRA_COMMANDS, routeEntry, showIpInterfaceFull } from './commands-extr
 import { ROUTING_COMMANDS } from './commands-routing';
 import { Vrf } from '../devices/vrf';
 import { MPLS_COMMANDS } from './commands-mpls';
+import { ISIS_COMMANDS } from './commands-isis';
 import { MULTICAST_COMMANDS } from './commands-multicast';
 import { ZONE_COMMANDS } from './commands-zone';
 import { TUNNEL_COMMANDS } from './commands-tunnel';
@@ -92,6 +93,8 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   'config-router-rip': '(config-router)#',
   'config-router-eigrp': '(config-router)#',
   'config-router-bgp': '(config-router)#',
+  'config-router-isis': '(config-router)#',
+  'config-router-isis-af': '(config-router-af)#',
   'config-rtr': '(config-rtr)#',
   'config-rtr-eigrp': '(config-rtr)#',
   'config-rtr-rip': '(config-rtr)#',
@@ -201,6 +204,7 @@ export class CliSession implements Shell, Session {
   currentRange?: Interface[];
   currentVlan?: number;
   currentOspf?: OspfProcess;
+  currentIsis?: import('../routing/isis').IsisProcess;
   currentRip?: RipProcess;
   currentEigrp?: EigrpProcess;
   currentBgp?: BgpProcess;
@@ -304,7 +308,7 @@ export class CliSession implements Shell, Session {
   private resetContext(): void {
     this.mode = 'user';
     this.currentInterface = this.currentRange = this.currentVlan = this.currentOspf = this.currentPool = undefined;
-    this.currentRip = this.currentEigrp = this.currentBgp = this.currentRouteMap = undefined;
+    this.currentIsis = this.currentRip = this.currentEigrp = this.currentBgp = this.currentRouteMap = undefined;
     this.currentAcl = this.currentArpAcl = this.currentLine = this.currentAaaServer = this.currentAaaGroup = undefined;
     this.currentRaGuard = this.currentClassMap = this.currentPolicyMap = this.currentPolicyClass = this.currentName = undefined;
   }
@@ -937,6 +941,11 @@ const COMMANDS: Command[] = [
       leaveVrf(s);
       s.mode = 'config-router-bgp';
     }
+    else if (s.mode === 'config-keychain-key') {
+      s.mode = 'config-keychain';
+      s.currentName = s.currentName?.split('|')[0];
+    }
+    else if (s.mode === 'config-router-isis-af') s.mode = 'config-router-isis';
     else if (s.mode === 'config-router-eigrp-af') s.mode = 'config-router-named';
     else if (s.mode === 'config-router-af-if' || s.mode === 'config-router-af-topo') s.mode = 'config-router-eigrp-af';
     else if (s.mode !== 'config' && CONFIG_MODES.includes(s.mode)) s.mode = 'config';
@@ -1112,9 +1121,9 @@ const COMMANDS: Command[] = [
     if (name && 'brief'.startsWith(name.toLowerCase())) return showIpIntBrief(s.device);
     return showIpInterfaceFull(s.device.iface(name!));
   } },
-  { syntax: 'show ip route <filter>', modes: EXEC, help: 'connected | static | rip | eigrp | ospf | bgp | <address>', choices: ['connected', 'static', 'rip', 'eigrp', 'ospf', 'bgp'], run: (s, [f]) => {
+  { syntax: 'show ip route <filter>', modes: EXEC, help: 'connected | static | rip | eigrp | ospf | isis | bgp | <address>', choices: ['connected', 'static', 'rip', 'eigrp', 'ospf', 'isis', 'bgp'], run: (s, [f]) => {
     if (isValidIp(f!)) return routeEntry(requireIp(s), f!);
-    const codes: Record<string, string[]> = { connected: ['C', 'L'], static: ['S'], rip: ['R'], eigrp: ['D'], ospf: ['O'], bgp: ['B'] };
+    const codes: Record<string, string[]> = { connected: ['C', 'L'], static: ['S'], rip: ['R'], eigrp: ['D'], ospf: ['O'], isis: ['I'], bgp: ['B'] };
     const key = Object.keys(codes).find((k) => k.startsWith(f!.toLowerCase()));
     if (!key) throw new Error(`Invalid input detected at '^' marker.`);
     return showIpRoute(requireIp(s), codes[key]);
@@ -1134,7 +1143,7 @@ const COMMANDS: Command[] = [
   ...LOGGING_COMMANDS,
   ...OSPF_COMMANDS,
   ...ROUTING_COMMANDS,
-  ...VRF_COMMANDS, ...MPLS_COMMANDS, ...TUNNEL_COMMANDS, ...ZONE_COMMANDS, ...MULTICAST_COMMANDS, ...DHCP6_COMMANDS, ...ROUTING6_COMMANDS,
+  ...VRF_COMMANDS, ...MPLS_COMMANDS, ...TUNNEL_COMMANDS, ...ZONE_COMMANDS, ...MULTICAST_COMMANDS, ...ISIS_COMMANDS, ...DHCP6_COMMANDS, ...ROUTING6_COMMANDS,
   ...NO_COMMANDS,
   ...PPP_COMMANDS,
   ...TRACKING_COMMANDS,

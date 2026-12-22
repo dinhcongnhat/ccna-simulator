@@ -29,6 +29,8 @@ export interface Overlay {
   send(p: import('../core/frames').IpPacket): void;
   /** Links that carry IPv6 as it is (PPP); without it, what fits in the common form goes through `send`. */
   send6?(p: import('../core/frames').Ipv6Packet): void;
+  /** GRE also carries IS-IS. */
+  sendIsis?(p: import('../core/frames').IsisPacket): void;
 }
 
 /** PPP settings of a dialer or a virtual template. */
@@ -204,6 +206,8 @@ export interface Interface {
   eigrp?: Record<number, InterfaceEigrpConfig>;
   /** RIP authentication (`ip rip authentication ...`). */
   rip?: { authMode?: 'text' | 'md5'; keyChain?: string };
+  /** IS-IS: `ip router isis`, `ipv6 router isis` and `isis ...`. */
+  isis?: import('../routing/isis').InterfaceIsisConfig;
   /** A switch port turned into a router interface with `no switchport`. */
   routed?: boolean;
   /** Per-interface OSPF settings (`ip ospf ...`). */

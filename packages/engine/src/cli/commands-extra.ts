@@ -43,7 +43,7 @@ export function routeEntry(d: IpDevice, address: string): string {
   };
   return [
     `Routing entry for ${best.network}/${best.prefix}`,
-    `  Known via "${CODE_NAME[best.code]}${best.process !== undefined ? ` ${best.process}` : ''}", distance ${best.ad}, metric ${best.metric}${best.code === 'O' ? `, type ${best.external ? `${best.nssa ? 'NSSA extern' : 'extern'} ${best.metricType ?? 2}` : best.interArea ? 'inter area' : 'intra area'}` : ''}${best.code === 'C' || best.code === 'L' ? ' (connected, via interface)' : ''}`,
+    `  Known via "${CODE_NAME[best.code]}${best.process !== undefined ? ` ${best.process}` : ''}", distance ${best.ad}, metric ${best.metric}${best.code === 'O' ? `, type ${best.external ? `${best.nssa ? 'NSSA extern' : 'extern'} ${best.metricType ?? 2}` : best.interArea ? 'inter area' : 'intra area'}` : best.code === 'I' && best.level ? `, type ${best.interArea ? 'inter area' : `level-${best.level}`}` : ''}${best.code === 'C' || best.code === 'L' ? ' (connected, via interface)' : ''}`,
     '  Routing Descriptor Blocks:',
     ...paths.flatMap(via),
   ].join('\n');
@@ -51,7 +51,7 @@ export function routeEntry(d: IpDevice, address: string): string {
 
 function routeSummary(d: IpDevice): string {
   const table = d.routingTable();
-  const kinds: [string, string[]][] = [['connected', ['C', 'L']], ['static', ['S']], ['rip', ['R']], ['eigrp', ['D']], ['ospf', ['O']], ['bgp', ['B']]];
+  const kinds: [string, string[]][] = [['connected', ['C', 'L']], ['static', ['S']], ['rip', ['R']], ['eigrp', ['D']], ['ospf', ['O']], ['isis', ['I']], ['bgp', ['B']]];
   const rows = kinds.flatMap(([name, codes]) => {
     const rs = table.filter((r) => codes.includes(r.code));
     if (!rs.length && !['connected', 'static'].includes(name)) return [];
@@ -365,6 +365,7 @@ export const EXTRA_COMMANDS: Command[] = [
     for (const p of r.ospf.values()) p.reset();
     for (const p of r.eigrp.values()) p.reset();
     r.rip?.reset();
+    for (const p of r.isis.values()) p.reset();
   } },
 
   // OSPF

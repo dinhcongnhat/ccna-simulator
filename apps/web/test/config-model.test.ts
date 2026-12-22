@@ -37,6 +37,7 @@ const PREPARE: Record<string, string> = {
   ...Object.fromEntries(['interfaces/if', 'dialer/dialer', 'tunnels/tunnel'].map((i) => [`${i}/zone`, 'zone security TRONG'])), 'zones/class/classes': 'class-map type inspect match-any KHAC', 'zones/policy/classes': 'class-map type inspect match-any WEB\nmatch protocol tcp',
   ...Object.fromEntries(['note', 'policy'].map((i) => [`zones/pair/${i}`, 'zone security TRONG\nzone security NGOAI\npolicy-map type inspect RA-INTERNET'])),
   ...Object.fromEntries(['pimDr', 'pimPassive', 'mcastBoundary'].flatMap((i) => [['interfaces/if', 'interface g0/0'], ['subinterfaces/sub', 'interface g0/0.10\nencapsulation dot1q 10'], ['svi/svi', 'interface vlan 10'], ['tunnels/tunnel', 'interface tunnel0']].map(([b, at]) => [`${b}/${i}`, `${at}\nip pim sparse-mode`]))),
+  ...Object.fromEntries(['redist', 'default', 'distance', 'mt', 'summaries6'].map((i) => [`isis/six/${i}`, 'router isis'])),
   'multicast/bsr/bsr': 'interface g0/0\nip pim sparse-mode', 'multicast/bsr/rps': 'interface g0/0\nip pim sparse-mode',
   'mpls/mpls/rid': 'interface Loopback0', 'bgp/bgp/vrfs': 'vrf definition KHACH-A\nrd 65000:1\naddress-family ipv4',
   'ospf/ospf/active': 'router ospf 1\npassive-interface default',
@@ -76,7 +77,7 @@ const PREPARE: Record<string, string> = {
   'access/ssh/version': 'hostname R9\nip domain-name lab.test\ncrypto key generate rsa modulus 1024',
 };
 /** Commands that leave something else behind on a real device too: a new VLAN, a new OSPF process, the port-channel. */
-const SIDE_EFFECT = /^(vlan \d+|router ospf 1|ipv6 router (?:ospf 1|rip CONG-TY|eigrp 100)|interface Port-channel1| switchport mode access|!)$/;
+const SIDE_EFFECT = /^(vlan \d+|router ospf 1|router isis|ipv6 router (?:ospf 1|rip CONG-TY|eigrp 100)|interface Port-channel1| switchport mode access|!)$/;
 const BGP_NEIGHBOR = 'router bgp 65001\nneighbor 10.99.0.2 remote-as 65002\nneighbor KHACH-HANG peer-group';
 
 /** Without the header a block came from: only the device knows it. */

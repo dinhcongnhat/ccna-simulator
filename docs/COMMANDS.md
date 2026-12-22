@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 1653 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 1726 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -19,6 +19,7 @@ CNETLAB có 1653 lệnh cho router, switch và tường lửa. Lệnh trong bả
 | RIP | RIPv1, RIPv2 và RIPng (IPv6). Xác thực chỉ với phiên bản 2 |
 | Tunnel và IPsec trên router | GRE, IP trong IP, VTI, keepalive, khóa tunnel; OSPF, EIGRP và IPv6 chạy qua GRE. IPsec dùng IKEv1 (main mode) hoặc IKEv2, khóa chung hoặc chứng chỉ, PFS, DPD, crypto map và `tunnel protection`, nối được với tường lửa. DES và GCM bị từ chối |
 | Tường lửa theo vùng trên router (ZBF) | Zone, zone-pair (kể cả `self`), class-map và policy-map `type inspect`, `parameter-map`, IPv4 và IPv6. Kiểm tra đến lớp 4: giao thức nhận biết theo cổng, không đọc nội dung như tường lửa chuyên dụng |
+| IS-IS | Hai mức, metric narrow và wide, DIS và pseudonode trên mạng LAN, IPv4 và IPv6 (một hoặc hai topology), tóm tắt, route leaking, xác thực, qua GRE và trong VRF. Mỗi router một mảnh LSP. Tường lửa không chạy IS-IS |
 | Multicast | IPv4: IGMPv2 và IGMPv3, IGMP snooping (có querier), PIM sparse (RP tĩnh hoặc BSR, chuyển sang đường ngắn nhất), SSM, PIM dense, assert, qua GRE và trong VRF. Không có Auto-RP, MSDP và multicast IPv6 (MLD, PIM6). |
 | VRF và MPLS | VRF cho định tuyến tĩnh, RIP, EIGRP, OSPF, BGP, DHCP, HSRP/VRRP/GLBP, chuyển route giữa các VRF. MPLS dùng LDP, gỡ nhãn ở chặng áp chót, VPN lớp 3 qua BGP VPNv4 với `as-override` và `allowas-in`. VPN qua MPLS chở IPv4; route OSPF từ PE sang CE là `O E2` |
 | Switch | `ip routing` bật định tuyến trên SVI và cổng `no switchport`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT và chính sách QoS theo lớp |
@@ -31,7 +32,7 @@ CNETLAB có 1653 lệnh cho router, switch và tường lửa. Lệnh trong bả
 
 ## Không hỗ trợ
 
-IS-IS, StackWise. Các lệnh này bị từ chối, không in kết quả giả.
+StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 
 ## show
 
@@ -69,6 +70,10 @@ IS-IS, StackWise. Các lệnh này bị từ chối, không in kết quả giả
 | `show class-map` | R |  | Class maps and their match lines |
 | `show class-map type inspect` | R |  | Class maps of the zone policy |
 | `show class-map type inspect <name>` | R |  | One class map |
+| `show clns interface` | R, S |  | Interfaces and their IS-IS settings |
+| `show clns interface <name...>` | R, S |  | One interface |
+| `show clns neighbors` | R, S |  | Neighbors with their hardware addresses |
+| `show clns protocol` | R, S |  | IS-IS processes |
 | `show clock` | R, S, F |  | The time on this device |
 | `show clock detail` | R, S, F |  | The time and where it came from |
 | `show conn` | F |  | Connections passing through the firewall |
@@ -244,10 +249,10 @@ IS-IS, StackWise. Các lệnh này bị từ chối, không in kết quả giả
 | `show ip rip database` | R, S, F |  | RIP routing database |
 | `show ip rip database vrf <vrf>` | R, S |  | RIP routing database, in a VRF |
 | `show ip route` | R, S, F |  | IP routing table |
-| `show ip route <filter>` | R, S, F |  | connected \| static \| rip \| eigrp \| ospf \| bgp \| <address>: connected, static, rip, eigrp, ospf, bgp |
+| `show ip route <filter>` | R, S, F |  | connected \| static \| rip \| eigrp \| ospf \| isis \| bgp \| <address>: connected, static, rip, eigrp, ospf, isis, bgp |
 | `show ip route summary` | R, S, F |  | Summary of all routes |
 | `show ip route vrf <vrf>` | R, S |  | IP routing table, in a VRF |
-| `show ip route vrf <vrf> <filter>` | R, S |  | connected \| static \| rip \| eigrp \| ospf \| bgp \| <address>, in a VRF: connected, static, rip, eigrp, ospf, bgp |
+| `show ip route vrf <vrf> <filter>` | R, S |  | connected \| static \| rip \| eigrp \| ospf \| isis \| bgp \| <address>, in a VRF: connected, static, rip, eigrp, ospf, isis, bgp |
 | `show ip route vrf <vrf> summary` | R, S |  | Summary of all routes, in a VRF |
 | `show ip rpf <ip>` | R, S |  | Where packets from an address should come in |
 | `show ip rpf vrf <vrf> <ip>` | R, S |  | Where packets from an address should come in, in a VRF |
@@ -286,9 +291,23 @@ IS-IS, StackWise. Các lệnh này bị từ chối, không in kết quả giả
 | `show ipv6 rip` | R, S |  | RIPng processes |
 | `show ipv6 rip database` | R, S |  | RIPng routes |
 | `show ipv6 route` | R, S, F |  | IPv6 routing table |
-| `show ipv6 route <filter>` | R, S, F |  | connected \| static \| local \| ospf \| eigrp \| rip \| bgp, or an address: connected, static, local, ospf, eigrp, rip, bgp |
+| `show ipv6 route <filter>` | R, S, F |  | connected \| static \| local \| ospf \| eigrp \| rip \| isis \| bgp, or an address: connected, static, local, ospf, eigrp, rip, isis, bgp |
 | `show ipv6 route vrf <vrf>` | R, S |  | IPv6 routing table, in a VRF |
-| `show ipv6 route vrf <vrf> <filter>` | R, S |  | connected \| static \| local \| ospf \| eigrp \| rip \| bgp, or an address, in a VRF: connected, static, local, ospf, eigrp, rip, bgp |
+| `show ipv6 route vrf <vrf> <filter>` | R, S |  | connected \| static \| local \| ospf \| eigrp \| rip \| isis \| bgp, or an address, in a VRF: connected, static, local, ospf, eigrp, rip, isis, bgp |
+| `show isis database` | R, S |  | Link state database |
+| `show isis database <lsp-id>` | R, S |  | One link state packet, as R1.00-00 |
+| `show isis database detail` | R, S |  | With what is in every link state packet |
+| `show isis database level-1` | R, S |  | Level 1 only |
+| `show isis database level-1 detail` | R, S |  | Level 1, in full |
+| `show isis database level-2` | R, S |  | Level 2 only |
+| `show isis database level-2 detail` | R, S |  | Level 2, in full |
+| `show isis database verbose` | R, S |  | With what is in every link state packet |
+| `show isis hostname` | R, S |  | Names behind the system IDs |
+| `show isis ipv6 topology` | R, S |  | Shortest paths for IPv6 |
+| `show isis neighbors` | R, S |  | IS-IS adjacencies |
+| `show isis neighbors detail` | R, S |  | With areas and addresses |
+| `show isis spf-log` | R, S |  | Shortest path runs |
+| `show isis topology` | R, S |  | Shortest paths to every router |
 | `show key chain` | R, S, F |  | Key chains |
 | `show lacp neighbor` | S, F |  | The device at the other end of each member |
 | `show license` | R, S, F |  | Show license information |
@@ -475,6 +494,7 @@ IS-IS, StackWise. Các lệnh này bị từ chối, không in kết quả giả
 | `clear ipv6 dhcp binding <which>` | R, S |  | *: forget every client |
 | `clear ipv6 eigrp neighbors` | R, S |  | Reset all EIGRP adjacencies |
 | `clear ipv6 ospf process` | R, S, F |  | Restart OSPFv3 |
+| `clear isis *` | R, S |  | Start IS-IS again |
 | `clear logging` | R, S, F |  | Clear logging buffer |
 | `clear mac address-table dynamic` | S |  | Clear learned addresses |
 | `clear pppoe all` | R, F |  | Hang up and dial again |
@@ -498,6 +518,8 @@ IS-IS, StackWise. Các lệnh này bị từ chối, không in kết quả giả
 | `debug ip packet` | R, S, F | có | General IP debugging and IPSO security transactions |
 | `debug ip pim` | R, S | có | PIM joins, prunes and registers |
 | `debug ip rip` | R, S, F | có | RIP protocol transactions |
+| `debug isis adj-packets` | R, S | có | IS-IS adjacency related packets |
+| `debug isis update-packets` | R, S | có | IS-IS update related packets |
 | `debug ppp authentication` | R | có | CHAP and PAP |
 | `debug ppp negotiation` | R | có | PPP link setup (LCP, IPCP) |
 | `debug pppoe events` | R | có | PPPoE discovery |
@@ -518,6 +540,8 @@ IS-IS, StackWise. Các lệnh này bị từ chối, không in kết quả giả
 | `undebug ip packet` | R, S, F |  | General IP debugging and IPSO security transactions |
 | `undebug ip pim` | R, S |  | PIM joins, prunes and registers |
 | `undebug ip rip` | R, S, F |  | RIP protocol transactions |
+| `undebug isis adj-packets` | R, S |  | IS-IS adjacency related packets |
+| `undebug isis update-packets` | R, S |  | IS-IS update related packets |
 | `undebug ppp authentication` | R |  | CHAP and PAP |
 | `undebug ppp negotiation` | R |  | PPP link setup (LCP, IPCP) |
 | `undebug pppoe events` | R |  | PPPoE discovery |
@@ -811,7 +835,7 @@ IS-IS, StackWise. Các lệnh này bị từ chối, không in kết quả giả
 | `address-family ipv4 vrf <vrf> autonomous-system <as>` | R, S |  | EIGRP in a VRF |
 | `address-family ipv6` | R, S, F | có | IPv6 unicast |
 | `address-family ipv6 autonomous-system <as>` | R, S |  | EIGRP for IPv6 in this instance |
-| `address-family ipv6 unicast` | R, S, F |  | IPv6 unicast |
+| `address-family ipv6 unicast` | R, S, F | có | IPv6 unicast |
 | `address-family ipv6 unicast autonomous-system <as>` | R, S | có | EIGRP for IPv6 in this instance |
 | `address-family ipv6 vrf <vrf>` | R, S |  | BGP in a VRF, IPv6 |
 | `address-family vpnv4` | R, S | có | Routes of the VRFs, to the other provider edge routers |
@@ -836,9 +860,14 @@ IS-IS, StackWise. Các lệnh này bị từ chối, không in kết quả giả
 | `area <area> stub` | R, S, F | có | Stub area: no external routes, a default route instead |
 | `area <area> stub no-summary` | R, S, F | có | Totally stubby area: only a default route comes in |
 | `area <area> virtual-link <router-id>` | R, S, F | có | Reach the backbone across this area |
+| `area-password` | R, S | có | No password |
+| `area-password <password>` | R, S | có | Clear text password in level 1 link state packets |
 | `authentication key-chain` | R, S | có | Remove the key chain |
-| `authentication key-chain <chain>` | R, S |  | Key chain with the authentication keys |
+| `authentication key-chain <chain>` | R, S | có | Key chain with the authentication keys |
+| `authentication key-chain <chain> <level>` | R, S | có | The keys, for one level |
 | `authentication mode` | R, S | có | No authentication |
+| `authentication mode <mode>` | R, S | có | md5 or text, for both levels: md5, text |
+| `authentication mode <mode> <level>` | R, S | có | For one level |
 | `authentication mode md5` | R, S |  | Keyed message digest |
 | `auto-cost reference-bandwidth` | R, S, F | có | Back to 100 Mbps |
 | `auto-cost reference-bandwidth <mbps>` | R, S, F |  | Bandwidth that gets cost 1, in Mbps |
@@ -851,18 +880,20 @@ IS-IS, StackWise. Các lệnh này bị từ chối, không in kết quả giả
 | `bgp log-neighbor-changes` | R, S, F |  | Log neighbor up/down (always on) |
 | `bgp router-id` | R, S, F | có | Choose the router ID automatically |
 | `bgp router-id <ip>` | R, S, F |  | Override the configured router ID |
-| `default-information originate` | R, S, F | có | Advertise a default route |
+| `default-information originate` | R, S, F | có | Advertise a default route in level 2 |
 | `default-information originate always` | R, S, F |  | Advertise a default route even without having one |
 | `default-metric` | R, S, F | có | Metric 20, or 1 for BGP routes |
 | `default-metric <1-16>` | R, S, F |  | Metric of redistributed routes |
 | `default-metric <bandwidth> <delay> <reliability> <load> <mtu>` | R, S, F |  | Metric of redistributed routes |
 | `default-metric <value>` | R, S, F |  | Metric of redistributed routes |
 | `distance` | R, S, F | có | Back to 110 |
-| `distance <1-255>` | R, S, F |  | Administrative distance |
+| `distance <1-255>` | R, S, F | có | Administrative distance |
 | `distance bgp` | R, S, F | có | Back to 20, 200 and 200 |
 | `distance bgp <external> <internal> <local>` | R, S, F |  | Administrative distances |
 | `distance eigrp` | R, S, F | có | Back to 90 and 170 |
 | `distance eigrp <internal> <external>` | R, S, F |  | Administrative distances |
+| `domain-password` | R, S | có | No password |
+| `domain-password <password>` | R, S | có | Clear text password in level 2 link state packets |
 | `eigrp router-id` | R, S, F | có | Choose the router ID automatically |
 | `eigrp router-id <ip>` | R, S, F |  | Router ID for this EIGRP process |
 | `eigrp stub` | R, S, F | có | A stub router: advertises its connected and summary routes only |
@@ -880,11 +911,18 @@ IS-IS, StackWise. Các lệnh này bị từ chối, không in kết quả giả
 | `ip prefix-list <name> seq <n> <rule...>` | R, S, F | có | Remove one entry |
 | `ip route <network> <mask> <via...>` | R, S, F | có | Static route: next hop and/or exit interface [distance] |
 | `ip route vrf <vrf> <network> <mask> <via...>` | R, S | có | Static route: next hop and/or exit interface [distance], in a VRF |
+| `ip router isis` | R, S | có | IS-IS for IPv4 on this interface |
+| `ip router isis <tag>` | R, S | có | IS-IS for IPv4 on this interface, with a name |
 | `ipv6 route <prefix> <via...>` | R, S | có | Static route: exit interface and/or next hop [distance] |
 | `ipv6 route vrf <vrf> <prefix> <via...>` | R, S | có | Static route: exit interface and/or next hop [distance], in a VRF |
 | `ipv6 router eigrp <as>` | R, S | có | EIGRP for IPv6 |
+| `ipv6 router isis` | R, S | có | IS-IS for IPv6 on this interface |
+| `ipv6 router isis <tag>` | R, S | có | IS-IS for IPv6 on this interface, with a name |
 | `ipv6 router ospf <pid>` | R, S, F | có | OSPFv3 routing process |
 | `ipv6 router rip <name>` | R, S | có | RIP for IPv6 (RIPng) process |
+| `is-type` | R, S | có | Both levels |
+| `is-type <type>` | R, S |  | The levels this router takes part in: level-1, level-1-2, level-2-only |
+| `log-adjacency-changes` | R, S | có | Log neighbors coming and going (on by default) |
 | `match community` | R, S, F | có | Match any community |
 | `match community <list>` | R, S, F |  | Match BGP community list |
 | `match ip address` | R, S, F | có | Match everything |
@@ -893,11 +931,16 @@ IS-IS, StackWise. Các lệnh này bị từ chối, không in kết quả giả
 | `match ipv6 address` | R, S, F | có | Match everything |
 | `match ipv6 address prefix-list <name>` | R, S, F |  | Match an IPv6 prefix list |
 | `maximum-paths` | R, S, F | có | Four paths |
-| `maximum-paths <1-32>` | R, S, F |  | Forward packets over multiple external paths |
+| `maximum-paths <1-32>` | R, S, F |  | Equal-cost paths |
 | `maximum-paths ibgp` | R, S, F | có | The best path only |
 | `maximum-paths ibgp <1-32>` | R, S, F |  | Forward packets over multiple internal paths |
+| `metric` | R, S | có | Metric 10 |
+| `metric <1-16777214>` | R, S | có | Default metric of every interface |
 | `metric weights` | R, S, F | có | K1 and K3 only |
 | `metric weights <tos> <k1> <k2> <k3> <k4> <k5>` | R, S, F |  | Modify metric coefficients |
+| `metric-style` | R, S | có | Narrow metrics |
+| `metric-style <style>` | R, S | có | narrow (up to 63 a link), wide, or transition (both): narrow, wide, transition |
+| `multi-topology` | R, S | có | Compute IPv6 paths apart from IPv4 |
 | `neighbor <ip>` | R, S, F | có | Remove a neighbor |
 | `neighbor <ip> activate` | R, S, F | có | Exchange routes of this address family with this neighbor |
 | `neighbor <ip> allowas-in` | R, S | có | Accept paths with our own AS in them, up to three times |
@@ -923,6 +966,7 @@ IS-IS, StackWise. Các lệnh này bị từ chối, không in kết quả giả
 | `neighbor <ip> weight` | R, S, F | có | Undo: default weight for routes from this neighbor |
 | `neighbor <ip> weight <0-65535>` | R, S, F |  | Default weight for routes from this neighbor |
 | `neighbor <name> peer-group` | R, S, F | có | Create a peer group: settings that neighbors share |
+| `net <net>` | R, S | có | Network entity title: area, system ID and 00, as 49.0001.1921.6800.1001.00 |
 | `network <ip>` | R, S, F | có | Announce a classful network from the routing table |
 | `network <ip> <wildcard>` | R, S, F | có | Enable EIGRP on interfaces matching a wildcard |
 | `network <ip> <wildcard> area <area>` | R, S | có | Enable OSPF on interfaces matching the address and wildcard |
@@ -931,10 +975,15 @@ IS-IS, StackWise. Các lệnh này bị từ chối, không in kết quả giả
 | `passive-interface` | R, S | có | Suppress address family hellos here |
 | `passive-interface <name...>` | R, S, F | có | Suppress routing updates on an interface (or "default") |
 | `redistribute <protocol...>` | R, S, F | có | Redistribute information from another routing protocol |
+| `redistribute isis ip level-2 into level-1` | R, S | có | Let level 2 routes into the area (route leaking) |
+| `redistribute isis ip level-2 into level-1 distribute-list <acl>` | R, S | có | Those an access list permits |
+| `redistribute isis ip level-2 into level-1 route-map <name>` | R, S | có | Those a route map permits |
 | `route-map <name>` | R, S, F | có | Create route-map or enter route-map command mode |
 | `route-map <name> <action> <0-65535>` | R, S, F | có | permit \| deny, and its place in the list |
 | `router bgp <as>` | R, S, F | có | Border Gateway Protocol (BGP) |
 | `router eigrp <as>` | R, S, F | có | EIGRP: an autonomous system number, or a name for named mode |
+| `router isis` | R, S | có | IS-IS routing process |
+| `router isis <tag>` | R, S | có | IS-IS routing process, with a name |
 | `router ospf <pid>` | R, S, F | có | Start an OSPF routing process |
 | `router ospf <pid> vrf <vrf>` | R, S | có | OSPF process of a VRF |
 | `router rip` | R, S, F | có | Routing Information Protocol (RIP) |
@@ -950,15 +999,20 @@ IS-IS, StackWise. Các lệnh này bị từ chối, không in kết quả giả
 | `set metric-type <type>` | R, S, F |  | OSPF external type: type-1, type-2 |
 | `set origin <origin>` | R, S, F |  | BGP origin code: igp, incomplete |
 | `set weight <value>` | R, S, F |  | BGP weight |
+| `set-overload-bit` | R, S | có | Ask the others not to send traffic through this router |
 | `shutdown` | R, S, F | có | Leave this interface out of the address family |
 | `summary-address <network>` | R, S | có | Summarize, as X:X::/n |
 | `summary-address <network> <mask>` | R, S | có | Summarize, with a mask |
+| `summary-address <network> <mask> <level>` | R, S | có | In these levels: level-1, level-2, level-1-2 |
+| `summary-prefix <prefix>` | R, S | có | One prefix instead of its parts, in level 2 |
+| `summary-prefix <prefix> <level>` | R, S | có | In these levels: level-1, level-2, level-1-2 |
 | `synchronization` | R, S, F | có | Do not wait for the IGP (the default) |
 | `topology base` | R, S |  | Metrics, redistribution and load balancing |
 | `variance` | R, S, F | có | Equal-cost paths only |
 | `variance <1-128>` | R, S, F |  | Control load balancing variance |
 | `version` | R, S, F | có | Send version 1, receive both |
 | `version <version>` | R, S, F |  | RIP version: 1 or 2: 1, 2 |
+| `vrf <name>` | R, S |  | Run the process in a VRF |
 
 ## Cổng, sub-interface, SVI
 
@@ -1110,6 +1164,26 @@ IS-IS, StackWise. Các lệnh này bị từ chối, không in kết quả giả
 | `ipv6 rip <name> enable` | R, S | có | Run RIPng on this interface |
 | `ipv6 summary-address eigrp <as> <prefix>` | R, S | có | Perform address summarization |
 | `ipv6 traffic-filter <acl> <direction>` | R, S | có | Filter IPv6 packets in \| out with an access list: in, out |
+| `isis authentication key-chain` | R, S | có | No keys |
+| `isis authentication key-chain <chain>` | R, S | có | The keys for hellos |
+| `isis authentication mode` | R, S | có | No authentication mode |
+| `isis authentication mode <mode>` | R, S | có | md5 or text, in hellos: md5, text |
+| `isis circuit-type` | R, S | có | Both levels |
+| `isis circuit-type <type>` | R, S | có | Levels of the neighbors here: level-1, level-1-2, level-2-only |
+| `isis hello padding` | R, S | có | Pad hellos to the MTU (default) |
+| `isis hello-interval` | R, S | có | 10 seconds |
+| `isis hello-interval <seconds>` | R, S | có | Time between hellos (default 10) |
+| `isis hello-multiplier` | R, S | có | 3 |
+| `isis hello-multiplier <n>` | R, S | có | Hellos that may be missed (default 3) |
+| `isis metric` | R, S | có | Back to the default |
+| `isis metric <1-16777214>` | R, S | có | Metric of the link (default 10) |
+| `isis metric <1-16777214> <level>` | R, S | có | Metric of the link (default 10), for one level: level-1, level-2 |
+| `isis network point-to-point` | R, S | có | Two routers only on this link: no designated system |
+| `isis password` | R, S | có | No password |
+| `isis password <password>` | R, S | có | Clear text password in hellos |
+| `isis priority` | R, S | có | Back to the default |
+| `isis priority <0-127>` | R, S | có | Highest becomes the designated system of the LAN (default 64) |
+| `isis priority <0-127> <level>` | R, S | có | Highest becomes the designated system of the LAN (default 64), for one level: level-1, level-2 |
 | `keepalive` | R | có | Take a GRE tunnel down when the far end does not answer |
 | `keepalive <1-32767>` | R |  | Take a GRE tunnel down when the far end does not answer |
 | `keepalive <1-32767> <1-255>` | R |  | Take a GRE tunnel down when the far end does not answer |

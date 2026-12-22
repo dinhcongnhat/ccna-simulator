@@ -21,7 +21,7 @@ const EIGRP_TOPO: Mode[] = [...EIGRP, 'config-router-af-topo'];
 const BGP: Mode[] = ['config-router-bgp'];
 const FAMILY: Mode[] = [...BGP, 'config-router-af'];
 const MAP: Mode[] = ['config-route-map'];
-export const ROUTERS: Mode[] = ['config', 'config-router', 'config-rtr', 'config-rtr-rip', 'config-router-named', ...RIP, ...EIGRP, ...BGP, ...MAP];
+export const ROUTERS: Mode[] = ['config', 'config-router', 'config-rtr', 'config-rtr-rip', 'config-router-named', 'config-router-isis', ...RIP, ...EIGRP, ...BGP, ...MAP];
 const SOURCES: SourceProtocol[] = ['connected', 'static', 'rip', 'eigrp', 'ospf', 'bgp', 'isis'];
 
 const rip = (s: Session): RipProcess => s.currentRip!;
@@ -30,7 +30,7 @@ const bgp = (s: Session): BgpProcess => s.currentBgp!;
 /** The address family being configured; IPv4 unicast outside `address-family`. */
 export const familyOf = (s: Session): BgpTable => bgp(s).family(s.mode === 'config-router-af' ? s.currentFamily! : 'ipv4', true);
 /** Whether the process being configured routes IPv6. */
-const six = (s: Session): boolean => s.mode.startsWith('config-rtr') || (s.mode === 'config-router-af' && s.currentFamily === 'ipv6') || (s.mode === 'config-router-af-topo' && eigrp(s).v6);
+const six = (s: Session): boolean => s.mode === 'config-router-isis-af' || s.mode.startsWith('config-rtr') || (s.mode === 'config-router-af' && s.currentFamily === 'ipv6') || (s.mode === 'config-router-af-topo' && eigrp(s).v6);
 
 const words = (rest: string | undefined) => (rest ?? '').trim().split(/\s+/).filter(Boolean);
 
@@ -54,9 +54,11 @@ function parseRedistribution(rest: string | undefined, into: SourceProtocol, v6 
     if (w[k] === undefined) throw new Error('Incomplete command.');
     out.name = w[k++]!;
   }
+  if (out.protocol === 'isis' && w[k] && !/^(level-|metric|route-map|subnets|include)/i.test(w[k]!)) out.name = w[k++]!;
   while (k < w.length) {
     const word = w[k++]!.toLowerCase();
-    if (word === 'metric') {
+    if (/^level-(1|2|1-2)$/.test(word) && (into === 'isis' || out.protocol === 'isis')) out.levels = word === 'level-1-2' ? [1, 2] : word === 'level-1' ? [1] : [2];
+    else if (word === 'metric') {
       if (into === 'eigrp') {
         out.seed = seed(w.slice(k, k + 5));
         k += 5;
@@ -79,13 +81,13 @@ function redistributeCommands(modes: Mode[], into: SourceProtocol, of: (s: Sessi
     } },
     { syntax: 'no redistribute <protocol...>', modes, help: 'Stop redistributing', run: (s, [rest]) => {
       const w = words(rest);
-      const r = parseRedistribution(w.slice(0, /^\d+$/.test(w[1] ?? '') || (six(s) && w[0]?.startsWith('r')) ? 2 : 1).join(' '), into, six(s));
+      const r = parseRedistribution(w.slice(0, /^\d+$/.test(w[1] ?? '') || (six(s) && w[0]?.startsWith('r')) || (w[0]?.startsWith('i') && w[1] && !/^(level-|metric|route-map|subnets)/i.test(w[1])) ? 2 : 1).join(' '), into, six(s));
       of(s).redistribute.delete(sourceKey(r));
     } },
   ];
 }
 
-function passiveCommands(modes: Mode[], of: (s: Session) => PassiveSet): Command[] {
+export function passiveCommands(modes: Mode[], of: (s: Session) => PassiveSet): Command[] {
   const name = (s: Session, n: string | undefined) => (abbrev(n, 'default') ? undefined : s.device.iface(n!).name);
   return [
     { syntax: 'passive-interface <name...>', modes, help: 'Suppress routing updates on an interface (or "default")', run: (s, [n]) => of(s).set(name(s, n), true) },
@@ -553,7 +555,7 @@ export const ROUTING_COMMANDS: Command[] = [
 
   { syntax: 'show ip protocols', modes: EXEC, help: 'IP routing protocol process parameters and statistics', run: (s) => {
     const r = requireL3(s);
-    const others = [...(r.rip?.showProtocols() ?? []), ...[...r.eigrp.values()].flatMap((p) => p.showProtocols()), ...(r.bgp?.showProtocols() ?? [])];
+    const others = [...(r.rip?.showProtocols() ?? []), ...[...r.eigrp.values()].flatMap((p) => p.showProtocols()), ...[...r.isis.values()].flatMap((p) => p.showProtocols()), ...(r.bgp?.showProtocols() ?? [])];
     return [showIpProtocols([...r.ospf.values()]), ...others].join('\n').trimEnd();
   } },
 ];

@@ -104,8 +104,8 @@ export const IPV6_COMMANDS: Command[] = [
     return showIpv6Interface(d, d.iface(name!));
   } },
   { syntax: 'show ipv6 route', modes: EXEC, help: 'IPv6 routing table', run: (s) => showIpv6Route(requireIp(s)) },
-  { syntax: 'show ipv6 route <filter>', modes: EXEC, help: 'connected | static | local | ospf | eigrp | rip | bgp, or an address', choices: ['connected', 'static', 'local', 'ospf', 'eigrp', 'rip', 'bgp'], run: (s, [f]) => {
-    const codes: Record<string, string[]> = { connected: ['C'], static: ['S'], local: ['L'], ospf: ['O'], eigrp: ['D'], rip: ['R'], bgp: ['B'] };
+  { syntax: 'show ipv6 route <filter>', modes: EXEC, help: 'connected | static | local | ospf | eigrp | rip | isis | bgp, or an address', choices: ['connected', 'static', 'local', 'ospf', 'eigrp', 'rip', 'isis', 'bgp'], run: (s, [f]) => {
+    const codes: Record<string, string[]> = { connected: ['C'], static: ['S'], local: ['L'], ospf: ['O'], eigrp: ['D'], rip: ['R'], isis: ['I'], bgp: ['B'] };
     const key = Object.keys(codes).find((k) => k.startsWith(f!.toLowerCase()));
     if (key) return showIpv6Route(requireIp(s), codes[key]);
     if (!f!.includes(':')) throw new Error(INVALID);
@@ -164,7 +164,7 @@ function v6Code(r: Ipv6Route): string {
   if (r.code === 'O') return r.external ? `O${r.nssa ? 'N' : 'E'}${r.metricType ?? 2}` : r.interArea ? 'OI' : 'O';
   if (r.code === 'D') return r.external ? 'EX' : 'D';
   if (r.code === 'C' && r.prefix === 128) return 'LC';
-  return r.code === 'I' ? `I${r.level ?? 1}` : r.code;
+  return r.code === 'I' ? (r.discard ? 'IS' : r.interArea ? 'IA' : `I${r.level ?? 1}`) : r.code;
 }
 
 function v6Via(r: Ipv6Route): string {

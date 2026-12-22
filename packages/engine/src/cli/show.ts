@@ -16,6 +16,7 @@ import { Switch } from '../devices/switch';
 import { DEFAULT_CONFIG_REGISTER, IosDevice } from '../devices/ios-device';
 import type { Vrf } from '../devices/vrf';
 import { mplsConfig } from './commands-mpls';
+import { isisConfig, isisInterfaceConfig } from './commands-isis';
 import { multicastConfig, multicastInterfaceConfig } from './commands-multicast';
 import { zoneConfig } from './commands-zone';
 import { tunnelConfig } from './commands-tunnel';
@@ -61,11 +62,11 @@ function age(ms: number): string {
 /** One route line. Inside a group the code column is wider, and single-mask groups drop the prefix. */
 function routeLine(r: Route, indent: boolean, showPrefix: boolean, now: number, continuation: boolean): string {
   const star = r.prefix === 0 && r.code !== 'C' && r.code !== 'L' ? '*' : '';
-  const kind = r.external ? (r.code === 'D' ? 'EX' : `${r.nssa ? 'N' : 'E'}${r.metricType ?? 2}`) : r.interArea ? 'IA' : '';
-  const code = r.code + (star || (kind && ' ')) + kind;
+  const kind = r.code === 'I' ? (r.discard ? 'su' : r.interArea ? 'ia' : `L${r.level}`) : r.external ? (r.code === 'D' ? 'EX' : `${r.nssa ? 'N' : 'E'}${r.metricType ?? 2}`) : r.interArea ? 'IA' : '';
+  const code = (r.code === 'I' ? 'i' : r.code) + (star || (kind && ' ')) + kind;
   const dest = `${code.padEnd(indent ? 9 : 6)}${r.network}${showPrefix ? `/${r.prefix}` : ''}`;
   if (r.discard && r.code === 'S') return `${dest} is directly connected, Null0`;
-  if (r.discard) return r.code === 'B' ? `${dest} [${r.ad}/${r.metric}] via 0.0.0.0, ${age(now - (r.learnedAt ?? now))}, Null0` : `${dest} is a summary, ${age(now - (r.learnedAt ?? now))}, Null0`;
+  if (r.discard) return r.code === 'B' || r.code === 'I' ? `${dest} [${r.ad}/${r.metric}] via 0.0.0.0, ${age(now - (r.learnedAt ?? now))}, Null0` : `${dest} is a summary, ${age(now - (r.learnedAt ?? now))}, Null0`;
   if (r.code === 'V') return `${dest} connected by VPN (advertised), ${r.iface!.name}`;
   if (r.code === 'C' || r.code === 'L' || !r.nextHop) return `${dest} is directly connected, ${r.iface!.name}`;
   const learned = r.learnedAt !== undefined ? `, ${age(now - r.learnedAt)}` : '';
@@ -385,6 +386,7 @@ export function runningConfig(d: Device & IpDevice): string {
     if (i.delay !== undefined) out.push(` delay ${i.delay}`);
     if (i.rip?.authMode) out.push(` ip rip authentication mode ${i.rip.authMode}`);
     if (i.rip?.keyChain) out.push(` ip rip authentication key-chain ${i.rip.keyChain}`);
+    out.push(...isisInterfaceConfig(i));
     out.push(...routing6InterfaceConfig(d, i));
     for (const [as, t] of Object.entries(i.eigrp ?? {})) {
       // Named mode has these under af-interface.
@@ -446,6 +448,7 @@ export function runningConfig(d: Device & IpDevice): string {
     for (const name of d.eigrpNames) out.push(`router eigrp ${name}`, ...[...d.eigrp.values(), ...d.eigrp6.values()].filter((p) => p.name === name).flatMap((p) => p.config()), '!');
     for (const p of d.ospf.values()) out.push(...ospfConfig(p));
     for (const v of vrfs) for (const p of v.ospf.values()) out.push(...ospfConfig(p).map((l, k) => (k ? l : `${l} vrf ${v.vrfName}`)));
+    out.push(...isisConfig(d));
     if (d.rip) out.push(...inside(d.rip.config(), vrfFamilies(d, 'rip')));
     if (d.bgp) out.push(...inside(d.bgp.config(), vrfFamilies(d, 'bgp')));
     for (const p of d.ospf6.values()) out.push(...ospfConfig(p));

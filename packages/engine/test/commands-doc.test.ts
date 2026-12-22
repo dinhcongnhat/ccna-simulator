@@ -62,6 +62,7 @@ CNETLAB có ${count} lệnh cho router, switch và tường lửa. Lệnh trong 
 | RIP | RIPv1, RIPv2 và RIPng (IPv6). Xác thực chỉ với phiên bản 2 |
 | Tunnel và IPsec trên router | GRE, IP trong IP, VTI, keepalive, khóa tunnel; OSPF, EIGRP và IPv6 chạy qua GRE. IPsec dùng IKEv1 (main mode) hoặc IKEv2, khóa chung hoặc chứng chỉ, PFS, DPD, crypto map và \`tunnel protection\`, nối được với tường lửa. DES và GCM bị từ chối |
 | Tường lửa theo vùng trên router (ZBF) | Zone, zone-pair (kể cả \`self\`), class-map và policy-map \`type inspect\`, \`parameter-map\`, IPv4 và IPv6. Kiểm tra đến lớp 4: giao thức nhận biết theo cổng, không đọc nội dung như tường lửa chuyên dụng |
+| IS-IS | Hai mức, metric narrow và wide, DIS và pseudonode trên mạng LAN, IPv4 và IPv6 (một hoặc hai topology), tóm tắt, route leaking, xác thực, qua GRE và trong VRF. Mỗi router một mảnh LSP. Tường lửa không chạy IS-IS |
 | Multicast | IPv4: IGMPv2 và IGMPv3, IGMP snooping (có querier), PIM sparse (RP tĩnh hoặc BSR, chuyển sang đường ngắn nhất), SSM, PIM dense, assert, qua GRE và trong VRF. Không có Auto-RP, MSDP và multicast IPv6 (MLD, PIM6). |
 | VRF và MPLS | VRF cho định tuyến tĩnh, RIP, EIGRP, OSPF, BGP, DHCP, HSRP/VRRP/GLBP, chuyển route giữa các VRF. MPLS dùng LDP, gỡ nhãn ở chặng áp chót, VPN lớp 3 qua BGP VPNv4 với \`as-override\` và \`allowas-in\`. VPN qua MPLS chở IPv4; route OSPF từ PE sang CE là \`O E2\` |
 | Switch | \`ip routing\` bật định tuyến trên SVI và cổng \`no switchport\`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT và chính sách QoS theo lớp |
@@ -74,7 +75,7 @@ CNETLAB có ${count} lệnh cho router, switch và tường lửa. Lệnh trong 
 
 ## Không hỗ trợ
 
-IS-IS, StackWise. Các lệnh này bị từ chối, không in kết quả giả.
+StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 `;
   await expect([intro, ...body].join('\n')).toMatchFileSnapshot('../../../docs/COMMANDS.md');
 });

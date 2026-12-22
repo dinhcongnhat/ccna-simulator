@@ -83,6 +83,12 @@ function dataBytes(p: Packet): number {
       return 64;
     case 'eigrp':
       return 40 + 28 * (p.eigrp.routes?.length ?? 0);
+    case 'isis': {
+      const m = p.isis;
+      // Hellos are padded to the MTU.
+      if (m.type === 'hello') return Math.max(60, m.mtu);
+      return m.type === 'lsp' ? 30 + 11 * m.lsp.neighbors.length + 9 * m.lsp.ip.length + 14 * m.lsp.ip6.length : 36 + 16 * m.entries.length;
+    }
     case 'vrrp':
       return 20;
     case 'esp':

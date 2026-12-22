@@ -1,4 +1,4 @@
-import type { LdpMessage, PimEntry, PimMessage } from '../core/frames';
+import type { LdpMessage, PimEntry, PimMessage, IsisPdu } from '../core/frames';
 import { BROADCAST_MAC } from '../core/addressing';
 import { ipOf, isIpPacket, isIpv6Packet } from '../core/frames';
 import type { BgpMessage, DnsMessage, DnsRecord, Frame, IpPacket, Packet, PppoePacket, PppPayload, TcpData, TcpFlags, TcpPacket, UdpPacket } from '../core/frames';
@@ -53,6 +53,8 @@ export function protocolOf(p: Packet): string {
     case 'pppoe':
       if (!p.ppp) return 'PPPoED';
       return p.ppp.protocol === 'IP' || p.ppp.protocol === 'IPv6' ? protocolOf(p.ppp.packet) : `PPP ${p.ppp.protocol}`;
+    case 'isis':
+      return 'IS-IS';
     case 'bpdu':
       return 'STP';
     case 'lacp':
@@ -392,6 +394,8 @@ function info(p: Packet): string {
       return info(p.inner);
     case 'icmpv6':
       return p.target ? `${ICMPV6_NAMES[p.type]} for ${p.target}` : `${ICMPV6_NAMES[p.type]}`;
+    case 'isis':
+      return isisSummary(p.isis);
     case 'bpdu':
       return `RST. Root = ${p.root.priority}/${p.root.mac}  Cost = ${p.rootCost}  Port = 0x${(p.portId.priority * 256 + p.portId.number).toString(16)}`;
     case 'lacp':
@@ -507,6 +511,9 @@ export function dissect(frame: Frame): Layer[] {
       break;
     case 'pppoe':
       layers.push(...pppoeLayers(p));
+      break;
+    case 'isis':
+      layers.push(...isisLayers(p.isis));
       break;
     default:
       layers.push(...ipLayers(p));
@@ -690,4 +697,35 @@ function transport(p: IpPacket): Layer[] {
       return layers;
     }
   }
+}
+
+const ISIS_PDU = { lsp: 'Link State', csnp: 'Complete Sequence Numbers', psnp: 'Partial Sequence Numbers' } as const;
+
+function isisSummary(m: IsisPdu): string {
+  if (m.type === 'hello') return `${m.lan ? `L${m.levels[0]} LAN` : 'P2P'} HELLO, System-ID: ${m.system}`;
+  if (m.type === 'lsp') return `L${m.level} LSP, LSP-ID: ${m.lsp.id}, Sequence: 0x${m.lsp.seq.toString(16).padStart(8, '0')}, Lifetime: ${m.lsp.lifetime}s`;
+  return `L${m.level} ${m.type.toUpperCase()}, Source-ID: ${m.system}, ${m.entries.length} entries`;
+}
+
+function isisLayers(m: IsisPdu): Layer[] {
+  const head: Layer = { title: 'ISO 10589 ISIS Intra Domain Routeing Information Exchange Protocol', fields: [['Intradomain Routeing Protocol Discriminator', 'ISIS (0x83)'], ['PDU Type', m.type === 'hello' ? (m.lan ? `L${m.levels[0]} HELLO` : 'P2P HELLO') : `L${m.level} ${m.type.toUpperCase()}`]] };
+  const signed: [string, string][] = m.auth ? [['Authentication', m.auth.mode === 'md5' ? `HMAC-MD5, key ${m.auth.keyId}` : `clear text: ${m.auth.key}`]] : [];
+  const prefixes = (ps: { network: string; prefix: number; metric: number; down?: boolean }[], label: string): [string, string][] => ps.map((p) => [label, `${p.network}/${p.prefix}, metric ${p.metric}${p.down ? ', down' : ''}`]);
+  if (m.type === 'hello') {
+    return [head, { title: 'ISIS HELLO', fields: [
+      ['Circuit type', m.levels.map((l) => `Level ${l}`).join(' and ')], ['SystemID {Sender of PDU}', m.system], ['Holding timer', String(m.hold)], ['Padded to', String(m.mtu)],
+      ...(m.lan ? [['Priority', String(m.priority)], ['SystemID {Designated IS}', m.lanId ?? '']] as [string, string][] : []),
+      ...m.areas.map((a): [string, string] => ['Area address', a]), ...m.heard.map((h): [string, string] => [m.lan ? 'IS Neighbor' : 'Adjacency three-way: neighbor', h]),
+      ...(m.ip ? [['IP Interface address', m.ip] as [string, string]] : []), ...(m.ip6 ? [['IPv6 Interface address', m.ip6] as [string, string]] : []), ...signed,
+    ] }];
+  }
+  if (m.type === 'lsp') {
+    const l = m.lsp;
+    return [head, { title: `ISO 10589 ISIS Link State Protocol Data Unit, LSP-ID: ${l.id}`, fields: [
+      ['LSP-ID', l.id], ['Sequence number', `0x${l.seq.toString(16).padStart(8, '0')}`], ['Remaining lifetime', String(l.lifetime)], ['Attached bit', l.attached ? '1' : '0'], ['Overload bit', l.overload ? '1' : '0'],
+      ...(l.hostname ? [['Hostname', l.hostname] as [string, string]] : []), ...l.areas.map((a): [string, string] => ['Area address', a]), ['Metric style', l.style],
+      ...l.neighbors.map((n): [string, string] => ['IS neighbor', `${n.id}, metric ${n.metric}`]), ...prefixes(l.ip, 'IP reachability'), ...prefixes(l.ip6, 'IPv6 reachability'), ...signed,
+    ] }];
+  }
+  return [head, { title: `ISO 10589 ISIS ${ISIS_PDU[m.type]} Protocol Data Unit`, fields: [['Source-ID', m.system], ...m.entries.map((e): [string, string] => ['LSP entry', `${e.id}, sequence 0x${e.seq.toString(16).padStart(8, '0')}, lifetime ${e.lifetime}s`]), ...signed] }];
 }

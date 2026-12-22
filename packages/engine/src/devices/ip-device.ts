@@ -1010,7 +1010,7 @@ export abstract class IpDevice extends Device {
   protected receiveL3(iface: Interface, frame: Frame): void {
     const p = frame.payload;
     if (isIpv6Packet(p)) return this.ipv6.receive(iface, p, frame);
-    if (p.kind === 'bpdu' || p.kind === 'lacp' || p.kind === 'pagp' || p.kind === 'cdp' || p.kind === 'lldp' || p.kind === 'dot11') return; // link-local protocols
+    if (p.kind === 'bpdu' || p.kind === 'lacp' || p.kind === 'pagp' || p.kind === 'cdp' || p.kind === 'lldp' || p.kind === 'isis' || p.kind === 'dot11') return; // link-local protocols
     const multicast = this.acceptsMulticast(frame.dst, iface);
     if (frame.dst !== iface.mac && frame.dst !== BROADCAST_MAC && !multicast && !this.acceptsMac(frame.dst, iface)) return;
     if (p.kind === 'arp') return this.handleArp(iface, p);
@@ -1309,6 +1309,7 @@ export abstract class IpDevice extends Device {
     if (isPointToPoint(iface)) {
       // Only IP fits in the session; without one (still dialling) the packet is lost.
       if (isIpPacket(payload)) iface.overlay?.send(payload);
+      else if (payload.kind === 'isis') iface.overlay?.sendIsis?.(payload);
       else if (isIpv6Packet(payload) && iface.overlay?.send6) iface.overlay.send6(payload);
       else if (isIpv6Packet(payload) && (payload.kind === 'ipv6' || payload.type.startsWith('echo') || payload.original)) iface.overlay?.send(toIp(payload));
       return;

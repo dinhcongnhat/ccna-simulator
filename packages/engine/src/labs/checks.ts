@@ -221,6 +221,13 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       if (!found) return fail(`${r.hostname} has no OSPF neighbor ${check.neighbor}`);
       return found.n.state === want ? ok : fail(`${r.hostname} sees ${check.neighbor} in state ${found.n.state}`);
     }
+    case 'isisNeighbor': {
+      const r = l3Of(device(check.device));
+      if (!r.isis.size) return fail(`IS-IS is not running on ${r.hostname}`);
+      const found = [...r.isis.values()].flatMap((p) => [...p.adjacencies.values()].filter((a) => (a.system === check.neighbor || p.nameOf(a.system) === check.neighbor) && (check.level === undefined || a.level === check.level)));
+      if (!found.length) return fail(`${r.hostname} has no IS-IS neighbor ${check.neighbor}${check.level ? ` in level ${check.level}` : ''}`);
+      return found.some((a) => a.state === 'UP') ? ok : fail(`${r.hostname} sees ${check.neighbor} in state ${found[0]!.state}`);
+    }
     case 'eigrpNeighbor': {
       const r = l3Of(device(check.device));
       const p = r.eigrp.get(check.as);

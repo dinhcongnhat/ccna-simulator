@@ -131,4 +131,4 @@ export const ROUTER_L3: Item[] = [
 export const isSub = (k: Values) => /\.\d+$/.test(k.name ?? '');
 export const NAME_IF = (example: string, pattern: string): Param => p('name', IFACE, 'interface', example, { pattern });
 
-export const REDIST_IGP = 'static|connected|rip|bgp \\d+|eigrp \\d+|ospf \\d+';
+export const REDIST_IGP = 'static|connected|rip|bgp \\d+|eigrp \\d+|ospf \\d+|isis(?: (?!metric|route-map|subnets)\\S+){0,2}';

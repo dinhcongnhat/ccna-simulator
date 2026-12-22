@@ -79,6 +79,7 @@ function routing(d: L3Device, device: string, add: Add): void {
   for (const { n } of [...d.ospf.values()].flatMap((p) => p.neighbors()))
     if (n.state === 'FULL') add('routing', `${device} · OSPF ${n.routerId} FULL`, { type: 'ospfNeighbor', device, neighbor: n.routerId, state: 'FULL' });
   for (const [as, p] of d.eigrp) for (const [neighbor, n] of p.neighborTable) if (n.up) add('routing', `${device} · EIGRP ${as} · ${neighbor}`, { type: 'eigrpNeighbor', device, as, neighbor });
+  for (const p of d.isis.values()) for (const a of p.adjacencies.values()) if (a.state === 'UP') add('routing', `${device} · IS-IS L${a.level} ${p.nameOf(a.system)}`, { type: 'isisNeighbor', device, neighbor: p.nameOf(a.system), level: a.level });
   for (const [neighbor, n] of d.bgp?.neighbors ?? []) add('routing', `${device} · BGP ${neighbor} (AS ${n.remoteAs})`, { type: 'bgpNeighbor', device, neighbor, remoteAs: n.remoteAs });
   const known = new Set<string>();
   for (const r of d.routingTable()) {

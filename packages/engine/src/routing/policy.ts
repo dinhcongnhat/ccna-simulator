@@ -59,6 +59,8 @@ export interface Redistribution {
   subnets?: boolean;
   metricType?: 1 | 2;
   routeMap?: string;
+  /** IS-IS: the levels it goes into, or comes from. */
+  levels?: (1 | 2)[];
 }
 
 export const sourceKey = (r: Pick<Redistribution, 'protocol' | 'id' | 'name'>) => `${r.protocol}${r.id ?? r.name ?? ''}`;
@@ -87,7 +89,9 @@ export interface RoutingHost {
 
 export function redistributionConfig(r: Redistribution): string {
   const seed = r.seed && `${r.seed.bandwidth} ${r.seed.delay} ${r.seed.reliability} ${r.seed.load} ${r.seed.mtu}`;
-  return [` redistribute ${r.protocol}`, r.id ?? r.name, seed ? `metric ${seed}` : r.metric !== undefined ? `metric ${r.metric}` : '', r.metricType ? `metric-type ${r.metricType}` : '', r.subnets ? 'subnets' : '', r.includeConnected ? 'include-connected' : '', r.routeMap ? `route-map ${r.routeMap}` : ''].filter((x) => x !== '' && x !== undefined).join(' ');
+  const levels = r.levels ? (r.levels.length === 2 ? 'level-1-2' : `level-${r.levels[0]}`) : '';
+  const from = r.protocol === 'isis';
+  return [` redistribute ${r.protocol}`, r.id ?? r.name, from ? levels : '', seed ? `metric ${seed}` : r.metric !== undefined ? `metric ${r.metric}` : '', r.metricType ? `metric-type ${r.metricType}` : '', r.subnets ? 'subnets' : '', r.includeConnected ? 'include-connected' : '', r.routeMap ? `route-map ${r.routeMap}` : '', from ? '' : levels].filter((x) => x !== '' && x !== undefined).join(' ');
 }
 
 /** Signs an update with the first key of a chain. A chain without keys signs with nothing, and so matches nobody. */

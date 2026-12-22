@@ -1,8 +1,9 @@
 import type { Ipv4Address, MacAddress } from '../core/addressing';
 import { isValidIp } from '../core/addressing';
-import { isIpv6Packet, type Frame, type GrePacket, type IpipPacket, type IpPacket, type Ipv6Packet } from '../core/frames';
+import { isIpv6Packet, type Frame, type GrePacket, type IpipPacket, type IpPacket, type Ipv6Packet, type IsisPacket } from '../core/frames';
 import { ipv6MulticastMac } from '../core/ipv6';
 import type { Interface } from '../devices/device';
+import { ISIS_L2_MAC } from '../routing/isis';
 
 /** `interface Tunnel<n>`: packets of one network carried inside packets of another. */
 export interface TunnelConfig {
@@ -123,7 +124,7 @@ export class Tunnels {
     for (const i of this.list()) {
       const s: State = this.states.get(i) ?? { up: false, missed: 0 };
       this.states.set(i, s);
-      i.overlay = { mtu: this.mtuOf(i), send: (p) => this.send(i, p), send6: (p) => this.send(i, p) };
+      i.overlay = { mtu: this.mtuOf(i), send: (p) => this.send(i, p), send6: (p) => this.send(i, p), ...(i.tunnel!.mode === 'gre' ? { sendIsis: (p: IsisPacket) => this.send(i, p) } : {}) };
       const why = this.check(i);
       if (why === RECURSIVE && s.why !== why) this.host.log(`%TUN-5-RECURDOWN: ${i.name} temporarily disabled due to recursive routing`);
       s.why = why;
@@ -134,17 +135,18 @@ export class Tunnels {
     return changed;
   }
 
-  private send(i: Interface, p: IpPacket | Ipv6Packet): void {
+  private send(i: Interface, p: IpPacket | Ipv6Packet | IsisPacket): void {
     const t = i.tunnel!;
     const own = this.addressOf(i);
     // A route learned since the last round may lead into the tunnel itself.
     if (!this.isUp(i) || !own || !t.destination || this.host.way(t.destination, t.vrf) === i) return;
     i.counters.out++;
-    if (t.mode === 'ipsec') return this.host.seal(i, p);
+    if (t.mode !== 'gre' && p.kind === 'isis') return;
+    if (t.mode === 'ipsec') return this.host.seal(i, p as IpPacket | Ipv6Packet);
     if (t.mode === 'ipip' && isIpv6Packet(p)) return;
     const dscp = 'dscp' in p ? p.dscp : undefined;
     const outside = { src: own, dst: t.destination, ttl: 255, ...(dscp ? { dscp } : {}), inner: p };
-    this.host.launch(t.mode === 'ipip' ? { kind: 'ipip', ...outside } : { kind: 'gre', ...outside, ...(t.key !== undefined ? { key: t.key } : {}) }, t.vrf);
+    this.host.launch(t.mode === 'ipip' ? { kind: 'ipip', ...outside, inner: p as IpPacket | Ipv6Packet } : { kind: 'gre', ...outside, ...(t.key !== undefined ? { key: t.key } : {}) }, t.vrf);
   }
 
   /** A GRE or IP-in-IP packet for one of our addresses. `sealed`: it came inside ESP. */
@@ -166,7 +168,7 @@ export class Tunnels {
     this.arrive(i, p.inner);
   }
 
-  arrive(i: Interface, inner: IpPacket | Ipv6Packet): void {
+  arrive(i: Interface, inner: IpPacket | Ipv6Packet | IsisPacket): void {
     if (!this.isUp(i)) return;
     i.counters.in++;
     this.host.deliver(i, { src: i.mac, dst: macFor(inner, i.mac), payload: inner });
@@ -174,7 +176,8 @@ export class Tunnels {
 }
 
 /** The MAC address a multicast would have had on Ethernet: protocols look at it to know what is for them. */
-function macFor(p: IpPacket | Ipv6Packet, own: MacAddress): MacAddress {
+function macFor(p: IpPacket | Ipv6Packet | IsisPacket, own: MacAddress): MacAddress {
+  if (p.kind === 'isis') return ISIS_L2_MAC;
   if (p.dst.includes(':')) return /^ff/i.test(p.dst) ? ipv6MulticastMac(p.dst) : own;
   const [a, b, c, d] = p.dst.split('.').map(Number) as [number, number, number, number];
   if (a < 224 || a > 239) return own;

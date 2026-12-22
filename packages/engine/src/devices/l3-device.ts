@@ -25,6 +25,7 @@ import { Ipv6Packet,
   type BgpMessage,
   type DhcpMessage,
   type EigrpMessage,
+  type IsisPdu,
   type EigrpPacket,
   isIpPacket,
   type Frame,
@@ -36,6 +37,7 @@ import { Ipv6Packet,
 } from '../core/frames';
 import { BgpProcess, BGP_PORT, type BgpHost } from '../routing/bgp';
 import { EigrpProcess } from '../routing/eigrp';
+import { IsisProcess } from '../routing/isis';
 import { prefixListPermits, type OfferedRoute, type PrefixListEntry, type Redistribution, type RouteMapEntry, type RoutingHost } from '../routing/policy';
 import { RipProcess } from '../routing/rip';
 import { Glbp } from '../routing/glbp';
@@ -84,6 +86,8 @@ export abstract class L3Device extends IosDevice {
   rip?: RipProcess;
   readonly eigrp = new Map<number, EigrpProcess>();
   bgp?: BgpProcess;
+  /** `router isis [tag]`, by tag. */
+  readonly isis = new Map<string, IsisProcess>();
   /** The same for IPv6: `ipv6 router ospf <pid>`, `ipv6 router eigrp <as>`, `ipv6 router rip <name>`. */
   readonly ospf6 = new Map<number, OspfProcess>();
   readonly eigrp6 = new Map<number, EigrpProcess>();
@@ -213,6 +217,10 @@ export abstract class L3Device extends IosDevice {
     const at = this.contextOf(iface);
     // The box itself dials and answers PPPoE; what comes out of the session belongs to the VRF.
     if (at !== this && frame.payload.kind !== 'pppoe') return at.receiveL3(iface, frame);
+    if (frame.payload.kind === 'isis') {
+      if (!this.routingSuspended) for (const p of this.isis.values()) p.receive(iface, frame.src, frame.payload.isis);
+      return;
+    }
     super.receiveL3(iface, frame);
   }
 
@@ -393,6 +401,7 @@ export abstract class L3Device extends IosDevice {
     for (const p of [...this.ospf.values(), ...(this.routesIpv6 ? this.ospf6.values() : [])]) p.tick();
     for (const p of [...(this.rip ? [this.rip] : []), ...this.rip6.values()]) p.tick();
     for (const p of [...this.eigrp.values(), ...this.eigrp6.values()]) p.tick();
+    for (const p of this.isis.values()) p.tick();
     this.mpls.tick();
     this.bgp?.tick();
     this.multicast.tick();
@@ -410,6 +419,7 @@ export abstract class L3Device extends IosDevice {
     for (const p of [...this.ospf.values(), ...(this.routesIpv6 ? this.ospf6.values() : [])]) changed = p.settle() || changed;
     for (const p of [...(this.rip ? [this.rip] : []), ...this.rip6.values()]) changed = p.settle() || changed;
     for (const p of [...this.eigrp.values(), ...this.eigrp6.values()]) changed = p.settle() || changed;
+    for (const p of this.isis.values()) changed = p.settle() || changed;
     changed = this.mpls.settle() || changed;
     changed = this.bgp?.settle() || changed;
     changed = this.multicast.settle() || changed;
@@ -530,7 +540,7 @@ export abstract class L3Device extends IosDevice {
 
   protected override dynamicIpv6Routes(): Route[] {
     if (this.routingSuspended) return [];
-    return [...[...this.ospf6.values()].flatMap((p) => p.routes), ...[...this.rip6.values()].flatMap((p) => p.routes), ...[...this.eigrp6.values()].flatMap((p) => p.routes), ...(this.bgp?.family('ipv6')?.routes ?? [])];
+    return [...[...this.ospf6.values()].flatMap((p) => p.routes), ...[...this.rip6.values()].flatMap((p) => p.routes), ...[...this.eigrp6.values()].flatMap((p) => p.routes), ...[...this.isis.values()].flatMap((p) => p.routes6), ...(this.bgp?.family('ipv6')?.routes ?? [])];
   }
 
   protected override ipv6Groups(iface: Interface): string[] {
@@ -568,6 +578,24 @@ export abstract class L3Device extends IosDevice {
           this.transmitL3(iface, to?.mac ?? EIGRP_MAC, { kind: 'eigrp', src: iface.ip!.address, dst: to?.ip ?? EIGRP_GROUP, ttl: 2, eigrp }),
       }));
       this.eigrp.set(as, p);
+    }
+    return p;
+  }
+
+  isisProcess(tag: string): IsisProcess {
+    let p = this.isis.get(tag);
+    if (!p) {
+      p = new IsisProcess(this.routingHost({
+        sendIsis: (iface: Interface, mac: MacAddress, isis: IsisPdu) => this.transmitL3(iface, mac, { kind: 'isis', isis }),
+        hostname: () => this.hostname,
+        six: (iface: Interface) => (this.routesIpv6 && this.ipv6.enabled(iface) ? { linkLocal: this.ipv6.linkLocal(iface), nets: this.ipv6.globals(iface) } : undefined),
+        offered6: (sources: Iterable<Redistribution>) => this.offered(sources, true),
+        leaks: ({ list, map }: { list?: string; map?: string }, network: string, prefix: number) => {
+          if (list !== undefined) return this.standardAclPermits(list, network) ?? true;
+          return map === undefined || this.routeMaps.get(map)?.find((e) => this.routeMapMatches(e, network, prefix))?.action === 'permit';
+        },
+      }), tag);
+      this.isis.set(tag, p);
     }
     return p;
   }
@@ -652,7 +680,7 @@ export abstract class L3Device extends IosDevice {
     const table = six ? this.ipv6.routingTable() : this.routingTable();
     const [ospf, eigrp] = six ? [this.ospf6, this.eigrp6] : [this.ospf, this.eigrp];
     const connected = table.filter((r) => r.code === 'C');
-    const routesOf = ({ protocol, id, name, includeConnected }: Redistribution): Route[] => {
+    const routesOf = ({ protocol, id, name, includeConnected, levels }: Redistribution): Route[] => {
       const from = (code: Route['code'], enabled: (i: Interface) => boolean, pid?: number) => [...table.filter((r) => r.code === code && (pid === undefined || r.process === pid)), ...(six && !includeConnected ? [] : connected.filter((r) => enabled(six ? ipv6View(this.ipv6, r.iface!) : r.iface!)))];
       switch (protocol) {
         case 'connected':
@@ -669,7 +697,8 @@ export abstract class L3Device extends IosDevice {
           // Only external BGP routes leave BGP, or an iBGP mesh would feed itself through the IGP.
           return table.filter((r) => r.code === 'B' && r.process === id && (r.ad === (six ? this.bgp?.family('ipv6') : this.bgp)?.distance.external || r.vpn !== undefined));
         case 'isis':
-          return table.filter((r) => r.code === 'I');
+          // Not the networks IS-IS itself runs on: those need `redistribute connected`, as on IOS.
+          return table.filter((r) => r.code === 'I' && (r.level === undefined || (levels ?? [2]).includes(r.level)));
       }
     };
     const out: OfferedRoute[] = [];
@@ -748,7 +777,7 @@ export abstract class L3Device extends IosDevice {
 
   protected override dynamicRoutes(): Route[] {
     if (this.routingSuspended) return [];
-    return [...[...this.ospf.values()].flatMap((p) => p.routes), ...(this.rip?.routes ?? []), ...[...this.eigrp.values()].flatMap((p) => p.routes), ...(this.bgp?.routes ?? [])];
+    return [...[...this.ospf.values()].flatMap((p) => p.routes), ...(this.rip?.routes ?? []), ...[...this.eigrp.values()].flatMap((p) => p.routes), ...[...this.isis.values()].flatMap((p) => p.routes), ...(this.bgp?.routes ?? [])];
   }
 
   // ---------------------------------------------------------------- ACLs and NAT

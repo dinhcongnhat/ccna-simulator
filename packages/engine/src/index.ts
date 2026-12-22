@@ -30,6 +30,7 @@ export * from './labs/progress';
 export * from './labs/catalog';
 export * from './cli/common';
 export * from './routing/ospf';
+export * from './routing/isis';
 export * from './services/acl';
 export * from './services/dhcp';
 export * from './services/nat';

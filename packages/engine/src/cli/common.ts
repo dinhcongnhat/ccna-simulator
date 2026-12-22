@@ -34,6 +34,8 @@ export type Mode =
   | 'config-router-rip'
   | 'config-router-eigrp'
   | 'config-router-bgp'
+  | 'config-router-isis'
+  | 'config-router-isis-af'
   | 'config-rtr'
   | 'config-rtr-eigrp'
   | 'config-rtr-rip'
@@ -115,6 +117,7 @@ export interface Session {
   currentRip?: RipProcess;
   currentEigrp?: EigrpProcess;
   currentBgp?: BgpProcess;
+  currentIsis?: import('../routing/isis').IsisProcess;
   /** `address-family ...` inside `router bgp`. */
   currentFamily?: BgpFamily;
   /** `route-map <name> permit <seq>`. */
@@ -181,6 +184,8 @@ export const CONFIG_MODES: Mode[] = [
   'config-router-rip',
   'config-router-eigrp',
   'config-router-bgp',
+  'config-router-isis',
+  'config-router-isis-af',
   'config-rtr',
   'config-rtr-eigrp',
   'config-rtr-rip',

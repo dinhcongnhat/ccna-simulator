@@ -747,7 +747,7 @@ export type IpPacket = IcmpPacket | TcpPacket | UdpPacket | OspfPacket | VrrpPac
 export interface GrePacket extends IpHeader {
   kind: 'gre';
   key?: number;
-  inner?: IpPacket | Ipv6Packet;
+  inner?: IpPacket | Ipv6Packet | IsisPacket;
 }
 
 export interface IpipPacket extends IpHeader {
@@ -814,6 +814,78 @@ export function isIpPacket(p: Packet): p is IpPacket {
 export function ipOf(p: Packet): IpPacket | undefined {
   if (isIpPacket(p)) return p;
   return p.kind === 'pppoe' && p.ppp?.protocol === 'IP' ? p.ppp.packet : undefined;
+}
+
+// ---------------------------------------------------------------- IS-IS
+
+export type IsisLevel = 1 | 2;
+/** How metrics are written: 6 bits, 24 bits, or both. */
+export type IsisStyle = 'narrow' | 'wide' | 'transition';
+
+export interface IsisHello {
+  type: 'hello';
+  /** A LAN hello for one level, or a point-to-point hello for all of them. */
+  lan: boolean;
+  levels: IsisLevel[];
+  system: string;
+  areas: string[];
+  priority: number;
+  /** The designated system's number for the LAN. */
+  lanId?: string;
+  hold: number;
+  /** The size the hello is padded to; 0 without padding. */
+  mtu: number;
+  /** Who we hear: MAC addresses on a LAN, system IDs on a point-to-point link. */
+  heard: string[];
+  ip?: Ipv4Address;
+  prefix?: number;
+  ip6?: string;
+  auth?: KeyedAuth;
+}
+
+export interface IsisPrefix {
+  network: string;
+  prefix: number;
+  metric: number;
+  external?: boolean;
+  /** Came down from level 2: never goes back up. */
+  down?: boolean;
+}
+
+/** A link state PDU: what one system, or one LAN (a pseudonode), knows about itself. */
+export interface IsisLsp {
+  /** `<system>.<pseudonode>-<fragment>`. */
+  id: string;
+  seq: number;
+  /** Seconds left; 0 withdraws it. */
+  lifetime: number;
+  hostname?: string;
+  areas: string[];
+  attached: boolean;
+  overload: boolean;
+  style: IsisStyle;
+  /** Multi-topology: the neighbors marked `six` are the IPv6 topology. */
+  mt: boolean;
+  neighbors: { id: string; metric: number; six: boolean }[];
+  ip: IsisPrefix[];
+  ip6: IsisPrefix[];
+}
+
+export interface IsisSeq {
+  id: string;
+  seq: number;
+  lifetime: number;
+}
+
+export type IsisPdu =
+  | IsisHello
+  | { type: 'lsp'; level: IsisLevel; lsp: IsisLsp; auth?: KeyedAuth }
+  | { type: 'csnp' | 'psnp'; level: IsisLevel; system: string; entries: IsisSeq[]; auth?: KeyedAuth };
+
+/** IS-IS runs right on top of Ethernet (LLC 0xFE), without IP. */
+export interface IsisPacket {
+  kind: 'isis';
+  isis: IsisPdu;
 }
 
 // ---------------------------------------------------------------- Layer 2 control protocols
@@ -960,7 +1032,7 @@ export interface Dot11Frame {
 }
 
 /** Layer 3 payloads the engine understands. New protocols extend this union. */
-export type Packet = ArpPacket | IpPacket | PppoePacket | Ipv6Packet | BpduPacket | ChannelPdu | DiscoveryPdu | Dot11Frame;
+export type Packet = ArpPacket | IpPacket | PppoePacket | Ipv6Packet | BpduPacket | ChannelPdu | DiscoveryPdu | IsisPacket | Dot11Frame;
 
 /** An Ethernet II frame, optionally carrying an 802.1Q tag while on a trunk. */
 export interface Frame {
