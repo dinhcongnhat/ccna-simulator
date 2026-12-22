@@ -73,7 +73,7 @@ export class Nat {
 
   /** Inside-to-outside: rewrites the source. `undefined` means drop (no address left in the pool). */
   outbound(p: IpPacket): IpPacket | undefined {
-    if (p.kind === 'ospf' || p.kind === 'vrrp' || p.kind === 'eigrp' || p.kind === 'esp') return p;
+    if (p.kind === 'ospf' || p.kind === 'vrrp' || p.kind === 'eigrp' || p.kind === 'esp' || p.kind === 'gre' || p.kind === 'ipip') return p;
     const proto = p.kind;
     const localPort = portOf(p, 'src');
     const existing = this.entries.find((e) => e.proto === proto && e.insideLocal === p.src && e.localPort === localPort && e.outside === p.dst);
@@ -105,14 +105,14 @@ export class Nat {
 
   /** Outside-to-inside: rewrites the destination of return traffic, and of traffic to static globals. */
   inbound(p: IpPacket): IpPacket {
-    if (p.kind === 'icmp' && p.original) {
+    if (p.kind === 'icmp' && p.original && p.original.kind !== 'gre' && p.original.kind !== 'ipip') {
       // An ICMP error about a translated packet: fix the quoted header and send it to the inside host.
       const o = p.original;
       const e = this.find(o.kind, o.src, portOf(o, 'src'));
       if (!e) return p;
       return this.hit({ ...p, dst: e.insideLocal, original: withPort({ ...o, src: e.insideLocal }, 'src', e.localPort) });
     }
-    if (p.kind === 'ospf' || p.kind === 'vrrp' || p.kind === 'eigrp' || p.kind === 'esp') return p;
+    if (p.kind === 'ospf' || p.kind === 'vrrp' || p.kind === 'eigrp' || p.kind === 'esp' || p.kind === 'gre' || p.kind === 'ipip') return p;
     const port = portOf(p, 'dst');
     const e = this.find(p.kind, p.dst, port);
     if (e) return this.hit(withPort({ ...p, dst: e.insideLocal }, 'dst', e.localPort));

@@ -298,6 +298,7 @@ export class OspfProcess {
 
   networkType(i: Interface): OspfNetworkType | 'loopback' {
     if (i.kind === 'loopback' && !i.ospf?.network) return 'loopback';
+    if (i.kind === 'tunnel' && !i.ospf?.network) return 'point-to-point';
     return i.ospf?.network ?? 'broadcast';
   }
 
@@ -305,7 +306,7 @@ export class OspfProcess {
     const crossing = this.ifaces.get(i)?.virtual;
     if (crossing) return crossing.cost;
     if (i.ospf?.cost) return i.ospf.cost;
-    const kbps = i.bandwidth ?? (i.kind === 'loopback' ? 8_000_000 : portSpeedMbps(i) * 1000);
+    const kbps = i.bandwidth ?? (i.kind === 'loopback' ? 8_000_000 : i.kind === 'tunnel' ? 100 : portSpeedMbps(i) * 1000);
     return Math.max(1, Math.floor((this.referenceBandwidth * 1000) / kbps));
   }
 

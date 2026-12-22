@@ -4,7 +4,7 @@ import { protocolOf } from './dissect';
 export type FramePredicate = (frame: Frame) => boolean;
 
 /** Words a filter accepts on their own, like Wireshark's protocol filters. */
-const PROTOCOLS = ['arp', 'icmp', 'tcp', 'udp', 'dhcp', 'hsrp', 'vrrp', 'glbp', 'tftp', 'ftp', 'ssh', 'ntp', 'ospf', 'icmpv6', 'stp', 'lacp', 'pagp', 'cdp', 'lldp', 'radius', 'tacacs', 'snmp', 'dns', 'capwap', 'eapol', 'wlan', 'telnet', 'http', 'tls', 'syslog', 'rip', 'eigrp', 'bgp', 'pppoe', 'pppoed', 'ppp', 'lcp', 'pap', 'chap', 'ipcp', 'esp', 'ike'];
+const PROTOCOLS = ['arp', 'icmp', 'tcp', 'udp', 'dhcp', 'hsrp', 'vrrp', 'glbp', 'tftp', 'ftp', 'ssh', 'ntp', 'ospf', 'icmpv6', 'stp', 'lacp', 'pagp', 'cdp', 'lldp', 'radius', 'tacacs', 'snmp', 'dns', 'capwap', 'eapol', 'wlan', 'telnet', 'http', 'tls', 'syslog', 'rip', 'eigrp', 'bgp', 'pppoe', 'pppoed', 'ppp', 'lcp', 'pap', 'chap', 'ipcp', 'esp', 'ike', 'gre', 'ipip', 'mpls', 'ldp', 'isakmp'];
 
 const FIELDS = ['ip.dsfield.dscp', 'ip.addr', 'ip.src', 'ip.dst', 'eth.addr', 'eth.src', 'eth.dst', 'vlan', 'vlan.id', 'tcp.port', 'udp.port', 'tcp.flags.syn', 'tcp.flags.ack', 'tcp.flags.fin', 'tcp.flags.reset', 'tcp.flags.push'];
 
@@ -19,7 +19,7 @@ const FLAG_BITS: Record<string, TcpFlags[]> = {
 
 /** A PPPoE session and IPv6 are looked into: a filter for `icmp` finds pings of dial-up users too. */
 const through = (test: FramePredicate): FramePredicate => (f) => {
-  const inner = f.payload.kind === 'pppoe' ? ipOf(f.payload) : f.payload.kind === 'ipv6' ? f.payload.inner : undefined;
+  const inner = f.payload.kind === 'gre' || f.payload.kind === 'ipip' ? f.payload.inner : f.payload.kind === 'pppoe' ? ipOf(f.payload) : f.payload.kind === 'ipv6' ? f.payload.inner : undefined;
   return test(f) || (inner !== undefined && test({ ...f, payload: inner }));
 };
 
@@ -29,6 +29,8 @@ function protocolMatch(word: string): FramePredicate {
   if (['lcp', 'pap', 'chap', 'ipcp'].includes(word)) return (f) => f.payload.kind === 'pppoe' && f.payload.ppp?.protocol === word.toUpperCase();
   if (word === 'ip') return (f) => ipOf(f.payload) !== undefined;
   if (word === 'ipv6') return (f) => isIpv6Packet(f.payload);
+  if (word === 'mpls') return (f) => (f.mpls?.length ?? 0) > 0;
+  if (word === 'gre' || word === 'ipip') return (f) => f.payload.kind === word;
   if (word === 'ike') return (f) => ipOf(f.payload)?.kind === 'udp' && protocolOf(f.payload) === 'IKEv2';
   return through(plainMatch(word));
 }

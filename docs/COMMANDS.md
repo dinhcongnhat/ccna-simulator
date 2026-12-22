@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 1385 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 1495 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -17,6 +17,7 @@ CNETLAB có 1385 lệnh cho router, switch và tường lửa. Lệnh trong bả
 | EIGRP | Metric cổ điển 32 bit; named mode dùng metric rộng 64 bit. Có `summary-address`, `auto-summary`, stub, xác thực MD5, EIGRP cho IPv6 |
 | BGP | Có multipath, route reflector, community, `aggregate-address`, mật khẩu, peer-group, IPv6. Chính sách mới có hiệu lực ngay, không cần chờ `clear ip bgp … soft` |
 | RIP | RIPv1, RIPv2 và RIPng (IPv6). Xác thực chỉ với phiên bản 2 |
+| Tunnel và IPsec trên router | GRE, IP trong IP, VTI, keepalive, khóa tunnel; OSPF, EIGRP và IPv6 chạy qua GRE. IPsec dùng IKEv1 (main mode) hoặc IKEv2, khóa chung hoặc chứng chỉ, PFS, DPD, crypto map và `tunnel protection`, nối được với tường lửa. DES và GCM bị từ chối |
 | VRF và MPLS | VRF cho định tuyến tĩnh, RIP, EIGRP, OSPF, BGP, DHCP, HSRP/VRRP/GLBP, chuyển route giữa các VRF. MPLS dùng LDP, gỡ nhãn ở chặng áp chót, VPN lớp 3 qua BGP VPNv4 với `as-override` và `allowas-in`. VPN qua MPLS chở IPv4; route OSPF từ PE sang CE là `O E2` |
 | Switch | `ip routing` bật định tuyến trên SVI và cổng `no switchport`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT và chính sách QoS theo lớp |
 | Tường lửa | Trạng thái kết nối, NAT (IPv4, IPv6, NAT64), chính sách, kiểm tra ứng dụng, lọc web theo tên miền và đường dẫn, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. OSPFv3. Không có sandbox |
@@ -28,7 +29,7 @@ CNETLAB có 1385 lệnh cho router, switch và tường lửa. Lệnh trong bả
 
 ## Không hỗ trợ
 
-IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWise. Các lệnh này bị từ chối, không in kết quả giả.
+IS-IS, multicast, zone-based firewall trên router, StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 
 ## show
 
@@ -73,13 +74,23 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `show crypto ca certificates` | F |  | Certificates of this device and their authorities |
 | `show crypto ca crls` | F |  | Revocation lists that were fetched |
 | `show crypto ca server` | F |  | State of the authority, waiting requests and issued certificates |
-| `show crypto ikev2 sa` | F |  | Negotiations with VPN peers |
-| `show crypto ipsec sa` | F |  | Tunnels and the traffic in them |
+| `show crypto ikev2 proposal` | R |  | IKEv2 proposals |
+| `show crypto ikev2 sa` | R, F |  | Negotiations with VPN peers |
+| `show crypto ikev2 sa detailed` | R |  | IKEv2 sessions, with their tunnels |
+| `show crypto ipsec profile` | R |  | IPsec profiles |
+| `show crypto ipsec sa` | R, F |  | Tunnels and the traffic in them |
+| `show crypto ipsec sa peer <ip>` | R |  | The tunnel to one peer |
+| `show crypto ipsec transform-set` | R |  | Transform sets |
+| `show crypto isakmp key` | R |  | Pre-shared keys |
+| `show crypto isakmp policy` | R |  | Phase 1 policies |
+| `show crypto isakmp sa` | R |  | Phase 1 sessions |
 | `show crypto key mypubkey ecdsa` | R, S, F |  | Key pairs of this device |
 | `show crypto key mypubkey rsa` | R, S, F |  | Show RSA public keys |
+| `show crypto map` | R |  | Crypto maps, and where they are |
 | `show crypto pki certificates` | R, S |  | Certificates of this device and their authorities |
 | `show crypto pki crls` | R, S |  | Revocation lists that were fetched |
 | `show crypto pki server` | R, S |  | State of the authority, waiting requests and issued certificates |
+| `show crypto session` | R |  | Every peer in short |
 | `show debugging` | R, S, F |  | State of each debugging option |
 | `show environment` | R, S, F |  | Temperature, fans and power supply |
 | `show environment all` | R, S, F |  | Temperature, fans and power supply |
@@ -376,8 +387,12 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `clear conn address <ip>` | F |  | Drop the connections of one host |
 | `clear counters` | R, S, F |  | Reset interface and QoS counters |
 | `clear counters <name...>` | R, S, F |  | Reset one interface |
-| `clear crypto ikev2 sa` | F |  | Take all tunnels down |
+| `clear crypto ikev2 sa` | R, F |  | Take all tunnels down |
 | `clear crypto ipsec sa` | F |  | Take all tunnels down |
+| `clear crypto isakmp` | R |  | Take the tunnels down; they are built again |
+| `clear crypto sa` | R |  | Take the tunnels down; they are built again |
+| `clear crypto sa peer <ip>` | R |  | Take the tunnel to one peer down |
+| `clear crypto session` | R |  | Take the tunnels down; they are built again |
 | `clear host <name>` | R, S, F |  | <name> \| *: remove names from the DNS cache |
 | `clear ip arp inspection statistics` | S |  | Reset the DAI counters |
 | `clear ip arp vrf <vrf> inspection statistics` | R, S |  | Reset the DAI counters, in a VRF |
@@ -412,6 +427,8 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `clear xlate` | F |  | Forget dynamic translations and their connections |
 | `debug all` | R, S, F | có | Turn all debugging off |
 | `debug arp` | R, S, F | có | IP ARP and HP Probe transactions |
+| `debug crypto ikev2` | R | có | IKEv2 negotiation |
+| `debug crypto isakmp` | R | có | IKEv1 negotiation |
 | `debug eigrp packets` | R, S, F | có | EIGRP packets |
 | `debug ip bgp events` | R, S, F | có | BGP events |
 | `debug ip bgp updates` | R, S, F | có | BGP updates |
@@ -428,6 +445,8 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `debug spanning-tree events` | S | có | Spanning tree topology events |
 | `undebug all` | R, S, F |  | Turn all debugging off |
 | `undebug arp` | R, S, F |  | IP ARP and HP Probe transactions |
+| `undebug crypto ikev2` | R |  | IKEv2 negotiation |
+| `undebug crypto isakmp` | R |  | IKEv1 negotiation |
 | `undebug eigrp packets` | R, S, F |  | EIGRP packets |
 | `undebug ip bgp events` | R, S, F |  | BGP events |
 | `undebug ip bgp updates` | R, S, F |  | BGP updates |
@@ -455,10 +474,17 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `access-list <name> line <number> remark <text...>` | F |  | Put a comment at this place in the list |
 | `access-list <name> remark <text...>` | F | có | A comment in the list |
 | `access-list <name> standard <rule...>` | F | có | permit\|deny <network> <mask> \| host <ip> \| any: networks for split tunnelling |
+| `address` | R | có | No address |
+| `address <ip>` | R |  | Address of the peer |
+| `address <ip> <mask>` | R |  | Peers in this network |
 | `address-pool` | F | có | Remove the pool |
 | `address-pool <name>` | F |  | Pool the users get an address from |
 | `authentication` | F | có | Back to a name and password |
 | `authentication <methods...>` | F |  | aaa (name and password) \| certificate \| aaa certificate (both) |
+| `authentication local` | R | có | No method |
+| `authentication local <method>` | R | có | How we prove who we are: pre-share, rsa-sig |
+| `authentication remote` | R | có | No method |
+| `authentication remote <method>` | R | có | How the peer proves who it is: pre-share, rsa-sig |
 | `authentication-server-group` | F | có | Local users |
 | `authentication-server-group <name>` | F |  | LOCAL, or a AAA server group (RADIUS) |
 | `authentication-server-group <name> <fallback>` | F |  | LOCAL: local users when the servers do not answer: LOCAL |
@@ -473,12 +499,21 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `crypto dynamic-map <map> <number>` | F | có | Remove an entry |
 | `crypto dynamic-map <map> <number> set ikev2 ipsec-proposal <names...>` | F | có | Proposals for computers that connect from anywhere |
 | `crypto ikev2 enable <nameif>` | F | có | Answer and start negotiations on this interface |
+| `crypto ikev2 keyring <name>` | R |  | Pre-shared keys by peer |
+| `crypto ikev2 policy <name>` | R |  | Which proposals to use |
 | `crypto ikev2 policy <number>` | F | có | Encryption of the negotiation |
+| `crypto ikev2 profile <name>` | R |  | Who the peers are, and how each side proves itself |
+| `crypto ikev2 proposal <name>` | R |  | Algorithms to offer |
 | `crypto ipsec ikev2 ipsec-proposal <name>` | F | có | Encryption of the traffic itself |
+| `crypto ipsec profile <name>` | R |  | Protection for tunnel interfaces |
+| `crypto ipsec transform-set <name> <transforms...>` | R |  | esp-aes [128 \| 192 \| 256] or esp-3des, with esp-sha[256 \| 384 \| 512]-hmac: esp-aes, esp-3des, esp-sha-hmac, esp-sha256-hmac, esp-sha384-hmac, esp-sha512-hmac |
+| `crypto isakmp policy <1-10000>` | R |  | Phase 1 policy; the lowest number is tried first |
 | `crypto key generate ecdsa label <label>` | F |  | Make a key pair for a certificate |
 | `crypto key import ecdsa label <label>` | F | có | Destroy a key pair |
 | `crypto key import ecdsa label <label> <private-key>` | F | có | Put a key pair back, or copy one from another device |
 | `crypto key zeroize ecdsa label <label>` | F |  | Destroy a key pair |
+| `crypto map <map> <1-65535>` | R |  | An entry of a crypto map: which traffic goes to which peer |
+| `crypto map <map> <1-65535> ipsec-isakmp` | R |  | An entry of a crypto map: which traffic goes to which peer |
 | `crypto map <map> <number>` | F | có | Remove an entry, or one line of it |
 | `crypto map <map> <number> <part...>` | F | có | Remove an entry, or one line of it |
 | `crypto map <map> <number> ipsec-isakmp dynamic <name>` | F |  | Let computers connect with IPsec, as this dynamic map says |
@@ -497,7 +532,10 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `deny url <address>` | F | có | One part of a site: <domain>/<path> and everything under it, /ad* for a beginning. HTTPS has to be decrypted (ssl-policy) |
 | `description` | F | có | Remove the description |
 | `description <text...>` | F |  | What this object is for |
+| `dpd` | R | có | No dead peer detection |
+| `dpd <10-3600> <2-60> <mode>` | R |  | Notice a peer that is gone: on-demand, periodic |
 | `encryption <algorithm>` | F |  | aes-256 \| aes-192 \| aes \| 3des: aes-256, aes-192, aes, 3des |
+| `encryption <algorithms...>` | R |  | aes-cbc-128 \| aes-cbc-192 \| aes-cbc-256 \| 3des: aes-cbc-128, aes-cbc-192, aes-cbc-256, 3des |
 | `end` | R, S, F |  | Exit to privileged EXEC mode |
 | `exit` | R, S, F |  | Exit from the current mode |
 | `failover` | F | có | Turn failover on |
@@ -506,6 +544,7 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `failover lan interface <name> <interface>` | F | có | The link to the other unit |
 | `failover lan unit <unit>` | F | có | primary \| secondary: primary, secondary |
 | `group <number>` | F |  | Diffie-Hellman group: 1 \| 2 \| 5 \| 14 \| 15 \| 16 \| 19 \| 20 \| 21 |
+| `group <numbers...>` | R |  | Diffie-Hellman groups: 1, 2, 5, 14, 15, 16, 19, 20, 21: 1, 2, 5, 14, 15, 16, 19, 20, 21 |
 | `group-alias <name>` | F | có | Remove a name |
 | `group-alias <name> enable` | F | có | Name users see for this profile |
 | `group-object <name>` | F | có | Everything in another group |
@@ -532,6 +571,7 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `inspect tls` | F | có | Stop reading HTTPS |
 | `inspect tls <policy>` | F | có | Decrypt HTTPS as this ssl-policy says, so that IPS can read it |
 | `integrity <algorithm>` | F |  | sha512 \| sha384 \| sha256 \| sha: sha512, sha384, sha256, sha |
+| `integrity <algorithms...>` | R |  | sha1 \| sha256 \| sha384 \| sha512: sha1, sha256, sha384, sha512 |
 | `interface <name...>` | R, S, F | có | Select an interface to configure |
 | `interface range <list...>` | R, S, F |  | Configure several interfaces at once (g0/1 - 4) |
 | `ip local pool <name>` | F | có | Remove the pool |
@@ -549,7 +589,13 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `ipv6 route <nameif> <prefix> <gateway> <distance>` | F | có | IPv6 static route with an administrative distance |
 | `ipv6-address-pool` | F | có | No IPv6 addresses |
 | `ipv6-address-pool <name>` | F | có | IPv6 addresses for the users as well |
+| `keyring local` | R | có | No keyring |
+| `keyring local <name>` | R | có | Where the pre-shared keys are |
+| `lifetime` | R | có | One day |
+| `lifetime <120-86400>` | R |  | Seconds |
 | `lifetime seconds <seconds>` | F |  | How long a tunnel lives before it is negotiated again |
+| `match identity remote address <ip>` | R | có | Peers this profile is for |
+| `match identity remote address <ip> <mask>` | R | có | Peers this profile is for |
 | `monitor-interface <nameif>` | F | có | A failure here counts for failover (default) |
 | `nat` | F | có | Remove the translation of this object |
 | `nat <pair> dynamic <mapped...>` | F |  | (real,mapped) dynamic interface [ipv6]\|<object> |
@@ -562,10 +608,17 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `object-group network <name>` | F | có | A group of hosts and networks |
 | `object-group service <name>` | F | có | A group of services |
 | `object-group service <name> <protocol>` | F | có | A group of ports of tcp, udp or both: tcp, udp, tcp-udp |
+| `peer <name>` | R | có | A peer, by any name |
 | `permit domain <domain>` | F | có | A domain and everything under it (* for every site) |
 | `permit url <address>` | F | có | One part of a site: <domain>/<path> and everything under it, /ad* for a beginning. HTTPS has to be decrypted (ssl-policy) |
+| `pki trustpoint` | R | có | Any certificate we have |
+| `pki trustpoint <name>` | R | có | The certificate to show |
 | `policy-map <name>` | F |  | The global policy: global_policy |
 | `port-object <ports...>` | F | có | eq <port> \| range <first> <last> |
+| `pre-shared-key` | R | có | Forget the keys |
+| `pre-shared-key <key...>` | R |  | [local \| remote] key; without either it is used both ways |
+| `pre-shared-key <which>` | R | có | Forget the local or the remote key: local, remote |
+| `proposal <name>` | R, S, F | có | Offer this proposal |
 | `protocol esp encryption <algorithm>` | F |  | aes-256 \| aes-192 \| aes \| 3des: aes-256, aes-192, aes, 3des |
 | `protocol esp integrity <algorithm>` | F |  | sha512 \| sha384 \| sha256 \| sha: sha512, sha384, sha256, sha |
 | `range <low> <high>` | F | có | First and last address |
@@ -856,6 +909,8 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `channel-group` | S, F | có | Leave the EtherChannel |
 | `channel-group <n>` | F | có | Leave the port-channel |
 | `channel-group <n> mode <mode>` | S, F | có | Bundle this port into a port-channel: active \| passive (LACP) \| on |
+| `crypto map` | R | có | No encryption on this interface |
+| `crypto map <map>` | R | có | Encrypt what leaves by this interface as the map says |
 | `delay` | R, S, F | có | Delay from the port speed |
 | `delay <tens-of-microseconds>` | R, S, F |  | Throughput delay, used for the EIGRP metric |
 | `description` | R, S, F | có | Remove the description |
@@ -977,6 +1032,9 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `ipv6 rip <name> enable` | R, S | có | Run RIPng on this interface |
 | `ipv6 summary-address eigrp <as> <prefix>` | R, S | có | Perform address summarization |
 | `ipv6 traffic-filter <acl> <direction>` | R, S | có | Filter IPv6 packets in \| out with an access list: in, out |
+| `keepalive` | R | có | Take a GRE tunnel down when the far end does not answer |
+| `keepalive <1-32767>` | R |  | Take a GRE tunnel down when the far end does not answer |
+| `keepalive <1-32767> <1-255>` | R |  | Take a GRE tunnel down when the far end does not answer |
 | `lldp receive` | R, S, F | có | Accept LLDP on this port |
 | `lldp transmit` | R, S, F | có | Send LLDP on this port |
 | `management-only` | F | có | Traffic to the firewall only, never through it |
@@ -1056,6 +1114,20 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `switchport trunk native vlan <id>` | S | có | Set the native VLAN |
 | `switchport voice vlan` | S | có | Remove the voice VLAN |
 | `switchport voice vlan <vlan>` | S |  | Voice VLAN for an attached IP phone |
+| `tunnel destination` | R | có | No destination |
+| `tunnel destination <ip>` | R |  | Address of the far end |
+| `tunnel key` | R | có | No key |
+| `tunnel key <0-4294967295>` | R |  | Tells tunnels between the same two addresses apart; the same at both ends |
+| `tunnel mode` | R | có | Back to GRE |
+| `tunnel mode gre ip` | R |  | GRE over IPv4 (default): carries IPv4, IPv6 and routing protocols |
+| `tunnel mode ipip` | R |  | IPv4 right inside IPv4 |
+| `tunnel mode ipsec ipv4` | R |  | IPsec without GRE (a virtual tunnel interface) |
+| `tunnel protection` | R | có | No encryption |
+| `tunnel protection ipsec profile <profile>` | R | có | Encrypt the tunnel |
+| `tunnel source` | R | có | No source |
+| `tunnel source <source...>` | R |  | Interface or address the tunnel starts at |
+| `tunnel vrf` | R | có | The global routing table |
+| `tunnel vrf <vrf>` | R |  | VRF the packets outside the tunnel travel in |
 | `udld port` | R, S, F | có | Enable UDLD on this port |
 | `vlan <vlan>` | F |  | 802.1Q VLAN of this sub-interface |
 | `vrf forwarding` | R, S | có | Back to the global routing table (its address goes) |
@@ -1101,6 +1173,25 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `clock timezone <name> <hours>` | R, S, F |  | Time zone name and offset from UTC |
 | `clock timezone <name> <hours> <minutes>` | R, S, F |  | Time zone name and offset from UTC |
 | `config-register <value>` | R, S, F |  | 0x2102 loads the startup-config, 0x2142 ignores it (password recovery) |
+| `crypto ikev2 keyring <name>` | R | có | Remove the keyring |
+| `crypto ikev2 policy <name>` | R | có | Remove the policy |
+| `crypto ikev2 profile <name>` | R | có | Remove the profile |
+| `crypto ikev2 proposal <name>` | R | có | Remove the proposal |
+| `crypto ipsec profile <name>` | R | có | Remove the profile |
+| `crypto ipsec security-association lifetime seconds` | R | có | One hour |
+| `crypto ipsec security-association lifetime seconds <120-86400>` | R |  | How long the keys of a tunnel last |
+| `crypto ipsec transform-set <name>` | R | có | Remove the transform set |
+| `crypto ipsec transform-set <name> <transforms...>` | R | có | Remove the transform set |
+| `crypto isakmp enable` | R | có | Turn on ISAKMP (default) |
+| `crypto isakmp keepalive` | R | có | No dead peer detection |
+| `crypto isakmp keepalive <10-3600>` | R | có | Notice a peer that is gone (dead peer detection) |
+| `crypto isakmp keepalive <10-3600> <2-60>` | R | có | Notice a peer that is gone (dead peer detection) |
+| `crypto isakmp keepalive <10-3600> <2-60> periodic` | R |  | Notice a peer that is gone (dead peer detection) |
+| `crypto isakmp key 0 <key> address <ip>` | R |  | Pre-shared key for a peer (0.0.0.0 0.0.0.0 for any) |
+| `crypto isakmp key 0 <key> address <ip> <mask>` | R |  | Pre-shared key for a peer (0.0.0.0 0.0.0.0 for any) |
+| `crypto isakmp key <key> address <ip>` | R | có | Pre-shared key for a peer (0.0.0.0 0.0.0.0 for any) |
+| `crypto isakmp key <key> address <ip> <mask>` | R | có | Pre-shared key for a peer (0.0.0.0 0.0.0.0 for any) |
+| `crypto isakmp policy <1-10000>` | R | có | Remove the policy |
 | `crypto key generate ecdsa label <label>` | R, S, F |  | Make a key pair for a certificate |
 | `crypto key generate rsa` | R, S, F |  | Generate RSA keys (turns on SSH) |
 | `crypto key generate rsa general-keys modulus <bits>` | R, S, F |  | Generate RSA keys of this size |
@@ -1109,6 +1200,9 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `crypto key import ecdsa label <label> <private-key>` | R, S, F | có | Put a key pair back, or copy one from another device |
 | `crypto key zeroize ecdsa label <label>` | R, S, F |  | Destroy a key pair |
 | `crypto key zeroize rsa` | R, S, F |  | Delete the RSA keys (turns off SSH) |
+| `crypto map <map>` | R | có | Remove an entry, or the whole map |
+| `crypto map <map> <1-65535>` | R | có | Remove an entry, or the whole map |
+| `crypto map <map> <1-65535> ipsec-isakmp` | R | có | Remove an entry, or the whole map |
 | `crypto pki authenticate <trustpoint>` | R, S |  | Fetch the certificate of the authority |
 | `crypto pki certificate chain <trustpoint>` | R, S | có | Remove the certificates |
 | `crypto pki crl request <trustpoint>` | R, S |  | Fetch the revocation list now |
@@ -1301,6 +1395,8 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `address-family ipv4` | R, S, F | có | The VRF carries IPv4 |
 | `address-family ipv6` | R, S, F | có | The VRF carries IPv6 |
 | `anyconnect enable` | F | có | Allow tunnels from VPN clients |
+| `authentication pre-share` | R |  | A key both sides know |
+| `authentication rsa-sig` | R |  | Certificates (default) |
 | `authorization exec` | R, S, F | có | Back to the default authorization list |
 | `authorization exec <list>` | R, S, F |  | Use this AAA method list for EXEC authorization |
 | `auto assign <first> to <last>` | R |  | Assign free DNs |
@@ -1335,6 +1431,7 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `domain-name` | R, S | có | No DNS domain |
 | `domain-name <name>` | R, S, F |  | DNS domain handed to clients |
 | `enable <nameif>` | F | có | Let VPN clients connect on this interface |
+| `encryption <algorithm...>` | R |  | aes [128 \| 192 \| 256] or 3des: aes, 3des |
 | `enrollment self` | R, S, F |  | An authority that signs itself (a root) |
 | `enrollment selfsigned` | R, S |  | An authority that signs itself (a root) |
 | `enrollment terminal` | R, S, F |  | Certificates are typed in under certificate chain |
@@ -1346,6 +1443,8 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `fair-queue` | R | có | Flow-based fair queuing |
 | `frequency <1-604800>` | R, S, F |  | Seconds between probes (a probe also runs each time the network changes) |
 | `grant auto` | R, S, F | có | Sign every request; those of other authorities still wait |
+| `group <number>` | R, F |  | Diffie-Hellman group: 1, 2, 5, 14, 15, 16, 19, 20, 21: 1, 2, 5, 14, 15, 16, 19, 20, 21 |
+| `hash <algorithm>` | R |  | sha \| sha256 \| sha384 \| sha512: sha, sha256, sha384, sha512 |
 | `hidekeys` | R, S, F | có | Log passwords and keys as ***** |
 | `icmp-echo <ip>` | R, S, F |  | Ping this address |
 | `icmp-echo <ip> source-interface <name...>` | R, S, F |  | Ping this address from an interface |
@@ -1359,6 +1458,8 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `keypair` | R, S, F | có | Forget the key pair |
 | `keypair <label>` | R, S, F | có | The key pair to use (crypto key generate ecdsa label ...) |
 | `lease <days>` | R, S, F |  | Lease time in days |
+| `lifetime` | R | có | One day |
+| `lifetime <60-86400>` | R |  | Seconds |
 | `lifetime certificate <days>` | R, S, F |  | How long certificates are good for (1 to 1825 days) |
 | `log config` | R, S, F | có | Configuration change logger |
 | `logging enable` | R, S, F | có | Record every configuration command |
@@ -1370,10 +1471,13 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `login local` | R, S, F | có | Ask for a username and password from the local user database |
 | `mac-address <mac>` | R |  | Phone MAC |
 | `match <args...>` | R | có | dscp <values> \| ip precedence <values> \| access-group [name] <acl> \| protocol <name> \| any |
+| `match address` | R | có | Protect nothing |
+| `match address <acl>` | R | có | Extended access list: the traffic to protect |
 | `max-dn <count>` | R |  | Directory capacity |
 | `max-ephones <count>` | R |  | Phone capacity |
 | `maximum` | R, S, F | có | Keep the default of 10 |
 | `maximum <count>` | R, S, F |  | Archives kept on flash (1-14); the oldest is overwritten |
+| `mode <mode>` | R |  | tunnel (default), or transport for GRE between the two routers: tunnel, transport |
 | `name <name>` | R, S, F |  | Name the VLAN |
 | `name <text...>` | R |  | Display name |
 | `network <ip> <mask>` | R, S, F |  | Subnet this pool leases from |
@@ -1425,8 +1529,15 @@ IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWis
 | `sessions per-mac limit <1-1000>` | R, F |  | Sessions one MAC address may open |
 | `set <args...>` | R | có | Stop marking |
 | `set dscp <value>` | R |  | Mark the class: ef \| af11-af43 \| cs1-cs7 \| default \| 0-63 |
+| `set ikev2-profile` | R | có | Use IKEv1 |
+| `set ikev2-profile <name>` | R |  | Use IKEv2 with this profile |
 | `set ip dscp <value>` | R |  | Mark the class with a DSCP |
 | `set ip precedence <value>` | R |  | Mark the class with an IP precedence (0-7) |
+| `set peer <ip>` | R | có | The far end; another one is a backup |
+| `set pfs` | R | có | No second key exchange |
+| `set pfs <group>` | R |  | A second key exchange for the tunnel itself (IKEv1): group1, group2, group5, group14, group15, group16, group19, group20, group21 |
+| `set transform-set` | R | có | Offer nothing |
+| `set transform-set <names...>` | R |  | Transform sets to offer, best first |
 | `shape average <args...>` | R | có | Remove shaping |
 | `shape average <bps>` | R |  | Shape the class to an average rate |
 | `shutdown` | R, S, F | có | Stop answering |

@@ -619,13 +619,14 @@ export class EigrpProcess {
 
 /** Bandwidth in kbps: `bandwidth`, else the port speed; loopbacks count as 8 Gbps. */
 export function interfaceBandwidth(i: Interface): number {
-  return i.bandwidth ?? (i.kind === 'loopback' ? 8_000_000 : portSpeedMbps(i) * 1000);
+  return i.bandwidth ?? (i.kind === 'loopback' ? 8_000_000 : i.kind === 'tunnel' ? 100 : portSpeedMbps(i) * 1000);
 }
 
 /** Delay in microseconds: `delay`, else the IOS default for the port speed. */
 export function interfaceDelay(i: Interface): number {
   if (i.delay !== undefined) return i.delay * 10;
   if (i.kind === 'loopback') return 5000;
+  if (i.kind === 'tunnel') return 50_000;
   const mbps = portSpeedMbps(i);
   return mbps >= 1000 ? 10 : mbps >= 100 ? 100 : 1000;
 }

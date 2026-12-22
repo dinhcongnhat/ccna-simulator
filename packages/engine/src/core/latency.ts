@@ -88,6 +88,9 @@ function dataBytes(p: Packet): number {
     case 'esp':
       // The whole inner packet, plus the ESP header, IV, padding and integrity check.
       return p.size;
+    case 'gre':
+    case 'ipip':
+      return (p.kind === 'gre' ? 4 + (p.key === undefined ? 0 : 4) : 0) + (p.inner ? (isIpPacket(p.inner) ? 20 : 40) + dataBytes(p.inner) : 0);
     case 'pppoe':
       // Six bytes of PPPoE and two of PPP in front of what they carry.
       return p.ppp?.protocol === 'IP' ? 8 + 20 + dataBytes(p.ppp.packet) : 32;

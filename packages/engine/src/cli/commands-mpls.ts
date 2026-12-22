@@ -33,6 +33,7 @@ export const MPLS_COMMANDS: Command[] = [
   ...['no mpls ldp router-id', 'no mpls ldp router-id <interface>', 'no mpls ldp router-id <interface> force'].map((syntax): Command => ({ syntax, modes: ['config'], help: 'Highest loopback address', run: (s) => void (lsr(s).mpls.routerIdFrom = undefined) })),
   { syntax: 'mpls ip', modes: IF_MODES, help: 'LDP and labelled packets on this interface', run: (s) => {
     lsr(s);
+    if (iface(s).kind !== 'physical' && iface(s).kind !== 'subinterface') throw new Error('MPLS runs on Ethernet ports and their subinterfaces');
     iface(s).mpls = true;
   } },
   { syntax: 'no mpls ip', modes: IF_MODES, help: 'No MPLS on this interface', run: (s) => {

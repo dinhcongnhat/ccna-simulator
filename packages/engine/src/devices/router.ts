@@ -1,14 +1,18 @@
 import { Cme } from '../services/cme';
 import type { Tcb } from '../core/tcp';
-import type { Frame, IpPacket, PppoePacket, TcpData, UdpPacket } from '../core/frames';
+import { isIpv6Packet, type Frame, type IpPacket, type PppoePacket, type TcpData, type UdpPacket } from '../core/frames';
 import { sameSubnet, type Ipv4Address } from '../core/addressing';
 import { nthPrefix } from '../services/dhcp6';
 import type { Ipv6StaticRoute } from '../ipv6/stack';
 import { evaluateAcl } from '../services/acl';
+import { IosVpn, rangeOf } from '../security/ios-vpn';
+import { NATT_PORT, selectorText } from '../security/vpn';
+import { Tunnels } from '../services/tunnels';
+import { isV6, toIp, toIpv6 } from '../ipv6/convert';
 import { Nat } from '../services/nat';
-import { Qos } from '../services/qos';
+import { packetBytes, Qos } from '../services/qos';
 import { displayIfName, normaliseIfName, shortName, type Interface } from './device';
-import type { StaticRoute } from './ip-device';
+import { ipMtu, type Resolved, type StaticRoute } from './ip-device';
 import { L3Device } from './l3-device';
 import { Pppoe, PPPOE_MTU, type PppoeClientSpec, type PppoeServerSpec, type PppSession } from '../services/pppoe';
 import type { AaaMethod } from '../services/aaa';
@@ -86,6 +90,152 @@ export class Router extends L3Device {
   /** Adds `count` ports (shut down, like a new NIM): up to {@link Router.MAX_PORTS} of copper, more with SFP or QSFP modules. */
   addPorts(count: number, type: PortType = 'ge'): Interface[] {
     return this.addModule(count, type, 0, type === 'ge' ? Router.MAX_PORTS : Router.MAX_WITH_MODULES, false);
+  }
+
+  // ---------------------------------------------------------------- tunnels and IPsec
+
+  /** Something no other device has: what keys are made from. */
+  protected get secretSeed(): string {
+    return `${this.interfaces[0]!.mac}|${this.hostname}`;
+  }
+
+  /** The router that routes for a VRF, or this one. */
+  private side(vrf: string | undefined): Router | undefined {
+    return vrf === undefined ? this : (this.vrfs.get(vrf) as Router | undefined);
+  }
+
+  /** Sends a packet by our routing table, as if we had made it. */
+  launch(p: IpPacket): void {
+    this.sendIp(p);
+  }
+
+  readonly tunnels: Tunnels = new Tunnels({
+    interfaces: () => this.interfaces,
+    findIface: (name) => this.findIface(name),
+    now: () => this.now,
+    log: (line) => void this.log.push(line),
+    way: (dst, vrf) => this.side(vrf)?.lookup(dst)?.iface,
+    launch: (p, vrf) => this.side(vrf)?.launch(p),
+    deliver: (i, frame) => this.receiveL3(i, frame),
+    seal: (i, p) => {
+      const e = this.ipsec.entries.find((x) => x.tunnel === i.name);
+      if (e) this.side(i.tunnel!.vrf)?.seal(e, i, isIpv6Packet(p) ? toIp(p) : p);
+    },
+    secured: (i) => i.tunnel?.destination !== undefined && this.ipsec.isUp(i.tunnel.destination),
+    mtu: (i) => ipMtu(i),
+  });
+
+  readonly ipsec: IosVpn = new IosVpn({
+    interfaces: () => this.interfaces,
+    sourceOf: (i) => this.tunnels.sourceOf(i),
+    now: () => this.now,
+    log: (line) => this.cryptoEvent(line),
+    protects: (e, p) => {
+      const i = this.ipsec.tunnelOf(e);
+      if (i) return i.tunnel!.mode === 'ipsec' || (p.kind === i.tunnel!.mode && p.dst === i.tunnel!.destination && p.src === this.tunnels.addressOf(i) && p.key === i.tunnel!.key);
+      const acl = e.acl === undefined ? undefined : this.acls.get(e.acl);
+      return acl !== undefined && evaluateAcl(acl, p) === 'permit';
+    },
+    selectors: (e) => {
+      const text = ([from, to]: [bigint, bigint]) => selectorText({ six: false, from, to });
+      const i = this.ipsec.tunnelOf(e);
+      if (i) {
+        const [own, far] = [this.tunnels.addressOf(i) ?? '0.0.0.0', i.tunnel!.destination!];
+        return i.tunnel!.mode === 'ipsec' ? [{ local: text([0n, 0xffffffffn]), remote: text([0n, 0xffffffffn]) }] : [{ local: text(rangeOf(own, '0.0.0.0')), remote: text(rangeOf(far, '0.0.0.0')) }];
+      }
+      return (this.acls.get(e.acl ?? '')?.entries ?? []).flatMap((x) => (x.action === 'permit' && x.dst ? [{ local: text(rangeOf(x.src.address, x.src.wildcard)), remote: text(rangeOf(x.dst.address, x.dst.wildcard)) }] : []));
+    },
+    pki: this.pki,
+    seed: () => this.secretSeed,
+    local: (iface) => iface.ip?.address,
+    interfaceNamed: (n) => this.findIface(n),
+    send: (iface, peer, ike, ports) => {
+      const t = this.ipsec.entries.find((e) => e.peers.includes(peer) && e.tunnel !== undefined);
+      const i = t && this.ipsec.tunnelOf(t);
+      const src = i ? this.tunnels.addressOf(i) : iface.ip?.address;
+      if (src) this.side(i ? i.tunnel!.vrf : iface.vrf)?.launch({ kind: 'udp', src, dst: peer, ttl: 255, srcPort: ports.local, dstPort: ports.remote, ike });
+    },
+    moved: () => {},
+    schedule: (ms, label, run) => this.schedule(ms, label, run),
+    cancel: (e) => this.cancel(e),
+  });
+
+  /** What the negotiation has to say, in the words of a router. */
+  private cryptoEvent(line: string): void {
+    const text = line.replace(/^%FW-\d-\d+: /, '');
+    const peer = /Remote:([\d.]+)|IP = ([\d.]+)/.exec(text)?.slice(1).find(Boolean) ?? '';
+    const v = this.ipsec.entries.find((e) => e.peers.includes(peer))?.ikev2 === undefined ? 1 : 2;
+    const status = (word: string) => this.log.push(`%CRYPTO-5-${v === 2 ? 'IKEV2_' : ''}SESSION_STATUS: Crypto tunnel${v === 2 ? ' v2' : ''} is ${word}.  Peer ${peer}:500       Id: ${peer}`);
+    if (/ SA UP\. /.test(text)) status('UP  ');
+    else if (/ Session disconnected\. /.test(text)) status('DOWN');
+    else if (/unknown SPI|failed authentication|does not protect/.test(text)) this.log.push(`%CRYPTO-4-RECVD_PKT_INV_SPI: decaps: ${text.replace(/^IPSEC: /, '')}`);
+    this.debug.event(v === 2 ? 'crypto ikev2' : 'crypto isakmp', `${v === 2 ? 'IKEv2' : 'ISAKMP'}: ${text}`);
+  }
+
+  private readonly toldClear = new Set<string>();
+
+  protected override intercept(iface: Interface, p: IpPacket, frame: Frame): boolean {
+    if (super.intercept(iface, p, frame)) return true;
+    if (p.kind === 'gre' || p.kind === 'ipip') {
+      if (!this.ownsIp(p.dst)) return false;
+      this.tunnels.receive(p, iface.vrf);
+      return true;
+    }
+    if (!this.ipsec.active) return false;
+    const [esp, ike] = p.kind === 'esp' ? [p, undefined] : p.kind === 'udp' ? [p.esp, p.ike] : [undefined, undefined];
+    if ((esp || ike) && this.ownsIp(p.dst)) {
+      // Behind port translation the same address also serves a host inside.
+      if (p.kind === 'udp' && this.nat.configured && this.natInbound(iface, p).dst !== p.dst) return false;
+      const ports = p.kind === 'udp' ? { local: p.dstPort, remote: p.srcPort } : undefined;
+      if (ike) this.ipsec.receive(iface, p.src, ike, ports);
+      else this.unseal(iface, p.src, this.ipsec.decapsulate(iface, { ...esp!, src: p.src }, ports));
+      return true;
+    }
+    if (!this.ipsec.expected(iface, p)) return false;
+    const line = `%CRYPTO-4-RECVD_PKT_NOT_IPSEC: Rec'd packet not an IPSEC packet. (ip) vrf/dest_addr= ${iface.vrf ?? ''}/${p.dst}, src_addr= ${p.src}, prot= ${p.kind === 'icmp' ? 1 : p.kind === 'tcp' ? 6 : 17}`;
+    if (!this.toldClear.has(line)) this.log.push(line);
+    this.toldClear.add(line);
+    return true;
+  }
+
+  /** What came out of ESP goes to its tunnel, or on as if it had come in by the interface. */
+  private unseal(iface: Interface, peer: Ipv4Address, inner: IpPacket | undefined): void {
+    if (!inner) return;
+    const e = this.ipsec.entryTo(peer);
+    const i = e && this.ipsec.tunnelOf(e);
+    if (i?.tunnel!.mode === 'ipsec') return this.tunnels.arrive(i, isV6(inner.src) ? toIpv6(inner)! : inner);
+    if (i) return inner.kind === 'gre' || inner.kind === 'ipip' ? this.tunnels.receive(inner, i.tunnel!.vrf, true) : undefined;
+    const p = this.natInbound(iface, inner);
+    if (this.ownsIp(p.dst)) this.deliverLocal(p);
+    else this.forward(p, iface);
+  }
+
+  /** Puts a packet in ESP and sends it to the peer. While there is no tunnel the packet is lost, and asks for one. */
+  seal(e: NonNullable<ReturnType<IosVpn['match']>>, egress: Interface, p: IpPacket): void {
+    const peer = this.ipsec.peerOf(e)!;
+    const sealed = this.ipsec.encapsulate(peer, p, packetBytes(p));
+    if (!sealed) return this.ipsec.start(e, egress);
+    const path = this.lookup(peer);
+    if (path) super.output(sealed, path, false);
+  }
+
+  protected override output(p: IpPacket, path: Resolved, ours = true): void {
+    const plain = p.kind !== 'esp' && !(p.kind === 'udp' && (p.ike || (p.esp && p.srcPort === NATT_PORT)));
+    const e = plain && this.ipsec.active ? this.ipsec.match(path.iface, p) : undefined;
+    if (e) return this.seal(e, path.iface, p);
+    super.output(p, path, ours);
+  }
+
+  protected override tickServices(): void {
+    super.tickServices();
+    this.tunnels.tick();
+    if (this.ipsec.active) this.ipsec.tick();
+  }
+
+  protected override settleServices(): boolean {
+    const vpn = this.ipsec.active && this.ipsec.settle();
+    const tunnels = this.tunnels.settle();
+    return super.settleServices() || vpn || tunnels;
   }
 
   // ---------------------------------------------------------------- PPPoE
@@ -236,6 +386,11 @@ export class Router extends L3Device {
     }
     if (/^loopback\d+$/.test(canonical)) return this.addInterface(displayIfName(canonical), true, 'loopback', (i) => i.adminUp);
     if (this.kind === 'router' && /^dialer\d+$/.test(canonical)) return this.addInterface(displayIfName(canonical), true, 'dialer', (i) => i.adminUp);
+    if (this.kind === 'router' && /^tunnel\d+$/.test(canonical)) {
+      const i = this.addInterface(displayIfName(canonical), true, 'tunnel', (x) => x.adminUp && this.tunnels.isUp(x));
+      i.tunnel = { mode: 'gre' };
+      return i;
+    }
     // A template carries nothing itself, so it is never up.
     if (this.kind === 'router' && /^virtual-template\d+$/.test(canonical)) return this.addInterface(displayIfName(canonical), true, 'virtual-template', () => false);
     throw new Error(`Invalid interface ${name}`);

@@ -58,6 +58,7 @@ import { EXTRA_COMMANDS, routeEntry, showIpInterfaceFull } from './commands-extr
 import { ROUTING_COMMANDS } from './commands-routing';
 import { Vrf } from '../devices/vrf';
 import { MPLS_COMMANDS } from './commands-mpls';
+import { TUNNEL_COMMANDS } from './commands-tunnel';
 import { VRF_COMMANDS, commandContext, leaveVrf, on, processVrf, vrfForms } from './commands-vrf';
 import { DHCP6_COMMANDS } from './commands-dhcp6';
 import { ROUTING6_COMMANDS } from './commands-routing6';
@@ -129,7 +130,6 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   'config-url-filter': '(config-url-filter)#',
   'config-fw-pmap': '(config-pmap)#',
   'config-fw-pmap-c': '(config-pmap-c)#',
-  'config-ikev2-policy': '(config-ikev2-policy)#',
   'config-ipsec-proposal': '(config-ipsec-proposal)#',
   'config-tunnel-ipsec': '(config-tunnel-ipsec)#',
   'config-bba-group': '(config-bba-group)#',
@@ -139,6 +139,15 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   'config-group-policy': '(config-group-policy)#',
   'config-tunnel-general': '(config-tunnel-general)#',
   'config-tunnel-webvpn': '(config-tunnel-webvpn)#',
+  'config-isakmp': '(config-isakmp)#',
+  'config-crypto-map': '(config-crypto-map)#',
+  'ipsec-profile': '(ipsec-profile)#',
+  'cfg-crypto-trans': '(cfg-crypto-trans)#',
+  'config-ikev2-proposal': '(config-ikev2-proposal)#',
+  'config-ikev2-policy': '(config-ikev2-policy)#',
+  'config-ikev2-keyring': '(config-ikev2-keyring)#',
+  'config-ikev2-keyring-peer': '(config-ikev2-keyring-peer)#',
+  'config-ikev2-profile': '(config-ikev2-profile)#',
   'config-ca-trustpoint': '(config-ca-trustpoint)#',
   'config-ca-chain': '(config-cert-chain)#',
   'config-ca-server': '(config-ca-server)#',
@@ -146,7 +155,7 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
 };
 
 /** Sub-modes inside sub-modes: a command the inner one does not know is tried in its parent first. */
-const PARENT_MODE: Partial<Record<Mode, Mode>> = { 'config-vrf-af': 'config-vrf', 'config-archive-log-cfg': 'config-archive', 'config-fw-pmap-c': 'config-fw-pmap', 'config-router-af': 'config-router-bgp' };
+const PARENT_MODE: Partial<Record<Mode, Mode>> = { 'config-ikev2-keyring-peer': 'config-ikev2-keyring', 'config-vrf-af': 'config-vrf', 'config-archive-log-cfg': 'config-archive', 'config-fw-pmap-c': 'config-fw-pmap', 'config-router-af': 'config-router-bgp' };
 
 let sessionCounter = 0;
 
@@ -707,6 +716,7 @@ export class CliSession implements Shell, Session {
     const [, head = '', partial = ''] = m;
     const types = new Set(this.device.interfaces.map((i) => /^[A-Za-z-]+/.exec(i.name)![0]));
     if (this.device instanceof L3Device) types.add('Loopback');
+    if (this.device instanceof Router && !(this.device instanceof Firewall)) types.add('Tunnel');
     if (this.device instanceof Router && !(this.device instanceof Firewall)) for (const t of ['Dialer', 'Virtual-Template']) types.add(t);
     if (this.device instanceof Switch) for (const t of ['Vlan', 'Port-channel']) types.add(t);
     const hits = [...types].filter((t) => t.toLowerCase().startsWith(partial.toLowerCase()));
@@ -738,8 +748,8 @@ const LAYER3 = /^(no )?(ip (ospf|summary-address|hello-interval|hold-time|authen
 const layer2 = (d: Device, i: Interface): boolean => d instanceof Switch && !i.routed && (i.kind === 'physical' || i.kind === 'port-channel');
 
 const SWITCH_ONLY = /^(show |clear |debug |undebug )?(ip arp inspection|arp access-list|ip verify source|ip source binding|ip dhcp snooping|errdisable|storm-control|ipv6 nd raguard|device-role|mls qos|switchport|port-security|vlan|vtp|mac address-table|interfaces (<\S+ )?(status|trunk|switchport)|spanning-tree|etherchannel|channel-group|lacp|pagp|interfaces? port-channel|monitor|power inline|ip routing|ip default-gateway)/;
-const ROUTER_ONLY = /^(show |clear |debug |undebug )?(mpls|ip bgp vpnv4 all|class-map|policy-map|service-policy|random-detect|ip nat|encapsulation|ephone|telephony-service|ppp|pppoe|pppoe-client|bba-group|dialer|dialer-group|peer default|ip unnumbered|ip address negotiated|ip local pool|aaa authentication ppp)/;
-const ROUTER_MODES: Mode[] = ['config-subif', 'config-cmap', 'config-pmap', 'config-pmap-c', 'config-ephone', 'config-ephone-dn', 'config-telephony', 'config-bba-group'];
+const ROUTER_ONLY = /^(show |clear |debug |undebug )?(mpls|ip bgp vpnv4 all|tunnel|keepalive|crypto (?:isakmp|ipsec|map|ikev2|session|sa)|class-map|policy-map|service-policy|random-detect|ip nat|encapsulation|ephone|telephony-service|ppp|pppoe|pppoe-client|bba-group|dialer|dialer-group|peer default|ip unnumbered|ip address negotiated|ip local pool|aaa authentication ppp)/;
+const ROUTER_MODES: Mode[] = ['config-subif', 'config-cmap', 'config-pmap', 'config-pmap-c', 'config-ephone', 'config-ephone-dn', 'config-telephony', 'config-bba-group', 'config-isakmp', 'config-crypto-map', 'ipsec-profile', 'cfg-crypto-trans', 'config-ikev2-proposal', 'config-ikev2-keyring', 'config-ikev2-keyring-peer', 'config-ikev2-profile'];
 /** Whether help and completion offer a command on a switch or on a router. */
 function supports(c: Command, isSwitch: boolean): boolean {
   const syntax = c.syntax.replace(/^no /, '');
@@ -907,6 +917,10 @@ const COMMANDS: Command[] = [
     else if (s.mode === 'config-fw-pmap-c') s.mode = 'config-fw-pmap';
     else if (s.mode === 'config-archive-log-cfg') s.mode = 'config-archive';
     else if (s.mode === 'config-vrf-af') s.mode = 'config-vrf';
+    else if (s.mode === 'config-ikev2-keyring-peer') {
+      s.mode = 'config-ikev2-keyring';
+      s.currentName = s.currentName?.split('\n')[0];
+    }
     else if (s.mode === 'config-router-af') {
       leaveVrf(s);
       s.mode = 'config-router-bgp';
@@ -1108,7 +1122,7 @@ const COMMANDS: Command[] = [
   ...LOGGING_COMMANDS,
   ...OSPF_COMMANDS,
   ...ROUTING_COMMANDS,
-  ...VRF_COMMANDS, ...MPLS_COMMANDS, ...DHCP6_COMMANDS, ...ROUTING6_COMMANDS,
+  ...VRF_COMMANDS, ...MPLS_COMMANDS, ...TUNNEL_COMMANDS, ...DHCP6_COMMANDS, ...ROUTING6_COMMANDS,
   ...NO_COMMANDS,
   ...PPP_COMMANDS,
   ...TRACKING_COMMANDS,

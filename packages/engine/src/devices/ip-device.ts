@@ -1101,7 +1101,7 @@ export abstract class IpDevice extends Device {
   protected icmpError(type: 'time-exceeded' | 'unreachable', p: IpPacket, ingress: Interface, code?: IcmpPacket['code']): void {
     if (code === 'admin') this.ipStats.denied++;
     if (code === 'frag') this.ipStats.cantFragment++;
-    if (p.kind === 'ospf' || p.kind === 'eigrp' || p.kind === 'vrrp' || p.kind === 'esp' || p.kind === 'udp') return;
+    if (p.kind === 'ospf' || p.kind === 'eigrp' || p.kind === 'vrrp' || p.kind === 'esp' || p.kind === 'gre' || p.kind === 'ipip' || p.kind === 'udp') return;
     if (p.kind === 'icmp' && p.type !== 'echo-request' && p.type !== 'echo-reply') return;
     // `no ip unreachables`: drop silently, so the sender has to time out.
     if (type === 'unreachable' && ingress.unreachables === false) return;

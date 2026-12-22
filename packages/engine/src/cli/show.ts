@@ -16,6 +16,7 @@ import { Switch } from '../devices/switch';
 import { DEFAULT_CONFIG_REGISTER, IosDevice } from '../devices/ios-device';
 import type { Vrf } from '../devices/vrf';
 import { mplsConfig } from './commands-mpls';
+import { tunnelConfig } from './commands-tunnel';
 import { vrfConfig, vrfFamilies } from './commands-vrf';
 import { dhcp6Config, dhcp6InterfaceConfig } from './commands-dhcp6';
 import { ipv6InterfaceConfig, ipv6RouteConfig } from './commands-ipv6';
@@ -310,7 +311,7 @@ export function runningConfig(d: Device & IpDevice): string {
     }
   }
   if (d instanceof L3Device && !(d instanceof Firewall)) for (const p of d.pools.values()) out.push(`ip local pool ${p.name} ${p.first} ${p.end}`);
-  if (d instanceof Router && !(d instanceof Firewall)) out.push(...bbaConfig(d));
+  if (d instanceof Router && !(d instanceof Firewall)) out.push(...bbaConfig(d), ...d.ipsec.config());
   // A probe names an interface, so on a firewall it waits for the names.
   if (d instanceof L3Device && !(d instanceof Firewall)) out.push(...trackingConfig(d));
   for (const i of d.interfaces) {
@@ -369,6 +370,7 @@ export function runningConfig(d: Device & IpDevice): string {
     for (const dir of ['in', 'out'] as const) if (i.trafficFilter?.[dir]) out.push(` ipv6 traffic-filter ${i.trafficFilter[dir]} ${dir}`);
     if (i.nat) out.push(` ip nat ${i.nat}`);
     if (i.mpls) out.push(' mpls ip');
+    out.push(...tunnelConfig(i));
     if (i.servicePolicy?.input) out.push(` service-policy input ${i.servicePolicy.input}`);
     if (i.servicePolicy?.output) out.push(` service-policy output ${i.servicePolicy.output}`);
     if (i.bandwidth) out.push(` bandwidth ${i.bandwidth}`);

@@ -74,7 +74,6 @@ export type Mode =
   | 'config-url-filter'
   | 'config-fw-pmap'
   | 'config-fw-pmap-c'
-  | 'config-ikev2-policy'
   | 'config-ipsec-proposal'
   | 'config-tunnel-ipsec'
   | 'config-bba-group'
@@ -84,6 +83,15 @@ export type Mode =
   | 'config-group-policy'
   | 'config-tunnel-general'
   | 'config-tunnel-webvpn'
+  | 'config-isakmp'
+  | 'config-crypto-map'
+  | 'ipsec-profile'
+  | 'cfg-crypto-trans'
+  | 'config-ikev2-proposal'
+  | 'config-ikev2-policy'
+  | 'config-ikev2-keyring'
+  | 'config-ikev2-keyring-peer'
+  | 'config-ikev2-profile'
   | 'config-ca-trustpoint'
   | 'config-ca-chain'
   | 'config-ca-server'
@@ -205,7 +213,6 @@ export const CONFIG_MODES: Mode[] = [
   'config-url-filter',
   'config-fw-pmap',
   'config-fw-pmap-c',
-  'config-ikev2-policy',
   'config-ipsec-proposal',
   'config-tunnel-ipsec',
   'config-bba-group',
@@ -215,6 +222,15 @@ export const CONFIG_MODES: Mode[] = [
   'config-group-policy',
   'config-tunnel-general',
   'config-tunnel-webvpn',
+  'config-isakmp',
+  'config-crypto-map',
+  'ipsec-profile',
+  'cfg-crypto-trans',
+  'config-ikev2-proposal',
+  'config-ikev2-policy',
+  'config-ikev2-keyring',
+  'config-ikev2-keyring-peer',
+  'config-ikev2-profile',
   'config-ca-trustpoint',
   'config-ca-chain',
   'config-ca-server',

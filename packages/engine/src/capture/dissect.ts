@@ -1,6 +1,6 @@
 import type { LdpMessage } from '../core/frames';
 import { BROADCAST_MAC } from '../core/addressing';
-import { ipOf, isIpPacket } from '../core/frames';
+import { ipOf, isIpPacket, isIpv6Packet } from '../core/frames';
 import type { BgpMessage, DnsMessage, DnsRecord, Frame, IpPacket, Packet, PppoePacket, PppPayload, TcpData, TcpFlags, TcpPacket, UdpPacket } from '../core/frames';
 import { payloadLength } from '../core/tcp';
 import { dscpName } from '../services/dscp';
@@ -30,7 +30,7 @@ export function protocolOf(p: Packet): string {
       if (p.data) return APP_PROTOCOL[p.data.app];
       return p.bgp ? 'BGP' : p.ldp ? 'LDP' : p.tacacs ? 'TACACS+' : p.transfer ? (p.transfer.protocol === 'ftp' ? 'FTP' : 'SSHv2') : 'TCP';
     case 'udp':
-      return p.syslog ? 'Syslog' : p.rip ? 'RIPv2' : p.rtp ? 'RTP' : p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.dhcp6 ? 'DHCPv6' : p.ldp ? 'LDP' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.ike ? 'IKEv2' : p.esp ? 'ESP' : p.dtls ? 'DTLSv1.2' : p.failover ? 'Failover' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
+      return p.syslog ? 'Syslog' : p.rip ? 'RIPv2' : p.rtp ? 'RTP' : p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.dhcp6 ? 'DHCPv6' : p.ldp ? 'LDP' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.ike ? (/^(MM|QM)/.test(p.ike.exchange) ? 'ISAKMP' : 'IKEv2') : p.esp ? 'ESP' : p.dtls ? 'DTLSv1.2' : p.failover ? 'Failover' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
     case 'ospf':
       return 'OSPF';
     case 'vrrp':
@@ -39,6 +39,9 @@ export function protocolOf(p: Packet): string {
       return 'EIGRP';
     case 'esp':
       return 'ESP';
+    case 'gre':
+    case 'ipip':
+      return p.inner ? protocolOf(p.inner) : 'GRE';
     case 'ipv6':
       return protocolOf(p.inner);
     case 'icmpv6':
@@ -250,7 +253,7 @@ function pppoeLayers(p: PppoePacket): Layer[] {
 }
 
 function ipLayers(p: IpPacket): Layer[] {
-  const proto = p.kind === 'icmp' ? 'ICMP (1)' : p.kind === 'tcp' ? 'TCP (6)' : p.kind === 'udp' ? 'UDP (17)' : p.kind === 'vrrp' ? 'VRRP (112)' : p.kind === 'eigrp' ? 'EIGRP (88)' : p.kind === 'esp' ? 'Encap Security Payload (50)' : 'OSPF (89)';
+  const proto = p.kind === 'icmp' ? 'ICMP (1)' : p.kind === 'tcp' ? 'TCP (6)' : p.kind === 'udp' ? 'UDP (17)' : p.kind === 'vrrp' ? 'VRRP (112)' : p.kind === 'eigrp' ? 'EIGRP (88)' : p.kind === 'esp' ? 'Encap Security Payload (50)' : p.kind === 'gre' ? 'Generic Routing Encapsulation (47)' : p.kind === 'ipip' ? 'IPIP (4)' : 'OSPF (89)';
   const dscp = p.dscp ?? 0;
   const ds = `0x${(dscp << 2).toString(16).padStart(2, '0')} (DSCP: ${dscp ? dscpName(dscp).toUpperCase() : 'CS0'}, ECN: Not-ECT)`;
   return [{ title: `Internet Protocol Version 4, Src: ${p.src}, Dst: ${p.dst}`, fields: [['Differentiated Services Field', ds], ['Time to Live', String(p.ttl)], ['Protocol', proto], ['Source Address', p.src], ['Destination Address', p.dst]] }, ...transport(p)];
@@ -315,6 +318,8 @@ function ldpFields(m: LdpMessage): [string, string][] {
   return [...m.labels.map((l): [string, string] => [`${l.network}/${l.prefix}`, l.label === 3 ? 'Implicit-Null (3)' : `Label ${l.label}`]), ...m.withdrawn.map((l): [string, string] => [`${l.network}/${l.prefix}`, 'Label Withdraw']), ...(m.addresses ? [['Addresses', m.addresses.join(', ')] as [string, string]] : [])];
 }
 
+const IKE1: Partial<Record<string, string>> = { MM_SA: 'Identity Protection (Main Mode), SA', MM_KE: 'Identity Protection (Main Mode), Key Exchange', MM_AUTH: 'Identity Protection (Main Mode), Identification', QM: 'Quick Mode' };
+
 function info(p: Packet): string {
   switch (p.kind) {
     case 'arp':
@@ -349,7 +354,7 @@ function info(p: Packet): string {
       if (p.hsrp) return `Hello (state ${p.hsrp.state[0]!.toUpperCase()}${p.hsrp.state.slice(1)}), group ${p.hsrp.group}, priority ${p.hsrp.priority}`;
       if (p.ntp) return `NTP Version 4, ${p.ntp.mode}`;
       if (p.dtls) return `Application Data${p.dtls.type === 'data' ? '' : ' (control)'}, encrypted`;
-      if (p.ike) return `${p.ike.exchange} ${p.ike.response ? 'Response' : 'Request'}${p.ike.notify ? ` (${p.ike.notify})` : ''}`;
+      if (p.ike) return `${IKE1[p.ike.exchange] ?? p.ike.exchange} ${p.ike.response ? 'Response' : 'Request'}${p.ike.notify ? ` (${p.ike.notify})` : ''}`;
       if (p.esp) return `ESP in UDP (NAT-T), SPI=0x${p.esp.spi.toString(16).padStart(8, '0')}, sequence ${p.esp.seq}`;
       if (p.failover) return p.failover.config !== undefined ? 'Configuration replication' : `Hello, ${p.failover.unit} unit, ${p.failover.role}`;
       return `${p.srcPort} → ${p.dstPort}`;
@@ -358,6 +363,9 @@ function info(p: Packet): string {
       return p.ospf.type === 'hello' ? 'Hello Packet' : p.ospf.type === 'dbd' ? 'DB Description' : 'LS Update';
     case 'vrrp':
       return `Announcement (v2), VRID ${p.vrrp.group}, Prio ${p.vrrp.priority}, Addr ${p.vrrp.vip}`;
+    case 'gre':
+    case 'ipip':
+      return p.inner ? info(p.inner) : 'Generic Routing Encapsulation (keepalive)';
     case 'esp':
       return `ESP (SPI=0x${p.spi.toString(16).padStart(8, '0')}), sequence ${p.seq}`;
     case 'eigrp':
@@ -535,6 +543,11 @@ function transport(p: IpPacket): Layer[] {
     }
     case 'vrrp':
       return [{ title: 'Virtual Router Redundancy Protocol', fields: [['Version', '2'], ['Packet type', 'Advertisement (1)'], ['Virtual Rtr ID', String(p.vrrp.group)], ['Priority', `${p.vrrp.priority}${p.vrrp.priority === 255 ? ' (Current Master, IP address owner)' : ''}`], ['Adver Int', String(p.vrrp.interval)], ['IP Address', p.vrrp.vip]] }];
+    case 'gre':
+    case 'ipip': {
+      const own: Layer[] = p.kind === 'ipip' ? [] : [{ title: `Generic Routing Encapsulation (${p.inner ? (isIpv6Packet(p.inner) ? 'IPv6' : 'IP') : 'Keepalive'})`, fields: [['Protocol Type', p.inner ? (isIpv6Packet(p.inner) ? 'IPv6 (0x86dd)' : 'IP (0x0800)') : 'Possible GRE keepalive packet (0x0000)'], ...(p.key !== undefined ? [['Key', `0x${p.key.toString(16).padStart(8, '0')}`] as [string, string]] : [])] }];
+      return p.inner ? [...own, ...(isIpv6Packet(p.inner) ? dissect({ src: '', dst: '', payload: p.inner }).slice(1) : isIpPacket(p.inner) ? ipLayers(p.inner) : [])] : own;
+    }
     case 'esp':
       return [{ title: 'Encapsulating Security Payload', fields: [['ESP SPI', `0x${p.spi.toString(16).padStart(8, '0')}`], ['ESP Sequence', String(p.seq)], ['Encrypted Data', hidden(p.sealed)]] }];
     case 'eigrp': {

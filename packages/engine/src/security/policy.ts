@@ -20,8 +20,8 @@ export type AddrSpec =
   | { k: 'group'; name: string }
   | { k: 'interface'; name: string };
 
-export type FwProtocol = 'ip' | 'tcp' | 'udp' | 'icmp' | 'icmp6' | 'ospf' | 'eigrp' | 'esp';
-export const FW_PROTOCOLS: FwProtocol[] = ['ip', 'tcp', 'udp', 'icmp', 'icmp6', 'ospf', 'eigrp', 'esp'];
+export type FwProtocol = 'ip' | 'tcp' | 'udp' | 'icmp' | 'icmp6' | 'ospf' | 'eigrp' | 'esp' | 'gre' | 'ipip';
+export const FW_PROTOCOLS: FwProtocol[] = ['ip', 'tcp', 'udp', 'icmp', 'icmp6', 'ospf', 'eigrp', 'esp', 'gre', 'ipip'];
 export const ICMP_TYPES: Record<string, string> = { echo: 'echo-request', 'echo-reply': 'echo-reply', unreachable: 'unreachable', 'time-exceeded': 'time-exceeded' };
 
 /** A protocol with ports: `tcp destination eq 443`. */

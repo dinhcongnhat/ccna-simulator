@@ -31,9 +31,10 @@ export function ikeKeys(suite: string, nonces: [string, string], shares: [string
   return { suite: cipherOf(suite), transcript: hex(sha(nonces.join('|'), '|', shares.join('|'))), i: hex(all.slice(0, n)), r: hex(all.slice(n, n * 2)), d: hex(all.slice(n * 2)) };
 }
 
-export function espKeys(keys: IkeKeys, suite: string, initiator: boolean): EspKeys {
+/** `pfs`: the secret of a second Diffie-Hellman exchange, made for this tunnel only. */
+export function espKeys(keys: IkeKeys, suite: string, initiator: boolean, pfs?: Uint8Array): EspKeys {
   const n = keyLength(suite);
-  const all = expand(unhex(keys.d), keys.transcript, n * 2);
+  const all = expand(unhex(keys.d), pfs ? `${keys.transcript}|${hex(pfs)}` : keys.transcript, n * 2);
   const [i, r] = [hex(all.slice(0, n)), hex(all.slice(n))];
   return initiator ? { suite, in: r, out: i } : { suite, in: i, out: r };
 }

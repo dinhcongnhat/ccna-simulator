@@ -205,11 +205,6 @@ export class Firewall extends Router {
     this.extras.logging.consoleLevel = 'notifications';
   }
 
-  /** Something no other device has: what keys are made from. */
-  private get secretSeed(): string {
-    return `${this.interfaces[0]!.mac}|${this.hostname}`;
-  }
-
   /** Our address on an interface, in the version of IP the other end uses. */
   private localFor(iface: Interface, peer: string): string | undefined {
     return isV6(peer) ? this.ipv6.globals(iface)[0]?.address : iface.ip?.address;

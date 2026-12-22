@@ -618,7 +618,8 @@ export interface EspPacket extends IpHeader {
  * the peer is alive or tears the tunnel down.
  */
 export interface IkeMessage {
-  exchange: 'SA_INIT' | 'AUTH' | 'INFORMATIONAL';
+  /** IKEv2, and the exchanges of IKEv1: main mode (proposals, keys, identity) and quick mode. */
+  exchange: 'SA_INIT' | 'AUTH' | 'INFORMATIONAL' | 'MM_SA' | 'MM_KE' | 'MM_AUTH' | 'QM';
   response: boolean;
   /** The initiator's number for this negotiation. */
   session: number;
@@ -633,7 +634,7 @@ export interface IkeMessage {
   auth?: string;
   cert?: import('../security/pki').Certificate[];
   /** The tunnel (CHILD_SA): the SPI the sender wants to receive on, ESP proposals and protected networks. */
-  child?: { spi: number; proposals: string[]; selectors: { local: string; remote: string }[] };
+  child?: { spi: number; proposals: string[]; selectors: { local: string; remote: string }[]; ke?: { group: number; share: string } };
   notify?: 'NO_PROPOSAL_CHOSEN' | 'INVALID_KE_PAYLOAD' | 'AUTHENTICATION_FAILED' | 'TS_UNACCEPTABLE' | 'INVALID_SPI' | 'DELETE' | 'ALIVE';
   /** NAT detection in SA_INIT: the sender's own address, and in the answer the address the request came from. */
   from?: Ipv4Address;
@@ -738,9 +739,22 @@ export interface ArpPacket {
 }
 
 /** IP packets, i.e. everything that is routed (ARP is not). */
-export type IpPacket = IcmpPacket | TcpPacket | UdpPacket | OspfPacket | VrrpPacket | EigrpPacket | EspPacket;
+export type IpPacket = IcmpPacket | TcpPacket | UdpPacket | OspfPacket | VrrpPacket | EigrpPacket | EspPacket | GrePacket | IpipPacket;
 
-const IP_KINDS = new Set<string>(['icmp', 'tcp', 'udp', 'ospf', 'vrrp', 'eigrp', 'esp']);
+/** GRE (IP protocol 47), or an IP packet right inside another (`ipip`, protocol 4). Without `inner` it is a keepalive coming home. */
+export interface GrePacket extends IpHeader {
+  kind: 'gre';
+  key?: number;
+  inner?: IpPacket | Ipv6Packet;
+}
+
+export interface IpipPacket extends IpHeader {
+  kind: 'ipip';
+  key?: undefined;
+  inner?: IpPacket | Ipv6Packet;
+}
+
+const IP_KINDS = new Set<string>(['icmp', 'tcp', 'udp', 'ospf', 'vrrp', 'eigrp', 'esp', 'gre', 'ipip']);
 export function isIpPacket(p: Packet): p is IpPacket {
   return IP_KINDS.has(p.kind);
 }

@@ -18,7 +18,7 @@ export type SwitchportMode = 'access' | 'trunk';
  *   a server clones its virtual template into one virtual-access interface per user.
  * - `ppp`, `vpn`: the adapter a PC gets when it dials in or connects to a VPN.
  */
-export type InterfaceKind = 'physical' | 'subinterface' | 'svi' | 'loopback' | 'port-channel' | 'radio' | 'dialer' | 'virtual-template' | 'virtual-access' | 'ppp' | 'vpn';
+export type InterfaceKind = 'physical' | 'subinterface' | 'svi' | 'loopback' | 'port-channel' | 'radio' | 'dialer' | 'virtual-template' | 'virtual-access' | 'tunnel' | 'ppp' | 'vpn';
 
 /** An interface whose packets travel inside something else: a PPPoE session or a VPN tunnel. */
 export interface Overlay {
@@ -62,7 +62,7 @@ export interface PppConfig {
 }
 
 /** Kinds of interface that only ever have one neighbour, and no ARP. */
-const POINT_TO_POINT = new Set<InterfaceKind>(['dialer', 'virtual-template', 'virtual-access', 'ppp', 'vpn']);
+const POINT_TO_POINT = new Set<InterfaceKind>(['dialer', 'virtual-template', 'virtual-access', 'tunnel', 'ppp', 'vpn']);
 export const isPointToPoint = (i: Interface): boolean => i.overlay !== undefined || POINT_TO_POINT.has(i.kind);
 
 /** Every kind of device the simulator can build. */
@@ -161,6 +161,10 @@ export interface Interface {
   vrf?: string;
   /** `mpls ip`: LDP and labelled packets here. */
   mpls?: boolean;
+  /** `interface Tunnel<n>`. */
+  tunnel?: import('../services/tunnels').TunnelConfig;
+  /** `crypto map <name>`. */
+  cryptoMap?: string;
   device: Device;
   mac: MacAddress;
   adminUp: boolean;
@@ -701,6 +705,7 @@ const IF_PREFIXES: Record<string, string> = {
   di: 'dialer',
   vt: 'virtual-template',
   vi: 'virtual-access',
+  tu: 'tunnel',
 };
 
 /** Canonical lower-case interface name: "g0/1" and "GigabitEthernet 0/1" both become "gigabitethernet0/1". */
@@ -729,6 +734,7 @@ export function displayIfName(name: string): string {
     dialer: 'Dialer',
     'virtual-template': 'Virtual-Template',
     'virtual-access': 'Virtual-Access',
+    tunnel: 'Tunnel',
   };
   const m = /^([a-z-]+)(.*)$/.exec(n);
   if (!m) return name;

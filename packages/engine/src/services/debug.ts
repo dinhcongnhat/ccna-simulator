@@ -18,6 +18,8 @@ export const DEBUG_FLAGS = {
   'ip bgp events': 'BGP events debugging is on',
   'ip dhcp server packet': 'DHCP server packet debugging is on.',
   'ip nat': 'IP NAT debugging is on',
+  'crypto isakmp': 'Crypto ISAKMP debugging is on',
+  'crypto ikev2': 'IKEv2 default debugging is on',
   'ppp negotiation': 'PPP protocol negotiation debugging is on',
   'ppp authentication': 'PPP authentication debugging is on',
   'pppoe events': 'PPPoE protocol events debugging is on',

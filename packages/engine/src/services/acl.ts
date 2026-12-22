@@ -17,7 +17,7 @@ export interface PortMatch {
   ports: number[];
 }
 
-export type AclProtocol = 'ip' | 'icmp' | 'tcp' | 'udp' | 'ospf' | 'eigrp' | 'esp' | 'ipv6';
+export type AclProtocol = 'ip' | 'icmp' | 'tcp' | 'udp' | 'ospf' | 'eigrp' | 'esp' | 'gre' | 'ipip' | 'ipv6';
 
 export interface AclEntry {
   seq: number;
@@ -157,7 +157,7 @@ export function parseAclEntry(type: Acl['type'], words: string[], seq: number): 
     if (!w.done) throw wrong(w.peek());
     return { seq, action, protocol: 'ip', src, log, matches: 0 };
   }
-  const known = ['icmp', 'tcp', 'udp', 'ospf', 'eigrp', ...(six ? ['ipv6', 'esp'] : ['ip'])];
+  const known = ['icmp', 'tcp', 'udp', 'ospf', 'eigrp', ...(six ? ['ipv6', 'esp'] : ['ip', 'esp', 'gre', 'ipip'])];
   // `permit 2001:db8::/64 any` and `permit any any` leave out the protocol: any IPv6.
   const bare = six && !known.includes(w.peek() ?? 'ipv6');
   const protocol = bare ? 'ipv6' : w.next().toLowerCase();

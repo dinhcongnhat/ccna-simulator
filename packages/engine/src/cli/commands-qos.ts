@@ -1,3 +1,4 @@
+import { tunnelDetail } from './commands-tunnel';
 import { interfaceDelay } from '../routing/eigrp';
 import { mediaFault } from '../core/topology';
 import { duplexOf, newCounters, portSpeedMbps, type Interface } from '../devices/device';
@@ -14,7 +15,7 @@ import { EXEC, IF_MODES, INVALID, L2_IF_MODES, abbrev, iface, int, requireIos, r
 
 /** Kbps of an interface, for percentages: its `bandwidth`, or the port speed. */
 export function linkKbps(i: Interface): number {
-  return i.bandwidth ?? portSpeedMbps(i) * 1000;
+  return i.bandwidth ?? (i.kind === 'tunnel' ? 100 : portSpeedMbps(i) * 1000);
 }
 
 function matchLine(words: string[]): ClassMatch {
@@ -137,13 +138,14 @@ export function hardwareName(i: Interface): string {
 
 /** Interfaces that are not a socket: no module, speed or duplex to report. */
 const VIRTUAL: Partial<Record<Interface['kind'], string>> = {
-  loopback: 'Loopback', svi: 'Ethernet SVI', 'port-channel': 'EtherChannel', dialer: 'Unknown', 'virtual-template': 'Virtual Template interface', 'virtual-access': 'Virtual Access interface',
+  loopback: 'Loopback', svi: 'Ethernet SVI', 'port-channel': 'EtherChannel', dialer: 'Unknown', tunnel: 'Tunnel', 'virtual-template': 'Virtual Template interface', 'virtual-access': 'Virtual Access interface',
 };
 /** These have no MAC address of their own. */
-const NO_MAC = new Set<Interface['kind']>(['loopback', 'dialer', 'virtual-template', 'virtual-access']);
+const NO_MAC = new Set<Interface['kind']>(['loopback', 'dialer', 'virtual-template', 'virtual-access', 'tunnel']);
 
 function encapsulationOf(i: Interface): string {
   if (i.kind === 'loopback') return 'LOOPBACK, loopback not set';
+  if (i.kind === 'tunnel') return 'TUNNEL, loopback not set';
   if (NO_MAC.has(i.kind)) return `PPP, LCP ${i.isUp ? 'Open' : 'Closed'}, loopback not set`;
   return i.encapVlan !== undefined ? `802.1Q Virtual LAN, Vlan ID  ${i.encapVlan}.` : 'ARPA, loopback not set';
 }
@@ -166,9 +168,10 @@ export function showInterfaceDetail(i: Interface): string {
     `  Hardware is ${VIRTUAL[i.kind] ?? hardwareName(i)}${NO_MAC.has(i.kind) ? '' : `, address is ${i.mac} (bia ${i.mac})`}`,
     ...(i.description ? [`  Description: ${i.description}`] : []),
     ...(i.ip ? [`  Internet address is ${i.ip.address}/${i.ip.prefix}`] : []),
-    `  MTU ${i.mtu ?? 1500} bytes, BW ${bw} Kbit/sec, DLY ${interfaceDelay(i)} usec,`,
+    `  MTU ${i.mtu ?? (i.kind === 'tunnel' ? 17_916 : 1500)} bytes, BW ${bw} Kbit/sec, DLY ${interfaceDelay(i)} usec,`,
     `     reliability 255/255, txload ${share(outBps)}/255, rxload ${share(inBps)}/255`,
     `  Encapsulation ${encapsulationOf(i)}`,
+    ...(i.kind === 'tunnel' ? tunnelDetail(i) : []),
     ...(VIRTUAL[i.kind] || i.kind === 'subinterface' ? [] : [`  ${duplexOf(i) === 'full' ? 'Full' : 'Half'} Duplex, ${mbps > 1000 ? `${mbps / 1000}Gb/s` : `${mbps}Mbps`}, ${i.speed ? 'link type is force-up' : 'link type is auto'}, media type is ${i.media==='fiber'?i.link?.cable==='sfp-dac'?dacName(i):i.transceiver?.type??`${PORT_TYPES[cageOf(i)!].label.split(' ')[0]} empty`:'RJ45'}`]),
     ...(i.link && mediaFault(i.link) ? ['  '+mediaFault(i.link)] : []),
     `  Input queue: 0/75/0/0 (size/max/drops/flushes); Total output drops: ${q?.drops ?? 0}`,
