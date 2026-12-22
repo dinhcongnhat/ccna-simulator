@@ -24,6 +24,7 @@ export * from './labs/types';
 export * from './labs/checks';
 export * from './labs/capture';
 export * from './labs/run';
+export * from './labs/suggest';
 export * from './labs/progress';
 export * from './labs/catalog';
 export * from './cli/common';

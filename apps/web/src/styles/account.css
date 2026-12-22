@@ -1651,14 +1651,78 @@
 .res-fail .mylab-obj-status {
   color: #d92d20;
 }
-.mylab-obj-add {
+.objb {
   display: grid;
-  grid-template-columns: auto 1fr 1fr auto;
+  gap: 8px;
+}
+.objb-row {
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
-.mylab-obj-add select,
-.mylab-obj-add input {
+.objb-row > * {
   min-width: 0;
+}
+.objb-row > select,
+.objb-row > input {
+  flex: 1 1 110px;
+}
+.objb-row > .objb-port {
+  flex: 0 0 70px;
+}
+.objb-found {
+  display: grid;
+  gap: 8px;
+  max-height: 300px;
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.objb-found fieldset {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.objb-found legend {
+  padding: 0;
+  font-weight: 600;
+}
+.objb-found label {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  align-items: baseline;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.objb-found .btn-primary {
+  position: sticky;
+  bottom: 0;
+  justify-self: start;
+}
+.author-objectives {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.author-objectives ol {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.author-objectives li {
+  display: grid;
+  grid-template-columns: 1fr 76px auto;
+  gap: 8px;
+  align-items: center;
 }
 
 .auth-screen .auth-brand-link .cnet-wordmark {

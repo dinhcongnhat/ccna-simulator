@@ -1,8 +1,13 @@
 import { useEffect, useState } from 'react';
+import type { AcademyObjective, LabSnapshotV1 } from '@ccna-sim/contracts';
+import type { Objective } from '@ccna-sim/engine';
 import { LabSessionRuntime } from '@ccna-sim/lab-runtime';
 import { academyDb, type LocalAuthoredTemplate } from '../../storage/academyDb';
 import { useStudio } from '../../state/studio';
+import { newId } from '../rack/actions';
 import { useUiPrefs } from '../../i18n/locale';
+import { toAcademyObjective } from '../objectives/academy';
+import { ObjectiveBuilder } from '../objectives/ObjectiveBuilder';
 
 interface PublishGateReport {
   ok: boolean;
@@ -11,7 +16,9 @@ interface PublishGateReport {
 
 export function AuthoringView({ onNavigate }: { onNavigate: (hash: string) => void }) {
   const locale = useUiPrefs((s) => s.locale);
-  const { exportSnapshotJson, importSnapshotJson, projection } = useStudio();
+  const { exportSnapshotJson, importSnapshotJson, projection, runtime } = useStudio();
+  const [objectives, setObjectives] = useState<AcademyObjective[]>(() => structuredClone(runtime.currentObjectives));
+  const [refused, setRefused] = useState<string[]>([]);
 
   const [templates, setTemplates] = useState<LocalAuthoredTemplate[]>([]);
   const [title, setTitle] = useState('Custom Rack 42U: Inter-VLAN Troubleshooting');
@@ -61,6 +68,13 @@ export function AuthoringView({ onNavigate }: { onNavigate: (hash: string) => vo
     academyDb.authoredTemplates.toArray().then(setTemplates).catch(() => {});
   }, []);
 
+  const addObjectives = (added: Objective[]) => {
+    const made = added.map((o) => ({ from: o, to: toAcademyObjective(runtime, o, newId('obj'), 20) }));
+    const have = new Set(objectives.map((o) => JSON.stringify(o.check)));
+    setObjectives((list) => [...list, ...made.flatMap((m) => (m.to && !have.has(JSON.stringify(m.to.check)) ? [m.to] : []))]);
+    setRefused(made.filter((m) => !m.to).map((m) => m.from.text));
+  };
+
   /**
    * Publish Gate (Acceptance Case A18):
    * Rejects unsolvable labs! Replays current snapshot in an isolated LabSessionRuntime,
@@ -69,7 +83,7 @@ export function AuthoringView({ onNavigate }: { onNavigate: (hash: string) => vo
    */
   const runPublishGate = async (publish: boolean) => {
     const checks: PublishGateReport['checks'] = [];
-    const snapshotJson = exportSnapshotJson();
+    const snapshotJson = JSON.stringify({ ...(JSON.parse(exportSnapshotJson()) as LabSnapshotV1), objectives });
 
     // 1. Rights approval gate
     checks.push({
@@ -207,6 +221,40 @@ export function AuthoringView({ onNavigate }: { onNavigate: (hash: string) => vo
                 placeholder="c2"
               />
             </label>
+
+            <fieldset className="author-objectives">
+              <legend>
+                {locale === 'vi' ? 'Mục tiêu chấm điểm' : 'Graded objectives'} ({objectives.length})
+              </legend>
+              <ol data-testid="author-objectives">
+                {objectives.map((o) => (
+                  <li key={o.id}>
+                    <span>{o.titleVi ?? o.title ?? o.id}</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={1000}
+                      value={o.points}
+                      aria-label={locale === 'vi' ? 'Điểm' : 'Points'}
+                      onChange={(e) => {
+                        const points = Math.min(1000, Math.max(0, Number(e.target.value) || 0));
+                        setObjectives((list) => list.map((x) => (x.id === o.id ? { ...x, points } : x)));
+                      }}
+                    />
+                    <button type="button" className="btn-xs" aria-label={locale === 'vi' ? 'Xóa mục tiêu' : 'Remove objective'} onClick={() => setObjectives((list) => list.filter((x) => x.id !== o.id))}>
+                      ✕
+                    </button>
+                  </li>
+                ))}
+              </ol>
+              <ObjectiveBuilder topology={runtime.engineAdapter.topology} objectives={[]} onAdd={addObjectives} />
+              {refused.length > 0 && (
+                <p className="small" role="alert">
+                  {locale === 'vi' ? 'Bài thi không chấm được: ' : 'Not available for graded labs: '}
+                  {refused.join('; ')}
+                </p>
+              )}
+            </fieldset>
 
             <label>
               {locale === 'vi' ? 'Lệnh CLI bài giải mẫu (JSON deviceId → commands[])' : 'Model Solution CLI Commands (JSON deviceId → commands[])'}

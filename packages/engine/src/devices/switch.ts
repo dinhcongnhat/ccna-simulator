@@ -86,6 +86,7 @@ export class Switch extends L3Device {
   private readonly snoopWarnings = new Set<string>();
   readonly vlans = new Map<number, string>([[1, 'default']]);
   readonly macTable: MacTableEntry[] = [];
+  private switchingSettled = false;
   private readonly flap = { since: 0, moves: 0, said: -Infinity };
   /** `mls qos`: with QoS on, ports that do not trust the marking reset the DSCP to 0. */
   mlsQos = false;
@@ -557,7 +558,7 @@ export class Switch extends L3Device {
   }
 
   override get switchingReady(): boolean {
-    return this.stp.computed;
+    return this.switchingSettled;
   }
 
   override tick(): void {
@@ -586,7 +587,9 @@ export class Switch extends L3Device {
 
   override settleSwitching(): boolean {
     const bundled = this.settleChannels();
-    return this.stp.settle() || bundled;
+    const changed = this.stp.settle() || bundled;
+    this.switchingSettled = !changed;
+    return changed;
   }
 
   /** The VLAN database as vlan.dat holds it: one "id name" line per VLAN. */

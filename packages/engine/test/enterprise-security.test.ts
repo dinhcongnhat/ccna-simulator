@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { CliSession, LabRun, PcShell, ServerShell, Switch, type Firewall, type LabDefinition, type Pc, type Server } from '../src';
+import { CliSession, LabRun, PcShell, ServerShell, Switch, suggestObjectives, type Firewall, type LabDefinition, type Pc, type Server } from '../src';
 import sample from '../../../docs/examples/enterprise-security.cnetlab.json';
 
 /** An enterprise: two ISPs, a firewall pair, a DMZ, a redundant core, guest Wi-Fi and a branch over IPsec. */
@@ -92,5 +92,27 @@ describe('enterprise with firewalls', () => {
     const log = new ServerShell(run.device('LOG1') as Server).execute('cat /var/log/syslog');
     expect(log).toMatch(/FW1: .*%FW-5-304002: Access denied URL http:\/\/www\.games\.lab/);
     expect(log).toMatch(/%FW-6-106100: access-list GUEST-IN denied tcp/);
+  });
+});
+
+describe('objective suggestions', () => {
+  it('lists what the running network can be graded on, and every one of them holds', () => {
+    const run = new LabRun(sample as unknown as LabDefinition);
+    for (let k = 0; k < 90; k++) run.topology.advance(1000);
+    const found = suggestObjectives(run.topology);
+    const of = (type: string) => found.filter((s) => s.check.type === type).map((s) => s.text);
+    expect(new Set(found.map((s) => s.topic))).toEqual(new Set(['routing', 'switching', 'redundancy', 'services', 'firewall', 'wireless']));
+    expect(of('bgpNeighbor')).toContain('EDGE1 · BGP 100.64.1.1 (AS 64501)');
+    expect(of('failover')).toEqual(['FW1 · Failover', 'FW2 · Failover']);
+    expect(of('firewallZone')).toContain('FW1 · Gi0/2 = dmz (50)');
+    expect(of('hsrp')).toContain('CORE2 · HSRP 20 Active · 10.80.20.1');
+    expect(of('etherchannel')).toContain('CORE1 · EtherChannel 1 (2)');
+    expect(of('wirelessClient')).toEqual(['LAPTOP1 · Wi-Fi Corp', 'GUEST1 · Wi-Fi Guest']);
+    // Taken to a network without the configuration, they are what is left to do.
+    const blank = JSON.parse(JSON.stringify(sample)) as LabDefinition;
+    for (const d of blank.topology.devices) if (d.kind !== 'pc') delete d.config;
+    blank.objectives = found.map(({ text, check }) => ({ text, check }));
+    const passing = new LabRun(blank).grade().filter((r) => r.status === 'pass');
+    expect(passing.map((r) => r.objective.text)).toEqual([]);
   });
 });

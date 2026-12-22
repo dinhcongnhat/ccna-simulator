@@ -9,6 +9,7 @@ const KITS: { id: RackKit; vi: [string, string]; en: [string, string] }[] = [
   { id: 'small-office', vi: ['Văn phòng nhỏ', '12U: router, switch 24 cổng, patch panel, 2 PC, 1 AP'], en: ['Small office', '12U: router, 24-port switch, patch panel, 2 PCs, 1 AP'] },
   { id: 'floor', vi: ['Tủ tầng', '24U: 2 switch truy cập nối SFP lên switch L3, 2 patch panel, router'], en: ['Floor closet', '24U: 2 access switches with SFP uplinks to an L3 switch, 2 patch panels, router'] },
   { id: 'core', vi: ['Tủ core', '42U: 2 core L3, 2 phân phối, 2 router, 2 máy chủ, đấu dự phòng'], en: ['Core', '42U: 2 L3 cores, 2 distribution, 2 routers, 2 servers, redundant links'] },
+  { id: 'security', vi: ['Tủ bảo mật', '24U: cặp firewall dự phòng, DMZ có web server, switch L3, router biên'], en: ['Security', '24U: firewall failover pair, DMZ with a web server, L3 switch, edge router'] },
 ];
 
 export function RackGeneratorModal({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -27,6 +28,7 @@ export function RackGeneratorModal({ open, onClose }: { open: boolean; onClose: 
   const [seed, setSeed] = useState(42);
   const [autoPlaceUnplaced, setAutoPlaceUnplaced] = useState(true);
   const [addInfrastructure, setAddInfrastructure] = useState(true);
+  const [configured, setConfigured] = useState(true);
 
   useEffect(() => {
     const dlg = dialogRef.current;
@@ -80,7 +82,7 @@ export function RackGeneratorModal({ open, onClose }: { open: boolean; onClose: 
   ]);
 
   const build = (kit: RackKit) => {
-    const { rackId, commands } = planRackKit(runtime.currentPhysical, kit, newId('kit'));
+    const { rackId, commands } = planRackKit(runtime.currentPhysical, kit, newId('kit'), configured ? runtime.freeSite() : undefined);
     if (!dispatch({ type: 'batch', commands }).ok) return;
     selectRack(rackId);
     const first = commands.find((c) => c.type === 'device.create' && c.placement);
@@ -138,6 +140,10 @@ export function RackGeneratorModal({ open, onClose }: { open: boolean; onClose: 
             );
           })}
         </div>
+        <label className="rack-kit-configured">
+          <input type="checkbox" data-testid="rack-kit-configured" checked={configured} onChange={(e) => setConfigured(e.target.checked)} />
+          {locale === 'vi' ? 'Cấu hình sẵn VLAN, địa chỉ IP, định tuyến và chính sách' : 'Configure VLANs, addresses, routing and policies'}
+        </label>
         <h4>{locale === 'vi' ? 'Hoặc tạo tủ theo kích thước' : 'Or make racks to size'}</h4>
 
         <div className="rack-gen-grid">

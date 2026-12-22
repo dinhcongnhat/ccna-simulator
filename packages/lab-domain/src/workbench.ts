@@ -1,3 +1,4 @@
+import { kitConfigs } from './kit-configs';
 import type {
   BasicCommand,
   CableMedia,
@@ -228,7 +229,7 @@ export function planReplug(state: PhysicalTopology, cableId: Id, from: PortRef, 
   return { ok: true, commands };
 }
 
-export type RackKit = 'small-office' | 'floor' | 'core';
+export type RackKit = 'small-office' | 'floor' | 'core' | 'security';
 
 interface Kit {
   label: string;
@@ -329,10 +330,44 @@ const KITS: Record<RackKit, Kit> = {
       ]),
     ],
   },
+  security: {
+    label: 'SECURITY',
+    units: 24,
+    depthMm: 1000,
+    frameType: 'closed-cabinet',
+    devices: [
+      ['edge', 'generic-router-1u', 23],
+      ['osw', 'generic-switch-8', 21],
+      ['cm1', 'cable-manager-1u', 20],
+      ['fw1', 'generic-firewall-1u', 19],
+      ['fw2', 'generic-firewall-1u', 17],
+      ['cm2', 'cable-manager-1u', 16],
+      ['dsw', 'generic-switch-8', 15],
+      ['core', 'generic-core-switch-24', 13],
+      ['web', 'generic-server-2u', 8],
+      ['pdu1', 'rack-pdu-8', 2, true],
+      ['pdu2', 'rack-pdu-8', 1, true],
+      ['pc', 'generic-pc'],
+    ],
+    cables: [
+      ['edge:eth0', 'osw:eth0'],
+      ...range(2).flatMap((i): [string, string][] => [
+        [`fw${i + 1}:eth0`, `osw:eth${i + 1}`],
+        [`fw${i + 1}:eth1`, `core:eth${i}`],
+        [`fw${i + 1}:eth2`, `dsw:eth${i}`],
+      ]),
+      ['fw1:eth7', 'fw2:eth7'],
+      ['web:eth0', 'dsw:eth2'],
+      ['pc:eth0', 'core:eth4'],
+    ],
+  },
 };
 
-/** A rack that is mounted and cabled but not configured. `prefix` keeps the new ids unique. */
-export function planRackKit(state: PhysicalTopology, kit: RackKit, prefix: string): { rackId: Id; commands: BasicCommand[] } {
+/**
+ * A rack that is mounted and cabled. `prefix` keeps the new ids unique. With a `site` number the
+ * devices also come configured, with addresses of that site; without one they are as new.
+ */
+export function planRackKit(state: PhysicalTopology, kit: RackKit, prefix: string, site?: number): { rackId: Id; commands: BasicCommand[] } {
   const spec = KITS[kit];
   const rackId = `${prefix}-rack`;
   const id = (key: string) => `${prefix}-${key}`;
@@ -381,6 +416,9 @@ export function planRackKit(state: PhysicalTopology, kit: RackKit, prefix: strin
       label: `${from.split(':')[0]}-${to.split(':')[0]}`.toUpperCase(),
     });
   });
+  if (site !== undefined) {
+    for (const [key, spec] of Object.entries(kitConfigs(kit, site))) commands.push({ type: 'device.configure', deviceId: id(key), spec });
+  }
   return { rackId, commands };
 }
 

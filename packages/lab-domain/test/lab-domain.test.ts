@@ -413,7 +413,7 @@ describe('rack workbench plans', () => {
     expect(at(s, 'r1')).toBe(7);
   });
 
-  it.each(['small-office', 'floor', 'core'] as const)('builds the %s rack with every cable complete, twice over', (kit) => {
+  it.each(['small-office', 'floor', 'core', 'security'] as const)('builds the %s rack with every cable complete, twice over', (kit) => {
     let s = createEmptyPhysicalTopology();
     for (const prefix of ['a', 'b']) s = run(s, { type: 'batch', commands: planRackKit(s, kit, prefix).commands });
     expect(new Set(s.racks.map((r) => r.label)).size).toBe(2);

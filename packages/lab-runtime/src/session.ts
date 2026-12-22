@@ -24,6 +24,7 @@ import {
   gradeAcademyObjectives,
 } from '@ccna-sim/engine-adapter';
 import {
+  MAX_KIT_SITE,
   createEmptyPhysicalTopology,
   reducePhysicalCommand,
 } from '@ccna-sim/lab-domain';
@@ -415,6 +416,13 @@ export class LabSessionRuntime {
     void [hostname, kind, mac, log, ports, optics];
     if (spec.config && device instanceof IosDevice) spec.config = spec.config.split('\n').filter((l) => !/^hostname /.test(l)).join('\n');
     return JSON.parse(JSON.stringify(spec)) as Record<string, unknown>;
+  }
+
+  /** The first site number (10.<100 + site>.0.0/16) no device has an address of, for a configured rack kit. */
+  freeSite(): number | undefined {
+    const used = new Set([...this.adapter.topology.devices.values()].flatMap((d) => d.interfaces.flatMap((i) => (i.ip ? [i.ip.address.split('.').slice(0, 2).join('.')] : []))));
+    for (let site = 1; site <= MAX_KIT_SITE; site++) if (!used.has(`10.${100 + site}`)) return site;
+    return undefined;
   }
 
   /** Grades current session objectives (client practice or server authoritative mode). */

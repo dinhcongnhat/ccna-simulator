@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { DOMAINS, type Check, type DomainId, type LabDefinition, type Objective } from '@ccna-sim/engine';
+import { DOMAINS, type DomainId, type LabDefinition, type Objective } from '@ccna-sim/engine';
 import { useNetwork } from '../state/network';
 import { useAuth } from '../state/auth';
 import { snapshotTopologyToLabDefinition, useCustomContent } from '../state/customContent';
 import { useUiPrefs } from '../i18n/locale';
+import { ObjectiveBuilder } from '../features/objectives/ObjectiveBuilder';
 
 export interface SaveCustomLabModalProps {
   open: boolean;
@@ -19,8 +20,6 @@ export function SaveCustomLabModal({ open, defaultScope = 'personal', onClose, o
   const { user } = useAuth();
   const saveCustomLab = useCustomContent((s) => s.saveCustomLab);
 
-  const deviceNames = [...topology.devices.values()].map((d) => d.hostname);
-
   const [title, setTitle] = useState('');
   const [domain, setDomain] = useState<DomainId>('2.0');
   const [difficulty, setDifficulty] = useState<1 | 2 | 3>(1);
@@ -29,32 +28,12 @@ export function SaveCustomLabModal({ open, defaultScope = 'personal', onClose, o
   const [briefing, setBriefing] = useState('');
   const [scope, setScope] = useState<'personal' | 'admin'>(defaultScope);
 
-  // Simple verifiable objective builder (Ping check or Hostname check)
   const [objectives, setObjectives] = useState<Objective[]>([]);
-  const [objType, setObjType] = useState<'ping' | 'hostname'>('ping');
-  const [objFrom, setObjFrom] = useState(deviceNames[0] ?? 'PC1');
-  const [objTo, setObjTo] = useState('192.168.30.10');
-  const [objText, setObjText] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   if (!open) return null;
 
   const isAdmin = user?.role === 'admin';
-
-  const addObjective = () => {
-    if (objType === 'ping') {
-      if (!objFrom || !objTo.trim()) return;
-      const check: Check = { type: 'ping', from: objFrom, to: objTo.trim(), expect: 'success' };
-      const text = objText.trim() || `Ping thành công từ ${objFrom} đến ${objTo.trim()}`;
-      setObjectives((prev) => [...prev, { text, check }]);
-    } else {
-      if (!objFrom || !objTo.trim()) return;
-      const check: Check = { type: 'hostname', device: objFrom, name: objTo.trim() };
-      const text = objText.trim() || `Đổi hostname thiết bị ${objFrom} thành ${objTo.trim()}`;
-      setObjectives((prev) => [...prev, { text, check }]);
-    }
-    setObjText('');
-  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -206,43 +185,9 @@ export function SaveCustomLabModal({ open, defaultScope = 'personal', onClose, o
           <div className="devcfg-section">
             <div className="devcfg-section-head">
               <h3>{isVi ? 'Tiêu chí chấm điểm tự động (Objectives)' : 'Auto-Grading Objectives'}</h3>
-              <span className="muted small">{objectives.length} mục tiêu</span>
+              <span className="muted small">{objectives.length} {isVi ? 'mục tiêu' : 'objectives'}</span>
             </div>
-            <div className="devcfg-grid-3">
-              <label className="devcfg-field">
-                {isVi ? 'Kiểm tra' : 'Check Type'}
-                <select value={objType} onChange={(e) => setObjType(e.target.value as 'ping' | 'hostname')}>
-                  <option value="ping">Ping thông mạch</option>
-                  <option value="hostname">Đổi Hostname</option>
-                </select>
-              </label>
-              <label className="devcfg-field">
-                {isVi ? 'Thiết bị nguồn' : 'Device'}
-                <select value={objFrom} onChange={(e) => setObjFrom(e.target.value)}>
-                  {deviceNames.map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="devcfg-field">
-                {objType === 'ping' ? 'IP đích' : 'Hostname mới'}
-                <input type="text" value={objTo} onChange={(e) => setObjTo(e.target.value)} />
-              </label>
-            </div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input
-                type="text"
-                value={objText}
-                onChange={(e) => setObjText(e.target.value)}
-                placeholder={isVi ? 'Mô tả mục tiêu (tùy chọn)' : 'Objective description (optional)'}
-                style={{ flex: 1 }}
-              />
-              <button type="button" className="btn-sm" onClick={addObjective}>
-                + {isVi ? 'Thêm mục tiêu' : 'Add Objective'}
-              </button>
-            </div>
+            <ObjectiveBuilder topology={topology} objectives={objectives} onAdd={(added) => setObjectives((prev) => [...prev, ...added])} />
             {objectives.length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 {objectives.map((o, i) => (

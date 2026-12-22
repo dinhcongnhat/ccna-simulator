@@ -1,4 +1,4 @@
-import { IpDevice, Router, Switch } from '@ccna-sim/engine';
+import { IpDevice, L3Device, PROBE_CHECKS, Router, Switch, evaluate, type Check } from '@ccna-sim/engine';
 import {
   ADAPTER_REVISION,
   PINNED_UPSTREAM_COMMIT,
@@ -255,7 +255,7 @@ export function gradeAcademyObjectives(
 
         case 'ospfNeighbor': {
           const eng = adapter.getEngineDevice(check.deviceId);
-          if (!(eng instanceof Router)) return fail(`Device ${check.deviceId} is not a router.`);
+          if (!(eng instanceof L3Device)) return fail(`Device ${check.deviceId} does not route.`);
           const match = [...eng.ospf.values()]
             .flatMap((p) => p.neighbors())
             .find(({ n }) => n.routerId === check.neighborRouterId);
@@ -299,6 +299,20 @@ export function gradeAcademyObjectives(
           return !anyOk
             ? pass(`Confirmed ${src.hostname} cannot reach ${check.toIpv4} as expected.`)
             : fail(`${src.hostname} unexpectedly reached ${check.toIpv4}.`);
+        }
+
+        case 'network': {
+          const inner: Check = check.check;
+          if (!runProbes && PROBE_CHECKS.includes(inner.type)) {
+            return { objectiveId: obj.id, title, status: 'partial', earned: 0, max, observed: 'Run "Check Objectives" to execute this probe.' };
+          }
+          const result = evaluate(inner, (id) => {
+            const eng = adapter.getEngineDevice(id);
+            if (!eng) throw new Error(`Device ${id} is not in the lab`);
+            if (!eng.powered) throw new Error(`${eng.hostname} is powered off`);
+            return eng;
+          });
+          return result.pass ? pass('Verified on the running network.') : fail(result.detail ?? 'Not as expected.');
         }
 
         case 'runningConfigContains': {

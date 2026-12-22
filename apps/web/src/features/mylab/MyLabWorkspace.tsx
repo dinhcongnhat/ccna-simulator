@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { LabRun, Pc, type Check, type LabDefinition, type Objective, type ObjectiveResult } from '@ccna-sim/engine';
+import { LabRun, Pc, type LabDefinition, type Objective, type ObjectiveResult } from '@ccna-sim/engine';
 import { SandboxToolbar } from '../../components/SandboxToolbar';
 import { useNetwork } from '../../state/network';
 import { snapshotTopologyToLabDefinition } from '../../state/customContent';
 import { myLabsRepo, parseDefinition } from '../../state/myLabs';
 import { useUiPrefs } from '../../i18n/locale';
+import { ObjectiveBuilder } from '../objectives/ObjectiveBuilder';
 import type { UserLabActivity, UserLabDetail, UserLabVersion } from '../../services/apiClient';
 import { downloadJson, relativeTime } from './MyLabsView';
 
@@ -79,20 +80,8 @@ function ObjectivesPanel({
   grading: boolean;
 }) {
   const isVi = useUiPrefs((s) => s.locale) === 'vi';
-  const devices = [...useNetwork((s) => s.topology).devices.values()].map((d) => d.hostname);
+  const topology = useNetwork((s) => s.topology);
   useNetwork((s) => s.version);
-  const [type, setType] = useState<'ping' | 'hostname'>('ping');
-  const [from, setFrom] = useState(devices[0] ?? '');
-  const [to, setTo] = useState('');
-
-  const add = () => {
-    if (!from || !to.trim()) return;
-    const check: Check =
-      type === 'ping' ? { type: 'ping', from, to: to.trim(), expect: 'success' } : { type: 'hostname', device: from, name: to.trim() };
-    const text = type === 'ping' ? `${from} ping ${to.trim()}` : `${from} hostname = ${to.trim()}`;
-    onChange([...objectives, { text, check }]);
-    setTo('');
-  };
 
   return (
     <div className="mylab-objectives">
@@ -116,7 +105,7 @@ function ObjectivesPanel({
       )}
       {objectives.length === 0 && (
         <p className="muted small">
-          {isVi ? 'Thêm mục tiêu (ping, hostname) để tự chấm khi làm xong.' : 'Add objectives (ping, hostname) to check your work.'}
+          {isVi ? 'Thêm mục tiêu để tự chấm khi làm xong.' : 'Add objectives to check your work.'}
         </p>
       )}
       <ol className="mylab-objective-list">
@@ -143,26 +132,7 @@ function ObjectivesPanel({
           );
         })}
       </ol>
-      <div className="mylab-obj-add">
-        <select value={type} onChange={(e) => setType(e.target.value as typeof type)} aria-label={isVi ? 'Loại kiểm tra' : 'Check type'}>
-          <option value="ping">Ping</option>
-          <option value="hostname">Hostname</option>
-        </select>
-        <select value={from} onChange={(e) => setFrom(e.target.value)} aria-label={isVi ? 'Thiết bị' : 'Device'}>
-          {devices.map((d) => (
-            <option key={d}>{d}</option>
-          ))}
-        </select>
-        <input
-          value={to}
-          onChange={(e) => setTo(e.target.value)}
-          placeholder={type === 'ping' ? '192.168.1.1' : 'R1-HQ'}
-          aria-label={type === 'ping' ? 'IP' : 'Hostname'}
-        />
-        <button type="button" className="btn-xs" onClick={add}>
-          +
-        </button>
-      </div>
+      <ObjectiveBuilder topology={topology} objectives={objectives} onAdd={(added) => onChange([...objectives, ...added])} />
     </div>
   );
 }

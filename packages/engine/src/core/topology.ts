@@ -242,8 +242,9 @@ export class Topology {
   }
 
   /**
-   * Switches that have just started block until spanning tree has decided, so that nothing goes round a
-   * ring of them. Bundles and spanning tree run first; the traffic already on its way waits for them.
+   * While spanning tree is working something out, two ends of a cable may both think they should forward.
+   * Real switches block meanwhile (the forward delay, or the RSTP handshake). Here bundles and spanning
+   * tree run to an answer first, and the traffic already on its way waits for them.
    */
   private openSwitches(maxRounds: number): void {
     const devices = [...this.devices.values()].filter((d) => d.powered);
@@ -254,7 +255,7 @@ export class Topology {
         this.run();
         let changed = false;
         for (const d of devices) changed = d.settleSwitching() || changed;
-        if (!changed) break;
+        if (!changed) return;
       }
     });
   }
@@ -279,6 +280,7 @@ export class Topology {
       for (const d of this.devices.values()) {
         if (d.powered) changed = d.settle() || changed;
       }
+      this.openSwitches(maxRounds);
       this.run();
       if (!changed) break;
     }

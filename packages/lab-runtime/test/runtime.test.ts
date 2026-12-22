@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createShell, type LightweightAp, type Pc, type Server } from '@ccna-sim/engine';
-import { planDuplicate } from '@ccna-sim/lab-domain';
+import { createShell, type Firewall, type LightweightAp, type Pc, type Server } from '@ccna-sim/engine';
+import { planDuplicate, planRackKit, type RackKit } from '@ccna-sim/lab-domain';
 import { LabSessionRuntime, createWorkerMessageHandler } from '../src';
 
 describe('@ccna-sim/lab-runtime', () => {
@@ -280,5 +280,65 @@ describe('whole device configurations', () => {
     expect([copy.files.get('notes.txt'), copy.dnsEnabled]).toEqual(['hello', false]);
     expect((again.engineAdapter.getEngineDevice('ap') as LightweightAp).primaryBase).toEqual({ name: 'WLC1', address: '10.0.0.9' });
     expect((again.engineAdapter.getEngineDevice('pc') as Pc).dnsServer).toBe('10.0.0.5');
+  });
+});
+
+describe('configured rack kits', () => {
+  /** Two kits of a kind in one room: what they are, and the device ids of each. */
+  const build = (kit: RackKit) => {
+    const rt = new LabSessionRuntime({ sessionId: `s-kit-${kit}` });
+    for (const prefix of ['a', 'b']) {
+      const site = rt.freeSite();
+      const res = rt.execute({ type: 'batch', commands: planRackKit(rt.currentPhysical, kit, prefix, site).commands });
+      expect(res.error?.message).toBeUndefined();
+      expect(site).toBe(prefix === 'a' ? 1 : 2);
+    }
+    for (let k = 0; k < 60; k++) rt.engineAdapter.topology.advance(1000);
+    const pc = (id: string) => rt.engineAdapter.getEngineDevice(id) as Pc;
+    const reaches = (from: string, to: string) => {
+      const shell = createShell(pc(from));
+      shell.execute(`ping ${to}`);
+      return shell.execute(`ping ${to}`).match(/Reply from [\d.]+: bytes|bytes from/g)?.length ?? 0;
+    };
+    return { rt, pc, reaches };
+  };
+
+  it('small office: PCs get an address and reach the switch', () => {
+    const { pc, reaches } = build('small-office');
+    expect(pc('b-pc1').nic.ip?.address).toMatch(/^10\.102\.10\.10[01]$/);
+    expect(reaches('a-pc1', pc('a-pc2').nic.ip!.address)).toBe(4);
+    expect(reaches('a-pc1', '10.101.99.2')).toBe(4);
+  });
+
+  it('floor: PCs on both access switches and the router reach each other', () => {
+    const { pc, reaches } = build('floor');
+    expect(pc('a-pc2').nic.ip?.address).toBe('10.101.20.100');
+    expect(pc('a-phone').nic.ip?.address).toBe('10.101.30.100');
+    expect(reaches('a-pc1', '10.101.20.100')).toBe(4);
+    expect(reaches('a-pc2', '10.101.255.1')).toBe(4);
+  });
+
+  it('core: the servers keep their gateway when a core switch is switched off', () => {
+    const { rt, reaches } = build('core');
+    expect(reaches('a-srv1', '10.101.40.12')).toBe(4);
+    expect(reaches('a-srv2', '10.101.255.1')).toBe(4);
+    rt.engineAdapter.getEngineDevice('a-core1')!.powered = false;
+    rt.engineAdapter.topology.converge();
+    expect(reaches('a-srv2', '10.101.40.1')).toBe(4);
+    expect(reaches('a-srv2', '10.101.255.1')).toBe(4);
+  });
+
+  it('security: a failover pair with NAT and a published server, which a snapshot keeps', () => {
+    const { rt, reaches } = build('security');
+    const fw = (id: string, from = rt) => from.engineAdapter.getEngineDevice(id) as Firewall;
+    expect([fw('a-fw1').failover.role, fw('a-fw2').failover.role]).toEqual(['active', 'standby']);
+    expect(reaches('a-pc', '198.51.1.1')).toBe(4);
+    expect(reaches('a-pc', '10.101.200.10')).toBe(4);
+    const again = new LabSessionRuntime({ sessionId: 's-kit-again' });
+    expect(again.loadSnapshotJson(JSON.stringify(rt.exportSnapshot())).ok).toBe(true);
+    expect(again.restoreProblems).toEqual([]);
+    for (let k = 0; k < 60; k++) again.engineAdapter.topology.advance(1000);
+    expect([fw('a-fw1', again).failover.role, fw('a-fw2', again).failover.role].sort()).toEqual(['active', 'standby']);
+    expect(again.engineAdapter.exportDeviceRunningConfig('a-fw2')).toContain('access-group OUTSIDE-IN in interface outside');
   });
 });

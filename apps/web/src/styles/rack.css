@@ -685,6 +685,12 @@
   text-align: left;
   white-space: normal;
 }
+.rack-kit-configured {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+}
 .rack-kits span {
   font-weight: 400;
   font-size: var(--fs-sm);

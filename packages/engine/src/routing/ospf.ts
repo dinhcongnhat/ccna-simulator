@@ -10,6 +10,8 @@ export const OSPF_AD = 110;
 export const NO_DR: Ipv4Address = '0.0.0.0';
 /** Convergence rounds an interface spends in WAITING before it elects a DR (stands in for the 40 s wait timer). */
 const WAIT_ROUNDS = 2;
+/** Attempts to exchange databases before leaving a silent neighbor in EXSTART. */
+const DBD_RETRANSMITS = 5;
 
 export type NeighborState = 'INIT' | '2WAY' | 'EXSTART' | 'FULL';
 export type OspfNetworkType = 'broadcast' | 'point-to-point';
@@ -25,6 +27,8 @@ export interface OspfNeighbor {
   /** The convergence round this neighbor's last valid hello arrived in. */
   heardInRound: number;
   sentDbd: boolean;
+  /** How often the database description was sent again while waiting in EXSTART. */
+  retransmits?: number;
   /** How often its state changed. */
   stateChanges: number;
 }
@@ -494,8 +498,13 @@ export class OspfProcess {
       for (const n of oi.neighbors.values()) {
         if (n.state === 'INIT') continue;
         const adjacent = this.adjacent(oi, n);
-        if (adjacent && n.state === '2WAY') {
+        if (adjacent && n.state === 'EXSTART' && (n.retransmits = (n.retransmits ?? 0) + 1) <= DBD_RETRANSMITS) {
+          // No answer yet: our database description may have been lost.
+          this.sendDbd(oi, n);
+          this.dirty = true;
+        } else if (adjacent && n.state === '2WAY') {
           n.state = 'EXSTART';
+          n.retransmits = 0;
           n.stateChanges++;
           this.sendDbd(oi, n);
           this.dirty = true;

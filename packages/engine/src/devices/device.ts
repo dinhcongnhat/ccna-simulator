@@ -511,7 +511,7 @@ export abstract class Device {
   /** Start of a convergence round: send periodic control-plane messages (OSPF hellos). */
   tick(): void {}
 
-  /** False for a switch that has just started: spanning tree has yet to say which ports may forward. */
+  /** False for a switch whose spanning tree or bundles have just changed, or have not run yet. */
   get switchingReady(): boolean {
     return true;
   }
