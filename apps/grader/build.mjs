@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { builtinModules } from 'node:module';
 import { build } from 'vite';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,16 +22,12 @@ await build({
     },
   },
   ssr: {
-    // Bundle all internal workspace TypeScript packages into the single Node artifact!
-    noExternal: [
-      '@ccna-sim/contracts',
-      '@ccna-sim/device-catalog',
-      '@ccna-sim/engine',
-      '@ccna-sim/lab-domain',
-      '@ccna-sim/engine-adapter',
-      '@ccna-sim/lab-runtime',
-      'zod',
-      'yaml',
-    ],
+    // The server image holds this one file and no node_modules, so everything has to be inside it.
+    noExternal: true,
   },
 });
+
+// A package left outside would only show when the server starts.
+const text = readFileSync(resolve(dir, 'dist/server.mjs'), 'utf8');
+const outside = [...text.matchAll(/^import\s[^'"]*?["']([^'"]+)["'];?$/gm)].map((m) => m[1]).filter((name) => !name.startsWith('node:') && !builtinModules.includes(name));
+if (outside.length) throw new Error(`Not bundled into the grader: ${[...new Set(outside)].join(', ')}`);
