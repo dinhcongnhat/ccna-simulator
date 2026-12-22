@@ -2,7 +2,7 @@ import { classfulPrefix, networkAddress, sameSubnet, type Ipv4Address } from '..
 import type { RipMessage, RipRoute } from '../core/frames';
 import type { Interface } from '../devices/device';
 import type { Route } from '../devices/ip-device';
-import { age, byPrefix, PassiveSet, prefixKey, redistributionConfig, type Redistribution, type RoutingHost } from './policy';
+import { age, byPrefix, PassiveSet, prefixKey, signedBy, signWith, redistributionConfig, type Redistribution, type RoutingHost } from './policy';
 
 export const RIP_AD = 120;
 export const RIP_INFINITY = 16;
@@ -74,16 +74,26 @@ export class RipProcess {
       if (i.kind === 'loopback' || this.passive.has(i)) continue;
       if (!this.asked.has(i)) {
         this.asked.add(i);
-        this.host.sendRip(i, { command: 'request', version: this.sends, routes: [] });
+        this.transmit(i, { command: 'request', version: this.sends, routes: [] });
       }
       this.advertise(i);
     }
     for (const i of this.asked) if (!this.enabled(i)) this.asked.delete(i);
   }
 
+  /** Only version 2 can carry authentication. */
+  private authOf(i: Interface): 'text' | 'md5' | undefined {
+    return i.rip?.keyChain && this.sends === 2 ? (i.rip.authMode ?? 'text') : undefined;
+  }
+
+  private transmit(i: Interface, msg: RipMessage): void {
+    const mode = this.authOf(i);
+    this.host.sendRip(i, mode ? { ...msg, auth: signWith(mode, this.host.keyChain(i.rip!.keyChain!)) } : msg);
+  }
+
   private advertise(out: Interface): void {
     const routes = this.update(out);
-    for (let k = 0; k < routes.length; k += ROUTES_PER_PACKET) this.host.sendRip(out, { command: 'response', version: this.sends, routes: routes.slice(k, k + ROUTES_PER_PACKET) });
+    for (let k = 0; k < routes.length; k += ROUTES_PER_PACKET) this.transmit(out, { command: 'response', version: this.sends, routes: routes.slice(k, k + ROUTES_PER_PACKET) });
   }
 
   /** What an update out of `out` carries, after split horizon and summarization. */
@@ -117,6 +127,7 @@ export class RipProcess {
   receive(iface: Interface, src: Ipv4Address, msg: RipMessage): void {
     if (!this.enabled(iface) || !sameSubnet(src, iface.ip!.address, iface.ip!.prefix) || src === iface.ip!.address) return;
     if (this.version !== undefined && msg.version !== this.version) return this.host.report(`rip-v${src}`, `%RIP-4-VERSION: ignored v${msg.version} update from ${src} (illegal version) on ${iface.name}`);
+    if (!signedBy(this.authOf(iface), this.host.keyChain(iface.rip?.keyChain ?? ''), msg.auth)) return this.host.report(`rip-auth${src}`, `%RIP-4-AUTH: ignored v${msg.version} packet from ${src} (invalid authentication) on ${iface.name}`);
     if (msg.command === 'request') {
       if (!this.passive.has(iface)) this.advertise(iface);
       return;

@@ -3,10 +3,12 @@ import { newCounters, peerUp, shortName, type Interface } from '../devices/devic
 import type { IosDevice } from '../devices/ios-device';
 import type { IpDevice, Route } from '../devices/ip-device';
 import { Router } from '../devices/router';
+import type { L3Device } from '../devices/l3-device';
+import type { Lsa } from '../core/frames';
 import { Switch } from '../devices/switch';
 import { showOspfInterfaceBrief } from '../routing/ospf';
 import { showSpanningTreeVlan } from '../switching/stp';
-import { EXEC, INVALID, requireIos, requireIp, requireRouter, requireSwitch, type Command, type Session } from './common';
+import { EXEC, INVALID, requireIos, requireIp, requireL3, requireRouter, requireSwitch, type Command, type Session } from './common';
 import { runningConfig, showArp, showIpIntBrief, showIpRoute } from './show';
 import { flashImage } from './commands-files';
 import { showInterfaceDetail } from './commands-qos';
@@ -34,13 +36,13 @@ export function routeEntry(d: IpDevice, address: string): string {
   const paths = table.filter((r) => r.network === best.network && r.prefix === best.prefix && r.code === best.code);
   const t = now(d);
   const via = (r: Route) => {
-    if (!r.nextHop) return [`  * directly connected, via ${r.iface!.name}`, '      Route metric is 0, traffic share count is 1'];
+    if (!r.nextHop) return [`  * directly connected, via ${r.iface?.name ?? 'Null0'}`, '      Route metric is 0, traffic share count is 1'];
     const from = r.learnedAt !== undefined ? `, from ${r.nextHop}, ${clockAge(t - r.learnedAt)} ago${r.iface ? `, via ${r.iface.name}` : ''}` : r.iface ? `, via ${r.iface.name}` : '';
     return [`  * ${r.nextHop}${from}`, `      Route metric is ${r.metric}, traffic share count is 1`];
   };
   return [
     `Routing entry for ${best.network}/${best.prefix}`,
-    `  Known via "${CODE_NAME[best.code]}${best.process !== undefined ? ` ${best.process}` : ''}", distance ${best.ad}, metric ${best.metric}${best.code === 'C' || best.code === 'L' ? ' (connected, via interface)' : ''}`,
+    `  Known via "${CODE_NAME[best.code]}${best.process !== undefined ? ` ${best.process}` : ''}", distance ${best.ad}, metric ${best.metric}${best.code === 'O' ? `, type ${best.external ? `${best.nssa ? 'NSSA extern' : 'extern'} ${best.metricType ?? 2}` : best.interArea ? 'inter area' : 'intra area'}` : ''}${best.code === 'C' || best.code === 'L' ? ' (connected, via interface)' : ''}`,
     '  Routing Descriptor Blocks:',
     ...paths.flatMap(via),
   ].join('\n');
@@ -74,7 +76,7 @@ function showCef(d: IpDevice): string {
     } else if (!seen.has(`${p}|${r.nextHop}`)) {
       seen.add(`${p}|${r.nextHop}`);
       const hop = r.nextHop ? d.lookup(r.nextHop) : undefined;
-      rows.push([p, r.nextHop ?? 'attached', (r.iface ?? hop?.iface)?.name ?? 'unresolved']);
+      rows.push([p, r.nextHop ?? 'attached', r.discard ? 'Null0' : ((r.iface ?? hop?.iface)?.name ?? 'unresolved')]);
     }
   }
   for (const [a, e] of d.arpTable) if (networkAddress(a, e.iface.ip?.prefix ?? 32) === networkAddress(e.iface.ip?.address ?? a, e.iface.ip?.prefix ?? 32)) rows.push([`${a}/32`, 'attached', e.iface.name]);
@@ -149,7 +151,7 @@ function capabilities(d: IosDevice, name?: string): string {
     .join('\n\n');
 }
 
-function ospfNeighborDetail(r: Router): string {
+function ospfNeighborDetail(r: L3Device): string {
   return [...r.ospf.values()]
     .flatMap((p) => p.neighbors().map(({ oi, n }) => [
       ` Neighbor ${n.routerId}, interface address ${n.address}`,
@@ -161,38 +163,53 @@ function ospfNeighborDetail(r: Router): string {
     .join('\n');
 }
 
-function ospfDatabaseDetail(r: Router, type: 'router' | 'network' | 'external'): string {
+const LS_TYPES = {
+  router: ['Router Link States', 'Router Links'],
+  network: ['Net Link States', 'Network Links'],
+  summary: ['Summary Net Link States', 'Summary Links(Network)'],
+  'asbr-summary': ['Summary ASB Link States', 'Summary Links(AS Boundary Router)'],
+  nssa: ['Type-7 AS External Link States', 'AS External Link'],
+  external: ['Type-5 AS External Link States', 'AS External Link'],
+} as const;
+
+function ospfDatabaseDetail(r: L3Device, type: Lsa['lsType']): string {
   const t = now(r);
   const out: string[] = [];
+  const [title, name] = LS_TYPES[type];
   for (const [pid, p] of r.ospf) {
     out.push('', `            OSPF Router with ID (${p.routerId ?? '0.0.0.0'}) (Process ID ${pid})`);
-    const title = { router: '                Router Link States (Area 0)', network: '                Net Link States (Area 0)', external: '                Type-5 AS External Link States' }[type];
-    out.push('', title);
-    for (const l of [...p.lsdb.values()].filter((x) => x.lsType === type)) {
-      out.push('', `  LS age: ${Math.floor((t - l.originatedAt) / 1000)}`, '  Options: (No TOS-capability, DC)', `  LS Type: ${type === 'router' ? 'Router Links' : type === 'network' ? 'Network Links' : 'AS External Link'}`, `  Link State ID: ${l.id}`, `  Advertising Router: ${l.advRouter}`, `  LS Seq Number: ${l.seq.toString(16).toUpperCase()}`);
-      if (l.lsType === 'router') {
-        out.push(`  Number of Links: ${l.links.length}`);
-        for (const k of l.links) {
-          if (k.type === 'stub') out.push('', '    Link connected to: a Stub Network', `     (Link ID) Network/subnet number: ${k.id}`, `     (Link Data) Network Mask: ${prefixToMask(k.prefix)}`);
-          else if (k.type === 'transit') out.push('', '    Link connected to: a Transit Network', `     (Link ID) Designated Router address: ${k.id}`, `     (Link Data) Router Interface address: ${k.data}`);
-          else out.push('', '    Link connected to: another Router (point-to-point)', `     (Link ID) Neighboring Router ID: ${k.id}`, `     (Link Data) Router Interface address: ${k.data}`);
-          out.push('      Number of MTID metrics: 0', `       TOS 0 Metrics: ${k.cost}`);
-        }
-      } else if (l.lsType === 'network') out.push(`  Network Mask: /${l.prefix}`, ...l.attached.map((a) => `        Attached Router: ${a}`));
-      else out.push(`  Network Mask: /${l.prefix}`, '        Metric Type: 2 (Larger than any link state path)', `        Metric: ${l.metric}`, '        Forward Address: 0.0.0.0');
+    for (const area of type === 'external' ? [undefined] : p.areas) {
+      const list = [...p.lsdb.values()].filter((x) => x.lsType === type && x.area === area);
+      if (!list.length && area !== undefined) continue;
+      out.push('', `                ${title}${area === undefined ? '' : ` (Area ${area})`}`);
+      for (const l of list) {
+        out.push('', `  LS age: ${Math.floor((t - l.originatedAt) / 1000)}`, '  Options: (No TOS-capability, DC)', `  LS Type: ${name}`, `  Link State ID: ${l.id}`, `  Advertising Router: ${l.advRouter}`, `  LS Seq Number: ${l.seq.toString(16).toUpperCase()}`);
+        if (l.lsType === 'router') {
+          if (l.abr) out.push('  Area Border Router');
+          if (l.asbr) out.push('  AS Boundary Router');
+          out.push(`  Number of Links: ${l.links.length}`);
+          for (const k of l.links) {
+            if (k.type === 'stub') out.push('', '    Link connected to: a Stub Network', `     (Link ID) Network/subnet number: ${k.id}`, `     (Link Data) Network Mask: ${prefixToMask(k.prefix)}`);
+            else if (k.type === 'transit') out.push('', '    Link connected to: a Transit Network', `     (Link ID) Designated Router address: ${k.id}`, `     (Link Data) Router Interface address: ${k.data}`);
+            else out.push('', '    Link connected to: another Router (point-to-point)', `     (Link ID) Neighboring Router ID: ${k.id}`, `     (Link Data) Router Interface address: ${k.data}`);
+            out.push('      Number of MTID metrics: 0', `       TOS 0 Metrics: ${k.cost}`);
+          }
+        } else if (l.lsType === 'network') out.push(`  Network Mask: /${l.prefix}`, ...l.attached.map((a) => `        Attached Router: ${a}`));
+        else if (l.lsType === 'summary' || l.lsType === 'asbr-summary') out.push(`  Network Mask: /${l.lsType === 'summary' ? l.prefix : 0}`, `        MTID: 0         Metric: ${l.metric}`);
+        else out.push(`  Network Mask: /${l.prefix}`, `        Metric Type: ${l.metricType === 1 ? '1 (Comparable directly to link state metric)' : '2 (Larger than any link state path)'}`, `        Metric: ${l.metric}`, '        Forward Address: 0.0.0.0');
+      }
     }
   }
   return out.join('\n');
 }
 
-function ospfBorderRouters(r: Router): string {
+function ospfBorderRouters(r: L3Device): string {
   const out: string[] = [];
   for (const [pid, p] of r.ospf) {
     out.push('', `            OSPF Router with ID (${p.routerId ?? '0.0.0.0'}) (Process ID ${pid})`, '', '                Base Topology (MTID 0)', '', 'Internal Router Routing Table', 'Codes: i - Intra-area route, I - Inter-area route', '');
-    for (const l of p.lsdb.values()) {
-      if (l.lsType !== 'external' || l.advRouter === p.routerId) continue;
-      const route = p.routes.find((x) => x.external && x.nextHop);
-      if (route) out.push(`i ${l.advRouter} [${route.metric}] via ${route.nextHop}, ${route.iface?.name ?? ''}, ASBR, Area 0`);
+    for (const b of p.borderRouters()) {
+      const roles = [b.abr && 'ABR', b.asbr && 'ASBR'].filter(Boolean).join('/');
+      for (const h of b.hops) out.push(`${b.inter ? 'I' : 'i'} ${b.rid} [${b.cost}] via ${h.gw}, ${h.iface.name}, ${roles}, Area ${b.area}, SPF 1`);
     }
   }
   return out.join('\n');
@@ -271,7 +288,7 @@ function channelNeighbors(sw: Switch, kind: 'lacp' | 'pagp'): string {
   return out.join('\n');
 }
 
-function dhcpServerStats(r: Router): string {
+function dhcpServerStats(r: L3Device): string {
   const s = r.dhcpServer;
   return ['Memory usage         0', `Address pools        ${s.pools.size}`, 'Database agents      0', `Automatic bindings   ${s.bindings.size}`, 'Manual bindings      0', 'Expired bindings     0', 'Malformed messages   0', '', 'Message              Received', ...['DISCOVER', 'REQUEST', 'DECLINE', 'RELEASE', 'INFORM'].map((m) => `${`DHCP${m}`.padEnd(21)}${s.received.get(m.toLowerCase()) ?? 0}`), '', 'Message              Sent', ...['OFFER', 'ACK', 'NAK'].map((m) => `${`DHCP${m}`.padEnd(21)}${s.sent.get(m.toLowerCase()) ?? 0}`)].join('\n');
 }
@@ -343,19 +360,22 @@ export const EXTRA_COMMANDS: Command[] = [
     requireIp(s).arpTable.delete(ip!);
   } },
   { syntax: 'clear ip route *', modes: ['privileged'], help: 'Delete all routes and learn them again', run: (s) => {
-    const r = requireRouter(s);
+    const r = requireL3(s);
     for (const p of r.ospf.values()) p.reset();
     for (const p of r.eigrp.values()) p.reset();
     r.rip?.reset();
   } },
 
   // OSPF
-  { syntax: 'show ip ospf neighbor detail', modes: EXEC, help: 'Detail of all neighbors', run: (s) => ospfNeighborDetail(requireRouter(s)) },
-  { syntax: 'show ip ospf interface brief', modes: EXEC, help: 'Summary of OSPF interfaces', run: (s) => showOspfInterfaceBrief([...requireRouter(s).ospf.values()]) },
-  { syntax: 'show ip ospf database router', modes: EXEC, help: 'Router link states', run: (s) => ospfDatabaseDetail(requireRouter(s), 'router') },
-  { syntax: 'show ip ospf database network', modes: EXEC, help: 'Network link states', run: (s) => ospfDatabaseDetail(requireRouter(s), 'network') },
-  { syntax: 'show ip ospf database external', modes: EXEC, help: 'External link states', run: (s) => ospfDatabaseDetail(requireRouter(s), 'external') },
-  { syntax: 'show ip ospf border-routers', modes: EXEC, help: 'Border and boundary router information', run: (s) => ospfBorderRouters(requireRouter(s)) },
+  { syntax: 'show ip ospf neighbor detail', modes: EXEC, help: 'Detail of all neighbors', run: (s) => ospfNeighborDetail(requireL3(s)) },
+  { syntax: 'show ip ospf interface brief', modes: EXEC, help: 'Summary of OSPF interfaces', run: (s) => showOspfInterfaceBrief([...requireL3(s).ospf.values()]) },
+  { syntax: 'show ip ospf database router', modes: EXEC, help: 'Router link states', run: (s) => ospfDatabaseDetail(requireL3(s), 'router') },
+  { syntax: 'show ip ospf database network', modes: EXEC, help: 'Network link states', run: (s) => ospfDatabaseDetail(requireL3(s), 'network') },
+  { syntax: 'show ip ospf database summary', modes: EXEC, help: 'Network summary link states', run: (s) => ospfDatabaseDetail(requireL3(s), 'summary') },
+  { syntax: 'show ip ospf database asbr-summary', modes: EXEC, help: 'ASBR summary link states', run: (s) => ospfDatabaseDetail(requireL3(s), 'asbr-summary') },
+  { syntax: 'show ip ospf database nssa-external', modes: EXEC, help: 'NSSA external link states', run: (s) => ospfDatabaseDetail(requireL3(s), 'nssa') },
+  { syntax: 'show ip ospf database external', modes: EXEC, help: 'External link states', run: (s) => ospfDatabaseDetail(requireL3(s), 'external') },
+  { syntax: 'show ip ospf border-routers', modes: EXEC, help: 'Border and boundary router information', run: (s) => ospfBorderRouters(requireL3(s)) },
 
   // Switching
   { syntax: 'show spanning-tree root', modes: EXEC, help: 'Root bridge of each VLAN', run: (s) => stpRoot(requireSwitch(s)) },
@@ -371,10 +391,10 @@ export const EXTRA_COMMANDS: Command[] = [
 
   // Services and system
   { syntax: 'show ip dhcp conflict', modes: EXEC, help: 'Address conflicts found by the server', run: (s) => {
-    requireRouter(s);
+    requireL3(s);
     return 'IP address        Detection method   Detection time          VRF';
   } },
-  { syntax: 'show ip dhcp server statistics', modes: EXEC, help: 'Messages and bindings', run: (s) => dhcpServerStats(requireRouter(s)) },
+  { syntax: 'show ip dhcp server statistics', modes: EXEC, help: 'Messages and bindings', run: (s) => dhcpServerStats(requireL3(s)) },
   { syntax: 'show ip nat translations verbose', modes: EXEC, help: 'Translations with their flags', run: (s) => natVerbose(requireRouter(s)) },
   { syntax: 'show boot', modes: EXEC, help: 'Boot attributes', run: (s) => showBoot(requireIos(s)) },
   { syntax: 'show bootvar', modes: EXEC, help: 'Boot attributes', run: (s) => showBoot(requireIos(s)) },

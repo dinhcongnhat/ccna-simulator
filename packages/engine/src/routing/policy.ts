@@ -1,6 +1,8 @@
 import { ipToInt, networkAddress, type Ipv4Address } from '../core/addressing';
 import type { Route } from '../devices/ip-device';
 import type { Interface } from '../devices/device';
+import type { KeyedAuth } from '../core/frames';
+import { digest } from '../security/vpn';
 
 /** Prefix lists, route maps and redistribution: what routing protocols share when they pass routes on. */
 
@@ -27,7 +29,8 @@ export interface RouteMapEntry {
   action: 'permit' | 'deny';
   matchAcls: string[];
   matchPrefixLists: string[];
-  set: { metric?: number; localPref?: number; weight?: number; prepend?: number[]; nextHop?: Ipv4Address; origin?: 'i' | '?'; metricType?: 1 | 2 };
+  matchCommunities?: string[];
+  set: { communities?: string[]; additive?: boolean; metric?: number; localPref?: number; weight?: number; prepend?: number[]; nextHop?: Ipv4Address; origin?: 'i' | '?'; metricType?: 1 | 2 };
 }
 
 export type SourceProtocol = 'connected' | 'static' | 'rip' | 'eigrp' | 'ospf' | 'bgp';
@@ -73,11 +76,25 @@ export interface RoutingHost {
   /** Routes the given `redistribute` lines offer, after their route maps. */
   offered(sources: Iterable<Redistribution>): OfferedRoute[];
   report(key: string, message: string): void;
+  /** The keys of a key chain, by number. */
+  keyChain(name: string): Map<number, string> | undefined;
 }
 
 export function redistributionConfig(r: Redistribution): string {
   const seed = r.seed && `${r.seed.bandwidth} ${r.seed.delay} ${r.seed.reliability} ${r.seed.load} ${r.seed.mtu}`;
   return [` redistribute ${r.protocol}`, r.id, seed ? `metric ${seed}` : r.metric !== undefined ? `metric ${r.metric}` : '', r.metricType ? `metric-type ${r.metricType}` : '', r.subnets ? 'subnets' : '', r.routeMap ? `route-map ${r.routeMap}` : ''].filter((x) => x !== '' && x !== undefined).join(' ');
+}
+
+/** Signs an update with the first key of a chain. A chain without keys signs with nothing, and so matches nobody. */
+export function signWith(mode: 'text' | 'md5', chain: Map<number, string> | undefined): KeyedAuth {
+  const [id, key] = [...(chain ?? [])].sort(([a], [b]) => a - b)[0] ?? [0, ''];
+  return mode === 'text' ? { mode, key } : { mode, keyId: id, digest: digest(`chain|${id}|${key}`) };
+}
+
+export function signedBy(mode: 'text' | 'md5' | undefined, chain: Map<number, string> | undefined, auth: KeyedAuth | undefined): boolean {
+  if (!mode) return !auth;
+  if (auth?.mode !== mode || !chain?.size) return false;
+  return auth.mode === 'text' ? [...chain.values()].includes(auth.key) : chain.has(auth.keyId) && auth.digest === digest(`chain|${auth.keyId}|${chain.get(auth.keyId)}`);
 }
 
 /** Interfaces a protocol stays quiet on: `passive-interface <name>` or `passive-interface default`. */

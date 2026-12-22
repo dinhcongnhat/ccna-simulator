@@ -4,6 +4,7 @@ import { channelProtocol } from '../switching/etherchannel';
 import type { Device, Interface } from '../devices/device';
 import { IpDevice } from '../devices/ip-device';
 import { Pc } from '../devices/pc';
+import { L3Device } from '../devices/l3-device';
 import { Router } from '../devices/router';
 import { Switch } from '../devices/switch';
 import { IosDevice } from '../devices/ios-device';
@@ -40,6 +41,12 @@ function ipDevice(d: Device): IpDevice {
 
 function switchOf(d: Device): Switch {
   if (!(d instanceof Switch)) throw new Error(`${d.hostname} is not a switch`);
+  return d;
+}
+
+/** A router, or a switch that routes. */
+function l3Of(d: Device): L3Device {
+  if (!(d instanceof L3Device)) throw new Error(`${d.hostname} does not route`);
   return d;
 }
 
@@ -191,7 +198,7 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       return ok;
     }
     case 'ospfRouterId': {
-      const r = routerOf(device(check.device));
+      const r = l3Of(device(check.device));
       const p = [...r.ospf.values()][0];
       if (!p) return fail(`OSPF is not running on ${r.hostname}`);
       if (!p.routerId) return fail(`OSPF on ${r.hostname} has no router ID yet`);
@@ -200,20 +207,20 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       return fail(`${r.hostname} uses router ID ${p.routerId}${pending}`);
     }
     case 'ospfNeighbor': {
-      const r = routerOf(device(check.device));
+      const r = l3Of(device(check.device));
       const want = check.state ?? 'FULL';
       const found = [...r.ospf.values()].flatMap((p) => p.neighbors()).find(({ n }) => n.routerId === check.neighbor);
       if (!found) return fail(`${r.hostname} has no OSPF neighbor ${check.neighbor}`);
       return found.n.state === want ? ok : fail(`${r.hostname} sees ${check.neighbor} in state ${found.n.state}`);
     }
     case 'eigrpNeighbor': {
-      const r = routerOf(device(check.device));
+      const r = l3Of(device(check.device));
       const p = r.eigrp.get(check.as);
       if (!p) return fail(`EIGRP ${check.as} is not running on ${r.hostname}`);
       return p.neighborTable.get(check.neighbor)?.up ? ok : fail(`${r.hostname} has no EIGRP neighbor ${check.neighbor}`);
     }
     case 'bgpNeighbor': {
-      const r = routerOf(device(check.device));
+      const r = l3Of(device(check.device));
       const n = r.bgp?.neighbors.get(check.neighbor);
       if (!r.bgp) return fail(`BGP is not running on ${r.hostname}`);
       if (!n) return fail(`${r.hostname} has no BGP neighbor ${check.neighbor}`);
@@ -221,14 +228,14 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       return n.state === 'Established' ? ok : fail(`The session with ${check.neighbor} is ${n.state}`);
     }
     case 'bgpBestPath': {
-      const r = routerOf(device(check.device));
+      const r = l3Of(device(check.device));
       const best = r.bgp?.best(check.prefix);
       if (!best) return fail(`${r.hostname} has no BGP path to ${check.prefix}`);
       const via = best.from?.address ?? 'itself';
       return via === check.via ? ok : fail(`${r.hostname} prefers the path from ${via}`);
     }
     case 'ospfInterface': {
-      const r = routerOf(device(check.device));
+      const r = l3Of(device(check.device));
       const i = findIface(r, check.interface);
       if (!i) return fail(`${check.interface} does not exist`);
       const p = [...r.ospf.values()].find((x) => x.ifaces.has(i));
@@ -250,14 +257,14 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       return ok;
     }
     case 'dhcpPool': {
-      const r = routerOf(device(check.device));
+      const r = l3Of(device(check.device));
       const pool = r.dhcpServer.poolFor(check.network);
       if (!pool || pool.prefix !== check.prefix) return fail(`${r.hostname} has no DHCP pool for ${check.network}/${check.prefix}`);
       if (check.defaultRouter && pool.defaultRouter !== check.defaultRouter) return fail(`Pool ${pool.name} hands out gateway ${pool.defaultRouter ?? 'none'}`);
       return ok;
     }
     case 'dhcpExcluded': {
-      const r = routerOf(device(check.device));
+      const r = l3Of(device(check.device));
       return r.dhcpServer.isExcluded(check.address) ? ok : fail(`${check.address} could be leased to a client`);
     }
     case 'helperAddress': {
@@ -283,7 +290,7 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       return r.nat.rules.some((x) => x.overload) ? ok : fail(`${r.hostname} has no NAT overload rule`);
     }
     case 'accessGroup': {
-      const r = routerOf(device(check.device));
+      const r = l3Of(device(check.device));
       const i = findIface(r, check.interface);
       if (!i) return fail(`${check.interface} does not exist`);
       const applied = i.accessGroup?.[check.direction];
@@ -324,7 +331,7 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       return ll === normaliseIpv6(check.address) ? ok : fail(`${i.name} uses link-local address ${iosIpv6(ll)}`);
     }
     case 'ipv6Routing': {
-      const r = routerOf(device(check.device));
+      const r = l3Of(device(check.device));
       return r.ipv6Routing ? ok : fail(`IPv6 unicast routing is off on ${r.hostname}`);
     }
     case 'ipv6Route': {
@@ -406,7 +413,7 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       return found.length >= want ? ok : fail(`${i.name} has ${found.length} ${check.kind ?? 'secure'} address${found.length === 1 ? '' : 'es'}`);
     }
     case 'hsrp': {
-      const r = routerOf(device(check.device));
+      const r = l3Of(device(check.device));
       const i = findIface(r, check.interface);
       if (!i) return fail(`${check.interface} does not exist`);
       const st = r.hsrp.groups().find((g) => g.iface === i && g.config.group === check.group);
@@ -738,7 +745,7 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       return rows.length >= 2 ? ok : fail('Fewer than two APs have joined');
     }
     case 'vrrp': {
-      const r = routerOf(device(check.device));
+      const r = l3Of(device(check.device));
       const i = findIface(r, check.interface);
       if (!i) return fail(`${check.interface} does not exist`);
       const st = r.vrrp.groups().find((g) => g.iface === i && g.config.group === check.group);
@@ -749,7 +756,7 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       return ok;
     }
     case 'glbp': {
-      const r = routerOf(device(check.device));
+      const r = l3Of(device(check.device));
       const i = findIface(r, check.interface);
       if (!i) return fail(`${check.interface} does not exist`);
       const st = r.glbp.groups().find((g) => g.iface === i && g.config.group === check.group);
@@ -883,7 +890,7 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       return pct <= check.maxPct ? ok : fail(`All ${sync.flows} TCP flows backed off together in ${pct}% of the back-offs`);
     }
     case 'servicePolicy': {
-      const r = routerOf(device(check.device));
+      const r = l3Of(device(check.device));
       const i = findIface(r, check.interface);
       if (!i) return fail(`${check.interface} does not exist`);
       const attached = i.servicePolicy?.[check.direction];

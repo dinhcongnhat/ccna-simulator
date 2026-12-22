@@ -1,6 +1,6 @@
 import type { Device, Interface } from '../devices/device';
 import { bgpBytes } from './tcp';
-import { portSpeedMbps } from '../devices/device';
+import { duplexOf, portSpeedMbps } from '../devices/device';
 import type { Frame, Packet } from './frames';
 
 /**
@@ -30,6 +30,9 @@ const WIRE_OVERHEAD = 20;
 /** A Wi-Fi client's usable rate, and the wait for airtime every frame pays. */
 const AIR_MBPS = 144;
 const AIR_ACCESS_MS = 0.9;
+/** Ethernet's slot time at 100 Mbps, and the share of frames a duplex mismatch ruins on a quiet link. */
+const SLOT_MS = 0.005;
+const MISMATCH_LOSS = 0.1;
 /** How long TCP waits before it resends a lost segment. */
 export const TCP_RTO_MS = 200;
 
@@ -145,7 +148,22 @@ export class LatencyModel {
     if ((from.device.kind === 'router' || from.device.kind === 'firewall' || from.device.kind === 'switch') && processing > 0.2 && rnd() < 0.04) processing += 0.5 + 1.5 * rnd();
     const mbps = air ? AIR_MBPS : Math.min(portSpeedMbps(from), portSpeedMbps(to));
     const state = this.ports.get(from) ?? { freeAt: 0, lastArrival: 0 };
-    const start = Math.max(now + processing, state.freeAt);
+    let start = Math.max(now + processing, state.freeAt);
+    if (!air && (duplexOf(from) === 'half' || duplexOf(to) === 'half')) {
+      const busyUntil = this.ports.get(to)?.freeAt ?? 0;
+      const mismatch = duplexOf(from) !== duplexOf(to);
+      if (mismatch && (busyUntil > start || rnd() < MISMATCH_LOSS) && lossFor(frame.payload) !== 'keep') {
+        // One end talks while the other is still talking: a late collision at the half-duplex end, and a broken frame.
+        const half = duplexOf(from) === 'half' ? from : to;
+        half.counters.lateCollisions = (half.counters.lateCollisions ?? 0) + 1;
+        if (lossFor(frame.payload) === 'drop') return undefined;
+        start += TCP_RTO_MS;
+      } else if (busyUntil > start) {
+        // Half duplex shares the wire: wait for the far end to finish, then back off a little.
+        from.counters.collisions = (from.counters.collisions ?? 0) + 1;
+        start = busyUntil + SLOT_MS * (1 + 3 * rnd());
+      }
+    }
     const sent = start + serialisationMs(frameBytes(frame), mbps);
     let travel = air ? AIR_ACCESS_MS * (0.5 + 1.5 * rnd()) : (c?.distanceKm ?? DEFAULT_CABLE_KM) * PROPAGATION_MS_PER_KM;
     travel += c?.extraDelayMs ?? 0;

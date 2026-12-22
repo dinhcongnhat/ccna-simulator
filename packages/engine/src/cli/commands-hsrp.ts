@@ -1,16 +1,16 @@
 import { sameSubnet } from '../core/addressing';
 import type { HsrpGroupConfig, Interface } from '../devices/device';
 import { HSRP_DEFAULT_PRIORITY, showStandby, showStandbyBrief } from '../routing/hsrp';
-import { EXEC, INVALID, abbrev, iface, int, ip, requireRouter, type Command, type Session, wrong } from './common';
+import { EXEC, INVALID, abbrev, iface, int, ip, requireL3, type Command, type Session, wrong } from './common';
 
-/** HSRP: `standby` on router interfaces and sub-interfaces. */
+/** HSRP: `standby` on router interfaces, sub-interfaces, SVIs and routed switch ports. */
 
 const HSRP_MODES: Session['mode'][] = ['config-if', 'config-subif'];
 
 function hsrpIface(s: Session): Interface {
-  requireRouter(s);
+  requireL3(s);
   const i = iface(s);
-  if (i.kind !== 'physical' && i.kind !== 'subinterface') throw new Error(INVALID);
+  if (i.kind === 'loopback') throw new Error(INVALID);
   return i;
 }
 
@@ -88,8 +88,8 @@ export const HSRP_COMMANDS: Command[] = [
   { syntax: 'standby <args...>', modes: HSRP_MODES, help: '[group] ip <vip> | priority <n> | preempt | track <if> [decrement n] | version 1|2', run: (s, [rest]) => standby(s, rest!, false) },
   { syntax: 'no standby <args...>', modes: HSRP_MODES, help: 'Remove an HSRP group or setting', run: (s, [rest]) => standby(s, rest!, true) },
   { syntax: 'show standby', modes: EXEC, help: 'HSRP groups in detail', run: (s) => {
-    const r = requireRouter(s);
+    const r = requireL3(s);
     return showStandby(r.hsrp, r.network?.scheduler.now ?? 0);
   } },
-  { syntax: 'show standby brief', modes: EXEC, help: 'One line per HSRP group', run: (s) => showStandbyBrief(requireRouter(s).hsrp) },
+  { syntax: 'show standby brief', modes: EXEC, help: 'One line per HSRP group', run: (s) => showStandbyBrief(requireL3(s).hsrp) },
 ];

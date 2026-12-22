@@ -102,7 +102,7 @@ export function showCdpNeighbors(d: Discovery, now: number, detail = false): str
           '',
           'advertisement version: 2',
           ...(p.nativeVlan !== undefined ? [`Native VLAN: ${p.nativeVlan}`] : []),
-          'Duplex: full',
+          `Duplex: ${p.duplex ?? 'full'}`,
           '',
         ].join('\n');
       })

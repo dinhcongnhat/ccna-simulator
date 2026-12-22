@@ -56,18 +56,22 @@ CNETLAB có ${count} lệnh cho router, switch và tường lửa. Lệnh trong 
 
 | Phần | Chưa có hoặc khác thiết bị thật |
 |---|---|
-| OSPF | Mạng ở vùng khác đi tới được nhưng hiện là \`O\`, không phải \`O IA\`. Không có vùng stub, NSSA hay virtual link |
-| EIGRP | Không tự gộp mạng (\`auto-summary\` bị từ chối), không có \`summary-address\`, stub, xác thực, IPv6 |
-| BGP | Mỗi mạng chỉ dùng một đường tốt nhất. Không có route reflector, community, VRF, IPv6. \`clear ip bgp … soft\` không làm gì thêm |
-| RIP | IPv4, không xác thực |
-| Switch | SVI chỉ có IPv4, không chạy OSPF/EIGRP/BGP hay HSRP. ACL chỉ áp trên router |
-| \`duplex\` | Được nhận nhưng cổng luôn chạy full duplex |
+| OSPF | OSPFv2 nhiều vùng: ABR, \`O IA\`, stub, NSSA, \`area range\`, xác thực. Không có virtual link, OSPFv3 |
+| EIGRP | Metric cổ điển 32 bit. Có \`summary-address\`, \`auto-summary\`, stub, xác thực MD5. Không có IPv6 và named mode |
+| BGP | Có multipath, route reflector, community, \`aggregate-address\`, mật khẩu. Không có peer-group, VRF, IPv6. Chính sách mới có hiệu lực ngay, không cần chờ \`clear ip bgp … soft\` |
+| RIP | IPv4. Xác thực chỉ với phiên bản 2 |
+| Switch | \`ip routing\` bật định tuyến trên SVI và cổng \`no switchport\`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT và chính sách QoS theo lớp |
+| ACL trên cổng switch | Chỉ chiều vào (\`in\`), và chỉ lọc IPv4 |
+| Tường lửa | Trạng thái kết nối, NAT, chính sách, kiểm tra ứng dụng, lọc web theo tên miền, cặp active/standby. IPv6 không đi qua. Không có IPS, sandbox, giải mã TLS |
+| VPN | IKEv2 site-to-site giữa hai tường lửa, khóa chia sẻ trước. Mỗi mục crypto map có một child SA. Không có NAT-T, VPN cho người dùng từ xa, chứng chỉ |
+| \`duplex\` | Lệch duplex làm mất gói theo một mô hình: 10% khung khi đường dây rảnh, nhiều hơn khi bận |
+| \`show processes cpu\` | Tính từ số khung thiết bị đã xử lý so với 20.000 gói mỗi giây |
+| \`show environment\` | Nhiệt độ theo mô hình: phòng 23 °C cộng tải CPU và số cổng đang hoạt động |
 | VTP | Tên miền đã đặt không xóa được, giống IOS |
-| \`show processes cpu\` | Không có lịch sử CPU |
 
 ## Không hỗ trợ
 
-MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, \`show environment\`. Các lệnh này bị từ chối, không in kết quả giả.
+MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 `;
   await expect([intro, ...body].join('\n')).toMatchFileSnapshot('../../../docs/COMMANDS.md');
 });

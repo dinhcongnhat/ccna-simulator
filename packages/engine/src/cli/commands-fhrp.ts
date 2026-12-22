@@ -2,16 +2,16 @@ import { sameSubnet } from '../core/addressing';
 import type { GlbpGroupConfig, GlbpLoadBalancing, Interface, VrrpGroupConfig } from '../devices/device';
 import { GLBP_DEFAULT_PRIORITY, GLBP_DEFAULT_WEIGHTING, showGlbp, showGlbpBrief } from '../routing/glbp';
 import { VRRP_DEFAULT_PRIORITY, showVrrp, showVrrpBrief } from '../routing/vrrp';
-import { EXEC, INVALID, abbrev, iface, int, ip, requireRouter, type Command, type Session } from './common';
+import { EXEC, INVALID, abbrev, iface, int, ip, requireL3, type Command, type Session } from './common';
 
 /** VRRP and GLBP: `vrrp` and `glbp` on router interfaces and sub-interfaces (HSRP is in commands-hsrp). */
 
 const FHRP_MODES: Session['mode'][] = ['config-if', 'config-subif'];
 
 function fhrpIface(s: Session): Interface {
-  requireRouter(s);
+  requireL3(s);
   const i = iface(s);
-  if (i.kind !== 'physical' && i.kind !== 'subinterface') throw new Error(INVALID);
+  if (i.kind === 'loopback') throw new Error(INVALID);
   return i;
 }
 
@@ -110,13 +110,13 @@ function glbp(s: Session, rest: string, remove: boolean): void {
 export const FHRP_COMMANDS: Command[] = [
   { syntax: 'vrrp <args...>', modes: FHRP_MODES, help: '<group> ip <vip> | priority <n> | preempt | description <text>', run: (s, [rest]) => vrrp(s, rest!, false) },
   { syntax: 'no vrrp <args...>', modes: FHRP_MODES, help: 'Remove a VRRP group or setting', run: (s, [rest]) => vrrp(s, rest!, true) },
-  { syntax: 'show vrrp', modes: EXEC, help: 'VRRP groups in detail', run: (s) => showVrrp(requireRouter(s).vrrp) },
-  { syntax: 'show vrrp brief', modes: EXEC, help: 'One line per VRRP group', run: (s) => showVrrpBrief(requireRouter(s).vrrp) },
+  { syntax: 'show vrrp', modes: EXEC, help: 'VRRP groups in detail', run: (s) => showVrrp(requireL3(s).vrrp) },
+  { syntax: 'show vrrp brief', modes: EXEC, help: 'One line per VRRP group', run: (s) => showVrrpBrief(requireL3(s).vrrp) },
   { syntax: 'glbp <args...>', modes: FHRP_MODES, help: '<group> ip [vip] | priority <n> | preempt | weighting <n> | load-balancing <mode>', run: (s, [rest]) => glbp(s, rest!, false) },
   { syntax: 'no glbp <args...>', modes: FHRP_MODES, help: 'Remove a GLBP group or setting', run: (s, [rest]) => glbp(s, rest!, true) },
   { syntax: 'show glbp', modes: EXEC, help: 'GLBP groups and forwarders in detail', run: (s) => {
-    const r = requireRouter(s);
+    const r = requireL3(s);
     return showGlbp(r.glbp, r.network?.scheduler.now ?? 0);
   } },
-  { syntax: 'show glbp brief', modes: EXEC, help: 'GLBP gateways and forwarders, one line each', run: (s) => showGlbpBrief(requireRouter(s).glbp) },
+  { syntax: 'show glbp brief', modes: EXEC, help: 'GLBP gateways and forwarders, one line each', run: (s) => showGlbpBrief(requireL3(s).glbp) },
 ];

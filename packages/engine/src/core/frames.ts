@@ -323,7 +323,11 @@ export interface RipMessage {
   command: 'request' | 'response';
   version: 1 | 2;
   routes: RipRoute[];
+  auth?: KeyedAuth;
 }
+
+/** Key-chain authentication (RIP, EIGRP): the password itself, or a digest that does not show it. */
+export type KeyedAuth = { mode: 'text'; key: string } | { mode: 'md5'; keyId: number; digest: string };
 
 export interface UdpPacket extends IpHeader {
   kind: 'udp';
@@ -358,6 +362,8 @@ export type LsaLink =
 
 interface LsaHeader {
   advRouter: Ipv4Address;
+  /** The area the LSA is flooded in. External (type 5) LSAs belong to no area: they cross them all. */
+  area?: number;
   seq: number;
   /** Virtual time the LSA was originated, for the age column. */
   originatedAt: number;
@@ -369,6 +375,9 @@ interface LsaHeader {
 export interface RouterLsa extends LsaHeader {
   lsType: 'router';
   id: Ipv4Address;
+  /** The B and E bits: an area border router, an AS boundary router. */
+  abr?: boolean;
+  asbr?: boolean;
   links: LsaLink[];
 }
 
@@ -380,7 +389,31 @@ export interface NetworkLsa extends LsaHeader {
   attached: Ipv4Address[];
 }
 
-/** Type 5: an external route; here only the default route from `default-information originate`. */
+/** Type 3: an area border router tells one area about a network in another. */
+export interface SummaryLsa extends LsaHeader {
+  lsType: 'summary';
+  id: Ipv4Address;
+  prefix: number;
+  metric: number;
+}
+
+/** Type 4: how far an AS boundary router in another area is from this border router. */
+export interface AsbrSummaryLsa extends LsaHeader {
+  lsType: 'asbr-summary';
+  id: Ipv4Address;
+  metric: number;
+}
+
+/** Type 7: an external route inside a not-so-stubby area; a border router turns it into type 5. */
+export interface NssaLsa extends LsaHeader {
+  lsType: 'nssa';
+  id: Ipv4Address;
+  prefix: number;
+  metric: number;
+  metricType?: 1 | 2;
+}
+
+/** Type 5: a route from outside OSPF. */
 export interface ExternalLsa extends LsaHeader {
   lsType: 'external';
   id: Ipv4Address;
@@ -390,12 +423,18 @@ export interface ExternalLsa extends LsaHeader {
   metricType?: 1 | 2;
 }
 
-export type Lsa = RouterLsa | NetworkLsa | ExternalLsa;
+export type Lsa = RouterLsa | NetworkLsa | SummaryLsa | AsbrSummaryLsa | ExternalLsa | NssaLsa;
+
+/** OSPF authentication: a password in the clear (type 1), or a keyed digest that never shows the key (type 2). */
+export type OspfAuth = { type: 1; password: string } | { type: 2; keyId: number; digest: string };
 
 export interface OspfHello {
   type: 'hello';
   routerId: Ipv4Address;
   area: number;
+  auth?: OspfAuth;
+  /** The E and N bits: both ends must agree on what kind of area this is. */
+  areaType?: 'stub' | 'nssa';
   prefix: number;
   helloInterval: number;
   deadInterval: number;
@@ -414,6 +453,7 @@ export interface OspfDbd {
   type: 'dbd' | 'lsu';
   routerId: Ipv4Address;
   area: number;
+  auth?: OspfAuth;
   lsas: Lsa[];
 }
 
@@ -447,6 +487,9 @@ export interface EigrpMessage {
   /** A full update to a new neighbor (the INIT flag). */
   init?: boolean;
   routes?: EigrpRouteTlv[];
+  /** A stub router says in its hellos what it advertises; neighbors do not send it queries. */
+  stub?: string[];
+  auth?: KeyedAuth;
 }
 
 export interface EigrpPacket extends IpHeader {
@@ -468,10 +511,15 @@ export interface BgpPath {
   origin: 'i' | 'e' | '?';
   med?: number;
   localPref?: number;
+  /** `65001:100`, `no-export`, `no-advertise`. */
+  communities?: string[];
+  /** Set by a route reflector: who brought the route into the AS, and the clusters it has crossed. */
+  originatorId?: Ipv4Address;
+  clusterList?: Ipv4Address[];
 }
 
 export type BgpMessage =
-  | { type: 'open'; as: number; routerId: Ipv4Address; hold: number }
+  | { type: 'open'; as: number; routerId: Ipv4Address; hold: number; md5?: string }
   | { type: 'keepalive' }
   | { type: 'update'; paths: BgpPath[]; withdrawn: { network: Ipv4Address; prefix: number }[] }
   | { type: 'notification'; code: string };
@@ -592,6 +640,8 @@ interface DiscoveryFields {
   /** CDP only: the sending port's native (or access) VLAN. */
   voiceVlan?: number;
   nativeVlan?: number;
+  /** CDP only: how the sending port runs. */
+  duplex?: 'full' | 'half';
   /** Seconds a receiver keeps the entry: 180 for CDP, 120 for LLDP. */
   holdtime: number;
   version: string;

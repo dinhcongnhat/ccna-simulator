@@ -107,7 +107,11 @@ export interface Interface {
   /** `delay`, in tens of microseconds, used for the EIGRP metric. */
   delay?: number;
   /** EIGRP timers by AS number (`ip hello-interval eigrp`, `ip hold-time eigrp`). */
-  eigrp?: Record<number, { hello?: number; hold?: number }>;
+  eigrp?: Record<number, InterfaceEigrpConfig>;
+  /** RIP authentication (`ip rip authentication ...`). */
+  rip?: { authMode?: 'text' | 'md5'; keyChain?: string };
+  /** A switch port turned into a router interface with `no switchport`. */
+  routed?: boolean;
   /** Per-interface OSPF settings (`ip ospf ...`). */
   ospf?: InterfaceOspfConfig;
   /** `no ip unreachables` sets this to false: packets this interface receives are dropped without an ICMP error. */
@@ -181,6 +185,8 @@ export interface Interface {
   qosTrust?: 'dscp' | 'cos';
   /** `speed 10|100|1000` in Mbps: the rate the port really sends at. Unset means auto (the port's full speed). */
   speed?: number;
+  /** `duplex full|half`. Unset means auto: negotiated with the far end. */
+  duplex?: 'full' | 'half';
   /** Output queue results from traffic generator runs (`show interfaces`). */
   queueStats?: QueueStats;
 }
@@ -196,6 +202,9 @@ export interface PortCounters {
   outGroup: number;
   /** Frames the cable lost on the way here. */
   lost: number;
+  /** Half duplex: frames that had to wait or be sent again, and those hit late because the other end does not listen first. */
+  collisions?: number;
+  lateCollisions?: number;
   /** Load over the last 30 seconds, for `show interfaces`. */
   load?: PortLoad;
 }
@@ -251,6 +260,18 @@ export function portSpeedMbps(i: Interface): number {
   return 1000;
 }
 
+/**
+ * How a port really runs. Auto takes the best both ends offer. A far end with speed and duplex both
+ * fixed does not negotiate, so below 1000 Mbps an auto port has to assume half duplex: the classic mismatch.
+ */
+export function duplexOf(i: Interface): 'full' | 'half' {
+  const port = i.parent ?? i;
+  if (port.duplex) return port.duplex;
+  const far = port.link && (port.link.a === port ? port.link.b : port.link.a);
+  if (!far?.duplex) return 'full';
+  return far.duplex === 'half' || (far.speed !== undefined && far.speed < 1000) ? 'half' : 'full';
+}
+
 export interface VrrpGroupConfig {
   group: number;
   vip?: Ipv4Address;
@@ -302,6 +323,15 @@ export interface HsrpInterfaceConfig {
   groups: HsrpGroupConfig[];
 }
 
+export interface InterfaceEigrpConfig {
+  hello?: number;
+  hold?: number;
+  /** `ip summary-address eigrp <as> <network> <mask> [distance]`. */
+  summaries?: { network: string; prefix: number; ad?: number }[];
+  authMode?: 'md5';
+  keyChain?: string;
+}
+
 export interface InterfaceOspfConfig {
   /** `ip ospf <pid> area <area>`: enables OSPF here without a `network` statement. */
   process?: { pid: number; area: number };
@@ -310,6 +340,12 @@ export interface InterfaceOspfConfig {
   helloInterval?: number;
   deadInterval?: number;
   network?: 'broadcast' | 'point-to-point';
+  /** `ip ospf authentication [message-digest | null]`; without it the area decides. */
+  auth?: 'simple' | 'message-digest' | 'null';
+  /** `ip ospf authentication-key`. */
+  authKey?: string;
+  /** `ip ospf message-digest-key <id> md5 <key>`. */
+  mdKeys?: { id: number; key: string }[];
 }
 
 /**
@@ -330,6 +366,7 @@ export function shortName(name: string): string {
     .replace(/^Ethernet/, 'Eth')
     .replace(/^Loopback/, 'Lo')
     .replace(/^Port-channel/, 'Po')
+    .replace(/^Vlan/, 'Vl')
     .replace(/^Wireless/, 'Wi');
 }
 

@@ -1,15 +1,15 @@
 import { compareIpv6, iosIpv6, ipv6Network, isLinkLocal, isValidIpv6, normaliseIpv6, parseIpv6Prefix } from '../core/ipv6';
 import { shortName, type Interface } from '../devices/device';
 import type { IpDevice } from '../devices/ip-device';
-import type { Router } from '../devices/router';
+import type { L3Device } from '../devices/l3-device';
 import type { Ipv6Route, Ipv6StaticRoute } from '../ipv6/stack';
 import { interfaceStatus } from './show';
-import { EXEC, IF_MODES, INVALID, iface, requireIp, requireRouter, type Command, type Session } from './common';
+import { EXEC, IF_MODES, INVALID, iface, requireIp, requireL3, type Command, type Session } from './common';
 
 /** IPv6 addressing, static routing and show commands for routers. */
 
-function v6iface(s: Session): { r: Router; i: Interface } {
-  const r = requireRouter(s);
+function v6iface(s: Session): { r: L3Device; i: Interface } {
+  const r = requireL3(s);
   const i = iface(s);
   if (i.kind === 'subinterface' && i.encapVlan === undefined) throw new Error('Configure encapsulation on the sub-interface first.');
   return { r, i };
@@ -33,14 +33,14 @@ function parseV6Route(r: IpDevice, prefixText: string, rest: string): Ipv6Static
 }
 
 export const IPV6_COMMANDS: Command[] = [
-  { syntax: 'ipv6 unicast-routing', modes: ['config'], help: 'Forward IPv6 and send router advertisements', run: (s) => void (requireRouter(s).ipv6Routing = true) },
-  { syntax: 'no ipv6 unicast-routing', modes: ['config'], help: 'Stop routing IPv6', run: (s) => void (requireRouter(s).ipv6Routing = false) },
+  { syntax: 'ipv6 unicast-routing', modes: ['config'], help: 'Forward IPv6 and send router advertisements', run: (s) => void (requireL3(s).ipv6Routing = true) },
+  { syntax: 'no ipv6 unicast-routing', modes: ['config'], help: 'Stop routing IPv6', run: (s) => void (requireL3(s).ipv6Routing = false) },
   { syntax: 'ipv6 route <prefix> <via...>', modes: ['config'], help: 'Static route: exit interface and/or next hop [distance]', run: (s, [prefix, rest]) => {
-    const r = requireRouter(s);
+    const r = requireL3(s);
     r.ipv6.addStatic(parseV6Route(r, prefix!, rest!));
   } },
   { syntax: 'no ipv6 route <prefix> <via...>', modes: ['config'], help: 'Remove a static route', run: (s, [prefix, rest]) => {
-    const r = requireRouter(s);
+    const r = requireL3(s);
     r.ipv6.removeStatic(parseV6Route(r, prefix!, rest!));
   } },
 

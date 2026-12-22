@@ -29,8 +29,16 @@ const KEYS = /\u001b\[[0-9;]*[A-Za-z~]|\u001bO[A-Z]|\u001b.|[\s\S]/gu;
 export class ConsoleSession {
   private term?: Terminal;
   private log = '';
-  private readonly history: string[] = [];
+  /** One list of typed lines per group (IOS keeps EXEC and configuration commands apart). */
+  private readonly histories = new Map<string, string[]>();
   private historyAt = 0;
+
+  private get history(): string[] {
+    const group = this.shell.historyGroup ?? '';
+    let list = this.histories.get(group);
+    if (!list) this.histories.set(group, (list = []));
+    return list;
+  }
   private line = '';
   /** Where the cursor is in `line`. */
   private at = 0;
@@ -225,6 +233,8 @@ export class ConsoleSession {
   }
 
   private ready(): void {
+    // The command may have moved to a mode with a history of its own.
+    this.historyAt = this.history.length;
     this.changed();
     const late = this.shell.drain?.() ?? '';
     if (late) this.print(`${late}\n`);

@@ -168,6 +168,9 @@ export interface StaticRoute {
   ad: number;
 }
 
+/** The interface that throws everything away. */
+export const NULL0 = 'Null0';
+
 export type RouteCode = 'C' | 'L' | 'S' | 'O' | 'R' | 'D' | 'B';
 
 /** An entry in the routing table (RIB) as `show ip route` prints it. */
@@ -183,6 +186,11 @@ export interface Route {
   external?: boolean;
   /** OSPF external type 1 or 2. */
   metricType?: 1 | 2;
+  /** OSPF: from another area (`O IA`), or external through a not-so-stubby area (`O N2`). */
+  interArea?: boolean;
+  nssa?: boolean;
+  /** Points at Null0: packets that match nothing more specific are thrown away. */
+  discard?: boolean;
   /** The OSPF process or the EIGRP or BGP autonomous system it came from. */
   process?: number;
   /** When a dynamic route was learned, for the age column. */
@@ -443,6 +451,10 @@ export abstract class IpDevice extends Device {
       : [...this.hostRoutes, ...(this.defaultGateway ? [{ network: '0.0.0.0', prefix: 0, nextHop: this.defaultGateway, ad: 1 }] : [])];
     const candidates: Route[] = [];
     for (const s of statics) {
+      if (s.exitInterface === NULL0) {
+        candidates.push({ code: 'S', network: s.network, prefix: s.prefix, ad: s.ad, metric: 0, discard: true });
+        continue;
+      }
       const iface = s.exitInterface ? this.findIface(s.exitInterface) : undefined;
       if (s.exitInterface && !iface?.isUp) continue;
       if (!iface && s.nextHop && !this.resolveVia([...connected, ...candidates], s.nextHop, 0)) continue;
@@ -450,7 +462,7 @@ export abstract class IpDevice extends Device {
     }
     // Statics that recurse through other statics are checked again now that all are known.
     const usable = [
-      ...candidates.filter((r) => r.iface || this.resolveVia([...connected, ...candidates], r.nextHop!, 0)),
+      ...candidates.filter((r) => r.iface || r.discard || this.resolveVia([...connected, ...candidates], r.nextHop!, 0)),
       ...(this.forwarding ? this.usableDynamic([...connected, ...candidates]) : []),
     ];
     // For each prefix only the lowest administrative distance is installed (floating statics wait).
@@ -464,8 +476,8 @@ export abstract class IpDevice extends Device {
   /** Dynamic routes out of an interface that is up. A BGP route names only a next hop, which the rest of the table must reach. */
   private usableDynamic(known: Route[]): Route[] {
     const all = this.dynamicRoutes();
-    const direct = all.filter((r) => r.iface?.isUp);
-    const recursive = all.filter((r) => !r.iface && r.nextHop && this.resolveVia([...known, ...direct], r.nextHop, 0));
+    const direct = all.filter((r) => r.iface?.isUp || r.discard);
+    const recursive = all.filter((r) => !r.iface && !r.discard && r.nextHop && this.resolveVia([...known, ...direct], r.nextHop, 0));
     return [...direct, ...recursive];
   }
 
@@ -481,7 +493,7 @@ export abstract class IpDevice extends Device {
       if (networkAddress(dst, r.prefix) !== r.network) continue;
       if (!best || r.prefix > best.prefix || (r.prefix === best.prefix && r.ad < best.ad)) best = r;
     }
-    if (!best) return undefined;
+    if (!best || best.discard) return undefined;
     if (best.code === 'C' || best.code === 'L') return { route: best, iface: best.iface!, arpTarget: dst };
     if (best.iface) return { route: best, iface: best.iface, arpTarget: best.nextHop ?? dst };
     const via = this.resolveVia(table, best.nextHop!, depth + 1);

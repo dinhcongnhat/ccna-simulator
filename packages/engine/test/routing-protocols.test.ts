@@ -364,3 +364,133 @@ describe('administrative distance and redistribution', () => {
     expect(runningConfig(t.r[1]!).split('\n')).toEqual(cfg.split('\n'));
   });
 });
+
+describe('EIGRP summaries, stubs and authentication', () => {
+  const EIGRP = 'router eigrp 10\nnetwork 10.0.0.0\nnetwork 172.16.0.0';
+
+  it('sends one summary out of an interface, keeps the parts elsewhere, and takes it back', () => {
+    const t = mesh(3, [[1, 2], [2, 3]]);
+    t.all(EIGRP);
+    ios(t.r[1]!, 'conf t\nint lo1\nip address 172.16.100.1 255.255.255.0\nint lo2\nip address 172.16.101.1 255.255.255.0');
+    expect(route(t.r[3]!, '172.16.100.0')).toBeDefined();
+    const log = ios(t.r[1]!, `conf t\nint ${t.port.get('12')}\nip summary-address eigrp 10 172.16.100.0 255.255.254.0`);
+    expect(log).toContain('is resync: summary configured');
+    expect(route(t.r[3]!, '172.16.100.0')?.prefix).toBe(23);
+    expect(route(t.r[3]!, '172.16.101.0')).toBeUndefined();
+    expect(ios(t.r[1]!, 'show ip route eigrp')).toMatch(/172\.16\.100\.0\/23 is a summary, \S+, Null0/);
+    // The summary goes when its last part goes.
+    ios(t.r[1]!, 'conf t\nint lo1\nshut\nint lo2\nshut');
+    expect(route(t.r[3]!, '172.16.100.0')).toBeUndefined();
+    ios(t.r[1]!, `conf t\nint lo1\nno shut\nint ${t.port.get('12')}\nno ip summary-address eigrp 10 172.16.100.0 255.255.254.0`);
+    expect(route(t.r[3]!, '172.16.100.0')?.prefix).toBe(24);
+  });
+
+  it('summarizes at classful boundaries with auto-summary', () => {
+    const t = mesh(2, [[1, 2]]);
+    t.all(EIGRP);
+    ios(t.r[1]!, 'conf t\nrouter eigrp 10\nauto-summary');
+    expect(t.r[2]!.routingTable().some((r) => r.network === '172.16.0.0' && r.prefix === 16 && r.code === 'D')).toBe(true);
+    expect(route(t.r[2]!, '172.16.1.0')).toBeUndefined();
+  });
+
+  it('never asks a stub for a way round, and a stub does not pass routes on', () => {
+    const t = mesh(3, TRIANGLE);
+    t.all(EIGRP);
+    ios(t.r[3]!, 'conf t\nrouter eigrp 10\neigrp stub connected');
+    expect(ios(t.r[1]!, 'show ip eigrp neighbors detail')).toMatch(/Stub Peer Advertising \(CONNECTED \) Routes\n\s+Suppressing queries/);
+    const asked = t.r[3]!.eigrp.get(10)!.received.query;
+    t.cut(1, 2);
+    expect(t.r[3]!.eigrp.get(10)!.received.query).toBe(asked);
+    // R3 could carry the traffic, but a stub is no transit.
+    expect(route(t.r[1]!, '172.16.2.0')).toBeUndefined();
+    expect(route(t.r[1]!, '172.16.3.0')).toBeDefined();
+  });
+
+  it('needs the same key at both ends, and RIP version 2 too', () => {
+    const t = mesh(2, [[1, 2]]);
+    t.all(`${EIGRP}\n${RIP}`);
+    const secure = (n: number, key: string, port: string) => ios(t.r[n]!, `conf t\nkey chain LAB\nkey 1\nkey-string ${key}\nint ${port}\nip authentication mode eigrp 10 md5\nip authentication key-chain eigrp 10 LAB\nip rip authentication mode md5\nip rip authentication key-chain LAB`);
+    secure(1, 'one', t.port.get('12')!);
+    expect(plainLog(t.r[1]!).join('\n')).toContain('down: Auth failure');
+    expect(route(t.r[2]!, '172.16.1.0')).toBeUndefined();
+    secure(2, 'two', t.port.get('21')!);
+    expect(route(t.r[2]!, '172.16.1.0')).toBeUndefined();
+    secure(2, 'one', t.port.get('21')!);
+    expect(route(t.r[2]!, '172.16.1.0')?.code).toBe('D');
+    ios(t.r[2]!, 'conf t\nno router eigrp 10');
+    for (let k = 0; k < 8; k++) t.net.converge();
+    expect(route(t.r[2]!, '172.16.1.0')?.code).toBe('R');
+    const saved = runningConfig(t.r[2]!);
+    ios(t.r[2]!, 'write memory');
+    t.r[2]!.reload();
+    expect(runningConfig(t.r[2]!)).toBe(saved);
+  });
+});
+
+describe('BGP multipath, reflection, communities and aggregates', () => {
+  it('installs equal external paths with maximum-paths', () => {
+    // R1 (AS 1) reaches R4 (AS 4) through R2 and R3, which share AS 23.
+    const t = mesh(4, [[1, 2], [1, 3], [2, 4], [3, 4]]);
+    const as = [0, 1, 23, 23, 4];
+    const peers: [number, number][] = [[1, 2], [1, 3], [2, 4], [3, 4]];
+    for (const [a, b] of peers) {
+      ios(t.r[a]!, `conf t\nrouter bgp ${as[a]}\nneighbor 10.${a}.${b}.${b} remote-as ${as[b]}\nend`);
+      ios(t.r[b]!, `conf t\nrouter bgp ${as[b]}\nneighbor 10.${a}.${b}.${a} remote-as ${as[a]}\nend`);
+    }
+    ios(t.r[4]!, 'conf t\nrouter bgp 4\nnetwork 172.16.4.0 mask 255.255.255.0');
+    expect(hops(t.r[1]!, '172.16.4.0')).toEqual(['10.1.2.2']);
+    ios(t.r[1]!, 'conf t\nrouter bgp 1\nmaximum-paths 2');
+    expect(hops(t.r[1]!, '172.16.4.0')).toEqual(['10.1.2.2', '10.1.3.3']);
+    expect(ios(t.r[1]!, 'show ip bgp')).toMatch(/\*m\s+10\.1\.3\.3/);
+    t.cut(1, 2);
+    expect(hops(t.r[1]!, '172.16.4.0')).toEqual(['10.1.3.3']);
+  });
+
+  it('reflects iBGP routes to clients only through a route reflector', () => {
+    const t = mesh(3, [[1, 2], [2, 3]]);
+    t.all('router ospf 1\nnetwork 0.0.0.0 255.255.255.255 area 0');
+    for (const n of [1, 3]) ios(t.r[n]!, `conf t\nint lo5\nip address 192.168.${n}.1 255.255.255.0\nrouter bgp 65000\nnetwork 192.168.${n}.0\nneighbor 10.${Math.min(n, 2)}.${Math.max(n, 2)}.2 remote-as 65000`);
+    // Keep the test networks out of OSPF.
+    for (const n of [1, 3]) ios(t.r[n]!, 'conf t\nrouter ospf 1\nno network 0.0.0.0 255.255.255.255 area 0\nnetwork 10.0.0.0 0.255.255.255 area 0');
+    ios(t.r[2]!, 'conf t\nrouter bgp 65000\nneighbor 10.1.2.1 remote-as 65000\nneighbor 10.2.3.3 remote-as 65000');
+    expect(route(t.r[3]!, '192.168.1.0')).toBeUndefined();
+    ios(t.r[2]!, 'conf t\nrouter bgp 65000\nneighbor 10.1.2.1 route-reflector-client');
+    expect(route(t.r[3]!, '192.168.1.0')?.code).toBe('B');
+    expect(route(t.r[1]!, '192.168.3.0')?.code).toBe('B');
+    expect(ios(t.r[3]!, 'show ip bgp 192.168.1.0')).toMatch(/Originator: \S+, Cluster list: 172\.16\.2\.1/);
+  });
+
+  it('carries communities and obeys no-export; hides parts behind an aggregate', () => {
+    const t = mesh(3, [[1, 2], [2, 3]]);
+    ios(t.r[1]!, 'conf t\nint lo1\nip address 192.168.0.1 255.255.255.0\nint lo2\nip address 192.168.1.1 255.255.255.0\nroute-map TAG permit 10\nset community 1:100\nrouter bgp 1\nnetwork 192.168.0.0\nnetwork 192.168.1.0\nneighbor 10.1.2.2 remote-as 2\nneighbor 10.1.2.2 route-map TAG out');
+    ios(t.r[2]!, 'conf t\nrouter bgp 2\nneighbor 10.1.2.1 remote-as 1\nneighbor 10.2.3.3 remote-as 3');
+    ios(t.r[3]!, 'conf t\nrouter bgp 3\nneighbor 10.2.3.2 remote-as 2');
+    expect(ios(t.r[2]!, 'show ip bgp 192.168.0.0')).not.toContain('Community');
+    ios(t.r[1]!, 'conf t\nrouter bgp 1\nneighbor 10.1.2.2 send-community');
+    expect(ios(t.r[2]!, 'show ip bgp 192.168.0.0')).toContain('Community: 1:100');
+    expect(route(t.r[3]!, '192.168.0.0')).toBeDefined();
+
+    ios(t.r[2]!, 'conf t\nrouter bgp 2\naggregate-address 192.168.0.0 255.255.254.0 summary-only');
+    expect(route(t.r[3]!, '192.168.0.0')?.prefix).toBe(23);
+    expect(route(t.r[3]!, '192.168.1.0')).toBeUndefined();
+    expect(ios(t.r[2]!, 'show ip bgp')).toMatch(/s\*>\s+192\.168\.1\.0/);
+
+    ios(t.r[2]!, 'conf t\nrouter bgp 2\nno aggregate-address 192.168.0.0 255.255.254.0\nip community-list standard CUST permit 1:100\nroute-map IN permit 10\nmatch community CUST\nset community no-export additive\nrouter bgp 2\nneighbor 10.1.2.1 route-map IN in');
+    expect(ios(t.r[2]!, 'show ip bgp 192.168.0.0')).toContain('Community: 1:100 no-export');
+    expect(route(t.r[3]!, '192.168.0.0')).toBeUndefined();
+    const saved = runningConfig(t.r[2]!);
+    ios(t.r[2]!, 'write memory');
+    t.r[2]!.reload();
+    expect(runningConfig(t.r[2]!)).toBe(saved);
+  });
+
+  it('does not come up while the passwords differ', () => {
+    const t = mesh(2, [[1, 2]]);
+    ios(t.r[1]!, 'conf t\nrouter bgp 1\nneighbor 10.1.2.2 remote-as 2\nneighbor 10.1.2.2 password secret');
+    const out = ios(t.r[2]!, 'conf t\nrouter bgp 2\nneighbor 10.1.2.1 remote-as 1') + plainLog(t.r[2]!) + plainLog(t.r[1]!);
+    expect(out).toContain('%TCP-6-BADAUTH: No MD5 digest from 10.1.2.2');
+    expect(t.r[1]!.bgp!.neighbors.get('10.1.2.2')!.state).not.toBe('Established');
+    ios(t.r[2]!, 'conf t\nrouter bgp 2\nneighbor 10.1.2.1 password secret');
+    expect(t.r[1]!.bgp!.neighbors.get('10.1.2.2')!.state).toBe('Established');
+  });
+});

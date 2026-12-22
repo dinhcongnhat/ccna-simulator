@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 844 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 906 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -13,18 +13,22 @@ CNETLAB có 844 lệnh cho router, switch và tường lửa. Lệnh trong bản
 
 | Phần | Chưa có hoặc khác thiết bị thật |
 |---|---|
-| OSPF | Mạng ở vùng khác đi tới được nhưng hiện là `O`, không phải `O IA`. Không có vùng stub, NSSA hay virtual link |
-| EIGRP | Không tự gộp mạng (`auto-summary` bị từ chối), không có `summary-address`, stub, xác thực, IPv6 |
-| BGP | Mỗi mạng chỉ dùng một đường tốt nhất. Không có route reflector, community, VRF, IPv6. `clear ip bgp … soft` không làm gì thêm |
-| RIP | IPv4, không xác thực |
-| Switch | SVI chỉ có IPv4, không chạy OSPF/EIGRP/BGP hay HSRP. ACL chỉ áp trên router |
-| `duplex` | Được nhận nhưng cổng luôn chạy full duplex |
+| OSPF | OSPFv2 nhiều vùng: ABR, `O IA`, stub, NSSA, `area range`, xác thực. Không có virtual link, OSPFv3 |
+| EIGRP | Metric cổ điển 32 bit. Có `summary-address`, `auto-summary`, stub, xác thực MD5. Không có IPv6 và named mode |
+| BGP | Có multipath, route reflector, community, `aggregate-address`, mật khẩu. Không có peer-group, VRF, IPv6. Chính sách mới có hiệu lực ngay, không cần chờ `clear ip bgp … soft` |
+| RIP | IPv4. Xác thực chỉ với phiên bản 2 |
+| Switch | `ip routing` bật định tuyến trên SVI và cổng `no switchport`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT và chính sách QoS theo lớp |
+| ACL trên cổng switch | Chỉ chiều vào (`in`), và chỉ lọc IPv4 |
+| Tường lửa | Trạng thái kết nối, NAT, chính sách, kiểm tra ứng dụng, lọc web theo tên miền, cặp active/standby. IPv6 không đi qua. Không có IPS, sandbox, giải mã TLS |
+| VPN | IKEv2 site-to-site giữa hai tường lửa, khóa chia sẻ trước. Mỗi mục crypto map có một child SA. Không có NAT-T, VPN cho người dùng từ xa, chứng chỉ |
+| `duplex` | Lệch duplex làm mất gói theo một mô hình: 10% khung khi đường dây rảnh, nhiều hơn khi bận |
+| `show processes cpu` | Tính từ số khung thiết bị đã xử lý so với 20.000 gói mỗi giây |
+| `show environment` | Nhiệt độ theo mô hình: phòng 23 °C cộng tải CPU và số cổng đang hoạt động |
 | VTP | Tên miền đã đặt không xóa được, giống IOS |
-| `show processes cpu` | Không có lịch sử CPU |
 
 ## Không hỗ trợ
 
-MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show environment`. Các lệnh này bị từ chối, không in kết quả giả.
+MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên router, StackWise. Các lệnh này bị từ chối, không in kết quả giả.
 
 ## show
 
@@ -34,8 +38,8 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `show aaa servers` | R, S, F |  | RADIUS and TACACS+ servers and their counters |
 | `show access-list` | F |  | Access lists with hit counts |
 | `show access-list <name>` | F |  | One access list with hit counts |
-| `show access-lists` | R |  | Every ACL with match counters |
-| `show access-lists <name>` | R |  | One ACL |
+| `show access-lists` | R, S |  | Every ACL with match counters |
+| `show access-lists <name>` | R, S |  | One ACL |
 | `show adjacency` | R, S, F |  | Resolved next hops |
 | `show archive` | R, S, F |  | Archived configurations |
 | `show archive config differences` | R, S, F |  | startup-config compared with running-config |
@@ -64,6 +68,8 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `show crypto ipsec sa` | F |  | Tunnels and the traffic in them |
 | `show crypto key mypubkey rsa` | R, S, F |  | Show RSA public keys |
 | `show debugging` | R, S, F |  | State of each debugging option |
+| `show environment` | R, S, F |  | Temperature, fans and power supply |
+| `show environment all` | R, S, F |  | Temperature, fans and power supply |
 | `show ephone` | R |  | Handsets |
 | `show ephone registered` | R |  | Registered handsets |
 | `show errdisable recovery` | S |  | Err-disable recovery causes and timers |
@@ -75,8 +81,8 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `show firewall` | F |  | Firewall mode |
 | `show flash` | R, S, F |  | Files in flash |
 | `show flash:` | R, S, F |  | Files in flash |
-| `show glbp` | R |  | GLBP groups and forwarders in detail |
-| `show glbp brief` | R |  | GLBP gateways and forwarders, one line each |
+| `show glbp` | R, S |  | GLBP groups and forwarders in detail |
+| `show glbp brief` | R, S |  | GLBP gateways and forwarders, one line each |
 | `show history` | R, S, F |  | Display the session command history |
 | `show hosts` | R, S, F |  | Name lookup settings, static hosts and the DNS cache |
 | `show interface ip brief` | F |  | Address and state of every interface |
@@ -96,50 +102,55 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `show interfaces transceiver` | R, S, F |  | Optical module inventory |
 | `show interfaces trunk` | S |  | Trunk ports |
 | `show inventory` | R, S, F |  | Show the physical inventory |
-| `show ip access-lists` | R |  | Every IP ACL with match counters |
+| `show ip access-lists` | R, S |  | Every IP ACL with match counters |
 | `show ip arp` | R, S, F |  | ARP table |
 | `show ip arp inspection` | S |  | DAI checks, VLANs and counters |
 | `show ip arp inspection interfaces` | S |  | Trust state and rate limit per port |
 | `show ip arp inspection vlan <list>` | S |  | DAI for some VLANs |
-| `show ip bgp` | R, F |  | BGP table |
-| `show ip bgp <prefix>` | R, F |  | One network and every path to it |
-| `show ip bgp neighbors` | R, F |  | Detailed information on TCP and BGP neighbor connections |
-| `show ip bgp neighbors <ip>` | R, F |  | One neighbor |
-| `show ip bgp neighbors <ip> advertised-routes` | R, F |  | Routes advertised to a neighbor |
-| `show ip bgp neighbors <ip> routes` | R, F |  | Routes accepted from a neighbor |
-| `show ip bgp summary` | R, F |  | Summary of BGP neighbor status |
+| `show ip bgp` | R, S, F |  | BGP table |
+| `show ip bgp <prefix>` | R, S, F |  | One network and every path to it |
+| `show ip bgp neighbors` | R, S, F |  | Detailed information on TCP and BGP neighbor connections |
+| `show ip bgp neighbors <ip>` | R, S, F |  | One neighbor |
+| `show ip bgp neighbors <ip> advertised-routes` | R, S, F |  | Routes advertised to a neighbor |
+| `show ip bgp neighbors <ip> routes` | R, S, F |  | Routes accepted from a neighbor |
+| `show ip bgp summary` | R, S, F |  | Summary of BGP neighbor status |
 | `show ip cef` | R, S, F |  | Cisco Express Forwarding table |
-| `show ip dhcp binding` | R, F |  | Addresses leased by this DHCP server |
-| `show ip dhcp conflict` | R, F |  | Address conflicts found by the server |
-| `show ip dhcp pool` | R, F |  | DHCP pools and their usage |
-| `show ip dhcp server statistics` | R, F |  | Messages and bindings |
+| `show ip community-list` | R, S, F |  | Community lists |
+| `show ip dhcp binding` | R, S, F |  | Addresses leased by this DHCP server |
+| `show ip dhcp conflict` | R, S, F |  | Address conflicts found by the server |
+| `show ip dhcp pool` | R, S, F |  | DHCP pools and their usage |
+| `show ip dhcp server statistics` | R, S, F |  | Messages and bindings |
 | `show ip dhcp snooping` | S |  | DHCP snooping state and trusted ports |
 | `show ip dhcp snooping binding` | S |  | Leases DHCP snooping has seen |
-| `show ip eigrp interfaces` | R, F |  | EIGRP interfaces |
-| `show ip eigrp neighbors` | R, F |  | EIGRP neighbors |
-| `show ip eigrp topology` | R, F |  | Topology table: successors and feasible successors |
-| `show ip eigrp topology <prefix>` | R, F |  | One route, as 10.0.0.0/24 |
-| `show ip eigrp topology all-links` | R, F |  | Every path, loop-free or not |
-| `show ip eigrp traffic` | R, F |  | Packets sent and received |
+| `show ip eigrp interfaces` | R, S, F |  | EIGRP interfaces |
+| `show ip eigrp neighbors` | R, S, F |  | EIGRP neighbors |
+| `show ip eigrp neighbors detail` | R, S, F |  | EIGRP neighbors, with stub information |
+| `show ip eigrp topology` | R, S, F |  | Topology table: successors and feasible successors |
+| `show ip eigrp topology <prefix>` | R, S, F |  | One route, as 10.0.0.0/24 |
+| `show ip eigrp topology all-links` | R, S, F |  | Every path, loop-free or not |
+| `show ip eigrp traffic` | R, S, F |  | Packets sent and received |
 | `show ip interface` | R, S, F |  | IP settings of every interface |
 | `show ip interface <name...>` | R, S, F |  | brief \| <interface>: IP settings, ACLs and NAT: brief |
 | `show ip nat statistics` | R |  | NAT counters and pools |
 | `show ip nat translations` | R |  | NAT translation table |
 | `show ip nat translations verbose` | R |  | Translations with their flags |
-| `show ip ospf` | R, F |  | OSPF process summary |
-| `show ip ospf border-routers` | R, F |  | Border and boundary router information |
-| `show ip ospf database` | R, F |  | Link-state database |
-| `show ip ospf database external` | R, F |  | External link states |
-| `show ip ospf database network` | R, F |  | Network link states |
-| `show ip ospf database router` | R, F |  | Router link states |
-| `show ip ospf interface` | R, F |  | OSPF settings per interface |
-| `show ip ospf interface <name...>` | R, F |  | brief \| <interface>: brief |
-| `show ip ospf interface brief` | R, F |  | Summary of OSPF interfaces |
-| `show ip ospf neighbor` | R, F |  | OSPF neighbors and adjacency state |
-| `show ip ospf neighbor detail` | R, F |  | Detail of all neighbors |
-| `show ip prefix-list` | R, F |  | List IP prefix lists |
-| `show ip protocols` | R, F |  | IP routing protocol process parameters and statistics |
-| `show ip rip database` | R, F |  | RIP routing database |
+| `show ip ospf` | R, S, F |  | OSPF process summary |
+| `show ip ospf border-routers` | R, S, F |  | Border and boundary router information |
+| `show ip ospf database` | R, S, F |  | Link-state database |
+| `show ip ospf database asbr-summary` | R, S, F |  | ASBR summary link states |
+| `show ip ospf database external` | R, S, F |  | External link states |
+| `show ip ospf database network` | R, S, F |  | Network link states |
+| `show ip ospf database nssa-external` | R, S, F |  | NSSA external link states |
+| `show ip ospf database router` | R, S, F |  | Router link states |
+| `show ip ospf database summary` | R, S, F |  | Network summary link states |
+| `show ip ospf interface` | R, S, F |  | OSPF settings per interface |
+| `show ip ospf interface <name...>` | R, S, F |  | brief \| <interface>: brief |
+| `show ip ospf interface brief` | R, S, F |  | Summary of OSPF interfaces |
+| `show ip ospf neighbor` | R, S, F |  | OSPF neighbors and adjacency state |
+| `show ip ospf neighbor detail` | R, S, F |  | Detail of all neighbors |
+| `show ip prefix-list` | R, S, F |  | List IP prefix lists |
+| `show ip protocols` | R, S, F |  | IP routing protocol process parameters and statistics |
+| `show ip rip database` | R, S, F |  | RIP routing database |
 | `show ip route` | R, S, F |  | IP routing table |
 | `show ip route <filter>` | R, S, F |  | connected \| static \| rip \| eigrp \| ospf \| bgp \| <address>: connected, static, rip, eigrp, ospf, bgp |
 | `show ip route summary` | R, S, F |  | Summary of all routes |
@@ -147,12 +158,13 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `show ip ssh` | R, S, F |  | SSH server state and version |
 | `show ip traffic` | R, S, F |  | IP protocol statistics |
 | `show ip verify source` | S |  | IP Source Guard filters per port |
-| `show ipv6 interface <name...>` | R |  | brief \| <interface>: IPv6 addresses and groups: brief |
+| `show ipv6 interface <name...>` | R, S |  | brief \| <interface>: IPv6 addresses and groups: brief |
 | `show ipv6 nd raguard policy` | S |  | RA guard policies and where they are attached |
 | `show ipv6 nd raguard policy <name>` | S |  | One RA guard policy |
-| `show ipv6 neighbors` | R |  | IPv6 neighbor cache (the ARP of IPv6) |
-| `show ipv6 route` | R |  | IPv6 routing table |
-| `show ipv6 route <filter>` | R |  | connected \| static \| local: connected, static, local |
+| `show ipv6 neighbors` | R, S |  | IPv6 neighbor cache (the ARP of IPv6) |
+| `show ipv6 route` | R, S |  | IPv6 routing table |
+| `show ipv6 route <filter>` | R, S |  | connected \| static \| local: connected, static, local |
+| `show key chain` | R, S, F |  | Key chains |
 | `show lacp neighbor` | S |  | Partners heard over LACP |
 | `show license` | R, S, F |  | Show license information |
 | `show line` | R, S, F |  | TTY line information |
@@ -194,12 +206,13 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `show privilege` | R, S, F |  | Show current privilege level |
 | `show processes` | R, S, F |  | Active process statistics |
 | `show processes cpu` | R, S, F |  | Show CPU use per process |
+| `show processes cpu history` | R, S, F |  | CPU use over the last minute, hour and three days |
 | `show processes cpu sorted` | R, S, F |  | Show CPU use per process, busiest first |
 | `show protocols` | R, S, F |  | Active network routing protocols |
 | `show reload` | R, S, F |  | Scheduled reload information |
 | `show route` | F |  | Routing table with interface names |
-| `show route-map` | R, F |  | Route map information |
-| `show route-map <name>` | R, F |  | One route map |
+| `show route-map` | R, S, F |  | Route map information |
+| `show route-map <name>` | R, S, F |  | One route map |
 | `show running-config` | R, S, F |  | Current operating configuration |
 | `show running-config <section...>` | F |  | Part of the configuration: access-list, object, nat, crypto, failover ... |
 | `show running-config interface <name...>` | R, S, F |  | Show running-config for one interface |
@@ -219,8 +232,8 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `show spanning-tree root` | S |  | Root bridge of each VLAN |
 | `show spanning-tree summary` | S |  | Mode, root bridge and port counts |
 | `show spanning-tree vlan <id>` | S |  | Spanning tree for one VLAN |
-| `show standby` | R |  | HSRP groups in detail |
-| `show standby brief` | R |  | One line per HSRP group |
+| `show standby` | R, S |  | HSRP groups in detail |
+| `show standby brief` | R, S |  | One line per HSRP group |
 | `show startup-config` | R, S, F |  | The saved configuration |
 | `show storm-control` | S |  | Storm-control thresholds and state (broadcast) |
 | `show storm-control <args...>` | S |  | [interface] [broadcast \| multicast \| unicast] |
@@ -239,8 +252,8 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `show vlan id <vlan>` | S |  | VTP VLAN status by VLAN id |
 | `show vlan name <name>` | S |  | VTP VLAN status by VLAN name |
 | `show vlan summary` | S |  | VLAN summary information |
-| `show vrrp` | R |  | VRRP groups in detail |
-| `show vrrp brief` | R |  | One line per VRRP group |
+| `show vrrp` | R, S |  | VRRP groups in detail |
+| `show vrrp brief` | R, S |  | One line per VRRP group |
 | `show vtp password` | S |  | VTP password |
 | `show vtp status` | S |  | VTP domain status |
 | `show xlate` | F |  | Address translations in use |
@@ -250,7 +263,7 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | Lệnh | Thiết bị | `no` | Tác dụng |
 |---|---|---|---|
 | `clear access-list <name> counters` | F |  | Reset hit counts |
-| `clear access-list counters` | R |  | Reset ACL match counters |
+| `clear access-list counters` | R, S |  | Reset ACL match counters |
 | `clear arp-cache` | R, S, F |  | Clear the entire ARP cache |
 | `clear arp-cache <ip>` | R, S, F |  | Clear one ARP entry |
 | `clear asp drop` | F |  | Reset the drop counters |
@@ -263,41 +276,45 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `clear crypto ipsec sa` | F |  | Take all tunnels down |
 | `clear host <name>` | R, S, F |  | <name> \| *: remove names from the DNS cache |
 | `clear ip arp inspection statistics` | S |  | Reset the DAI counters |
-| `clear ip bgp <target>` | R, F |  | * \| <neighbor> \| <as> |
-| `clear ip bgp <target> soft` | R, F |  | Reapply policy without dropping the session |
-| `clear ip dhcp binding <which>` | R, F |  | * \| <address> |
-| `clear ip eigrp neighbors` | R, F |  | Reset all EIGRP adjacencies |
+| `clear ip bgp <target>` | R, S, F |  | * \| <neighbor> \| <as> |
+| `clear ip bgp <target> in` | R, S, F |  | Reapply inbound policy without dropping the session |
+| `clear ip bgp <target> out` | R, S, F |  | Reapply policy and send routes again without dropping the session |
+| `clear ip bgp <target> soft` | R, S, F |  | Reapply policy and send routes again without dropping the session |
+| `clear ip bgp <target> soft in` | R, S, F |  | Reapply inbound policy without dropping the session |
+| `clear ip bgp <target> soft out` | R, S, F |  | Reapply policy and send routes again without dropping the session |
+| `clear ip dhcp binding <which>` | R, S, F |  | * \| <address> |
+| `clear ip eigrp neighbors` | R, S, F |  | Reset all EIGRP adjacencies |
 | `clear ip nat translation <which>` | R |  | Clear dynamic translations (*) |
-| `clear ip ospf process` | R, F |  | Restart OSPF (new router ID, new DR election) |
-| `clear ip route *` | R, F |  | Delete all routes and learn them again |
+| `clear ip ospf process` | R, S, F |  | Restart OSPF (new router ID, new DR election) |
+| `clear ip route *` | R, S, F |  | Delete all routes and learn them again |
 | `clear logging` | R, S, F |  | Clear logging buffer |
 | `clear mac address-table dynamic` | S |  | Clear learned addresses |
 | `clear xlate` | F |  | Forget dynamic translations and their connections |
 | `debug all` | R, S, F | có | Turn all debugging off |
 | `debug arp` | R, S, F | có | IP ARP and HP Probe transactions |
-| `debug eigrp packets` | R, F | có | EIGRP packets |
-| `debug ip bgp events` | R, F | có | BGP events |
-| `debug ip bgp updates` | R, F | có | BGP updates |
-| `debug ip dhcp server packet` | R, F | có | DHCP server packets |
+| `debug eigrp packets` | R, S, F | có | EIGRP packets |
+| `debug ip bgp events` | R, S, F | có | BGP events |
+| `debug ip bgp updates` | R, S, F | có | BGP updates |
+| `debug ip dhcp server packet` | R, S, F | có | DHCP server packets |
 | `debug ip icmp` | R, S, F | có | ICMP transactions |
 | `debug ip nat` | R | có | NAT events |
-| `debug ip ospf adj` | R, F | có | OSPF adjacency events |
-| `debug ip ospf hello` | R, F | có | OSPF hello events |
+| `debug ip ospf adj` | R, S, F | có | OSPF adjacency events |
+| `debug ip ospf hello` | R, S, F | có | OSPF hello events |
 | `debug ip packet` | R, S, F | có | General IP debugging and IPSO security transactions |
-| `debug ip rip` | R, F | có | RIP protocol transactions |
+| `debug ip rip` | R, S, F | có | RIP protocol transactions |
 | `debug spanning-tree events` | S | có | Spanning tree topology events |
 | `undebug all` | R, S, F |  | Turn all debugging off |
 | `undebug arp` | R, S, F |  | IP ARP and HP Probe transactions |
-| `undebug eigrp packets` | R, F |  | EIGRP packets |
-| `undebug ip bgp events` | R, F |  | BGP events |
-| `undebug ip bgp updates` | R, F |  | BGP updates |
-| `undebug ip dhcp server packet` | R, F |  | DHCP server packets |
+| `undebug eigrp packets` | R, S, F |  | EIGRP packets |
+| `undebug ip bgp events` | R, S, F |  | BGP events |
+| `undebug ip bgp updates` | R, S, F |  | BGP updates |
+| `undebug ip dhcp server packet` | R, S, F |  | DHCP server packets |
 | `undebug ip icmp` | R, S, F |  | ICMP transactions |
 | `undebug ip nat` | R |  | NAT events |
-| `undebug ip ospf adj` | R, F |  | OSPF adjacency events |
-| `undebug ip ospf hello` | R, F |  | OSPF hello events |
+| `undebug ip ospf adj` | R, S, F |  | OSPF adjacency events |
+| `undebug ip ospf hello` | R, S, F |  | OSPF hello events |
 | `undebug ip packet` | R, S, F |  | General IP debugging and IPSO security transactions |
-| `undebug ip rip` | R, F |  | RIP protocol transactions |
+| `undebug ip rip` | R, S, F |  | RIP protocol transactions |
 | `undebug spanning-tree events` | S |  | Spanning tree topology events |
 
 ## Tường lửa: chính sách, NAT, VPN, dự phòng
@@ -415,7 +432,7 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `ping <host>` | R, S, F |  | Send echo messages |
 | `ping <host> <options...>` | R, S, F |  | Echo options: repeat, size, source, timeout, df-bit |
 | `ping ip <host>` | R, S, F |  | IP echo |
-| `ping ipv6 <host>` | R |  | IPv6 echo |
+| `ping ipv6 <host>` | R, S |  | IPv6 echo |
 | `reload` | R, S, F |  | Halt and perform a cold restart |
 | `reload at <hh:mm>` | R, S, F |  | Reload at a specific time |
 | `reload at <hh:mm> <day-month-reason...>` | R, S, F |  | Reload at a time and date, with a reason |
@@ -441,83 +458,109 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 
 | Lệnh | Thiết bị | `no` | Tác dụng |
 |---|---|---|---|
-| `auto-cost reference-bandwidth` | R, F | có | Back to 100 Mbps |
-| `auto-cost reference-bandwidth <mbps>` | R, F |  | Bandwidth that gets cost 1, in Mbps |
-| `auto-summary` | R, F | có | Not simulated: subnets are always advertised |
-| `bgp default local-preference` | R, F | có | Back to 100 |
-| `bgp default local-preference <value>` | R, F |  | Local preference of routes from other ASes |
-| `bgp log-neighbor-changes` | R, F |  | Log neighbor up/down (always on) |
-| `bgp router-id` | R, F | có | Choose the router ID automatically |
-| `bgp router-id <ip>` | R, F |  | Override the configured router ID |
-| `default-information originate` | R, F | có | Advertise a default route |
-| `default-information originate always` | R, F |  | Advertise a default route even without having one |
-| `default-metric` | R, F | có | Metric 20, or 1 for BGP routes |
-| `default-metric <1-16>` | R, F |  | Metric of redistributed routes |
-| `default-metric <bandwidth> <delay> <reliability> <load> <mtu>` | R, F |  | Metric of redistributed routes |
-| `default-metric <value>` | R, F |  | Metric of redistributed routes |
-| `distance` | R, F | có | Back to 120 |
-| `distance <1-255>` | R, F |  | Administrative distance |
-| `distance bgp` | R, F | có | Back to 20, 200 and 200 |
-| `distance bgp <external> <internal> <local>` | R, F |  | Administrative distances |
-| `distance eigrp` | R, F | có | Back to 90 and 170 |
-| `distance eigrp <internal> <external>` | R, F |  | Administrative distances |
-| `eigrp router-id` | R, F | có | Choose the router ID automatically |
-| `eigrp router-id <ip>` | R, F |  | Router ID for this EIGRP process |
-| `ip prefix-list <name>` | R, F | có | Remove a prefix list |
-| `ip prefix-list <name> <rule...>` | R, F |  | [seq n] permit\|deny <network/length> [ge n] [le n] |
-| `ip prefix-list <name> seq <n>` | R, F | có | Remove one entry |
-| `ip prefix-list <name> seq <n> <rule...>` | R, F | có | Remove one entry |
+| `aggregate-address <ip> <mask>` | R, S, F | có | Configure BGP aggregate entries |
+| `aggregate-address <ip> <mask> summary-only` | R, S, F |  | Filter more specific routes from updates |
+| `area <area> authentication` | R, S, F | có | Simple password authentication in the area |
+| `area <area> authentication message-digest` | R, S, F | có | Message digest authentication in the area |
+| `area <area> default-cost` | R, S, F | có | Metric 1 |
+| `area <area> default-cost <0-16777215>` | R, S, F | có | Metric of the default route sent into a stub area |
+| `area <area> nssa` | R, S, F | có | Not-so-stubby area: external routes may start here |
+| `area <area> nssa default-information-originate` | R, S, F | có | NSSA with a default route from the border router |
+| `area <area> nssa no-summary` | R, S, F | có | Totally NSSA: only a default route comes in |
+| `area <area> range <ip> <mask>` | R, S, F | có | Summarize routes between areas |
+| `area <area> range <ip> <mask> not-advertise` | R, S, F | có | Hide these networks from other areas |
+| `area <area> stub` | R, S, F | có | Stub area: no external routes, a default route instead |
+| `area <area> stub no-summary` | R, S, F | có | Totally stubby area: only a default route comes in |
+| `auto-cost reference-bandwidth` | R, S, F | có | Back to 100 Mbps |
+| `auto-cost reference-bandwidth <mbps>` | R, S, F |  | Bandwidth that gets cost 1, in Mbps |
+| `auto-summary` | R, S, F | có | Summarize at classful boundaries |
+| `bgp cluster-id` | R, S, F | có | Use the router ID |
+| `bgp cluster-id <ip>` | R, S, F |  | Configure Route-Reflector Cluster-id |
+| `bgp default local-preference` | R, S, F | có | Back to 100 |
+| `bgp default local-preference <value>` | R, S, F |  | Local preference of routes from other ASes |
+| `bgp log-neighbor-changes` | R, S, F |  | Log neighbor up/down (always on) |
+| `bgp router-id` | R, S, F | có | Choose the router ID automatically |
+| `bgp router-id <ip>` | R, S, F |  | Override the configured router ID |
+| `default-information originate` | R, S, F | có | Advertise a default route |
+| `default-information originate always` | R, S, F |  | Advertise a default route even without having one |
+| `default-metric` | R, S, F | có | Metric 20, or 1 for BGP routes |
+| `default-metric <1-16>` | R, S, F |  | Metric of redistributed routes |
+| `default-metric <bandwidth> <delay> <reliability> <load> <mtu>` | R, S, F |  | Metric of redistributed routes |
+| `default-metric <value>` | R, S, F |  | Metric of redistributed routes |
+| `distance` | R, S, F | có | Back to 120 |
+| `distance <1-255>` | R, S, F |  | Administrative distance |
+| `distance bgp` | R, S, F | có | Back to 20, 200 and 200 |
+| `distance bgp <external> <internal> <local>` | R, S, F |  | Administrative distances |
+| `distance eigrp` | R, S, F | có | Back to 90 and 170 |
+| `distance eigrp <internal> <external>` | R, S, F |  | Administrative distances |
+| `eigrp router-id` | R, S, F | có | Choose the router ID automatically |
+| `eigrp router-id <ip>` | R, S, F |  | Router ID for this EIGRP process |
+| `eigrp stub` | R, S, F | có | A stub router: advertises its connected and summary routes only |
+| `eigrp stub <kinds...>` | R, S, F |  | connected \| summary \| static \| redistributed \| receive-only: connected, summary, static, redistributed, receive-only |
+| `ip prefix-list <name>` | R, S, F | có | Remove a prefix list |
+| `ip prefix-list <name> <rule...>` | R, S, F |  | [seq n] permit\|deny <network/length> [ge n] [le n] |
+| `ip prefix-list <name> seq <n>` | R, S, F | có | Remove one entry |
+| `ip prefix-list <name> seq <n> <rule...>` | R, S, F | có | Remove one entry |
 | `ip route <network> <mask> <via...>` | R, S, F | có | Static route: next hop and/or exit interface [distance] |
-| `ipv6 route <prefix> <via...>` | R | có | Static route: exit interface and/or next hop [distance] |
-| `match ip address` | R, F | có | Match everything |
-| `match ip address <acl>` | R, F |  | Match an access list |
-| `match ip address prefix-list <name>` | R, F |  | Match a prefix list |
-| `maximum-paths` | R, F | có | Four paths |
-| `maximum-paths <1-32>` | R, F |  | Forward packets over multiple paths |
-| `metric weights` | R, F | có | K1 and K3 only |
-| `metric weights <tos> <k1> <k2> <k3> <k4> <k5>` | R, F |  | Modify metric coefficients |
-| `neighbor <ip>` | R, F | có | Remove a neighbor |
-| `neighbor <ip> default-originate` | R, F | có | Originate default route to this neighbor |
-| `neighbor <ip> description` | R, F | có | Remove the description |
-| `neighbor <ip> description <text...>` | R, F |  | Neighbor specific description |
-| `neighbor <ip> ebgp-multihop` | R, F | có | Allow EBGP neighbors not on directly connected networks |
-| `neighbor <ip> ebgp-multihop <1-255>` | R, F |  | Maximum hop count |
-| `neighbor <ip> next-hop-self` | R, F | có | Disable the next hop calculation for this neighbor |
-| `neighbor <ip> remote-as <as>` | R, F | có | Specify a BGP neighbor |
-| `neighbor <ip> route-map <map> <direction>` | R, F | có | Apply route map to neighbor: in or out: in, out |
-| `neighbor <ip> shutdown` | R, F | có | Administratively shut down this neighbor |
-| `neighbor <ip> update-source` | R, F | có | Use the outgoing interface |
-| `neighbor <ip> update-source <name...>` | R, F |  | Source of routing updates |
-| `neighbor <ip> weight` | R, F | có | Undo: default weight for routes from this neighbor |
-| `neighbor <ip> weight <0-65535>` | R, F |  | Default weight for routes from this neighbor |
-| `network <ip>` | R, F | có | Announce a classful network from the routing table |
-| `network <ip> <wildcard>` | R, F | có | Enable EIGRP on interfaces matching a wildcard |
-| `network <ip> <wildcard> area <area>` | R | có | Enable OSPF on interfaces matching the address and wildcard |
-| `network <ip> mask <mask>` | R, F | có | Announce a network from the routing table |
+| `ipv6 route <prefix> <via...>` | R, S | có | Static route: exit interface and/or next hop [distance] |
+| `match community` | R, S, F | có | Match any community |
+| `match community <list>` | R, S, F |  | Match BGP community list |
+| `match ip address` | R, S, F | có | Match everything |
+| `match ip address <acl>` | R, S, F |  | Match an access list |
+| `match ip address prefix-list <name>` | R, S, F |  | Match a prefix list |
+| `maximum-paths` | R, S, F | có | Four paths |
+| `maximum-paths <1-32>` | R, S, F |  | Forward packets over multiple external paths |
+| `maximum-paths ibgp` | R, S, F | có | The best path only |
+| `maximum-paths ibgp <1-32>` | R, S, F |  | Forward packets over multiple internal paths |
+| `metric weights` | R, S, F | có | K1 and K3 only |
+| `metric weights <tos> <k1> <k2> <k3> <k4> <k5>` | R, S, F |  | Modify metric coefficients |
+| `neighbor <ip>` | R, S, F | có | Remove a neighbor |
+| `neighbor <ip> default-originate` | R, S, F | có | Originate default route to this neighbor |
+| `neighbor <ip> description` | R, S, F | có | Remove the description |
+| `neighbor <ip> description <text...>` | R, S, F |  | Neighbor specific description |
+| `neighbor <ip> ebgp-multihop` | R, S, F | có | Allow EBGP neighbors not on directly connected networks |
+| `neighbor <ip> ebgp-multihop <1-255>` | R, S, F |  | Maximum hop count |
+| `neighbor <ip> next-hop-self` | R, S, F | có | Disable the next hop calculation for this neighbor |
+| `neighbor <ip> password` | R, S, F | có | Undo: set a password (tcp md5) |
+| `neighbor <ip> password <string>` | R, S, F |  | Set a password (TCP MD5) |
+| `neighbor <ip> remote-as <as>` | R, S, F | có | Specify a BGP neighbor |
+| `neighbor <ip> route-map <map> <direction>` | R, S, F | có | Apply route map to neighbor: in or out: in, out |
+| `neighbor <ip> route-reflector-client` | R, S, F | có | Configure a neighbor as Route Reflector client |
+| `neighbor <ip> send-community` | R, S, F | có | Send Community attribute to this neighbor |
+| `neighbor <ip> shutdown` | R, S, F | có | Administratively shut down this neighbor |
+| `neighbor <ip> update-source` | R, S, F | có | Use the outgoing interface |
+| `neighbor <ip> update-source <name...>` | R, S, F |  | Source of routing updates |
+| `neighbor <ip> weight` | R, S, F | có | Undo: default weight for routes from this neighbor |
+| `neighbor <ip> weight <0-65535>` | R, S, F |  | Default weight for routes from this neighbor |
+| `network <ip>` | R, S, F | có | Announce a classful network from the routing table |
+| `network <ip> <wildcard>` | R, S, F | có | Enable EIGRP on interfaces matching a wildcard |
+| `network <ip> <wildcard> area <area>` | R, S | có | Enable OSPF on interfaces matching the address and wildcard |
+| `network <ip> mask <mask>` | R, S, F | có | Announce a network from the routing table |
 | `network <network> <mask> area <area>` | F | có | Enable OSPF on interfaces in this network (mask or wildcard) |
-| `passive-interface <name...>` | R, F | có | Suppress routing updates on an interface (or "default") |
-| `redistribute <protocol...>` | R, F | có | Redistribute information from another routing protocol |
-| `route-map <name>` | R, F | có | Create route-map or enter route-map command mode |
-| `route-map <name> <action> <0-65535>` | R, F | có | permit \| deny, and its place in the list |
-| `router bgp <as>` | R, F | có | Border Gateway Protocol (BGP) |
-| `router eigrp <as>` | R, F | có | Enhanced Interior Gateway Routing Protocol (EIGRP) |
-| `router ospf <pid>` | R, F | có | Start an OSPF routing process |
-| `router rip` | R, F | có | Routing Information Protocol (RIP) |
-| `router-id` | R, F | có | Choose the router ID automatically |
-| `router-id <ip>` | R, F |  | Set the OSPF router ID |
-| `set <what...>` | R, F | có | Remove a set clause |
-| `set as-path prepend <as...>` | R, F |  | Prepend to the AS path |
-| `set ip next-hop <ip>` | R, F |  | Next hop address |
-| `set local-preference <value>` | R, F |  | BGP local preference |
-| `set metric <value>` | R, F |  | Metric value (MED for BGP) |
-| `set metric-type <type>` | R, F |  | OSPF external type: type-1, type-2 |
-| `set origin <origin>` | R, F |  | BGP origin code: igp, incomplete |
-| `set weight <value>` | R, F |  | BGP weight |
-| `synchronization` | R, F | có | Do not wait for the IGP (the default) |
-| `variance` | R, F | có | Equal-cost paths only |
-| `variance <1-128>` | R, F |  | Control load balancing variance |
-| `version` | R, F | có | Send version 1, receive both |
-| `version <version>` | R, F |  | RIP version: 1 or 2: 1, 2 |
+| `passive-interface <name...>` | R, S, F | có | Suppress routing updates on an interface (or "default") |
+| `redistribute <protocol...>` | R, S, F | có | Redistribute information from another routing protocol |
+| `route-map <name>` | R, S, F | có | Create route-map or enter route-map command mode |
+| `route-map <name> <action> <0-65535>` | R, S, F | có | permit \| deny, and its place in the list |
+| `router bgp <as>` | R, S, F | có | Border Gateway Protocol (BGP) |
+| `router eigrp <as>` | R, S, F | có | Enhanced Interior Gateway Routing Protocol (EIGRP) |
+| `router ospf <pid>` | R, S, F | có | Start an OSPF routing process |
+| `router rip` | R, S, F | có | Routing Information Protocol (RIP) |
+| `router-id` | R, S, F | có | Choose the router ID automatically |
+| `router-id <ip>` | R, S, F |  | Set the OSPF router ID |
+| `set <what...>` | R, S, F | có | Remove a set clause |
+| `set as-path prepend <as...>` | R, S, F |  | Prepend to the AS path |
+| `set community <values...>` | R, S, F |  | BGP community: 65001:100 \| no-export \| no-advertise [additive] |
+| `set ip next-hop <ip>` | R, S, F |  | Next hop address |
+| `set local-preference <value>` | R, S, F |  | BGP local preference |
+| `set metric <value>` | R, S, F |  | Metric value (MED for BGP) |
+| `set metric-type <type>` | R, S, F |  | OSPF external type: type-1, type-2 |
+| `set origin <origin>` | R, S, F |  | BGP origin code: igp, incomplete |
+| `set weight <value>` | R, S, F |  | BGP weight |
+| `synchronization` | R, S, F | có | Do not wait for the IGP (the default) |
+| `variance` | R, S, F | có | Equal-cost paths only |
+| `variance <1-128>` | R, S, F |  | Control load balancing variance |
+| `version` | R, S, F | có | Send version 1, receive both |
+| `version <version>` | R, S, F |  | RIP version: 1 or 2: 1, 2 |
 
 ## Cổng, sub-interface, SVI
 
@@ -532,11 +575,12 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `delay <tens-of-microseconds>` | R, S, F |  | Throughput delay, used for the EIGRP metric |
 | `description` | R, S, F | có | Remove the description |
 | `description <text...>` | R, S, F |  | Interface description |
+| `duplex` | R, S, F | có | Back to auto |
 | `duplex <mode>` | R, S, F |  | auto \| full \| half: auto, full, half |
 | `encapsulation dot1q <vlan>` | R, F |  | IEEE 802.1Q VLAN tag for this sub-interface |
 | `encapsulation dot1q <vlan> native` | R, F |  | Untagged (native) VLAN for this sub-interface |
-| `glbp <args...>` | R | có | <group> ip [vip] \| priority <n> \| preempt \| weighting <n> \| load-balancing <mode> |
-| `ip access-group <acl> <direction>` | R | có | Filter packets in \| out with an ACL: in, out |
+| `glbp <args...>` | R, S | có | <group> ip [vip] \| priority <n> \| preempt \| weighting <n> \| load-balancing <mode> |
+| `ip access-group <acl> <direction>` | R, S | có | Filter packets in \| out with an ACL: in, out |
 | `ip address` | R, S, F | có | Remove the IPv4 address |
 | `ip address <ip> <mask>` | R, S, F |  | Set the IPv4 address and mask |
 | `ip address <ip> <mask> standby <ip>` | F |  | Addresses of the active and the standby unit |
@@ -547,39 +591,54 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `ip arp inspection limit rate <pps>` | S |  | ARP packets per second before the port is err-disabled (default 15) |
 | `ip arp inspection limit rate <pps> burst interval <seconds>` | S |  | Allow <pps> per second, averaged over <seconds> |
 | `ip arp inspection trust` | S | có | Trust this port: ARP is not inspected here |
-| `ip dhcp relay information trusted` | R, F | có | Accept DHCP option 82 from a snooping switch on this interface |
+| `ip authentication key-chain eigrp <as> <chain>` | R, S, F | có | Key chain with the authentication keys |
+| `ip authentication mode eigrp <as>` | R, S, F | có | No authentication |
+| `ip authentication mode eigrp <as> <mode>` | R, S, F | có | Keyed message digest: md5 |
+| `ip dhcp relay information trusted` | R, S, F | có | Accept DHCP option 82 from a snooping switch on this interface |
 | `ip dhcp snooping limit rate` | S | có | No rate limit |
 | `ip dhcp snooping limit rate <pps>` | S |  | DHCP packets per second allowed in |
 | `ip dhcp snooping trust` | S | có | Trust this port (it leads to a DHCP server) |
-| `ip hello-interval eigrp <as>` | R, F | có | Default EIGRP hello time |
-| `ip hello-interval eigrp <as> <seconds>` | R, F | có | EIGRP hello interval |
+| `ip hello-interval eigrp <as>` | R, S, F | có | Default EIGRP hello time |
+| `ip hello-interval eigrp <as> <seconds>` | R, S, F | có | EIGRP hello interval |
 | `ip helper-address` | R, S, F | có | Stop relaying |
 | `ip helper-address <ip>` | R, S, F | có | Relay DHCP broadcasts to this server |
-| `ip hold-time eigrp <as>` | R, F | có | Default EIGRP hold time |
-| `ip hold-time eigrp <as> <seconds>` | R, F | có | EIGRP hold time |
+| `ip hold-time eigrp <as>` | R, S, F | có | Default EIGRP hold time |
+| `ip hold-time eigrp <as> <seconds>` | R, S, F | có | EIGRP hold time |
 | `ip mtu` | R, S, F | có | Default IP MTU |
 | `ip mtu <bytes>` | R, S, F |  | Set IP Maximum Transmission Unit |
 | `ip nat <side>` | R | có | inside \| outside: inside, outside |
-| `ip ospf <pid> area <area>` | R, F | có | Enable OSPF on this interface |
-| `ip ospf cost` | R, F | có | Cost from bandwidth |
-| `ip ospf cost <cost>` | R, F |  | Interface cost |
-| `ip ospf dead-interval` | R, F | có | Four hello intervals |
-| `ip ospf dead-interval <seconds>` | R, F |  | Seconds before a silent neighbor is declared down |
-| `ip ospf hello-interval` | R, F | có | Hello every 10 seconds |
-| `ip ospf hello-interval <seconds>` | R, F |  | Seconds between hellos |
-| `ip ospf network` | R, F | có | Network type from the interface |
-| `ip ospf network <type>` | R, F |  | broadcast \| point-to-point: broadcast, point-to-point |
-| `ip ospf priority` | R, F | có | Priority 1 |
-| `ip ospf priority <0-255>` | R, F |  | DR election priority (0 = never DR) |
+| `ip ospf <pid> area <area>` | R, S, F | có | Enable OSPF on this interface |
+| `ip ospf authentication` | R, S, F | có | Simple password authentication |
+| `ip ospf authentication <type>` | R, S, F |  | message-digest \| null: message-digest, null |
+| `ip ospf authentication-key` | R, S, F | có | Remove the password |
+| `ip ospf authentication-key <key>` | R, S, F |  | Authentication password (key), up to 8 characters |
+| `ip ospf cost` | R, S, F | có | Cost from bandwidth |
+| `ip ospf cost <cost>` | R, S, F |  | Interface cost |
+| `ip ospf dead-interval` | R, S, F | có | Four hello intervals |
+| `ip ospf dead-interval <seconds>` | R, S, F |  | Seconds before a silent neighbor is declared down |
+| `ip ospf hello-interval` | R, S, F | có | Hello every 10 seconds |
+| `ip ospf hello-interval <seconds>` | R, S, F |  | Seconds between hellos |
+| `ip ospf message-digest-key <1-255>` | R, S, F | có | Remove a key |
+| `ip ospf message-digest-key <1-255> md5 <key>` | R, S, F |  | Message digest authentication key |
+| `ip ospf network` | R, S, F | có | Network type from the interface |
+| `ip ospf network <type>` | R, S, F |  | broadcast \| point-to-point: broadcast, point-to-point |
+| `ip ospf priority` | R, S, F | có | Priority 1 |
+| `ip ospf priority <0-255>` | R, S, F |  | DR election priority (0 = never DR) |
+| `ip rip authentication key-chain` | R, S, F | có | No authentication |
+| `ip rip authentication key-chain <chain>` | R, S, F |  | Key chain with the authentication keys (RIP version 2) |
+| `ip rip authentication mode` | R, S, F | có | Clear text |
+| `ip rip authentication mode <mode>` | R, S, F |  | text \| md5: text, md5 |
+| `ip summary-address eigrp <as> <ip> <mask>` | R, S, F | có | Perform address summarization |
+| `ip summary-address eigrp <as> <ip> <mask> <1-255>` | R, S, F |  | Summary with its own administrative distance |
 | `ip unreachables` | R, S, F | có | Send ICMP unreachables for packets dropped here (default) |
 | `ip verify source` | S | có | IP Source Guard: filter on the source IP |
 | `ip verify source <options...>` | S |  | port-security: filter on the source IP and MAC |
-| `ipv6 address` | R | có | Remove every IPv6 address |
-| `ipv6 address <address> link-local` | R |  | Set the link-local address (FE80::/10) |
-| `ipv6 address <prefix...>` | R | có | Remove one IPv6 address |
-| `ipv6 address <prefix>` | R |  | Global address, as X:X:X:X::X/<0-128> |
-| `ipv6 address <prefix> eui-64` | R |  | Global address with an EUI-64 interface ID |
-| `ipv6 enable` | R | có | Link-local address only |
+| `ipv6 address` | R, S | có | Remove every IPv6 address |
+| `ipv6 address <address> link-local` | R, S |  | Set the link-local address (FE80::/10) |
+| `ipv6 address <prefix...>` | R, S | có | Remove one IPv6 address |
+| `ipv6 address <prefix>` | R, S |  | Global address, as X:X:X:X::X/<0-128> |
+| `ipv6 address <prefix> eui-64` | R, S |  | Global address with an EUI-64 interface ID |
+| `ipv6 enable` | R, S | có | Link-local address only |
 | `ipv6 nd raguard attach-policy` | S | có | RA guard with the default (host) policy |
 | `ipv6 nd raguard attach-policy <name>` | S | có | RA guard with a named policy |
 | `lldp receive` | R, S, F | có | Accept LLDP on this port |
@@ -610,10 +669,11 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `spanning-tree portfast edge` | S |  | Edge port (newer IOS syntax) |
 | `speed` | R, S, F | có | Back to auto |
 | `speed <value>` | R, S, F |  | 10 \| 100 \| 1000 \| auto: port speed in Mbps: 10, 100, 1000, auto |
-| `standby <args...>` | R | có | [group] ip <vip> \| priority <n> \| preempt \| track <if> [decrement n] \| version 1\|2 |
+| `standby <args...>` | R, S | có | [group] ip <vip> \| priority <n> \| preempt \| track <if> [decrement n] \| version 1\|2 |
 | `storm-control <args...>` | S | có | Remove a storm-control threshold or action |
 | `storm-control <class> level <args...>` | S |  | broadcast\|multicast\|unicast level <rising %> [falling %] \| level pps <rising> [falling] |
 | `storm-control action <action>` | S |  | shutdown \| trap (the default only drops the excess): shutdown, trap |
+| `switchport` | S | có | Make this a switchport again |
 | `switchport access vlan` | S | có | Back to VLAN 1 |
 | `switchport access vlan <id>` | S | có | Set the access VLAN |
 | `switchport mode <mode>` | S |  | access \| trunk: access, trunk |
@@ -637,7 +697,7 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `switchport voice vlan <vlan>` | S |  | Voice VLAN for an attached IP phone |
 | `udld port` | R, S, F | có | Enable UDLD on this port |
 | `vlan <vlan>` | F |  | 802.1Q VLAN of this sub-interface |
-| `vrrp <args...>` | R | có | <group> ip <vip> \| priority <n> \| preempt \| description <text> |
+| `vrrp <args...>` | R, S | có | <group> ip <vip> \| priority <n> \| preempt \| description <text> |
 
 ## Cấu hình chung
 
@@ -653,8 +713,8 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `aaa group server <protocol> <name>` | R, S, F | có | radius\|tacacs+ <name>: a named list of servers |
 | `aaa new-model` | R, S, F | có | Enable AAA (method lists for login, authorization and accounting) |
 | `aaa session-id <type>` | R, S, F |  | common \| unique: common, unique |
-| `access-list <number>` | R | có | Delete a numbered ACL |
-| `access-list <number> <entry...>` | R | có | Numbered ACL entry: permit\|deny\|remark ... |
+| `access-list <number>` | R, S | có | Delete a numbered ACL |
+| `access-list <number> <entry...>` | R, S | có | Numbered ACL entry: permit\|deny\|remark ... |
 | `archive` | R, S, F | có | Archive the configuration (path, maximum, write-memory, time-period, log config) |
 | `arp access-list <name>` | S | có | Define an ARP ACL (IP-to-MAC pairs for static hosts) |
 | `banner exec` | R, S, F | có | Remove the EXEC banner |
@@ -691,19 +751,22 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `errdisable recovery interval <seconds>` | S |  | Seconds before recovery (30-86400, default 300) |
 | `hostname` | R, S, F | có | Back to the default name |
 | `hostname <name>` | R, S, F |  | Set system name |
-| `ip access-list <type> <name>` | R | có | standard \| extended <name or number> |
+| `ip access-list <type> <name>` | R, S | có | standard \| extended <name or number> |
 | `ip arp inspection filter <acl> vlan <list>` | S | có | Check ARP against an ARP ACL first |
 | `ip arp inspection filter <acl> vlan <list> static` | S |  | Check ARP against the ARP ACL only (implicit deny) |
 | `ip arp inspection validate` | S | có | Turn off the extra validation checks |
 | `ip arp inspection validate <checks...>` | S | có | src-mac \| dst-mac \| ip (all in one command: each one replaces the last) |
 | `ip arp inspection vlan <list>` | S | có | Inspect ARP in these VLANs |
+| `ip community-list <name>` | R, S, F | có | Remove a community list |
+| `ip community-list <name> <action> <values...>` | R, S, F |  | <1-99> or a name, permit \| deny, and the communities |
+| `ip community-list standard <name> <action> <values...>` | R, S, F |  | Named community list: permit \| deny, and the communities |
 | `ip default-gateway` | S | có | Remove the default gateway |
 | `ip default-gateway <ip>` | S |  | Default gateway when not routing |
-| `ip dhcp excluded-address <low...>` | R, F | có | Remove an excluded range |
-| `ip dhcp excluded-address <low>` | R, F |  | Never lease this address |
-| `ip dhcp excluded-address <low> <high>` | R, F |  | Never lease addresses in this range |
-| `ip dhcp pool <name>` | R, F | có | Create or edit a DHCP pool |
-| `ip dhcp relay information trust-all` | R, F | có | Accept DHCP option 82 on every interface |
+| `ip dhcp excluded-address <low...>` | R, S, F | có | Remove an excluded range |
+| `ip dhcp excluded-address <low>` | R, S, F |  | Never lease this address |
+| `ip dhcp excluded-address <low> <high>` | R, S, F |  | Never lease addresses in this range |
+| `ip dhcp pool <name>` | R, S, F | có | Create or edit a DHCP pool |
+| `ip dhcp relay information trust-all` | R, S, F | có | Accept DHCP option 82 on every interface |
 | `ip dhcp snooping` | S | có | Enable DHCP snooping globally |
 | `ip dhcp snooping information option` | S | có | Insert option 82 into client requests (default) |
 | `ip dhcp snooping vlan <list>` | S | có | Snoop DHCP in these VLANs |
@@ -734,7 +797,8 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `ip tcp synwait-time` | R, S, F | có | Back to 30 seconds |
 | `ip tcp synwait-time <seconds>` | R, S, F |  | How long an outgoing connection waits for a SYN-ACK (5-300, default 30) |
 | `ipv6 nd raguard policy <name>` | S | có | Create or edit an RA guard policy |
-| `ipv6 unicast-routing` | R | có | Forward IPv6 and send router advertisements |
+| `ipv6 unicast-routing` | R, S | có | Forward IPv6 and send router advertisements |
+| `key chain <name>` | R, S, F | có | Key-chain management |
 | `line console <n>` | R, S, F |  | The console port |
 | `line vty <first> <last>` | R, S, F |  | Virtual terminal lines (telnet and SSH) |
 | `lldp run` | R, S, F | có | Enable LLDP (off by default) |
@@ -836,12 +900,12 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `button <mapping>` | R |  | Line 1:DN |
 | `class <name>` | R, F | có | Actions for a class map (or class-default) |
 | `create cnf-files` | R |  | Serve SEP device profiles |
-| `default-router` | R, F | có | Remove the default gateway |
-| `default-router <ip>` | R, F |  | Default gateway handed to clients |
+| `default-router` | R, S, F | có | Remove the default gateway |
+| `default-router <ip>` | R, S, F |  | Default gateway handed to clients |
 | `deny <entry...>` | R, S, F | có | ip host <ip> mac host <mac> |
 | `device-role <role>` | S |  | host (drop RAs, the default) \| router (allow RAs): host, router |
-| `dns-server <ip>` | R, F |  | DNS server handed to clients |
-| `domain-name <name>` | R, F |  | DNS domain handed to clients |
+| `dns-server <ip>` | R, S, F |  | DNS server handed to clients |
+| `domain-name <name>` | R, S, F |  | DNS domain handed to clients |
 | `exec-timeout` | R, S, F | có | Back to 10 minutes |
 | `exec-timeout <minutes>` | R, S, F |  | Log idle sessions out |
 | `exec-timeout <minutes> <seconds>` | R, S, F | có | Log idle sessions out |
@@ -849,8 +913,10 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `hidekeys` | R, S, F | có | Log passwords and keys as ***** |
 | `ip source-address <address> port 2000` | R |  | SCCP source address |
 | `key` | R, S, F | có | Remove the shared secret |
+| `key <id>` | R, S, F | có | Configure a key |
 | `key <secret...>` | R, S, F |  | Shared secret (must match the server) |
-| `lease <days>` | R, F |  | Lease time in days |
+| `key-string <text...>` | R, S, F |  | The password of this key |
+| `lease <days>` | R, S, F |  | Lease time in days |
 | `log config` | R, S, F | có | Configuration change logger |
 | `logging enable` | R, S, F | có | Record every configuration command |
 | `logging size <entries>` | R, S, F |  | Commands kept (1-1000, default 100) |
@@ -860,21 +926,21 @@ MPLS, VRF, IS-IS, multicast, IPsec/VPN, zone-based firewall, StackWise, `show en
 | `login authentication <list>` | R, S, F |  | Use this AAA method list for logins on the line |
 | `login local` | R, S, F | có | Ask for a username and password from the local user database |
 | `mac-address <mac>` | R |  | Phone MAC |
-| `match <args...>` | R, S | có | dscp <values> \| ip precedence <values> \| access-group [name] <acl> \| protocol <name> \| any |
+| `match <args...>` | R | có | dscp <values> \| ip precedence <values> \| access-group [name] <acl> \| protocol <name> \| any |
 | `max-dn <count>` | R |  | Directory capacity |
 | `max-ephones <count>` | R |  | Phone capacity |
 | `maximum` | R, S, F | có | Keep the default of 10 |
 | `maximum <count>` | R, S, F |  | Archives kept on flash (1-14); the oldest is overwritten |
 | `name <name>` | R, S, F |  | Name the VLAN |
 | `name <text...>` | R |  | Display name |
-| `network <ip> <mask>` | R, F |  | Subnet this pool leases from |
+| `network <ip> <mask>` | R, S, F |  | Subnet this pool leases from |
 | `notify syslog` | R, S, F | có | Also send each command to syslog |
 | `notify syslog contenttype plaintext` | R, S, F |  | Also send each command to syslog |
 | `number <digits>` | R |  | Extension |
-| `option 150` | R, F | có | Remove phone TFTP server |
-| `option 150 ip <address>` | R, F |  | Phone TFTP server |
-| `option 43` | R, F | có | Remove option 43 |
-| `option 43 hex <hex>` | R, F |  | Vendor option 43: controller addresses for lightweight APs (f104 + the WLC IP in hex) |
+| `option 150` | R, S, F | có | Remove phone TFTP server |
+| `option 150 ip <address>` | R, S, F |  | Phone TFTP server |
+| `option 43` | R, S, F | có | Remove option 43 |
+| `option 43 hex <hex>` | R, S, F |  | Vendor option 43: controller addresses for lightweight APs (f104 + the WLC IP in hex) |
 | `password` | R, S, F | có | Remove the line password |
 | `password <password...>` | R, S, F |  | Line password (used by `login`) |
 | `path` | R, S, F | có | Stop archiving |

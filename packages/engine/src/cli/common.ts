@@ -3,6 +3,7 @@ import type { ShellJob } from './job';
 import { isValidIp } from '../core/addressing';
 import type { Device, Interface } from '../devices/device';
 import { IpDevice } from '../devices/ip-device';
+import { L3Device } from '../devices/l3-device';
 import { Router } from '../devices/router';
 import { Switch, type RaGuardPolicy } from '../devices/switch';
 import type { ClassMap, PolicyClass, PolicyMap } from '../services/qos';
@@ -33,6 +34,8 @@ export type Mode =
   | 'config-router-eigrp'
   | 'config-router-bgp'
   | 'config-route-map'
+  | 'config-keychain'
+  | 'config-keychain-key'
   | 'dhcp-config'
   | 'config-telephony'
   | 'config-ephone-dn'
@@ -139,6 +142,8 @@ export const CONFIG_MODES: Mode[] = [
   'config-router-eigrp',
   'config-router-bgp',
   'config-route-map',
+  'config-keychain',
+  'config-keychain-key',
   'dhcp-config',
   'config-telephony',
   'config-ephone-dn',
@@ -176,6 +181,19 @@ export { INVALID, wrong };
 export function requireSwitch(s: Session): Switch {
   if (!(s.device instanceof Switch)) throw new NoSuchCommand();
   return s.device;
+}
+
+/** A router, a firewall or a switch: whatever can route, filter and stand in for a gateway. */
+export function requireL3(s: Session): L3Device {
+  if (!(s.device instanceof L3Device)) throw new NoSuchCommand();
+  return s.device;
+}
+
+/** As {@link requireL3}, for commands that start a routing protocol: a switch needs `ip routing` first. */
+export function requireRouting(s: Session): L3Device {
+  const d = requireL3(s);
+  if (d instanceof Switch && !d.ipRouting) throw new Error('IP routing not enabled');
+  return d;
 }
 
 export function requireRouter(s: Session): Router {

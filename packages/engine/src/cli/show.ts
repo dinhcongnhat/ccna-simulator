@@ -4,6 +4,7 @@ import type { LogTimestamps } from '../devices/ios-device';
 import { classfulPrefix, networkAddress, prefixToMask } from '../core/addressing';
 import { peerUp, shortName, type Device, type Interface } from '../devices/device';
 import type { IpDevice, PingResult, Route, TracerouteResult } from '../devices/ip-device';
+import { L3Device } from '../devices/l3-device';
 import { Router } from '../devices/router';
 import { ospfConfig } from '../routing/ospf';
 import { setClauses } from './commands-routing';
@@ -49,9 +50,11 @@ function age(ms: number): string {
 /** One route line. Inside a group the code column is wider, and single-mask groups drop the prefix. */
 function routeLine(r: Route, indent: boolean, showPrefix: boolean, now: number, continuation: boolean): string {
   const star = r.prefix === 0 && r.code !== 'C' && r.code !== 'L' ? '*' : '';
-  const kind = !r.external ? '' : r.code === 'D' ? 'EX' : `E${r.metricType ?? 2}`;
+  const kind = r.external ? (r.code === 'D' ? 'EX' : `${r.nssa ? 'N' : 'E'}${r.metricType ?? 2}`) : r.interArea ? 'IA' : '';
   const code = r.code + (star || (kind && ' ')) + kind;
   const dest = `${code.padEnd(indent ? 9 : 6)}${r.network}${showPrefix ? `/${r.prefix}` : ''}`;
+  if (r.discard && r.code === 'S') return `${dest} is directly connected, Null0`;
+  if (r.discard) return r.code === 'B' ? `${dest} [${r.ad}/${r.metric}] via 0.0.0.0, ${age(now - (r.learnedAt ?? now))}, Null0` : `${dest} is a summary, ${age(now - (r.learnedAt ?? now))}, Null0`;
   if (r.code === 'C' || r.code === 'L' || !r.nextHop) return `${dest} is directly connected, ${r.iface!.name}`;
   const learned = r.learnedAt !== undefined ? `, ${age(now - r.learnedAt)}` : '';
   const via = `[${r.ad}/${r.metric}] via ${r.nextHop}${learned}${r.iface ? `, ${r.iface.name}` : ''}`;
@@ -121,7 +124,7 @@ export function showVlanBrief(sw: Switch): string {
   const rows = [...sw.vlans.entries()].sort(([a], [b]) => a - b).map(([id, name]) => {
     // Bundled members are listed as their port-channel.
     const ports = [...sw.ports.filter((i) => !i.channelGroup), ...sw.portChannels]
-      .filter((i) => i.mode === 'access' && i.accessVlan === id)
+      .filter((i) => !i.routed && i.mode === 'access' && i.accessVlan === id)
       .map((i) => shortName(i.name))
       .join(', ');
     return `${String(id).padEnd(5)}${name.padEnd(33)}active    ${ports}`;
@@ -149,7 +152,7 @@ export function formatVlanList(vlans: Iterable<number>): string {
 }
 
 export function showTrunks(sw: Switch): string {
-  const trunks = [...sw.ports.filter((i) => !i.channelGroup), ...sw.portChannels].filter((i) => i.mode === 'trunk');
+  const trunks = [...sw.ports.filter((i) => !i.channelGroup), ...sw.portChannels].filter((i) => !i.routed && i.mode === 'trunk');
   const allowed = (i: Interface) => (i.allowedVlans === 'all' ? '1-4094' : formatVlanList(i.allowedVlans));
   const active = (i: Interface) => formatVlanList([...sw.vlans.keys()].filter((v) => sw.carriesVlan(i, v)));
   const pad = (i: Interface) => shortName(i.name).padEnd(12);
@@ -166,6 +169,7 @@ export function showTrunks(sw: Switch): string {
 }
 
 export function showInterfacesSwitchport(sw: Switch, i: Interface): string {
+  if (i.routed) return `Name: ${shortName(i.name)}\nSwitchport: Disabled`;
   const admin = i.mode === 'trunk' ? 'trunk' : 'static access';
   const oper = i.isUp ? (i.mode === 'trunk' ? 'trunk' : 'static access') : 'down';
   return [
@@ -185,7 +189,7 @@ export function showInterfacesSwitchport(sw: Switch, i: Interface): string {
 /** Running-config lines for interface settings kept outside any protocol module (voice VLAN, DTP, PoE, MTU). */
 function interfaceExtrasConfig(d: Device, i: Interface): string[] {
   const out: string[] = [];
-  if (d instanceof Switch && (i.kind === 'physical' || i.kind === 'port-channel')) {
+  if (d instanceof Switch && !i.routed && (i.kind === 'physical' || i.kind === 'port-channel')) {
     if (i.voiceVlan !== undefined) out.push(` switchport voice vlan ${i.voiceVlan}`);
     if (i.nonegotiate) out.push(' switchport nonegotiate');
     if (i.powerInline === 'never') out.push(' power inline never');
@@ -236,7 +240,7 @@ export function runningConfig(d: Device & IpDevice): string {
     const extras = ios.extras.globalConfig();
     if (extras.length) out.push(...extras, '!');
   }
-  if (d instanceof Router && d.dhcpRelayTrustAll) out.push('ip dhcp relay information trust-all', '!');
+  if (d instanceof L3Device && d.dhcpRelayTrustAll) out.push('ip dhcp relay information trust-all', '!');
   if (d instanceof Switch && (d.snooping.vlans.size || d.snooping.enabled || !d.snooping.option82)) {
     if (d.snooping.vlans.size) out.push(`ip dhcp snooping vlan ${formatVlanList(d.snooping.vlans)}`);
     if (!d.snooping.option82) out.push('no ip dhcp snooping information option');
@@ -255,7 +259,7 @@ export function runningConfig(d: Device & IpDevice): string {
     for (const p of d.raGuardPolicies.values()) if (p.name !== 'default') out.push(`ipv6 nd raguard policy ${p.name}`, ` device-role ${p.role}`, '!');
   }
   if (d instanceof Router) out.push(...d.qos.config(), ...d.cme.config());
-  if (d instanceof Router && d.ipv6Routing) out.push('ipv6 unicast-routing', '!');
+  if (d instanceof L3Device && d.ipv6Routing) out.push('ipv6 unicast-routing', '!');
   if (d instanceof Switch) {
     const vtp = vtpConfig(d);
     if (vtp.length) out.push(...vtp, '!');
@@ -276,7 +280,7 @@ export function runningConfig(d: Device & IpDevice): string {
       out.push('!');
     }
   }
-  if (d instanceof Router) {
+  if (d instanceof L3Device) {
     for (const [lo, hi] of d.dhcpServer.excluded) out.push(`ip dhcp excluded-address ${lo}${hi !== lo ? ` ${hi}` : ''}`);
     if (d.dhcpServer.excluded.length) out.push('!');
     for (const pool of d.dhcpServer.pools.values()) {
@@ -295,7 +299,8 @@ export function runningConfig(d: Device & IpDevice): string {
     out.push(`interface ${i.name}`);
     if (i.description) out.push(` description ${i.description}`);
     if (i.kind === 'subinterface' && i.encapVlan !== undefined) out.push(` encapsulation dot1Q ${i.encapVlan}${i.encapNative ? ' native' : ''}`);
-    if (d instanceof Switch && (i.kind === 'physical' || i.kind === 'port-channel')) {
+    if (i.routed) out.push(' no switchport');
+    if (d instanceof Switch && !i.routed && (i.kind === 'physical' || i.kind === 'port-channel')) {
       if (i.accessVlan !== 1) out.push(` switchport access vlan ${i.accessVlan}`);
       if (i.trunkEncapsulation) out.push(` switchport trunk encapsulation ${i.trunkEncapsulation}`);
       if (i.nativeVlan !== 1) out.push(` switchport trunk native vlan ${i.nativeVlan}`);
@@ -334,6 +339,7 @@ export function runningConfig(d: Device & IpDevice): string {
       const pair = i.failoverIp;
       out.push(i.dhcpClient ? ' ip address dhcp' : pair ? ` ip address ${pair.active} ${prefixToMask(pair.prefix)} standby ${pair.standby}` : i.ip ? ` ip address ${i.ip.address} ${prefixToMask(i.ip.prefix)}` : ' no ip address');
       out.push(...ipv6InterfaceConfig(i));
+      if (i.routed && i.channelGroup) out.push(` channel-group ${i.channelGroup.id} mode ${i.channelGroup.mode}`);
     }
     out.push(...interfaceExtrasConfig(d, i));
     for (const h of i.helpers ?? []) out.push(` ip helper-address ${h}`);
@@ -345,9 +351,14 @@ export function runningConfig(d: Device & IpDevice): string {
     if (i.bandwidth) out.push(` bandwidth ${i.bandwidth}`);
     const o = i.ospf;
     if (i.delay !== undefined) out.push(` delay ${i.delay}`);
+    if (i.rip?.authMode) out.push(` ip rip authentication mode ${i.rip.authMode}`);
+    if (i.rip?.keyChain) out.push(` ip rip authentication key-chain ${i.rip.keyChain}`);
     for (const [as, t] of Object.entries(i.eigrp ?? {})) {
       if (t.hello !== undefined) out.push(` ip hello-interval eigrp ${as} ${t.hello}`);
       if (t.hold !== undefined) out.push(` ip hold-time eigrp ${as} ${t.hold}`);
+      if (t.authMode) out.push(` ip authentication mode eigrp ${as} ${t.authMode}`);
+      if (t.keyChain) out.push(` ip authentication key-chain eigrp ${as} ${t.keyChain}`);
+      for (const x of t.summaries ?? []) out.push(` ip summary-address eigrp ${as} ${x.network} ${prefixToMask(x.prefix)}${x.ad ? ` ${x.ad}` : ''}`);
     }
     if (o?.process) out.push(` ip ospf ${o.process.pid} area ${o.process.area}`);
     if (o?.network) out.push(` ip ospf network ${o.network}`);
@@ -355,6 +366,9 @@ export function runningConfig(d: Device & IpDevice): string {
     if (o?.priority !== undefined) out.push(` ip ospf priority ${o.priority}`);
     if (o?.helloInterval) out.push(` ip ospf hello-interval ${o.helloInterval}`);
     if (o?.deadInterval) out.push(` ip ospf dead-interval ${o.deadInterval}`);
+    if (o?.auth) out.push(` ip ospf authentication${o.auth === 'simple' ? '' : ` ${o.auth}`}`);
+    if (o?.authKey) out.push(` ip ospf authentication-key ${o.authKey}`);
+    for (const k of o?.mdKeys ?? []) out.push(` ip ospf message-digest-key ${k.id} md5 ${k.key}`);
     if (i.dhcpRelayTrusted) out.push(' ip dhcp relay information trusted');
     if (i.unreachables === false) out.push(' no ip unreachables');
     if (i.hsrp) {
@@ -385,12 +399,12 @@ export function runningConfig(d: Device & IpDevice): string {
     if (i.lldp?.transmit === false) out.push(' no lldp transmit');
     if (i.lldp?.receive === false) out.push(' no lldp receive');
     if (!i.adminUp) out.push(' shutdown');
-    if (d instanceof Router && i.kind === 'physical') out.push(' duplex auto', ` speed ${i.speed ?? 'auto'}`);
-    else if (i.speed) out.push(` speed ${i.speed}`);
+    if (d instanceof Router && i.kind === 'physical') out.push(...(i.duplex ? [] : [' duplex auto']), ` speed ${i.speed ?? 'auto'}`, ...(i.duplex ? [` duplex ${i.duplex}`] : []));
+    else if (i.speed || i.duplex) out.push(...(i.speed ? [` speed ${i.speed}`] : []), ...(i.duplex ? [` duplex ${i.duplex}`] : []));
     out.push('!');
   }
   if (d instanceof Firewall) out.push(...firewallConfig(d));
-  if (d instanceof Router) {
+  if (d instanceof L3Device) {
     for (const p of d.eigrp.values()) out.push(...p.config());
     for (const p of d.ospf.values()) out.push(...ospfConfig(p));
     if (d.rip) out.push(...d.rip.config());
@@ -413,13 +427,19 @@ export function runningConfig(d: Device & IpDevice): string {
     out.push(`ip route ${r.network} ${prefixToMask(r.prefix)} ${via}${r.ad !== 1 ? ` ${r.ad}` : ''}`);
   }
   for (const r of d.ipv6.statics) out.push(ipv6RouteConfig(r));
-  if (d instanceof Router) {
+  if (d instanceof L3Device) {
     for (const [name, es] of d.prefixLists) for (const e of es) out.push(`ip prefix-list ${name} seq ${e.seq} ${e.action} ${e.network}/${e.prefix}${e.ge ? ` ge ${e.ge}` : ''}${e.le ? ` le ${e.le}` : ''}`);
     for (const [name, es] of d.routeMaps) for (const e of es) {
       out.push('!', `route-map ${name} ${e.action} ${e.seq}`);
       for (const a of e.matchAcls) out.push(` match ip address ${a}`);
       for (const p of e.matchPrefixLists) out.push(` match ip address prefix-list ${p}`);
+      for (const c of e.matchCommunities ?? []) out.push(` match community ${c}`);
       for (const c of setClauses(e)) out.push(` set ${c}`);
+    }
+    for (const [name, es] of d.communityLists) for (const e of es) out.push(`ip community-list ${/^\d+$/.test(name) ? '' : 'standard '}${name} ${e.action} ${e.values.join(' ')}`);
+    for (const [name, keys] of d.keyChains) {
+      out.push('!', `key chain ${name}`);
+      for (const [id, text] of keys) out.push(` key ${id}`, ...(text ? [`  key-string ${text}`] : []));
     }
     for (const acl of d.acls.values()) {
       if (/^\d+$/.test(acl.name)) {

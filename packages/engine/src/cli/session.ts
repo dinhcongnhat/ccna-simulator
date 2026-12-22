@@ -3,9 +3,10 @@ import { isValidIp, parsePrefix, networkAddress } from '../core/addressing';
 import { isValidIpv6, normaliseIpv6 } from '../core/ipv6';
 import type { Interface } from '../devices/device';
 import type { Device } from '../devices/device';
-import type { IpDevice } from '../devices/ip-device';
+import { NULL0, type IpDevice } from '../devices/ip-device';
 import { Firewall } from '../devices/firewall';
 import { FIREWALL_COMMANDS, firewallCommands } from './commands-firewall';
+import { L3Device } from '../devices/l3-device';
 import { Router } from '../devices/router';
 import { Switch, type RaGuardPolicy } from '../devices/switch';
 import type { ClassMap, PolicyClass, PolicyMap } from '../services/qos';
@@ -79,6 +80,8 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   'config-router-eigrp': '(config-router)#',
   'config-router-bgp': '(config-router)#',
   'config-route-map': '(config-route-map)#',
+  'config-keychain': '(config-keychain)#',
+  'config-keychain-key': '(config-keychain-key)#',
   'config-telephony': '(config-telephony)#',
   'config-ephone-dn': '(config-ephone-dn)#',
   'config-ephone': '(config-ephone)#',
@@ -165,7 +168,14 @@ export class CliSession implements Shell, Session {
   currentName?: string;
   readonly io = new Interaction();
   /** Commands typed in this session, for `show history` and the arrow keys. */
-  readonly history: string[] = [];
+  get history(): string[] {
+    return this.histories[this.historyGroup];
+  }
+  private readonly histories: Record<'exec' | 'config', string[]> = { exec: [], config: [] };
+  /** EXEC and configuration mode remember their commands apart. */
+  get historyGroup(): 'exec' | 'config' {
+    return CONFIG_MODES.includes(this.mode) ? 'config' : 'exec';
+  }
   /** `terminal length`, `terminal width`, `terminal monitor`, `terminal history size`. */
   readonly terminal: TerminalSettings = { length: 24, width: 80, monitor: false, historySize: 10 };
   readonly remote: boolean;
@@ -491,6 +501,7 @@ export class CliSession implements Shell, Session {
     for (const target of targets) {
       this.currentInterface = target;
       try {
+        if (LAYER3.test(match.cmd.syntax) && this.currentInterface && IF_MODES.includes(this.mode) && layer2(this.device, this.currentInterface)) throw new Error(INVALID);
         outputs.push(match.cmd.run(this, match.args) ?? '');
       } catch (err) {
         const message = (err as Error).message;
@@ -646,7 +657,7 @@ export class CliSession implements Shell, Session {
     if (!m || !['interface', 'interfaces', 'range'].includes(previousKeyword(grammar, line) ?? '')) return undefined;
     const [, head = '', partial = ''] = m;
     const types = new Set(this.device.interfaces.map((i) => /^[A-Za-z-]+/.exec(i.name)![0]));
-    if (this.device instanceof Router) types.add('Loopback');
+    if (this.device instanceof L3Device) types.add('Loopback');
     if (this.device instanceof Switch) for (const t of ['Vlan', 'Port-channel']) types.add(t);
     const hits = [...types].filter((t) => t.toLowerCase().startsWith(partial.toLowerCase()));
     return hits.length === 1 ? `${head}${hits[0]}` : undefined;
@@ -672,14 +683,18 @@ export class CliSession implements Shell, Session {
 
 let onFirewalls: Command[] | undefined;
 
+/** Interface commands that mean nothing on a switchport: they need an SVI or `no switchport`. */
+const LAYER3 = /^(no )?(ip (ospf|summary-address|hello-interval|hold-time|authentication|rip|helper-address|dhcp relay|address dhcp)|ipv6 (address|enable|ospf|nd (?!raguard))|standby|vrrp|glbp)/;
+const layer2 = (d: Device, i: Interface): boolean => d instanceof Switch && !i.routed && (i.kind === 'physical' || i.kind === 'port-channel');
+
 const SWITCH_ONLY = /^(show |clear |debug |undebug )?(ip arp inspection|arp access-list|ip verify source|ip source binding|ip dhcp snooping|errdisable|storm-control|ipv6 nd raguard|device-role|mls qos|switchport|port-security|vlan|vtp|mac address-table|interfaces (<\S+ )?(status|trunk|switchport)|spanning-tree|etherchannel|channel-group|lacp|pagp|interfaces? port-channel|monitor|power inline|ip routing|ip default-gateway)/;
-const ROUTER_ONLY = /^(show |clear |debug |undebug )?(class-map|policy-map|service-policy|random-detect|router |route-map|ip (eigrp|bgp|rip|ospf|protocols|prefix-list|nat|dhcp|access-group|access-lists?|hello-interval|hold-time|route \*)|access-lists?|eigrp|bgp|encapsulation|ipv6|ping ipv6|standby|vrrp|glbp|ephone|telephony-service)/;
-const ROUTER_MODES: Mode[] = ['config-subif', 'config-router', 'config-router-eigrp', 'config-router-bgp', 'config-router-rip', 'config-route-map', 'dhcp-config', 'config-pmap', 'config-pmap-c', 'config-ephone', 'config-ephone-dn', 'config-telephony'];
+const ROUTER_ONLY = /^(show |clear |debug |undebug )?(class-map|policy-map|service-policy|random-detect|ip nat|encapsulation|ephone|telephony-service)/;
+const ROUTER_MODES: Mode[] = ['config-subif', 'config-cmap', 'config-pmap', 'config-pmap-c', 'config-ephone', 'config-ephone-dn', 'config-telephony'];
 /** Whether help and completion offer a command on a switch or on a router. */
 function supports(c: Command, isSwitch: boolean): boolean {
   const syntax = c.syntax.replace(/^no /, '');
   if (SWITCH_ONLY.test(syntax)) return isSwitch;
-  if (ROUTER_ONLY.test(syntax) || c.modes.every((m) => ROUTER_MODES.includes(m)) || syntax.startsWith('ping ipv6')) return !isSwitch;
+  if (ROUTER_ONLY.test(syntax) || c.modes.every((m) => ROUTER_MODES.includes(m))) return !isSwitch;
   return true;
 }
 
@@ -800,7 +815,7 @@ function parseRouteTarget(d: IpDevice, network: string, mask: string, rest: stri
   for (const w of words) {
     if (isValidIp(w)) nextHop = w;
     else if (/^\d+$/.test(w)) ad = Number(w);
-    else exitInterface = d.iface(w).name;
+    else exitInterface = /^nu\w*0$/i.test(w) && 'null0'.startsWith(w.toLowerCase().replace(/0$/, '')) ? NULL0 : d.iface(w).name;
   }
   if (!nextHop && !exitInterface) throw wrong();
   if (ad < 1 || ad > 255) throw wrong(String(ad));
@@ -934,7 +949,7 @@ const COMMANDS: Command[] = [
   { syntax: 'ip address <ip> <mask>', modes: IF_MODES, help: 'Set the IPv4 address and mask', run: (s, [addr, mask]) => {
     const d = requireIp(s);
     const i = iface(s);
-    if (i.kind === 'physical' && s.device instanceof Switch) throw new Error(`Invalid input detected at '^' marker. (use an SVI: interface vlan <id>)`);
+    if (layer2(s.device, i)) throw new Error(`Invalid input detected at '^' marker. (use an SVI: interface vlan <id>)`);
     if (i.kind === 'subinterface' && i.encapVlan === undefined) {
       throw new Error('Configuring IP routing on a LAN subinterface is only allowed if that subinterface is already configured as part of an IEEE 802.10, IEEE 802.1Q, or ISL vLAN.');
     }
@@ -942,7 +957,7 @@ const COMMANDS: Command[] = [
   } },
   { syntax: 'no ip address', modes: IF_MODES, help: 'Remove the IPv4 address', run: (s) => {
     const i = iface(s);
-    if (i.dhcpClient && s.device instanceof Router) s.device.disableDhcpClient(i);
+    if (i.dhcpClient && s.device instanceof L3Device) s.device.disableDhcpClient(i);
     i.ip = undefined;
   } },
   { syntax: 'encapsulation dot1q <vlan>', modes: ['config-subif'], help: 'IEEE 802.1Q VLAN tag for this sub-interface', run: (s, [v]) => {

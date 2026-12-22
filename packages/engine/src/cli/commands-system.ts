@@ -1,5 +1,7 @@
 import { shortName, type Interface } from '../devices/device';
 import { IosDevice } from '../devices/ios-device';
+import { duplexOf, portSpeedMbps } from '../devices/device';
+import { showCpuHistory } from '../services/cpu';
 import { Router } from '../devices/router';
 import { Switch } from '../devices/switch';
 import { parseBanner, syslogLevel, type BannerKind, type SpanDirection, type VtpMode } from '../services/system-extras';
@@ -123,7 +125,8 @@ function showTerminal(s: Session): string {
 }
 
 function showProcessesCpu(d: IosDevice): string {
-  // A simulated device runs no real workload: the figures are the idle baseline IOS reports.
+  const [five, one, fiveMin] = d.cpu.averages();
+  const share = (v: number) => `${(v - 1).toFixed(2)}%`.padStart(7);
   const procs: [number, string][] = [
     [1, 'Chunk Manager'],
     [2, 'Load Meter'],
@@ -137,9 +140,31 @@ function showProcessesCpu(d: IosDevice): string {
     [10, 'Logger'],
   ];
   return [
-    'CPU utilization for five seconds: 1%/0%; one minute: 1%; five minutes: 1%',
+    `CPU utilization for five seconds: ${five}%/${Math.max(0, five - 1)}%; one minute: ${one}%; five minutes: ${fiveMin}%`,
     ' PID Runtime(ms)     Invoked      uSecs   5Sec   1Min   5Min TTY Process',
-    ...procs.map(([pid, name]) => `${String(pid).padStart(4)}${String(pid * 13).padStart(13)}${String(pid * 211).padStart(12)}${String(61).padStart(11)}  0.00%  0.00%  0.00%   0 ${name}`),
+    ...procs.map(([pid, name]) => `${String(pid).padStart(4)}${String(pid * 13).padStart(13)}${String(pid * 211).padStart(12)}${String(61).padStart(11)}${pid === 6 ? share(five) + share(one) + share(fiveMin) : '  0.00%  0.00%  0.00%'}   0 ${name}`),
+  ].join('\n');
+}
+
+/**
+ * The chassis as the simulator models it: a 23 C room, warmed by the CPU load and by every port that
+ * is up. The fans follow the temperature. A device that answers has power.
+ */
+function showEnvironment(d: IosDevice): string {
+  const ports = d.interfaces.filter((i) => i.kind === 'physical' && i.isUp).length;
+  const [load] = d.cpu.averages();
+  const inlet = 23;
+  const hotspot = Math.round(inlet + 12 + load * 0.25 + ports * 0.4);
+  const state = hotspot < 55 ? 'GREEN' : hotspot < 65 ? 'YELLOW' : 'RED';
+  return [
+    `SYSTEM FAN is OK (${Math.min(100, Math.round(30 + (hotspot - inlet) * 1.2))}% speed)`,
+    `SYSTEM TEMPERATURE is ${state === 'GREEN' ? 'OK' : state === 'YELLOW' ? 'WARNING' : 'CRITICAL'}`,
+    `Inlet Temperature Value: ${inlet} Degree Celsius`,
+    `Hotspot Temperature Value: ${hotspot} Degree Celsius`,
+    `Temperature State: ${state}`,
+    'Yellow Threshold : 55 Degree Celsius',
+    'Red Threshold    : 65 Degree Celsius',
+    'POWER SUPPLY is PRESENT',
   ].join('\n');
 }
 
@@ -248,6 +273,7 @@ function showVlanOne(sw: Switch, id: number): string {
   const name = sw.vlans.get(id);
   if (name === undefined) return `VLAN id ${id} not found in current VLAN database`;
   const ports = [...sw.ports.filter((i) => !i.channelGroup), ...sw.portChannels]
+    .filter((i) => !i.routed)
     .filter((i) => (i.mode === 'access' && i.accessVlan === id) || (i.mode === 'trunk' && (i.allowedVlans === 'all' || i.allowedVlans.has(id))))
     .map((i) => shortName(i.name))
     .join(', ');
@@ -412,6 +438,9 @@ export const SYSTEM_COMMANDS: Command[] = [
   // --- platform -----------------------------------------------------------
   { syntax: 'show processes cpu', modes: EXEC, help: 'Show CPU use per process', run: (s) => showProcessesCpu(requireIos(s)) },
   { syntax: 'show processes cpu sorted', modes: EXEC, help: 'Show CPU use per process, busiest first', run: (s) => showProcessesCpu(requireIos(s)) },
+  { syntax: 'show processes cpu history', modes: EXEC, help: 'CPU use over the last minute, hour and three days', run: (s) => showCpuHistory(requireIos(s).cpu, s.device.hostname) },
+  { syntax: 'show environment', modes: EXEC, help: 'Temperature, fans and power supply', run: (s) => showEnvironment(requireIos(s)) },
+  { syntax: 'show environment all', modes: EXEC, help: 'Temperature, fans and power supply', run: (s) => showEnvironment(requireIos(s)) },
   { syntax: 'show processes', modes: EXEC, help: 'Active process statistics', run: (s) => showProcessesCpu(requireIos(s)) },
   { syntax: 'show memory', modes: ['privileged'], help: 'Memory statistics', run: (s) => showMemory(requireIos(s)) },
   { syntax: 'show memory statistics', modes: ['privileged'], help: 'Memory pool statistics', run: (s) => showMemory(requireIos(s)) },
@@ -421,7 +450,7 @@ export const SYSTEM_COMMANDS: Command[] = [
   { syntax: 'show protocols', modes: EXEC, help: 'Active network routing protocols', run: (s) => showProtocols(requireIos(s)) },
   { syntax: 'show controllers <name...>', modes: EXEC, help: 'Interface controller status', run: (s, [name]) => {
     const i = requireIos(s).iface(name!.replace(/\s+/g, ''));
-    return [`Interface ${i.name}`, `Hardware is iGbE`, `HWIDB: ${i.mac}, INSTANCE: ${i.mac}`, `  Link is ${i.isUp ? 'UP' : 'DOWN'}, ${i.isUp ? '1000Mbps Full Duplex' : 'no carrier'}`, `  Auto-MDIX ${i.mdix === false ? 'off' : 'on'}`].join('\n');
+    return [`Interface ${i.name}`, `Hardware is iGbE`, `HWIDB: ${i.mac}, INSTANCE: ${i.mac}`, `  Link is ${i.isUp ? 'UP' : 'DOWN'}, ${i.isUp ? `${portSpeedMbps(i)}Mbps ${duplexOf(i) === 'full' ? 'Full' : 'Half'} Duplex` : 'no carrier'}`, `  Auto-MDIX ${i.mdix === false ? 'off' : 'on'}`].join('\n');
   } },
   { syntax: 'show crypto key mypubkey rsa', modes: ['privileged'], help: 'Show RSA public keys', run: (s) => showCryptoKey(requireIos(s)) },
 

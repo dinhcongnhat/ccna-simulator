@@ -1,9 +1,11 @@
 import { isValidIp, parsePrefix, networkAddress, prefixToMask } from '../core/addressing';
 import type { Router } from '../devices/router';
+import { Switch } from '../devices/switch';
+import type { L3Device } from '../devices/l3-device';
 import { numberedAclType, parseAclEntry, showAccessLists, type Acl } from '../services/acl';
 import { showDhcpBinding, showDhcpPool } from '../services/dhcp';
 import { showNatTranslations } from '../services/nat';
-import { EXEC, IF_MODES, INVALID, abbrev, iface, int, ip, requireIp, requireRouter, type Command, type Session, wrong } from './common';
+import { EXEC, IF_MODES, INVALID, abbrev, iface, int, ip, requireIp, requireL3, requireRouter, type Command, type Session, wrong } from './common';
 import { resolveHost } from './commands-dns';
 import { SessionLink, beginLogin } from './remote';
 
@@ -21,7 +23,7 @@ function addEntry(acl: Acl, words: string[], seq?: number): void {
   acl.entries.sort((a, b) => a.seq - b.seq || (a.action === 'remark' ? -1 : 0) - (b.action === 'remark' ? -1 : 0));
 }
 
-function numbered(r: Router, num: string): Acl {
+function numbered(r: L3Device, num: string): Acl {
   const type = numberedAclType(Number(num));
   let acl = r.acls.get(num);
   if (!acl) r.acls.set(num, (acl = { name: num, type, entries: [] }));
@@ -156,25 +158,25 @@ function telnetTo(s: Session, host: string, port: number): string {
 /** DHCP, NAT, ACLs and telnet. */
 export const SERVICE_COMMANDS: Command[] = [
   // DHCP server
-  { syntax: 'ip dhcp excluded-address <low>', modes: ['config'], help: 'Never lease this address', run: (s, [lo]) => void requireRouter(s).dhcpServer.excluded.push([ip(lo), lo!]) },
+  { syntax: 'ip dhcp excluded-address <low>', modes: ['config'], help: 'Never lease this address', run: (s, [lo]) => void requireL3(s).dhcpServer.excluded.push([ip(lo), lo!]) },
   { syntax: 'ip dhcp excluded-address <low> <high>', modes: ['config'], help: 'Never lease addresses in this range', run: (s, [lo, hi]) => {
     if (ipNum(ip(hi)) < ipNum(ip(lo))) throw new Error(INVALID);
-    requireRouter(s).dhcpServer.excluded.push([lo!, hi!]);
+    requireL3(s).dhcpServer.excluded.push([lo!, hi!]);
   } },
   { syntax: 'no ip dhcp excluded-address <low...>', modes: ['config'], help: 'Remove an excluded range', run: (s, [range]) => {
     const [lo, hi = lo] = range!.split(/\s+/);
-    const ex = requireRouter(s).dhcpServer.excluded;
+    const ex = requireL3(s).dhcpServer.excluded;
     const k = ex.findIndex(([a, b]) => a === lo && b === hi);
     if (k >= 0) ex.splice(k, 1);
   } },
   { syntax: 'ip dhcp pool <name>', modes: ['config', 'dhcp-config'], help: 'Create or edit a DHCP pool', run: (s, [name]) => {
-    const server = requireRouter(s).dhcpServer;
+    const server = requireL3(s).dhcpServer;
     let pool = server.pools.get(name!);
     if (!pool) server.pools.set(name!, (pool = { name: name!, leaseDays: 1 }));
     s.currentPool = pool;
     s.mode = 'dhcp-config';
   } },
-  { syntax: 'no ip dhcp pool <name>', modes: ['config'], help: 'Delete a DHCP pool', run: (s, [name]) => void requireRouter(s).dhcpServer.pools.delete(name!) },
+  { syntax: 'no ip dhcp pool <name>', modes: ['config'], help: 'Delete a DHCP pool', run: (s, [name]) => void requireL3(s).dhcpServer.pools.delete(name!) },
   { syntax: 'network <ip> <mask>', modes: ['dhcp-config'], help: 'Subnet this pool leases from', run: (s, [net, mask]) => {
     const prefix = parsePrefix(mask!);
     s.currentPool!.network = networkAddress(ip(net), prefix);
@@ -191,10 +193,10 @@ export const SERVICE_COMMANDS: Command[] = [
   { syntax: 'no option 43', modes: ['dhcp-config'], help: 'Remove option 43', run: (s) => void (s.currentPool!.option43 = undefined) },
   { syntax: 'domain-name <name>', modes: ['dhcp-config'], help: 'DNS domain handed to clients', run: (s, [name]) => void (s.currentPool!.domain = name) },
   { syntax: 'lease <days>', modes: ['dhcp-config'], help: 'Lease time in days', run: (s, [days]) => void (s.currentPool!.leaseDays = int(days, 0, 365)) },
-  { syntax: 'show ip dhcp binding', modes: EXEC, help: 'Addresses leased by this DHCP server', run: (s) => showDhcpBinding(requireRouter(s).dhcpServer) },
-  { syntax: 'show ip dhcp pool', modes: EXEC, help: 'DHCP pools and their usage', run: (s) => showDhcpPool(requireRouter(s).dhcpServer) },
+  { syntax: 'show ip dhcp binding', modes: EXEC, help: 'Addresses leased by this DHCP server', run: (s) => showDhcpBinding(requireL3(s).dhcpServer) },
+  { syntax: 'show ip dhcp pool', modes: EXEC, help: 'DHCP pools and their usage', run: (s) => showDhcpPool(requireL3(s).dhcpServer) },
   { syntax: 'clear ip dhcp binding <which>', modes: ['privileged'], help: '* | <address>', run: (s, [which]) => {
-    const b = requireRouter(s).dhcpServer.bindings;
+    const b = requireL3(s).dhcpServer.bindings;
     if (which === '*') b.clear();
     else b.delete(ip(which));
   } },
@@ -202,7 +204,7 @@ export const SERVICE_COMMANDS: Command[] = [
   // DHCP relay and client
   { syntax: 'ip helper-address <ip>', modes: IF_MODES, help: 'Relay DHCP broadcasts to this server', run: (s, [addr]) => {
     const i = iface(s);
-    if (i.kind !== 'svi') requireRouter(s);
+    requireL3(s);
     i.helpers = [...new Set([...(i.helpers ?? []), ip(addr)])];
   } },
   { syntax: 'no ip helper-address', modes: IF_MODES, help: 'Stop relaying', run: (s) => void (iface(s).helpers = undefined) },
@@ -213,13 +215,13 @@ export const SERVICE_COMMANDS: Command[] = [
   } },
   { syntax: 'ip dhcp relay information trusted', modes: IF_MODES, help: 'Accept DHCP option 82 from a snooping switch on this interface', run: (s) => {
     const i = iface(s);
-    if (i.kind !== 'svi') requireRouter(s);
+    requireL3(s);
     i.dhcpRelayTrusted = true;
   } },
   { syntax: 'no ip dhcp relay information trusted', modes: IF_MODES, help: 'Drop DHCP packets with option 82 and no relay address', run: (s) => void (iface(s).dhcpRelayTrusted = undefined) },
-  { syntax: 'ip dhcp relay information trust-all', modes: ['config'], help: 'Accept DHCP option 82 on every interface', run: (s) => void (requireRouter(s).dhcpRelayTrustAll = true) },
-  { syntax: 'no ip dhcp relay information trust-all', modes: ['config'], help: 'Check option 82 per interface', run: (s) => void (requireRouter(s).dhcpRelayTrustAll = false) },
-  { syntax: 'ip address dhcp', modes: IF_MODES, help: 'Get this interface address from a DHCP server', run: (s) => requireRouter(s).enableDhcpClient(iface(s)) },
+  { syntax: 'ip dhcp relay information trust-all', modes: ['config'], help: 'Accept DHCP option 82 on every interface', run: (s) => void (requireL3(s).dhcpRelayTrustAll = true) },
+  { syntax: 'no ip dhcp relay information trust-all', modes: ['config'], help: 'Check option 82 per interface', run: (s) => void (requireL3(s).dhcpRelayTrustAll = false) },
+  { syntax: 'ip address dhcp', modes: IF_MODES, help: 'Get this interface address from a DHCP server', run: (s) => requireL3(s).enableDhcpClient(iface(s)) },
 
   // NAT
   { syntax: 'ip nat <side>', modes: IF_MODES, help: 'inside | outside', choices: ['inside', 'outside'], run: (s, [side]) => {
@@ -239,12 +241,12 @@ export const SERVICE_COMMANDS: Command[] = [
   } },
 
   // ACLs
-  { syntax: 'access-list <number> <entry...>', modes: ['config'], help: 'Numbered ACL entry: permit|deny|remark ...', run: (s, [num, rest]) => addEntry(numbered(requireRouter(s), num!), rest!.split(/\s+/)) },
-  { syntax: 'no access-list <number>', modes: ['config'], help: 'Delete a numbered ACL', run: (s, [num]) => void requireRouter(s).acls.delete(num!) },
+  { syntax: 'access-list <number> <entry...>', modes: ['config'], help: 'Numbered ACL entry: permit|deny|remark ...', run: (s, [num, rest]) => addEntry(numbered(requireL3(s), num!), rest!.split(/\s+/)) },
+  { syntax: 'no access-list <number>', modes: ['config'], help: 'Delete a numbered ACL', run: (s, [num]) => void requireL3(s).acls.delete(num!) },
   // The classic trap: on a numbered ACL, "no access-list 10 deny ..." deletes the whole list.
-  { syntax: 'no access-list <number> <entry...>', modes: ['config'], help: 'Delete a numbered ACL (all of it)', run: (s, [num]) => void requireRouter(s).acls.delete(num!) },
+  { syntax: 'no access-list <number> <entry...>', modes: ['config'], help: 'Delete a numbered ACL (all of it)', run: (s, [num]) => void requireL3(s).acls.delete(num!) },
   { syntax: 'ip access-list <type> <name>', modes: ['config', 'config-std-nacl', 'config-ext-nacl'], help: 'standard | extended <name or number>', run: (s, [t, name]) => {
-    const r = requireRouter(s);
+    const r = requireL3(s);
     const type = aclType(t);
     if (/^\d+$/.test(name!) && numberedAclType(Number(name)) !== type) throw new Error(INVALID);
     let acl = r.acls.get(name!);
@@ -253,7 +255,7 @@ export const SERVICE_COMMANDS: Command[] = [
     s.currentAcl = acl;
     s.mode = type === 'standard' ? 'config-std-nacl' : 'config-ext-nacl';
   } },
-  { syntax: 'no ip access-list <type> <name>', modes: ['config'], help: 'Delete a named ACL', run: (s, [, name]) => void requireRouter(s).acls.delete(name!) },
+  { syntax: 'no ip access-list <type> <name>', modes: ['config'], help: 'Delete a named ACL', run: (s, [, name]) => void requireL3(s).acls.delete(name!) },
   { syntax: 'permit <entry...>', modes: ACL_MODES, help: 'Add a permit entry', run: (s, [rest]) => addEntry(currentAcl(s), ['permit', ...rest!.split(/\s+/)]) },
   { syntax: 'deny <entry...>', modes: ACL_MODES, help: 'Add a deny entry', run: (s, [rest]) => addEntry(currentAcl(s), ['deny', ...rest!.split(/\s+/)]) },
   { syntax: 'remark <text...>', modes: ACL_MODES, help: 'Add a comment', run: (s, [text]) => addEntry(currentAcl(s), ['remark', ...text!.split(/\s+/)]) },
@@ -269,10 +271,12 @@ export const SERVICE_COMMANDS: Command[] = [
     acl.entries = acl.entries.filter((e) => key(e) !== key(target));
   } },
   { syntax: 'ip access-group <acl> <direction>', modes: IF_MODES, help: 'Filter packets in | out with an ACL', choices: ['in', 'out'], run: (s, [name, dir]) => {
-    requireRouter(s);
+    requireL3(s);
     const i = iface(s);
     const d = abbrev(dir, 'in') ? 'in' : abbrev(dir, 'out') ? 'out' : undefined;
     if (!d) throw new Error(INVALID);
+    // A switchport takes a port ACL, and only on the way in.
+    if (d === 'out' && s.device instanceof Switch && !i.routed && (i.kind === 'physical' || i.kind === 'port-channel')) throw new Error(INVALID);
     i.accessGroup = { ...i.accessGroup, [d]: name };
   } },
   { syntax: 'no ip access-group <acl> <direction>', modes: IF_MODES, help: 'Remove the ACL from this interface', run: (s, [, dir]) => {
@@ -280,11 +284,11 @@ export const SERVICE_COMMANDS: Command[] = [
     const d = abbrev(dir, 'in') ? 'in' : 'out';
     if (i.accessGroup) delete i.accessGroup[d];
   } },
-  { syntax: 'show access-lists', modes: EXEC, help: 'Every ACL with match counters', run: (s) => showAccessLists(requireRouter(s).acls.values()) },
-  { syntax: 'show access-lists <name>', modes: EXEC, help: 'One ACL', run: (s, [name]) => showAccessLists([...requireRouter(s).acls.values()].filter((a) => a.name === name)) },
-  { syntax: 'show ip access-lists', modes: EXEC, help: 'Every IP ACL with match counters', run: (s) => showAccessLists(requireRouter(s).acls.values()) },
+  { syntax: 'show access-lists', modes: EXEC, help: 'Every ACL with match counters', run: (s) => showAccessLists(requireL3(s).acls.values()) },
+  { syntax: 'show access-lists <name>', modes: EXEC, help: 'One ACL', run: (s, [name]) => showAccessLists([...requireL3(s).acls.values()].filter((a) => a.name === name)) },
+  { syntax: 'show ip access-lists', modes: EXEC, help: 'Every IP ACL with match counters', run: (s) => showAccessLists(requireL3(s).acls.values()) },
   { syntax: 'clear access-list counters', modes: ['privileged'], help: 'Reset ACL match counters', run: (s) => {
-    for (const acl of requireRouter(s).acls.values()) for (const e of acl.entries) e.matches = 0;
+    for (const acl of requireL3(s).acls.values()) for (const e of acl.entries) e.matches = 0;
   } },
 
   // Telnet as a reachability test for TCP (and extended ACLs)

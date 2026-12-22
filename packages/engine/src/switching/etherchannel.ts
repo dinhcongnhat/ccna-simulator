@@ -23,12 +23,15 @@ export function negotiates(local: ChannelMode, peer: ChannelPdu | undefined): bo
 /** The Layer 2 settings every member of a bundle must share with its port-channel. */
 export function sameL2(a: Interface, b: Interface): boolean {
   const allowed = (i: Interface) => (i.allowedVlans === 'all' ? 'all' : [...i.allowedVlans].sort((x, y) => x - y).join(','));
+  if (!!a.routed !== !!b.routed) return false;
+  if (a.routed) return true;
   if (a.mode !== b.mode) return false;
   if (a.mode === 'access') return a.accessVlan === b.accessVlan;
   return a.nativeVlan === b.nativeVlan && allowed(a) === allowed(b);
 }
 
 export function copyL2(from: Interface, to: Interface): void {
+  to.routed = from.routed;
   to.mode = from.mode;
   to.accessVlan = from.accessVlan;
   to.nativeVlan = from.nativeVlan;

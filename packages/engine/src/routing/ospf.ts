@@ -1,5 +1,6 @@
-import { classfulPrefix, ipToInt, networkAddress, type Ipv4Address, type MacAddress } from '../core/addressing';
-import type { ExternalLsa, Lsa, LsaLink, NetworkLsa, OspfHello, OspfMessage, OspfPacket, RouterLsa } from '../core/frames';
+import { classfulPrefix, ipToInt, networkAddress, prefixToMask, type Ipv4Address, type MacAddress } from '../core/addressing';
+import type { ExternalLsa, Lsa, LsaLink, NetworkLsa, OspfAuth, OspfHello, OspfMessage, OspfPacket, RouterLsa } from '../core/frames';
+import { digest } from '../security/vpn';
 import { portSpeedMbps, shortName, type Interface } from '../devices/device';
 import type { Route } from '../devices/ip-device';
 
@@ -37,6 +38,50 @@ export interface OspfInterface {
   dr: Ipv4Address;
   bdr: Ipv4Address;
   neighbors: Map<Ipv4Address, OspfNeighbor>;
+  /** What kind of area it was when the neighbors came up. */
+  areaType: AreaType;
+}
+
+export type AreaType = 'normal' | 'stub' | 'nssa';
+
+/** `area <n> ...` lines. */
+export interface OspfArea {
+  type: AreaType;
+  /** Totally stubby: on a border router, only a default route goes in. */
+  noSummary: boolean;
+  /** `area <n> default-cost`: the metric of the default route a border router puts into a stub area. */
+  defaultCost?: number;
+  /** `area <n> nssa default-information-originate`. */
+  nssaDefault: boolean;
+  auth?: 'simple' | 'message-digest';
+  /** `area <n> range`: one summary for the networks inside it, or none at all with `not-advertise`. */
+  ranges: { network: Ipv4Address; prefix: number; advertise: boolean }[];
+}
+
+/** One way to a router inside an area. */
+interface RouterPath {
+  cost: number;
+  hops: NextHop[];
+}
+
+interface NetPath {
+  network: Ipv4Address;
+  prefix: number;
+  cost: number;
+  hops: NextHop[];
+  interArea?: boolean;
+  external?: 1 | 2;
+  nssa?: boolean;
+  via?: number;
+}
+
+/** What the shortest path tree of one area reaches. */
+interface AreaTree {
+  area: number;
+  nets: Map<string, NetPath>;
+  routers: Map<Ipv4Address, RouterPath>;
+  /** Our own networks in the area, for summaries into other areas. */
+  own: NetPath[];
 }
 
 export interface OspfNetworkStatement {
@@ -62,6 +107,19 @@ interface NextHop {
   gw?: Ipv4Address;
 }
 
+/** Keeps the better of two ways to a network, and both when they are equal. */
+function offer(best: Map<string, NetPath>, n: NetPath): void {
+  if (!n.hops.length || n.hops.some((h) => !h.gw)) return;
+  const k = `${n.network}/${n.prefix}`;
+  const cur = best.get(k);
+  // Inside the area beats another area, which beats type 1, which beats type 2, whatever the metric;
+  // equal type 2 metrics go to the nearer router.
+  const rank = (p: NetPath) => (p.external ? p.external + 1 : p.interArea ? 1 : 0);
+  const order = cur ? rank(n) - rank(cur) || n.cost - cur.cost || (n.via ?? 0) - (cur.via ?? 0) : -1;
+  if (order < 0) best.set(k, { ...n, hops: [...n.hops] });
+  else if (order === 0 && cur) for (const h of n.hops) if (!cur.hops.some((x) => x.iface === h.iface && x.gw === h.gw)) cur.hops.push(h);
+}
+
 export function parseArea(text: string): number {
   if (/^\d+$/.test(text)) return Number(text);
   return ipToInt(text);
@@ -85,6 +143,8 @@ export class OspfProcess {
   defaultMetric?: number;
   /** `auto-cost reference-bandwidth`, in Mbps. */
   referenceBandwidth = 100;
+  readonly areaConfig = new Map<number, OspfArea>();
+  maximumPaths = 4;
   readonly ifaces = new Map<Interface, OspfInterface>();
   readonly lsdb = new Map<string, Lsa>();
   /** Sequence number of the last flush seen per LSA, so stale copies cannot bring it back. */
@@ -101,6 +161,66 @@ export class OspfProcess {
     readonly pid: number,
     private readonly host: OspfHost,
   ) {}
+
+  // ---------------------------------------------------------------- areas
+
+  /** The settings of an area, made on first use. */
+  area(id: number): OspfArea {
+    let a = this.areaConfig.get(id);
+    if (!a) {
+      a = { type: 'normal', noSummary: false, nssaDefault: false, ranges: [] };
+      this.areaConfig.set(id, a);
+    }
+    return a;
+  }
+
+  areaType(id: number): AreaType {
+    return this.areaConfig.get(id)?.type ?? 'normal';
+  }
+
+  /** Areas with an active interface, the backbone first. */
+  get areas(): number[] {
+    return [...new Set([...this.ifaces.values()].map((oi) => oi.area))].sort((a, b) => a - b);
+  }
+
+  /** An area border router joins the backbone to other areas. */
+  get isAbr(): boolean {
+    const areas = this.areas;
+    return areas.length > 1 && areas[0] === 0;
+  }
+
+  /** Whether an LSA is flooded into an area: external ones stay out of stub areas and NSSAs. */
+  private belongs(l: Lsa, area: number): boolean {
+    return l.area === undefined ? this.areaType(area) === 'normal' : l.area === area;
+  }
+
+  // ---------------------------------------------------------------- authentication
+
+  authType(i: Interface, area: number): 'null' | 'simple' | 'message-digest' {
+    return i.ospf?.auth ?? this.areaConfig.get(area)?.auth ?? 'null';
+  }
+
+  private sign(oi: OspfInterface): OspfAuth | undefined {
+    const type = this.authType(oi.iface, oi.area);
+    if (type === 'simple') return { type: 1, password: oi.iface.ospf?.authKey ?? '' };
+    if (type === 'null') return undefined;
+    const key = oi.iface.ospf?.mdKeys?.at(-1);
+    return { type: 2, keyId: key?.id ?? 0, digest: digest(`ospf|${key?.id ?? 0}|${key?.key ?? ''}`) };
+  }
+
+  private authentic(oi: OspfInterface, auth: OspfAuth | undefined): boolean {
+    const type = this.authType(oi.iface, oi.area);
+    if (type === 'null') return !auth;
+    if (type === 'simple') return auth?.type === 1 && auth.password === (oi.iface.ospf?.authKey ?? '');
+    if (auth?.type !== 2) return false;
+    const keys = oi.iface.ospf?.mdKeys ?? [];
+    return (keys.length ? keys : [{ id: 0, key: '' }]).some((k) => k.id === auth.keyId && digest(`ospf|${k.id}|${k.key}`) === auth.digest);
+  }
+
+  private transmit(oi: OspfInterface, msg: OspfMessage, to?: { ip: Ipv4Address; mac: MacAddress }): void {
+    const auth = this.sign(oi);
+    this.host.sendOspf(oi.iface, auth ? { ...msg, auth } : msg, to);
+  }
 
   // ---------------------------------------------------------------- interfaces
 
@@ -156,14 +276,15 @@ export class OspfProcess {
         continue;
       }
       if (!oi) {
-        this.ifaces.set(i, { iface: i, area, passive: this.isPassive(i), age: 0, dr: NO_DR, bdr: NO_DR, neighbors: new Map() });
+        this.ifaces.set(i, { iface: i, area, passive: this.isPassive(i), age: 0, dr: NO_DR, bdr: NO_DR, neighbors: new Map(), areaType: this.areaType(area) });
         this.dirty = true;
         continue;
       }
       const passive = this.isPassive(i);
-      if (oi.area !== area || oi.passive !== passive) {
+      const areaType = this.areaType(area);
+      if (oi.area !== area || oi.passive !== passive || oi.areaType !== areaType) {
         for (const n of [...oi.neighbors.values()]) this.dropNeighbor(oi, n, 'Interface down or detached');
-        Object.assign(oi, { area, passive, age: 0, dr: NO_DR, bdr: NO_DR });
+        Object.assign(oi, { area, areaType, passive, age: 0, dr: NO_DR, bdr: NO_DR });
         this.dirty = true;
       }
     }
@@ -252,7 +373,9 @@ export class OspfProcess {
         bdr: oi.bdr,
         neighbors: [...oi.neighbors.keys()],
       };
-      this.host.sendOspf(i, hello);
+      const kind = this.areaType(oi.area);
+      if (kind !== 'normal') hello.areaType = kind;
+      this.transmit(oi, hello);
     }
   }
 
@@ -267,12 +390,13 @@ export class OspfProcess {
       const theirs = msg.area === 0 ? 'backbone area' : `area ${msg.area}`;
       return this.report(`area:${p.src}:${msg.area}`, `%OSPF-4-ERRRCV: Received invalid packet: mismatched area ID from ${theirs} from ${p.src}, ${iface.name}`);
     }
+    if (!this.authentic(oi, msg.auth)) return;
     if (msg.type === 'hello') return this.receiveHello(oi, p, msg, srcMac);
     const n = oi.neighbors.get(msg.routerId);
     if (!n) return;
     if (msg.type === 'dbd') {
       if (n.state === 'INIT' || !this.adjacent(oi, n)) return;
-      this.dropWithdrawn(msg.routerId, msg.lsas);
+      this.dropWithdrawn(msg.routerId, msg.lsas, oi.area);
       this.install(msg.lsas, n);
       // Answer every DBD until we are FULL: ours may have been dropped before they were ready.
       if (!n.sentDbd || n.state !== 'FULL') this.sendDbd(oi, n);
@@ -291,6 +415,7 @@ export class OspfProcess {
     const i = oi.iface;
     // Hellos must agree on timers, and on the subnet mask unless the link is point-to-point.
     if (hello.helloInterval !== this.helloInterval(i) || hello.deadInterval !== this.deadInterval(i)) return;
+    if ((hello.areaType ?? 'normal') !== this.areaType(oi.area)) return;
     if (this.networkType(i) !== 'point-to-point' && hello.prefix !== i.ip!.prefix) return;
     let n = oi.neighbors.get(hello.routerId);
     if (!n) {
@@ -355,7 +480,7 @@ export class OspfProcess {
 
   private sendDbd(oi: OspfInterface, n: OspfNeighbor): void {
     n.sentDbd = true;
-    this.host.sendOspf(oi.iface, { type: 'dbd', routerId: this.routerId!, area: oi.area, lsas: [...this.lsdb.values()] }, { ip: n.address, mac: n.mac });
+    this.transmit(oi, { type: 'dbd', routerId: this.routerId!, area: oi.area, lsas: [...this.lsdb.values()].filter((l) => this.belongs(l, oi.area)) }, { ip: n.address, mac: n.mac });
   }
 
   /** End of a round: expire silent neighbors, elect, form adjacencies, originate LSAs and run SPF. */
@@ -380,8 +505,9 @@ export class OspfProcess {
         }
       }
     }
+    this.forgetAreas();
     this.originate();
-    this.routes = this.spf();
+    this.routes = this.calculate();
     return this.consumeDirty();
   }
 
@@ -394,7 +520,8 @@ export class OspfProcess {
   // ---------------------------------------------------------------- LSDB and flooding
 
   private key(l: Lsa): string {
-    return `${l.lsType}:${l.id}${l.lsType === 'external' ? `/${l.prefix}` : ''}:${l.advRouter}`;
+    const masked = l.lsType === 'external' || l.lsType === 'nssa' || l.lsType === 'summary';
+    return `${l.area ?? '*'}:${l.lsType}:${l.id}${masked ? `/${l.prefix}` : ''}:${l.advRouter}`;
   }
 
   /** Installs newer LSAs and floods them on. Our own LSAs coming back stale are ignored. */
@@ -438,10 +565,10 @@ export class OspfProcess {
    * A neighbor's database description lists every LSA it originated, so any of its LSAs we hold
    * that it no longer lists were withdrawn while we could not hear it. Real OSPF ages them out.
    */
-  private dropWithdrawn(advRouter: Ipv4Address, lsas: Lsa[]): void {
+  private dropWithdrawn(advRouter: Ipv4Address, lsas: Lsa[], area: number): void {
     const listed = new Set(lsas.map((l) => this.key(l)));
     for (const [k, l] of this.lsdb) {
-      if (l.advRouter === advRouter && !listed.has(k)) {
+      if (l.advRouter === advRouter && this.belongs(l, area) && !listed.has(k)) {
         this.lsdb.delete(k);
         this.flushed.set(k, l.seq);
         this.dirty = true;
@@ -452,7 +579,8 @@ export class OspfProcess {
   private flood(lsas: Lsa[], except?: OspfNeighbor): void {
     for (const oi of this.ifaces.values()) {
       const targets = [...oi.neighbors.values()].filter((n) => n !== except && (n.state === 'FULL' || n.state === 'EXSTART'));
-      if (targets.length) this.host.sendOspf(oi.iface, { type: 'lsu', routerId: this.routerId!, area: oi.area, lsas });
+      const here = lsas.filter((l) => this.belongs(l, oi.area));
+      if (targets.length && here.length) this.transmit(oi, { type: 'lsu', routerId: this.routerId!, area: oi.area, lsas: here });
     }
   }
 
@@ -474,35 +602,133 @@ export class OspfProcess {
     this.dirty = true;
   }
 
+  /** Drops the databases of areas this router has left, and external LSAs once no area takes them. */
+  private forgetAreas(): void {
+    const areas = this.areas;
+    const external = areas.some((a) => this.areaType(a) === 'normal');
+    for (const [k, l] of this.lsdb) {
+      if (l.area === undefined ? external || !areas.length : areas.includes(l.area) && (l.lsType !== 'nssa' || this.areaType(l.area) === 'nssa')) continue;
+      this.lsdb.delete(k);
+      this.dirty = true;
+    }
+  }
+
+  /** Originates what is wanted of some LSA types and withdraws our other LSAs of those types. */
+  private announce(types: Lsa['lsType'][], wanted: Lsa[]): void {
+    for (const l of wanted) this.originateLsa(l);
+    const keep = new Set(wanted.map((l) => this.key(l)));
+    for (const [k, l] of [...this.lsdb]) if (l.advRouter === this.routerId && types.includes(l.lsType) && !keep.has(k)) this.flush(l);
+  }
+
   private originate(): void {
     const rid = this.routerId!;
-    const links: LsaLink[] = [];
-    const networks: NetworkLsa[] = [];
-    for (const oi of this.ifaces.values()) {
-      const i = oi.iface;
-      const { address, prefix } = i.ip!;
-      const cost = this.cost(i);
-      const stub: LsaLink = { type: 'stub', id: networkAddress(address, prefix), prefix, cost };
-      const type = this.networkType(i);
-      const full = [...oi.neighbors.values()].filter((n) => n.state === 'FULL');
-      if (type === 'loopback') links.push({ type: 'stub', id: address, prefix: 32, cost });
-      else if (oi.passive || !full.length) links.push(stub);
-      else if (type === 'point-to-point') links.push(...full.map((n): LsaLink => ({ type: 'p2p', id: n.routerId, data: address, cost })), stub);
-      else if (oi.dr === address || full.some((n) => n.address === oi.dr)) {
-        links.push({ type: 'transit', id: oi.dr, data: address, cost });
-        if (oi.dr === address) networks.push({ lsType: 'network', id: address, advRouter: rid, seq: 0, originatedAt: 0, prefix, attached: [rid, ...full.map((n) => n.routerId)] });
-      } else links.push(stub);
+    const head = { advRouter: rid, seq: 0, originatedAt: 0 };
+    const own: Lsa[] = [];
+    const areas = this.areas;
+    for (const area of areas) {
+      const links: LsaLink[] = [];
+      for (const oi of this.ifaces.values()) {
+        if (oi.area !== area) continue;
+        const i = oi.iface;
+        const { address, prefix } = i.ip!;
+        const cost = this.cost(i);
+        const stub: LsaLink = { type: 'stub', id: networkAddress(address, prefix), prefix, cost };
+        const type = this.networkType(i);
+        const full = [...oi.neighbors.values()].filter((n) => n.state === 'FULL');
+        if (type === 'loopback') links.push({ type: 'stub', id: address, prefix: 32, cost });
+        else if (oi.passive || !full.length) links.push(stub);
+        else if (type === 'point-to-point') links.push(...full.map((n): LsaLink => ({ type: 'p2p', id: n.routerId, data: address, cost })), stub);
+        else if (oi.dr === address || full.some((n) => n.address === oi.dr)) {
+          links.push({ type: 'transit', id: oi.dr, data: address, cost });
+          if (oi.dr === address) own.push({ ...head, lsType: 'network', id: address, area, prefix, attached: [rid, ...full.map((n) => n.routerId)] });
+        } else links.push(stub);
+      }
+      own.push({ ...head, lsType: 'router', id: rid, area, links, ...(this.isAbr ? { abr: true } : {}), ...(this.isAsbr ? { asbr: true } : {}) });
     }
-    this.originateLsa({ lsType: 'router', id: rid, advRouter: rid, seq: 0, originatedAt: 0, links });
-    for (const n of networks) this.originateLsa(n);
-    for (const l of this.lsdb.values()) {
-      if (l.advRouter === rid && l.lsType === 'network' && !networks.some((n) => n.id === l.id)) this.flush(l);
+    this.announce(['router', 'network'], own);
+
+    const externals: ExternalLsa[] = this.redistributed().map((r) => ({ ...head, lsType: 'external', id: r.route.network, prefix: r.route.prefix, metric: r.metric ?? this.defaultMetric ?? (r.source.protocol === 'bgp' ? 1 : 20), ...(r.metricType === 1 ? { metricType: 1 as const } : {}) }));
+    const sevens: Lsa[] = [];
+    for (const area of areas) {
+      if (this.areaType(area) !== 'nssa') continue;
+      sevens.push(...externals.map((l): Lsa => ({ ...l, lsType: 'nssa', area })));
+      // A plain NSSA gets no default route by itself; it has to be asked for.
+      if (this.areaConfig.get(area)!.nssaDefault && (this.isAbr || this.host.hasNonOspfDefault())) sevens.push({ ...head, lsType: 'nssa', area, id: '0.0.0.0', prefix: 0, metric: 1 });
     }
-    const externals: ExternalLsa[] = this.redistributed().map((r) => ({ lsType: 'external', id: r.route.network, advRouter: rid, seq: 0, originatedAt: 0, prefix: r.route.prefix, metric: r.metric ?? this.defaultMetric ?? (r.source.protocol === 'bgp' ? 1 : 20), ...(r.metricType === 1 ? { metricType: 1 as const } : {}) }));
-    if (this.defaultOriginate && (this.defaultAlways || this.host.hasNonOspfDefault())) externals.push({ lsType: 'external', id: '0.0.0.0', advRouter: rid, seq: 0, originatedAt: 0, prefix: 0, metric: 1 });
-    for (const l of externals) this.originateLsa(l);
-    const wanted = new Set(externals.map((l) => this.key(l)));
-    for (const [k, l] of [...this.lsdb]) if (l.advRouter === rid && l.lsType === 'external' && !wanted.has(k)) this.flush(l);
+    this.announce(['nssa'], sevens);
+    if (this.defaultOriginate && (this.defaultAlways || this.host.hasNonOspfDefault())) externals.push({ ...head, lsType: 'external', id: '0.0.0.0', prefix: 0, metric: 1 });
+    for (const l of this.translated()) if (!externals.some((e) => e.id === l.id && e.prefix === l.prefix)) externals.push(l);
+    this.announce(['external'], areas.some((a) => this.areaType(a) === 'normal') ? externals : []);
+  }
+
+  /** Type 7 to type 5: of an NSSA's border routers, the one with the highest router ID does it. */
+  private translated(): ExternalLsa[] {
+    if (!this.isAbr) return [];
+    const out: ExternalLsa[] = [];
+    for (const area of this.areas) {
+      if (this.areaType(area) !== 'nssa') continue;
+      const tree = this.trees.get(area);
+      const rivals = [...this.lsdb.values()].filter((l): l is RouterLsa => l.lsType === 'router' && l.area === area && !!l.abr && l.advRouter !== this.routerId && !!tree?.routers.has(l.advRouter));
+      if (rivals.some((l) => ipToInt(l.advRouter) > ipToInt(this.routerId!))) continue;
+      for (const l of this.lsdb.values()) {
+        if (l.lsType !== 'nssa' || l.area !== area || l.advRouter === this.routerId || l.prefix === 0 || !tree?.routers.has(l.advRouter)) continue;
+        if (!out.some((e) => e.id === l.id && e.prefix === l.prefix)) out.push({ lsType: 'external', id: l.id, prefix: l.prefix, metric: l.metric, ...(l.metricType === 1 ? { metricType: 1 as const } : {}), advRouter: this.routerId!, seq: 0, originatedAt: 0 });
+      }
+    }
+    return out;
+  }
+
+  /** A border router's type 3 and type 4 LSAs: what each area hears about the others. */
+  private summarize(table: Map<string, NetPath>): void {
+    const wanted: Lsa[] = [];
+    this.nullRoutes = [];
+    if (this.isAbr) {
+      const head = { advRouter: this.routerId!, seq: 0, originatedAt: 0 };
+      const inside = new Map<number, Map<string, NetPath>>();
+      for (const tree of this.trees.values()) {
+        const nets = new Map<string, NetPath>();
+        for (const n of [...tree.own, ...tree.nets.values()]) {
+          const key = `${n.network}/${n.prefix}`;
+          const have = nets.get(key);
+          if (!have || n.cost < have.cost) nets.set(key, n);
+        }
+        // `area range`: the parts are hidden behind one network, at the cost of the nearest of them.
+        for (const r of this.areaConfig.get(tree.area)?.ranges ?? []) {
+          const parts = [...nets].filter(([, n]) => n.prefix >= r.prefix && networkAddress(n.network, r.prefix) === r.network);
+          if (!parts.length) continue;
+          for (const [k] of parts) nets.delete(k);
+          if (!r.advertise) continue;
+          const cost = Math.min(...parts.map(([, n]) => n.cost));
+          nets.set(`${r.network}/${r.prefix}`, { network: r.network, prefix: r.prefix, cost, hops: [] });
+          this.nullRoutes.push({ code: 'O', network: r.network, prefix: r.prefix, ad: OSPF_AD, metric: cost, discard: true, learnedAt: 0, process: this.pid });
+        }
+        inside.set(tree.area, nets);
+      }
+      for (const area of this.areas) {
+        const conf = this.areaConfig.get(area);
+        const stubby = this.areaType(area) !== 'normal';
+        if (stubby && (this.areaType(area) === 'stub' || conf!.noSummary)) wanted.push({ ...head, lsType: 'summary', area, id: '0.0.0.0', prefix: 0, metric: conf!.defaultCost ?? 1 });
+        if (stubby && conf!.noSummary) continue;
+        const here = inside.get(area);
+        const seen = new Set<string>();
+        const tell = (n: NetPath) => {
+          const key = `${n.network}/${n.prefix}`;
+          // Never back into the area it came from, nor over a way out through it.
+          if (seen.has(key) || here?.has(key) || n.hops.some((h) => this.ifaces.get(h.iface)?.area === area)) return;
+          seen.add(key);
+          wanted.push({ ...head, lsType: 'summary', area, id: n.network, prefix: n.prefix, metric: n.cost });
+        };
+        for (const [from, nets] of inside) if (from !== area) for (const n of nets.values()) tell(n);
+        // Only the backbone passes on what it heard from other border routers.
+        if (area !== 0) for (const n of table.values()) if (n.interArea && n.prefix > 0) tell(n);
+        if (stubby) continue;
+        for (const [rid, path] of this.asbrs) {
+          if (rid === this.routerId || path.area === area || (path.inter && area === 0)) continue;
+          wanted.push({ ...head, lsType: 'asbr-summary', area, id: rid, metric: path.cost });
+        }
+      }
+    }
+    this.announce(['summary', 'asbr-summary'], wanted);
   }
 
   /** Routes taken in from elsewhere. Without `subnets`, only classful networks; never a default route. */
@@ -513,17 +739,24 @@ export class OspfProcess {
 
   /** An autonomous system boundary router brings outside routes in. */
   get isAsbr(): boolean {
-    return this.redistribute.size > 0 || this.defaultOriginate;
+    return this.redistribute.size > 0 || this.defaultOriginate || (this.isAbr && this.areas.some((a) => this.areaType(a) === 'nssa'));
   }
 
   // ---------------------------------------------------------------- SPF
 
-  /** Dijkstra over router and network vertices, with equal-cost paths kept (up to four, like IOS). */
-  private spf(): Route[] {
+  /** The last shortest path tree of each area. */
+  private readonly trees = new Map<number, AreaTree>();
+  /** AS boundary routers and the way to them, in this area or through a border router. */
+  private readonly asbrs = new Map<Ipv4Address, RouterPath & { area: number; inter: boolean }>();
+  private nullRoutes: Route[] = [];
+
+  /** Dijkstra over an area's router and network vertices, with equal-cost paths kept. */
+  private tree(area: number): AreaTree {
     const rid = this.routerId!;
     const routers = new Map<Ipv4Address, RouterLsa>();
     const networks = new Map<Ipv4Address, NetworkLsa>();
     for (const l of this.lsdb.values()) {
+      if (l.area !== area) continue;
       if (l.lsType === 'router') routers.set(l.advRouter, l);
       else if (l.lsType === 'network') networks.set(l.id, l);
     }
@@ -550,7 +783,7 @@ export class OspfProcess {
             if (!back) continue;
             let hops = v.hops;
             if (root) {
-              const oi = [...this.ifaces.values()].find((o) => o.iface.ip?.address === link.data);
+              const oi = [...this.ifaces.values()].find((o) => o.area === area && o.iface.ip?.address === link.data);
               const n = oi?.neighbors.get(link.id);
               if (!oi || !n) continue;
               hops = [{ iface: oi.iface, gw: n.address }];
@@ -560,7 +793,7 @@ export class OspfProcess {
             if (!networks.get(link.id)?.attached.includes(id)) continue;
             let hops = v.hops;
             if (root) {
-              const oi = [...this.ifaces.values()].find((o) => o.iface.ip?.address === link.data);
+              const oi = [...this.ifaces.values()].find((o) => o.area === area && o.iface.ip?.address === link.data);
               if (!oi) continue;
               hops = [{ iface: oi.iface }];
             }
@@ -579,47 +812,98 @@ export class OspfProcess {
       }
     }
 
-    const best = new Map<string, { network: Ipv4Address; prefix: number; cost: number; hops: NextHop[]; external?: 1 | 2; via?: number }>();
-    const offer = (network: Ipv4Address, prefix: number, cost: number, hops: NextHop[], external?: 1 | 2, via = 0) => {
-      if (!hops.length || hops.some((h) => !h.gw)) return;
-      const k = `${network}/${prefix}`;
-      const cur = best.get(k);
-      // Inside the area beats type 1, which beats type 2, whatever the metric; equal type 2 metrics go to the nearer router.
-      const rank = (e?: 1 | 2) => e ?? 0;
-      const order = cur ? rank(external) - rank(cur.external) || cost - cur.cost || via - (cur.via ?? 0) : -1;
-      if (order < 0) best.set(k, { network, prefix, cost, hops: [...hops], external, via });
-      else if (order === 0 && cur) for (const h of hops) if (!cur.hops.some((x) => x.iface === h.iface && x.gw === h.gw)) cur.hops.push(h);
-    };
+    const out: AreaTree = { area, nets: new Map(), routers: new Map(), own: [] };
+    for (const oi of this.ifaces.values()) {
+      if (oi.area !== area) continue;
+      const host = this.networkType(oi.iface) === 'loopback';
+      const { address, prefix } = oi.iface.ip!;
+      const net = { network: host ? address : networkAddress(address, prefix), prefix: host ? 32 : prefix, cost: this.cost(oi.iface), hops: [] };
+      out.own.push(net);
+    }
     for (const v of done.values()) {
       if (v.key === `R:${rid}`) continue;
       const [kind, id = ''] = v.key.split(/:(.*)/);
       if (kind === 'N') {
         const net = networks.get(id)!;
-        offer(networkAddress(id, net.prefix), net.prefix, v.cost, v.hops);
+        offer(out.nets, { network: networkAddress(id, net.prefix), prefix: net.prefix, cost: v.cost, hops: v.hops });
         continue;
       }
-      for (const link of routers.get(id)?.links ?? []) if (link.type === 'stub') offer(link.id, link.prefix, v.cost + link.cost, v.hops);
+      out.routers.set(id, { cost: v.cost, hops: v.hops });
+      for (const link of routers.get(id)?.links ?? []) if (link.type === 'stub') offer(out.nets, { network: link.id, prefix: link.prefix, cost: v.cost + link.cost, hops: v.hops });
+    }
+    return out;
+  }
+
+  /** The routing table: inside the areas first, then other areas, then routes from outside OSPF. */
+  private calculate(): Route[] {
+    const rid = this.routerId!;
+    this.trees.clear();
+    for (const area of this.areas) this.trees.set(area, this.tree(area));
+    const best = new Map<string, NetPath>();
+    for (const tree of this.trees.values()) for (const n of tree.nets.values()) offer(best, n);
+
+    // A border router only believes what it hears on the backbone, or areas would loop through each other.
+    const own = new Set([...this.trees.values()].flatMap((t) => t.own.map((n) => `${n.network}/${n.prefix}`)));
+    const ranges = new Set(this.isAbr ? [...this.areaConfig.values()].flatMap((a) => a.ranges.map((r) => `${r.network}/${r.prefix}`)) : []);
+    this.asbrs.clear();
+    const reached = (id: Ipv4Address, path: RouterPath & { area: number; inter: boolean }) => {
+      const have = this.asbrs.get(id);
+      if (!have || (path.inter === have.inter ? path.cost < have.cost : have.inter)) this.asbrs.set(id, path);
+    };
+    for (const l of this.lsdb.values()) {
+      if (l.lsType !== 'router' || !l.asbr || l.advRouter === rid) continue;
+      const path = this.trees.get(l.area!)?.routers.get(l.advRouter);
+      if (path) reached(l.advRouter, { ...path, area: l.area!, inter: false });
+    }
+    for (const l of this.lsdb.values()) {
+      if ((l.lsType !== 'summary' && l.lsType !== 'asbr-summary') || l.advRouter === rid || (this.isAbr && l.area !== 0)) continue;
+      const border = this.trees.get(l.area!)?.routers.get(l.advRouter);
+      if (!border) continue;
+      if (l.lsType === 'asbr-summary') {
+        if (l.id !== rid) reached(l.id, { cost: border.cost + l.metric, hops: border.hops, area: l.area!, inter: true });
+      } else if (!own.has(`${l.id}/${l.prefix}`) && !ranges.has(`${l.id}/${l.prefix}`)) offer(best, { network: l.id, prefix: l.prefix, cost: border.cost + l.metric, hops: border.hops, interArea: true });
     }
     // The metric of a type 2 external stays as advertised, whatever the internal path cost.
     for (const l of this.lsdb.values()) {
-      if (l.lsType !== 'external' || l.advRouter === rid) continue;
-      const asbr = done.get(`R:${l.advRouter}`);
+      if ((l.lsType !== 'external' && l.lsType !== 'nssa') || l.advRouter === rid) continue;
+      const asbr = l.lsType === 'nssa' ? this.trees.get(l.area!)?.routers.get(l.advRouter) : this.asbrs.get(l.advRouter);
       if (!asbr) continue;
-      if (l.metricType === 1) offer(l.id, l.prefix, l.metric + asbr.cost, asbr.hops, 1);
-      else offer(l.id, l.prefix, l.metric, asbr.hops, 2, asbr.cost);
+      const nssa = l.lsType === 'nssa';
+      if (l.metricType === 1) offer(best, { network: l.id, prefix: l.prefix, cost: l.metric + asbr.cost, hops: asbr.hops, external: 1, nssa });
+      else offer(best, { network: l.id, prefix: l.prefix, cost: l.metric, hops: asbr.hops, external: 2, via: asbr.cost, nssa });
     }
+    this.summarize(best);
 
     const routes: Route[] = [];
     const seen = new Set<string>();
-    for (const [k, r] of best) {
+    const since = (k: string) => {
       seen.add(k);
       if (!this.learnedAt.has(k)) this.learnedAt.set(k, this.host.clock);
-      for (const h of r.hops.slice(0, 4)) {
-        routes.push({ code: 'O', network: r.network, prefix: r.prefix, ad: OSPF_AD, metric: r.cost, nextHop: h.gw, iface: h.iface, ...(r.external ? { external: true, metricType: r.external } : {}), learnedAt: this.learnedAt.get(k), process: this.pid });
+      return this.learnedAt.get(k);
+    };
+    for (const [k, r] of best) {
+      const learnedAt = since(k);
+      for (const h of r.hops.slice(0, this.maximumPaths)) {
+        routes.push({ code: 'O', network: r.network, prefix: r.prefix, ad: OSPF_AD, metric: r.cost, nextHop: h.gw, iface: h.iface, ...(r.external ? { external: true, metricType: r.external, ...(r.nssa ? { nssa: true } : {}) } : r.interArea ? { interArea: true } : {}), learnedAt, process: this.pid });
       }
     }
+    for (const r of this.nullRoutes) if (!best.has(`${r.network}/${r.prefix}`)) routes.push({ ...r, learnedAt: since(`${r.network}/${r.prefix}`) });
     for (const k of [...this.learnedAt.keys()]) if (!seen.has(k)) this.learnedAt.delete(k);
     return routes;
+  }
+
+  /** Border and boundary routers and the way to them, for `show ip ospf border-routers`. */
+  borderRouters(): { rid: Ipv4Address; cost: number; hops: NextHop[]; area: number; inter: boolean; abr: boolean; asbr: boolean }[] {
+    const out = [...this.asbrs].map(([rid, p]) => ({ rid, ...p, asbr: true, abr: false }));
+    for (const l of this.lsdb.values()) {
+      if (l.lsType !== 'router' || !l.abr || l.advRouter === this.routerId) continue;
+      const path = this.trees.get(l.area!)?.routers.get(l.advRouter);
+      if (!path) continue;
+      const have = out.find((x) => x.rid === l.advRouter && x.area === l.area);
+      if (have) have.abr = true;
+      else out.push({ rid: l.advRouter, ...path, area: l.area!, inter: false, abr: true, asbr: !!l.asbr });
+    }
+    return out;
   }
 
   neighbors(): { oi: OspfInterface; n: OspfNeighbor }[] {
@@ -701,26 +985,47 @@ export function showOspfInterface(p: OspfProcess, i: Interface): string {
     else lines.push('  No backup designated router on this network');
   }
   lines.push(`  Timer intervals configured, Hello ${p.helloInterval(i)}, Dead ${p.deadInterval(i)}, Wait ${p.deadInterval(i)}, Retransmit 5`);
+  const auth = p.authType(i, oi.area);
   if (oi.passive) lines.push('    No Hellos (Passive interface)');
   else lines.push(`    Hello due in 00:00:0${Math.min(9, p.helloInterval(i) - 1)}`);
   const full = [...oi.neighbors.values()].filter((n) => n.state === 'FULL');
   lines.push(`  Neighbor Count is ${oi.neighbors.size}, Adjacent neighbor count is ${full.length}`);
   for (const n of full) lines.push(`    Adjacent with neighbor ${n.routerId}${n.address === oi.dr ? '  (Designated Router)' : n.address === oi.bdr ? '  (Backup Designated Router)' : ''}`);
+  if (auth === 'simple') lines.push('  Simple password authentication enabled');
+  if (auth === 'message-digest') lines.push('  Cryptographic authentication enabled', `    ${i.ospf?.mdKeys?.length ? `Youngest key id is ${i.ospf.mdKeys.at(-1)!.id}` : 'No key configured, using default key id 0'}`);
   return lines.join('\n');
 }
 
+const areaName = (a: number) => (a === 0 ? 'BACKBONE(0)' : String(a));
+
+/** `2 normal 1 stub 0 nssa`. */
+function areaCounts(p: OspfProcess): string {
+  const count = (t: AreaType) => p.areas.filter((a) => p.areaType(a) === t).length;
+  return `Number of areas in this router is ${p.areas.length}. ${count('normal')} normal ${count('stub')} stub ${count('nssa')} nssa`;
+}
+
 export function showIpOspf(p: OspfProcess): string {
-  const areaIfaces = [...p.ifaces.values()];
+  const role = p.isAbr ? (p.isAsbr ? 'area border and autonomous system boundary' : 'area border') : 'autonomous system boundary';
   return [
     ` Routing Process "ospf ${p.pid}" with ID ${p.routerId ?? NO_DR}`,
     ' Start time: 00:00:00.000, Time elapsed: 00:00:00.000',
     ' Supports only single TOS(TOS0) routes',
     ' Supports opaque LSA',
-    p.isAsbr ? ' It is an autonomous system boundary router' : '',
+    p.isAbr || p.isAsbr ? ` It is an ${role} router` : '',
     ' Router is not originating router-LSAs with maximum metric',
     ` Reference bandwidth unit is ${p.referenceBandwidth} mbps`,
-    ` Number of areas in this router is ${new Set(areaIfaces.map((oi) => oi.area)).size}. ${new Set(areaIfaces.map((oi) => oi.area)).size} normal 0 stub 0 nssa`,
-    ...[...new Set(areaIfaces.map((oi) => oi.area))].map((a) => `    Area ${a === 0 ? 'BACKBONE(0)' : a}\n        Number of interfaces in this area is ${areaIfaces.filter((oi) => oi.area === a).length}`),
+    ` ${areaCounts(p)}`,
+    ...p.areas.flatMap((a) => {
+      const conf = p.areaConfig.get(a);
+      return [
+        `    Area ${areaName(a)}`,
+        `        Number of interfaces in this area is ${[...p.ifaces.values()].filter((oi) => oi.area === a).length}`,
+        ...(conf?.type === 'stub' ? [`        It is a stub area${conf.noSummary ? ', no summary LSA in this area' : ''}`] : conf?.type === 'nssa' ? [`        It is a NSSA area${conf.noSummary ? ', no summary LSA in this area' : ''}`] : []),
+        ...(conf && conf.type !== 'normal' && p.isAbr ? [`        Generates stub default route with cost ${conf.defaultCost ?? 1}`] : []),
+        `        Area has ${conf?.auth === 'message-digest' ? 'message digest' : conf?.auth === 'simple' ? 'simple password' : 'no'} authentication`,
+        ...(conf?.ranges.length ? ['        Area ranges are', ...conf.ranges.map((r) => `           ${r.network}/${r.prefix} ${r.advertise ? 'Active Advertise' : 'Active DoNotAdvertise'}`)] : []),
+      ];
+    }),
   ]
     .filter(Boolean)
     .join('\n');
@@ -735,19 +1040,23 @@ function checksum(l: Lsa): string {
 export function showOspfDatabase(p: OspfProcess, now: number): string {
   const age = (l: Lsa) => String(Math.min(3600, Math.floor((now - l.originatedAt) / 1000)));
   const seq = (l: Lsa) => `0x${l.seq.toString(16).toUpperCase()}`;
-  const sorted = (type: Lsa['lsType']) => [...p.lsdb.values()].filter((l) => l.lsType === type).sort((a, b) => ipToInt(a.id) - ipToInt(b.id));
-  const out = ['', `            OSPF Router with ID (${p.routerId ?? NO_DR}) (Process ID ${p.pid})`, '', '                Router Link States (Area 0)', '', 'Link ID         ADV Router      Age         Seq#       Checksum Link count'];
-  for (const l of sorted('router')) out.push(`${l.id.padEnd(16)}${l.advRouter.padEnd(16)}${age(l).padEnd(12)}${seq(l).padEnd(11)}${checksum(l)}   ${(l as RouterLsa).links.length}`);
-  const nets = sorted('network');
-  if (nets.length) {
-    out.push('', '                Net Link States (Area 0)', '', 'Link ID         ADV Router      Age         Seq#       Checksum');
-    for (const l of nets) out.push(`${l.id.padEnd(16)}${l.advRouter.padEnd(16)}${age(l).padEnd(12)}${seq(l).padEnd(11)}${checksum(l)}`);
+  const all = [...p.lsdb.values()].sort((x, y) => ipToInt(x.id) - ipToInt(y.id));
+  const of = (type: Lsa['lsType'], area?: number) => all.filter((l) => l.lsType === type && l.area === area);
+  const line = (l: Lsa) => `${l.id.padEnd(16)}${l.advRouter.padEnd(16)}${age(l).padEnd(12)}${seq(l).padEnd(11)}${checksum(l)}`;
+  const heading = 'Link ID         ADV Router      Age         Seq#       Checksum';
+  const out = ['', `            OSPF Router with ID (${p.routerId ?? NO_DR}) (Process ID ${p.pid})`];
+  for (const area of p.areas) {
+    const block = (title: string, list: Lsa[], extra = '', tail: (l: Lsa) => string = () => '') => {
+      if (list.length) out.push('', `                ${title} (Area ${area})`, '', heading + extra, ...list.map((l) => line(l) + tail(l)));
+    };
+    block('Router Link States', of('router', area), ' Link count', (l) => `   ${(l as RouterLsa).links.length}`);
+    block('Net Link States', of('network', area));
+    block('Summary Net Link States', of('summary', area));
+    block('Summary ASB Link States', of('asbr-summary', area));
+    block('Type-7 AS External Link States', of('nssa', area), ' Tag', () => ' 0');
   }
-  const ext = sorted('external');
-  if (ext.length) {
-    out.push('', '                Type-5 AS External Link States', '', 'Link ID         ADV Router      Age         Seq#       Checksum Tag');
-    for (const l of ext) out.push(`${l.id.padEnd(16)}${l.advRouter.padEnd(16)}${age(l).padEnd(12)}${seq(l).padEnd(11)}${checksum(l)} 1`);
-  }
+  const ext = of('external');
+  if (ext.length) out.push('', '                Type-5 AS External Link States', '', `${heading} Tag`, ...ext.map((l) => `${line(l)} 1`));
   return out.join('\n');
 }
 
@@ -759,13 +1068,14 @@ export function showIpProtocols(processes: OspfProcess[]): string {
       '  Outgoing update filter list for all interfaces is not set',
       '  Incoming update filter list for all interfaces is not set',
       `  Router ID ${p.routerId ?? NO_DR}`,
-      `  Number of areas in this router is 1. 1 normal 0 stub 0 nssa`,
-      '  Maximum path: 4',
+      ...(p.isAbr || p.isAsbr ? [`  It is an ${[p.isAbr && 'area border', p.isAsbr && 'autonomous system boundary'].filter(Boolean).join(' and ')} router`] : []),
+      `  ${areaCounts(p)}`,
+      `  Maximum path: ${p.maximumPaths}`,
       '  Routing for Networks:',
       ...p.networks.map((n) => `    ${n.address} ${n.wildcard} area ${n.area}`),
     );
     const enabled = [...p.ifaces.values()].filter((oi) => oi.iface.ospf?.process);
-    if (enabled.length) out.push('  Routing on Interfaces Configured Explicitly (Area 0):', ...enabled.map((oi) => `    ${oi.iface.name}`));
+    for (const a of new Set(enabled.map((oi) => oi.area))) out.push(`  Routing on Interfaces Configured Explicitly (Area ${a}):`, ...enabled.filter((oi) => oi.area === a).map((oi) => `    ${oi.iface.name}`));
     const passive = [...p.ifaces.values()].filter((oi) => oi.passive);
     if (passive.length) out.push('  Passive Interface(s):', ...passive.map((oi) => `    ${oi.iface.name}`));
     out.push('  Routing Information Sources:', '    Gateway         Distance      Last Update');
@@ -784,6 +1094,14 @@ export function ospfConfig(p: OspfProcess): string[] {
   const out = [`router ospf ${p.pid}`];
   if (p.configuredRouterId) out.push(` router-id ${p.configuredRouterId}`);
   if (p.referenceBandwidth !== 100) out.push(` auto-cost reference-bandwidth ${p.referenceBandwidth}`);
+  if (p.maximumPaths !== 4) out.push(` maximum-paths ${p.maximumPaths}`);
+  for (const [id, a] of [...p.areaConfig].sort(([x], [y]) => x - y)) {
+    if (a.auth) out.push(` area ${id} authentication${a.auth === 'simple' ? '' : ' message-digest'}`);
+    if (a.type === 'stub') out.push(` area ${id} stub${a.noSummary ? ' no-summary' : ''}`);
+    if (a.type === 'nssa') out.push(` area ${id} nssa${a.nssaDefault ? ' default-information-originate' : ''}${a.noSummary ? ' no-summary' : ''}`);
+    if (a.defaultCost !== undefined) out.push(` area ${id} default-cost ${a.defaultCost}`);
+    for (const r of a.ranges) out.push(` area ${id} range ${r.network} ${prefixToMask(r.prefix)}${r.advertise ? '' : ' not-advertise'}`);
+  }
   if (p.passiveDefault) out.push(' passive-interface default');
   for (const name of p.passiveDefault ? p.active : p.passive) out.push(` ${p.passiveDefault ? 'no ' : ''}passive-interface ${displayName(name)}`);
   for (const n of p.networks) out.push(` network ${n.address} ${n.wildcard} area ${n.area}`);

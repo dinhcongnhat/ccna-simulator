@@ -7,6 +7,7 @@ export * from './core/tcp';
 export * from './devices/device';
 export * from './devices/ip-device';
 export * from './devices/switch';
+export * from './devices/l3-device';
 export * from './devices/router';
 export * from './devices/pc';
 export * from './cli/session';

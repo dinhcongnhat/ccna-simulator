@@ -12,7 +12,8 @@ import { NtpClock } from '../services/ntp';
 import { SnmpAgent } from '../services/snmp';
 import { IosExtras } from '../services/system-extras';
 import { buildMib } from '../services/snmp-mib';
-import { peerUp, sampleLoad, rebuildInPlace, type Interface } from './device';
+import { duplexOf, peerUp, sampleLoad, rebuildInPlace, type Interface } from './device';
+import { CpuMeter } from '../services/cpu';
 import { IpDevice, LIMITED_BROADCAST, type SynTiming } from './ip-device';
 
 /** `ip http server`, `ip http secure-server` and `restconf`. */
@@ -114,6 +115,8 @@ export abstract class IosDevice extends IpDevice {
 
   dhcpRelayTrustAll = false;
 
+  /** Load from the frames this device really handled. */
+  readonly cpu: CpuMeter = new CpuMeter(this, 20_000);
   readonly mgmt = new Management();
   readonly aaa: Aaa;
   readonly snmp: SnmpAgent;
@@ -269,6 +272,7 @@ export abstract class IosDevice extends IpDevice {
       address: advertisedAddress(port, this.interfaces),
       voiceVlan: kind === 'cdp' ? port.voiceVlan : undefined,
       nativeVlan: kind === 'cdp' ? this.nativeVlanOf(port) : undefined,
+      duplex: kind === 'cdp' ? duplexOf(port) : undefined,
       holdtime: kind === 'cdp' ? CDP_HOLDTIME : LLDP_HOLDTIME,
       version: this.software,
       chassisId: this.interfaces[0]!.mac,
@@ -492,6 +496,15 @@ export abstract class IosDevice extends IpDevice {
     const p = frame.payload;
     if (p.kind !== 'cdp' && p.kind !== 'lldp') return false;
     this.discovery.receive(on, p);
+    if (p.kind === 'cdp' && this.discovery.cdpEnabled && on.cdp !== false && p.duplex) {
+      const key = `duplex|${on.name}|${p.deviceId}`;
+      const mine = duplexOf(on);
+      if (p.duplex === mine) this.vlanWarnings.delete(key);
+      else if (!this.vlanWarnings.has(key)) {
+        this.vlanWarnings.add(key);
+        this.log.push(`%CDP-4-DUPLEX_MISMATCH: duplex mismatch discovered on ${on.name} (${mine === 'full' ? 'not half' : 'not full'} duplex), with ${p.deviceId} ${p.portId} (${p.duplex} duplex).`);
+      }
+    }
     const mine = this.nativeVlanOf(on);
     const key = `${on.name}|${p.deviceId}`;
     if (p.kind === 'cdp' && this.discovery.cdpEnabled && on.cdp !== false && mine !== undefined && p.nativeVlan !== undefined && on.mode === 'trunk') {
@@ -540,6 +553,7 @@ export abstract class IosDevice extends IpDevice {
   /** A due `reload in` or `reload at` fires once the virtual clock reaches it. */
   override runTimers(): boolean {
     for (const i of this.interfaces) if (i.kind === 'physical') sampleLoad(i.counters, this.now);
+    this.cpu.sample(this.now);
     const fired = IosDevice.onTimers?.(this) ?? false;
     const due = this.scheduledReload;
     if (!due || this.now < due.at) return fired;

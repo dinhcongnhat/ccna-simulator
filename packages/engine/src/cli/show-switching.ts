@@ -1,4 +1,4 @@
-import { peerUp, shortName, type Interface, type PortSecurityConfig } from '../devices/device';
+import { duplexOf, peerUp, portSpeedMbps, shortName, type Interface, type PortSecurityConfig } from '../devices/device';
 import { ERR_RECOVERY_CAUSES, type Switch } from '../devices/switch';
 import { showBindings } from '../switching/source-guard';
 import { formatVlanList } from './show';
@@ -14,9 +14,12 @@ export function showInterfacesStatus(sw: Switch, onlyErrDisabled = false): strin
   }
   const rows = ports.map((p) => {
     const status = p.errDisabled ? 'err-disabled' : !p.adminUp ? 'disabled' : p.isUp || (p.kind === 'physical' && peerUp(p)) ? 'connected' : 'notconnect';
-    const vlan = p.mode === 'trunk' ? 'trunk' : String(p.accessVlan);
+    const vlan = p.routed ? 'routed' : p.mode === 'trunk' ? 'trunk' : String(p.accessVlan);
+    const up = status === 'connected';
+    const duplex = p.duplex ?? (up ? `a-${duplexOf(p)}` : 'auto');
+    const speed = p.speed ? String(p.speed) : up ? `a-${portSpeedMbps(p)}` : 'auto';
     const type = p.kind === 'port-channel' ? '' : '10/100/1000BaseTX';
-    return `${shortName(p.name).padEnd(10)}${(p.description ?? '').slice(0, 18).padEnd(19)}${status.padEnd(13)}${vlan.padEnd(11)}${'a-full'.padEnd(7)}${'a-1000'.padEnd(7)}${type}`.trimEnd();
+    return `${shortName(p.name).padEnd(10)}${(p.description ?? '').slice(0, 18).padEnd(19)}${status.padEnd(13)}${vlan.padEnd(11)}${duplex.padEnd(7)}${speed.padEnd(7)}${type}`.trimEnd();
   });
   return ['Port      Name               Status       Vlan       Duplex Speed  Type', ...rows].join('\n');
 }

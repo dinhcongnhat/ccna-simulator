@@ -1,6 +1,6 @@
-import { Router } from '../devices/router';
+import { L3Device } from '../devices/l3-device';
 import type { Interface } from '../devices/device';
-import { abbrev, iface, IF_MODES, int, INVALID, L2_IF_MODES, requireIos, requireRouter, requireSwitch, type Command, type Session } from './common';
+import { abbrev, iface, IF_MODES, int, INVALID, L2_IF_MODES, requireIos, requireL3, requireSwitch, type Command, type Session } from './common';
 
 /**
  * The `no` forms people get by typing `no` in front of a line of the running-config, for settings
@@ -36,13 +36,15 @@ function removeSpan(s: Session, id: string, name: string, side: 'source' | 'dest
 export const NO_COMMANDS: Command[] = [
   { syntax: 'no ip address dhcp', modes: IF_MODES, help: 'Stop being a DHCP client', run: (s) => {
     const i = iface(s);
-    if (i.dhcpClient && s.device instanceof Router) s.device.disableDhcpClient(i);
+    if (i.dhcpClient && s.device instanceof L3Device) s.device.disableDhcpClient(i);
     i.ip = undefined;
   } },
   ...(['hello', 'hold'] as const).flatMap((key): Command[] => {
     const syntax = `no ip ${key === 'hello' ? 'hello-interval' : 'hold-time'} eigrp <as>`;
     return [syntax, `${syntax} <seconds>`].map((x) => ({ syntax: x, modes: IF_MODES, help: `Default EIGRP ${key} time`, run: eigrpTimer(key) }));
   }),
+  { syntax: 'no switchport', modes: L2_IF_MODES, help: 'Make this a routed port', run: (s) => requireSwitch(s).setRouted(iface(s), true) },
+  { syntax: 'switchport', modes: L2_IF_MODES, help: 'Make this a switchport again', run: (s) => requireSwitch(s).setRouted(iface(s), false) },
   ...['no switchport access vlan', 'no switchport access vlan <id>'].map((syntax): Command => ({ syntax, modes: L2_IF_MODES, help: 'Back to VLAN 1', run: (s) => {
     iface(s).accessVlan = 1;
     changed(s);
@@ -66,7 +68,7 @@ export const NO_COMMANDS: Command[] = [
   { syntax: 'no ip prefix-list <name> seq <n> <rule...>', modes: ['config'], help: 'Remove one entry', run: (s, [name, n]) => removePrefix(s, name!, n!) },
   { syntax: 'no route-map <name> <action> <0-65535>', modes: ['config'], help: 'Remove one entry', run: (s, [name, action, n]) => {
     if (!abbrev(action, 'permit') && !abbrev(action, 'deny')) throw new Error(INVALID);
-    const maps = requireRouter(s).routeMaps;
+    const maps = requireL3(s).routeMaps;
     const left = (maps.get(name!) ?? []).filter((e) => e.seq !== int(n, 0, 65535));
     if (left.length) maps.set(name!, left);
     else maps.delete(name!);
@@ -78,7 +80,7 @@ export const NO_COMMANDS: Command[] = [
 ];
 
 function removePrefix(s: Session, name: string, seq: string): void {
-  const lists = requireRouter(s).prefixLists;
+  const lists = requireL3(s).prefixLists;
   const left = (lists.get(name) ?? []).filter((e) => e.seq !== int(seq, 1, 4294967294));
   if (left.length) lists.set(name, left);
   else lists.delete(name);

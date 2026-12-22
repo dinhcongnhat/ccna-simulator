@@ -14,6 +14,8 @@ export interface Shell {
   readonly instantHelp?: boolean;
   /** Set when a remote session ends with `exit`, so the shell that opened it takes over again. */
   readonly closed?: boolean;
+  /** Which command history the arrow keys walk through; an IOS shell keeps two. */
+  readonly historyGroup?: string;
   /** Lines per screen before `--More--` (`terminal length`). 0 or unset: output is not paged. */
   readonly pageLength?: number;
   execute(line: string): string;

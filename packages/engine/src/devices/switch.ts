@@ -5,8 +5,8 @@ import { sourceGuardAllows, type SourceBinding } from '../switching/source-guard
 import { channelProtocol, copyL2, negotiates, sameL2, type ChannelView, type MemberFlag } from '../switching/etherchannel';
 import { SpanningTree } from '../switching/stp';
 import { StormControl } from '../switching/storm-control';
-import { normaliseIfName, shortName, type ErrDisableReason, type Interface } from './device';
-import { IosDevice } from './ios-device';
+import { displayIfName, normaliseIfName, shortName, type ErrDisableReason, type Interface } from './device';
+import { L3Device } from './l3-device';
 import type { Ipv4Address } from '../core/addressing';
 
 export interface MacTableEntry {
@@ -61,7 +61,7 @@ export const MAC_AGING_MS = 300_000;
  * Runs per-VLAN spanning tree, bundles ports into EtherChannels (LACP, PAgP or static) and
  * enforces port security, DHCP snooping, Dynamic ARP Inspection and IP Source Guard.
  */
-export class Switch extends IosDevice {
+export class Switch extends L3Device {
   readonly kind = 'switch' as const;
   readonly defaultHostname = 'Switch';
   /**
@@ -139,6 +139,11 @@ export class Switch extends IosDevice {
     return this.ipRouting;
   }
 
+  /** Without `ip routing` the switch is a host: its routing protocols say nothing. */
+  protected override get routingSuspended(): boolean {
+    return !this.ipRouting;
+  }
+
   /** The switch's base MAC, used in its bridge ID. */
   get bridgeMac(): MacAddress {
     return this.interfaces[0]!.mac;
@@ -163,9 +168,20 @@ export class Switch extends IosDevice {
     return this.interfaces.filter((i) => i.kind === 'port-channel');
   }
 
-  /** What frames are switched between: unbundled physical ports and port-channels with a bundled member. */
+  /** What frames are switched between: unbundled physical ports and port-channels with a bundled member. Routed ports are not among them. */
   logicalPorts(): Interface[] {
-    return [...this.ports.filter((p) => !p.bundled && !this.suspended(p)), ...this.portChannels.filter((po) => this.bundledMembers(po).length > 0)];
+    return [...this.ports.filter((p) => !p.bundled && !p.routed && !this.suspended(p)), ...this.portChannels.filter((po) => !po.routed && this.bundledMembers(po).length > 0)];
+  }
+
+  /** `no switchport` turns a port into a router interface; `switchport` turns it back. */
+  setRouted(port: Interface, routed: boolean): void {
+    if (port.kind !== 'physical' && port.kind !== 'port-channel') throw new Error('Command rejected: not a switchport');
+    for (const p of [port, ...(port.kind === 'port-channel' ? this.members(port) : [])]) {
+      if (!!p.routed === routed) continue;
+      p.routed = routed || undefined;
+      if (!routed) Object.assign(p, { ip: undefined, hsrp: undefined, vrrp: undefined, glbp: undefined, accessGroup: undefined, ospf: undefined, ipv6: undefined });
+      this.flushMacs((e) => e.port === p);
+    }
   }
 
   /** A member whose settings do not match its port-channel passes no traffic at all. */
@@ -205,6 +221,7 @@ export class Switch extends IosDevice {
     const canonical = normaliseIfName(name);
     const po = /^port-channel(\d+)$/.exec(canonical);
     if (po) return this.createPortChannel(Number(po[1]));
+    if (/^loopback\d+$/.test(canonical)) return this.addInterface(displayIfName(canonical), true, 'loopback', (i) => i.adminUp);
     const m = /^vlan(\d+)$/.exec(canonical);
     if (!m) throw new Error(`Invalid interface ${name}`);
     const vlan = Number(m[1]);
@@ -285,10 +302,14 @@ export class Switch extends IosDevice {
     if (!this.storm.admit(on, frame)) return;
 
     const ingress = this.logicalOf(on);
+    // A routed port takes untagged frames for itself; nothing is switched through it.
+    if (ingress.routed) return frame.vlan === undefined ? this.receiveL3(ingress, frame) : undefined;
     const vlan = this.ingressVlan(ingress, frame);
     if (vlan === undefined) return; // dropped: VLAN not allowed on this port
     if (!this.stp.forwarding(ingress, vlan)) return; // a discarding port neither learns nor forwards
     if (p.kind === 'icmpv6' && p.type === 'ra' && this.raGuardDrops(on)) return;
+    // A port ACL filters what comes in, whether it is switched or routed.
+    if (isIpv4(p) && ingress.accessGroup?.in && !this.permits(ingress, 'in', p)) return;
 
     if (p.kind === 'arp' && this.dai.enabled(vlan) && !(ingress.arpInspection?.trust ?? on.arpInspection?.trust) && !this.dai.inspect(on, vlan, frame, p)) return;
     if (isIpv4(p) && !sourceGuardAllows(this, ingress, vlan, frame, p)) return;
@@ -433,10 +454,14 @@ export class Switch extends IosDevice {
   /** Forwards a frame within a VLAN. `ingress` is undefined when the frame comes from our own SVI. */
   private switchFrame(vlan: number, frame: Frame, ingress: Interface | undefined): void {
     const svi = this.svi(vlan);
-    if (ingress && svi?.isUp && (frame.dst === svi.mac || frame.dst === BROADCAST_MAC)) {
-      const { vlan: _tag, ...untagged } = frame;
-      this.receiveL3(svi, untagged);
-      if (frame.dst === svi.mac) return;
+    if (ingress && svi?.isUp) {
+      // Ours: the SVI's own address, and a virtual one (HSRP, VRRP, GLBP) while we answer for it.
+      const ours = frame.dst === svi.mac || this.acceptsMac(frame.dst, svi);
+      if (ours || isMulticast(frame.dst)) {
+        const { vlan: _tag, ...untagged } = frame;
+        this.receiveL3(svi, untagged);
+      }
+      if (ours) return;
     }
 
     const known = frame.dst === BROADCAST_MAC ? undefined : this.macLookup(vlan, frame.dst);
@@ -450,8 +475,9 @@ export class Switch extends IosDevice {
   }
 
   protected override transmitL3(iface: Interface, dstMac: MacAddress, payload: Packet, srcMac: MacAddress = iface.mac): void {
-    if (iface.kind !== 'svi') return super.transmitL3(iface, dstMac, payload, srcMac);
+    if (iface.kind !== 'svi' && iface.kind !== 'port-channel') return super.transmitL3(iface, dstMac, payload, srcMac);
     this.countSent(dstMac, payload);
+    if (iface.kind === 'port-channel') return this.toBundle(iface, { src: srcMac, dst: dstMac, payload });
     this.switchFrame(iface.vlan!, { src: srcMac, dst: dstMac, payload }, undefined);
   }
 
@@ -492,9 +518,13 @@ export class Switch extends IosDevice {
     const { vlan: _drop, ...untagged } = frame;
     const out = tagged ? { ...untagged, vlan } : untagged;
     if (port.kind !== 'port-channel') return this.send(port, out);
+    this.toBundle(port, out);
+  }
+
+  private toBundle(port: Interface, out: Frame): void {
     const members = this.bundledMembers(port);
     // src-dst-mac load balancing: the same conversation always uses the same member link.
-    const hash = parseInt(frame.src.slice(-4), 16) ^ parseInt(frame.dst.slice(-4), 16);
+    const hash = parseInt(out.src.slice(-4), 16) ^ parseInt(out.dst.slice(-4), 16);
     const member = members[hash % members.length];
     if (member) this.send(member, out);
   }
@@ -514,7 +544,7 @@ export class Switch extends IosDevice {
   }
 
   override tick(): void {
-    this.tickServices();
+    super.tick();
     this.channelHeard.clear();
     for (const p of this.ports) {
       const cg = p.channelGroup;
@@ -527,7 +557,7 @@ export class Switch extends IosDevice {
   }
 
   override settle(): boolean {
-    let changed = this.settleServices();
+    let changed = super.settle();
     changed = this.settleChannels() || changed;
     changed = this.stp.settle() || changed;
     for (const p of this.ports) if (!p.isUp) this.clearDynamicSecure(p);
@@ -615,6 +645,11 @@ export class Switch extends IosDevice {
     }
     return changed;
   }
+}
+
+/** Broadcast counts: the lowest bit of the first octet marks every group address. */
+function isMulticast(mac: MacAddress): boolean {
+  return (parseInt(mac.slice(0, 2), 16) & 1) === 1;
 }
 
 function isIpv4(p: Packet): p is IpPacket {

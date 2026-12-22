@@ -1,6 +1,6 @@
 import { interfaceDelay } from '../routing/eigrp';
 import { mediaFault } from '../core/topology';
-import { newCounters, portSpeedMbps, type Interface } from '../devices/device';
+import { duplexOf, newCounters, portSpeedMbps, type Interface } from '../devices/device';
 import { Router } from '../devices/router';
 import { parseDscp } from '../services/dscp';
 import { CLASS_DEFAULT, QOS_PROTOCOLS, interfacesWithPolicy, showClassMap, showPolicyMap, showPolicyMapInterface, type ClassMatch, type PolicyClass, type Rate } from '../services/qos';
@@ -106,10 +106,23 @@ function setSpeed(s: Session, value: string): void {
   requireIos(s);
   const i = iface(s);
   if (i.kind !== 'physical') throw new Error(INVALID);
-  if (abbrev(value, 'auto')) return void (i.speed = undefined);
+  // Gigabit and auto speeds negotiate duplex themselves; a fixed one does not survive them.
+  if (abbrev(value, 'auto')) return void Object.assign(i, { speed: undefined, duplex: i.duplex === 'half' ? undefined : i.duplex });
   const mbps = int(value, 10, 1000);
   if (![10, 100, 1000].includes(mbps)) throw new Error(INVALID);
   i.speed = mbps;
+  if (mbps === 1000 && i.duplex === 'half') i.duplex = undefined;
+}
+
+function setDuplex(s: Session, value: string): string | void {
+  requireIos(s);
+  const i = iface(s);
+  if (i.kind !== 'physical') throw new Error(INVALID);
+  if (abbrev(value, 'auto')) return void (i.duplex = undefined);
+  const mode = abbrev(value, 'full') ? 'full' : abbrev(value, 'half') ? 'half' : undefined;
+  if (!mode) throw new Error(INVALID);
+  if (mode === 'half' && portSpeedMbps(i) >= 1000) return 'Duplex will not be set until speed is set to non-auto value';
+  i.duplex = mode;
 }
 
 /** `show interfaces <name>`: state, load, and the output queue as the traffic generator left it. */
@@ -133,7 +146,7 @@ export function showInterfaceDetail(i: Interface): string {
     `  MTU ${i.mtu ?? 1500} bytes, BW ${bw} Kbit/sec, DLY ${interfaceDelay(i)} usec,`,
     `     reliability 255/255, txload ${share(outBps)}/255, rxload ${share(inBps)}/255`,
     '  Encapsulation ARPA, loopback not set',
-    `  Full Duplex, ${mbps >= 1000 ? '1000Mbps' : `${mbps}Mbps`}, ${i.speed ? 'link type is force-up' : 'link type is auto'}, media type is ${i.media==='fiber'?i.link?.cable==='sfp-dac'?'SFP DAC':i.transceiver?.type??'SFP empty':'RJ45'}`,
+    `  ${duplexOf(i) === 'full' ? 'Full' : 'Half'} Duplex, ${mbps >= 1000 ? '1000Mbps' : `${mbps}Mbps`}, ${i.speed ? 'link type is force-up' : 'link type is auto'}, media type is ${i.media==='fiber'?i.link?.cable==='sfp-dac'?'SFP DAC':i.transceiver?.type??'SFP empty':'RJ45'}`,
     ...(i.link && mediaFault(i.link) ? ['  '+mediaFault(i.link)] : []),
     `  Input queue: 0/75/0/0 (size/max/drops/flushes); Total output drops: ${q?.drops ?? 0}`,
     `  Queueing strategy: ${policy ? 'Class-based queueing' : 'fifo'}`,
@@ -145,7 +158,8 @@ export function showInterfaceDetail(i: Interface): string {
     '     0 runts, 0 giants, 0 throttles',
     `     ${i.counters.lost} input errors, ${i.counters.lost} CRC, 0 frame, 0 overrun, 0 ignored`,
     `     ${i.counters.out + (q?.packets ?? 0)} packets output, ${i.counters.outBytes + (q?.bytes ?? 0)} bytes, 0 underruns`,
-    '     0 output errors, 0 collisions, 0 interface resets',
+    `     ${i.counters.lateCollisions ?? 0} output errors, ${i.counters.collisions ?? 0} collisions, 0 interface resets`,
+    `     0 babbles, ${i.counters.lateCollisions ?? 0} late collision, 0 deferred`,
   ].join('\n');
 }
 
@@ -311,10 +325,8 @@ export const QOS_COMMANDS: Command[] = [
   // Link speed
   { syntax: 'speed <value>', modes: IF_MODES, help: '10 | 100 | 1000 | auto: port speed in Mbps', choices: ['10', '100', '1000', 'auto'], run: (s, [v]) => setSpeed(s, v!) },
   { syntax: 'no speed', modes: IF_MODES, help: 'Back to auto', run: (s) => setSpeed(s, 'auto') },
-  // Duplex is always negotiated to full here; the command is accepted so saved configurations load.
-  { syntax: 'duplex <mode>', modes: IF_MODES, help: 'auto | full | half', choices: ['auto', 'full', 'half'], run: (_s, [m]) => {
-    if (!['auto', 'full', 'half'].includes(m!.toLowerCase())) throw new Error(INVALID);
-  } },
+  { syntax: 'duplex <mode>', modes: IF_MODES, help: 'auto | full | half', choices: ['auto', 'full', 'half'], run: (s, [m]) => setDuplex(s, m!) },
+  { syntax: 'no duplex', modes: IF_MODES, help: 'Back to auto', run: (s) => setDuplex(s, 'auto') },
   { syntax: 'show interfaces <name>', modes: EXEC, help: 'Interface state, load and output queue', run: (s, [name]) => showInterfaceDetail(requireIos(s).iface(name!)) },
   { syntax: 'show interfaces <type> <number>', modes: EXEC, help: 'Interface state, load and output queue', run: (s, [t, n]) => showInterfaceDetail(requireIos(s).iface(t! + n!)) },
   { syntax: 'clear counters', modes: ['privileged'], help: 'Reset interface and QoS counters', run: (s) => {

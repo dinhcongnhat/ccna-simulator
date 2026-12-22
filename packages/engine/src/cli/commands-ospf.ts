@@ -1,4 +1,4 @@
-import { isValidIp } from '../core/addressing';
+import { isValidIp, networkAddress, parsePrefix } from '../core/addressing';
 import type { InterfaceOspfConfig } from '../devices/device';
 import {
   OspfProcess,
@@ -8,9 +8,10 @@ import {
   showOspfInterface,
   showOspfInterfaceBrief,
   showOspfNeighbor,
+  type OspfArea,
 } from '../routing/ospf';
 import { redistributeCommands } from './commands-routing';
-import { EXEC, IF_MODES, INVALID, abbrev, iface, int, ip, requireRouter, type Command, type Session } from './common';
+import { EXEC, IF_MODES, INVALID, abbrev, iface, int, ip, requireL3, requireRouting, type Command, type Session } from './common';
 
 function proc(s: Session): OspfProcess {
   return s.currentOspf!;
@@ -28,17 +29,35 @@ function setOspf(s: Session, patch: Partial<InterfaceOspfConfig>): void {
 }
 
 function processes(s: Session): OspfProcess[] {
-  return [...requireRouter(s).ospf.values()];
+  return [...requireL3(s).ospf.values()];
 }
 
-/** Single-area OSPFv2: `router ospf`, interface settings, and the show and clear commands. */
+/** `area <n> ...` changes on the process. */
+const areaCommand = (syntax: string, help: string, run: (a: OspfArea, args: string[], s: Session, id: number) => void, negated?: (a: OspfArea, args: string[]) => void): Command[] => [
+  { syntax: `area <area> ${syntax}`, modes: ['config-router'], help, run: (s, [a, ...args]) => run(proc(s).area(area(a)), args, s, area(a)) },
+  ...(negated ? [{ syntax: `no area <area> ${syntax}`, modes: ['config-router'], help: `Undo: ${help}`, run: (s: Session, [a, ...args]: string[]) => negated(proc(s).area(area(a)), args) } as Command] : []),
+];
+
+function special(a: OspfArea, id: number, type: 'stub' | 'nssa', patch: Partial<OspfArea> = {}): void {
+  if (id === 0) throw new Error('OSPF: Backbone can not be configured as stub area or NSSA');
+  Object.assign(a, { type, noSummary: false, nssaDefault: false }, patch);
+}
+const plain = (a: OspfArea) => void Object.assign(a, { type: 'normal', noSummary: false, nssaDefault: false });
+
+function range(a: OspfArea, [net, mask]: string[], advertise: boolean): void {
+  const prefix = parsePrefix(mask!);
+  const network = networkAddress(ip(net), prefix);
+  a.ranges = [...a.ranges.filter((r) => r.network !== network || r.prefix !== prefix), { network, prefix, advertise }];
+}
+
+/** OSPFv2: `router ospf`, interface settings, and the show and clear commands. */
 export const OSPF_COMMANDS: Command[] = [
   { syntax: 'router ospf <pid>', modes: ['config', 'config-router', 'config-router-rip', 'config-router-eigrp', 'config-router-bgp', 'config-route-map'], help: 'Start an OSPF routing process', run: (s, [pid]) => {
-    s.currentOspf = requireRouter(s).ospfProcess(int(pid, 1, 65535));
+    s.currentOspf = requireRouting(s).ospfProcess(int(pid, 1, 65535));
     s.mode = 'config-router';
   } },
   { syntax: 'no router ospf <pid>', modes: ['config'], help: 'Remove an OSPF process', run: (s, [pid]) => {
-    const r = requireRouter(s);
+    const r = requireL3(s);
     const p = r.ospf.get(int(pid, 1, 65535));
     p?.reset();
     r.ospf.delete(int(pid, 1, 65535));
@@ -89,10 +108,46 @@ export const OSPF_COMMANDS: Command[] = [
   } },
   { syntax: 'no auto-cost reference-bandwidth', modes: ['config-router'], help: 'Back to 100 Mbps', run: (s) => void (proc(s).referenceBandwidth = 100) },
 
+  { syntax: 'maximum-paths <1-32>', modes: ['config-router'], help: 'Forward packets over multiple paths', run: (s, [n]) => void (proc(s).maximumPaths = int(n, 1, 32)) },
+  { syntax: 'no maximum-paths', modes: ['config-router'], help: 'Four paths', run: (s) => void (proc(s).maximumPaths = 4) },
+
+  // Areas
+  ...areaCommand('stub', 'Stub area: no external routes, a default route instead', (a, _, _s, id) => special(a, id, 'stub'), plain),
+  ...areaCommand('stub no-summary', 'Totally stubby area: only a default route comes in', (a, _, _s, id) => special(a, id, 'stub', { noSummary: true }), (a) => void (a.noSummary = false)),
+  ...areaCommand('nssa', 'Not-so-stubby area: external routes may start here', (a, _, _s, id) => special(a, id, 'nssa'), plain),
+  ...areaCommand('nssa no-summary', 'Totally NSSA: only a default route comes in', (a, _, _s, id) => special(a, id, 'nssa', { noSummary: true }), (a) => void (a.noSummary = false)),
+  ...areaCommand('nssa default-information-originate', 'NSSA with a default route from the border router', (a, _, _s, id) => special(a, id, 'nssa', { nssaDefault: true }), (a) => void (a.nssaDefault = false)),
+  ...areaCommand('default-cost <0-16777215>', 'Metric of the default route sent into a stub area', (a, [c]) => void (a.defaultCost = int(c, 0, 16777215)), (a) => void (a.defaultCost = undefined)),
+  { syntax: 'no area <area> default-cost', modes: ['config-router'], help: 'Metric 1', run: (s, [a]) => void (proc(s).area(area(a)).defaultCost = undefined) },
+  ...areaCommand('range <ip> <mask>', 'Summarize routes between areas', (a, args) => range(a, args, true), (a, [net, mask]) => void (a.ranges = a.ranges.filter((r) => r.network !== net || r.prefix !== parsePrefix(mask!)))),
+  ...areaCommand('range <ip> <mask> not-advertise', 'Hide these networks from other areas', (a, args) => range(a, args, false), (a, args) => range(a, args, true)),
+  ...areaCommand('authentication', 'Simple password authentication in the area', (a) => void (a.auth = 'simple'), (a) => void (a.auth = undefined)),
+  ...areaCommand('authentication message-digest', 'Message digest authentication in the area', (a) => void (a.auth = 'message-digest'), (a) => void (a.auth = undefined)),
+
   // Interface settings
+  { syntax: 'ip ospf authentication', modes: IF_MODES, help: 'Simple password authentication', run: (s) => setOspf(s, { auth: 'simple' }) },
+  { syntax: 'ip ospf authentication <type>', modes: IF_MODES, help: 'message-digest | null', choices: ['message-digest', 'null'], run: (s, [t]) => {
+    if (abbrev(t, 'message-digest')) setOspf(s, { auth: 'message-digest' });
+    else if (abbrev(t, 'null')) setOspf(s, { auth: 'null' });
+    else throw new Error(INVALID);
+  } },
+  { syntax: 'no ip ospf authentication', modes: IF_MODES, help: 'As the area says', run: (s) => setOspf(s, { auth: undefined }) },
+  { syntax: 'ip ospf authentication-key <key>', modes: IF_MODES, help: 'Authentication password (key), up to 8 characters', run: (s, [k]) => {
+    setOspf(s, { authKey: k!.slice(0, 8) });
+    if (k!.length > 8) return '% OSPF: Warning: The password/key will be truncated to 8 characters';
+  } },
+  { syntax: 'no ip ospf authentication-key', modes: IF_MODES, help: 'Remove the password', run: (s) => setOspf(s, { authKey: undefined }) },
+  { syntax: 'ip ospf message-digest-key <1-255> md5 <key>', modes: IF_MODES, help: 'Message digest authentication key', run: (s, [n, key]) => {
+    const id = int(n, 1, 255);
+    setOspf(s, { mdKeys: [...(iface(s).ospf?.mdKeys ?? []).filter((k) => k.id !== id), { id, key: key!.slice(0, 16) }] });
+  } },
+  { syntax: 'no ip ospf message-digest-key <1-255>', modes: IF_MODES, help: 'Remove a key', run: (s, [n]) => {
+    const left = (iface(s).ospf?.mdKeys ?? []).filter((k) => k.id !== int(n, 1, 255));
+    setOspf(s, { mdKeys: left.length ? left : undefined });
+  } },
   { syntax: 'ip ospf <pid> area <area>', modes: IF_MODES, help: 'Enable OSPF on this interface', run: (s, [pid, a]) => {
     const n = int(pid, 1, 65535);
-    requireRouter(s).ospfProcess(n);
+    requireL3(s).ospfProcess(n);
     setOspf(s, { process: { pid: n, area: area(a) } });
   } },
   { syntax: 'no ip ospf <pid> area <area>', modes: IF_MODES, help: 'Disable OSPF on this interface', run: (s) => setOspf(s, { process: undefined }) },
