@@ -109,6 +109,7 @@ class BackgroundWorkerClient {
 
 const bgWorker = new BackgroundWorkerClient();
 let autosaveTimer: number | undefined;
+let redrawTimer: number | undefined;
 
 interface StudioState {
   runtime: LabSessionRuntime;
@@ -178,6 +179,8 @@ interface StudioState {
   /** Moves the simulated clock on; not an edit, so nothing is saved or undone. */
   tick: (ms: number) => void;
   touchFromExternalCli: () => void;
+  /** Redraws the network while a command is still running, at most four times a second. */
+  redraw: () => void;
   gradeNow: (useWorker?: boolean) => Promise<LabGradeReport>;
   saveDraftNow: () => Promise<boolean>;
   restoreSavedDraft: (sessionId?: string) => Promise<boolean>;
@@ -400,6 +403,14 @@ export const useStudio = create<StudioState>((set, get) => {
     tick: (ms) => {
       const { runtime } = get();
       if (runtime.tick(ms)) set({ projection: runtime.getProjection() });
+    },
+
+    redraw: () => {
+      if (redrawTimer !== undefined) return;
+      redrawTimer = window.setTimeout(() => {
+        redrawTimer = undefined;
+        set({ projection: get().runtime.getProjection() });
+      }, 250);
     },
 
     touchFromExternalCli: () => {

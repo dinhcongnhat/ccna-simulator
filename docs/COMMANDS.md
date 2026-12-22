@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 906 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 907 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -326,6 +326,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `access-list <name>` | F | có | Remove the whole list |
 | `access-list <name> extended <rule...>` | F | có | permit\|deny <protocol> <source> [ports] <destination> [ports] [log] [inactive] |
 | `access-list <name> line <number> extended <rule...>` | F |  | Put a rule at this place in the list |
+| `access-list <name> line <number> remark <text...>` | F |  | Put a comment at this place in the list |
 | `access-list <name> remark <text...>` | F | có | A comment in the list |
 | `class <name>` | F |  | The class of the global policy: inspection_default |
 | `crypto ikev2 enable <nameif>` | F | có | Answer and start negotiations on this interface |
@@ -352,7 +353,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `failover lan unit <unit>` | F | có | primary \| secondary: primary, secondary |
 | `group <number>` | F |  | Diffie-Hellman group: 1 \| 2 \| 5 \| 14 \| 15 \| 16 \| 19 \| 20 \| 21 |
 | `group-object <name>` | F | có | Everything in another group |
-| `host <ip>` | F |  | One address |
+| `host <ip>` | F | có | One address |
 | `http <network> <mask> <nameif>` | F | có | Hosts that may manage the firewall with HTTP |
 | `icmp <action> <source...>` | F | có | permit\|deny any\|host <ip>\|<network> <mask> <nameif>: who may ping the firewall |
 | `ikev2 local-authentication pre-shared-key <key>` | F |  | The same key on both sides |
@@ -382,7 +383,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `port-object <ports...>` | F | có | eq <port> \| range <first> <last> |
 | `protocol esp encryption <algorithm>` | F |  | aes-256 \| aes-192 \| aes \| 3des: aes-256, aes-192, aes, 3des |
 | `protocol esp integrity <algorithm>` | F |  | sha512 \| sha384 \| sha256 \| sha: sha512, sha384, sha256, sha |
-| `range <low> <high>` | F |  | First and last address |
+| `range <low> <high>` | F | có | First and last address |
 | `route <nameif> <network> <mask> <gateway>` | F | có | Static route out of a named interface (0 0 for the default route) |
 | `route <nameif> <network> <mask> <gateway> <distance>` | F | có | Static route with an administrative distance |
 | `same-security-traffic permit <scope>` | F | có | inter-interface \| intra-interface: inter-interface, intra-interface |
@@ -391,13 +392,13 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `service-policy global_policy global` | F |  | Apply the global policy (always on) |
 | `set connection <options...>` | F | có | conn-max <n> \| embryonic-conn-max <n> \| per-client-max <n> \| decrement-ttl |
 | `ssh <network> <mask> <nameif>` | F | có | Hosts that may manage the firewall with SSH |
-| `subnet <network> <mask>` | F |  | A network and its mask |
+| `subnet <network> <mask>` | F | có | A network and its mask |
 | `sysopt connection permit-vpn` | F | có | Traffic from a tunnel skips the interface access lists (default) |
 | `telnet <network> <mask> <nameif>` | F | có | Hosts that may manage the firewall with TELNET |
 | `timeout <what>` | F | có | Back to the default |
 | `timeout <what> <time>` | F | có | conn \| half-closed \| embryonic \| udp \| icmp, as hh:mm:ss |
 | `tunnel-group <ip>` | F | có | Remove the peer |
-| `tunnel-group <ip> <part...>` | F | có | Remove the peer |
+| `tunnel-group <ip> <part...>` | F | có | Remove the peer, or only its key (ipsec-attributes) |
 | `tunnel-group <ip> ipsec-attributes` | F |  | The key shared with this peer |
 | `tunnel-group <ip> type ipsec-l2l` | F |  | A site-to-site VPN peer |
 | `url-filter <name>` | F | có | A list of web sites to allow or block |
@@ -758,8 +759,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ip arp inspection validate <checks...>` | S | có | src-mac \| dst-mac \| ip (all in one command: each one replaces the last) |
 | `ip arp inspection vlan <list>` | S | có | Inspect ARP in these VLANs |
 | `ip community-list <name>` | R, S, F | có | Remove a community list |
-| `ip community-list <name> <action> <values...>` | R, S, F |  | <1-99> or a name, permit \| deny, and the communities |
-| `ip community-list standard <name> <action> <values...>` | R, S, F |  | Named community list: permit \| deny, and the communities |
+| `ip community-list <name> <action> <values...>` | R, S, F | có | <1-99> or a name, permit \| deny, and the communities |
+| `ip community-list standard <name> <action> <values...>` | R, S, F | có | Named community list: permit \| deny, and the communities |
 | `ip default-gateway` | S | có | Remove the default gateway |
 | `ip default-gateway <ip>` | S |  | Default gateway when not routing |
 | `ip dhcp excluded-address <low...>` | R, S, F | có | Remove an excluded range |

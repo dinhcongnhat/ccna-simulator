@@ -22,6 +22,7 @@ export * from './cli/shells';
 export * from './cli/server-shell';
 export * from './labs/types';
 export * from './labs/checks';
+export * from './labs/capture';
 export * from './labs/run';
 export * from './labs/progress';
 export * from './labs/catalog';

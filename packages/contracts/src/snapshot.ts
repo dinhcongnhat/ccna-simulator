@@ -26,6 +26,8 @@ export const DeviceReplayConfigSchema = z.object({
     })
     .optional(),
   startupConfig: z.string().optional(),
+  /** Everything configured on a host, server, access point or controller, by any window or shell. */
+  host: z.record(z.string(), z.unknown()).optional(),
   /** End of the logging buffer, oldest first. */
   log: z.array(z.string().max(500)).max(300).optional(),
 });

@@ -1,19 +1,13 @@
 import { linkConditions } from '../core/latency';
 import { fitOptic } from '../core/topology';
-import { LightweightAp } from '../devices/ap';
-import { isValidIp, parsePrefix } from '../core/addressing';
-import { parseIpv6Prefix } from '../core/ipv6';
 import { Topology } from '../core/topology';
 import type { Device } from '../devices/device';
 import { Pc } from '../devices/pc';
-import { createShell } from '../cli/shells';
 import { createDevice } from '../devices/factory';
 import { IosDevice } from '../devices/ios-device';
-import { Server } from '../devices/server';
-import { CliSession } from '../cli/session';
-import type { Interaction, Shell } from '../cli/remote';
+import { createShell } from '../cli/shells';
+import { configureDevice, isShellError, startClients, typed } from './capture';
 import { evaluate } from './checks';
-import { parseFlow } from '../services/traffic';
 import { PROBE_CHECKS, type LabDefinition, type Objective } from './types';
 
 /**
@@ -33,40 +27,6 @@ function endpoint(spec: string): [string, string] {
   const at = spec.indexOf(' ');
   if (at < 0) throw new Error(`Bad link endpoint "${spec}"`);
   return [spec.slice(0, at), spec.slice(at + 1)];
-}
-
-/** Lines that mean a command was refused, on any of the shells. */
-export const SHELL_ERROR = /^(% |%Error|Invalid Command|Incorrect input|Request failed|Error|usage:|ERROR!|Unable to connect)/;
-
-/** IOS notices that start with `%` but report success: an access or voice VLAN created on the fly. */
-export function isVlanCreatedNotice(out: string): boolean {
-  return /^% (Access|Voice) VLAN does not exist\. Creating vlan/.test(out);
-}
-
-/** True when a command's output is an error, not one of IOS's informational `%` notices. */
-export function isShellError(out: string): boolean {
-  return SHELL_ERROR.test(out) && !isVlanCreatedNotice(out);
-}
-
-/**
- * Runs a device's starting configuration and throws on the first error, so a broken lab fails its
- * tests. IOS devices start from privileged EXEC; other devices take their own shell's commands.
- */
-/** The line as typed: trimmed, except while a shell collects the lines of a file (YAML needs its indentation). */
-function typed(shell: Shell, line: string): string {
-  const io = (shell as { io?: Interaction }).io;
-  return io?.pending?.raw ? line.replace(/\s+$/, '') : line.trim();
-}
-
-function configure(device: Device, commands: string): void {
-  const ios = device instanceof IosDevice;
-  const shell = ios ? new CliSession(device, { loggedIn: true }) : createShell(device);
-  if (ios) shell.execute('enable');
-  for (const raw of commands.trim().split('\n')) {
-    const line = typed(shell, raw);
-    const out = shell.execute(line);
-    if (isShellError(out)) throw new Error(`${device.hostname}: "${line}" -> ${out}`);
-  }
 }
 
 /** One attempt at a lab: its own topology, plus the state the grader needs (quiz answers). */
@@ -108,41 +68,12 @@ export class LabRun {
     const bootOrder = [...lab.topology.devices].sort((a,b)=>Number(b.kind==='switch')-Number(a.kind==='switch'));
     this.topology.hold(() => {
       for (const spec of bootOrder) {
-        const d = this.device(spec.hostname);
-        if (d instanceof Pc && spec.printerSettings) d.office.restore(spec.printerSettings);
-        if (d instanceof Pc && spec.officeAddress) d.office.restoreTarget(spec.officeAddress);
-        if (d instanceof LightweightAp && spec.primaryBase && typeof spec.primaryBase.name==='string' && spec.primaryBase.name.length<=64 && typeof spec.primaryBase.address==='string' && isValidIp(spec.primaryBase.address)) d.primaryBase={...spec.primaryBase};
-        if (d instanceof Pc && spec.share) d.shares.restore(spec.share);
-        if (d instanceof Pc && spec.web) d.web.restore(spec.web);
-        if (d instanceof Server && typeof spec.dnsEnabled === 'boolean') d.dnsEnabled = spec.dnsEnabled;
-        if (d instanceof Pc && spec.mac) d.nic.mac = spec.mac;
-        if (d instanceof Pc && spec.dscp !== undefined) d.marking = spec.dscp;
-        if (d instanceof Pc && spec.ip && spec.ip !== 'dhcp') {
-          const [address = '', len = '24'] = spec.ip.split('/');
-          d.configure(address, parsePrefix(len), spec.gateway);
-        }
-        if (d instanceof Pc && spec.dns) d.dnsServer = spec.dns;
-        for (const line of d instanceof Pc ? (spec.flows ?? []) : []) {
-          const [name = '', dst = '', ...opts] = line.split(/\s+/);
-          (d as Pc).flows.push(parseFlow(name, dst, opts));
-        }
-        if (d instanceof Pc && spec.ipv6 && spec.ipv6 !== 'auto') {
-          const { address, prefix } = parseIpv6Prefix(spec.ipv6);
-          d.configureIpv6(address, prefix, spec.gateway6);
-        }
-        if (d instanceof Server) for (const [path, text] of Object.entries(spec.files ?? {})) d.files.set(path, text.replace(/^\n/, ''));
-        // A saved Wi-Fi profile: the laptop joins on its own once the APs are up.
-        if (d instanceof Pc && d.wifi && spec.wifi) d.wifi.profile = { ...spec.wifi };
-        if (spec.config) configure(d, spec.config);
-        // Power-cycled with a break during boot: the router waits in ROMMON.
-        if (spec.rommon && d instanceof IosDevice) d.reload('power-on', { rommon: true });
+        configureDevice(this.device(spec.hostname), spec);
       }
     });
     // DHCP and SLAAC clients ask once the network is built and spanning tree has settled, as if just powered on.
     for (const spec of lab.topology.devices) {
-      const d = this.device(spec.hostname);
-      if (d instanceof Pc && spec.ip === 'dhcp') d.renew();
-      if (d instanceof Pc && spec.ipv6 === 'auto') d.autoconfigureIpv6();
+      startClients(this.device(spec.hostname), spec);
     }
     this.topology.converge();
     // Last, so that what building the lab logged does not follow the saved lines.

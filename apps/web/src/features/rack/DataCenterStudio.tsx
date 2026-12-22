@@ -63,6 +63,7 @@ export function DataCenterStudio() {
     clearError,
     dispatch,
     touchFromExternalCli,
+    redraw,
     gradeNow,
     saveDraftNow,
     restoreSavedDraft,
@@ -698,6 +699,7 @@ export function DataCenterStudio() {
                       device={activeEngineDevice}
                       shell={activeShell}
                       onCommand={touchFromExternalCli}
+                      onProgress={redraw}
                     />
                   </div>
                 )}

@@ -188,8 +188,8 @@ export function nearestSlot(
     .find((startU) => checkSlot(state, what, { rackId, startU, mountFace }).ok);
 }
 
-/** The same hardware again, optics included, in the nearest free slot. The new device starts unconfigured. */
-export function planDuplicate(state: PhysicalTopology, deviceId: Id, newId: Id): BasicCommand[] {
+/** The same hardware again, optics included, in the nearest free slot. With `spec`, its configuration comes along. */
+export function planDuplicate(state: PhysicalTopology, deviceId: Id, newId: Id, spec?: Record<string, unknown>): BasicCommand[] {
   const source = state.devices.find((d) => d.id === deviceId);
   if (!source) return [];
   const at = state.placements.find((p) => p.deviceId === deviceId);
@@ -206,6 +206,7 @@ export function planDuplicate(state: PhysicalTopology, deviceId: Id, newId: Id):
     ...Object.entries(source.optics ?? {}).map(
       ([portId, fiber]): BasicCommand => ({ type: 'device.optic', deviceId: newId, portId, fiber }),
     ),
+    ...(spec ? [{ type: 'device.configure', deviceId: newId, spec } as const] : []),
   ];
 }
 

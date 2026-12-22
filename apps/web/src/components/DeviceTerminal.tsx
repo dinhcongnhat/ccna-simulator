@@ -20,7 +20,7 @@ function greeting(device: Device): string[] {
  * By default it uses the sandbox or lab network's shell; the PBQ trainer and the Data Center pass their own
  * `shell` and `onCommand`.
  */
-export function DeviceTerminal({ device, shell: own, onCommand }: { device: Device; shell?: Shell; onCommand?: () => void }) {
+export function DeviceTerminal({ device, shell: own, onCommand, onProgress }: { device: Device; shell?: Shell; onCommand?: () => void; /** After every step of a command that takes time, such as each ping. */ onProgress?: () => void }) {
   const host = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -30,7 +30,7 @@ export function DeviceTerminal({ device, shell: own, onCommand }: { device: Devi
     if (!session) sessions.set(shell, (session = new ConsoleSession(shell, greeting(device))));
     const live = session;
     live.changed = onCommand ?? touch;
-    live.progress = own ? () => {} : () => touch(false);
+    live.progress = own ? (onProgress ?? (() => {})) : () => touch(false);
 
     const term = new Terminal({
       fontFamily: "'JetBrains Mono', ui-monospace, Menlo, monospace",
@@ -94,7 +94,7 @@ export function DeviceTerminal({ device, shell: own, onCommand }: { device: Devi
       typed.dispose();
       term.dispose();
     };
-  }, [device, own, onCommand]);
+  }, [device, own, onCommand, onProgress]);
 
   return <div ref={host} className="terminal" />;
 }

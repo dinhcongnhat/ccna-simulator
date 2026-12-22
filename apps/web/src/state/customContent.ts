@@ -1,18 +1,8 @@
-import { LightweightAp } from '@ccna-sim/engine';
 import { create } from 'zustand';
 import {
-  CliSession,
-  IosDevice,
   LABS,
-  Pc,
-  isShellError,
-  Server,
-  WirelessController,
-  WlcShell,
-  createDevice,
+  captureDevice,
   findLab,
-  prefixToMask,
-  runningConfig,
   shortName,
   type Check,
   type DomainId,
@@ -74,55 +64,6 @@ function saveJson(key: string, value: unknown): void {
 const DEFAULT_LOCAL_USERS: ManagedUserRecord[] = [];
 const isLegacySeedUser = (u: ManagedUserRecord) => u.id.startsWith('seed-') && u.email.endsWith('@network-academy.local');
 
-/** Converts running-config output of an IOS device into clean, verified replayable config commands. */
-function extractReplayableIosConfig(dev: IosDevice): string | undefined {
-  const raw = runningConfig(dev);
-  const candidateLines: string[] = [];
-  let inInterface: string | null = null;
-  for (const rawLine of raw.split('\n')) {
-    const trimmed = rawLine.trim();
-    if (
-      !trimmed ||
-      trimmed === '!' ||
-      trimmed === 'end' ||
-      trimmed.startsWith('Building configuration') ||
-      trimmed.startsWith('Current configuration') ||
-      trimmed.startsWith('version ') ||
-      trimmed === 'duplex auto' ||
-      trimmed.startsWith('speed ')
-    ) {
-      if (trimmed === '!' && inInterface) {
-        const ifaceObj = dev.findIface(inInterface);
-        if (ifaceObj?.adminUp) candidateLines.push('no shutdown');
-        inInterface = null;
-      }
-      continue;
-    }
-    if (trimmed.startsWith('interface ')) {
-      inInterface = trimmed.slice('interface '.length).trim();
-    }
-    candidateLines.push(trimmed);
-  }
-  if (inInterface) {
-    const ifaceObj = dev.findIface(inInterface);
-    if (ifaceObj?.adminUp) candidateLines.push('no shutdown');
-  }
-
-  // Dry-run against a fresh clone so ONLY 100% error-free IOS commands are persisted
-  const probe = createDevice(dev.kind, dev.hostname, { portCount: dev.interfaces.filter((i) => i.kind === 'physical').length });
-  const cli = new CliSession(probe, { loggedIn: true, internal: true });
-  cli.execute('enable');
-  cli.execute('conf t');
-  const verified: string[] = ['conf t'];
-  for (const line of candidateLines) {
-    const out = cli.execute(line);
-    if (isShellError(out)) continue;
-    verified.push(line);
-  }
-  verified.push('end');
-  return verified.length > 2 ? verified.join('\n') : undefined;
-}
-
 /** Captures the live Sandbox topology into a runnable, gradable LabDefinition. */
 export function snapshotTopologyToLabDefinition(params: {
   id: string;
@@ -139,71 +80,8 @@ export function snapshotTopologyToLabDefinition(params: {
   const devices: LabDeviceSpec[] = [];
   for (const dev of params.topology.devices.values()) {
     const pos = params.positions.get(dev.id) ?? { x: 0, y: 0 };
-    const spec: LabDeviceSpec = {
-      hostname: dev.hostname,
-      kind: dev.kind,
-      at: [Math.round(pos.x), Math.round(pos.y)],
-    };
-    if (dev instanceof IosDevice) {
-      const log = dev.syslog.saved();
-      if (log.length) spec.log = log;
-    }
-    if (dev instanceof Pc) {
-      if (dev.wifi) spec.wireless = true;
-      if (dev.isCamera) spec.camera = true;
-      if (dev.kind === 'ap' && dev instanceof LightweightAp && dev.primaryBase) spec.primaryBase={...dev.primaryBase};
-      if (dev.isPrinter && dev.printerConfig) {
-        spec.printer=true;
-        spec.scannerOnly=dev.scannerOnly;
-        spec.printerSettings={...dev.printerConfig};
-      }
-      if (dev.office.address) spec.officeAddress=dev.office.address;
-      if (dev.isVoip) {
-        spec.voip = true;
-        spec.mac = dev.nic.mac;
-      }
-      if (dev.hasDesktop) spec.share = dev.shares.snapshot();
-      if (dev.kind === 'server' || (dev.kind === 'pc' && !dev.isVoip && !dev.isCamera && !dev.isPrinter)) spec.web = dev.web.snapshot();
-      if (dev.dhcp) spec.ip = 'dhcp';
-      else if (dev.nic.ip) spec.ip = `${dev.nic.ip.address}/${dev.nic.ip.prefix}`;
-      if (dev.defaultGateway) spec.gateway = dev.defaultGateway;
-      if (dev.dnsServer) spec.dns = dev.dnsServer;
-      const g6 = dev.nic.ipv6?.addresses[0];
-      if (dev.nic.ipv6?.autoconfig) spec.ipv6 = 'auto';
-      else if (g6) spec.ipv6 = `${g6.address}/${g6.prefix}`;
-      if (dev.gateway6) spec.gateway6 = dev.gateway6;
-    }
-    if (dev instanceof Server) {
-      spec.dnsEnabled = dev.dnsEnabled;
-      if (dev.files.size > 0) {
-        spec.files = Object.fromEntries(dev.files.entries());
-      }
-      const srvLines: string[] = [];
-      for (const pool of dev.dhcpServer.pools.values()) {
-        if (pool.network && pool.prefix) {
-          srvLines.push(
-            `dhcp pool ${pool.name} ${pool.network} ${prefixToMask(pool.prefix)}${pool.defaultRouter ? ` ${pool.defaultRouter}` : pool.dns ? ' -' : ''}${pool.dns ? ` ${pool.dns}` : ''}`,
-          );
-        }
-      }
-      if (dev.dhcpEnabled && srvLines.length === 0) srvLines.push('dhcp on');
-      if (!dev.dhcpEnabled && srvLines.length) srvLines.push('dhcp off');
-      for (const [lo, hi] of dev.dhcpServer.excluded) srvLines.push(`dhcp exclude ${lo} ${hi}`);
-      for (const [u, p] of dev.fileUsers.entries()) srvLines.push(`adduser ${u} ${p}`);
-      for (const [ip, cl] of dev.aaa.clients.entries()) srvLines.push(`aaa client add ${ip} ${cl.key}`);
-      for (const u of dev.aaa.users.values()) srvLines.push(`aaa user add ${u.name} ${u.password} privilege ${u.privilege}`);
-      if (srvLines.length > 0) spec.config = srvLines.join('\n');
-    } else if (dev instanceof WirelessController) {
-      spec.config = new WlcShell(dev).config({ forLabReplay: true }).join('\n');
-    } else if (dev instanceof IosDevice) {
-      const physical = dev.interfaces.filter((i) => i.kind === 'physical').length;
-      const defaultPorts = dev.kind === 'switch' ? 8 : dev.kind === 'router' ? 3 : dev.kind === 'firewall' ? 8 : physical;
-      const modules = dev.interfaces.flatMap(i => i.transceiver ? [[i.name, i.transceiver.fiber] as const] : []);
-      if (modules.length) spec.optics = Object.fromEntries(modules);
-      if (physical !== defaultPorts) spec.ports = physical;
-      spec.config = extractReplayableIosConfig(dev);
-    }
-    devices.push(spec);
+    const { hostname, kind, ...rest } = captureDevice(dev);
+    devices.push({ hostname, kind, at: [Math.round(pos.x), Math.round(pos.y)], ...rest });
   }
 
   const links: LabDefinition['topology']['links'] = [];

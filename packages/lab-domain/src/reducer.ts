@@ -509,6 +509,12 @@ export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCo
       };
     }
 
+    // The runtime applies the configuration to the engine once the physical part has gone through.
+    case 'device.configure':
+      return state.devices.some((d) => d.id === command.deviceId)
+        ? { ok: true, state, mutatesEngine: true, undoable: false }
+        : { ok: false, error: { code: 'DEVICE_NOT_FOUND', message: `Device "${command.deviceId}" not found.` } };
+
     case 'batch': {
       let next = state;
       let mutatesEngine = false;

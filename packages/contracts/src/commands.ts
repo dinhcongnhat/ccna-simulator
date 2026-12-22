@@ -158,6 +158,15 @@ export const BasicCommandSchema = z.discriminatedUnion('type', [
     pairs: z.array(PassivePairSchema),
   }),
   z.object({
+    /**
+     * Puts a whole configuration on a device: `spec` is what `captureDevice` wrote down, or the
+     * settings of a ready-made rack. It takes effect after the physical changes of the same batch.
+     */
+    type: z.literal('device.configure'),
+    deviceId: IdSchema,
+    spec: z.record(z.string(), z.unknown()).refine((v) => JSON.stringify(v).length <= 400_000, 'Configuration is too large.'),
+  }),
+  z.object({
     type: z.literal('cli.execute'),
     deviceId: IdSchema,
     sessionId: IdSchema.default('console'),

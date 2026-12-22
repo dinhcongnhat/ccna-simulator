@@ -92,6 +92,7 @@ export function RackMenu({ target, onClose }: { target: MenuTarget; onClose: () 
             '-' as const,
             { id: 'rename', text: vi ? 'Đổi tên…' : 'Rename…', keep: true, run: () => { setText(device.hostname); setAsk('name'); } },
             { id: 'duplicate', text: vi ? 'Nhân bản (chưa cấu hình)' : 'Duplicate (unconfigured)', run: () => duplicate(device.id) },
+            ...(device.engineKind ? [{ id: 'duplicate-config', text: vi ? 'Nhân bản kèm cấu hình' : 'Duplicate with configuration', run: () => duplicate(device.id, true) }] : []),
             { id: 'remove', text: (vi ? 'Xóa…' : 'Delete…') + many, keep: true, danger: true, run: () => setAsk('remove') },
           ]
         : [];

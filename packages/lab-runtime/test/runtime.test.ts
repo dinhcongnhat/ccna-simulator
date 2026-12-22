@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createShell, type LightweightAp, type Pc, type Server } from '@ccna-sim/engine';
+import { planDuplicate } from '@ccna-sim/lab-domain';
 import { LabSessionRuntime, createWorkerMessageHandler } from '../src';
 
 describe('@ccna-sim/lab-runtime', () => {
@@ -226,5 +228,57 @@ describe('rack edits', () => {
     expect(again.loadSnapshotJson(JSON.stringify(rt.exportSnapshot())).ok).toBe(true);
     cli(again, 'enable');
     expect(cli(again, 'show ip route')).toMatch(/O +9\.9\.9\.9 \[110\/2\] via 10\.0\.0\.2/);
+  });
+});
+
+describe('whole device configurations', () => {
+  const add = (rt: LabSessionRuntime, deviceId: string, profileId: string) => expect(rt.execute({ type: 'device.create', deviceId, profileId, logicalPosition: { x: 0, y: 0 } }).ok).toBe(true);
+  const type = (rt: LabSessionRuntime, deviceId: string, lines: string) => {
+    for (const line of lines.split('\n')) rt.execute({ type: 'cli.execute', deviceId, sessionId: 'console', line });
+  };
+
+  it('duplicates a firewall with everything on it except its name, in one undo step', () => {
+    const rt = new LabSessionRuntime({ sessionId: 's-dup' });
+    add(rt, 'fw1', 'generic-firewall-1u');
+    type(rt, 'fw1', 'enable\nconf t\ninterface g0/1\nnameif inside\nip address 10.0.0.1 255.255.255.0\nspeed 100\nduplex full\nno shutdown\naccess-list IN extended permit ip any any\naccess-group IN in interface inside\nend');
+    const spec = rt.deviceSpec('fw1')!;
+    expect(rt.execute({ type: 'batch', commands: planDuplicate(rt.currentPhysical, 'fw1', 'fw2', spec) }).ok).toBe(true);
+    const copy = rt.engineAdapter.exportDeviceRunningConfig('fw2')!;
+    expect(copy).toContain('access-group IN in interface inside');
+    expect(copy).toMatch(/ ip address 10\.0\.0\.1 255\.255\.255\.0\n speed 100\n duplex full/);
+    expect(copy).not.toContain('hostname FW1');
+    rt.execute({ type: 'history.undo' });
+    expect(rt.getProjection().devices.map((d) => d.id)).toEqual(['fw1']);
+  });
+
+  it('leaves the lab as it was when a configuration is refused', () => {
+    const rt = new LabSessionRuntime({ sessionId: 's-bad' });
+    const res = rt.execute({ type: 'batch', commands: [{ type: 'device.create', deviceId: 'r1', profileId: 'generic-router-1u', logicalPosition: { x: 0, y: 0 } }, { type: 'device.configure', deviceId: 'r1', spec: { config: 'conf t\nnot a command' } }] });
+    expect(res.ok).toBe(false);
+    expect(res.error?.message).toContain('not a command');
+    expect(rt.getProjection().devices).toEqual([]);
+  });
+
+  it('a snapshot keeps what was set on servers, phones and access points in their windows', () => {
+    const rt = new LabSessionRuntime({ sessionId: 's-host' });
+    add(rt, 'srv', 'generic-server-2u');
+    add(rt, 'ap', 'generic-ap');
+    add(rt, 'pc', 'generic-pc');
+    const srv = rt.engineAdapter.getEngineDevice('srv') as Server;
+    srv.configure('10.0.0.5', 24, '10.0.0.1');
+    createShell(srv).execute('dhcp pool LAN 10.0.0.0 255.255.255.0 10.0.0.1 10.0.0.5');
+    srv.files.set('notes.txt', 'hello');
+    srv.dnsEnabled = false;
+    (rt.engineAdapter.getEngineDevice('ap') as LightweightAp).primaryBase = { name: 'WLC1', address: '10.0.0.9' };
+    (rt.engineAdapter.getEngineDevice('pc') as Pc).dnsServer = '10.0.0.5';
+    const again = new LabSessionRuntime({ sessionId: 's-host-2' });
+    expect(again.loadSnapshotJson(JSON.stringify(rt.exportSnapshot())).ok).toBe(true);
+    expect(again.restoreProblems).toEqual([]);
+    const copy = again.engineAdapter.getEngineDevice('srv') as Server;
+    expect(copy.nic.ip?.address).toBe('10.0.0.5');
+    expect([...copy.dhcpServer.pools.keys()]).toEqual(['LAN']);
+    expect([copy.files.get('notes.txt'), copy.dnsEnabled]).toEqual(['hello', false]);
+    expect((again.engineAdapter.getEngineDevice('ap') as LightweightAp).primaryBase).toEqual({ name: 'WLC1', address: '10.0.0.9' });
+    expect((again.engineAdapter.getEngineDevice('pc') as Pc).dnsServer).toBe('10.0.0.5');
   });
 });

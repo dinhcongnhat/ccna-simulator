@@ -1,4 +1,4 @@
-import { IosDevice, Pc, Switch } from '@ccna-sim/engine';
+import { captureDevice, configureDevice, IosDevice, Pc, startClients, Switch, type DeviceSpec } from '@ccna-sim/engine';
 import {
   ADAPTER_REVISION,
   CommandSchema,
@@ -58,6 +58,8 @@ export class LabSessionRuntime {
   private adapter: EngineAdapter;
   private objectives: AcademyObjective[];
   private revision = 0;
+  /** Settings of the last loaded snapshot that a device refused. */
+  readonly restoreProblems: string[] = [];
 
   private readonly undoStack: PhysicalTopology[] = [];
   private readonly redoStack: PhysicalTopology[] = [];
@@ -359,6 +361,12 @@ export class LabSessionRuntime {
       }
     }
 
+    const refused = this.configureDevices(command);
+    if (refused) {
+      this.adapter.reconcile(this.physical, { bringBack: true });
+      return { requestId, revision: this.revision, ok: false, error: { code: 'ENGINE_MUTATION_FAILED', message: refused } };
+    }
+
     if (reduced.undoable) {
       this.undoStack.push(this.physical);
       if (this.undoStack.length > MAX_UNDO_DEPTH) this.undoStack.shift();
@@ -374,6 +382,39 @@ export class LabSessionRuntime {
       projection: this.getProjection(),
       autoArrangeReport: reduced.autoArrangeReport,
     };
+  }
+
+  /** Applies the `device.configure` steps of a command. Returns what went wrong, if anything did. */
+  private configureDevices(command: DomainCommand): string | undefined {
+    const steps = (command.type === 'batch' ? command.commands : [command]).filter((c) => c.type === 'device.configure');
+    if (!steps.length) return undefined;
+    const pairs = steps.flatMap((c) => {
+      const device = this.adapter.getEngineDevice(c.deviceId);
+      return device ? [{ device, spec: c.spec as Partial<DeviceSpec> }] : [];
+    });
+    try {
+      // Switches first: hosts and routers then come up in the right VLANs.
+      const order = [...pairs].sort((a, b) => Number(b.device instanceof Switch) - Number(a.device instanceof Switch));
+      this.adapter.topology.hold(() => {
+        for (const { device, spec } of order) configureDevice(device, spec);
+      });
+      for (const { device, spec } of pairs) startClients(device, spec);
+      this.adapter.topology.converge();
+      return undefined;
+    } catch (err) {
+      return (err as Error).message;
+    }
+  }
+
+  /** What is configured on a device, ready for `device.configure` on another of the same kind. */
+  deviceSpec(deviceId: Id): Record<string, unknown> | undefined {
+    const device = this.adapter.getEngineDevice(deviceId);
+    if (!device) return undefined;
+    // A copy keeps its own name, address on the wire and log.
+    const { hostname, kind, mac, log, ports, optics, ...spec } = captureDevice(device);
+    void [hostname, kind, mac, log, ports, optics];
+    if (spec.config && device instanceof IosDevice) spec.config = spec.config.split('\n').filter((l) => !/^hostname /.test(l)).join('\n');
+    return JSON.parse(JSON.stringify(spec)) as Record<string, unknown>;
   }
 
   /** Grades current session objectives (client practice or server authoritative mode). */
@@ -402,6 +443,11 @@ export class LabSessionRuntime {
           prefix: eng.nic.ip.prefix,
           gateway: eng.gateway,
         };
+      }
+      if (!(eng instanceof IosDevice)) {
+        const { hostname, kind, ...host } = captureDevice(eng);
+        void [hostname, kind];
+        entry.host = JSON.parse(JSON.stringify(host)) as Record<string, unknown>;
       }
       if (eng instanceof IosDevice) {
         entry.runningConfigText = this.adapter.exportDeviceRunningConfig(pdev.id);
@@ -450,10 +496,21 @@ export class LabSessionRuntime {
     }
 
     this.cliLogByDevice.clear();
+    this.restoreProblems.length = 0;
     freshAdapter.topology.hold(() => {
       for (const cfg of snapshot.deviceConfigs) {
         const eng = freshAdapter.getEngineDevice(cfg.deviceId);
         if (!eng) continue;
+        if (cfg.host && !(eng instanceof IosDevice)) {
+          try {
+            configureDevice(eng, cfg.host as Partial<DeviceSpec>);
+          } catch (err) {
+            // One bad setting must not cost the whole lab.
+            this.restoreProblems.push((err as Error).message);
+          }
+          if (cfg.cliCommands.length > 0) this.cliLogByDevice.set(cfg.deviceId, [...cfg.cliCommands]);
+          continue;
+        }
         if (cfg.ipv4 && eng instanceof Pc) {
           eng.configure(cfg.ipv4.address, cfg.ipv4.prefix, cfg.ipv4.gateway);
         }
@@ -481,6 +538,7 @@ export class LabSessionRuntime {
     for (const cfg of snapshot.deviceConfigs) {
       const eng = freshAdapter.getEngineDevice(cfg.deviceId);
       if (cfg.log && eng instanceof IosDevice) eng.syslog.restore(cfg.log);
+      if (cfg.host && eng) startClients(eng, cfg.host as Partial<DeviceSpec>);
     }
 
     this.adapter = freshAdapter;

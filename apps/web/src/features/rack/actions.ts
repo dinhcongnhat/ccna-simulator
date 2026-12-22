@@ -38,9 +38,9 @@ export const setLock = (ids: Id[], locked: boolean) =>
   );
 export const unmount = (ids: Id[]) => send(mounted(ids).map((deviceId) => ({ type: 'device.unplace', deviceId })));
 
-export function duplicate(id: Id) {
+export function duplicate(id: Id, configured = false) {
   const copy = newId(device(id)?.category.slice(0, 3) ?? 'dev');
-  if (send(planDuplicate(studio().runtime.currentPhysical, id, copy))) studio().selectDevice(copy);
+  if (send(planDuplicate(studio().runtime.currentPhysical, id, copy, configured ? studio().runtime.deviceSpec(id) : undefined))) studio().selectDevice(copy);
 }
 export function remove(ids: Id[]) {
   if (send(ids.map((deviceId) => ({ type: 'device.remove', deviceId })))) studio().selectDevice(undefined);

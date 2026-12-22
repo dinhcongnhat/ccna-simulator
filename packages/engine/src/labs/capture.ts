@@ -1,0 +1,210 @@
+import { isValidIp, parsePrefix, prefixToMask } from '../core/addressing';
+import { parseIpv6Prefix } from '../core/ipv6';
+import type { Interaction, Shell } from '../cli/remote';
+import { CliSession } from '../cli/session';
+import { createShell } from '../cli/shells';
+import { runningConfig } from '../cli/show';
+import { WlcShell } from '../cli/wlc-shell';
+import { fitOptic } from '../core/topology';
+import { LightweightAp } from '../devices/ap';
+import type { Device } from '../devices/device';
+import { createDevice } from '../devices/factory';
+import { IosDevice } from '../devices/ios-device';
+import { Pc } from '../devices/pc';
+import { Server } from '../devices/server';
+import { WirelessController } from '../devices/wlc';
+import { parseFlow } from '../services/traffic';
+import type { LabDeviceSpec } from './types';
+
+/** A device written down and built again: saved labs, rack snapshots and copies of a device all use this. */
+export type DeviceSpec = Omit<LabDeviceSpec, 'at'>;
+
+/** Converts running-config output of an IOS device into clean, verified replayable config commands. */
+function extractReplayableIosConfig(dev: IosDevice): string | undefined {
+  const raw = runningConfig(dev);
+  const candidateLines: string[] = [];
+  let inInterface: string | null = null;
+  for (const rawLine of raw.split('\n')) {
+    const trimmed = rawLine.trim();
+    if (
+      !trimmed ||
+      trimmed === '!' ||
+      trimmed === 'end' ||
+      trimmed.startsWith('Building configuration') ||
+      trimmed.startsWith('Current configuration') ||
+      trimmed.startsWith('version ') ||
+      trimmed === 'duplex auto' ||
+      trimmed === 'speed auto'
+    ) {
+      if (trimmed === '!' && inInterface) {
+        const ifaceObj = dev.findIface(inInterface);
+        if (ifaceObj?.adminUp) candidateLines.push('no shutdown');
+        inInterface = null;
+      }
+      continue;
+    }
+    if (trimmed.startsWith('interface ')) {
+      inInterface = trimmed.slice('interface '.length).trim();
+    }
+    candidateLines.push(trimmed);
+  }
+  if (inInterface) {
+    const ifaceObj = dev.findIface(inInterface);
+    if (ifaceObj?.adminUp) candidateLines.push('no shutdown');
+  }
+
+  // Dry-run against a fresh clone so ONLY 100% error-free IOS commands are persisted
+  const probe = createDevice(dev.kind, dev.hostname, { portCount: dev.interfaces.filter((i) => i.kind === 'physical').length });
+  const cli = new CliSession(probe, { loggedIn: true, internal: true });
+  cli.execute('enable');
+  cli.execute('conf t');
+  const verified: string[] = ['conf t'];
+  for (const line of candidateLines) {
+    const out = cli.execute(line);
+    if (isShellError(out)) continue;
+    verified.push(line);
+  }
+  verified.push('end');
+  return verified.length > 2 ? verified.join('\n') : undefined;
+}
+
+/** Everything a person configured on a device, whichever window or shell they used. */
+export function captureDevice(dev: Device): DeviceSpec {
+  const spec: DeviceSpec = { hostname: dev.hostname, kind: dev.kind };
+  if (dev instanceof IosDevice) {
+    const log = dev.syslog.saved();
+    if (log.length) spec.log = log;
+  }
+  if (dev instanceof Pc) {
+    if (dev.wifi) {
+      spec.wireless = true;
+      if (dev.wifi.profile) spec.wifi = { ...dev.wifi.profile };
+    }
+    if (dev.marking) spec.dscp = dev.marking;
+    if (dev.isCamera) spec.camera = true;
+    if (dev.kind === 'ap' && dev instanceof LightweightAp && dev.primaryBase) spec.primaryBase={...dev.primaryBase};
+    if (dev.isPrinter && dev.printerConfig) {
+      spec.printer=true;
+      spec.scannerOnly=dev.scannerOnly;
+      spec.printerSettings={...dev.printerConfig};
+    }
+    if (dev.office.address) spec.officeAddress=dev.office.address;
+    if (dev.isVoip) {
+      spec.voip = true;
+      spec.mac = dev.nic.mac;
+    }
+    if (dev.hasDesktop) spec.share = dev.shares.snapshot();
+    if (dev.kind === 'server' || (dev.kind === 'pc' && !dev.isVoip && !dev.isCamera && !dev.isPrinter)) spec.web = dev.web.snapshot();
+    if (dev.dhcp) spec.ip = 'dhcp';
+    else if (dev.nic.ip) spec.ip = `${dev.nic.ip.address}/${dev.nic.ip.prefix}`;
+    if (dev.defaultGateway) spec.gateway = dev.defaultGateway;
+    if (dev.dnsServer) spec.dns = dev.dnsServer;
+    const g6 = dev.nic.ipv6?.addresses[0];
+    if (dev.nic.ipv6?.autoconfig) spec.ipv6 = 'auto';
+    else if (g6) spec.ipv6 = `${g6.address}/${g6.prefix}`;
+    if (dev.gateway6) spec.gateway6 = dev.gateway6;
+  }
+  if (dev instanceof Server) {
+    spec.dnsEnabled = dev.dnsEnabled;
+    if (dev.files.size > 0) {
+      spec.files = Object.fromEntries(dev.files.entries());
+    }
+    const srvLines: string[] = [];
+    for (const pool of dev.dhcpServer.pools.values()) {
+      if (pool.network && pool.prefix) {
+        srvLines.push(
+          `dhcp pool ${pool.name} ${pool.network} ${prefixToMask(pool.prefix)}${pool.defaultRouter ? ` ${pool.defaultRouter}` : pool.dns ? ' -' : ''}${pool.dns ? ` ${pool.dns}` : ''}`,
+        );
+      }
+    }
+    if (dev.dhcpEnabled && srvLines.length === 0) srvLines.push('dhcp on');
+    if (!dev.dhcpEnabled && srvLines.length) srvLines.push('dhcp off');
+    for (const [lo, hi] of dev.dhcpServer.excluded) srvLines.push(`dhcp exclude ${lo} ${hi}`);
+    for (const [u, p] of dev.fileUsers.entries()) srvLines.push(`adduser ${u} ${p}`);
+    for (const [ip, cl] of dev.aaa.clients.entries()) srvLines.push(`aaa client add ${ip} ${cl.key}`);
+    for (const u of dev.aaa.users.values()) srvLines.push(`aaa user add ${u.name} ${u.password} privilege ${u.privilege}`);
+    if (srvLines.length > 0) spec.config = srvLines.join('\n');
+  } else if (dev instanceof WirelessController) {
+    spec.config = new WlcShell(dev).config({ forLabReplay: true }).join('\n');
+  } else if (dev instanceof IosDevice) {
+    const physical = dev.interfaces.filter((i) => i.kind === 'physical').length;
+    const defaultPorts = dev.kind === 'switch' ? 8 : dev.kind === 'router' ? 3 : dev.kind === 'firewall' ? 8 : physical;
+    const modules = dev.interfaces.flatMap(i => i.transceiver ? [[i.name, i.transceiver.fiber] as const] : []);
+    if (modules.length) spec.optics = Object.fromEntries(modules);
+    if (physical !== defaultPorts) spec.ports = physical;
+    spec.config = extractReplayableIosConfig(dev);
+  }
+  return spec;
+}
+
+/** Lines that mean a command was refused, on any of the shells. */
+export const SHELL_ERROR = /^(% |%Error|Invalid Command|Incorrect input|Request failed|Error|usage:|ERROR!|Unable to connect)/;
+
+/** IOS notices that start with `%` but report success: an access or voice VLAN created on the fly. */
+export function isVlanCreatedNotice(out: string): boolean {
+  return /^% (Access|Voice) VLAN does not exist\. Creating vlan/.test(out);
+}
+
+/** True when a command's output is an error, not one of IOS's informational `%` notices. */
+export function isShellError(out: string): boolean {
+  // IOS puts the ^ marker on a line of its own before the message.
+  return (SHELL_ERROR.test(out) || /^\s*\^\n%/.test(out)) && !isVlanCreatedNotice(out);
+}
+
+/** The line as typed: trimmed, except while a shell collects the lines of a file (YAML needs its indentation). */
+export function typed(shell: Shell, line: string): string {
+  const io = (shell as { io?: Interaction }).io;
+  return io?.pending?.raw ? line.replace(/\s+$/, '') : line.trim();
+}
+
+/**
+ * Runs a device's starting configuration and throws on the first error, so a broken lab fails its
+ * tests. IOS devices start from privileged EXEC; other devices take their own shell's commands.
+ */
+function configure(device: Device, commands: string): void {
+  const ios = device instanceof IosDevice;
+  const shell = ios ? new CliSession(device, { loggedIn: true }) : createShell(device);
+  if (ios) shell.execute('enable');
+  for (const raw of commands.trim().split('\n')) {
+    const line = typed(shell, raw);
+    const out = shell.execute(line);
+    if (isShellError(out)) throw new Error(`${device.hostname}: "${line}" -> ${out}`);
+  }
+}
+
+/** Puts a written-down configuration on a device fresh from the factory. */
+export function configureDevice(d: Device, spec: Partial<DeviceSpec>): void {
+  if (d instanceof Pc && spec.printerSettings) d.office.restore(spec.printerSettings);
+  if (d instanceof Pc && spec.officeAddress) d.office.restoreTarget(spec.officeAddress);
+  if (d instanceof LightweightAp && spec.primaryBase && typeof spec.primaryBase.name==='string' && spec.primaryBase.name.length<=64 && typeof spec.primaryBase.address==='string' && isValidIp(spec.primaryBase.address)) d.primaryBase={...spec.primaryBase};
+  if (d instanceof Pc && spec.share) d.shares.restore(spec.share);
+  if (d instanceof Pc && spec.web) d.web.restore(spec.web);
+  if (d instanceof Server && typeof spec.dnsEnabled === 'boolean') d.dnsEnabled = spec.dnsEnabled;
+  if (d instanceof Pc && spec.mac) d.nic.mac = spec.mac;
+  if (d instanceof Pc && spec.dscp !== undefined) d.marking = spec.dscp;
+  if (d instanceof Pc && spec.ip && spec.ip !== 'dhcp') {
+    const [address = '', len = '24'] = spec.ip.split('/');
+    d.configure(address, parsePrefix(len), spec.gateway);
+  }
+  if (d instanceof Pc && spec.dns) d.dnsServer = spec.dns;
+  for (const line of d instanceof Pc ? (spec.flows ?? []) : []) {
+    const [name = '', dst = '', ...opts] = line.split(/\s+/);
+    (d as Pc).flows.push(parseFlow(name, dst, opts));
+  }
+  if (d instanceof Pc && spec.ipv6 && spec.ipv6 !== 'auto') {
+    const { address, prefix } = parseIpv6Prefix(spec.ipv6);
+    d.configureIpv6(address, prefix, spec.gateway6);
+  }
+  if (d instanceof Server) for (const [path, text] of Object.entries(spec.files ?? {})) d.files.set(path, text.replace(/^\n/, ''));
+  // A saved Wi-Fi profile: the laptop joins on its own once the APs are up.
+  if (d instanceof Pc && d.wifi && spec.wifi) d.wifi.profile = { ...spec.wifi };
+  if (spec.config) configure(d, spec.config);
+  // Power-cycled with a break during boot: the router waits in ROMMON.
+  if (spec.rommon && d instanceof IosDevice) d.reload('power-on', { rommon: true });
+}
+
+/** DHCP and SLAAC clients ask for their addresses once the network around them is up. */
+export function startClients(d: Device, spec: Partial<DeviceSpec>): void {
+  if (d instanceof Pc && spec.ip === 'dhcp') d.renew();
+  if (d instanceof Pc && spec.ipv6 === 'auto') d.autoconfigureIpv6();
+}
