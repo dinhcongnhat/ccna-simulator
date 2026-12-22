@@ -297,6 +297,7 @@ export abstract class IpDevice extends Device {
       transmit: (iface, mac, p) => this.transmitL3(iface, mac, p),
       deliver: (p) => this.accept(p),
       intercept: (iface, p) => this.interceptIpv6(iface, p),
+      proxies: (iface, address) => this.answersNdFor(iface, address),
       schedule: (ms, label, run) => this.schedule(ms, label, run),
       cancel: (e) => this.cancel(e),
       now: () => this.now,
@@ -360,6 +361,11 @@ export abstract class IpDevice extends Device {
    * it. Returns true when it did.
    */
   protected interceptIpv6(_iface: Interface, _p: Ipv6Packet): boolean {
+    return false;
+  }
+
+  /** Whether a Neighbor Solicitation for an address that is not ours is answered with our MAC (translated addresses). */
+  protected answersNdFor(_iface: Interface, _address: string): boolean {
     return false;
   }
 

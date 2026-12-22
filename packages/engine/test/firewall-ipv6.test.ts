@@ -124,7 +124,8 @@ access-group OUT in interface outside`)).toEqual([]);
   it('refuses mistakes, protects itself, and keeps its settings through a reload', () => {
     const { net, f, pc, home, ping } = site();
     expect(run(f, 'configure terminal\nobject network A\nsubnet 2001:db8:e::5/64')[0]).toMatch(/not a network.*2001:db8:e::\/64/);
-    expect(run(f, 'configure terminal\nobject network B\nhost 2001:db8:e::5\nnat (inside,outside) dynamic interface')[0]).toMatch(/IPv4 only/);
+    // An IPv6 object may be translated too.
+    expect(run(f, 'configure terminal\nobject network B\nhost 2001:db8:e::5\nnat (inside,outside) dynamic interface')).toEqual([]);
     expect(ping(home, '2001:db8:f::2')).toBe(true);
     expect(run(f, `configure terminal
 ipv6 icmp deny any outside

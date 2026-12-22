@@ -1,7 +1,7 @@
 import { intToIp, ipToInt, isValidIp, networkAddress, parsePrefix, prefixToMask, type Ipv4Address } from '../core/addressing';
 import type { IpPacket } from '../core/frames';
 import { wrong } from '../core/input-error';
-import { ipv6Network, isValidIpv6, normaliseIpv6, parseIpv6, parseIpv6Prefix } from '../core/ipv6';
+import { formatIpv6, ipv6Network, isValidIpv6, normaliseIpv6, parseIpv6, parseIpv6Prefix } from '../core/ipv6';
 import { isV6 } from '../ipv6/convert';
 import { formatPortMatch, parsePort, portMatches, type PortMatch } from '../services/acl';
 
@@ -141,6 +141,13 @@ export class PolicyStore {
     }
     if (spec.k !== 'group' || depth > 8) return [];
     return (this.groups.get(spec.name)?.members ?? []).flatMap((m) => (m.k === 'address' ? this.spans6(m.spec, depth + 1) : m.k === 'group' ? this.spans6({ k: 'group', name: m.name }, depth + 1) : []));
+  }
+
+  /** Everything a spec stands for, of either version of IP, in the order it was typed. */
+  blocks(spec: AddrSpec): AddressBlock[] {
+    const four = this.spans(spec).map(([a, b]): AddressBlock => ({ six: false, from: BigInt(a), to: BigInt(b) }));
+    const six = spec.k === 'any' ? (spec.only === 4 ? [] : [[0n, (1n << 128n) - 1n] as [bigint, bigint]]) : this.spans6(spec);
+    return [...four, ...six.map(([from, to]): AddressBlock => ({ six: true, from, to }))];
   }
 
   covers(spec: AddrSpec, ip: string): boolean {
@@ -454,5 +461,14 @@ export function formatNetworkValue(o: NetworkObject): string | undefined {
   if (!v) return undefined;
   return v.k === 'host' ? `host ${v.ip}` : v.k === 'subnet' ? `subnet ${isV6(v.ip) ? `${v.ip}/${v.prefix}` : `${v.ip} ${prefixToMask(v.prefix)}`}` : `range ${v.from} ${v.to}`;
 }
+
+export interface AddressBlock {
+  six: boolean;
+  from: bigint;
+  to: bigint;
+}
+export const addressNumber = (ip: string): bigint => (isV6(ip) ? parseIpv6(ip) : BigInt(ipToInt(ip)));
+export const numberAddress = (n: bigint, six: boolean): string => (six ? formatIpv6(n) : intToIp(Number(n)));
+export const blockText = (b: AddressBlock): string => (b.from === b.to ? numberAddress(b.from, b.six) : `${numberAddress(b.from, b.six)}-${numberAddress(b.to, b.six)}`);
 
 export const spanText = ([a, b]: [number, number]): string => (a === b ? intToIp(a) : `${intToIp(a)}-${intToIp(b)}`);

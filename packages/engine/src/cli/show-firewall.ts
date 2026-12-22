@@ -7,7 +7,8 @@ import { shortName } from '../devices/device';
 import type { Firewall } from '../devices/firewall';
 import { DEFAULT_TIMEOUTS, DROP_TEXT, type FwConn, type Timeouts, type Verdict } from '../security/engine';
 import { formatNat, type FwNatRule } from '../security/nat';
-import { aceLine, formatAce, formatNetworkValue, spanText } from '../security/policy';
+import { ruleText } from '../security/web-filter';
+import { aceLine, formatAce, blockText, formatNetworkValue } from '../security/policy';
 
 /** What a firewall prints: its part of the running-config and its `show` commands. */
 
@@ -101,8 +102,8 @@ export function showXlate(d: Firewall): string {
   const rows: string[] = [];
   for (const r of e.nat.rules()) {
     if (r.kind !== 'static') continue;
-    const real = e.policy.spans(r.source).map(spanText).join(', ');
-    const mapped = r.to.k === 'egress' ? d.interfaceNamed(r.mapped)?.ip?.address ?? 'unassigned' : e.policy.spans(r.to).map(spanText).join(', ');
+    const real = e.policy.blocks(r.source).map(blockText).join(', ');
+    const mapped = r.to.k === 'egress' ? (r.to.six ? d.interfaceNamed(r.mapped)?.ipv6?.addresses[0]?.address : d.interfaceNamed(r.mapped)?.ip?.address) ?? 'unassigned' : e.policy.blocks(r.to).map(blockText).join(', ');
     const port = (n: number | undefined) => (r.service ? ` ${n}-${n}` : '');
     rows.push(`NAT from ${r.real}:${real}${port(r.service?.real)} to ${r.mapped}:${mapped}${port(r.service?.mapped)}`, `    flags s${r.object ? '' : 'T'}${real === mapped ? 'I' : ''}${r.service ? 'r' : ''} idle 0:00:00 timeout 0:00:00`);
   }
@@ -195,7 +196,7 @@ export function showDrops(d: Firewall): string {
 export function showFilters(d: Firewall): string {
   const rows = [...d.engine.filters.values()].flatMap((f) => [
     `url-filter ${f.name}${d.engine.activeFilter === f.name ? ' (in use)' : ''}, ${f.checked} requests checked`,
-    ...f.rules.map((r) => `  ${r.action} domain ${r.domain} (hitcnt=${r.hits})`),
+    ...f.rules.map((r) => `  ${ruleText(r)} (hitcnt=${r.hits})`),
     `  default ${f.fallback}`,
   ]);
   return rows.length ? rows.join('\n') : 'No url-filter is configured';

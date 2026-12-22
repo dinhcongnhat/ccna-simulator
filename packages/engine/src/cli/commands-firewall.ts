@@ -57,7 +57,6 @@ function networkObject(s: Session): NetworkObject {
 
 function setValue(s: Session, value: NonNullable<NetworkObject['value']>): void {
   const o = networkObject(s);
-  if (isV6(value.k === 'range' ? value.from : value.ip) && fw(s).engine.nat.byObject.has(o.name)) throw new Error('NAT is for IPv4 only: remove the nat line of this object first');
   o.value = value;
 }
 
@@ -191,6 +190,13 @@ function bindList(s: Session, acl: string, dir: string, nameif: string, on: bool
 
 // ---------------------------------------------------------------- NAT
 
+/** `www.example.com/games`, with or without `https://` before it. */
+function page(text: string): { domain: string; path: string } {
+  const m = /^(?:https?:\/\/)?(?:\*\.)?(\*|[\w-]+(?:\.[\w-]+)*)(\/[^\s?#]*)$/i.exec(text);
+  if (!m) throw wrong(text);
+  return { domain: m[1]!.toLowerCase(), path: m[2]! };
+}
+
 function natPair(d: Firewall, text: string): { real: string; mapped: string } {
   const m = /^\(([^,()]+),([^,()]+)\)$/.exec(text);
   if (!m) throw wrong(text);
@@ -200,12 +206,16 @@ function natPair(d: Firewall, text: string): { real: string; mapped: string } {
 }
 
 /** The mapped side: `interface`, an address, or the name of an object. */
-function natTarget(d: Firewall, word: string): NatTarget {
-  if (word.toLowerCase() === 'interface') return { k: 'egress' };
+function natTarget(d: Firewall, word: string, w?: WordReader): NatTarget {
+  if (word.toLowerCase() === 'interface') {
+    if (w?.peek() !== 'ipv6') return { k: 'egress' };
+    w.next();
+    return { k: 'egress', six: true };
+  }
   const { policy } = d.engine;
   if (policy.networks.has(word)) return { k: 'object', name: word };
   if (policy.groups.get(word)?.kind === 'network') return { k: 'group', name: word };
-  if (/^[\d.]+$/.test(word)) return { k: 'host', ip: ip(word) };
+  if (/^[\d.]+$/.test(word) || isV6(word)) return { k: 'host', ip: anyAddress(word) };
   throw new Error(`object ${word} does not exist`);
 }
 
@@ -213,9 +223,8 @@ function objectNat(s: Session, pair: string, kind: 'static' | 'dynamic', text: s
   const d = fw(s);
   const o = networkObject(s);
   if (!o.value) throw new Error(`Define the address of object ${o.name} first (host, subnet or range)`);
-  if (isV6(o.value.k === 'range' ? o.value.from : o.value.ip)) throw new Error('NAT is for IPv4 only: IPv6 addresses go out as they are');
   const w = new WordReader(split(text));
-  const rule: FwNatRule = { ...natPair(d, pair), kind, source: { k: 'object', name: o.name }, to: natTarget(d, w.next()), object: o.name, translated: 0, untranslated: 0 };
+  const rule: FwNatRule = { ...natPair(d, pair), kind, source: { k: 'object', name: o.name }, to: natTarget(d, w.next(), w), object: o.name, translated: 0, untranslated: 0 };
   if (kind === 'static' && w.peek() === 'service') {
     w.next();
     const protocol = w.next().toLowerCase();
@@ -240,7 +249,7 @@ function twiceNat(d: Firewall, pair: string, text: string): FwNatRule {
   };
   const rule: FwNatRule = { ...natPair(d, pair), kind, source: named(w.next()), to: { k: 'egress' }, translated: 0, untranslated: 0 };
   const to = w.next();
-  rule.to = to.toLowerCase() === 'interface' ? { k: 'egress' } : named(to);
+  rule.to = to.toLowerCase() === 'interface' ? natTarget(d, to, w) : named(to);
   if (w.peek() === 'destination') {
     w.next();
     if (w.next().toLowerCase() !== 'static') throw wrong(w.peek());
@@ -449,7 +458,7 @@ export const FIREWALL_COMMANDS: Command[] = [
   { syntax: 'description <text...>', modes: [...NET_OBJ, 'config-service-object', ...NET_GRP, ...SVC_GRP], help: 'What this object is for', run: (s, [t]) => void (described(s).description = t) },
   { syntax: 'no description', modes: [...NET_OBJ, 'config-service-object', ...NET_GRP, ...SVC_GRP], help: 'Remove the description', run: (s) => void (described(s).description = undefined) },
   { syntax: 'nat <pair> static <mapped...>', modes: NET_OBJ, help: '(real,mapped) static <address|object|interface> [service tcp|udp <real port> <mapped port>]', run: (s, [pair, rest]) => objectNat(s, pair!, 'static', rest!) },
-  { syntax: 'nat <pair> dynamic <mapped...>', modes: NET_OBJ, help: '(real,mapped) dynamic interface|<object>', run: (s, [pair, rest]) => objectNat(s, pair!, 'dynamic', rest!) },
+  { syntax: 'nat <pair> dynamic <mapped...>', modes: NET_OBJ, help: '(real,mapped) dynamic interface [ipv6]|<object>', run: (s, [pair, rest]) => objectNat(s, pair!, 'dynamic', rest!) },
   { syntax: 'no nat', modes: NET_OBJ, help: 'Remove the translation of this object', run: (s) => void fw(s).engine.nat.byObject.delete(editing(s)) },
   { syntax: 'no nat <rule...>', modes: NET_OBJ, help: 'Remove the translation of this object', run: (s) => void fw(s).engine.nat.byObject.delete(editing(s)) },
   { syntax: 'service <service...>', modes: ['config-service-object'], help: 'tcp|udp [source <ports>] [destination <ports>] | icmp [type]', run: (s, [rest]) => void (fw(s).engine.policy.services.get(editing(s))!.service = parseService(split(rest))) },
@@ -557,13 +566,27 @@ export const FIREWALL_COMMANDS: Command[] = [
       const f = fw(s).engine.filters.get(editing(s))!;
       const domain = d!.toLowerCase().replace(/^\*\./, '');
       if (domain !== '*' && !/^[\w-]+(\.[\w-]+)*$/.test(domain)) throw wrong(d);
-      const old = f.rules.findIndex((r) => r.domain === domain);
+      const old = f.rules.findIndex((r) => r.domain === domain && r.path === undefined);
       if (old >= 0) f.rules.splice(old, 1);
       f.rules.push({ action, domain, hits: 0 });
     } },
     { syntax: `no ${action} domain <domain>`, modes: FILTER, help: 'Remove a domain', run: (s, [d]) => {
       const f = fw(s).engine.filters.get(editing(s))!;
-      const k = f.rules.findIndex((r) => r.action === action && r.domain === d!.toLowerCase().replace(/^\*\./, ''));
+      const k = f.rules.findIndex((r) => r.action === action && r.path === undefined && r.domain === d!.toLowerCase().replace(/^\*\./, ''));
+      if (k < 0) throw new Error('No such rule');
+      f.rules.splice(k, 1);
+    } },
+    { syntax: `${action} url <address>`, modes: FILTER, help: 'One part of a site: <domain>/<path> and everything under it, /ad* for a beginning. HTTPS has to be decrypted (ssl-policy)', run: (s, [t]) => {
+      const f = fw(s).engine.filters.get(editing(s))!;
+      const at = page(t!);
+      const old = f.rules.findIndex((r) => r.domain === at.domain && r.path === at.path);
+      if (old >= 0) f.rules.splice(old, 1);
+      f.rules.push({ action, ...at, hits: 0 });
+    } },
+    { syntax: `no ${action} url <address>`, modes: FILTER, help: 'Remove that part of a site', run: (s, [t]) => {
+      const f = fw(s).engine.filters.get(editing(s))!;
+      const at = page(t!);
+      const k = f.rules.findIndex((r) => r.action === action && r.domain === at.domain && r.path === at.path);
       if (k < 0) throw new Error('No such rule');
       f.rules.splice(k, 1);
     } },

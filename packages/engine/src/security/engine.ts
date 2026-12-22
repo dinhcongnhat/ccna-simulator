@@ -43,8 +43,6 @@ export interface FwConn {
   /** The VPN peer each side is behind. */
   inVpn?: Ipv4Address;
   outVpn?: Ipv4Address;
-  /** The web filter has read the request. */
-  inspected?: boolean;
   /** The firewall reads this TLS connection, and how. */
   tls?: 'resign' | 'known-key';
   /** Learned from the other unit of a failover pair. */
@@ -314,9 +312,7 @@ export class FirewallEngine {
     if (!known) pass({ type: 'FLOW-LOOKUP', info: 'Found no matching flow, creating a new flow' });
 
     // ---- a new flow
-    // IPv6 has addresses for everybody: it is routed as it is, and only IPv4 is translated.
-    const six = isV6(packet.src);
-    const un = six ? undefined : this.nat.untranslate(ingress, packet);
+    const un = this.nat.untranslate(ingress, packet);
     let p: IpPacket = packet;
     if (un) {
       p = withPort({ ...p, dst: un.ip, src: un.src ?? p.src } as IpPacket, 'dst', un.port);
@@ -352,7 +348,7 @@ export class FirewallEngine {
 
     // Source translation, then a check that the answer would be translated back the same way.
     let mapped = { ip: p.src, port: portOf(p, 'src') };
-    const nat = six ? undefined : this.nat.translate(ingress, egress, p, dry);
+    const nat = this.nat.translate(ingress, egress, p, dry);
     if (nat === 'full') {
       if (!dry) this.host.log(`%FW-3-202010: NAT pool exhausted. Unable to create ${p.kind.toUpperCase()} connection from ${name(ingress)}:${p.src} to ${name(egress)}:${p.dst}`);
       return deny('nat-xlate-failed', { type: 'NAT', subtype: 'dynamic' });
@@ -367,7 +363,7 @@ export class FirewallEngine {
       const same = nat.ip === p.src && nat.port === portOf(p, 'src');
       pass({ type: 'NAT', subtype: same ? 'identity' : nat.rule.kind, config: ruleConfig(nat.rule), info: same ? `${p.src} keeps its address` : `${nat.rule.kind === 'dynamic' ? 'Dynamic' : 'Static'} translate ${p.src}/${portOf(p, 'src') ?? 0} to ${nat.ip}/${nat.port ?? 0}` });
     }
-    if (!un && !six) {
+    if (!un) {
       const back = this.nat.translate(egress, ingress, withPort(withPort({ ...p, src: p.dst, dst: p.src } as IpPacket, 'src', portOf(p, 'dst')), 'dst', portOf(p, 'src')), true);
       if (back === 'full' || (back && (back.ip !== p.dst || back.port !== portOf(p, 'dst')))) {
         if (!dry) this.host.log(`%FW-5-305013: Asymmetric NAT rules matched for forward and reverse flows; Connection for ${p.kind} src ${name(ingress)}:${p.src} dst ${name(egress)}:${p.dst} denied due to NAT reverse path failure`);
@@ -480,23 +476,22 @@ export class FirewallEngine {
         return { ...deny('ips-drop', { type: 'INSPECT', subtype: 'ips', config: ['policy-map global_policy', ' class inspection_default', '  ips inline fail-open'], info: attack.name }), conn };
       }
     }
-    if (p.kind === 'tcp' && p.data && !conn.inspected && side === 'opener' && this.activeFilter) {
-      const asked = requestedHost(p.data);
-      if (asked) {
-        const filter = this.filters.get(this.activeFilter);
-        const verdict = filter?.check(asked.host);
-        this.count('http', dry, verdict?.action === 'deny');
-        if (verdict?.action === 'deny') {
+    // The greeting decides whether this session is read; the web filter below has to know.
+    if (p.kind === 'tcp' && p.data?.app === 'https' && !dry) out = this.tls(conn, side, p, out as TcpPacket);
+    if (p.kind === 'tcp' && p.data && side === 'opener' && this.activeFilter) {
+      const asked = requestedHost(p.data, conn.tls !== undefined);
+      const verdict = asked && this.filters.get(this.activeFilter)?.check(asked, conn.tls !== undefined);
+      if (verdict) {
+        this.count('http', dry, verdict.action === 'deny');
+        if (verdict.action === 'deny') {
           if (!dry) {
-            this.host.log(`%FW-5-304002: Access denied URL ${asked.url} SRC ${conn.src} DEST ${conn.dst} on interface ${name(conn.inIf)} by url-filter ${this.activeFilter}`);
+            this.host.log(`%FW-5-304002: Access denied URL ${asked!.url} SRC ${conn.src} DEST ${conn.dst} on interface ${name(conn.inIf)} by url-filter ${this.activeFilter}`);
             this.close(conn, 'TCP Reset by web filter');
           }
           return { ...deny('web-filter', { type: 'INSPECT', subtype: 'http', config: [`url-filter ${this.activeFilter}`, ` ${verdict.rule}`] }), conn };
         }
-        conn.inspected = true;
       }
     }
-    if (p.kind === 'tcp' && p.data?.app === 'https' && !dry) out = this.tls(conn, side, p, out as TcpPacket);
     if (p.kind === 'udp' && p.dns) this.count('dns', dry);
     if (p.kind === 'tcp' && p.transfer?.protocol === 'ftp') this.count('ftp', dry);
     const ttl = this.ttl(p, conn.inIf === conn.outIf);

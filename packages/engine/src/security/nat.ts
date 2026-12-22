@@ -1,16 +1,20 @@
-import { intToIp, ipToInt, type Ipv4Address } from '../core/addressing';
+import type { Ipv4Address } from '../core/addressing';
 import type { IpPacket } from '../core/frames';
 import type { Interface } from '../devices/device';
 import { portOf } from '../services/nat';
-import { formatAddr, type AddrSpec, type PolicyStore } from './policy';
+import { isV6 } from '../ipv6/convert';
+import { addressNumber, formatAddr, numberAddress, type AddrSpec, type AddressBlock, type PolicyStore } from './policy';
 
-/** Where a translation sends the address: the interface's own address, or an object, host or range. */
-export type NatTarget = AddrSpec | { k: 'egress' };
+/** Where a translation sends the address: the interface's own address (`interface ipv6`: its IPv6 one), or an object, host or range. */
+export type NatTarget = AddrSpec | { k: 'egress'; six?: true };
 
 /**
  * One firewall NAT rule, `nat (real,mapped) ...`. Object NAT hangs off a network object; twice NAT
  * (`source static A B destination static C D`) can also look at the far end, which is how traffic
  * into a VPN is kept out of the Internet translation.
+ *
+ * Both versions of IP are translated the same way. With twice NAT the two can meet (NAT64): the real server
+ * is IPv4, computers inside see it at an IPv6 address, and they leave with an IPv4 address.
  */
 export interface FwNatRule {
   real: string;
@@ -71,30 +75,31 @@ export class FwNat {
 
   /** The order rules are tried in: twice NAT as typed, then static object NAT (smallest first), then dynamic. */
   rules(): FwNatRule[] {
-    const size = (r: FwNatRule) => this.policy.spans(r.source).reduce((n, [a, b]) => n + b - a + 1, 0);
-    const auto = [...this.byObject.values()].sort((a, b) => Number(a.kind === 'dynamic') - Number(b.kind === 'dynamic') || size(a) - size(b));
+    const size = (r: FwNatRule) => this.policy.blocks(r.source).reduce((n, b) => n + b.to - b.from + 1n, 0n);
+    const auto = [...this.byObject.values()].sort((a, b) => Number(a.kind === 'dynamic') - Number(b.kind === 'dynamic') || Number(size(a) > size(b)) - Number(size(a) < size(b)));
     return [...this.manual, ...auto];
   }
 
-  private target(r: FwNatRule, mappedIf: Interface): [number, number][] {
-    if (r.to.k !== 'egress') return this.policy.spans(r.to);
-    return mappedIf.ip ? [[ipToInt(mappedIf.ip.address), ipToInt(mappedIf.ip.address)]] : [];
+  private target(r: FwNatRule, mappedIf: Interface): AddressBlock[] {
+    if (r.to.k !== 'egress') return this.policy.blocks(r.to);
+    const own = r.to.six ? mappedIf.ipv6?.addresses[0]?.address : mappedIf.ip?.address;
+    return own ? [{ six: Boolean(r.to.six), from: addressNumber(own), to: addressNumber(own) }] : [];
   }
 
   /** Moves `ip` from one block of addresses to the same place in another. */
-  private shift(ip: Ipv4Address, from: [number, number][], to: [number, number][]): Ipv4Address | undefined {
-    const n = ipToInt(ip);
-    let at = 0;
-    for (const [a, b] of from) {
-      if (n >= a && n <= b) {
-        let offset = at + n - a;
-        for (const [c, d] of to) {
-          if (offset <= d - c) return intToIp(c + offset);
-          offset -= d - c + 1;
+  private shift(ip: Ipv4Address, from: AddressBlock[], to: AddressBlock[]): Ipv4Address | undefined {
+    const [n, six] = [addressNumber(ip), isV6(ip)];
+    let at = 0n;
+    for (const f of from) {
+      if (f.six === six && n >= f.from && n <= f.to) {
+        let offset = at + n - f.from;
+        for (const t of to) {
+          if (offset <= t.to - t.from) return numberAddress(t.from + offset, t.six);
+          offset -= t.to - t.from + 1n;
         }
         return undefined;
       }
-      at += b - a + 1;
+      at += f.to - f.from + 1n;
     }
     return undefined;
   }
@@ -106,15 +111,15 @@ export class FwNat {
       if (r.kind === 'static' && onInterface(r.mapped, ingress)) {
         const farOk = !r.destination || this.policy.covers(r.destination.real, p.src);
         const portOk = !r.service || (r.service.protocol === p.kind && r.service.mapped === dport);
-        const ip = farOk && portOk ? this.shift(p.dst, this.target(r, ingress), this.policy.spans(r.source)) : undefined;
+        const ip = farOk && portOk ? this.shift(p.dst, this.target(r, ingress), this.policy.blocks(r.source)) : undefined;
         // `static interface` without a service would hide the firewall itself.
         if (ip && (r.to.k !== 'egress' || r.service)) {
-          const src = r.destination ? this.shift(p.src, this.policy.spans(r.destination.real), this.policy.spans(r.destination.mapped)) : undefined;
+          const src = r.destination ? this.shift(p.src, this.policy.blocks(r.destination.real), this.policy.blocks(r.destination.mapped)) : undefined;
           return { ip, port: r.service ? r.service.real : dport, rule: r, src };
         }
       }
       if (r.destination && onInterface(r.real, ingress) && this.policy.covers(r.source, p.src)) {
-        const ip = this.shift(p.dst, this.policy.spans(r.destination.mapped), this.policy.spans(r.destination.real));
+        const ip = this.shift(p.dst, this.policy.blocks(r.destination.mapped), this.policy.blocks(r.destination.real));
         if (ip && ip !== p.dst) return { ip, port: dport, rule: r };
       }
     }
@@ -136,24 +141,27 @@ export class FwNat {
       if (!this.policy.covers(r.source, p.src)) continue;
       if (r.destination && !this.policy.covers(r.destination.real, p.dst)) continue;
       if (r.service && (r.service.protocol !== p.kind || r.service.real !== sport)) continue;
-      const to = this.target(r, egress);
+      // The packet leaves in the version of IP its destination has.
+      const six = isV6(p.dst);
+      const all = this.target(r, egress);
+      const to = all.filter((t) => t.six === six);
       if (!to.length) continue;
       if (r.kind === 'static') {
-        const ip = this.shift(p.src, this.policy.spans(r.source), to);
-        if (ip) return { ip, port: r.service ? r.service.mapped : sport, rule: r };
+        const ip = this.shift(p.src, this.policy.blocks(r.source), all);
+        if (ip && isV6(ip) === six) return { ip, port: r.service ? r.service.mapped : sport, rule: r };
         continue;
       }
       const base = { protocol: p.kind, realIf: ingress.nameif!, mappedIf: egress.nameif!, real: p.src, created: this.now(), last: this.now() };
-      if (to.length > 1 || to[0]![0] !== to[0]![1]) {
+      if (to.length > 1 || to[0]!.from !== to[0]!.to) {
         // A range: one address for each inside host.
-        const known = this.xlates.find((x) => !x.pat && x.real === p.src && x.mappedIf === egress.nameif);
+        const known = this.xlates.find((x) => !x.pat && x.real === p.src && x.mappedIf === egress.nameif && isV6(x.mapped) === six);
         const mapped = known?.mapped ?? this.freeAddress(to);
         if (!mapped) return 'full';
         const xlate = known ?? { ...base, protocol: 'ip', mapped, pat: false };
         if (!known && !dry) this.keep(xlate);
         return { ip: mapped, port: sport, rule: r, xlate };
       }
-      const mapped = intToIp(to[0]![0]);
+      const mapped = numberAddress(to[0]!.from, six);
       const known = this.xlates.find((x) => x.pat && x.protocol === p.kind && x.real === p.src && x.realPort === sport && x.mappedIf === egress.nameif && x.mapped === mapped);
       const xlate = known ?? { ...base, realPort: sport, mapped, mappedPort: this.freePort(p.kind, mapped, sport), pat: true };
       if (!known && !dry) this.keep(xlate);
@@ -164,14 +172,14 @@ export class FwNat {
 
   /** Addresses other hosts on `iface` must find at the firewall: static and pool addresses that are not its own. */
   answersFor(iface: Interface, ip: Ipv4Address): boolean {
-    if (ip === iface.ip?.address) return false;
-    const n = ipToInt(ip);
+    if (ip === iface.ip?.address || iface.ipv6?.addresses.some((a) => a.address === ip)) return false;
+    const [n, six] = [addressNumber(ip), isV6(ip)];
     return this.rules().some((r) => {
       if (r.to.k === 'egress' || r.to.k === 'any' || !onInterface(r.mapped, iface)) return false;
-      const to = this.policy.spans(r.to);
-      if (!to.some(([a, b]) => n >= a && n <= b)) return false;
+      const to = this.policy.blocks(r.to);
+      if (!to.some((t) => t.six === six && n >= t.from && n <= t.to)) return false;
       // An identity rule maps addresses to themselves: they are not here.
-      return this.policy.spans(r.source).every(([a, b], k) => a !== to[k]?.[0] || b !== to[k]?.[1]);
+      return this.policy.blocks(r.source).every((b, k) => b.six !== to[k]?.six || b.from !== to[k]?.from || b.to !== to[k]?.to);
     });
   }
 
@@ -190,9 +198,10 @@ export class FwNat {
     this.xlates.push(x);
   }
 
-  private freeAddress(spans: [number, number][]): Ipv4Address | undefined {
+  private freeAddress(blocks: AddressBlock[]): Ipv4Address | undefined {
     const used = new Set(this.xlates.filter((x) => !x.pat).map((x) => x.mapped));
-    for (const [a, b] of spans) for (let n = a; n <= b; n++) if (!used.has(intToIp(n))) return intToIp(n);
+    // Address zero of an IPv6 network belongs to its routers.
+    for (const b of blocks) for (let n = b.six && b.from !== b.to ? b.from + 1n : b.from; n <= b.to; n++) if (!used.has(numberAddress(n, b.six))) return numberAddress(n, b.six);
     return undefined;
   }
 
@@ -211,7 +220,7 @@ export class FwNat {
 /** Stands in for the rule of a dynamic translation found by its address. */
 const DYNAMIC: FwNatRule = { real: 'any', mapped: 'any', kind: 'dynamic', source: { k: 'any' }, to: { k: 'egress' }, translated: 0, untranslated: 0 };
 
-const objectName = (s: NatTarget) => (s.k === 'egress' ? 'interface' : s.k === 'object' || s.k === 'group' ? s.name : s.k === 'host' ? s.ip : s.k === 'any' ? 'any' : formatAddr(s));
+const objectName = (s: NatTarget) => (s.k === 'egress' ? `interface${s.six ? ' ipv6' : ''}` : s.k === 'object' || s.k === 'group' ? s.name : s.k === 'host' ? s.ip : s.k === 'any' ? 'any' : formatAddr(s));
 
 /** The rule as typed. */
 export function formatNat(r: FwNatRule): string {

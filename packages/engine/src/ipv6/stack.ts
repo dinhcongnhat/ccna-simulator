@@ -69,6 +69,8 @@ export interface Ipv6Host {
   deliver(p: IpPacket): void;
   /** A firewall decides itself what becomes of a packet that is not Neighbor Discovery. Returns true when it did. */
   intercept(iface: Interface, p: Ipv6Packet): boolean;
+  /** Addresses that are not ours but are reached through us, such as translated ones. */
+  proxies(iface: Interface, address: Ipv6Address): boolean;
   schedule(delayMs: number, label: string, run: () => void): ScheduledEvent | undefined;
   cancel(e: ScheduledEvent | undefined): void;
   now(): number;
@@ -337,7 +339,8 @@ export class Ipv6Stack {
   }
 
   receive(iface: Interface, p: Ipv6Packet, frame: Frame): void {
-    if (!this.enabled(iface) || !this.accepts(iface, frame.dst)) return;
+    const proxied = p.kind === 'icmpv6' && p.type === 'ns' && p.target !== undefined && this.host.proxies(iface, p.target);
+    if (!this.enabled(iface) || !(proxied || this.accepts(iface, frame.dst))) return;
     if (p.kind === 'icmpv6' && (p.type === 'ns' || p.type === 'na' || p.type === 'rs' || p.type === 'ra')) return this.neighborDiscovery(iface, p, frame);
     if (!isLinkLocal(p.dst) && !isLinkLocal(p.src) && !isIpv6Multicast(p.dst) && this.host.intercept(iface, p)) return;
     if (this.ownsOn(iface, p.dst) || this.owns(p.dst) || (isIpv6Multicast(p.dst) && this.groups(iface).includes(p.dst))) return this.deliverLocal(p, iface);
@@ -347,7 +350,7 @@ export class Ipv6Stack {
 
   private neighborDiscovery(iface: Interface, p: Icmpv6Packet, frame: Frame): void {
     if (p.type === 'ns') {
-      if (!p.target || !this.ownsOn(iface, p.target)) return;
+      if (!p.target || !(this.ownsOn(iface, p.target) || this.host.proxies(iface, p.target))) return;
       this.learn(p.src, frame.src, iface);
       this.host.transmit(iface, frame.src, { kind: 'icmpv6', type: 'na', src: p.target, dst: p.src, hopLimit: 255, id: 0, seq: 0, target: p.target, mac: iface.mac });
       return;

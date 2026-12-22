@@ -490,6 +490,10 @@ export class Firewall extends Router {
     return !this.failover.passive && this.engine.nat.answersFor(iface, ip);
   }
 
+  protected override answersNdFor(iface: Interface, address: string): boolean {
+    return !this.failover.passive && !this.failover.negotiating && this.engine.nat.answersFor(iface, address);
+  }
+
   // ---------------------------------------------------------------- rounds and timers
 
   protected override get trackTag(): string {
