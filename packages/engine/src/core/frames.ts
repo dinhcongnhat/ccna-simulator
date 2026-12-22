@@ -41,6 +41,14 @@ export interface TcpData {
   tls?: 'ClientHello' | 'ServerHello' | 'Certificate';
   certificate?: import('../services/http').SiteCertificate;
   web?: import('../services/http').WebResponse;
+  /** The key share of a TLS greeting. */
+  share?: string;
+  /** With a certificate: a signature over both greetings, made with its key. */
+  proof?: string;
+  /** Application data as it travels: sealed with the keys of the session, numbered per direction. */
+  record?: { seq: number; sealed: string };
+  /** A request to a certificate authority, or its answer. */
+  pki?: import('../security/pki').PkiMessage;
   /** The login of a remote-access VPN client, inside TLS. */
   vpn?: VpnControl;
   shareReply?: import('../services/shares').ShareReply;
@@ -361,7 +369,7 @@ export interface UdpPacket extends IpHeader {
   failover?: FailoverMessage;
   dtls?: DtlsMessage;
   /** ESP inside UDP 4500, for tunnels that cross a NAT (NAT-T). */
-  esp?: Pick<EspPacket, 'spi' | 'seq' | 'inner'>;
+  esp?: Pick<EspPacket, 'spi' | 'seq' | 'sealed' | 'size'>;
 }
 
 // ---------------------------------------------------------------- OSPF
@@ -548,7 +556,10 @@ export interface EspPacket extends IpHeader {
   kind: 'esp';
   spi: number;
   seq: number;
-  inner: IpPacket;
+  /** IV, encrypted packet and authentication tag, in hex. */
+  sealed: string;
+  /** Bytes from the SPI to the tag. */
+  size: number;
 }
 
 /**
@@ -564,11 +575,16 @@ export interface IkeMessage {
   /** What the sender offers, best first, or the one proposal the answer picked. */
   proposals?: string[];
   nonce?: string;
-  /** Digest of the pre-shared key and both nonces: the key itself never travels. */
+  /** Diffie-Hellman: the group and the sender's public share. */
+  ke?: { group: number; share: string };
+  /** Everything below, encrypted, once both sides have keys. */
+  sealed?: string;
+  /** Proof of who the sender is: made with the shared key, or signed with the key of `cert`. */
   auth?: string;
+  cert?: import('../security/pki').Certificate[];
   /** The tunnel (CHILD_SA): the SPI the sender wants to receive on, ESP proposals and protected networks. */
-  child?: { spi: number; proposals: string[]; selectors: { local: [number, number]; remote: [number, number] }[] };
-  notify?: 'NO_PROPOSAL_CHOSEN' | 'AUTHENTICATION_FAILED' | 'TS_UNACCEPTABLE' | 'INVALID_SPI' | 'DELETE' | 'ALIVE';
+  child?: { spi: number; proposals: string[]; selectors: { local: string; remote: string }[] };
+  notify?: 'NO_PROPOSAL_CHOSEN' | 'INVALID_KE_PAYLOAD' | 'AUTHENTICATION_FAILED' | 'TS_UNACCEPTABLE' | 'INVALID_SPI' | 'DELETE' | 'ALIVE';
   /** NAT detection in SA_INIT: the sender's own address, and in the answer the address the request came from. */
   from?: Ipv4Address;
   seen?: Ipv4Address;
@@ -578,6 +594,8 @@ export interface IkeMessage {
   group?: string;
   /** EAP: the firewall asks who the user is, and the user answers. Encrypted on the wire. */
   eap?: 'request' | { username: string; password: string };
+  /** The firewall also (or only) wants a certificate of the user. */
+  wants?: 'certificate' | 'both';
   /** Configuration payload: address, DNS servers and networks for the computer. */
   config?: VpnControl;
   /** Why the login was refused or the session ended. */
@@ -586,15 +604,16 @@ export interface IkeMessage {
 
 /** A remote-access VPN client logging in over TLS, and the firewall's answer. */
 export type VpnControl =
-  | { op: 'login'; username: string; password: string; group?: string; client: string }
-  | { op: 'accept'; session: string; address: Ipv4Address; prefix: number; dns: Ipv4Address[]; domain?: string; banner?: string; /** Networks behind the tunnel; everything when absent. */ routes?: { network: Ipv4Address; prefix: number }[]; mtu: number; group: string }
+  | { op: 'login'; username: string; password: string; group?: string; client: string; /** The user's certificate, and proof that its key is here. */ cert?: import('../security/pki').Certificate[]; proof?: string }
+  | { op: 'accept'; session: string; address?: Ipv4Address; prefix: number; address6?: string; prefix6?: number; dns: Ipv4Address[]; domain?: string; banner?: string; /** Networks behind the tunnel; everything when absent. */ routes?: { network: Ipv4Address; prefix: number }[]; mtu: number; group: string }
   | { op: 'reject'; reason: string; groups?: string[] };
 
 /** DTLS (UDP 443) between a VPN client and the firewall: packets of the user, and "are you there?". */
 export interface DtlsMessage {
   type: 'data' | 'dpd' | 'dpd-ack' | 'bye';
   session: string;
-  inner?: IpPacket;
+  /** What `data` carries, sealed with keys from the TLS login. */
+  esp?: Pick<EspPacket, 'spi' | 'seq' | 'sealed' | 'size'>;
   reason?: string;
 }
 
@@ -780,7 +799,7 @@ export interface Ipv6DataPacket {
   src: string;
   dst: string;
   hopLimit: number;
-  inner: TcpPacket | UdpPacket;
+  inner: TcpPacket | UdpPacket | EspPacket;
 }
 
 export type Ipv6Packet = Icmpv6Packet | Ipv6DataPacket;

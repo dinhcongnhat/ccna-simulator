@@ -82,7 +82,7 @@ export function bgpBytes(m: BgpMessage): number {
 
 /** Application bytes in a segment. */
 export function payloadLength(p: Pick<TcpPacket, 'data' | 'transfer' | 'tacacs' | 'bgp'>): number {
-  if (p.data) return p.data.text.length;
+  if (p.data) return p.data.record ? 5 + p.data.record.sealed.length / 2 : p.data.text.length;
   if (p.transfer) return 32 + p.transfer.file.length + (p.transfer.data?.length ?? 0);
   if (p.tacacs) return 40;
   if (p.bgp) return bgpBytes(p.bgp);

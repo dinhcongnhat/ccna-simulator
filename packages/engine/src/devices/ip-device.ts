@@ -5,17 +5,19 @@ import {
   networkAddress,
   prefixToMask,
   sameSubnet,
+  isValidIp,
   type Ipv4Address,
   type MacAddress,
 } from '../core/addressing';
 import { isIpPacket, isIpv6Packet } from '../core/frames';
 import { normaliseIpv6 } from '../core/ipv6';
-import { isV6, toIpv6 } from '../ipv6/convert';
+import { isV6, toIp, toIpv6 } from '../ipv6/convert';
+import { Pki, type PkiMessage } from '../security/pki';
 import type { ArpPacket, DnsMessage, DnsType, Frame, EigrpPacket, IcmpPacket, IpPacket, Ipv6Packet, Packet, PppoePacket, TcpData, TcpPacket, TftpMessage, TransferMessage, UdpPacket } from '../core/frames';
 import { micro } from '../core/latency';
 import type { ScheduledEvent } from '../core/scheduler';
 import { TcpStack, type Tcb, type TcpEvent } from '../core/tcp';
-import { Ipv6Stack } from '../ipv6/stack';
+import { Ipv6Stack, type Ipv6StaticRoute } from '../ipv6/stack';
 import { Device, isPointToPoint, type Interface } from './device';
 
 /** How long a ping or traceroute probe waits for an answer (IOS and Windows both use 2 seconds). */
@@ -39,6 +41,8 @@ export function synSchedule(t: SynTiming): { resend: number[]; giveUp: number } 
   for (let at = t.rto, gap = t.rto; at < giveUp; gap *= 2, at += gap) resend.push(at);
   return { resend, giveUp };
 }
+/** How long a certificate authority has to answer. */
+const PKI_WAIT_MS = 20_000;
 export const LIMITED_BROADCAST: Ipv4Address = '255.255.255.255';
 
 export type PingStatus = 'pending' | 'success' | 'timeout' | 'unreachable' | 'ttl-exceeded' | 'no-route' | 'frag-needed';
@@ -266,6 +270,10 @@ export abstract class IpDevice extends Device {
   /** Hop limit for locally originated IPv6 packets: 64 on IOS, 128 on Windows. */
   protected readonly ipv6HopLimit: number = 64;
   readonly ipv6: Ipv6Stack;
+  /** Keys and certificates of this device, and the authority it may be itself. */
+  readonly pki: Pki;
+  /** Requests to an authority, by the port they leave from. */
+  private readonly pkiAsks = new Map<number, { message: PkiMessage; done: (a: PkiMessage | undefined) => void; timer?: ScheduledEvent }>();
 
   private pendingArp = new Map<Ipv4Address, IpPacket[]>();
   private readonly arpTimers = new Map<Ipv4Address, ScheduledEvent | undefined>();
@@ -298,10 +306,40 @@ export abstract class IpDevice extends Device {
       deliver: (p) => this.accept(p),
       intercept: (iface, p) => this.interceptIpv6(iface, p),
       proxies: (iface, address) => this.answersNdFor(iface, address),
+      extra: () => this.extraIpv6Statics(),
       schedule: (ms, label, run) => this.schedule(ms, label, run),
       cancel: (e) => this.cancel(e),
       now: () => this.now,
     });
+    this.pki = new Pki({
+      now: () => this.now,
+      log: (line) => this.pkiLog(line),
+      get seed() {
+        return `${device.interfaces[0]?.mac}|${device.hostname}`;
+      },
+      hostname: () => this.hostname,
+      ask: (host, port, message, done) => this.askAuthority(host, port, message, done),
+    });
+  }
+
+  protected pkiLog(_line: string): void {}
+  /** The address of a name, where the device can look one up. */
+  protected addressOf(name: string): string | undefined {
+    return isValidIp(name) || isV6(name) ? name : undefined;
+  }
+
+  private askAuthority(host: string, port: number, message: PkiMessage, done: (a: PkiMessage | undefined) => void): void {
+    const address = this.addressOf(host);
+    if (!address) return done(undefined);
+    const r = this.connect(address, port);
+    this.pkiAsks.set(r.localPort, { message, done, timer: this.schedule(PKI_WAIT_MS, `pki ${address}`, () => this.pkiAnswer(r.localPort, undefined)) });
+  }
+
+  private pkiAnswer(port: number, a: PkiMessage | undefined): void {
+    const ask = this.pkiAsks.get(port);
+    this.pkiAsks.delete(port);
+    this.cancel(ask?.timer);
+    ask?.done(a);
   }
 
   /** `ipv6 unicast-routing`: only routers forward IPv6 and send router advertisements. */
@@ -367,6 +405,10 @@ export abstract class IpDevice extends Device {
   /** Whether a Neighbor Solicitation for an address that is not ours is answered with our MAC (translated addresses). */
   protected answersNdFor(_iface: Interface, _address: string): boolean {
     return false;
+  }
+
+  protected extraIpv6Statics(): Ipv6StaticRoute[] {
+    return [];
   }
 
   protected intercept(_iface: Interface, _p: IpPacket, _frame: Frame): boolean {
@@ -913,8 +955,25 @@ export abstract class IpDevice extends Device {
 
   private tcpEvent(p: TcpPacket, ev: TcpEvent): void {
     if (ev.type !== 'none') this.transportEvent(ev, p);
-    if (ev.type === 'open' || ev.type === 'refused') return this.resolveWaiter(`tcp:${p.dstPort}`, p);
+    if (ev.type === 'open' || ev.type === 'refused') {
+      this.resolveWaiter(`tcp:${p.dstPort}`, p);
+      const ask = this.pkiAsks.get(p.dstPort);
+      if (ask && ev.type === 'refused') this.pkiAnswer(p.dstPort, undefined);
+      else if (ask) this.tcp.send(ev.tcb, { app: 'http', text: `GET /cgi-bin/pkiclient.exe?operation=${ask.message.op} HTTP/1.1\r\nHost: ${p.src}\r\n\r\n`, pki: ask.message });
+      return;
+    }
     if (ev.type === 'closed' || ev.type === 'reset') this.connectionClosed(ev.tcb);
+    if (ev.type === 'data' && p.data?.pki) {
+      const { tcb } = ev;
+      if (tcb.active) {
+        this.pkiAnswer(tcb.localPort, p.data.pki);
+        this.tcp.close(tcb);
+        return;
+      }
+      const a = this.pki.answer(p.data.pki, tcb.remote);
+      if (a) this.tcp.send(tcb, { app: 'http', text: `HTTP/1.1 200 OK\r\nContent-Type: application/x-pki-message\r\n\r\n${JSON.stringify(a)}`, pki: a });
+      return;
+    }
     if (ev.type === 'data' && p.data) return this.applicationData(ev.tcb, p.data);
     if (p.flags !== 'psh') return;
     if (p.transfer?.op === 'reply') return void this.transferReplies.set(p.transfer.id, p.transfer);
@@ -1064,6 +1123,7 @@ export abstract class IpDevice extends Device {
     if (isPointToPoint(iface)) {
       // Only IP fits in the session; without one (still dialling) the packet is lost.
       if (isIpPacket(payload)) iface.overlay?.send(payload);
+      else if (isIpv6Packet(payload) && (payload.kind === 'ipv6' || payload.type.startsWith('echo') || payload.original)) iface.overlay?.send(toIp(payload));
       return;
     }
     this.transmitFrame(iface, dstMac, payload, srcMac);

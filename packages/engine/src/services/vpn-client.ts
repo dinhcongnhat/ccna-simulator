@@ -1,11 +1,18 @@
 import { networkAddress, type Ipv4Address } from '../core/addressing';
+import { isValidIpv6 } from '../core/ipv6';
 import { digest } from '../core/digest';
 import type { IkeMessage, IpPacket, TcpData, UdpPacket, VpnControl } from '../core/frames';
 import type { Tcb } from '../core/tcp';
 import type { Interface } from '../devices/device';
 import type { Pc } from '../devices/pc';
 import type { StaticRoute } from '../devices/ip-device';
-import { proof, type UserMessage } from '../security/remote-access';
+import { isV6 } from '../ipv6/convert';
+import type { Ipv6StaticRoute } from '../ipv6/stack';
+import { dhKey, dhShared } from '../security/crypto';
+import { certProof, certProves, espKeys, groupOf, ikeKeys, keyProof, openIke, openPacket, sealIke, sealPacket, type EspKeys, type IkeKeys } from '../security/ike';
+import { commonName, type Certificate, type Trustpoint } from '../security/pki';
+import type { UserMessage } from '../security/remote-access';
+import type { TlsSession } from '../security/tls-session';
 import { DH_GROUPS, IKE_ENCRYPTION, IKE_INTEGRITY, NATT_PORT } from '../security/vpn';
 import { Pppoe } from './pppoe';
 
@@ -26,8 +33,12 @@ export interface VpnProfile {
   name: string;
   /** How to connect: TLS (the default), or IKEv2 with IPsec. */
   type?: 'ssl' | 'ikev2';
-  /** IKEv2: the pre-shared key by which the firewall proves who it is. */
+  /** IKEv2: the pre-shared key by which the firewall proves who it is, when it has no certificate. */
   key?: string;
+  /** The trustpoint on this computer whose certificate the user shows. Without it, the only one there is. */
+  certificate?: string;
+  /** Connect even when the certificate of the firewall cannot be trusted. */
+  trustAll?: boolean;
   /** Address or DNS name of the firewall. */
   server: string;
   group?: string;
@@ -59,7 +70,11 @@ export interface VpnState {
   user?: string;
   settings?: Accepted;
   /** The IPsec tunnel, when it is not TLS. */
-  ike?: { session: number; suite: string; esp: string; spiIn: number; spiOut: number };
+  ike?: { session: number; suite: string; esp: string; spiIn: number; spiOut: number; keys: IkeKeys };
+  /** What seals the packets in the tunnel. */
+  cipher?: EspKeys;
+  /** Connected, but something about the server is not as it should be. */
+  warning?: string;
   since?: number;
   /** Why there is no connection. */
   error?: string;
@@ -78,7 +93,7 @@ export class RemoteClient {
   dial?: DialProfile;
   /** The user pressed Connect: keep the line up. */
   dialling = false;
-  private inbox?: { conn: Tcb; reply?: VpnControl };
+  private inbox?: { conn: Tcb; greeting: TcpData[]; tls: TlsSession; reply?: VpnControl };
   private adapter?: Interface;
   private line?: Interface;
   private ikeBox?: { session: number; reply?: IkeMessage };
@@ -200,10 +215,23 @@ export class RemoteClient {
       if (next.conn) [server, c] = [other, next];
     }
     if (!c.conn) return fail(c.status === 'refused' ? `${profile.server} refused the connection: no VPN service there` : `${profile.server} does not answer`);
-    const box: { conn: Tcb; reply?: VpnControl } = (this.inbox = { conn: c.conn });
-    const hello: TcpData = { app: 'https', tls: 'ClientHello', text: `ClientHello ${profile.server}` };
-    pc.tcpSend(c.conn, hello);
-    pc.tcpSend(c.conn, { app: 'https', text: 'x'.repeat(96 + username.length + password.length), vpn: { op: 'login', username, password, group, client: `CNETLAB Secure Client (${pc.hostname})` } });
+    const tls = pc.web.session('client');
+    const box: NonNullable<RemoteClient['inbox']> = (this.inbox = { conn: c.conn, greeting: [], tls });
+    pc.tcpSend(c.conn, { app: 'https', tls: 'ClientHello', text: `ClientHello ${profile.server}`, share: tls.share });
+    pc.network?.run();
+    const refused = (why: string) => {
+      this.inbox = undefined;
+      pc.tcpClose(c.conn);
+      pc.network?.run();
+      return fail(why);
+    };
+    const cert = box.greeting.find((d) => d.certificate);
+    if (!tls.finish(box.greeting.find((d) => d.tls === 'ServerHello')?.share)) return refused(`${profile.server} answers, but not as a VPN server`);
+    const doubts = cert?.certificate?.chain ? this.unsure(profile, cert.certificate.chain, tls.proves(cert.certificate.chain[0]!, cert.proof)) : undefined;
+    // The password goes only to a server that has shown who it is, unless the user said otherwise.
+    if (doubts && !profile.trustAll) return refused(`the certificate of ${profile.server} is not trusted: ${doubts}`);
+    const own = this.ownCertificate(profile);
+    pc.tcpSend(c.conn, tls.seal({ app: 'https', text: '', vpn: { op: 'login', username, password, group, client: `CNETLAB Secure Client (${pc.hostname})`, ...(own ? { cert: own.chain, proof: tls.prove(own.secret) } : {}) } }));
     pc.network?.run();
     this.inbox = undefined;
     pc.tcpClose(c.conn);
@@ -212,18 +240,37 @@ export class RemoteClient {
     if (!r) return fail(`${profile.server} answers, but not as a VPN server`);
     if (r.op !== 'accept') return fail(r.op === 'reject' ? r.reason : 'unexpected answer', r.op === 'reject' && r.groups ? { groups: r.groups } : {});
     this.port = this.hooks.newPort();
-    this.start(server, r);
+    this.start(server, r, tls.tunnelKeys());
+    this.state.warning = doubts ?? (cert?.certificate?.chain ? undefined : 'the firewall shows a temporary certificate nobody signed');
     return true;
   }
 
+  /** What is wrong with the certificate of the firewall. */
+  private unsure(profile: VpnProfile, chain: Certificate[], proven: boolean): string | undefined {
+    if (!proven) return 'the server does not hold the key of its certificate';
+    const [cert] = chain;
+    const names = [commonName(cert!.subject), ...(cert!.san ?? [])].map((n) => n.toLowerCase());
+    return this.pc.web.doubts(chain) ?? (names.includes(profile.server.toLowerCase()) ? undefined : `it is for ${names.join(', ')}`);
+  }
+
+  /** The user's certificate and its key. */
+  private ownCertificate(profile: VpnProfile): { chain: Certificate[]; secret: string } | undefined {
+    const { pki } = this.pc;
+    const usable = (t: Trustpoint | undefined) => (t?.certificate && pki.secretOf(t) ? { chain: pki.chainOf(t), secret: pki.secretOf(t)! } : undefined);
+    if (profile.certificate) return usable(pki.trustpoints.get(profile.certificate));
+    const all = [...pki.trustpoints.values()].flatMap((t) => usable(t) ?? []);
+    return all.length === 1 ? all[0] : undefined;
+  }
+
   /** Puts the adapter up with what the firewall gave us. */
-  private start(server: Ipv4Address, r: Accepted, ike?: VpnState['ike']): void {
+  private start(server: Ipv4Address, r: Accepted, cipher: EspKeys, ike?: VpnState['ike']): void {
     const { pc } = this;
     this.silent = 0;
     this.adapter ??= this.hooks.addAdapter('vpn', 'CNETLAB VPN');
-    this.adapter.ip = { address: r.address, prefix: 32 };
+    this.adapter.ip = r.address ? { address: r.address, prefix: 32 } : undefined;
+    this.adapter.ipv6 = r.address6 ? { enabled: true, addresses: [{ address: r.address6, prefix: 128 }] } : undefined;
     this.adapter.overlay = { mtu: r.mtu, send: (p) => this.carry(p) };
-    Object.assign(this.state, { status: 'connected', server, settings: r, ike, since: this.hooks.now(), error: undefined, groups: undefined });
+    Object.assign(this.state, { status: 'connected', server, settings: r, ike, cipher, warning: undefined, since: this.hooks.now(), error: undefined, groups: undefined });
     pc.flushDns();
     // The first datagram tells the firewall where our tunnel comes from.
     this.control('dpd');
@@ -236,35 +283,59 @@ export class RemoteClient {
     const nonce = digest(`${session}|${this.pc.nic.mac}`);
     const client = `CNETLAB Secure Client (${this.pc.hostname})`;
     let server = servers[0]!;
+    let keys: IkeKeys | undefined;
     const ask = (exchange: IkeMessage['exchange'], port: number, fields: Partial<IkeMessage>): IkeMessage | undefined => {
       const box: { session: number; reply?: IkeMessage } = (this.ikeBox = { session });
+      const m: IkeMessage = { exchange, response: false, session, ...fields };
       for (let k = 0; k < IKE_TRIES && !box.reply; k++) {
-        this.toServer(server, port, port, { ike: { exchange, response: false, session, ...fields } });
+        this.toServer(server, port, port, { ike: keys ? sealIke(keys, true, m) : m });
         this.pc.network?.run();
       }
       this.ikeBox = undefined;
-      return box.reply;
+      return box.reply && keys ? openIke(keys, false, box.reply) : box.reply;
     };
     let hello: IkeMessage | undefined;
+    let own = dhKey(groupOf(SUITES[0]!), `${this.pc.nic.mac}|${nonce}`);
+    const greet = () => ask('SA_INIT', IKE_PORT, { proposals: SUITES, nonce, client, ke: { group: own.group, share: own.share }, from: this.pc.nic.ip?.address });
     // The company's other line, when the name has more than one address.
     for (const address of servers) {
       server = address;
-      hello = ask('SA_INIT', IKE_PORT, { proposals: SUITES, nonce, client, from: this.pc.nic.ip?.address });
+      hello = greet();
       if (hello) break;
     }
+    if (hello?.notify === 'INVALID_KE_PAYLOAD' && SUITES.includes(hello.proposals?.[0] ?? '')) {
+      own = dhKey(groupOf(hello.proposals![0]!), `${this.pc.nic.mac}|${nonce}|2`);
+      hello = greet();
+    }
     if (!hello) return fail(`${profile.server} does not answer IKEv2 (UDP 500)`);
-    if (hello.notify) return fail(`${profile.server} and this computer have no IKEv2 encryption in common`);
+    const suite = hello.proposals?.[0] ?? '';
+    if (hello.notify || !SUITES.includes(suite) || hello.ke?.group !== own.group) return fail(`${profile.server} and this computer have no IKEv2 encryption in common`);
+    try {
+      keys = ikeKeys(suite, [nonce, hello.nonce ?? ''], [own.share, hello.ke.share], dhShared(own, hello.ke.share));
+    } catch {
+      return fail(`${profile.server} sent an invalid key exchange`);
+    }
     const spiIn = parseInt(digest(`${nonce}|esp`).slice(0, 8), 16) || 1;
     const who = ask('AUTH', NATT_PORT, { group, client, child: { spi: spiIn, proposals: CIPHERS, selectors: [] } });
     if (!who) return fail(`${profile.server} stopped answering (is UDP 4500 blocked on the way?)`);
     if (who.notify === 'NO_PROPOSAL_CHOSEN') return fail(`${profile.server} allows no IPsec encryption for computers`);
     if (who.notify) return fail(`${profile.server} refused the group "${group ?? ''}" for IKEv2`);
-    // Never give the password to something that does not know the key.
-    if (who.auth !== proof(profile.key ?? '', [nonce, hello.nonce ?? ''])) return fail('the pre-shared key is wrong, or this is not the company firewall');
-    const done = ask('AUTH', NATT_PORT, { client, eap: { username, password } });
+    // Never give the password to something that cannot show it is the company firewall.
+    let doubts: string | undefined;
+    if (who.cert?.length) {
+      doubts = this.unsure(profile, who.cert, certProves(keys, who.cert[0]!, who.auth ?? '', 'r'));
+      if (doubts && !profile.trustAll) return fail(`the certificate of ${profile.server} is not trusted: ${doubts}`);
+    } else if (!profile.key) return fail('this firewall proves itself with a pre-shared key, and none is entered here');
+    else if (who.auth !== keyProof(keys, profile.key, 'r')) return fail('the pre-shared key is wrong, or this is not the company firewall');
+    const mine = who.wants ? this.ownCertificate(profile) : undefined;
+    if (who.wants && !mine) return fail('the firewall wants a certificate of the user, and this computer has none');
+    const done = ask('AUTH', NATT_PORT, { client, eap: { username, password }, ...(mine ? { cert: mine.chain, auth: certProof(keys, mine.secret, 'i') } : {}) });
     if (done?.config?.op !== 'accept') return fail(done?.reason ?? (done ? 'the login was refused' : 'the authentication server does not answer'));
     this.port = NATT_PORT;
-    this.start(server, done.config, { session, suite: hello.proposals?.[0] ?? '', esp: done.child?.proposals[0] ?? '', spiIn, spiOut: done.child?.spi ?? 0 });
+    const esp = done.child?.proposals[0] ?? '';
+    if (!CIPHERS.includes(esp)) return fail(`${profile.server} chose an encryption this computer did not offer`);
+    this.start(server, done.config, espKeys(keys, esp, true), { session, suite, esp, spiIn, spiOut: done.child?.spi ?? 0, keys });
+    this.state.warning = doubts;
     return true;
   }
 
@@ -292,7 +363,7 @@ export class RemoteClient {
   /** "Are you there?", its answer, or goodbye. */
   private control(type: 'dpd' | 'dpd-ack' | 'bye'): void {
     const { server, ike, settings } = this.state;
-    if (ike) this.toServer(server!, this.port, NATT_PORT, { ike: { exchange: 'INFORMATIONAL', response: type === 'dpd-ack', session: ike.session, notify: type === 'bye' ? 'DELETE' : 'ALIVE' } });
+    if (ike) this.toServer(server!, this.port, NATT_PORT, { ike: sealIke(ike.keys, true, { exchange: 'INFORMATIONAL', response: type === 'dpd-ack', session: ike.session, notify: type === 'bye' ? 'DELETE' : 'ALIVE' }) });
     else this.toServer(server!, this.port, 443, { dtls: { type, session: settings!.session } });
   }
 
@@ -300,15 +371,18 @@ export class RemoteClient {
     if (!this.connected) return;
     this.state.sent.packets++;
     this.state.sent.bytes += bytesOf(p);
-    const { server, ike, settings, sent } = this.state;
-    if (ike) this.toServer(server!, this.port, NATT_PORT, { esp: { spi: ike.spiOut, seq: sent.packets, inner: p } });
-    else this.toServer(server!, this.port, 443, { dtls: { type: 'data', session: settings!.session, inner: p } });
+    const { server, ike, settings, sent, cipher } = this.state;
+    const esp = sealPacket(cipher!, ike?.spiOut ?? 0, sent.packets, p, bytesOf(p));
+    if (ike) this.toServer(server!, this.port, NATT_PORT, { esp });
+    else this.toServer(server!, this.port, 443, { dtls: { type: 'data', session: settings!.session, esp } });
   }
 
   /** An answer from the VPN server on our login connection. True when it was for us. */
   tcpData(conn: Tcb, data: TcpData): boolean {
     if (this.inbox?.conn !== conn) return false;
-    if (data.vpn) this.inbox.reply = data.vpn;
+    if (data.tls) this.inbox.greeting.push(data);
+    const inside = data.record ? this.inbox.tls.open(data) : undefined;
+    if (inside?.vpn) this.inbox.reply = inside.vpn;
     return true;
   }
 
@@ -317,7 +391,7 @@ export class RemoteClient {
     if (!this.connected || this.state.ike || m.session !== this.state.settings!.session || p.src !== this.state.server) return;
     this.silent = 0;
     if (m.type === 'dpd') this.control('dpd-ack');
-    if (m.type === 'data' && m.inner) this.unwrap(m.inner);
+    if (m.type === 'data' && m.esp) this.unwrap(m.esp);
     if (m.type === 'bye') this.ended(m.reason);
   }
 
@@ -332,17 +406,20 @@ export class RemoteClient {
     if (p.esp) {
       if (p.esp.spi !== ike.spiIn) return;
       this.silent = 0;
-      this.unwrap(p.esp.inner);
-    } else if (p.ike?.session === ike.session) {
+      this.unwrap(p.esp);
+    } else if (p.ike?.notify === 'INVALID_SPI') this.ended('The session is no longer known to the server');
+    else if (p.ike?.session === ike.session) {
+      const m = openIke(ike.keys, false, p.ike);
+      if (!m) return;
       this.silent = 0;
-      if (p.ike.notify === 'DELETE') this.ended(p.ike.reason);
-      else if (p.ike.notify === 'INVALID_SPI') this.ended('The session is no longer known to the server');
-      else if (!p.ike.response) this.control('dpd-ack');
+      if (m.notify === 'DELETE') this.ended(m.reason);
+      else if (!m.response) this.control('dpd-ack');
     }
   }
 
-  private unwrap(inner: IpPacket): void {
-    if (!this.adapter) return;
+  private unwrap(esp: NonNullable<UdpPacket['esp']>): void {
+    const inner = this.state.cipher && openPacket(this.state.cipher, esp);
+    if (!this.adapter || !inner) return;
     this.state.received.packets++;
     this.state.received.bytes += bytesOf(inner);
     this.hooks.deliver(this.adapter, inner);
@@ -389,16 +466,31 @@ export class RemoteClient {
     const v = this.connected ? this.state : undefined;
     if (!v?.settings || !this.adapter) return out;
     const { nic, defaultGateway } = this.pc;
+    if (isV6(v.server!) || !v.settings.address) return this.tunnelled(out);
     const near = nic.ip !== undefined && networkAddress(v.server!, nic.ip.prefix) === networkAddress(nic.ip.address, nic.ip.prefix);
     // The way to the firewall itself stays outside the tunnel.
     if (!near) out.push({ network: v.server!, prefix: 32, ...(s?.peer && this.line ? { exitInterface: this.line.name, nextHop: s.peer } : { nextHop: defaultGateway }), ad: 0 });
-    for (const r of v.settings.routes ?? [{ network: '0.0.0.0', prefix: 0 }]) {
-      if (!v.settings.routes) {
-        // Two halves are longer than any default route, so the old one can stay where it is.
-        for (const network of ['0.0.0.0', '128.0.0.0']) out.push({ network, prefix: 1, exitInterface: this.adapter.name, ad: 0 });
-      } else out.push({ ...r, exitInterface: this.adapter.name, ad: 0 });
-    }
-    return out;
+    return this.tunnelled(out);
+  }
+
+  /** The IPv4 networks behind the tunnel. */
+  private tunnelled(out: StaticRoute[]): StaticRoute[] {
+    const { settings } = this.state;
+    if (!settings?.address || !this.adapter) return out;
+    const exitInterface = this.adapter.name;
+    // Two halves are longer than any default route, so the old one can stay where it is.
+    const networks = settings.routes?.filter((r) => !isV6(r.network)) ?? ['0.0.0.0', '128.0.0.0'].map((network) => ({ network, prefix: 1 }));
+    return [...out, ...networks.map((r) => ({ ...r, exitInterface, ad: 0 }))];
+  }
+
+  routes6(): Ipv6StaticRoute[] {
+    const { settings, server } = this.state;
+    if (!this.connected || !settings || !this.adapter) return [];
+    const { gateway } = this.pc.ipv6;
+    const outside = isV6(server!) && gateway ? [{ network: server!, prefix: 128, nextHop: gateway, exitInterface: this.pc.nic.name, ad: 0 }] : [];
+    if (!settings.address6) return outside;
+    const networks = settings.routes?.filter((r) => isV6(r.network)) ?? ['::', '8000::'].map((network) => ({ network, prefix: 1 }));
+    return [...outside, ...networks.map((r) => ({ ...r, exitInterface: this.adapter!.name, ad: 0 }))];
   }
 
   snapshot(): RemoteSettings | undefined {
@@ -431,13 +523,12 @@ export class RemoteClient {
 
   saveProfile(p: VpnProfile): void {
     const name = String(p.name ?? '').trim();
-    const server = String(p.server ?? '').trim();
+    const server = String(p.server ?? '').trim().replace(/^\[|\]$/g, '');
     if (!name || name.length > 60) throw new Error('Give the VPN connection a name');
-    if (!/^[\w.-]{1,253}$/.test(server)) throw new Error('Enter the address or name of the VPN server');
+    if (!/^[\w.-]{1,253}$/.test(server) && !isValidIpv6(server)) throw new Error('Enter the address or name of the VPN server');
     if (p.type !== undefined && p.type !== 'ssl' && p.type !== 'ikev2') throw new Error('A VPN connection is of type ssl or ikev2');
-    if (p.type === 'ikev2' && !p.key) throw new Error('IKEv2 needs the pre-shared key of the group');
     if (!this.profiles.has(name) && this.profiles.size >= 20) throw new Error('A PC keeps at most 20 VPN connections');
-    this.profiles.set(name, { name, ...(p.type === 'ikev2' ? { type: p.type, key: String(p.key) } : {}), server, ...(p.group ? { group: String(p.group) } : {}), ...(p.username ? { username: String(p.username) } : {}), ...(p.password ? { password: String(p.password) } : {}) });
+    this.profiles.set(name, { name, ...(p.type === 'ikev2' ? { type: p.type, ...(p.key ? { key: String(p.key) } : {}) } : {}), server, ...(p.certificate ? { certificate: String(p.certificate) } : {}), ...(p.trustAll ? { trustAll: true } : {}), ...(p.group ? { group: String(p.group) } : {}), ...(p.username ? { username: String(p.username) } : {}), ...(p.password ? { password: String(p.password) } : {}) });
   }
 
   removeProfile(name: string): void {

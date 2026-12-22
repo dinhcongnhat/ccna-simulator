@@ -1,9 +1,14 @@
 import { ipToInt, type Ipv4Address } from '../core/addressing';
 import { digest } from '../core/digest';
 import type { IkeMessage, IpPacket, UdpPacket, VpnControl } from '../core/frames';
+import { ipv6InPrefix } from '../core/ipv6';
 import type { Interface } from '../devices/device';
+import { isV6 } from '../ipv6/convert';
 import type { IpPool } from '../services/ip-pool';
-import { intToPrefixes } from './prefixes';
+import { dhKey, dhShared } from './crypto';
+import { certProof, certProves, espKeys, groupOf, ikeKeys, keyProof, openIke, openPacket, sealIke, sealPacket, type EspKeys, type IkeKeys } from './ike';
+import { commonName, type Pki } from './pki';
+import { blockPrefixes } from './prefixes';
 import type { PolicyStore } from './policy';
 
 /**
@@ -13,8 +18,8 @@ import type { PolicyStore } from './policy';
  * goes through the tunnel, which DNS servers to use and what the users may reach.
  *
  * With `vpn-tunnel-protocol ikev2` they may use IPsec instead: IKEv2 on UDP 500, then everything in UDP
- * 4500. The firewall first proves it knows the group's pre-shared key; only then does the computer send
- * the user name and password (EAP). A `crypto map` with a dynamic entry says which encryption is allowed.
+ * 4500. The firewall first proves who it is, with its certificate or the group's pre-shared key; only then does
+ * the computer send the user name and password (EAP), a certificate of the user, or both. A `crypto map` with a dynamic entry says which encryption is allowed.
  */
 
 export const VPN_PORT = 443;
@@ -48,6 +53,8 @@ export interface GroupPolicy {
 export interface ConnectionProfile {
   name: string;
   pool?: string;
+  /** `ipv6-address-pool`: users get an IPv6 address as well. */
+  pool6?: string;
   policy?: string;
   /** `authentication-server-group <group> [LOCAL]`; LOCAL when not set. */
   servers?: string;
@@ -55,6 +62,10 @@ export interface ConnectionProfile {
   fallback?: boolean;
   /** `group-alias <name> enable`: the names users pick from. */
   aliases: string[];
+  /** What users show: a name and password (the default), a certificate, or both. */
+  proof?: 'certificate' | 'both';
+  /** `ikev2 local-authentication certificate <trustpoint>`: instead of a key every computer has to know. */
+  trustpoint?: string;
   /** `ikev2 local-authentication pre-shared-key`: how the firewall proves who it is. */
   key?: string;
   /** `ikev2 remote-authentication eap query-identity`: users log in with a name and password. */
@@ -67,7 +78,11 @@ export interface VpnUserSession {
   user: string;
   profile: string;
   policy: string;
+  /** What the session is known by: the IPv4 address, or the IPv6 one when there is no other. */
   address: Ipv4Address;
+  address6?: string;
+  /** What seals the tunnel. */
+  cipher: EspKeys;
   publicIp: Ipv4Address;
   publicPort: number;
   iface: string;
@@ -78,13 +93,16 @@ export interface VpnUserSession {
   sent: { packets: number; bytes: number };
   received: { packets: number; bytes: number };
   /** Connected with IKEv2 and IPsec instead of TLS. */
-  ike?: { session: number; suite: string; esp: string; spiIn: number; spiOut: number };
+  ike?: { session: number; suite: string; esp: string; spiIn: number; spiOut: number; keys: IkeKeys };
 }
 
 /** An IKEv2 negotiation with a computer. */
 interface Handshake {
   suite: string;
   nonces: [string, string];
+  keys: IkeKeys;
+  /** The user's certificate, checked. */
+  subject?: string;
   profile?: ConnectionProfile;
   esp?: string;
   spiOut: number;
@@ -99,6 +117,11 @@ export interface RemoteAccessHost {
   now(): number;
   log(line: string): void;
   policy: PolicyStore;
+  pki: Pki;
+  /** Something only this device has. */
+  seed(): string;
+  /** Our address on an interface, in the version of IP the client uses. */
+  local(iface: Interface, client: Ipv4Address): Ipv4Address | undefined;
   pools: Map<string, IpPool>;
   interfaceNamed(nameif: string): Interface | undefined;
   busy(ip: Ipv4Address): boolean;
@@ -121,9 +144,6 @@ export interface FromUser {
   session: VpnUserSession;
   allowed: boolean;
 }
-
-/** Shows that the firewall holds the key of the group, without sending it. */
-export const proof = (key: string, nonces: [string, string]): string => digest(`users|${key}|${nonces.join('|')}`);
 
 export class RemoteAccess {
   /** `webvpn` / `enable <nameif>`: where clients may connect. */
@@ -165,11 +185,16 @@ export class RemoteAccess {
     return [...this.profiles.values()].flatMap((p) => p.aliases);
   }
 
+  /** The user who has this address, of either version. */
+  holder(ip: Ipv4Address): VpnUserSession | undefined {
+    return this.sessions.get(ip) ?? (ip.includes(':') ? [...this.sessions.values()].find((s) => s.address6 === ip) : undefined);
+  }
+
   /** The networks a policy sends through the tunnel; undefined for everything. */
   routes(g: GroupPolicy): { network: Ipv4Address; prefix: number }[] | undefined {
     if (g.split === 'tunnelall') return undefined;
     const acl = g.splitList ? this.host.policy.acls.get(g.splitList) : undefined;
-    return (acl?.entries ?? []).filter((e) => e.action === 'permit' && !e.inactive).flatMap((e) => this.host.policy.spans(e.src)).flatMap(([a, b]) => intToPrefixes(a, b));
+    return (acl?.entries ?? []).filter((e) => e.action === 'permit' && !e.inactive).flatMap((e) => this.host.policy.blocks(e.src)).flatMap(blockPrefixes);
   }
 
   private profileFor(group: string | undefined): ConnectionProfile | undefined {
@@ -178,7 +203,7 @@ export class RemoteAccess {
   }
 
   /** A client asks to log in. `reply` may be called later, once a server has answered. */
-  login(iface: Interface, from: { ip: Ipv4Address; port: number }, m: Extract<VpnControl, { op: 'login' }>, reply: (r: VpnControl) => void, protocol: TunnelProtocol = 'ssl-client'): void {
+  login(iface: Interface, from: { ip: Ipv4Address; port: number }, m: Extract<VpnControl, { op: 'login' }>, reply: (r: VpnControl) => void, cipher: EspKeys, protocol: TunnelProtocol = 'ssl-client', certified?: string): void {
     const refuse = (reason: string, groups?: string[]) => {
       this.host.log(`%FW-6-113015: AAA user authentication Rejected : reason = ${reason} : user = ${m.username} : user IP = ${from.ip}`);
       reply({ op: 'reject', reason, ...(groups ? { groups } : {}) });
@@ -186,46 +211,56 @@ export class RemoteAccess {
     if (protocol === 'ssl-client' && !this.tunnels) return refuse('VPN client access is not enabled on this server');
     const profile = this.profileFor(m.group);
     if (!profile) return refuse(m.group ? `there is no group "${m.group}"` : 'choose a group', this.choices);
-    this.host.authenticate(profile, m.username, m.password, (ok) => {
+    // Who the certificate says it is; the name typed in has to be the same person.
+    const holder = certified === undefined ? undefined : commonName(certified);
+    if (profile.proof && holder === undefined) return refuse('this group needs a certificate of the user');
+    if (profile.proof && m.username && m.username !== holder) return refuse(`the certificate belongs to ${holder}`);
+    const username = profile.proof ? holder! : m.username;
+    const checked = (ok: 'pass' | 'fail' | 'error') => {
       if (ok !== 'pass') return refuse(ok === 'error' ? 'the authentication server does not answer' : 'wrong user name or password');
       const g = this.policyOf(profile);
       if (!g.protocols.includes(protocol)) return refuse(`group policy ${g.name} does not allow ${protocol}`);
-      const own = [...this.sessions.values()].filter((s) => s.user === m.username).sort((a, b) => a.since - b.since);
+      const own = [...this.sessions.values()].filter((s) => s.user === username).sort((a, b) => a.since - b.since);
       // One login too many: the oldest session makes room.
       while (own.length >= Math.max(1, g.logins)) this.end(own.shift()!, 'Preempted by a new login');
       const pool = profile.pool ? this.host.pools.get(profile.pool) : undefined;
-      const address = pool?.take(m.username, (ip) => this.host.busy(ip) || this.sessions.has(ip));
-      if (!pool || !address) {
-        this.host.log(`%FW-3-722020: Group <${g.name}> User <${m.username}> IP <${from.ip}> No address available for SVC connection`);
-        return reply({ op: 'reject', reason: pool ? 'the server has no address left' : 'no address pool is set for this group' });
+      const pool6 = profile.pool6 ? this.host.pools.get(profile.pool6) : undefined;
+      const busy = (ip: Ipv4Address) => this.host.busy(ip) || this.holder(ip) !== undefined;
+      const [address4, address6] = [pool?.take(username, busy), pool6?.take(username, busy)];
+      const address = address4 ?? address6;
+      if (!address) {
+        this.host.log(`%FW-3-722020: Group <${g.name}> User <${username}> IP <${from.ip}> No address available for SVC connection`);
+        return reply({ op: 'reject', reason: pool || pool6 ? 'the server has no address left' : 'no address pool is set for this group' });
       }
       const number = ++this.total;
       const s: VpnUserSession = {
-        id: digest(`${number}|${m.username}|${this.host.now()}`), number, user: m.username, profile: profile.name, policy: g.name, address, publicIp: from.ip, publicPort: 0, iface: iface.nameif!, client: m.client,
+        id: digest(`${number}|${username}|${this.host.now()}`), number, user: username, profile: profile.name, policy: g.name, address, ...(address6 ? { address6 } : {}), cipher, publicIp: from.ip, publicPort: 0, iface: iface.nameif!, client: m.client,
         since: this.host.now(), last: this.host.now(), silent: 0, sent: { packets: 0, bytes: 0 }, received: { packets: 0, bytes: 0 },
       };
       this.sessions.set(address, s);
       this.peak = Math.max(this.peak, this.sessions.size);
       this.host.log(`%FW-6-113039: Group <${g.name}> User <${s.user}> IP <${from.ip}> VPN client parent session started.`);
-      this.host.log(`%FW-4-722051: Group <${g.name}> User <${s.user}> IP <${from.ip}> IPv4 Address <${address}> assigned to session`);
+      this.host.log(`%FW-4-722051: Group <${g.name}> User <${s.user}> IP <${from.ip}> IPv4 Address <${address4 ?? '-'}> IPv6 address <${address6 ?? '-'}> assigned to session`);
       this.host.changed();
-      reply({ op: 'accept', session: s.id, address, prefix: pool.prefix ?? 24, dns: g.dns, domain: g.domain, banner: g.banner, routes: this.routes(g), mtu: VPN_MTU, group: profile.aliases[0] ?? profile.name });
-    });
+      reply({ op: 'accept', session: s.id, ...(address4 ? { address: address4 } : {}), prefix: pool?.prefix ?? 24, ...(address6 ? { address6, prefix6: pool6!.prefix ?? 64 } : {}), dns: g.dns, domain: g.domain, banner: g.banner, routes: this.routes(g), mtu: VPN_MTU, group: profile.aliases[0] ?? profile.name });
+    };
+    if (profile.proof === 'certificate') checked('pass');
+    else this.host.authenticate(profile, username, m.password, checked);
   }
 
   end(s: VpnUserSession, reason: string, tell = true): void {
     if (this.sessions.get(s.address) !== s) return;
     this.sessions.delete(s.address);
     const iface = this.host.interfaceNamed(s.iface);
-    if (tell && s.ike && iface?.isUp && iface.ip) this.host.send(iface, s.publicIp, s.publicPort, { ike: { exchange: 'INFORMATIONAL', response: false, session: s.ike.session, notify: 'DELETE', reason } });
-    else if (tell && iface?.isUp && iface.ip && s.publicPort) this.host.send(iface, s.publicIp, s.publicPort, { dtls: { type: 'bye', session: s.id, reason } });
-    for (const p of this.host.pools.values()) if (p.used.get(s.address) === s.user) p.release(s.address);
+    if (tell && s.ike && iface?.isUp) this.host.send(iface, s.publicIp, s.publicPort, { ike: sealIke(s.ike.keys, false, { exchange: 'INFORMATIONAL', response: false, session: s.ike.session, notify: 'DELETE', reason }) });
+    else if (tell && iface?.isUp && s.publicPort) this.host.send(iface, s.publicIp, s.publicPort, { dtls: { type: 'bye', session: s.id, reason } });
+    for (const p of this.host.pools.values()) for (const ip of [s.address, s.address6]) if (ip && p.used.get(ip) === s.user) p.release(ip);
     this.host.log(`%FW-4-113019: Group = ${s.profile}, Username = ${s.user}, IP = ${s.publicIp}, Session disconnected. Session Type: ${s.ike ? 'IKEv2' : 'SSL'}, Bytes xmt: ${s.sent.bytes}, Bytes rcv: ${s.received.bytes}, Reason: ${reason}`);
     this.host.changed();
   }
 
   /** A DTLS packet for us. Returns the packet inside, checked, or nothing. */
-  receive(iface: Interface, p: UdpPacket, bytes: number): FromUser | undefined {
+  receive(iface: Interface, p: UdpPacket): FromUser | undefined {
     const m = p.dtls!;
     const s = [...this.sessions.values()].find((x) => x.id === m.session);
     if (!s) {
@@ -233,11 +268,11 @@ export class RemoteAccess {
       return undefined;
     }
     // The user may have moved to another network: answer where the last packet came from.
-    Object.assign(s, { publicIp: p.src, publicPort: p.srcPort, silent: 0 });
+    if (m.type !== 'data') this.moved(s, p);
     if (m.type === 'dpd') this.host.send(iface, p.src, p.srcPort, { dtls: { type: 'dpd-ack', session: s.id } });
     if (m.type === 'bye') this.end(s, 'User Requested', false);
-    if (m.type !== 'data' || !m.inner) return undefined;
-    return this.unwrap(s, m.inner, bytes);
+    if (m.type !== 'data' || !m.esp) return undefined;
+    return this.unwrap(s, p, m.esp);
   }
 
   /** ESP from a computer; undefined when the SPI belongs to nobody here. */
@@ -245,16 +280,25 @@ export class RemoteAccess {
     return [...this.sessions.values()].find((s) => s.ike?.spiIn === spi);
   }
 
-  receiveEsp(s: VpnUserSession, p: UdpPacket, bytes: number): FromUser | undefined {
-    Object.assign(s, { publicIp: p.src, publicPort: p.srcPort, silent: 0 });
-    return this.unwrap(s, p.esp!.inner, bytes);
+  receiveEsp(s: VpnUserSession, p: UdpPacket): FromUser | undefined {
+    return this.unwrap(s, p, p.esp!);
   }
 
-  private unwrap(s: VpnUserSession, inner: IpPacket, bytes: number): FromUser | undefined {
+  private moved(s: VpnUserSession, p: UdpPacket): void {
+    Object.assign(s, { publicIp: p.src, publicPort: p.srcPort, silent: 0 });
+  }
+
+  private unwrap(s: VpnUserSession, p: UdpPacket, esp: NonNullable<UdpPacket['esp']>): FromUser | undefined {
+    const inner = openPacket(s.cipher, esp);
+    if (!inner) {
+      this.host.log(`%FW-4-402119: Received a packet from ${p.src} for the session of ${s.user} that failed authentication`);
+      return undefined;
+    }
+    this.moved(s, p);
     s.received.packets++;
-    s.received.bytes += bytes;
+    s.received.bytes += esp.size;
     s.last = this.host.now();
-    if (inner.src !== s.address) {
+    if (inner.src !== s.address && inner.src !== s.address6) {
       this.host.log(`%FW-4-722041: User <${s.user}> IP <${s.publicIp}> sent a packet from ${inner.src}, which is not its address`);
       return undefined;
     }
@@ -267,53 +311,70 @@ export class RemoteAccess {
 
   /** Sends a packet to a user. False when nobody has that address. */
   carry(address: Ipv4Address, p: IpPacket, bytes: number): boolean {
-    const s = this.sessions.get(address);
+    const s = this.holder(address);
     const iface = s && this.host.interfaceNamed(s.iface);
-    if (!s || !iface?.ip || !s.publicPort) return false;
+    if (!s || !iface || !s.publicPort) return false;
     s.sent.packets++;
     s.sent.bytes += bytes;
     s.last = this.host.now();
-    this.host.send(iface, s.publicIp, s.publicPort, s.ike ? { esp: { spi: s.ike.spiOut, seq: s.sent.packets, inner: p } } : { dtls: { type: 'data', session: s.id, inner: p } });
+    this.host.send(iface, s.publicIp, s.publicPort, s.ike ? { esp: sealPacket(s.cipher, s.ike.spiOut, s.sent.packets, p, bytes) } : { dtls: { type: 'data', session: s.id, esp: sealPacket(s.cipher, 0, s.sent.packets, p, bytes) } });
     return true;
   }
 
   // ---------------------------------------------------------------- IKEv2
 
   private nonce(): string {
-    return digest(`users|${++this.counter}|${this.host.now()}`);
+    return digest(`${this.host.seed()}|users|${++this.counter}|${this.host.now()}`) + digest(`${this.counter}|${this.host.seed()}`);
   }
 
   /** An IKE message. False when it is not from a computer of ours, so it may be from another site. */
   receiveIke(iface: Interface, p: UdpPacket): boolean {
-    const m = p.ike!;
+    const wire = p.ike!;
     const at = iface.nameif ?? '';
-    const reply = (fields: Partial<IkeMessage>) => this.host.send(iface, p.src, p.srcPort, { ike: { exchange: m.exchange, response: true, session: m.session, ...fields } }, p.dstPort);
-    const live = [...this.sessions.values()].find((s) => s.ike?.session === m.session);
+    const live = [...this.sessions.values()].find((s) => s.ike?.session === wire.session);
+    const id = `${p.src}|${wire.session}`;
+    const h = this.handshakes.get(id);
+    const keys = live?.ike?.keys ?? h?.keys;
+    const m = wire.sealed === undefined ? wire : keys && openIke(keys, true, wire);
+    const local = this.host.local(iface, p.src);
+    if (!m) return keys !== undefined;
+    const reply = (fields: Partial<IkeMessage>) => {
+      const answer: IkeMessage = { exchange: m.exchange, response: true, session: m.session, ...fields };
+      this.host.send(iface, p.src, p.srcPort, { ike: keys && m.exchange !== 'SA_INIT' ? sealIke(keys, false, answer) : answer }, p.dstPort);
+    };
     if (m.exchange === 'INFORMATIONAL') {
-      if (!live) return false;
-      Object.assign(live, { publicIp: p.src, publicPort: p.srcPort, silent: 0 });
+      if (!live || wire.sealed === undefined) return false;
+      this.moved(live, p);
       if (m.notify === 'DELETE') this.end(live, 'User Requested', false);
       else if (!m.response) reply({ notify: 'ALIVE' });
       return true;
     }
-    const id = `${p.src}|${m.session}`;
-    const h = this.handshakes.get(id);
     if (m.exchange === 'SA_INIT' ? !m.client : !h) return false;
     const offers = this.host.offers(at);
     if (!offers) return true;
     const no = (notify: NonNullable<IkeMessage['notify']>, why: string, reason?: string) => {
       this.handshakes.delete(id);
-      this.host.log(`%FW-4-750003: Local:${iface.ip?.address}:${p.dstPort} Remote:${p.src}:${p.srcPort} Negotiation aborted due to ERROR: ${why}`);
+      this.host.log(`%FW-4-750003: Local:${local}:${p.dstPort} Remote:${p.src}:${p.srcPort} Negotiation aborted due to ERROR: ${why}`);
       reply({ notify, ...(reason ? { reason } : {}) });
       return true;
     };
     if (m.exchange === 'SA_INIT') {
       const suite = offers.ike.find((x) => m.proposals?.includes(x));
-      if (!suite) return no('NO_PROPOSAL_CHOSEN', 'Failed to find a matching IKEv2 policy');
+      if (!suite || !m.ke) return no('NO_PROPOSAL_CHOSEN', 'Failed to find a matching IKEv2 policy');
+      if (m.ke.group !== groupOf(suite)) {
+        reply({ notify: 'INVALID_KE_PAYLOAD', proposals: [suite] });
+        return true;
+      }
       if (this.handshakes.size >= HANDSHAKES) this.handshakes.delete(this.handshakes.keys().next().value!);
       const nonce = h?.nonces[1] ?? this.nonce();
-      this.handshakes.set(id, { suite, nonces: [m.nonce ?? '', nonce], spiOut: 0 });
-      reply({ proposals: [suite], nonce, from: iface.ip?.address, seen: p.src });
+      const own = dhKey(m.ke.group, `${this.host.seed()}|${nonce}|${p.src}`);
+      const nonces: [string, string] = [m.nonce ?? '', nonce];
+      try {
+        this.handshakes.set(id, { suite, nonces, keys: ikeKeys(suite, nonces, [m.ke.share, own.share], dhShared(own, m.ke.share)), spiOut: 0 });
+      } catch {
+        return no('NO_PROPOSAL_CHOSEN', 'invalid Diffie-Hellman share');
+      }
+      reply({ proposals: [suite], nonce, ke: { group: own.group, share: own.share }, from: local, seen: p.src });
       return true;
     }
     if (!h || h.busy) return true;
@@ -323,26 +384,36 @@ export class RemoteAccess {
     }
     if (typeof m.eap !== 'object') {
       const profile = this.profileFor(m.group);
-      if (!profile?.key || !profile.eap) return no('AUTHENTICATION_FAILED', !profile ? `no tunnel-group for "${m.group ?? ''}"` : `tunnel-group ${profile.name} has no ${profile.key ? 'ikev2 remote-authentication eap' : 'ikev2 local-authentication pre-shared-key'}`);
+      const point = profile?.trustpoint ? this.host.pki.trustpoints.get(profile.trustpoint) : undefined;
+      const chain = this.host.pki.chainOf(point);
+      const ready = profile && (profile.key || chain.length) && (profile.eap || profile.proof);
+      if (!ready) return no('AUTHENTICATION_FAILED', !profile ? `no tunnel-group for "${m.group ?? ''}"` : `tunnel-group ${profile.name} has no ${profile.key || chain.length ? 'ikev2 remote-authentication' : profile.trustpoint ? `certificate in trustpoint ${profile.trustpoint}` : 'ikev2 local-authentication'}`);
       const esp = offers.esp.find((x) => m.child?.proposals.includes(x));
       if (!esp) return no('NO_PROPOSAL_CHOSEN', offers.esp.length ? 'Failed to find a matching IPsec proposal' : `the crypto map on ${at} has no dynamic entry with an ipsec-proposal`);
       Object.assign(h, { profile, esp, spiOut: m.child!.spi });
-      reply({ auth: proof(profile.key, h.nonces), eap: 'request' });
+      const proof = point && chain.length ? { auth: certProof(h.keys, this.host.pki.secretOf(point)!, 'r'), cert: chain } : { auth: keyProof(h.keys, profile.key!, 'r') };
+      reply({ ...proof, eap: 'request', ...(profile.proof ? { wants: profile.proof } : {}) });
       return true;
     }
     if (!h.profile) return true;
+    if (m.cert) {
+      const wrong = this.host.pki.problem(m.cert) ?? (certProves(h.keys, m.cert[0]!, m.auth ?? '', 'i') ? undefined : 'the user does not hold the key of the certificate');
+      if (wrong) return no('AUTHENTICATION_FAILED', `certificate of the user refused: ${wrong}`, `the certificate was refused: ${wrong}`);
+      h.subject = m.cert[0]!.subject;
+    }
     h.busy = true;
+    const cipher = espKeys(h.keys, h.esp!, false);
     this.login(iface, { ip: p.src, port: p.srcPort }, { op: 'login', ...m.eap, group: h.profile.name, client: m.client ?? 'IKEv2 client' }, (r) => {
       h.busy = false;
       if (r.op !== 'accept') return void no('AUTHENTICATION_FAILED', 'EAP authentication failed', r.op === 'reject' ? r.reason : undefined);
       const s = [...this.sessions.values()].find((x) => x.id === r.session)!;
-      s.ike = { session: m.session, suite: h.suite, esp: h.esp!, spiIn: parseInt(this.nonce().slice(0, 8), 16) || 1, spiOut: h.spiOut };
+      s.ike = { session: m.session, suite: h.suite, esp: h.esp!, spiIn: parseInt(this.nonce().slice(0, 8), 16) || 1, spiOut: h.spiOut, keys: h.keys };
       s.publicPort = p.srcPort;
       h.answer = { config: r, child: { spi: s.ike.spiIn, proposals: [h.esp!], selectors: [] } };
-      this.host.log(`%FW-5-750006: Local:${iface.ip?.address}:${p.dstPort} Remote:${p.src}:${p.srcPort} Username:${s.user} IKEv2 SA UP. Reason: New Connection Established`);
+      this.host.log(`%FW-5-750006: Local:${local}:${p.dstPort} Remote:${p.src}:${p.srcPort} Username:${s.user} IKEv2 SA UP. Reason: New Connection Established`);
       this.host.changed();
       reply(h.answer);
-    }, 'ikev2');
+    }, cipher, 'ikev2', h.subject);
     return true;
   }
 
@@ -355,7 +426,7 @@ export class RemoteAccess {
     for (const s of [...this.sessions.values()]) {
       const profile = this.profiles.get(s.profile);
       const idle = this.policies.get(s.policy)?.idle;
-      const why = !profile || !(s.ike ? this.host.offers(s.iface) && profile.key && profile.eap : this.enabled.has(s.iface) && this.tunnels) ? 'Configuration changed' : s.silent >= SILENT_ROUNDS ? 'Lost Service (the client does not answer)' : idle !== undefined && this.host.now() - s.last >= idle * 60_000 ? 'Idle Timeout' : undefined;
+      const why = !profile || !(s.ike ? this.host.offers(s.iface) && (profile.key || profile.trustpoint) && (profile.eap || profile.proof) : this.enabled.has(s.iface) && this.tunnels) ? 'Configuration changed' : s.silent >= SILENT_ROUNDS ? 'Lost Service (the client does not answer)' : idle !== undefined && this.host.now() - s.last >= idle * 60_000 ? 'Idle Timeout' : undefined;
       if (why) this.end(s, why);
       if (why || s.silent > 0) changed = true;
     }
@@ -384,15 +455,17 @@ export class RemoteAccess {
       out.push(`tunnel-group ${p.name} type remote-access`);
       const general = [
         ...(p.pool ? [` address-pool ${p.pool}`] : []),
+        ...(p.pool6 ? [` ipv6-address-pool ${p.pool6}`] : []),
         ...(p.servers ? [` authentication-server-group ${p.servers}${p.fallback ? ' LOCAL' : ''}`] : []),
         ...(p.policy ? [` default-group-policy ${p.policy}`] : []),
       ];
       if (general.length) out.push(`tunnel-group ${p.name} general-attributes`, ...general);
-      if (p.aliases.length) out.push(`tunnel-group ${p.name} webvpn-attributes`, ...p.aliases.map((a) => ` group-alias ${a} enable`));
-      if (p.key || p.eap) out.push(`tunnel-group ${p.name} ipsec-attributes`, ...(p.eap ? [' ikev2 remote-authentication eap query-identity'] : []), ...(p.key ? [` ikev2 local-authentication pre-shared-key ${p.key}`] : []));
+      const portal = [...(p.proof ? [` authentication ${p.proof === 'both' ? 'aaa certificate' : 'certificate'}`] : []), ...p.aliases.map((a) => ` group-alias ${a} enable`)];
+      if (portal.length) out.push(`tunnel-group ${p.name} webvpn-attributes`, ...portal);
+      if (p.key || p.eap || p.trustpoint) out.push(`tunnel-group ${p.name} ipsec-attributes`, ...(p.eap ? [' ikev2 remote-authentication eap query-identity'] : []), ...(p.trustpoint ? [` ikev2 local-authentication certificate ${p.trustpoint}`] : p.key ? [` ikev2 local-authentication pre-shared-key ${p.key}`] : []));
     }
     return out;
   }
 }
 
-export const inside = (ip: Ipv4Address, r: { network: Ipv4Address; prefix: number }): boolean => r.prefix === 0 || ipToInt(ip) >>> (32 - r.prefix) === ipToInt(r.network) >>> (32 - r.prefix);
+export const inside = (ip: Ipv4Address, r: { network: Ipv4Address; prefix: number }): boolean => isV6(ip) || isV6(r.network) ? isV6(ip) && isV6(r.network) && ipv6InPrefix(ip, r.network, r.prefix) : r.prefix === 0 || ipToInt(ip) >>> (32 - r.prefix) === ipToInt(r.network) >>> (32 - r.prefix);

@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 1090 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 1156 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -19,8 +19,8 @@ CNETLAB có 1090 lệnh cho router, switch và tường lửa. Lệnh trong bả
 | RIP | IPv4. Xác thực chỉ với phiên bản 2 |
 | Switch | `ip routing` bật định tuyến trên SVI và cổng `no switchport`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT và chính sách QoS theo lớp |
 | ACL trên cổng switch | Chỉ chiều vào (`in`), và chỉ lọc IPv4 |
-| Tường lửa | Trạng thái kết nối, NAT, chính sách, kiểm tra ứng dụng, lọc web theo tên miền, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. Không có NAT cho IPv6, OSPFv3, sandbox. Lọc web theo tên miền, không theo đường dẫn |
-| VPN | IKEv2 site-to-site với khóa chia sẻ trước, địa chỉ dự phòng và NAT-T. Người dùng từ xa vào bằng TLS hoặc IKEv2/IPsec. Mỗi mục crypto map có một child SA. Chỉ chạy trên IPv4, không xác thực bằng chứng chỉ. Không mã hóa thật |
+| Tường lửa | Trạng thái kết nối, NAT (IPv4, IPv6, NAT64), chính sách, kiểm tra ứng dụng, lọc web theo tên miền và đường dẫn, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. Không có OSPFv3, sandbox |
+| VPN | IKEv2 site-to-site và người dùng từ xa (TLS hoặc IKEv2/IPsec), IPv4 và IPv6, khóa chia sẻ trước hoặc chứng chỉ, CA nhiều cấp có thu hồi, địa chỉ dự phòng và NAT-T. Gói tin được mã hóa thật bằng khóa của phiên. Mỗi mục crypto map có một child SA |
 | `duplex` | Lệch duplex làm mất gói theo một mô hình: 10% khung khi đường dây rảnh, nhiều hơn khi bận |
 | `show processes cpu` | Tính từ số khung thiết bị đã xử lý so với 20.000 gói mỗi giây |
 | `show environment` | Nhiệt độ theo mô hình: phòng 23 °C cộng tải CPU và số cổng đang hoạt động |
@@ -64,10 +64,16 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show conn address <ip>` | F |  | Connections of one host |
 | `show conn count` | F |  | How many connections there are |
 | `show controllers <name...>` | R, S, F |  | Interface controller status |
-| `show crypto ca certificates` | F |  | Authorities of the firewall and their fingerprints |
+| `show crypto ca certificates` | F |  | Certificates of this device and their authorities |
+| `show crypto ca crls` | F |  | Revocation lists that were fetched |
+| `show crypto ca server` | F |  | State of the authority, waiting requests and issued certificates |
 | `show crypto ikev2 sa` | F |  | Negotiations with VPN peers |
 | `show crypto ipsec sa` | F |  | Tunnels and the traffic in them |
+| `show crypto key mypubkey ecdsa` | R, S, F |  | Key pairs of this device |
 | `show crypto key mypubkey rsa` | R, S, F |  | Show RSA public keys |
+| `show crypto pki certificates` | R, S |  | Certificates of this device and their authorities |
+| `show crypto pki crls` | R, S |  | Revocation lists that were fetched |
+| `show crypto pki server` | R, S |  | State of the authority, waiting requests and issued certificates |
 | `show debugging` | R, S, F |  | State of each debugging option |
 | `show environment` | R, S, F |  | Temperature, fans and power supply |
 | `show environment all` | R, S, F |  | Temperature, fans and power supply |
@@ -163,6 +169,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show ip verify source` | S |  | IP Source Guard filters per port |
 | `show ips` | F |  | Signatures, hits and the latest attacks |
 | `show ipv6 interface <name...>` | R, S, F |  | brief \| <interface>: IPv6 addresses and groups: brief |
+| `show ipv6 local pool` | F |  | IPv6 address pools and who has which address |
 | `show ipv6 nd raguard policy` | S |  | RA guard policies and where they are attached |
 | `show ipv6 nd raguard policy <name>` | S |  | One RA guard policy |
 | `show ipv6 neighbors` | R, S, F |  | IPv6 neighbor cache (the ARP of IPv6) |
@@ -362,17 +369,28 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `access-list <name> standard <rule...>` | F | có | permit\|deny <network> <mask> \| host <ip> \| any: networks for split tunnelling |
 | `address-pool` | F | có | Remove the pool |
 | `address-pool <name>` | F |  | Pool the users get an address from |
+| `authentication` | F | có | Back to a name and password |
+| `authentication <methods...>` | F |  | aaa (name and password) \| certificate \| aaa certificate (both) |
 | `authentication-server-group` | F | có | Local users |
 | `authentication-server-group <name>` | F |  | LOCAL, or a AAA server group (RADIUS) |
 | `authentication-server-group <name> <fallback>` | F |  | LOCAL: local users when the servers do not answer: LOCAL |
 | `bba-group pppoe <name>` | R |  | Broadband access group: what PPPoE users get |
 | `class <name>` | F |  | The class of the global policy: inspection_default |
-| `crypto ca trustpoint <name>` | F | có | A certificate authority of the firewall itself |
+| `crypto ca authenticate <trustpoint>` | F |  | Fetch the certificate of the authority |
+| `crypto ca certificate chain <trustpoint>` | F | có | The certificates themselves |
+| `crypto ca crl request <trustpoint>` | F |  | Fetch the revocation list now |
+| `crypto ca enroll <trustpoint>` | F |  | Ask the authority for our certificate |
+| `crypto ca server` | F | có | Make this device a certificate authority |
+| `crypto ca trustpoint <name>` | F | có | An authority: our own, or one that signs our certificate |
 | `crypto dynamic-map <map> <number>` | F | có | Remove an entry |
 | `crypto dynamic-map <map> <number> set ikev2 ipsec-proposal <names...>` | F | có | Proposals for computers that connect from anywhere |
 | `crypto ikev2 enable <nameif>` | F | có | Answer and start negotiations on this interface |
 | `crypto ikev2 policy <number>` | F | có | Encryption of the negotiation |
 | `crypto ipsec ikev2 ipsec-proposal <name>` | F | có | Encryption of the traffic itself |
+| `crypto key generate ecdsa label <label>` | F |  | Make a key pair for a certificate |
+| `crypto key import ecdsa label <label>` | F | có | Destroy a key pair |
+| `crypto key import ecdsa label <label> <private-key>` | F | có | Put a key pair back, or copy one from another device |
+| `crypto key zeroize ecdsa label <label>` | F |  | Destroy a key pair |
 | `crypto map <map> <number>` | F | có | Remove an entry, or one line of it |
 | `crypto map <map> <number> <part...>` | F | có | Remove an entry, or one line of it |
 | `crypto map <map> <number> ipsec-isakmp dynamic <name>` | F |  | Let computers connect with IPsec, as this dynamic map says |
@@ -380,11 +398,15 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `crypto map <map> <number> set ikev2 ipsec-proposal <names...>` | F |  | Proposals to offer, best first |
 | `crypto map <map> <number> set peer <addresses...>` | F |  | The other end of the tunnel: its address, then the ones to fall back to (up to 10) |
 | `crypto map <map> interface <nameif>` | F | có | Use the map on this interface |
+| `crypto pki certificate chain <trustpoint>` | R, S |  | The certificates themselves |
+| `crypto pki server <name>` | R, S |  | Make this device a certificate authority |
+| `crypto pki trustpoint <name>` | R, S |  | An authority: our own, or one that signs our certificate |
 | `default deny` | F | có | What happens to sites that are not listed |
 | `default permit` | F | có | What happens to sites that are not listed |
 | `default-group-policy` | F | có | Back to DfltGrpPolicy |
 | `default-group-policy <name>` | F |  | Policy for users of this profile |
 | `deny domain <domain>` | F | có | A domain and everything under it (* for every site) |
+| `deny url <address>` | F | có | One part of a site: <domain>/<path> and everything under it, /ad* for a beginning. HTTPS has to be decrypted (ssl-policy) |
 | `description` | F | có | Remove the description |
 | `description <text...>` | F |  | What this object is for |
 | `encryption <algorithm>` | F |  | aes-256 \| aes-192 \| aes \| 3des: aes-256, aes-192, aes, 3des |
@@ -406,13 +428,17 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `http <network> <mask> <nameif>` | F | có | Hosts that may manage the firewall with HTTP |
 | `http <prefix> <nameif>` | F | có | IPv6 hosts (X:X::/<0-128>) that may manage the firewall with HTTP |
 | `icmp <action> <source...>` | F | có | permit\|deny any\|host <ip>\|<network> <mask> <nameif>: who may ping the firewall |
+| `ikev2 local-authentication certificate` | F | có | Do not use the certificate |
+| `ikev2 local-authentication certificate <trustpoint>` | F | có | Prove ourselves with a certificate |
 | `ikev2 local-authentication pre-shared-key` | F | có | Remove the key |
-| `ikev2 local-authentication pre-shared-key <key>` | F | có | The same key on both sides; for users, the key their computers know the firewall by |
+| `ikev2 local-authentication pre-shared-key <key>` | F | có | The key we prove ourselves with |
 | `ikev2 pre-shared-key` | F | có | Remove the key |
 | `ikev2 pre-shared-key <key>` | F | có | The same key on both sides; for users, the key their computers know the firewall by |
+| `ikev2 remote-authentication certificate` | F | có | The peer shows a certificate that one of our authorities signed |
 | `ikev2 remote-authentication eap` | F | có | Users log in with a name and password |
 | `ikev2 remote-authentication eap query-identity` | F | có | Users log in with a name and password |
-| `ikev2 remote-authentication pre-shared-key <key>` | F |  | The same key on both sides |
+| `ikev2 remote-authentication pre-shared-key` | F | có | Remove the key of the peer |
+| `ikev2 remote-authentication pre-shared-key <key>` | F | có | The key the peer has to know; it may differ from ours |
 | `inspect <protocol>` | F | có | dns \| ftp \| icmp \| tftp \| snmp \| http: dns, ftp, icmp, tftp, snmp, http |
 | `inspect http <filter>` | F | có | Check every web request against a url-filter |
 | `inspect tls` | F | có | Stop reading HTTPS |
@@ -427,12 +453,16 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ips <mode> fail-open` | F |  | inline blocks attacks in web traffic, promiscuous only reports them: inline, promiscuous |
 | `ips signature <id> disable` | F | có | Ignore one signature |
 | `ipv6 icmp <action> <source...>` | F | có | permit\|deny any\|host <ipv6>\|<prefix> <nameif>: who may ping the firewall over IPv6 |
+| `ipv6 local pool <name>` | F | có | Remove the pool |
+| `ipv6 local pool <name> <first/prefix> <count>` | F |  | IPv6 addresses for VPN users: the first one, and how many |
 | `ipv6 route <nameif> <prefix> <gateway>` | F | có | IPv6 static route out of a named interface (::/0 for the default route) |
 | `ipv6 route <nameif> <prefix> <gateway> <distance>` | F | có | IPv6 static route with an administrative distance |
+| `ipv6-address-pool` | F | có | No IPv6 addresses |
+| `ipv6-address-pool <name>` | F | có | IPv6 addresses for the users as well |
 | `lifetime seconds <seconds>` | F |  | How long a tunnel lives before it is negotiated again |
 | `monitor-interface <nameif>` | F | có | A failure here counts for failover (default) |
 | `nat` | F | có | Remove the translation of this object |
-| `nat <pair> dynamic <mapped...>` | F |  | (real,mapped) dynamic interface\|<object> |
+| `nat <pair> dynamic <mapped...>` | F |  | (real,mapped) dynamic interface [ipv6]\|<object> |
 | `nat <pair> source <rule...>` | F | có | (real,mapped) source static\|dynamic <object> <object\|interface> [destination static <mapped> <real>] |
 | `nat <pair> static <mapped...>` | F |  | (real,mapped) static <address\|object\|interface> [service tcp\|udp <real port> <mapped port>] |
 | `nat <rule...>` | F | có | Remove the translation of this object |
@@ -443,6 +473,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `object-group service <name>` | F | có | A group of services |
 | `object-group service <name> <protocol>` | F | có | A group of ports of tcp, udp or both: tcp, udp, tcp-udp |
 | `permit domain <domain>` | F | có | A domain and everything under it (* for every site) |
+| `permit url <address>` | F | có | One part of a site: <domain>/<path> and everything under it, /ad* for a beginning. HTTPS has to be decrypted (ssl-policy) |
 | `policy-map <name>` | F |  | The global policy: global_policy |
 | `port-object <ports...>` | F | có | eq <port> \| range <first> <last> |
 | `protocol esp encryption <algorithm>` | F |  | aes-256 \| aes-192 \| aes \| 3des: aes-256, aes-192, aes, 3des |
@@ -461,6 +492,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `sla monitor schedule <1-2147483647> life forever start-time now` | F |  | Start the probe |
 | `ssh <network> <mask> <nameif>` | F | có | Hosts that may manage the firewall with SSH |
 | `ssh <prefix> <nameif>` | F | có | IPv6 hosts (X:X::/<0-128>) that may manage the firewall with SSH |
+| `ssl trust-point` | F | có | Show a temporary certificate again |
+| `ssl trust-point <trustpoint>` | F | có | The certificate VPN users are shown |
 | `ssl-policy <name>` | F | có | Which HTTPS connections the firewall reads |
 | `subnet <network> <mask>` | F | có | A network and its mask |
 | `subnet <prefix>` | F | có | An IPv6 network: X:X::/<0-128> |
@@ -511,6 +544,12 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `configure terminal revert timer <minutes>` | R, S, F |  | Configure with a safety net: roll back unless "configure confirm" within the time |
 | `configure terminal revert timer idle <minutes>` | R, S, F |  | Roll back if nothing is typed for the time |
 | `copy <source> <destination>` | R, S, F |  | running-config \| startup-config \| flash:[file] \| tftp: \| ftp: \| scp: \| sftp: (URLs such as tftp://10.0.0.100/r1-confg work too) |
+| `crypto ca server grant <request>` | F |  | Sign a waiting request: its number, or all |
+| `crypto ca server reject <request>` | F |  | Turn a waiting request down |
+| `crypto ca server revoke <serial>` | F |  | Take a certificate back |
+| `crypto pki server <name> grant <request>` | R, S |  | Sign a waiting request: its number, or all |
+| `crypto pki server <name> reject <request>` | R, S |  | Turn a waiting request down |
+| `crypto pki server <name> revoke <serial>` | R, S |  | Take a certificate back |
 | `delete <file>` | R, S, F |  | flash:<file>: delete a file |
 | `dir` | R, S, F |  | Files in flash |
 | `dir <filesystem>` | R, S, F |  | flash: |
@@ -868,10 +907,20 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `clock timezone <name> <hours>` | R, S, F |  | Time zone name and offset from UTC |
 | `clock timezone <name> <hours> <minutes>` | R, S, F |  | Time zone name and offset from UTC |
 | `config-register <value>` | R, S, F |  | 0x2102 loads the startup-config, 0x2142 ignores it (password recovery) |
+| `crypto key generate ecdsa label <label>` | R, S, F |  | Make a key pair for a certificate |
 | `crypto key generate rsa` | R, S, F |  | Generate RSA keys (turns on SSH) |
 | `crypto key generate rsa general-keys modulus <bits>` | R, S, F |  | Generate RSA keys of this size |
 | `crypto key generate rsa modulus <bits>` | R, S, F |  | Generate RSA keys of this size |
+| `crypto key import ecdsa label <label>` | R, S, F | có | Destroy a key pair |
+| `crypto key import ecdsa label <label> <private-key>` | R, S, F | có | Put a key pair back, or copy one from another device |
+| `crypto key zeroize ecdsa label <label>` | R, S, F |  | Destroy a key pair |
 | `crypto key zeroize rsa` | R, S, F |  | Delete the RSA keys (turns off SSH) |
+| `crypto pki authenticate <trustpoint>` | R, S |  | Fetch the certificate of the authority |
+| `crypto pki certificate chain <trustpoint>` | R, S | có | Remove the certificates |
+| `crypto pki crl request <trustpoint>` | R, S |  | Fetch the revocation list now |
+| `crypto pki enroll <trustpoint>` | R, S |  | Ask the authority for our certificate |
+| `crypto pki server <name>` | R, S | có | Stop being an authority |
+| `crypto pki trustpoint <name>` | R, S | có | Remove it, and its certificates |
 | `enable password` | R, S, F | có | Remove the enable password |
 | `enable password <password...>` | R, S, F |  | Clear-text password for privileged EXEC |
 | `enable secret` | R, S, F | có | Remove the enable secret |
@@ -1048,8 +1097,12 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `banner value <text...>` | F |  | Text users see after logging in |
 | `button <mapping>` | R |  | Line 1:DN |
 | `bypass domain <domain>` | F | có | Never read this domain or anything under it |
+| `ca-certificate` | R, S, F | có | Ask for a certificate that may sign others: an authority below another one |
+| `certificate <data>` | R, S, F |  | Our own certificate |
+| `certificate ca <data>` | R, S, F |  | The authority; one line each, up to the root |
 | `class <name>` | R, F | có | Actions for a class map (or class-default) |
 | `create cnf-files` | R |  | Serve SEP device profiles |
+| `database entry <serial> <state> <expires> <subject...>` | R, S, F |  | A certificate that was issued (written by the device) |
 | `decrypt known-key <server...>` | F | có | host <ip> \| object <name> \| object-group <name>: one of our own servers, whose key the firewall holds |
 | `decrypt resign` | F | có | Leave other sites alone |
 | `decrypt resign <trustpoint>` | F | có | Read HTTPS to any other site, with a certificate signed again by this authority |
@@ -1065,21 +1118,29 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `dns-server value <ip> <ip>` | F |  | DNS servers for the users |
 | `domain-name <name>` | R, S, F |  | DNS domain handed to clients |
 | `enable <nameif>` | F | có | Let VPN clients connect on this interface |
-| `enrollment self` | F |  | Signed by itself (the only kind the simulator has) |
+| `enrollment self` | R, S, F |  | An authority that signs itself (a root) |
+| `enrollment selfsigned` | R, S |  | An authority that signs itself (a root) |
+| `enrollment terminal` | R, S, F |  | Certificates are typed in under certificate chain |
+| `enrollment url <url>` | R, S, F |  | Ask the authority at http://<address> |
 | `exec-timeout` | R, S, F | có | Back to 10 minutes |
 | `exec-timeout <minutes>` | R, S, F |  | Log idle sessions out |
 | `exec-timeout <minutes> <seconds>` | R, S, F | có | Log idle sessions out |
 | `fair-queue` | R | có | Flow-based fair queuing |
 | `frequency <1-604800>` | R, S, F |  | Seconds between probes (a probe also runs each time the network changes) |
+| `grant auto` | R, S, F | có | Sign every request; those of other authorities still wait |
 | `hidekeys` | R, S, F | có | Log passwords and keys as ***** |
 | `icmp-echo <ip>` | R, S, F |  | Ping this address |
 | `icmp-echo <ip> source-interface <name...>` | R, S, F |  | Ping this address from an interface |
 | `ip source-address <address> port 2000` | R |  | SCCP source address |
+| `issuer-name <name...>` | R, S, F |  | The name of the authority: CN=... |
 | `key` | R, S, F | có | Remove the shared secret |
 | `key <id>` | R, S, F | có | Configure a key |
 | `key <secret...>` | R, S, F |  | Shared secret (must match the server) |
 | `key-string <text...>` | R, S, F |  | The password of this key |
+| `keypair` | R, S, F | có | Forget the key pair |
+| `keypair <label>` | R, S, F | có | The key pair to use (crypto key generate ecdsa label ...) |
 | `lease <days>` | R, S, F |  | Lease time in days |
+| `lifetime certificate <days>` | R, S, F |  | How long certificates are good for (1 to 1825 days) |
 | `log config` | R, S, F | có | Configuration change logger |
 | `logging enable` | R, S, F | có | Record every configuration command |
 | `logging size <entries>` | R, S, F |  | Commands kept (1-1000, default 100) |
@@ -1126,6 +1187,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `random-detect precedence <value> <min> <max> <denominator>` | R |  | Thresholds and mark probability denominator |
 | `random-detect precedence-based` | R |  | WRED by IP precedence |
 | `remark <text...>` | R, S |  | Add a comment |
+| `revocation-check` | R, S, F | có | Do not check |
+| `revocation-check <method>` | R, S, F | có | crl (ask the authority which certificates it took back) \| none |
 | `server name <name>` | R, S, F | có | Add a server (by name) to this group |
 | `service name` | R, F | có | Remove the service name |
 | `service name <name>` | R, F |  | Service clients may ask for |
@@ -1138,11 +1201,14 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `set ip precedence <value>` | R |  | Mark the class with an IP precedence (0-7) |
 | `shape average <args...>` | R | có | Remove shaping |
 | `shape average <bps>` | R |  | Shape the class to an average rate |
+| `shutdown` | R, S, F | có | Stop answering |
 | `split-tunnel-network-list` | F | có | Remove the list |
 | `split-tunnel-network-list value <name>` | F |  | Standard access list with the networks behind the VPN |
 | `split-tunnel-policy <which>` | F |  | tunnelall \| tunnelspecified: tunnelall, tunnelspecified |
-| `subject-name` | F | có | Back to the name of the trustpoint |
-| `subject-name <name...>` | F | có | What people see as the issuer: CN=... |
+| `subject-alt-name` | R, S, F | có | No other names |
+| `subject-alt-name <names...>` | R, S, F | có | Other names and addresses the certificate is good for |
+| `subject-name` | R, S, F | có | Back to the name of the trustpoint |
+| `subject-name <name...>` | R, S, F | có | Who the certificate is for: CN=... |
 | `time-period` | R, S, F | có | Stop periodic archives |
 | `time-period <minutes>` | R, S, F |  | Archive every so many minutes (1-525600) |
 | `timeout <1-604800000>` | R, S, F |  | Milliseconds to wait for the answer |

@@ -294,7 +294,7 @@ export abstract class IosDevice extends IpDevice {
   }
 
   protected override get listeningPorts(): readonly number[] {
-    return [...this.mgmt.listeningPorts(), ...(this.http.server ? [80] : []), ...(this.http.secure ? [443] : []), ...(this.netconf.enabled ? [NETCONF_PORT] : [])];
+    return [...this.mgmt.listeningPorts(), ...(this.http.server || this.pki?.serving ? [80] : []), ...(this.http.secure ? [443] : []), ...(this.netconf.enabled ? [NETCONF_PORT] : [])];
   }
 
   /** A standard ACL check on a source address, for `snmp-server community ... <acl>`. Routers override. */

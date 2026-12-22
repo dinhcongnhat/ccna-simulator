@@ -657,7 +657,7 @@ export const FIREWALL_COMMANDS: Command[] = [
     fw(s).vpn.entry(m!, int(n, 1, 65535)).acl = a;
   } },
   { syntax: 'crypto map <map> <number> set peer <addresses...>', modes: ['config'], help: 'The other end of the tunnel: its address, then the ones to fall back to (up to 10)', run: (s, [m, n, p]) => {
-    const peers = [...new Set(split(p).map(ip))];
+    const peers = [...new Set(split(p).map(anyAddress))];
     if (peers.length > 10) throw new Error('At most 10 peers');
     Object.assign(fw(s).vpn.entry(m!, int(n, 1, 65535)), { peers, turn: 0, failed: 0 });
   } },
@@ -710,11 +710,12 @@ export const FIREWALL_COMMANDS: Command[] = [
   { syntax: 'no sysopt connection permit-vpn', modes: ['config'], help: 'Check traffic from a tunnel like any other', run: (s) => void (fw(s).vpn.permitVpn = false) },
   { syntax: 'tunnel-group <ip> type ipsec-l2l', modes: ['config'], help: 'A site-to-site VPN peer', run: (s, [p]) => {
     const { groups } = fw(s).vpn;
-    if (!groups.has(ip(p))) groups.set(p!, { peer: p! });
+    const peer = anyAddress(p!);
+    if (!groups.has(peer)) groups.set(peer, { peer });
   } },
   { syntax: 'tunnel-group <name> ipsec-attributes', modes: CONFIG_MODES, help: 'The key shared with this peer, or IKEv2 for the users of a profile', run: (s, [p]) => {
-    if (!fw(s).users.profiles.has(p!) && !fw(s).vpn.groups.has(ip(p))) throw new Error(`Create it first: tunnel-group ${p} type ipsec-l2l`);
-    s.currentName = p;
+    if (!fw(s).users.profiles.has(p!) && !fw(s).vpn.groups.has(anyAddress(p!))) throw new Error(`Create it first: tunnel-group ${p} type ipsec-l2l`);
+    s.currentName = fw(s).users.profiles.has(p!) ? p : anyAddress(p!);
     s.mode = 'config-tunnel-ipsec';
   } },
   { syntax: 'no tunnel-group <ip>', modes: ['config'], help: 'Remove the peer or the connection profile', run: (s, [p]) => {
@@ -723,22 +724,43 @@ export const FIREWALL_COMMANDS: Command[] = [
   { syntax: 'no tunnel-group <ip> <part...>', modes: ['config'], help: 'Remove the peer, or only some of its settings (ipsec-attributes, general-attributes, webvpn-attributes)', run: (s, [p, part]) => {
     const profile = fw(s).users.profiles.get(p!);
     if (profile) {
-      if (/^general/i.test(part!)) Object.assign(profile, { pool: undefined, servers: undefined, fallback: undefined, policy: undefined });
-      else if (/^webvpn/i.test(part!)) profile.aliases = [];
-      else if (/^ipsec/i.test(part!)) Object.assign(profile, { key: undefined, eap: undefined });
+      if (/^general/i.test(part!)) Object.assign(profile, { pool: undefined, pool6: undefined, servers: undefined, fallback: undefined, policy: undefined });
+      else if (/^webvpn/i.test(part!)) Object.assign(profile, { aliases: [], proof: undefined });
+      else if (/^ipsec/i.test(part!)) Object.assign(profile, { key: undefined, eap: undefined, trustpoint: undefined });
       else fw(s).users.removeProfile(p!);
       return;
     }
     const g = fw(s).vpn.groups.get(p!);
-    if (part?.toLowerCase().startsWith('ipsec')) { if (g) g.key = undefined; } else fw(s).vpn.groups.delete(p!);
+    if (part?.toLowerCase().startsWith('ipsec')) { if (g) Object.assign(g, { key: undefined, remoteKey: undefined, trustpoint: undefined, certificate: undefined }); } else fw(s).vpn.groups.delete(p!);
   } },
-  ...['ikev2 pre-shared-key <key>', 'ikev2 local-authentication pre-shared-key <key>'].map((syntax): Command => ({ syntax, modes: TUNNEL, help: 'The same key on both sides; for users, the key their computers know the firewall by', run: (s, [k]) => void (keyed(s).key = k) })),
-  { syntax: 'ikev2 remote-authentication pre-shared-key <key>', modes: TUNNEL, help: 'The same key on both sides', run: (s, [k]) => {
+  { syntax: 'ikev2 pre-shared-key <key>', modes: TUNNEL, help: 'The same key on both sides; for users, the key their computers know the firewall by', run: (s, [k]) => {
+    const g = keyed(s);
+    Object.assign(g, { key: k, trustpoint: undefined }, 'peer' in g ? { remoteKey: k, certificate: undefined } : {});
+  } },
+  { syntax: 'ikev2 local-authentication pre-shared-key <key>', modes: TUNNEL, help: 'The key we prove ourselves with', run: (s, [k]) => void Object.assign(keyed(s), { key: k, trustpoint: undefined }) },
+  { syntax: 'ikev2 remote-authentication pre-shared-key <key>', modes: TUNNEL, help: 'The key the peer has to know; it may differ from ours', run: (s, [k]) => {
     const g = keyed(s);
     if ('aliases' in g) throw new Error('Users log in with a name and password: ikev2 remote-authentication eap query-identity');
-    if (g.key !== undefined && g.key !== k) throw new Error('The simulator uses one key for both directions; it must match local-authentication');
-    g.key = k;
+    Object.assign(g, { remoteKey: k, certificate: undefined });
   } },
+  { syntax: 'ikev2 local-authentication certificate <trustpoint>', modes: TUNNEL, help: 'Prove ourselves with a certificate', run: (s, [t]) => {
+    if (!fw(s).pki.trustpoints.has(t!)) throw new Error(`Trustpoint ${t} does not exist (crypto ca trustpoint ${t})`);
+    Object.assign(keyed(s), { trustpoint: t, key: undefined });
+  } },
+  { syntax: 'ikev2 remote-authentication certificate', modes: TUNNEL, help: 'The peer shows a certificate that one of our authorities signed', run: (s) => {
+    const g = keyed(s);
+    if ('aliases' in g) throw new Error('For users: tunnel-group <name> webvpn-attributes, then authentication certificate');
+    Object.assign(g, { certificate: true, remoteKey: undefined });
+  } },
+  { syntax: 'no ikev2 remote-authentication certificate', modes: TUNNEL, help: 'Do not accept certificates', run: (s) => {
+    const g = keyed(s);
+    if (!('aliases' in g)) g.certificate = undefined;
+  } },
+  ...['no ikev2 local-authentication certificate', 'no ikev2 local-authentication certificate <trustpoint>'].map((syntax): Command => ({ syntax, modes: TUNNEL, help: 'Do not use the certificate', run: (s) => void (keyed(s).trustpoint = undefined) })),
+  ...['no ikev2 remote-authentication pre-shared-key', 'no ikev2 remote-authentication pre-shared-key <key>'].map((syntax): Command => ({ syntax, modes: TUNNEL, help: 'Remove the key of the peer', run: (s) => {
+    const g = keyed(s);
+    if (!('aliases' in g)) g.remoteKey = undefined;
+  } })),
   ...['ikev2 remote-authentication eap', 'ikev2 remote-authentication eap query-identity'].map((syntax): Command => ({ syntax, modes: TUNNEL, help: 'Users log in with a name and password', run: (s) => {
     const g = keyed(s);
     if (!('aliases' in g)) throw new Error('Only for a tunnel-group of type remote-access');
@@ -748,7 +770,10 @@ export const FIREWALL_COMMANDS: Command[] = [
     const g = keyed(s);
     if ('aliases' in g) g.eap = undefined;
   } })),
-  ...['no ikev2 pre-shared-key', 'no ikev2 pre-shared-key <key>', 'no ikev2 local-authentication pre-shared-key', 'no ikev2 local-authentication pre-shared-key <key>'].map((syntax): Command => ({ syntax, modes: TUNNEL, help: 'Remove the key', run: (s) => void (keyed(s).key = undefined) })),
+  ...['no ikev2 pre-shared-key', 'no ikev2 pre-shared-key <key>', 'no ikev2 local-authentication pre-shared-key', 'no ikev2 local-authentication pre-shared-key <key>'].map((syntax): Command => ({ syntax, modes: TUNNEL, help: 'Remove the key', run: (s) => {
+    const g = keyed(s);
+    Object.assign(g, { key: undefined }, 'peer' in g && !syntax.includes('local') ? { remoteKey: undefined } : {});
+  } })),
 
   // ---- failover
   { syntax: 'failover', modes: ['config'], help: 'Turn failover on', run: (s) => fw(s).failover.enable() },
@@ -916,7 +941,7 @@ function forget(d: Firewall, name: string): void {
 }
 
 /** IOS commands a firewall has no use for, or has its own version of. */
-const NOT_ON_FIREWALLS = /^(show |clear |debug |undebug )?(standby|vrrp|glbp|ephone|telephony-service|class-map|policy-map|service-policy|random-detect|ip nat|ip access-(group|list)|ip inspect|access-lists?|ipv6 (?:unicast-routing|nd raguard)|qos|traffic|boot-start-marker|ip sla|pppoe|pppoe-client|ppp|bba-group|dialer|dialer-group|ip unnumbered|ip address negotiated|peer default|ip local pool|aaa authentication ppp|encapsulation ppp|ip tcp adjust-mss)/;
+const NOT_ON_FIREWALLS = /^(show |clear |debug |undebug )?(standby|vrrp|glbp|ephone|telephony-service|class-map|policy-map|service-policy|random-detect|ip nat|ip access-(group|list)|ip inspect|access-lists?|ipv6 (?:unicast-routing|nd raguard)|qos|traffic|boot-start-marker|ip sla|pppoe|pppoe-client|ppp|bba-group|dialer|dialer-group|ip unnumbered|crypto pki|enrollment selfsigned|ip address negotiated|peer default|ip local pool|aaa authentication ppp|encapsulation ppp|ip tcp adjust-mss)/;
 const ROUTER_ONLY_MODES: Mode[] = ['config-std-nacl', 'config-ext-nacl', 'config-cmap', 'config-pmap', 'config-pmap-c', 'config-ephone', 'config-ephone-dn', 'config-telephony'];
 
 /** The command list of a firewall: its own commands, and those of a router that make sense on one. */

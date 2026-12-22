@@ -72,6 +72,8 @@ export type Mode =
   | 'config-tunnel-general'
   | 'config-tunnel-webvpn'
   | 'config-ca-trustpoint'
+  | 'config-ca-chain'
+  | 'config-ca-server'
   | 'config-ssl-policy';
 
 /** The parts of a CLI session that commands read and change. */
@@ -187,6 +189,8 @@ export const CONFIG_MODES: Mode[] = [
   'config-tunnel-general',
   'config-tunnel-webvpn',
   'config-ca-trustpoint',
+  'config-ca-chain',
+  'config-ca-server',
   'config-ssl-policy',
 ];
 export const IF_MODES: Mode[] = ['config-if', 'config-if-range', 'config-subif'];

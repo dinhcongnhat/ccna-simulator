@@ -1,3 +1,5 @@
+import type { Ipv6StaticRoute } from '../ipv6/stack';
+import { isV6, toIpv6 } from '../ipv6/convert';
 import { OfficeService } from '../services/office';
 import { FolderShare } from '../services/shares';
 import { Handset } from '../services/cme';
@@ -90,7 +92,7 @@ export class Pc extends IpDevice {
     addAdapter: (kind, name) => this.addInterface(name, true, kind, (i) => i.adminUp && i.overlay !== undefined),
     removeAdapter: (i) => void this.interfaces.splice(this.interfaces.indexOf(i), 1),
     frame: (ether, to, p) => this.transmitFrame(ether, to, p),
-    deliver: (link, p) => this.receiveL3(link, { src: link.mac, dst: link.mac, payload: p }),
+    deliver: (link, p) => this.receiveL3(link, { src: link.mac, dst: link.mac, payload: isV6(p.dst) ? toIpv6(p)! : p }),
     send: (to, build) => this.originate(to, build),
     newPort: () => this.newPort(),
     now: () => this.now,
@@ -101,6 +103,12 @@ export class Pc extends IpDevice {
   }
   protected override extraStatics(): StaticRoute[] {
     return this.remote.routes();
+  }
+  protected override extraIpv6Statics(): Ipv6StaticRoute[] {
+    return this.remote?.routes6() ?? [];
+  }
+  protected override addressOf(name: string): string | undefined {
+    return this.resolveName(name).address;
   }
   protected override handlePppoe(ether: Interface, frame: Frame, p: PppoePacket): void {
     this.remote.pppoe.receive(ether, frame, p);

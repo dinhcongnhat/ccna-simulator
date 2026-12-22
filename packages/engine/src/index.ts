@@ -99,3 +99,4 @@ export * from './services/vpn-client';
 export * from './services/time-range';
 export * from './services/tracking';
 export * from './labs/annotations';
+export { fingerprint, serialText, commonName, type Certificate, type Pki, type Trustpoint } from './security/pki';

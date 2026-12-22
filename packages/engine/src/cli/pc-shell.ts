@@ -1,3 +1,4 @@
+import { fingerprint } from '../security/pki';
 import { DriveCommands } from './pc-files';
 import { isValidIp, networkAddress, parsePrefix, prefixToMask } from '../core/addressing';
 import { isLinkLocal, isValidIpv6, normaliseIpv6, parseIpv6Prefix } from '../core/ipv6';
@@ -52,6 +53,8 @@ const PC_HELP = `Available commands:
   telnet <host> [port]                   Open a telnet session (or a TCP connection to a port)
   ssh -l <user> <host>                   Open an SSH session
   curl [-Ivk] <url> | wget <url>              Fetch a web page (tests TCP 80 or 443)
+  certreq -enroll [-site <name>] [-san <a,b>] <url> "CN=..."  Ask a certificate authority for a certificate
+  certutil -store My                       Certificates of this computer
   certutil -store | -addstore | -delstore Root ["CN=..."]   Certificate authorities this computer trusts
   rasdial "Broadband Connection" <user> <password> | rasdial /disconnect   Dial a provider with PPPoE
   vpn list | add | connect | status | disconnect | remove   Company VPN (vpn /? for details)
@@ -151,6 +154,8 @@ export class PcShell implements Shell {
         return this.netsh(args);
       case 'ipconfig':
         return this.ipconfigCommand(args);
+      case 'certreq':
+        return this.certreq(line);
       case 'certutil':
         return this.certutil(line);
       case 'rasdial':
@@ -556,7 +561,20 @@ export class PcShell implements Shell {
   }
 
   /** The "Trusted Root" store: a company CA has to be in it before HTTPS a firewall reads opens without a warning. */
+  private certreq(line: string): string {
+    const m = /^certreq(?:\.exe)?\s+-enroll(?:\s+-site\s+(\S+))?(?:\s+-san\s+(\S+))?\s+(http:\/\/\S+)\s+"?(CN=[^"]{1,120})"?\s*$/i.exec(line.trim());
+    if (!m) return 'Usage:\n  certreq -enroll [-site <web site>] [-san <name,address,...>] http://<authority> "CN=<name>"\nWithout -site the certificate is for the user, to log in to a VPN.';
+    const result = this.pc.web.enroll(m[3]!, m[4]!, { ...(m[1] ? { site: m[1].toLowerCase() } : {}), ...(m[2] ? { san: m[2].split(',') } : {}) });
+    if (result === 'granted') return `Certificate issued for ${m[4]}.\nCertReq: The certificate is installed.`;
+    if (result === 'pending') return 'Certificate request sent.\nCertReq: The request is pending: an administrator of the authority has to grant it. Run the same command again after that.';
+    return `CertReq: The request failed: ${result}`;
+  }
+
   private certutil(line: string): string {
+    if (/^certutil(?:\.exe)?\s+-store\s+my\s*$/i.test(line.trim())) {
+      const own = [...this.pc.pki.trustpoints.values()].flatMap((t) => t.certificate ?? []);
+      return ['my "Personal"', ...own.map((c, k) => `================ Certificate ${k} ================\nSerial Number: ${c.serial.toString(16).padStart(8, '0')}\nIssuer: ${c.issuer}\nSubject: ${c.subject}\nNotAfter: ${new Date(c.to).toISOString().slice(0, 10)}\nCert Hash(sha256): ${fingerprint(c).toLowerCase()}`), 'CertUtil: -store command completed successfully.'].join('\n');
+    }
     const m = /^certutil(?:\.exe)?\s+(?:-f\s+)?-(store|addstore|delstore)\s+root(?:\s+"?([^"]+?)"?)?\s*$/i.exec(line.trim());
     if (!m) return 'Usage:\n  certutil -store Root                     Authorities this computer trusts\n  certutil -addstore Root "<CN=...>"       Trust the authority of a certificate met while browsing\n  certutil -delstore Root "<CN=...>"       Stop trusting it';
     const { web } = this.pc;
@@ -577,12 +595,24 @@ export class PcShell implements Shell {
    */
   protected http(r: ConnectResult, request: string, response: string): void {
     const app = r.port === 443 ? 'https' : 'http';
-    this.pc.tcpSend(r, { app, text: request });
-    this.pc.network?.run();
     const c = r.conn;
+    const sealed = app === 'https';
+    const [ours, theirs] = [this.pc.web.session('client'), this.pc.web.session('server')];
+    if (sealed) this.pc.tcpSend(r, { app, tls: 'ClientHello', text: `ClientHello ${r.destination}`, share: ours.share });
+    else this.pc.tcpSend(r, { app, text: request });
+    this.pc.network?.run();
     const server = c && [...(this.pc.network?.devices.values() ?? [])].find((d): d is IpDevice => d instanceof IpDevice && d.ownsIp(c.remote));
     const tcb = c && server?.tcp.find(c.remote, c.remotePort, c.local, c.localPort);
-    if (server && tcb) server.tcpSend(tcb, { app, text: response });
+    if (server && tcb && sealed) {
+      server.tcpSend(tcb, { app, tls: 'ServerHello', text: 'ServerHello', share: theirs.share });
+      this.pc.network?.run();
+      // On the way a firewall may have put its own share in place of either; neither end can tell from here.
+      ours.finish(theirs.share);
+      theirs.finish(ours.share);
+      this.pc.tcpSend(r, ours.seal({ app, text: request }));
+      this.pc.network?.run();
+      server.tcpSend(tcb, theirs.seal({ app, text: response }));
+    } else if (server && tcb) server.tcpSend(tcb, { app, text: response });
     this.pc.network?.run();
     this.pc.tcpClose(r);
   }

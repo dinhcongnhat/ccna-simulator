@@ -11,7 +11,10 @@ import { PPPOE_MTU, type MirroredDial, type PppoeClientSpec, type PppSession } f
 import { FirewallEngine, resets, type DropCode, type FwConn } from '../security/engine';
 import { Failover } from '../security/failover';
 import type { Xlate } from '../security/nat';
-import { NATT_PORT, Vpn, type Tunnel } from '../security/vpn';
+import type { Ipv6StaticRoute } from '../ipv6/stack';
+import { commonName, DAY, PKI_EPOCH } from '../security/pki';
+import { TlsSession } from '../security/tls-session';
+import { NATT_PORT, selectorText, Vpn, type Tunnel } from '../security/vpn';
 import { BGP_PORT } from '../routing/bgp';
 import { Bundles, type ChannelView } from '../switching/etherchannel';
 import { displayIfName, normaliseIfName, type Interface } from './device';
@@ -96,7 +99,10 @@ export class Firewall extends Router {
       path: (dst) => (isV6(dst) ? this.six(this.ipv6.lookup(dst), dst) : this.lookup(dst)),
       pathVia: (egress, dst) => this.pathVia(egress, dst),
       owns: (ip) => this.ownsIp(ip),
-      vpnPeer: (egress, p) => (this.users.sessions.get(p.dst)?.iface === egress.nameif ? p.dst : this.vpnPeer(egress, p)),
+      vpnPeer: (egress, p) => {
+        const user = this.users.holder(p.dst);
+        return user?.iface === egress.nameif ? user!.address : this.vpnPeer(egress, p);
+      },
       vpnReady: (egress, peer, ask) => {
         if (this.users.sessions.has(peer)) return true;
         if (ask) this.bringUp(egress, peer);
@@ -112,13 +118,28 @@ export class Firewall extends Router {
       },
     },
     (nameif) => this.interfaceNamed(nameif)?.ip?.address,
+    this.pki,
   );
+  /** `ssl trust-point`: the certificate VPN users are shown. */
+  sslTrust?: string;
+  private readonly portal = new WeakMap<Tcb, TlsSession>();
   readonly vpn: Vpn = new Vpn({
     now: () => this.now,
     log: (line) => void this.log.push(line),
-    policy: this.engine.policy,
+    protects: (e, p) => {
+      const acl = e.acl ? this.engine.policy.acls.get(e.acl) : undefined;
+      return acl !== undefined && this.engine.policy.check(acl, p)?.action === 'permit';
+    },
+    selectors: (e) => {
+      const { policy } = this.engine;
+      const lines = policy.acls.get(e.acl ?? '')?.entries.filter((r) => r.action === 'permit' && !r.inactive) ?? [];
+      return lines.flatMap((r) => policy.blocks(r.src).flatMap((l) => policy.blocks(r.dst).filter((x) => x.six === l.six).map((x) => ({ local: selectorText(l), remote: selectorText(x) }))));
+    },
+    pki: this.pki,
+    seed: () => this.secretSeed,
+    local: (iface, peer) => this.localFor(iface, peer),
     interfaceNamed: (n) => this.interfaceNamed(n),
-    send: (iface, peer, ike, ports) => this.sendFrom(iface, { kind: 'udp', src: iface.ip!.address, dst: peer, ttl: 255, srcPort: ports.local, dstPort: ports.remote, ike }),
+    send: (iface, peer, ike, ports) => this.sendFrom(iface, { kind: 'udp', src: this.localFor(iface, peer) ?? '0.0.0.0', dst: peer, ttl: 255, srcPort: ports.local, dstPort: ports.remote, ike }),
     moved: (from, to) => this.engine.movePeer(from, to),
     schedule: (ms, label, run) => this.schedule(ms, label, run),
     cancel: (e) => this.cancel(e),
@@ -128,6 +149,9 @@ export class Firewall extends Router {
     now: () => this.now,
     log: (line) => void this.log.push(line),
     policy: this.engine.policy,
+    pki: this.pki,
+    seed: () => this.secretSeed,
+    local: (iface, client) => this.localFor(iface, client),
     pools: this.pools,
     interfaceNamed: (n) => this.interfaceNamed(n),
     busy: (ip) => this.ownsIp(ip),
@@ -136,7 +160,8 @@ export class Firewall extends Router {
       this.aaa.authenticate(methods, { username, password }, (o) => done(o.status === 'error' && !profile.servers ? 'fail' : o.status));
     },
     send: (iface, dst, dstPort, m, local) => {
-      if (iface.ip) this.sendFrom(iface, { kind: 'udp', src: iface.ip.address, dst, ttl: 255, srcPort: local ?? (m.dtls ? VPN_PORT : NATT_PORT), dstPort, ...m });
+      const src = this.localFor(iface, dst);
+      if (src) this.sendFrom(iface, { kind: 'udp', src, dst, ttl: 255, srcPort: local ?? (m.dtls ? VPN_PORT : NATT_PORT), dstPort, ...m });
     },
     offers: (nameif) => this.vpn.forUsers(nameif),
     changed: () => this.failover.replicate(),
@@ -180,6 +205,20 @@ export class Firewall extends Router {
     this.extras.logging.consoleLevel = 'notifications';
   }
 
+  /** Something no other device has: what keys are made from. */
+  private get secretSeed(): string {
+    return `${this.interfaces[0]!.mac}|${this.hostname}`;
+  }
+
+  /** Our address on an interface, in the version of IP the other end uses. */
+  private localFor(iface: Interface, peer: string): string | undefined {
+    return isV6(peer) ? this.ipv6.globals(iface)[0]?.address : iface.ip?.address;
+  }
+
+  protected override pkiLog(line: string): void {
+    this.log.push(line);
+  }
+
   interfaceNamed(nameif: string): Interface | undefined {
     return this.interfaces.find((i) => i.nameif === nameif);
   }
@@ -199,7 +238,7 @@ export class Firewall extends Router {
   override routingTable(): Route[] {
     const users = [...(this.users?.sessions.values() ?? [])].flatMap((s): Route[] => {
       const iface = this.interfaceNamed(s.iface);
-      return iface?.isUp ? [{ code: 'V', network: s.address, prefix: 32, ad: 1, metric: 0, iface }] : [];
+      return iface?.isUp && !isV6(s.address) ? [{ code: 'V', network: s.address, prefix: 32, ad: 1, metric: 0, iface }] : [];
     });
     return [...super.routingTable(), ...users];
   }
@@ -306,8 +345,16 @@ export class Firewall extends Router {
 
   /** IPv6 meets the same rules, zones and connection table as IPv4. */
   protected override interceptIpv6(iface: Interface, p: Ipv6Packet): boolean {
-    this.pass(iface, toIp(p));
+    const plain = toIp(p);
+    if (!this.unsealed(iface, plain)) this.pass(iface, plain);
     return true;
+  }
+
+  protected override extraIpv6Statics(): Ipv6StaticRoute[] {
+    return [...(this.users?.sessions.values() ?? [])].flatMap((s) => {
+      const [iface, six] = [this.interfaceNamed(s.iface), isV6(s.address) ? s.address : s.address6];
+      return six && iface?.isUp ? [{ network: six, prefix: 128, exitInterface: iface.name, ad: 1 }] : [];
+    });
   }
 
   private six(path: { iface: Interface; nextHop: string } | undefined, dst: string): Resolved | undefined {
@@ -316,25 +363,30 @@ export class Firewall extends Router {
 
   protected override intercept(iface: Interface, p: IpPacket, frame: Frame): boolean {
     if (frame.dst === BROADCAST_MAC || p.dst === LIMITED_BROADCAST) return false;
+    if (!this.unsealed(iface, p) && !(this.failover.passive && !this.ownsIp(p.dst))) this.pass(iface, p);
+    return true;
+  }
+
+  /** Takes a packet for us out of its tunnel. True when it was one. */
+  private unsealed(iface: Interface, p: IpPacket): boolean {
+    const local = this.localFor(iface, p.src);
     const esp = p.kind === 'esp' ? p : p.kind === 'udp' ? p.esp : undefined;
-    const user = p.kind === 'udp' && esp && iface.ip?.address === p.dst ? this.users.bySpi(esp.spi) : undefined;
+    const user = p.kind === 'udp' && esp && local === p.dst ? this.users.bySpi(esp.spi) : undefined;
     if (user && p.kind === 'udp') {
-      this.fromUser(iface, this.users.receiveEsp(user, p, 57 + sizeOf(esp!.inner)));
+      this.fromUser(iface, this.users.receiveEsp(user, p));
       return true;
     }
     if (esp && this.ownsIp(p.dst)) {
-      const inner = this.vpn.decapsulate(iface, { ...esp, src: p.src }, 57 + sizeOf(esp.inner), p.kind === 'udp' ? { local: p.dstPort, remote: p.srcPort } : undefined);
+      const inner = this.vpn.decapsulate(iface, { ...esp, src: p.src }, p.kind === 'udp' ? { local: p.dstPort, remote: p.srcPort } : undefined);
       if (inner) this.pass(iface, inner, p.src);
       return true;
     }
-    if (this.failover.passive && !this.ownsIp(p.dst)) return true;
-    if (p.kind === 'udp' && p.dtls && iface.ip?.address === p.dst) {
+    if (p.kind === 'udp' && p.dtls && local === p.dst) {
       if (this.failover.passive || !this.users.enabled.has(iface.nameif!)) return true;
-      this.fromUser(iface, this.users.receive(iface, p, p.dtls.inner ? sizeOf(p.dtls.inner) : 0));
+      this.fromUser(iface, this.users.receive(iface, p));
       return true;
     }
-    this.pass(iface, p);
-    return true;
+    return false;
   }
 
   private fromUser(iface: Interface, got: FromUser | undefined): void {
@@ -347,9 +399,9 @@ export class Firewall extends Router {
   private pass(iface: Interface, p: IpPacket, vpn?: Ipv4Address): void {
     const v = this.engine.process(iface, p, { vpn });
     if (v.local) {
-      if (isV6(p.dst)) return this.ipv6.deliverLocal(toIpv6(p)!, iface);
       if (p.kind === 'udp' && p.ike && !this.failover.passive && this.users.receiveIke(iface, p)) return;
       if (p.kind === 'udp' && p.ike) return this.vpn.receive(iface, p.src, p.ike, { local: p.dstPort, remote: p.srcPort });
+      if (isV6(p.dst)) return this.ipv6.deliverLocal(toIpv6(p)!, iface);
       return this.deliverLocal(p);
     }
     if (v.drop) {
@@ -386,7 +438,8 @@ export class Firewall extends Router {
       return this.bringUp(egress, peer);
     }
     const path = this.pathVia(egress, peer);
-    if (path) this.output(sealed, path, false);
+    if (path && isV6(peer)) this.ipv6.output(toIpv6(sealed)!, { iface: path.iface, nextHop: path.arpTarget });
+    else if (path) this.output(sealed, path, false);
   }
 
   private vpnPeer(egress: Interface, p: IpPacket): Ipv4Address | undefined {
@@ -412,8 +465,9 @@ export class Firewall extends Router {
 
   /** Our own packets for a peer or a user leave by the interface they belong to. */
   private sendFrom(iface: Interface, p: IpPacket): void {
-    const path = iface.ip && !this.ownsIp(p.dst) ? this.pathVia(iface, p.dst) : undefined;
-    if (path) this.output(p, path);
+    const path = this.localFor(iface, p.dst) && !this.ownsIp(p.dst) ? this.pathVia(iface, p.dst) : undefined;
+    if (path && isV6(p.dst)) this.ipv6.output(toIpv6(p)!, { iface: path.iface, nextHop: path.arpTarget });
+    else if (path) this.output(p, path);
   }
 
   private fitMss(p: IpPacket): IpPacket {
@@ -444,11 +498,31 @@ export class Firewall extends Router {
   }
 
   protected override applicationData(conn: Tcb, data: TcpData): void {
-    const m = data.vpn;
-    if (m?.op !== 'login') return super.applicationData(conn, data);
-    const iface = this.interfaces.find((i) => i.nameif && i.ip?.address === conn.local);
-    const reply = (r: VpnControl) => this.tcpSend(conn, { app: 'https', text: 'x'.repeat(180), vpn: r });
-    if (iface && this.users.enabled.has(iface.nameif!)) this.users.login(iface, { ip: conn.remote, port: conn.remotePort }, m, reply);
+    if (data.app !== 'https' || conn.active) return super.applicationData(conn, data);
+    const iface = this.interfaces.find((i) => i.nameif && this.localFor(i, conn.local) === conn.local);
+    if (!iface || !this.users.enabled.has(iface.nameif!)) return;
+    if (data.tls === 'ClientHello') {
+      const tls = new TlsSession('server', `${this.secretSeed}|${conn.remote}|${conn.remotePort}|${this.now}`);
+      if (!tls.finish(data.share)) return;
+      this.portal.set(conn, tls);
+      const point = this.pki.trustpoints.get(this.sslTrust ?? '');
+      const chain = this.pki.chainOf(point);
+      const own = chain[0];
+      const certificate = own ? { cn: commonName(own.subject), san: own.san ?? [], issuer: own.issuer, expires: own.to, chain } : { cn: this.hostname, san: [conn.local], issuer: this.hostname, expires: PKI_EPOCH + 3650 * DAY };
+      this.tcpSend(conn, { app: 'https', tls: 'ServerHello', text: 'ServerHello', share: tls.share });
+      return this.tcpSend(conn, { app: 'https', tls: 'Certificate', text: JSON.stringify(certificate), certificate, ...(own ? { proof: tls.prove(this.pki.secretOf(point!)!) } : {}) });
+    }
+    const tls = this.portal.get(conn);
+    const m = tls?.open(data)?.vpn;
+    if (!tls || m?.op !== 'login') return;
+    const reply = (r: VpnControl) => this.tcpSend(conn, tls.seal({ app: 'https', text: '', vpn: r }));
+    let subject: string | undefined;
+    if (m.cert?.length) {
+      const wrong = this.pki.problem(m.cert) ?? (tls.proves(m.cert[0]!, m.proof) ? undefined : 'its key is not there');
+      if (wrong) this.log.push(`%FW-3-717009: Certificate validation failed for ${m.cert[0]!.subject}: ${wrong}`);
+      else subject = m.cert[0]!.subject;
+    }
+    this.users.login(iface, { ip: conn.remote, port: conn.remotePort }, m, reply, tls.tunnelKeys(), 'ssl-client', subject);
   }
 
   private bringUp(egress: Interface, peer: Ipv4Address): void {
@@ -479,7 +553,8 @@ export class Firewall extends Router {
     if (this.tcp.find(p.dst, p.dstPort, p.src, p.srcPort)) return true;
     if (own && p.flags === 'syn') {
       if (p.dstPort === BGP_PORT && !six) return true;
-      if (p.dstPort === VPN_PORT && !six && this.users.enabled.has(iface.nameif ?? '')) return true;
+      if (p.dstPort === VPN_PORT && this.users.enabled.has(iface.nameif ?? '')) return true;
+      if (p.dstPort === 80 && this.pki.serving) return true;
       if (this.management.some((r) => SERVICE_PORTS[r.service].includes(p.dstPort) && matches(r))) return true;
     }
     this.log.push(`%FW-3-710003: TCP access denied by ACL from ${p.src}/${p.srcPort} to ${iface.nameif}:${p.dst}/${p.dstPort}`);
@@ -518,6 +593,7 @@ export class Firewall extends Router {
     if (!this.failover.passive) {
       this.vpn.tick();
       this.users.tick();
+      this.pki.tick();
     }
     super.tick();
   }

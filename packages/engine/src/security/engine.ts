@@ -8,7 +8,12 @@ import { FwNat, formatNat, type FwNatRule, type Xlate } from './nat';
 import { PolicyStore, formatAce, type FwAce } from './policy';
 import { isV6 } from '../ipv6/convert';
 import { requestedHost, type WebFilter } from './web-filter';
-import { resign, type FirewallCa, type SslPolicy } from './tls';
+import type { TcpData } from '../core/frames';
+import { publicKey } from './crypto';
+import type { Pki, Trustpoint } from './pki';
+import { resign, type SslPolicy } from './tls';
+import { TlsSession } from './tls-session';
+import type { SiteCertificate } from '../services/http';
 
 /**
  * The stateful part of a firewall. The first packet of a flow is checked against the policy
@@ -45,6 +50,8 @@ export interface FwConn {
   outVpn?: Ipv4Address;
   /** The firewall reads this TLS connection, and how. */
   tls?: 'resign' | 'known-key';
+  /** The two halves of a session that is read: towards the client and towards the server. */
+  relay?: { client: TlsSession; server: TlsSession };
   /** Learned from the other unit of a failover pair. */
   replicated?: boolean;
 }
@@ -174,7 +181,10 @@ export class FirewallEngine {
   /** `ssl-policy <name>` lists, the one in use, and the CAs the firewall signs with. */
   readonly sslPolicies = new Map<string, SslPolicy>();
   activeSsl?: string;
-  readonly cas = new Map<string, FirewallCa>();
+  /** Trustpoints: authorities, and certificates of our own. */
+  get cas(): Map<string, Trustpoint> {
+    return this.pki.trustpoints;
+  }
   /** `set connection conn-max` and `embryonic-conn-max`. */
   readonly limits: { conns?: number; embryonic?: number; perClient?: number } = {};
   /** `set connection decrement-ttl`: off by default, so the firewall does not show in a traceroute. */
@@ -190,6 +200,7 @@ export class FirewallEngine {
   constructor(
     private readonly host: EngineHost,
     interfaceIp: (nameif: string) => Ipv4Address | undefined,
+    private readonly pki: Pki,
   ) {
     this.policy = new PolicyStore(interfaceIp);
     this.nat = new FwNat(this.policy, () => host.now());
@@ -464,11 +475,20 @@ export class FirewallEngine {
       if (!dry) this.close(conn, 'Route changed');
       return deny('no-route', { type: 'ROUTE-LOOKUP' });
     }
-    const attack = p.kind === 'tcp' && p.data ? this.ips.match(p.data, conn.tls !== undefined) : undefined;
+    // The greeting decides whether a TLS session is read. What was inside is sealed again for the other side.
+    let data = p.kind === 'tcp' ? p.data : undefined;
+    if (p.kind === 'tcp' && data?.app === 'https' && !dry) {
+      const relayed = this.tls(conn, side, data);
+      if (relayed) {
+        data = relayed.read;
+        out = { ...(out as TcpPacket), data: relayed.sent };
+      }
+    }
+    const attack = data ? this.ips.match(data, conn.tls !== undefined) : undefined;
     if (attack && p.kind === 'tcp') {
       const blocked = this.ips.mode === 'inline';
       if (!dry) {
-        this.ips.record({ at: this.host.now(), signature: attack.id, src: p.src, dst: p.dst, blocked, request: p.data!.text.split('\r\n')[0]!.slice(0, 120) });
+        this.ips.record({ at: this.host.now(), signature: attack.id, src: p.src, dst: p.dst, blocked, request: data!.text.split('\r\n')[0]!.slice(0, 120) });
         this.host.log(`%FW-4-400${String(attack.id).slice(-3)}: IPS:${attack.id} ${attack.name} from ${p.src} to ${p.dst} on interface ${name(side === 'opener' ? conn.inIf : conn.outIf)}${blocked ? ' (blocked)' : ''}`);
       }
       if (blocked) {
@@ -476,10 +496,8 @@ export class FirewallEngine {
         return { ...deny('ips-drop', { type: 'INSPECT', subtype: 'ips', config: ['policy-map global_policy', ' class inspection_default', '  ips inline fail-open'], info: attack.name }), conn };
       }
     }
-    // The greeting decides whether this session is read; the web filter below has to know.
-    if (p.kind === 'tcp' && p.data?.app === 'https' && !dry) out = this.tls(conn, side, p, out as TcpPacket);
-    if (p.kind === 'tcp' && p.data && side === 'opener' && this.activeFilter) {
-      const asked = requestedHost(p.data, conn.tls !== undefined);
+    if (data && side === 'opener' && this.activeFilter) {
+      const asked = requestedHost(data, conn.tls !== undefined);
       const verdict = asked && this.filters.get(this.activeFilter)?.check(asked, conn.tls !== undefined);
       if (verdict) {
         this.count('http', dry, verdict.action === 'deny');
@@ -501,21 +519,51 @@ export class FirewallEngine {
     return { phases, egress, path, out, conn: { ...conn, outVpn: side === 'opener' ? conn.outVpn : conn.inVpn } };
   }
 
-  /** Decides at the greeting whether this TLS session is read, and gives the client our own certificate when it is re-signed. */
-  private tls(conn: FwConn, side: 'opener' | 'responder', p: TcpPacket, out: TcpPacket): IpPacket {
+  /**
+   * A TLS message of a connection. Decides at the greeting whether the session is read; if so, the firewall is the
+   * server for the client and the client for the server. Undefined for a session that is left alone.
+   */
+  private tls(conn: FwConn, side: 'opener' | 'responder', data: TcpData): { read: TcpData; sent: TcpData } | undefined {
     const policy = this.sslPolicies.get(this.activeSsl ?? '');
-    const data = p.data!;
-    if (side === 'opener' && data.tls === 'ClientHello' && policy) {
+    if (side === 'opener' && data.tls === 'ClientHello') {
+      if (!policy) return undefined;
       const host = requestedHost(data)?.host ?? conn.dst;
       conn.tls = policy.decide(this.policy, conn.dst, host);
       this.count('tls', false);
-      if (conn.tls) this.host.log(`%FW-6-725002: TLS session with ${name(conn.outIf)}:${conn.dst}/${conn.dstPort} (${host}) is decrypted for ${conn.src} by ssl-policy ${policy.name}, ${conn.tls === 'resign' ? `certificate signed again by ${policy.ca}` : 'with the key of the server'}`);
-      return out;
+      if (!conn.tls) return undefined;
+      this.host.log(`%FW-6-725002: TLS session with ${name(conn.outIf)}:${conn.dst}/${conn.dstPort} (${host}) is decrypted for ${conn.src} by ssl-policy ${policy.name}, ${conn.tls === 'resign' ? `certificate signed again by ${policy.ca}` : 'with the key of the server'}`);
+      const seed = `${this.pki.trustpoints.size}|${conn.id}|${this.host.now()}|${data.share}`;
+      conn.relay = { client: new TlsSession('server', `c|${seed}`), server: new TlsSession('client', `s|${seed}`) };
+      if (!conn.relay.client.finish(data.share)) return undefined;
+      return { read: data, sent: { ...data, share: conn.relay.server.share } };
     }
-    const ca = this.cas.get(policy?.ca ?? '');
-    if (side !== 'responder' || conn.tls !== 'resign' || !data.certificate || !ca) return out;
-    const certificate = resign(data.certificate, ca);
-    return { ...out, data: { ...data, text: JSON.stringify(certificate), certificate } };
+    const { relay } = conn;
+    if (!relay) return undefined;
+    if (data.tls === 'ServerHello') {
+      relay.server.finish(data.share);
+      return { read: data, sent: { ...data, share: relay.client.share } };
+    }
+    if (data.certificate) {
+      const again = this.certificateFor(conn, data.certificate, relay.client);
+      return { read: data, sent: { ...data, ...again, text: JSON.stringify(again.certificate) } };
+    }
+    const [from, to] = side === 'opener' ? [relay.client, relay.server] : [relay.server, relay.client];
+    const read = from.open(data);
+    return read ? { read, sent: to.seal(read) } : { read: data, sent: data };
+  }
+
+  /** The certificate the client is shown, and proof that its key is here. */
+  private certificateFor(conn: FwConn, cert: SiteCertificate, towards: TlsSession): { certificate: SiteCertificate; proof?: string } {
+    if (conn.tls === 'resign') {
+      const ca = this.cas.get(this.sslPolicies.get(this.activeSsl ?? '')?.ca ?? '');
+      if (!ca || !this.pki.isAuthority(ca)) return { certificate: cert };
+      const { certificate, secret } = resign(this.pki, ca, cert);
+      return { certificate, proof: towards.prove(secret) };
+    }
+    const key = cert.chain?.[0]?.key;
+    const secret = key && [...this.pki.keys.values()].find((k) => publicKey(k) === key);
+    if (key && !secret) this.host.log(`%FW-3-725015: No copy of the private key of ${cert.cn}; import it with crypto key import, or visitors get an error`);
+    return { certificate: cert, ...(secret ? { proof: towards.prove(secret) } : {}) };
   }
 
   /** Follows the life of a connection: open, half closed, gone. */

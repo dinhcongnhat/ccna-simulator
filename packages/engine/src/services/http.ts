@@ -3,14 +3,18 @@ import { isValidIpv6 } from '../core/ipv6';
 import type { Tcb } from '../core/tcp';
 import type { TcpData } from '../core/frames';
 import type { Pc } from '../devices/pc';
+import { chainProblem, commonName, encodeCertificate, decodeCertificate, fingerprint, type Certificate, type PkiSnapshot } from '../security/pki';
+import { TlsSession } from '../security/tls-session';
 
 export interface SiteCertificate {
   cn: string;
   san: string[];
   issuer: string;
   expires: number;
-  /** Signed on the way by a firewall that reads HTTPS: the fingerprint of its CA. */
-  signedBy?: string;
+  /** A certificate from an authority of the lab (a firewall, a router): it, then who signed it, up to the root. */
+  chain?: Certificate[];
+  /** On the server only: which of its keys belongs to the chain. */
+  keypair?: string;
 }
 export interface WebFile {
   body: string;
@@ -29,7 +33,9 @@ export interface WebConfig {
   https: boolean;
   /** CAs this computer was told to trust: fingerprint and name. */
   trusted?: [string, string][];
-  sites: [string, Omit<WebSite, 'files'> & { files: [string, WebFile][] }][];
+  /** Its own keys and certificates. */
+  pki?: PkiSnapshot;
+  sites: [string, Omit<WebSite, 'files' | 'certificate'> & { certificate: Omit<SiteCertificate, 'chain'> & { chain?: string[] }; files: [string, WebFile][] }][];
 }
 
 export const WEB_EPOCH = Date.UTC(2026, 0, 1);
@@ -90,11 +96,59 @@ export class HttpService {
   /** CAs in the "Trusted Root" store, and those met while browsing that are not in it: fingerprint to name. */
   readonly trusted = new Map<string, string>();
   readonly met = new Map<string, string>();
-  private readonly handshakes = new WeakMap<Tcb, string>();
+  private readonly handshakes = new WeakMap<Tcb, { name: string; tls: TlsSession }>();
+  private connections = 0;
   private readonly inbox = new WeakMap<Tcb, TcpData[]>();
   constructor(private readonly host: Pc) {
     this.defaultSite = createSite(host.hostname);
     this.sites.set('*', this.defaultSite);
+  }
+
+  /**
+   * Asks an authority of the lab for a certificate, for the user of this computer or for one of its web sites, and
+   * puts it to use once it was issued.
+   */
+  enroll(url: string, subject: string, options: { san?: string[]; site?: string } = {}): string {
+    const { pki } = this.host;
+    const name = options.site === undefined ? 'USER' : `WEB-${options.site}`;
+    let result = 'the certificate authority does not answer';
+    const site = options.site === undefined ? undefined : this.sites.get(options.site);
+    if (options.site !== undefined && !site) return `there is no site ${options.site}`;
+    try {
+      pki.request(name, url, subject, options.san, (r) => void (result = r));
+      this.host.network?.run();
+    } catch (e) {
+      return (e as Error).message;
+    }
+    const t = pki.trustpoints.get(name);
+    const root = t?.authority?.[t.authority.length - 1];
+    if (root && !this.trusts(root)) this.met.set(fingerprint(root), root.subject);
+    if (result === 'granted' && t?.certificate && site) site.certificate = { cn: commonName(t.certificate.subject), san: [...(t.certificate.san ?? [])], issuer: t.certificate.issuer, expires: t.certificate.to, chain: pki.chainOf(t), keypair: t.keypair };
+    return result;
+  }
+
+  /** A TLS end of this computer, with a key nobody else has. */
+  session(role: 'client' | 'server'): TlsSession {
+    return new TlsSession(role, `${this.host.nic.mac}|${role}|${++this.connections}|${this.host.network?.scheduler.now ?? 0}`);
+  }
+
+  trusts(c: Certificate): boolean {
+    const id = fingerprint(c);
+    if (this.trusted.has(id)) return true;
+    // Labs saved before certificates had real signatures knew an authority by a shorter number.
+    const old = [...this.trusted].find(([k, name]) => k.length === 16 && name === c.subject && c.ca && c.issuer === c.subject);
+    if (!old) return false;
+    this.trusted.delete(old[0]);
+    this.trusted.set(id, old[1]);
+    return true;
+  }
+
+  /** Why this computer does not trust a chain. The authority at its end is remembered, so that the user can add it. */
+  doubts(chain: Certificate[]): string | undefined {
+    const problem = chainProblem(chain, (c) => this.trusts(c), WEB_EPOCH + (this.host.network?.scheduler.now ?? 0));
+    const top = chain[chain.length - 1];
+    if (problem && top?.ca && !this.trusts(top)) this.met.set(fingerprint(top), top.subject);
+    return problem;
   }
 
   /** Save only authored content. Connections and DNS cache belong to the running session. */
@@ -103,12 +157,13 @@ export class HttpService {
       http: this.host.httpEnabled,
       https: this.host.httpsEnabled,
       ...(this.trusted.size ? { trusted: [...this.trusted] } : {}),
+      ...(this.host.pki.snapshot() ? { pki: this.host.pki.snapshot() } : {}),
       sites: [...this.sites].map(([name, site]) => [
         name,
         {
           title: site.title,
           maintenance: site.maintenance,
-          certificate: { ...site.certificate, san: [...site.certificate.san] },
+          certificate: { cn: site.certificate.cn, issuer: site.certificate.issuer, expires: site.certificate.expires, san: [...site.certificate.san], ...(site.certificate.chain ? { chain: site.certificate.chain.map(encodeCertificate), keypair: site.certificate.keypair } : {}) },
           files: [...site.files].map(([path, file]) => [path, { ...file }]),
         },
       ]),
@@ -151,13 +206,14 @@ export class HttpService {
       sites.set(name, {
         title: site.title,
         maintenance: site.maintenance,
-        certificate: { cn: cert.cn, issuer: cert.issuer, expires: cert.expires, san: [...cert.san] },
+        certificate: { cn: cert.cn, issuer: cert.issuer, expires: cert.expires, san: [...cert.san], ...(Array.isArray(cert.chain) && typeof cert.keypair === 'string' ? { chain: cert.chain.slice(0, 6).map(decodeCertificate), keypair: cert.keypair } : {}) },
         files: new Map(site.files.map(([path, file]) => [path, { ...file }])),
       });
     }
     if (!sites.has('*')) invalid();
     const trusted = config.trusted ?? [];
     if (!Array.isArray(trusted) || trusted.length > 32 || trusted.some((x) => !Array.isArray(x) || typeof x[0] !== 'string' || typeof x[1] !== 'string')) invalid();
+    this.host.pki.restore(config.pki);
     this.trusted.clear();
     for (const [id, name] of trusted) this.trusted.set(id, name);
     this.host.httpEnabled = config.http;
@@ -195,18 +251,29 @@ export class HttpService {
       const name = data.text.slice('ClientHello '.length);
       const site = this.sites.get(name) ?? this.defaultSite;
       const cert = site.certificate;
-      const certificate = { ...cert, san: [...cert.san, ...(site === this.defaultSite ? [t.local] : [])] };
-      this.handshakes.set(t, name);
-      this.host.tcpSend(t, { app: 'https', tls: 'ServerHello', text: 'ServerHello' });
-      this.host.tcpSend(t, { app: 'https', tls: 'Certificate', text: JSON.stringify(certificate), certificate });
+      const { keypair, ...shown } = cert;
+      const certificate = { ...shown, san: [...cert.san, ...(site === this.defaultSite ? [t.local] : [])] };
+      const tls = this.session('server');
+      if (!tls.finish(data.share)) return;
+      this.handshakes.set(t, { name, tls });
+      const secret = this.host.pki.keys.get(keypair ?? '');
+      this.host.tcpSend(t, { app: 'https', tls: 'ServerHello', text: 'ServerHello', share: tls.share });
+      this.host.tcpSend(t, { app: 'https', tls: 'Certificate', text: JSON.stringify(certificate), certificate, ...(secret ? { proof: tls.prove(secret) } : {}) });
       return;
+    }
+    const greeted = this.handshakes.get(t);
+    if (secure) {
+      const plain = greeted?.tls.open(data);
+      if (!plain) return;
+      data = plain;
     }
     const request = /^(GET|HEAD) (\/[^\s]*) HTTP\/1\.1\r\nHost: ([\w.-]+|\[[\da-f:.]+\])/i.exec(data.text);
     if (!request) return;
     const name = request[3]!.toLowerCase();
-    if (secure && this.handshakes.get(t) !== name) return;
+    if (secure && greeted?.name !== name) return;
     const reply = response(this.sites.get(name) ?? this.defaultSite, request[2]!.split('?')[0]!, request[1] === 'HEAD');
-    this.host.tcpSend(t, { app: data.app, text: reply.headers + '\r\n\r\n' + reply.body, web: reply });
+    const answer: TcpData = { app: data.app, text: reply.headers + '\r\n\r\n' + reply.body, web: reply };
+    this.host.tcpSend(t, greeted && secure ? greeted.tls.seal(answer) : answer);
   }
 
   fetch(url: string, options: { head?: boolean; insecure?: boolean } = {}): WebResult {
@@ -245,24 +312,29 @@ export class HttpService {
     // A server that closes in good order leaves the connection in TIME_WAIT; a reset leaves nothing.
     const reset = () => !this.host.tcp.find(t.local, t.localPort, t.remote, t.remotePort);
     this.inbox.set(t, queue);
+    const tls = this.session('client');
     try {
       if (secure) {
-        this.host.tcpSend(t, { app: 'https', tls: 'ClientHello', text: 'ClientHello ' + name });
+        this.host.tcpSend(t, { app: 'https', tls: 'ClientHello', text: 'ClientHello ' + name, share: tls.share });
         this.host.network?.run();
         const cert = queue[1]?.certificate;
         if (reset()) return fail('(35) Recv failure: Connection reset by peer');
-        if (queue[0]?.tls !== 'ServerHello' || !cert) return fail('(35) TLS handshake failed');
+        if (queue[0]?.tls !== 'ServerHello' || !cert || !tls.finish(queue[0].share)) return fail('(35) TLS handshake failed');
         result.certificate = cert;
-        if (cert.signedBy && !this.trusted.has(cert.signedBy)) this.met.set(cert.signedBy, cert.issuer);
-        if (cert.signedBy && !this.trusted.has(cert.signedBy)) result.warning = `Certificate signed by an authority this computer does not trust: ${cert.issuer}`;
+        const chain = cert.chain;
+        if (chain && !tls.proves(chain[0]!, queue[1]!.proof)) return fail('(35) TLS handshake failed: the server does not hold the key of its certificate');
+        const doubts = chain && this.doubts(chain);
+        if (chain && doubts?.includes('not trusted here')) result.warning = `Certificate signed by an authority this computer does not trust: ${chain[chain.length - 1]!.subject}`;
         else if (cert.expires <= WEB_EPOCH + now()) result.warning = 'Certificate expired';
+        else if (doubts) result.warning = `Certificate problem: ${doubts}`;
         else if (![cert.cn, ...cert.san].some((n) => n.toLowerCase() === name)) result.warning = 'Certificate name mismatch';
         if (result.warning && !options.insecure) return fail('(60) ' + result.warning);
       }
       result.request = `${options.head ? 'HEAD' : 'GET'} ${m[4] || '/'} HTTP/1.1\r\nHost: ${name}\r\n\r\n`;
-      this.host.tcpSend(t, { app: secure ? 'https' : 'http', text: result.request });
+      const asked: TcpData = { app: secure ? 'https' : 'http', text: result.request };
+      this.host.tcpSend(t, secure ? tls.seal(asked) : asked);
       this.host.network?.run();
-      result.response = queue.find((d) => d.web)?.web;
+      result.response = queue.map((d) => (secure ? tls.open(d) : d)).find((d) => d?.web)?.web;
       if (!result.response) return fail(reset() ? '(56) Recv failure: Connection reset by peer' : '(28) No HTTP response');
       result.elapsedMs = now() - start;
       return result;

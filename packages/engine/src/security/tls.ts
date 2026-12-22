@@ -1,6 +1,7 @@
 import type { Ipv4Address } from '../core/addressing';
-import { digest } from '../core/digest';
 import type { SiteCertificate } from '../services/http';
+import { hex, publicKey, sha, signingKey } from './crypto';
+import { DAY, PKI_EPOCH, type Pki, type Trustpoint } from './pki';
 import { formatAddr, type AddrSpec, type PolicyStore } from './policy';
 
 /**
@@ -11,19 +12,9 @@ import { formatAddr, type AddrSpec, type PolicyStore } from './policy';
  * - `decrypt known-key`, for the company's own servers: it holds a copy of their private key, so visitors
  *   see the real certificate and notice nothing.
  *
- * Sites that must stay private (banks, health) are left alone with `bypass domain`. Like the rest of the
- * simulator nothing is really encrypted: this decides who can read a connection and who cannot.
+ * Sites that must stay private (banks, health) are left alone with `bypass domain`. The
+ * records are really encrypted: a capture shows text only where the firewall has taken them apart.
  */
-
-/** `crypto ca trustpoint <name>` with `enrollment self`: a CA the firewall signs with. */
-export interface FirewallCa {
-  name: string;
-  /** `subject-name CN=...`: what people see as the issuer. */
-  subject: string;
-}
-
-/** The same CA has the same fingerprint on both units of a pair, and after a reload. */
-export const fingerprint = (ca: FirewallCa): string => digest(`ca|${ca.name}|${ca.subject}`).slice(0, 16).toUpperCase();
 
 export class SslPolicy {
   /** The CA for sites outside; undefined leaves them alone. */
@@ -53,7 +44,11 @@ export class SslPolicy {
   }
 }
 
-/** The certificate a client sees instead of the real one. Its name and dates stay, so a bad one still looks bad. */
-export function resign(cert: SiteCertificate, ca: FirewallCa): SiteCertificate {
-  return { ...cert, san: [...cert.san], issuer: ca.subject, signedBy: fingerprint(ca) };
+/** The certificate a client sees instead of the real one, and its key. Its name and dates stay, so a bad one still looks bad. */
+export function resign(pki: Pki, ca: Trustpoint, cert: SiteCertificate): { certificate: SiteCertificate; secret: string } {
+  const secret = signingKey(`site|${pki.secretOf(ca)}`);
+  const serial = (parseInt(hex(sha(cert.cn, cert.issuer)).slice(0, 7), 16) || 1) + 1;
+  const leaf = pki.issue(ca, { subject: `CN=${cert.cn}`, key: publicKey(secret), san: cert.san, from: PKI_EPOCH - DAY, to: cert.expires, serial });
+  const chain = [leaf, ...pki.chainOf(ca)];
+  return { certificate: { cn: cert.cn, san: [...cert.san], issuer: ca.subject, expires: cert.expires, chain }, secret };
 }

@@ -1,4 +1,6 @@
-import { intToIp, ipToInt, type Ipv4Address } from '../core/addressing';
+import type { Ipv4Address } from '../core/addressing';
+import { isV6 } from '../ipv6/convert';
+import { addressNumber, numberAddress } from '../security/policy';
 
 /** `ip local pool NAME first last`: addresses handed to dial-up and VPN clients, one each. */
 export class IpPool {
@@ -14,25 +16,33 @@ export class IpPool {
     /** Firewalls: `mask` of the pool. */
     readonly prefix?: number,
   ) {
-    const size = ipToInt(end) - ipToInt(first) + 1;
-    if (size < 1) throw new Error(`${first} is after ${end}`);
-    if (size > 65_536) throw new Error('A pool holds at most 65536 addresses');
+    if (isV6(first) !== isV6(end)) throw new Error(`${first} and ${end} are not the same version of IP`);
+    if (this.size < 1) throw new Error(`${first} is after ${end}`);
+    if (this.size > 65_536) throw new Error('A pool holds at most 65536 addresses');
+  }
+
+  get six(): boolean {
+    return isV6(this.first);
   }
 
   get size(): number {
-    return ipToInt(this.end) - ipToInt(this.first) + 1;
+    return Number(addressNumber(this.end) - addressNumber(this.first)) + 1;
   }
 
   contains(ip: Ipv4Address): boolean {
-    const n = ipToInt(ip);
-    return n >= ipToInt(this.first) && n <= ipToInt(this.end);
+    if (isV6(ip) !== this.six) return false;
+    const n = addressNumber(ip);
+    return n >= addressNumber(this.first) && n <= addressNumber(this.end);
   }
 
   take(user: string, busy: (ip: Ipv4Address) => boolean = () => false): Ipv4Address | undefined {
     const before = this.last.get(user);
     const free = (ip: Ipv4Address) => !this.used.has(ip) && !busy(ip);
     let ip = before && free(before) ? before : undefined;
-    for (let n = ipToInt(this.first); !ip && n <= ipToInt(this.end); n++) if (free(intToIp(n))) ip = intToIp(n);
+    for (let n = addressNumber(this.first), end = addressNumber(this.end); !ip && n <= end; n++) {
+      const next = numberAddress(n, this.six);
+      if (free(next)) ip = next;
+    }
     if (!ip) return undefined;
     this.used.set(ip, user);
     this.last.set(user, ip);

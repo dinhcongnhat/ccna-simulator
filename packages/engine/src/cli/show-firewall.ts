@@ -236,9 +236,9 @@ export function showIkeSa(d: Firewall): string {
   const computers = users.flatMap((u) => [`Session-id:${u.ike!.session}, Status:UP-ACTIVE`, `  Local ${d.interfaceNamed(u.iface)?.ip?.address ?? 'unassigned'}/4500  Remote ${u.publicIp}/${u.publicPort}  Role RESPONDER  User ${u.user} (${u.address})`, `    IKE ${u.ike!.suite}, ESP ${u.ike!.esp}`, `    ESP spi in/out: 0x${u.ike!.spiIn.toString(16)}/0x${u.ike!.spiOut.toString(16)}`]);
   return live
     .flatMap((t) => {
-      const local = d.interfaceNamed(t.iface)?.ip?.address ?? 'unassigned';
+      const local = d.vpn.localOf(t);
       const head = [`Session-id:${t.session}, Status:${t.state === 'up' ? 'UP-ACTIVE' : t.state === 'down' ? 'DOWN' : 'NEGOTIATING'}`, `  Local ${local}/${t.natt === undefined ? 500 : 4500}  Remote ${t.peer}/${t.natt ?? 500}  Role ${t.initiator ? 'INITIATOR' : 'RESPONDER'}`];
-      if (t.state === 'up') head.push(`    IKE ${t.ike}, ESP ${t.esp}`, `    Life/Active Time: ${d.vpn.lifetime(t)}/${Math.floor((now - t.upSince!) / 1000)} sec`, `    ESP spi in/out: 0x${t.spiIn.toString(16)}/0x${t.spiOut.toString(16)}`);
+      if (t.state === 'up') head.push(`    IKE ${t.ike}, ESP ${t.esp}`, ...(t.identity ? [`    Peer certificate: ${t.identity}`] : []), `    Life/Active Time: ${d.vpn.lifetime(t)}/${Math.floor((now - t.upSince!) / 1000)} sec`, `    ESP spi in/out: 0x${t.spiIn.toString(16)}/0x${t.spiOut.toString(16)}`);
       else if (t.error) head.push(`    Last error: ${t.error}`);
       return head;
     })
@@ -254,7 +254,7 @@ export function showIpsecSa(d: Firewall): string {
       const e = d.vpn.maps.find((m) => m.map === t.map && m.seq === t.seq);
       return [
         `interface: ${t.iface}`,
-        `    Crypto map tag: ${t.map}, seq num: ${t.seq}, local addr: ${d.interfaceNamed(t.iface)?.ip?.address}`,
+        `    Crypto map tag: ${t.map}, seq num: ${t.seq}, local addr: ${d.vpn.localOf(t)}`,
         ...(d.engine.policy.acls.get(e?.acl ?? '')?.entries ?? []).filter((a) => a.action === 'permit').map((a) => `      access-list ${e!.acl} extended ${formatAce(a)}`),
         `      current_peer: ${t.peer}`,
         `      #pkts encaps: ${t.sent.packets}, #pkts encrypt: ${t.sent.packets}, #bytes: ${t.sent.bytes}`,

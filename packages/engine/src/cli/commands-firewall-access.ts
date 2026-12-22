@@ -1,5 +1,6 @@
 import { parsePrefix, prefixToMask } from '../core/addressing';
 import { NoSuchCommand } from '../core/input-error';
+import { formatIpv6, isValidIpv6, parseIpv6 } from '../core/ipv6';
 import { Firewall, type VpdnGroup } from '../devices/firewall';
 import { DEFAULT_POLICY, plainPolicy, TUNNEL_PROTOCOLS, type ConnectionProfile, type GroupPolicy } from '../security/remote-access';
 import { SIGNATURES } from '../security/threats';
@@ -91,12 +92,23 @@ export const FIREWALL_ACCESS_COMMANDS: Command[] = [
     if (old && old.first === next.first && old.end === next.end && old.prefix === next.prefix) return;
     fw(s).pools.set(n!, next);
   } },
+  { syntax: 'ipv6 local pool <name> <first/prefix> <count>', modes: ['config'], help: 'IPv6 addresses for VPN users: the first one, and how many', run: (s, [n, first, count]) => {
+    const m = /^(.+)\/(\d+)$/.exec(first!);
+    if (!m || !isValidIpv6(m[1]!) || Number(m[2]) > 128) throw wrong(first);
+    const at = parseIpv6(m[1]!);
+    fw(s).pools.set(n!, new IpPool(n!, formatIpv6(at), formatIpv6(at + BigInt(int(count, 1, 65536)) - 1n), Number(m[2])));
+  } },
+  { syntax: 'no ipv6 local pool <name>', modes: ['config'], help: 'Remove the pool', run: (s, [n]) => {
+    const used = [...fw(s).users.profiles.values()].find((p) => p.pool6 === n);
+    if (used) throw new Error(`Pool ${n} is used by tunnel-group ${used.name}`);
+    fw(s).pools.delete(n!);
+  } },
   ...['no ip local pool <name>', 'no ip local pool <name> <range> mask <mask>'].map((syntax): Command => ({ syntax, modes: ['config'], help: 'Remove the pool', run: (s, [n]) => {
     const used = [...fw(s).users.profiles.values()].find((p) => p.pool === n);
     if (used) throw new Error(`Pool ${n} is used by tunnel-group ${used.name}`);
     fw(s).pools.delete(n!);
   } })),
-  { syntax: 'show ip local pool', modes: EXEC, help: 'Address pools and who has which address', run: (s) => showIpLocalPool(fw(s).pools.values()) },
+  ...(['ip', 'ipv6'] as const).map((v): Command => ({ syntax: `show ${v} local pool`, modes: EXEC, help: `${v === 'ip' ? 'Address' : 'IPv6 address'} pools and who has which address`, run: (s) => showIpLocalPool([...fw(s).pools.values()].filter((p) => p.six === (v === 'ipv6'))) })),
   { syntax: 'webvpn', modes: CONFIG_MODES, help: 'VPN over TLS for users', run: (s) => {
     fw(s);
     s.mode = 'config-webvpn';
@@ -179,8 +191,19 @@ export const FIREWALL_ACCESS_COMMANDS: Command[] = [
     s.currentName = profileNamed(s, n).name;
     s.mode = 'config-tunnel-webvpn';
   } },
+  { syntax: 'ipv6-address-pool <name>', modes: GENERAL, help: 'IPv6 addresses for the users as well', run: (s, [n]) => {
+    if (!fw(s).pools.get(n!)?.six) throw new Error(`ipv6 local pool ${n} does not exist`);
+    profile(s).pool6 = n;
+  } },
+  ...['no ipv6-address-pool', 'no ipv6-address-pool <name>'].map((syntax): Command => ({ syntax, modes: GENERAL, help: 'No IPv6 addresses', run: (s) => void (profile(s).pool6 = undefined) })),
+  { syntax: 'authentication <methods...>', modes: PORTAL, help: 'aaa (name and password) | certificate | aaa certificate (both)', run: (s, [m]) => {
+    const words = m!.toLowerCase().split(/\s+/);
+    if (words.some((x) => x !== 'aaa' && x !== 'certificate')) throw wrong(m);
+    profile(s).proof = !words.includes('certificate') ? undefined : words.includes('aaa') ? 'both' : 'certificate';
+  } },
+  { syntax: 'no authentication', modes: PORTAL, help: 'Back to a name and password', run: (s) => void (profile(s).proof = undefined) },
   { syntax: 'address-pool <name>', modes: GENERAL, help: 'Pool the users get an address from', run: (s, [n]) => {
-    if (!fw(s).pools.has(n!)) throw new Error(`ip local pool ${n} does not exist`);
+    if (!fw(s).pools.has(n!) || fw(s).pools.get(n!)!.six) throw new Error(`ip local pool ${n} does not exist`);
     profile(s).pool = n;
   } },
   { syntax: 'no address-pool', modes: GENERAL, help: 'Remove the pool', run: (s) => void (profile(s).pool = undefined) },
@@ -351,7 +374,7 @@ export function firewallAccessConfig(d: Firewall): string[][] {
     [...(d.tcpMss !== undefined ? [`sysopt connection tcpmss ${d.tcpMss}`] : [])],
     d.threats.config(prefixToMask),
     [...d.engine.ips.disabled].map((n) => `ips signature ${n} disable`),
-    [...d.pools.values()].map((p) => `ip local pool ${p.name} ${p.first}-${p.end} mask ${prefixToMask(p.prefix ?? 24)}`),
+    [...d.pools.values()].map((p) => (p.six ? `ipv6 local pool ${p.name} ${p.first}/${p.prefix ?? 64} ${p.size}` : `ip local pool ${p.name} ${p.first}-${p.end} mask ${prefixToMask(p.prefix ?? 24)}`)),
     d.users.config(),
   ];
 }

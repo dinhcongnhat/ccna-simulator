@@ -3,10 +3,12 @@ import { SIGNATURES, type Firewall, type IosDevice } from '@ccna-sim/engine';
 import { ACL_NAME, DESCRIPTION, IPV6_IF, DUPLEX, ENABLED, IFACE, IFACE_PATTERN, IP, MASK, METRICS, NAME, NAME_IF, NET, OSPF_IF, SECRET, SPEED, flag, isSub, timeRanges, list, p, pick, value } from './fields';
 import type { Item, Label, Param } from './model';
 import type { Section } from './schema';
+import { pkiSection } from './pkiSchema';
 import { trackSection } from './wanSchema';
 
 const ZONE: Label = ['Vùng', 'Zone'];
 
+const trustpoints = (d: IosDevice): string[] => [...d.pki.trustpoints.keys()];
 const zones = (d: IosDevice): string[] => d.interfaces.flatMap((i) => (i.nameif ? [i.nameif] : []));
 const policy = (d: IosDevice) => (d as Firewall).engine.policy;
 const networkGroups = (d: IosDevice) => [...policy(d).groups.values()].filter((g) => g.kind === 'network').map((g) => `object-group ${g.name}`);
@@ -117,7 +119,7 @@ export const FIREWALL_SECTIONS: Section[] = [
             zone('real', ['Từ vùng', 'From zone'], 'inside', { suggest: (d) => ['any', ...zones(d)] }),
             zone('mapped', ['Ra vùng', 'To zone'], 'outside', { suggest: (d) => ['any', ...zones(d)] }),
             pick('kind', ['Kiểu', 'Type'], [['static', ['Tĩnh (publish máy chủ)', 'Static (publish a server)']], ['dynamic', ['Động (ra Internet)', 'Dynamic (to the Internet)']]]),
-            p('to', ['Đổi thành', 'Translated to'], 'text', '203.0.113.10', { suggest: (d) => ['interface', ...netNames(d)] }),
+            p('to', ['Đổi thành', 'Translated to'], 'text', '203.0.113.10', { pattern: '(?:interface ipv6|\\S+)', suggest: (d) => ['interface', 'interface ipv6', ...netNames(d)] }),
             { key: 'proto', label: ['Chuyển tiếp cổng', 'Port forwarding'], kind: 'select', options: [['', ['Không', 'No']], 'tcp', 'udp'], example: 'tcp' },
             p('rport', ['Cổng thật', 'Real port'], 'text', '80'), p('mport', ['Cổng bên ngoài', 'Outside port'], 'text', '8080'),
           ], { clear: 'no nat' }),
@@ -142,7 +144,7 @@ export const FIREWALL_SECTIONS: Section[] = [
       items: [list('rules', ['Quy tắc', 'Rules'], 'nat ({real},{mapped}) source {kind} {src} {to}[ destination static {dmap} {dreal}]', [
         zone('real', ['Từ vùng', 'From zone']), zone('mapped', ['Ra vùng', 'To zone'], 'outside'),
         pick('kind', ['Kiểu', 'Type'], [['static', ['Tĩnh', 'Static']], ['dynamic', ['Động', 'Dynamic']]]),
-        p('src', ['Nguồn', 'Source'], 'text', 'LAN', { suggest: (d) => ['any', ...netNames(d)] }), p('to', ['Đổi thành', 'Translated to'], 'text', 'LAN', { suggest: (d) => ['interface', ...netNames(d)] }),
+        p('src', ['Nguồn', 'Source'], 'text', 'LAN', { suggest: (d) => ['any', ...netNames(d)] }), p('to', ['Đổi thành', 'Translated to'], 'text', 'LAN', { pattern: '(?:interface ipv6|\\S+)', suggest: (d) => ['interface', 'interface ipv6', ...netNames(d)] }),
         p('dmap', ['Đích (như bên trong thấy)', 'Destination (as seen inside)'], 'text', 'BRANCH', { suggest: netNames }), p('dreal', ['Đích thật', 'Real destination'], 'text', 'BRANCH', { suggest: netNames }),
       ])],
     }],
@@ -194,14 +196,14 @@ export const FIREWALL_SECTIONS: Section[] = [
     intro: ['Tên miền gồm cả tên miền con; dòng khớp đầu tiên quyết định. Bật bộ lọc ở mục Kiểm tra gói và giới hạn.', 'A domain includes everything under it, and the first match decides. Turn a filter on under Inspection and limits.'],
     blocks: [{
       id: 'filter', label: ['Bộ lọc', 'Filter'], header: 'url-filter {name}', keys: [p('name', NAME, 'text', 'STAFF')], editable: true,
-      items: [list('domains', ['Trang web', 'Sites'], '{action} domain {domain}', [pick('action', ['Xử lý', 'Action'], [['deny', ['Chặn', 'Block']], ['permit', ['Cho phép', 'Allow']]]), p('domain', ['Tên miền', 'Domain'], 'text', 'games.lab')]), flag('deny', ['Chặn mọi trang không có trong danh sách', 'Block every site that is not listed'], 'default deny')],
+      items: [list('domains', ['Trang web', 'Sites'], '{action} domain {domain}', [pick('action', ['Xử lý', 'Action'], [['deny', ['Chặn', 'Block']], ['permit', ['Cho phép', 'Allow']]]), p('domain', ['Tên miền', 'Domain'], 'text', 'games.lab')]), list('urls', ['Từng trang (đường dẫn)', 'Single pages (paths)'], '{action} url {url}', [pick('action', ['Xử lý', 'Action'], [['deny', ['Chặn', 'Block']], ['permit', ['Cho phép', 'Allow']]]), p('url', ['Trang và mọi thứ bên dưới', 'Page and everything under it'], 'text', 'news.lab/games', { pattern: '[\\w.-]+/\\S*' })], { hint: ['Với HTTPS, tường lửa chỉ thấy đường dẫn khi có giải mã.', 'With HTTPS the firewall sees paths only when it decrypts.'] }), flag('deny', ['Chặn mọi trang không có trong danh sách', 'Block every site that is not listed'], 'default deny')],
     }],
   },
   {
     id: 'fw-tls', group: 'policy', only: 'firewall', label: ['Giải mã HTTPS', 'HTTPS decryption'], wizard: 'tls',
     intro: ['IPS chỉ đọc được HTTPS khi tường lửa giải mã nó. Với trang bên ngoài, tường lửa ký lại chứng chỉ bằng CA của công ty, nên máy nhân viên phải tin cậy CA đó. Với máy chủ của mình, tường lửa giữ khóa của máy chủ và người truy cập không thấy gì khác.', 'IPS reads HTTPS only when the firewall decrypts it. For sites outside, the firewall signs the certificate again with a company CA, which staff computers have to trust. For your own servers it holds their key, and visitors notice nothing.'],
     blocks: [
-      { id: 'ca', label: ['CA của tường lửa', 'CA of the firewall'], header: 'crypto ca trustpoint {name}', keys: [p('name', NAME, 'text', 'CONG-TY')], editable: true, items: [value('subject', ['Tên hiện trên chứng chỉ', 'Name on certificates'], 'subject-name {cn}', [p('cn', NAME, 'rest', 'CN=Company CA', { pattern: '[Cc][Nn]=.+' })], { clear: 'no subject-name' })] },
+{ id: 'show', label: ['Chứng chỉ cho ứng dụng VPN', 'Certificate for VPN clients'], items: [value('ssl', ['Chứng chỉ đưa ra cho người dùng VPN', 'Certificate shown to VPN users'], 'ssl trust-point {name}', [p('name', NAME, 'text', 'CONG-TY', { suggest: trustpoints })], { clear: 'no ssl trust-point', hint: ['Lấy chứng chỉ ở mục Chứng chỉ (PKI).', 'Get a certificate under Certificates (PKI).'] })] },
       {
         id: 'policy', label: ['Chính sách giải mã', 'Decryption policy'], header: 'ssl-policy {name}', keys: [p('name', NAME, 'text', 'TLS-OUT')], editable: true,
         items: [
@@ -214,7 +216,7 @@ export const FIREWALL_SECTIONS: Section[] = [
   },
   {
     id: 'fw-vpn', group: 'policy', only: 'firewall', label: ['VPN site-to-site', 'Site-to-site VPN'], wizard: 'vpn',
-    intro: ['Đường hầm IPsec tới tường lửa ở chi nhánh khác. Hai bên phải dùng cùng khóa và cùng kiểu mã hóa.', 'An IPsec tunnel to the firewall of another site. Both sides need the same key and the same encryption.'],
+    intro: ['Đường hầm IPsec tới tường lửa ở chi nhánh khác. Hai bên dùng cùng kiểu mã hóa, và nhận ra nhau bằng khóa chung hoặc chứng chỉ. Cả hai đầu và các mạng bên trong có thể là IPv4 hoặc IPv6.', 'An IPsec tunnel to the firewall of another site. Both sides need the same encryption, and know each other by a shared key or a certificate. The ends and the networks inside may be IPv4 or IPv6.'],
     blocks: [
       {
         id: 'ike', label: ['Chính sách IKEv2', 'IKEv2 policy'], header: 'crypto ikev2 policy {n}', keys: [p('n', ['Số', 'Number'], 'number', '10')], editable: true,
@@ -235,16 +237,25 @@ export const FIREWALL_SECTIONS: Section[] = [
       {
         id: 'peers', label: ['Đường hầm', 'Tunnels'],
         items: [
-          list('groups', ['Tường lửa bên kia', 'Peers'], 'tunnel-group {peer} type ipsec-l2l', [p('peer', IP, 'ip', '198.51.100.9')]),
+          list('groups', ['Tường lửa bên kia', 'Peers'], 'tunnel-group {peer} type ipsec-l2l', [p('peer', IP, 'text', '198.51.100.9', { pattern: ANY_IP })]),
           list('match', ['Lưu lượng đi vào đường hầm', 'Traffic for the tunnel'], 'crypto map {map} {seq} match address {acl}', [p('map', ['Crypto map', 'Crypto map'], 'text', 'VPN-MAP'), p('seq', ['Số', 'Number'], 'number', '10'), p('acl', ['Danh sách', 'List'], 'text', 'VPN-TRAFFIC', { suggest: (d) => [...policy(d).acls.keys()] })]),
-          list('peer', ['Đầu bên kia', 'Far end'], 'crypto map {map} {seq} set peer {peers}', [p('map', ['Crypto map', 'Crypto map'], 'text', 'VPN-MAP'), p('seq', ['Số', 'Number'], 'number', '10'), p('peers', ['IP, rồi các IP dự phòng (cách nhau dấu cách)', 'Address, then backup addresses (separated by spaces)'], 'rest', '198.51.100.9 203.0.113.9', { pattern: '\\d+(?:\\.\\d+){3}(?: \\d+(?:\\.\\d+){3})*' })], { replaces: true }),
+          list('peer', ['Đầu bên kia', 'Far end'], 'crypto map {map} {seq} set peer {peers}', [p('map', ['Crypto map', 'Crypto map'], 'text', 'VPN-MAP'), p('seq', ['Số', 'Number'], 'number', '10'), p('peers', ['IP, rồi các IP dự phòng (cách nhau dấu cách)', 'Address, then backup addresses (separated by spaces)'], 'rest', '198.51.100.9 203.0.113.9', { pattern: `${ANY_IP}(?: ${ANY_IP})*` })], { replaces: true }),
           list('proposal', ['Gói mã hóa', 'Proposals'], 'crypto map {map} {seq} set ikev2 ipsec-proposal {names}', [p('map', ['Crypto map', 'Crypto map'], 'text', 'VPN-MAP'), p('seq', ['Số', 'Number'], 'number', '10'), p('names', ['Gói', 'Proposals'], 'rest', 'AES256')]),
           list('on', ['Dùng ở vùng', 'Used on zone'], 'crypto map {map} interface {zone}', [p('map', ['Crypto map', 'Crypto map'], 'text', 'VPN-MAP'), zone('zone', ZONE, 'outside')]),
           list('enable', ['Bật IKEv2 ở vùng', 'IKEv2 on zone'], 'crypto ikev2 enable {zone}', [zone('zone', ZONE, 'outside')]),
           flag('bypass', ['Lưu lượng VPN không cần chính sách riêng', 'VPN traffic skips the access policies'], 'no sysopt connection permit-vpn', { invert: true }),
         ],
       },
-      { id: 'key', label: ['Khóa chung', 'Pre-shared key'], header: 'tunnel-group {peer} ipsec-attributes', keys: [p('peer', IP, 'ip', '198.51.100.9')], editable: true, items: [value('psk', ['Khóa (giống nhau ở hai bên)', 'Key (the same on both sides)'], 'ikev2 pre-shared-key {key}', [p('key', SECRET, 'secret', 'Branch-Key-1')], { clear: 'no ikev2 pre-shared-key' })] },
+      {
+        id: 'key', label: ['Xác thực với bên kia', 'Authentication with the peer'], header: 'tunnel-group {peer} ipsec-attributes', keys: [p('peer', IP, 'text', '198.51.100.9', { pattern: ANY_IP })], editable: true,
+        items: [
+          value('psk', ['Khóa chung (giống nhau ở hai bên)', 'Shared key (the same on both sides)'], 'ikev2 pre-shared-key {key}', [p('key', SECRET, 'secret', 'Branch-Key-1')], { clear: 'no ikev2 pre-shared-key' }),
+          value('mine', ['Khóa riêng của bên này', 'Key of this side'], 'ikev2 local-authentication pre-shared-key {key}', [p('key', SECRET, 'secret', 'Branch-Key-A')], { clear: 'no ikev2 local-authentication pre-shared-key', hint: ['Dùng khi mỗi bên có khóa khác nhau.', 'For when each side has its own key.'] }),
+          value('theirs', ['Khóa riêng của bên kia', 'Key of the other side'], 'ikev2 remote-authentication pre-shared-key {key}', [p('key', SECRET, 'secret', 'Branch-Key-B')], { clear: 'no ikev2 remote-authentication pre-shared-key' }),
+          value('cert', ['Chứng chỉ của bên này', 'Certificate of this side'], 'ikev2 local-authentication certificate {name}', [p('name', NAME, 'text', 'CONG-TY', { suggest: trustpoints })], { clear: 'no ikev2 local-authentication certificate' }),
+          flag('certs', ['Bên kia phải đưa ra chứng chỉ do CA của mình ký', 'The other side must show a certificate signed by our authority'], 'ikev2 remote-authentication certificate'),
+        ],
+      },
     ],
   },
   {
@@ -255,6 +266,7 @@ export const FIREWALL_SECTIONS: Section[] = [
         id: 'base', label: ['Dùng chung', 'Common'],
         items: [
           list('pools', ['Địa chỉ cấp cho người dùng', 'Addresses for the users'], 'ip local pool {name} {range} mask {mask}', [p('name', NAME, 'text', 'VPN-POOL'), p('range', ['Từ-đến', 'First-last'], 'text', '10.97.0.10-10.97.0.50', { pattern: '[\\d.]+-[\\d.]+' }), p('mask', MASK, 'mask', '255.255.255.0')], { replaces: true, clear: 'no ip local pool {name}' }),
+          list('pools6', ['Địa chỉ IPv6 cấp cho người dùng', 'IPv6 addresses for the users'], 'ipv6 local pool {name} {first} {count}', [p('name', NAME, 'text', 'VPN-POOL6'), p('first', ['Địa chỉ đầu/độ dài', 'First address/length'], 'text', '2001:db8:97::10/64', { pattern: NET6 }), p('count', ['Số địa chỉ', 'How many'], 'number', '50')], { replaces: true, clear: 'no ipv6 local pool {name}' }),
           list('split', ['Mạng đi qua VPN (split tunnel)', 'Networks reached through the VPN (split tunnel)'], 'access-list {name} standard permit {net} {mask}', [p('name', ACL_NAME, 'text', 'SPLIT'), p('net', NET, 'ip', '10.99.0.0'), p('mask', MASK, 'mask', '255.255.255.0')]),
           list('policies', ['Chính sách nhóm', 'Group policies'], 'group-policy {name} internal', [p('name', NAME, 'text', 'STAFF')], { clear: 'no group-policy {name}' }),
           list('profiles', ['Hồ sơ kết nối', 'Connection profiles'], 'tunnel-group {name} type remote-access', [p('name', NAME, 'text', 'STAFF-VPN')], { clear: 'no tunnel-group {name}' }),
@@ -286,7 +298,8 @@ export const FIREWALL_SECTIONS: Section[] = [
       {
         id: 'general', label: ['Cài đặt hồ sơ', 'Profile settings'], header: 'tunnel-group {name} general-attributes', keys: [p('name', NAME, 'text', 'STAFF-VPN')], editable: true,
         items: [
-          value('pool', ['Pool địa chỉ', 'Address pool'], 'address-pool {name}', [p('name', NAME, 'text', 'VPN-POOL', { suggest: (d) => [...(d as Firewall).pools.keys()] })], { clear: 'no address-pool' }),
+          value('pool', ['Pool địa chỉ', 'Address pool'], 'address-pool {name}', [p('name', NAME, 'text', 'VPN-POOL', { suggest: (d) => [...(d as Firewall).pools.values()].filter((x) => !x.six).map((x) => x.name) })], { clear: 'no address-pool' }),
+          value('pool6', ['Pool địa chỉ IPv6', 'IPv6 address pool'], 'ipv6-address-pool {name}', [p('name', NAME, 'text', 'VPN-POOL6', { suggest: (d) => [...(d as Firewall).pools.values()].filter((x) => x.six).map((x) => x.name) })], { clear: 'no ipv6-address-pool' }),
           value('policy', ['Chính sách nhóm', 'Group policy'], 'default-group-policy {name}', [p('name', NAME, 'text', 'STAFF', { suggest: (d) => [...(d as Firewall).users.policies.keys()] })], { clear: 'no default-group-policy' }),
           value('servers', ['Xác thực bằng nhóm server (RADIUS)', 'Log in with a server group (RADIUS)'], 'authentication-server-group {name}[ {fallback}]', [p('name', NAME, 'text', 'radius'), { key: 'fallback', label: ['Khi server không trả lời', 'When it does not answer'], kind: 'select', options: [['', ['Từ chối', 'Refuse']], ['LOCAL', ['Dùng tài khoản trên tường lửa', 'Use local accounts']]], example: 'LOCAL' }], { clear: 'no authentication-server-group' }),
         ],
@@ -296,11 +309,15 @@ export const FIREWALL_SECTIONS: Section[] = [
         items: [
           flag('eap', ['Người dùng đăng nhập bằng tên và mật khẩu (EAP)', 'Users log in with a name and password (EAP)'], 'ikev2 remote-authentication eap query-identity'),
           value('key', ['Khóa chung của nhóm (nhập trên PC)', 'Pre-shared key of the group (entered on the PC)'], 'ikev2 local-authentication pre-shared-key {key}', [p('key', SECRET, 'secret', 'Group-Key-1')], { clear: 'no ikev2 local-authentication pre-shared-key' }),
+          value('cert', ['Hoặc chứng chỉ của tường lửa', 'Or the certificate of the firewall'], 'ikev2 local-authentication certificate {name}', [p('name', NAME, 'text', 'CONG-TY', { suggest: trustpoints })], { clear: 'no ikev2 local-authentication certificate' }),
         ],
       },
       {
         id: 'portal', label: ['Tên nhóm người dùng chọn', 'Names users pick'], header: 'tunnel-group {name} webvpn-attributes', keys: [p('name', NAME, 'text', 'STAFF-VPN')], editable: true,
-        items: [list('aliases', ['Tên hiển thị', 'Displayed names'], 'group-alias {name} enable', [p('name', NAME, 'text', 'Staff')])],
+        items: [
+          list('aliases', ['Tên hiển thị', 'Displayed names'], 'group-alias {name} enable', [p('name', NAME, 'text', 'Staff')]),
+          value('proof', ['Người dùng chứng minh bằng', 'Users prove who they are with'], 'authentication {how}', [pick('how', ['Cách', 'How'], [['certificate', ['Chứng chỉ trên máy', 'A certificate on the computer']], ['aaa certificate', ['Cả mật khẩu lẫn chứng chỉ', 'Password and certificate']]])], { clear: 'no authentication', hint: ['Để trống: tên và mật khẩu.', 'Empty: name and password.'] }),
+        ],
       },
     ],
   },
@@ -324,6 +341,7 @@ export const FIREWALL_SECTIONS: Section[] = [
     blocks: [{ id: 'static', label: ['Route tĩnh', 'Static routes'], items: [list('routes', ['IPv4', 'IPv4'], 'route {zone} {net} {mask} {hop} {ad}[ track {track}]', [zone('zone', ZONE, 'outside'), p('net', NET, 'ip', '0.0.0.0'), p('mask', MASK, 'mask', '0.0.0.0'), p('hop', ['Next hop', 'Next hop'], 'ip', '10.99.0.9'), p('ad', ['AD', 'AD'], 'number', '1'), p('track', ['Theo dõi', 'Track'], 'number', '')]),
       list('routes6', ['IPv6', 'IPv6'], 'ipv6 route {zone} {net} {hop} {ad}', [zone('zone', ZONE, 'outside'), p('net', NET, 'text', '::/0', { pattern: NET6 }), p('hop', ['Next hop', 'Next hop'], 'text', '2001:db8:99::9', { pattern: ANY_IP }), p('ad', ['AD', 'AD'], 'number', '1')])] }],
   },
+  pkiSection('ca', 'firewall'),
   trackSection('fw-track', 'firewall', 'sla monitor', 'rtr'),
   {
     id: 'fw-mgmt', group: 'security', only: 'firewall', label: ['Ai được quản trị', 'Management access'],

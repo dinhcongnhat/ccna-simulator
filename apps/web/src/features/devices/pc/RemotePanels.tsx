@@ -20,6 +20,10 @@ const REASONS: [RegExp, string][] = [
   [/^(\S+) allows no IPsec encryption for computers$/, '$1 chưa có gói mã hóa IPsec cho máy người dùng (dynamic map)'],
   [/^(\S+) refused the group "(.*)" for IKEv2$/, '$1 không nhận nhóm "$2" cho IKEv2'],
   [/^the pre-shared key is wrong, or this is not the company firewall$/, 'Khóa của nhóm sai, hoặc đây không phải tường lửa của công ty'],
+  [/^the certificate of (\S+) is not trusted: (.+)$/, 'Không tin cậy chứng chỉ của $1: $2'],
+  [/^the firewall wants a certificate of the user, and this computer has none$/, 'Tường lửa cần chứng chỉ của người dùng, mà máy này chưa có. Xin ở mục Chứng chỉ bên dưới'],
+  [/^this group needs a certificate of the user$/, 'Nhóm này cần chứng chỉ của người dùng. Xin ở mục Chứng chỉ bên dưới'],
+  [/^this firewall proves itself with a pre-shared key, and none is entered here$/, 'Tường lửa này dùng khóa của nhóm, hãy nhập khóa đó'],
   [/^the login was refused$/, 'Đăng nhập bị từ chối'],
   [/^the server has no address left$/, 'Máy chủ đã hết địa chỉ để cấp'],
   [/^no address pool is set.*$/, 'Nhóm này chưa có pool địa chỉ'],
@@ -98,7 +102,7 @@ export function VpnPanel({ pc, isVi, notify }: HostProps) {
     remote.connect(title, { username: form.username, password, group: form.group });
     pc.network?.converge();
     const s = remote.state;
-    if (s.status === 'connected') notify(isVi ? `Đã kết nối VPN. IP trong mạng công ty: ${s.settings!.address}` : `VPN connected. Address in the company network: ${s.settings!.address}`, `vpn connect "${title}"`);
+    if (s.status === 'connected') notify(isVi ? `Đã kết nối VPN. IP trong mạng công ty: ${s.settings!.address ?? s.settings!.address6}` : `VPN connected. Address in the company network: ${s.settings!.address ?? s.settings!.address6}`, `vpn connect "${title}"`);
     else {
       setError(reason(s.error ?? 'no answer', isVi));
       notify(isVi ? 'Không kết nối được VPN.' : 'The VPN did not connect.');
@@ -129,7 +133,8 @@ export function VpnPanel({ pc, isVi, notify }: HostProps) {
               [isVi ? 'Kiểu' : 'Type', s && (state.ike ? `IKEv2/IPsec (${state.ike.esp})` : 'TLS')],
               [isVi ? 'Người dùng' : 'User', state.user],
               [isVi ? 'Nhóm' : 'Group', s?.group],
-              [isVi ? 'IP trong VPN' : 'VPN address', s && `${s.address}/${s.prefix}`],
+              [isVi ? 'IP trong VPN' : 'VPN address', s?.address && `${s.address}/${s.prefix}`],
+              [isVi ? 'IPv6 trong VPN' : 'VPN IPv6 address', s?.address6 && `${s.address6}/${s.prefix6}`],
               ['DNS', s?.dns.join(', ')],
               [isVi ? 'Tên miền' : 'Domain', s?.domain],
               [isVi ? 'Đi qua VPN' : 'Through the VPN', s && (s.routes ? s.routes.map((r) => `${r.network}/${r.prefix}`).join(', ') : isVi ? 'Tất cả, kể cả Internet' : 'Everything, Internet too')],
@@ -137,6 +142,7 @@ export function VpnPanel({ pc, isVi, notify }: HostProps) {
               [isVi ? 'Đã gửi / nhận' : 'Sent / received', `${state.sent.bytes} / ${state.received.bytes} bytes`],
             ]} />
             {state.error && <p className="ioscfg-error" role="alert">{reason(state.error, isVi)}</p>}
+            {state.warning && <p className="ioscfg-note" data-testid="vpn-warning">{isVi ? 'Lưu ý: ' : 'Note: '}{state.warning === 'the firewall shows a temporary certificate nobody signed' && isVi ? 'tường lửa dùng chứng chỉ tạm, chưa ai ký' : state.warning}</p>}
             <div>
               <button type="button" className="btn-primary" data-testid="vpn-disconnect" onClick={() => { remote.disconnect(); pc.network?.converge(); notify(isVi ? 'Đã ngắt VPN.' : 'VPN disconnected.', 'vpn disconnect'); }}>{isVi ? 'Ngắt kết nối' : 'Disconnect'}</button>
             </div>
@@ -170,7 +176,7 @@ export function VpnPanel({ pc, isVi, notify }: HostProps) {
               {ike && text('group', isVi ? 'Nhóm (hồ sơ trên tường lửa)' : 'Group (profile on the firewall)', 'STAFF-VPN')}
               {ike && (
                 <label className="devcfg-field">
-                  {isVi ? 'Khóa của nhóm' : 'Group key'}
+                  {isVi ? 'Khóa của nhóm (bỏ trống nếu dùng chứng chỉ)' : 'Group key (empty with certificates)'}
                   <input type="password" autoComplete="new-password" data-testid="vpn-key" value={form.key ?? ''} onChange={(e) => setForm({ ...form, key: e.target.value })} />
                 </label>
               )}
@@ -185,15 +191,61 @@ export function VpnPanel({ pc, isVi, notify }: HostProps) {
               )}
             </div>
             <label className="remote-check"><input type="checkbox" checked={remember} data-testid="vpn-remember" onChange={(e) => setRemember(e.target.checked)} /> {isVi ? 'Nhớ mật khẩu (lưu trong bài lab)' : 'Remember the password (kept in the lab)'}</label>
+            <label className="remote-check"><input type="checkbox" checked={form.trustAll ?? false} data-testid="vpn-trust-all" onChange={(e) => setForm({ ...form, trustAll: e.target.checked || undefined })} /> {isVi ? 'Vẫn kết nối khi không tin cậy được chứng chỉ của tường lửa (không an toàn)' : 'Connect even if the certificate of the firewall cannot be trusted (unsafe)'}</label>
             {(error || state.error) && <p className="ioscfg-error" role="alert" data-testid="vpn-error">{error || reason(state.error!, isVi)}</p>}
             <div className="remote-buttons">
-              <button type="submit" className="btn-primary" data-testid="vpn-connect" disabled={!form.server.trim() || !form.username?.trim() || (ike && (!form.group?.trim() || !form.key))}>{isVi ? 'Kết nối' : 'Connect'}</button>
+              <button type="submit" className="btn-primary" data-testid="vpn-connect" disabled={!form.server.trim() || (!form.username?.trim() && !pc.pki.trustpoints.size) || (ike && !form.group?.trim())}>{isVi ? 'Kết nối' : 'Connect'}</button>
               {name !== NEW && <button type="button" data-testid="vpn-remove" onClick={() => { remote.removeProfile(name); choose([...remote.profiles.keys()][0] ?? NEW); notify(isVi ? 'Đã xóa kết nối.' : 'Connection removed.', `vpn remove "${name}"`); }}>{isVi ? 'Xóa kết nối này' : 'Remove this connection'}</button>}
             </div>
           </form>
         )}
       </div>
+      <CertificatePanel pc={pc} isVi={isVi} notify={notify} />
     </>
+  );
+}
+
+/** The certificates of this computer, and the authorities it trusts. */
+export function CertificatePanel({ pc, isVi, notify }: Pick<HostProps, 'pc' | 'isVi' | 'notify'>) {
+  const [form, setForm] = useState({ url: '', name: '', site: '', san: '' });
+  const [message, setMessage] = useState('');
+  const [, redraw] = useState(0);
+  const own = [...pc.pki.trustpoints.values()];
+  const sites = [...pc.web.sites.keys()];
+  const field = (key: 'url' | 'name' | 'san', label: string, example: string) => (
+    <label className="devcfg-field">{label}<input type="text" autoComplete="off" spellCheck={false} data-testid={`cert-${key}`} value={form[key]} placeholder={example} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>
+  );
+  const ask = (e: React.FormEvent) => {
+    e.preventDefault();
+    const url = /^http:/.test(form.url) ? form.url.trim() : `http://${form.url.trim()}`;
+    const subject = /^CN=/i.test(form.name) ? form.name.trim() : `CN=${form.name.trim()}`;
+    const result = pc.web.enroll(url, subject, { ...(form.site ? { site: form.site } : {}), ...(form.san.trim() ? { san: form.san.trim().split(/[\s,]+/) } : {}) });
+    setMessage(result === 'granted' ? (isVi ? 'Đã có chứng chỉ.' : 'The certificate is here.') : result === 'pending' ? (isVi ? 'Đã gửi yêu cầu. Quản trị viên phải duyệt trên thiết bị cấp chứng chỉ, rồi bấm lại nút này.' : 'Request sent. An administrator has to grant it on the authority; then press the button again.') : `${isVi ? 'Không lấy được chứng chỉ' : 'No certificate'}: ${result}`);
+    notify(isVi ? 'Đã xin chứng chỉ.' : 'Asked for a certificate.', `certreq -enroll${form.site ? ` -site ${form.site}` : ''} ${url} "${subject}"`);
+  };
+  const trust = (name: string, on: boolean) => {
+    if (on) pc.web.trust(name);
+    else pc.web.distrust(name);
+    notify(on ? (isVi ? `Đã tin cậy ${name}` : `${name} is trusted`) : isVi ? `Không còn tin cậy ${name}` : `${name} is no longer trusted`, `certutil -${on ? 'add' : 'del'}store Root "${name}"`);
+    redraw((n) => n + 1);
+  };
+  return (
+    <div className="devcfg-section" data-testid="cert-panel">
+      <h3>{isVi ? 'Chứng chỉ' : 'Certificates'}</h3>
+      {own.map((t) => <p key={t.name} className="small" data-testid={`cert-own-${t.name}`}><strong>{t.subject}</strong>: {t.certificate ? `${isVi ? 'do' : 'signed by'} ${t.certificate.issuer}${isVi ? ' ký, hết hạn' : ', expires'} ${new Date(t.certificate.to).toISOString().slice(0, 10)}` : isVi ? 'chưa được cấp' : 'not issued yet'}</p>)}
+      {[...pc.web.trusted.values()].map((n) => <p key={n} className="small">{isVi ? 'Tin cậy' : 'Trusted'}: <strong>{n}</strong> <button type="button" className="btn-sm" onClick={() => trust(n, false)}>{isVi ? 'Bỏ tin cậy' : 'Stop trusting'}</button></p>)}
+      {[...pc.web.met.values()].map((n) => <p key={n} className="small">{isVi ? 'Đã gặp, chưa tin cậy' : 'Seen, not trusted'}: <strong>{n}</strong> <button type="button" className="btn-sm" data-testid="cert-trust" onClick={() => trust(n, true)}>{isVi ? 'Tin cậy' : 'Trust'}</button></p>)}
+      <form className="remote-form" onSubmit={ask}>
+        <div className="devcfg-grid-2">
+          {field('url', isVi ? 'Xin ở thiết bị (IP của nơi cấp chứng chỉ)' : 'Ask at (address of the authority)', '203.0.113.1')}
+          {field('name', isVi ? 'Tên (người dùng hoặc trang web)' : 'Name (user or web site)', 'an.nguyen')}
+          <label className="devcfg-field">{isVi ? 'Dùng cho' : 'Used for'}<select value={form.site} data-testid="cert-site" onChange={(e) => setForm({ ...form, site: e.target.value })}><option value="">{isVi ? 'Người dùng (đăng nhập VPN)' : 'The user (VPN login)'}</option>{sites.map((s) => <option key={s} value={s}>{s === '*' ? (isVi ? 'Trang web mặc định' : 'The default web site') : s}</option>)}</select></label>
+          {form.site && field('san', isVi ? 'Tên và IP khác của trang' : 'Other names and addresses', '10.0.0.10')}
+        </div>
+        {message && <p className="ioscfg-note" role="status" data-testid="cert-message">{message}</p>}
+        <div className="remote-buttons"><button type="submit" data-testid="cert-ask" disabled={!form.url.trim() || !form.name.trim()}>{isVi ? 'Xin chứng chỉ' : 'Ask for a certificate'}</button></div>
+      </form>
+    </div>
   );
 }
 

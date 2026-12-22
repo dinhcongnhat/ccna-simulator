@@ -135,7 +135,9 @@ describe('IKEv2 for users', () => {
     expect(f.log.join('\n')).not.toMatch(/113039/);
     expect(pc.remote.connect('Cong ty', { password: 'sai' }).error).toBe('wrong user name or password');
     expect(pc.remote.connect('Cong ty', { password: 'Nha@2026', group: 'Khac' }).error).toMatch(/refused the group/);
-    expect(() => pc.remote.saveProfile({ name: 'x', type: 'ikev2', server: '1.1.1.1' })).toThrow(/pre-shared key/);
+    // Without a key the firewall would have to show a certificate, and this one does not.
+    pc.remote.saveProfile({ name: 'x', type: 'ikev2', server: '203.0.113.2', group: 'NhanVien', username: 'an' });
+    expect(pc.remote.connect('x', { password: 'Nha@2026' }).error).toMatch(/pre-shared key, and none is entered/);
   });
 
   it('says which part of the firewall is not ready, and keeps TLS out when only IKEv2 is allowed', () => {
@@ -172,5 +174,81 @@ describe('IKEv2 for users', () => {
     const copy = new Pc('PC2');
     configureDevice(copy, JSON.parse(JSON.stringify(captureDevice(pc))));
     expect(copy.remote.profiles.get('Cong ty')).toMatchObject({ type: 'ikev2', key: 'Khoa-Nhom-1' });
+  });
+
+  it('certificates: of the firewall instead of a shared key, and of the user instead of a password', () => {
+    const { net, f, isp, pc, ping } = world(IKE);
+    expect(run(isp, 'configure terminal\ncrypto pki server GOC\nissuer-name CN=Goc CA\ngrant auto\nno shutdown')).toEqual([]);
+    const enroll = `configure terminal
+crypto ca trustpoint TP
+enrollment url http://203.0.113.1
+subject-name CN=vpn.congty.lab
+subject-alt-name 203.0.113.2
+exit
+crypto ca authenticate TP
+crypto ca enroll TP
+ssl trust-point TP
+tunnel-group NV webvpn-attributes
+authentication certificate
+tunnel-group NV ipsec-attributes
+ikev2 local-authentication certificate TP`;
+    expect(run(f, enroll).filter((l) => !/granted/.test(l))).toEqual([]);
+    net.converge();
+    // The computer does not know the authority: the password (or certificate) stays here.
+    expect(pc.remote.connect('Cong ty').error).toMatch(/certificate of 203\.0\.113\.2 is not trusted/);
+    expect(pc.web.trust('CN=Goc CA')).toBe('CN=Goc CA');
+    expect(pc.remote.connect('Cong ty').error).toMatch(/wants a certificate of the user/);
+    const sh = new PcShell(pc);
+    expect(sh.execute('certreq -enroll http://100.64.1.1 "CN=an"')).toMatch(/issued/i);
+    expect(pc.remote.connect('Cong ty')).toMatchObject({ status: 'connected' });
+    expect(ping('10.0.0.53')).toBe(true);
+    expect(show(f, 'show vpn-sessiondb anyconnect')).toMatch(/an/);
+    pc.remote.disconnect();
+    // The same certificate over TLS.
+    expect(run(f, 'configure terminal\ngroup-policy NHANVIEN attributes\nvpn-tunnel-protocol ssl-client')).toEqual([]);
+    pc.remote.saveProfile({ name: 'TLS', server: '203.0.113.2', group: 'NhanVien' });
+    expect(pc.remote.connect('TLS')).toMatchObject({ status: 'connected', warning: undefined });
+    expect(ping('10.0.0.53')).toBe(true);
+    const back = new Pc('PC-MOI');
+    configureDevice(back, JSON.parse(JSON.stringify(captureDevice(pc))));
+    expect(back.pki.chainOf(back.pki.trustpoints.get('USER')).map((c) => c.subject)).toEqual(['CN=an', 'CN=Goc CA']);
+  });
+
+  it('IPv6 inside and outside the tunnel', () => {
+    const net = new Topology();
+    const [f, isp] = [net.add(new Firewall('FW1')), net.add(new Router('ISP'))];
+    const [pc, files] = [net.add(new Pc('PC')), net.add(new Pc('FILES'))];
+    net.connect(pc.nic, isp.iface('g0/0'));
+    net.connect(isp.iface('g0/1'), f.iface('g0/0'));
+    net.connect(files.nic, f.iface('g0/1'));
+    pc.configureIpv6('2001:db8:c::10', 64, '2001:db8:c::1');
+    files.configureIpv6('2001:db8:1::53', 64, '2001:db8:1::1');
+    expect(run(isp, 'configure terminal\nipv6 unicast-routing\ninterface g0/0\nipv6 address 2001:db8:c::1/64\nno shutdown\ninterface g0/1\nipv6 address 2001:db8:a::1/64\nno shutdown')).toEqual([]);
+    expect(run(f, `${FW}
+${IKE}
+interface g0/0
+ipv6 address 2001:db8:a::2/64
+interface g0/1
+ipv6 address 2001:db8:1::1/64
+exit
+ipv6 route outside ::/0 2001:db8:a::1
+ipv6 local pool SIX 2001:db8:99::10/64 20
+tunnel-group NV general-attributes
+ipv6-address-pool SIX
+group-policy NHANVIEN attributes
+split-tunnel-policy tunnelall
+vpn-tunnel-protocol ikev2 ssl-client`)).toEqual([]);
+    net.converge();
+    for (const type of ['ikev2', 'ssl'] as const) {
+      pc.remote.saveProfile({ name: type, type, key: 'Khoa-Nhom-1', server: '2001:db8:a::2', group: 'NhanVien', username: 'an' });
+      expect(pc.remote.connect(type, { password: 'Nha@2026' })).toMatchObject({ status: 'connected', settings: { address6: '2001:db8:99::10' } });
+      pc.pingAny('2001:db8:1::53', 2);
+      net.run();
+      const r = pc.pingAny('2001:db8:1::53', 2);
+      net.run();
+      expect(r.every((x) => x.success)).toBe(true);
+      expect(show(f, 'show ipv6 local pool') + show(f, 'show running-config')).toMatch(/2001:db8:99::10/);
+      pc.remote.disconnect();
+    }
   });
 });

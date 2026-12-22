@@ -68,7 +68,7 @@ describe('reading HTTPS', () => {
     // Our own server: the visitor sees the real certificate, and the attack is stopped.
     const fine = far.web.fetch('https://172.16.0.10/', { insecure: true });
     expect(fine).toMatchObject({ response: { status: 200 }, certificate: { issuer: 'WEB' } });
-    expect(fine.certificate?.signedBy).toBeUndefined();
+    expect(fine.certificate?.chain).toBeUndefined();
     expect(far.web.fetch(attack, { insecure: true }).error).toMatch(/reset by peer/);
     expect(pc.web.fetch('https://198.51.100.10/virus.txt', { insecure: true }).response).toBeUndefined();
     expect(show(f, 'show ips')).toMatch(/SQL injection[\s\S]*blocked/);
@@ -90,7 +90,7 @@ describe('reading HTTPS', () => {
     expect([...pc2.web.trusted.values()]).toEqual(['CN=Cong ty CA']);
     expect(sh.execute('certutil -delstore Root "CN=Cong ty CA"')).toMatch(/completed successfully/);
     expect(sh.execute('curl https://198.51.100.10/')).toMatch(/\(60\)/);
-    expect(show(f, 'show crypto ca certificates')).toMatch(/Subject Name: CN=Cong ty CA\n {2}Fingerprint: [0-9A-F]{16}/);
+    expect(show(f, 'show crypto ca certificates')).toMatch(/Subject: CN=Cong ty CA\n[\s\S]*Fingerprint: [0-9A-F]{40}/);
   });
 
   it('keeps private domains private and its configuration through a reload', () => {

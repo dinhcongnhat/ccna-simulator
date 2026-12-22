@@ -272,6 +272,9 @@ function dnsRdata(r: DnsRecord): string {
   return `${r.type} ${r.data}`;
 }
 
+/** The start of a ciphertext, as an eavesdropper sees it. */
+const hidden = (sealed: string): string => `${sealed.slice(0, 64)}${sealed.length > 64 ? '…' : ''} (${sealed.length / 2} bytes)`;
+
 /** "Standard query 0x1a2b A www.ccna.lab", and for responses the rcode and answers, as Wireshark shows them. */
 function dnsInfo(d: DnsMessage): string {
   const id = `0x${d.id.toString(16).padStart(4, '0')}`;
@@ -494,7 +497,7 @@ function transport(p: IpPacket): Layer[] {
       else if (d?.app === 'share') layers.push({ title: 'Simulated File Share', fields: [['Message', appInfo(p, d)]] });
       else if (d?.app === 'http') layers.push({ title: 'Hypertext Transfer Protocol', fields: d.text.split('\r\n').filter(Boolean).map((line): [string, string] => ['', printable(line)]) });
       else if (d?.tls) layers.push({ title: 'Transport Layer Security', fields: [['Handshake', d.tls], ['Record', printable(d.text)]] });
-      else if (d?.app === 'https') layers.push({ title: 'Transport Layer Security', fields: [['Content Type', 'Application Data (23)'], ['Encrypted Application Data', `(${d.text.length} bytes hidden by encryption)`]] });
+      else if (d?.app === 'https') layers.push({ title: 'Transport Layer Security', fields: [['Content Type', 'Application Data (23)'], ['Encrypted Application Data', d.record ? hidden(d.record.sealed) : `(${d.text.length} bytes hidden by encryption)`]] });
       if (p.transfer?.protocol === 'ftp') layers.push({ title: 'File Transfer Protocol (FTP)', fields: [['Request/Response', transferInfo(p)], ...(p.transfer.data !== undefined ? [['Data', `${p.transfer.data.length} bytes (clear text)`] as [string, string]] : [])] });
       else if (p.transfer) layers.push({ title: 'SSH Protocol', fields: [['Protocol', 'SSH-2.0'], ['Encrypted Packet', `(${p.transfer.protocol.toUpperCase()} session hidden by encryption)`]] });
       if (p.bgp) layers.push({ title: `Border Gateway Protocol - ${p.bgp.type.toUpperCase()} Message`, fields: bgpFields(p.bgp) });
@@ -511,7 +514,7 @@ function transport(p: IpPacket): Layer[] {
     case 'vrrp':
       return [{ title: 'Virtual Router Redundancy Protocol', fields: [['Version', '2'], ['Packet type', 'Advertisement (1)'], ['Virtual Rtr ID', String(p.vrrp.group)], ['Priority', `${p.vrrp.priority}${p.vrrp.priority === 255 ? ' (Current Master, IP address owner)' : ''}`], ['Adver Int', String(p.vrrp.interval)], ['IP Address', p.vrrp.vip]] }];
     case 'esp':
-      return [{ title: 'Encapsulating Security Payload', fields: [['ESP SPI', `0x${p.spi.toString(16).padStart(8, '0')}`], ['ESP Sequence', String(p.seq)], ['Encrypted Data', '(the original packet, addresses included, is hidden by encryption)']] }];
+      return [{ title: 'Encapsulating Security Payload', fields: [['ESP SPI', `0x${p.spi.toString(16).padStart(8, '0')}`], ['ESP Sequence', String(p.seq)], ['Encrypted Data', hidden(p.sealed)]] }];
     case 'eigrp': {
       const e = p.eigrp;
       const fields: [string, string][] = [['Version', '2'], ['Opcode', capitalised(e.opcode)], ['Autonomous System', String(e.as)], ['K values', e.k.join(', ')]];
@@ -530,8 +533,8 @@ function transport(p: IpPacket): Layer[] {
       }
       if (p.syslog) layers.push({ title: 'Syslog message', fields: [['Facility', FACILITIES[p.syslog.priority >> 3] ?? 'LOCAL7'], ['Level', `${SEVERITIES[p.syslog.severity]} (${p.syslog.severity})`], ['Message', p.syslog.text]] });
       if (p.rip) layers.push({ title: 'Routing Information Protocol', fields: [['Command', capitalised(p.rip.command)], ['Version', `RIPv${p.rip.version}`], ...p.rip.routes.map((r): [string, string] => ['IP Address', `${r.network}/${r.prefix}, Metric: ${r.metric}`])] });
-      if (p.esp) layers.push({ title: 'Encapsulating Security Payload (UDP encapsulated, NAT-T)', fields: [['ESP SPI', `0x${p.esp.spi.toString(16).padStart(8, '0')}`], ['ESP Sequence', String(p.esp.seq)], ['Encrypted Data', '(the original packet, addresses included, is hidden by encryption)']] });
-      if (p.dtls) layers.push({ title: 'Datagram Transport Layer Security', fields: [['Content Type', 'Application Data (23)'], ['Encrypted Application Data', '(the packet inside, addresses included, is hidden by encryption)']] });
+      if (p.esp) layers.push({ title: 'Encapsulating Security Payload (UDP encapsulated, NAT-T)', fields: [['ESP SPI', `0x${p.esp.spi.toString(16).padStart(8, '0')}`], ['ESP Sequence', String(p.esp.seq)], ['Encrypted Data', hidden(p.esp.sealed)]] });
+      if (p.dtls) layers.push({ title: 'Datagram Transport Layer Security', fields: [['Content Type', 'Application Data (23)'], ['Encrypted Application Data', p.dtls.esp ? hidden(p.dtls.esp.sealed) : '(control message)']] });
       if (p.dhcp) {
         const d = p.dhcp;
         const opt = (name: string, v: string | number | undefined): [string, string][] => (v === undefined ? [] : [[name, String(v)]]);

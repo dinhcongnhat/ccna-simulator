@@ -1,7 +1,8 @@
 import { NoSuchCommand } from '../core/input-error';
 import { Firewall } from '../devices/firewall';
 import type { AddrSpec } from '../security/policy';
-import { fingerprint, SslPolicy, type FirewallCa } from '../security/tls';
+import { SslPolicy } from '../security/tls';
+import { pkiCommands } from './commands-pki';
 import { CONFIG_MODES, EXEC, ip, wrong, type Command, type Mode, type Session } from './common';
 
 /** Firewall commands for reading HTTPS: the CA it signs with, and what is decrypted. */
@@ -10,11 +11,9 @@ const fw = (s: Session): Firewall => {
   if (!(s.device instanceof Firewall)) throw new NoSuchCommand();
   return s.device;
 };
-const TRUSTPOINT: Mode[] = ['config-ca-trustpoint'];
 const SSL: Mode[] = ['config-ssl-policy'];
 const CLASS: Mode[] = ['config-fw-pmap-c'];
 
-const ca = (s: Session): FirewallCa => fw(s).engine.cas.get(s.currentName!)!;
 const policy = (s: Session): SslPolicy => fw(s).engine.sslPolicies.get(s.currentName!)!;
 
 function server(s: Session, text: string): AddrSpec {
@@ -38,28 +37,19 @@ const domain = (d: string | undefined): string => {
 const same = (a: AddrSpec) => (b: AddrSpec) => JSON.stringify(a) === JSON.stringify(b);
 
 export const FIREWALL_TLS_COMMANDS: Command[] = [
-  { syntax: 'crypto ca trustpoint <name>', modes: CONFIG_MODES, help: 'A certificate authority of the firewall itself', run: (s, [n]) => {
-    const { cas } = fw(s).engine;
-    if (!cas.has(n!)) cas.set(n!, { name: n!, subject: `CN=${n}` });
-    s.currentName = n;
-    s.mode = 'config-ca-trustpoint';
+  ...pkiCommands('ca', (s) => fw(s).pki, ({ device }, name) => {
+    const d = device as Firewall;
+    const read = [...d.engine.sslPolicies.values()].find((p) => p.ca === name);
+    if (read) return `ssl-policy ${read.name}`;
+    if (d.sslTrust === name) return 'ssl trust-point';
+    const group = [...d.vpn.groups.values()].find((g) => g.trustpoint === name)?.peer ?? [...d.users.profiles.values()].find((g) => g.trustpoint === name)?.name;
+    return group && `tunnel-group ${group}`;
+  }),
+  { syntax: 'ssl trust-point <trustpoint>', modes: ['config'], help: 'The certificate VPN users are shown', run: (s, [n]) => {
+    if (!fw(s).pki.trustpoints.has(n!)) throw new Error(`Trustpoint ${n} does not exist (crypto ca trustpoint ${n})`);
+    fw(s).sslTrust = n;
   } },
-  { syntax: 'no crypto ca trustpoint <name>', modes: ['config'], help: 'Remove the authority', run: (s, [n]) => {
-    const { cas, sslPolicies } = fw(s).engine;
-    const used = [...sslPolicies.values()].find((p) => p.ca === n);
-    if (used) throw new Error(`Trustpoint ${n} is used by ssl-policy ${used.name}`);
-    if (!cas.delete(n!)) throw new Error(`Trustpoint ${n} does not exist`);
-  } },
-  { syntax: 'enrollment self', modes: TRUSTPOINT, help: 'Signed by itself (the only kind the simulator has)', run: (s) => void ca(s) },
-  { syntax: 'subject-name <name...>', modes: TRUSTPOINT, help: 'What people see as the issuer: CN=...', run: (s, [n]) => {
-    if (!/^CN=.{1,120}$/i.test(n!)) throw wrong(n);
-    ca(s).subject = n!;
-  } },
-  ...['no subject-name', 'no subject-name <name...>'].map((syntax): Command => ({ syntax, modes: TRUSTPOINT, help: 'Back to the name of the trustpoint', run: (s) => void (ca(s).subject = `CN=${ca(s).name}`) })),
-  { syntax: 'show crypto ca certificates', modes: EXEC, help: 'Authorities of the firewall and their fingerprints', run: (s) => {
-    const list = [...fw(s).engine.cas.values()];
-    return list.length ? list.map((c) => `CA Certificate\n  Status: Available\n  Trustpoint: ${c.name}\n  Issuer Name: ${c.subject}\n  Subject Name: ${c.subject}\n  Fingerprint: ${fingerprint(c)}`).join('\n\n') : 'No certificates';
-  } },
+  ...['no ssl trust-point', 'no ssl trust-point <trustpoint>'].map((syntax): Command => ({ syntax, modes: ['config'], help: 'Show a temporary certificate again', run: (s) => void (fw(s).sslTrust = undefined) })),
 
   { syntax: 'ssl-policy <name>', modes: CONFIG_MODES, help: 'Which HTTPS connections the firewall reads', run: (s, [n]) => {
     const { sslPolicies } = fw(s).engine;
@@ -73,7 +63,9 @@ export const FIREWALL_TLS_COMMANDS: Command[] = [
     if (!e.sslPolicies.delete(n!)) throw new Error(`ssl-policy ${n} does not exist`);
   } },
   { syntax: 'decrypt resign <trustpoint>', modes: SSL, help: 'Read HTTPS to any other site, with a certificate signed again by this authority', run: (s, [n]) => {
-    if (!fw(s).engine.cas.has(n!)) throw new Error(`Trustpoint ${n} does not exist (crypto ca trustpoint ${n})`);
+    const { pki } = fw(s);
+    if (!pki.trustpoints.has(n!)) throw new Error(`Trustpoint ${n} does not exist (crypto ca trustpoint ${n})`);
+    if (!pki.isAuthority(pki.trustpoints.get(n!))) throw new Error(`Trustpoint ${n} is not a certificate authority: it needs enrollment self, or a certificate for an authority (ca-certificate)`);
     policy(s).ca = n;
   } },
   ...['no decrypt resign', 'no decrypt resign <trustpoint>'].map((syntax): Command => ({ syntax, modes: SSL, help: 'Leave other sites alone', run: (s) => void (policy(s).ca = undefined) })),
@@ -118,7 +110,8 @@ export const FIREWALL_TLS_COMMANDS: Command[] = [
 export function firewallTlsConfig(d: Firewall): string[][] {
   const e = d.engine;
   return [
-    [...e.cas.values()].flatMap((c) => [`crypto ca trustpoint ${c.name}`, ' enrollment self', ` subject-name ${c.subject}`]),
+    d.pki.config('ca'),
+    d.sslTrust ? [`ssl trust-point ${d.sslTrust}`] : [],
     [...e.sslPolicies.values()].flatMap((p) => p.config()),
   ];
 }

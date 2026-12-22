@@ -1,5 +1,5 @@
 import { renderPage, localUrl } from './Preview';
-import { USER_DIR } from '@ccna-sim/engine';
+import { USER_DIR, fingerprint } from '@ccna-sim/engine';
 import { Glyph } from '../../../components/Glyph';
 import { useRef, useState } from 'react';
 import type { WebResult } from '@ccna-sim/engine';
@@ -29,7 +29,8 @@ export function WebBrowser({ pc, isVi, notify }: HostProps) {
   }
   const move = (i: number) => open(history.current[i]!, i);
   const redirect = result?.response?.location && localUrl(result.response.location, result.url);
-  const signer = result?.certificate?.signedBy;
+  const top = result?.certificate?.chain?.at(-1);
+  const signer = top && fingerprint(top);
   const unknownCa = signer && !pc.web.trusted.has(signer) && pc.web.met.has(signer) ? signer : undefined;
   const trusted = [...pc.web.trusted];
   return (
@@ -117,9 +118,9 @@ export function WebBrowser({ pc, isVi, notify }: HostProps) {
               {new Date(result.certificate.expires).toISOString()}
             </p>
           )}
-          {result.certificate?.signedBy && (
+          {result.certificate?.chain && (
             <p data-testid="web-signed-by">
-              {isVi ? 'Chứng chỉ này do tường lửa trên đường đi ký lại, nên tường lửa đọc được nội dung trang.' : 'A firewall on the way signed this certificate again, so it can read the page.'}
+              {isVi ? `Chứng chỉ do ${result.certificate.issuer} ký. Nếu đó là CA của tường lửa trên đường đi thì tường lửa đọc được nội dung trang.` : `Signed by ${result.certificate.issuer}. If that is the CA of a firewall on the way, the firewall can read the page.`}
             </p>
           )}
           {trusted.length > 0 && (

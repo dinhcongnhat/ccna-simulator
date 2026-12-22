@@ -54,6 +54,11 @@ const PREPARE: Record<string, string> = {
   'fw-access/policy/protocols': 'group-policy STAFF internal',
   'fw-access/base/dynamic': 'crypto ipsec ikev2 ipsec-proposal AES256', 'fw-access/base/dynamicUse': 'crypto ipsec ikev2 ipsec-proposal AES256\ncrypto dynamic-map USERS 10 set ikev2 ipsec-proposal AES256',
   'fw-access/ike/eap': 'tunnel-group STAFF-VPN type remote-access', 'fw-access/ike/key': 'tunnel-group STAFF-VPN type remote-access',
+  'fw-tls/show/ssl': 'crypto ca trustpoint CONG-TY\nenrollment self',
+  'fw-vpn/key/mine': 'tunnel-group 198.51.100.9 type ipsec-l2l', 'fw-vpn/key/theirs': 'tunnel-group 198.51.100.9 type ipsec-l2l', 'fw-vpn/key/certs': 'tunnel-group 198.51.100.9 type ipsec-l2l',
+  'fw-vpn/key/cert': 'crypto ca trustpoint CONG-TY\nenrollment self\ntunnel-group 198.51.100.9 type ipsec-l2l',
+  'fw-access/general/pool6': 'ipv6 local pool VPN-POOL6 2001:db8:97::10/64 50\ntunnel-group STAFF-VPN type remote-access',
+  'fw-access/ike/cert': 'crypto ca trustpoint CONG-TY\nenrollment self\ntunnel-group STAFF-VPN type remote-access', 'fw-access/portal/proof': 'tunnel-group STAFF-VPN type remote-access',
   'fw-tls/policy/resign': 'crypto ca trustpoint CONG-TY\nenrollment self',
   'fw-static/static/routes6': `${ZONES}interface g0/0\nipv6 address 2001:db8:99::1/64`, 'fw-mgmt/mgmt/hosts6': ZONES, 'fw-mgmt/mgmt/icmp6': ZONES,
   'aaa/aaa/ppp': 'aaa new-model',
@@ -376,7 +381,7 @@ describe('helpers for the newer firewall features', () => {
     setUp('tls', fw, { ca: 'Cong ty CA', bypass: 'nganhang.vn benhvien.vn' });
     const first = pc.web.fetch('https://203.0.113.10/');
     expect(first.warning).toMatch(/does not trust: CN=Cong ty CA/);
-    pc.web.trust(first.certificate!.signedBy!);
+    pc.web.trust(first.certificate!.chain!.at(-1)!.subject);
     expect(pc.web.fetch('https://203.0.113.10/')).toMatchObject({ response: { status: 200 } });
     expect(pc.web.fetch("https://203.0.113.10/?id=1'%20or%20'1'='1").response).toBeUndefined();
     expect(VIEWS.find((v) => v.id === 'tls')!.read(fw).rows[0]!.slice(0, 2)).toEqual(['TLS-POLICY', '✓']);

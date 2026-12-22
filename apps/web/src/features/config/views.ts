@@ -1,5 +1,5 @@
 /** Live tables beside the forms: what the device knows right now, straight from the engine. */
-import { SIGNATURES, Router, CliSession, DROP_TEXT, Firewall, L3Device, connections, createShell, formatAce, formatNat, IosDevice, LightweightAp, Pc, Server, Switch, WirelessController, prefixToMask, shortName, type Device, type IpDevice, type PppSession, type SlaProbe, type TrackObject } from '@ccna-sim/engine';
+import { SIGNATURES, fingerprint, serialText, Router, CliSession, DROP_TEXT, Firewall, L3Device, connections, createShell, formatAce, formatNat, IosDevice, LightweightAp, Pc, Server, Switch, WirelessController, prefixToMask, shortName, type Device, type IpDevice, type PppSession, type SlaProbe, type TrackObject } from '@ccna-sim/engine';
 import type { Label } from './model';
 
 export interface Table {
@@ -120,6 +120,43 @@ export const VIEWS: View[] = [
     }),
   },
   {
+    id: 'certificates', only: ['router', 'firewall'], label: ['Chứng chỉ', 'Certificates'], empty: ['Chưa có trustpoint nào. Tạo ở mục Chứng chỉ (PKI).', 'No trustpoints. Create one under Certificates (PKI).'],
+    read: (d) => {
+      const list = [...d.pki.trustpoints.values()];
+      return {
+        columns: [['Trustpoint', 'Trustpoint'], ['Tên', 'Subject'], ['Người ký', 'Signed by'], ['Hết hạn', 'Expires'], ['Tình trạng', 'State'], ['Dấu vân tay', 'Fingerprint']],
+        rows: list.map((t) => {
+          const [own, by] = [d.pki.chainOf(t)[0], t.authority?.[0]];
+          return [t.name, own?.subject ?? t.subject, own ? (own.issuer === own.subject ? '(tự ký / itself)' : own.issuer) : by?.subject ?? '', own ? new Date(own.to).toISOString().slice(0, 10) : '', own ? (d.pki.problem([own, ...(t.authority ?? [])]) ?? (own.ca ? 'CA' : 'OK')) : by ? 'chưa cấp / not issued' : 'chưa có / none', own ? fingerprint(own).slice(0, 16) : ''];
+        }),
+        keys: list.map((t) => (t.enrollment === 'url' ? t.name : undefined)),
+      };
+    },
+    action: { label: ['Lấy chứng chỉ', 'Get certificate'], run: (d, name) => {
+      const word = d instanceof Firewall ? 'ca' : 'pki';
+      const cli = new CliSession(d, { loggedIn: true, privilege: 15 });
+      cli.execute('configure terminal');
+      if (!d.pki.trustpoints.get(name)?.authority) cli.execute(`crypto ${word} authenticate ${name}`);
+      cli.execute(`crypto ${word} enroll ${name}`);
+    } },
+  },
+  {
+    id: 'cert-requests', only: ['router', 'firewall'], label: ['Yêu cầu cấp chứng chỉ', 'Certificate requests'], empty: ['Không có yêu cầu nào đang chờ.', 'No requests are waiting.'],
+    read: (d) => {
+      const list = d.pki.server?.waiting ?? [];
+      return { columns: [['Số', 'Number'], ['Từ', 'From'], ['Tên', 'Subject'], ['Loại', 'Kind'], ['Tình trạng', 'State']], rows: list.map((w) => [String(w.id), w.from, w.request.subject, w.request.ca ? 'CA' : '', w.granted ? 'đã duyệt, chờ thiết bị lấy / granted' : 'chờ duyệt / waiting']), keys: list.map((w) => (w.granted ? undefined : String(w.id))) };
+    },
+    action: { label: ['Duyệt', 'Grant'], run: (d, id) => void d.pki.grant(Number(id)) },
+  },
+  {
+    id: 'cert-issued', only: ['router', 'firewall'], label: ['Chứng chỉ đã cấp', 'Issued certificates'], empty: ['Chưa cấp chứng chỉ nào.', 'No certificates issued.'],
+    read: (d) => {
+      const list = d.pki.server?.entries ?? [];
+      return { columns: [['Số sê-ri', 'Serial'], ['Tên', 'Subject'], ['Hết hạn', 'Expires'], ['Tình trạng', 'State']], rows: list.map((e) => [serialText(e.serial), e.subject, new Date(e.to).toISOString().slice(0, 10), e.revoked ? 'đã thu hồi / revoked' : 'OK']), keys: list.map((e) => (e.revoked ? undefined : String(e.serial))) };
+    },
+    action: { label: ['Thu hồi', 'Revoke'], run: (d, serial) => void d.pki.revoke(Number(serial)) },
+  },
+  {
     id: 'port-channels', only: 'firewall', label: ['Port-channel', 'Port-channels'], empty: ['Chưa có port-channel nào.', 'No port-channels.'],
     read: (d) => ({
       columns: [['Port-channel', 'Port-channel'], ['Trạng thái', 'State'], ['Giao thức', 'Protocol'], ['Cổng', 'Port'], ['Trong nhóm', 'In the bundle']],
@@ -139,7 +176,7 @@ export const VIEWS: View[] = [
       const list = d instanceof Firewall ? [...d.users.sessions.values()] : [];
       return {
         columns: [['Người dùng', 'User'], ['IP trong VPN', 'VPN address'], ['IP bên ngoài', 'Public address'], ['Kiểu', 'Type'], ['Hồ sơ', 'Profile'], ['Chính sách', 'Policy'], ['Đã kết nối', 'Connected for'], ['Byte gửi', 'Bytes sent'], ['Byte nhận', 'Bytes received']],
-        rows: list.map((x) => [x.user, x.address, x.publicIp, x.ike ? 'IKEv2/IPsec' : 'TLS', x.profile, x.policy, age(clock(d) - x.since), String(x.sent.bytes), String(x.received.bytes)]),
+        rows: list.map((x) => [x.user, [x.address, x.address6].filter((a, k, l) => a && l.indexOf(a) === k).join(', '), x.publicIp, x.ike ? 'IKEv2/IPsec' : 'TLS', x.profile, x.policy, age(clock(d) - x.since), String(x.sent.bytes), String(x.received.bytes)]),
         keys: list.map((x) => x.user),
       };
     },

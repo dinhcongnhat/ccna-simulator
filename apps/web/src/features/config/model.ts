@@ -83,6 +83,8 @@ export interface BlockSpec {
   flat?: boolean;
   /** Several blocks may be selected and changed together (switch ports). */
   multi?: boolean;
+  /** Other blocks hang on this one, so when both are deleted this one goes first. */
+  removeFirst?: boolean;
   /** Restricts which blocks of the running-config belong here. */
   match?: (keys: Values) => boolean;
   /** The order headers are listed in is the configuration's; this names one for the picker. */
@@ -388,7 +390,11 @@ export function blockCommands(spec: BlockSpec, before: BlockDraft[], after: Bloc
 }
 
 export function draftCommands(blocks: readonly BlockSpec[], before: Draft, after: Draft): Command[] {
-  return blocks.flatMap((b) => blockCommands(b, before[b.id] ?? [], after[b.id] ?? []));
+  const kept = (b: BlockSpec) => (before[b.id] ?? []).filter((x) => !b.removeFirst || (after[b.id] ?? []).some((a) => a.origin === x.origin));
+  return [
+    ...blocks.filter((b) => b.removeFirst).flatMap((b) => blockCommands(b, before[b.id] ?? [], kept(b))),
+    ...blocks.flatMap((b) => blockCommands(b, kept(b), after[b.id] ?? [])),
+  ];
 }
 
 // ---------------------------------------------------------------- applying

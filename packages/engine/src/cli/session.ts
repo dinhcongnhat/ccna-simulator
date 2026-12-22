@@ -1,3 +1,5 @@
+import { pkiCommands } from './commands-pki';
+import { requireIos } from './common';
 import { NoSuchCommand } from '../core/input-error';
 import { isValidIp, parsePrefix, networkAddress } from '../core/addressing';
 import { isValidIpv6, normaliseIpv6 } from '../core/ipv6';
@@ -120,6 +122,8 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   'config-tunnel-general': '(config-tunnel-general)#',
   'config-tunnel-webvpn': '(config-tunnel-webvpn)#',
   'config-ca-trustpoint': '(config-ca-trustpoint)#',
+  'config-ca-chain': '(config-cert-chain)#',
+  'config-ca-server': '(config-ca-server)#',
   'config-ssl-policy': '(config-ssl-policy)#',
 };
 
@@ -1084,6 +1088,7 @@ const COMMANDS: Command[] = [
   ...TCP_COMMANDS,
   ...ARCHIVE_COMMANDS,
   ...SYSTEM_COMMANDS,
+  ...pkiCommands('pki', (s) => requireIos(s).pki, () => undefined),
 ];
 
 /** An IPv6 address, an IPv4 address, or a host name to resolve first. */

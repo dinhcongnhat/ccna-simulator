@@ -475,6 +475,8 @@ export function runningConfig(d: Device & IpDevice): string {
     if (ios.netconf.enabled) out.push('!', 'netconf-yang');
     if (ios.nextConfigRegister !== DEFAULT_CONFIG_REGISTER) out.push('!', `config-register ${IosDevice.register(ios.nextConfigRegister).toLowerCase()}`);
   }
+  const pki = ios?.pki.config('pki') ?? [];
+  if (pki.length) out.push('!', ...pki);
   const trailing = ios?.extras.trailingConfig() ?? [];
   if (trailing.length) out.push('!', ...trailing);
   out.push('!', ...(ios ? ios.mgmt.lineConfig() : ['line con 0', '!', 'line vty 0 4', ' login']), '!');

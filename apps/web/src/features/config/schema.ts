@@ -2,6 +2,7 @@
 import { ACL_IF, CDP, DESC, DESCRIPTION, DUPLEX, ENABLED, FHRP, IFACE, IFACE_PATTERN, IP, IPV6_IF, L3_BASIC, LLDP_RX, LLDP_TX, MASK, METRICS, MSS, MTU, NAME, NAME_IF, NET, OSPF_IF, PRIO, REDIST, REDIST_IGP, ROUTER_L3, SECRET, SPEED, V6, VLANS, WILD, flag, isSub, list, p, pick, value } from './fields';
 import { FIREWALL_SECTIONS, SHARED_WITH_FIREWALL } from './firewallSchema';
 import type { BlockSpec, Item, Label, ListItem } from './model';
+import { pkiSection } from './pkiSchema';
 import { PPPOE_PORT, WAN_SECTIONS, trackSection } from './wanSchema';
 import type { WizardId } from './Wizards';
 
@@ -158,6 +159,7 @@ export const SECTIONS: Section[] = [
     }],
   },
   trackSection('track', undefined, 'ip sla', 'ip sla'),
+  pkiSection('pki', 'router'),
   {
     id: 'ipv6', group: 'routing', label: ['IPv6', 'IPv6'],
     blocks: [{

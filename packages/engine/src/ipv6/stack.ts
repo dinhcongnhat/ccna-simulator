@@ -17,7 +17,7 @@ import {
 } from '../core/ipv6';
 import { micro } from '../core/latency';
 import type { ScheduledEvent } from '../core/scheduler';
-import type { Interface, Ipv6InterfaceAddress } from '../devices/device';
+import { isPointToPoint, type Interface, type Ipv6InterfaceAddress } from '../devices/device';
 import type { PingResult, TracerouteResult } from '../devices/ip-device';
 import { toIp } from './convert';
 
@@ -71,6 +71,8 @@ export interface Ipv6Host {
   intercept(iface: Interface, p: Ipv6Packet): boolean;
   /** Addresses that are not ours but are reached through us, such as translated ones. */
   proxies(iface: Interface, address: Ipv6Address): boolean;
+  /** Routes something else on this device adds, such as a VPN client. */
+  extra(): Ipv6StaticRoute[];
   schedule(delayMs: number, label: string, run: () => void): ScheduledEvent | undefined;
   cancel(e: ScheduledEvent | undefined): void;
   now(): number;
@@ -141,7 +143,7 @@ export class Ipv6Stack {
       }
     }
     const connected = [...routes];
-    const statics: Ipv6StaticRoute[] = this.host.routing() ? this.statics : this.gateway ? [{ network: '::', prefix: 0, nextHop: this.gateway, ad: 1 }] : [];
+    const statics: Ipv6StaticRoute[] = [...this.host.extra(), ...(this.host.routing() ? this.statics : this.gateway ? [{ network: '::', prefix: 0, nextHop: this.gateway, ad: 1 }] : [])];
     const candidates: Ipv6Route[] = [];
     for (const s of statics) {
       const named = s.exitInterface ? this.host.interfaces.find((i) => i.name === s.exitInterface) : undefined;
@@ -445,6 +447,8 @@ export class Ipv6Stack {
   /** Sends to a neighbor, resolving its MAC with a Neighbor Solicitation first. Packets wait in a queue meanwhile. */
   output(p: Ipv6Packet, path: Path): void {
     const { iface, nextHop } = path;
+    // At the other end of a tunnel there is only one neighbor.
+    if (isPointToPoint(iface)) return this.host.transmit(iface, iface.mac, p);
     const entry = this.neighbor(nextHop, iface);
     if (entry) return this.host.transmit(iface, entry.mac, p);
     const key = this.key(nextHop, iface);
