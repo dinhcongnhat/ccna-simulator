@@ -54,10 +54,10 @@ const ACL_LOG_INTERVAL_MS = 300_000;
  * IPv4 ACLs, NAT/PAT, DHCP as a server, relay and client, and HSRP.
  */
 export class Router extends IosDevice {
-  readonly kind = 'router' as const;
-  readonly defaultHostname = 'Router';
-  readonly platform = 'cisco ISR4331';
-  readonly software = 'Cisco IOS Software, ISR Software (X86_64_LINUX_IOSD-UNIVERSALK9-M), Version 15.2(4)M, RELEASE SOFTWARE (fc1)';
+  readonly kind: 'router' | 'firewall' = 'router';
+  readonly defaultHostname: string = 'Router';
+  readonly platform: string = 'cisco ISR4331';
+  readonly software: string = 'Cisco IOS Software, ISR Software (X86_64_LINUX_IOSD-UNIVERSALK9-M), Version 15.2(4)M, RELEASE SOFTWARE (fc1)';
   readonly ospf = new Map<number, OspfProcess>();
   /** `router rip`, `router eigrp <as>` and `router bgp <as>`. */
   rip?: RipProcess;
@@ -209,20 +209,29 @@ export class Router extends IosDevice {
 
   // ---------------------------------------------------------------- control plane rounds
 
+  /** The standby unit of a firewall pair speaks no routing protocol. */
+  protected get routingSuspended(): boolean {
+    return false;
+  }
+
   override tick(): void {
     super.tick();
     this.tickServices();
     this.hsrp.tick();
     this.vrrp.tick();
     this.glbp.tick();
-    for (const p of this.ospf.values()) p.tick();
-    this.rip?.tick();
-    for (const p of this.eigrp.values()) p.tick();
-    this.bgp?.tick();
+    if (!this.routingSuspended) this.tickRouting();
     for (const [iface, client] of this.dhcpClients) {
       if (!iface.isUp) this.dhcpWasDown.add(iface);
       else if (this.dhcpWasDown.delete(iface) && client.state !== 'bound') client.start();
     }
+  }
+
+  private tickRouting(): void {
+    for (const p of this.ospf.values()) p.tick();
+    this.rip?.tick();
+    for (const p of this.eigrp.values()) p.tick();
+    this.bgp?.tick();
   }
 
   override settle(): boolean {
@@ -230,6 +239,7 @@ export class Router extends IosDevice {
     changed = this.hsrp.settle() || changed;
     changed = this.vrrp.settle() || changed;
     changed = this.glbp.settle() || changed;
+    if (this.routingSuspended) return changed;
     for (const p of this.ospf.values()) changed = p.settle() || changed;
     changed = this.rip?.settle() || changed;
     for (const p of this.eigrp.values()) changed = p.settle() || changed;
@@ -280,7 +290,7 @@ export class Router extends IosDevice {
   }
 
   /** What RIP, EIGRP and BGP share (the clock, the table, the routes other sources offer), plus what `extra` adds. */
-  private routingHost<T extends object>(extra: T): RoutingHost & T {
+  protected routingHost<T extends object>(extra: T): RoutingHost & T {
     const now = () => this.now;
     const host: RoutingHost = {
       interfaces: this.interfaces,
@@ -445,6 +455,7 @@ export class Router extends IosDevice {
   }
 
   protected override dynamicRoutes(): Route[] {
+    if (this.routingSuspended) return [];
     return [...[...this.ospf.values()].flatMap((p) => p.routes), ...(this.rip?.routes ?? []), ...[...this.eigrp.values()].flatMap((p) => p.routes), ...(this.bgp?.routes ?? [])];
   }
 

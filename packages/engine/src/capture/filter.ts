@@ -162,5 +162,5 @@ export function isKeepalive(f: Frame): boolean {
   if (p.kind === 'ospf') return p.ospf.type === 'hello';
   if (p.kind === 'vrrp') return true;
   if (p.kind === 'udp' && p.capwap) return p.capwap.type === 'echo-request' || p.capwap.type === 'echo-response';
-  return p.kind === 'udp' && (p.hsrp !== undefined || p.glbp !== undefined || p.ntp !== undefined);
+  return p.kind === 'udp' && (p.hsrp !== undefined || p.glbp !== undefined || p.ntp !== undefined || (p.failover !== undefined && p.failover.config === undefined) || (p.ike?.exchange === 'INFORMATIONAL' && p.ike.notify === 'ALIVE'));
 }

@@ -78,3 +78,11 @@ export * from './pbq';
 
 export * from './services/shares';
 export * from './services/office';
+
+export * from './devices/firewall';
+export * from './security/engine';
+export * from './security/nat';
+export * from './security/policy';
+export * from './security/vpn';
+export * from './security/failover';
+export * from './security/web-filter';

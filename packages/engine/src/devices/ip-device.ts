@@ -189,7 +189,7 @@ export interface Route {
   learnedAt?: number;
 }
 
-interface Resolved {
+export interface Resolved {
   route: Route;
   iface: Interface;
   /** The address to ARP for: the next hop, or the destination itself when it is on-link. */
@@ -334,6 +334,14 @@ export abstract class IpDevice extends Device {
 
   protected permits(_iface: Interface, _dir: 'in' | 'out', _p: IpPacket): boolean {
     return true;
+  }
+
+  /**
+   * A firewall takes every packet that is not control traffic here and decides itself what becomes of
+   * it. Returns true when it did.
+   */
+  protected intercept(_iface: Interface, _p: IpPacket, _frame: Frame): boolean {
+    return false;
   }
 
   /** A QoS service policy on packets arriving on `iface`: re-marks them, or drops them (a policer). */
@@ -785,6 +793,7 @@ export abstract class IpDevice extends Device {
     if (p.kind === 'vrrp') return this.handleVrrp(iface, p);
     if (p.kind === 'udp' && this.handleUdpControl(iface, p, frame)) return;
     if (multicast) return;
+    if (this.intercept(iface, p, frame)) return;
     if (p.flow !== undefined && this.forwarding) flowTrace.hop(iface, 'input', p);
     const marked = this.qosIn(iface, p);
     if (!marked) return;
@@ -794,7 +803,7 @@ export abstract class IpDevice extends Device {
     this.forward(q, iface);
   }
 
-  private deliverLocal(p: IpPacket): void {
+  protected deliverLocal(p: IpPacket): void {
     this.ipStats.delivered++;
     if (p.kind === 'icmp') this.ipStats.icmpIn[p.type]++;
     if (p.flow !== undefined) return flowTrace.arrive(this, p);
@@ -848,10 +857,10 @@ export abstract class IpDevice extends Device {
   }
 
   /** Errors are sourced from the interface the offending packet arrived on. Never error about an error. */
-  private icmpError(type: 'time-exceeded' | 'unreachable', p: IpPacket, ingress: Interface, code?: IcmpPacket['code']): void {
+  protected icmpError(type: 'time-exceeded' | 'unreachable', p: IpPacket, ingress: Interface, code?: IcmpPacket['code']): void {
     if (code === 'admin') this.ipStats.denied++;
     if (code === 'frag') this.ipStats.cantFragment++;
-    if (p.kind === 'ospf' || p.kind === 'eigrp' || p.kind === 'vrrp' || p.kind === 'udp') return;
+    if (p.kind === 'ospf' || p.kind === 'eigrp' || p.kind === 'vrrp' || p.kind === 'esp' || p.kind === 'udp') return;
     if (p.kind === 'icmp' && p.type !== 'echo-request' && p.type !== 'echo-reply') return;
     // `no ip unreachables`: drop silently, so the sender has to time out.
     if (type === 'unreachable' && ingress.unreachables === false) return;
@@ -865,7 +874,7 @@ export abstract class IpDevice extends Device {
   // ---------------------------------------------------------------- ARP and transmit
 
   /** `ours`: we built this packet (rather than forwarding it, or releasing it after ARP). */
-  private output(p: IpPacket, path: Resolved, ours = true): void {
+  protected output(p: IpPacket, path: Resolved, ours = true): void {
     const { iface, arpTarget } = path;
     if (ours) {
       this.ipStats.sent++;
@@ -877,7 +886,7 @@ export abstract class IpDevice extends Device {
     // Protocols with their own retransmission (RADIUS, SNMP, CAPWAP, DNS, TFTP, and TCP once the SYN is through)
     // survive the dropped first packet on IOS, so they wait for ARP here instead of modeling retries.
     // A SYN is dropped like a ping, and the connection retransmits it.
-    const hold = this.queueDuringArp || (p.kind === 'tcp' && p.flags !== 'syn' && p.flow === undefined) || (p.kind === 'udp' && (p.dhcp?.op === 'release' || (p.syslog ?? p.radius ?? p.snmp ?? p.capwap ?? p.tftp ?? p.dns) !== undefined));
+    const hold = this.queueDuringArp || (p.kind === 'tcp' && p.flags !== 'syn' && p.flow === undefined) || (p.kind === 'udp' && (p.dhcp?.op === 'release' || (p.syslog ?? p.radius ?? p.snmp ?? p.capwap ?? p.tftp ?? p.dns ?? p.ike) !== undefined));
     const queue = this.pendingArp.get(arpTarget);
     if (queue) {
       if (hold) queue.push(p);

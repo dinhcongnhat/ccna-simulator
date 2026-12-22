@@ -206,12 +206,15 @@ export class HttpService {
       return fail('(28) ' + failed + 'Timed out');
     }
     const queue: TcpData[] = [];
+    // A server that closes in good order leaves the connection in TIME_WAIT; a reset leaves nothing.
+    const reset = () => !this.host.tcp.find(t.local, t.localPort, t.remote, t.remotePort);
     this.inbox.set(t, queue);
     try {
       if (secure) {
         this.host.tcpSend(t, { app: 'https', tls: 'ClientHello', text: 'ClientHello ' + name });
         this.host.network?.run();
         const cert = queue[1]?.certificate;
+        if (reset()) return fail('(35) Recv failure: Connection reset by peer');
         if (queue[0]?.tls !== 'ServerHello' || !cert) return fail('(35) TLS handshake failed');
         result.certificate = cert;
         if (cert.expires <= WEB_EPOCH + now()) result.warning = 'Certificate expired';
@@ -222,7 +225,7 @@ export class HttpService {
       this.host.tcpSend(t, { app: secure ? 'https' : 'http', text: result.request });
       this.host.network?.run();
       result.response = queue.find((d) => d.web)?.web;
-      if (!result.response) return fail('(28) No HTTP response');
+      if (!result.response) return fail(reset() ? '(56) Recv failure: Connection reset by peer' : '(28) No HTTP response');
       result.elapsedMs = now() - start;
       return result;
     } finally {

@@ -342,6 +342,8 @@ export interface UdpPacket extends IpHeader {
   snmp?: SnmpMessage;
   capwap?: CapwapMessage;
   dns?: DnsMessage;
+  ike?: IkeMessage;
+  failover?: FailoverMessage;
 }
 
 // ---------------------------------------------------------------- OSPF
@@ -479,6 +481,54 @@ export interface VrrpPacket extends IpHeader {
   vrrp: VrrpMessage;
 }
 
+/** IPsec ESP (IP protocol 50): a packet carried encrypted between two firewalls. Only the SPI and sequence number show. */
+export interface EspPacket extends IpHeader {
+  kind: 'esp';
+  spi: number;
+  seq: number;
+  inner: IpPacket;
+}
+
+/**
+ * IKEv2 between VPN peers (UDP 500). SA_INIT agrees on the encryption of the negotiation itself, AUTH
+ * proves both sides hold the same pre-shared key and sets up the ESP tunnel, INFORMATIONAL checks that
+ * the peer is alive or tears the tunnel down.
+ */
+export interface IkeMessage {
+  exchange: 'SA_INIT' | 'AUTH' | 'INFORMATIONAL';
+  response: boolean;
+  /** The initiator's number for this negotiation. */
+  session: number;
+  /** What the sender offers, best first, or the one proposal the answer picked. */
+  proposals?: string[];
+  nonce?: string;
+  /** Digest of the pre-shared key and both nonces: the key itself never travels. */
+  auth?: string;
+  /** The tunnel (CHILD_SA): the SPI the sender wants to receive on, ESP proposals and protected networks. */
+  child?: { spi: number; proposals: string[]; selectors: { local: [number, number]; remote: [number, number] }[] };
+  notify?: 'NO_PROPOSAL_CHOSEN' | 'AUTHENTICATION_FAILED' | 'TS_UNACCEPTABLE' | 'INVALID_SPI' | 'DELETE' | 'ALIVE';
+}
+
+/** Between the two units of a failover pair: hellos on every interface, configuration and connections on the failover link. */
+export interface FailoverMessage {
+  unit: 'primary' | 'secondary';
+  hostname: string;
+  role: 'negotiation' | 'active' | 'standby' | 'failed';
+  /** Grows each time a unit takes over; the higher one is right about who is active. */
+  term: number;
+  /** Monitored interfaces that work. */
+  health: number;
+  /** The active unit was told to step down. */
+  yield?: boolean;
+  /** Burned-in MAC addresses by interface, so the active unit can always use the primary's. */
+  macs: Record<string, MacAddress>;
+  /** The configuration the sender runs, as a digest, and the text itself when it is being replicated. */
+  configDigest: string;
+  config?: string;
+  /** Connections and tunnels, as the active unit knows them. */
+  state?: unknown;
+}
+
 export const OSPF_ALL_ROUTERS: Ipv4Address = '224.0.0.5';
 export const OSPF_ALL_ROUTERS_MAC: MacAddress = '0100.5e00.0005';
 
@@ -492,7 +542,7 @@ export interface ArpPacket {
 }
 
 /** IP packets, i.e. everything that is routed (ARP is not). */
-export type IpPacket = IcmpPacket | TcpPacket | UdpPacket | OspfPacket | VrrpPacket | EigrpPacket;
+export type IpPacket = IcmpPacket | TcpPacket | UdpPacket | OspfPacket | VrrpPacket | EigrpPacket | EspPacket;
 
 // ---------------------------------------------------------------- Layer 2 control protocols
 

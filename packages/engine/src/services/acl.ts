@@ -104,7 +104,7 @@ function parseAddress(w: Words, standard: boolean): AddressMatch {
   return { address, wildcard };
 }
 
-function parsePort(word: string): number {
+export function parsePort(word: string): number {
   const lower = word.toLowerCase();
   const n = PORT_NAMES[lower] ?? PORT_ALIASES[lower] ?? Number(word);
   if (!Number.isInteger(n) || n < 0 || n > 65535) throw wrong(word);
@@ -157,7 +157,7 @@ function addressMatches(m: AddressMatch, ip: Ipv4Address): boolean {
   return ((ipToInt(ip) & care) >>> 0) === ((ipToInt(m.address) & care) >>> 0);
 }
 
-function portMatches(m: PortMatch | undefined, port: number | undefined): boolean {
+export function portMatches(m: PortMatch | undefined, port: number | undefined): boolean {
   if (!m) return true;
   if (port === undefined) return false;
   const [a = 0, b = 0] = m.ports;
@@ -207,12 +207,12 @@ function formatAddress(m: AddressMatch, standard: boolean): string {
   return standard ? `${m.address}, wildcard bits ${m.wildcard}` : `${m.address} ${m.wildcard}`;
 }
 
-function formatPort(n: number): string {
+export function formatPort(n: number): string {
   const name = Object.entries(PORT_NAMES).find(([k, v]) => v === n && SHOWN_BY_NAME.has(k));
   return name ? name[0] : String(n);
 }
 
-function formatPortMatch(m: PortMatch | undefined): string {
+export function formatPortMatch(m: PortMatch | undefined): string {
   return m ? ` ${m.op} ${m.ports.map(formatPort).join(' ')}` : '';
 }
 

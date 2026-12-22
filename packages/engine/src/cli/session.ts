@@ -4,6 +4,8 @@ import { isValidIpv6, normaliseIpv6 } from '../core/ipv6';
 import type { Interface } from '../devices/device';
 import type { Device } from '../devices/device';
 import type { IpDevice } from '../devices/ip-device';
+import { Firewall } from '../devices/firewall';
+import { FIREWALL_COMMANDS, firewallCommands } from './commands-firewall';
 import { Router } from '../devices/router';
 import { Switch, type RaGuardPolicy } from '../devices/switch';
 import type { ClassMap, PolicyClass, PolicyMap } from '../services/qos';
@@ -95,10 +97,20 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   'config-pmap-c': '(config-pmap-c)#',
   'config-archive': '(config-archive)#',
   'config-archive-log-cfg': '(config-archive-log-cfg)#',
+  'config-network-object': '(config-network-object)#',
+  'config-service-object': '(config-service-object)#',
+  'config-network-object-group': '(config-network-object-group)#',
+  'config-service-object-group': '(config-service-object-group)#',
+  'config-url-filter': '(config-url-filter)#',
+  'config-fw-pmap': '(config-pmap)#',
+  'config-fw-pmap-c': '(config-pmap-c)#',
+  'config-ikev2-policy': '(config-ikev2-policy)#',
+  'config-ipsec-proposal': '(config-ipsec-proposal)#',
+  'config-tunnel-ipsec': '(config-tunnel-ipsec)#',
 };
 
 /** Sub-modes inside sub-modes: a command the inner one does not know is tried in its parent first. */
-const PARENT_MODE: Partial<Record<Mode, Mode>> = { 'config-archive-log-cfg': 'config-archive' };
+const PARENT_MODE: Partial<Record<Mode, Mode>> = { 'config-archive-log-cfg': 'config-archive', 'config-fw-pmap-c': 'config-fw-pmap' };
 
 let sessionCounter = 0;
 
@@ -150,6 +162,7 @@ export class CliSession implements Shell, Session {
   currentClassMap?: ClassMap;
   currentPolicyMap?: PolicyMap;
   currentPolicyClass?: PolicyClass;
+  currentName?: string;
   readonly io = new Interaction();
   /** Commands typed in this session, for `show history` and the arrow keys. */
   readonly history: string[] = [];
@@ -232,7 +245,7 @@ export class CliSession implements Shell, Session {
     this.currentInterface = this.currentRange = this.currentVlan = this.currentOspf = this.currentPool = undefined;
     this.currentRip = this.currentEigrp = this.currentBgp = this.currentRouteMap = undefined;
     this.currentAcl = this.currentArpAcl = this.currentLine = this.currentAaaServer = this.currentAaaGroup = undefined;
-    this.currentRaGuard = this.currentClassMap = this.currentPolicyMap = this.currentPolicyClass = undefined;
+    this.currentRaGuard = this.currentClassMap = this.currentPolicyMap = this.currentPolicyClass = this.currentName = undefined;
   }
 
   /** The number of the last message the device logged. */
@@ -400,6 +413,8 @@ export class CliSession implements Shell, Session {
       // Inside a telnet or SSH session, the far device prints its own messages.
       return remote ? out : [out, ...this.messages(from)].filter(Boolean).join('\n');
     }
+    // `nat (inside, outside)` with a space is one word all the same.
+    if (this.device instanceof Firewall) line = line.replace(/\(\s*([\w.-]+)\s*,\s*([\w.-]+)\s*\)/, '($1,$2)');
     const input = line.trim();
     if (!input) return '';
     if (!input.endsWith('?')) {
@@ -534,11 +549,11 @@ export class CliSession implements Shell, Session {
   /** True when some command in this mode starts with this word ("sh" for show). */
   private startsCommand(word: string): boolean {
     const w = word.toLowerCase();
-    return COMMANDS.some((c) => c.modes.includes(this.mode) && !c.syntax.startsWith('<') && c.syntax.split(' ')[0]!.startsWith(w));
+    return this.commands.some((c) => c.modes.includes(this.mode) && !c.syntax.startsWith('<') && c.syntax.split(' ')[0]!.startsWith(w));
   }
 
   private match(words: string[], negated: boolean): { cmd: Command; args: string[] } | 'ambiguous' | undefined {
-    const candidates = COMMANDS.filter((c) => c.modes.includes(this.mode) && c.syntax.startsWith('no ') === negated);
+    const candidates = this.commands.filter((c) => c.modes.includes(this.mode) && c.syntax.startsWith('no ') === negated);
     let hits: { cmd: Command; args: string[] }[] = [];
     for (const cmd of candidates) {
       const tokens = cmd.syntax.replace(/^no /, '').split(' ');
@@ -637,14 +652,25 @@ export class CliSession implements Shell, Session {
     return hits.length === 1 ? `${head}${hits[0]}` : undefined;
   }
 
+  private offers(c: Command): boolean {
+    return FIREWALL_COMMANDS.includes(c) || supports(c, this.device instanceof Switch);
+  }
+
+  /** A firewall has commands of its own, and lacks some a router has. */
+  private get commands(): Command[] {
+    return this.device instanceof Firewall ? (onFirewalls ??= firewallCommands(COMMANDS)) : COMMANDS;
+  }
+
   /** The commands this device accepts in `mode`; configuration modes also take `do <EXEC command>`. */
   private grammar(mode: Mode): GrammarEntry[] {
-    const own = COMMANDS.filter((c) => c.modes.includes(mode) && supports(c, this.device instanceof Switch)).flatMap(withChoices);
+    const own = this.commands.filter((c) => c.modes.includes(mode) && this.offers(c)).flatMap(withChoices);
     if (!CONFIG_MODES.includes(mode)) return own;
-    const exec = COMMANDS.filter((c) => c.modes.includes('privileged') && supports(c, this.device instanceof Switch) && !c.syntax.startsWith('no ')).flatMap(withChoices);
+    const exec = this.commands.filter((c) => c.modes.includes('privileged') && this.offers(c) && !c.syntax.startsWith('no ')).flatMap(withChoices);
     return [...own, ...exec.map((c) => ({ syntax: `do ${c.syntax}`, help: c.help }))];
   }
 }
+
+let onFirewalls: Command[] | undefined;
 
 const SWITCH_ONLY = /^(show |clear |debug |undebug )?(ip arp inspection|arp access-list|ip verify source|ip source binding|ip dhcp snooping|errdisable|storm-control|ipv6 nd raguard|device-role|mls qos|switchport|port-security|vlan|vtp|mac address-table|interfaces (<\S+ )?(status|trunk|switchport)|spanning-tree|etherchannel|channel-group|lacp|pagp|interfaces? port-channel|monitor|power inline|ip routing|ip default-gateway)/;
 const ROUTER_ONLY = /^(show |clear |debug |undebug )?(class-map|policy-map|service-policy|random-detect|router |route-map|ip (eigrp|bgp|rip|ospf|protocols|prefix-list|nat|dhcp|access-group|access-lists?|hello-interval|hold-time|route \*)|access-lists?|eigrp|bgp|encapsulation|ipv6|ping ipv6|standby|vrrp|glbp|ephone|telephony-service)/;
@@ -658,12 +684,16 @@ function supports(c: Command, isSwitch: boolean): boolean {
 }
 
 /** Every IOS command there is, for the reference in docs/COMMANDS.md. */
-export function commandReference(): { syntax: string; modes: Mode[]; help: string; choices?: string[]; router: boolean; switch: boolean }[] {
-  return COMMANDS.map((c) => ({ syntax: c.syntax, modes: c.modes, help: c.help, choices: c.choices, router: supports(c, false), switch: supports(c, true) }));
+export function commandReference(): { syntax: string; modes: Mode[]; help: string; choices?: string[]; router: boolean; switch: boolean; firewall: boolean }[] {
+  const kept = new Set(firewallCommands(COMMANDS).map((c) => c.syntax));
+  return [
+    ...COMMANDS.map((c) => ({ syntax: c.syntax, modes: c.modes, help: c.help, choices: c.choices, router: supports(c, false), switch: supports(c, true), firewall: kept.has(c.syntax) && supports(c, false) })),
+    ...FIREWALL_COMMANDS.map((c) => ({ syntax: c.syntax, modes: c.modes, help: c.help, choices: c.choices, router: false, switch: false, firewall: true })),
+  ];
 }
 
 /** How deep a mode is, for the indentation of `show archive log config`. */
-const CONFIG_DEPTH: Partial<Record<Mode, number>> = { config: 0, 'config-pmap-c': 2, 'config-archive-log-cfg': 2 };
+const CONFIG_DEPTH: Partial<Record<Mode, number>> = { config: 0, 'config-pmap-c': 2, 'config-fw-pmap-c': 2, 'config-archive-log-cfg': 2 };
 
 /** How long after a boot starts a break still drops a router into ROMMON. */
 const BREAK_WINDOW_MS = 60_000;

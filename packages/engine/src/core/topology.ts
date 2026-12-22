@@ -224,6 +224,16 @@ export class Topology {
     }
   }
 
+  /** Runs `change` as part of a convergence that is already under way: nothing converges inside it. */
+  quiet<T>(change: () => T): T {
+    this.held++;
+    try {
+      return change();
+    } finally {
+      this.held--;
+    }
+  }
+
   /**
    * Lets control-plane protocols (OSPF) catch up after a change. Each round stands in for one
    * hello interval: every device sends its periodic messages, the network runs, then each device

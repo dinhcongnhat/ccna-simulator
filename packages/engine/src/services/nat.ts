@@ -43,13 +43,13 @@ export interface NatHost {
 type Ported = Extract<IpPacket, { kind: 'icmp' | 'tcp' | 'udp' }>;
 
 /** The port NAT tracks: TCP/UDP ports, or the echo identifier for ping (which is how PAT handles ICMP). */
-function portOf(p: IpPacket, side: 'src' | 'dst'): number | undefined {
+export function portOf(p: IpPacket, side: 'src' | 'dst'): number | undefined {
   if (p.kind === 'tcp' || p.kind === 'udp') return side === 'src' ? p.srcPort : p.dstPort;
   if (p.kind === 'icmp' && (p.type === 'echo-request' || p.type === 'echo-reply')) return p.id;
   return undefined;
 }
 
-function withPort<T extends IpPacket>(p: T, side: 'src' | 'dst', port: number | undefined): T {
+export function withPort<T extends IpPacket>(p: T, side: 'src' | 'dst', port: number | undefined): T {
   if (port === undefined) return p;
   if (p.kind === 'tcp' || p.kind === 'udp') return { ...p, [side === 'src' ? 'srcPort' : 'dstPort']: port };
   if (p.kind === 'icmp') return { ...p, id: port };
@@ -73,7 +73,7 @@ export class Nat {
 
   /** Inside-to-outside: rewrites the source. `undefined` means drop (no address left in the pool). */
   outbound(p: IpPacket): IpPacket | undefined {
-    if (p.kind === 'ospf' || p.kind === 'vrrp' || p.kind === 'eigrp') return p;
+    if (p.kind === 'ospf' || p.kind === 'vrrp' || p.kind === 'eigrp' || p.kind === 'esp') return p;
     const proto = p.kind;
     const localPort = portOf(p, 'src');
     const existing = this.entries.find((e) => e.proto === proto && e.insideLocal === p.src && e.localPort === localPort && e.outside === p.dst);
@@ -112,7 +112,7 @@ export class Nat {
       if (!e) return p;
       return this.hit({ ...p, dst: e.insideLocal, original: withPort({ ...o, src: e.insideLocal }, 'src', e.localPort) });
     }
-    if (p.kind === 'ospf' || p.kind === 'vrrp' || p.kind === 'eigrp') return p;
+    if (p.kind === 'ospf' || p.kind === 'vrrp' || p.kind === 'eigrp' || p.kind === 'esp') return p;
     const port = portOf(p, 'dst');
     const e = this.find(p.kind, p.dst, port);
     if (e) return this.hit(withPort({ ...p, dst: e.insideLocal }, 'dst', e.localPort));

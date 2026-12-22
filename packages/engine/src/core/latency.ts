@@ -80,6 +80,9 @@ function dataBytes(p: Packet): number {
       return 40 + 28 * (p.eigrp.routes?.length ?? 0);
     case 'vrrp':
       return 20;
+    case 'esp':
+      // The whole inner packet, plus the ESP header, IV, padding and integrity check.
+      return 20 + dataBytes(p.inner) + 57;
     default:
       return 28;
   }
@@ -88,7 +91,7 @@ function dataBytes(p: Packet): number {
 /** Size of the Ethernet frame, header and checksum included (64 bytes at least). */
 export function frameBytes(frame: Frame): number {
   const p = frame.payload;
-  const ip = p.kind === 'icmpv6' ? 40 : p.kind === 'icmp' || p.kind === 'tcp' || p.kind === 'udp' || p.kind === 'ospf' || p.kind === 'vrrp' || p.kind === 'eigrp' ? 20 : 0;
+  const ip = p.kind === 'icmpv6' ? 40 : p.kind === 'icmp' || p.kind === 'tcp' || p.kind === 'udp' || p.kind === 'ospf' || p.kind === 'vrrp' || p.kind === 'eigrp' || p.kind === 'esp' ? 20 : 0;
   return Math.max(64, 18 + (frame.vlan !== undefined ? 4 : 0) + ip + dataBytes(p));
 }
 
@@ -108,6 +111,9 @@ function processingMs(device: Device, frame: Frame): number {
     case 'router':
       // Transit traffic is fast switched. Echo replies and TTL errors are built by the CPU, at low priority.
       return own ? 0.3 : 0.06;
+    case 'firewall':
+      // Every packet is looked up in the connection table and inspected.
+      return own ? 0.3 : 0.09;
     case 'ap':
     case 'wlc':
       return 0.15;
@@ -136,7 +142,7 @@ export class LatencyModel {
     const rnd = () => this.random.next();
     let processing = processingMs(from.device, frame) * (0.7 + 0.9 * rnd());
     // Now and then the CPU of a router or switch is busy with something else.
-    if ((from.device.kind === 'router' || from.device.kind === 'switch') && processing > 0.2 && rnd() < 0.04) processing += 0.5 + 1.5 * rnd();
+    if ((from.device.kind === 'router' || from.device.kind === 'firewall' || from.device.kind === 'switch') && processing > 0.2 && rnd() < 0.04) processing += 0.5 + 1.5 * rnd();
     const mbps = air ? AIR_MBPS : Math.min(portSpeedMbps(from), portSpeedMbps(to));
     const state = this.ports.get(from) ?? { freeAt: 0, lastArrival: 0 };
     const start = Math.max(now + processing, state.freeAt);

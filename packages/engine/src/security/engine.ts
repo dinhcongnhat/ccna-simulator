@@ -1,0 +1,605 @@
+import type { Ipv4Address } from '../core/addressing';
+import type { IcmpPacket, IpPacket, TcpPacket } from '../core/frames';
+import type { Interface } from '../devices/device';
+import type { Resolved } from '../devices/ip-device';
+import { portOf, withPort } from '../services/nat';
+import { FwNat, formatNat, type FwNatRule, type Xlate } from './nat';
+import { PolicyStore, formatAce, type FwAce } from './policy';
+import { requestedHost, type WebFilter } from './web-filter';
+
+/**
+ * The stateful part of a firewall. The first packet of a flow is checked against the policy
+ * (access lists, or the security levels when an interface has none), translated and remembered as
+ * a connection; everything after it, in both directions, only has to match that connection.
+ */
+
+export interface FwConn {
+  id: number;
+  protocol: 'tcp' | 'udp' | 'icmp';
+  /** Where the side that opened it sits, and where the other side does. */
+  inIf: Interface;
+  outIf: Interface;
+  src: Ipv4Address;
+  srcPort: number;
+  /** The real address and port of the far end. */
+  dst: Ipv4Address;
+  dstPort: number;
+  /** The opener's address as the far end sees it. */
+  mappedSrc: Ipv4Address;
+  mappedSrcPort: number;
+  /** The far end's address as the opener knows it. */
+  mappedDst: Ipv4Address;
+  mappedDstPort: number;
+  state: 'embryonic' | 'up' | 'closing';
+  /** Who has sent a FIN. */
+  fin: { opener: boolean; responder: boolean };
+  bytes: number;
+  packets: number;
+  created: number;
+  last: number;
+  /** The VPN peer each side is behind. */
+  inVpn?: Ipv4Address;
+  outVpn?: Ipv4Address;
+  /** The web filter has read the request. */
+  inspected?: boolean;
+  /** Learned from the other unit of a failover pair. */
+  replicated?: boolean;
+}
+
+export type DropCode =
+  | 'acl-drop'
+  | 'level-drop'
+  | 'tcp-not-syn'
+  | 'no-route'
+  | 'nat-xlate-failed'
+  | 'nat-rpf-failed'
+  | 'inspect-icmp'
+  | 'web-filter'
+  | 'conn-limit'
+  | 'interface-down'
+  | 'management-only'
+  | 'to-the-box'
+  | 'vpn-spoof'
+  | 'vpn-down'
+  | 'shunned'
+  | 'ttl-exceeded'
+  | 'no-connection';
+
+export const DROP_TEXT: Record<DropCode, string> = {
+  'acl-drop': 'Flow is denied by configured rule',
+  'level-drop': 'Flow is denied by the security levels (no access list permits it)',
+  'tcp-not-syn': 'First TCP packet not SYN',
+  'no-route': 'No route to host',
+  'nat-xlate-failed': 'NAT failed: no address left in the pool',
+  'nat-rpf-failed': 'NAT reverse path failed: the answer would be translated differently',
+  'inspect-icmp': 'ICMP answer with no matching request (inspect icmp is off)',
+  'web-filter': 'Blocked by the web filter',
+  'conn-limit': 'Connection limit reached',
+  'interface-down': 'Interface is down or has no name',
+  'management-only': 'Interface is management-only',
+  'to-the-box': 'Traffic to the firewall itself is not allowed',
+  'vpn-spoof': 'Clear text packet for a flow that must be encrypted',
+  'vpn-down': 'VPN tunnel is being negotiated',
+  shunned: 'Source address is shunned',
+  'ttl-exceeded': 'Time to live exceeded',
+  'no-connection': 'No matching connection',
+};
+
+/** One step of `packet-tracer`. */
+export interface TracePhase {
+  type: 'FLOW-LOOKUP' | 'SHUN' | 'UN-NAT' | 'ROUTE-LOOKUP' | 'ACCESS-LIST' | 'SECURITY-LEVEL' | 'NAT' | 'INSPECT' | 'VPN' | 'CONN-LIMIT' | 'FLOW-CREATION' | 'TO-THE-BOX';
+  subtype?: string;
+  result: 'ALLOW' | 'DROP';
+  config: string[];
+  info?: string;
+}
+
+export interface Verdict {
+  drop?: DropCode;
+  phases: TracePhase[];
+  egress?: Interface;
+  path?: Resolved;
+  /** For us rather than through us. */
+  local?: boolean;
+  /** The packet as it leaves. */
+  out?: IpPacket;
+  conn?: FwConn;
+}
+
+export interface EngineHost {
+  now(): number;
+  log(line: string): void;
+  path(dst: Ipv4Address): Resolved | undefined;
+  /** Addresses that belong to the firewall itself. */
+  owns(ip: Ipv4Address): boolean;
+  /** The peer whose tunnel takes this packet when it leaves `egress`. */
+  vpnPeer(egress: Interface, p: IpPacket): Ipv4Address | undefined;
+  /** Whether the tunnel can carry traffic now; asking brings it up. */
+  vpnReady(egress: Interface, peer: Ipv4Address, ask: boolean): boolean;
+  /** Whether a tunnel's traffic skips the interface access list (`sysopt connection permit-vpn`). */
+  vpnBypass(): boolean;
+  /** Whether the firewall takes this packet itself. */
+  localAllowed(ingress: Interface, p: IpPacket): boolean;
+  /** A connection appeared or went, for the other unit. */
+  changed(conn: FwConn, alive: boolean): void;
+}
+
+export interface Timeouts {
+  conn: number;
+  halfClosed: number;
+  embryonic: number;
+  udp: number;
+  icmp: number;
+}
+export const DEFAULT_TIMEOUTS: Timeouts = { conn: 3_600_000, halfClosed: 600_000, embryonic: 30_000, udp: 120_000, icmp: 2_000 };
+
+export const MAX_CONNS = 10_000;
+const PROTOCOL_ID = { tcp: [302013, 302014], udp: [302015, 302016], icmp: [302020, 302021] } as const;
+
+const name = (i: Interface) => i.nameif ?? i.name;
+const key = (protocol: string, src: Ipv4Address, srcPort: number, dst: Ipv4Address, dstPort: number) => `${protocol}|${src}:${srcPort}>${dst}:${dstPort}`;
+const size = (p: IpPacket): number => (p.kind === 'tcp' ? (p.data?.text.length ?? 0) + (p.data?.web?.body.length ?? 0) + (p.transfer?.data?.length ?? 0) : p.kind === 'icmp' ? (p.bytes ?? 32) : 64);
+const hms = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+};
+
+export class FirewallEngine {
+  readonly policy: PolicyStore;
+  readonly nat: FwNat;
+  readonly conns = new Map<number, FwConn>();
+  /** Both directions of every connection, by addresses and ports as seen on the wire. */
+  private readonly index = new Map<string, FwConn>();
+  /** `access-group <acl> in|out interface <nameif>`, and `access-group <acl> global`. */
+  readonly groups = { in: new Map<string, string>(), out: new Map<string, string>(), global: undefined as string | undefined };
+  /** `same-security-traffic permit inter-interface|intra-interface`. */
+  readonly sameSecurity = { inter: false, intra: false };
+  /** The protocols the global policy inspects. DNS and FTP are on out of the box; ping is not. */
+  readonly inspect = new Set<string>(['dns', 'ftp']);
+  readonly inspected = new Map<string, { packets: number; drops: number }>();
+  /** `url-filter <name>` lists, and the one the global policy uses. */
+  readonly filters = new Map<string, WebFilter>();
+  activeFilter?: string;
+  /** `set connection conn-max` and `embryonic-conn-max`. */
+  readonly limits: { conns?: number; embryonic?: number; perClient?: number } = {};
+  /** `set connection decrement-ttl`: off by default, so the firewall does not show in a traceroute. */
+  decrementTtl = false;
+  readonly timeouts: Timeouts = { ...DEFAULT_TIMEOUTS };
+  readonly shunned = new Set<Ipv4Address>();
+  readonly drops = new Map<DropCode, number>();
+  created = 0;
+  peak = 0;
+  private nextId = 1;
+
+  constructor(
+    private readonly host: EngineHost,
+    interfaceIp: (nameif: string) => Ipv4Address | undefined,
+  ) {
+    this.policy = new PolicyStore(interfaceIp);
+    this.nat = new FwNat(this.policy, () => host.now());
+  }
+
+  // ---------------------------------------------------------------- connections
+
+  private wire(c: FwConn): [string, string] {
+    return [key(c.protocol, c.src, c.srcPort, c.mappedDst, c.mappedDstPort), key(c.protocol, c.dst, c.dstPort, c.mappedSrc, c.mappedSrcPort)];
+  }
+
+  /** The connection a packet belongs to, and which side sent it. */
+  private find(ingress: Interface, p: IpPacket): { conn: FwConn; side: 'opener' | 'responder' } | undefined {
+    const [sport, dport] = [portOf(p, 'src'), portOf(p, 'dst')];
+    if (sport === undefined || dport === undefined) return undefined;
+    const conn = this.index.get(key(p.kind, p.src, sport, p.dst, dport));
+    if (!conn) return undefined;
+    const opener = conn.src === p.src && conn.srcPort === sport && conn.mappedDst === p.dst && conn.inIf === ingress;
+    if (!opener && conn.outIf !== ingress) return undefined;
+    return { conn, side: opener ? 'opener' : 'responder' };
+  }
+
+  private expired(c: FwConn, now: number): boolean {
+    const t = this.timeouts;
+    const limit = c.protocol === 'icmp' ? t.icmp : c.protocol === 'udp' ? t.udp : c.state === 'embryonic' ? t.embryonic : c.state === 'closing' ? t.halfClosed : t.conn;
+    return now - c.last >= limit;
+  }
+
+  /** Drops connections that have been silent for too long. */
+  expire(): void {
+    const now = this.host.now();
+    for (const c of [...this.conns.values()]) if (this.expired(c, now)) this.close(c, c.state === 'embryonic' && c.protocol === 'tcp' ? 'SYN Timeout' : 'Connection timeout');
+    const held = new Set([...this.conns.values()].flatMap((c) => [`${c.protocol}|${c.mappedSrc}:${c.mappedSrcPort}`, `ip|${c.mappedSrc}`]));
+    this.nat.expire((x: Xlate) => held.has(x.pat ? `${x.protocol}|${x.mapped}:${x.mappedPort}` : `ip|${x.mapped}`));
+  }
+
+  add(c: FwConn): void {
+    this.conns.set(c.id, c);
+    for (const k of this.wire(c)) this.index.set(k, c);
+    this.nextId = Math.max(this.nextId, c.id + 1);
+    this.peak = Math.max(this.peak, this.conns.size);
+  }
+
+  /** Replaces the table with what the active unit of a failover pair sent. */
+  restore(conns: FwConn[], xlates: Xlate[]): void {
+    this.conns.clear();
+    this.index.clear();
+    for (const c of conns) this.add(c);
+    this.nat.xlates.splice(0, this.nat.xlates.length, ...xlates.map((x) => ({ ...x })));
+  }
+
+  /** Forgets a connection; `reason` is what the log says ended it. */
+  close(c: FwConn, reason: string): void {
+    if (!this.conns.delete(c.id)) return;
+    for (const k of this.wire(c)) if (this.index.get(k) === c) this.index.delete(k);
+    const length = c.protocol === 'icmp' ? '' : ` duration ${hms(this.host.now() - c.created)} bytes ${c.bytes}${c.protocol === 'tcp' ? ` ${reason}` : ''}`;
+    if (!c.replicated) this.host.log(`%FW-6-${PROTOCOL_ID[c.protocol][1]}: Teardown ${c.protocol.toUpperCase()} connection ${c.id} for ${this.ends(c)}${length}`);
+    this.host.changed(c, false);
+  }
+
+  clear(which: (c: FwConn) => boolean = () => true): number {
+    const gone = [...this.conns.values()].filter(which);
+    for (const c of gone) this.close(c, 'Cleared by administrator');
+    return gone.length;
+  }
+
+  private ends(c: FwConn, mapped = false): string {
+    const far = `${name(c.outIf)}:${c.dst}/${c.dstPort}${mapped ? ` (${c.mappedDst}/${c.mappedDstPort})` : ''}`;
+    const near = `${name(c.inIf)}:${c.src}/${c.srcPort}${mapped ? ` (${c.mappedSrc}/${c.mappedSrcPort})` : ''}`;
+    return this.outbound(c.inIf, c.outIf) ? `${far} to ${near}` : `${near} to ${far}`;
+  }
+
+  private outbound(from: Interface, to: Interface): boolean {
+    return (from.securityLevel ?? 0) >= (to.securityLevel ?? 0);
+  }
+
+  // ---------------------------------------------------------------- the packet path
+
+  /**
+   * Decides what happens to a packet that arrived on `ingress`. With `dry` (packet-tracer) nothing
+   * is counted, logged or remembered.
+   */
+  process(ingress: Interface, packet: IpPacket, { vpn, dry = false }: { vpn?: Ipv4Address; dry?: boolean } = {}): Verdict {
+    const phases: TracePhase[] = [];
+    const pass = (phase: Omit<TracePhase, 'result' | 'config'> & { config?: string[] }) => void phases.push({ config: [], ...phase, result: 'ALLOW' });
+    const deny = (drop: DropCode, phase?: Omit<TracePhase, 'result' | 'config'> & { config?: string[] }): Verdict => {
+      if (phase) phases.push({ config: [], ...phase, result: 'DROP' });
+      if (!dry) this.drops.set(drop, (this.drops.get(drop) ?? 0) + 1);
+      return { drop, phases, egress };
+    };
+    let egress: Interface | undefined;
+
+    if (this.shunned.has(packet.src)) {
+      if (!dry) this.host.log(`%FW-4-401004: Shunned packet: ${packet.src} ==> ${packet.dst} on interface ${name(ingress)}`);
+      return deny('shunned', { type: 'SHUN', config: [`shun ${packet.src}`] });
+    }
+
+    // An ICMP error about a packet of a connection belongs to that connection.
+    if (packet.kind === 'icmp' && packet.original) return this.error(ingress, packet, vpn, phases, deny);
+
+    const known = this.find(ingress, packet);
+    if (known && !(known.conn.protocol !== 'tcp' && this.expired(known.conn, this.host.now()))) {
+      const { conn, side } = known;
+      if (!dry || packet.kind !== 'tcp' || packet.flags !== 'syn') {
+        pass({ type: 'FLOW-LOOKUP', info: `Found flow with id ${conn.id}, using existing flow` });
+        return this.existing(conn, side, packet, vpn, dry, phases, deny, (e) => (egress = e));
+      }
+    } else if (known) this.close(known.conn, 'Connection timeout');
+    if (!known) pass({ type: 'FLOW-LOOKUP', info: 'Found no matching flow, creating a new flow' });
+
+    // ---- a new flow
+    const un = this.nat.untranslate(ingress, packet);
+    let p: IpPacket = packet;
+    if (un) {
+      p = withPort({ ...p, dst: un.ip, src: un.src ?? p.src } as IpPacket, 'dst', un.port);
+      if (!dry) un.rule.untranslated++;
+      if (un.ip !== packet.dst || un.port !== portOf(packet, 'dst')) {
+        pass({ type: 'UN-NAT', subtype: un.rule.kind, config: un.xlate ? [] : ruleConfig(un.rule), info: `Untranslate ${packet.dst}/${portOf(packet, 'dst') ?? 0} to ${un.ip}/${un.port ?? 0}` });
+      }
+    }
+    if (!un?.xlate && this.host.owns(p.dst)) {
+      const ok = this.host.localAllowed(ingress, p);
+      if (!ok) return deny('to-the-box', { type: 'TO-THE-BOX', info: `${p.dst} is an address of the firewall` });
+      pass({ type: 'TO-THE-BOX', info: `${p.dst} is an address of the firewall` });
+      return { phases, local: true };
+    }
+
+    const path = this.host.path(p.dst);
+    if (!path) return deny('no-route', { type: 'ROUTE-LOOKUP' });
+    egress = path.iface;
+    if (!egress.nameif) return deny('interface-down', { type: 'ROUTE-LOOKUP', info: `Next hop is out of ${egress.name}, which has no name` });
+    pass({ type: 'ROUTE-LOOKUP', info: `Found next-hop ${path.arpTarget} using egress ifc ${egress.nameif}` });
+    if (ingress.managementOnly || egress.managementOnly) return deny('management-only', { type: 'ACCESS-LIST', config: ['management-only'] });
+
+    // A reply with nothing to belong to (a TCP segment of a connection we never saw open) is refused before the rules.
+    const probe = p.flow !== undefined;
+    if (p.kind === 'tcp' && p.flags !== 'syn' && !probe) {
+      if (!dry) this.host.log(`%FW-6-106015: Deny TCP (no connection) from ${p.src}/${p.srcPort} to ${p.dst}/${p.dstPort} flags ${p.flags.toUpperCase().replace('-', ' ')} on interface ${name(ingress)}`);
+      return deny('tcp-not-syn', { type: 'FLOW-CREATION' });
+    }
+
+    const refused = vpn !== undefined && this.host.vpnBypass() ? undefined : this.access(ingress, egress, p, dry, phases);
+    if (vpn !== undefined && this.host.vpnBypass()) pass({ type: 'VPN', subtype: 'decrypt', config: ['sysopt connection permit-vpn'], info: `Arrived through the tunnel from ${vpn}` });
+    if (refused) return deny(refused);
+
+    // Source translation, then a check that the answer would be translated back the same way.
+    let mapped = { ip: p.src, port: portOf(p, 'src') };
+    const nat = this.nat.translate(ingress, egress, p, dry);
+    if (nat === 'full') {
+      if (!dry) this.host.log(`%FW-3-202010: NAT pool exhausted. Unable to create ${p.kind.toUpperCase()} connection from ${name(ingress)}:${p.src} to ${name(egress)}:${p.dst}`);
+      return deny('nat-xlate-failed', { type: 'NAT', subtype: 'dynamic' });
+    }
+    if (nat) {
+      mapped = { ip: nat.ip, port: nat.port };
+      if (!dry) {
+        nat.rule.translated++;
+        if (nat.xlate && nat.xlate.created === this.host.now() && nat.xlate.last === nat.xlate.created) this.host.log(`%FW-6-305011: Built dynamic ${p.kind.toUpperCase()} translation from ${name(ingress)}:${p.src}/${portOf(p, 'src') ?? 0} to ${name(egress)}:${nat.ip}/${nat.port ?? 0}`);
+        if (nat.xlate) nat.xlate.last = this.host.now();
+      }
+      const same = nat.ip === p.src && nat.port === portOf(p, 'src');
+      pass({ type: 'NAT', subtype: same ? 'identity' : nat.rule.kind, config: ruleConfig(nat.rule), info: same ? `${p.src} keeps its address` : `${nat.rule.kind === 'dynamic' ? 'Dynamic' : 'Static'} translate ${p.src}/${portOf(p, 'src') ?? 0} to ${nat.ip}/${nat.port ?? 0}` });
+    }
+    if (!un) {
+      const back = this.nat.translate(egress, ingress, withPort(withPort({ ...p, src: p.dst, dst: p.src } as IpPacket, 'src', portOf(p, 'dst')), 'dst', portOf(p, 'src')), true);
+      if (back === 'full' || (back && (back.ip !== p.dst || back.port !== portOf(p, 'dst')))) {
+        if (!dry) this.host.log(`%FW-5-305013: Asymmetric NAT rules matched for forward and reverse flows; Connection for ${p.kind} src ${name(ingress)}:${p.src} dst ${name(egress)}:${p.dst} denied due to NAT reverse path failure`);
+        return deny('nat-rpf-failed', { type: 'NAT', subtype: 'rpf-check', config: back === 'full' ? [] : ruleConfig(back.rule) });
+      }
+    }
+    let out = withPort({ ...p, src: mapped.ip } as IpPacket, 'src', mapped.port);
+
+    const outAcl = this.groups.out.get(egress.nameif);
+    if (outAcl && !(vpn !== undefined && this.host.vpnBypass())) {
+      const r = this.rule(outAcl, p, dry);
+      const config = [`access-group ${outAcl} out interface ${egress.nameif}`, r ? `access-list ${outAcl} extended ${formatAce(r)}` : 'Implicit rule: deny ip any any'];
+      if (r?.action !== 'permit') {
+        this.denied(ingress, egress, p, outAcl, dry);
+        return deny('acl-drop', { type: 'ACCESS-LIST', subtype: 'out', config });
+      }
+      pass({ type: 'ACCESS-LIST', subtype: 'out', config });
+    }
+
+    // Does the global policy look inside?
+    const protocol = p.kind;
+    const inspects = protocol === 'icmp' ? this.inspect.has('icmp') : true;
+    if (protocol === 'icmp' && inspects) {
+      this.count('icmp', dry);
+      pass({ type: 'INSPECT', subtype: 'icmp', config: ['policy-map global_policy', ' class inspection_default', '  inspect icmp'] });
+    }
+
+    const ttl = this.ttl(p, ingress === egress);
+    if (ttl <= 0) return { ...deny('ttl-exceeded', { type: 'FLOW-CREATION' }), path, out: p };
+    out = { ...out, ttl };
+
+    const outVpn = this.host.vpnPeer(egress, out);
+    if (outVpn) {
+      const up = this.host.vpnReady(egress, outVpn, !dry);
+      pass({ type: 'VPN', subtype: 'encrypt', info: up ? `Leaves through the tunnel to ${outVpn}` : `Belongs in the tunnel to ${outVpn}, which this packet would bring up` });
+    }
+
+    if (probe || (protocol !== 'tcp' && protocol !== 'udp' && protocol !== 'icmp') || (protocol === 'icmp' && (!inspects || packet.kind !== 'icmp' || packet.type !== 'echo-request'))) {
+      // Nothing to remember: the way back is judged on its own.
+      return { phases, egress, path, out, conn: outVpn ? ({ outVpn } as FwConn) : undefined };
+    }
+
+    const limit = this.limit(p, packet.kind === 'tcp');
+    if (limit) {
+      if (!dry) this.host.log(`%FW-3-201011: Connection limit exceeded ${limit} for input packet from ${p.src} to ${p.dst} on interface ${name(ingress)}`);
+      return deny('conn-limit', { type: 'CONN-LIMIT', config: ['policy-map global_policy', ' class inspection_default', `  set connection ${limit}`] });
+    }
+    const now = this.host.now();
+    const conn: FwConn = {
+      id: this.nextId,
+      protocol,
+      inIf: ingress,
+      outIf: egress,
+      src: p.src,
+      srcPort: portOf(p, 'src')!,
+      dst: p.dst,
+      // Ping has one number for both ends: the far end answers with the one it was sent.
+      dstPort: protocol === 'icmp' ? mapped.port! : portOf(p, 'dst')!,
+      mappedSrc: mapped.ip,
+      mappedSrcPort: mapped.port!,
+      mappedDst: packet.dst,
+      mappedDstPort: portOf(packet, 'dst')!,
+      state: protocol === 'tcp' ? 'embryonic' : 'up',
+      fin: { opener: false, responder: false },
+      bytes: size(p),
+      packets: 1,
+      created: now,
+      last: now,
+      ...(vpn ? { inVpn: vpn } : {}),
+      ...(outVpn ? { outVpn } : {}),
+    };
+    // A source rewritten on the way in (twice NAT) is still the opener on the wire.
+    if (un?.src) conn.src = packet.src;
+    pass({ type: 'FLOW-CREATION', info: `New flow created with id ${conn.id}` });
+    if (!dry) {
+      this.created++;
+      this.add(conn);
+      if (protocol === 'icmp') this.host.log(`%FW-6-302020: Built ${this.outbound(ingress, egress) ? 'outbound' : 'inbound'} ICMP connection ${conn.id} for ${this.ends(conn)}`);
+      else this.host.log(`%FW-6-${PROTOCOL_ID[protocol][0]}: Built ${this.outbound(ingress, egress) ? 'outbound' : 'inbound'} ${protocol.toUpperCase()} connection ${conn.id} for ${this.ends(conn, true)}`);
+      this.host.changed(conn, true);
+    }
+    return { phases, egress, path, out, conn };
+  }
+
+  /** A packet of a connection we know. */
+  private existing(conn: FwConn, side: 'opener' | 'responder', p: IpPacket, vpn: Ipv4Address | undefined, dry: boolean, phases: TracePhase[], deny: (d: DropCode, phase?: Omit<TracePhase, 'result' | 'config'> & { config?: string[] }) => Verdict, leaves: (e: Interface) => void): Verdict {
+    const from = side === 'opener' ? conn.inVpn : conn.outVpn;
+    if (from !== vpn) return deny('vpn-spoof', { type: 'VPN' });
+    const egress = side === 'opener' ? conn.outIf : conn.inIf;
+    leaves(egress);
+    let out = side === 'opener' ? withPort(withPort({ ...p, src: conn.mappedSrc, dst: conn.dst } as IpPacket, 'src', conn.mappedSrcPort), 'dst', conn.dstPort) : withPort(withPort({ ...p, src: conn.mappedDst, dst: conn.src } as IpPacket, 'src', conn.mappedDstPort), 'dst', conn.srcPort);
+    // ICMP has one number for both sides, so the second rewrite above wins: that is the receiver's.
+    if (p.kind === 'icmp') out = { ...(out as IcmpPacket), id: side === 'opener' ? conn.mappedSrcPort : conn.srcPort };
+    const path = this.host.path(out.dst);
+    if (!path || path.iface !== egress) {
+      // The route moved to another interface: the connection cannot follow it, a new one can.
+      if (!dry) this.close(conn, 'Route changed');
+      return deny('no-route', { type: 'ROUTE-LOOKUP' });
+    }
+    if (p.kind === 'tcp' && p.data && !conn.inspected && side === 'opener' && this.activeFilter) {
+      const asked = requestedHost(p.data);
+      if (asked) {
+        const filter = this.filters.get(this.activeFilter);
+        const verdict = filter?.check(asked.host);
+        this.count('http', dry, verdict?.action === 'deny');
+        if (verdict?.action === 'deny') {
+          if (!dry) {
+            this.host.log(`%FW-5-304002: Access denied URL ${asked.url} SRC ${conn.src} DEST ${conn.dst} on interface ${name(conn.inIf)} by url-filter ${this.activeFilter}`);
+            this.close(conn, 'TCP Reset by web filter');
+          }
+          return { ...deny('web-filter', { type: 'INSPECT', subtype: 'http', config: [`url-filter ${this.activeFilter}`, ` ${verdict.rule}`] }), conn };
+        }
+        conn.inspected = true;
+      }
+    }
+    if (p.kind === 'udp' && p.dns) this.count('dns', dry);
+    if (p.kind === 'tcp' && p.transfer?.protocol === 'ftp') this.count('ftp', dry);
+    const ttl = this.ttl(p, conn.inIf === conn.outIf);
+    if (ttl <= 0) return { ...deny('ttl-exceeded'), path, out: p };
+    out = { ...out, ttl };
+    if (!dry) this.advance(conn, side, p);
+    return { phases, egress, path, out, conn: { ...conn, outVpn: side === 'opener' ? conn.outVpn : conn.inVpn } };
+  }
+
+  /** Follows the life of a connection: open, half closed, gone. */
+  private advance(conn: FwConn, side: 'opener' | 'responder', p: IpPacket): void {
+    conn.last = this.host.now();
+    conn.packets++;
+    conn.bytes += size(p);
+    if (p.kind === 'icmp') {
+      // One answer for each request.
+      if (p.type === 'echo-reply') this.close(conn, '');
+      return;
+    }
+    if (p.kind !== 'tcp') return;
+    if (p.flags === 'rst' || p.flags === 'rst-ack') return this.close(conn, side === 'opener' ? 'TCP Reset-I' : 'TCP Reset-O');
+    if (conn.state === 'embryonic' && side === 'opener' && p.flags !== 'syn') {
+      conn.state = 'up';
+      this.host.changed(conn, true);
+    }
+    if (p.flags === 'fin') {
+      conn.fin[side] = true;
+      conn.state = 'closing';
+    } else if (p.flags === 'ack' && conn.fin.opener && conn.fin.responder) this.close(conn, 'TCP FINs');
+  }
+
+  /** An ICMP error (time exceeded, unreachable): it may pass if it is about a connection of ours. */
+  private error(ingress: Interface, p: IcmpPacket, vpn: Ipv4Address | undefined, phases: TracePhase[], deny: (d: DropCode, phase?: Omit<TracePhase, 'result' | 'config'> & { config?: string[] }) => Verdict): Verdict {
+    const o = p.original!;
+    const [sport, dport] = [portOf(o, 'src'), portOf(o, 'dst')];
+    // The quoted packet left through `ingress`, so its answer would arrive there.
+    const conn = sport !== undefined && dport !== undefined ? this.index.get(key(o.kind, o.dst, dport, o.src, sport)) : undefined;
+    if (!conn || (conn.inIf !== ingress && conn.outIf !== ingress)) {
+      if (this.host.owns(p.dst)) return { phases, local: true };
+      const x = this.nat.xlates.find((e) => e.pat && e.protocol === o.kind && e.mapped === o.src && e.mappedPort === sport);
+      const dst = x?.real ?? p.dst;
+      const path = this.host.path(dst);
+      if (!path?.iface.nameif) return deny('no-route');
+      const q = { ...p, dst, ...(x ? { id: x.realPort ?? p.id, original: withPort({ ...o, src: x.real } as IpPacket, 'src', x.realPort) } : {}) };
+      const refused = this.access(ingress, path.iface, q, false, phases);
+      return refused ? deny(refused) : { phases, egress: path.iface, path, out: q };
+    }
+    if (!this.inspect.has('icmp')) return deny('inspect-icmp', { type: 'INSPECT', subtype: 'icmp', config: [] });
+    const outward = conn.outIf === ingress;
+    if ((outward ? conn.outVpn : conn.inVpn) !== vpn) return deny('vpn-spoof');
+    const to = outward ? { ip: conn.src, port: conn.srcPort, far: conn.mappedDst, farPort: conn.mappedDstPort } : { ip: conn.dst, port: conn.dstPort, far: conn.mappedSrc, farPort: conn.mappedSrcPort };
+    const original = withPort(withPort({ ...o, src: to.ip, dst: to.far } as IpPacket, 'dst', to.farPort), 'src', to.port);
+    const path = this.host.path(to.ip);
+    if (!path) return deny('no-route');
+    this.count('icmp', false);
+    return { phases, egress: path.iface, path, out: { ...p, dst: to.ip, id: conn.protocol === 'icmp' ? to.port : p.id, original }, conn: { ...conn, outVpn: outward ? conn.inVpn : conn.outVpn } };
+  }
+
+  /** The rules for a new flow. Returns why it is refused, or undefined. */
+  private access(ingress: Interface, egress: Interface, p: IpPacket, dry: boolean, phases: TracePhase[]): DropCode | undefined {
+    const [from, to] = [ingress.securityLevel ?? 0, egress.securityLevel ?? 0];
+    const add = (result: TracePhase['result'], type: TracePhase['type'], config: string[], info?: string) => void phases.push({ type, result, config, info });
+    if (ingress === egress ? !this.sameSecurity.intra : from === to && !this.sameSecurity.inter) {
+      const which = ingress === egress ? 'intra-interface' : 'inter-interface';
+      if (!dry) this.host.log(`%FW-3-106014: Deny ${p.kind} src ${name(ingress)}:${p.src} dst ${name(egress)}:${p.dst} (same security level, ${which})`);
+      add('DROP', 'SECURITY-LEVEL', [`no same-security-traffic permit ${which}`], `${name(ingress)} (${from}) to ${name(egress)} (${to})`);
+      return 'level-drop';
+    }
+    const lists = [this.groups.in.get(ingress.nameif ?? ''), this.groups.global].filter((l) => l !== undefined);
+    for (const list of lists) {
+      const r = this.rule(list, p, dry);
+      if (!r) continue;
+      const bind = list === this.groups.in.get(ingress.nameif ?? '') ? `access-group ${list} in interface ${ingress.nameif}` : `access-group ${list} global`;
+      add(r.action === 'permit' ? 'ALLOW' : 'DROP', 'ACCESS-LIST', [bind, `access-list ${list} extended ${formatAce(r)}`]);
+      if (r.action === 'permit') return undefined;
+      this.denied(ingress, egress, p, list, dry, r);
+      return 'acl-drop';
+    }
+    if (lists.length) {
+      add('DROP', 'ACCESS-LIST', [`access-group ${lists[0]!} in interface ${name(ingress)}`, 'Implicit rule: deny ip any any']);
+      this.denied(ingress, egress, p, lists[0]!, dry);
+      return 'acl-drop';
+    }
+    const text = `${name(ingress)} (${from}) to ${name(egress)} (${to})`;
+    if (from < to) {
+      add('DROP', 'SECURITY-LEVEL', ['Implicit rule: a lower level may not open flows to a higher one'], text);
+      if (!dry) {
+        if (p.kind === 'icmp') this.host.log(`%FW-3-106014: Deny inbound icmp src ${name(ingress)}:${p.src} dst ${name(egress)}:${p.dst} (type ${p.type})`);
+        else if (p.kind === 'tcp' || p.kind === 'udp') this.host.log(`%FW-2-10600${p.kind === 'tcp' ? 1 : 6}: Deny inbound ${p.kind.toUpperCase()} from ${p.src}/${p.srcPort} to ${p.dst}/${p.dstPort} on interface ${name(ingress)}`);
+        else this.host.log(`%FW-3-106010: Deny inbound protocol ${p.kind} src ${name(ingress)}:${p.src} dst ${name(egress)}:${p.dst}`);
+      }
+      // A ping answer that no inspection was waiting for deserves a clearer reason.
+      return p.kind === 'icmp' && p.type === 'echo-reply' ? 'inspect-icmp' : 'level-drop';
+    }
+    add('ALLOW', 'SECURITY-LEVEL', ['Implicit rule: a higher level may open flows to a lower one'], text);
+    return undefined;
+  }
+
+  private rule(list: string, p: IpPacket, dry: boolean): FwAce | undefined {
+    const acl = this.policy.acls.get(list);
+    if (!acl) return undefined;
+    const e = this.policy.check(acl, p);
+    if (e && !dry) {
+      e.hits++;
+      if (e.log) {
+        const [s, d] = [portOf(p, 'src') ?? 0, portOf(p, 'dst') ?? 0];
+        this.host.log(`%FW-6-106100: access-list ${list} ${e.action === 'permit' ? 'permitted' : 'denied'} ${p.kind} ${p.src}(${s}) -> ${p.dst}(${d}) hit-cnt ${e.hits}`);
+      }
+    }
+    return e;
+  }
+
+  private denied(ingress: Interface, egress: Interface, p: IpPacket, list: string, dry: boolean, r?: FwAce): void {
+    if (dry || r?.log) return;
+    const [s, d] = [portOf(p, 'src'), portOf(p, 'dst')];
+    const port = (n: number | undefined) => (p.kind === 'tcp' || p.kind === 'udp' ? `/${n}` : '');
+    this.host.log(`%FW-4-106023: Deny ${p.kind} src ${name(ingress)}:${p.src}${port(s)} dst ${name(egress)}:${p.dst}${port(d)}${p.kind === 'icmp' ? ` (type ${p.type})` : ''} by access-group "${list}"`);
+  }
+
+  private count(what: string, dry: boolean, drop = false): void {
+    if (dry) return;
+    const c = this.inspected.get(what) ?? { packets: 0, drops: 0 };
+    c.packets++;
+    if (drop) c.drops++;
+    this.inspected.set(what, c);
+  }
+
+  private limit(p: IpPacket, tcp: boolean): string | undefined {
+    const { conns, embryonic, perClient } = this.limits;
+    if (this.conns.size >= Math.min(conns ?? MAX_CONNS, MAX_CONNS)) return `conn-max ${Math.min(conns ?? MAX_CONNS, MAX_CONNS)}`;
+    if (tcp && embryonic !== undefined && [...this.conns.values()].filter((c) => c.state === 'embryonic').length >= embryonic) return `embryonic-conn-max ${embryonic}`;
+    if (perClient !== undefined && [...this.conns.values()].filter((c) => c.src === p.src).length >= perClient) return `per-client-max ${perClient}`;
+    return undefined;
+  }
+
+  /** A packet sent back out of the interface it came from always loses a hop, or two firewalls could pass it for ever. */
+  private ttl(p: IpPacket, sameWay: boolean): number {
+    return this.decrementTtl || sameWay ? p.ttl - 1 : p.ttl;
+  }
+}
+
+const ruleConfig = (r: FwNatRule): string[] => (r.object ? [`object network ${r.object}`, ` ${formatNat(r)}`] : [formatNat(r)]);
+
+/** The two resets that end a connection the web filter refused. */
+export function resets(c: FwConn): { toOpener: TcpPacket; toResponder: TcpPacket } {
+  const rst = { kind: 'tcp', ttl: 255, flags: 'rst-ack' } as const;
+  return {
+    toOpener: { ...rst, src: c.mappedDst, srcPort: c.mappedDstPort, dst: c.src, dstPort: c.srcPort },
+    toResponder: { ...rst, src: c.mappedSrc, srcPort: c.mappedSrcPort, dst: c.dst, dstPort: c.dstPort },
+  };
+}

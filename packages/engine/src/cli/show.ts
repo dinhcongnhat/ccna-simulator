@@ -1,3 +1,5 @@
+import { Firewall } from '../devices/firewall';
+import { firewallConfig, firewallInterfaceConfig } from './show-firewall';
 import type { LogTimestamps } from '../devices/ios-device';
 import { classfulPrefix, networkAddress, prefixToMask } from '../core/addressing';
 import { peerUp, shortName, type Device, type Interface } from '../devices/device';
@@ -328,7 +330,9 @@ export function runningConfig(d: Device & IpDevice): string {
       for (const cls of TRAFFIC_CLASSES) if (sc?.[cls]) out.push(stormLevelConfig(cls, sc[cls]));
       if (sc?.action) out.push(` storm-control action ${sc.action}`);
     } else {
-      out.push(i.dhcpClient ? ' ip address dhcp' : i.ip ? ` ip address ${i.ip.address} ${prefixToMask(i.ip.prefix)}` : ' no ip address');
+      if (d instanceof Firewall) out.push(...firewallInterfaceConfig(i));
+      const pair = i.failoverIp;
+      out.push(i.dhcpClient ? ' ip address dhcp' : pair ? ` ip address ${pair.active} ${prefixToMask(pair.prefix)} standby ${pair.standby}` : i.ip ? ` ip address ${i.ip.address} ${prefixToMask(i.ip.prefix)}` : ' no ip address');
       out.push(...ipv6InterfaceConfig(i));
     }
     out.push(...interfaceExtrasConfig(d, i));
@@ -385,6 +389,7 @@ export function runningConfig(d: Device & IpDevice): string {
     else if (i.speed) out.push(` speed ${i.speed}`);
     out.push('!');
   }
+  if (d instanceof Firewall) out.push(...firewallConfig(d));
   if (d instanceof Router) {
     for (const p of d.eigrp.values()) out.push(...p.config());
     for (const p of d.ospf.values()) out.push(...ospfConfig(p));
@@ -400,6 +405,11 @@ export function runningConfig(d: Device & IpDevice): string {
   }
   for (const r of d.staticRoutes) {
     const via = [r.exitInterface, r.nextHop].filter(Boolean).join(' ');
+    const zoneName = d instanceof Firewall && r.nextHop && r.exitInterface ? d.findIface(r.exitInterface)?.nameif : undefined;
+    if (zoneName) {
+      out.push(`route ${zoneName} ${r.network} ${prefixToMask(r.prefix)} ${r.nextHop} ${r.ad}`);
+      continue;
+    }
     out.push(`ip route ${r.network} ${prefixToMask(r.prefix)} ${via}${r.ad !== 1 ? ` ${r.ad}` : ''}`);
   }
   for (const r of d.ipv6.statics) out.push(ipv6RouteConfig(r));

@@ -17,7 +17,7 @@ export type SwitchportMode = 'access' | 'trunk';
 export type InterfaceKind = 'physical' | 'subinterface' | 'svi' | 'loopback' | 'port-channel' | 'radio';
 
 /** Every kind of device the simulator can build. */
-export type DeviceKind = 'pc' | 'server' | 'switch' | 'router' | 'wlc' | 'ap';
+export type DeviceKind = 'pc' | 'server' | 'switch' | 'router' | 'firewall' | 'wlc' | 'ap';
 
 /** Why a port was err-disabled. `shutdown` then `no shutdown` brings it back. */
 export type ErrDisableReason = 'bpduguard' | 'psecure-violation' | 'arp-inspection' | 'storm-control';
@@ -114,6 +114,14 @@ export interface Interface {
   unreachables?: boolean;
   /** `ip access-group <acl> in|out`. */
   accessGroup?: { in?: string; out?: string };
+  /** Firewalls: `nameif`, the name policies know this interface by. Without one the interface passes nothing. */
+  nameif?: string;
+  /** Firewalls: `security-level`, 0 (untrusted) to 100 (trusted). */
+  securityLevel?: number;
+  /** Firewalls: `management-only`: traffic to the firewall, never through it. */
+  managementOnly?: boolean;
+  /** Firewalls: `ip address ... standby ...`: the address of each unit of a failover pair. */
+  failoverIp?: { active: Ipv4Address; standby: Ipv4Address; prefix: number };
   /** `ip nat inside` / `ip nat outside`. */
   nat?: 'inside' | 'outside';
   /** `ip helper-address`: DHCP relay targets. */

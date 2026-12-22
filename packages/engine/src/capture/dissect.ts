@@ -28,13 +28,15 @@ export function protocolOf(p: Packet): string {
       if (p.data) return APP_PROTOCOL[p.data.app];
       return p.bgp ? 'BGP' : p.tacacs ? 'TACACS+' : p.transfer ? (p.transfer.protocol === 'ftp' ? 'FTP' : 'SSHv2') : 'TCP';
     case 'udp':
-      return p.syslog ? 'Syslog' : p.rip ? 'RIPv2' : p.rtp ? 'RTP' : p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
+      return p.syslog ? 'Syslog' : p.rip ? 'RIPv2' : p.rtp ? 'RTP' : p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.ike ? 'IKEv2' : p.failover ? 'Failover' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
     case 'ospf':
       return 'OSPF';
     case 'vrrp':
       return 'VRRP';
     case 'eigrp':
       return 'EIGRP';
+    case 'esp':
+      return 'ESP';
     case 'icmpv6':
       return 'ICMPv6';
     case 'bpdu':
@@ -174,7 +176,7 @@ const ICMPV6_NAMES: Record<string, string> = {
 };
 
 function isIp(p: Packet): p is IpPacket {
-  return p.kind === 'icmp' || p.kind === 'tcp' || p.kind === 'udp' || p.kind === 'ospf' || p.kind === 'vrrp' || p.kind === 'eigrp';
+  return p.kind === 'icmp' || p.kind === 'tcp' || p.kind === 'udp' || p.kind === 'ospf' || p.kind === 'vrrp' || p.kind === 'eigrp' || p.kind === 'esp';
 }
 
 /** FTP sends its login and commands in clear text; SCP and SFTP ride inside SSH, so nothing shows. */
@@ -254,12 +256,16 @@ function info(p: Packet): string {
       if (p.glbp) return `Hello, group ${p.glbp.group}, priority ${p.glbp.priority}${p.glbp.forwarders ? `, ${p.glbp.forwarders.length} forwarders` : ''}`;
       if (p.hsrp) return `Hello (state ${p.hsrp.state[0]!.toUpperCase()}${p.hsrp.state.slice(1)}), group ${p.hsrp.group}, priority ${p.hsrp.priority}`;
       if (p.ntp) return `NTP Version 4, ${p.ntp.mode}`;
+      if (p.ike) return `${p.ike.exchange} ${p.ike.response ? 'Response' : 'Request'}${p.ike.notify ? ` (${p.ike.notify})` : ''}`;
+      if (p.failover) return p.failover.config !== undefined ? 'Configuration replication' : `Hello, ${p.failover.unit} unit, ${p.failover.role}`;
       return `${p.srcPort} → ${p.dstPort}`;
     }
     case 'ospf':
       return p.ospf.type === 'hello' ? 'Hello Packet' : p.ospf.type === 'dbd' ? 'DB Description' : 'LS Update';
     case 'vrrp':
       return `Announcement (v2), VRID ${p.vrrp.group}, Prio ${p.vrrp.priority}, Addr ${p.vrrp.vip}`;
+    case 'esp':
+      return `ESP (SPI=0x${p.spi.toString(16).padStart(8, '0')}), sequence ${p.seq}`;
     case 'eigrp':
       return `${capitalised(p.eigrp.opcode)}${p.eigrp.init ? ' (Init)' : ''}, AS ${p.eigrp.as}${p.eigrp.routes?.length ? `, ${p.eigrp.routes.length} routes` : ''}`;
     case 'icmpv6':
@@ -370,7 +376,7 @@ export function dissect(frame: Frame): Layer[] {
       });
       break;
     default: {
-      const proto = p.kind === 'icmp' ? 'ICMP (1)' : p.kind === 'tcp' ? 'TCP (6)' : p.kind === 'udp' ? 'UDP (17)' : p.kind === 'vrrp' ? 'VRRP (112)' : p.kind === 'eigrp' ? 'EIGRP (88)' : 'OSPF (89)';
+      const proto = p.kind === 'icmp' ? 'ICMP (1)' : p.kind === 'tcp' ? 'TCP (6)' : p.kind === 'udp' ? 'UDP (17)' : p.kind === 'vrrp' ? 'VRRP (112)' : p.kind === 'eigrp' ? 'EIGRP (88)' : p.kind === 'esp' ? 'Encap Security Payload (50)' : 'OSPF (89)';
       const dscp = p.dscp ?? 0;
       const ds = `0x${(dscp << 2).toString(16).padStart(2, '0')} (DSCP: ${dscp ? dscpName(dscp).toUpperCase() : 'CS0'}, ECN: Not-ECT)`;
       layers.push({ title: `Internet Protocol Version 4, Src: ${p.src}, Dst: ${p.dst}`, fields: [['Differentiated Services Field', ds], ['Time to Live', String(p.ttl)], ['Protocol', proto], ['Source Address', p.src], ['Destination Address', p.dst]] });
@@ -424,6 +430,8 @@ function transport(p: IpPacket): Layer[] {
     }
     case 'vrrp':
       return [{ title: 'Virtual Router Redundancy Protocol', fields: [['Version', '2'], ['Packet type', 'Advertisement (1)'], ['Virtual Rtr ID', String(p.vrrp.group)], ['Priority', `${p.vrrp.priority}${p.vrrp.priority === 255 ? ' (Current Master, IP address owner)' : ''}`], ['Adver Int', String(p.vrrp.interval)], ['IP Address', p.vrrp.vip]] }];
+    case 'esp':
+      return [{ title: 'Encapsulating Security Payload', fields: [['ESP SPI', `0x${p.spi.toString(16).padStart(8, '0')}`], ['ESP Sequence', String(p.seq)], ['Encrypted Data', '(the original packet, addresses included, is hidden by encryption)']] }];
     case 'eigrp': {
       const e = p.eigrp;
       const fields: [string, string][] = [['Version', '2'], ['Opcode', capitalised(e.opcode)], ['Autonomous System', String(e.as)], ['K values', e.k.join(', ')]];

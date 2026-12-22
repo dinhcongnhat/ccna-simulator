@@ -1,5 +1,6 @@
 import { LightweightAp } from './ap';
 import type { Device, DeviceKind } from './device';
+import { Firewall } from './firewall';
 import { Pc } from './pc';
 import { Router } from './router';
 import { Server } from './server';
@@ -15,6 +16,8 @@ export function createDevice(
   switch (kind) {
     case 'router':
       return new Router(hostname, options.portCount);
+    case 'firewall':
+      return new Firewall(hostname, options.portCount);
     case 'switch':
       return new Switch(hostname, options.portCount);
     case 'server':

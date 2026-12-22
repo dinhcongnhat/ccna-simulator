@@ -50,7 +50,17 @@ export type Mode =
   | 'config-pmap'
   | 'config-pmap-c'
   | 'config-archive'
-  | 'config-archive-log-cfg';
+  | 'config-archive-log-cfg'
+  | 'config-network-object'
+  | 'config-service-object'
+  | 'config-network-object-group'
+  | 'config-service-object-group'
+  | 'config-url-filter'
+  | 'config-fw-pmap'
+  | 'config-fw-pmap-c'
+  | 'config-ikev2-policy'
+  | 'config-ipsec-proposal'
+  | 'config-tunnel-ipsec';
 
 /** The parts of a CLI session that commands read and change. */
 export interface Session {
@@ -83,6 +93,8 @@ export interface Session {
   currentClassMap?: ClassMap;
   currentPolicyMap?: PolicyMap;
   currentPolicyClass?: PolicyClass;
+  /** Firewalls: the object, group, filter, proposal or peer being edited. */
+  currentName?: string;
   /** Questions the session is waiting on (`Password:`) and the telnet or SSH session it opened. */
   readonly io: Interaction;
   /** True for a telnet or SSH session, false on the console. */
@@ -143,6 +155,16 @@ export const CONFIG_MODES: Mode[] = [
   'config-cmap',
   'config-pmap',
   'config-pmap-c',
+  'config-network-object',
+  'config-service-object',
+  'config-network-object-group',
+  'config-service-object-group',
+  'config-url-filter',
+  'config-fw-pmap',
+  'config-fw-pmap-c',
+  'config-ikev2-policy',
+  'config-ipsec-proposal',
+  'config-tunnel-ipsec',
 ];
 export const IF_MODES: Mode[] = ['config-if', 'config-if-range', 'config-subif'];
 /** Switchport commands: one interface, or a range of them. */
