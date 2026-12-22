@@ -1,5 +1,6 @@
 import { BROADCAST_MAC } from '../core/addressing';
-import type { BgpMessage, DnsMessage, DnsRecord, Frame, IpPacket, Packet, TcpData, TcpFlags, TcpPacket, UdpPacket } from '../core/frames';
+import { ipOf, isIpPacket } from '../core/frames';
+import type { BgpMessage, DnsMessage, DnsRecord, Frame, IpPacket, Packet, PppoePacket, PppPayload, TcpData, TcpFlags, TcpPacket, UdpPacket } from '../core/frames';
 import { payloadLength } from '../core/tcp';
 import { dscpName } from '../services/dscp';
 
@@ -39,6 +40,9 @@ export function protocolOf(p: Packet): string {
       return 'ESP';
     case 'icmpv6':
       return 'ICMPv6';
+    case 'pppoe':
+      if (!p.ppp) return 'PPPoED';
+      return p.ppp.protocol === 'IP' ? protocolOf(p.ppp.packet) : `PPP ${p.ppp.protocol}`;
     case 'bpdu':
       return 'STP';
     case 'lacp':
@@ -175,8 +179,72 @@ const ICMPV6_NAMES: Record<string, string> = {
   ra: 'Router Advertisement',
 };
 
-function isIp(p: Packet): p is IpPacket {
-  return p.kind === 'icmp' || p.kind === 'tcp' || p.kind === 'udp' || p.kind === 'ospf' || p.kind === 'vrrp' || p.kind === 'eigrp' || p.kind === 'esp';
+const isIp = isIpPacket;
+
+const PPPOE_CODES: Record<PppoePacket['code'], [string, string]> = {
+  PADI: ['Active Discovery Initiation (PADI)', '0x09'],
+  PADO: ['Active Discovery Offer (PADO)', '0x07'],
+  PADR: ['Active Discovery Request (PADR)', '0x19'],
+  PADS: ['Active Discovery Session-confirmation (PADS)', '0x65'],
+  PADT: ['Active Discovery Terminate (PADT)', '0xa7'],
+  SESSION: ['Session Data', '0x00'],
+};
+const PPP_PROTOCOLS: Record<PppPayload['protocol'], [string, string]> = {
+  LCP: ['Link Control Protocol', '0xc021'],
+  PAP: ['Password Authentication Protocol', '0xc023'],
+  CHAP: ['Challenge Handshake Authentication Protocol', '0xc223'],
+  IPCP: ['Internet Protocol Control Protocol', '0x8021'],
+  IP: ['Internet Protocol version 4', '0x0021'],
+};
+
+function pppInfo(x: PppPayload): string {
+  switch (x.protocol) {
+    case 'IP':
+      return info(x.packet);
+    case 'PAP':
+      return `${x.code}${x.username !== undefined ? ` (Peer-ID='${x.username}', Password='${x.password ?? ''}')` : ''}`;
+    case 'CHAP':
+      return `${x.code}${x.name !== undefined ? ` (NAME='${x.name}', VALUE=0x${x.value})` : x.message ? ` (MESSAGE='${x.message}')` : ''}`;
+    default:
+      return x.code.replace('-', ' ');
+  }
+}
+
+function pppoeLayers(p: PppoePacket): Layer[] {
+  const [name, code] = PPPOE_CODES[p.code];
+  const fields: [string, string][] = [['Version / Type', '1 / 1'], ['Code', `${name} (${code})`], ['Session ID', `0x${p.session.toString(16).padStart(4, '0')}`]];
+  if (p.service !== undefined) fields.push(['Service-Name', p.service || '(any)']);
+  if (p.ac !== undefined) fields.push(['AC-Name', p.ac]);
+  if (p.hostUniq !== undefined) fields.push(['Host-Uniq', p.hostUniq]);
+  if (p.cookie !== undefined) fields.push(['AC-Cookie', p.cookie]);
+  if (p.error) fields.push(['Generic-Error', p.error]);
+  const x = p.ppp;
+  if (!x) return [{ title: 'PPP-over-Ethernet Discovery', fields }];
+  const [title, protocol] = PPP_PROTOCOLS[x.protocol];
+  const out: Layer[] = [{ title: 'PPP-over-Ethernet Session', fields }, { title: 'Point-to-Point Protocol', fields: [['Protocol', `${title} (${protocol})`]] }];
+  if (x.protocol === 'IP') return [...out, ...ipLayers(x.packet)];
+  const own: [string, string][] = [['Code', x.code], ['Identifier', String(x.id)]];
+  if (x.protocol === 'LCP') {
+    if (x.mru !== undefined) own.push(['Maximum Receive Unit', String(x.mru)]);
+    if (x.auth) own.push(['Authentication Protocol', x.auth === 'pap' ? 'PAP (0xc023)' : 'CHAP (0xc223), MD5']);
+    if (x.magic) own.push(['Magic Number', `0x${x.magic}`]);
+  } else if (x.protocol === 'PAP') {
+    if (x.username !== undefined) own.push(['Peer-ID', x.username], ['Password', `${x.password ?? ''} (sent in clear text)`]);
+  } else if (x.protocol === 'CHAP') {
+    if (x.name !== undefined) own.push(['Name', x.name], ['Value', `${x.value} (the password itself is never sent)`]);
+  } else {
+    if (x.address !== undefined) own.push(['IP Address', x.address]);
+    (x.dns ?? []).forEach((d, k) => own.push([k ? 'Secondary DNS Server IP Address' : 'Primary DNS Server IP Address', d]));
+  }
+  if ('message' in x && x.message) own.push(['Message', x.message]);
+  return [...out, { title: `PPP ${title}`, fields: own }];
+}
+
+function ipLayers(p: IpPacket): Layer[] {
+  const proto = p.kind === 'icmp' ? 'ICMP (1)' : p.kind === 'tcp' ? 'TCP (6)' : p.kind === 'udp' ? 'UDP (17)' : p.kind === 'vrrp' ? 'VRRP (112)' : p.kind === 'eigrp' ? 'EIGRP (88)' : p.kind === 'esp' ? 'Encap Security Payload (50)' : 'OSPF (89)';
+  const dscp = p.dscp ?? 0;
+  const ds = `0x${(dscp << 2).toString(16).padStart(2, '0')} (DSCP: ${dscp ? dscpName(dscp).toUpperCase() : 'CS0'}, ECN: Not-ECT)`;
+  return [{ title: `Internet Protocol Version 4, Src: ${p.src}, Dst: ${p.dst}`, fields: [['Differentiated Services Field', ds], ['Time to Live', String(p.ttl)], ['Protocol', proto], ['Source Address', p.src], ['Destination Address', p.dst]] }, ...transport(p)];
 }
 
 /** FTP sends its login and commands in clear text; SCP and SFTP ride inside SSH, so nothing shows. */
@@ -268,6 +336,8 @@ function info(p: Packet): string {
       return `ESP (SPI=0x${p.spi.toString(16).padStart(8, '0')}), sequence ${p.seq}`;
     case 'eigrp':
       return `${capitalised(p.eigrp.opcode)}${p.eigrp.init ? ' (Init)' : ''}, AS ${p.eigrp.as}${p.eigrp.routes?.length ? `, ${p.eigrp.routes.length} routes` : ''}`;
+    case 'pppoe':
+      return p.ppp ? pppInfo(p.ppp) : `${PPPOE_CODES[p.code][0]}${p.ac !== undefined ? ` AC-Name='${p.ac}'` : ''}${p.error ? ` (${p.error})` : ''}`;
     case 'icmpv6':
       return p.target ? `${ICMPV6_NAMES[p.type]} for ${p.target}` : `${ICMPV6_NAMES[p.type]}`;
     case 'bpdu':
@@ -288,7 +358,8 @@ function info(p: Packet): string {
 export function summarize(frame: Frame): FrameSummary {
   const p = frame.payload;
   const protocol = protocolOf(p);
-  if (isIp(p) || p.kind === 'icmpv6') return { protocol, source: p.src, destination: p.dst, info: info(p) };
+  const ip = p.kind === 'icmpv6' ? p : ipOf(p);
+  if (ip) return { protocol, source: ip.src, destination: ip.dst, info: info(p) };
   const destination = frame.dst === BROADCAST_MAC ? 'Broadcast' : frame.dst;
   return { protocol, source: frame.src, destination, info: info(p) };
 }
@@ -297,7 +368,7 @@ export function summarize(frame: Frame): FrameSummary {
 export function dissect(frame: Frame): Layer[] {
   const p = frame.payload;
   const layers: Layer[] = [];
-  const ethertype = p.kind === 'arp' ? 'ARP (0x0806)' : p.kind === 'icmpv6' ? 'IPv6 (0x86dd)' : isIp(p) ? 'IPv4 (0x0800)' : p.kind === 'dot11' && p.subtype.startsWith('ea') ? '802.1X Authentication (0x888e)' : 'none (802.3 with LLC)';
+  const ethertype = p.kind === 'arp' ? 'ARP (0x0806)' : p.kind === 'icmpv6' ? 'IPv6 (0x86dd)' : p.kind === 'pppoe' ? (p.ppp ? 'PPPoE Session (0x8864)' : 'PPPoE Discovery (0x8863)') : isIp(p) ? 'IPv4 (0x0800)' : p.kind === 'dot11' && p.subtype.startsWith('ea') ? '802.1X Authentication (0x888e)' : 'none (802.3 with LLC)';
   layers.push({
     title: `Ethernet II, Src: ${frame.src}, Dst: ${frame.dst}`,
     fields: [
@@ -375,13 +446,11 @@ export function dissect(frame: Frame): Layer[] {
         ],
       });
       break;
-    default: {
-      const proto = p.kind === 'icmp' ? 'ICMP (1)' : p.kind === 'tcp' ? 'TCP (6)' : p.kind === 'udp' ? 'UDP (17)' : p.kind === 'vrrp' ? 'VRRP (112)' : p.kind === 'eigrp' ? 'EIGRP (88)' : p.kind === 'esp' ? 'Encap Security Payload (50)' : 'OSPF (89)';
-      const dscp = p.dscp ?? 0;
-      const ds = `0x${(dscp << 2).toString(16).padStart(2, '0')} (DSCP: ${dscp ? dscpName(dscp).toUpperCase() : 'CS0'}, ECN: Not-ECT)`;
-      layers.push({ title: `Internet Protocol Version 4, Src: ${p.src}, Dst: ${p.dst}`, fields: [['Differentiated Services Field', ds], ['Time to Live', String(p.ttl)], ['Protocol', proto], ['Source Address', p.src], ['Destination Address', p.dst]] });
-      layers.push(...transport(p));
-    }
+    case 'pppoe':
+      layers.push(...pppoeLayers(p));
+      break;
+    default:
+      layers.push(...ipLayers(p));
   }
   return layers;
 }

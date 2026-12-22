@@ -35,6 +35,7 @@ import { Vrrp } from '../routing/vrrp';
 import { OspfProcess } from '../routing/ospf';
 import { aclLogLine, evaluateAcl, type Acl, type AclEntry } from '../services/acl';
 import { DhcpClient, DhcpServer } from '../services/dhcp';
+import type { IpPool } from '../services/ip-pool';
 import type { Interface } from './device';
 import { IosDevice } from './ios-device';
 import { LIMITED_BROADCAST, type Route, type StaticRoute } from './ip-device';
@@ -64,6 +65,8 @@ export abstract class L3Device extends IosDevice {
   private readonly reportedOnce = new Set<string>();
   readonly acls = new Map<string, Acl>();
   readonly dhcpServer = new DhcpServer();
+  /** `ip local pool`: addresses for dial-up and VPN clients. */
+  readonly pools = new Map<string, IpPool>();
   override runTimers(): boolean {
     this.reportAclFlows();
     return super.runTimers();
@@ -412,7 +415,13 @@ export abstract class L3Device extends IosDevice {
     for (const [iface, c] of this.dhcpClients) {
       if (c.state === 'bound' && c.lease?.router && iface.ip) out.push({ network: '0.0.0.0', prefix: 0, nextHop: c.lease.router, ad: 254 });
     }
+    out.push(...this.pppRoutes());
     return out;
+  }
+
+  /** `ppp ipcp route default` and `ip address pppoe setroute`: the default route a dial-up session brings. */
+  protected pppRoutes(): StaticRoute[] {
+    return [];
   }
 
   /** `ip address dhcp`: become a DHCP client on this interface and ask for a lease now. */

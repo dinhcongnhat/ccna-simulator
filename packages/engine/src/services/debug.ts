@@ -1,4 +1,4 @@
-import type { Frame, IpPacket } from '../core/frames';
+import type { Frame, IpPacket, PppoePacket } from '../core/frames';
 import { shortName, type Interface } from '../devices/device';
 
 /**
@@ -18,6 +18,9 @@ export const DEBUG_FLAGS = {
   'ip bgp events': 'BGP events debugging is on',
   'ip dhcp server packet': 'DHCP server packet debugging is on.',
   'ip nat': 'IP NAT debugging is on',
+  'ppp negotiation': 'PPP protocol negotiation debugging is on',
+  'ppp authentication': 'PPP authentication debugging is on',
+  'pppoe events': 'PPPoE protocol events debugging is on',
   'spanning-tree events': 'Spanning Tree event debugging is on',
 } as const;
 export type DebugFlag = keyof typeof DEBUG_FLAGS;
@@ -59,6 +62,7 @@ export class Debug {
       return this.event('arp', recv ? `IP ARP: rcvd ${what} src ${p.senderIp} ${p.senderMac}, dst ${p.targetIp} ${name}` : `IP ARP: sent ${what} src ${p.senderIp} ${p.senderMac},\n                 dst ${p.targetIp} ${p.targetMac} ${name}`);
     }
     if (p.kind === 'bpdu') return this.event('spanning-tree events', `STP: ${recv ? 'rcvd' : 'sent'} BPDU ${recv ? 'on' : 'from'} ${name}`);
+    if (p.kind === 'pppoe') return this.pppoe(recv, i, p);
     if (!isIp(p)) return;
     const mine = this.env.owns(p.dst);
     if (this.flags.has('ip packet')) {
@@ -95,6 +99,17 @@ export class Debug {
       const lines = [...(b.paths ?? []).map((x) => `BGP(0): ${peer} ${recv ? 'rcvd' : 'send UPDATE (format)'} ${x.network}/${x.prefix}, next ${x.nextHop}, metric ${x.med ?? 0}, path ${x.asPath.join(' ') || 'Local'}`), ...(b.withdrawn ?? []).map((x) => `BGP(0): ${peer} ${recv ? 'rcv' : 'send'} UPDATE about ${x.network}/${x.prefix} -- withdrawn`)];
       for (const l of lines) this.event('ip bgp updates', l);
     }
+  }
+
+  private pppoe(recv: boolean, i: Interface, p: PppoePacket): void {
+    const name = shortName(i.name);
+    const x = p.ppp;
+    if (!x) return this.event('pppoe events', `PPPoE ${p.session}: ${recv ? 'I' : 'O'} ${p.code} ${recv ? 'R' : 'L'}:${i.mac} ${name}`);
+    if (x.protocol === 'IP') return;
+    const line = `${name} ${x.protocol === 'PAP' || x.protocol === 'CHAP' ? x.protocol : `PPP: ${x.protocol}`}: ${recv ? 'I' : 'O'} ${x.code.toUpperCase().replace('CONFIGURE-', 'CONF').replace('REQUEST', 'REQ').replace('REJECT', 'REJ')} id ${x.id}`;
+    if (x.protocol === 'LCP') this.event('ppp negotiation', `${line}${x.mru ? `\n${name} LCP:    MRU ${x.mru}` : ''}${x.auth ? `\n${name} LCP:    AuthProto ${x.auth.toUpperCase()}` : ''}`);
+    else if (x.protocol === 'IPCP') this.event('ppp negotiation', `${line}${x.address ? `\n${name} IPCP:    Address ${x.address}` : ''}${x.dns?.length ? `\n${name} IPCP:    PrimaryDNS ${x.dns[0]}` : ''}`);
+    else this.event(this.flags.has('ppp authentication') ? 'ppp authentication' : 'ppp negotiation', `${line}${x.protocol === 'CHAP' && x.name ? ` from "${x.name}"` : x.protocol === 'PAP' && x.username ? ` from "${x.username}"` : ''}`);
   }
 
   private icmp(recv: boolean, p: Extract<IpPacket, { kind: 'icmp' }>): void {

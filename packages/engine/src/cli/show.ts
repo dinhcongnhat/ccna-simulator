@@ -1,5 +1,6 @@
 import { Firewall } from '../devices/firewall';
 import { firewallConfig, firewallInterfaceConfig } from './show-firewall';
+import { bbaConfig, pppInterfaceConfig } from './commands-ppp';
 import type { LogTimestamps } from '../devices/ios-device';
 import { classfulPrefix, networkAddress, prefixToMask } from '../core/addressing';
 import { peerUp, shortName, type Device, type Interface } from '../devices/device';
@@ -20,6 +21,7 @@ import { TRAFFIC_CLASSES, stormLevelConfig } from '../switching/storm-control';
 export function interfaceStatus(i: Interface): { status: string; protocol: string } {
   if (!i.adminUp) return { status: 'administratively down', protocol: 'down' };
   if (i.errDisabled) return { status: 'down', protocol: 'down' };
+  if (i.kind === 'virtual-template') return { status: 'down', protocol: 'down' };
   const linkUp = i.kind === 'physical' ? peerUp(i) : i.kind === 'subinterface' ? i.parent!.isUp : i.kind === 'port-channel' ? i.isUp : true;
   return { status: linkUp ? 'up' : 'down', protocol: i.isUp ? 'up' : 'down' };
 }
@@ -27,7 +29,7 @@ export function interfaceStatus(i: Interface): { status: string; protocol: strin
 export function showIpIntBrief(d: Device): string {
   const rows = d.interfaces.map((i) => {
     const { status, protocol } = interfaceStatus(i);
-    const method = i.ip ? 'manual' : 'unset';
+    const method = i.ppp?.negotiated || i.pppoe?.client ? 'IPCP' : i.ppp?.unnumbered ? 'unset' : i.ip ? 'manual' : 'unset';
     return `${i.name.padEnd(23)}${(i.ip?.address ?? 'unassigned').padEnd(16)}YES ${method.padEnd(7)}${status.padEnd(22)}${protocol}`;
   });
   return ['Interface              IP-Address      OK? Method Status                Protocol', ...rows].join('\n');
@@ -197,6 +199,7 @@ function interfaceExtrasConfig(d: Device, i: Interface): string[] {
   }
   if (i.mtu !== undefined) out.push(` mtu ${i.mtu}`);
   if (i.ipMtu !== undefined) out.push(` ip mtu ${i.ipMtu}`);
+  if (!(d instanceof Firewall)) out.push(...pppInterfaceConfig(i));
   return out;
 }
 
@@ -295,7 +298,11 @@ export function runningConfig(d: Device & IpDevice): string {
       out.push('!');
     }
   }
+  if (d instanceof L3Device && !(d instanceof Firewall)) for (const p of d.pools.values()) out.push(`ip local pool ${p.name} ${p.first} ${p.end}`);
+  if (d instanceof Router && !(d instanceof Firewall)) out.push(...bbaConfig(d));
   for (const i of d.interfaces) {
+    // Made for a dial-up user, from the template; not part of the configuration.
+    if (i.kind === 'virtual-access') continue;
     out.push(`interface ${i.name}`);
     if (i.description) out.push(` description ${i.description}`);
     if (i.kind === 'subinterface' && i.encapVlan !== undefined) out.push(` encapsulation dot1Q ${i.encapVlan}${i.encapNative ? ' native' : ''}`);
@@ -337,7 +344,7 @@ export function runningConfig(d: Device & IpDevice): string {
     } else {
       if (d instanceof Firewall) out.push(...firewallInterfaceConfig(i));
       const pair = i.failoverIp;
-      out.push(i.dhcpClient ? ' ip address dhcp' : pair ? ` ip address ${pair.active} ${prefixToMask(pair.prefix)} standby ${pair.standby}` : i.ip ? ` ip address ${i.ip.address} ${prefixToMask(i.ip.prefix)}` : ' no ip address');
+      out.push(i.ppp?.negotiated ? ' ip address negotiated' : i.ppp?.unnumbered ? ` ip unnumbered ${i.ppp.unnumbered}` : i.dhcpClient ? ' ip address dhcp' : pair ? ` ip address ${pair.active} ${prefixToMask(pair.prefix)} standby ${pair.standby}` : i.ip ? ` ip address ${i.ip.address} ${prefixToMask(i.ip.prefix)}` : ' no ip address');
       out.push(...ipv6InterfaceConfig(i));
       if (i.routed && i.channelGroup) out.push(` channel-group ${i.channelGroup.id} mode ${i.channelGroup.mode}`);
     }

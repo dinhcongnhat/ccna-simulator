@@ -8,12 +8,13 @@ import {
   type Ipv4Address,
   type MacAddress,
 } from '../core/addressing';
-import type { ArpPacket, DnsMessage, DnsType, Frame, EigrpPacket, IcmpPacket, IpPacket, Packet, TcpData, TcpPacket, TftpMessage, TransferMessage, UdpPacket } from '../core/frames';
+import { isIpPacket } from '../core/frames';
+import type { ArpPacket, DnsMessage, DnsType, Frame, EigrpPacket, IcmpPacket, IpPacket, Packet, PppoePacket, TcpData, TcpPacket, TftpMessage, TransferMessage, UdpPacket } from '../core/frames';
 import { micro } from '../core/latency';
 import type { ScheduledEvent } from '../core/scheduler';
 import { TcpStack, type Tcb, type TcpEvent } from '../core/tcp';
 import { Ipv6Stack } from '../ipv6/stack';
-import { Device, type Interface } from './device';
+import { Device, isPointToPoint, type Interface } from './device';
 
 /** How long a ping or traceroute probe waits for an answer (IOS and Windows both use 2 seconds). */
 export const ICMP_TIMEOUT_MS = 2_000;
@@ -432,6 +433,9 @@ export abstract class IpDevice extends Device {
     return false;
   }
 
+  /** PPP over Ethernet: discovery and sessions. */
+  protected handlePppoe(_ether: Interface, _frame: Frame, _p: PppoePacket): void {}
+
   protected handleOspf(_iface: Interface, _p: IpPacket, _frame: Frame): void {}
 
   /** VRRP advertisements (IP protocol 112). */
@@ -444,6 +448,9 @@ export abstract class IpDevice extends Device {
     const routes: Route[] = [];
     for (const i of this.ipInterfaces()) {
       const { address, prefix } = i.ip!;
+      // The far end of a point-to-point link; an unnumbered interface has no network of its own.
+      if (i.overlay?.peer) routes.push({ code: 'C', network: i.overlay.peer, prefix: 32, ad: 0, metric: 0, iface: i });
+      if (i.ppp?.unnumbered) continue;
       routes.push({ code: 'C', network: networkAddress(address, prefix), prefix, ad: 0, metric: 0, iface: i });
       if (prefix < 32) routes.push({ code: 'L', network: address, prefix: 32, ad: 0, metric: 0, iface: i });
     }
@@ -451,7 +458,7 @@ export abstract class IpDevice extends Device {
 
     const statics = this.forwarding
       ? [...this.staticRoutes, ...this.extraStatics()]
-      : [...this.hostRoutes, ...(this.defaultGateway ? [{ network: '0.0.0.0', prefix: 0, nextHop: this.defaultGateway, ad: 1 }] : [])];
+      : [...this.extraStatics(), ...this.hostRoutes, ...(this.defaultGateway ? [{ network: '0.0.0.0', prefix: 0, nextHop: this.defaultGateway, ad: 1 }] : [])];
     const candidates: Route[] = [];
     for (const s of statics) {
       if (s.exitInterface === NULL0) {
@@ -802,6 +809,7 @@ export abstract class IpDevice extends Device {
     const multicast = this.acceptsMulticast(frame.dst, iface);
     if (frame.dst !== iface.mac && frame.dst !== BROADCAST_MAC && !multicast && !this.acceptsMac(frame.dst, iface)) return;
     if (p.kind === 'arp') return this.handleArp(iface, p);
+    if (p.kind === 'pppoe') return this.handlePppoe(iface, frame, p);
     const dhcp = p.kind === 'udp' && p.dhcp !== undefined;
     this.ipStats.received++;
     // A DHCP client has no address yet, so DHCP is the one thing an unaddressed interface takes.
@@ -869,7 +877,7 @@ export abstract class IpDevice extends Device {
       return this.icmpError('unreachable', p, ingress, 'net');
     }
     if (p.kind === 'icmp' && p.df && (p.bytes ?? 0) + 28 > ipMtu(path.iface)) return this.icmpError('unreachable', p, ingress, 'frag');
-    const out = this.natOutbound(ingress, path.iface, { ...p, ttl });
+    const out = this.natOutbound(ingress, path.iface, clampMss({ ...p, ttl }, ingress, path.iface));
     if (!out) return;
     if (!this.permits(path.iface, 'out', out)) return this.icmpError('unreachable', p, ingress, 'admin');
     if (out.flow !== undefined) flowTrace.hop(path.iface, 'output', out);
@@ -904,6 +912,7 @@ export abstract class IpDevice extends Device {
       this.ipStats.sent++;
       if (p.kind === 'icmp') this.ipStats.icmpOut[p.type]++;
     }
+    if (isPointToPoint(iface)) return this.transmitL3(iface, BROADCAST_MAC, p);
     const entry = this.arpTable.get(arpTarget);
     if (entry && entry.iface === iface) return this.transmitL3(iface, entry.mac, p);
 
@@ -996,6 +1005,16 @@ export abstract class IpDevice extends Device {
   /** Puts a packet on the wire from a Layer 3 interface. Sub-interfaces tag; switches override for SVIs. */
   protected transmitL3(iface: Interface, dstMac: MacAddress, payload: Packet, srcMac: MacAddress = iface.mac): void {
     this.countSent(dstMac, payload);
+    if (isPointToPoint(iface)) {
+      // Only IP fits in the session; without one (still dialling) the packet is lost.
+      if (isIpPacket(payload)) iface.overlay?.send(payload);
+      return;
+    }
+    this.transmitFrame(iface, dstMac, payload, srcMac);
+  }
+
+  /** Puts a frame on the cable an interface belongs to, tagged for its VLAN. */
+  protected transmitFrame(iface: Interface, dstMac: MacAddress, payload: Packet, srcMac: MacAddress = iface.mac): void {
     if (iface.kind === 'subinterface') {
       const parent = iface.parent!;
       const frame: Frame = { src: srcMac, dst: dstMac, payload };
@@ -1029,7 +1048,7 @@ export abstract class IpDevice extends Device {
     const net = networkAddress(address, prefix);
     if (prefix < 31 && (address === net || address === broadcastOf(address, prefix))) throw new Error('Bad mask /' + prefix + ' for address ' + address);
     for (const other of this.interfaces) {
-      if (other === iface || !other.ip) continue;
+      if (other === iface || !other.ip || isPointToPoint(other)) continue;
       const shorter = Math.min(prefix, other.ip.prefix);
       if (sameSubnet(address, other.ip.address, shorter)) {
         throw new Error(`${networkAddress(address, prefix)} overlaps with ${other.name}`);
@@ -1042,7 +1061,14 @@ export abstract class IpDevice extends Device {
 
 /** The largest IP packet an interface carries whole: `ip mtu`, else its MTU, else 1500. */
 export function ipMtu(i: Interface | undefined): number {
-  return i?.ipMtu ?? i?.mtu ?? i?.parent?.mtu ?? 1500;
+  return Math.min(i?.ipMtu ?? i?.mtu ?? i?.parent?.mtu ?? 1500, i?.overlay?.mtu ?? Infinity);
+}
+
+/** `ip tcp adjust-mss`: a SYN through the interface may not promise larger segments than fit. */
+export function clampMss(p: IpPacket, ...via: Interface[]): IpPacket {
+  if (p.kind !== 'tcp' || p.mss === undefined) return p;
+  const mss = Math.min(p.mss, ...via.map((i) => i.adjustMss ?? Infinity));
+  return mss === p.mss ? p : { ...p, mss };
 }
 
 export function broadcastOf(ip: Ipv4Address, prefix: number): Ipv4Address {

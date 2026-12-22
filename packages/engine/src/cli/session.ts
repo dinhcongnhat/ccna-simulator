@@ -49,6 +49,7 @@ import { L2_SECURITY_COMMANDS } from './commands-l2security';
 import { INVALID_INPUT, applyFilter, caret, diagnose, faultyArgument, helpRows, isCliError, wordsWithColumns } from './parser';
 import { finished, runToEnd, type ShellJob } from './job';
 import { NO_COMMANDS } from './commands-no';
+import { PPP_COMMANDS } from './commands-ppp';
 import { EXTRA_COMMANDS, routeEntry, showIpInterfaceFull } from './commands-extra';
 import { ROUTING_COMMANDS } from './commands-routing';
 import { LOGGING_COMMANDS } from './commands-logging';
@@ -110,6 +111,7 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   'config-ikev2-policy': '(config-ikev2-policy)#',
   'config-ipsec-proposal': '(config-ipsec-proposal)#',
   'config-tunnel-ipsec': '(config-tunnel-ipsec)#',
+  'config-bba-group': '(config-bba-group)#',
 };
 
 /** Sub-modes inside sub-modes: a command the inner one does not know is tried in its parent first. */
@@ -659,6 +661,7 @@ export class CliSession implements Shell, Session {
     const [, head = '', partial = ''] = m;
     const types = new Set(this.device.interfaces.map((i) => /^[A-Za-z-]+/.exec(i.name)![0]));
     if (this.device instanceof L3Device) types.add('Loopback');
+    if (this.device instanceof Router && !(this.device instanceof Firewall)) for (const t of ['Dialer', 'Virtual-Template']) types.add(t);
     if (this.device instanceof Switch) for (const t of ['Vlan', 'Port-channel']) types.add(t);
     const hits = [...types].filter((t) => t.toLowerCase().startsWith(partial.toLowerCase()));
     return hits.length === 1 ? `${head}${hits[0]}` : undefined;
@@ -689,8 +692,8 @@ const LAYER3 = /^(no )?(ip (ospf|summary-address|hello-interval|hold-time|authen
 const layer2 = (d: Device, i: Interface): boolean => d instanceof Switch && !i.routed && (i.kind === 'physical' || i.kind === 'port-channel');
 
 const SWITCH_ONLY = /^(show |clear |debug |undebug )?(ip arp inspection|arp access-list|ip verify source|ip source binding|ip dhcp snooping|errdisable|storm-control|ipv6 nd raguard|device-role|mls qos|switchport|port-security|vlan|vtp|mac address-table|interfaces (<\S+ )?(status|trunk|switchport)|spanning-tree|etherchannel|channel-group|lacp|pagp|interfaces? port-channel|monitor|power inline|ip routing|ip default-gateway)/;
-const ROUTER_ONLY = /^(show |clear |debug |undebug )?(class-map|policy-map|service-policy|random-detect|ip nat|encapsulation|ephone|telephony-service)/;
-const ROUTER_MODES: Mode[] = ['config-subif', 'config-cmap', 'config-pmap', 'config-pmap-c', 'config-ephone', 'config-ephone-dn', 'config-telephony'];
+const ROUTER_ONLY = /^(show |clear |debug |undebug )?(class-map|policy-map|service-policy|random-detect|ip nat|encapsulation|ephone|telephony-service|ppp|pppoe|pppoe-client|bba-group|dialer|dialer-group|peer default|ip unnumbered|ip address negotiated|ip local pool|aaa authentication ppp)/;
+const ROUTER_MODES: Mode[] = ['config-subif', 'config-cmap', 'config-pmap', 'config-pmap-c', 'config-ephone', 'config-ephone-dn', 'config-telephony', 'config-bba-group'];
 /** Whether help and completion offer a command on a switch or on a router. */
 function supports(c: Command, isSwitch: boolean): boolean {
   const syntax = c.syntax.replace(/^no /, '');
@@ -873,6 +876,7 @@ const COMMANDS: Command[] = [
     const i = s.device.findIface(name!);
     if (!i) throw new Error(`Invalid interface ${name}`);
     if (i.kind === 'physical') throw new Error(`Physical interface ${i.name} cannot be deleted`);
+    if (i.kind === 'virtual-access') throw new Error(`${i.name} belongs to a dial-up user; end the session instead (clear pppoe all)`);
     if (i.kind === 'port-channel' && s.device instanceof Switch) for (const m of s.device.members(i)) s.device.leaveChannel(m);
     s.device.interfaces.splice(s.device.interfaces.indexOf(i), 1);
     if (s.currentInterface === i) s.currentInterface = undefined;
@@ -1041,6 +1045,7 @@ const COMMANDS: Command[] = [
   ...OSPF_COMMANDS,
   ...ROUTING_COMMANDS,
   ...NO_COMMANDS,
+  ...PPP_COMMANDS,
   ...SERVICE_COMMANDS,
   ...SWITCHING_COMMANDS,
   ...IPV6_COMMANDS,

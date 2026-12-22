@@ -14,8 +14,52 @@ export type SwitchportMode = 'access' | 'trunk';
  * - `loopback`: a virtual interface that is always up once enabled.
  * - `port-channel`: an EtherChannel (Port-channel1), up while at least one member port is bundled.
  * - `radio`: an 802.11 radio. It takes no cable; a client's radio is up while it is associated.
+ * - `dialer`, `virtual-template`, `virtual-access`: PPP. A dialer is a client's end of a PPPoE session;
+ *   a server clones its virtual template into one virtual-access interface per user.
+ * - `ppp`, `vpn`: the adapter a PC gets when it dials in or connects to a VPN.
  */
-export type InterfaceKind = 'physical' | 'subinterface' | 'svi' | 'loopback' | 'port-channel' | 'radio';
+export type InterfaceKind = 'physical' | 'subinterface' | 'svi' | 'loopback' | 'port-channel' | 'radio' | 'dialer' | 'virtual-template' | 'virtual-access' | 'ppp' | 'vpn';
+
+/** An interface whose packets travel inside something else: a PPPoE session or a VPN tunnel. */
+export interface Overlay {
+  /** The address of the far end, reached directly. */
+  peer?: Ipv4Address;
+  /** The largest packet that fits. */
+  mtu: number;
+  send(p: import('../core/frames').IpPacket): void;
+}
+
+/** PPP settings of a dialer or a virtual template. */
+export interface PppConfig {
+  encapsulation?: boolean;
+  /** `ppp authentication chap pap`, in order of preference. */
+  auth?: ('chap' | 'pap')[];
+  /** `callin`: only check callers, do not ask the provider to prove itself. */
+  callin?: boolean;
+  chapHost?: string;
+  chapPassword?: string;
+  papUser?: string;
+  papPassword?: string;
+  /** `dialer pool <n>` on a dialer. */
+  dialerPool?: number;
+  dialerGroup?: number;
+  /** `ip address negotiated`. */
+  negotiated?: boolean;
+  /** `ip unnumbered <interface>`. */
+  unnumbered?: string;
+  /** `ppp ipcp dns request`, `ppp ipcp route default`. */
+  dnsRequest?: boolean;
+  defaultRoute?: boolean;
+  /** Templates: `ppp ipcp dns <first> [second]` and `peer default ip address pool <name>`. */
+  dns?: Ipv4Address[];
+  pool?: string;
+  /** Virtual-access interfaces: the template they were made from. */
+  cloned?: string;
+}
+
+/** Kinds of interface that only ever have one neighbour, and no ARP. */
+const POINT_TO_POINT = new Set<InterfaceKind>(['dialer', 'virtual-template', 'virtual-access', 'ppp', 'vpn']);
+export const isPointToPoint = (i: Interface): boolean => i.overlay !== undefined || POINT_TO_POINT.has(i.kind);
 
 /** Every kind of device the simulator can build. */
 export type DeviceKind = 'pc' | 'server' | 'switch' | 'router' | 'firewall' | 'wlc' | 'ap';
@@ -130,6 +174,17 @@ export interface Interface {
   managementOnly?: boolean;
   /** Firewalls: `ip address ... standby ...`: the address of each unit of a failover pair. */
   failoverIp?: { active: Ipv4Address; standby: Ipv4Address; prefix: number };
+  /** Set while a PPPoE session or VPN tunnel carries this interface. */
+  overlay?: Overlay;
+  ppp?: PppConfig;
+  /**
+   * PPPoE on an Ethernet interface: `pppoe-client dial-pool-number <n>` dials for that dialer pool,
+   * `pppoe enable group <name>` serves clients. On a firewall `pppoe client vpdn group <name>` and
+   * `ip address pppoe [setroute]`.
+   */
+  pppoe?: { dialPool?: number; group?: string; vpdn?: string; client?: boolean; setroute?: boolean };
+  /** `ip tcp adjust-mss <bytes>`: lowers the segment size connections through here agree on. */
+  adjustMss?: number;
   /** `ip nat inside` / `ip nat outside`. */
   nat?: 'inside' | 'outside';
   /** `ip helper-address`: DHCP relay targets. */
@@ -375,6 +430,9 @@ export function shortName(name: string): string {
     .replace(/^Loopback/, 'Lo')
     .replace(/^Port-channel/, 'Po')
     .replace(/^Vlan/, 'Vl')
+    .replace(/^Dialer/, 'Di')
+    .replace(/^Virtual-Access/, 'Vi')
+    .replace(/^Virtual-Template/, 'Vt')
     .replace(/^Wireless/, 'Wi');
 }
 
@@ -564,6 +622,9 @@ const IF_PREFIXES: Record<string, string> = {
   lo: 'loopback',
   vl: 'vlan',
   po: 'port-channel',
+  di: 'dialer',
+  vt: 'virtual-template',
+  vi: 'virtual-access',
 };
 
 /** Canonical lower-case interface name: "g0/1" and "GigabitEthernet 0/1" both become "gigabitethernet0/1". */
@@ -589,6 +650,9 @@ export function displayIfName(name: string): string {
     loopback: 'Loopback',
     vlan: 'Vlan',
     'port-channel': 'Port-channel',
+    dialer: 'Dialer',
+    'virtual-template': 'Virtual-Template',
+    'virtual-access': 'Virtual-Access',
   };
   const m = /^([a-z-]+)(.*)$/.exec(n);
   if (!m) return name;

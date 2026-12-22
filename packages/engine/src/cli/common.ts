@@ -63,7 +63,8 @@ export type Mode =
   | 'config-fw-pmap-c'
   | 'config-ikev2-policy'
   | 'config-ipsec-proposal'
-  | 'config-tunnel-ipsec';
+  | 'config-tunnel-ipsec'
+  | 'config-bba-group';
 
 /** The parts of a CLI session that commands read and change. */
 export interface Session {
@@ -170,6 +171,7 @@ export const CONFIG_MODES: Mode[] = [
   'config-ikev2-policy',
   'config-ipsec-proposal',
   'config-tunnel-ipsec',
+  'config-bba-group',
 ];
 export const IF_MODES: Mode[] = ['config-if', 'config-if-range', 'config-subif'];
 /** Switchport commands: one interface, or a range of them. */

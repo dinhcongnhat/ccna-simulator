@@ -91,3 +91,5 @@ export * from './security/vpn';
 export * from './security/failover';
 export * from './security/web-filter';
 export { connections } from './cli/show-firewall';
+export * from './services/pppoe';
+export * from './services/ip-pool';

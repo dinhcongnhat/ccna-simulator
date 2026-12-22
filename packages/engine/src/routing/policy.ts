@@ -2,7 +2,7 @@ import { ipToInt, networkAddress, type Ipv4Address } from '../core/addressing';
 import type { Route } from '../devices/ip-device';
 import type { Interface } from '../devices/device';
 import type { KeyedAuth } from '../core/frames';
-import { digest } from '../security/vpn';
+import { digest } from '../core/digest';
 
 /** Prefix lists, route maps and redistribution: what routing protocols share when they pass routes on. */
 

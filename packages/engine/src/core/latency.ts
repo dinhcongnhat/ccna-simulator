@@ -1,7 +1,7 @@
 import type { Device, Interface } from '../devices/device';
 import { bgpBytes } from './tcp';
 import { duplexOf, portSpeedMbps } from '../devices/device';
-import type { Frame, Packet } from './frames';
+import { isIpPacket, type Frame, type Packet } from './frames';
 
 /**
  * How long a frame takes to cross one hop, built from what really costs time on a network:
@@ -86,6 +86,9 @@ function dataBytes(p: Packet): number {
     case 'esp':
       // The whole inner packet, plus the ESP header, IV, padding and integrity check.
       return 20 + dataBytes(p.inner) + 57;
+    case 'pppoe':
+      // Six bytes of PPPoE and two of PPP in front of what they carry.
+      return p.ppp?.protocol === 'IP' ? 8 + 20 + dataBytes(p.ppp.packet) : 32;
     default:
       return 28;
   }
@@ -94,7 +97,7 @@ function dataBytes(p: Packet): number {
 /** Size of the Ethernet frame, header and checksum included (64 bytes at least). */
 export function frameBytes(frame: Frame): number {
   const p = frame.payload;
-  const ip = p.kind === 'icmpv6' ? 40 : p.kind === 'icmp' || p.kind === 'tcp' || p.kind === 'udp' || p.kind === 'ospf' || p.kind === 'vrrp' || p.kind === 'eigrp' || p.kind === 'esp' ? 20 : 0;
+  const ip = p.kind === 'icmpv6' ? 40 : isIpPacket(p) ? 20 : 0;
   return Math.max(64, 18 + (frame.vlan !== undefined ? 4 : 0) + ip + dataBytes(p));
 }
 

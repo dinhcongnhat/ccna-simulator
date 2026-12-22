@@ -1,5 +1,6 @@
 import type { Ipv4Address } from '../core/addressing';
 import type { RadiusMessage, TacacsMessage } from '../core/frames';
+import { provesPassword } from './aaa';
 
 /**
  * An AAA server (a stand-in for Cisco ISE or FreeRADIUS/tac_plus): network devices registered as
@@ -60,8 +61,9 @@ export class AaaServerService {
       return { ...base, code: 'accounting-response' };
     }
     if (msg.code !== 'access-request') return undefined;
-    const u = this.check(msg.username, msg.password);
-    const how = msg.portType === 'Wireless-802.11' ? '802.1X (wireless)' : 'device login';
+    const known = msg.username !== undefined ? this.users.get(msg.username) : undefined;
+    const u = known && provesPassword(known.password, msg) ? known : undefined;
+    const how = msg.portType === 'Wireless-802.11' ? '802.1X (wireless)' : msg.portType === 'PPPoEoE' ? `PPPoE dial-up (${msg.chap ? 'CHAP' : 'PAP'})` : 'device login';
     this.stamp(`RADIUS ${u ? 'Passed' : 'Failed'} authentication: ${msg.username ?? '?'} from ${src}, ${how}`);
     return u ? { ...base, code: 'access-accept', privilege: u.privilege } : { ...base, code: 'access-reject' };
   }

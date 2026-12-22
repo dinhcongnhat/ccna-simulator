@@ -132,9 +132,18 @@ export interface RadiusMessage {
   /** Accounting-Request: Acct-Status-Type. */
   record?: 'start' | 'stop';
   /** NAS-Port-Type: a VTY login, or a wireless client authenticating with 802.1X. */
-  portType?: 'Virtual' | 'Wireless-802.11';
+  portType?: 'Virtual' | 'Wireless-802.11' | 'PPPoEoE';
+  /** CHAP-Password: the answer to a challenge, when the user did not send the password itself. */
+  chap?: ChapProof;
   /** The secret the sender signed with (the Request/Response Authenticator stands in for it). */
   key: string;
+}
+
+/** A CHAP answer: a digest of the password and the challenge. */
+export interface ChapProof {
+  id: number;
+  challenge: string;
+  value: string;
 }
 
 /** An SNMP variable binding: an OID and, in responses and sets, its value. */
@@ -557,6 +566,36 @@ export interface IkeMessage {
   notify?: 'NO_PROPOSAL_CHOSEN' | 'AUTHENTICATION_FAILED' | 'TS_UNACCEPTABLE' | 'INVALID_SPI' | 'DELETE' | 'ALIVE';
 }
 
+/** What travels inside a PPP session: link setup, the login, the address, then ordinary IP packets. */
+export type PppPayload =
+  | { protocol: 'LCP'; code: PppCode | 'Terminate-Request' | 'Terminate-Ack' | 'Echo-Request' | 'Echo-Reply'; id: number; mru?: number; magic?: string; auth?: 'chap' | 'pap' }
+  | { protocol: 'PAP'; code: 'Authenticate-Request' | 'Authenticate-Ack' | 'Authenticate-Nak'; id: number; username?: string; password?: string; message?: string }
+  | { protocol: 'CHAP'; code: 'Challenge' | 'Response' | 'Success' | 'Failure'; id: number; name?: string; value?: string; message?: string }
+  | { protocol: 'IPCP'; code: PppCode; id: number; address?: Ipv4Address; dns?: Ipv4Address[] }
+  | { protocol: 'IP'; packet: IpPacket };
+
+export type PppCode = 'Configure-Request' | 'Configure-Ack' | 'Configure-Nak' | 'Configure-Reject';
+
+/**
+ * PPP over Ethernet, as DSL and fibre-to-the-home subscribers dial in. Discovery (ethertype 0x8863)
+ * finds the provider's access concentrator and gets a session number; everything after that travels in
+ * session frames (0x8864), eight bytes shorter than Ethernet allows: hence the MTU of 1492.
+ */
+export interface PppoePacket {
+  kind: 'pppoe';
+  code: 'PADI' | 'PADO' | 'PADR' | 'PADS' | 'PADT' | 'SESSION';
+  session: number;
+  service?: string;
+  /** The access concentrator's name, in its offer. */
+  ac?: string;
+  /** Chosen by the client, so it can tell answers to its own dial apart. */
+  hostUniq?: string;
+  /** The concentrator's cookie, which the client must return. */
+  cookie?: string;
+  error?: string;
+  ppp?: PppPayload;
+}
+
 /** Between the two units of a failover pair: hellos on every interface, configuration and connections on the failover link. */
 export interface FailoverMessage {
   unit: 'primary' | 'secondary';
@@ -593,6 +632,17 @@ export interface ArpPacket {
 
 /** IP packets, i.e. everything that is routed (ARP is not). */
 export type IpPacket = IcmpPacket | TcpPacket | UdpPacket | OspfPacket | VrrpPacket | EigrpPacket | EspPacket;
+
+const IP_KINDS = new Set<string>(['icmp', 'tcp', 'udp', 'ospf', 'vrrp', 'eigrp', 'esp']);
+export function isIpPacket(p: Packet): p is IpPacket {
+  return IP_KINDS.has(p.kind);
+}
+
+/** The IP packet in a frame, also when it travels in a PPPoE session. */
+export function ipOf(p: Packet): IpPacket | undefined {
+  if (isIpPacket(p)) return p;
+  return p.kind === 'pppoe' && p.ppp?.protocol === 'IP' ? p.ppp.packet : undefined;
+}
 
 // ---------------------------------------------------------------- Layer 2 control protocols
 
@@ -720,7 +770,7 @@ export interface Dot11Frame {
 }
 
 /** Layer 3 payloads the engine understands. New protocols extend this union. */
-export type Packet = ArpPacket | IpPacket | Icmpv6Packet | BpduPacket | ChannelPdu | DiscoveryPdu | Dot11Frame;
+export type Packet = ArpPacket | IpPacket | PppoePacket | Icmpv6Packet | BpduPacket | ChannelPdu | DiscoveryPdu | Dot11Frame;
 
 /** An Ethernet II frame, optionally carrying an 802.1Q tag while on a trunk. */
 export interface Frame {

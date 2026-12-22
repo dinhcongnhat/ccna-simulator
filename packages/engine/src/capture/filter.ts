@@ -1,10 +1,10 @@
-import type { Frame, TcpFlags } from '../core/frames';
+import { ipOf, isIpPacket, type Frame, type TcpFlags } from '../core/frames';
 import { protocolOf } from './dissect';
 
 export type FramePredicate = (frame: Frame) => boolean;
 
 /** Words a filter accepts on their own, like Wireshark's protocol filters. */
-const PROTOCOLS = ['arp', 'icmp', 'tcp', 'udp', 'dhcp', 'hsrp', 'vrrp', 'glbp', 'tftp', 'ftp', 'ssh', 'ntp', 'ospf', 'icmpv6', 'stp', 'lacp', 'pagp', 'cdp', 'lldp', 'radius', 'tacacs', 'snmp', 'dns', 'capwap', 'eapol', 'wlan', 'telnet', 'http', 'tls', 'syslog', 'rip', 'eigrp', 'bgp'];
+const PROTOCOLS = ['arp', 'icmp', 'tcp', 'udp', 'dhcp', 'hsrp', 'vrrp', 'glbp', 'tftp', 'ftp', 'ssh', 'ntp', 'ospf', 'icmpv6', 'stp', 'lacp', 'pagp', 'cdp', 'lldp', 'radius', 'tacacs', 'snmp', 'dns', 'capwap', 'eapol', 'wlan', 'telnet', 'http', 'tls', 'syslog', 'rip', 'eigrp', 'bgp', 'pppoe', 'pppoed', 'ppp', 'lcp', 'pap', 'chap', 'ipcp', 'esp', 'ike'];
 
 const FIELDS = ['ip.dsfield.dscp', 'ip.addr', 'ip.src', 'ip.dst', 'eth.addr', 'eth.src', 'eth.dst', 'vlan', 'vlan.id', 'tcp.port', 'udp.port', 'tcp.flags.syn', 'tcp.flags.ack', 'tcp.flags.fin', 'tcp.flags.reset', 'tcp.flags.push'];
 
@@ -17,9 +17,23 @@ const FLAG_BITS: Record<string, TcpFlags[]> = {
   push: ['psh'],
 };
 
+/** A PPPoE session is looked into: a filter for `icmp` finds pings of dial-up users too. */
+const through = (test: FramePredicate): FramePredicate => (f) => {
+  const inner = f.payload.kind === 'pppoe' ? ipOf(f.payload) : undefined;
+  return test(f) || (inner !== undefined && test({ ...f, payload: inner }));
+};
+
 function protocolMatch(word: string): FramePredicate {
+  if (word === 'pppoe') return (f) => f.payload.kind === 'pppoe';
+  if (word === 'ppp') return (f) => f.payload.kind === 'pppoe' && f.payload.ppp !== undefined;
+  if (['lcp', 'pap', 'chap', 'ipcp'].includes(word)) return (f) => f.payload.kind === 'pppoe' && f.payload.ppp?.protocol === word.toUpperCase();
+  if (word === 'ike') return (f) => ipOf(f.payload)?.kind === 'udp' && protocolOf(f.payload) === 'IKEv2';
+  return through(plainMatch(word));
+}
+
+function plainMatch(word: string): FramePredicate {
   if (word === 'eth') return () => true;
-  if (word === 'ip') return (f) => ['icmp', 'tcp', 'udp', 'ospf', 'vrrp', 'eigrp'].includes(f.payload.kind);
+  if (word === 'ip') return (f) => isIpPacket(f.payload);
   // Like Wireshark, a transport protocol matches everything it carries (`tcp` includes Telnet and HTTP).
   if (word === 'tcp' || word === 'udp') return (f) => f.payload.kind === word;
   if (word === 'ssh') return (f) => f.payload.kind === 'tcp' && (f.payload.srcPort === 22 || f.payload.dstPort === 22);
@@ -45,6 +59,10 @@ function addresses(f: Frame, which: 'src' | 'dst' | 'any'): string[] {
 }
 
 function fieldMatch(field: string, value: string): FramePredicate {
+  return through(plainField(field, value));
+}
+
+function plainField(field: string, value: string): FramePredicate {
   const v = value.toLowerCase();
   switch (field) {
     case 'ip.addr':

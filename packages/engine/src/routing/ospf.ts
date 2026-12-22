@@ -1,6 +1,6 @@
 import { classfulPrefix, ipToInt, networkAddress, prefixToMask, type Ipv4Address, type MacAddress } from '../core/addressing';
 import type { ExternalLsa, Lsa, LsaLink, NetworkLsa, OspfAuth, OspfHello, OspfMessage, OspfPacket, RouterLsa } from '../core/frames';
-import { digest } from '../security/vpn';
+import { digest } from '../core/digest';
 import { displayIfName, portSpeedMbps, shortName, type Interface } from '../devices/device';
 import type { Route } from '../devices/ip-device';
 

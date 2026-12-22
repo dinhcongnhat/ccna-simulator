@@ -1,5 +1,6 @@
 import type { Ipv4Address } from '../core/addressing';
-import type { RadiusMessage, TacacsMessage } from '../core/frames';
+import { digest } from '../core/digest';
+import type { ChapProof, RadiusMessage, TacacsMessage } from '../core/frames';
 import type { ScheduledEvent } from '../core/scheduler';
 import type { LocalUser } from './management';
 
@@ -95,7 +96,19 @@ export interface AaaContext {
   /** Set when a RADIUS server accepted: its `priv-lvl`, reused by `aaa authorization exec ... group radius`. */
   radiusPrivilege?: number;
   /** NAS-Port-Type for RADIUS: a VTY login or a wireless 802.1X client. */
-  portType?: 'Virtual' | 'Wireless-802.11';
+  portType?: RadiusMessage['portType'];
+  /** Dial-up users prove their password with CHAP instead of sending it. */
+  chap?: ChapProof;
+}
+
+/** The digest a CHAP peer answers a challenge with. */
+export function chapValue(id: number, password: string, challenge: string): string {
+  return digest(`${id}|${password}|${challenge}`);
+}
+
+/** Whether a user with this password could have sent that login. */
+export function provesPassword(password: string, login: { password?: string; chap?: ChapProof }): boolean {
+  return login.chap ? chapValue(login.chap.id, password, login.chap.challenge) === login.chap.value : login.password === password;
 }
 
 let requestCounter = 0;
@@ -105,6 +118,8 @@ export class Aaa {
   /** `aaa authorization console`: apply EXEC authorization to console logins too. */
   authorizeConsole = false;
   readonly login = new Map<string, AaaMethod[]>();
+  /** `aaa authentication ppp`: who checks dial-up users. */
+  readonly ppp = new Map<string, AaaMethod[]>();
   readonly authorization = new Map<string, AaaMethod[]>();
   readonly accounting = new Map<string, AccountingList>();
   readonly servers = new Map<string, AaaServer>();
@@ -155,7 +170,8 @@ export class Aaa {
           const u = ctx.username !== undefined ? this.hooks.users.get(ctx.username) : undefined;
           // An unknown user is an error, so the next method gets a turn; a wrong password is a failure.
           if (!u) return next(k + 1);
-          return done(u.password === ctx.password ? { status: 'pass', method: label, privilege: u.privilege } : { status: 'fail', method: label });
+          // A hashed `secret` cannot be used to check a CHAP answer: IOS needs the clear-text `password`.
+          return done(!(ctx.chap && u.secret) && provesPassword(u.password, ctx) ? { status: 'pass', method: label, privilege: u.privilege } : { status: 'fail', method: label });
         }
         case 'line':
           if (ctx.linePassword === undefined) return next(k + 1);
@@ -238,7 +254,7 @@ export class Aaa {
       const sent =
         key !== undefined &&
         (s.protocol === 'radius'
-          ? this.hooks.sendRadius(s, s.authPort, { code: 'access-request', id: id & 0xff, username: ctx.username, password: ctx.password, portType: ctx.portType ?? 'Virtual', key })
+          ? this.hooks.sendRadius(s, s.authPort, { code: 'access-request', id: id & 0xff, username: ctx.username, password: ctx.password, ...(ctx.chap ? { chap: ctx.chap } : {}), portType: ctx.portType ?? 'Virtual', key })
           : this.hooks.sendTacacs(s, { type: kind, session: id, username: ctx.username, password: kind === 'authen' ? ctx.password : undefined, key }));
       if (!sent) {
         s.stats.timeouts++;
@@ -284,6 +300,7 @@ export class Aaa {
     if (this.newModel) out.push('aaa new-model');
     for (const g of this.groups.values()) out.push(`aaa group server ${g.protocol} ${g.name}`, ...g.servers.map((s) => ` server name ${s}`), '!');
     for (const [name, m] of this.login) out.push(`aaa authentication login ${name} ${formatMethods(m)}`);
+    for (const [name, m] of this.ppp) out.push(`aaa authentication ppp ${name} ${formatMethods(m)}`);
     for (const [name, m] of this.authorization) out.push(`aaa authorization exec ${name} ${formatMethods(m)}`);
     for (const [name, a] of this.accounting) out.push(`aaa accounting exec ${name} ${a.mode} ${formatMethods(a.methods)}`);
     if (this.newModel) out.push('!', 'aaa session-id common');

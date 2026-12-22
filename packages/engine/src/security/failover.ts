@@ -1,7 +1,7 @@
 import type { MacAddress } from '../core/addressing';
 import type { FailoverMessage } from '../core/frames';
 import type { Interface } from '../devices/device';
-import { digest } from './vpn';
+import { digest } from '../core/digest';
 
 /**
  * Active/standby failover: two firewalls act as one. The active unit owns the addresses and MAC

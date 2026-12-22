@@ -1,13 +1,27 @@
 import { Cme } from '../services/cme';
 import type { Tcb } from '../core/tcp';
-import type { Frame, IpPacket, TcpData, UdpPacket } from '../core/frames';
+import type { Frame, IpPacket, PppoePacket, TcpData, UdpPacket } from '../core/frames';
 import { sameSubnet, type Ipv4Address } from '../core/addressing';
 import { evaluateAcl } from '../services/acl';
 import { Nat } from '../services/nat';
 import { Qos } from '../services/qos';
-import { displayIfName, normaliseIfName, type Interface } from './device';
+import { displayIfName, normaliseIfName, shortName, type Interface } from './device';
+import type { StaticRoute } from './ip-device';
 import { L3Device } from './l3-device';
+import { Pppoe, PPPOE_MTU, type PppoeClientSpec, type PppoeServerSpec, type PppSession } from '../services/pppoe';
+import type { AaaMethod } from '../services/aaa';
 import { parseLayout, portNames, setPortType, type PortPlan, type PortType } from './ports';
+
+/** `bba-group pppoe <name>` on a provider's access router. */
+export interface BbaGroup {
+  name: string;
+  /** `virtual-template <n>`. */
+  template?: number;
+  /** `sessions per-mac limit <n>`. */
+  perMac?: number;
+  acName?: string;
+  service?: string;
+}
 
 /**
  * An IOS-style router. Physical GigabitEthernet ports start shut down, like a fresh ISR.
@@ -72,6 +86,123 @@ export class Router extends L3Device {
     return this.addModule(count, type, 0, type === 'ge' ? Router.MAX_PORTS : Router.MAX_WITH_MODULES, false);
   }
 
+  // ---------------------------------------------------------------- PPPoE
+
+  /** `bba-group pppoe <name>`: which virtual template dial-up users get. */
+  readonly bbaGroups = new Map<string, BbaGroup>();
+  readonly pppoe: Pppoe = new Pppoe({
+    hostname: () => this.hostname,
+    now: () => this.now,
+    frame: (ether, to, p) => this.transmitFrame(ether, to, p),
+    deliver: (link, from, p) => this.receiveL3(link, { src: from, dst: link.mac, payload: p }),
+    clients: () => this.dialSpecs(),
+    server: (ether) => this.serverSpec(ether),
+    authenticate: (login, done) => {
+      const methods: AaaMethod[] | undefined = this.aaa.newModel ? this.aaa.ppp.get('default') : [{ kind: 'local' }];
+      if (!methods) return done(false);
+      this.aaa.authenticate(methods, { ...login, portType: 'PPPoEoE' }, (o) => done(o.status === 'pass'));
+    },
+    busy: (ip) => this.ownsIp(ip),
+    openLink: (spec, s) => this.cloneTemplate(spec, s),
+    closeLink: (link) => {
+      this.interfaces.splice(this.interfaces.indexOf(link), 1);
+      this.log.push(`%LINK-3-UPDOWN: Interface ${link.name}, changed state to down`);
+    },
+    event: (kind, s, why) => this.pppEvent(kind, s, why),
+  });
+
+  protected pppEvent(kind: 'up' | 'down' | 'failed', s: PppSession, why?: string): void {
+    if (kind === 'failed') {
+      this.debug.event('ppp authentication', `PPP: ${s.link ? shortName(s.link.name) : 'ppp'} ${why}`);
+      return;
+    }
+    if (s.role === 'server') {
+      if (kind === 'up') this.log.push(`%LINK-3-UPDOWN: Interface ${s.link!.name}, changed state to up`, `%LINEPROTO-5-UPDOWN: Line protocol on Interface ${s.link!.name}, changed state to up`);
+      return;
+    }
+    const vi = `Vi${2 + [...this.pppoe.dials.keys()].indexOf(s.link!.name)}`;
+    if (kind === 'up') this.log.push(`%DIALER-6-BIND: Interface ${vi} bound to profile ${shortName(s.link!.name)}`, `%LINEPROTO-5-UPDOWN: Line protocol on Interface Virtual-Access${vi.slice(2)}, changed state to up`);
+    else this.log.push(`%DIALER-6-UNBIND: Interface ${vi} unbound from profile ${shortName(s.link!.name)}`, `%LINEPROTO-5-UPDOWN: Line protocol on Interface Virtual-Access${vi.slice(2)}, changed state to down`);
+  }
+
+  /** Dialer interfaces with a pool, and the Ethernet interface that dials for each pool. */
+  protected dialSpecs(): PppoeClientSpec[] {
+    return this.interfaces.flatMap((link): PppoeClientSpec[] => {
+      const p = link.ppp;
+      if (link.kind !== 'dialer' || !link.adminUp || !p?.encapsulation || p.dialerPool === undefined) return [];
+      const ether = this.interfaces.find((i) => i.pppoe?.dialPool === p.dialerPool);
+      if (!ether) return [];
+      return [{
+        ether,
+        link,
+        ...(p.chapPassword !== undefined ? { chap: { user: p.chapHost ?? this.hostname, password: p.chapPassword } } : {}),
+        ...(p.papUser !== undefined ? { pap: { user: p.papUser, password: p.papPassword ?? '' } } : {}),
+        mru: Math.min(PPPOE_MTU, link.mtu ?? PPPOE_MTU),
+        dns: Boolean(p.dnsRequest),
+        ...(!p.negotiated && link.ip ? { fixed: link.ip.address } : {}),
+      }];
+    });
+  }
+
+  private serverSpec(ether: Interface): PppoeServerSpec | undefined {
+    const group = ether.pppoe?.group !== undefined ? this.bbaGroups.get(ether.pppoe.group) : undefined;
+    const template = group?.template !== undefined ? this.findIface(`Virtual-Template${group.template}`) : undefined;
+    if (!group || !template) return undefined;
+    const p = template.ppp ?? {};
+    const lender = p.unnumbered ? this.findIface(p.unnumbered) : undefined;
+    return {
+      group: group.name,
+      template,
+      address: lender?.ip?.address ?? template.ip?.address,
+      auth: p.auth ?? [],
+      pool: p.pool ? this.pools.get(p.pool) : undefined,
+      dns: p.dns ?? [],
+      mru: Math.min(PPPOE_MTU, template.mtu ?? PPPOE_MTU),
+      perMac: group.perMac ?? 100,
+      acName: group.acName ?? this.hostname,
+      service: group.service,
+    };
+  }
+
+  /** One interface per user, with the template's settings. */
+  private cloneTemplate(spec: PppoeServerSpec, s: PppSession): Interface {
+    const t = spec.template;
+    const base = t.name.replace(/\D/g, '');
+    let n = 1;
+    while (this.findIface(`Virtual-Access${base}.${n}`)) n++;
+    const link = this.addInterface(`Virtual-Access${base}.${n}`, true, 'virtual-access', (i) => i.adminUp);
+    link.description = s.user;
+    link.ppp = { ...t.ppp, cloned: t.name, unnumbered: t.ppp?.unnumbered ?? t.name };
+    if (spec.address) link.ip = { address: spec.address, prefix: 32 };
+    link.nat = t.nat;
+    link.accessGroup = t.accessGroup;
+    link.mtu = t.mtu;
+    link.ipMtu = t.ipMtu;
+    link.adjustMss = t.adjustMss;
+    link.servicePolicy = t.servicePolicy;
+    return link;
+  }
+
+  protected override handlePppoe(ether: Interface, frame: Frame, p: PppoePacket): void {
+    this.pppoe.receive(ether, frame, p);
+  }
+
+  protected override pppRoutes(): StaticRoute[] {
+    return [...this.pppoe.dials.values()].flatMap(({ spec, session }) =>
+      session?.state === 'up' && session.peer && (spec.link.ppp?.defaultRoute || spec.link.pppoe?.setroute) ? [{ network: '0.0.0.0', prefix: 0, exitInterface: spec.link.name, nextHop: session.peer, ad: 1 }] : [],
+    );
+  }
+
+  override tick(): void {
+    super.tick();
+    this.pppoe.tick();
+  }
+
+  override settle(): boolean {
+    const ppp = this.pppoe.settle();
+    return super.settle() || ppp;
+  }
+
   get forwarding(): boolean {
     return true;
   }
@@ -90,6 +221,9 @@ export class Router extends L3Device {
       return iface;
     }
     if (/^loopback\d+$/.test(canonical)) return this.addInterface(displayIfName(canonical), true, 'loopback', (i) => i.adminUp);
+    if (this.kind === 'router' && /^dialer\d+$/.test(canonical)) return this.addInterface(displayIfName(canonical), true, 'dialer', (i) => i.adminUp);
+    // A template carries nothing itself, so it is never up.
+    if (this.kind === 'router' && /^virtual-template\d+$/.test(canonical)) return this.addInterface(displayIfName(canonical), true, 'virtual-template', () => false);
     throw new Error(`Invalid interface ${name}`);
   }
 

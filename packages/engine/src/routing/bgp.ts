@@ -3,7 +3,7 @@ import type { BgpMessage, BgpPath } from '../core/frames';
 import type { Tcb } from '../core/tcp';
 import type { Interface } from '../devices/device';
 import type { Route } from '../devices/ip-device';
-import { digest } from '../security/vpn';
+import { digest } from '../core/digest';
 import { age, byPrefix, prefixKey, redistributionConfig, type Redistribution, type RouteMapEntry, type RoutingHost } from './policy';
 
 export const BGP_PORT = 179;
