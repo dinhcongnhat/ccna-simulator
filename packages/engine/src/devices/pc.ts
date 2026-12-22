@@ -13,7 +13,7 @@ import type { DhcpMessage, Dot11Frame, Frame, PppoePacket, UdpPacket } from '../
 import { DhcpClient } from '../services/dhcp';
 import { canonicalName } from '../services/dns';
 import { WifiClient, isBeaconing } from '../wireless/wifi';
-import type { Interface } from './device';
+import { peerUp, type Interface } from './device';
 import { IpDevice, LIMITED_BROADCAST } from './ip-device';
 
 export type { PingResult } from './ip-device';
@@ -169,7 +169,15 @@ export class Pc extends IpDevice {
   dnsSuffix?: string;
   lease?: DhcpMessage;
   /** The Wi-Fi supplicant, on wireless clients only. */
-  readonly wifi?: WifiClient;
+  get wifi(): WifiClient | undefined {
+    return this.docked ? undefined : this.radio;
+  }
+  private radio?: WifiClient;
+  /** A laptop with a cable in its network adapter: the wire takes over from the Wi-Fi. */
+  private docked = false;
+  get isLaptop(): boolean {
+    return this.radio !== undefined;
+  }
   /** True when this host represents an IP Security Camera. */
   readonly isCamera: boolean;
   /** True when this host represents a Network Printer. */
@@ -229,10 +237,10 @@ export class Pc extends IpDevice {
       };
     }
     this.nic = options.wireless
-      ? this.addInterface('Wireless0', true, 'radio', (i) => i.adminUp && this.wifi!.connected)
+      ? this.addInterface('Wireless0', true, 'radio', (i) => i.adminUp && (this.docked ? peerUp(i) : this.radio!.connected))
       : this.addInterface(options.nicName ?? 'Ethernet0', true);
     if (options.wireless) {
-      this.wifi = new WifiClient({
+      this.radio = new WifiClient({
         radio: this.nic,
         scan: () => [...(this.network?.devices.values() ?? [])].flatMap((d) => (isBeaconing(d) ? d.beacons() : [])),
         transmit: (to, frame) => this.network?.transmitAir(this.nic, to, `air:${to.device.id}`, { src: this.nic.mac, dst: to.mac, payload: frame }),
@@ -266,6 +274,29 @@ export class Pc extends IpDevice {
 
   get gateway(): Ipv4Address | undefined {
     return this.defaultGateway;
+  }
+
+  override takesCable(port: Interface): boolean {
+    return super.takesCable(port) || (this.radio !== undefined && port === this.nic);
+  }
+
+  /** A laptop has a network adapter for a cable. While one is in, the Wi-Fi is off, as Windows prefers the wire. */
+  override plugged(port: Interface, on: boolean): void {
+    if (!this.radio || port !== this.nic || this.docked === on) return;
+    if (on) this.radio.pause();
+    this.docked = on;
+    this.nic.kind = on ? 'physical' : 'radio';
+    this.nic.name = on ? 'Ethernet0' : 'Wireless0';
+    this.arpTable.clear();
+    if (this.dhcp) {
+      this.nic.ip = undefined;
+      this.lease = undefined;
+      this.renew();
+    }
+  }
+
+  override findIface(name: string): Interface | undefined {
+    return super.findIface(name) ?? (this.radio && /^(e|eth|ethernet)0$/i.test(name.trim()) ? this.nic : undefined);
   }
 
   /** ARP cache keyed by IP, for `arp -a` and tests. */

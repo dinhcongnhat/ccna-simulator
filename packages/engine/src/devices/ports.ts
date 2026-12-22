@@ -4,13 +4,15 @@ import type { Interface } from './device';
 export type PortType = 'ge' | 'sfp' | 'sfp+' | 'sfp28' | 'qsfp28';
 export type Cage = Exclude<PortType, 'ge'>;
 export type FiberMode = 'mm' | 'sm';
-/** An optical module: its fiber, and its rate when that is lower than the cage's (`mm@1000` in a 10G cage). */
-export type Optic = FiberMode | `${FiberMode}@${number}`;
+/** What a module joins: a kind of fiber, or `t` for twisted pair, the module with an RJ45 socket. */
+export type ModuleMedia = FiberMode | 't';
+/** A module in a cage: what it joins, and its rate when that is lower than the cage's (`mm@1000` in a 10G cage). */
+export type Optic = ModuleMedia | `${ModuleMedia}@${number}`;
 
 export interface Transceiver {
   type: string;
-  fiber: FiberMode;
-  /** nm */
+  fiber: ModuleMedia;
+  /** nm; 0 on copper. */
   wavelength: number;
   mbps: number;
 }
@@ -23,12 +25,15 @@ export const PORT_TYPES: Record<PortType, { prefix: string; short: string; mbps:
   qsfp28: { prefix: 'HundredGigE', short: 'Hu', mbps: 100_000, label: 'QSFP28 100G' },
 };
 
-/** Rates of the modules each cage takes, its own first: a 10G cage also takes a 1G module. */
-const RATES: Record<Cage, number[]> = { sfp: [1_000], 'sfp+': [10_000, 1_000], sfp28: [25_000, 10_000, 1_000], qsfp28: [100_000, 40_000] };
+/**
+ * Rates of the modules each cage takes, its own first: a 10G cage also takes a 1G module. Below 40G a
+ * QSFP28 cage holds the small module in an adapter (QSA).
+ */
+export const CAGE_RATES: Record<Cage, number[]> = { sfp: [1_000], 'sfp+': [10_000, 1_000], sfp28: [25_000, 10_000, 1_000], qsfp28: [100_000, 40_000, 25_000, 10_000, 1_000] };
 
-const MODULES: Record<number, Record<FiberMode, [type: string, wavelength: number]>> = {
-  1_000: { mm: ['1000BASE-SX', 850], sm: ['1000BASE-LX', 1310] },
-  10_000: { mm: ['10GBASE-SR', 850], sm: ['10GBASE-LR', 1310] },
+const MODULES: Record<number, Partial<Record<ModuleMedia, [type: string, wavelength: number]>>> = {
+  1_000: { mm: ['1000BASE-SX', 850], sm: ['1000BASE-LX', 1310], t: ['1000BASE-T', 0] },
+  10_000: { mm: ['10GBASE-SR', 850], sm: ['10GBASE-LR', 1310], t: ['10GBASE-T', 0] },
   25_000: { mm: ['25GBASE-SR', 850], sm: ['25GBASE-LR', 1310] },
   40_000: { mm: ['40GBASE-SR4', 850], sm: ['40GBASE-LR4', 1310] },
   100_000: { mm: ['100GBASE-SR4', 850], sm: ['100GBASE-LR4', 1310] },
@@ -36,21 +41,24 @@ const MODULES: Record<number, Record<FiberMode, [type: string, wavelength: numbe
 
 export const cageOf = (i: Interface): Cage | undefined => (i.media === 'fiber' ? (i.cage ?? 'sfp') : undefined);
 const isQuad = (c: Cage) => c === 'qsfp28';
-/** Whether the same plug goes into both cages. */
+/** Whether a port takes an RJ45 plug: a socket of its own, or a copper module in its cage. */
+export const isCopper = (i: Interface): boolean => i.media === 'copper' || i.transceiver?.fiber === 't';
+/** Whether the same direct attach cable goes into both cages. */
 export const sameFormFactor = (a: Cage, b: Cage): boolean => isQuad(a) === isQuad(b);
 
 /** Every module that fits a cage. */
 export function opticsFor(cage: Cage): { optic: Optic; module: Transceiver }[] {
-  return RATES[cage].flatMap((mbps, k) => (['mm', 'sm'] as const).map((fiber) => ({ optic: (k ? `${fiber}@${mbps}` : fiber) as Optic, module: moduleOf(mbps, fiber) })));
+  return CAGE_RATES[cage].flatMap((mbps, k) => (['mm', 'sm', 't'] as const).filter((m) => MODULES[mbps]![m]).map((m) => ({ optic: (k ? `${m}@${mbps}` : m) as Optic, module: moduleOf(mbps, m) })));
 }
 
-function moduleOf(mbps: number, fiber: FiberMode): Transceiver {
-  const [type, wavelength] = MODULES[mbps]![fiber];
-  return { type, fiber, wavelength, mbps };
+function moduleOf(mbps: number, fiber: ModuleMedia): Transceiver {
+  const made = MODULES[mbps]?.[fiber];
+  if (!made) throw new Error(`There is no ${mbps / 1000}G module with an RJ45 socket`);
+  return { type: made[0], fiber, wavelength: made[1], mbps };
 }
 
 export function isOptic(text: unknown): text is Optic {
-  return typeof text === 'string' && /^(mm|sm)(@\d{4,6})?$/.test(text);
+  return typeof text === 'string' && /^(mm|sm|t)(@\d{4,6})?$/.test(text);
 }
 
 /** Puts an optical module in a cage, or takes it out. */
@@ -58,9 +66,9 @@ export function fitOptic(port: Interface, optic?: Optic): void {
   const cage = cageOf(port);
   if (!cage) throw new Error('SFP requires an optical port');
   if (!optic) return void (port.transceiver = undefined);
-  const [fiber, rate] = optic.split('@') as [FiberMode, string | undefined];
-  const mbps = rate ? Number(rate) : RATES[cage][0]!;
-  if (!RATES[cage].includes(mbps)) throw new Error(`${PORT_TYPES[cage].label} does not take a ${mbps / 1000}G module`);
+  const [fiber, rate] = optic.split('@') as [ModuleMedia, string | undefined];
+  const mbps = rate ? Number(rate) : CAGE_RATES[cage][0]!;
+  if (!CAGE_RATES[cage].includes(mbps)) throw new Error(`${PORT_TYPES[cage].label} does not take a ${mbps / 1000}G module`);
   port.transceiver = moduleOf(mbps, fiber);
 }
 
@@ -68,12 +76,17 @@ export function fitOptic(port: Interface, optic?: Optic): void {
 export function opticOf(port: Interface): Optic | undefined {
   const [cage, t] = [cageOf(port), port.transceiver];
   if (!cage || !t) return undefined;
-  return t.mbps === RATES[cage][0] ? t.fiber : `${t.fiber}@${t.mbps}`;
+  return t.mbps === CAGE_RATES[cage][0] ? t.fiber : `${t.fiber}@${t.mbps}`;
+}
+
+/** Puts a module with an RJ45 socket in a cage, so that it takes the same cable as any copper port. */
+export function fitCopper(port: Interface): void {
+  if (!isCopper(port)) fitOptic(port, cageOf(port) === 'sfp' ? 't' : 't@1000');
 }
 
 /** The fastest rate two cages have in common, for modules bought as a pair. */
 export function commonRate(a: Cage, b: Cage): number | undefined {
-  return RATES[a].find((r) => RATES[b].includes(r));
+  return CAGE_RATES[a].find((r) => CAGE_RATES[b].includes(r));
 }
 
 /** Fits both ends of a fiber with modules that talk to each other. False when no pair does. */
@@ -144,8 +157,14 @@ export function setPortType(port: Interface, type: PortType): void {
 /** The rate of a port with a cage: its module's, the slower end's over a direct attach cable, or its own. */
 export function cageMbps(i: Interface): number {
   const own = PORT_TYPES[cageOf(i)!].mbps;
-  if (i.transceiver) return i.transceiver.mbps;
-  const far = i.link?.cable === 'sfp-dac' ? (i.link.a === i ? i.link.b : i.link.a) : undefined;
+  const peer = i.link && (i.link.a === i ? i.link.b : i.link.a);
+  if (i.transceiver) {
+    const { mbps, fiber } = i.transceiver;
+    // Over copper both ends settle on what the slower one can do.
+    if (fiber !== 't' || !peer || !isCopper(peer)) return mbps;
+    return Math.min(mbps, peer.transceiver?.mbps ?? peer.speed ?? 1_000);
+  }
+  const far = i.link?.cable === 'sfp-dac' ? peer : undefined;
   const other = far && cageOf(far);
   return other ? Math.min(own, PORT_TYPES[other].mbps) : own;
 }

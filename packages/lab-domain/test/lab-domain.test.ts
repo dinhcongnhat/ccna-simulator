@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PhysicalTopology } from '@ccna-sim/contracts';
+import { modulesFor, portsOf } from '@ccna-sim/device-catalog';
 import {
   cableTargets,
   checkSlot,
@@ -11,6 +12,7 @@ import {
   planNudge,
   planRackGeneration,
   planRackKit,
+  planCable,
   planReplug,
   planShift,
   planSwap,
@@ -335,7 +337,9 @@ describe('rack workbench plans', () => {
     expect(media('sw1:console', 'sw2:eth0')).toBe('ROLE_MISMATCH');
     expect(media('sw1:eth0', 'sw1:eth1')).toBe('SAME_DEVICE');
     const fitted = run(s, { type: 'device.optic', deviceId: 'sw1', portId: 'sfp1', fiber: 'sm' });
-    expect(suggestCable(fitted, ref('sw1:sfp1'), ref('sw2:sfp1'))).toEqual({ ok: true, media: 'fiber-sm' });
+    expect(suggestCable(fitted, ref('sw1:sfp1'), ref('sw2:sfp1'))).toEqual({
+      ok: true, media: 'fiber-sm', optics: [{ type: 'device.optic', deviceId: 'sw2', portId: 'sfp1', fiber: 'sm' }],
+    });
   });
 
   it('lists exactly the ports the connect command accepts', () => {
@@ -344,13 +348,17 @@ describe('rack workbench plans', () => {
     const targets = cableTargets(s, ref('r1:eth0'));
     expect(targets.has('sw1::eth0')).toBe(false);
     expect(targets.get('sw1::eth1')).toBe('copper-straight');
-    expect(targets.has('sw1::sfp1')).toBe(false);
+    // A cage takes the same cable once an RJ45 module is in it.
+    expect(targets.get('sw1::sfp1')).toBe('copper-straight');
     for (const [key, media] of targets) {
       const [deviceId, portId] = key.split('::') as [string, string];
-      run(s, { type: 'cable.connect', cableId: 'probe', a: ref('r1:eth0'), b: { deviceId, portId }, media });
+      const plan = planCable(s, ref('r1:eth0'), { deviceId, portId }, 'probe');
+      expect(plan.ok && plan.media).toBe(media);
+      if (plan.ok) run(s, { type: 'batch', commands: plan.commands });
     }
     const straight = new Set(getCompatibleFreePorts(s, ref('r1:eth0'), 'copper-straight').map((p) => `${p.deviceId}::${p.portId}`));
-    expect(new Set(cableTargets(s, ref('r1:eth0'), 'copper-straight').keys())).toEqual(straight);
+    const bare = [...cableTargets(s, ref('r1:eth0'), 'copper-straight').keys()].filter((k) => !k.includes('::sfp'));
+    expect(new Set(bare)).toEqual(straight);
   });
 
   it('moves a group in one step and lets a single device jump over its neighbour', () => {
@@ -429,5 +437,41 @@ describe('rack workbench plans', () => {
     s = run(s, { type: 'batch', commands: planDuplicate(s, 'sw1', 'copy') });
     expect(s.devices.find((d) => d.id === 'copy')?.optics).toEqual({ sfp1: 'mm' });
     expect(at(s, 'copy')).toBeDefined();
+  });
+});
+
+describe('expansion modules', () => {
+  const start = () => {
+    let s = createEmptyPhysicalTopology();
+    s = run(s, { type: 'device.create', deviceId: 'sw', profileId: 'generic-switch-24' });
+    return run(s, { type: 'device.create', deviceId: 'r', profileId: 'generic-router-1u' });
+  };
+  const sw = (s: PhysicalTopology) => s.devices.find((d) => d.id === 'sw')!;
+
+  it('adds ports that take cables, each in its own place on the panel', () => {
+    let s = run(start(), { type: 'device.addModule', deviceId: 'sw', module: '4sfp+' });
+    s = run(s, { type: 'device.addModule', deviceId: 'sw', module: '2qsfp28' });
+    const ports = portsOf(sw(s));
+    expect(ports.filter((p) => p.id.startsWith('m')).map((p) => p.id)).toEqual(['m1p1', 'm1p2', 'm1p3', 'm1p4', 'm2p1', 'm2p2']);
+    expect(new Set(ports.map((p) => p.id)).size).toBe(ports.length);
+    expect(new Set(ports.map((p) => p.engineInterfaceSelector).filter(Boolean)).size).toBe(ports.filter((p) => p.engineInterfaceSelector).length);
+    const spots = ports.filter((p) => p.face === 'front').map((p) => p.anchorMm.slice(0, 2).join());
+    expect(new Set(spots).size).toBe(spots.length);
+    const plan = planCable(s, { deviceId: 'r', portId: 'eth0' }, { deviceId: 'sw', portId: 'm2p1' }, 'c');
+    if (plan.ok) s = run(s, { type: 'batch', commands: plan.commands });
+    expect(s.cables).toHaveLength(1);
+    const busy = reducePhysicalCommand(s, { type: 'device.removeModule', deviceId: 'sw' });
+    expect(busy.ok ? '' : busy.error.code).toBe('PORT_OCCUPIED');
+    s = run(run(s, { type: 'cable.disconnect', cableId: 'c' }), { type: 'device.removeModule', deviceId: 'sw' });
+    expect(sw(s).modules).toEqual(['4sfp+']);
+    expect(sw(s).optics).toEqual({});
+  });
+
+  it('stops when the chassis is full, and offers none for a PC', () => {
+    let s = start();
+    for (let i = 0; i < 16 && modulesFor(sw(s)).includes('4sfp'); i++) s = run(s, { type: 'device.addModule', deviceId: 'sw', module: '4sfp' });
+    expect(portsOf(sw(s)).filter((p) => p.role === 'network').length).toBeLessThanOrEqual(60);
+    expect(reducePhysicalCommand(s, { type: 'device.addModule', deviceId: 'sw', module: '4sfp' }).ok).toBe(false);
+    expect(modulesFor({ profileId: 'generic-pc' })).toEqual([]);
   });
 });

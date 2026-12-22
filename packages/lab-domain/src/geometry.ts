@@ -8,7 +8,7 @@ import {
   type Rack,
   type Vec3Mm,
 } from '@ccna-sim/contracts';
-import { getDeviceProfile } from '@ccna-sim/device-catalog';
+import { getDeviceProfile, portsOf } from '@ccna-sim/device-catalog';
 
 export const UNIT_HEIGHT_MM = SAFETY_LIMITS.UNIT_HEIGHT_MM; // 44.45 mm
 export const RACK_BASE_HEIGHT_MM = 90; // Plinth / caster clearance from floor
@@ -31,10 +31,9 @@ export function rackTotalHeightMm(units: number): number {
 
 /** Resolves a device's port ID (accounting for semantic alias overrides on the device). */
 export function resolveDevicePortSpec(device: PhysicalDevice, portId: string) {
-  const profile = getDeviceProfile(device.profileId);
-  if (!profile) return undefined;
+  const ports = portsOf(device);
   const aliased = device.portAliases?.[portId] ?? portId;
-  return profile.ports.find((p) => p.id === aliased) ?? profile.ports.find((p) => p.id === portId);
+  return ports.find((p) => p.id === aliased) ?? ports.find((p) => p.id === portId);
 }
 
 /** Computes a workbench position (mm) for an unplaced external device (PC, Laptop, AP, etc.). */

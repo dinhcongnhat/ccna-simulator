@@ -11,7 +11,7 @@ import type {
   ProjectedPowerLink,
   ResolvedPath,
 } from '@ccna-sim/contracts';
-import { getDeviceProfile } from '@ccna-sim/device-catalog';
+import { getDeviceProfile, portsOf } from '@ccna-sim/device-catalog';
 import { resolveDevicePortSpec } from './geometry';
 
 export function portKey(ref: PortRef): string {
@@ -105,9 +105,7 @@ export function resolvePhysicalPaths(state: PhysicalTopology): PhysicalPathResol
 
   // Walk from every active network port that has a committed data cable attached.
   for (const device of state.devices) {
-    const profile = getDeviceProfile(device.profileId);
-    if (!profile) continue;
-    for (const portSpec of profile.ports) {
+    for (const portSpec of portsOf(device)) {
       if (portSpec.role !== 'network' || !portSpec.supported) continue;
 
       // Support alias IDs if cables reference semantic alias or canonical portId

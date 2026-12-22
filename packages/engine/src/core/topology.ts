@@ -2,7 +2,7 @@ import { Scheduler } from './scheduler';
 import { LatencyModel, frameBytes, type LinkConditions } from './latency';
 import type { Frame } from './frames';
 import type { Device, Interface } from '../devices/device';
-import { PORT_TYPES, cageOf, sameFormFactor } from '../devices/ports';
+import { PORT_TYPES, cageOf, isCopper, sameFormFactor } from '../devices/ports';
 
 export { fitOptic } from '../devices/ports';
 
@@ -37,7 +37,8 @@ export function portWiring(i: Interface): 'mdi' | 'mdix' {
 
 /** The cable the textbook rule picks: like devices crossover, unlike devices straight-through. */
 export function correctCable(a: Interface, b: Interface): CableType {
-  if (a.media==='fiber' && b.media==='fiber') return (a.transceiver??b.transceiver)?.fiber==='sm'?'fiber-sm':'fiber-mm';
+  // Two empty cages are taken for a fiber job; a copper module makes a cage an RJ45 port.
+  if (!isCopper(a) && !isCopper(b)) return (a.transceiver??b.transceiver)?.fiber==='sm'?'fiber-sm':'fiber-mm';
   return portWiring(a) === portWiring(b) ? 'crossover' : 'straight';
 }
 
@@ -48,7 +49,8 @@ export function handyCable(a: Interface, b: Interface): CableType {
 }
 
 export function compatibleMedia(a: Interface, b: Interface, cable: CableType): boolean {
-  return a.media === b.media && (cable === 'sfp-dac' || cable === 'fiber-mm' || cable === 'fiber-sm') === (a.media === 'fiber');
+  const copper = isCopper(a);
+  return copper === isCopper(b) && (cable === 'straight' || cable === 'crossover') === copper;
 }
 
 export function mediaFault({a,b,cable}: Pick<Link,'a'|'b'|'cable'>): string|undefined {
@@ -65,7 +67,7 @@ export function mediaFault({a,b,cable}: Pick<Link,'a'|'b'|'cable'>): string|unde
 
 export function cableWorks(link: Link): boolean {
   if (mediaFault(link)) return false;
-  if (link.a.media==='fiber') return true;
+  if (link.cable !== 'straight' && link.cable !== 'crossover') return true;
   return link.cable === correctCable(link.a, link.b) || link.a.mdix !== false || link.b.mdix !== false;
 }
 
@@ -138,12 +140,13 @@ export class Topology {
   connect(a: Interface, b: Interface, cable: CableType = correctCable(a, b)): Link {
     if (!['straight','crossover','fiber-mm','fiber-sm','sfp-dac'].includes(cable)) throw new Error('Unknown cable');
     if (a.link || b.link) throw new Error('Interface already cabled');
-    if (a.kind !== 'physical' || b.kind !== 'physical') throw new Error('Only physical ports take a cable');
     if (a.device === b.device) throw new Error('Cannot cable a device to itself');
+    if (!a.device.takesCable(a) || !b.device.takesCable(b)) throw new Error('Only physical ports take a cable');
     const link: Link = { id: `link${++linkCounter}`, a, b, cable };
     a.link = link;
     b.link = link;
     this.links.push(link);
+    for (const i of [a, b]) i.device.plugged(i, true);
     return link;
   }
 
@@ -153,6 +156,7 @@ export class Topology {
     this.links.splice(i, 1);
     link.a.link = undefined;
     link.b.link = undefined;
+    for (const i of [link.a, link.b]) i.device.plugged(i, false);
   }
 
   /** Called by a device to put a frame on the wire. Delivery happens on a later tick. */

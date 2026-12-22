@@ -144,6 +144,12 @@ export class WifiClient {
     this.send({ kind: 'dot11', subtype: 'auth', algorithm: sae ? 'sae' : 'open', ssid: profile.ssid, ...(sae ? { mic: deriveMic(profile.ssid, profile.key!) } : {}) });
   }
 
+  /** Leaves the network but keeps the profile, to come back to it later. */
+  pause(): void {
+    if (this.bss && this.state !== 'disconnected') this.send({ kind: 'dot11', subtype: 'deauth', reason: 'Deauthenticated because sending station is leaving' });
+    this.drop(undefined);
+  }
+
   /** Leaves the network and forgets the profile, so it does not reconnect. */
   disconnect(): void {
     if (this.bss && this.state !== 'disconnected') this.send({ kind: 'dot11', subtype: 'deauth', reason: 'Deauthenticated because sending station is leaving' });

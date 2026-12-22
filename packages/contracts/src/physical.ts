@@ -76,9 +76,12 @@ export type PortRef = z.infer<typeof PortRefSchema>;
 /** What an optical port takes. `sfp` alone is the 1G cage. */
 export const CageSchema = z.enum(['sfp', 'sfp+', 'sfp28', 'qsfp28']);
 export type CageType = z.infer<typeof CageSchema>;
-/** An optical module: its fiber, and its rate in Mb/s when that is lower than the cage's. */
-export const OpticSchema = z.string().regex(/^(mm|sm)(@\d{4,6})?$/) as unknown as z.ZodType<'mm' | 'sm' | `${'mm' | 'sm'}@${number}`>;
+/** A module in a cage: its fiber, or `t` for an RJ45 socket, and its rate in Mb/s when that is lower than the cage's. */
+export const OpticSchema = z.string().regex(/^(mm|sm|t)(@\d{4,6})?$/) as unknown as z.ZodType<'mm' | 'sm' | 't' | `${'mm' | 'sm' | 't'}@${number}`>;
 export type OpticSpec = z.infer<typeof OpticSchema>;
+
+/** An expansion module of a chassis: how many ports, and which. `4sfp+` */
+export const PortModuleSchema = z.string().regex(/^([1-9]|1\d|2[0-4])(ge|sfp|sfp\+|sfp28|qsfp28)$/);
 
 export const PortSpecSchema = z.object({
   id: IdSchema,
@@ -202,6 +205,8 @@ export const PhysicalDeviceSchema = z.object({
   /** The drawing a person chose, when it is not the model's. */
   icon: z.string().regex(/^[a-z0-9-]{1,32}$/).optional(),
   portAliases: z.record(z.string(), z.string()).optional(),
+  /** Expansion modules, in the order they were fitted. */
+  modules: z.array(PortModuleSchema).max(16).optional(),
 });
 export type PhysicalDevice = z.infer<typeof PhysicalDeviceSchema>;
 

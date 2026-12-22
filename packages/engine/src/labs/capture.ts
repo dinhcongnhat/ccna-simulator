@@ -78,9 +78,9 @@ export function captureDevice(dev: Device): DeviceSpec {
     if (log.length) spec.log = log;
   }
   if (dev instanceof Pc) {
-    if (dev.wifi) {
+    if (dev.isLaptop) {
       spec.wireless = true;
-      if (dev.wifi.profile) spec.wifi = { ...dev.wifi.profile };
+      if (dev.wifi?.profile) spec.wifi = { ...dev.wifi.profile };
     }
     if (dev.marking) spec.dscp = dev.marking;
     if (dev.isCamera) {

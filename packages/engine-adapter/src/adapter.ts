@@ -7,7 +7,7 @@ import {
   Switch,
   Topology,
   WirelessController,
-  createDevice, fitOptic, mediaFault, opticOf, setPortType,
+  createDevice, fitOptic, mediaFault, opticOf, setPortType, type PortType,
   createShell,
   LINK_LIMITS,
   linkConditions,
@@ -35,8 +35,9 @@ import {
   type ResolvedPath,
   type SessionProjection,
 } from '@ccna-sim/contracts';
-import { DEVICE_PROFILES, getDeviceProfile } from '@ccna-sim/device-catalog';
+import { DEVICE_PROFILES, getDeviceProfile, portsOf } from '@ccna-sim/device-catalog';
 import {
+  mediaEver,
   portKey,
   resolveConsoleGraph,
   resolveDevicePortSpec,
@@ -198,7 +199,8 @@ export class EngineAdapter {
   }
 
   /** Registers an already-constructed engine device (e.g. from upstream `LabRun`) under a stable Academy ID. */
-  bindExistingDevice(academyDeviceId: Id, device: Device): void {
+  bindExistingDevice(academyDeviceId: Id, device: Device, modules: string[] = []): void {
+    this.fitted.set(device, modules);
     this.devicesByAcademyId.set(academyDeviceId, device);
     this.academyIdByEngineId.set(device.id, academyDeviceId);
     this.lastPowerState.set(academyDeviceId, device.powered);
@@ -216,6 +218,45 @@ export class EngineAdapter {
     const spec = resolveDevicePortSpec(physicalDevice, portId);
     if (!spec || spec.role !== 'network' || !spec.supported || !spec.engineInterfaceSelector) return undefined;
     return resolveEngineInterfaceForSelector(engineDev, spec.engineInterfaceSelector);
+  }
+
+  /** The expansion modules an engine device has, and the ports of those that were taken out, to put back on undo. */
+  private readonly fitted = new WeakMap<Device, string[]>();
+  private readonly pulledModules = new WeakMap<Device, Map<string, Interface[]>>();
+
+  /** Makes the expansion modules of an engine device those of the physical one. Returns what went wrong, if anything. */
+  private fitModules(pdev: PhysicalDevice, dev: Device): string | undefined {
+    const want = pdev.modules ?? [];
+    let have = this.fitted.get(dev) ?? [];
+    if (want.length === have.length && want.every((m, i) => m === have[i])) return undefined;
+    if (!(dev instanceof Switch || dev instanceof Router)) return want.length ? `${pdev.hostname} takes no expansion modules.` : undefined;
+    const shelf = this.pulledModules.get(dev) ?? new Map<string, Interface[]>();
+    this.pulledModules.set(dev, shelf);
+    try {
+      while (have.some((m, i) => m !== want[i])) {
+        const count = parseInt(have.at(-1)!, 10);
+        const out = dev.interfaces.filter((i) => i.kind === 'physical').slice(-count);
+        for (const [pathId, link] of [...this.linksByPathId]) {
+          if (!out.includes(link.a) && !out.includes(link.b)) continue;
+          this.topology.disconnect(link);
+          this.linksByPathId.delete(pathId);
+        }
+        shelf.set(have.join(','), dev.pullModule(count));
+        have = have.slice(0, -1);
+      }
+      for (const module of want.slice(have.length)) {
+        have = [...have, module];
+        const kept = shelf.get(have.join(','));
+        if (kept) dev.refit(kept);
+        else dev.addPorts(parseInt(module, 10), module.replace(/^\d+/, '') as PortType);
+        shelf.delete(have.join(','));
+      }
+    } catch (err) {
+      return (err as Error).message;
+    } finally {
+      this.fitted.set(dev, have);
+    }
+    return undefined;
   }
 
   /**
@@ -258,7 +299,9 @@ export class EngineAdapter {
       } else if (engineDev.hostname !== pdev.hostname) {
         engineDev.hostname = pdev.hostname;
       }
-      for (const spec of profile.ports) if (spec.connector==='sfp') {
+      const pulled = this.fitModules(pdev, engineDev);
+      if (pulled) return { ok: false, message: pulled };
+      for (const spec of portsOf(pdev)) if (spec.connector==='sfp') {
         const port=this.resolveInterface(pdev,spec.id);
         if(port && port.media==='fiber') fitOptic(port,pdev.optics?.[spec.id]);
       }
@@ -528,10 +571,12 @@ export class EngineAdapter {
       };
       const conLink = consoleLinks.find((c) => c.targetDeviceId === pdev.id || c.hostDeviceId === pdev.id);
 
-      const ports: ProjectedPort[] = profile.ports.map((spec) => {
+      const ports: ProjectedPort[] = portsOf(pdev).map((spec) => {
         const key = `${pdev.id}::${spec.id}`;
         const attached = cableByPortKey.get(key);
-        const iface = spec.role === 'network' && spec.supported && engineDev ? this.resolveInterface(pdev, spec.id) : undefined;
+        const bound = spec.role === 'network' && spec.supported && engineDev ? this.resolveInterface(pdev, spec.id) : undefined;
+        // A laptop's network adapter is only there while a cable is in it.
+        const iface = bound?.kind === 'radio' ? undefined : bound;
 
         let adminUp = true;
         let operUp = false;
@@ -619,7 +664,7 @@ export class EngineAdapter {
           nativeName: iface ? shortName(iface.name) : undefined,
           role: spec.role,
           connector: spec.connector,
-          media: spec.media,
+          media: mediaEver(spec),
           face: spec.face,
           anchorMm: spec.anchorMm,
           outwardNormal: spec.outwardNormal,
@@ -653,6 +698,7 @@ export class EngineAdapter {
         category: profile.category,
         engineKind: engineDev?.kind,
         icon: pdev.icon ?? engineDev?.icon ?? profile.icon,
+        modules: pdev.modules,
         ipRouting: engineDev instanceof Switch && engineDev.ipRouting,
         phoneRegistered: engineDev instanceof Pc && engineDev.voipConfig?.registered,
         wifiConnected: engineDev instanceof Pc && engineDev.wifi?.connected,

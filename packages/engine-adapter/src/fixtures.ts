@@ -2,6 +2,7 @@ import {
   LabRun,
   layoutOf,
   opticOf,
+  typeOfPort,
   Pc,
   type LabDefinition,
 } from '@ccna-sim/engine';
@@ -12,7 +13,8 @@ import {
   type PhysicalTopology,
 } from '@ccna-sim/contracts';
 import {
-  defaultProfileForKind,
+  modelForPorts,
+  portsOf,
   requireDeviceProfile,
   resolveProfileId,
   resolveSemanticPortSelector,
@@ -198,6 +200,8 @@ export function wrapUpstreamLabRun(run: LabRun): { physical: PhysicalTopology; a
   const devices: PhysicalDevice[] = [];
   const placements: PhysicalTopology['placements'] = [];
   let nextU = 40;
+  let rackCount = 1;
+  const rackIdOf = (n: number) => (n === 1 ? 'rack-lab' : `rack-lab-${n}`);
 
   const engineIdToAcademyId = new Map<string, string>();
   const engineIfaceToPortId = new Map<string, string>();
@@ -212,16 +216,19 @@ export function wrapUpstreamLabRun(run: LabRun): { physical: PhysicalTopology; a
           ? 'printer'
           : eng instanceof Pc && eng.isVoip
             ? 'voip'
-            : eng instanceof Pc && eng.wifi
+            : eng instanceof Pc && eng.isLaptop
               ? 'laptop'
               : eng.kind;
     const physIfaces = eng.interfaces.filter((i) => i.kind === 'physical');
-    const profile = eng instanceof Pc && eng.scannerOnly ? requireDeviceProfile('generic-network-scanner') : defaultProfileForKind(kind, physIfaces.length, layoutOf(physIfaces));
+    const { profile, modules } =
+      eng instanceof Pc && eng.scannerOnly
+        ? { profile: requireDeviceProfile('generic-network-scanner'), modules: [] }
+        : modelForPorts(kind, physIfaces.map(typeOfPort), layoutOf(physIfaces));
 
-    adapter.bindExistingDevice(academyId, eng);
+    adapter.bindExistingDevice(academyId, eng, modules);
     engineIdToAcademyId.set(eng.id, academyId);
 
-    const netPorts = profile.ports.filter((p) => p.role === 'network' && p.supported);
+    const netPorts = portsOf({ profileId: profile.id, modules }).filter((p) => p.role === 'network' && p.supported);
     physIfaces.forEach((iface, i) => {
       if (netPorts[i]) {
         engineIfaceToPortId.set(`${eng.id}::${iface.name}`, netPorts[i]!.id);
@@ -235,15 +242,21 @@ export function wrapUpstreamLabRun(run: LabRun): { physical: PhysicalTopology; a
       profileId: profile.id,
       logicalPosition: pos,
       ...(eng.icon ? { icon: eng.icon } : {}),
+      ...(modules.length ? { modules } : {}),
       optics: Object.fromEntries(physIfaces.flatMap((i,n)=>i.transceiver && netPorts[n] ? [[netPorts[n].id,opticOf(i)!] as const] : [])),
       powerSwitchOn: true,
       powerMode: 'virtual-default',
     });
 
-    if (profile.rackMountable && nextU >= profile.heightU) {
+    if (profile.rackMountable) {
+      // A lab too big for one cabinet goes on in the next.
+      if (nextU < profile.heightU) {
+        rackCount++;
+        nextU = 40;
+      }
       placements.push({
         deviceId: academyId,
-        rackId: 'rack-lab',
+        rackId: rackIdOf(rackCount),
         startU: nextU - profile.heightU + 1,
         heightU: profile.heightU,
         mountFace: 'front',
@@ -282,22 +295,20 @@ export function wrapUpstreamLabRun(run: LabRun): { physical: PhysicalTopology; a
   });
 
   const physical: PhysicalTopology = recomputeAllCableWaypoints({
-    racks: [
-      {
-        id: 'rack-lab',
-        roomId: 'room-main',
-        label: 'RACK A01',
-        units: 42,
-        widthMm: 600,
-        depthMm: 1000,
-        positionMm: [0, 0, 0],
-        rotationDeg: 0,
-        frameType: 'closed-cabinet',
-        row: 0,
-        column: 0,
-        reservedU: [],
-      },
-    ],
+    racks: Array.from({ length: rackCount }, (_, i) => ({
+      id: rackIdOf(i + 1),
+      roomId: 'room-main',
+      label: `RACK A${String(i + 1).padStart(2, '0')}`,
+      units: 42,
+      widthMm: 600,
+      depthMm: 1000,
+      positionMm: [i * 680, 0, 0] as [number, number, number],
+      rotationDeg: 0,
+      frameType: 'closed-cabinet' as const,
+      row: 0,
+      column: i,
+      reservedU: [],
+    })),
     devices,
     placements,
     cables,

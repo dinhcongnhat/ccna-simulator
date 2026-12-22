@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CliSession, Firewall, LabRun, Pc, Router, Server, Switch, Topology, captureDevice, createDevice, fitOptic, fitPair, handyCable, layoutOf, mediaFault, opticsFor, parseLayout, portSpeedMbps, setPortType, type LabDefinition } from '../src';
+import { CliSession, Firewall, LabRun, Pc, Router, Server, Switch, Topology, captureDevice, compatibleMedia, createDevice, fitCopper, fitOptic, fitPair, handyCable, layoutOf, mediaFault, opticsFor, parseLayout, portSpeedMbps, setPortType, type LabDefinition } from '../src';
 
 const cli = (d: ConstructorParameters<typeof CliSession>[0], ...lines: string[]) => {
   const s = new CliSession(d, { loggedIn: true, privilege: 15 });
@@ -57,8 +57,7 @@ describe('modules and cables', () => {
     const q = two('1qsfp28', '1sfp+');
     q.net.connect(q.a, q.b, 'sfp-dac');
     expect(mediaFault(q.a.link!)).toMatch(/does not fit both QSFP28 100G and SFP\+ 10G/);
-    expect(fitPair(q.a, q.b, 'sm')).toBe(false);
-    expect(opticsFor('sfp+').map((o) => o.module.type)).toEqual(['10GBASE-SR', '10GBASE-LR', '1000BASE-SX', '1000BASE-LX']);
+    expect(opticsFor('sfp+').map((o) => o.module.type)).toEqual(['10GBASE-SR', '10GBASE-LR', '10GBASE-T', '1000BASE-SX', '1000BASE-LX', '1000BASE-T']);
   });
 
   it('prefers the faster way in spanning tree, and refuses a fixed speed', () => {
@@ -111,4 +110,71 @@ it('adds modules, and saves, reloads and reopens them', () => {
   expect(captureDevice(plain).layout).toBe('5ge');
   setPortType(plain.iface('g0/4'), 'sfp');
   expect(captureDevice(plain).layout).toBe('4ge+1sfp');
+});
+
+describe('every data port takes a cable to every other', () => {
+  const pair = (left: string, right: string) => {
+    const net = new Topology();
+    const [a, b] = [net.add(new Switch('A', left)), net.add(new Switch('B', right))];
+    return { net, a: a.ports[0]!, b: b.ports[0]! };
+  };
+
+  it('joins an RJ45 port and any cage with a copper module', () => {
+    for (const cage of ['sfp', 'sfp+', 'sfp28', 'qsfp28']) {
+      const { net, a, b } = pair('1ge', `1${cage}`);
+      expect(compatibleMedia(a, b, 'straight')).toBe(false);
+      fitCopper(b);
+      expect(b.transceiver?.type).toBe('1000BASE-T');
+      net.connect(a, b);
+      net.converge();
+      expect([a.link!.cable, mediaFault(a.link!), a.isUp, b.isUp, portSpeedMbps(b)], cage).toEqual(['crossover', undefined, true, true, 1000]);
+    }
+  });
+
+  it('settles on the slower end over copper, and has no 25G copper module', () => {
+    const { net, a, b } = pair('1sfp+', '1sfp+');
+    fitOptic(a, 't');
+    fitOptic(b, 't@1000');
+    net.connect(a, b);
+    expect([mediaFault(a.link!), portSpeedMbps(a), portSpeedMbps(b)]).toEqual([undefined, 1000, 1000]);
+    expect(() => fitOptic(pair('1sfp28', '1ge').a, 't')).toThrow(/no 25G module/);
+  });
+
+  it('runs a small module in a QSFP28 cage with an adapter', () => {
+    const { net, a, b } = pair('1qsfp28', '1sfp+');
+    expect(fitPair(a, b, 'mm')).toBe(true);
+    net.connect(a, b, 'fiber-mm');
+    expect([mediaFault(a.link!), a.isUp, portSpeedMbps(a)]).toEqual([undefined, true, 10_000]);
+  });
+
+  it('gives a laptop a wire, and its Wi-Fi back afterwards', () => {
+    const net = new Topology();
+    const r = net.add(new Router('R'));
+    const lap = net.add(createDevice('pc', 'LAP', { wireless: true }) as Pc);
+    const cli = new CliSession(r, { loggedIn: true, privilege: 15 });
+    for (const l of ['conf t', 'int g0/0', 'ip address 10.0.0.1 255.255.255.0', 'no shut', 'ip dhcp pool P', 'network 10.0.0.0 255.255.255.0', 'default-router 10.0.0.1']) cli.execute(l);
+    lap.dhcp = true;
+    const link = net.connect(r.iface('g0/0'), lap.iface('Eth0'));
+    net.converge();
+    for (let k = 0; k < 40; k++) net.advance(1000);
+    expect([lap.nic.isUp, lap.wifi, lap.isLaptop, lap.nic.ip?.prefix, lap.nic.name]).toEqual([true, undefined, true, 24, 'Ethernet0']);
+    expect(captureDevice(lap)).toMatchObject({ wireless: true, ip: 'dhcp' });
+    net.disconnect(link);
+    expect([lap.wifi?.state, lap.nic.isUp, lap.nic.name]).toEqual(['disconnected', false, 'Wireless0']);
+  });
+
+  it('pulls a module without cables and puts the same ports back', () => {
+    const net = new Topology();
+    const sw = net.add(new Switch('S', 8));
+    const [p] = sw.addPorts(2, 'sfp+');
+    p!.description = 'uplink';
+    const out = sw.pullModule(2);
+    expect(sw.ports).toHaveLength(8);
+    sw.refit(out);
+    expect([sw.ports.length, sw.ports[8]!.description]).toEqual([10, 'uplink']);
+    fitCopper(p!);
+    const other = net.add(new Switch('T', 8));
+    net.connect(other.ports[0]!, p!);
+    expect(() => sw.pullModule(2)).toThrow(/still has a cable/);
+  });
 });

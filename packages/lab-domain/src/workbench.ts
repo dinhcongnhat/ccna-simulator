@@ -3,16 +3,19 @@ import type {
   BasicCommand,
   CableMedia,
   CableSegment,
+  CageType,
   DomainError,
   Id,
   MountFace,
+  OpticSpec,
   PhysicalDevice,
   PhysicalTopology,
   PortRef,
   PortSpec,
 } from '@ccna-sim/contracts';
-import { getDeviceProfile } from '@ccna-sim/device-catalog';
+import { getDeviceProfile, portsOf } from '@ccna-sim/device-catalog';
 import { resolveDevicePortSpec } from './geometry';
+import { CAGE_RATES, cageOfPort, jointOf, moduleFor, opticIn, rateOf, sameCageSize, type Joint } from './optics';
 import { portKey } from './path-resolver';
 import { occupiedUnitsOf, validateCableConnect, validateRackPlacement, type ValidationResult } from './validation';
 
@@ -35,39 +38,96 @@ const isData = (p: PortSpec) => p.role === 'network' || p.role === 'passive';
 /** Switch ports are wired MDI-X, everything else MDI: like to like takes a crossover. */
 const isMdix = (d: PhysicalDevice) => getDeviceProfile(d.profileId)?.category === 'switch';
 
-function pickMedia(a: PhysicalDevice, pa: PortSpec, b: PhysicalDevice, pb: PortSpec): CableMedia | undefined {
-  if (pa.role === 'console' && pb.role === 'console') return 'console';
-  if (pa.role === 'power' && pb.role === 'power') return 'power';
-  if (!isData(pa) || !isData(pb)) return undefined;
-  if (pa.connector === 'sfp' && pb.connector === 'sfp') {
-    const fiber = a.optics?.[pa.id] ?? b.optics?.[pb.id];
-    return fiber ? (fiber.startsWith('sm') ? 'fiber-sm' : 'fiber-mm') : 'sfp-dac';
-  }
-  const wanted: CableMedia =
-    pa.role === 'network' && pb.role === 'network' && isMdix(a) === isMdix(b) ? 'copper-crossover' : 'copper-straight';
-  return pa.media.includes(wanted) && pb.media.includes(wanted) ? wanted : undefined;
+type OpticCommand = Extract<BasicCommand, { type: 'device.optic' }>;
+interface Fit {
+  media: CableMedia;
+  /** Modules that have to go in or come out first. */
+  optics: OpticCommand[];
 }
 
-export type CableSuggestion = { ok: true; media: CableMedia } | { ok: false; error: DomainError };
+const copperBetween = (a: PhysicalDevice, pa: PortSpec, b: PhysicalDevice, pb: PortSpec): CableMedia =>
+  pa.role === 'network' && pb.role === 'network' && isMdix(a) === isMdix(b) ? 'copper-crossover' : 'copper-straight';
 
-/** The cable that fits two ports, or the reason why none does. */
-export function suggestCable(state: PhysicalTopology, a: PortRef, b: PortRef): CableSuggestion {
+/**
+ * The cable between two ports, of the kind asked for or the one a technician would reach for, with the
+ * modules it needs: an RJ45 module where a cage meets a socket, a pair of modules for a fiber, none for
+ * a direct attach cable. Modules that already fit stay in.
+ */
+function fitPorts(a: PhysicalDevice, pa: PortSpec, b: PhysicalDevice, pb: PortSpec, want?: CableMedia): Fit | undefined {
+  for (const role of ['console', 'power'] as const)
+    if (pa.role === role && pb.role === role) return !want || want === role ? { media: role, optics: [] } : undefined;
+  if (!isData(pa) || !isData(pb) || want === 'console' || want === 'power') return undefined;
+  const [ca, cb] = [cageOfPort(pa), cageOfPort(pb)];
+  const [oa, ob] = [opticIn(a, pa), opticIn(b, pb)];
+  const put = (d: PhysicalDevice, p: PortSpec, fiber: OpticSpec | null): OpticCommand[] =>
+    (opticIn(d, p) ?? null) === fiber ? [] : [{ type: 'device.optic', deviceId: d.id, portId: p.id, fiber }];
+  const copperWanted = want === 'copper-straight' || want === 'copper-crossover';
+  if (!ca || !cb || copperWanted || (!want && oa && ob && jointOf(oa) === 't' && jointOf(ob) === 't')) {
+    if (want && !copperWanted) return undefined;
+    const socket = (d: PhysicalDevice, p: PortSpec, cage: CageType | undefined, now: OpticSpec | undefined) =>
+      cage && !(now && jointOf(now) === 't') ? put(d, p, moduleFor(cage, 't', 1_000)!) : [];
+    return { media: want ?? copperBetween(a, pa, b, pb), optics: [...socket(a, pa, ca, oa), ...socket(b, pb, cb, ob)] };
+  }
+  const lead = [oa, ob].find((o) => o && jointOf(o) !== 't');
+  if (want === 'sfp-dac' || (!want && !lead && sameCageSize(ca, cb)))
+    return sameCageSize(ca, cb) ? { media: 'sfp-dac', optics: [...put(a, pa, null), ...put(b, pb, null)] } : undefined;
+  const joint: Joint = want ? (want === 'fiber-sm' ? 'sm' : 'mm') : lead ? jointOf(lead) : 'mm';
+  // Rates to try: of the modules that are in already, then the fastest both cages have.
+  const rates = [
+    ...(oa && jointOf(oa) === joint ? [rateOf(oa, ca)] : []),
+    ...(ob && jointOf(ob) === joint ? [rateOf(ob, cb)] : []),
+    ...CAGE_RATES[ca],
+  ];
+  const mbps = rates.find((r) => moduleFor(ca, joint, r) && moduleFor(cb, joint, r));
+  if (!mbps) return undefined;
+  return { media: joint === 'sm' ? 'fiber-sm' : 'fiber-mm', optics: [...put(a, pa, moduleFor(ca, joint, mbps)!), ...put(b, pb, moduleFor(cb, joint, mbps)!)] };
+}
+
+/** The lab as it is with those modules in. */
+const withOptics = (state: PhysicalTopology, optics: OpticCommand[]): PhysicalTopology =>
+  optics.length === 0
+    ? state
+    : {
+        ...state,
+        devices: state.devices.map((d) => {
+          const mine = optics.filter((o) => o.deviceId === d.id);
+          if (!mine.length) return d;
+          const next = { ...d.optics };
+          for (const o of mine) {
+            if (o.fiber) next[o.portId] = o.fiber;
+            else delete next[o.portId];
+          }
+          return { ...d, optics: next };
+        }),
+      };
+
+export type CableSuggestion = { ok: true; media: CableMedia; optics: OpticCommand[] } | { ok: false; error: DomainError };
+
+/** The cable that fits two ports with the modules it needs, or the reason why none does. */
+export function suggestCable(state: PhysicalTopology, a: PortRef, b: PortRef, want?: CableMedia): CableSuggestion {
   const da = state.devices.find((d) => d.id === a.deviceId);
   const db = state.devices.find((d) => d.id === b.deviceId);
   const pa = da && resolveDevicePortSpec(da, a.portId);
   const pb = db && resolveDevicePortSpec(db, b.portId);
   if (!da || !db || !pa || !pb)
     return { ok: false, error: { code: 'ENDPOINT_NOT_FOUND', message: 'One of the two ports no longer exists.' } };
-  const media = pickMedia(da, pa, db, pb);
+  const fit = fitPorts(da, pa, db, pb, want);
   // With no fitting cable, the ordinary check still finds the more telling reason first (occupied, same device).
-  const check = validateCableConnect(state, probe(a, b, media ?? pa.media[0] ?? 'copper-straight'));
-  if (!check.ok && (media || !['WRONG_MEDIA', 'ROLE_MISMATCH'].includes(check.error.code))) return check;
-  return media
-    ? { ok: true, media }
+  const check = validateCableConnect(withOptics(state, fit?.optics ?? []), probe(a, b, fit?.media ?? want ?? pa.media[0] ?? 'copper-straight'));
+  if (!check.ok && (fit || want || !['WRONG_MEDIA', 'ROLE_MISMATCH'].includes(check.error.code))) return check;
+  return fit
+    ? { ok: true, ...fit }
     : {
         ok: false,
-        error: { code: 'ROLE_MISMATCH', message: `${da.hostname}:${pa.label} and ${db.hostname}:${pb.label} take different cables.` },
+        error: { code: want ? 'WRONG_MEDIA' : 'ROLE_MISMATCH', message: `${da.hostname}:${pa.label} and ${db.hostname}:${pb.label} take different cables.` },
       };
+}
+
+/** Plugs a cable between two ports, fitting the modules it needs first. */
+export function planCable(state: PhysicalTopology, a: PortRef, b: PortRef, cableId: Id, want?: CableMedia, label?: string): Plan & { media?: CableMedia; optics?: OpticCommand[] } {
+  const fit = suggestCable(state, a, b, want);
+  if (!fit.ok) return fit;
+  return { ok: true, media: fit.media, optics: fit.optics, commands: [...fit.optics, { type: 'cable.connect', cableId, a, b, media: fit.media, label }] };
 }
 
 export const withoutCable = (state: PhysicalTopology, cableId?: Id): PhysicalTopology =>
@@ -82,11 +142,11 @@ export function cableTargets(state: PhysicalTopology, source: PortRef, media?: C
   const taken = new Set(state.cables.flatMap((c) => [portKey(c.a), portKey(c.b)]));
   for (const device of state.devices) {
     if (device.id === from.id) continue;
-    for (const port of getDeviceProfile(device.profileId)?.ports ?? []) {
+    for (const port of portsOf(device)) {
       const ref = { deviceId: device.id, portId: port.id };
       if (!port.supported || taken.has(portKey(ref))) continue;
-      const fit = media ?? pickMedia(from, pa, device, port);
-      if (fit && port.media.includes(fit) && validateCableConnect(state, probe(source, ref, fit)).ok) out.set(portKey(ref), fit);
+      const fit = fitPorts(from, pa, device, port, media);
+      if (fit && validateCableConnect(withOptics(state, fit.optics), probe(source, ref, fit.media)).ok) out.set(portKey(ref), fit.media);
     }
   }
   return out;
@@ -204,6 +264,7 @@ export function planDuplicate(state: PhysicalTopology, deviceId: Id, newId: Id, 
       powerMode: source.powerMode,
       placement: at && startU ? { rackId: at.rackId, startU, mountFace: at.mountFace } : undefined,
     },
+    ...(source.modules ?? []).map((module): BasicCommand => ({ type: 'device.addModule', deviceId: newId, module })),
     ...(source.icon ? [{ type: 'device.icon', deviceId: newId, icon: source.icon } as const] : []),
     ...Object.entries(source.optics ?? {}).map(
       ([portId, fiber]): BasicCommand => ({ type: 'device.optic', deviceId: newId, portId, fiber }),
@@ -218,11 +279,14 @@ export function planReplug(state: PhysicalTopology, cableId: Id, from: PortRef, 
   if (!cable) return { ok: false, error: { code: 'CABLE_NOT_FOUND', message: `Cable "${cableId}" not found.` } };
   const other = portKey(cable.a) === portKey(from) ? cable.b : cable.a;
   const free = withoutCable(state, cableId);
-  const same = validateCableConnect(free, probe(other, to, cable.media)).ok;
-  const fit = same ? ({ ok: true, media: cable.media } as const) : suggestCable(free, other, to);
+  // The same cable goes over if it fits; otherwise the right one for the new port takes its place.
+  const own = suggestCable(free, other, to, cable.media);
+  const same = own.ok;
+  const fit = own.ok ? own : suggestCable(free, other, to);
   if (!fit.ok) return fit;
   const commands: BasicCommand[] = [
     { type: 'cable.disconnect', cableId },
+    ...fit.optics,
     { type: 'cable.connect', cableId, a: other, b: to, media: fit.media, label: cable.label, ...(same ? { color: cable.color } : {}) },
   ];
   if (cable.conditions && fit.media !== 'console' && fit.media !== 'power')
@@ -408,12 +472,13 @@ export function planRackKit(state: PhysicalTopology, kit: RackKit, prefix: strin
   spec.cables.forEach(([from, to], i) => {
     const a = end(from);
     const b = end(to);
-    commands.push({
+    const fit = fitPorts(a.device, a.port, b.device, b.port);
+    commands.push(...(fit?.optics ?? []), {
       type: 'cable.connect',
       cableId: `${prefix}-c${i + 1}`,
       a: a.ref,
       b: b.ref,
-      media: pickMedia(a.device, a.port, b.device, b.port) ?? 'copper-straight',
+      media: fit?.media ?? 'copper-straight',
       label: `${from.split(':')[0]}-${to.split(':')[0]}`.toUpperCase(),
     });
   });

@@ -7,8 +7,9 @@ import {
   type PhysicalTopology,
   type PortRef,
 } from '@ccna-sim/contracts';
-import { getDeviceProfile } from '@ccna-sim/device-catalog';
+import { getDeviceProfile, portsOf } from '@ccna-sim/device-catalog';
 import { resolveDevicePortSpec } from './geometry';
+import { mediaNow } from './optics';
 import { portKey, resolvePhysicalPaths } from './path-resolver';
 
 export type ValidationResult = { ok: true } | { ok: false; error: DomainError };
@@ -196,8 +197,8 @@ export function validateCableConnect(state: PhysicalTopology, cable: CableSegmen
     }
   }
 
-  // A QSFP module is twice as wide as an SFP one, and no cable or fiber pair joins the two.
-  if ((portA.cage === 'qsfp28') !== (portB.cage === 'qsfp28') && portA.connector === 'sfp' && portB.connector === 'sfp') {
+  // A QSFP plug is twice as wide as an SFP one: a direct attach cable has the same plug at both ends.
+  if (cable.media === 'sfp-dac' && (portA.cage === 'qsfp28') !== (portB.cage === 'qsfp28') && portA.connector === 'sfp' && portB.connector === 'sfp') {
     return {
       ok: false,
       error: { code: 'WRONG_MEDIA', message: `${devA.hostname}:${portA.label} (${portA.cage ?? 'sfp'}) and ${devB.hostname}:${portB.label} (${portB.cage ?? 'sfp'}) take modules of different sizes.` },
@@ -207,7 +208,7 @@ export function validateCableConnect(state: PhysicalTopology, cable: CableSegmen
     return {ok:false,error:{code:'WRONG_MEDIA',message:'Remove optical modules before installing the SFP DAC.'}};
   }
   // Media & role compatibility checks
-  if (!portA.media.includes(cable.media) || !portB.media.includes(cable.media)) {
+  if (!mediaNow(devA, portA).includes(cable.media) || !mediaNow(devB, portB).includes(cable.media)) {
     return {
       ok: false,
       error: {
@@ -286,9 +287,7 @@ export function getCompatibleFreePorts(
 ): PortRef[] {
   const out: PortRef[] = [];
   for (const device of state.devices) {
-    const profile = getDeviceProfile(device.profileId);
-    if (!profile) continue;
-    for (const port of profile.ports) {
+    for (const port of portsOf(device)) {
       const candidate: CableSegment = {
         id: '__probe__',
         a: source,

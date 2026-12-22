@@ -64,6 +64,8 @@ export interface ProjectedDevice {
   category: DeviceCategory;
   ipRouting?: boolean;
   icon?: string;
+  /** Expansion modules, in the order they were fitted. */
+  modules?: string[];
   phoneRegistered?: boolean;
   wifiConnected?: boolean;
   hasFault?: boolean;

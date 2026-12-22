@@ -8,7 +8,7 @@ import {
   type PhysicalTopology,
   type Rack,
 } from '@ccna-sim/contracts';
-import { getDeviceProfile, resolveProfileId } from '@ccna-sim/device-catalog';
+import { getDeviceProfile, modulesFor, portsOf, resolveProfileId } from '@ccna-sim/device-catalog';
 import { computeCableWaypointsMm } from './geometry';
 import { planAutoArrange, planRackGeneration } from './rack-generator';
 import { validateCableConnect, validateRackPlacement } from './validation';
@@ -273,7 +273,7 @@ export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCo
 
     case 'device.optic': {
       const target=state.devices.find(d=>d.id===command.deviceId);
-      if (!target || !getDeviceProfile(target.profileId)?.ports.some(p=>p.id===command.portId && p.connector==='sfp' && p.supported))
+      if (!target || !portsOf(target).some(p=>p.id===command.portId && p.connector==='sfp' && p.supported))
         return {ok:false,error:{code:'PORT_UNSUPPORTED',message:'Select an optical port.'}};
       if(command.fiber && state.cables.some(c=>c.media==='sfp-dac'&&[c.a,c.b].some(end=>end.deviceId===target.id&&end.portId===command.portId))){
         return {ok:false,error:{code:'PORT_OCCUPIED',message:'Disconnect the SFP DAC before installing an optical module.'}};
@@ -282,6 +282,24 @@ export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCo
       if (command.fiber) optics[command.portId]=command.fiber;
       else delete optics[command.portId];
       return {ok:true,state:{...state,devices:state.devices.map(d=>d===target?{...target,optics}:d)},mutatesEngine:true,undoable:true};
+    }
+    case 'device.addModule': {
+      const target = state.devices.find((d) => d.id === command.deviceId);
+      if (!target) return { ok: false, error: { code: 'DEVICE_NOT_FOUND', message: `Device "${command.deviceId}" not found.` } };
+      if (!modulesFor(target).includes(command.module))
+        return { ok: false, error: { code: 'LIMIT_EXCEEDED', message: `${target.hostname} has no room for the module ${command.module}.` } };
+      const modules = [...(target.modules ?? []), command.module];
+      return { ok: true, state: { ...state, devices: state.devices.map((d) => (d === target ? { ...d, modules } : d)) }, mutatesEngine: true, undoable: true };
+    }
+    case 'device.removeModule': {
+      const target = state.devices.find((d) => d.id === command.deviceId);
+      const slot = target?.modules?.length;
+      if (!target || !slot) return { ok: false, error: { code: 'VALIDATION_ERROR', message: 'There is no expansion module to take out.' } };
+      const mine = (id: string) => id.startsWith(`m${slot}p`);
+      if (state.cables.some((c) => [c.a, c.b].some((e) => e.deviceId === target.id && mine(e.portId))))
+        return { ok: false, error: { code: 'PORT_OCCUPIED', message: `Unplug the cables in module ${slot} of ${target.hostname} first.` } };
+      const optics = Object.fromEntries(Object.entries(target.optics ?? {}).filter(([id]) => !mine(id)));
+      return { ok: true, state: { ...state, devices: state.devices.map((d) => (d === target ? { ...d, optics, modules: target.modules!.slice(0, -1) } : d)) }, mutatesEngine: true, undoable: true };
     }
     case 'device.icon': {
       if (!state.devices.some((d) => d.id === command.deviceId))

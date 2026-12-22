@@ -45,7 +45,12 @@ describe('rings of switches', () => {
     all('no spanning-tree vlan 1');
     ping();
     for (let k = 0; k < 3; k++) net.advance(1000);
-    expect(net.scheduler.pending).toBeGreaterThan(100);
+    // Nobody sends any more, yet the same few frames keep the links busy for as long as the loop is there.
+    const seen = () => a.iface('g0/1').counters.in;
+    const before = seen();
+    net.advance(1000);
+    expect(seen() - before).toBeGreaterThan(5000);
+    expect(net.scheduler.pending).toBeGreaterThan(10);
     expect(net.scheduler.pending).toBeLessThanOrEqual(MAX_IN_FLIGHT + 10);
     expect(a.log.join('\n')).toMatch(/%SW_MATM-4-MACFLAP_NOTIF: Host [\da-f.]+ in vlan 1 is flapping between port Gi0\/\d and port Gi0\/\d/);
     all('spanning-tree vlan 1');

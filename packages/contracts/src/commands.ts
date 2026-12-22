@@ -6,6 +6,7 @@ import {
   LinkConditionsSchema,
   MountFaceSchema,
   OpticSchema,
+  PortModuleSchema,
   PassivePairSchema,
   PortRefSchema,
   PowerModeSchema,
@@ -82,6 +83,17 @@ export const BasicCommandSchema = z.discriminatedUnion('type', [
     deviceId: IdSchema,
     portId: IdSchema,
     fiber: OpticSchema.nullable(),
+  }),
+  z.object({
+    /** Fits an expansion module with more ports. */
+    type: z.literal('device.addModule'),
+    deviceId: IdSchema,
+    module: PortModuleSchema,
+  }),
+  z.object({
+    /** Takes out the module fitted last. */
+    type: z.literal('device.removeModule'),
+    deviceId: IdSchema,
   }),
   z.object({
     type: z.literal('device.icon'),

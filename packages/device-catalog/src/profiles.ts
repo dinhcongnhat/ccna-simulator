@@ -541,8 +541,21 @@ const RAW_PROFILES: DeviceProfile[] = [
     chassisColor: '#64748b',
     accentColor: '#0284c7',
     assetSource: 'procedural-original-mit',
-    notes: 'External wireless client (Wireless0 radio; no physical Ethernet socket) with USB-serial console port.',
+    notes: 'External laptop: Wi-Fi, a network adapter for a cable (the wire then takes over from the Wi-Fi), and a USB-serial console port.',
     ports: [
+      {
+        id: 'eth0',
+        label: 'Eth0',
+        role: 'network',
+        connector: 'rj45',
+        media: ['copper-straight', 'copper-crossover'],
+        face: 'front',
+        anchorMm: [-90, 0, 110],
+        outwardNormal: [0, 0, 1],
+        engineInterfaceSelector: 'Ethernet0',
+        supported: true,
+        socketCapacity: 1,
+      },
       {
         id: 'wifi0',
         label: 'Wi-Fi 0 (Radio)',
@@ -933,6 +946,82 @@ export function getDeviceProfile(profileId: string): DeviceProfile | undefined {
   return PROFILE_MAP.get(resolveProfileId(profileId));
 }
 
+// ---------------------------------------------------------------- expansion modules
+
+/** What a chassis takes: the modules on offer, and the most ports it carries of copper and in all. */
+const EXPANDABLE: Partial<Record<DeviceProfile['category'], { modules: string[]; copper: number; total: number }>> = {
+  switch: { modules: ['8ge', '4sfp', '4sfp+', '4sfp28', '2qsfp28'], copper: 48, total: 60 },
+  router: { modules: ['1ge', '2sfp', '2sfp+', '2sfp28', '2qsfp28'], copper: 8, total: 24 },
+  firewall: { modules: ['1ge', '2sfp', '2sfp+', '2sfp28', '2qsfp28'], copper: 8, total: 24 },
+};
+
+const splitModule = (module: string): [count: number, type: 'ge' | CageType] => {
+  const m = /^(\d+)(.+)$/.exec(module)!;
+  return [Number(m[1]), m[2] as 'ge' | CageType];
+};
+
+type Fitted = { profileId: string; modules?: string[] };
+const FITTED = new Map<string, PortSpec[]>();
+
+/** Every port of a device: its model's, then those of its expansion modules. */
+export function portsOf(device: Fitted): PortSpec[] {
+  const profile = getDeviceProfile(device.profileId);
+  if (!profile) return [];
+  if (!device.modules?.length) return profile.ports;
+  const key = `${profile.id}|${device.modules.join(',')}`;
+  let ports = FITTED.get(key);
+  if (!ports) {
+    if (FITTED.size > 500) FITTED.clear();
+    FITTED.set(key, (ports = withModules(profile, device.modules)));
+  }
+  return ports;
+}
+
+function withModules(profile: DeviceProfile, modules: string[]): PortSpec[] {
+  const ports = [...profile.ports];
+  let engine = ports.filter((p) => p.role === 'network' && p.supported).length;
+  const front = ports.filter((p) => p.face === 'front').map((p) => p.anchorMm[0]);
+  const z = ports.find((p) => p.face === 'front')?.anchorMm[2] ?? profile.depthMm / 2;
+  // New ports go where the panel is still empty, from the right; a full panel gets a second row above.
+  const edge = Math.min(profile.widthMm, RACK_W) / 2 - 18;
+  const free: number[] = [];
+  for (let x = edge; x > -edge; x -= 1) if (front.every((f) => Math.abs(f - x) >= 17) && free.every((f) => Math.abs(f - x) >= 17)) free.push(x);
+  let n = 0;
+  modules.forEach((module, slot) => {
+    const [count, type] = splitModule(module);
+    for (let i = 0; i < count; i++, n++, engine++) {
+      const col = Math.floor(n / 2);
+      const x = free[col] ?? edge - ((col - free.length) % 26) * 17;
+      const optical = type !== 'ge';
+      ports.push({
+        id: `m${slot + 1}p${i + 1}`,
+        label: `${optical ? CAGE_NAME[type] : 'GE'} M${slot + 1}/${i + 1}`,
+        role: 'network',
+        connector: optical ? 'sfp' : 'rj45',
+        media: optical ? ['fiber-mm', 'fiber-sm', 'sfp-dac'] : ['copper-straight', 'copper-crossover'],
+        ...(optical && type !== 'sfp' ? { cage: type } : {}),
+        face: 'front',
+        anchorMm: [Number(x.toFixed(2)), (n % 2 ? -8 : 8) + (free[col] === undefined ? 12 : 0), z],
+        outwardNormal: [0, 0, 1],
+        engineInterfaceSelector: `physical-ethernet:${engine}`,
+        supported: true,
+        socketCapacity: 1,
+      });
+    }
+  });
+  return ports;
+}
+
+/** The expansion modules that still fit in a device. */
+export function modulesFor(device: Fitted): string[] {
+  const rule = EXPANDABLE[getDeviceProfile(device.profileId)?.category ?? 'pc'];
+  const have = portsOf(device).filter((p) => p.role === 'network' && p.supported).length;
+  return (device.modules?.length ?? 0) >= 16 ? [] : (rule?.modules ?? []).filter((m) => {
+    const [count, type] = splitModule(m);
+    return have + count <= (type === 'ge' ? rule!.copper : rule!.total);
+  });
+}
+
 export function requireDeviceProfile(profileId: string): DeviceProfile {
   const profile = getDeviceProfile(profileId);
   if (!profile) {
@@ -978,6 +1067,23 @@ export function defaultProfileForKind(
     default:
       return requireDeviceProfile('generic-pc');
   }
+}
+
+/** The model whose ports begin a given list of ports, and the expansion modules that make up the rest. */
+export function modelForPorts(kind: Parameters<typeof defaultProfileForKind>[0], types: string[], layout?: string): { profile: DeviceProfile; modules: string[] } {
+  const usual = defaultProfileForKind(kind, types.length, layout);
+  const typesOf = (p: DeviceProfile) => p.ports.filter((x) => x.role === 'network' && x.supported).map((x) => (x.connector === 'sfp' ? (x.cage ?? 'sfp') : 'ge'));
+  const starts = (list: string[], whole: string[]) => list.length <= whole.length && list.every((t, i) => t === whole[i]);
+  if (!EXPANDABLE[usual.category] || starts(types, typesOf(usual))) return { profile: usual, modules: [] };
+  const base = DEVICE_PROFILES.filter((p) => p.engineFactoryKey === kind && starts(typesOf(p), types)).sort((a, b) => typesOf(b).length - typesOf(a).length)[0];
+  if (!base) return { profile: usual, modules: [] };
+  const groups: [number, string][] = [];
+  for (const type of types.slice(typesOf(base).length)) {
+    const last = groups.at(-1);
+    if (last?.[1] === type && last[0] < 24) last[0]++;
+    else groups.push([1, type]);
+  }
+  return { profile: base, modules: groups.slice(0, 16).map(([n, type]) => `${n}${type}`) };
 }
 
 /** Resolves semantic selectors from fixtures (e.g. `first-supported-physical-ethernet`) into profile port IDs. */

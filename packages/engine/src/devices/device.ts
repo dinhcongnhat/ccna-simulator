@@ -315,7 +315,8 @@ export function portSpeedMbps(i: Interface): number {
   const n = base.name.toLowerCase();
   if (n.startsWith('fastethernet')) return 100;
   if (n.startsWith('serial')) return 1.544;
-  if (n.startsWith('ethernet')) return 10;
+  // A computer calls its gigabit network card Ethernet; on a router the name means the old 10 Mbps port.
+  if (n.startsWith('ethernet')) return base.device.kind === 'pc' || base.device.kind === 'server' ? 1000 : 10;
   if (n.startsWith('tengigabit')) return 10_000;
   return 1000;
 }
@@ -558,6 +559,28 @@ export abstract class Device {
    */
   configureInterface(name: string): Interface {
     return this.iface(name);
+  }
+
+  /** Whether a cable goes into this port. */
+  takesCable(port: Interface): boolean {
+    return port.kind === 'physical';
+  }
+
+  /** A cable has just gone into a port, or come out. A laptop swaps its Wi-Fi for its cable. */
+  plugged(_port: Interface, _in: boolean): void {}
+
+  /** Takes out the last `count` physical ports, as pulling a module does. They keep their settings for {@link refit}. */
+  pullModule(count: number): Interface[] {
+    const out = this.interfaces.filter((i) => i.kind === 'physical').slice(-count);
+    if (out.some((i) => i.link)) throw new Error(`${this.hostname} still has a cable in that module`);
+    for (const i of out) this.interfaces.splice(this.interfaces.indexOf(i), 1);
+    return out;
+  }
+
+  /** Puts a module back that {@link pullModule} took out. */
+  refit(ports: Interface[]): void {
+    const last = this.interfaces.reduce((at, i, k) => (i.kind === 'physical' ? k : at), -1);
+    this.interfaces.splice(last + 1, 0, ...ports);
   }
 
   /** Physical ports without a cable, in order. Used when the UI draws a new link. */
