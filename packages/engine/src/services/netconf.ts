@@ -399,7 +399,7 @@ interface Snapshot {
   interfaces: Interface[];
   fields: Pick<Interface, 'ip' | 'description' | 'adminUp' | 'dhcpClient'>[];
   users: LocalUser[];
-  log: number;
+  log: string[];
 }
 
 function snapshot(d: IosDevice): Snapshot {
@@ -408,7 +408,7 @@ function snapshot(d: IosDevice): Snapshot {
     interfaces: [...d.interfaces],
     fields: d.interfaces.map((i) => ({ ip: i.ip, description: i.description, adminUp: i.adminUp, dhcpClient: i.dhcpClient })),
     users: [...d.mgmt.users.values()].map((u) => ({ ...u })),
-    log: d.log.length,
+    log: [...d.log],
   };
 }
 
@@ -419,7 +419,7 @@ function restore(d: IosDevice, s: Snapshot): void {
   s.interfaces.forEach((i, k) => Object.assign(i, s.fields[k]));
   d.mgmt.users.clear();
   for (const u of s.users) d.mgmt.users.set(u.name, u);
-  d.log.splice(s.log);
+  d.syslog.restore(s.log);
 }
 
 function leafText(n: XmlNode, name: string): string | undefined {
@@ -465,7 +465,6 @@ function editInterfaces(d: IosDevice, top: XmlNode, parentOp: string): void {
           }
           if (leaf.text !== 'true' && leaf.text !== 'false') throw new RpcError('invalid-value', `"${leaf.text}" is not a valid value for enabled (true or false)`, 'application', el('bad-element', 'enabled'));
           const up = leaf.text === 'true';
-          if (i.adminUp !== up) d.log.push(`%LINK-5-CHANGED: Interface ${i.name}, changed state to ${up ? 'up' : 'administratively down'}`);
           i.adminUp = up;
           break;
         }
@@ -650,6 +649,7 @@ function runRpc(d: IosDevice, session: NetconfSession, op: XmlNode, hooks: RpcHo
       datastore(op, 'target');
       if (lockedByOther()) throw new RpcError('in-use', `the running datastore is locked by session ${server.lockedBy}`, 'protocol', el('session-id', String(server.lockedBy)));
       const before = snapshot(d);
+      d.reportLinks();
       try {
         editConfig(d, op);
       } catch (err) {
@@ -657,6 +657,7 @@ function runRpc(d: IosDevice, session: NetconfSession, op: XmlNode, hooks: RpcHo
         throw err;
       }
       d.log.push(`%DMI-5-CONFIG_I: ${d.hostname} dmiauthd: Configured from NETCONF/RESTCONF by ${session.user}, transaction-id ${server.nextTransaction()}`);
+      d.reportLinks();
       d.network?.converge();
       return [el('ok')];
     }

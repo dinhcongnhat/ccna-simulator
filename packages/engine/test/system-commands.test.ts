@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CliSession, Router, Switch, Topology, runningConfig } from '../src';
+import { isCliError, CliSession, Router, Switch, Topology, runningConfig } from '../src';
 import { ios } from './helpers';
 
 function session(device: Router | Switch): CliSession {
@@ -129,7 +129,7 @@ describe('syslog and login hardening', () => {
     const r = new Topology().add(new Router('R1'));
     const cli = session(r);
     cli.execute('conf t');
-    expect(cli.execute('logging trap 9')).toMatch(/^%/);
+    expect(cli.execute('logging trap 9')).toMatch(/^ +\^\n% Invalid input/);
   });
 });
 
@@ -255,7 +255,7 @@ describe('running-config replay', () => {
     const fresh = new Topology().add(new Switch('SW1'));
     const cli = session(fresh);
     cli.execute('conf t');
-    const errors = lines.map((l) => [l, cli.execute(l.trim())] as const).filter(([, out]) => out.startsWith('% Invalid'));
+    const errors = lines.map((l) => [l, cli.execute(l.trim())] as const).filter(([, out]) => isCliError(out));
     expect(errors).toEqual([]);
     expect(runningConfig(fresh)).toContain('banner motd ^CLab^C');
     expect(runningConfig(fresh)).toContain(' mtu 1600');

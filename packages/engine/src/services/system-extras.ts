@@ -25,15 +25,26 @@ export interface SpanSession {
 export class IosExtras {
   readonly banners: Partial<Record<BannerKind, string>> = {};
   readonly logging = {
+    /** `no logging on` leaves only the console. */
+    enabled: true,
     hosts: [] as string[],
     trap: undefined as SyslogLevel | undefined,
+    buffered: true,
     /** `logging buffered <size>`; undefined keeps the default buffer. */
     bufferedSize: undefined as number | undefined,
     bufferedLevel: undefined as SyslogLevel | undefined,
     /** `no logging console` turns console messages off. */
     console: true,
     consoleLevel: undefined as SyslogLevel | undefined,
+    monitor: true,
+    monitorLevel: undefined as SyslogLevel | undefined,
+    /** `logging source-interface`: the address syslog packets leave from. */
+    sourceInterface: undefined as string | undefined,
   };
+  /** `login on-success log` and `login on-failure log`. */
+  readonly loginLog = { success: false, failure: false };
+  /** `service sequence-numbers`. */
+  sequenceNumbers = false;
   loginBlock?: { seconds: number; attempts: number; within: number };
   passwordMinLength?: number;
   readonly vtp = { mode: 'server' as VtpMode, domain: '', password: '', version: 1, revision: 0 };
@@ -46,11 +57,17 @@ export class IosExtras {
     const out: string[] = [];
     if (this.passwordMinLength !== undefined) out.push(`security passwords min-length ${this.passwordMinLength}`);
     if (this.loginBlock) out.push(`login block-for ${this.loginBlock.seconds} attempts ${this.loginBlock.attempts} within ${this.loginBlock.within}`);
-    if (this.logging.bufferedSize !== undefined || this.logging.bufferedLevel) {
+    if (!this.logging.enabled) out.push('no logging on');
+    if (!this.logging.buffered) out.push('no logging buffered');
+    else if (this.logging.bufferedSize !== undefined || this.logging.bufferedLevel) {
       out.push(`logging buffered${this.logging.bufferedSize !== undefined ? ` ${this.logging.bufferedSize}` : ''}${this.logging.bufferedLevel ? ` ${this.logging.bufferedLevel}` : ''}`);
     }
     if (!this.logging.console) out.push('no logging console');
     else if (this.logging.consoleLevel) out.push(`logging console ${this.logging.consoleLevel}`);
+    if (!this.logging.monitor) out.push('no logging monitor');
+    else if (this.logging.monitorLevel) out.push(`logging monitor ${this.logging.monitorLevel}`);
+    if (this.loginLog.failure) out.push('login on-failure log');
+    if (this.loginLog.success) out.push('login on-success log');
     return out;
   }
 
@@ -58,6 +75,7 @@ export class IosExtras {
   trailingConfig(): string[] {
     const out: string[] = [];
     if (this.logging.trap) out.push(`logging trap ${this.logging.trap}`);
+    if (this.logging.sourceInterface) out.push(`logging source-interface ${this.logging.sourceInterface}`);
     for (const h of this.logging.hosts) out.push(`logging host ${h}`);
     for (const m of this.staticMacs) out.push(`mac address-table static ${m.mac} vlan ${m.vlan} interface ${m.port}`);
     for (const [id, s] of [...this.span].sort(([a], [b]) => a - b)) {

@@ -24,7 +24,7 @@ describe('PC command prompt', () => {
     expect(l.shell.prompt).toBe('C:\\>');
     expect(l.shell.execute('')).toBe('');
     expect(l.shell.execute('?')).toMatch(/ipconfig <ip>/);
-    expect(l.shell.execute('help')).toMatch(/tracert <host>/);
+    expect(l.shell.execute('help')).toMatch(/tracert .*<host>/);
     expect(l.shell.execute('format c:')).toBe('Invalid Command.');
   });
 
@@ -66,14 +66,14 @@ describe('PC command prompt', () => {
     l.pc1.configure('192.168.10.11', 24);
     l.pc2.configure('192.168.10.12', 24);
     expect(l.shell.execute('ping -n 2 192.168.10.12')).toMatch(/Sent = 2, Received = 2/);
-    expect(l.shell.execute('ping -n 0 192.168.10.12')).toBe('Bad value for option -n.');
-    expect(l.shell.execute('ping -n many 192.168.10.12')).toBe('Bad value for option -n.');
+    expect(l.shell.execute('ping -n 0 192.168.10.12')).toMatch(/^Bad value for option -n, valid range/);
+    expect(l.shell.execute('ping -n many 192.168.10.12')).toMatch(/^Bad value for option -n/);
   });
 
   it('reports bad targets and an unconfigured stack', () => {
-    expect(l.shell.execute('ping')).toMatch(/could not find host/);
+    expect(l.shell.execute('ping')).toMatch(/^Usage: ping/);
     expect(l.shell.execute('ping nowhere')).toMatch(/could not find host nowhere/);
-    expect(l.shell.execute('tracert')).toMatch(/Unable to resolve target system name/);
+    expect(l.shell.execute('tracert')).toMatch(/^Usage: tracert/);
     l.pc1.configure('192.168.10.11', 24);
     expect(l.shell.execute('ping 10.9.9.9')).toMatch(/General failure/);
   });

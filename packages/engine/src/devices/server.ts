@@ -1,5 +1,5 @@
 import { BROADCAST_MAC } from '../core/addressing';
-import type { DhcpMessage, SnmpMessage, TcpPacket, TransferMessage, UdpPacket } from '../core/frames';
+import type { SyslogMessage, DhcpMessage, SnmpMessage, TcpPacket, TransferMessage, UdpPacket } from '../core/frames';
 import { AaaServerService } from '../services/aaa-server';
 import { DhcpServer } from '../services/dhcp';
 import { ZoneSet, loadZones } from '../services/dns';
@@ -38,8 +38,13 @@ export class Server extends Pc {
   readonly trapLog: string[] = [];
   /** Syslog messages received on UDP 514, newest last. */
   readonly syslogLog: string[] = [];
+  /** The same messages in parts, for the Syslog table. */
+  readonly syslogMessages: ({ at: number; from: string } & SyslogMessage)[] = [];
   private readonly snmpReplies = new Map<number, SnmpMessage>();
   private snmpId = 1000;
+
+  /** Servers run Linux, whose packets start at 64. */
+  protected override readonly initialTtl = 64;
 
   constructor(hostname: string) {
     super(hostname);
@@ -116,7 +121,13 @@ export class Server extends Pc {
     if (p.dstPort === 514 && this.syslogEnabled) {
       const s = Math.floor(this.now / 1000);
       const ts = `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
-      this.syslogLog.push(`${ts} ${p.src} syslog: UDP/514 event received`);
+      const m = p.syslog;
+      this.syslogLog.push(m ? `${ts} ${p.src} <${m.priority}>${m.hostname}: ${m.text}` : `${ts} ${p.src} (malformed syslog datagram)`);
+      if (this.syslogLog.length > 1000) this.syslogLog.splice(0, this.syslogLog.length - 1000);
+      if (m) {
+        this.syslogMessages.push({ at: this.now, from: p.src, ...m });
+        if (this.syslogMessages.length > 1000) this.syslogMessages.splice(0, this.syslogMessages.length - 1000);
+      }
       return;
     }
     if (p.radius && RADIUS_PORTS.includes(p.dstPort) && this.aaaRunning) {

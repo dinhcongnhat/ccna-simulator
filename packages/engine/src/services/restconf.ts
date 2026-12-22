@@ -100,8 +100,9 @@ function parseBody(body: string | undefined): Record<string, unknown> | undefine
 function applyInterface(d: IosDevice, i: Interface, data: Record<string, unknown>): string | undefined {
   if (typeof data.description === 'string') i.description = data.description || undefined;
   if (typeof data.enabled === 'boolean') {
-    if (i.adminUp !== data.enabled) d.log.push(`%LINK-5-CHANGED: Interface ${i.name}, changed state to ${data.enabled ? 'up' : 'administratively down'}`);
+    d.reportLinks();
     i.adminUp = data.enabled;
+    d.reportLinks();
   }
   const v4 = data['ietf-ip:ipv4'] as { address?: { ip?: string; netmask?: string }[] } | undefined;
   const a = v4?.address?.[0];

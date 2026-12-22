@@ -135,3 +135,33 @@ describe('@ccna-sim/lab-runtime', () => {
     }
   });
 });
+
+describe('time and link conditions', () => {
+  it('lets time pass without a new revision or an undo step', () => {
+    const rt = LabSessionRuntime.createVerticalSliceDemo('clock');
+    const before = rt.getProjection();
+    for (let k = 0; k < 60; k++) rt.tick(1000);
+    const res = rt.execute({ type: 'sim.advance', ms: 5000 });
+    expect(res.ok).toBe(true);
+    const after = rt.getProjection();
+    expect(after.virtualTimeMs).toBeGreaterThanOrEqual(before.virtualTimeMs + 65_000);
+    expect(after.revision).toBe(before.revision);
+    expect(after.undoDepth).toBe(before.undoDepth);
+  });
+
+  it('puts distance and loss on a cable, undoes it, and keeps it in a snapshot', () => {
+    const rt = LabSessionRuntime.createVerticalSliceDemo('wan');
+    const cable = rt.currentPhysical.cables.find((c) => c.media !== 'console' && c.media !== 'power')!;
+    const conditions = { distanceKm: 1200, lossPct: 1 };
+    expect(rt.execute({ type: 'cable.setConditions', cableId: cable.id, conditions }).ok).toBe(true);
+    const live = () => rt.engineAdapter.topology.links.some((l) => l.conditions?.distanceKm === 1200);
+    expect(live()).toBe(true);
+    const copy = new LabSessionRuntime();
+    expect(copy.loadSnapshotJson(JSON.stringify(rt.exportSnapshot())).ok).toBe(true);
+    expect(copy.currentPhysical.cables.find((c) => c.id === cable.id)?.conditions).toEqual(conditions);
+    expect(copy.engineAdapter.topology.links.some((l) => l.conditions?.distanceKm === 1200)).toBe(true);
+    rt.execute({ type: 'history.undo' });
+    expect(live()).toBe(false);
+    expect(rt.execute({ type: 'cable.setConditions', cableId: cable.id, conditions: { lossPct: 200 } }).ok).toBe(false);
+  });
+});

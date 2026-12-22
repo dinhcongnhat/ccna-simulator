@@ -1,4 +1,4 @@
-import { CliSession, isVlanCreatedNotice, type Device, type IpDevice } from '../src';
+import { CliSession, isCliComplaint, isVlanCreatedNotice, type Device, type IpDevice } from '../src';
 
 /** Runs IOS commands on a device from privileged EXEC and returns the output of the last one. */
 export function ios(device: Device, commands: string): string {
@@ -7,7 +7,7 @@ export function ios(device: Device, commands: string): string {
   let out = '';
   for (const line of commands.trim().split('\n')) {
     out = cli.execute(line.trim());
-    if (out.startsWith('% ') && !isVlanCreatedNotice(out)) throw new Error(`${device.hostname}: "${line.trim()}" -> ${out}`);
+    if (isCliComplaint(out) && !isVlanCreatedNotice(out)) throw new Error(`${device.hostname}: "${line.trim()}" -> ${out}`);
   }
   return out;
 }
@@ -16,4 +16,9 @@ export function ios(device: Device, commands: string): string {
 export function warmUp(from: IpDevice, dst: string): void {
   from.ping(dst, 3);
   from.network!.run();
+}
+
+/** A device's log without sequence numbers and timestamps, to compare messages with. */
+export function plainLog(device: Device): string[] {
+  return device.log.map((l) => l.replace(/^(?:\d+: )?[*.]?[A-Z][a-z]{2} +\d+ [\d:.]+(?: \w+)?: (?=%)/, ''));
 }

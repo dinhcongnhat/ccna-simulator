@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CliSession, Pc, Router, Switch, Topology, resetMacAllocator, type Device } from '../src';
-import { ios } from './helpers';
+import { ios, plainLog } from './helpers';
 
 /** R1 Gi0/0 to SW1 Gi0/1, SW1 Gi0/2 to SW2 Gi0/2 as a trunk, and a PC on SW2. */
 function lab() {
@@ -93,12 +93,12 @@ describe('CDP and LLDP', () => {
   it('reports a native VLAN mismatch once', () => {
     ios(t.sw2, 'conf t\nint g0/2\nswitchport trunk native vlan 99');
     const mismatch = '%CDP-4-NATIVE_VLAN_MISMATCH: Native VLAN mismatch discovered on GigabitEthernet0/2 (1), with SW2 GigabitEthernet0/2 (99).';
-    expect(t.sw1.log.filter((l) => l === mismatch)).toHaveLength(1);
+    expect(plainLog(t.sw1).filter((l) => l === mismatch)).toHaveLength(1);
     ios(t.sw1, 'show cdp neighbors');
-    expect(t.sw1.log.filter((l) => l === mismatch)).toHaveLength(1);
+    expect(plainLog(t.sw1).filter((l) => l === mismatch)).toHaveLength(1);
     ios(t.sw2, 'conf t\nint g0/2\nno shutdown');
     ios(t.sw1, 'conf t\nint g0/2\nswitchport trunk native vlan 99');
-    expect(t.sw1.log.filter((l) => l.includes('NATIVE_VLAN_MISMATCH'))).toHaveLength(1);
+    expect(plainLog(t.sw1).filter((l) => l.includes('NATIVE_VLAN_MISMATCH'))).toHaveLength(1);
   });
 
   it('only runs on physical ports', () => {

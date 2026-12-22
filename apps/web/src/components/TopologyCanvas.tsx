@@ -28,6 +28,7 @@ import {
   type Interface,
 } from "@ccna-sim/engine";
 import { useNetwork } from "../state/network";
+import { conditionsLabel } from "./LinkConditionsForm";
 import { DeviceIcon, ICON_LABEL, iconKindOf, badgeOf } from "./DeviceIcon";
 
 /** The small grey line under a node's name. */
@@ -257,6 +258,7 @@ export function TopologyCanvas({ onOpenGui }: { onOpenGui?: (deviceId: string) =
           po,
           blocked && `STP blocks VLAN ${vlans.join(", ")}`,
           errDisabled && "err-disabled",
+          conditionsLabel(l.conditions),
         ]
           .filter(Boolean)
           .join(" · "),

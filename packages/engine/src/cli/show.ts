@@ -1,3 +1,4 @@
+import type { LogTimestamps } from '../devices/ios-device';
 import { classfulPrefix, networkAddress, prefixToMask } from '../core/addressing';
 import { peerUp, shortName, type Device, type Interface } from '../devices/device';
 import type { IpDevice, PingResult, Route, TracerouteResult } from '../devices/ip-device';
@@ -201,8 +202,11 @@ function vtpConfig(sw: Switch): string[] {
 export function runningConfig(d: Device & IpDevice): string {
   const ios = d instanceof IosDevice ? d : undefined;
   const out: string[] = ['Building configuration...', '', 'Current configuration : {bytes} bytes', '!', 'version 15.2'];
-  const ts = ios?.logTimestamps;
-  if (ts) out.push(`service timestamps log ${ts.kind}${ts.msec ? ' msec' : ''}${ts.localtime ? ' localtime' : ''}${ts.showTimezone ? ' show-timezone' : ''}`);
+  if (ios) {
+    const stamps = (what: string, t: LogTimestamps | undefined) => (t ? `service timestamps ${what} ${t.kind}${t.msec ? ' msec' : ''}${t.localtime ? ' localtime' : ''}${t.showTimezone ? ' show-timezone' : ''}` : `no service timestamps ${what}`);
+    out.push(stamps('debug', ios.debugTimestamps), stamps('log', ios.logTimestamps));
+    if (ios.extras.sequenceNumbers) out.push('service sequence-numbers');
+  }
   if (ios?.mgmt.passwordEncryption) out.push('service password-encryption');
   out.push('!', `hostname ${d.hostname}`, '!');
   if (ios?.bootSystem.length) out.push('boot-start-marker', ...ios.bootSystem.map((f) => `boot system flash:${f}`), 'boot-end-marker', '!');
@@ -417,56 +421,6 @@ export function runningConfig(d: Device & IpDevice): string {
   return text.replace('{bytes}', String(text.length));
 }
 
-// ---------------------------------------------------------------- ping and traceroute
-
-const PING_SYMBOL: Record<PingResult['status'], string> = {
-  pending: '.',
-  success: '!',
-  timeout: '.',
-  'no-route': '.',
-  unreachable: 'U',
-  'ttl-exceeded': '&',
-};
-
-export function formatIosPing(dst: string, results: PingResult[]): string {
-  const ok = results.filter((r) => r.success);
-  const pct = Math.round((ok.length / results.length) * 100);
-  const lines = [
-    'Type escape sequence to abort.',
-    `Sending ${results.length}, 100-byte ICMP Echos to ${dst}, timeout is 2 seconds:`,
-    results.map((r) => PING_SYMBOL[r.status]).join(''),
-  ];
-  if (ok.length) {
-    const rtts = ok.map((r) => r.rttMs ?? 0);
-    const avg = Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length);
-    lines.push(`Success rate is ${pct} percent (${ok.length}/${results.length}), round-trip min/avg/max = ${Math.min(...rtts)}/${avg}/${Math.max(...rtts)} ms`);
-  } else {
-    lines.push(`Success rate is 0 percent (0/${results.length})`);
-  }
-  return lines.join('\n');
-}
-
-export function formatIosTraceroute(t: TracerouteResult): string {
-  // IOS prints IPv6 addresses in upper case.
-  const show = (a: string) => (a.includes(':') ? a.toUpperCase() : a);
-  const lines = ['Type escape sequence to abort.', `Tracing the route to ${show(t.destination)}`, 'VRF info: (vrf in name/id, vrf out name/id)'];
-  for (const hop of t.hops) {
-    let line = `${String(hop.ttl).padStart(3)}`;
-    let last: string | undefined;
-    for (const p of hop.probes) {
-      if (!p.from) {
-        line += ' *';
-        continue;
-      }
-      if (p.from !== last) line += ` ${show(p.from)}`;
-      last = p.from;
-      line += p.unreachable ? ' !H' : ` ${p.rttMs} msec`;
-    }
-    lines.push(line);
-  }
-  return lines.join('\n');
-}
-
 // ---------------------------------------------------------------- show ip interface and logging
 
 export function showIpInterface(i: Interface): string {
@@ -487,16 +441,5 @@ export function showIpInterface(i: Interface): string {
 }
 
 export function showLogging(d: Device): string {
-  return [
-    'Syslog logging: enabled (0 messages dropped, 0 messages rate-limited, 0 flushes, 0 overruns, xml disabled, filtering disabled)',
-    '',
-    `    Console logging: level debugging, ${d.log.length} messages logged, xml disabled,`,
-    '                     filtering disabled',
-    `    Buffer logging:  level debugging, ${d.log.length} messages logged, xml disabled,`,
-    '                    filtering disabled',
-    '',
-    'Log Buffer (8192 bytes):',
-    '',
-    ...d.log,
-  ].join('\n');
+  return d instanceof IosDevice ? d.syslog.show() : d.log.join('\n');
 }

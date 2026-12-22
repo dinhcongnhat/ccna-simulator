@@ -1,3 +1,4 @@
+import { isCliError } from './parser';
 import { IosDevice } from '../devices/ios-device';
 import { DEFAULT_LOG_SIZE, MAX_ARCHIVE_MAXIMUM, contextualDiff, incrementalDiff, parseConfig, replaceSteps, type ReplaceStep } from '../services/archive';
 import { EXEC, INVALID, abbrev, int, requireIos, type Command, type Session } from './common';
@@ -13,7 +14,7 @@ import { configFile, parseLocation, readLocal } from './commands-files';
 /** How many times `configure replace` goes over the differences before it gives up, as IOS. */
 const MAX_PASSES = 5;
 const MINUTE = 60_000;
-const REFUSED = /^% (Invalid|Incomplete|Ambiguous)/;
+const REFUSED = { test: isCliError };
 
 /** `$t` in an archive path: the time the archive is made, like IOS ("Mar--1-00-12-33"). */
 function timestamp(d: IosDevice): string {

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CliSession, Pc, Router, Switch, Topology, dissect, glbpVirtualMac, resetMacAllocator, summarize, vrrpVirtualMac } from '../src';
-import { ios } from './helpers';
+import { ios, plainLog } from './helpers';
 
 /** Two gateways (R1, R2) on a LAN with two PCs; both uplink to R3, which has a server behind it. */
 function campus() {
@@ -61,7 +61,7 @@ describe('VRRP', () => {
     expect(detail).toContain('Preemption enabled');
     expect(detail).toContain('Master Router is 192.168.1.2, priority is 110');
     expect(ios(t.r1, 'show vrrp')).toContain('Master Router is 192.168.1.2 (local), priority is 110');
-    expect(t.r1.log).toContain('%VRRP-6-STATECHANGE: Gi0/0 Grp 10 state Backup -> Master');
+    expect(plainLog(t.r1)).toContain('%VRRP-6-STATECHANGE: Gi0/0 Grp 10 state Backup -> Master');
   });
 
   it('only the master advertises, from the virtual MAC', () => {
@@ -141,8 +141,8 @@ describe('GLBP', () => {
     expect(brief).toMatch(/Gi0\/0\s+1\s+-\s+110 Active\s+192\.168\.1\.254\s+local\s+192\.168\.1\.3/);
     expect(brief).toMatch(/Gi0\/0\s+1\s+1\s+-\s+Active\s+0007\.b400\.0101\s+local\s+-/);
     expect(brief).toMatch(/Gi0\/0\s+1\s+2\s+-\s+Listen\s+0007\.b400\.0102\s+192\.168\.1\.3\s+-/);
-    expect(t.r2.log).toContain('%GLBP-6-FWDSTATECHANGE: GigabitEthernet0/0 Grp 1 Fwd 2 state Listen -> Active');
-    expect(t.r1.log).toContain('%GLBP-6-STATECHANGE: GigabitEthernet0/0 Grp 1 state Speak -> Active');
+    expect(plainLog(t.r2)).toContain('%GLBP-6-FWDSTATECHANGE: GigabitEthernet0/0 Grp 1 Fwd 2 state Listen -> Active');
+    expect(plainLog(t.r1)).toContain('%GLBP-6-STATECHANGE: GigabitEthernet0/0 Grp 1 state Speak -> Active');
   });
 
   it('load-balances hosts across both gateways with round robin', () => {

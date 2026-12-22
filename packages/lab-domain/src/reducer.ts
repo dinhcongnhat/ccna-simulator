@@ -472,6 +472,25 @@ export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCo
       };
     }
 
+    case 'cable.setConditions': {
+      const current = state.cables.find((c) => c.id === command.cableId);
+      if (!current) {
+        return { ok: false, error: { code: 'CABLE_NOT_FOUND', message: `Cable "${command.cableId}" not found.` } };
+      }
+      if (current.media === 'console' || current.media === 'power') {
+        return { ok: false, error: { code: 'WRONG_MEDIA', message: 'Only network cables have distance, delay and loss.' } };
+      }
+      const { conditions: _old, ...rest } = current;
+      void _old;
+      const next: CableSegment = command.conditions ? { ...rest, conditions: command.conditions } : rest;
+      return {
+        ok: true,
+        state: { ...state, cables: state.cables.map((c) => (c.id === current.id ? next : c)) },
+        mutatesEngine: true,
+        undoable: true,
+      };
+    }
+
     case 'cable.disconnect': {
       if (!state.cables.some((c) => c.id === command.cableId)) {
         return { ok: false, error: { code: 'CABLE_NOT_FOUND', message: `Cable "${command.cableId}" not found.` } };

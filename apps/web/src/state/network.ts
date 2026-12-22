@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { compatibleMedia, fitOptic, mediaFault, correctCable, CliSession, Pc, Router, Switch, Topology, createDevice, createShell, type CableType, type Device, type Interface, type Shell } from '@ccna-sim/engine';
+import { compatibleMedia, fitOptic, linkConditions, mediaFault, correctCable, CliSession, Pc, Router, Switch, Topology, createDevice, createShell, type CableType, type Device, type Interface, type LinkConditions, type Shell } from '@ccna-sim/engine';
 
 export type DeviceKind = Device['kind'];
 /** What the toolbar can add: every device kind, plus a laptop (a PC with Wi-Fi). */
@@ -135,6 +135,8 @@ interface NetworkState {
   sendBreak: () => void;
   /** Moves the simulated clock on: scheduled reloads, errdisable recovery and other timers fire. */
   tick: (ms: number) => void;
+  /** Sets a cable's distance, delay, jitter and loss. Throws when a value is out of range. */
+  setLinkConditions: (linkId: string, conditions: LinkConditions | undefined) => void;
   /** Swaps in another network, such as a lab's. */
   load: (topology: Topology, positions: Map<string, XY>) => void;
   addDevice: (kind: PaletteKind, at?: XY, options?: { ports?: number }) => void;
@@ -183,6 +185,12 @@ export const useNetwork = create<NetworkState>((set, get) => ({
   sendBreak: () => set((s) => ({ breaks: s.breaks + 1 })),
   tick: (ms) => {
     if (get().topology.advance(ms)) get().touch();
+  },
+  setLinkConditions: (linkId, conditions) => {
+    const link = get().topology.links.find((l) => l.id === linkId);
+    if (!link) return;
+    link.conditions = linkConditions(conditions);
+    get().touch();
   },
   load: (topology, positions) =>
     set((s) => ({

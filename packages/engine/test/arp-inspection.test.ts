@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CliSession, Pc, Router, Switch, Topology, createShell, resetMacAllocator } from '../src';
-import { ios, warmUp } from './helpers';
+import { ios, warmUp, plainLog } from './helpers';
 
 /**
  * R1 (gateway and DHCP server) on SW1 Gi0/8; PC1, PC2 and ATTACKER take DHCP leases on
@@ -62,7 +62,7 @@ describe('Dynamic ARP Inspection', () => {
     expect(createShell(attacker).execute('arpspoof 192.168.10.1')).toBe(`Sent 1 gratuitous ARP reply: 192.168.10.1 is-at ${attacker.nic.mac}`);
     expect(pc1.arpCache.get('192.168.10.1')).toBe(attacker.nic.mac);
     // The real gateway notices someone else claiming its address and keeps its own entry clean.
-    expect(r1.log.some((l) => l.startsWith('%IP-4-DUPADDR: Duplicate address 192.168.10.1 on GigabitEthernet0/0'))).toBe(true);
+    expect(plainLog(r1).some((l) => l.startsWith('%IP-4-DUPADDR: Duplicate address 192.168.10.1 on GigabitEthernet0/0'))).toBe(true);
     expect(r1.arpTable.has('192.168.10.1')).toBe(false);
   });
 
@@ -207,8 +207,8 @@ describe('Dynamic ARP Inspection', () => {
     const out = createShell(attacker).execute(`arpspoof ${attacker.nic.ip!.address} -n 50`);
     expect(out).toContain('Sent 50 gratuitous ARP replies');
     expect(sw.iface('g0/5').errDisabled).toBe('arp-inspection');
-    expect(sw.log).toContain('%SW_DAI-4-PACKET_RATE_EXCEEDED: 16 packets received in 1000 milliseconds on Gi0/5.');
-    expect(sw.log).toContain('%PM-4-ERR_DISABLE: arp-inspection error detected on Gi0/5, putting Gi0/5 in err-disable state');
+    expect(plainLog(sw)).toContain('%SW_DAI-4-PACKET_RATE_EXCEEDED: 16 packets received in 1000 milliseconds on Gi0/5.');
+    expect(plainLog(sw)).toContain('%PM-4-ERR_DISABLE: arp-inspection error detected on Gi0/5, putting Gi0/5 in err-disable state');
     // Legitimate ARP from other ports is unaffected.
     expect(pings(pc1, '192.168.10.1')).toBe(true);
     const cli = new CliSession(sw);
@@ -261,10 +261,10 @@ describe('Dynamic ARP Inspection', () => {
     for (const line of ['enable', 'conf t', 'arp access-list X']) cli.execute(line);
     expect(cli.prompt).toBe('SW1(config-arp-nacl)#');
     for (const bad of ['permit ip host 1.2.3 mac any', 'permit mac any', 'permit ip any mac host zz', 'permit ip any mac any extra', 'permit ip host 10.0.0.1']) {
-      expect(cli.execute(bad)).toMatch(/^% Invalid input/);
+      expect(cli.execute(bad)).toMatch(/^ +\^\n% Invalid input/);
     }
     cli.execute('exit');
-    expect(cli.execute('ip arp inspection validate src-mac bogus')).toMatch(/^% Invalid input/);
+    expect(cli.execute('ip arp inspection validate src-mac bogus')).toMatch(/^ +\^\n% Invalid input/);
   });
 });
 
@@ -362,7 +362,7 @@ describe('err-disable recovery', () => {
     net.scheduler.schedule(31_000, 'wait', () => {});
     net.converge();
     expect(port.errDisabled).toBeUndefined();
-    expect(sw.log).toContain('%PM-4-ERR_RECOVER: Attempting to recover from arp-inspection err-disable state on Gi0/5');
+    expect(plainLog(sw)).toContain('%PM-4-ERR_RECOVER: Attempting to recover from arp-inspection err-disable state on Gi0/5');
     ios(sw, `conf t
       errdisable recovery cause all
       no errdisable recovery cause bpduguard

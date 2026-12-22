@@ -21,6 +21,12 @@ export interface IcmpPacket extends IpHeader {
   seq: number;
   /** Errors only: the packet that caused the error, so the sender (and NAT) can match it up. */
   original?: IpPacket;
+  /** Data bytes in an echo (Windows sends 32; IOS sends 100-byte packets, 72 of them data). */
+  bytes?: number;
+  /** The Don't Fragment bit. */
+  df?: boolean;
+  /** Why a packet was unreachable: `frag` is "fragmentation needed and DF set". */
+  code?: 'net' | 'host' | 'admin' | 'frag';
 }
 
 /**
@@ -63,6 +69,7 @@ export interface TcpPacket extends IpHeader {
   data?: TcpData;
   /** A data segment (`psh`) carrying TACACS+. The simulator skips the handshake for these. */
   tacacs?: TacacsMessage;
+  bgp?: BgpMessage;
   /** A data segment carrying a whole FTP, SCP or SFTP file transfer (or its reply). */
   transfer?: TransferMessage;
 }
@@ -295,6 +302,29 @@ export interface DnsMessage {
   additional?: DnsRecord[];
 }
 
+/** A syslog message (RFC 3164) to UDP 514. */
+export interface SyslogMessage {
+  /** Facility * 8 + severity. */
+  priority: number;
+  severity: number;
+  hostname: string;
+  text: string;
+}
+
+/** One route in a RIPv2 update. A metric of 16 means unreachable. */
+export interface RipRoute {
+  network: Ipv4Address;
+  prefix: number;
+  metric: number;
+  nextHop?: Ipv4Address;
+}
+
+export interface RipMessage {
+  command: 'request' | 'response';
+  version: 1 | 2;
+  routes: RipRoute[];
+}
+
 export interface UdpPacket extends IpHeader {
   kind: 'udp';
   srcPort: number;
@@ -304,6 +334,8 @@ export interface UdpPacket extends IpHeader {
   glbp?: GlbpMessage;
   rtp?: number;
   dtmf?: string;
+  syslog?: SyslogMessage;
+  rip?: RipMessage;
   tftp?: TftpMessage;
   ntp?: NtpMessage;
   radius?: RadiusMessage;
@@ -388,6 +420,58 @@ export interface OspfPacket extends IpHeader {
   ospf: OspfMessage;
 }
 
+/** A route in an EIGRP update, with the vector metric the receiver adds its own link to. */
+export interface EigrpRouteTlv {
+  network: Ipv4Address;
+  prefix: number;
+  /** Slowest link on the path, in kbps. */
+  bandwidth: number;
+  /** Total delay, in microseconds. Infinity means unreachable. */
+  delay: number;
+  hops: number;
+  external?: boolean;
+}
+
+export interface EigrpMessage {
+  opcode: 'hello' | 'update' | 'query' | 'reply' | 'ack';
+  as: number;
+  k: [number, number, number, number, number];
+  hold?: number;
+  routerId: Ipv4Address;
+  /** The neighbors a hello sender already hears, so both ends agree before exchanging routes. */
+  heard?: Ipv4Address[];
+  /** A full update to a new neighbor (the INIT flag). */
+  init?: boolean;
+  routes?: EigrpRouteTlv[];
+}
+
+export interface EigrpPacket extends IpHeader {
+  kind: 'eigrp';
+  eigrp: EigrpMessage;
+}
+
+export const EIGRP_GROUP: Ipv4Address = '224.0.0.10';
+export const EIGRP_MAC: MacAddress = '0100.5e00.000a';
+export const RIP_GROUP: Ipv4Address = '224.0.0.9';
+export const RIP_MAC: MacAddress = '0100.5e00.0009';
+
+/** BGP messages, carried in TCP 179 segments. */
+export interface BgpPath {
+  network: Ipv4Address;
+  prefix: number;
+  nextHop: Ipv4Address;
+  asPath: number[];
+  origin: 'i' | 'e' | '?';
+  med?: number;
+  localPref?: number;
+}
+
+export type BgpMessage =
+  | { type: 'open'; as: number; routerId: Ipv4Address; hold: number }
+  | { type: 'keepalive' }
+  | { type: 'update'; paths: BgpPath[]; withdrawn: { network: Ipv4Address; prefix: number }[] }
+  | { type: 'notification'; code: string };
+
 export interface VrrpPacket extends IpHeader {
   kind: 'vrrp';
   vrrp: VrrpMessage;
@@ -406,7 +490,7 @@ export interface ArpPacket {
 }
 
 /** IP packets, i.e. everything that is routed (ARP is not). */
-export type IpPacket = IcmpPacket | TcpPacket | UdpPacket | OspfPacket | VrrpPacket;
+export type IpPacket = IcmpPacket | TcpPacket | UdpPacket | OspfPacket | VrrpPacket | EigrpPacket;
 
 // ---------------------------------------------------------------- Layer 2 control protocols
 

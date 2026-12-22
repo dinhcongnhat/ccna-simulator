@@ -307,7 +307,7 @@ describe('IOS name resolution', () => {
     expect(sent.length).toBeGreaterThan(0);
     expect(sent.every((f) => f.payload.kind === 'udp' && f.payload.dst === '255.255.255.255')).toBe(true);
     // A word that starts a command is not a host name.
-    expect(run('sh')).toContain('% Invalid input');
+    expect(run('sh')).toBe('% Type "show ?" for a list of subcommands');
     run('conf t', 'no ip domain-lookup', 'end');
     expect(run('shwo')).toBe('Translating "shwo"\n% Unknown command or computer name, or unable to find computer address');
     expect(run('show running-config')).toContain('no ip domain lookup');

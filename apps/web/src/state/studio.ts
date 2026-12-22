@@ -154,6 +154,8 @@ interface StudioState {
 
   // Runtime commands (always go through single LabSessionRuntime!)
   dispatch: (command: DomainCommand) => ResultEnvelope;
+  /** Moves the simulated clock on; not an edit, so nothing is saved or undone. */
+  tick: (ms: number) => void;
   touchFromExternalCli: () => void;
   gradeNow: (useWorker?: boolean) => Promise<LabGradeReport>;
   saveDraftNow: () => Promise<boolean>;
@@ -321,6 +323,11 @@ export const useStudio = create<StudioState>((set, get) => {
         set({ lastError: res.error, statusNotice: undefined });
       }
       return res;
+    },
+
+    tick: (ms) => {
+      const { runtime } = get();
+      if (runtime.tick(ms)) set({ projection: runtime.getProjection() });
     },
 
     touchFromExternalCli: () => {

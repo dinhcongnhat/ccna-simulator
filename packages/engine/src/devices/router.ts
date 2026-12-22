@@ -23,13 +23,16 @@ import { Glbp } from '../routing/glbp';
 import { Hsrp } from '../routing/hsrp';
 import { Vrrp } from '../routing/vrrp';
 import { OspfProcess } from '../routing/ospf';
-import { evaluateAcl, type Acl } from '../services/acl';
+import { aclLogLine, evaluateAcl, type Acl, type AclEntry } from '../services/acl';
 import { DhcpClient, DhcpServer } from '../services/dhcp';
 import { Nat } from '../services/nat';
 import { Qos } from '../services/qos';
 import { displayIfName, normaliseIfName, type Interface } from './device';
 import { IosDevice } from './ios-device';
 import { LIMITED_BROADCAST, type Route, type StaticRoute } from './ip-device';
+
+/** `ip access-list log-update` default: how often counts of a logged flow are reported. */
+const ACL_LOG_INTERVAL_MS = 300_000;
 
 /**
  * An IOS-style router. Physical GigabitEthernet ports start shut down, like a fresh ISR.
@@ -54,6 +57,7 @@ export class Router extends IosDevice {
   }
   override runTimers() {
     this.cme.expire(this.now);
+    this.reportAclFlows();
     return super.runTimers();
   }
   protected override handleUdp(p:UdpPacket) {
@@ -299,7 +303,29 @@ export class Router extends IosDevice {
     const name = iface.accessGroup?.[dir];
     const acl = name ? this.acls.get(name) : undefined;
     // An access-group pointing at an ACL that does not exist filters nothing.
-    return !acl || evaluateAcl(acl, p) === 'permit';
+    return !acl || evaluateAcl(acl, p, (e, packet) => this.logAcl(acl, e, packet)) === 'permit';
+  }
+
+  /** ACL entries with `log`: the first packet of a flow at once, the rest as a count every five minutes. */
+  private readonly aclFlows = new Map<string, { acl: Acl; entry: AclEntry; packet: IpPacket; count: number; at: number }>();
+
+  private logAcl(acl: Acl, entry: AclEntry, packet: IpPacket): void {
+    // Source ports of a new connection differ each time; IOS keys on them too.
+    const key = `${acl.name}|${entry.seq}|${packet.kind}|${packet.src}|${packet.dst}|${'dstPort' in packet ? `${packet.srcPort}>${packet.dstPort}` : ''}`;
+    const flow = this.aclFlows.get(key);
+    if (flow) return void flow.count++;
+    if (this.aclFlows.size >= 500) this.aclFlows.delete(this.aclFlows.keys().next().value!);
+    this.aclFlows.set(key, { acl, entry, packet, count: 0, at: this.now });
+    this.log.push(aclLogLine(acl, entry, packet, 1));
+  }
+
+  private reportAclFlows(): void {
+    for (const [key, f] of this.aclFlows) {
+      if (this.now - f.at < ACL_LOG_INTERVAL_MS) continue;
+      if (f.count) this.log.push(aclLogLine(f.acl, f.entry, f.packet, f.count));
+      if (!f.count) this.aclFlows.delete(key);
+      else Object.assign(f, { count: 0, at: this.now });
+    }
   }
 
   protected override qosIn(iface: Interface, p: IpPacket): IpPacket | undefined {
@@ -311,12 +337,17 @@ export class Router extends IosDevice {
   }
 
   protected override natInbound(iface: Interface, p: IpPacket): IpPacket {
-    return iface.nat === 'outside' && this.nat.configured ? this.nat.inbound(p) : p;
+    if (iface.nat !== 'outside' || !this.nat.configured) return p;
+    const out = this.nat.inbound(p);
+    if (out.dst !== p.dst) this.debug.event('ip nat', `NAT*: s=${p.src}, d=${p.dst}->${out.dst} [0]`);
+    return out;
   }
 
   protected override natOutbound(ingress: Interface, egress: Interface, p: IpPacket): IpPacket | undefined {
     if (ingress.nat !== 'inside' || egress.nat !== 'outside' || !this.nat.configured) return p;
-    return this.nat.outbound(p);
+    const out = this.nat.outbound(p);
+    if (out && out.src !== p.src) this.debug.event('ip nat', `NAT*: s=${p.src}->${out.src}, d=${p.dst} [0]`);
+    return out;
   }
 
   /** Answer ARP on the outside for NAT global addresses (static and pool), as IOS does. */

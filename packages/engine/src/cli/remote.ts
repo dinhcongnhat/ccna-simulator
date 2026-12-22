@@ -2,6 +2,7 @@ import type { Device } from '../devices/device';
 import { IosDevice } from '../devices/ios-device';
 import type { ConnectResult, IpDevice } from '../devices/ip-device';
 import type { Tcb } from '../core/tcp';
+import type { ShellJob } from './job';
 import type { Transport } from '../services/management';
 
 /** Anything a terminal can drive: the IOS CLI, the PC command prompt, or a login prompt. */
@@ -13,7 +14,11 @@ export interface Shell {
   readonly instantHelp?: boolean;
   /** Set when a remote session ends with `exit`, so the shell that opened it takes over again. */
   readonly closed?: boolean;
+  /** Lines per screen before `--More--` (`terminal length`). 0 or unset: output is not paged. */
+  readonly pageLength?: number;
   execute(line: string): string;
+  /** Runs a line for a terminal that can print output as it arrives (`ping`, `traceroute`). */
+  start?(line: string): ShellJob;
   /**
    * Tab: the line with its last word completed. Returns the line unchanged when the word is
    * ambiguous or unknown (IOS reprints it), or undefined when this shell has no completion.
@@ -110,6 +115,11 @@ export class Interaction {
     return this.remote ? Boolean(this.remote.shell.instantHelp) : !this.pending;
   }
 
+  /** A session on another device pages by that session's own `terminal length`. */
+  get pageLength(): number | undefined {
+    return this.remote ? (this.remote.shell.pageLength ?? 0) : undefined;
+  }
+
   /** Tab inside a telnet or SSH session goes to the far end; a password prompt completes nothing. */
   complete(line: string): string | undefined {
     return this.remote ? this.remote.shell.complete?.(line) : undefined;
@@ -192,6 +202,10 @@ export function beginLogin(io: Interaction, from: IpDevice, host: string, protoc
   const mgmt = target.mgmt;
   const finish = (user: string | undefined, password: string | undefined): string => {
     const result = target.login('vty', protocol, user, password);
+    const logins = target.extras.loginLog;
+    const where = `[user: ${user ?? ''}] [Source: ${conn?.conn?.local ?? 'UNKNOWN'}] [localport: ${protocol === 'ssh' ? 22 : 23}]`;
+    if (result.ok && logins.success) target.log.push(`%SEC_LOGIN-5-LOGIN_SUCCESS: Login Success ${where} at ${target.ntp.format(target.ntp.time)}`);
+    if (!result.ok && logins.failure) target.log.push(`%SEC_LOGIN-4-LOGIN_FAILED: Login failed ${where} [Reason: Login Authentication Failed] at ${target.ntp.format(target.ntp.time)}`);
     if (!result.ok) return `${result.reason}\n${closed}`;
     const onClose = target.aaa.newModel ? () => target.aaa.account('stop', user) : undefined;
     io.remote = { shell: open(target, result.privilege, user), host, onClose, link };

@@ -30,9 +30,11 @@ function setAdmin(i: Interface, v: string | number): 'wrongValue' | undefined {
   if (n !== 1 && n !== 2) return 'wrongValue';
   const up = n === 1;
   if (i.adminUp === up) return undefined;
+  const d = i.device as IosDevice;
+  d.reportLinks();
   i.adminUp = up;
   if (!up) i.errDisabled = undefined;
-  i.device.log.push(`%LINK-5-CHANGED: Interface ${i.name}, changed state to ${up ? 'up' : 'administratively down'}`);
+  d.reportLinks();
   return undefined;
 }
 

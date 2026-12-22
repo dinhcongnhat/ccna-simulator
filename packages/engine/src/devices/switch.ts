@@ -419,11 +419,8 @@ export class Switch extends IosDevice {
     port.errDisabled = reason;
     this.errDisabledAt.set(port, this.now);
     const short = shortName(port.name);
-    this.log.push(
-      `%PM-4-ERR_DISABLE: ${reason} error detected on ${short}, putting ${short} in err-disable state`,
-      `%LINEPROTO-5-UPDOWN: Line protocol on Interface ${port.name}, changed state to down`,
-      `%LINK-3-UPDOWN: Interface ${port.name}, changed state to down`,
-    );
+    this.log.push(`%PM-4-ERR_DISABLE: ${reason} error detected on ${short}, putting ${short} in err-disable state`);
+    this.reportLinks();
     this.clearDynamicSecure(port);
     this.flushMacs((e) => e.port === port);
   }
@@ -610,7 +607,7 @@ export class Switch extends IosDevice {
       }
       this.channelUp.set(po, po.isUp);
       if (po.isUp !== wasUp) {
-        this.log.push(`%LINEPROTO-5-UPDOWN: Line protocol on Interface ${po.name}, changed state to ${po.isUp ? 'up' : 'down'}`);
+        this.reportLinks();
         // MACs learned on the members or the old bundle are no longer valid.
         this.flushMacs((e) => e.port === po || this.members(po).includes(e.port));
       }

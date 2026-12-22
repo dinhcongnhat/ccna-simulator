@@ -4,7 +4,7 @@ import { protocolOf } from './dissect';
 export type FramePredicate = (frame: Frame) => boolean;
 
 /** Words a filter accepts on their own, like Wireshark's protocol filters. */
-const PROTOCOLS = ['arp', 'icmp', 'tcp', 'udp', 'dhcp', 'hsrp', 'vrrp', 'glbp', 'tftp', 'ftp', 'ssh', 'ntp', 'ospf', 'icmpv6', 'stp', 'lacp', 'pagp', 'cdp', 'lldp', 'radius', 'tacacs', 'snmp', 'dns', 'capwap', 'eapol', 'wlan', 'telnet', 'http', 'tls'];
+const PROTOCOLS = ['arp', 'icmp', 'tcp', 'udp', 'dhcp', 'hsrp', 'vrrp', 'glbp', 'tftp', 'ftp', 'ssh', 'ntp', 'ospf', 'icmpv6', 'stp', 'lacp', 'pagp', 'cdp', 'lldp', 'radius', 'tacacs', 'snmp', 'dns', 'capwap', 'eapol', 'wlan', 'telnet', 'http', 'tls', 'syslog', 'rip', 'eigrp', 'bgp'];
 
 const FIELDS = ['ip.dsfield.dscp', 'ip.addr', 'ip.src', 'ip.dst', 'eth.addr', 'eth.src', 'eth.dst', 'vlan', 'vlan.id', 'tcp.port', 'udp.port', 'tcp.flags.syn', 'tcp.flags.ack', 'tcp.flags.fin', 'tcp.flags.reset', 'tcp.flags.push'];
 
@@ -19,13 +19,14 @@ const FLAG_BITS: Record<string, TcpFlags[]> = {
 
 function protocolMatch(word: string): FramePredicate {
   if (word === 'eth') return () => true;
-  if (word === 'ip') return (f) => ['icmp', 'tcp', 'udp', 'ospf', 'vrrp'].includes(f.payload.kind);
+  if (word === 'ip') return (f) => ['icmp', 'tcp', 'udp', 'ospf', 'vrrp', 'eigrp'].includes(f.payload.kind);
   // Like Wireshark, a transport protocol matches everything it carries (`tcp` includes Telnet and HTTP).
   if (word === 'tcp' || word === 'udp') return (f) => f.payload.kind === word;
   if (word === 'ssh') return (f) => f.payload.kind === 'tcp' && (f.payload.srcPort === 22 || f.payload.dstPort === 22);
   if (word === 'ipv6') return (f) => f.payload.kind === 'icmpv6';
   if (word === 'vlan') return (f) => f.vlan !== undefined;
   if (word === 'tacacs') return (f) => f.payload.kind === 'tcp' && f.payload.tacacs !== undefined;
+  if (word === 'rip') return (f) => f.payload.kind === 'udp' && f.payload.rip !== undefined;
   if (word === 'capwap') return (f) => f.payload.kind === 'udp' && f.payload.capwap !== undefined;
   if (word === 'wlan') return (f) => f.payload.kind === 'dot11';
   if (word === 'telnet' || word === 'http' || word === 'tls') {

@@ -1,9 +1,10 @@
 import {CallOverlay} from './features/devices/phone/CallOverlay';
 import { DesktopPreview, type DesktopApp } from './features/devices/pc/Desktop';
 import { Glyph } from './components/Glyph';
-import { lazy, useCallback, useEffect, useState } from 'react';
+import { lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Pc, Router, WirelessController } from '@ccna-sim/engine';
 import { TopologyCanvas } from './components/TopologyCanvas';
+import { startSimClock } from './state/clock';
 import { DeviceTerminal } from './components/DeviceTerminal';
 import { iconKindOf } from './components/DeviceIcon';
 import { DeviceConfigModal } from './components/DeviceConfigModal';
@@ -147,10 +148,9 @@ export function App() {
     document.documentElement.style.colorScheme = theme;
   }, [locale, theme]);
 
-  useEffect(() => {
-    const timer = window.setInterval(() => useNetwork.getState().tick(1000), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const routeRef = useRef(route);
+  routeRef.current = route;
+  useEffect(() => startSimClock(() => routeRef.current.view === 'datacenter'), []);
 
   useEffect(() => {
     const onHash = () => setRoute(parseHash(window.location.hash));

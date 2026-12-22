@@ -1,3 +1,5 @@
+import { Syslog } from '../services/syslog';
+import { Debug, type DebugFlag } from '../services/debug';
 import { BROADCAST_MAC, isValidIp } from '../core/addressing';
 import { CDP_MAC, LLDP_MAC, type DiscoveryPdu, type DnsMessage, type DnsRecord, type Frame, type SnmpMessage, type TcpPacket, type UdpPacket } from '../core/frames';
 import { IosDnsConfig, addressFromReverse, canonicalName } from '../services/dns';
@@ -10,7 +12,7 @@ import { NtpClock } from '../services/ntp';
 import { SnmpAgent } from '../services/snmp';
 import { IosExtras } from '../services/system-extras';
 import { buildMib } from '../services/snmp-mib';
-import { rebuildInPlace, type Interface } from './device';
+import { peerUp, sampleLoad, rebuildInPlace, type Interface } from './device';
 import { IpDevice, LIMITED_BROADCAST, type SynTiming } from './ip-device';
 
 /** `ip http server`, `ip http secure-server` and `restconf`. */
@@ -68,6 +70,23 @@ interface ForwardedQuery {
  * What routers and switches share as IOS devices: CDP and LLDP, the clock and NTP, and device
  * access (local users, enable passwords, VTY lines and the SSH server).
  */
+/** `service timestamps`: how the time in front of a message looks. */
+export interface LogTimestamps {
+  kind: 'uptime' | 'datetime';
+  msec: boolean;
+  localtime: boolean;
+  showTimezone: boolean;
+}
+export const DEFAULT_TIMESTAMPS: Readonly<LogTimestamps> = { kind: 'datetime', msec: true, localtime: false, showTimezone: false };
+
+/** Whether the physical layer is up: what "GigabitEthernet0/0 is up" says before the line protocol. */
+function carrier(i: Interface): boolean {
+  if (!i.adminUp || i.errDisabled) return false;
+  if (i.kind === 'physical') return peerUp(i);
+  if (i.kind === 'subinterface') return i.parent!.isUp;
+  return i.kind === 'port-channel' || i.kind === 'svi' ? i.isUp : true;
+}
+
 export abstract class IosDevice extends IpDevice {
   /** DHCP relay is shared by router interfaces and routed switch SVIs.
    * Transit unicasts (including RELEASE) still follow the normal IP forwarding path. */
@@ -119,12 +138,13 @@ export abstract class IosDevice extends IpDevice {
   startupConfig?: string;
   /** `ip ftp username` and `ip ftp password`: the FTP login `copy` uses when the URL has none. */
   readonly ftpLogin: { username?: string; password?: string } = {};
-  /** `service timestamps log ...`: prefix console messages with the time. Off unless configured. */
-  logTimestamps?: { kind: 'uptime' | 'datetime'; msec: boolean; localtime: boolean; showTimezone: boolean };
+  /** `service timestamps log ...` and `service timestamps debug ...`: on by default, as IOS ships. */
+  logTimestamps?: LogTimestamps = { ...DEFAULT_TIMESTAMPS };
+  debugTimestamps?: LogTimestamps = { ...DEFAULT_TIMESTAMPS };
   /** Native VLAN mismatches already logged, so CDP does not repeat itself every round. */
   private readonly vlanWarnings = new Set<string>();
-  /** Line protocol of each interface at the last round, for linkUp and linkDown traps. */
-  private readonly lastOper = new Map<Interface, boolean>();
+  /** Status and line protocol of each interface when last reported, for syslog messages and SNMP traps. */
+  private readonly lastOper = new Map<Interface, { admin: boolean; link: boolean; protocol: boolean }>();
   /** The configuration register this boot used: 0x2102 loads startup-config, 0x2142 ignores it. */
   configRegister = DEFAULT_CONFIG_REGISTER;
   /** The value `config-register` (or ROMMON `confreg`) set for the next boot. */
@@ -183,13 +203,34 @@ export abstract class IosDevice extends IpDevice {
       schedule: (ms, label, run) => this.schedule(ms, label, run),
     });
     // Stamp syslog messages as they are logged, so the time is the time of the event.
-    const push = this.log.push.bind(this.log);
-    this.log.push = (...lines: string[]) => push(...lines.map((l) => this.stamp(l)));
+    this.syslog = new Syslog({ now: () => this.now, config: () => this.extras.logging, stamp: (line, seq, debug) => this.stamp(line, seq, debug), buffer: this.log });
+    this.log.push = (...lines: string[]) => {
+      this.syslog.log(...lines);
+      return this.log.length;
+    };
   }
 
-  private stamp(line: string): string {
-    const ts = this.logTimestamps;
-    if (!ts || !line.startsWith('%')) return line;
+  /** The device's messages: the buffer (`log`), the terminals and the syslog servers. */
+  readonly syslog: Syslog;
+  /** `debug ...`. */
+  readonly debug = new Debug({ print: (line) => this.syslog.debug(line), now: () => this.now, owns: (ip) => this.ownsIp(ip) });
+
+  /** Turns a debug on or off; frames are only looked at while one is on. */
+  setDebug(flags: DebugFlag[], on: boolean): void {
+    for (const f of flags) {
+      if (on) this.debug.flags.add(f);
+      else this.debug.flags.delete(f);
+    }
+    this.watchFrame = this.debug.on ? (dir, i, frame) => this.debug.frame(dir, i, frame) : undefined;
+  }
+
+  private stamp(line: string, seq: number, debug: boolean): string {
+    const text = this.timestamp(line, debug ? this.debugTimestamps : this.logTimestamps);
+    return this.extras.sequenceNumbers ? `${String(seq).padStart(6, '0')}: ${text}` : text;
+  }
+
+  private timestamp(line: string, ts: LogTimestamps | undefined): string {
+    if (!ts) return line;
     const pad = (n: number, w = 2) => String(n).padStart(w, '0');
     if (ts.kind === 'uptime') {
       const s = Math.floor(this.now / 1000);
@@ -413,15 +454,37 @@ export abstract class IosDevice extends IpDevice {
     ]);
   }
 
-  /** Compares each interface's line protocol with the last round and traps the changes. */
-  private checkLinkTraps(): void {
+  /**
+   * Reports every interface whose state changed since the last look, whatever the cause: a cable
+   * pulled, the far end shut down or powered off, `shutdown` here, an err-disable.
+   */
+  reportLinks(): void {
     for (const i of this.interfaces) {
       if (i.kind === 'radio') continue;
       const was = this.lastOper.get(i);
-      this.lastOper.set(i, i.isUp);
-      if (was === undefined || was === i.isUp) continue;
-      if (this.snmp.trapsEnabled && this.snmp.hosts.length) this.sendLinkTrap(i, i.isUp);
+      const now = { admin: i.adminUp, link: carrier(i), protocol: i.isUp };
+      if (was && was.admin === now.admin && was.link === now.link && was.protocol === now.protocol) continue;
+      this.lastOper.set(i, now);
+      if (!was) continue;
+      const proto = `%LINEPROTO-5-UPDOWN: Line protocol on Interface ${i.name}, changed state to ${now.protocol ? 'up' : 'down'}`;
+      if (!now.admin && was.admin) this.log.push(`%LINK-5-CHANGED: Interface ${i.name}, changed state to administratively down`);
+      else if (now.link && !was.link) this.log.push(`%LINK-3-UPDOWN: Interface ${i.name}, changed state to up`);
+      else if (now.admin && !was.admin) this.log.push(`%LINK-3-UPDOWN: Interface ${i.name}, changed state to down`);
+      if (was.protocol !== now.protocol) this.log.push(proto);
+      if (now.admin && was.admin && was.link && !now.link) this.log.push(`%LINK-3-UPDOWN: Interface ${i.name}, changed state to down`);
+      if (was.protocol !== now.protocol && this.snmp.trapsEnabled && this.snmp.hosts.length) this.sendLinkTrap(i, i.isUp);
     }
+    for (const i of this.lastOper.keys()) if (!this.interfaces.includes(i)) this.lastOper.delete(i);
+  }
+
+  /** Messages waiting for the syslog servers leave once there is a route. */
+  private sendSyslog(): boolean {
+    if (!this.syslog.queue.length) return false;
+    const name = this.extras.logging.sourceInterface;
+    const source = name ? this.findIface(name) : undefined;
+    return this.syslog.flush((host, priority, m) =>
+      this.originate(host, (src) => ({ kind: 'udp', src: source?.isUp && source.ip ? source.ip.address : src, dst: host, ttl: 255, srcPort: 51514, dstPort: 514, syslog: { priority, severity: m.severity, hostname: this.hostname, text: m.text } })),
+    ) > 0;
   }
 
   /** Consumes a CDP or LLDP frame. Returns false for anything else. */
@@ -449,8 +512,9 @@ export abstract class IosDevice extends IpDevice {
 
   protected settleServices(): boolean {
     this.discovery.settle();
-    this.checkLinkTraps();
-    return this.ntp.settle();
+    this.reportLinks();
+    const sent = this.sendSyslog();
+    return this.ntp.settle() || sent;
   }
 
   // ---------------------------------------------------------------- reload and boot
@@ -475,6 +539,7 @@ export abstract class IosDevice extends IpDevice {
 
   /** A due `reload in` or `reload at` fires once the virtual clock reaches it. */
   override runTimers(): boolean {
+    for (const i of this.interfaces) if (i.kind === 'physical') sampleLoad(i.counters, this.now);
     const fired = IosDevice.onTimers?.(this) ?? false;
     const due = this.scheduledReload;
     if (!due || this.now < due.at) return fired;
@@ -547,6 +612,7 @@ export abstract class IosDevice extends IpDevice {
     const errors = !this.bootedBlank && startup !== undefined ? (IosDevice.applyConfig?.(this, startup) ?? []) : [];
     this.configDirty = false;
     this.bootText = [...this.bootBanner(lines), ...errors].join('\n');
+    // Interfaces come up from "down" after a boot, so their first state is news.
     this.log.push('%SYS-5-RESTART: System restarted --', this.software);
   }
 

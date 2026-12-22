@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { compileFilter, dissect, isKeepalive, shortName, summarize, type FramePredicate, type Link, type TraceEntry } from '@ccna-sim/engine';
+import { LinkConditionsForm } from './LinkConditionsForm';
 import { useNetwork } from '../state/network';
 
 /** Rows drawn at most; older matches scroll off the top, like a live Wireshark capture. */
@@ -83,6 +84,7 @@ export function CapturePanel({ canEdit }: { canEdit: boolean }) {
           ✕
         </button>
       </div>
+      {link && <LinkConditionsForm value={link.conditions} disabled={!canEdit} onApply={(c) => useNetwork.getState().setLinkConditions(link.id, c)} />}
       <div className="capture-body">
         <div className="capture-list">
           <table>

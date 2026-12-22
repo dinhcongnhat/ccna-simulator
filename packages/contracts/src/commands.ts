@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   CableMediaSchema,
   IdSchema,
+  LinkConditionsSchema,
   MountFaceSchema,
   PassivePairSchema,
   PortRefSchema,
@@ -130,6 +131,12 @@ export const CommandSchema = z.discriminatedUnion('type', [
     media: CableMediaSchema,
     label: z.string().max(64).optional(),
     color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  }),
+  z.object({
+    type: z.literal('cable.setConditions'),
+    cableId: IdSchema,
+    /** Leave out to go back to a plain patch cable. */
+    conditions: LinkConditionsSchema.optional(),
   }),
   z.object({
     type: z.literal('cable.disconnect'),

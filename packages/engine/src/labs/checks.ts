@@ -561,7 +561,7 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
     }
     case 'logTimestamps': {
       const d = iosOf(device(check.device));
-      return d.logTimestamps?.kind === 'datetime' ? ok : fail(`Log messages on ${d.hostname} carry no date and time`);
+      return d.logTimestamps?.kind === 'datetime' && d.logTimestamps.localtime ? ok : fail(`Log messages on ${d.hostname} do not carry the local date and time`);
     }
     case 'neighbor': {
       const d = iosOf(device(check.device));

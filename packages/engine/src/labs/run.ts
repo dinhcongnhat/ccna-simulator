@@ -1,3 +1,4 @@
+import { linkConditions } from '../core/latency';
 import { fitOptic } from '../core/topology';
 import { LightweightAp } from '../devices/ap';
 import { isValidIp, parsePrefix } from '../core/addressing';
@@ -96,10 +97,11 @@ export class LabRun {
       this.byLabName.set(spec.hostname.toLowerCase(), d);
       this.positions.set(d.id, { x: spec.at[0], y: spec.at[1] });
     }
-    for (const [a, b, cable] of lab.topology.links) {
+    for (const [a, b, cable, conditions] of lab.topology.links) {
       const [ha, ia] = endpoint(a);
       const [hb, ib] = endpoint(b);
-      this.topology.connect(this.device(ha).iface(ia), this.device(hb).iface(ib), cable);
+      const link = this.topology.connect(this.device(ha).iface(ia), this.device(hb).iface(ib), cable ?? undefined);
+      link.conditions = linkConditions(conditions);
     }
     // Each CLI command can converge the live topology. Apply VLANs before booting
     // routed services so early ARP replies cannot leak through default access VLANs.

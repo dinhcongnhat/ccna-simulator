@@ -29,18 +29,20 @@ import { VOICE_COMMANDS } from './commands-voice';
 import { DNS_COMMANDS, resolveHost, unknownWord } from './commands-dns';
 import { telnet } from './commands-services';
 import { Interaction, type Shell } from './remote';
-import { completeLine, continuations, matchingKeywords, previousKeyword, type GrammarEntry } from './completion';
+import { completeLine, continuations, matchingKeywords, previousKeyword, type GrammarEntry, resolveKeyword } from './completion';
 
 export type { Shell } from './remote';
-import { CONFIG_MODES, EXEC, IF_MODES, L2_IF_MODES, iface, ip, parseVlanList, requireIp, requireSwitch, vlanId, type Command, type Mode, type Session } from './common';
+import { CONFIG_MODES, EXEC, IF_MODES, L2_IF_MODES, INVALID, abbrev, iface, int, ip, parseVlanList, requireIp, requireSwitch, vlanId, type Command, type Mode, type Session } from './common';
 import { IPV6_COMMANDS } from './commands-ipv6';
 import { OSPF_COMMANDS } from './commands-ospf';
 import { SERVICE_COMMANDS } from './commands-services';
 import { SWITCHING_COMMANDS } from './commands-switching';
 import { L2_SECURITY_COMMANDS } from './commands-l2security';
+import { INVALID_INPUT, applyFilter, caret, diagnose, faultyArgument, helpRows, isCliError } from './parser';
+import { finished, runToEnd, type ShellJob } from './job';
+import { LOGGING_COMMANDS } from './commands-logging';
+import { iosPingJob, iosTraceJob, type IosPing } from './ping';
 import {
-  formatIosPing,
-  formatIosTraceroute,
   interfaceStatus,
   runningConfig,
   showArp,
@@ -158,6 +160,7 @@ export class CliSession implements Shell, Session {
     this.user = this.remote ? `${options.user ?? 'unknown'}@vty0` : 'console@console';
     this.internal = options.internal ?? false;
     this.seenBoot = device instanceof IosDevice ? device.bootCount : 0;
+    this.seenLog = this.logSeq;
     if (device instanceof IosDevice && device.inRommon && !this.remote) return;
     if ((options.privilege ?? 1) >= 15) this.mode = 'privileged';
     if (!this.remote && !options.loggedIn && device instanceof IosDevice && device.consoleLoginRequired) this.consoleLogin(device);
@@ -175,6 +178,8 @@ export class CliSession implements Shell, Session {
   private afterBoot(): string {
     const d = this.device as IosDevice;
     this.seenBoot = d.bootCount;
+    this.seenLog = this.logSeq;
+    this.backlog = [];
     this.resetContext();
     this.io.pending = undefined;
     this.io.remote = undefined;
@@ -213,10 +218,34 @@ export class CliSession implements Shell, Session {
     this.currentRaGuard = this.currentClassMap = this.currentPolicyMap = this.currentPolicyClass = undefined;
   }
 
-  /** Output that arrived without a command: the device reloaded on a timer, or a telnet session it hosted ended. */
+  /** The number of the last message the device logged. */
+  private get logSeq(): number {
+    return this.device instanceof IosDevice ? this.device.syslog.seq : 0;
+  }
+
+  /** Log messages already shown on this terminal, and those that arrived between commands and wait for `drain`. */
+  private seenLog: number;
+  private backlog: string[] = [];
+
+  /** Messages this terminal prints after a command that started when the log was at `from`. */
+  private messages(from: number): string[] {
+    const d = this.device;
+    if (!(d instanceof IosDevice)) return [];
+    const line = this.remote ? { monitor: this.terminal.monitor } : ('console' as const);
+    if (from > this.seenLog) this.backlog.push(...d.syslog.since(this.seenLog, line, from));
+    if (this.backlog.length > 200) this.backlog.splice(0, this.backlog.length - 200);
+    const out = d.syslog.since(Math.max(from, this.seenLog), line);
+    this.seenLog = d.syslog.seq;
+    return out;
+  }
+
+  /** Output that arrived without a command: log messages, a reload on a timer, or a telnet session that ended. */
   drain(): string {
     if (this.rebooted) return this.afterBoot();
-    return this.io.drain();
+    const late = this.messages(this.logSeq);
+    const logged = [...this.backlog, ...late];
+    this.backlog = [];
+    return [this.io.drain(), ...logged].filter(Boolean).join('\n');
   }
 
   /**
@@ -304,6 +333,10 @@ export class CliSession implements Shell, Session {
     return this.io.masked;
   }
 
+  get pageLength(): number {
+    return this.io.pageLength ?? this.terminal.length;
+  }
+
   get instantHelp(): boolean {
     return this.io.instantHelp;
   }
@@ -327,14 +360,28 @@ export class CliSession implements Shell, Session {
     return [out, notice, this.afterBoot()].filter(Boolean).join('\n');
   }
 
+  onJob?: (job: ShellJob) => void;
+
+  /** Runs a line for a live terminal: ping and traceroute come back as jobs that print as replies arrive. */
+  start(line: string): ShellJob {
+    let job: ShellJob | undefined;
+    this.onJob = (j) => (job = j);
+    try {
+      const out = this.execute(line);
+      return job ?? finished(out);
+    } finally {
+      this.onJob = undefined;
+    }
+  }
+
   private run(line: string): string {
     if (this.io.active) {
-      const logged = this.device.log.length;
+      const from = this.logSeq;
       const remote = this.io.remote !== undefined;
       const out = this.io.execute(line);
       this.device.network?.converge();
       // Inside a telnet or SSH session, the far device prints its own messages.
-      return remote ? out : [out, ...this.device.log.slice(logged)].filter(Boolean).join('\n');
+      return remote ? out : [out, ...this.messages(from)].filter(Boolean).join('\n');
     }
     const input = line.trim();
     if (!input) return '';
@@ -344,15 +391,31 @@ export class CliSession implements Shell, Session {
     }
     if (input.endsWith('?')) return this.help(line.trimStart().slice(0, line.trimStart().lastIndexOf('?')));
 
+    // `show ... | include X`: the filter works on the command's output.
+    const pipe = /^(?:do\s+)?(?:sh|more)\S*\s/i.test(input) ? input.indexOf(' |') : -1;
+    if (pipe > 0) {
+      const seen = this.history.length;
+      const out = this.run(line.slice(0, line.indexOf(' |')));
+      // Up-arrow history keeps the line as typed.
+      this.history.length = Math.max(0, seen);
+      if (isCliError(out)) return out;
+      const kept = applyFilter(out, input.slice(pipe + 2));
+      return kept ?? (input.slice(pipe + 2).trim().split(/\s+/).filter(Boolean).length < 2 ? '% Incomplete command.' : this.markAt(line, line.indexOf(' |') + 2));
+    }
+
     const words = input.split(/\s+/);
     // "do show ip route" from any config mode runs the EXEC command without leaving config.
     if (words[0]?.toLowerCase() === 'do' && CONFIG_MODES.includes(this.mode) && words.length > 1) {
       const saved = this.mode;
+      this.promptMode = saved;
       this.mode = 'privileged';
       try {
+        // Columns stay those of the whole line, for the error marker.
+        this.doColumns = line.length - line.trimStart().length + (/^\s*\S+\s+/.exec(line)?.[0].trimStart().length ?? 0);
         return this.execute(words.slice(1).join(' '));
       } finally {
         this.mode = saved;
+        this.doColumns = 0;
       }
     }
 
@@ -378,8 +441,8 @@ export class CliSession implements Shell, Session {
       this.device.network?.converge();
       return out;
     }
-    if (!match) return `% Invalid input detected at '^' marker.`;
-    const logged = this.device.log.length;
+    if (!match) return this.refuse(line);
+    const from = this.logSeq;
     const outputs: string[] = [];
     // In `interface range` mode an interface command runs once per port; anything else runs once.
     const targets = this.mode === 'config-if-range' && match.cmd.modes.includes('config-if-range') && this.currentRange ? this.currentRange : [this.currentInterface];
@@ -398,7 +461,9 @@ export class CliSession implements Shell, Session {
       try {
         outputs.push(match.cmd.run(this, match.args) ?? '');
       } catch (err) {
-        outputs.push(`% ${(err as Error).message}`);
+        const message = (err as Error).message;
+        const syntax = match.cmd.syntax;
+        outputs.push(message === INVALID || message.startsWith('Invalid IPv4 address') ? this.markAt(line, line.length - line.trimStart().length + faultyArgument(syntax, line.trimStart(), negated)) : `% ${message}`);
       }
       if (this.mode !== 'config-if-range') break;
     }
@@ -406,8 +471,43 @@ export class CliSession implements Shell, Session {
     const out = [...new Set(outputs)].filter(Boolean).join('\n');
     // Let routing protocols react, then show the console messages this device logged meanwhile.
     this.device.network?.converge();
-    const messages = this.device.log.slice(logged);
-    return [out, ...messages].filter(Boolean).join('\n');
+    if (record && !this.internal && CONFIG_MODES.includes(typedIn) && !CONFIG_MODES.includes(this.mode)) {
+      record.log.push(`%SYS-5-CONFIG_I: Configured from console by ${this.remote ? `${this.user.split('@')[0]} on vty0` : 'console'}`);
+    }
+    return [out, ...this.messages(from)].filter(Boolean).join('\n');
+  }
+
+  /** Length of a `do ` in front of the line being run. */
+  private doColumns = 0;
+
+  /** The `^` under column `at` of the typed line, then the error. */
+  private markAt(line: string, at: number): string {
+    void line;
+    const mode = this.doColumns ? this.promptMode : this.mode;
+    return caret(`${this.device.hostname}${PROMPT_SUFFIX[mode]}`.length, at + this.doColumns);
+  }
+
+  /** The mode whose prompt is on screen while a `do` command runs. */
+  private promptMode: Mode = 'user';
+
+  /** Says why no command took this line: ambiguous, incomplete, or invalid from a certain word on. */
+  private refuse(line: string): string {
+    const lead = line.length - line.trimStart().length;
+    const text = line.trim();
+    const modes: Mode[] = [this.mode];
+    for (let parent = PARENT_MODE[this.mode]; parent; parent = PARENT_MODE[parent]) modes.push(parent);
+    if (this.mode !== 'config' && CONFIG_MODES.includes(this.mode)) modes.push('config');
+    // The mode that understands the most of the line explains it best.
+    let best: { at: number; text: string } | undefined;
+    for (const mode of modes) {
+      const f = diagnose(this.grammar(mode), text);
+      const at = f.kind === 'invalid' ? f.at : text.length;
+      if (best && at <= best.at) continue;
+      best = { at, text: f.kind === 'incomplete' ? '% Incomplete command.' : f.kind === 'ambiguous' ? `% Ambiguous command:  "${text}"` : this.markAt(line, lead + f.at) };
+    }
+    const only = EXEC.includes(this.mode) && !/\s/.test(text) ? resolveKeyword(text, ['show', 'clear', 'debug', 'undebug']) : undefined;
+    if (best?.text === '% Incomplete command.' && only && only !== 'ambiguous') return `% Type "${only} ?" for a list of subcommands`;
+    return best?.text ?? INVALID_INPUT;
   }
 
   /** True when some command in this mode starts with this word ("sh" for show). */
@@ -465,13 +565,16 @@ export class CliSession implements Shell, Session {
       return keywords.length ? keywords.join('  ') : '% Unrecognized command';
     }
     const words = typed.trim().split(/\s+/).filter(Boolean);
-    const next = continuations(grammar, words);
-    if (next.ambiguous) return `% Ambiguous command:  "${typed.trim()}"`;
-    // A bare "?" lists the mode's own commands, not every EXEC command again behind "do".
-    const entries = words.length ? next.entries : next.entries.filter((e) => !e.syntax.startsWith('do '));
-    const lines = entries.map((e) => `  ${e.syntax.padEnd(40)} ${e.help}`);
-    if (next.complete) lines.push('  <cr>');
-    return lines.length ? lines.join('\n') : '% Unrecognized command';
+    if (/^(?:do\s+)?(?:sh|more)\S*\s.*\|$/i.test(typed.trim())) {
+      return ['begin     Begin with the line that matches', 'count     Count number of lines which match regexp', 'exclude   Exclude lines that match', 'include   Include lines that match', 'section   Filter a section of output'].map((l) => `  ${l}`).join('\n');
+    }
+    const { rows, ambiguous } = helpRows(grammar, words);
+    if (ambiguous) return `% Ambiguous command:  "${typed.trim()}"`;
+    if (!rows.length) return '% Unrecognized command';
+    const width = Math.max(...rows.map(([k]) => k.length), 12) + 2;
+    const lines = rows.map(([k, h]) => `  ${k.padEnd(width)}${h}`.trimEnd());
+    const intro: Partial<Record<Mode, string>> = { user: 'Exec commands:', privileged: 'Exec commands:', config: 'Configure commands:', 'config-if': 'Interface configuration commands:', 'config-router': 'Router configuration commands:', 'config-line': 'Line configuration commands:' };
+    return [...(words.length ? [] : intro[this.mode] ? [intro[this.mode]!] : []), ...lines].join('\n');
   }
 
   /**
@@ -532,7 +635,7 @@ IosDevice.openShell = (d) => new CliSession(d, { remote: true, privilege: 15, in
 IosDevice.applyConfig = (d, text) => {
   const shell = new CliSession(d, { remote: true, privilege: 15, internal: true });
   // Warnings such as "% Login disabled on line" are not printed at boot; parse errors are.
-  return applyConfigLines(shell, bootConfig(text)).filter((l, i, all) => !l.startsWith('%') || /^% (Invalid|Incomplete|Ambiguous)/.test(l) || /^% (Invalid|Incomplete|Ambiguous)/.test(all[i + 1] ?? ''));
+  return applyConfigLines(shell, bootConfig(text)).filter((l, i, all) => !/^ *(?:%|\^)/.test(l) || /^% (Invalid|Incomplete|Ambiguous)/.test(l) || /^% (Invalid|Incomplete|Ambiguous)/.test(all[i + 1] ?? ''));
 };
 
 /**
@@ -567,28 +670,14 @@ function withChoices(c: Command): GrammarEntry[] {
   return [c, ...(c.choices ?? []).map((k) => ({ syntax: `${head} ${k}`, help: c.help }))];
 }
 
-/** IOS prints link state changes as console syslog messages after `[no] shutdown`. */
-function linkMessages(i: Interface, wasUp: boolean, wasAdmin: boolean): void {
-  const out: string[] = [];
-  if (!i.adminUp && wasAdmin) {
-    out.push(`%LINK-5-CHANGED: Interface ${i.name}, changed state to administratively down`);
-    if (wasUp) out.push(`%LINEPROTO-5-UPDOWN: Line protocol on Interface ${i.name}, changed state to down`);
-  } else if (i.adminUp && !wasAdmin) {
-    const { status } = interfaceStatus(i);
-    out.push(`%LINK-5-CHANGED: Interface ${i.name}, changed state to ${status}`);
-    if (i.isUp) out.push(`%LINEPROTO-5-UPDOWN: Line protocol on Interface ${i.name}, changed state to up`);
-  }
-  for (const line of out) i.device.log.push(line);
-}
-
 function setAdmin(s: Session, up: boolean): void {
   const i = iface(s);
-  const wasUp = i.isUp;
-  const wasAdmin = i.adminUp;
+  const d = s.device instanceof IosDevice ? s.device : undefined;
+  d?.reportLinks();
   i.adminUp = up;
   // `shutdown` clears an err-disabled state, so `no shutdown` afterwards brings the port back.
   if (!up) i.errDisabled = undefined;
-  linkMessages(i, wasUp, wasAdmin);
+  d?.reportLinks();
 }
 
 /** Switchport settings typed on a port-channel are copied to its members, as IOS does. */
@@ -687,19 +776,23 @@ const COMMANDS: Command[] = [
   } },
 
   // Connectivity tests
-  { syntax: 'ping <ip>', modes: EXEC, help: 'Send echo messages (IPv4 or IPv6)', run: (s, [dst]) => iosPing(s, dst!, 5) },
-  { syntax: 'ping ipv6 <ip>', modes: EXEC, help: 'Send IPv6 echo messages', run: (s, [dst]) => iosPing(s, dst!, 5, true) },
-  { syntax: 'ping <ip> repeat <count>', modes: EXEC, help: 'Send <count> echo messages', run: (s, [dst, count]) => {
-    const n = Number(count);
-    if (!Number.isInteger(n) || n < 1 || n > 1000) throw new Error('Invalid repeat count');
-    return iosPing(s, dst!, n);
-  } },
-  { syntax: 'traceroute <ip>', modes: EXEC, help: 'Trace route to destination (IPv4, IPv6 or a name)', run: (s, [dst]) => {
-    const t = target(s, dst!);
-    if ('error' in t) return t.error;
-    const result = requireIp(s).tracerouteAny(t.address);
-    s.device.network?.run();
-    return t.banner + formatIosTraceroute(result);
+  { syntax: 'ping', modes: EXEC, help: 'Send echo messages', run: (s) => extendedPing(s) },
+  { syntax: 'ping <host>', modes: EXEC, help: 'Send echo messages', run: (s, [dst]) => iosPing(s, dst!, {}) },
+  { syntax: 'ping ip <host>', modes: EXEC, help: 'IP echo', run: (s, [dst]) => iosPing(s, dst!, {}) },
+  { syntax: 'ping ipv6 <host>', modes: EXEC, help: 'IPv6 echo', run: (s, [dst]) => iosPing(s, dst!, {}, true) },
+  { syntax: 'ping <host> <options...>', modes: EXEC, help: 'Echo options', choices: ['repeat', 'size', 'source', 'timeout', 'df-bit'], run: (s, [dst, rest]) => iosPing(s, dst!, pingOptions(s, rest!.split(/\s+/))) },
+  { syntax: 'traceroute <host>', modes: EXEC, help: 'Trace route to destination', run: (s, [dst]) => iosTrace(s, dst!, {}) },
+  { syntax: 'traceroute <host> <options...>', modes: EXEC, help: 'Trace options', choices: ['timeout', 'ttl'], run: (s, [dst, rest]) => {
+    const w = rest!.split(/\s+/);
+    const o: { maxHops?: number; timeoutMs?: number } = {};
+    for (let k = 0; k < w.length; k++) {
+      if (abbrev(w[k], 'timeout')) o.timeoutMs = int(w[++k], 1, 3600) * 1000;
+      else if (abbrev(w[k], 'ttl')) {
+        int(w[++k], 0, 255);
+        o.maxHops = int(w[++k], 1, 255);
+      } else throw new Error(INVALID_RANGE);
+    }
+    return iosTrace(s, dst!, o);
   } },
 
   // Global routing config
@@ -837,7 +930,8 @@ const COMMANDS: Command[] = [
     const sw = requireSwitch(s);
     return showInterfacesSwitchport(sw, sw.iface(name!));
   } },
-  { syntax: 'show logging', modes: EXEC, help: 'Console log messages', run: (s) => showLogging(s.device) },
+  { syntax: 'show logging', modes: EXEC, help: 'Show the contents of logging buffers', run: (s) => showLogging(s.device) },
+  ...LOGGING_COMMANDS,
   ...OSPF_COMMANDS,
   ...SERVICE_COMMANDS,
   ...SWITCHING_COMMANDS,
@@ -869,11 +963,87 @@ function target(s: Session, dst: string): { address: string; banner: string } | 
   return resolveHost(s, dst);
 }
 
-function iosPing(s: Session, dst: string, count: number, v6 = false): string {
+/** `repeat 10 size 1500 source lo0 timeout 1 df-bit`, in any order. */
+function pingOptions(s: Session, w: string[]): IosPing {
+  const o: IosPing = {};
+  for (let k = 0; k < w.length; k++) {
+    if (abbrev(w[k], 'repeat')) o.count = int(w[++k], 1, 2_147_483_647);
+    else if (abbrev(w[k], 'size')) o.size = int(w[++k], 36, 18024);
+    else if (abbrev(w[k], 'timeout')) o.timeoutMs = int(w[++k], 0, 3600) * 1000;
+    else if (abbrev(w[k], 'df-bit')) o.df = true;
+    else if (abbrev(w[k], 'source')) o.source = sourceAddress(s, w[++k]);
+    else throw new Error(INVALID_RANGE);
+  }
+  return o;
+}
+
+/** A source given as one of our addresses or as an interface name. */
+function sourceAddress(s: Session, word: string | undefined): string {
+  if (!word) throw new Error('Incomplete command.');
+  const d = requireIp(s);
+  if (isValidIp(word)) {
+    if (!d.ownsIp(word)) throw new Error('Invalid source address- IP address not on any of our up interfaces');
+    return word;
+  }
+  const i = d.findIface(word);
+  if (!i) throw new Error(INVALID_RANGE);
+  if (!i.ip || !i.isUp) throw new Error('Invalid source interface - Interface must be up with an IP address');
+  return i.ip.address;
+}
+
+/** Prints as it goes on a terminal; all at once for a script. */
+function launch(s: Session, job: ShellJob): string {
+  if (s.onJob) {
+    s.onJob(job);
+    return '';
+  }
+  return runToEnd(job).replace(/\n$/, '');
+}
+
+function iosPing(s: Session, dst: string, o: IosPing, v6 = false): string {
   if (v6 && !dst.includes(':')) throw new Error(INVALID_RANGE);
   const t = target(s, dst);
   if ('error' in t) return t.error;
-  const results = requireIp(s).pingAny(t.address, count);
-  s.device.network?.run();
-  return t.banner + formatIosPing(t.address.includes(':') ? t.address.toUpperCase() : t.address, results);
+  const bytes = (o.size ?? 100) - 28;
+  return launch(s, iosPingJob(requireIp(s), t.address, o.count ?? 5, { ...o, bytes }, t.banner));
+}
+
+function iosTrace(s: Session, dst: string, o: { maxHops?: number; timeoutMs?: number }): string {
+  const t = target(s, dst);
+  if ('error' in t) return t.error;
+  return launch(s, iosTraceJob(requireIp(s), t.address, o, t.banner));
+}
+
+/** `ping` on its own: IOS asks for everything, offering a default in brackets. */
+function extendedPing(s: Session): void {
+  const o: IosPing = {};
+  let dst = '';
+  const run = () => iosPing(s, dst, o);
+  const ask = (prompt: string, take: (a: string) => string | void, next: () => string) => {
+    s.io.ask(prompt, (a) => {
+      try {
+        return take(a) ?? next();
+      } catch (err) {
+        return `% ${(err as Error).message}`;
+      }
+    });
+    return '';
+  };
+  const num = (a: string, fallback: number, min: number, max: number) => (a === '' ? fallback : int(a, min, max));
+  const yes = (a: string) => a !== '' && 'yes'.startsWith(a.toLowerCase());
+  const sweep = () => ask('Sweep range of sizes [n]: ', () => {}, run);
+  const df = () => ask('Set DF bit in IP header? [no]: ', (a) => void (o.df = yes(a) || undefined), sweep);
+  const source = () => ask('Source address or interface: ', (a) => void (a && (o.source = sourceAddress(s, a))), df);
+  const extended = () => {
+    let more = false;
+    return ask('Extended commands [n]: ', (a) => void (more = yes(a)), () => (more ? source() : sweep()));
+  };
+  const timeout = () => ask('Timeout in seconds [2]: ', (a) => void (o.timeoutMs = num(a, 2, 0, 3600) * 1000), extended);
+  const size = () => ask('Datagram size [100]: ', (a) => void (o.size = num(a, 100, 36, 18024)), timeout);
+  const repeat = () => ask('Repeat count [5]: ', (a) => void (o.count = num(a, 5, 1, 2_147_483_647)), size);
+  const address = () => ask('Target IP address: ', (a) => {
+    if (!a) return '% No destination address given';
+    dst = a;
+  }, repeat);
+  ask('Protocol [ip]: ', (a) => (a === '' || abbrev(a, 'ip') ? undefined : '% Unknown protocol'), address);
 }

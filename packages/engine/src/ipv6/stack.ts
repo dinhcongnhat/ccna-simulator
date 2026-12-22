@@ -15,6 +15,7 @@ import {
   solicitedNode,
   type Ipv6Address,
 } from '../core/ipv6';
+import { micro } from '../core/latency';
 import type { ScheduledEvent } from '../core/scheduler';
 import type { Interface, Ipv6InterfaceAddress } from '../devices/device';
 import type { PingResult, TracerouteResult } from '../devices/ip-device';
@@ -207,7 +208,7 @@ export class Ipv6Stack {
       const sentAt = this.host.now();
       const done = () => this.host.schedule(0, `ping ${target} next`, () => sendNext(seq + 1));
       this.expect(`${id}:${seq}`, timeoutMs, (reply) => {
-        result.rttMs = this.host.now() - sentAt;
+        result.rttMs = micro(this.host.now() - sentAt);
         result.from = reply?.src;
         if (!reply) result.status = 'timeout';
         else if (reply.type === 'echo-reply') Object.assign(result, { status: 'success', success: true, ttl: reply.hopLimit });
@@ -224,7 +225,7 @@ export class Ipv6Stack {
     return results;
   }
 
-  traceroute(dst: Ipv6Address, maxHops = 30, probesPerHop = 3, timeoutMs = 2_000): TracerouteResult {
+  traceroute(dst: Ipv6Address, maxHops = 30, probesPerHop = 3, timeoutMs = 2_000, firstTtl = 1): TracerouteResult {
     const target = normaliseIpv6(dst);
     const id = this.echoId++;
     const result: TracerouteResult = { destination: target, hops: [], done: false, reached: false };
@@ -242,7 +243,7 @@ export class Ipv6Stack {
           else probe(ttl + 1, 0);
         });
       this.expect(`${id}:${seq}`, timeoutMs, (reply) => {
-        hop.probes.push(reply ? { from: reply.src, rttMs: this.host.now() - sentAt, unreachable: reply.type === 'unreachable' } : {});
+        hop.probes.push(reply ? { from: reply.src, rttMs: micro(this.host.now() - sentAt), unreachable: reply.type === 'unreachable' } : {});
         next();
       });
       if (!this.originate(target, (src) => ({ kind: 'icmpv6', type: 'echo-request', src, dst: target, hopLimit: ttl, id, seq }))) {
@@ -251,7 +252,7 @@ export class Ipv6Stack {
         Object.assign(result, { done: true });
       }
     };
-    this.host.schedule(0, `traceroute ${target}`, () => probe(1, 0));
+    this.host.schedule(0, `traceroute ${target}`, () => probe(firstTtl, 0));
     return result;
   }
 

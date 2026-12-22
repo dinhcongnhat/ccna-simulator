@@ -117,16 +117,16 @@ describe('? help', () => {
   it('follows abbreviations and marks a whole command with <cr>', () => {
     const cli = on(new Router('R1'), 'enable');
     const out = cli.execute('sh ip ?');
-    expect(out).toContain('show ip route');
-    expect(out).not.toContain('show vlan');
+    expect(out).toMatch(/^ {2}route /m);
+    expect(out).not.toMatch(/^ {2}vlan /m);
     expect(cli.execute('show ip route ?')).toContain('<cr>');
     expect(cli.execute('s ?')).toMatch(/% Ambiguous command/);
-    expect(cli.execute('ping 10.0.0.1 extra stuff ?')).toBe('% Unrecognized command');
+    expect(cli.execute('show ip route extra stuff here ?')).toBe('% Unrecognized command');
   });
 
-  it('shows do only when asked for it in config mode', () => {
+  it('lists do once in config mode, and the EXEC commands behind it', () => {
     const cli = on(new Router('R1'), 'enable', 'configure terminal');
-    expect(cli.execute('?')).not.toMatch(/^ {2}do /m);
-    expect(cli.execute('do ?')).toMatch(/do show running-config/);
+    expect(cli.execute('?').match(/^ {2}do /gm)).toHaveLength(1);
+    expect(cli.execute('do show ?')).toMatch(/^ {2}running-config /m);
   });
 });

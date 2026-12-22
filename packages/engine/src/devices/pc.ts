@@ -78,7 +78,8 @@ export class Pc extends IpDevice {
   readonly kind: 'pc' | 'server' | 'ap' = 'pc';
   readonly nic: Interface;
   protected override readonly queueDuringArp = true;
-  protected override readonly initialTtl = 128;
+  protected override readonly initialTtl: number = 128;
+  protected override readonly echoBytes = 32;
   protected override readonly ipv6HopLimit = 128;
   get hasDesktop() { return this.kind === 'pc' && !this.isVoip && !this.isCamera && !this.isPrinter; }
   readonly office = new OfficeService(this);

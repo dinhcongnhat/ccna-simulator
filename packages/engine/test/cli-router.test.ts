@@ -9,7 +9,7 @@ describe('IOS CLI on a router', () => {
     const pc = net.add(new Pc('PC1'));
     net.connect(pc.nic, r.iface('g0/0'));
     const out = ios(r, 'conf t\nint g0/0\nno shutdown');
-    expect(out).toContain('%LINK-5-CHANGED: Interface GigabitEthernet0/0, changed state to up');
+    expect(out).toContain('%LINK-3-UPDOWN: Interface GigabitEthernet0/0, changed state to up');
     expect(out).toContain('%LINEPROTO-5-UPDOWN: Line protocol on Interface GigabitEthernet0/0, changed state to up');
   });
 
@@ -117,7 +117,8 @@ describe('PC command prompt', () => {
     const sh = createShell(pc1);
     sh.execute('ipconfig 192.168.1.10 255.255.255.0');
     const out = sh.execute('ping 192.168.1.11');
-    expect(out).toContain('Reply from 192.168.1.11: bytes=32 time=');
+    // Two PCs on one switch answer in well under a millisecond.
+    expect(out).toContain('Reply from 192.168.1.11: bytes=32 time<1ms');
     expect(out).toContain('TTL=128');
     expect(out).toContain('Packets: Sent = 4, Received = 4, Lost = 0 (0% loss),');
     expect(sh.execute('arp -a')).toContain('192.168.1.11');

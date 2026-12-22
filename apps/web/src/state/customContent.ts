@@ -204,11 +204,8 @@ export function snapshotTopologyToLabDefinition(params: {
 
   const links: LabDefinition['topology']['links'] = [];
   for (const link of params.topology.links) {
-    links.push([
-      `${link.a.device.hostname} ${shortName(link.a.name)}`,
-      `${link.b.device.hostname} ${shortName(link.b.name)}`,
-      link.cable,
-    ]);
+    const ends = [`${link.a.device.hostname} ${shortName(link.a.name)}`, `${link.b.device.hostname} ${shortName(link.b.name)}`] as const;
+    links.push(link.conditions ? [...ends, link.cable, { ...link.conditions }] : [...ends, link.cable]);
   }
 
   const safeObjectives: Objective[] =

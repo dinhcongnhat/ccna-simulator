@@ -9,6 +9,8 @@ import {
   WirelessController,
   createDevice, fitOptic, mediaFault,
   createShell,
+  LINK_LIMITS,
+  linkConditions,
   runningConfig,
   shortName,
   summarize,
@@ -16,6 +18,7 @@ import {
   type Device,
   type Interface,
   type Link,
+  type LinkConditions,
   type Shell,
 } from '@ccna-sim/engine';
 import {
@@ -136,6 +139,22 @@ export interface EngineAdapterOptions {
   failNextConnect?: boolean;
   /** Boot policy when restoring power to an IOS device that has startup-config saved. */
   powerCycleBootPolicy?: 'cold-reload-if-saved' | 'resume-running';
+}
+
+/** Adds up the conditions of cables joined through patch panels: delays add, and each one may lose the frame. */
+export function combineConditions(parts: (LinkConditions | undefined)[]): LinkConditions | undefined {
+  const sum: Required<LinkConditions> = { distanceKm: 0, extraDelayMs: 0, jitterMs: 0, lossPct: 0 };
+  let survives = 1;
+  for (const p of parts) {
+    if (!p) continue;
+    sum.distanceKm += p.distanceKm ?? 0;
+    sum.extraDelayMs += p.extraDelayMs ?? 0;
+    sum.jitterMs += p.jitterMs ?? 0;
+    survives *= 1 - (p.lossPct ?? 0) / 100;
+  }
+  sum.lossPct = Math.round((1 - survives) * 1e6) / 1e4;
+  for (const key of ['distanceKm', 'extraDelayMs', 'jitterMs'] as const) sum[key] = Math.min(sum[key], LINK_LIMITS[key]);
+  return linkConditions(sum);
 }
 
 /**
@@ -310,6 +329,13 @@ export class EngineAdapter {
         }
       }
       return { ok: false, message: (err as Error).message };
+    }
+
+    // 3b. Distance, delay, jitter and loss: a path through patch panels adds up its segments.
+    const cableById = new Map(state.cables.map((c) => [c.id, c]));
+    for (const path of resolution.complete) {
+      const link = this.linksByPathId.get(path.pathId);
+      if (link) link.conditions = combineConditions(path.segmentIds.map((id) => cableById.get(id)?.conditions));
     }
 
     // 4. Reconcile physical power state (PDU feeds + device switch)

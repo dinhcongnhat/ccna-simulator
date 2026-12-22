@@ -1,3 +1,4 @@
+import type { ShellJob } from './job';
 import { isValidIp } from '../core/addressing';
 import type { Device, Interface } from '../devices/device';
 import { IpDevice } from '../devices/ip-device';
@@ -74,6 +75,8 @@ export interface Session {
   readonly remote: boolean;
   /** Set by `exit` in a remote session: the connection closes. */
   closed: boolean;
+  /** Set while a live terminal runs a line: takes commands whose output arrives over time. */
+  onJob?: (job: ShellJob) => void;
   /** Set by `reload` once confirmed: the session restarts the device after the command finishes. */
   reloadRequested?: string;
   /** Who typed into this session, for the configuration change logger (`console`, or a VTY user). */

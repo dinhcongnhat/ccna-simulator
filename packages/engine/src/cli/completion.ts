@@ -11,7 +11,7 @@ export interface GrammarEntry {
   help: string;
 }
 
-interface Path {
+export interface Path {
   entry: GrammarEntry;
   tokens: string[];
 }
@@ -48,7 +48,7 @@ export function resolveKeyword(word: string, keywords: string[]): string | 'ambi
  * The syntaxes that `words` can be the start of. Undefined when a word is an ambiguous
  * abbreviation, since IOS would refuse the line there.
  */
-function walk(grammar: GrammarEntry[], words: string[]): Path[] | undefined {
+export function walk(grammar: GrammarEntry[], words: string[]): Path[] | undefined {
   let alive: Path[] = grammar.map((entry) => ({ entry, tokens: entry.syntax.split(' ') }));
   for (const [i, word] of words.entries()) {
     const k = resolveKeyword(word, keywordsAt(alive, i));

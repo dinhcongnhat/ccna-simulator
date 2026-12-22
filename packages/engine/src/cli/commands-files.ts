@@ -1,3 +1,4 @@
+import { isCliError } from './parser';
 import { IosDevice } from '../devices/ios-device';
 import { Switch } from '../devices/switch';
 import type { TransferProtocol, TransferResult } from '../devices/ip-device';
@@ -71,7 +72,7 @@ export function applyConfigLines(shell: Shell, text: string): string[] {
     if (!t || t.startsWith('!') || t === 'end' || t.startsWith('version ')) continue;
     const out = shell.execute(line);
     // Like IOS, show the line that failed above the error.
-    if (out.startsWith('%')) errors.push(/^% (Invalid|Incomplete|Ambiguous)/.test(out) ? `${t}\n${out}` : out);
+    if (out.startsWith('%') || isCliError(out)) errors.push(isCliError(out) ? `${t}\n${out}` : out);
   }
   return errors.flatMap((e) => e.split('\n'));
 }

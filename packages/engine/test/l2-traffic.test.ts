@@ -45,6 +45,7 @@ describe('storm control', () => {
     expect(show).toMatch(/Gi0\/1\s+Blocking\s+1\.00%\s+0\.50%/);
     // Multicast is not limited, and a quiet second lets broadcasts through again.
     expect(received(t.pc2, () => t.pc1.flood('multicast', 100))).toBe(100);
+    t.net.advance(1000);
     expect(received(t.pc2, () => t.pc1.flood('broadcast', 5))).toBe(5);
     expect(ios(t.sw, 'show storm-control g0/1 broadcast')).toMatch(/Gi0\/1\s+Forwarding/);
     expect(t.sw.storm.dropped(t.sw.iface('g0/1'))).toBeGreaterThan(400);
@@ -94,7 +95,7 @@ describe('storm control', () => {
     expect(cli.execute('storm-control broadcast level 101')).toContain('% Invalid input');
     expect(cli.execute('storm-control broadcast level 1 2')).toBe('% Falling threshold cannot be greater than rising threshold');
     expect(cli.execute('storm-control broadcast level abc')).toContain('% Invalid input');
-    expect(cli.execute('storm-control broadcast level')).toContain('% Invalid input');
+    expect(cli.execute('storm-control broadcast level')).toBe('% Incomplete command.');
     expect(cli.execute('storm-control broadcast level 1 1 1')).toContain('% Invalid input');
     expect(cli.execute('storm-control everything level 1')).toContain('% Invalid input');
     expect(cli.execute('storm-control action reboot')).toContain('% Invalid input');

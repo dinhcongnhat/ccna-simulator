@@ -189,10 +189,11 @@ function entryMatches(e: AclEntry, p: IpPacket): boolean {
 }
 
 /** Top-down, first match wins, with the implicit `deny any` at the end. Counts matches like IOS. */
-export function evaluateAcl(acl: Acl, p: IpPacket): 'permit' | 'deny' {
+export function evaluateAcl(acl: Acl, p: IpPacket, onLog?: (e: AclEntry, p: IpPacket) => void): 'permit' | 'deny' {
   for (const e of acl.entries) {
     if (e.action === 'remark' || !entryMatches(e, p)) continue;
     e.matches++;
+    if (e.log) onLog?.(e, p);
     return e.action;
   }
   return 'deny';
@@ -225,6 +226,18 @@ export function formatAclEntry(e: AclEntry, type: Acl['type'], forConfig = false
   if (e.established) parts.push('established');
   if (e.log) parts.push('log');
   return parts.join(' ');
+}
+
+const ICMP_NUMBERS: Record<string, string> = { 'echo-request': '8/0', 'echo-reply': '0/0', 'ttl-exceeded': '11/0', unreachable: '3/1' };
+
+/** The flow an ACL `log` entry reports on, and how IOS words it. */
+export function aclLogLine(acl: Acl, e: AclEntry, p: IpPacket, packets: number): string {
+  const verdict = e.action === 'permit' ? 'permitted' : 'denied';
+  const count = `${packets} packet${packets === 1 ? '' : 's'}`;
+  if (acl.type === 'standard') return `%SEC-6-IPACCESSLOGS: list ${acl.name} ${verdict} ${p.src} ${count}`;
+  if (p.kind === 'tcp' || p.kind === 'udp') return `%SEC-6-IPACCESSLOGP: list ${acl.name} ${verdict} ${p.kind} ${p.src}(${p.srcPort}) -> ${p.dst}(${p.dstPort}), ${count}`;
+  if (p.kind === 'icmp') return `%SEC-6-IPACCESSLOGDP: list ${acl.name} ${verdict} icmp ${p.src} -> ${p.dst} (${ICMP_NUMBERS[p.type] ?? '0/0'}), ${count}`;
+  return `%SEC-6-IPACCESSLOGNP: list ${acl.name} ${verdict} ${p.kind === 'ospf' ? 89 : p.kind === 'eigrp' ? 88 : 112} ${p.src} -> ${p.dst}, ${count}`;
 }
 
 export function showAccessLists(acls: Iterable<Acl>): string {

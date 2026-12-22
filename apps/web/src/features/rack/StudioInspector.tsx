@@ -3,6 +3,7 @@ import { useState,useEffect } from 'react';
 import type { MountFace } from '@ccna-sim/contracts';
 import { estimateCableLengthMeters } from '@ccna-sim/lab-domain';
 import { useStudio } from '../../state/studio';
+import { LinkConditionsForm } from '../../components/LinkConditionsForm';
 import { t, useUiPrefs } from '../../i18n/locale';
 
 type InspectorTab = 'overview' | 'ports' | 'wiring' | 'power';
@@ -453,6 +454,9 @@ export function StudioInspector() {
                         ? 'Physical power feed (PDU ↔ PSU).'
                         : 'Direct physical cable.'}
                   </p>
+                )}
+                {selectedCable.media !== 'console' && selectedCable.media !== 'power' && (
+                  <LinkConditionsForm value={selectedCable.conditions} onApply={(conditions) => dispatch({ type: 'cable.setConditions', cableId: selectedCable.id, conditions })} />
                 )}
                 <button
                   type="button"

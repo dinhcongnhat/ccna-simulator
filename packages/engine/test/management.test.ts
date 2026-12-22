@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { BOOT_TIME, CliSession, Pc, PcShell, Router, Switch, Topology, decodeType7, md5Crypt, parseClockSet, resetMacAllocator, type Shell } from '../src';
-import { ios } from './helpers';
+import { ios, plainLog } from './helpers';
 
 /** PC1 and R1 on SW1 (managed on Vlan1), and R2 behind R1. */
 function office() {
@@ -237,7 +237,7 @@ describe('Clock and NTP', () => {
     expect(ios(t.r1, 'show ntp status')).toContain('Clock is synchronized, stratum 3, reference is 127.127.1.1');
     ios(t.r2, 'conf t\nntp server 10.0.12.1\nclock timezone CAT 2');
     expect(t.r2.ntp.sync).toMatchObject({ server: '10.0.12.1', stratum: 4 });
-    expect(t.r2.log).toContain('%NTP-5-PEERSYNC: NTP synced to peer 10.0.12.1');
+    expect(plainLog(t.r2)).toContain('%NTP-5-PEERSYNC: NTP synced to peer 10.0.12.1');
     expect(ios(t.r2, 'show clock')).toMatch(/^12:00:\d\d\.\d{3} CAT Sat Oct 3 2026$/);
     expect(ios(t.r2, 'show clock detail')).toContain('Time source is NTP');
     expect(ios(t.r2, 'show ntp status')).toContain('Clock is synchronized, stratum 4, reference is 10.0.12.1');
@@ -259,7 +259,7 @@ describe('Clock and NTP', () => {
     expect(t.r2.ntp.sync?.stratum).toBe(9);
     ios(t.r1, 'conf t\nint g0/1\nshutdown');
     expect(t.r2.ntp.synchronized).toBe(false);
-    expect(t.r2.log).toContain('%NTP-4-PEERUNREACH: Peer 10.0.12.1 is unreachable');
+    expect(plainLog(t.r2)).toContain('%NTP-4-PEERUNREACH: Peer 10.0.12.1 is unreachable');
     ios(t.r1, 'conf t\nint g0/1\nno shutdown');
     expect(t.r2.ntp.synchronized).toBe(true);
     ios(t.r2, 'conf t\nno ntp server 10.0.12.1\nno clock timezone');

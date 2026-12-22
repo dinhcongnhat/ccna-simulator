@@ -1,5 +1,5 @@
 import { mediaFault } from '../core/topology';
-import { portSpeedMbps, type Interface } from '../devices/device';
+import { newCounters, portSpeedMbps, type Interface } from '../devices/device';
 import type { Router } from '../devices/router';
 import { parseDscp } from '../services/dscp';
 import { CLASS_DEFAULT, QOS_PROTOCOLS, interfacesWithPolicy, showClassMap, showPolicyMap, showPolicyMapInterface, type ClassMatch, type PolicyClass, type Rate } from '../services/qos';
@@ -118,6 +118,10 @@ export function showInterfaceDetail(i: Interface): string {
   const mbps = portSpeedMbps(i);
   const q = i.queueStats;
   const policy = i.servicePolicy?.output;
+  const load = i.counters.load;
+  const inBps = load?.inBps ?? 0;
+  const outBps = q?.outputRate || (load?.outBps ?? 0);
+  const share = (bps: number) => Math.max(1, Math.min(255, Math.round((255 * bps) / (bw * 1000))));
   const pps = (bits: number, size: number) => Math.round(bits / 8 / size);
   const avg = q && q.packets ? q.bytes / q.packets : 1500;
   return [
@@ -126,17 +130,20 @@ export function showInterfaceDetail(i: Interface): string {
     ...(i.description ? [`  Description: ${i.description}`] : []),
     ...(i.ip ? [`  Internet address is ${i.ip.address}/${i.ip.prefix}`] : []),
     `  MTU ${i.mtu ?? 1500} bytes, BW ${bw} Kbit/sec, DLY 10 usec,`,
-    `     reliability 255/255, txload ${Math.max(1, Math.min(255, Math.round((255 * (q?.outputRate ?? 0)) / (bw * 1000))))}/255, rxload 1/255`,
+    `     reliability 255/255, txload ${share(outBps)}/255, rxload ${share(inBps)}/255`,
     '  Encapsulation ARPA, loopback not set',
     `  Full Duplex, ${mbps >= 1000 ? '1000Mbps' : `${mbps}Mbps`}, ${i.speed ? 'link type is force-up' : 'link type is auto'}, media type is ${i.media==='fiber'?i.link?.cable==='sfp-dac'?'SFP DAC':i.transceiver?.type??'SFP empty':'RJ45'}`,
     ...(i.link && mediaFault(i.link) ? ['  '+mediaFault(i.link)] : []),
     `  Input queue: 0/75/0/0 (size/max/drops/flushes); Total output drops: ${q?.drops ?? 0}`,
     `  Queueing strategy: ${policy ? 'Class-based queueing' : 'fifo'}`,
     `  Output queue: ${q?.depth ?? 0}/${policy ? (q?.max ?? 1000) : 40} (size/max)`,
-    '  30 second input rate 0 bits/sec, 0 packets/sec',
-    `  30 second output rate ${q?.outputRate ?? 0} bits/sec, ${pps(q?.outputRate ?? 0, avg)} packets/sec`,
-    `     ${i.counters.in} packets input, 0 bytes, 0 no buffer`,
-    `     ${i.counters.out + (q?.packets ?? 0)} packets output, ${q?.bytes ?? 0} bytes, 0 underruns`,
+    `  30 second input rate ${inBps} bits/sec, ${load?.inPps ?? 0} packets/sec`,
+    `  30 second output rate ${outBps} bits/sec, ${q?.outputRate ? pps(q.outputRate, avg) : (load?.outPps ?? 0)} packets/sec`,
+    `     ${i.counters.in} packets input, ${i.counters.inBytes} bytes, 0 no buffer`,
+    `     Received ${i.counters.inGroup} broadcasts (0 IP multicasts)`,
+    '     0 runts, 0 giants, 0 throttles',
+    `     ${i.counters.lost} input errors, ${i.counters.lost} CRC, 0 frame, 0 overrun, 0 ignored`,
+    `     ${i.counters.out + (q?.packets ?? 0)} packets output, ${i.counters.outBytes + (q?.bytes ?? 0)} bytes, 0 underruns`,
     '     0 output errors, 0 collisions, 0 interface resets',
   ].join('\n');
 }
@@ -314,7 +321,7 @@ export const QOS_COMMANDS: Command[] = [
     r.qos.clearCounters();
     for (const i of r.interfaces) {
       i.queueStats = undefined;
-      i.counters = { in: 0, out: 0 };
+      i.counters = newCounters();
     }
     return '';
   } },

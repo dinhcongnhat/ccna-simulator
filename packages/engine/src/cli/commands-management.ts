@@ -229,20 +229,6 @@ export const MANAGEMENT_COMMANDS: Command[] = [
     return '% Destination unreachable; gateway or host down';
   } },
 
-  // Log timestamps
-  { syntax: 'service timestamps log <args...>', modes: ['config'], help: 'uptime | datetime [msec] [localtime] [show-timezone]', run: (s, [rest]) => {
-    const w = rest!.split(/\s+/);
-    const d = requireIos(s);
-    if (abbrev(w[0], 'uptime') && w.length === 1) return void (d.logTimestamps = { kind: 'uptime', msec: false, localtime: false, showTimezone: false });
-    if (!abbrev(w[0], 'datetime')) throw new Error(INVALID);
-    const flags = w.slice(1);
-    const known = ['msec', 'localtime', 'show-timezone'];
-    if (flags.some((f) => !known.some((k) => abbrev(f, k)))) throw new Error(INVALID);
-    const has = (k: string) => flags.some((f) => abbrev(f, k));
-    d.logTimestamps = { kind: 'datetime', msec: has('msec'), localtime: has('localtime'), showTimezone: has('show-timezone') };
-  } },
-  { syntax: 'no service timestamps log', modes: ['config'], help: 'Log messages without timestamps', run: (s) => void (requireIos(s).logTimestamps = undefined) },
-
   // Clock and NTP
   { syntax: 'clock set <time> <day> <month> <year>', modes: ['privileged'], help: 'hh:mm:ss day month year (local time)', run: (s, [t, a, b, y]) => {
     const ntp = requireIos(s).ntp;

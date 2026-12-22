@@ -273,6 +273,7 @@ export function wrapUpstreamLabRun(run: LabRun): { physical: PhysicalTopology; a
       color: link.cable === 'crossover' ? '#d97706' : '#2563eb',
       routeWaypoints: [],
       createdAt: 0,
+      ...(link.conditions && { conditions: { ...link.conditions } }),
       virtualSynthesized: true,
     });
   });

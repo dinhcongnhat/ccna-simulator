@@ -1,3 +1,5 @@
+import type { ShellJob } from './job';
+import { linuxPingJob, linuxTraceJob, type WindowsPing } from './ping';
 import { isValidIp, ipToInt, networkAddress, parsePrefix } from '../core/addressing';
 import { showDhcpBinding, showDhcpPool } from '../services/dhcp';
 import type { SnmpMessage, SnmpVarbind } from '../core/frames';
@@ -115,12 +117,22 @@ export class ServerShell extends PcShell {
     return this.io.prompt ?? `root@${this.server.hostname}:~# `;
   }
 
+  protected override pingJob(host: { address: string; name?: string }, o: WindowsPing): ShellJob {
+    return linuxPingJob(this.server, host.address, host.name, o);
+  }
+
+  protected override traceJob(host: { address: string; name?: string }, o: { maxHops: number; timeoutMs?: number }): ShellJob {
+    return linuxTraceJob(this.server, host.address, host.name, o);
+  }
+
   protected override run(line: string): string {
     const heredoc = /^cat\s*(>>?)\s*(\S+)(?:\s*<<\s*['"]?(\w+)['"]?)?\s*$/.exec(line.trim());
     if (heredoc) return this.writeFile(heredoc[2]!, heredoc[3] ?? 'EOF', heredoc[1] === '>>');
     const args = splitArgs(line.trim());
     const [cmd = '', ...rest] = args;
     switch (cmd) {
+      case 'ping':
+        return super.run(line.replace(/\s-c\s/, ' -n ').replace(/\s-s\s/, ' -l ').replace(/\s-W\s*(\d+)/, (_, s) => ` -w ${Number(s) * 1000}`).replace(/\s-M\s+do\b/, ' -f').replace(/^ping -t (\d+)/, 'ping -i $1'));
       case 'help':
       case '?':
         return SERVER_HELP;

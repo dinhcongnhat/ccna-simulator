@@ -86,7 +86,7 @@ export interface Interface {
   /** Line protocol state. Physical ports need a cable; virtual interfaces follow their own rules. */
   readonly isUp: boolean;
   /** Frames sent and received, for SNMP's ifInUcastPkts and ifOutUcastPkts. */
-  counters: { in: number; out: number };
+  counters: PortCounters;
   // Layer 3 (routers, PCs, SVIs)
   ip?: { address: Ipv4Address; prefix: number };
   // Sub-interfaces
@@ -171,6 +171,48 @@ export interface Interface {
   speed?: number;
   /** Output queue results from traffic generator runs (`show interfaces`). */
   queueStats?: QueueStats;
+}
+
+/** Frames and bytes a port sent and received, for `show interfaces` and SNMP. */
+export interface PortCounters {
+  in: number;
+  out: number;
+  inBytes: number;
+  outBytes: number;
+  /** Broadcasts and multicasts. */
+  inGroup: number;
+  outGroup: number;
+  /** Frames the cable lost on the way here. */
+  lost: number;
+  /** Load over the last 30 seconds, for `show interfaces`. */
+  load?: PortLoad;
+}
+
+export interface PortLoad {
+  /** When the running window began, and the counters then. */
+  at: number;
+  from: [number, number, number, number];
+  inBps: number;
+  outBps: number;
+  inPps: number;
+  outPps: number;
+}
+
+const LOAD_WINDOW_MS = 30_000;
+
+/** Works out the load of a port once a 30-second window has passed. */
+export function sampleLoad(c: PortCounters, now: number): void {
+  const totals: PortLoad['from'] = [c.inBytes, c.outBytes, c.in, c.out];
+  if (!c.load) c.load = { at: now, from: [0, 0, 0, 0], inBps: 0, outBps: 0, inPps: 0, outPps: 0 };
+  const l = c.load;
+  const seconds = (now - l.at) / 1000;
+  if (seconds * 1000 < LOAD_WINDOW_MS) return;
+  const [ib, ob, ip, op] = totals.map((v, k) => Math.max(0, v - l.from[k]!) / seconds) as PortLoad['from'];
+  c.load = { at: now, from: totals, inBps: Math.round(ib * 8), outBps: Math.round(ob * 8), inPps: Math.round(ip), outPps: Math.round(op) };
+}
+
+export function newCounters(): PortCounters {
+  return { in: 0, out: 0, inBytes: 0, outBytes: 0, inGroup: 0, outGroup: 0, lost: 0 };
 }
 
 /** What traffic generator runs did to an interface's output queue. */
@@ -309,6 +351,8 @@ export abstract class Device {
   protected topology?: Topology;
   /** Syslog-style messages, shown in the device console and the log panel. */
   readonly log: string[] = [];
+  /** Set while `debug` is on: sees every frame that enters or leaves the device. */
+  watchFrame?: (dir: 'in' | 'out', iface: Interface, frame: Frame) => void;
 
   constructor(public hostname: string) {
     if (reviving) {
@@ -360,7 +404,7 @@ export abstract class Device {
       get isUp() {
         return this.device.powered && upRule(this);
       },
-      counters: { in: 0, out: 0 },
+      counters: newCounters(),
       mode: 'access',
       accessVlan: 1,
       allowedVlans: 'all',

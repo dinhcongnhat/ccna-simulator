@@ -1,11 +1,14 @@
 import { Scheduler } from './scheduler';
+import { LatencyModel, frameBytes, type LinkConditions } from './latency';
 import type { Frame } from './frames';
 import type { Device, Interface } from '../devices/device';
 
-/** Propagation delay per hop. Purely cosmetic: it spaces events out for the packet view. */
-export const LINK_DELAY_MS = 1;
-
 let linkCounter = 0;
+
+/** Broadcast and multicast MAC addresses have the lowest bit of the first byte set. */
+function isGroup(mac: string): boolean {
+  return (parseInt(mac.slice(0, 2), 16) & 1) === 1;
+}
 
 /**
  * Copper Ethernet cable wiring. Hosts and routers transmit on the pins switches receive on (MDI
@@ -20,6 +23,8 @@ export interface Link {
   a: Interface;
   b: Interface;
   cable: CableType;
+  /** Length, extra delay, jitter and loss of a WAN circuit. Unset is a short patch cable. */
+  conditions?: LinkConditions;
 }
 
 /** Which pin-out a port uses: switch ports are MDI-X, everything else (PCs, routers, APs) is MDI. */
@@ -78,6 +83,8 @@ export const TRACE_LIMIT = 20_000;
 /** Owns devices, cables and the clock. The UI and the lab grader talk to the network through this. */
 export class Topology {
   readonly scheduler = new Scheduler();
+  /** Works out how long every frame takes, from port speeds, frame sizes and cable conditions. */
+  readonly latency = new LatencyModel();
   /** Keyed by `Device.id`, so renaming a device with `hostname` does not orphan it. */
   readonly devices = new Map<string, Device>();
   readonly links: Link[] = [];
@@ -149,8 +156,15 @@ export class Topology {
   }
 
   private deliver(from: Interface, to: Interface, link: string, frame: Frame): void {
+    const air = link.startsWith('air');
+    const bytes = frameBytes(frame);
     from.counters.out++;
-    this.scheduler.schedule(LINK_DELAY_MS, `${from.fullName} -> ${to.fullName}`, () => {
+    from.counters.outBytes += bytes;
+    if (isGroup(frame.dst)) from.counters.outGroup++;
+    from.device.watchFrame?.('out', from, frame);
+    const at = this.latency.arrival(this.scheduler.now, from, to, frame, air, air ? undefined : from.link?.conditions);
+    if (at === undefined) return void to.counters.lost++;
+    this.scheduler.schedule(at - this.scheduler.now, `${from.fullName} -> ${to.fullName}`, () => {
       // Drop frames whose wired link was unplugged or whose endpoints went down/powered-off while in flight.
       if (!link.startsWith('air')) {
         if (from.link?.id !== link || to.link?.id !== link || !from.isUp || !to.isUp) return;
@@ -160,6 +174,9 @@ export class Topology {
       this.trace.push({ no: ++this.framesSeen, at: this.scheduler.now, link, from: from.fullName, to: to.fullName, frame });
       if (this.trace.length > TRACE_LIMIT + 1000) this.trace.splice(0, this.trace.length - TRACE_LIMIT);
       to.counters.in++;
+      to.counters.inBytes += bytes;
+      if (isGroup(frame.dst)) to.counters.inGroup++;
+      to.device.watchFrame?.('in', to, frame);
       // Radio receivers learn who sent the frame; a cable already says that.
       to.device.receive(to, frame, link.startsWith('air') ? from : undefined);
     });

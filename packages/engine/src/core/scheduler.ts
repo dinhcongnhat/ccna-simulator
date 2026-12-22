@@ -17,8 +17,15 @@ export class Scheduler {
 
   schedule(delayMs: number, label: string, run: () => void): ScheduledEvent {
     const event = { at: this.now + delayMs, seq: this.seq++, label, run };
-    this.queue.push(event);
-    this.queue.sort((a, b) => a.at - b.at || a.seq - b.seq);
+    // The queue stays sorted; a new event goes after every event due at the same time or earlier.
+    let lo = 0;
+    let hi = this.queue.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.queue[mid]!.at <= event.at) lo = mid + 1;
+      else hi = mid;
+    }
+    this.queue.splice(lo, 0, event);
     return event;
   }
 

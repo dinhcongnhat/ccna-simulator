@@ -128,7 +128,7 @@ describe('NETCONF-YANG', () => {
     expect(t.r1.iface('g0/1').adminUp).toBe(true);
     expect(t.r1.iface('g0/1').ip?.prefix).toBe(30);
     expect(t.r1.log.join('\n')).toMatch(/%DMI-5-CONFIG_I: R1 dmiauthd: Configured from NETCONF\/RESTCONF by admin, transaction-id \d+/);
-    expect(t.r1.log.join('\n')).toContain('Interface GigabitEthernet0/1, changed state to up');
+    expect(t.r1.log.join('\n')).toContain('%LINK-3-UPDOWN: Interface GigabitEthernet0/1, changed state to down');
     expect(t.r1.netconf.history.some((r) => r.rpc === 'edit-config' && r.ok)).toBe(true);
 
     // delete and remove on leaves, then a replace.

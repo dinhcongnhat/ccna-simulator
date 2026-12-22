@@ -1372,3 +1372,26 @@ button.primary:hover:not(:disabled),
     max-height: 140px;
   }
 }
+
+/* Distance, delay, jitter and loss of a cable */
+.link-conditions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border, #d5dce6);
+}
+.link-conditions .lc-field {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+.link-conditions .lc-field input {
+  width: 96px;
+}
+.link-conditions .lc-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: #b42318;
+}

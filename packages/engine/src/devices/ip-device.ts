@@ -8,7 +8,8 @@ import {
   type Ipv4Address,
   type MacAddress,
 } from '../core/addressing';
-import type { ArpPacket, DnsMessage, DnsType, Frame, IpPacket, Packet, TcpData, TcpPacket, TftpMessage, TransferMessage, UdpPacket } from '../core/frames';
+import type { ArpPacket, DnsMessage, DnsType, Frame, IcmpPacket, IpPacket, Packet, TcpData, TcpPacket, TftpMessage, TransferMessage, UdpPacket } from '../core/frames';
+import { micro } from '../core/latency';
 import type { ScheduledEvent } from '../core/scheduler';
 import { TcpStack, type Tcb, type TcpEvent } from '../core/tcp';
 import { Ipv6Stack } from '../ipv6/stack';
@@ -37,7 +38,25 @@ export function synSchedule(t: SynTiming): { resend: number[]; giveUp: number } 
 }
 export const LIMITED_BROADCAST: Ipv4Address = '255.255.255.255';
 
-export type PingStatus = 'pending' | 'success' | 'timeout' | 'unreachable' | 'ttl-exceeded' | 'no-route';
+export type PingStatus = 'pending' | 'success' | 'timeout' | 'unreachable' | 'ttl-exceeded' | 'no-route' | 'frag-needed';
+
+/** What `ping` can ask for beyond a destination and a count. */
+export interface PingOptions {
+  count?: number;
+  timeoutMs?: number;
+  dscp?: number;
+  /** Data bytes in each echo. */
+  bytes?: number;
+  /** Set the Don't Fragment bit. */
+  df?: boolean;
+  ttl?: number;
+  /** Source address: one of ours. Unset uses the exit interface's. */
+  source?: Ipv4Address;
+  /** Echo identifier, when one ping spans several calls. */
+  id?: number;
+  /** Sequence number of the first echo. */
+  seqStart?: number;
+}
 
 export interface PingResult {
   seq: number;
@@ -47,6 +66,8 @@ export interface PingResult {
   rttMs?: number;
   /** TTL of the echo reply as received. */
   ttl?: number;
+  /** Why it was unreachable, when the error said. */
+  code?: IcmpPacket['code'];
   /** Who answered: the target for a reply, or the router that sent an ICMP error. */
   from?: Ipv4Address;
 }
@@ -177,6 +198,8 @@ export abstract class IpDevice extends Device {
   protected readonly queueDuringArp: boolean = false;
   /** TTL for locally originated packets: 255 on IOS, 128 on Windows. */
   protected readonly initialTtl: number = 255;
+  /** Data bytes in this host's echoes: 32 from Windows, 72 (a 100-byte packet) from IOS. */
+  protected readonly echoBytes: number = 72;
   /** TCP ports with a service listening (SYN gets SYN-ACK; anything else gets RST). */
   protected get listeningPorts(): readonly number[] {
     return [];
@@ -201,6 +224,7 @@ export abstract class IpDevice extends Device {
   readonly ipv6: Ipv6Stack;
 
   private pendingArp = new Map<Ipv4Address, IpPacket[]>();
+  private readonly arpTimers = new Map<Ipv4Address, ScheduledEvent | undefined>();
   private waiters = new Map<string, Waiter>();
   private echoId = 1;
   private nextPort = 49152;
@@ -243,13 +267,14 @@ export abstract class IpDevice extends Device {
   }
 
   /** Pings an IPv4 or IPv6 address. */
-  pingAny(dst: string, count = 4, timeoutMs = ICMP_TIMEOUT_MS, dscp?: number): PingResult[] {
+  pingAny(dst: string, count = 4, timeoutMs = ICMP_TIMEOUT_MS, dscp?: number, options: PingOptions = {}): PingResult[] {
+    if (!dst.includes(':')) return this.pingWith(dst, { count, timeoutMs, dscp: dscp ?? this.marking, ...options });
     return dst.includes(':') ? this.ipv6.ping(dst, count, timeoutMs) : this.ping(dst, count, timeoutMs, dscp ?? this.marking);
   }
 
   /** Traceroute to an IPv4 or IPv6 address. */
-  tracerouteAny(dst: string, maxHops = 30, probesPerHop = 3, timeoutMs = ICMP_TIMEOUT_MS): TracerouteResult {
-    return dst.includes(':') ? this.ipv6.traceroute(dst, maxHops, probesPerHop, timeoutMs) : this.traceroute(dst, maxHops, probesPerHop, timeoutMs);
+  tracerouteAny(dst: string, maxHops = 30, probesPerHop = 3, timeoutMs = ICMP_TIMEOUT_MS, firstTtl = 1): TracerouteResult {
+    return dst.includes(':') ? this.ipv6.traceroute(dst, maxHops, probesPerHop, timeoutMs, firstTtl) : this.traceroute(dst, maxHops, probesPerHop, timeoutMs, firstTtl);
   }
 
   /** Interfaces that are up and have an address. */
@@ -418,26 +443,41 @@ export abstract class IpDevice extends Device {
 
   // ---------------------------------------------------------------- ping, traceroute, connect
 
+  /** A fresh ICMP echo identifier. */
+  newEchoId(): number {
+    return this.echoId++;
+  }
+
   /** Sends `count` echo requests one after another. Results fill in as the topology runs. */
   ping(dst: Ipv4Address, count = 4, timeoutMs = ICMP_TIMEOUT_MS, dscp = this.marking): PingResult[] {
+    return this.pingWith(dst, { count, timeoutMs, dscp });
+  }
+
+  pingWith(dst: Ipv4Address, { count = 4, timeoutMs = ICMP_TIMEOUT_MS, dscp = this.marking, bytes = this.echoBytes, df, ttl = this.initialTtl, source, seqStart = 0, id = this.newEchoId() }: PingOptions): PingResult[] {
     ipToInt(dst); // validates
-    const id = this.echoId++;
     const results: PingResult[] = Array.from({ length: count }, (_, seq) => ({ seq, success: false, status: 'pending' }));
     const sendNext = (seq: number) => {
       if (seq >= count) return;
       const result = results[seq]!;
       const sentAt = this.now;
       const done = () => this.schedule(0, `ping ${dst} next`, () => sendNext(seq + 1));
-      this.expect(`icmp:${id}:${seq}`, timeoutMs, (reply) => {
-        result.rttMs = this.now - sentAt;
+      this.expect(`icmp:${id}:${seq + seqStart}`, timeoutMs, (reply) => {
+        result.rttMs = micro(this.now - sentAt);
         result.from = reply?.src;
+        if (reply?.kind === 'icmp' && reply.code) result.code = reply.code;
         if (!reply) result.status = 'timeout';
         else if (reply.kind === 'icmp' && reply.type === 'echo-reply') Object.assign(result, { status: 'success', success: true, ttl: reply.ttl });
-        else result.status = reply.kind === 'icmp' && reply.type === 'time-exceeded' ? 'ttl-exceeded' : 'unreachable';
+        else result.status = reply.kind === 'icmp' && reply.type === 'time-exceeded' ? 'ttl-exceeded' : reply.kind === 'icmp' && reply.code === 'frag' ? 'frag-needed' : 'unreachable';
         done();
       });
-      if (!this.originate(dst, (src) => ({ kind: 'icmp', type: 'echo-request', src, dst, ttl: this.initialTtl, id, seq, ...(dscp ? { dscp } : {}) }))) {
-        this.forget(`icmp:${id}:${seq}`);
+      if (df && bytes + 28 > this.pathMtu(dst)) {
+        // The packet does not fit our own interface: it never leaves.
+        this.forget(`icmp:${id}:${seq + seqStart}`);
+        Object.assign(result, { status: 'frag-needed', code: 'frag' });
+        return done();
+      }
+      if (!this.originate(dst, (src) => ({ kind: 'icmp', type: 'echo-request', src: source ?? src, dst, ttl, id, seq: seq + seqStart, bytes, ...(df ? { df } : {}), ...(dscp ? { dscp } : {}) }))) {
+        this.forget(`icmp:${id}:${seq + seqStart}`);
         result.status = 'no-route';
         done();
       }
@@ -446,8 +486,14 @@ export abstract class IpDevice extends Device {
     return results;
   }
 
+  /** MTU of the interface packets to `dst` leave by. */
+  private pathMtu(dst: Ipv4Address): number {
+    const out = this.ownsIp(dst) ? undefined : this.lookup(dst)?.iface;
+    return ipMtu(out);
+  }
+
   /** Probes with rising TTL until the destination answers, it is unreachable, or `maxHops` is hit. */
-  traceroute(dst: Ipv4Address, maxHops = 30, probesPerHop = 3, timeoutMs = ICMP_TIMEOUT_MS): TracerouteResult {
+  traceroute(dst: Ipv4Address, maxHops = 30, probesPerHop = 3, timeoutMs = ICMP_TIMEOUT_MS, firstTtl = 1): TracerouteResult {
     ipToInt(dst);
     const id = this.echoId++;
     const result: TracerouteResult = { destination: dst, hops: [], done: false, reached: false };
@@ -466,7 +512,7 @@ export abstract class IpDevice extends Device {
         });
       this.expect(`icmp:${id}:${seq}`, timeoutMs, (reply) => {
         const unreachable = reply?.kind === 'icmp' && reply.type === 'unreachable';
-        hop.probes.push(reply ? { from: reply.src, rttMs: this.now - sentAt, unreachable } : {});
+        hop.probes.push(reply ? { from: reply.src, rttMs: micro(this.now - sentAt), unreachable } : {});
         next();
       });
       if (!this.originate(dst, (src) => ({ kind: 'icmp', type: 'echo-request', src, dst, ttl, id, seq }))) {
@@ -475,7 +521,7 @@ export abstract class IpDevice extends Device {
         Object.assign(result, { done: true });
       }
     };
-    this.schedule(0, `traceroute ${dst}`, () => probe(1, 0));
+    this.schedule(0, `traceroute ${dst}`, () => probe(firstTtl, 0));
     return result;
   }
 
@@ -502,7 +548,7 @@ export abstract class IpDevice extends Device {
         if (t) this.tcp.forget(t);
       };
       this.expect(`tcp:${srcPort}`, giveUp, (reply) => {
-        result.elapsedMs = this.now - started;
+        result.elapsedMs = Math.round(this.now - started);
         if (!reply) {
           result.status = 'timeout';
           drop();
@@ -686,7 +732,7 @@ export abstract class IpDevice extends Device {
       if (dhcp) this.handleDhcp(iface, p);
       return;
     }
-    if (!this.permits(iface, 'in', p)) return this.icmpError('unreachable', p, iface);
+    if (!this.permits(iface, 'in', p)) return this.icmpError('unreachable', p, iface, 'admin');
     if (dhcp && this.handleDhcp(iface, p)) return;
     if (p.kind === 'ospf') return this.handleOspf(iface, p, frame);
     if (p.kind === 'vrrp') return this.handleVrrp(iface, p);
@@ -732,18 +778,19 @@ export abstract class IpDevice extends Device {
     const ttl = p.ttl - 1;
     if (ttl <= 0) return this.icmpError('time-exceeded', p, ingress);
     const path = this.lookup(p.dst);
-    if (!path) return this.icmpError('unreachable', p, ingress);
+    if (!path) return this.icmpError('unreachable', p, ingress, 'net');
+    if (p.kind === 'icmp' && p.df && (p.bytes ?? 0) + 28 > ipMtu(path.iface)) return this.icmpError('unreachable', p, ingress, 'frag');
     const out = this.natOutbound(ingress, path.iface, { ...p, ttl });
     if (!out) return;
-    if (!this.permits(path.iface, 'out', out)) return this.icmpError('unreachable', p, ingress);
+    if (!this.permits(path.iface, 'out', out)) return this.icmpError('unreachable', p, ingress, 'admin');
     if (out.flow !== undefined) flowTrace.hop(path.iface, 'output', out);
     const queued = this.qosOut(path.iface, out);
     if (queued) this.output(queued, path);
   }
 
   /** Errors are sourced from the interface the offending packet arrived on. Never error about an error. */
-  private icmpError(type: 'time-exceeded' | 'unreachable', p: IpPacket, ingress: Interface): void {
-    if (p.kind === 'ospf' || p.kind === 'vrrp' || p.kind === 'udp') return;
+  private icmpError(type: 'time-exceeded' | 'unreachable', p: IpPacket, ingress: Interface, code?: IcmpPacket['code']): void {
+    if (p.kind === 'ospf' || p.kind === 'eigrp' || p.kind === 'vrrp' || p.kind === 'udp') return;
     if (p.kind === 'icmp' && p.type !== 'echo-request' && p.type !== 'echo-reply') return;
     // `no ip unreachables`: drop silently, so the sender has to time out.
     if (type === 'unreachable' && ingress.unreachables === false) return;
@@ -751,7 +798,7 @@ export abstract class IpDevice extends Device {
     const src = ingress.ip?.address;
     if (!path || !src) return;
     const [id, seq] = p.kind === 'icmp' ? [p.id, p.seq] : [0, 0];
-    this.output({ kind: 'icmp', type, src, dst: p.src, ttl: this.initialTtl, id, seq, original: p }, path);
+    this.output({ kind: 'icmp', type, src, dst: p.src, ttl: this.initialTtl, id, seq, original: p, ...(code ? { code } : {}) }, path);
   }
 
   // ---------------------------------------------------------------- ARP and transmit
@@ -764,7 +811,7 @@ export abstract class IpDevice extends Device {
     // Protocols with their own retransmission (RADIUS, SNMP, CAPWAP, DNS, TFTP, and TCP once the SYN is through)
     // survive the dropped first packet on IOS, so they wait for ARP here instead of modeling retries.
     // A SYN is dropped like a ping, and the connection retransmits it.
-    const hold = this.queueDuringArp || (p.kind === 'tcp' && p.flags !== 'syn' && p.flow === undefined) || (p.kind === 'udp' && (p.dhcp?.op === 'release' || (p.radius ?? p.snmp ?? p.capwap ?? p.tftp ?? p.dns) !== undefined));
+    const hold = this.queueDuringArp || (p.kind === 'tcp' && p.flags !== 'syn' && p.flow === undefined) || (p.kind === 'udp' && (p.dhcp?.op === 'release' || (p.syslog ?? p.radius ?? p.snmp ?? p.capwap ?? p.tftp ?? p.dns) !== undefined));
     const queue = this.pendingArp.get(arpTarget);
     if (queue) {
       if (hold) queue.push(p);
@@ -780,7 +827,13 @@ export abstract class IpDevice extends Device {
       targetMac: '0000.0000.0000',
       targetIp: arpTarget,
     });
-    this.schedule(ARP_TIMEOUT_MS, `arp timeout ${arpTarget}`, () => this.pendingArp.delete(arpTarget));
+    this.arpTimers.set(
+      arpTarget,
+      this.schedule(ARP_TIMEOUT_MS, `arp timeout ${arpTarget}`, () => {
+        this.pendingArp.delete(arpTarget);
+        this.arpTimers.delete(arpTarget);
+      }),
+    );
   }
 
   private handleArp(iface: Interface, p: ArpPacket): void {
@@ -824,6 +877,9 @@ export abstract class IpDevice extends Device {
     const queue = this.pendingArp.get(ip);
     if (!queue) return;
     this.pendingArp.delete(ip);
+    // The answer came: the timeout must not drag the clock two seconds forward.
+    this.cancel(this.arpTimers.get(ip));
+    this.arpTimers.delete(ip);
     for (const p of queue) {
       const path = this.lookup(p.dst);
       if (path) this.output(p, path);
@@ -874,6 +930,11 @@ export abstract class IpDevice extends Device {
     iface.ip = { address, prefix };
     iface.dhcpClient = undefined;
   }
+}
+
+/** The largest IP packet an interface carries whole: `ip mtu`, else its MTU, else 1500. */
+export function ipMtu(i: Interface | undefined): number {
+  return i?.ipMtu ?? i?.mtu ?? i?.parent?.mtu ?? 1500;
 }
 
 export function broadcastOf(ip: Ipv4Address, prefix: number): Ipv4Address {

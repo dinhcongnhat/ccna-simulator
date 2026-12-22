@@ -187,6 +187,15 @@ export const PhysicalDeviceSchema = z.object({
 });
 export type PhysicalDevice = z.infer<typeof PhysicalDeviceSchema>;
 
+/** What a long or poor circuit does to traffic. Unset means a patch cable: no added delay or loss. */
+export const LinkConditionsSchema = z.object({
+  distanceKm: z.number().min(0).max(40_000).optional(),
+  extraDelayMs: z.number().min(0).max(2_000).optional(),
+  jitterMs: z.number().min(0).max(1_000).optional(),
+  lossPct: z.number().min(0).max(100).optional(),
+});
+export type LinkConditionsSpec = z.infer<typeof LinkConditionsSchema>;
+
 export const CableSegmentSchema = z.object({
   id: IdSchema,
   a: PortRefSchema,
@@ -196,6 +205,7 @@ export const CableSegmentSchema = z.object({
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#2563eb'),
   routeWaypoints: z.array(Vec3MmSchema).default([]),
   createdAt: z.number().int().nonnegative().default(0),
+  conditions: LinkConditionsSchema.optional(),
   /** True for legacy logical-only labs whose direct links were synthesized into virtual segments. */
   virtualSynthesized: z.boolean().default(false),
 });

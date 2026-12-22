@@ -464,14 +464,16 @@ export const SYSTEM_COMMANDS: Command[] = [
   } },
   { syntax: 'logging trap <level>', modes: ['config'], help: 'Set syslog server logging level', choices: ['emergencies', 'alerts', 'critical', 'errors', 'warnings', 'notifications', 'informational', 'debugging'], run: (s, [lvl]) => void (requireIos(s).extras.logging.trap = syslogLevel(lvl)) },
   { syntax: 'no logging trap', modes: ['config'], help: 'Reset the syslog server level', run: (s) => void (requireIos(s).extras.logging.trap = undefined) },
-  { syntax: 'logging buffered', modes: ['config'], help: 'Copy logging messages to an internal buffer', run: (s) => void (requireIos(s).extras.logging.bufferedSize ??= 4096) },
+  { syntax: 'logging buffered', modes: ['config'], help: 'Copy logging messages to an internal buffer', run: (s) => void (requireIos(s).extras.logging.buffered = true) },
   { syntax: 'logging buffered <size|level>', modes: ['config'], help: 'Buffer size (4096-2147483647) or severity level', run: (s, [v]) => {
     const l = requireIos(s).extras.logging;
+    l.buffered = true;
     if (/^\d{4,}$/.test(v!)) l.bufferedSize = int(v, 4096, 2147483647);
     else l.bufferedLevel = syslogLevel(v);
   } },
   { syntax: 'logging buffered <size> <level>', modes: ['config'], help: 'Buffer size and severity level', run: (s, [size, lvl]) => {
     const l = requireIos(s).extras.logging;
+    l.buffered = true;
     l.bufferedSize = int(size, 4096, 2147483647);
     l.bufferedLevel = syslogLevel(lvl);
   } },

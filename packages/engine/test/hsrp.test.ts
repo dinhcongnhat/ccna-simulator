@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CliSession, Pc, Router, Switch, Topology, hsrpVirtualMac, resetMacAllocator } from '../src';
-import { ios } from './helpers';
+import { ios, plainLog } from './helpers';
 
 /**
  * PC1 on a LAN with two gateways, R1 and R2, both uplinked to R3 which has a server behind it.
@@ -64,8 +64,8 @@ describe('HSRP', () => {
     expect(detail).toContain('Active virtual MAC address is 0000.0c07.ac01 (MAC In Use)');
     expect(detail).toContain('Preemption enabled');
     expect(detail).toContain('Standby router is 192.168.1.3, priority 100');
-    expect(t.r1.log).toContain('%HSRP-5-STATECHANGE: GigabitEthernet0/0 Grp 1 state Standby -> Active');
-    expect(t.r2.log).toContain('%HSRP-5-STATECHANGE: GigabitEthernet0/0 Grp 1 state Speak -> Standby');
+    expect(plainLog(t.r1)).toContain('%HSRP-5-STATECHANGE: GigabitEthernet0/0 Grp 1 state Standby -> Active');
+    expect(plainLog(t.r2)).toContain('%HSRP-5-STATECHANGE: GigabitEthernet0/0 Grp 1 state Speak -> Standby');
   });
 
   it('fails over to the standby router and preempts back', () => {
@@ -73,7 +73,7 @@ describe('HSRP', () => {
     ios(t.r1, 'conf t\nint g0/0\nshutdown');
     expect(state(t.r1)).toBe('Init');
     expect(state(t.r2)).toBe('Active');
-    expect(t.r2.log).toContain('%HSRP-5-STATECHANGE: GigabitEthernet0/0 Grp 1 state Standby -> Active');
+    expect(plainLog(t.r2)).toContain('%HSRP-5-STATECHANGE: GigabitEthernet0/0 Grp 1 state Standby -> Active');
     expect(reaches(t.pc, '172.16.0.10')).toBe(true);
     // The PC never re-ARPs: the virtual MAC moved with the role.
     expect(t.pc.arpCache.get('192.168.1.254')).toBe('0000.0c07.ac01');

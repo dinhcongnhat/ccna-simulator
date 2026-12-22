@@ -186,6 +186,14 @@ export class LabSessionRuntime {
     });
   }
 
+  /**
+   * Moves the simulated clock on by itself, as wall time does. Not a change the user made: the
+   * revision, the undo history and autosave stay as they are. True when the network reacted.
+   */
+  tick(ms: number): boolean {
+    return this.adapter.topology.advance(ms);
+  }
+
   private executeCommand(requestId: Id, command: DomainCommand): ResultEnvelope {
     // 1. CLI execution commands
     if (command.type === 'cli.execute') {
@@ -263,8 +271,7 @@ export class LabSessionRuntime {
     }
 
     if (command.type === 'sim.advance') {
-      this.adapter.topology.advance(command.ms);
-      this.revision++;
+      this.tick(command.ms);
       return { requestId, revision: this.revision, ok: true, projection: this.getProjection() };
     }
 

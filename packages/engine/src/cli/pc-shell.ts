@@ -2,15 +2,28 @@ import { DriveCommands } from './pc-files';
 import { networkAddress, isValidIp, parsePrefix, prefixToMask } from '../core/addressing';
 import { isLinkLocal, isValidIpv6, normaliseIpv6, parseIpv6Prefix } from '../core/ipv6';
 import type { Device } from '../devices/device';
-import { IpDevice, type ConnectResult, type PingResult, type TracerouteResult } from '../devices/ip-device';
+import { IpDevice, type ConnectResult } from '../devices/ip-device';
 import { Pc } from '../devices/pc';
 import { CliSession } from './session';
+import { finished, runToEnd, type ShellJob } from './job';
+import { pathping, windowsPingJob, windowsTraceJob, type WindowsPing } from './ping';
 import { windowsNetstat } from './commands-tcp';
 import { Interaction, SessionLink, beginLogin, parseSsh, type Shell } from './remote';
 import { SECURITY_LABEL } from '../wireless/wifi';
 import type { DnsMessage, DnsRecord, DnsType } from '../core/frames';
 import { trafficCommand } from '../services/traffic';
 import { DNS_TYPES, RCODE_TEXT, canonicalName, formatRecord, reverseName, soaBlock } from '../services/dns';
+
+const PING_USAGE = `Usage: ping [-t] [-n count] [-l size] [-f] [-i TTL] [-v TOS] [-w timeout] target_name
+
+Options:
+    -t             Ping the specified host until stopped (Ctrl+C).
+    -n count       Number of echo requests to send.
+    -l size        Send buffer size.
+    -f             Set Don't Fragment flag in packet (IPv4-only).
+    -i TTL         Time To Live.
+    -v TOS         Type Of Service: 184 is DSCP EF.
+    -w timeout     Timeout in milliseconds to wait for each reply.`;
 
 const PC_HELP = `Available commands:
   hostname | getmac | route print | cls
@@ -28,8 +41,9 @@ const PC_HELP = `Available commands:
   ipv6config                             Show the IPv6 configuration
   ipv6config <ipv6>/<len> [gateway]      Set a static IPv6 address
   ipv6config autoconfig                  Get an IPv6 address with SLAAC
-  ping [-n count] [-v tos] <host>        Send ICMP echo requests (-v sets the ToS byte: 184 is DSCP EF)
-  tracert <host>                         Trace the route to a host
+  ping [-t] [-n count] [-l size] [-i ttl] [-f] [-w ms] [-v tos] <host>   Send ICMP echo requests
+  tracert [-d] [-h hops] <host>          Trace the route to a host
+  pathping <host>                        Loss and delay to every hop on the way
   arp -a                                 Show the ARP cache
   arp -d                                 Clear the ARP cache
   telnet <host> [port]                   Open a telnet session (or a TCP connection to a port)
@@ -126,6 +140,8 @@ export class PcShell implements Shell {
       case 'tracert':
       case 'traceroute':
         return this.tracert(args);
+      case 'pathping':
+        return this.pathping(args);
       case 'arp':
         return this.arp(args);
       case 'telnet':
@@ -321,36 +337,135 @@ export class PcShell implements Shell {
     return lines.join('\n');
   }
 
+  /** Reads Windows' ping options, or says what is wrong with them. */
+  private pingOptions(args: string[]): { target?: string; o: WindowsPing; v6?: boolean } | string {
+    const o: WindowsPing = {};
+    let target: string | undefined;
+    for (let k = 0; k < args.length; k++) {
+      const a = args[k]!;
+      if (!/^[-/][a-z46]$/i.test(a)) {
+        target = a;
+        continue;
+      }
+      const flag = a[1]!.toLowerCase();
+      const value = (max: number, min = 0): number | string => {
+        const raw = args[++k];
+        if (raw === undefined) return `Value must be supplied for option -${flag}.`;
+        const n = Number(raw);
+        return Number.isInteger(n) && n >= min && n <= max ? n : `Bad value for option -${flag}, valid range is from ${min} to ${max}.`;
+      };
+      let v: number | string | undefined;
+      switch (flag) {
+        case 't':
+          o.forever = true;
+          break;
+        case 'f':
+          o.df = true;
+          break;
+        case 'a':
+        case '4':
+        case '6':
+          break;
+        case 'n':
+          v = value(4294967295, 1);
+          if (typeof v === 'number') o.count = v;
+          break;
+        case 'l':
+          v = value(65500);
+          if (typeof v === 'number') o.bytes = v;
+          break;
+        case 'i':
+          v = value(255, 1);
+          if (typeof v === 'number') o.ttl = v;
+          break;
+        case 'w':
+          v = value(600_000, 1);
+          if (typeof v === 'number') o.timeoutMs = v;
+          break;
+        case 'v':
+          // Windows' -v sets the whole ToS byte; the DSCP is its top six bits.
+          v = value(255);
+          if (typeof v === 'number') o.dscp = v >> 2;
+          break;
+        default:
+          return `Bad option ${a}.\n\n${PING_USAGE}`;
+      }
+      if (typeof v === 'string') return v;
+    }
+    return { target, o };
+  }
+
   private ping(args: string[]): string {
-    let count = 4;
-    const n = args.findIndex((a) => a.toLowerCase() === '-n');
-    if (n >= 0) {
-      count = Number(args[n + 1]);
-      args = args.filter((_, i) => i !== n && i !== n + 1);
-      if (!Number.isInteger(count) || count < 1 || count > 100) return 'Bad value for option -n.';
-    }
-    // Windows' -v sets the whole ToS byte; the DSCP is its top six bits.
-    let dscp: number | undefined;
-    const v = args.findIndex((a) => a.toLowerCase() === '-v');
-    if (v >= 0) {
-      const tos = Number(args[v + 1]);
-      args = args.filter((_, i) => i !== v && i !== v + 1);
-      if (!Number.isInteger(tos) || tos < 0 || tos > 255) return 'Bad value for option -v, valid range is from 0 to 255.';
-      dscp = tos >> 2;
-    }
-    const host = this.host(args[0]);
-    if (!host) return `Ping request could not find host ${args[0] ?? ''}. Please check the name and try again.`;
-    const results = this.pc.pingAny(host.address, count, undefined, dscp);
-    this.pc.network?.run();
-    return formatWindowsPing(host.address, results, host.name);
+    const parsed = this.pingOptions(args);
+    if (typeof parsed === 'string') return parsed;
+    if (!parsed.target) return PING_USAGE;
+    const host = this.host(parsed.target);
+    if (!host) return `Ping request could not find host ${parsed.target}. Please check the name and try again.`;
+    return this.launch(this.pingJob(host, parsed.o), parsed.o.forever);
+  }
+
+  protected pingJob(host: { address: string; name?: string }, o: WindowsPing): ShellJob {
+    return windowsPingJob(this.pc, host.address, host.name, o);
   }
 
   private tracert(args: string[]): string {
-    const host = this.host(args[0]);
-    if (!host) return `Unable to resolve target system name ${args[0] ?? ''}.`;
-    const result = this.pc.tracerouteAny(host.address);
-    this.pc.network?.run();
-    return formatWindowsTracert(result, host.name);
+    let maxHops = 30;
+    let timeoutMs: number | undefined;
+    let target: string | undefined;
+    for (let k = 0; k < args.length; k++) {
+      const a = args[k]!.toLowerCase();
+      if (a === '-d' || a === '-n' || a === '-4' || a === '-6') continue;
+      if (a === '-h' || a === '-m' || a === '-w') {
+        const n = Number(args[++k]);
+        if (!Number.isInteger(n) || n < 1 || n > (a === '-w' ? 60_000 : 255)) return `Bad value for option ${a}.`;
+        if (a === '-w') timeoutMs = n;
+        else maxHops = n;
+      } else target = args[k];
+    }
+    if (!target) return 'Usage: tracert [-d] [-h maximum_hops] [-w timeout] target_name';
+    const host = this.host(target);
+    if (!host) return `Unable to resolve target system name ${target}.`;
+    return this.launch(this.traceJob(host, { maxHops, timeoutMs }));
+  }
+
+  protected traceJob(host: { address: string; name?: string }, o: { maxHops: number; timeoutMs?: number }): ShellJob {
+    return windowsTraceJob(this.pc, host.address, host.name, o);
+  }
+
+  private pathping(args: string[]): string {
+    const target = args.find((a) => !a.startsWith('-'));
+    if (!target) return 'Usage: pathping target_name';
+    const host = this.host(target);
+    if (!host) return `Unable to resolve target system name ${target}.`;
+    return pathping(this.pc, host.address, host.name);
+  }
+
+  /** Hands a job to the terminal when it can show output as it arrives; otherwise runs it to the end. */
+  private launch(job: ShellJob, endless = false): string {
+    if (this.onJob) {
+      this.onJob(job);
+      return '';
+    }
+    // Without a terminal nobody can press Ctrl+C, so `ping -t` stops after four echoes.
+    return endless ? runToEnd(job, 4) : runToEnd(job).replace(/\n$/, '');
+  }
+
+  private onJob?: (job: ShellJob) => void;
+
+  /** A PC does not page; a telnet or SSH session it opened does. */
+  get pageLength(): number {
+    return this.io.pageLength ?? 0;
+  }
+
+  start(line: string): ShellJob {
+    let job: ShellJob | undefined;
+    this.onJob = (j) => (job = j);
+    try {
+      const out = this.execute(line);
+      return job ?? finished(out);
+    } finally {
+      this.onJob = undefined;
+    }
   }
 
   protected connect(dst: string, port: number) {
@@ -611,39 +726,4 @@ function dedupe(records: DnsRecord[]): DnsRecord[] {
     seen.add(key);
     return true;
   });
-}
-
-export function formatWindowsPing(dst: string, results: PingResult[], name?: string): string {
-  const lines = ['', `Pinging ${name ? `${name} [${dst}]` : dst} with 32 bytes of data:`, ''];
-  const v6 = dst.includes(':');
-  for (const r of results) {
-    // Windows leaves the bytes and TTL off IPv6 replies.
-    if (r.status === 'success') lines.push(`Reply from ${dst}: ${v6 ? '' : 'bytes=32 '}time${r.rttMs! < 1 ? '<1' : '='}${r.rttMs! < 1 ? '' : r.rttMs}ms${v6 ? '' : ` TTL=${r.ttl}`}`);
-    else if (r.status === 'unreachable') lines.push(`Reply from ${r.from}: Destination host unreachable.`);
-    else if (r.status === 'ttl-exceeded') lines.push(`Reply from ${r.from}: TTL expired in transit.`);
-    else if (r.status === 'no-route') lines.push('PING: transmit failed. General failure.');
-    else lines.push('Request timed out.');
-  }
-  const received = results.filter((r) => r.status === 'success' || r.status === 'unreachable' || r.status === 'ttl-exceeded').length;
-  const lost = results.length - received;
-  lines.push('', `Ping statistics for ${dst}:`, `    Packets: Sent = ${results.length}, Received = ${received}, Lost = ${lost} (${Math.round((lost / results.length) * 100)}% loss),`);
-  const ok = results.filter((r) => r.success).map((r) => r.rttMs ?? 0);
-  if (ok.length) {
-    const avg = Math.round(ok.reduce((a, b) => a + b, 0) / ok.length);
-    lines.push('Approximate round trip times in milli-seconds:', `    Minimum = ${Math.min(...ok)}ms, Maximum = ${Math.max(...ok)}ms, Average = ${avg}ms`);
-  }
-  lines.push('');
-  return lines.join('\n');
-}
-
-export function formatWindowsTracert(t: TracerouteResult, name?: string): string {
-  const lines = ['', `Tracing route to ${name ? `${name} [${t.destination}]` : t.destination} over a maximum of 30 hops:`, ''];
-  for (const hop of t.hops) {
-    const cells = hop.probes.map((p) => (p.from ? `${p.rttMs! < 1 ? '<1' : p.rttMs} ms` : '*').padEnd(9));
-    const who = hop.probes.find((p) => p.from);
-    const tail = who ? (who.unreachable ? `${who.from} reports: Destination host unreachable.` : who.from) : 'Request timed out.';
-    lines.push(`${String(hop.ttl).padStart(3)}   ${cells.join('')}${tail}`);
-  }
-  lines.push('', 'Trace complete.', '');
-  return lines.join('\n');
 }

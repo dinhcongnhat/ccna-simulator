@@ -1,0 +1,379 @@
+import type { Terminal } from '@xterm/xterm';
+import type { Shell, ShellJob } from '@ccna-sim/engine';
+
+/**
+ * One console window: the screen of a shell, the line being typed, and the command that is running.
+ * It outlives the terminal component, so a device keeps its screen (and a running ping) while another
+ * console is open.
+ */
+
+/** Keep about this much scrollback per device (xterm's own scrollback is 1000 lines). */
+const MAX_LOG = 200_000;
+const MAX_HISTORY = 256;
+const MORE = ' --More-- ';
+
+/**
+ * Output that stands for a wait: a name lookup that found nothing ("Translating...", then the error),
+ * or a TCP connection whose SYNs went unanswered ("Trying...", then the timeout). The terminal prints
+ * the first part, pauses, then prints the rest, so the wait is felt without lasting the real 30 seconds.
+ */
+const SLOW_OUTPUTS: { pattern: RegExp; pauseMs: number }[] = [
+  { pattern: /^(Translating "[^"\n]*"\.\.\.domain server \([^\n]*\))\n(% (?:Unknown command|Unrecognized host)[\s\S]*)$/, pauseMs: 1500 },
+  { pattern: /^([\s\S]*Trying [^\n]*\.\.\. ?)\n(% Connection timed out[\s\S]*)$/, pauseMs: 3000 },
+];
+
+const crlf = (text: string) => text.replace(/\r?\n/g, '\r\n');
+/** One key press, or one character of pasted text. */
+const KEYS = /\u001b\[[0-9;]*[A-Za-z~]|\u001bO[A-Z]|\u001b.|[\s\S]/gu;
+
+export class ConsoleSession {
+  private term?: Terminal;
+  private log = '';
+  private readonly history: string[] = [];
+  private historyAt = 0;
+  private line = '';
+  /** Where the cursor is in `line`. */
+  private at = 0;
+  /** Columns from the start of the prompt to the cursor as last painted. */
+  private painted = 0;
+  private job?: ShellJob;
+  private timer?: number;
+  /** Lines held back at `--More--`. */
+  private paged?: string[];
+  /** Keys typed or pasted while a command was running. */
+  private queue: string[] = [];
+  private pumping = false;
+  /** Called after a command finishes: it may have changed the network. */
+  changed: () => void = () => {};
+  /** Called for each piece of a running command, so captures and counters follow along. */
+  progress: () => void = () => {};
+
+  constructor(
+    readonly shell: Shell,
+    greeting: string[],
+  ) {
+    for (const g of greeting) this.print(`${g}\n`);
+  }
+
+  get busy(): boolean {
+    return this.job !== undefined || this.timer !== undefined;
+  }
+
+  attach(term: Terminal): void {
+    this.term = term;
+    term.write(this.log);
+    this.painted = 0;
+    if (this.paged) term.write(MORE);
+    else if (!this.busy) this.paint();
+    this.refresh();
+  }
+
+  detach(term: Terminal): void {
+    if (this.term === term) this.term = undefined;
+  }
+
+  // ---------------------------------------------------------------- the screen
+
+  /** Prints finished output: it stays on the screen when the console is reopened. */
+  private print(text: string): void {
+    const t = crlf(text);
+    this.log += t;
+    if (this.log.length > MAX_LOG) {
+      // Trim at a line break so the replay does not start mid-line.
+      const cut = this.log.indexOf('\n', this.log.length - MAX_LOG);
+      this.log = this.log.slice(cut + 1);
+    }
+    this.term?.write(t);
+  }
+
+  /** Goes back to the start of the prompt and clears from there. */
+  private erase(): void {
+    const cols = this.term?.cols ?? 80;
+    const up = Math.floor(this.painted / cols);
+    this.term?.write(`${up ? `\u001b[${up}A` : ''}\r\u001b[J`);
+    this.painted = 0;
+  }
+
+  /** Draws the prompt and the line being typed, with the cursor where it belongs. */
+  private paint(): void {
+    if (!this.term) return;
+    const cols = this.term.cols;
+    const typed = this.shell.masked ? '' : this.line;
+    const cursor = this.shell.masked ? 0 : this.at;
+    const prompt = this.shell.prompt;
+    const end = prompt.length + typed.length;
+    const to = prompt.length + cursor;
+    // A line that exactly fills the row leaves the cursor in the margin; a space moves it on.
+    this.term.write(`${prompt}${typed}${end > 0 && end % cols === 0 ? ' \b' : ''}`);
+    const back = Math.floor(end / cols) - Math.floor(to / cols);
+    if (end !== to) this.term.write(`${back ? `\u001b[${back}A` : ''}\r${to % cols ? `\u001b[${to % cols}C` : ''}`);
+    this.painted = to;
+  }
+
+  private repaint(): void {
+    this.erase();
+    this.paint();
+  }
+
+  /** Something arrived on its own (a log message, a reload): print it above the line being typed. */
+  private interject(text: string): void {
+    if (!text) return;
+    this.erase();
+    this.print(`${text}\n`);
+    this.paint();
+  }
+
+  /** Prints what the device logged since the last look. Called every second and after changes. */
+  refresh(): void {
+    if (this.busy || this.paged) return;
+    this.interject(this.shell.drain?.() ?? '');
+  }
+
+  sendBreak(): void {
+    if (this.busy) return this.stop();
+    this.line = '';
+    this.at = 0;
+    this.interject(this.shell.sendBreak?.() ?? '');
+  }
+
+  // ---------------------------------------------------------------- running commands
+
+  private enter(): void {
+    const { line, shell } = this;
+    this.erase();
+    this.print(`${shell.prompt}${shell.masked ? '' : line}\n`);
+    if (line.trim() && !shell.masked && this.history.at(-1) !== line) this.history.push(line);
+    if (this.history.length > MAX_HISTORY) this.history.shift();
+    this.historyAt = this.history.length;
+    this.line = '';
+    this.at = 0;
+    if (!shell.start) {
+      this.output(shell.execute(line));
+      return;
+    }
+    this.job = shell.start(line);
+    this.step();
+  }
+
+  private step(): void {
+    this.timer = undefined;
+    const job = this.job;
+    if (!job) return;
+    const { text, waitMs, done } = job.next();
+    if (done) {
+      this.job = undefined;
+      // Output of a finished command is paged; a ping's last lines just print.
+      this.output(text.replace(/\n$/, ''));
+      return;
+    }
+    this.print(text);
+    this.progress();
+    this.timer = window.setTimeout(() => this.step(), waitMs);
+  }
+
+  /** Ctrl+C, or Ctrl+Shift+6 on IOS. */
+  private stop(): void {
+    window.clearTimeout(this.timer);
+    this.timer = undefined;
+    const text = this.job?.cancel() ?? '';
+    this.job = undefined;
+    this.queue = [];
+    this.print(text || '\n');
+    this.ready();
+  }
+
+  private output(out: string): void {
+    const slow = SLOW_OUTPUTS.map((s) => ({ m: s.pattern.exec(out), pauseMs: s.pauseMs })).find((s) => s.m);
+    if (slow?.m) {
+      const [, first, rest] = slow.m;
+      this.print(`${first}\n`);
+      this.timer = window.setTimeout(() => {
+        this.timer = undefined;
+        this.print(`${rest}\n`);
+        this.ready();
+      }, slow.pauseMs);
+      return;
+    }
+    if (!out) return this.ready();
+    const lines = out.split('\n');
+    const page = this.pageLength();
+    if (page && lines.length > page) {
+      this.print(`${lines.slice(0, page - 1).join('\n')}\n`);
+      this.paged = lines.slice(page - 1);
+      this.term?.write(MORE);
+      return;
+    }
+    this.print(`${out}\n`);
+    this.ready();
+  }
+
+  /** `terminal length`, or the rows on screen when there are fewer. 0: no paging (a PC, or `terminal length 0`). */
+  private pageLength(): number {
+    const length = this.shell.pageLength ?? 0;
+    return length ? Math.max(4, Math.min(length, this.term?.rows ?? length)) : 0;
+  }
+
+  /** `--More--`: space for a page, Enter for a line, anything else to stop. */
+  private more(key: string): void {
+    const rest = this.paged!;
+    this.term?.write(`\r${' '.repeat(MORE.length)}\r`);
+    const take = key === ' ' ? this.pageLength() - 1 : key === '\r' ? 1 : 0;
+    if (take > 0) this.print(`${rest.slice(0, take).join('\n')}\n`);
+    this.paged = take > 0 && rest.length > take ? rest.slice(take) : undefined;
+    if (this.paged) this.term?.write(MORE);
+    else this.ready();
+  }
+
+  private ready(): void {
+    this.changed();
+    const late = this.shell.drain?.() ?? '';
+    if (late) this.print(`${late}\n`);
+    this.paint();
+    this.pump();
+  }
+
+  // ---------------------------------------------------------------- the keyboard
+
+  input(data: string): void {
+    this.queue.push(...(data.match(KEYS) ?? []));
+    this.pump();
+  }
+
+  private pump(): void {
+    if (this.pumping) return;
+    this.pumping = true;
+    try {
+      while (this.queue.length) {
+        if (this.busy) {
+          const stop = this.queue.findIndex((k) => k === '\u0003' || k === '\u001e');
+          if (stop < 0) return;
+          this.stop();
+          return;
+        }
+        const key = this.queue.shift()!;
+        if (this.paged) this.more(key);
+        else this.key(key);
+      }
+    } finally {
+      this.pumping = false;
+    }
+  }
+
+  private edit(line: string, at: number): void {
+    this.line = line;
+    this.at = Math.max(0, Math.min(line.length, at));
+    this.repaint();
+  }
+
+  private key(k: string): void {
+    const { line, at, shell } = this;
+    switch (k) {
+      case '\r':
+      case '\n':
+        return this.enter();
+      case '\u007f':
+      case '\b':
+        return at > 0 ? this.edit(line.slice(0, at - 1) + line.slice(at), at - 1) : undefined;
+      case '\u001b[3~':
+      case '\u0004':
+        return this.edit(line.slice(0, at) + line.slice(at + 1), at);
+      case '\u001b[A':
+      case '\u001bOA':
+      case '\u0010':
+        if (this.historyAt > 0 && !shell.masked) {
+          const h = this.history[--this.historyAt] ?? '';
+          this.edit(h, h.length);
+        }
+        return;
+      case '\u001b[B':
+      case '\u001bOB':
+      case '\u000e':
+        if (this.historyAt < this.history.length && !shell.masked) {
+          const h = this.history[++this.historyAt] ?? '';
+          this.edit(h, h.length);
+        }
+        return;
+      case '\u001b[D':
+      case '\u001bOD':
+      case '\u0002':
+        return this.edit(line, at - 1);
+      case '\u001b[C':
+      case '\u001bOC':
+      case '\u0006':
+        return this.edit(line, at + 1);
+      case '\u001b[H':
+      case '\u001bOH':
+      case '\u001b[1~':
+      case '\u0001':
+        return this.edit(line, 0);
+      case '\u001b[F':
+      case '\u001bOF':
+      case '\u001b[4~':
+      case '\u0005':
+        return this.edit(line, line.length);
+      case '\u001bb':
+        return this.edit(line, line.slice(0, at).search(/\S+\s*$/));
+      case '\u001bf':
+        return this.edit(line, at + (/^\s*\S+/.exec(line.slice(at))?.[0].length ?? 0));
+      case '\u0017': {
+        const cut = Math.max(0, line.slice(0, at).search(/\S+\s*$/));
+        return this.edit(line.slice(0, cut) + line.slice(at), cut);
+      }
+      case '\u0015':
+      case '\u0018':
+        return this.edit(line.slice(at), 0);
+      case '\u000b':
+        return this.edit(line.slice(0, at), at);
+      case '\u000c':
+      case '\u0012':
+        return this.repaint();
+      case '\u0003':
+      case '\u001a':
+        return this.abandon(k === '\u001a');
+      case '\t':
+        return this.complete();
+      case '?':
+        if (shell.instantHelp) return this.help();
+        break;
+      default:
+        break;
+    }
+    if (k < ' ' || k.startsWith('\u001b')) return;
+    this.edit(line.slice(0, at) + k + line.slice(at), at + k.length);
+  }
+
+  /** Ctrl+C and Ctrl+Z: drop the line, and leave configuration mode like `end`. */
+  private abandon(z: boolean): void {
+    this.erase();
+    this.print(`${this.shell.prompt}${this.shell.masked ? '' : this.line}${z ? '^Z' : '^C'}\n`);
+    this.line = '';
+    this.at = 0;
+    if (this.shell.prompt.includes('(config')) {
+      const out = this.shell.execute('end');
+      if (out) this.print(`${out}\n`);
+    }
+    this.ready();
+  }
+
+  /** IOS shows help as soon as `?` is typed, without Enter. */
+  private help(): void {
+    const typed = this.line.slice(0, this.at);
+    this.erase();
+    this.print(`${this.shell.prompt}${typed}?\n`);
+    const out = this.shell.execute(`${typed}?`);
+    if (out) this.print(`${out}\n\n`);
+    this.paint();
+  }
+
+  /** Tab: finishes the keyword being typed, or reprints the line when it is ambiguous or unknown. */
+  private complete(): void {
+    if (this.shell.masked) return;
+    const head = this.line.slice(0, this.at);
+    const done = this.shell.complete?.(head);
+    if (done === undefined) return;
+    if (done !== head) return this.edit(done + this.line.slice(this.at), done.length);
+    this.erase();
+    this.print(`${this.shell.prompt}${this.line}\n`);
+    this.paint();
+  }
+}

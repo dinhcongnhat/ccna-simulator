@@ -22,12 +22,12 @@ describe('IOS CLI edge cases', () => {
   it('answers ? with only the commands this device supports', () => {
     const r = on(new Router('R1'));
     r.run('enable', 'configure terminal');
-    expect(r.run('?')).toMatch(/ip route/);
-    expect(r.run('?')).not.toMatch(/ip routing/);
+    expect(r.run('ip ?')).toMatch(/^ {2}route /m);
+    expect(r.run('ip ?')).not.toMatch(/^ {2}routing /m);
     expect(r.run('zzz?')).toBe('% Unrecognized command');
     const s = on(new Switch('SW1'));
     s.run('enable', 'configure terminal', 'interface g0/1');
-    expect(s.run('switchport ?')).toMatch(/switchport mode/);
+    expect(s.run('switchport ?')).toMatch(/^ {2}mode +\S/m);
   });
 
   it('steps back through modes with exit and disable', () => {
@@ -60,7 +60,7 @@ describe('IOS CLI edge cases', () => {
     const { run } = on(new Router('R1'));
     run('enable');
     expect(run('ping 1.2.3')).toMatch(/Invalid input/);
-    expect(run('ping 10.0.0.1 repeat 0')).toBe('% Invalid repeat count');
+    expect(run('ping 10.0.0.1 repeat 0')).toMatch(/Invalid input detected/);
     expect(run('ping 10.0.0.1 repeat 2')).toMatch(/Success rate is 0 percent \(0\/2\)/);
     expect(run('traceroute 10.0.0.1')).toMatch(/Tracing the route to 10\.0\.0\.1/);
   });

@@ -42,6 +42,6 @@ describe('IOS CLI', () => {
   it('shows context help with ?', () => {
     const s = session();
     s.execute('en');
-    expect(s.execute('show ?')).toContain('show vlan brief');
+    expect(s.execute('show vlan ?')).toMatch(/^ {2}brief .*\n[\s\S]*<cr>/m);
   });
 });

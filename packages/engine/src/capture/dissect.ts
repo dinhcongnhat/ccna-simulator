@@ -1,5 +1,5 @@
 import { BROADCAST_MAC } from '../core/addressing';
-import type { DnsMessage, DnsRecord, Frame, IpPacket, Packet, TcpData, TcpFlags, TcpPacket, UdpPacket } from '../core/frames';
+import type { BgpMessage, DnsMessage, DnsRecord, Frame, IpPacket, Packet, TcpData, TcpFlags, TcpPacket, UdpPacket } from '../core/frames';
 import { payloadLength } from '../core/tcp';
 import { dscpName } from '../services/dscp';
 
@@ -26,13 +26,15 @@ export function protocolOf(p: Packet): string {
       return 'ICMP';
     case 'tcp':
       if (p.data) return APP_PROTOCOL[p.data.app];
-      return p.tacacs ? 'TACACS+' : p.transfer ? (p.transfer.protocol === 'ftp' ? 'FTP' : 'SSHv2') : 'TCP';
+      return p.bgp ? 'BGP' : p.tacacs ? 'TACACS+' : p.transfer ? (p.transfer.protocol === 'ftp' ? 'FTP' : 'SSHv2') : 'TCP';
     case 'udp':
-      return p.rtp ? 'RTP' : p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
+      return p.syslog ? 'Syslog' : p.rip ? 'RIPv2' : p.rtp ? 'RTP' : p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
     case 'ospf':
       return 'OSPF';
     case 'vrrp':
       return 'VRRP';
+    case 'eigrp':
+      return 'EIGRP';
     case 'icmpv6':
       return 'ICMPv6';
     case 'bpdu':
@@ -126,6 +128,26 @@ const SNMP_PDUS: Record<string, string> = {
   report: 'report',
 };
 
+const SEVERITIES = ['EMERG', 'ALERT', 'CRIT', 'ERR', 'WARNING', 'NOTICE', 'INFO', 'DEBUG'];
+const FACILITIES: Record<number, string> = { 16: 'LOCAL0', 17: 'LOCAL1', 18: 'LOCAL2', 19: 'LOCAL3', 20: 'LOCAL4', 21: 'LOCAL5', 22: 'LOCAL6', 23: 'LOCAL7' };
+
+function bgpInfo(m: BgpMessage): string {
+  return `${m.type.toUpperCase()} Message${m.type === 'update' ? ` (${m.paths.length} advertised, ${m.withdrawn.length} withdrawn)` : m.type === 'notification' ? ` (${m.code})` : ''}`;
+}
+
+function bgpFields(m: BgpMessage): [string, string][] {
+  switch (m.type) {
+    case 'open':
+      return [['Version', '4'], ['My AS', String(m.as)], ['Hold Time', String(m.hold)], ['BGP Identifier', m.routerId]];
+    case 'update':
+      return [...m.withdrawn.map((w): [string, string] => ['Withdrawn Route', `${w.network}/${w.prefix}`]), ...m.paths.map((x): [string, string] => ['NLRI', `${x.network}/${x.prefix}, NEXT_HOP ${x.nextHop}, AS_PATH ${x.asPath.join(' ') || 'empty'}, ORIGIN ${x.origin === 'i' ? 'IGP' : x.origin === 'e' ? 'EGP' : 'INCOMPLETE'}${x.med !== undefined ? `, MED ${x.med}` : ''}${x.localPref !== undefined ? `, LOCAL_PREF ${x.localPref}` : ''}`])];
+    case 'notification':
+      return [['Error', m.code]];
+    default:
+      return [['Type', 'KEEPALIVE Message (4)']];
+  }
+}
+
 function capitalised(s: string): string {
   return `${s[0]!.toUpperCase()}${s.slice(1)}`;
 }
@@ -152,7 +174,7 @@ const ICMPV6_NAMES: Record<string, string> = {
 };
 
 function isIp(p: Packet): p is IpPacket {
-  return p.kind === 'icmp' || p.kind === 'tcp' || p.kind === 'udp' || p.kind === 'ospf' || p.kind === 'vrrp';
+  return p.kind === 'icmp' || p.kind === 'tcp' || p.kind === 'udp' || p.kind === 'ospf' || p.kind === 'vrrp' || p.kind === 'eigrp';
 }
 
 /** FTP sends its login and commands in clear text; SCP and SFTP ride inside SSH, so nothing shows. */
@@ -211,10 +233,13 @@ function info(p: Packet): string {
       return `${ICMP_NAMES[p.type]}  id=${p.id}, seq=${p.seq}, ttl=${p.ttl}`;
     case 'tcp':
       if (p.transfer) return transferInfo(p);
+      if (p.bgp) return bgpInfo(p.bgp);
       if (p.tacacs) return `TACACS+ ${p.tacacs.type === 'authen' ? 'Authentication' : p.tacacs.type === 'author' ? 'Authorization' : 'Accounting'} ${p.dstPort === 49 ? 'Request' : 'Reply'} (body encrypted)`;
       if (p.data) return appInfo(p, p.data);
       return tcpInfo(p);
     case 'udp': {
+      if (p.syslog) return `${FACILITIES[p.syslog.priority >> 3] ?? 'LOCAL7'}.${SEVERITIES[p.syslog.severity]}: ${p.syslog.text}`;
+      if (p.rip) return p.rip.command === 'request' ? 'Request' : `Response, ${p.rip.routes.length} route${p.rip.routes.length === 1 ? '' : 's'}`;
       if (p.dns) return dnsInfo(p.dns);
       if (p.radius) return `${RADIUS_NAMES[p.radius.code]} id=${p.radius.id}${p.radius.username ? `, User-Name ${p.radius.username}` : ''}`;
       if (p.snmp) return snmpInfo(p.snmp);
@@ -235,6 +260,8 @@ function info(p: Packet): string {
       return p.ospf.type === 'hello' ? 'Hello Packet' : p.ospf.type === 'dbd' ? 'DB Description' : 'LS Update';
     case 'vrrp':
       return `Announcement (v2), VRID ${p.vrrp.group}, Prio ${p.vrrp.priority}, Addr ${p.vrrp.vip}`;
+    case 'eigrp':
+      return `${capitalised(p.eigrp.opcode)}${p.eigrp.init ? ' (Init)' : ''}, AS ${p.eigrp.as}${p.eigrp.routes?.length ? `, ${p.eigrp.routes.length} routes` : ''}`;
     case 'icmpv6':
       return p.target ? `${ICMPV6_NAMES[p.type]} for ${p.target}` : `${ICMPV6_NAMES[p.type]}`;
     case 'bpdu':
@@ -343,7 +370,7 @@ export function dissect(frame: Frame): Layer[] {
       });
       break;
     default: {
-      const proto = p.kind === 'icmp' ? 'ICMP (1)' : p.kind === 'tcp' ? 'TCP (6)' : p.kind === 'udp' ? 'UDP (17)' : p.kind === 'vrrp' ? 'VRRP (112)' : 'OSPF (89)';
+      const proto = p.kind === 'icmp' ? 'ICMP (1)' : p.kind === 'tcp' ? 'TCP (6)' : p.kind === 'udp' ? 'UDP (17)' : p.kind === 'vrrp' ? 'VRRP (112)' : p.kind === 'eigrp' ? 'EIGRP (88)' : 'OSPF (89)';
       const dscp = p.dscp ?? 0;
       const ds = `0x${(dscp << 2).toString(16).padStart(2, '0')} (DSCP: ${dscp ? dscpName(dscp).toUpperCase() : 'CS0'}, ECN: Not-ECT)`;
       layers.push({ title: `Internet Protocol Version 4, Src: ${p.src}, Dst: ${p.dst}`, fields: [['Differentiated Services Field', ds], ['Time to Live', String(p.ttl)], ['Protocol', proto], ['Source Address', p.src], ['Destination Address', p.dst]] });
@@ -384,6 +411,7 @@ function transport(p: IpPacket): Layer[] {
       else if (d?.app === 'https') layers.push({ title: 'Transport Layer Security', fields: [['Content Type', 'Application Data (23)'], ['Encrypted Application Data', `(${d.text.length} bytes hidden by encryption)`]] });
       if (p.transfer?.protocol === 'ftp') layers.push({ title: 'File Transfer Protocol (FTP)', fields: [['Request/Response', transferInfo(p)], ...(p.transfer.data !== undefined ? [['Data', `${p.transfer.data.length} bytes (clear text)`] as [string, string]] : [])] });
       else if (p.transfer) layers.push({ title: 'SSH Protocol', fields: [['Protocol', 'SSH-2.0'], ['Encrypted Packet', `(${p.transfer.protocol.toUpperCase()} session hidden by encryption)`]] });
+      if (p.bgp) layers.push({ title: `Border Gateway Protocol - ${p.bgp.type.toUpperCase()} Message`, fields: bgpFields(p.bgp) });
       if (p.tacacs) layers.push({ title: 'TACACS+', fields: [['Packet type', p.tacacs.type === 'authen' ? 'Authentication (1)' : p.tacacs.type === 'author' ? 'Authorization (2)' : 'Accounting (3)'], ['Session ID', String(p.tacacs.session)], ['Flags', 'Encrypted payload'], ['Encrypted Reply/Request', '(entire body hidden by the shared key)']] });
       return layers;
     }
@@ -396,6 +424,13 @@ function transport(p: IpPacket): Layer[] {
     }
     case 'vrrp':
       return [{ title: 'Virtual Router Redundancy Protocol', fields: [['Version', '2'], ['Packet type', 'Advertisement (1)'], ['Virtual Rtr ID', String(p.vrrp.group)], ['Priority', `${p.vrrp.priority}${p.vrrp.priority === 255 ? ' (Current Master, IP address owner)' : ''}`], ['Adver Int', String(p.vrrp.interval)], ['IP Address', p.vrrp.vip]] }];
+    case 'eigrp': {
+      const e = p.eigrp;
+      const fields: [string, string][] = [['Version', '2'], ['Opcode', capitalised(e.opcode)], ['Autonomous System', String(e.as)], ['K values', e.k.join(', ')]];
+      if (e.hold !== undefined) fields.push(['Hold Time', `${e.hold} sec`]);
+      for (const r of e.routes ?? []) fields.push([`${r.external ? 'External' : 'Internal'} Route`, `${r.network}/${r.prefix}${Number.isFinite(r.delay) ? `, bandwidth ${r.bandwidth} kbps, delay ${r.delay} usec, ${r.hops} hops` : ' = unreachable'}`]);
+      return [{ title: 'Cisco EIGRP', fields }];
+    }
     case 'udp': {
       const layers: Layer[] = [{ title: `User Datagram Protocol, Src Port: ${p.srcPort}, Dst Port: ${p.dstPort}`, fields: [['Source Port', String(p.srcPort)], ['Destination Port', String(p.dstPort)]] }];
       if (p.rtp !== undefined) {
@@ -405,6 +440,8 @@ function transport(p: IpPacket): Layer[] {
           ['DSCP', String(p.dscp ?? 0)],
         ] });
       }
+      if (p.syslog) layers.push({ title: 'Syslog message', fields: [['Facility', FACILITIES[p.syslog.priority >> 3] ?? 'LOCAL7'], ['Level', `${SEVERITIES[p.syslog.severity]} (${p.syslog.severity})`], ['Message', p.syslog.text]] });
+      if (p.rip) layers.push({ title: 'Routing Information Protocol', fields: [['Command', capitalised(p.rip.command)], ['Version', `RIPv${p.rip.version}`], ...p.rip.routes.map((r): [string, string] => ['IP Address', `${r.network}/${r.prefix}, Metric: ${r.metric}`])] });
       if (p.dhcp) {
         const d = p.dhcp;
         const opt = (name: string, v: string | number | undefined): [string, string][] => (v === undefined ? [] : [[name, String(v)]]);
