@@ -89,6 +89,7 @@ function glbp(s: Session, rest: string, remove: boolean): void {
     else if (abbrev(kw, 'weighting')) g.weighting = GLBP_DEFAULT_WEIGHTING;
     else if (abbrev(kw, 'load-balancing')) g.loadBalancing = 'round-robin';
     else throw new Error(INVALID);
+    if (g.vip === undefined && g.priority === GLBP_DEFAULT_PRIORITY && !g.preempt && g.weighting === GLBP_DEFAULT_WEIGHTING && g.loadBalancing === 'round-robin') i.glbp = i.glbp!.filter((x) => x !== g);
     return;
   }
   if (abbrev(kw, 'ip')) {

@@ -54,6 +54,8 @@ function standby(s: Session, rest: string, remove: boolean): string | void {
     else if (abbrev(kw, 'preempt')) g.preempt = false;
     else if (abbrev(kw, 'track')) g.tracks = args[0] ? g.tracks.filter((t) => t.iface !== i.device.iface(args[0]!).name) : [];
     else throw new Error(INVALID);
+    // A group whose last setting is gone is gone itself.
+    if (g.vip === undefined && g.priority === HSRP_DEFAULT_PRIORITY && !g.preempt && !g.tracks.length) i.hsrp!.groups = i.hsrp!.groups.filter((x) => x !== g);
     return;
   }
   if (abbrev(kw, 'ip')) {

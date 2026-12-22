@@ -201,8 +201,11 @@ describe('GLBP', () => {
     expect(cli.execute('glbp 1 load-balancing random')).toContain('% Invalid input');
     expect(cli.execute('glbp 1 bogus')).toContain('% Invalid input');
     expect(cli.execute('no glbp 1 bogus')).toContain('% Invalid input');
-    for (const kw of ['priority', 'preempt', 'weighting', 'load-balancing', 'ip']) cli.execute(`no glbp 1 ${kw}`);
-    expect(t.r1.iface('g0/0').glbp![0]).toMatchObject({ priority: 100, preempt: false, weighting: 100, loadBalancing: 'round-robin', vip: undefined });
+    for (const kw of ['priority', 'preempt', 'weighting', 'load-balancing']) cli.execute(`no glbp 1 ${kw}`);
+    expect(t.r1.iface('g0/0').glbp![0]).toMatchObject({ priority: 100, preempt: false, weighting: 100, loadBalancing: 'round-robin' });
+    cli.execute('no glbp 1 ip'); // the last setting takes the group with it
+    expect(t.r1.iface('g0/0').glbp).toEqual([]);
+    cli.execute('glbp 1 priority 150');
     expect(cli.execute('no glbp 7 preempt')).toBe('');
     cli.execute('no glbp 1');
     expect(t.r1.iface('g0/0').glbp).toEqual([]);

@@ -1,4 +1,12 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+
+/** The configuration window lists its sections beside the form, or in a drop-down where it is narrow. */
+async function goToSection(page: Page, id: string): Promise<void> {
+  const jump = page.locator('.ioscfg-jump');
+  await expect(page.getByTestId('ios-config')).toBeVisible();
+  if (await jump.isVisible()) await jump.selectOption(id);
+  else await page.getByTestId(`cfg-nav-${id}`).click();
+}
 
 test.describe('CNETLAB Login Page, Uniform Theme, Centered Navbar & Real-Time Synced GUI/CLI', () => {
   test('renders the CNETLAB sign-in page without demo shortcuts, with registration terms and legal pages', async ({ page }) => {
@@ -69,10 +77,17 @@ test.describe('CNETLAB Login Page, Uniform Theme, Centered Navbar & Real-Time Sy
     // 2. GUI -> CLI sync on Switch SW2 (STP Rapid PVST+ & Root Primary/Backup)
     await page.locator('.device-node', { has: page.locator('.name', { hasText: /^SW2$/ }) }).click();
     await page.getByTestId('panel-mode-gui').click();
-    await page.getByTestId('devcfg-tab-stp').click();
-    await page.getByTestId('cfg-stp-mode-rapid').click();
-    await page.getByTestId('cfg-stp-v10-primary').click();
-    await page.getByTestId('cfg-stp-v20-secondary').click();
+    await goToSection(page, 'stp');
+    await page.getByTestId('cfg-stp-mode').selectOption('rapid-pvst');
+    const rows = page.locator('.ioscfg-item.list .ioscfg-row');
+    for (const [vlan, priority] of [['10', '24576'], ['20', '28672']] as const) {
+      const n = await rows.count();
+      await page.getByTestId('cfg-stp-prio-add').click();
+      await page.getByTestId(`cfg-stp-prio-${n}-vlans`).fill(vlan);
+      await page.getByTestId(`cfg-stp-prio-${n}-prio`).selectOption(priority);
+    }
+    await page.getByTestId('cfg-apply').click();
+    await expect(page.getByTestId('devcfg-feedback')).toContainText(/Đã áp dụng|Applied/);
 
     // Switch back to CLI and verify live IOS spanning-tree commands reflect EVERY GUI action!
     await page.getByTestId('panel-mode-cli').click();
@@ -100,8 +115,8 @@ test.describe('CNETLAB Login Page, Uniform Theme, Centered Navbar & Real-Time Sy
     await page.keyboard.type('en\rconf t\rhostname CORE-R1\rend\r');
     await expect(page.locator('.console .xterm-rows')).toContainText('CORE-R1#');
     await page.getByTestId('panel-mode-gui').click();
-    await page.getByTestId('devcfg-tab-config').click();
-    await expect(page.getByTestId('cfg-hostname-input')).toHaveValue('CORE-R1');
+    await goToSection(page, 'system');
+    await expect(page.getByTestId('cfg-system-hostname')).toHaveValue('CORE-R1');
   });
 
   test('configures PC IP & runs visual Ping, adds & configures IP Camera, Laptop Wi-Fi, and Router via GUI Modal', async ({ page }) => {
@@ -160,9 +175,10 @@ test.describe('CNETLAB Login Page, Uniform Theme, Centered Navbar & Real-Time Sy
     // 4. Open R1 GUI Config Modal -> verify Interfaces, Routing, NAT & ACL tabs work
     await page.locator('.device-node', { has: page.locator('.name', { hasText: /^R1$/ }) }).click();
     await page.getByTestId('sandbox-open-gui-btn').click();
-    await expect(page.getByTestId('devcfg-tab-interfaces')).toBeVisible();
-    await expect(page.getByTestId('devcfg-tab-routing')).toBeVisible();
-    await expect(page.getByTestId('devcfg-tab-natacl')).toBeVisible();
+    for (const [section, field] of [['interfaces', 'cfg-pick-Gi0/0'], ['static', 'cfg-static-routes-add'], ['nat', 'cfg-nat-rules-add'], ['acl', 'cfg-add-ext']] as const) {
+      await page.getByTestId(`cfg-nav-${section}`).click();
+      await expect(page.getByTestId(field)).toBeVisible();
+    }
     await page.getByTestId('devcfg-close-btn').click();
   });
 

@@ -1,0 +1,72 @@
+/* Router and switch configuration forms (features/config). */
+.ioscfg { container-type: inline-size; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.ioscfg-main { display: grid; grid-template-columns: 220px minmax(0, 1fr); flex: 1; min-height: 0; }
+.ioscfg-nav { overflow-y: auto; border-right: 1px solid var(--border); padding: 10px 8px; display: flex; flex-direction: column; gap: 1px; }
+.ioscfg-nav input { margin-bottom: 8px; width: 100%; }
+.ioscfg-nav h4 { margin: 12px 8px 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.ioscfg-nav button { display: block; width: 100%; text-align: left; padding: 6px 10px; min-height: 30px; border: 0; border-radius: 6px; background: none; color: inherit; font-size: 13px; }
+.ioscfg-nav button:hover { background: var(--accent-soft); }
+.ioscfg-nav button.active { background: var(--accent); color: #fff; }
+.ioscfg-jump { display: none; }
+.ioscfg-content { overflow-y: auto; padding: 14px 18px 24px; min-width: 0; }
+.ioscfg-content h3 { margin: 0 0 6px; font-size: 16px; }
+.ioscfg-intro, .ioscfg-tip, .ioscfg-empty { color: var(--muted); margin: 0 0 10px; font-size: 13px; max-width: 70ch; }
+.ioscfg-note { background: var(--accent-soft); border: 1px solid var(--accent-border); border-radius: 6px; padding: 6px 10px; font-size: 13px; margin: 0 0 10px; }
+.ioscfg-block + .ioscfg-block { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border); }
+.ioscfg-block-title { margin: 0 0 8px; font-size: 14px; }
+.ioscfg-chips, .ioscfg-faceplate { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.ioscfg-chips button, .ioscfg-faceplate button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 3px 10px; font-size: 13px; font-family: var(--font-mono); border-radius: 6px; }
+.ioscfg-chips button.active { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.ioscfg-chips em { font-style: normal; font-size: 11px; color: var(--accent); }
+.ioscfg-chips .ioscfg-add, .ioscfg-chips .ioscfg-all { font-family: inherit; }
+.ioscfg .led { width: 8px; height: 8px; border-radius: 50%; background: #94a3b8; flex: none; }
+.ioscfg .led.up { background: #16a34a; }
+.ioscfg .led.off { background: none; box-shadow: inset 0 0 0 2px #dc2626; }
+.ioscfg-new { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; padding: 10px; border: 1px dashed var(--accent-border); border-radius: 8px; margin-bottom: 10px; }
+.ioscfg-items { display: grid; gap: 12px; }
+.ioscfg-item { display: grid; gap: 4px; }
+.ioscfg-item.flag label, .ioscfg-present { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; font-size: 13.5px; }
+.ioscfg-label { font-size: 13px; font-weight: 600; }
+.ioscfg-params, .ioscfg-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.ioscfg-param { display: grid; gap: 3px; font-size: 12px; flex: 0 1 170px; min-width: 0; }
+.ioscfg-param.number { flex-basis: 120px; }
+.ioscfg-param.rest, .ioscfg-param.wide { flex: 1 1 220px; }
+.ioscfg-param span { color: var(--muted); overflow-wrap: anywhere; }
+.ioscfg-param :is(input, select) { width: 100%; min-height: 32px; font-size: 13px; }
+.ioscfg-param input { font-family: var(--font-mono); }
+.ioscfg-param input::placeholder { color: var(--muted); opacity: .55; }
+.ioscfg-param [aria-invalid] { border-color: #dc2626; box-shadow: 0 0 0 1px #dc2626; }
+.ioscfg-remove { width: 32px; height: 32px; padding: 0; font-size: 18px; line-height: 1; }
+.ioscfg-item .ioscfg-add { justify-self: start; font-size: 12.5px; min-height: 28px; }
+.ioscfg-hint { color: var(--muted); font-size: 12px; }
+.ioscfg-error { color: #dc2626; font-size: 12.5px; font-family: var(--font-mono); margin: 0; }
+:root[data-theme='dark'] .ioscfg-error { color: #fca5a5; }
+.ioscfg-group { border: 1px solid var(--border); border-radius: 8px; padding: 0 12px; }
+.ioscfg-group[open] { padding-bottom: 12px; display: grid; gap: 12px; }
+.ioscfg-group summary { cursor: pointer; padding: 8px 0; font-weight: 600; font-size: 13px; }
+.ioscfg-group summary span { margin-left: 8px; font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); }
+.ioscfg-delete { margin-top: 14px; color: #dc2626; }
+.ioscfg-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px 20px; margin: 0 0 14px; }
+.ioscfg-facts dt { font-size: 12px; color: var(--muted); }
+.ioscfg-facts dd { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.ioscfg-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ioscfg-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+.ioscfg-scroll { overflow-x: auto; }
+.ioscfg-table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.ioscfg-table th { text-align: left; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.ioscfg-table :is(th, td) { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+.ioscfg-table td { font-family: var(--font-mono); }
+.ioscfg-table tr:is([data-severity='0'], [data-severity='1'], [data-severity='2'], [data-severity='3']) td:nth-child(2) { color: #dc2626; font-weight: 600; }
+.ioscfg-table tr[data-severity='4'] td:nth-child(2) { color: #b45309; font-weight: 600; }
+:root[data-theme='dark'] .ioscfg-table tr[data-severity='4'] td:nth-child(2) { color: #fbbf24; }
+.ioscfg-show { max-height: none; margin-top: 10px; }
+.ioscfg-preview { margin: 0; padding: 10px 18px; max-height: 200px; overflow: auto; background: #0b1324; color: #dbe7ff; font-family: var(--font-mono); font-size: 12.5px; border-top: 1px solid var(--border); }
+.ioscfg-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 14px; border-top: 1px solid var(--border); }
+.ioscfg-status { flex: 1 1 180px; font-size: 13px; }
+
+@container (max-width: 640px) {
+  .ioscfg-main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .ioscfg-nav { display: none; }
+  .ioscfg-jump { display: block; margin: 8px 10px 0; min-height: 34px; }
+  .ioscfg-content { padding: 10px 12px 18px; }
+}

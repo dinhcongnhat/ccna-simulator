@@ -1,0 +1,115 @@
+/** Live tables beside the forms: what the device knows right now, straight from the engine. */
+import { CliSession, createShell, IosDevice, LightweightAp, Pc, Router, Server, Switch, WirelessController, prefixToMask, shortName, type Device, type IpDevice } from '@ccna-sim/engine';
+import type { Label } from './model';
+
+export interface Table {
+  columns: Label[];
+  rows: string[][];
+  /** For log rows: 0 (emergencies) to 7 (debugging). */
+  severity?: (number | undefined)[];
+}
+
+export interface View {
+  id: string;
+  label: Label;
+  only?: 'router' | 'switch';
+  empty: Label;
+  read: (d: IosDevice & IpDevice) => Table;
+}
+
+const age = (ms: number): string => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((n) => String(n).padStart(2, '0')).join(':');
+};
+const clock = (d: IosDevice) => d.network?.scheduler.now ?? 0;
+
+const ROUTE_SOURCE: Record<string, string> = { C: 'Connected', L: 'Local', S: 'Static', O: 'OSPF', R: 'RIP', D: 'EIGRP', B: 'BGP' };
+
+/** `*Mar  1 00:00:05.123: %LINK-3-UPDOWN: Interface ...` in its parts. */
+export function parseLog(line: string): { time: string; tag: string; severity?: number; text: string } {
+  const m = /^(.*?)(%[A-Z0-9_]+(?:-[A-Z0-9_]+)*?-([0-7])-[A-Z0-9_]+):\s*(.*)$/.exec(line);
+  return m ? { time: m[1]!.replace(/:\s*$/, '').trim(), tag: m[2]!, severity: Number(m[3]), text: m[4]! } : { time: '', tag: '', text: line };
+}
+
+export const VIEWS: View[] = [
+  {
+    id: 'log', label: ['Nhật ký (log)', 'Log'], empty: ['Chưa có thông điệp nào.', 'No messages yet.'],
+    read: (d) => {
+      const entries = d.log.map(parseLog).reverse();
+      return { columns: [['Thời gian', 'Time'], ['Mức', 'Severity'], ['Mã', 'Code'], ['Nội dung', 'Message']], rows: entries.map((e) => [e.time, e.severity === undefined ? '' : String(e.severity), e.tag, e.text]), severity: entries.map((e) => e.severity) };
+    },
+  },
+  {
+    id: 'routes', label: ['Bảng định tuyến', 'Routing table'], empty: ['Chưa có route nào.', 'No routes yet.'],
+    read: (d) => ({
+      columns: [['Nguồn', 'Source'], ['Mạng', 'Network'], ['Next hop', 'Next hop'], ['Cổng', 'Interface'], ['AD/Metric', 'AD/Metric'], ['Tuổi', 'Age']],
+      rows: d.routingTable().map((r) => [`${r.code} ${ROUTE_SOURCE[r.code] ?? ''}`.trim(), `${r.network}/${r.prefix}`, r.nextHop ?? '', r.iface ? shortName(r.iface.name) : '', `${r.ad}/${r.metric}`, r.learnedAt === undefined ? '' : age(clock(d) - r.learnedAt)]),
+    }),
+  },
+  {
+    id: 'arp', label: ['Bảng ARP', 'ARP table'], empty: ['Bảng ARP đang trống.', 'The ARP table is empty.'],
+    read: (d) => ({
+      columns: [['Địa chỉ', 'Address'], ['MAC', 'MAC'], ['Cổng', 'Interface'], ['Tuổi', 'Age']],
+      rows: [...d.interfaces.filter((i) => i.ip && i.isUp).map((i) => [i.ip!.address, i.mac, shortName(i.name), '-']), ...[...d.arpTable].map(([ip, e]) => [ip, e.mac, shortName(e.iface.name), age(clock(d) - e.learnedAt)])],
+    }),
+  },
+  {
+    id: 'mac', only: 'switch', label: ['Bảng MAC', 'MAC table'], empty: ['Switch chưa học MAC nào.', 'The switch has not learned any address yet.'],
+    read: (d) => ({
+      columns: [['VLAN', 'VLAN'], ['MAC', 'MAC'], ['Loại', 'Type'], ['Cổng', 'Port']],
+      rows: d instanceof Switch ? [...d.extras.staticMacs.map((m) => [String(m.vlan), m.mac, 'STATIC', shortName(m.port)]), ...d.macTable.filter((e) => d.macLookup(e.vlan, e.mac) === e).map((e) => [String(e.vlan), e.mac, 'DYNAMIC', shortName(e.port.name)])] : [],
+    }),
+  },
+  {
+    id: 'neighbors', label: ['Láng giềng', 'Neighbors'], empty: ['Chưa thấy láng giềng nào.', 'No neighbors yet.'],
+    read: (d) => {
+      const rows: string[][] = [];
+      if (d instanceof Router) {
+        for (const p of d.ospf.values()) for (const { oi, n } of p.neighbors()) rows.push([`OSPF ${p.pid}`, n.routerId, n.address, shortName(oi.iface.name), n.state]);
+        for (const p of d.eigrp.values()) for (const n of p.neighborTable.values()) rows.push([`EIGRP ${p.as}`, '', n.address, shortName(n.iface.name), n.up ? 'Up' : 'Pending']);
+        for (const n of d.bgp?.neighbors.values() ?? []) rows.push([`BGP AS ${n.remoteAs}`, '', n.address, '', n.state]);
+      }
+      for (const kind of ['cdp', 'lldp'] as const) for (const n of d.discovery.neighbors(kind)) rows.push([kind.toUpperCase(), n.pdu.deviceId, '', shortName(n.local.name), shortName(n.pdu.portId)]);
+      return { columns: [['Giao thức', 'Protocol'], ['Tên / Router ID', 'Name / router ID'], ['Địa chỉ', 'Address'], ['Cổng', 'Interface'], ['Trạng thái / cổng bên kia', 'State / far port']], rows };
+    },
+  },
+  {
+    id: 'counters', label: ['Bộ đếm cổng', 'Port counters'], empty: ['Không có cổng.', 'No ports.'],
+    read: (d) => ({
+      columns: [['Cổng', 'Port'], ['Trạng thái', 'Status'], ['IP', 'IP'], ['Gói vào', 'Packets in'], ['Byte vào', 'Bytes in'], ['Gói ra', 'Packets out'], ['Byte ra', 'Bytes out']],
+      rows: d.interfaces.map((i) => [shortName(i.name), !i.adminUp ? 'admin down' : i.isUp ? 'up' : 'down', i.ip ? `${i.ip.address} ${prefixToMask(i.ip.prefix)}` : '', ...COUNTERS.map((k) => String(i.counters[k]))]),
+    }),
+  },
+];
+
+const COUNTERS = ['in', 'inBytes', 'out', 'outBytes'] as const;
+
+/** `show` commands offered as text, by device kind. */
+export const SHOW_COMMANDS: Record<'router' | 'switch', string[]> = {
+  router: ['show running-config', 'show startup-config', 'show ip interface brief', 'show interfaces', 'show ip protocols', 'show ip ospf neighbor', 'show ip ospf interface brief', 'show ip ospf database', 'show ip eigrp topology', 'show ip rip database', 'show ip bgp', 'show ip bgp summary', 'show ip dhcp binding', 'show ip nat translations', 'show access-lists', 'show standby brief', 'show policy-map interface', 'show ipv6 route', 'show ntp status', 'show version'],
+  switch: ['show running-config', 'show startup-config', 'show interfaces status', 'show vlan brief', 'show interfaces trunk', 'show spanning-tree', 'show etherchannel summary', 'show port-security', 'show ip dhcp snooping', 'show ip arp inspection', 'show storm-control', 'show power inline', 'show cdp neighbors', 'show vtp status', 'show ip interface brief', 'show version'],
+};
+
+/** Read-only commands of hosts, servers and wireless devices, each run in the device's own shell. */
+export function hostStatusCommands(d: Device): string[] {
+  if (d instanceof WirelessController) return ['show ap summary', 'show client summary', 'show wlan summary', 'show interface summary', 'show port summary', 'show arp switch', 'show radius summary', 'show msglog', 'show sysinfo', 'show run-config commands'];
+  if (d instanceof LightweightAp) return ['show ip interface brief', 'show capwap ip config', 'show capwap client rcb', 'show dot11 associations'];
+  const host = ['show ip', 'show arp', 'show ip route', 'show connections', 'show interfaces', 'show dns', 'show dhcp', ...(d instanceof Pc && d.wifi ? ['show wifi'] : []), 'show version'];
+  return d instanceof Server ? [...host, 'journalctl', 'ss'] : [...host, 'netstat -s'];
+}
+
+export const runHostStatus = (d: Device, command: string): string => createShell(d).execute(command);
+
+/** Messages a syslog server has received, newest first. */
+export function syslogTable(s: Server): Table {
+  const list = [...s.syslogMessages].reverse();
+  return {
+    columns: [['Lúc nhận', 'Received'], ['Mức', 'Severity'], ['Từ', 'From'], ['Nội dung', 'Message']],
+    rows: list.map((m) => [age(m.at), String(m.severity), m.hostname && m.hostname !== m.from ? `${m.hostname} (${m.from})` : m.from, m.text]),
+    severity: list.map((m) => m.severity),
+  };
+}
+
+export function runShow(d: IosDevice, command: string): string {
+  return new CliSession(d, { loggedIn: true, privilege: 15, internal: true }).execute(command);
+}

@@ -44,6 +44,7 @@ import { SWITCHING_COMMANDS } from './commands-switching';
 import { L2_SECURITY_COMMANDS } from './commands-l2security';
 import { INVALID_INPUT, applyFilter, caret, diagnose, faultyArgument, helpRows, isCliError } from './parser';
 import { finished, runToEnd, type ShellJob } from './job';
+import { NO_COMMANDS } from './commands-no';
 import { EXTRA_COMMANDS, routeEntry, showIpInterfaceFull } from './commands-extra';
 import { ROUTING_COMMANDS } from './commands-routing';
 import { LOGGING_COMMANDS } from './commands-logging';
@@ -783,10 +784,11 @@ const COMMANDS: Command[] = [
   { syntax: 'no hostname', modes: ['config'], help: 'Back to the default name', run: (s) => {
     if (s.device instanceof IosDevice) s.device.hostname = s.device.defaultHostname;
   } },
-  { syntax: 'no interface <name...>', modes: CONFIG_MODES, help: 'Delete a loopback or sub-interface', run: (s, [name]) => {
+  { syntax: 'no interface <name...>', modes: CONFIG_MODES, help: 'Delete a virtual interface (loopback, sub-interface, VLAN, port-channel)', run: (s, [name]) => {
     const i = s.device.findIface(name!);
     if (!i) throw new Error(`Invalid interface ${name}`);
-    if (i.kind !== 'loopback' && i.kind !== 'subinterface') throw new Error(`Physical interface ${i.name} cannot be deleted`);
+    if (i.kind === 'physical') throw new Error(`Physical interface ${i.name} cannot be deleted`);
+    if (i.kind === 'port-channel' && s.device instanceof Switch) for (const m of s.device.members(i)) s.device.leaveChannel(m);
     s.device.interfaces.splice(s.device.interfaces.indexOf(i), 1);
     if (s.currentInterface === i) s.currentInterface = undefined;
   } },
@@ -952,6 +954,7 @@ const COMMANDS: Command[] = [
   ...LOGGING_COMMANDS,
   ...OSPF_COMMANDS,
   ...ROUTING_COMMANDS,
+  ...NO_COMMANDS,
   ...SERVICE_COMMANDS,
   ...SWITCHING_COMMANDS,
   ...IPV6_COMMANDS,
