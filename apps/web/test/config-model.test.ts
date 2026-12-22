@@ -2,7 +2,7 @@ import { CliSession, Firewall, formatAce, LightweightAp, Pc, Server, WirelessCon
 import { describe, expect, it } from 'vitest';
 import { applyCommands, draftCommands, emptyBlock, invalidParams, parseLine, readConfig, readDraft, type BlockDraft, type BlockSpec, type Item, type ItemValue, type Param, type Values } from '../src/features/config/model';
 import { sectionsFor, type DeviceClass, type Section } from '../src/features/config/schema';
-import { vpnCommands } from '../src/features/config/FirewallPanels';
+import { WIZARDS, wizardValues, type WizardId } from '../src/features/config/Wizards';
 import { SHOW_COMMANDS, VIEWS, hostStatusCommands, runHostStatus, runShow } from '../src/features/config/views';
 
 const body = (d: IosDevice) => runningConfig(d).split('\n').slice(3).join('\n');
@@ -43,6 +43,15 @@ const PREPARE: Record<string, string> = {
   'fw-vpn/peers/enable': ZONES, 'fw-vpn/key/psk': 'tunnel-group 198.51.100.9 type ipsec-l2l',
   'fw-failover/ha/unit': 'failover lan interface HA g0/7', 'fw-failover/ha/link': 'interface g0/7\nno shutdown', 'fw-failover/ha/ip': 'failover lan interface HA g0/7', 'fw-failover/ha/on': 'failover lan unit primary\nfailover lan interface HA g0/7\nfailover interface ip HA 169.254.1.1 255.255.255.252 standby 169.254.1.2', 'fw-failover/ha/ignore': ZONES,
   'fw-static/static/routes': ZONES, 'fw-mgmt/mgmt/hosts': ZONES, 'fw-mgmt/mgmt/icmp': ZONES,
+  'fw-zones/if/pppoe': 'interface g0/1\nnameif outside',
+  'fw-threat/threat/time': 'threat-detection scanning-threat shun', 'fw-threat/threat/except': 'threat-detection scanning-threat',
+  'fw-access/web/zones': ZONES, 'fw-access/policy/filter': 'access-list INSIDE-IN extended permit ip any any\ngroup-policy STAFF internal',
+  ...Object.fromEntries(['splitMode', 'splitList', 'dns', 'domain', 'logins', 'idle', 'banner'].map((i) => [`fw-access/policy/${i}`, 'group-policy STAFF internal'])),
+  'fw-access/general/pool': 'ip local pool VPN-POOL 10.97.0.10-10.97.0.50 mask 255.255.255.0\ntunnel-group STAFF-VPN type remote-access',
+  'fw-access/general/policy': 'group-policy STAFF internal\ntunnel-group STAFF-VPN type remote-access',
+  'fw-access/general/servers': 'tunnel-group STAFF-VPN type remote-access', 'fw-access/portal/aliases': 'tunnel-group STAFF-VPN type remote-access',
+  'aaa/aaa/ppp': 'aaa new-model',
+  'fw-track/probe/target': ZONES, 'fw-track/use/run': `${ZONES}sla monitor 1\ntype echo protocol ipIcmpEcho 8.8.8.8 interface outside`, 'track/use/run': 'ip sla 1\nicmp-echo 8.8.8.8',
   'access/ssh/version': 'hostname R9\nip domain-name lab.test\ncrypto key generate rsa modulus 1024',
 };
 /** Commands that leave something else behind on a real device too: a new VLAN, a new OSPF process, the port-channel. */
@@ -139,7 +148,7 @@ access-group IN in interface inside`);
     expect(edit((r) => r.map((x, k) => (k === 1 ? { ...x, log: 'log' } : x)))).toEqual(['access-list IN extended permit tcp any any eq 443 log']);
     expect(d.engine.policy.acls.get('IN')!.entries[1]!.hits).toBe(7);
     // Every rule replaced: the list never becomes empty, so it stays attached to its zone.
-    edit(() => [{ action: 'permit', proto: 'icmp', src: 'any', sport: '', dst: 'any', dport: 'echo', log: '', inactive: '' }]);
+    edit(() => [{ action: 'permit', proto: 'icmp', src: 'any', sport: '', dst: 'any', dport: 'echo', log: '', range: '', inactive: '' }]);
     expect(rules()).toEqual(['permit icmp any any echo']);
     expect(d.engine.groups.in.get('inside')).toBe('IN');
   });
@@ -159,6 +168,107 @@ access-group IN in interface inside`);
   it('understands every line a full configuration contains', () => {
     // Each line these forms own is read by exactly one item, so nothing set in the CLI is hidden from the forms.
     expect(parseLine('ip route 0.0.0.0 0.0.0.0 GigabitEthernet0/1 10.1.1.1 5', 'ip route {net} {mask}[ {iface}][ {hop}][ {ad}]', sectionsFor('router').find((s) => s.id === 'static')!.blocks[0]!.items.flatMap((i) => (i.type === 'list' ? i.params : [])))).toEqual({ net: '0.0.0.0', mask: '0.0.0.0', iface: 'GigabitEthernet0/1', hop: '10.1.1.1', ad: '5' });
+  });
+});
+
+describe('setup helpers', () => {
+  /** Fills a helper in and lets it type; every field has to be acceptable to the form itself. */
+  const setUp = (id: WizardId, d: IosDevice, over: Values): void => {
+    const w = WIZARDS[id];
+    expect(w.needs?.(d)).toBeUndefined();
+    const v = { ...wizardValues(id, d), ...over };
+    expect(w.fields(d).filter((f) => !f.check(v[f.key] ?? '')).map((f) => f.key)).toEqual([]);
+    expect(Boolean(w.conflict?.(v))).toBe(false);
+    expect(said(applyCommands(d, w.commands(d, v).map((text) => ({ text }))))).toBe('');
+  };
+  const settle = (net: Topology, seconds = 30) => { net.converge(); net.run(); for (let k = 0; k < seconds; k++) net.advance(1000); };
+  const answers = (net: Topology, pc: Pc, ip: string) => { pc.ping(ip, 2); settle(net, 5); const r = pc.ping(ip, 2); settle(net, 5); return r.filter((x) => x.success).length; };
+
+  /** A provider with a web server behind it. */
+  const internet = (net: Topology) => {
+    const isp = net.add(new Router('ISP'));
+    const web = net.add(new Server('WEB'));
+    net.connect(isp.iface('g0/2'), web.nic);
+    web.configure('8.8.8.8', 24, '8.8.8.1');
+    type(isp, 'interface g0/2\nip address 8.8.8.1 255.255.255.0\nno shutdown');
+    return isp;
+  };
+
+  it('a router dials the provider the other helper made, and shares the line with its LAN', () => {
+    const net = new Topology();
+    const isp = internet(net);
+    const home = net.add(new Router('HOME'));
+    const pc = net.add(new Pc('PC'));
+    net.connect(home.iface('g0/0'), isp.iface('g0/0'));
+    net.connect(pc.nic, home.iface('g0/1'));
+    pc.configure('192.168.1.10', 24, '192.168.1.1');
+    type(home, 'interface g0/1\nip address 192.168.1.1 255.255.255.0\nno shutdown');
+    setUp('bras', isp, { port: 'GigabitEthernet0/0', user: 'nha@isp', password: 'Lab-Pass1' });
+    setUp('dial', home, { port: 'GigabitEthernet0/0', user: 'nha@isp', password: 'Lab-Pass1', inside: 'GigabitEthernet0/1' });
+    settle(net);
+    expect(VIEWS.find((v) => v.id === 'pppoe')!.read(home).rows[0]!.slice(0, 4)).toEqual(['client', 'Gi0/0', 'nha@isp', 'up']);
+    expect(answers(net, pc, '8.8.8.8')).toBe(2);
+  });
+
+  it.each(['yes', 'no'])('a firewall dials out, and people at home get in with the VPN client (split tunnel: %s)', (split) => {
+    const net = new Topology();
+    const isp = internet(net);
+    const fw = net.add(new Firewall('FW'));
+    const [home, files] = [net.add(new Pc('HOME')), net.add(new Server('FILES'))];
+    net.connect(fw.iface('g0/0'), isp.iface('g0/0'));
+    net.connect(files.nic, fw.iface('g0/1'));
+    net.connect(home.nic, isp.iface('g0/1'));
+    home.configure('100.70.0.10', 24, '100.70.0.1');
+    files.configure('10.0.0.53', 24, '10.0.0.1');
+    type(isp, 'interface g0/1\nip address 100.70.0.1 255.255.255.0\nno shutdown');
+    type(fw, 'interface g0/1\nnameif inside\nip address 10.0.0.1 255.255.255.0\nno shutdown\npolicy-map global_policy\nclass inspection_default\ninspect icmp');
+    setUp('bras', isp, { port: 'GigabitEthernet0/0', user: 'congty@isp', password: 'Lab-Pass1' });
+    setUp('fw-dial', fw, { port: 'GigabitEthernet0/0', zone: 'outside', user: 'congty@isp', password: 'Lab-Pass1' });
+    settle(net);
+    const wan = fw.iface('g0/0').ip?.address;
+    expect(wan).toMatch(/^100\.64\.0\./);
+    setUp('access', fw, { split, user: 'an.nguyen', password: 'Lab-Pass2', dns: '10.0.0.53', domain: 'congty.lab' });
+    home.remote.saveProfile({ name: 'CTY', server: wan! });
+    home.remote.connect('CTY', { username: 'an.nguyen', password: 'Lab-Pass2' });
+    settle(net);
+    expect(home.remote.state).toMatchObject({ status: 'connected' });
+    const users = VIEWS.find((v) => v.id === 'vpn-users')!;
+    expect(users.read(fw).keys).toEqual(['an.nguyen']);
+    expect(answers(net, home, '10.0.0.53')).toBe(2);
+    // The Internet goes straight out with split tunnelling, and through the company without it.
+    const before = home.remote.state.sent.packets;
+    expect(answers(net, home, '8.8.8.8')).toBe(2);
+    expect(home.remote.state.sent.packets > before).toBe(split === 'no');
+    users.action!.run(fw, 'an.nguyen');
+    settle(net, 2);
+    expect(home.remote.state.status).toBe('disconnected');
+  });
+
+  it.each(['router', 'firewall'] as const)('a %s moves to the second line when the first stops answering, and back', (kind) => {
+    const net = new Topology();
+    const isp = internet(net);
+    const isp2 = net.add(new Router('ISP2'));
+    const edge = net.add(kind === 'router' ? new Router('EDGE') : new Firewall('EDGE'));
+    net.connect(edge.iface('g0/0'), isp.iface('g0/0'));
+    net.connect(edge.iface('g0/1'), isp2.iface('g0/0'));
+    type(isp, 'interface g0/0\nip address 203.0.113.1 255.255.255.0\nno shutdown');
+    type(isp2, 'interface g0/0\nip address 198.51.100.1 255.255.255.0\nno shutdown');
+    const named = (n: string) => (kind === 'router' ? '' : `nameif ${n}\n`);
+    type(edge, `interface g0/0\n${named('isp1')}ip address 203.0.113.2 255.255.255.0\nno shutdown\ninterface g0/1\n${named('isp2')}ip address 198.51.100.2 255.255.255.0\nno shutdown\nexit\n${kind === 'router' ? 'ip route 0.0.0.0 0.0.0.0' : 'route isp1 0 0'} 203.0.113.1`);
+    settle(net);
+    setUp('two-lines', edge, { hop2: '198.51.100.1', ...(kind === 'firewall' ? { zone1: 'isp1', zone2: 'isp2' } : {}) });
+    const hop = () => /0\.0\.0\.0.*via (\S+?),?(?:\s|$)/.exec(runShow(edge, 'show ip route').split('\n').find((l) => /^S\*/.test(l)) ?? runShow(edge, 'show route'))?.[1];
+    settle(net);
+    expect(hop()).toBe('203.0.113.1');
+    // The cable stays up; the provider just stops answering.
+    type(isp, 'interface g0/0\nip address 203.0.113.9 255.255.255.0');
+    settle(net, 40);
+    expect(edge.iface('g0/0').isUp).toBe(true);
+    expect(hop()).toBe('198.51.100.1');
+    expect(VIEWS.find((v) => v.id === 'lines')!.read(edge).rows[0]![2]).toBe('down');
+    type(isp, 'interface g0/0\nip address 203.0.113.1 255.255.255.0');
+    settle(net, 40);
+    expect(hop()).toBe('203.0.113.1');
   });
 });
 
@@ -190,8 +300,8 @@ inspect icmp`;
     type(a, `${site('HQ', '203.0.113.1', '10.1.0.1')}\nexit\nexit\nroute outside 0 0 203.0.113.2`);
     type(b, `${site('BR', '203.0.113.2', '10.2.0.1')}\nexit\nexit\nroute outside 0 0 203.0.113.1`);
     const plan = (n: number, peer: string) => ({ name: 'S2S', zone: 'outside', inside: 'inside', peer, key: 'Sh4redKey', local: `10.${n}.0.0`, localMask: '255.255.255.0', remote: `10.${3 - n}.0.0`, remoteMask: '255.255.255.0', encryption: 'aes-256' });
-    expect(said(applyCommands(a, vpnCommands(a, plan(1, '203.0.113.2')).map((text) => ({ text }))))).toBe('');
-    expect(said(applyCommands(b, vpnCommands(b, plan(2, '203.0.113.1')).map((text) => ({ text }))))).toBe('');
+    expect(said(applyCommands(a, WIZARDS.vpn.commands(a, plan(1, '203.0.113.2')).map((text) => ({ text }))))).toBe('');
+    expect(said(applyCommands(b, WIZARDS.vpn.commands(b, plan(2, '203.0.113.1')).map((text) => ({ text }))))).toBe('');
     net.converge();
     pa.ping('10.2.0.10', 6);
     net.run();

@@ -1,5 +1,5 @@
 /** Live tables beside the forms: what the device knows right now, straight from the engine. */
-import { CliSession, DROP_TEXT, Firewall, L3Device, connections, createShell, formatAce, formatNat, IosDevice, LightweightAp, Pc, Server, Switch, WirelessController, prefixToMask, shortName, type Device, type IpDevice } from '@ccna-sim/engine';
+import { SIGNATURES, Router, CliSession, DROP_TEXT, Firewall, L3Device, connections, createShell, formatAce, formatNat, IosDevice, LightweightAp, Pc, Server, Switch, WirelessController, prefixToMask, shortName, type Device, type IpDevice, type PppSession, type SlaProbe, type TrackObject } from '@ccna-sim/engine';
 import type { Label } from './model';
 
 export interface Table {
@@ -7,14 +7,19 @@ export interface Table {
   rows: string[][];
   /** For log rows: 0 (emergencies) to 7 (debugging). */
   severity?: (number | undefined)[];
+  /** What the row's button acts on; rows without a key have none. */
+  keys?: (string | undefined)[];
 }
+
+type Kind = 'router' | 'switch' | 'firewall';
 
 export interface View {
   id: string;
   label: Label;
-  only?: 'router' | 'switch' | 'firewall';
+  only?: Kind | Kind[];
   empty: Label;
   read: (d: IosDevice & IpDevice) => Table;
+  action?: { label: Label; run: (d: IosDevice & IpDevice, key: string) => void };
 }
 
 const age = (ms: number): string => {
@@ -30,6 +35,10 @@ export function parseLog(line: string): { time: string; tag: string; severity?: 
   const m = /^(.*?)(%[A-Z0-9_]+(?:-[A-Z0-9_]+)*?-([0-7])-[A-Z0-9_]+):\s*(.*)$/.exec(line);
   return m ? { time: m[1]!.replace(/:\s*$/, '').trim(), tag: m[2]!, severity: Number(m[3]), text: m[4]! } : { time: '', tag: '', text: line };
 }
+
+const exec = (d: IosDevice, line: string): void => void new CliSession(d, { loggedIn: true, privilege: 15 }).execute(line);
+
+export const viewsFor = (kind: Kind): View[] => VIEWS.filter((v) => !v.only || v.only === kind || v.only.includes(kind));
 
 export const VIEWS: View[] = [
   {
@@ -108,14 +117,69 @@ export const VIEWS: View[] = [
       rows: d instanceof Firewall ? [...d.vpn.tunnels.values()].map((t) => [t.peer, t.state, (t.state === 'up' && t.esp) || '', t.upSince === undefined ? '' : age(clock(d) - t.upSince), String(t.sent.packets), String(t.received.packets), t.error ?? '']) : [],
     }),
   },
+  {
+    id: 'vpn-users', only: 'firewall', label: ['Người dùng VPN', 'VPN users'], empty: ['Chưa có ai kết nối VPN.', 'Nobody is connected to the VPN.'],
+    read: (d) => {
+      const list = d instanceof Firewall ? [...d.users.sessions.values()] : [];
+      return {
+        columns: [['Người dùng', 'User'], ['IP trong VPN', 'VPN address'], ['IP bên ngoài', 'Public address'], ['Hồ sơ', 'Profile'], ['Chính sách', 'Policy'], ['Đã kết nối', 'Connected for'], ['Byte gửi', 'Bytes sent'], ['Byte nhận', 'Bytes received']],
+        rows: list.map((x) => [x.user, x.address, x.publicIp, x.profile, x.policy, age(clock(d) - x.since), String(x.sent.bytes), String(x.received.bytes)]),
+        keys: list.map((x) => x.user),
+      };
+    },
+    action: { label: ['Ngắt', 'Disconnect'], run: (d, user) => exec(d, `vpn-sessiondb logoff name ${user}`) },
+  },
+  {
+    id: 'pppoe', only: ['router', 'firewall'], label: ['Phiên PPPoE', 'PPPoE sessions'], empty: ['Không có phiên PPPoE nào.', 'No PPPoE sessions.'],
+    read: (d) => {
+      const p = d instanceof Router || d instanceof Firewall ? d.pppoe : undefined;
+      const row = (role: string, x: PppSession | undefined, port: string, error = '') => [role, shortName(port), x?.user ?? '', x ? (x.state === 'up' ? 'up' : x.state) : 'down', x?.local ?? '', x?.peer ?? '', x?.upSince === undefined ? '' : age(clock(d) - x.upSince), x?.auth?.toUpperCase() ?? '', x?.state === 'up' ? '' : error];
+      return {
+        columns: [['Vai trò', 'Role'], ['Cổng', 'Port'], ['Tài khoản', 'Account'], ['Trạng thái', 'State'], ['IP ở đây', 'Address here'], ['IP bên kia', 'Address there'], ['Đã kết nối', 'Connected for'], ['Xác thực', 'Login'], ['Lỗi gần nhất', 'Last error']],
+        rows: p ? [...[...p.dials.values()].map((x) => row('client', x.session, x.spec.ether.name, x.error)), ...[...p.served.values()].map((x) => row('server', x, x.ether.name))] : [],
+      };
+    },
+  },
+  {
+    id: 'lines', label: ['Đường truyền', 'Lines'], empty: ['Chưa theo dõi đường nào. Đặt ở mục Theo dõi đường truyền.', 'No line is watched yet. Set one up under Line monitoring.'],
+    read: (d) => {
+      const { slas = new Map<number, SlaProbe>(), tracks = new Map<number, TrackObject>() } = d instanceof L3Device ? d.tracking : {};
+      return {
+        columns: [['Theo dõi', 'Track'], ['Dựa vào', 'Follows'], ['Trạng thái', 'State'], ['Độ trễ', 'Round trip'], ['Thành công', 'Answered'], ['Mất', 'Lost'], ['Số lần đổi', 'Changes'], ['Route phụ thuộc', 'Routes that depend on it']],
+        rows: [...tracks.values()].map((x) => {
+          const p = x.sla === undefined ? undefined : slas.get(x.sla);
+          return [String(x.id), x.iface ? shortName(x.iface) : `ping ${p?.target ?? '?'}`, x.up ? 'up' : 'down', p?.ok && p.rttMs !== undefined ? `${Math.round(p.rttMs * 10) / 10} ms` : '', p ? String(p.successes) : '', p ? String(p.failures) : '', String(x.changes), d instanceof L3Device ? d.staticRoutes.filter((r) => r.track === x.id).map((r) => `${r.network}/${r.prefix} ${r.nextHop ?? r.exitInterface ?? ''}`).join(', ') : ''];
+        }),
+      };
+    },
+  },
+  {
+    id: 'attacks', only: 'firewall', label: ['Tấn công (IPS)', 'Attacks (IPS)'], empty: ['IPS chưa thấy tấn công nào. Bật IPS ở mục Kiểm tra gói và giới hạn.', 'No attacks seen. Turn IPS on under Inspection and limits.'],
+    read: (d) => ({
+      columns: [['Cách đây', 'Ago'], ['Mẫu', 'Signature'], ['Nguồn', 'Source'], ['Đích', 'Destination'], ['Xử lý', 'Action'], ['Yêu cầu', 'Request']],
+      rows: d instanceof Firewall ? [...d.engine.ips.events].reverse().map((e) => [age(clock(d) - e.at), `${e.signature} ${SIGNATURES.find((s) => s.id === e.signature)?.name ?? ''}`, e.src, e.dst, e.blocked ? 'blocked' : 'reported', e.request]) : [],
+    }),
+  },
+  {
+    id: 'scanners', only: 'firewall', label: ['Máy quét cổng', 'Scanners'], empty: ['Chưa phát hiện máy nào quét cổng.', 'No scanning hosts found.'],
+    read: (d) => {
+      const list = d instanceof Firewall ? [...d.threats.scanners.values()] : [];
+      return {
+        columns: [['Máy', 'Host'], ['Số đích đã thử', 'Targets tried'], ['Lần cuối cách đây', 'Last seen ago'], ['Xử lý', 'Action']],
+        rows: list.map((x) => [x.ip, String(x.targets), age(clock(d) - x.last), x.shunned ? 'shunned' : 'watched']),
+        keys: list.map((x) => x.ip),
+      };
+    },
+    action: { label: ['Cho vào lại', 'Let back in'], run: (d, ip) => (d as Firewall).threats.release(ip) },
+  },
 ];
 
 const COUNTERS = ['in', 'inBytes', 'out', 'outBytes'] as const;
 
 /** `show` commands offered as text, by device kind. */
 export const SHOW_COMMANDS: Record<'router' | 'switch' | 'firewall', string[]> = {
-  firewall: ['show running-config', 'show startup-config', 'show interface ip brief', 'show nameif', 'show route', 'show access-list', 'show nat', 'show xlate', 'show conn', 'show service-policy', 'show url-filter', 'show asp drop', 'show failover', 'show crypto ikev2 sa', 'show crypto ipsec sa', 'show timeout', 'show arp', 'show ip ospf neighbor', 'show logging', 'show version'],
-  router: ['show running-config', 'show startup-config', 'show ip interface brief', 'show interfaces', 'show ip protocols', 'show ip ospf neighbor', 'show ip ospf interface brief', 'show ip ospf database', 'show ip eigrp topology', 'show ip rip database', 'show ip bgp', 'show ip bgp summary', 'show ip dhcp binding', 'show ip nat translations', 'show access-lists', 'show standby brief', 'show policy-map interface', 'show ipv6 route', 'show ntp status', 'show version'],
+  firewall: ['show running-config', 'show startup-config', 'show interface ip brief', 'show nameif', 'show route', 'show access-list', 'show nat', 'show xlate', 'show conn', 'show service-policy', 'show url-filter', 'show asp drop', 'show failover', 'show vpn-sessiondb anyconnect', 'show vpdn session pppoe state', 'show ip local pool', 'show sla monitor operational-state', 'show track', 'show ips', 'show threat-detection scanning-threat', 'show time-range', 'show crypto ikev2 sa', 'show crypto ipsec sa', 'show timeout', 'show arp', 'show ip ospf neighbor', 'show logging', 'show version'],
+  router: ['show running-config', 'show startup-config', 'show ip interface brief', 'show interfaces', 'show ip protocols', 'show ip ospf neighbor', 'show ip ospf interface brief', 'show ip ospf database', 'show ip eigrp topology', 'show ip rip database', 'show ip bgp', 'show ip bgp summary', 'show ip dhcp binding', 'show ip nat translations', 'show pppoe session', 'show ppp all', 'show ip local pool', 'show ip sla statistics', 'show track', 'show time-range', 'show access-lists', 'show standby brief', 'show policy-map interface', 'show ipv6 route', 'show ntp status', 'show version'],
   switch: ['show running-config', 'show startup-config', 'show interfaces status', 'show vlan brief', 'show interfaces trunk', 'show spanning-tree', 'show etherchannel summary', 'show port-security', 'show ip dhcp snooping', 'show ip arp inspection', 'show storm-control', 'show power inline', 'show ip route', 'show ip ospf neighbor', 'show standby brief', 'show access-lists', 'show cdp neighbors', 'show vtp status', 'show ip interface brief', 'show version'],
 };
 

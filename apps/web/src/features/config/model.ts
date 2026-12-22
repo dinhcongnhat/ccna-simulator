@@ -53,6 +53,8 @@ export interface ListItem extends ItemBase {
   line: string;
   params: Param[];
   clear?: string;
+  /** Typing a changed line replaces the old one, so nothing is removed first (an address pool in use cannot be). */
+  replaces?: boolean;
 }
 
 /** Blocks inside a block, such as the classes of a policy map. */
@@ -286,7 +288,8 @@ function itemCommands(item: Item, before: ItemValue, after: ItemValue, field: st
     const old = (before ?? []) as Values[];
     const now = new Set(rows.map((r) => rowLine(item, r)));
     const had = new Set(old.map((r) => rowLine(item, r)));
-    for (const r of old) if (!now.has(rowLine(item, r))) remove.push({ text: clearLine(item, r), field });
+    const kept = item.replaces ? new Set(rows.map((r) => (rowLine(item, r) ? clearLine(item, r) : ''))) : undefined;
+    for (const r of old) if (!now.has(rowLine(item, r)) && !kept?.has(clearLine(item, r))) remove.push({ text: clearLine(item, r), field });
     rows.forEach((r, k) => {
       const line = rowLine(item, r);
       if (line && !had.has(line)) add.push({ text: line, field: `${field}/${k}` });
@@ -302,7 +305,7 @@ function bodyCommands(spec: BlockSpec, before: Record<string, ItemValue>, after:
 }
 
 /** What makes a rule the same rule: turning logging on or off does not. */
-const ruleId = (line: string): string => line.replace(/( log)?( inactive)?$/, '');
+const ruleId = (line: string): string => line.replace(/ inactive$/, '').replace(/ log(?= time-range \S+$|$)/, '');
 
 /** The positions of a longest run of lines that keep their order. */
 function keptLines(before: string[], after: string[]): Set<string> {

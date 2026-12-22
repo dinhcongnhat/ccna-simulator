@@ -8,20 +8,20 @@ import { hostStatusCommands, runHostStatus, syslogTable, type Table } from './vi
 
 const SEVERITY: Label[] = [['Khẩn cấp', 'Emergency'], ['Báo động', 'Alert'], ['Nghiêm trọng', 'Critical'], ['Lỗi', 'Error'], ['Cảnh báo', 'Warning'], ['Thông báo', 'Notice'], ['Thông tin', 'Info'], ['Gỡ lỗi', 'Debug']];
 
-export function LiveTable({ id, title, empty, isVi, read }: { id: string; title: Label; empty: Label; isVi: boolean; read: () => Table }) {
+export function LiveTable({ id, title, empty, isVi, read, action }: { id: string; title: Label; empty: Label; isVi: boolean; read: () => Table; action?: { label: Label; run: (key: string) => void } }) {
   const t = (l: Label) => (isVi ? l[0] : l[1]);
   const [find, setFind] = useState('');
   useTicker();
   const table = read();
-  const rows = table.rows.map((r, k) => ({ r, severity: table.severity?.[k] })).filter(({ r }) => !find || r.join(' ').toLowerCase().includes(find.toLowerCase()));
+  const rows = table.rows.map((r, k) => ({ r, severity: table.severity?.[k], key: table.keys?.[k] })).filter(({ r }) => !find || r.join(' ').toLowerCase().includes(find.toLowerCase()));
   return (
     <>
       <div className="ioscfg-head"><h3>{t(title)}</h3><input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder={isVi ? 'Lọc' : 'Filter'} aria-label={isVi ? 'Lọc bảng' : 'Filter the table'} /></div>
       {rows.length ? (
         <div className="ioscfg-scroll">
           <table className="ioscfg-table" data-testid={`cfg-table-${id}`}>
-            <thead><tr>{table.columns.map((c) => <th key={c[1]}>{t(c)}</th>)}</tr></thead>
-            <tbody>{rows.map(({ r, severity }, k) => <tr key={k} data-severity={severity}>{r.map((c, j) => <td key={j}>{severity !== undefined && j === 1 ? `${severity} ${t(SEVERITY[severity]!)}` : c}</td>)}</tr>)}</tbody>
+            <thead><tr>{table.columns.map((c) => <th key={c[1]}>{t(c)}</th>)}{action && <th />}</tr></thead>
+            <tbody>{rows.map(({ r, severity, key }, k) => <tr key={k} data-severity={severity}>{r.map((c, j) => <td key={j}>{severity !== undefined && j === 1 ? `${severity} ${t(SEVERITY[severity]!)}` : c}</td>)}{action && <td>{key !== undefined && <button type="button" className="btn-sm" data-testid={`cfg-act-${id}-${key}`} onClick={() => action.run(key)}>{t(action.label)}</button>}</td>}</tr>)}</tbody>
           </table>
         </div>
       ) : <p className="ioscfg-empty">{find ? (isVi ? 'Không có dòng nào khớp.' : 'No matching rows.') : t(empty)}</p>}

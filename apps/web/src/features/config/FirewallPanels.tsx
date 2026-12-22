@@ -1,6 +1,6 @@
 /**
  * What a firewall has beyond plain forms: the table of access rules with their hit counts, a helper
- * that writes a site-to-site VPN, and packet tracer, which asks the engine what would happen to a packet.
+ * and packet tracer, which asks the engine what would happen to a packet.
  */
 import { useState } from 'react';
 import { DROP_TEXT, formatAce, networkAddress, parsePrefix, prefixToMask, isValidIp, type Firewall, type IpPacket, type TracePhase, type Verdict } from '@ccna-sim/engine';
@@ -27,7 +27,7 @@ export function RuleTable({ item, rows, name, device, isVi, testid, onChange }: 
     next.splice(to, 0, ...next.splice(k, 1));
     onChange(next);
   };
-  const blank = (): Values => ({ action: 'permit', proto: 'tcp', src: 'any', sport: '', dst: 'any', dport: '', log: '', inactive: '' });
+  const blank = (): Values => ({ action: 'permit', proto: 'tcp', src: 'any', sport: '', dst: 'any', dport: '', log: '', range: '', inactive: '' });
   /** New rules go above a closing "deny everything", where they still count. */
   const add = () => {
     const last = rows.at(-1);
@@ -77,89 +77,6 @@ export function RuleTable({ item, rows, name, device, isVi, testid, onChange }: 
         {!usesSource && <label className="ioscfg-present"><input type="checkbox" checked={showSource} onChange={(e) => setShowSource(e.target.checked)} /> {isVi ? 'Hiện cổng nguồn' : 'Show source port'}</label>}
       </div>
     </div>
-  );
-}
-
-// ---------------------------------------------------------------- site-to-site VPN
-
-interface VpnPlan {
-  name: string;
-  zone: string;
-  inside: string;
-  peer: string;
-  key: string;
-  local: string;
-  localMask: string;
-  remote: string;
-  remoteMask: string;
-  encryption: string;
-}
-
-/** The commands of a complete tunnel. Names come from the tunnel's own, so tunnels do not touch each other. */
-export function vpnCommands(d: Firewall, v: VpnPlan): string[] {
-  const net = (a: string, m: string) => `${networkAddress(a, parsePrefix(m))} ${m}`;
-  const map = d.vpn.mapOn.get(v.zone) ?? 'VPN-MAP';
-  const seqs = d.vpn.maps.filter((m) => m.map === map);
-  const seq = seqs.find((m) => m.peer === v.peer)?.seq ?? Math.max(0, ...seqs.map((m) => m.seq)) + 10;
-  return [
-    `object network ${v.name}-LOCAL`, `subnet ${net(v.local, v.localMask)}`, 'exit',
-    `object network ${v.name}-REMOTE`, `subnet ${net(v.remote, v.remoteMask)}`, 'exit',
-    `nat (${v.inside},${v.zone}) source static ${v.name}-LOCAL ${v.name}-LOCAL destination static ${v.name}-REMOTE ${v.name}-REMOTE`,
-    `access-list ${v.name}-VPN extended permit ip object ${v.name}-LOCAL object ${v.name}-REMOTE`,
-    'crypto ikev2 policy 10', `encryption ${v.encryption}`, 'integrity sha256', 'group 14', 'exit',
-    `crypto ipsec ikev2 ipsec-proposal ${v.encryption.toUpperCase()}`, `protocol esp encryption ${v.encryption}`, 'protocol esp integrity sha256', 'exit',
-    `crypto map ${map} ${seq} match address ${v.name}-VPN`, `crypto map ${map} ${seq} set peer ${v.peer}`, `crypto map ${map} ${seq} set ikev2 ipsec-proposal ${v.encryption.toUpperCase()}`,
-    `crypto map ${map} interface ${v.zone}`, `crypto ikev2 enable ${v.zone}`,
-    `tunnel-group ${v.peer} type ipsec-l2l`, `tunnel-group ${v.peer} ipsec-attributes`, `ikev2 pre-shared-key ${v.key}`, 'exit',
-  ];
-}
-
-export function VpnWizard({ device, isVi, onDone }: { device: Firewall; isVi: boolean; onDone: (message: string) => void }) {
-  const named = device.interfaces.filter((i) => i.nameif);
-  const byTrust = [...named].sort((a, b) => (a.securityLevel ?? 0) - (b.securityLevel ?? 0));
-  const inside = byTrust.at(-1);
-  const [open, setOpen] = useState(false);
-  const [v, setV] = useState<VpnPlan>(() => ({
-    name: 'BRANCH', zone: byTrust[0]?.nameif ?? '', inside: inside?.nameif ?? '', peer: '', key: '', encryption: 'aes-256',
-    local: inside?.ip ? networkAddress(inside.ip.address, inside.ip.prefix) : '', localMask: inside?.ip ? prefixToMask(inside.ip.prefix) : '255.255.255.0', remote: '', remoteMask: '255.255.255.0',
-  }));
-  const [errors, setErrors] = useState<ApplyError[]>([]);
-  if (named.length < 2) return <p className="ioscfg-note">{isVi ? 'Đặt tên cho ít nhất hai cổng (ví dụ inside và outside) trước khi tạo VPN.' : 'Name at least two ports (inside and outside, for example) before adding a VPN.'}</p>;
-  if (!open) return <button type="button" className="btn-sm btn-primary fw-wizard-open" data-testid="fw-vpn-open" onClick={() => setOpen(true)}>+ {isVi ? 'Tạo VPN tới chi nhánh' : 'Add a VPN to a branch'}</button>;
-  const mask = (m: string) => { try { return isValidIp(m) && parsePrefix(m) > 0; } catch { return false; } };
-  const ready = /^[A-Za-z][\w-]{0,30}$/.test(v.name) && isValidIp(v.peer) && isValidIp(v.local) && isValidIp(v.remote) && mask(v.localMask) && mask(v.remoteMask) && /^\S{4,}$/.test(v.key) && v.zone !== v.inside;
-  const field = (key: keyof VpnPlan, label: Label, example: string, secret = false) => (
-    <label className="ioscfg-param"><span>{isVi ? label[0] : label[1]}</span><input type={secret ? 'password' : 'text'} autoComplete={secret ? 'new-password' : 'off'} spellCheck={false} placeholder={example} value={v[key]} data-testid={`fw-vpn-${key}`} onChange={(e) => setV({ ...v, [key]: e.target.value.trim() })} /></label>
-  );
-  const choice = (key: keyof VpnPlan, label: Label, options: string[]) => (
-    <label className="ioscfg-param"><span>{isVi ? label[0] : label[1]}</span><select value={v[key]} data-testid={`fw-vpn-${key}`} onChange={(e) => setV({ ...v, [key]: e.target.value })}>{options.map((o) => <option key={o}>{o}</option>)}</select></label>
-  );
-  const zones = named.map((i) => i.nameif!);
-  return (
-    <form
-      className="ioscfg-new fw-wizard"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const failed = applyCommands(device, vpnCommands(device, v).map((text) => ({ text })));
-        setErrors(failed);
-        onDone(failed.length ? (isVi ? `Tường lửa từ chối ${failed.length} lệnh.` : `The firewall refused ${failed.length} command(s).`) : isVi ? 'Đã tạo VPN. Đường hầm lên khi có gói đầu tiên đi qua.' : 'VPN added. The tunnel comes up with the first packet.');
-        if (!failed.length) setOpen(false);
-      }}
-    >
-      {field('name', ['Tên', 'Name'], 'BRANCH')}
-      {field('peer', ['IP ngoài của tường lửa bên kia', 'Outside address of the far firewall'], '198.51.100.9')}
-      {field('key', ['Khóa chung (từ 4 ký tự)', 'Pre-shared key (4 or more characters)'], '', true)}
-      {choice('zone', ['Vùng ra Internet', 'Internet zone'], zones)}
-      {choice('inside', ['Vùng cần bảo vệ', 'Protected zone'], zones)}
-      {field('local', ['Mạng ở đây', 'Network here'], '10.0.0.0')}
-      {field('localMask', ['Mask', 'Mask'], '255.255.255.0')}
-      {field('remote', ['Mạng bên kia', 'Network over there'], '10.2.0.0')}
-      {field('remoteMask', ['Mask bên kia', 'Mask over there'], '255.255.255.0')}
-      {choice('encryption', ['Mã hóa', 'Encryption'], ['aes-256', 'aes-192', 'aes'])}
-      <button type="submit" className="btn-sm btn-primary" data-testid="fw-vpn-create" disabled={!ready}>{isVi ? 'Tạo VPN' : 'Create VPN'}</button>
-      <button type="button" className="btn-sm" onClick={() => setOpen(false)}>{isVi ? 'Đóng' : 'Close'}</button>
-      {errors.map((e) => <p key={e.command} className="ioscfg-error" role="alert">{e.command}: {e.message}</p>)}
-    </form>
   );
 }
 

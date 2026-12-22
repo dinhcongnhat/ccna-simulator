@@ -616,8 +616,17 @@ export const FIREWALL_COMMANDS: Command[] = [
     s.currentName = p;
     s.mode = 'config-tunnel-ipsec';
   } },
-  { syntax: 'no tunnel-group <ip>', modes: ['config'], help: 'Remove the peer', run: (s, [p]) => void fw(s).vpn.groups.delete(p!) },
-  { syntax: 'no tunnel-group <ip> <part...>', modes: ['config'], help: 'Remove the peer, or only its key (ipsec-attributes)', run: (s, [p, part]) => {
+  { syntax: 'no tunnel-group <ip>', modes: ['config'], help: 'Remove the peer or the connection profile', run: (s, [p]) => {
+    if (!fw(s).users.removeProfile(p!)) fw(s).vpn.groups.delete(p!);
+  } },
+  { syntax: 'no tunnel-group <ip> <part...>', modes: ['config'], help: 'Remove the peer, or only some of its settings (ipsec-attributes, general-attributes, webvpn-attributes)', run: (s, [p, part]) => {
+    const profile = fw(s).users.profiles.get(p!);
+    if (profile) {
+      if (/^general/i.test(part!)) Object.assign(profile, { pool: undefined, servers: undefined, fallback: undefined, policy: undefined });
+      else if (/^webvpn/i.test(part!)) profile.aliases = [];
+      else fw(s).users.removeProfile(p!);
+      return;
+    }
     const g = fw(s).vpn.groups.get(p!);
     if (part?.toLowerCase().startsWith('ipsec')) { if (g) g.key = undefined; } else fw(s).vpn.groups.delete(p!);
   } },

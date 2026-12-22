@@ -1,7 +1,9 @@
 /** Every configuration form for routers and switches. See `model.ts` for what the templates mean. */
-import { ACL_IF, CDP, DESC, DESCRIPTION, DUPLEX, ENABLED, FHRP, IFACE, IFACE_PATTERN, IP, IPV6_IF, L3_BASIC, LLDP_RX, LLDP_TX, MASK, METRICS, NAME, NAME_IF, NET, OSPF_IF, PRIO, REDIST, REDIST_IGP, ROUTER_L3, SECRET, SPEED, V6, VLANS, WILD, flag, isSub, list, p, pick, value } from './fields';
+import { ACL_IF, CDP, DESC, DESCRIPTION, DUPLEX, ENABLED, FHRP, IFACE, IFACE_PATTERN, IP, IPV6_IF, L3_BASIC, LLDP_RX, LLDP_TX, MASK, METRICS, MSS, MTU, NAME, NAME_IF, NET, OSPF_IF, PRIO, REDIST, REDIST_IGP, ROUTER_L3, SECRET, SPEED, V6, VLANS, WILD, flag, isSub, list, p, pick, value } from './fields';
 import { FIREWALL_SECTIONS, SHARED_WITH_FIREWALL } from './firewallSchema';
 import type { BlockSpec, Item, Label, ListItem } from './model';
+import { PPPOE_PORT, WAN_SECTIONS, trackSection } from './wanSchema';
+import type { WizardId } from './Wizards';
 
 export type DeviceClass = 'router' | 'switch' | 'firewall';
 
@@ -14,7 +16,7 @@ export interface Section {
   intro?: Label;
   blocks: BlockSpec[];
   /** A helper above the form that types several settings at once. */
-  wizard?: 'vpn';
+  wizard?: WizardId;
 }
 
 export const GROUPS: Record<Section['group'], Label> = {
@@ -29,23 +31,26 @@ export const GROUPS: Record<Section['group'], Label> = {
 
 // ---------------------------------------------------------------- the sections
 
+const MOMENT = '\\d{1,2}:\\d\\d \\d{1,2} [A-Za-z]+ \\d{4}';
+
 export const SECTIONS: Section[] = [
   // ---- interfaces
   {
     id: 'interfaces', group: 'interfaces', only: 'router', label: ['Cổng vật lý', 'Physical ports'],
     blocks: [{
-      id: 'if', label: ['Cổng', 'Interface'], header: 'interface {name}', keys: [NAME_IF('GigabitEthernet0/0', '[A-Za-z]*Ethernet[\\d/]+')],
-      items: [ENABLED, DESCRIPTION, ...ROUTER_L3, SPEED, DUPLEX, CDP, LLDP_TX, LLDP_RX, value('mtu', ['MTU', 'MTU'], 'mtu {bytes}', [p('bytes', ['Byte', 'Bytes'], 'number', '1400')], { clear: 'no mtu' })],
+      id: 'if', label: ['Cổng', 'Interface'], header: 'interface {name}', keys: [NAME_IF('GigabitEthernet0/0', '[A-Za-z]*(?:Ethernet|GigE)[\\d/]+')],
+      items: [ENABLED, DESCRIPTION, ...ROUTER_L3, MSS, ...PPPOE_PORT, SPEED, DUPLEX, CDP, LLDP_TX, LLDP_RX, MTU],
     }],
   },
   {
     id: 'subinterfaces', group: 'interfaces', only: 'router', label: ['Sub-interface (VLAN)', 'Subinterfaces (VLAN)'],
     intro: ['Mỗi sub-interface là gateway của một VLAN (router-on-a-stick). Cổng cha phải được bật.', 'Each subinterface is the gateway of one VLAN (router on a stick). The parent port must be enabled.'],
     blocks: [{
-      id: 'sub', label: ['Sub-interface', 'Subinterface'], header: 'interface {name}', keys: [NAME_IF('GigabitEthernet0/0.10', '[A-Za-z]*Ethernet[\\d/]+\\.\\d+')], match: isSub, editable: true,
+      id: 'sub', label: ['Sub-interface', 'Subinterface'], header: 'interface {name}', keys: [NAME_IF('GigabitEthernet0/0.10', '[A-Za-z]*(?:Ethernet|GigE)[\\d/]+\\.\\d+')], match: isSub, editable: true,
       items: [value('encap', ['VLAN (802.1Q)', 'VLAN (802.1Q)'], 'encapsulation dot1Q {vlan}[ {native}]', [p('vlan', ['VLAN', 'VLAN'], 'number', '10'), { key: 'native', label: ['Native', 'Native'], kind: 'select', options: [['', ['Không', 'No']], 'native'], example: '' }]), ENABLED, DESCRIPTION, ...ROUTER_L3],
     }],
   },
+  ...WAN_SECTIONS,
   {
     id: 'loopbacks', group: 'interfaces', label: ['Loopback', 'Loopbacks'],
     blocks: [{ id: 'lo', label: ['Loopback', 'Loopback'], header: 'interface {name}', keys: [NAME_IF('Loopback0', 'Loopback\\d+')], editable: true, items: [ENABLED, DESCRIPTION, ...L3_BASIC.slice(1, 2), ...IPV6_IF.slice(1, 2), ...OSPF_IF.slice(0, 1)] }],
@@ -149,9 +154,10 @@ export const SECTIONS: Section[] = [
     id: 'static', group: 'routing', label: ['Route tĩnh', 'Static routes'],
     blocks: [{
       id: 'static', label: ['Route tĩnh', 'Static routes'],
-      items: [list('routes', ['IPv4', 'IPv4'], 'ip route {net} {mask}[ {iface}][ {hop}][ {ad}]', [p('net', NET, 'ip', '10.98.0.0'), p('mask', MASK, 'mask', '255.255.0.0'), p('iface', ['Cổng ra', 'Exit interface'], 'interface', '', { pattern: IFACE_PATTERN }), p('hop', ['Next hop', 'Next hop'], 'ip', '10.99.0.2'), p('ad', ['AD', 'AD'], 'number', '200')], { hint: ['Mạng 0.0.0.0 mask 0.0.0.0 là default route. AD lớn hơn 1 tạo route dự phòng.', 'Network 0.0.0.0 mask 0.0.0.0 is the default route. An AD above 1 makes a backup route.'] })],
+      items: [list('routes', ['IPv4', 'IPv4'], 'ip route {net} {mask}[ {iface}][ {hop}][ {ad}][ track {track}]', [p('net', NET, 'ip', '10.98.0.0'), p('mask', MASK, 'mask', '255.255.0.0'), p('iface', ['Cổng ra', 'Exit interface'], 'interface', '', { pattern: IFACE_PATTERN }), p('hop', ['Next hop', 'Next hop'], 'ip', '10.99.0.2'), p('ad', ['AD', 'AD'], 'number', '200'), p('track', ['Theo dõi', 'Track'], 'number', '')], { hint: ['Mạng 0.0.0.0 mask 0.0.0.0 là default route. AD lớn hơn 1 tạo route dự phòng.', 'Network 0.0.0.0 mask 0.0.0.0 is the default route. An AD above 1 makes a backup route.'] })],
     }],
   },
+  trackSection('track', undefined, 'ip sla', 'ip sla'),
   {
     id: 'ipv6', group: 'routing', label: ['IPv6', 'IPv6'],
     blocks: [{
@@ -388,6 +394,17 @@ export const SECTIONS: Section[] = [
     ],
   },
   {
+    id: 'hours', group: 'security', label: ['Khung giờ', 'Time ranges'],
+    intro: ['Đặt tên cho một khung giờ (giờ làm việc, cuối tuần) rồi ghi tên đó vào quy tắc truy cập. Thiết bị xét theo đồng hồ của chính nó.', 'Name a span of time (office hours, weekends) and put the name in an access rule. The device goes by its own clock.'],
+    blocks: [{
+      id: 'range', label: ['Khung giờ', 'Time range'], header: 'time-range {name}', keys: [p('name', NAME, 'text', 'OFFICE-HOURS')], editable: true,
+      items: [
+        list('periodic', ['Lặp lại', 'Repeats'], 'periodic {days} {from} to {to}', [p('days', ['Ngày (daily, weekdays, weekend, Monday...)', 'Days (daily, weekdays, weekend, Monday...)'], 'text', 'weekdays', { pattern: '[A-Za-z]+(?: [A-Za-z]+)*' }), p('from', ['Từ', 'From'], 'text', '8:00', { pattern: '\\d{1,2}:\\d\\d' }), p('to', ['Đến', 'To'], 'text', '17:00', { pattern: '\\d{1,2}:\\d\\d' })]),
+        value('absolute', ['Chỉ trong khoảng', 'Only between'], 'absolute[ start {start}][ end {end}]', [p('start', ['Bắt đầu', 'Start'], 'text', '8:00 1 January 2027', { pattern: MOMENT }), p('end', ['Kết thúc', 'End'], 'text', '17:00 31 January 2027', { pattern: MOMENT })], { clear: 'no absolute' }),
+      ],
+    }],
+  },
+  {
     id: 'users', group: 'security', label: ['Mật khẩu và người dùng', 'Passwords and users'],
     blocks: [{
       id: 'users', label: ['Tài khoản', 'Accounts'],
@@ -426,6 +443,7 @@ export const SECTIONS: Section[] = [
       { id: 'aaa', label: ['AAA', 'AAA'], items: [
         flag('model', ['Bật AAA (aaa new-model)', 'Enable AAA (aaa new-model)'], 'aaa new-model'),
         list('login', ['Xác thực đăng nhập', 'Login authentication'], 'aaa authentication login {list} {methods}', [p('list', ['Danh sách', 'List'], 'text', 'default'), p('methods', ['Phương thức', 'Methods'], 'rest', 'group tacacs+ local')], { clear: 'no aaa authentication login {list}' }),
+        list('ppp', ['Xác thực thuê bao PPPoE', 'PPPoE subscriber login'], 'aaa authentication ppp {list} {methods}', [p('list', ['Danh sách', 'List'], 'text', 'default'), p('methods', ['Phương thức', 'Methods'], 'rest', 'group radius local')], { clear: 'no aaa authentication ppp {list}' }),
         list('exec', ['Phân quyền exec', 'Exec authorization'], 'aaa authorization exec {list} {methods}', [p('list', ['Danh sách', 'List'], 'text', 'default'), p('methods', ['Phương thức', 'Methods'], 'rest', 'group tacacs+ local')], { clear: 'no aaa authorization exec {list}' }),
       ] },
       { id: 'radius', label: ['RADIUS server', 'RADIUS server'], header: 'radius server {name}', keys: [p('name', NAME, 'text', 'RAD1')], editable: true, items: [value('address', IP, 'address ipv4 {ip}[ auth-port {auth} acct-port {acct}]', [p('ip', IP, 'ip', '10.99.0.12'), p('auth', ['Cổng auth', 'Auth port'], 'number', '1812'), p('acct', ['Cổng acct', 'Acct port'], 'number', '1813')], { clear: 'no address ipv4' }), value('key', ['Khóa chung', 'Shared key'], 'key {secret}', [p('secret', ['Khóa', 'Key'], 'secret', 'Lab-Key1')], { clear: 'no key' })] },

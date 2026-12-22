@@ -1,4 +1,5 @@
 /** Shorthands and fields that several configuration forms share. */
+import { L3Device, type IosDevice } from '@ccna-sim/engine';
 import type { FlagItem, Item, Label, ListItem, Param, ParamKind, ValueItem, Values } from './model';
 
 export const p = (key: string, label: Label, kind: ParamKind, example: string, more: Partial<Param> = {}): Param => ({ key, label, kind, example, ...more });
@@ -26,6 +27,12 @@ export const ENABLED = flag('enabled', ['Bật cổng', 'Enabled'], 'shutdown', 
 export const CDP = flag('cdp', ['Gửi CDP ở cổng này', 'CDP on this port'], 'no cdp enable', { invert: true });
 export const LLDP_TX = flag('lldpTx', ['Gửi LLDP', 'Send LLDP'], 'no lldp transmit', { invert: true });
 export const LLDP_RX = flag('lldpRx', ['Nhận LLDP', 'Receive LLDP'], 'no lldp receive', { invert: true });
+
+export const ACL_NAME: Label = ['Danh sách', 'List'];
+export const MSS = value('mss', ['Giới hạn TCP MSS (1452 cho PPPoE)', 'TCP MSS limit (1452 for PPPoE)'], 'ip tcp adjust-mss {n}', [p('n', ['Byte', 'Bytes'], 'number', '1452')], { clear: 'no ip tcp adjust-mss' });
+export const MTU = value('mtu', ['MTU', 'MTU'], 'mtu {bytes}', [p('bytes', ['Byte', 'Bytes'], 'number', '1400')], { clear: 'no mtu' });
+export const NAT_SIDE = value('nat', ['Vai trò NAT', 'NAT side'], 'ip nat {side}', [pick('side', ['Phía', 'Side'], ['inside', 'outside'])]);
+export const timeRanges = (d: IosDevice): string[] => (d instanceof L3Device ? [...d.timeRanges.keys()] : []);
 
 /** Address and routing settings of a layer 3 interface, on routers and on VLAN interfaces. */
 export const L3_BASIC: Item[] = [
@@ -86,7 +93,7 @@ export const ACL_IF: Item[] = [
 
 export const ROUTER_L3: Item[] = [
   ...L3_BASIC,
-  value('nat', ['Vai trò NAT', 'NAT side'], 'ip nat {side}', [pick('side', ['Phía', 'Side'], ['inside', 'outside'])]),
+  NAT_SIDE,
   ...ACL_IF,
   ...METRICS,
   ...OSPF_IF,

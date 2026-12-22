@@ -8,10 +8,11 @@ import { useNetwork } from '../../state/network';
 import { useStudio } from '../../state/studio';
 import { applyCommands, draftCommands, emptyBlock, formatLine, hasRequired, incomplete, invalidParams, RAW, readConfig, readDraft, type ApplyError, type BlockDraft, type BlockSpec, type Command, type Draft, type Item, type ItemValue, type Label, type ListItem, type ValueItem, type Values } from './model';
 import { GROUPS, sectionsFor, type Section } from './schema';
-import { PacketTracer, RuleTable, VpnWizard } from './FirewallPanels';
+import { PacketTracer, RuleTable } from './FirewallPanels';
+import { WizardForm } from './Wizards';
 import { ParamInput } from './ParamInput';
 import { LiveTable, ShowOutput } from './Tables';
-import { SHOW_COMMANDS, VIEWS, runShow } from './views';
+import { SHOW_COMMANDS, viewsFor, runShow, type VIEWS } from './views';
 
 type IosNode = Router | Switch;
 
@@ -96,7 +97,7 @@ export function IosConfig({ device, isVi, onChanged, onRename }: Props) {
 
   const needle = filter.trim().toLowerCase();
   const shown = sections.filter((s) => !needle || [...s.label, ...s.blocks.flatMap((b) => [...b.label, ...b.items.flatMap((i) => [...i.label])])].some((x) => x.toLowerCase().includes(needle)));
-  const views = VIEWS.filter((v) => !v.only || v.only === kind);
+  const views = viewsFor(kind);
   const tracer: Label = ['Packet tracer', 'Packet tracer'];
   const navItem = (id: string, label: Label) => (
     <button key={id} type="button" data-testid={`cfg-nav-${id}`} aria-current={sectionId === id ? 'page' : undefined} className={sectionId === id ? 'active' : ''} onClick={() => go(id)}>
@@ -150,7 +151,7 @@ export function IosConfig({ device, isVi, onChanged, onRename }: Props) {
             <>
               <h3>{t(section.label)}</h3>
               {section.intro && <p className="ioscfg-intro">{t(section.intro)}</p>}
-              {section.wizard === 'vpn' && device instanceof Firewall && <VpnWizard device={device} isVi={isVi} onDone={(m) => { drop(); refresh(); setMessage(m); }} />}
+              {section.wizard && <WizardForm key={section.wizard} id={section.wizard} device={device} isVi={isVi} onDone={(m) => { drop(); refresh(); setMessage(m); }} />}
               {moved && !errors.length && (
                 <p className="ioscfg-note" role="status">
                   {isVi ? 'Cấu hình vừa được đổi từ CLI. Khi áp dụng, chỉ những ô bạn sửa được gửi đi.' : 'The configuration was just changed from the CLI. Only the fields you edited will be sent.'}
@@ -538,5 +539,5 @@ function firewallFacts(d: Firewall, isVi: boolean): [string, string][] {
 }
 
 function LiveView({ device, isVi, view }: { device: IosNode; isVi: boolean; view: (typeof VIEWS)[number] }) {
-  return <LiveTable id={view.id} title={view.label} empty={view.empty} isVi={isVi} read={() => view.read(device)} />;
+  return <LiveTable id={view.id} title={view.label} empty={view.empty} isVi={isVi} read={() => view.read(device)} action={view.action && { label: view.action.label, run: (key) => view.action!.run(device, key) }} />;
 }

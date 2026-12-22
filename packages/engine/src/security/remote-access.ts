@@ -78,12 +78,15 @@ export interface RemoteAccessHost {
 
 export const DEFAULT_POLICY = 'DfltGrpPolicy';
 
+/** The default policy as it comes out of the box. */
+export const plainPolicy = (): GroupPolicy => ({ name: DEFAULT_POLICY, split: 'tunnelall', dns: [], logins: 3, idle: 30 });
+
 export class RemoteAccess {
   /** `webvpn` / `enable <nameif>`: where clients may connect. */
   readonly enabled = new Set<string>();
   /** `anyconnect enable`: tunnels, not only the login page. */
   tunnels = false;
-  readonly policies = new Map<string, GroupPolicy>([[DEFAULT_POLICY, { name: DEFAULT_POLICY, split: 'tunnelall', dns: [], logins: 3, idle: 30 }]]);
+  readonly policies = new Map<string, GroupPolicy>([[DEFAULT_POLICY, plainPolicy()]]);
   readonly profiles = new Map<string, ConnectionProfile>();
   /** By the address each user was given. */
   readonly sessions = new Map<Ipv4Address, VpnUserSession>();
@@ -94,6 +97,17 @@ export class RemoteAccess {
 
   get configured(): boolean {
     return this.enabled.size > 0 || this.profiles.size > 0;
+  }
+
+  /** Removing a profile logs its users off. */
+  removeProfile(name: string): boolean {
+    const found = this.profiles.delete(name);
+    if (found) this.endAll((x) => x.profile === name);
+    return found;
+  }
+
+  endAll(which: (s: VpnUserSession) => boolean): void {
+    for (const s of [...this.sessions.values()].filter(which)) this.end(s, 'Administrator Reset');
   }
 
   policyOf(p: ConnectionProfile): GroupPolicy {

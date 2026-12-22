@@ -1,7 +1,7 @@
 import { parsePrefix, prefixToMask } from '../core/addressing';
 import { NoSuchCommand } from '../core/input-error';
 import { Firewall, type VpdnGroup } from '../devices/firewall';
-import { DEFAULT_POLICY, type ConnectionProfile, type GroupPolicy } from '../security/remote-access';
+import { DEFAULT_POLICY, plainPolicy, type ConnectionProfile, type GroupPolicy } from '../security/remote-access';
 import { SIGNATURES } from '../security/threats';
 import { IpPool, showIpLocalPool } from '../services/ip-pool';
 import { CONFIG_MODES, EXEC, IF_MODES, INVALID, iface, int, ip, wrong, type Command, type Mode, type Session } from './common';
@@ -61,6 +61,12 @@ export const FIREWALL_ACCESS_COMMANDS: Command[] = [
     if (m !== 'pap' && m !== 'chap') throw wrong(m);
     vpdn(s, n).auth = m;
   } },
+  ...([['request dialout pppoe', 'dialout'], ['localname <username>', 'localname'], ['ppp authentication <method>', 'auth']] as const).map(([tail, key]): Command => ({ syntax: `no vpdn group <name> ${tail}`, modes: ['config'], help: 'Remove this setting of the provider', run: (s, [n]) => {
+    const g = fw(s).vpdnGroups.get(n!);
+    if (!g) return;
+    delete g[key];
+    if (!g.dialout && g.localname === undefined && !g.auth) fw(s).vpdnGroups.delete(n!);
+  } })),
   { syntax: 'no vpdn group <name>', modes: ['config'], help: 'Remove the provider', run: (s, [n]) => void fw(s).vpdnGroups.delete(n!) },
   { syntax: 'vpdn username <name> password <password>', modes: ['config'], help: 'Password of a subscriber name', run: (s, [n, p]) => void fw(s).vpdnUsers.set(n!, p!) },
   { syntax: 'no vpdn username <name>', modes: ['config'], help: 'Remove a subscriber name', run: (s, [n]) => void fw(s).vpdnUsers.delete(n!) },
@@ -96,13 +102,24 @@ export const FIREWALL_ACCESS_COMMANDS: Command[] = [
     fw(s);
     s.mode = 'config-webvpn';
   } },
+  { syntax: 'no webvpn', modes: ['config'], help: 'Stop serving VPN clients everywhere', run: (s) => {
+    fw(s).users.endAll(() => true);
+    fw(s).users.enabled.clear();
+    fw(s).users.tunnels = false;
+  } },
   { syntax: 'enable <nameif>', modes: WEBVPN, help: 'Let VPN clients connect on this interface', run: (s, [n]) => {
     if (!fw(s).interfaceNamed(n!)) throw new Error(`Interface "${n}" does not exist (set it with nameif)`);
     fw(s).users.enabled.add(n!);
   } },
-  { syntax: 'no enable <nameif>', modes: WEBVPN, help: 'Stop answering VPN clients here', run: (s, [n]) => void fw(s).users.enabled.delete(n!) },
+  { syntax: 'no enable <nameif>', modes: WEBVPN, help: 'Stop answering VPN clients here', run: (s, [n]) => {
+    fw(s).users.endAll((x) => x.iface === n);
+    fw(s).users.enabled.delete(n!);
+  } },
   { syntax: 'anyconnect enable', modes: WEBVPN, help: 'Allow tunnels from VPN clients', run: (s) => void (fw(s).users.tunnels = true) },
-  { syntax: 'no anyconnect enable', modes: WEBVPN, help: 'Refuse VPN clients', run: (s) => void (fw(s).users.tunnels = false) },
+  { syntax: 'no anyconnect enable', modes: WEBVPN, help: 'Refuse VPN clients', run: (s) => {
+    fw(s).users.endAll(() => true);
+    fw(s).users.tunnels = false;
+  } },
   // Names are offered whenever a group has an alias.
   { syntax: 'tunnel-group-list enable', modes: WEBVPN, help: 'Let users pick their group', run: (s) => void fw(s) },
   { syntax: 'group-policy <name> internal', modes: ['config'], help: 'Settings for a group of VPN users', run: (s, [n]) => {
@@ -113,6 +130,10 @@ export const FIREWALL_ACCESS_COMMANDS: Command[] = [
     if (!fw(s).users.policies.has(n!)) throw new Error(`Create it first: group-policy ${n} internal`);
     s.currentName = n!;
     s.mode = 'config-group-policy';
+  } },
+  { syntax: 'no group-policy <name> attributes', modes: ['config'], help: 'Put its settings back to the defaults', run: (s, [n]) => {
+    const { policies } = fw(s).users;
+    if (policies.has(n!)) policies.set(n!, { ...(n === DEFAULT_POLICY ? plainPolicy() : policies.get(DEFAULT_POLICY)!), name: n!, dns: [] });
   } },
   { syntax: 'no group-policy <name>', modes: ['config'], help: 'Remove a group policy', run: (s, [n]) => {
     if (n === DEFAULT_POLICY) throw new Error('The default policy cannot be removed');
@@ -209,6 +230,12 @@ export const FIREWALL_ACCESS_COMMANDS: Command[] = [
     const { except } = fw(s).threats;
     const e = { network: ip(n), prefix: parsePrefix(m!) };
     if (!except.some((x) => x.network === e.network && x.prefix === e.prefix)) except.push(e);
+  } },
+  { syntax: 'no threat-detection scanning-threat shun duration', modes: ['config'], help: 'Back to one hour', run: (s) => void (fw(s).threats.shunSeconds = 3600) },
+  { syntax: 'no threat-detection scanning-threat shun except ip-address <network> <mask>', modes: ['config'], help: 'These addresses may be shut out again', run: (s, [n, m]) => {
+    const { except } = fw(s).threats;
+    const k = except.findIndex((x) => x.network === ip(n) && x.prefix === parsePrefix(m!));
+    if (k >= 0) except.splice(k, 1);
   } },
   { syntax: 'no threat-detection scanning-threat', modes: ['config'], help: 'Stop looking for scanners', run: (s) => {
     const { threats } = fw(s);

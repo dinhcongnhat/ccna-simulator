@@ -7,6 +7,7 @@ import { PhonePanel } from '../features/devices/phone/PhonePanel';
 import { ServerServices } from '../features/devices/server/ServerServices';
 import { HostTools } from '../features/devices/pc/HostTools';
 import { WirelessPanel } from '../features/devices/pc/WirelessPanel';
+import { DialPanel, VpnPanel } from '../features/devices/pc/RemotePanels';
 import { useEffect, useMemo, useState } from 'react';
 import {
   LightweightAp,
@@ -43,6 +44,8 @@ export interface DeviceConfigViewProps {
 type ConfigTab =
   | 'ip'
   | 'wifi'
+  | 'vpn'
+  | 'dial'
   | 'camera'
   | 'printer'
   | 'voip'
@@ -129,7 +132,7 @@ function HostConfigView({
     }
     if (isEndHost && !isPrinter && !isCamera && !isVoip) {
       list.push({id:'browser', label:'Web Browser'});
-      if (!isServer) list.push({id:'site',label:'HTTP'});
+      if (!isServer) list.push({id:'site',label:'HTTP'},{id:'vpn',label:'VPN'},{id:'dial',label:'PPPoE'});
     }
     list.push({ id: 'status', label: isVi ? 'Trạng thái' : 'Status' });
     if (variant === 'modal') {
@@ -485,6 +488,8 @@ function HostConfigView({
         {tab === 'camera' && pc && <CameraPanel key={pc.id} pc={pc} isVi={isVi} notify={notify} ipForm={<>{identity}{ipForm}</>} />}
 
         {/* ==================== LAPTOP WI-FI TAB ==================== */}
+        {tab === 'vpn' && pc && <VpnPanel key={pc.id} pc={pc} isVi={isVi} notify={notify} />}
+        {tab === 'dial' && pc && <DialPanel key={pc.id} pc={pc} isVi={isVi} notify={notify} />}
         {tab === 'wifi' && pc && <WirelessPanel key={pc.id} pc={pc} isVi={isVi} notify={notify} />}
 
         {/* ==================== HOST IP CONFIG TAB (PC / Laptop / Server) ==================== */}

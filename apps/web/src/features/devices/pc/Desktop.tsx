@@ -6,6 +6,7 @@ import { Glyph } from '../../../components/Glyph';
 import { useUiPrefs } from '../../../i18n/locale';
 import {OfficePanel} from '../printer/OfficePanel';
 import { SharedFolders } from './SharedFolders';
+import { remoteState } from './RemotePanels';
 
 const titles = {
   computer: ['This PC','This PC'],
@@ -17,6 +18,8 @@ const titles = {
   tools: ['Chẩn đoán', 'Diagnostics'],
   site: ['Web Server', 'Web Server'],
   wifi: ['Wi-Fi', 'Wi-Fi'],
+  vpn: ['VPN', 'VPN'],
+  dial: ['Quay số PPPoE', 'PPPoE dial-up'],
 } as const;
 export type DesktopApp = keyof typeof titles;
 type OpenDesktop = (id: string, app?: DesktopApp) => void;
@@ -55,7 +58,8 @@ function DesktopSurface({
 }) {
   const vi = useUiPrefs((s) => s.locale) === 'vi';
   const apps = (Object.keys(titles) as DesktopApp[]).filter((a) => a !== 'wifi' || pc.wifi);
-  const address = pc.nic.ip?.address ?? (vi ? 'Chưa có IP' : 'No IP');
+  const remote = remoteState(pc);
+  const address = pc.nic.ip?.address ?? pc.remote.dialSession?.local ?? (vi ? 'Chưa có IP' : 'No IP');
   return (
     <>
       <div className="pc-shortcuts" inert={!!active}>
@@ -91,6 +95,7 @@ function DesktopSurface({
           ))}
         </div>
         <span className="pc-spacer" />
+        {remote && <span className="pc-remote" data-testid="pc-remote" title={remote === 'vpn' ? (vi ? 'Đang dùng VPN' : 'On the VPN') : vi ? 'Đang dùng kết nối PPPoE' : 'Dialled in with PPPoE'}><Glyph name={remote} /></span>}
         {pc.shares.enabled && <Glyph name="files" />}
         <span className="pc-address">
           <i className={pc.nic.isUp ? 'online' : ''} />
