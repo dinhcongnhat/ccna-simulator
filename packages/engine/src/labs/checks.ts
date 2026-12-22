@@ -1030,6 +1030,35 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       const d = firewallOf(device(check.device));
       return d.vpn.isUp(check.peer) ? ok : fail(`${d.hostname} has no tunnel up to ${check.peer}`);
     }
+    case 'pppoeSession': {
+      const d = device(check.device);
+      if (d instanceof Pc) {
+        if (!d.remote.dialSession) return fail(`${d.hostname} is not dialled in`);
+        return !check.user || d.remote.dial?.username === check.user ? ok : fail(`${d.hostname} dialled in as ${d.remote.dial?.username}`);
+      }
+      if (!(d instanceof Router) && !(d instanceof Firewall)) throw new Error(`${d.hostname} does not speak PPPoE`);
+      const up = d.pppoe.sessions.filter((x) => x.state === 'up');
+      if (!up.length) return fail(`${d.hostname} has no PPPoE session${[...d.pppoe.dials.values()].map((x) => (x.error ? `: ${x.error}` : '')).join('')}`);
+      return !check.user || up.some((x) => x.user === check.user) ? ok : fail(`${check.user} is not connected to ${d.hostname}`);
+    }
+    case 'vpnUser': {
+      const d = device(check.device);
+      if (d instanceof Pc) {
+        const s = d.remote.state;
+        if (s.status !== 'connected') return fail(`${d.hostname} is not on the VPN${s.error ? `: ${s.error}` : ''}`);
+        return !check.user || s.user === check.user ? ok : fail(`${d.hostname} is connected as ${s.user}`);
+      }
+      const users = [...firewallOf(d).users.sessions.values()].map((x) => x.user);
+      if (check.user) return users.includes(check.user) ? ok : fail(`${check.user} is not connected to ${d.hostname}`);
+      return users.length ? ok : fail(`Nobody is connected to the VPN of ${d.hostname}`);
+    }
+    case 'track': {
+      const d = device(check.device);
+      const t = d instanceof L3Device ? d.tracking.tracks.get(check.id) : undefined;
+      if (!t) return fail(`${d.hostname} has no track object ${check.id}`);
+      const state = t.up ? 'up' : 'down';
+      return state === (check.state ?? 'up') ? ok : fail(`Track ${check.id} is ${state}`);
+    }
     case 'failover': {
       const { failover, hostname } = firewallOf(device(check.device));
       if (!failover.enabled) return fail(`Failover is off on ${hostname}`);

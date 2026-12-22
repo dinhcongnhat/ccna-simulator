@@ -92,6 +92,21 @@ describe('PPPoE', () => {
     expect(offers.at(-1)).toBe(1452);
   });
 
+  it('shows the dialer as what it is, with its own traffic', () => {
+    const { net, b, isp, pc } = dialUp();
+    pc.ping('203.0.113.10', 4);
+    net.run();
+    const text = show(b, 'show interfaces Dialer1');
+    expect(text).toContain('Hardware is Unknown\n');
+    expect(text).toContain('Encapsulation PPP, LCP Open');
+    expect(text).not.toMatch(/RJ45|Duplex/);
+    expect(Number(/(\d+) packets input/.exec(text)![1])).toBeGreaterThanOrEqual(3);
+    expect(Number(/(\d+) packets output/.exec(text)![1])).toBeGreaterThanOrEqual(4);
+    expect(show(isp, 'show interfaces Virtual-Access1.1')).toContain('Hardware is Virtual Access interface');
+    expect(show(isp, 'show interfaces Loopback0')).toContain('Encapsulation LOOPBACK');
+    expect(show(b, 'show interfaces g0/0')).toMatch(/Hardware is iGbE, address is[\s\S]*media type is RJ45/);
+  });
+
   it('shows discovery, the login and the session in a capture', () => {
     const { net, pc } = dialUp();
     const seen = net.trace.map((t) => summarize(t.frame));

@@ -333,7 +333,7 @@ export function WizardForm({ id, device, isVi, onDone }: { id: WizardId; device:
           ) : (
             <input
               type={f.secret ? 'password' : 'text'} autoComplete={f.secret ? 'new-password' : 'off'} spellCheck={false} placeholder={f.example ?? f.value} value={v[f.key]}
-              aria-invalid={Boolean(v[f.key]) && wrong.includes(f)} data-testid={`${tid}-${f.key}`} onChange={(e) => setV({ ...v, [f.key]: e.target.value.trim() })}
+              aria-invalid={(Boolean(v[f.key]) && wrong.includes(f)) || undefined} data-testid={`${tid}-${f.key}`} onChange={(e) => setV({ ...v, [f.key]: e.target.value.trim() })}
             />
           )}
         </label>

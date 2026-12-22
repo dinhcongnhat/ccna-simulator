@@ -102,3 +102,6 @@
 .fw-phases span { color: var(--muted); margin-left: 6px; }
 .fw-phases code { display: block; white-space: pre-wrap; margin-top: 2px; }
 .fw-phases small { display: block; color: var(--muted); }
+
+/* More columns than fit: the table scrolls sideways instead of cutting names off. */
+.fw-table[data-wide] { min-width: 1120px; }

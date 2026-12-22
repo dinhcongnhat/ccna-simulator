@@ -353,6 +353,10 @@ export class Pppoe {
         if (s.state !== 'up' || !s.link) return;
         s.received.packets++;
         s.received.bytes += ipBytes(p.packet);
+        if (s.link !== s.ether) {
+          s.link.counters.in++;
+          s.link.counters.inBytes += ipBytes(p.packet);
+        }
         return this.host.deliver(s.link, s.mac, p.packet);
       case 'LCP':
         return this.lcp(s, p);
@@ -539,6 +543,10 @@ export class Pppoe {
         if (s.state !== 'up') return;
         s.sent.packets++;
         s.sent.bytes += ipBytes(p);
+        if (s.link !== s.ether) {
+          s.link!.counters.out++;
+          s.link!.counters.outBytes += ipBytes(p);
+        }
         this.ppp(s, { protocol: 'IP', packet: p });
       },
     };

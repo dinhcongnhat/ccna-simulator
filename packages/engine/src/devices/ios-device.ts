@@ -562,7 +562,7 @@ export abstract class IosDevice extends IpDevice {
 
   /** A due `reload in` or `reload at` fires once the virtual clock reaches it. */
   override runTimers(): boolean {
-    for (const i of this.interfaces) if (i.kind === 'physical') sampleLoad(i.counters, this.now);
+    for (const i of this.interfaces) if (i.kind === 'physical' || i.kind === 'dialer' || i.kind === 'virtual-access') sampleLoad(i.counters, this.now);
     this.cpu.sample(this.now);
     const fired = IosDevice.onTimers?.(this) ?? false;
     const due = this.scheduledReload;

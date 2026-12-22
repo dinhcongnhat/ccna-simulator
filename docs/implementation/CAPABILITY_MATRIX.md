@@ -56,8 +56,14 @@ The command list with its limits is generated from the source: [docs/COMMANDS.md
 | Configuration window | simulated | config-model.test.ts, config-gui.spec.ts. Forms read running-config and type IOS commands. |
 | Rack workbench | implemented | lab-domain.test.ts, runtime.test.ts, academy-rack-workbench.spec.ts. A device is duplicated with or without its configuration. Ready-made racks come configured unless the box is cleared. |
 | Three-branch scenario | verified simulation | docs/examples/three-branches.cnetlab.json, three-branches.test.ts, three-branches.spec.ts. OSPF, EIGRP, BGP, NAT, VLANs, Wi-Fi, syslog and NTP, with a pulled WAN cable. |
-| Firewall | simulated | firewall.test.ts, firewall.spec.ts. Zones, policies, NAT, inspection, web filter by domain, limits, packet tracer. IPv4 only. No IPS, sandbox or TLS decryption. |
-| Site-to-site VPN | simulated | enterprise-security.test.ts. IKEv2 between two firewalls with a shared key. Packets are encapsulated, not encrypted. No NAT-T, certificates or remote access. |
+| Firewall | simulated | firewall.test.ts, firewall.spec.ts. Zones, policies, NAT, inspection, web filter by domain, limits, packet tracer. IPv4 only. No sandbox or TLS decryption. |
+| Intrusion prevention, scan detection | simulated | enterprise-operations.test.ts, forms tests. A small set of signatures on clear HTTP; hosts that probe many ports or addresses can be shunned. |
+| Site-to-site VPN | simulated | enterprise-security.test.ts. IKEv2 between two firewalls with a shared key. Packets are encapsulated, not encrypted. No NAT-T or certificates. |
+| Remote-access VPN | simulated | remote-access.test.ts, enterprise-operations.test.ts, operations.spec.ts. TLS login with a DTLS tunnel, RADIUS or local users, split tunnel, filter, session limits. A VPN application on every PC. Not encrypted. |
+| PPPoE | simulated | pppoe.test.ts, enterprise-operations.test.ts, operations.spec.ts. Discovery, LCP, PAP, CHAP and IPCP between a provider router and a router, a firewall or a PC. No IPv6CP. |
+| Line tracking and failover to a second provider | simulated | enterprise-operations.test.ts. IP SLA echo, track, tracked static routes. |
+| Zones and notes on the canvas | implemented | annotations.test.ts, canvas browser tests. Colour, opacity, shape and border; kept in the lab file. |
+| Port speeds from 1G to 100G | simulated | SFP, SFP+, SFP28, QSFP+ and QSFP28 cages on switches and firewalls. A module must match its cage and the far end. |
 | Firewall pair | simulated | enterprise-security.test.ts. Active/standby. Configuration, connections and tunnels carry over. |
 | Enterprise with firewalls | verified simulation | docs/examples/enterprise-security.cnetlab.json, enterprise-security.test.ts, firewall.spec.ts. Loss of a firewall, an ISP or a core switch is tested. |
 | Checks for authored exercises | implemented | network-checks.test.ts, firewall.spec.ts. The checks of the built-in labs, chosen from a list or read from the running network. |

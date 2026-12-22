@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 1058 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 1059 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -391,7 +391,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `group-alias <name> enable` | F | có | Name users see for this profile |
 | `group-object <name>` | F | có | Everything in another group |
 | `group-policy <name>` | F | có | Remove a group policy |
-| `group-policy <name> attributes` | F |  | Change a group policy |
+| `group-policy <name> attributes` | F | có | Change a group policy |
 | `group-policy <name> internal` | F |  | Settings for a group of VPN users |
 | `host <ip>` | F | có | One address |
 | `http <network> <mask> <nameif>` | F | có | Hosts that may manage the firewall with HTTP |
@@ -449,16 +449,17 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `telnet <network> <mask> <nameif>` | F | có | Hosts that may manage the firewall with TELNET |
 | `threat-detection scanning-threat` | F | có | Notice hosts that scan addresses and ports |
 | `threat-detection scanning-threat shun` | F |  | Notice scanners and shut them out |
+| `threat-detection scanning-threat shun duration` | F | có | Back to one hour |
 | `threat-detection scanning-threat shun duration <30-2592000>` | F |  | Seconds a scanner stays shut out |
-| `threat-detection scanning-threat shun except ip-address <network> <mask>` | F |  | Never shut these addresses out |
+| `threat-detection scanning-threat shun except ip-address <network> <mask>` | F | có | Never shut these addresses out |
 | `time-range <name>` | R, S, F | có | When access list entries apply |
 | `timeout <what>` | F | có | Back to the default |
 | `timeout <what> <time>` | F | có | conn \| half-closed \| embryonic \| udp \| icmp, as hh:mm:ss |
 | `track <1-1000>` | F | có | Remove a track object |
 | `track <1-1000> interface <name> line-protocol` | F |  | Follow the state of an interface |
 | `track <1-1000> rtr <1-2147483647> reachability` | F |  | Follow a probe |
-| `tunnel-group <ip>` | F | có | Remove the peer |
-| `tunnel-group <ip> <part...>` | F | có | Remove the peer, or only its key (ipsec-attributes) |
+| `tunnel-group <ip>` | F | có | Remove the peer or the connection profile |
+| `tunnel-group <ip> <part...>` | F | có | Remove the peer, or only some of its settings (ipsec-attributes, general-attributes, webvpn-attributes) |
 | `tunnel-group <ip> ipsec-attributes` | F |  | The key shared with this peer |
 | `tunnel-group <ip> type ipsec-l2l` | F |  | A site-to-site VPN peer |
 | `tunnel-group <name> general-attributes` | F |  | Address pool, login servers and policy |
@@ -466,12 +467,12 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `tunnel-group <name> webvpn-attributes` | F |  | The names users pick from |
 | `url-filter <name>` | F | có | A list of web sites to allow or block |
 | `vpdn group <name>` | F | có | Remove the provider |
-| `vpdn group <name> localname <username>` | F |  | The subscriber name at the provider |
-| `vpdn group <name> ppp authentication <method>` | F |  | pap \| chap: pap, chap |
-| `vpdn group <name> request dialout pppoe` | F |  | A provider to dial with PPPoE |
+| `vpdn group <name> localname <username>` | F | có | The subscriber name at the provider |
+| `vpdn group <name> ppp authentication <method>` | F | có | pap \| chap: pap, chap |
+| `vpdn group <name> request dialout pppoe` | F | có | A provider to dial with PPPoE |
 | `vpdn username <name>` | F | có | Remove a subscriber name |
 | `vpdn username <name> password <password>` | F |  | Password of a subscriber name |
-| `webvpn` | F |  | VPN over TLS for users |
+| `webvpn` | F | có | VPN over TLS for users |
 
 ## EXEC khác
 

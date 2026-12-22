@@ -135,6 +135,19 @@ export function hardwareName(i: Interface): string {
   return cage && cage !== 'sfp' ? `${PORT_TYPES[cage].mbps / 1000}G Ethernet` : 'iGbE';
 }
 
+/** Interfaces that are not a socket: no module, speed or duplex to report. */
+const VIRTUAL: Partial<Record<Interface['kind'], string>> = {
+  loopback: 'Loopback', svi: 'Ethernet SVI', 'port-channel': 'EtherChannel', dialer: 'Unknown', 'virtual-template': 'Virtual Template interface', 'virtual-access': 'Virtual Access interface',
+};
+/** These have no MAC address of their own. */
+const NO_MAC = new Set<Interface['kind']>(['loopback', 'dialer', 'virtual-template', 'virtual-access']);
+
+function encapsulationOf(i: Interface): string {
+  if (i.kind === 'loopback') return 'LOOPBACK, loopback not set';
+  if (NO_MAC.has(i.kind)) return `PPP, LCP ${i.isUp ? 'Open' : 'Closed'}, loopback not set`;
+  return i.encapVlan !== undefined ? `802.1Q Virtual LAN, Vlan ID  ${i.encapVlan}.` : 'ARPA, loopback not set';
+}
+
 /** `show interfaces <name>`: state, load, and the output queue as the traffic generator left it. */
 export function showInterfaceDetail(i: Interface): string {
   const state = !i.adminUp ? 'administratively down' : i.isUp ? 'up' : 'down';
@@ -150,13 +163,13 @@ export function showInterfaceDetail(i: Interface): string {
   const avg = q && q.packets ? q.bytes / q.packets : 1500;
   return [
     `${i.name} is ${state}, line protocol is ${i.isUp ? 'up' : 'down'}`,
-    `  Hardware is ${hardwareName(i)}, address is ${i.mac} (bia ${i.mac})`,
+    `  Hardware is ${VIRTUAL[i.kind] ?? hardwareName(i)}${NO_MAC.has(i.kind) ? '' : `, address is ${i.mac} (bia ${i.mac})`}`,
     ...(i.description ? [`  Description: ${i.description}`] : []),
     ...(i.ip ? [`  Internet address is ${i.ip.address}/${i.ip.prefix}`] : []),
     `  MTU ${i.mtu ?? 1500} bytes, BW ${bw} Kbit/sec, DLY ${interfaceDelay(i)} usec,`,
     `     reliability 255/255, txload ${share(outBps)}/255, rxload ${share(inBps)}/255`,
-    '  Encapsulation ARPA, loopback not set',
-    `  ${duplexOf(i) === 'full' ? 'Full' : 'Half'} Duplex, ${mbps > 1000 ? `${mbps / 1000}Gb/s` : `${mbps}Mbps`}, ${i.speed ? 'link type is force-up' : 'link type is auto'}, media type is ${i.media==='fiber'?i.link?.cable==='sfp-dac'?dacName(i):i.transceiver?.type??`${PORT_TYPES[cageOf(i)!].label.split(' ')[0]} empty`:'RJ45'}`,
+    `  Encapsulation ${encapsulationOf(i)}`,
+    ...(VIRTUAL[i.kind] || i.kind === 'subinterface' ? [] : [`  ${duplexOf(i) === 'full' ? 'Full' : 'Half'} Duplex, ${mbps > 1000 ? `${mbps / 1000}Gb/s` : `${mbps}Mbps`}, ${i.speed ? 'link type is force-up' : 'link type is auto'}, media type is ${i.media==='fiber'?i.link?.cable==='sfp-dac'?dacName(i):i.transceiver?.type??`${PORT_TYPES[cageOf(i)!].label.split(' ')[0]} empty`:'RJ45'}`]),
     ...(i.link && mediaFault(i.link) ? ['  '+mediaFault(i.link)] : []),
     `  Input queue: 0/75/0/0 (size/max/drops/flushes); Total output drops: ${q?.drops ?? 0}`,
     `  Queueing strategy: ${policy ? 'Class-based queueing' : 'fifo'}`,

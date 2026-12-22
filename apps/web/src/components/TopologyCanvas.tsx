@@ -45,6 +45,8 @@ function subtitle(d: Device): string | undefined {
     const addr = d.nic.ip;
     const v6 = d.nic.ipv6?.addresses[0];
     if (d.wifi && !d.wifi.connected) return "Wi-Fi off";
+    const dialled = d.remote.dialSession?.local;
+    if (dialled) return `${dialled} PPPoE`;
     return addr
       ? `${addr.address}/${addr.prefix}`
       : v6

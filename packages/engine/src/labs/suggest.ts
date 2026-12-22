@@ -49,7 +49,15 @@ export function suggestObjectives(topology: Topology): ObjectiveSuggestion[] {
       if (d.nat.rules.some((r) => r.overload)) add('services', `${device} · NAT overload`, { type: 'natOverload', device });
     }
     if (d instanceof Switch) switching(d, device, add);
-    if (d instanceof Pc) host(d, device, add);
+    if (d instanceof Pc) {
+      host(d, device, add);
+      if (d.remote.dialSession) add('services', `${device} · PPPoE ${d.remote.dial?.username ?? ''}`.trim(), { type: 'pppoeSession', device });
+      if (d.remote.connected) add('firewall', `${device} · VPN ${d.remote.state.user}`, { type: 'vpnUser', device, user: d.remote.state.user });
+    }
+    if (d instanceof Router || d instanceof Firewall) {
+      if ([...d.pppoe.dials.values()].some((x) => x.session?.state === 'up')) add('services', `${device} · PPPoE`, { type: 'pppoeSession', device });
+      for (const x of d.pppoe.served.values()) if (x.state === 'up' && x.user) add('services', `${device} · PPPoE ${x.user}`, { type: 'pppoeSession', device, user: x.user });
+    }
     if (d instanceof LightweightAp && d.controller) add('wireless', `${device} · ${d.controller.name}`, { type: 'apJoined', device });
     if (d instanceof WirelessController) {
       for (const w of d.wlans.values()) if (w.enabled) add('wireless', `${device} · WLAN ${w.ssid}`, { type: 'wlan', device, ssid: w.ssid, enabled: true, security: wlanSecurity(w) as never });
@@ -82,6 +90,7 @@ function routing(d: L3Device, device: string, add: Add): void {
 }
 
 function redundancy(d: L3Device, device: string, add: Add): void {
+  for (const t of d.tracking.tracks.values()) if (t.up) add('redundancy', `${device} · Track ${t.id}`, { type: 'track', device, id: t.id, state: 'up' });
   for (const g of d.hsrp.groups()) {
     if (g.state !== 'Active' && g.state !== 'Standby') continue;
     const { group, vip } = g.config;

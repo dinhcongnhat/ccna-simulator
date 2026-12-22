@@ -32,7 +32,7 @@ export interface DialProfile {
 /** What is saved with a lab. */
 export interface RemoteSettings {
   vpn?: VpnProfile[];
-  /** The profile that was connected. */
+  /** The profile that was connected, or trying to be. */
   connected?: string;
   dial?: DialProfile & { connected?: boolean };
 }
@@ -301,7 +301,7 @@ export class RemoteClient {
     if (!this.profiles.size && !this.dial) return undefined;
     return {
       ...(this.profiles.size ? { vpn: [...this.profiles.values()].map((p) => ({ ...p })) } : {}),
-      ...(this.connected && this.profiles.get(this.state.profile!)?.password ? { connected: this.state.profile } : {}),
+      ...(this.state.status !== 'disconnected' && this.profiles.get(this.state.profile!)?.password ? { connected: this.state.profile } : {}),
       ...(this.dial ? { dial: { ...this.dial, ...(this.dialling ? { connected: true } : {}) } } : {}),
     };
   }

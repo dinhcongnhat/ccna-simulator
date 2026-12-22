@@ -301,6 +301,12 @@ export type Check =
   | { type: 'firewallPolicy'; device: string; zone: string; protocol: 'tcp' | 'udp' | 'icmp'; from: string; to: string; port?: number; expect: 'allow' | 'drop'; mapped?: string }
   /** An IPsec tunnel to this peer is up. */
   | { type: 'vpnTunnel'; device: string; peer: string }
+  /** A PPPoE session is up: dialled by this router, firewall or PC, or a provider's session with this user. */
+  | { type: 'pppoeSession'; device: string; user?: string }
+  /** A PC is on the company VPN, or (for a firewall) this user is connected to it. */
+  | { type: 'vpnUser'; device: string; user?: string }
+  /** A track object exists and is up, or down. */
+  | { type: 'track'; device: string; id: number; state?: 'up' | 'down' }
   /** The firewall is half of a working failover pair, optionally in this role. */
   | { type: 'failover'; device: string; role?: 'active' | 'standby' }
   /** A multiple-choice question; `answer` is the index of the right option. */

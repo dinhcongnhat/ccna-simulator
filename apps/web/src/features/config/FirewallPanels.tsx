@@ -15,7 +15,8 @@ export function RuleTable({ item, rows, name, device, isVi, testid, onChange }: 
   const usesSource = rows.some((r) => r.sport);
   const [showSource, setShowSource] = useState(false);
   const source = showSource || usesSource;
-  const params = item.params.filter((p) => p.key !== 'sport' || source);
+  const hours = device.timeRanges.size > 0 || rows.some((r) => r.range);
+  const params = item.params.filter((p) => (p.key !== 'sport' || source) && (p.key !== 'range' || hours));
   const live = new Map(device.engine.policy.acls.get(name)?.entries.map((e) => [formatAce({ ...e, log: undefined, inactive: undefined }), e.hits]));
   const hits = (r: Values) => {
     const line = formatLine(item.line, { ...r, log: '', inactive: '' });
@@ -41,7 +42,7 @@ export function RuleTable({ item, rows, name, device, isVi, testid, onChange }: 
       {!used && rows.length > 0 && <p className="ioscfg-note" data-testid="fw-unattached">{isVi ? 'Danh sách này chưa gắn vào vùng nào nên chưa có tác dụng.' : 'This list is not attached to a zone, so it has no effect yet.'}</p>}
       {rows.length > 0 && (
         <div className="ioscfg-scroll">
-          <table className="ioscfg-table fw-table" data-testid={testid}>
+          <table className="ioscfg-table fw-table" data-wide={hours || source || undefined} data-testid={testid}>
             <thead><tr><th>#</th>{params.map((p) => <th key={p.key}>{t(p.label)}</th>)}<th>{isVi ? 'Số lần khớp' : 'Hits'}</th><th /></tr></thead>
             <tbody>
               {rows.map((r, k) => {

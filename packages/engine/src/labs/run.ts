@@ -81,6 +81,8 @@ export class LabRun {
       startClients(this.device(spec.hostname), spec);
     }
     this.topology.converge();
+    // A PC that was on the VPN connects again at the first tick of its clock.
+    if ([...this.topology.devices.values()].some((d) => d instanceof Pc && d.remote.state.status === 'reconnecting')) this.topology.advance(1000);
     // Last, so that what building the lab logged does not follow the saved lines.
     for (const spec of lab.topology.devices) {
       const d = this.device(spec.hostname);
