@@ -23,6 +23,8 @@ export interface HostResolution {
   /** The name actually looked up (with the DNS suffix added to a single label). */
   fqdn: string;
   address?: string;
+  /** Every address of the name, best first: a client tries the next one when the first does not answer. */
+  addresses?: string[];
   error?: 'no-server' | 'timeout' | 'NXDOMAIN' | 'SERVFAIL' | 'REFUSED' | 'no-address';
 }
 
@@ -153,7 +155,7 @@ export class Pc extends IpDevice {
   /** Set while the PC has a self-assigned 169.254.x.x address because no DHCP server answered. */
   apipa = false;
   dnsServer?: Ipv4Address;
-  private readonly cache = new Map<string, { server: string; name: string; fqdn: string; address: string; expires: number }>();
+  private readonly cache = new Map<string, { server: string; name: string; fqdn: string; address: string; addresses?: string[]; expires: number }>();
 
   flushDns() { this.cache.clear(); }
 
@@ -360,7 +362,7 @@ export class Pc extends IpDevice {
     const server = this.resolver;
     if (!server) return { fqdn, error: 'no-server' };
     const cached = this.dnsCache().find(r => r.name === fqdn);
-    if (cached) return { fqdn: cached.fqdn, address: cached.address };
+    if (cached) return { fqdn: cached.fqdn, address: cached.address, ...(cached.addresses ? { addresses: cached.addresses } : {}) };
     for (const qtype of ['A', 'AAAA'] as const) {
       const r = this.dnsQuery(server, fqdn, qtype);
       if (r.status !== 'answer') return { fqdn, error: 'timeout' };
@@ -368,12 +370,14 @@ export class Pc extends IpDevice {
       if (rcode !== 'NOERROR') return { fqdn, error: rcode };
       const hit = answers.find((a) => a.type === qtype);
       if (hit) {
+        const all = answers.filter((a) => a.type === qtype).map((a) => a.data);
+        const more = all.length > 1 ? { addresses: all } : {};
         const ttl = Math.min(...answers.map(a => a.ttl));
         if (ttl > 0 && Number.isFinite(ttl)) {
           if (this.cache.size >= 256) this.cache.delete(this.cache.keys().next().value!);
-          this.cache.set(fqdn, { name: fqdn, server, fqdn: hit.name, address: hit.data, expires: this.now + ttl * 1000 });
+          this.cache.set(fqdn, { name: fqdn, server, fqdn: hit.name, address: hit.data, ...more, expires: this.now + ttl * 1000 });
         }
-        return { fqdn: hit.name, address: hit.data };
+        return { fqdn: hit.name, address: hit.data, ...more };
       }
     }
     return { fqdn, error: 'no-address' };
@@ -466,6 +470,7 @@ export class Pc extends IpDevice {
 
   protected override handleUdp(p:UdpPacket):void {
     if (p.dtls) return this.remote.receive(p);
+    if (p.ike || p.esp) return this.remote.receiveIke(p);
     if(this.phone && p.rtp)this.phone.receiveAudio(p);
     else super.handleUdp(p);
   }

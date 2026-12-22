@@ -1,7 +1,7 @@
 import { parsePrefix, prefixToMask } from '../core/addressing';
 import { NoSuchCommand } from '../core/input-error';
 import { Firewall, type VpdnGroup } from '../devices/firewall';
-import { DEFAULT_POLICY, plainPolicy, type ConnectionProfile, type GroupPolicy } from '../security/remote-access';
+import { DEFAULT_POLICY, plainPolicy, TUNNEL_PROTOCOLS, type ConnectionProfile, type GroupPolicy } from '../security/remote-access';
 import { SIGNATURES } from '../security/threats';
 import { IpPool, showIpLocalPool } from '../services/ip-pool';
 import { CONFIG_MODES, EXEC, IF_MODES, INVALID, iface, int, ip, wrong, type Command, type Mode, type Session } from './common';
@@ -46,7 +46,6 @@ const pppoe = (s: Session) => {
 };
 function dialIn(s: Session, setroute: boolean): void {
   const i = iface(s);
-  if (fw(s).failover.enabled) throw new Error('PPPoE is not supported with failover');
   if (i.dhcpClient) fw(s).disableDhcpClient(i);
   Object.assign(pppoe(s), { client: true, setroute });
   if (!i.overlay) i.ip = undefined;
@@ -161,10 +160,13 @@ export const FIREWALL_ACCESS_COMMANDS: Command[] = [
   { syntax: 'no vpn-filter', modes: POLICY, help: 'No filter', run: (s) => void (policy(s).filter = undefined) },
   { syntax: 'vpn-simultaneous-logins <1-100>', modes: POLICY, help: 'Connections one user may have', run: (s, [n]) => void (policy(s).logins = int(n, 1, 100)) },
   { syntax: 'vpn-idle-timeout <time>', modes: POLICY, help: 'Minutes without traffic before a user is disconnected, or none', run: (s, [n]) => void (policy(s).idle = n === 'none' ? undefined : int(n, 1, 35_791_394)) },
-  { syntax: 'vpn-tunnel-protocol <protocols...>', modes: POLICY, help: 'ssl-client (the simulator has VPN over TLS for users)', choices: ['ssl-client'], run: (s, [p]) => {
-    policy(s);
-    if (p!.trim().toLowerCase() !== 'ssl-client') throw new Error('The simulator offers ssl-client for users; ikev2 is for site-to-site tunnels');
+  { syntax: 'vpn-tunnel-protocol <protocols...>', modes: POLICY, help: 'ikev2 and/or ssl-client: how the users may connect', choices: [...TUNNEL_PROTOCOLS], run: (s, [p]) => {
+    const names = p!.trim().toLowerCase().split(/\s+/);
+    const bad = names.find((n) => !TUNNEL_PROTOCOLS.includes(n as 'ikev2'));
+    if (bad) throw wrong(bad);
+    policy(s).protocols = TUNNEL_PROTOCOLS.filter((n) => names.includes(n));
   } },
+  ...['no vpn-tunnel-protocol', 'no vpn-tunnel-protocol <protocols...>'].map((syntax): Command => ({ syntax, modes: POLICY, help: 'Back to ssl-client', run: (s) => void (policy(s).protocols = ['ssl-client']) })),
   { syntax: 'tunnel-group <name> type remote-access', modes: ['config'], help: 'A connection profile for VPN users', run: (s, [n]) => {
     const { profiles } = fw(s).users;
     if (!profiles.has(n!)) profiles.set(n!, { name: n!, aliases: [] });
@@ -201,6 +203,7 @@ export const FIREWALL_ACCESS_COMMANDS: Command[] = [
   ...['no group-alias <name>', 'no group-alias <name> enable'].map((syntax): Command => ({ syntax, modes: PORTAL, help: 'Remove a name', run: (s, [n]) => void (profile(s).aliases = profile(s).aliases.filter((a) => a !== n)) })),
   { syntax: 'show vpn-sessiondb', modes: EXEC, help: 'VPN sessions by type', run: (s) => sessionSummary(fw(s)) },
   { syntax: 'show vpn-sessiondb anyconnect', modes: EXEC, help: 'Users connected with a VPN client', run: (s) => sessionUsers(fw(s)) },
+  { syntax: 'show vpn-sessiondb ra-ikev2-ipsec', modes: EXEC, help: 'Users connected with IKEv2 and IPsec', run: (s) => sessionUsers(fw(s), true) },
   { syntax: 'show vpn-sessiondb l2l', modes: EXEC, help: 'Site-to-site tunnels', run: (s) => sessionSites(fw(s)) },
   { syntax: 'vpn-sessiondb logoff name <name>', modes: ['privileged'], help: 'Disconnect one user', run: (s, [n]) => logoff(fw(s), n) },
   { syntax: 'vpn-sessiondb logoff all', modes: ['privileged'], help: 'Disconnect every user', run: (s) => logoff(fw(s)) },
@@ -301,17 +304,19 @@ function sessionSummary(d: Firewall): string {
   const sites = [...d.vpn.tunnels.values()].filter((t) => t.state === 'up').length;
   const { sessions, total, peak } = d.users;
   const row = (what: string, active: number, sum: number | string, most: number | string) => `${what.padEnd(29)}: ${String(active).padStart(6)} : ${String(sum).padStart(10)} : ${String(most).padStart(11)}`;
-  return ['---------------------------------------------------------------------------', 'VPN Session Summary', '---------------------------------------------------------------------------', '                               Active : Cumulative : Peak Concur', '                             ----------------------------------------------', row('VPN client (TLS)', sessions.size, total, peak), row('Site-to-Site VPN', sites, '-', '-'), '---------------------------------------------------------------------------', `Total Active and Inactive    : ${String(sessions.size + sites).padStart(6)}`].join('\n');
+  return ['---------------------------------------------------------------------------', 'VPN Session Summary', '---------------------------------------------------------------------------', '                               Active : Cumulative : Peak Concur', '                             ----------------------------------------------', row('VPN client', sessions.size, total, peak), row('  TLS/DTLS', [...sessions.values()].filter((x) => !x.ike).length, '-', '-'), row('  IKEv2/IPsec', [...sessions.values()].filter((x) => x.ike).length, '-', '-'), row('Site-to-Site VPN', sites, '-', '-'), '---------------------------------------------------------------------------', `Total Active and Inactive    : ${String(sessions.size + sites).padStart(6)}`].join('\n');
 }
 
-function sessionUsers(d: Firewall): string {
+function sessionUsers(d: Firewall, ikeOnly = false): string {
   const now = d.network?.scheduler.now ?? 0;
-  if (!d.users.sessions.size) return 'INFO: There are presently no active sessions';
-  return ['Session Type: VPN client', ...[...d.users.sessions.values()].flatMap((x) => [
+  const list = [...d.users.sessions.values()].filter((x) => x.ike || !ikeOnly);
+  if (!list.length) return 'INFO: There are presently no active sessions';
+  return ['Session Type: VPN client', ...list.flatMap((x) => [
     '',
     `Username     : ${x.user.padEnd(23)}Index        : ${x.number}`,
     `Assigned IP  : ${x.address.padEnd(23)}Public IP    : ${x.publicIp}`,
-    `Protocol     : TLS login, DTLS tunnel`,
+    `Protocol     : ${x.ike ? 'IKEv2 login, IPsec tunnel over UDP 4500' : 'TLS login, DTLS tunnel'}`,
+    ...(x.ike ? [`Encryption   : IKEv2: ${x.ike.suite}  IPsec: ${x.ike.esp}`] : []),
     `Bytes Tx     : ${String(x.sent.bytes).padEnd(23)}Bytes Rx     : ${x.received.bytes}`,
     `Group Policy : ${x.policy.padEnd(23)}Tunnel Group : ${x.profile}`,
     `Duration     : ${clock(now - x.since).padEnd(23)}Inactivity   : ${clock(now - x.last)}`,

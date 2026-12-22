@@ -8,6 +8,8 @@ export interface SiteCertificate {
   san: string[];
   issuer: string;
   expires: number;
+  /** Signed on the way by a firewall that reads HTTPS: the fingerprint of its CA. */
+  signedBy?: string;
 }
 export interface WebFile {
   body: string;
@@ -24,6 +26,8 @@ export interface WebSite {
 export interface WebConfig {
   http: boolean;
   https: boolean;
+  /** CAs this computer was told to trust: fingerprint and name. */
+  trusted?: [string, string][];
   sites: [string, Omit<WebSite, 'files'> & { files: [string, WebFile][] }][];
 }
 
@@ -82,6 +86,9 @@ function response(site: WebSite, path: string, head: boolean): WebResponse {
 export class HttpService {
   readonly sites = new Map<string, WebSite>();
   readonly defaultSite: WebSite;
+  /** CAs in the "Trusted Root" store, and those met while browsing that are not in it: fingerprint to name. */
+  readonly trusted = new Map<string, string>();
+  readonly met = new Map<string, string>();
   private readonly handshakes = new WeakMap<Tcb, string>();
   private readonly inbox = new WeakMap<Tcb, TcpData[]>();
   constructor(private readonly host: Pc) {
@@ -94,6 +101,7 @@ export class HttpService {
     return {
       http: this.host.httpEnabled,
       https: this.host.httpsEnabled,
+      ...(this.trusted.size ? { trusted: [...this.trusted] } : {}),
       sites: [...this.sites].map(([name, site]) => [
         name,
         {
@@ -147,12 +155,30 @@ export class HttpService {
       });
     }
     if (!sites.has('*')) invalid();
+    const trusted = config.trusted ?? [];
+    if (!Array.isArray(trusted) || trusted.length > 32 || trusted.some((x) => !Array.isArray(x) || typeof x[0] !== 'string' || typeof x[1] !== 'string')) invalid();
+    this.trusted.clear();
+    for (const [id, name] of trusted) this.trusted.set(id, name);
     this.host.httpEnabled = config.http;
     this.host.httpsEnabled = config.https;
     this.sites.clear();
     for (const [name, site] of sites) {
       this.sites.set(name, name === '*' ? Object.assign(this.defaultSite, site) : site);
     }
+  }
+
+  /** Puts a CA met while browsing, by name or fingerprint, into the trusted store. */
+  trust(ca: string): string | undefined {
+    const hit = [...this.met].find(([id, name]) => id === ca.toUpperCase() || name.toLowerCase() === ca.toLowerCase());
+    if (!hit) return undefined;
+    this.trusted.set(hit[0], hit[1]);
+    this.met.delete(hit[0]);
+    return hit[1];
+  }
+
+  distrust(ca: string): boolean {
+    const hit = [...this.trusted].find(([id, name]) => id === ca.toUpperCase() || name.toLowerCase() === ca.toLowerCase());
+    return hit !== undefined && this.trusted.delete(hit[0]);
   }
 
   receive(t: Tcb, data: TcpData) {
@@ -193,11 +219,19 @@ export class HttpService {
     const name = m?.[2]?.toLowerCase() ?? '';
     if (!m || url.length > 2048 || port < 1 || port > 65535 || (/^[\d.]+$/.test(name) && !isValidIp(name)))
       return fail('(3) URL using bad/illegal format or missing URL');
-    const ip = this.host.resolveName(name).address;
+    const found = this.host.resolveName(name);
+    let ip = found.address;
     if (!ip || !isValidIp(ip)) return fail('(6) Could not resolve host: ' + name);
-    result.ip = ip;
-    const connection = this.host.connect(ip, port);
+    let connection = this.host.connect(ip, port);
     this.host.network?.run();
+    // A name with several addresses: the next one is tried when nothing answers at this one.
+    for (const other of (found.addresses ?? []).slice(1)) {
+      if (connection.conn || !isValidIp(other)) break;
+      const next = this.host.connect(other, port);
+      this.host.network?.run();
+      if (next.conn) [ip, connection] = [other, next];
+    }
+    result.ip = ip;
     const t = connection.conn;
     const failed = `Failed to connect to ${ip} port ${port}: `;
     if (!t) {
@@ -217,7 +251,9 @@ export class HttpService {
         if (reset()) return fail('(35) Recv failure: Connection reset by peer');
         if (queue[0]?.tls !== 'ServerHello' || !cert) return fail('(35) TLS handshake failed');
         result.certificate = cert;
-        if (cert.expires <= WEB_EPOCH + now()) result.warning = 'Certificate expired';
+        if (cert.signedBy && !this.trusted.has(cert.signedBy)) this.met.set(cert.signedBy, cert.issuer);
+        if (cert.signedBy && !this.trusted.has(cert.signedBy)) result.warning = `Certificate signed by an authority this computer does not trust: ${cert.issuer}`;
+        else if (cert.expires <= WEB_EPOCH + now()) result.warning = 'Certificate expired';
         else if (![cert.cn, ...cert.san].some((n) => n.toLowerCase() === name)) result.warning = 'Certificate name mismatch';
         if (result.warning && !options.insecure) return fail('(60) ' + result.warning);
       }

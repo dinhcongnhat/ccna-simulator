@@ -94,6 +94,9 @@ export interface DialState {
   signature: string;
 }
 
+/** A session as the other unit of a firewall pair keeps it, with its interfaces by name. */
+export type MirroredDial = Omit<PppSession, 'ether' | 'link'> & { ether: string; link: string };
+
 export interface PppoeHost {
   hostname(): string;
   now(): number;
@@ -167,7 +170,7 @@ export class Pppoe {
     const wanted = this.host.clients();
     for (const [name, d] of [...this.dials]) if (!wanted.some((w) => w.link.name === name)) this.forget(name, d);
     for (const spec of wanted) {
-      const signature = JSON.stringify([spec.ether.name, spec.chap, spec.pap, spec.service, spec.mru, spec.fixed]);
+      const signature = signatureOf(spec);
       let d = this.dials.get(spec.link.name);
       if (d && d.signature !== signature) {
         this.forget(spec.link.name, d);
@@ -178,6 +181,30 @@ export class Pppoe {
       else if (spec.ether.isUp && this.host.now() >= d.after) this.dial(d);
     }
     for (const s of this.served.values()) if (s.state === 'up') this.echo(s);
+  }
+
+  /** Our sessions, for the unit that would take over. */
+  mirror(): MirroredDial[] {
+    return [...this.dials.values()].flatMap(({ session: s }) => (s?.state === 'up' && s.link ? [{ ...s, lcp: { ...s.lcp }, ipcp: { ...s.ipcp }, sent: { ...s.sent }, received: { ...s.received }, ether: s.ether.name, link: s.link.name }] : []));
+  }
+
+  /** Goes on with sessions another unit opened, from the same MAC address: the provider notices nothing. */
+  adopt(sessions: MirroredDial[]): void {
+    for (const spec of this.host.clients()) {
+      const m = sessions.find((x) => x.link === spec.link.name && x.ether === spec.ether.name);
+      if (!m || !spec.ether.isUp || this.dials.get(spec.link.name)?.session) continue;
+      const s: PppSession = { ...m, ether: spec.ether, link: spec.link, silent: 0 };
+      this.dials.set(spec.link.name, { spec, session: s, after: 0, attempts: 0, signature: signatureOf(spec) });
+      this.attach(s, spec.fixed !== undefined);
+    }
+  }
+
+  /** The other unit goes on with our sessions: forget them without a word to the provider. */
+  abandon(): MirroredDial[] {
+    const kept = this.mirror();
+    for (const d of this.dials.values()) if (d.session) this.end(d.session, 'the other unit is active', false, true);
+    this.dials.clear();
+    return kept;
   }
 
   settle(): boolean {
@@ -534,8 +561,16 @@ export class Pppoe {
       const d = this.dialOf(s)!;
       d.error = undefined;
       d.after = 0;
-      if (!d.spec.fixed) s.link!.ip = { address: s.local!, prefix: 32 };
+      this.attach(s, d.spec.fixed !== undefined);
+      return this.host.event('up', s);
     }
+    this.attach(s, true);
+    this.host.event('up', s);
+  }
+
+  /** Puts the session's address on its interface, and IP packets into the session. */
+  private attach(s: PppSession, ownAddress: boolean): void {
+    if (!ownAddress) s.link!.ip = { address: s.local!, prefix: 32 };
     s.link!.overlay = {
       peer: s.peer,
       mtu: s.mru,
@@ -550,9 +585,10 @@ export class Pppoe {
         this.ppp(s, { protocol: 'IP', packet: p });
       },
     };
-    this.host.event('up', s);
   }
 }
+
+const signatureOf = (spec: PppoeClientSpec): string => JSON.stringify([spec.ether.name, spec.chap, spec.pap, spec.service, spec.mru, spec.fixed]);
 
 // ---------------------------------------------------------------- show
 

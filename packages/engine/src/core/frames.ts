@@ -360,6 +360,8 @@ export interface UdpPacket extends IpHeader {
   ike?: IkeMessage;
   failover?: FailoverMessage;
   dtls?: DtlsMessage;
+  /** ESP inside UDP 4500, for tunnels that cross a NAT (NAT-T). */
+  esp?: Pick<EspPacket, 'spi' | 'seq' | 'inner'>;
 }
 
 // ---------------------------------------------------------------- OSPF
@@ -550,7 +552,7 @@ export interface EspPacket extends IpHeader {
 }
 
 /**
- * IKEv2 between VPN peers (UDP 500). SA_INIT agrees on the encryption of the negotiation itself, AUTH
+ * IKEv2 between VPN peers (UDP 500, or 4500 once a NAT was found on the way). SA_INIT agrees on the encryption of the negotiation itself, AUTH
  * proves both sides hold the same pre-shared key and sets up the ESP tunnel, INFORMATIONAL checks that
  * the peer is alive or tears the tunnel down.
  */
@@ -567,6 +569,19 @@ export interface IkeMessage {
   /** The tunnel (CHILD_SA): the SPI the sender wants to receive on, ESP proposals and protected networks. */
   child?: { spi: number; proposals: string[]; selectors: { local: [number, number]; remote: [number, number] }[] };
   notify?: 'NO_PROPOSAL_CHOSEN' | 'AUTHENTICATION_FAILED' | 'TS_UNACCEPTABLE' | 'INVALID_SPI' | 'DELETE' | 'ALIVE';
+  /** NAT detection in SA_INIT: the sender's own address, and in the answer the address the request came from. */
+  from?: Ipv4Address;
+  seen?: Ipv4Address;
+  /** A computer rather than a site: the name of its VPN client. */
+  client?: string;
+  /** The connection profile the computer asks for (its identity, IDi). */
+  group?: string;
+  /** EAP: the firewall asks who the user is, and the user answers. Encrypted on the wire. */
+  eap?: 'request' | { username: string; password: string };
+  /** Configuration payload: address, DNS servers and networks for the computer. */
+  config?: VpnControl;
+  /** Why the login was refused or the session ended. */
+  reason?: string;
 }
 
 /** A remote-access VPN client logging in over TLS, and the firewall's answer. */

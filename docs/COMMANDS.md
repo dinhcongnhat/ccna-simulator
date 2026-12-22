@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 1059 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 1082 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -64,6 +64,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show conn address <ip>` | F |  | Connections of one host |
 | `show conn count` | F |  | How many connections there are |
 | `show controllers <name...>` | R, S, F |  | Interface controller status |
+| `show crypto ca certificates` | F |  | Authorities of the firewall and their fingerprints |
 | `show crypto ikev2 sa` | F |  | Negotiations with VPN peers |
 | `show crypto ipsec sa` | F |  | Tunnels and the traffic in them |
 | `show crypto key mypubkey rsa` | R, S, F |  | Show RSA public keys |
@@ -168,7 +169,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show ipv6 route` | R, S |  | IPv6 routing table |
 | `show ipv6 route <filter>` | R, S |  | connected \| static \| local: connected, static, local |
 | `show key chain` | R, S, F |  | Key chains |
-| `show lacp neighbor` | S |  | Partners heard over LACP |
+| `show lacp neighbor` | S, F |  | The device at the other end of each member |
 | `show license` | R, S, F |  | Show license information |
 | `show line` | R, S, F |  | TTY line information |
 | `show lldp` | R, S, F |  | LLDP timers and state |
@@ -202,6 +203,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show policy-map <name>` | R |  | One policy map |
 | `show policy-map interface` | R |  | Service policies with per-class counters |
 | `show policy-map interface <name...>` | R |  | One interface: per-class counters |
+| `show port-channel` | F |  | Port-channels, their members and which ones carry traffic |
+| `show port-channel summary` | F |  | Port-channels, their members and which ones carry traffic |
 | `show port-security` | S |  | Port security on every port |
 | `show port-security address` | S |  | Secure MAC addresses |
 | `show port-security interface <name>` | S |  | Port security on one port |
@@ -239,6 +242,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show spanning-tree root` | S |  | Root bridge of each VLAN |
 | `show spanning-tree summary` | S |  | Mode, root bridge and port counts |
 | `show spanning-tree vlan <id>` | S |  | Spanning tree for one VLAN |
+| `show ssl-policy` | F |  | Policies for HTTPS and how many sessions they met |
 | `show standby` | R, S |  | HSRP groups in detail |
 | `show standby brief` | R, S |  | One line per HSRP group |
 | `show startup-config` | R, S, F |  | The saved configuration |
@@ -268,6 +272,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show vpn-sessiondb` | F |  | VPN sessions by type |
 | `show vpn-sessiondb anyconnect` | F |  | Users connected with a VPN client |
 | `show vpn-sessiondb l2l` | F |  | Site-to-site tunnels |
+| `show vpn-sessiondb ra-ikev2-ipsec` | F |  | Users connected with IKEv2 and IPsec |
 | `show vrrp` | R, S |  | VRRP groups in detail |
 | `show vrrp brief` | R, S |  | One line per VRRP group |
 | `show vtp password` | S |  | VTP password |
@@ -362,14 +367,18 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `authentication-server-group <name> <fallback>` | F |  | LOCAL: local users when the servers do not answer: LOCAL |
 | `bba-group pppoe <name>` | R |  | Broadband access group: what PPPoE users get |
 | `class <name>` | F |  | The class of the global policy: inspection_default |
+| `crypto ca trustpoint <name>` | F | có | A certificate authority of the firewall itself |
+| `crypto dynamic-map <map> <number>` | F | có | Remove an entry |
+| `crypto dynamic-map <map> <number> set ikev2 ipsec-proposal <names...>` | F | có | Proposals for computers that connect from anywhere |
 | `crypto ikev2 enable <nameif>` | F | có | Answer and start negotiations on this interface |
 | `crypto ikev2 policy <number>` | F | có | Encryption of the negotiation |
 | `crypto ipsec ikev2 ipsec-proposal <name>` | F | có | Encryption of the traffic itself |
 | `crypto map <map> <number>` | F | có | Remove an entry, or one line of it |
 | `crypto map <map> <number> <part...>` | F | có | Remove an entry, or one line of it |
+| `crypto map <map> <number> ipsec-isakmp dynamic <name>` | F |  | Let computers connect with IPsec, as this dynamic map says |
 | `crypto map <map> <number> match address <acl>` | F |  | The traffic that belongs in the tunnel |
 | `crypto map <map> <number> set ikev2 ipsec-proposal <names...>` | F |  | Proposals to offer, best first |
-| `crypto map <map> <number> set peer <ip>` | F |  | The other end of the tunnel |
+| `crypto map <map> <number> set peer <addresses...>` | F |  | The other end of the tunnel: its address, then the ones to fall back to (up to 10) |
 | `crypto map <map> interface <nameif>` | F | có | Use the map on this interface |
 | `default deny` | F | có | What happens to sites that are not listed |
 | `default permit` | F | có | What happens to sites that are not listed |
@@ -396,12 +405,17 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `host <ip>` | F | có | One address |
 | `http <network> <mask> <nameif>` | F | có | Hosts that may manage the firewall with HTTP |
 | `icmp <action> <source...>` | F | có | permit\|deny any\|host <ip>\|<network> <mask> <nameif>: who may ping the firewall |
-| `ikev2 local-authentication pre-shared-key <key>` | F |  | The same key on both sides |
+| `ikev2 local-authentication pre-shared-key` | F | có | Remove the key |
+| `ikev2 local-authentication pre-shared-key <key>` | F | có | The same key on both sides; for users, the key their computers know the firewall by |
 | `ikev2 pre-shared-key` | F | có | Remove the key |
-| `ikev2 pre-shared-key <key>` | F | có | The same key on both sides |
+| `ikev2 pre-shared-key <key>` | F | có | The same key on both sides; for users, the key their computers know the firewall by |
+| `ikev2 remote-authentication eap` | F | có | Users log in with a name and password |
+| `ikev2 remote-authentication eap query-identity` | F | có | Users log in with a name and password |
 | `ikev2 remote-authentication pre-shared-key <key>` | F |  | The same key on both sides |
 | `inspect <protocol>` | F | có | dns \| ftp \| icmp \| tftp \| snmp \| http: dns, ftp, icmp, tftp, snmp, http |
 | `inspect http <filter>` | F | có | Check every web request against a url-filter |
+| `inspect tls` | F | có | Stop reading HTTPS |
+| `inspect tls <policy>` | F | có | Decrypt HTTPS as this ssl-policy says, so that IPS can read it |
 | `integrity <algorithm>` | F |  | sha512 \| sha384 \| sha256 \| sha: sha512, sha384, sha256, sha |
 | `interface <name...>` | R, S, F | có | Select an interface to configure |
 | `interface range <list...>` | R, S, F |  | Configure several interfaces at once (g0/1 - 4) |
@@ -442,6 +456,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `sla monitor schedule <1-2147483647>` | F | có | Stop the probe |
 | `sla monitor schedule <1-2147483647> life forever start-time now` | F |  | Start the probe |
 | `ssh <network> <mask> <nameif>` | F | có | Hosts that may manage the firewall with SSH |
+| `ssl-policy <name>` | F | có | Which HTTPS connections the firewall reads |
 | `subnet <network> <mask>` | F | có | A network and its mask |
 | `sysopt connection permit-vpn` | F | có | Traffic from a tunnel skips the interface access lists (default) |
 | `sysopt connection tcpmss` | F | có | Leave the segment size alone |
@@ -460,9 +475,9 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `track <1-1000> rtr <1-2147483647> reachability` | F |  | Follow a probe |
 | `tunnel-group <ip>` | F | có | Remove the peer or the connection profile |
 | `tunnel-group <ip> <part...>` | F | có | Remove the peer, or only some of its settings (ipsec-attributes, general-attributes, webvpn-attributes) |
-| `tunnel-group <ip> ipsec-attributes` | F |  | The key shared with this peer |
 | `tunnel-group <ip> type ipsec-l2l` | F |  | A site-to-site VPN peer |
 | `tunnel-group <name> general-attributes` | F |  | Address pool, login servers and policy |
+| `tunnel-group <name> ipsec-attributes` | F |  | The key shared with this peer, or IKEv2 for the users of a profile |
 | `tunnel-group <name> type remote-access` | F |  | A connection profile for VPN users |
 | `tunnel-group <name> webvpn-attributes` | F |  | The names users pick from |
 | `url-filter <name>` | F | có | A list of web sites to allow or block |
@@ -643,8 +658,9 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `bandwidth` | R, S, F | có | Bandwidth from the port speed |
 | `bandwidth <kbps>` | R, S, F |  | Bandwidth in kbps (used for the OSPF cost) |
 | `cdp enable` | R, S, F | có | Run CDP on this port |
-| `channel-group` | S | có | Leave the EtherChannel |
-| `channel-group <n> mode <mode>` | S |  | on \| active \| passive \| desirable \| auto: on, active, passive, desirable, auto |
+| `channel-group` | S, F | có | Leave the EtherChannel |
+| `channel-group <n>` | F | có | Leave the port-channel |
+| `channel-group <n> mode <mode>` | S, F | có | Bundle this port into a port-channel: active \| passive (LACP) \| on |
 | `delay` | R, S, F | có | Delay from the port speed |
 | `delay <tens-of-microseconds>` | R, S, F |  | Throughput delay, used for the EIGRP metric |
 | `description` | R, S, F | có | Remove the description |
@@ -1024,8 +1040,12 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `banner` | F | có | Remove the text |
 | `banner value <text...>` | F |  | Text users see after logging in |
 | `button <mapping>` | R |  | Line 1:DN |
+| `bypass domain <domain>` | F | có | Never read this domain or anything under it |
 | `class <name>` | R, F | có | Actions for a class map (or class-default) |
 | `create cnf-files` | R |  | Serve SEP device profiles |
+| `decrypt known-key <server...>` | F | có | host <ip> \| object <name> \| object-group <name>: one of our own servers, whose key the firewall holds |
+| `decrypt resign` | F | có | Leave other sites alone |
+| `decrypt resign <trustpoint>` | F | có | Read HTTPS to any other site, with a certificate signed again by this authority |
 | `default-domain` | F | có | Remove the domain |
 | `default-domain value <name>` | F |  | Domain added to short names |
 | `default-router` | R, S, F | có | Remove the default gateway |
@@ -1038,6 +1058,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `dns-server value <ip> <ip>` | F |  | DNS servers for the users |
 | `domain-name <name>` | R, S, F |  | DNS domain handed to clients |
 | `enable <nameif>` | F | có | Let VPN clients connect on this interface |
+| `enrollment self` | F |  | Signed by itself (the only kind the simulator has) |
 | `exec-timeout` | R, S, F | có | Back to 10 minutes |
 | `exec-timeout <minutes>` | R, S, F |  | Log idle sessions out |
 | `exec-timeout <minutes> <seconds>` | R, S, F | có | Log idle sessions out |
@@ -1113,6 +1134,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `split-tunnel-network-list` | F | có | Remove the list |
 | `split-tunnel-network-list value <name>` | F |  | Standard access list with the networks behind the VPN |
 | `split-tunnel-policy <which>` | F |  | tunnelall \| tunnelspecified: tunnelall, tunnelspecified |
+| `subject-name <name...>` | F |  | What people see as the issuer: CN=... |
 | `time-period` | R, S, F | có | Stop periodic archives |
 | `time-period <minutes>` | R, S, F |  | Archive every so many minutes (1-525600) |
 | `timeout <1-604800000>` | R, S, F |  | Milliseconds to wait for the answer |
@@ -1126,5 +1148,6 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `vpn-filter value <name>` | F |  | Extended access list: what the users may reach |
 | `vpn-idle-timeout <time>` | F |  | Minutes without traffic before a user is disconnected, or none |
 | `vpn-simultaneous-logins <1-100>` | F |  | Connections one user may have |
-| `vpn-tunnel-protocol <protocols...>` | F |  | ssl-client (the simulator has VPN over TLS for users): ssl-client |
+| `vpn-tunnel-protocol` | F | có | Back to ssl-client |
+| `vpn-tunnel-protocol <protocols...>` | F | có | ikev2 and/or ssl-client: how the users may connect: ikev2, ssl-client |
 | `write-memory` | R, S, F | có | Archive every time the configuration is saved |

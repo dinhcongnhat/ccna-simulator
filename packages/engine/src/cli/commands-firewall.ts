@@ -9,13 +9,14 @@ import type { FwNatRule, NatTarget } from '../security/nat';
 import { address, formatAce, formatMember, ICMP_TYPES, parsePorts, parseService, WordReader, type AddrSpec, type GroupMember, type NetworkObject, type ObjectGroup } from '../security/policy';
 import { DH_GROUPS, IKE_ENCRYPTION, IKE_INTEGRITY } from '../security/vpn';
 import { WebFilter } from '../security/web-filter';
-import { CONFIG_MODES, EXEC, IF_MODES, abbrev, iface, int, ip, vlanId, wrong, type Command, type Mode, type Session } from './common';
+import { CONFIG_MODES, EXEC, IF_MODES, L2_IF_MODES, abbrev, iface, int, ip, vlanId, wrong, type Command, type Mode, type Session } from './common';
 import { FIREWALL_ACCESS_COMMANDS } from './commands-firewall-access';
+import { FIREWALL_TLS_COMMANDS } from './commands-firewall-tls';
 import { FIREWALL_TRACKING_COMMANDS } from './commands-tracking';
 import { configFile } from './commands-files';
 import { replaceConfig } from './commands-archive';
 import {
-  clock, runningSection, showAccessList, showConn, showDrops, showFailover, showFilters, showIkeSa, showIpsecSa, showNameif, showNat, showRoute, showServicePolicy, showTrace, showXlate, TIMEOUT_WORDS,
+  clock, runningSection, showAccessList, showConn, showDrops, showFailover, showFilters, showIkeSa, showIpsecSa, showLacpNeighbors, showNameif, showNat, showPortChannels, showRoute, showServicePolicy, showTrace, showXlate, TIMEOUT_WORDS,
 } from './show-firewall';
 import { showIpIntBrief } from './show';
 
@@ -44,6 +45,8 @@ function network(net: string | undefined, mask: string | undefined): { network: 
 // ---------------------------------------------------------------- objects
 
 const editing = (s: Session): string => s.currentName ?? '';
+/** What `tunnel-group <name> ipsec-attributes` is about: another site, or a profile for users. */
+const keyed = (s: Session) => fw(s).users.profiles.get(editing(s)) ?? fw(s).vpn.groups.get(editing(s))!;
 
 function networkObject(s: Session): NetworkObject {
   return fw(s).engine.policy.networks.get(editing(s))!;
@@ -340,6 +343,7 @@ const MANAGEMENT = (['ssh', 'telnet', 'http'] as const).flatMap((service): Comma
 export const FIREWALL_COMMANDS: Command[] = [
   ...FIREWALL_TRACKING_COMMANDS,
   ...FIREWALL_ACCESS_COMMANDS,
+  ...FIREWALL_TLS_COMMANDS,
   // ---- interfaces
   { syntax: 'nameif <name>', modes: IF_MODES, help: 'Name the interface: policies know it by this name', run: (s, [name]) => {
     const d = fw(s);
@@ -348,6 +352,7 @@ export const FIREWALL_COMMANDS: Command[] = [
     const other = d.interfaceNamed(name!);
     if (other && other !== i) throw new Error(`Name "${name}" is already used by ${other.name}`);
     if (d.failover.link?.iface === i.name) throw new Error('This interface is the failover link');
+    if (i.channelGroup) throw new Error(`${i.name} is a member of Port-channel${i.channelGroup.id}; name the port-channel instead`);
     if (i.nameif && i.nameif !== name) forget(d, i.nameif);
     i.nameif = name;
     if (i.securityLevel === undefined) {
@@ -376,6 +381,11 @@ export const FIREWALL_COMMANDS: Command[] = [
     if (i.pppoe) Object.assign(i.pppoe, { client: undefined, setroute: undefined });
     i.ip = i.failoverIp = undefined;
   } },
+  { syntax: 'channel-group <n> mode <mode>', modes: L2_IF_MODES, help: 'Bundle this port into a port-channel: active | passive (LACP) | on', choices: ['active', 'passive', 'on'], run: (s, [n, mode]) => fw(s).joinChannel(iface(s), int(n, 1, 48), oneOf(mode, ['active', 'passive', 'on']) as 'active') },
+  ...['no channel-group', 'no channel-group <n>', 'no channel-group <n> mode <mode>'].map((syntax): Command => ({ syntax, modes: L2_IF_MODES, help: 'Leave the port-channel', run: (s) => fw(s).leaveChannel(iface(s)) })),
+  { syntax: 'show port-channel', modes: EXEC, help: 'Port-channels, their members and which ones carry traffic', run: (s) => showPortChannels(fw(s)) },
+  { syntax: 'show port-channel summary', modes: EXEC, help: 'Port-channels, their members and which ones carry traffic', run: (s) => showPortChannels(fw(s)) },
+  { syntax: 'show lacp neighbor', modes: EXEC, help: 'The device at the other end of each member', run: (s) => showLacpNeighbors(fw(s)) },
   { syntax: 'same-security-traffic permit <scope>', modes: ['config'], help: 'inter-interface | intra-interface', choices: ['inter-interface', 'intra-interface'], run: (s, [w]) => void (fw(s).engine.sameSecurity[scope(w)] = true) },
   { syntax: 'no same-security-traffic permit <scope>', modes: ['config'], help: 'inter-interface | intra-interface', choices: ['inter-interface', 'intra-interface'], run: (s, [w]) => void (fw(s).engine.sameSecurity[scope(w)] = false) },
 
@@ -583,11 +593,34 @@ export const FIREWALL_COMMANDS: Command[] = [
     if (!fw(s).engine.policy.acls.has(a!)) throw new Error(`access-list ${a} does not exist`);
     fw(s).vpn.entry(m!, int(n, 1, 65535)).acl = a;
   } },
-  { syntax: 'crypto map <map> <number> set peer <ip>', modes: ['config'], help: 'The other end of the tunnel', run: (s, [m, n, p]) => void (fw(s).vpn.entry(m!, int(n, 1, 65535)).peer = ip(p)) },
+  { syntax: 'crypto map <map> <number> set peer <addresses...>', modes: ['config'], help: 'The other end of the tunnel: its address, then the ones to fall back to (up to 10)', run: (s, [m, n, p]) => {
+    const peers = [...new Set(split(p).map(ip))];
+    if (peers.length > 10) throw new Error('At most 10 peers');
+    Object.assign(fw(s).vpn.entry(m!, int(n, 1, 65535)), { peers, turn: 0, failed: 0 });
+  } },
   { syntax: 'crypto map <map> <number> set ikev2 ipsec-proposal <names...>', modes: ['config'], help: 'Proposals to offer, best first', run: (s, [m, n, names]) => {
     const list = split(names);
     for (const x of list) if (!fw(s).vpn.proposals.has(x)) throw new Error(`ipsec-proposal ${x} does not exist`);
     fw(s).vpn.entry(m!, int(n, 1, 65535)).proposals = list;
+  } },
+  { syntax: 'crypto dynamic-map <map> <number> set ikev2 ipsec-proposal <names...>', modes: ['config'], help: 'Proposals for computers that connect from anywhere', run: (s, [m, n, names]) => {
+    const { dynamic, proposals } = fw(s).vpn;
+    const list = split(names);
+    for (const x of list) if (!proposals.has(x)) throw new Error(`ipsec-proposal ${x} does not exist`);
+    if (!dynamic.has(m!)) dynamic.set(m!, new Map());
+    dynamic.get(m!)!.set(int(n, 1, 65535), list);
+  } },
+  ...['no crypto dynamic-map <map> <number>', 'no crypto dynamic-map <map> <number> set ikev2 ipsec-proposal <names...>'].map((syntax): Command => ({ syntax, modes: ['config'], help: 'Remove an entry', run: (s, [m, n]) => {
+    const { dynamic, maps } = fw(s).vpn;
+    const entries = dynamic.get(m!);
+    if (!entries?.has(int(n, 1, 65535))) return;
+    if (entries.size === 1 && maps.some((e) => e.dynamic === m)) throw new Error(`crypto dynamic-map ${m} is used by crypto map ${maps.find((e) => e.dynamic === m)!.map}`);
+    entries.delete(Number(n));
+    if (!entries.size) dynamic.delete(m!);
+  } })),
+  { syntax: 'crypto map <map> <number> ipsec-isakmp dynamic <name>', modes: ['config'], help: 'Let computers connect with IPsec, as this dynamic map says', run: (s, [m, n, d]) => {
+    if (!fw(s).vpn.dynamic.has(d!)) throw new Error(`crypto dynamic-map ${d} does not exist`);
+    fw(s).vpn.entry(m!, int(n, 1, 65535)).dynamic = d;
   } },
   { syntax: 'crypto map <map> interface <nameif>', modes: ['config'], help: 'Use the map on this interface', run: (s, [m, n]) => {
     if (!fw(s).vpn.maps.some((e) => e.map === m)) throw new Error(`crypto map ${m} does not exist`);
@@ -600,10 +633,15 @@ export const FIREWALL_COMMANDS: Command[] = [
     const e = maps.find((x) => x.map === m && x.seq === seq);
     if (!e) return;
     if (part?.startsWith('match')) e.acl = undefined;
-    else if (part?.startsWith('set peer')) e.peer = undefined;
+    else if (part?.startsWith('set peer')) {
+      const gone = split(part).slice(2);
+      e.peers = gone.length ? e.peers.filter((p) => !gone.includes(p)) : [];
+      e.turn = 0;
+    }
     else if (part?.startsWith('set ikev2')) e.proposals = [];
+    else if (part?.startsWith('ipsec-isakmp')) e.dynamic = undefined;
     else if (part) throw wrong(split(part)[0]);
-    if (!part || (!e.acl && !e.peer && !e.proposals.length)) maps.splice(maps.indexOf(e), 1);
+    if (!part || (!e.acl && !e.peers.length && !e.proposals.length && !e.dynamic)) maps.splice(maps.indexOf(e), 1);
   } })),
   { syntax: 'sysopt connection permit-vpn', modes: ['config'], help: 'Traffic from a tunnel skips the interface access lists (default)', run: (s) => void (fw(s).vpn.permitVpn = true) },
   { syntax: 'no sysopt connection permit-vpn', modes: ['config'], help: 'Check traffic from a tunnel like any other', run: (s) => void (fw(s).vpn.permitVpn = false) },
@@ -611,8 +649,8 @@ export const FIREWALL_COMMANDS: Command[] = [
     const { groups } = fw(s).vpn;
     if (!groups.has(ip(p))) groups.set(p!, { peer: p! });
   } },
-  { syntax: 'tunnel-group <ip> ipsec-attributes', modes: ['config'], help: 'The key shared with this peer', run: (s, [p]) => {
-    if (!fw(s).vpn.groups.has(ip(p))) throw new Error(`Create it first: tunnel-group ${p} type ipsec-l2l`);
+  { syntax: 'tunnel-group <name> ipsec-attributes', modes: CONFIG_MODES, help: 'The key shared with this peer, or IKEv2 for the users of a profile', run: (s, [p]) => {
+    if (!fw(s).users.profiles.has(p!) && !fw(s).vpn.groups.has(ip(p))) throw new Error(`Create it first: tunnel-group ${p} type ipsec-l2l`);
     s.currentName = p;
     s.mode = 'config-tunnel-ipsec';
   } },
@@ -624,21 +662,30 @@ export const FIREWALL_COMMANDS: Command[] = [
     if (profile) {
       if (/^general/i.test(part!)) Object.assign(profile, { pool: undefined, servers: undefined, fallback: undefined, policy: undefined });
       else if (/^webvpn/i.test(part!)) profile.aliases = [];
+      else if (/^ipsec/i.test(part!)) Object.assign(profile, { key: undefined, eap: undefined });
       else fw(s).users.removeProfile(p!);
       return;
     }
     const g = fw(s).vpn.groups.get(p!);
     if (part?.toLowerCase().startsWith('ipsec')) { if (g) g.key = undefined; } else fw(s).vpn.groups.delete(p!);
   } },
-  { syntax: 'ikev2 pre-shared-key <key>', modes: TUNNEL, help: 'The same key on both sides', run: (s, [k]) => void (fw(s).vpn.groups.get(editing(s))!.key = k) },
-  { syntax: 'ikev2 local-authentication pre-shared-key <key>', modes: TUNNEL, help: 'The same key on both sides', run: (s, [k]) => void (fw(s).vpn.groups.get(editing(s))!.key = k) },
+  ...['ikev2 pre-shared-key <key>', 'ikev2 local-authentication pre-shared-key <key>'].map((syntax): Command => ({ syntax, modes: TUNNEL, help: 'The same key on both sides; for users, the key their computers know the firewall by', run: (s, [k]) => void (keyed(s).key = k) })),
   { syntax: 'ikev2 remote-authentication pre-shared-key <key>', modes: TUNNEL, help: 'The same key on both sides', run: (s, [k]) => {
-    const g = fw(s).vpn.groups.get(editing(s))!;
+    const g = keyed(s);
+    if ('aliases' in g) throw new Error('Users log in with a name and password: ikev2 remote-authentication eap query-identity');
     if (g.key !== undefined && g.key !== k) throw new Error('The simulator uses one key for both directions; it must match local-authentication');
     g.key = k;
   } },
-  { syntax: 'no ikev2 pre-shared-key <key>', modes: TUNNEL, help: 'Remove the key', run: (s) => void (fw(s).vpn.groups.get(editing(s))!.key = undefined) },
-  { syntax: 'no ikev2 pre-shared-key', modes: TUNNEL, help: 'Remove the key', run: (s) => void (fw(s).vpn.groups.get(editing(s))!.key = undefined) },
+  ...['ikev2 remote-authentication eap', 'ikev2 remote-authentication eap query-identity'].map((syntax): Command => ({ syntax, modes: TUNNEL, help: 'Users log in with a name and password', run: (s) => {
+    const g = keyed(s);
+    if (!('aliases' in g)) throw new Error('Only for a tunnel-group of type remote-access');
+    g.eap = true;
+  } })),
+  ...['no ikev2 remote-authentication eap', 'no ikev2 remote-authentication eap query-identity'].map((syntax): Command => ({ syntax, modes: TUNNEL, help: 'No IKEv2 logins for this profile', run: (s) => {
+    const g = keyed(s);
+    if ('aliases' in g) g.eap = undefined;
+  } })),
+  ...['no ikev2 pre-shared-key', 'no ikev2 pre-shared-key <key>', 'no ikev2 local-authentication pre-shared-key', 'no ikev2 local-authentication pre-shared-key <key>'].map((syntax): Command => ({ syntax, modes: TUNNEL, help: 'Remove the key', run: (s) => void (keyed(s).key = undefined) })),
 
   // ---- failover
   { syntax: 'failover', modes: ['config'], help: 'Turn failover on', run: (s) => fw(s).failover.enable() },
@@ -764,6 +811,7 @@ function setAddress(s: Session, a: string | undefined, m: string | undefined, b?
   const i = iface(s);
   if (i.kind === 'subinterface' && i.encapVlan === undefined) throw new Error('Give the sub-interface a VLAN first (vlan <id>)');
   const prefix = parsePrefix(m!);
+  if (i.channelGroup) throw new Error(`${i.name} is a member of Port-channel${i.channelGroup.id}; the address goes on the port-channel`);
   if (b !== undefined && networkAddress(ip(b), prefix) !== networkAddress(ip(a), prefix)) throw new Error('The standby address must be in the same network');
   const standby = b !== undefined && d.failover.passive;
   if (i.pppoe) Object.assign(i.pppoe, { client: undefined, setroute: undefined });

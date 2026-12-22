@@ -215,16 +215,20 @@ export class Router extends L3Device {
     if (sub) {
       const parent = this.findIface(sub[1]!);
       if (!parent || parent.kind !== 'physical') throw new Error(`Invalid interface ${name}`);
-      const iface = this.addInterface(displayIfName(canonical), true, 'subinterface', (i) => i.adminUp && i.parent!.isUp && i.encapVlan !== undefined);
-      iface.parent = parent;
-      iface.mac = parent.mac; // sub-interfaces share the physical port's burned-in address
-      return iface;
+      return this.addSubinterface(displayIfName(canonical), parent);
     }
     if (/^loopback\d+$/.test(canonical)) return this.addInterface(displayIfName(canonical), true, 'loopback', (i) => i.adminUp);
     if (this.kind === 'router' && /^dialer\d+$/.test(canonical)) return this.addInterface(displayIfName(canonical), true, 'dialer', (i) => i.adminUp);
     // A template carries nothing itself, so it is never up.
     if (this.kind === 'router' && /^virtual-template\d+$/.test(canonical)) return this.addInterface(displayIfName(canonical), true, 'virtual-template', () => false);
     throw new Error(`Invalid interface ${name}`);
+  }
+
+  protected addSubinterface(name: string, parent: Interface): Interface {
+    const iface = this.addInterface(name, true, 'subinterface', (i) => i.adminUp && i.parent!.isUp && i.encapVlan !== undefined);
+    iface.parent = parent;
+    iface.mac = parent.mac; // sub-interfaces share the physical port's burned-in address
+    return iface;
   }
 
   receive(on: Interface, frame: Frame): void {

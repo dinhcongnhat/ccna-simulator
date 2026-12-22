@@ -10,7 +10,7 @@ export interface Signature {
   pattern: RegExp;
 }
 
-/** A few well-known attacks, recognised in the decoded request. Traffic inside TLS cannot be read. */
+/** A few well-known attacks, recognised in the decoded request. Traffic inside TLS is read only where an ssl-policy decrypts it. */
 export const SIGNATURES: Signature[] = [
   { id: 1001, name: 'SQL injection', severity: 'high', pattern: /('|\b\d+)\s*(or|and)\s+('?\w+'?)\s*=\s*('?\w+'?)|union\s+(all\s+)?select|;\s*drop\s+table/i },
   { id: 1002, name: 'Cross-site scripting', severity: 'medium', pattern: /<script\b|javascript:|onerror\s*=/i },
@@ -46,8 +46,9 @@ export class Ips {
   /** Newest last. */
   readonly events: IpsEvent[] = [];
 
-  match(data: TcpData): Signature | undefined {
-    if (!this.mode || data.app !== 'http') return undefined;
+  /** `readable`: HTTPS the firewall has decrypted. */
+  match(data: TcpData, readable = false): Signature | undefined {
+    if (!this.mode || (data.app !== 'http' && !(readable && data.app === 'https' && !data.tls))) return undefined;
     const text = decode(data.text) + (data.web?.body ?? '');
     return SIGNATURES.find((s) => !this.disabled.has(s.id) && s.pattern.test(text));
   }

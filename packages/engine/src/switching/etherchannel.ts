@@ -1,4 +1,5 @@
-import type { ChannelPdu } from '../core/frames';
+import type { MacAddress } from '../core/addressing';
+import { SLOW_PROTOCOLS_MAC, type ChannelPdu, type Frame } from '../core/frames';
 import { shortName, type ChannelMode, type Interface } from '../devices/device';
 
 export type ChannelProtocol = 'lacp' | 'pagp' | 'on';
@@ -46,6 +47,145 @@ export interface ChannelView {
   po: Interface;
   members: { port: Interface; flag: MemberFlag }[];
   protocol: ChannelProtocol;
+}
+
+export interface BundleHost {
+  readonly interfaces: Interface[];
+  /** The address this device gives as its LACP system. */
+  system(): MacAddress;
+  send(port: Interface, frame: Frame): void;
+  /** Whether a member's settings are the ones its port-channel has. */
+  matches(member: Interface, po: Interface): boolean;
+  /** The port-channel went up or down. */
+  changed(po: Interface): void;
+}
+
+/** The port-channels of one device: who is a member, what the far end said, and which links carry traffic. */
+export class Bundles {
+  /** What arrived on each member since the last round. */
+  private readonly heard = new Map<Interface, ChannelPdu>();
+  private readonly last = new Map<Interface, ChannelPdu>();
+  private readonly flags = new Map<Interface, MemberFlag>();
+  private readonly up = new Map<Interface, boolean>();
+
+  constructor(private readonly host: BundleHost) {}
+
+  get channels(): Interface[] {
+    return this.host.interfaces.filter((i) => i.kind === 'port-channel');
+  }
+
+  id(po: Interface): number {
+    return Number(/(\d+)$/.exec(po.name)![1]);
+  }
+
+  find(id: number): Interface | undefined {
+    return this.channels.find((po) => this.id(po) === id);
+  }
+
+  members(po: Interface): Interface[] {
+    const id = this.id(po);
+    return this.host.interfaces.filter((p) => p.kind === 'physical' && p.channelGroup?.id === id);
+  }
+
+  /** The members traffic runs over now. */
+  working(po: Interface): Interface[] {
+    return this.members(po).filter((p) => p.bundled && p.isUp);
+  }
+
+  /** The port a frame from `port` belongs to: its port-channel while bundled, otherwise itself. */
+  logicalOf(port: Interface): Interface {
+    return port.bundled && port.channelGroup ? (this.find(port.channelGroup.id) ?? port) : port;
+  }
+
+  /** A member whose settings do not match its port-channel passes no traffic at all. */
+  suspended(p: Interface): boolean {
+    return p.channelGroup !== undefined && this.flags.get(p) === 's';
+  }
+
+  /** Refuses a mode that speaks another protocol than the members there are. */
+  check(port: Interface, id: number, mode: ChannelMode): void {
+    if (port.kind !== 'physical') throw new Error('Invalid input detected');
+    const po = this.find(id);
+    const others = po ? this.members(po).filter((p) => p !== port) : [];
+    if (others.some((p) => channelProtocol(p.channelGroup!.mode) !== channelProtocol(mode))) {
+      throw new Error(`Command rejected (Channel protocol mismatch for interface ${port.name} in group ${id}): the interface can not be added to the channel group`);
+    }
+  }
+
+  leave(port: Interface): void {
+    port.channelGroup = undefined;
+    port.bundled = undefined;
+    this.flags.delete(port);
+    this.last.delete(port);
+  }
+
+  views(): ChannelView[] {
+    return this.channels.map((po) => {
+      const members = this.members(po);
+      return { id: this.id(po), po, members: members.map((port) => ({ port, flag: this.flags.get(port) ?? 'D' })), protocol: members[0] ? channelProtocol(members[0].channelGroup!.mode) : 'on' };
+    });
+  }
+
+  hear(on: Interface, p: ChannelPdu): void {
+    if (!on.channelGroup) return;
+    this.heard.set(on, p);
+    this.last.set(on, p);
+  }
+
+  /** What the far end of a member last said. */
+  partner(port: Interface): ChannelPdu | undefined {
+    return this.last.get(port);
+  }
+
+  /** Sends a frame over one member: the same conversation always takes the same link. */
+  carry(po: Interface, out: Frame): void {
+    const members = this.working(po);
+    const hash = parseInt(out.src.slice(-4), 16) ^ parseInt(out.dst.slice(-4), 16);
+    const member = members[hash % members.length];
+    if (member) this.host.send(member, out);
+  }
+
+  /** Says hello on every member that negotiates. */
+  tick(): void {
+    this.heard.clear();
+    for (const p of this.host.interfaces) {
+      const cg = p.channelGroup;
+      // A suspended member stays quiet, so the far end does not bundle a link this end will not use.
+      if (!cg || cg.mode === 'on' || !p.isUp || this.suspended(p)) continue;
+      const kind = channelProtocol(cg.mode) as 'lacp' | 'pagp';
+      this.host.send(p, { src: p.mac, dst: SLOW_PROTOCOLS_MAC, payload: { kind, mode: cg.mode as ChannelPdu['mode'], system: this.host.system(), group: cg.id } });
+    }
+  }
+
+  /** Decides which member ports are bundled, from what the far end said this round. */
+  settle(): boolean {
+    let changed = false;
+    for (const po of this.channels) {
+      const wasUp = this.up.get(po) ?? false;
+      let partner: string | undefined;
+      for (const m of this.members(po)) {
+        const mode = m.channelGroup!.mode;
+        const heard = this.heard.get(m);
+        let flag: MemberFlag;
+        if (!m.isUp) this.last.delete(m);
+        if (!m.isUp) flag = 'D';
+        else if (mode !== 'on' && !negotiates(mode, heard)) flag = 'I';
+        else if (!this.host.matches(m, po)) flag = 's';
+        else if (heard && partner !== undefined && heard.system !== partner) flag = 's';
+        else flag = 'P';
+        if (flag === 'P' && heard) partner ??= heard.system;
+        const bundled = flag === 'P';
+        if (bundled !== m.bundled) {
+          m.bundled = bundled;
+          changed = true;
+        }
+        this.flags.set(m, flag);
+      }
+      this.up.set(po, po.isUp);
+      if (po.isUp !== wasUp) this.host.changed(po);
+    }
+    return changed;
+  }
 }
 
 export function showEtherchannelSummary(channels: ChannelView[]): string {

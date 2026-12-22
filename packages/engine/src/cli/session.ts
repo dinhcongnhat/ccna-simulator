@@ -119,6 +119,8 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   'config-group-policy': '(config-group-policy)#',
   'config-tunnel-general': '(config-tunnel-general)#',
   'config-tunnel-webvpn': '(config-tunnel-webvpn)#',
+  'config-ca-trustpoint': '(config-ca-trustpoint)#',
+  'config-ssl-policy': '(config-ssl-policy)#',
 };
 
 /** Sub-modes inside sub-modes: a command the inner one does not know is tried in its parent first. */
@@ -891,7 +893,10 @@ const COMMANDS: Command[] = [
     if (!i) throw new Error(`Invalid interface ${name}`);
     if (i.kind === 'physical') throw new Error(`Physical interface ${i.name} cannot be deleted`);
     if (i.kind === 'virtual-access') throw new Error(`${i.name} belongs to a dial-up user; end the session instead (clear pppoe all)`);
-    if (i.kind === 'port-channel' && s.device instanceof Switch) for (const m of s.device.members(i)) s.device.leaveChannel(m);
+    if (i.kind === 'port-channel') {
+      if (s.device instanceof Switch) for (const m of s.device.members(i)) s.device.leaveChannel(m);
+      if (s.device instanceof Firewall) for (const m of s.device.bundles.members(i)) s.device.leaveChannel(m);
+    }
     s.device.interfaces.splice(s.device.interfaces.indexOf(i), 1);
     if (s.currentInterface === i) s.currentInterface = undefined;
   } },

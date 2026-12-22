@@ -7,6 +7,7 @@ import { portOf, withPort } from '../services/nat';
 import { FwNat, formatNat, type FwNatRule, type Xlate } from './nat';
 import { PolicyStore, formatAce, type FwAce } from './policy';
 import { requestedHost, type WebFilter } from './web-filter';
+import { resign, type FirewallCa, type SslPolicy } from './tls';
 
 /**
  * The stateful part of a firewall. The first packet of a flow is checked against the policy
@@ -43,6 +44,8 @@ export interface FwConn {
   outVpn?: Ipv4Address;
   /** The web filter has read the request. */
   inspected?: boolean;
+  /** The firewall reads this TLS connection, and how. */
+  tls?: 'resign' | 'known-key';
   /** Learned from the other unit of a failover pair. */
   replicated?: boolean;
 }
@@ -115,6 +118,8 @@ export interface EngineHost {
   now(): number;
   log(line: string): void;
   path(dst: Ipv4Address): Resolved | undefined;
+  /** The way out of one interface, for the answers of a connection that came in there. */
+  pathVia(egress: Interface, dst: Ipv4Address): Resolved | undefined;
   /** Addresses that belong to the firewall itself. */
   owns(ip: Ipv4Address): boolean;
   /** The peer whose tunnel takes this packet when it leaves `egress`. */
@@ -167,6 +172,10 @@ export class FirewallEngine {
   /** `url-filter <name>` lists, and the one the global policy uses. */
   readonly filters = new Map<string, WebFilter>();
   activeFilter?: string;
+  /** `ssl-policy <name>` lists, the one in use, and the CAs the firewall signs with. */
+  readonly sslPolicies = new Map<string, SslPolicy>();
+  activeSsl?: string;
+  readonly cas = new Map<string, FirewallCa>();
   /** `set connection conn-max` and `embryonic-conn-max`. */
   readonly limits: { conns?: number; embryonic?: number; perClient?: number } = {};
   /** `set connection decrement-ttl`: off by default, so the firewall does not show in a traceroute. */
@@ -240,6 +249,14 @@ export class FirewallEngine {
     const length = c.protocol === 'icmp' ? '' : ` duration ${hms(this.host.now() - c.created)} bytes ${c.bytes}${c.protocol === 'tcp' ? ` ${reason}` : ''}`;
     if (!c.replicated) this.host.log(`%FW-6-${PROTOCOL_ID[c.protocol][1]}: Teardown ${c.protocol.toUpperCase()} connection ${c.id} for ${this.ends(c)}${length}`);
     this.host.changed(c, false);
+  }
+
+  /** A site-to-site tunnel was replaced by one to another address of the same site: its connections go on there. */
+  movePeer(from: Ipv4Address[], to: Ipv4Address): void {
+    for (const c of this.conns.values()) {
+      if (c.inVpn && from.includes(c.inVpn)) c.inVpn = to;
+      if (c.outVpn && from.includes(c.outVpn)) c.outVpn = to;
+    }
   }
 
   clear(which: (c: FwConn) => boolean = () => true): number {
@@ -441,13 +458,14 @@ export class FirewallEngine {
     let out = side === 'opener' ? withPort(withPort({ ...p, src: conn.mappedSrc, dst: conn.dst } as IpPacket, 'src', conn.mappedSrcPort), 'dst', conn.dstPort) : withPort(withPort({ ...p, src: conn.mappedDst, dst: conn.src } as IpPacket, 'src', conn.mappedDstPort), 'dst', conn.srcPort);
     // ICMP has one number for both sides, so the second rewrite above wins: that is the receiver's.
     if (p.kind === 'icmp') out = { ...(out as IcmpPacket), id: side === 'opener' ? conn.mappedSrcPort : conn.srcPort };
-    const path = this.host.path(out.dst);
+    // The side that was called answers by the line the call came in by, whichever line is the usual one.
+    const path = side === 'responder' ? this.host.pathVia(egress, out.dst) : this.host.path(out.dst);
     if (!path || path.iface !== egress) {
       // The route moved to another interface: the connection cannot follow it, a new one can.
       if (!dry) this.close(conn, 'Route changed');
       return deny('no-route', { type: 'ROUTE-LOOKUP' });
     }
-    const attack = p.kind === 'tcp' && p.data ? this.ips.match(p.data) : undefined;
+    const attack = p.kind === 'tcp' && p.data ? this.ips.match(p.data, conn.tls !== undefined) : undefined;
     if (attack && p.kind === 'tcp') {
       const blocked = this.ips.mode === 'inline';
       if (!dry) {
@@ -475,6 +493,7 @@ export class FirewallEngine {
         conn.inspected = true;
       }
     }
+    if (p.kind === 'tcp' && p.data?.app === 'https' && !dry) out = this.tls(conn, side, p, out as TcpPacket);
     if (p.kind === 'udp' && p.dns) this.count('dns', dry);
     if (p.kind === 'tcp' && p.transfer?.protocol === 'ftp') this.count('ftp', dry);
     const ttl = this.ttl(p, conn.inIf === conn.outIf);
@@ -482,6 +501,23 @@ export class FirewallEngine {
     out = { ...out, ttl };
     if (!dry) this.advance(conn, side, p);
     return { phases, egress, path, out, conn: { ...conn, outVpn: side === 'opener' ? conn.outVpn : conn.inVpn } };
+  }
+
+  /** Decides at the greeting whether this TLS session is read, and gives the client our own certificate when it is re-signed. */
+  private tls(conn: FwConn, side: 'opener' | 'responder', p: TcpPacket, out: TcpPacket): IpPacket {
+    const policy = this.sslPolicies.get(this.activeSsl ?? '');
+    const data = p.data!;
+    if (side === 'opener' && data.tls === 'ClientHello' && policy) {
+      const host = requestedHost(data)?.host ?? conn.dst;
+      conn.tls = policy.decide(this.policy, conn.dst, host);
+      this.count('tls', false);
+      if (conn.tls) this.host.log(`%FW-6-725002: TLS session with ${name(conn.outIf)}:${conn.dst}/${conn.dstPort} (${host}) is decrypted for ${conn.src} by ssl-policy ${policy.name}, ${conn.tls === 'resign' ? `certificate signed again by ${policy.ca}` : 'with the key of the server'}`);
+      return out;
+    }
+    const ca = this.cas.get(policy?.ca ?? '');
+    if (side !== 'responder' || conn.tls !== 'resign' || !data.certificate || !ca) return out;
+    const certificate = resign(data.certificate, ca);
+    return { ...out, data: { ...data, text: JSON.stringify(certificate), certificate } };
   }
 
   /** Follows the life of a connection: open, half closed, gone. */

@@ -1028,7 +1028,7 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
     }
     case 'vpnTunnel': {
       const d = firewallOf(device(check.device));
-      return d.vpn.isUp(check.peer) ? ok : fail(`${d.hostname} has no tunnel up to ${check.peer}`);
+      return d.vpn.reaches(check.peer) ? ok : fail(`${d.hostname} has no tunnel up to ${check.peer}`);
     }
     case 'pppoeSession': {
       const d = device(check.device);

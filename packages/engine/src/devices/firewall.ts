@@ -2,17 +2,18 @@ import { flowTrace } from '../core/flow-trace';
 import { BROADCAST_MAC, networkAddress, type Ipv4Address, type MacAddress } from '../core/addressing';
 import type { Frame, IpPacket, Packet, TcpData, TcpPacket, VpnControl } from '../core/frames';
 import type { Tcb } from '../core/tcp';
-import { RemoteAccess, VPN_PORT, type VpnUserSession } from '../security/remote-access';
+import { RemoteAccess, VPN_PORT, type FromUser, type VpnUserSession } from '../security/remote-access';
 import { ThreatDetection } from '../security/threats';
 import type { AaaMethod } from '../services/aaa';
-import { PPPOE_MTU, type PppoeClientSpec, type PppSession } from '../services/pppoe';
+import { PPPOE_MTU, type MirroredDial, type PppoeClientSpec, type PppSession } from '../services/pppoe';
 import { FirewallEngine, resets, type DropCode, type FwConn } from '../security/engine';
 import { Failover } from '../security/failover';
 import type { Xlate } from '../security/nat';
-import { Vpn, type Tunnel } from '../security/vpn';
+import { NATT_PORT, Vpn, type Tunnel } from '../security/vpn';
 import { BGP_PORT } from '../routing/bgp';
-import type { Interface } from './device';
-import { LIMITED_BROADCAST, type ArpEntry } from './ip-device';
+import { Bundles, type ChannelView } from '../switching/etherchannel';
+import { displayIfName, normaliseIfName, type Interface } from './device';
+import { LIMITED_BROADCAST, type ArpEntry, type Resolved } from './ip-device';
 import type { PortPlan } from './ports';
 import { Router } from './router';
 
@@ -54,6 +55,7 @@ interface SharedState {
   xlates: Xlate[];
   tunnels: Tunnel[];
   users: VpnUserSession[];
+  dials: MirroredDial[];
   arp: { ip: Ipv4Address; mac: MacAddress; iface: string }[];
 }
 
@@ -73,6 +75,16 @@ export class Firewall extends Router {
   static sharedConfig?: (d: Firewall) => string;
   static applyShared?: (d: Firewall, text: string) => void;
 
+  /** `channel-group <n> mode ...`: ports that work as one, with LACP or without. */
+  readonly bundles: Bundles = new Bundles({
+    interfaces: this.interfaces,
+    system: () => this.interfaces[0]!.mac,
+    send: (port, frame) => super.send(port, frame),
+    // A member has no settings of its own on a firewall.
+    matches: () => true,
+    changed: () => this.reportLinks(),
+  });
+  private bundlesSettled = false;
   readonly management: ManagementRule[] = [];
   readonly icmpRules: IcmpRule[] = [];
   readonly engine: FirewallEngine = new FirewallEngine(
@@ -80,12 +92,13 @@ export class Firewall extends Router {
       now: () => this.now,
       log: (line) => void this.log.push(line),
       path: (dst) => this.lookup(dst),
+      pathVia: (egress, dst) => this.pathVia(egress, dst),
       owns: (ip) => this.ownsIp(ip),
-      vpnPeer: (egress, p) => (this.users.sessions.get(p.dst)?.iface === egress.nameif ? p.dst : this.vpn.match(egress, p)?.peer),
+      vpnPeer: (egress, p) => (this.users.sessions.get(p.dst)?.iface === egress.nameif ? p.dst : this.vpnPeer(egress, p)),
       vpnReady: (egress, peer, ask) => {
         if (this.users.sessions.has(peer)) return true;
         if (ask) this.bringUp(egress, peer);
-        return this.vpn.isUp(peer);
+        return this.vpn.isUp(peer, egress.nameif);
       },
       vpnBypass: () => this.vpn.permitVpn,
       localAllowed: (ingress, p) => this.localAllowed(ingress, p),
@@ -103,9 +116,8 @@ export class Firewall extends Router {
     log: (line) => void this.log.push(line),
     policy: this.engine.policy,
     interfaceNamed: (n) => this.interfaceNamed(n),
-    send: (iface, peer, ike) => {
-      if (iface.ip) this.sendIp({ kind: 'udp', src: iface.ip.address, dst: peer, ttl: 255, srcPort: 500, dstPort: 500, ike });
-    },
+    send: (iface, peer, ike, ports) => this.sendFrom(iface, { kind: 'udp', src: iface.ip!.address, dst: peer, ttl: 255, srcPort: ports.local, dstPort: ports.remote, ike }),
+    moved: (from, to) => this.engine.movePeer(from, to),
     schedule: (ms, label, run) => this.schedule(ms, label, run),
     cancel: (e) => this.cancel(e),
   });
@@ -121,9 +133,10 @@ export class Firewall extends Router {
       const methods: AaaMethod[] = [...(profile.servers ? [{ kind: 'group' as const, group: profile.servers }] : []), ...(!profile.servers || profile.fallback ? [{ kind: 'local' as const }] : [])];
       this.aaa.authenticate(methods, { username, password }, (o) => done(o.status === 'error' && !profile.servers ? 'fail' : o.status));
     },
-    send: (iface, dst, dstPort, dtls) => {
-      if (iface.ip) this.sendIp({ kind: 'udp', src: iface.ip.address, dst, ttl: 255, srcPort: VPN_PORT, dstPort, dtls });
+    send: (iface, dst, dstPort, m, local) => {
+      if (iface.ip) this.sendFrom(iface, { kind: 'udp', src: iface.ip.address, dst, ttl: 255, srcPort: local ?? (m.dtls ? VPN_PORT : NATT_PORT), dstPort, ...m });
     },
+    offers: (nameif) => this.vpn.forUsers(nameif),
     changed: () => this.failover.replicate(),
   });
   readonly threats: ThreatDetection = new ThreatDetection({
@@ -139,6 +152,8 @@ export class Firewall extends Router {
   /** `vpdn group <name>` and `vpdn username`: how the firewall dials a provider. */
   readonly vpdnGroups = new Map<string, VpdnGroup>();
   readonly vpdnUsers = new Map<string, string>();
+  /** The provider sessions of the active unit, to go on with if it fails. */
+  private dialMirror: MirroredDial[] = [];
   /** `sysopt connection tcpmss <bytes>`. */
   tcpMss?: number;
   readonly failover: Failover = new Failover({
@@ -176,6 +191,87 @@ export class Firewall extends Router {
     return 'cnetlab-fw-9.16.4.bin';
   }
 
+  // ---------------------------------------------------------------- port-channels
+
+  override configureInterface(name: string): Interface {
+    const existing = this.findIface(name);
+    if (existing) return existing;
+    const canonical = normaliseIfName(name);
+    const sub = /^(port-channel\d+)\.(\d+)$/.exec(canonical);
+    if (sub) {
+      const parent = this.findIface(sub[1]!);
+      if (!parent) throw new Error(`Invalid interface ${name}`);
+      return this.addSubinterface(displayIfName(canonical), parent);
+    }
+    const po = /^port-channel(\d+)$/.exec(canonical);
+    return po ? this.createPortChannel(Number(po[1])) : super.configureInterface(name);
+  }
+
+  private createPortChannel(id: number): Interface {
+    if (id < 1 || id > 48) throw new Error('Invalid port-channel number');
+    return this.addInterface(`Port-channel${id}`, true, 'port-channel', (i) => i.adminUp && this.bundles.working(i).length > 0);
+  }
+
+  /** `channel-group <id> mode <mode>`. */
+  joinChannel(port: Interface, id: number, mode: 'on' | 'active' | 'passive'): string | undefined {
+    if (port.nameif || port.ip || port.pppoe?.client || port.dhcpClient) throw new Error(`${port.name} is in use${port.nameif ? ` as "${port.nameif}"` : ''}; a member of a port-channel has no name or address of its own (no nameif, no ip address)`);
+    if (this.interfaces.some((i) => i.parent === port)) throw new Error(`${port.name} has sub-interfaces; put them on the port-channel instead`);
+    if (this.failover.link?.iface === port.name) throw new Error('This interface is the failover link');
+    this.bundles.check(port, id, mode);
+    const known = this.bundles.find(id);
+    const po = known ?? this.createPortChannel(id);
+    port.channelGroup = { id, mode };
+    port.bundled = false;
+    this.bundlesSettled = false;
+    this.shareMacs();
+    return known ? undefined : `INFO: ${po.name} was created; give it the name and address (interface ${po.name})`;
+  }
+
+  leaveChannel(port: Interface): void {
+    this.bundles.leave(port);
+    this.shareMacs();
+  }
+
+  channels(): ChannelView[] {
+    return this.bundles.views();
+  }
+
+  /** A port-channel uses the address of its first member, and sub-interfaces that of the port they are on. */
+  private shareMacs(): void {
+    for (const po of this.bundles.channels) {
+      const first = this.bundles.members(po)[0];
+      if (first) po.mac = first.mac;
+    }
+    for (const i of this.interfaces) if (i.parent) i.mac = i.parent.mac;
+  }
+
+  protected override send(out: Interface, frame: Frame): void {
+    if (out.kind === 'port-channel') return this.bundles.carry(out, frame);
+    super.send(out, frame);
+  }
+
+  override receive(on: Interface, frame: Frame): void {
+    const p = frame.payload;
+    if (p.kind === 'lacp' || p.kind === 'pagp') return this.bundles.hear(on, p);
+    if (!on.channelGroup) return super.receive(on, frame);
+    if (this.receiveDiscovery(on, frame) || !on.bundled) return;
+    super.receive(this.bundles.logicalOf(on), frame);
+  }
+
+  override get switchingReady(): boolean {
+    return this.bundlesSettled || !this.bundles.channels.length;
+  }
+
+  override tickSwitching(): void {
+    this.bundles.tick();
+  }
+
+  override settleSwitching(): boolean {
+    const changed = this.bundles.settle();
+    this.bundlesSettled = !changed;
+    return changed;
+  }
+
   // ---------------------------------------------------------------- packets
 
   protected override receiveL3(iface: Interface, frame: Frame): void {
@@ -194,29 +290,39 @@ export class Firewall extends Router {
 
   protected override intercept(iface: Interface, p: IpPacket, frame: Frame): boolean {
     if (frame.dst === BROADCAST_MAC || p.dst === LIMITED_BROADCAST) return false;
-    if (p.kind === 'esp' && this.ownsIp(p.dst)) {
-      const inner = this.vpn.decapsulate(iface, p, 57);
+    const esp = p.kind === 'esp' ? p : p.kind === 'udp' ? p.esp : undefined;
+    const user = p.kind === 'udp' && esp && iface.ip?.address === p.dst ? this.users.bySpi(esp.spi) : undefined;
+    if (user && p.kind === 'udp') {
+      this.fromUser(iface, this.users.receiveEsp(user, p, 57 + sizeOf(esp!.inner)));
+      return true;
+    }
+    if (esp && this.ownsIp(p.dst)) {
+      const inner = this.vpn.decapsulate(iface, { ...esp, src: p.src }, 57 + sizeOf(esp.inner), p.kind === 'udp' ? { local: p.dstPort, remote: p.srcPort } : undefined);
       if (inner) this.pass(iface, inner, p.src);
       return true;
     }
     if (this.failover.passive && !this.ownsIp(p.dst)) return true;
     if (p.kind === 'udp' && p.dtls && iface.ip?.address === p.dst) {
       if (this.failover.passive || !this.users.enabled.has(iface.nameif!)) return true;
-      const got = this.users.receive(iface, p, p.dtls.inner ? sizeOf(p.dtls.inner) : 0);
-      if (got && !got.allowed) {
-        this.engine.drops.set('vpn-filter', (this.engine.drops.get('vpn-filter') ?? 0) + 1);
-        this.log.push(`%FW-4-106103: vpn-filter denied ${got.inner.kind} for user '${got.session.user}' ${got.inner.src} -> ${got.inner.dst}`);
-      } else if (got) this.pass(iface, got.inner, got.session.address);
+      this.fromUser(iface, this.users.receive(iface, p, p.dtls.inner ? sizeOf(p.dtls.inner) : 0));
       return true;
     }
     this.pass(iface, p);
     return true;
   }
 
+  private fromUser(iface: Interface, got: FromUser | undefined): void {
+    if (!got) return;
+    if (got.allowed) return this.pass(iface, got.inner, got.session.address);
+    this.engine.drops.set('vpn-filter', (this.engine.drops.get('vpn-filter') ?? 0) + 1);
+    this.log.push(`%FW-4-106103: vpn-filter denied ${got.inner.kind} for user '${got.session.user}' ${got.inner.src} -> ${got.inner.dst}`);
+  }
+
   private pass(iface: Interface, p: IpPacket, vpn?: Ipv4Address): void {
     const v = this.engine.process(iface, p, { vpn });
     if (v.local) {
-      if (p.kind === 'udp' && p.ike) return this.vpn.receive(iface, p.src, p.ike);
+      if (p.kind === 'udp' && p.ike && !this.failover.passive && this.users.receiveIke(iface, p)) return;
+      if (p.kind === 'udp' && p.ike) return this.vpn.receive(iface, p.src, p.ike, { local: p.dstPort, remote: p.srcPort });
       return this.deliverLocal(p);
     }
     if (v.drop) {
@@ -239,19 +345,45 @@ export class Firewall extends Router {
   /** Puts a packet on its way, through the tunnel when its connection belongs in one. */
   private leave(p: IpPacket, egress: Interface, peer: Ipv4Address | undefined): void {
     if (!peer) {
-      const path = this.lookup(p.dst);
+      const path = this.pathVia(egress, p.dst);
       if (path) this.output(p, path, false);
       return;
     }
     if (this.users.carry(peer, p, sizeOf(p))) return;
-    const sealed = this.vpn.encapsulate(peer, p, sizeOf(p));
+    const sealed = this.vpn.encapsulate(peer, p, sizeOf(p), egress.nameif);
     if (!sealed) {
       // The packet that wakes the tunnel is lost, as the one that triggers ARP is.
       this.engine.drops.set('vpn-down', (this.engine.drops.get('vpn-down') ?? 0) + 1);
       return this.bringUp(egress, peer);
     }
-    const path = this.lookup(peer);
+    const path = this.pathVia(egress, peer);
     if (path) this.output(sealed, path, false);
+  }
+
+  private vpnPeer(egress: Interface, p: IpPacket): Ipv4Address | undefined {
+    const entry = this.vpn.match(egress, p);
+    return entry && this.vpn.peerOf(entry);
+  }
+
+  /**
+   * The way to `dst` out of one interface: what the routing table says when it agrees, else the best static or
+   * provider route there, installed or waiting. This is how an answer leaves by the line its question came in by.
+   */
+  private pathVia(iface: Interface, dst: Ipv4Address): Resolved | undefined {
+    const usual = this.lookup(dst);
+    if (!iface.ip || !iface.isUp || usual?.iface === iface) return usual;
+    const here = (ip: Ipv4Address) => networkAddress(ip, iface.ip!.prefix) === networkAddress(iface.ip!.address, iface.ip!.prefix);
+    const route = [...this.staticRoutes, ...this.extraStatics()]
+      .filter((r) => r.nextHop && networkAddress(dst, r.prefix) === r.network && (r.exitInterface === iface.name || (!r.exitInterface && here(r.nextHop))))
+      .sort((a, b) => b.prefix - a.prefix)[0];
+    const arpTarget = here(dst) || iface.overlay ? dst : route?.nextHop;
+    return arpTarget ? { route: { code: 'S', network: dst, prefix: 32, ad: 1, metric: 0, iface }, iface, arpTarget } : undefined;
+  }
+
+  /** Our own packets for a peer or a user leave by the interface they belong to. */
+  private sendFrom(iface: Interface, p: IpPacket): void {
+    const path = iface.ip && !this.ownsIp(p.dst) ? this.pathVia(iface, p.dst) : undefined;
+    if (path) this.output(p, path);
   }
 
   private fitMss(p: IpPacket): IpPacket {
@@ -290,7 +422,7 @@ export class Firewall extends Router {
   }
 
   private bringUp(egress: Interface, peer: Ipv4Address): void {
-    const entry = this.vpn.maps.find((e) => e.peer === peer && e.map === this.vpn.mapOn.get(egress.nameif ?? ''));
+    const entry = this.vpn.maps.find((e) => e.peers.includes(peer) && e.map === this.vpn.mapOn.get(egress.nameif ?? ''));
     if (entry && !this.failover.passive) this.vpn.initiate(entry, egress.nameif!);
   }
 
@@ -337,12 +469,8 @@ export class Firewall extends Router {
   protected override slaPing(target: Ipv4Address, source: string | undefined): (() => number | undefined) | undefined {
     const iface = this.findIface(source ?? '');
     if (!iface?.isUp || !iface.ip || this.failover.passive) return undefined;
-    const near = networkAddress(target, iface.ip.prefix) === networkAddress(iface.ip.address, iface.ip.prefix);
-    const route = [...this.staticRoutes, ...this.extraStatics()]
-      .filter((r) => r.nextHop && networkAddress(target, r.prefix) === r.network && (r.exitInterface === iface.name || (!r.exitInterface && networkAddress(r.nextHop, iface.ip!.prefix) === networkAddress(iface.ip!.address, iface.ip!.prefix))))
-      .sort((a, b) => b.prefix - a.prefix)[0];
-    const arpTarget = near || iface.overlay ? target : route?.nextHop;
-    return arpTarget ? this.probe(target, undefined, { route: { code: 'S', network: target, prefix: 32, ad: 1, metric: 0, iface }, iface, arpTarget }) : undefined;
+    const path = this.pathVia(iface, target);
+    return path?.iface === iface ? this.probe(target, undefined, path) : undefined;
   }
 
   protected override get routingSuspended(): boolean {
@@ -350,6 +478,7 @@ export class Firewall extends Router {
   }
 
   override tick(): void {
+    this.tickSwitching();
     this.failover.tick();
     if (!this.failover.passive) {
       this.vpn.tick();
@@ -359,10 +488,11 @@ export class Firewall extends Router {
   }
 
   override settle(): boolean {
+    const bundles = this.settleSwitching();
     const failover = this.failover.settle();
     const vpn = !this.failover.passive && this.vpn.settle();
     const users = !this.failover.passive && this.users.settle();
-    return super.settle() || failover || vpn || users;
+    return super.settle() || bundles || failover || vpn || users;
   }
 
   override runTimers(): boolean {
@@ -378,7 +508,12 @@ export class Firewall extends Router {
       if (i.failoverIp) i.ip = { address: active ? i.failoverIp.active : i.failoverIp.standby, prefix: i.failoverIp.prefix };
       if (i.kind === 'physical' && macs[i.name]) i.mac = macs[i.name]!;
     }
-    for (const i of this.interfaces) if (i.parent) i.mac = i.parent.mac;
+    this.shareMacs();
+    if (active) this.pppoe.adopt(this.dialMirror);
+    else {
+      const own = this.pppoe.abandon();
+      if (own.length) this.dialMirror = own;
+    }
     if (this.failover.negotiating) return;
     if (active) for (const c of this.engine.conns.values()) c.replicated = undefined;
     for (const i of this.ipInterfaces()) {
@@ -393,6 +528,7 @@ export class Firewall extends Router {
       xlates: this.engine.nat.xlates.map((x) => ({ ...x })),
       tunnels: [...this.vpn.tunnels.values()].filter((t) => t.state === 'up').map((t) => ({ ...t, sent: { ...t.sent }, received: { ...t.received } })),
       users: [...this.users.sessions.values()].map((s) => ({ ...s, sent: { ...s.sent }, received: { ...s.received } })),
+      dials: this.pppoe.mirror(),
       arp: [...this.arpTable].map(([ip, e]) => ({ ip, mac: e.mac, iface: e.iface.name })),
     };
   }
@@ -407,6 +543,7 @@ export class Firewall extends Router {
     );
     this.vpn.tunnels.clear();
     for (const t of s.tunnels) this.vpn.tunnels.set(t.peer, t);
+    this.dialMirror = s.dials;
     this.users.sessions.clear();
     for (const u of s.users) this.users.sessions.set(u.address, u);
     for (const a of s.arp) {

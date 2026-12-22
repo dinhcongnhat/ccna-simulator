@@ -52,6 +52,7 @@ const PC_HELP = `Available commands:
   telnet <host> [port]                   Open a telnet session (or a TCP connection to a port)
   ssh -l <user> <host>                   Open an SSH session
   curl [-Ivk] <url> | wget <url>              Fetch a web page (tests TCP 80 or 443)
+  certutil -store | -addstore | -delstore Root ["CN=..."]   Certificate authorities this computer trusts
   rasdial "Broadband Connection" <user> <password> | rasdial /disconnect   Dial a provider with PPPoE
   vpn list | add | connect | status | disconnect | remove   Company VPN (vpn /? for details)
   netstat -an | -r | -s | -e             Connections, routes, protocol or interface statistics
@@ -150,6 +151,8 @@ export class PcShell implements Shell {
         return this.netsh(args);
       case 'ipconfig':
         return this.ipconfigCommand(args);
+      case 'certutil':
+        return this.certutil(line);
       case 'rasdial':
         return rasdial(this.pc, line.trim());
       case 'vpn':
@@ -550,6 +553,22 @@ export class PcShell implements Shell {
     const prefix = verbose ? `* Connected to ${r.ip}\n> ${r.request?.trim()}\n` : '';
     const headers = verbose || /[Ii]/.test(flags) ? r.response.headers + '\r\n\r\n' : '';
     return prefix + headers + r.response.body;
+  }
+
+  /** The "Trusted Root" store: a company CA has to be in it before HTTPS a firewall reads opens without a warning. */
+  private certutil(line: string): string {
+    const m = /^certutil(?:\.exe)?\s+(?:-f\s+)?-(store|addstore|delstore)\s+root(?:\s+"?([^"]+?)"?)?\s*$/i.exec(line.trim());
+    if (!m) return 'Usage:\n  certutil -store Root                     Authorities this computer trusts\n  certutil -addstore Root "<CN=...>"       Trust the authority of a certificate met while browsing\n  certutil -delstore Root "<CN=...>"       Stop trusting it';
+    const { web } = this.pc;
+    const verb = m[1]!.toLowerCase();
+    const done = `CertUtil: -${verb} command completed successfully.`;
+    if (verb === 'store') return ['Root "Trusted Root Certification Authorities"', ...[...web.trusted].map(([id, name], k) => `================ Certificate ${k} ================\nIssuer: ${name}\nCert Hash(sha1): ${id.toLowerCase()}`), done].join('\n');
+    const name = m[2] ?? '';
+    if (verb === 'addstore') {
+      const added = web.trust(name);
+      return added ? `Root "Trusted Root Certification Authorities"\nCertificate "${added}" added to store.\n${done}` : `CertUtil: -addstore command FAILED: 0x80070002\nNo certificate signed by "${name}" has been seen on this computer yet: open an HTTPS site first.`;
+    }
+    return web.distrust(name) ? `Root "Trusted Root Certification Authorities"\nDeleting Certificate "${name}"\n${done}` : 'CertUtil: -delstore command FAILED: 0x80090011 NTE_NOT_FOUND';
   }
 
   /**

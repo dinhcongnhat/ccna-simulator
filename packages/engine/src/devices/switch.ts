@@ -1,8 +1,8 @@
 import { BROADCAST_MAC, type MacAddress } from '../core/addressing';
-import { SLOW_PROTOCOLS_MAC, STP_MAC, type BpduPacket, type ChannelPdu, type Frame, type IpPacket, type Packet, type UdpPacket } from '../core/frames';
+import { STP_MAC, type BpduPacket, type Frame, type IpPacket, type Packet, type UdpPacket } from '../core/frames';
 import { ArpInspection } from '../switching/arp-inspection';
 import { sourceGuardAllows, type SourceBinding } from '../switching/source-guard';
-import { channelProtocol, copyL2, negotiates, sameL2, type ChannelView, type MemberFlag } from '../switching/etherchannel';
+import { Bundles, copyL2, sameL2, type ChannelView } from '../switching/etherchannel';
 import { SpanningTree } from '../switching/stp';
 import { StormControl } from '../switching/storm-control';
 import { displayIfName, normaliseIfName, portSpeedMbps, shortName, type ErrDisableReason, type Interface } from './device';
@@ -102,12 +102,17 @@ export class Switch extends L3Device {
   /** `ip routing`: turns the switch into a Layer 3 switch that routes between its SVIs. */
   ipRouting = false;
   readonly stp: SpanningTree;
-  /** LACP and PAgP messages heard on each member port in the current round. */
-  private channelHeard = new Map<Interface, ChannelPdu>();
-  /** Member flags from the last round, for `show etherchannel summary`. */
-  private memberFlags = new Map<Interface, MemberFlag>();
-  /** Port-channel line protocol at the end of the last round, to log changes. */
-  private channelUp = new Map<Interface, boolean>();
+  readonly bundles: Bundles = new Bundles({
+    interfaces: this.interfaces,
+    system: () => this.bridgeMac,
+    send: (port, frame) => this.send(port, frame),
+    matches: sameL2,
+    changed: (po) => {
+      this.reportLinks();
+      // MACs learned on the members or the old bundle are no longer valid.
+      this.flushMacs((e) => e.port === po || this.members(po).includes(e.port));
+    },
+  });
 
   /** Largest access switch the simulator models (48 ports). */
   static readonly MAX_PORTS = 48;
@@ -173,7 +178,7 @@ export class Switch extends L3Device {
   }
 
   get portChannels(): Interface[] {
-    return this.interfaces.filter((i) => i.kind === 'port-channel');
+    return this.bundles.channels;
   }
 
   /** What frames are switched between: unbundled physical ports and port-channels with a bundled member. Routed ports are not among them. */
@@ -192,31 +197,25 @@ export class Switch extends L3Device {
     }
   }
 
-  /** A member whose settings do not match its port-channel passes no traffic at all. */
   private suspended(p: Interface): boolean {
-    return p.channelGroup !== undefined && this.memberFlags.get(p) === 's';
+    return this.bundles.suspended(p);
   }
 
   members(po: Interface): Interface[] {
-    const id = this.channelId(po);
-    return this.ports.filter((p) => p.channelGroup?.id === id);
+    return this.bundles.members(po);
   }
 
   bundledMembers(po: Interface): Interface[] {
-    return this.members(po).filter((p) => p.bundled && p.isUp);
+    return this.bundles.working(po);
   }
 
   portChannel(id: number): Interface | undefined {
-    return this.portChannels.find((po) => this.channelId(po) === id);
-  }
-
-  private channelId(po: Interface): number {
-    return Number(/(\d+)$/.exec(po.name)![1]);
+    return this.bundles.find(id);
   }
 
   /** The port a frame from `port` belongs to: its port-channel while bundled, otherwise itself. */
   logicalOf(port: Interface): Interface {
-    return port.bundled && port.channelGroup ? (this.portChannel(port.channelGroup.id) ?? port) : port;
+    return this.bundles.logicalOf(port);
   }
 
   svi(vlan: number): Interface | undefined {
@@ -250,12 +249,8 @@ export class Switch extends L3Device {
    * copies the existing port-channel's settings onto the member, like IOS does.
    */
   joinChannel(port: Interface, id: number, mode: NonNullable<Interface['channelGroup']>['mode']): string | undefined {
-    if (port.kind !== 'physical') throw new Error('Invalid input detected');
+    this.bundles.check(port, id, mode);
     const existing = this.portChannel(id);
-    const others = existing ? this.members(existing).filter((p) => p !== port) : [];
-    if (others.some((p) => channelProtocol(p.channelGroup!.mode) !== channelProtocol(mode))) {
-      throw new Error(`Command rejected (Channel protocol mismatch for interface ${port.name} in group ${id}): the interface can not be added to the channel group`);
-    }
     port.channelGroup = { id, mode };
     port.bundled = false;
     if (existing) {
@@ -268,9 +263,7 @@ export class Switch extends L3Device {
   }
 
   leaveChannel(port: Interface): void {
-    port.channelGroup = undefined;
-    port.bundled = undefined;
-    this.memberFlags.delete(port);
+    this.bundles.leave(port);
   }
 
   /** Switchport settings typed on a port-channel apply to its members too. */
@@ -280,15 +273,7 @@ export class Switch extends L3Device {
   }
 
   channels(): ChannelView[] {
-    return this.portChannels.map((po) => {
-      const members = this.members(po);
-      return {
-        id: this.channelId(po),
-        po,
-        members: members.map((port) => ({ port, flag: this.memberFlags.get(port) ?? 'D' })),
-        protocol: members[0] ? channelProtocol(members[0].channelGroup!.mode) : 'on',
-      };
-    });
+    return this.bundles.views();
   }
 
   private vlanActive(vlan: number): boolean {
@@ -301,8 +286,7 @@ export class Switch extends L3Device {
     if (this.receiveDiscovery(on, frame)) return;
     const p = frame.payload;
     if (p.kind === 'lacp' || p.kind === 'pagp') {
-      if (on.channelGroup) this.channelHeard.set(on, p);
-      return;
+      return this.bundles.hear(on, p);
     }
     if (this.suspended(on)) return;
     if (on.portSecurity?.enabled && !this.portSecurityAllows(on, frame)) return;
@@ -485,7 +469,7 @@ export class Switch extends L3Device {
   protected override transmitL3(iface: Interface, dstMac: MacAddress, payload: Packet, srcMac: MacAddress = iface.mac): void {
     if (iface.kind !== 'svi' && iface.kind !== 'port-channel') return super.transmitL3(iface, dstMac, payload, srcMac);
     this.countSent(dstMac, payload);
-    if (iface.kind === 'port-channel') return this.toBundle(iface, { src: srcMac, dst: dstMac, payload });
+    if (iface.kind === 'port-channel') return this.bundles.carry(iface, { src: srcMac, dst: dstMac, payload });
     this.switchFrame(iface.vlan!, { src: srcMac, dst: dstMac, payload }, undefined);
   }
 
@@ -536,15 +520,7 @@ export class Switch extends L3Device {
     const { vlan: _drop, ...untagged } = frame;
     const out = tagged ? { ...untagged, vlan } : untagged;
     if (port.kind !== 'port-channel') return this.send(port, out);
-    this.toBundle(port, out);
-  }
-
-  private toBundle(port: Interface, out: Frame): void {
-    const members = this.bundledMembers(port);
-    // src-dst-mac load balancing: the same conversation always uses the same member link.
-    const hash = parseInt(out.src.slice(-4), 16) ^ parseInt(out.dst.slice(-4), 16);
-    const member = members[hash % members.length];
-    if (member) this.send(member, out);
+    this.bundles.carry(port, out);
   }
 
   // ---------------------------------------------------------------- control plane rounds
@@ -571,14 +547,7 @@ export class Switch extends L3Device {
   }
 
   override tickSwitching(): void {
-    this.channelHeard.clear();
-    for (const p of this.ports) {
-      const cg = p.channelGroup;
-      // A suspended member stays quiet, so the far end does not bundle a link this end will not use.
-      if (!cg || cg.mode === 'on' || !p.isUp || this.suspended(p)) continue;
-      const kind = channelProtocol(cg.mode) as 'lacp' | 'pagp';
-      this.send(p, { src: p.mac, dst: SLOW_PROTOCOLS_MAC, payload: { kind, mode: cg.mode as ChannelPdu['mode'], system: this.bridgeMac, group: cg.id } });
-    }
+    this.bundles.tick();
     this.stp.tick();
   }
 
@@ -590,7 +559,7 @@ export class Switch extends L3Device {
   }
 
   override settleSwitching(): boolean {
-    const bundled = this.settleChannels();
+    const bundled = this.bundles.settle();
     const changed = this.stp.settle() || bundled;
     this.switchingSettled = !changed;
     return changed;
@@ -641,39 +610,6 @@ export class Switch extends L3Device {
       this.errDisabledAt.delete(port);
       this.log.push(`%PM-4-ERR_RECOVER: Attempting to recover from ${reason} err-disable state on ${shortName(port.name)}`);
       changed = true;
-    }
-    return changed;
-  }
-
-  /** Decides which member ports are bundled, from what the far end said this round. */
-  private settleChannels(): boolean {
-    let changed = false;
-    for (const po of this.portChannels) {
-      const wasUp = this.channelUp.get(po) ?? false;
-      let partner: string | undefined;
-      for (const m of this.members(po)) {
-        const mode = m.channelGroup!.mode;
-        const heard = this.channelHeard.get(m);
-        let flag: MemberFlag;
-        if (!m.isUp) flag = 'D';
-        else if (mode !== 'on' && !negotiates(mode, heard)) flag = 'I';
-        else if (!sameL2(m, po)) flag = 's';
-        else if (heard && partner !== undefined && heard.system !== partner) flag = 's';
-        else flag = 'P';
-        if (flag === 'P' && heard) partner ??= heard.system;
-        const bundled = flag === 'P';
-        if (bundled !== m.bundled) {
-          m.bundled = bundled;
-          changed = true;
-        }
-        this.memberFlags.set(m, flag);
-      }
-      this.channelUp.set(po, po.isUp);
-      if (po.isUp !== wasUp) {
-        this.reportLinks();
-        // MACs learned on the members or the old bundle are no longer valid.
-        this.flushMacs((e) => e.port === po || this.members(po).includes(e.port));
-      }
     }
     return changed;
   }

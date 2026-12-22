@@ -28,7 +28,8 @@ export function rasdial(pc: Pc, line: string): string {
 }
 
 const VPN_HELP = `vpn list                                            Saved connections
-vpn add <name> <server> [group] [user]              Save a connection
+vpn add <name> <server> [group] [user]              Save a connection (TLS)
+vpn add <name> <server> <group> <user> ikev2 <key>  Save a connection with IKEv2/IPsec
 vpn connect <name> [user] [password] [group]        Log in at the company firewall
 vpn status                                          The connection, its address, routes and counters
 vpn disconnect
@@ -39,15 +40,17 @@ export function vpnCommand(pc: Pc, line: string): string {
   const r = pc.remote;
   switch (verb.toLowerCase()) {
     case 'list':
-      return r.profiles.size ? [...r.profiles.values()].map((p) => `${p.name.padEnd(24)}${p.server.padEnd(24)}${(p.group ?? '-').padEnd(16)}${r.state.profile === p.name ? r.state.status : 'disconnected'}`).join('\n') : 'No VPN connections are saved.';
-    case 'add':
-      if (w.length < 2) return 'Usage: vpn add <name> <server> [group] [user]';
+      return r.profiles.size ? [...r.profiles.values()].map((p) => `${p.name.padEnd(24)}${p.server.padEnd(24)}${(p.group ?? '-').padEnd(16)}${(p.type === 'ikev2' ? 'IKEv2' : 'TLS').padEnd(8)}${r.state.profile === p.name ? r.state.status : 'disconnected'}`).join('\n') : 'No VPN connections are saved.';
+    case 'add': {
+      const ike = w.length > 3 && w.at(-2)?.toLowerCase() === 'ikev2' ? w.splice(-2) : undefined;
+      if (w.length < 2) return 'Usage: vpn add <name> <server> [group] [user] [ikev2 <key>]';
       try {
-        r.saveProfile({ name: w[0]!, server: w[1]!, group: w[2], username: w[3] });
+        r.saveProfile({ name: w[0]!, server: w[1]!, group: w[2], username: w[3], ...(ike ? { type: 'ikev2' as const, key: ike[1] } : {}) });
       } catch (err) {
         return (err as Error).message;
       }
       return `Saved "${w[0]}".`;
+    }
     case 'remove':
       if (!r.profiles.has(w[0] ?? '')) return `There is no VPN connection "${w[0] ?? ''}".`;
       r.removeProfile(w[0]!);
@@ -69,6 +72,7 @@ export function vpnCommand(pc: Pc, line: string): string {
       const seconds = Math.floor(((pc.network?.scheduler.now ?? 0) - s.since!) / 1000);
       return [
         `State:      connected`,
+        `Protocol:   ${s.ike ? `IKEv2 (${s.ike.suite}), IPsec (${s.ike.esp})` : 'TLS and DTLS'}`,
         `Connection: ${s.profile} (${s.server}), group ${s.settings.group}, user ${s.user}`,
         `Address:    ${s.settings.address}`,
         `DNS:        ${s.settings.dns.join(', ') || '-'}`,

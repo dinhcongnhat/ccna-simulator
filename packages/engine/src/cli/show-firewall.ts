@@ -1,6 +1,8 @@
+import { firewallTlsConfig } from './commands-firewall-tls';
 import { firewallAccessConfig } from './commands-firewall-access';
 import { interfaceStatus, runningConfig, showIpRoute } from './show';
 import { prefixToMask } from '../core/addressing';
+import { shortName } from '../devices/device';
 import type { Firewall } from '../devices/firewall';
 import { DEFAULT_TIMEOUTS, DROP_TEXT, type FwConn, type Timeouts, type Verdict } from '../security/engine';
 import { formatNat, type FwNatRule } from '../security/nat';
@@ -17,7 +19,7 @@ export const TIMEOUT_WORDS: Record<keyof Timeouts, string> = { conn: 'conn', hal
 
 /** The interface lines that only firewalls have. */
 export function firewallInterfaceConfig(i: Firewall['interfaces'][number]): string[] {
-  return [...(i.nameif ? [` nameif ${i.nameif}`, ` security-level ${i.securityLevel ?? 0}`] : []), ...(i.managementOnly ? [' management-only'] : []), ...(i.pppoe?.vpdn ? [` pppoe client vpdn group ${i.pppoe.vpdn}`] : [])];
+  return [...(i.channelGroup ? [` channel-group ${i.channelGroup.id} mode ${i.channelGroup.mode}`] : []), ...(i.nameif ? [` nameif ${i.nameif}`, ` security-level ${i.securityLevel ?? 0}`] : []), ...(i.managementOnly ? [' management-only'] : []), ...(i.pppoe?.vpdn ? [` pppoe client vpdn group ${i.pppoe.vpdn}`] : [])];
 }
 
 /** Everything about policies, translations, tunnels and failover, in an order that can be typed back in. */
@@ -52,6 +54,7 @@ export function firewallConfig(d: Firewall): string[] {
     ...d.icmpRules.map((r) => `icmp ${r.action} ${r.prefix === 0 ? 'any' : r.prefix === 32 ? `host ${r.network}` : `${r.network} ${prefixToMask(r.prefix)}`} ${r.nameif}`),
   ]);
   section([...e.filters.values()].flatMap((f) => f.config()));
+  for (const lines of firewallTlsConfig(d)) section(lines);
   const { conns, embryonic, perClient } = e.limits;
   const limits = [...(conns !== undefined ? [`conn-max ${conns}`] : []), ...(embryonic !== undefined ? [`embryonic-conn-max ${embryonic}`] : []), ...(perClient !== undefined ? [`per-client-max ${perClient}`] : [])];
   section([
@@ -59,6 +62,7 @@ export function firewallConfig(d: Firewall): string[] {
     ' class inspection_default',
     ...[...e.inspect].sort().map((p) => `  inspect ${p}`),
     ...(e.activeFilter ? [`  inspect http ${e.activeFilter}`] : []),
+    ...(e.activeSsl ? [`  inspect tls ${e.activeSsl}`] : []),
     ...(e.ips.mode ? [`  ips ${e.ips.mode} fail-open`] : []),
     ...limits.map((l) => `  set connection ${l}`),
     ...(e.decrementTtl ? ['  set connection decrement-ttl'] : []),
@@ -72,7 +76,7 @@ export function firewallConfig(d: Firewall): string[] {
 
 // ---------------------------------------------------------------- connections and translations
 
-const FLAGS = (c: FwConn): string => (c.protocol !== 'tcp' ? '-' : c.state === 'embryonic' ? 'saA' : `U${c.bytes ? 'IO' : ''}${c.fin.opener ? 'f' : ''}${c.fin.responder ? 'F' : ''}${c.outVpn || c.inVpn ? 'V' : ''}`);
+const FLAGS = (c: FwConn): string => (c.protocol !== 'tcp' ? '-' : c.state === 'embryonic' ? 'saA' : `U${c.bytes ? 'IO' : ''}${c.fin.opener ? 'f' : ''}${c.fin.responder ? 'F' : ''}${c.outVpn || c.inVpn ? 'V' : ''}${c.tls ? 'D' : ''}`);
 
 export function connections(d: Firewall): FwConn[] {
   if (!d.failover.passive) d.engine.expire();
@@ -134,6 +138,27 @@ export function showAccessList(d: Firewall, name?: string): string {
 
 // ---------------------------------------------------------------- the rest
 
+export function showPortChannels(d: Firewall): string {
+  const views = d.channels();
+  return [
+    'Flags:  D - down        P - bundled in port-channel',
+    '        I - stand-alone s - suspended',
+    '        U - in use      N - not in use, no aggregation/nameif',
+    `Number of channel-groups in use: ${views.length}`,
+    'Group  Port-channel  Protocol  Ports',
+    '------+-------------+---------+------------------------------------',
+    ...views.map((v) => `${String(v.id).padEnd(7)}${`Po${v.id}(${v.po.isUp ? 'U' : 'N'})`.padEnd(14)}${(v.protocol === 'on' ? '-' : 'LACP').padEnd(10)}${v.members.map((m) => `${shortName(m.port.name)}(${m.flag})`).join('  ')}`),
+  ].join('\n');
+}
+
+export function showLacpNeighbors(d: Firewall): string {
+  const rows = d.channels().flatMap((v) => v.members.flatMap(({ port, flag }) => {
+    const said = d.bundles.partner(port);
+    return [`Po${v.id}     ${shortName(port.name).padEnd(10)}${flag.padEnd(7)}${said ? `${said.system}   ${said.mode.padEnd(8)} group ${said.group}` : '(nothing heard)'}`];
+  }));
+  return rows.length ? ['Group   Port      State  Partner system   Mode     Partner', ...rows].join('\n') : 'No port-channels are configured';
+}
+
 export function showNameif(d: Firewall): string {
   return ['Interface                Name                     Security', ...d.interfaces.filter((i) => i.nameif).map((i) => `${i.name.padEnd(25)}${i.nameif!.padEnd(25)}${String(i.securityLevel ?? 0).padStart(4)}`)].join('\n');
 }
@@ -154,6 +179,7 @@ export function showServicePolicy(d: Firewall): string {
     '    Class-map: inspection_default',
     ...[...e.inspect].sort().map((p) => `      Inspect: ${p}, packet ${count(p).packets}, drop ${count(p).drops}`),
     ...(e.activeFilter ? [`      Inspect: http ${e.activeFilter}, packet ${count('http').packets}, drop ${count('http').drops}`] : []),
+    ...(e.activeSsl ? [`      Inspect: tls ${e.activeSsl}, packet ${count('tls').packets}, drop ${count('tls').drops}`] : []),
     ...(e.limits.conns !== undefined || e.limits.embryonic !== undefined || e.limits.perClient !== undefined
       ? [`      Set connection policy: conn-max ${e.limits.conns ?? 0} embryonic-conn-max ${e.limits.embryonic ?? 0} per-client-max ${e.limits.perClient ?? 0}`, `        current embryonic conns ${[...e.conns.values()].filter((c) => c.state === 'embryonic').length}, current conns ${e.conns.size}, drop ${e.drops.get('conn-limit') ?? 0}`]
       : []),
@@ -203,15 +229,18 @@ export function showFailover(d: Firewall): string {
 export function showIkeSa(d: Firewall): string {
   const now = d.network?.scheduler.now ?? 0;
   const live = [...d.vpn.tunnels.values()];
-  if (!live.length) return 'There are no IKEv2 SAs';
+  const users = [...d.users.sessions.values()].filter((u) => u.ike);
+  if (!live.length && !users.length) return 'There are no IKEv2 SAs';
+  const computers = users.flatMap((u) => [`Session-id:${u.ike!.session}, Status:UP-ACTIVE`, `  Local ${d.interfaceNamed(u.iface)?.ip?.address ?? 'unassigned'}/4500  Remote ${u.publicIp}/${u.publicPort}  Role RESPONDER  User ${u.user} (${u.address})`, `    IKE ${u.ike!.suite}, ESP ${u.ike!.esp}`, `    ESP spi in/out: 0x${u.ike!.spiIn.toString(16)}/0x${u.ike!.spiOut.toString(16)}`]);
   return live
     .flatMap((t) => {
       const local = d.interfaceNamed(t.iface)?.ip?.address ?? 'unassigned';
-      const head = [`Session-id:${t.session}, Status:${t.state === 'up' ? 'UP-ACTIVE' : t.state === 'down' ? 'DOWN' : 'NEGOTIATING'}`, `  Local ${local}/500  Remote ${t.peer}/500  Role ${t.initiator ? 'INITIATOR' : 'RESPONDER'}`];
+      const head = [`Session-id:${t.session}, Status:${t.state === 'up' ? 'UP-ACTIVE' : t.state === 'down' ? 'DOWN' : 'NEGOTIATING'}`, `  Local ${local}/${t.natt === undefined ? 500 : 4500}  Remote ${t.peer}/${t.natt ?? 500}  Role ${t.initiator ? 'INITIATOR' : 'RESPONDER'}`];
       if (t.state === 'up') head.push(`    IKE ${t.ike}, ESP ${t.esp}`, `    Life/Active Time: ${d.vpn.lifetime(t)}/${Math.floor((now - t.upSince!) / 1000)} sec`, `    ESP spi in/out: 0x${t.spiIn.toString(16)}/0x${t.spiOut.toString(16)}`);
       else if (t.error) head.push(`    Last error: ${t.error}`);
       return head;
     })
+    .concat(computers)
     .join('\n');
 }
 

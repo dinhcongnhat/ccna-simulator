@@ -70,7 +70,9 @@ export type Mode =
   | 'config-webvpn'
   | 'config-group-policy'
   | 'config-tunnel-general'
-  | 'config-tunnel-webvpn';
+  | 'config-tunnel-webvpn'
+  | 'config-ca-trustpoint'
+  | 'config-ssl-policy';
 
 /** The parts of a CLI session that commands read and change. */
 export interface Session {
@@ -184,6 +186,8 @@ export const CONFIG_MODES: Mode[] = [
   'config-group-policy',
   'config-tunnel-general',
   'config-tunnel-webvpn',
+  'config-ca-trustpoint',
+  'config-ssl-policy',
 ];
 export const IF_MODES: Mode[] = ['config-if', 'config-if-range', 'config-subif'];
 /** Switchport commands: one interface, or a range of them. */
