@@ -24,6 +24,7 @@ export interface LoggingConfig {
   consoleLevel: SyslogLevel | undefined;
   monitor: boolean;
   monitorLevel: SyslogLevel | undefined;
+  facility: number | undefined;
 }
 
 /** IOS facility local7, the default for `logging facility`. */
@@ -140,7 +141,7 @@ export class Syslog {
     let sent = 0;
     while (this.queue.length) {
       const m = this.queue[0]!;
-      const ok = hosts.map((h) => send(h, LOCAL7 * 8 + m.severity, m));
+      const ok = hosts.map((h) => send(h, (this.env.config().facility ?? LOCAL7) * 8 + m.severity, m));
       if (hosts.length && !ok.some(Boolean)) break;
       this.queue.shift();
       if (hosts.length) {

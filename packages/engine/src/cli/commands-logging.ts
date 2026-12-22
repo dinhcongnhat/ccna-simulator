@@ -45,6 +45,7 @@ const DEBUG_HELP: Record<DebugFlag, string> = {
   'ip bgp events': 'BGP events',
   'ip dhcp server packet': 'DHCP server packets',
   'ip nat': 'NAT events',
+  'ip policy': 'Policy routing',
   'ip pim': 'PIM joins, prunes and registers',
   'ip igmp': 'IGMP reports and leaves',
   'crypto isakmp': 'IKEv1 negotiation',

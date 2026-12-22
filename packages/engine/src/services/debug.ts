@@ -20,6 +20,7 @@ export const DEBUG_FLAGS = {
   'ip bgp events': 'BGP events debugging is on',
   'ip dhcp server packet': 'DHCP server packet debugging is on.',
   'ip nat': 'IP NAT debugging is on',
+  'ip policy': 'Policy routing debugging is on',
   'ip pim': 'PIM debugging is on',
   'ip igmp': 'IGMP debugging is on',
   'crypto isakmp': 'Crypto ISAKMP debugging is on',

@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 1768 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 2366 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 171 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -25,7 +25,7 @@ CNETLAB có 1768 lệnh cho router, switch và tường lửa. Lệnh trong bả
 | IS-IS | Hai mức, metric narrow và wide, DIS và pseudonode trên mạng LAN, IPv4 và IPv6 (một hoặc hai topology), tóm tắt, route leaking, xác thực, qua GRE và trong VRF. Mỗi router một mảnh LSP. Tường lửa không chạy IS-IS |
 | Multicast | IPv4: IGMPv2 và IGMPv3, IGMP snooping (có querier), PIM sparse (RP tĩnh hoặc BSR, chuyển sang đường ngắn nhất), SSM, PIM dense, assert, qua GRE và trong VRF. Có Auto-RP và BSR. Không có MSDP và multicast IPv6 (MLD, PIM6). |
 | VRF và MPLS | VRF cho định tuyến tĩnh, RIP, EIGRP, OSPF, BGP, DHCP, HSRP/VRRP/GLBP, chuyển route giữa các VRF. MPLS dùng LDP, gỡ nhãn ở chặng áp chót, VPN lớp 3 qua BGP VPNv4 với `as-override` và `allowas-in`. VPN qua MPLS chở IPv4; route OSPF từ PE sang CE là `O E2` |
-| Switch | `ip routing` bật định tuyến trên SVI và cổng `no switchport`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT, như switch truy cập thật |
+| Switch | `ip routing` bật định tuyến trên SVI và cổng `no switchport`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. NAT làm được khi bật định tuyến, như các dòng switch lớp 3 cao cấp |
 | Tường lửa | Trạng thái kết nối, NAT (IPv4, IPv6, NAT64), chính sách, kiểm tra ứng dụng, lọc web theo tên miền và đường dẫn, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. OSPFv3. Sandbox chấm điểm tệp theo nội dung văn bản của tệp, không chạy tệp |
 | VPN | IKEv2 site-to-site và người dùng từ xa (TLS hoặc IKEv2/IPsec), IPv4 và IPv6, khóa chia sẻ trước hoặc chứng chỉ, CA nhiều cấp có thu hồi, địa chỉ dự phòng và NAT-T. Gói tin được mã hóa thật bằng khóa của phiên. Mỗi mục crypto map có một child SA |
 | `duplex` | Lệch duplex làm mất gói theo một mô hình: 10% khung khi đường dây rảnh, nhiều hơn khi bận |
@@ -35,19 +35,22 @@ CNETLAB có 1768 lệnh cho router, switch và tường lửa. Lệnh trong bả
 
 ## Không hỗ trợ
 
-NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NAT ở router hoặc tường lửa. Lệnh bị từ chối, không in kết quả giả.
+Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 
 ## show
 
 | Lệnh | Thiết bị | `no` | Tác dụng |
 |---|---|---|---|
+| `show aaa local user lockout` | R, S, F |  | Locked local users |
 | `show aaa method-lists all` | R, S, F |  | Configured method lists |
 | `show aaa servers` | R, S, F |  | RADIUS and TACACS+ servers and their counters |
+| `show aaa sessions` | R, S, F |  | AAA sessions since the last start |
 | `show access-list` | F |  | Access lists with hit counts |
 | `show access-list <name>` | F |  | One access list with hit counts |
 | `show access-lists` | R, S |  | Every ACL with match counters |
 | `show access-lists <name>` | R, S |  | One ACL |
 | `show adjacency` | R, S, F |  | Resolved next hops |
+| `show aliases` | R, S |  | Aliases by mode |
 | `show archive` | R, S, F |  | Archived configurations |
 | `show archive config differences` | R, S, F |  | startup-config compared with running-config |
 | `show archive config differences <file>` | R, S, F |  | A file compared with running-config |
@@ -60,11 +63,16 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `show banner login` | R, S, F |  | Display the login banner |
 | `show banner motd` | R, S, F |  | Display the MOTD banner |
 | `show bgp all summary` | R, S, F |  | Every address family |
+| `show bgp ipv4 unicast` | R, S, F |  | BGP for IPv4: the same as show ip bgp |
+| `show bgp ipv4 unicast <rest...>` | R, S, F |  | BGP for IPv4: the same as show ip bgp |
 | `show bgp ipv6 unicast` | R, S, F |  | BGP table, IPv6 Unicast |
 | `show bgp ipv6 unicast neighbors` | R, S, F |  | BGP neighbors |
 | `show bgp ipv6 unicast neighbors <ip> advertised-routes` | R, S, F |  | Routes advertised to a neighbor |
 | `show bgp ipv6 unicast neighbors <ip> routes` | R, S, F |  | Routes accepted from a neighbor |
 | `show bgp ipv6 unicast summary` | R, S, F |  | Summary of BGP neighbor status |
+| `show bgp summary` | R, S, F |  | Summary of BGP neighbor status |
+| `show bgp vpnv4 unicast` | R, S, F |  | BGP for VPNv4: the same as show ip bgp vpnv4 |
+| `show bgp vpnv4 unicast <rest...>` | R, S, F |  | BGP for VPNv4: the same as show ip bgp vpnv4 |
 | `show boot` | R, S, F |  | Boot attributes |
 | `show bootvar` | R, S, F |  | Boot attributes |
 | `show cdp` | R, S, F |  | CDP timers and state |
@@ -139,6 +147,7 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `show interfaces trunk` | S |  | Trunk ports |
 | `show inventory` | R, S, F |  | Show the physical inventory |
 | `show ip access-lists` | R, S |  | Every IP ACL with match counters |
+| `show ip access-lists <name>` | R, S |  | One IP ACL |
 | `show ip arp` | R, S, F |  | ARP table |
 | `show ip arp inspection` | S |  | DAI checks, VLANs and counters |
 | `show ip arp inspection interfaces` | S |  | Trust state and rate limit per port |
@@ -147,23 +156,51 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `show ip arp vrf <vrf> inspection` | R, S |  | DAI checks, VLANs and counters, in a VRF |
 | `show ip arp vrf <vrf> inspection interfaces` | R, S |  | Trust state and rate limit per port, in a VRF |
 | `show ip arp vrf <vrf> inspection vlan <list>` | R, S |  | DAI for some VLANs, in a VRF |
+| `show ip as-path-access-list` | R, S, F |  | AS path filters |
+| `show ip as-path-access-list <n>` | R, S, F |  | One AS path filter |
 | `show ip bgp` | R, S, F |  | BGP table |
+| `show ip bgp <network> <mask>` | R, S, F |  | One network, by mask |
+| `show ip bgp <network> <mask> longer-prefixes` | R, S, F |  | A network and everything inside it |
 | `show ip bgp <prefix>` | R, S, F |  | One network and every path to it |
+| `show ip bgp cidr-only` | R, S, F |  | Routes that are not classful |
+| `show ip bgp community` | R, S, F |  | Routes that carry communities |
+| `show ip bgp community <values...>` | R, S, F |  | Routes with these communities |
+| `show ip bgp dampening <what>` | R, S, F |  | parameters \| dampened-paths \| flap-statistics: parameters, dampened-paths, flap-statistics |
+| `show ip bgp filter-list <n>` | R, S, F |  | Routes an AS path list permits |
 | `show ip bgp neighbors` | R, S, F |  | Detailed information on TCP and BGP neighbor connections |
 | `show ip bgp neighbors <ip>` | R, S, F |  | One neighbor |
 | `show ip bgp neighbors <ip> advertised-routes` | R, S, F |  | Routes advertised to a neighbor |
+| `show ip bgp neighbors <ip> received-routes` | R, S, F |  | Routes as received, before our policy |
 | `show ip bgp neighbors <ip> routes` | R, S, F |  | Routes accepted from a neighbor |
+| `show ip bgp paths` | R, S, F |  | AS paths in use |
 | `show ip bgp peer-group` | R, S, F |  | BGP peer groups and their members |
+| `show ip bgp prefix-list <name>` | R, S, F |  | Routes a prefix list permits |
+| `show ip bgp regexp <regexp...>` | R, S, F |  | Routes whose AS path matches |
+| `show ip bgp rib-failure` | R, S, F |  | Best paths the routing table did not take |
+| `show ip bgp route-map <name>` | R, S, F |  | Routes a route map permits |
 | `show ip bgp summary` | R, S, F |  | Summary of BGP neighbor status |
 | `show ip bgp vpnv4 all` | R |  | VPN routes, by route distinguisher |
 | `show ip bgp vpnv4 all labels` | R |  | Labels of the VPN routes |
 | `show ip bgp vpnv4 all summary` | R |  | Summary of VPNv4 neighbors |
 | `show ip bgp vpnv4 vrf <vrf>` | R, S |  | BGP table, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> <network> <mask>` | R, S |  | One network, by mask, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> <network> <mask> longer-prefixes` | R, S |  | A network and everything inside it, in a VRF |
 | `show ip bgp vpnv4 vrf <vrf> <prefix>` | R, S |  | One network and every path to it, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> cidr-only` | R, S |  | Routes that are not classful, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> community` | R, S |  | Routes that carry communities, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> community <values...>` | R, S |  | Routes with these communities, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> dampening <what>` | R, S |  | parameters \| dampened-paths \| flap-statistics, in a VRF: parameters, dampened-paths, flap-statistics |
+| `show ip bgp vpnv4 vrf <vrf> filter-list <n>` | R, S |  | Routes an AS path list permits, in a VRF |
 | `show ip bgp vpnv4 vrf <vrf> neighbors` | R, S |  | Detailed information on TCP and BGP neighbor connections, in a VRF |
 | `show ip bgp vpnv4 vrf <vrf> neighbors <ip>` | R, S |  | One neighbor, in a VRF |
 | `show ip bgp vpnv4 vrf <vrf> neighbors <ip> advertised-routes` | R, S |  | Routes advertised to a neighbor, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> neighbors <ip> received-routes` | R, S |  | Routes as received, before our policy, in a VRF |
 | `show ip bgp vpnv4 vrf <vrf> neighbors <ip> routes` | R, S |  | Routes accepted from a neighbor, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> paths` | R, S |  | AS paths in use, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> prefix-list <name>` | R, S |  | Routes a prefix list permits, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> regexp <regexp...>` | R, S |  | Routes whose AS path matches, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> rib-failure` | R, S |  | Best paths the routing table did not take, in a VRF |
+| `show ip bgp vpnv4 vrf <vrf> route-map <name>` | R, S |  | Routes a route map permits, in a VRF |
 | `show ip bgp vpnv4 vrf <vrf> summary` | R, S |  | Summary of BGP neighbor status, in a VRF |
 | `show ip bgp vpnv4 vrf <vrf> vpnv4 all` | R, S |  | VPN routes, by route distinguisher, in a VRF |
 | `show ip bgp vpnv4 vrf <vrf> vpnv4 all labels` | R, S |  | Labels of the VPN routes, in a VRF |
@@ -210,6 +247,7 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `show ip igmp vrf <vrf> interface <name...>` | R, S |  | One interface, in a VRF |
 | `show ip interface` | R, S, F |  | IP settings of every interface |
 | `show ip interface <name...>` | R, S, F |  | brief \| <interface>: IP settings, ACLs and NAT: brief |
+| `show ip local policy` | R, S |  | Policy routing of our own packets |
 | `show ip local pool` | R, F |  | Address pools and who has which address |
 | `show ip mroute` | R, S |  | Multicast routing table |
 | `show ip mroute <group>` | R, S |  | One group |
@@ -217,24 +255,34 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `show ip mroute vrf <vrf>` | R, S |  | Multicast routing table, in a VRF |
 | `show ip mroute vrf <vrf> <group>` | R, S |  | One group, in a VRF |
 | `show ip mroute vrf <vrf> count` | R, S |  | Packets per source and group, in a VRF |
-| `show ip nat statistics` | R |  | NAT counters and pools |
-| `show ip nat translations` | R |  | NAT translation table |
-| `show ip nat translations verbose` | R |  | Translations with their flags |
-| `show ip nat translations vrf <vrf>` | R |  | NAT translation table, in a VRF |
+| `show ip nat statistics` | R, S |  | NAT counters and pools |
+| `show ip nat translations` | R, S |  | NAT translation table |
+| `show ip nat translations <proto>` | R, S |  | Translations of one protocol: icmp, tcp, udp, verbose |
+| `show ip nat translations inside <ip>` | R, S |  | Translations of one inside host |
+| `show ip nat translations vrf <vrf>` | R, S |  | NAT translation table, in a VRF |
 | `show ip ospf` | R, S, F |  | OSPF process summary |
+| `show ip ospf <seq>` | R, S, F |  | One process |
+| `show ip ospf <seq> <rest...>` | R, S, F |  | Any of these outputs for one process |
 | `show ip ospf border-routers` | R, S, F |  | Border and boundary router information |
 | `show ip ospf database` | R, S, F |  | Link-state database |
+| `show ip ospf database <type> <id...>` | R, S, F |  | One link state ID, or self-originate, or adv-router <id>: self-originate, adv-router |
 | `show ip ospf database asbr-summary` | R, S, F |  | ASBR summary link states |
+| `show ip ospf database database-summary` | R, S, F |  | How many LSAs of each type |
 | `show ip ospf database external` | R, S, F |  | External link states |
 | `show ip ospf database network` | R, S, F |  | Network link states |
 | `show ip ospf database nssa-external` | R, S, F |  | NSSA external link states |
 | `show ip ospf database router` | R, S, F |  | Router link states |
+| `show ip ospf database self-originate` | R, S, F |  | What this router says itself |
 | `show ip ospf database summary` | R, S, F |  | Network summary link states |
 | `show ip ospf interface` | R, S, F |  | OSPF settings per interface |
 | `show ip ospf interface <name...>` | R, S, F |  | brief \| <interface>: brief |
 | `show ip ospf interface brief` | R, S, F |  | Summary of OSPF interfaces |
 | `show ip ospf neighbor` | R, S, F |  | OSPF neighbors and adjacency state |
+| `show ip ospf neighbor <which...>` | R, S, F |  | A neighbor by its router ID, or the neighbors of an interface |
 | `show ip ospf neighbor detail` | R, S, F |  | Detail of all neighbors |
+| `show ip ospf rib` | R, S, F |  | Routes OSPF calculated |
+| `show ip ospf statistics` | R, S, F |  | How often routes were calculated |
+| `show ip ospf summary-address` | R, S, F |  | Summaries of redistributed routes |
 | `show ip ospf virtual-links` | R, S, F |  | Virtual links and their state |
 | `show ip pim bsr-router` | R, S |  | The bootstrap router |
 | `show ip pim interface` | R, S |  | Interfaces that run PIM |
@@ -246,7 +294,10 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `show ip pim vrf <vrf> neighbor` | R, S |  | PIM neighbors, in a VRF |
 | `show ip pim vrf <vrf> rp` | R, S |  | Rendezvous points in use, in a VRF |
 | `show ip pim vrf <vrf> rp mapping` | R, S |  | Which rendezvous point serves which groups, in a VRF |
+| `show ip policy` | R, S |  | Interfaces with policy routing |
 | `show ip prefix-list` | R, S, F |  | List ip prefix lists |
+| `show ip prefix-list <name>` | R, S, F |  | One prefix list |
+| `show ip prefix-list <name> <prefix>` | R, S, F |  | What a prefix list says about a prefix |
 | `show ip protocols` | R, S, F |  | IP routing protocol process parameters and statistics |
 | `show ip protocols vrf <vrf>` | R, S |  | IP routing protocol process parameters and statistics, in a VRF |
 | `show ip rip database` | R, S, F |  | RIP routing database |
@@ -259,7 +310,11 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `show ip route vrf <vrf> summary` | R, S |  | Summary of all routes, in a VRF |
 | `show ip rpf <ip>` | R, S |  | Where packets from an address should come in |
 | `show ip rpf vrf <vrf> <ip>` | R, S |  | Where packets from an address should come in, in a VRF |
+| `show ip sla configuration` | R, S |  | How the probes are set up |
+| `show ip sla responder` | R, S |  | Whether this router answers operations |
 | `show ip sla statistics` | R, S |  | What the probes measured |
+| `show ip sla statistics <1-2147483647>` | R, S |  | What one probe measured |
+| `show ip sla summary` | R, S |  | One line for each probe |
 | `show ip source binding` | S |  | DHCP snooping and static bindings |
 | `show ip ssh` | R, S, F |  | SSH server state and version |
 | `show ip traffic` | R, S, F |  | IP protocol statistics |
@@ -319,6 +374,9 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `show lldp neighbors` | R, S, F |  | Directly connected LLDP devices |
 | `show lldp neighbors detail` | R, S, F |  | LLDP neighbors with addresses and capabilities |
 | `show logging` | R, S, F |  | Show the contents of logging buffers |
+| `show logging history` | R, S, F |  | Messages kept for SNMP |
+| `show login` | R, S |  | Login protection |
+| `show login failures` | R, S |  | Failed logins |
 | `show mac address-table` | S |  | MAC address table |
 | `show mac address-table address <mac>` | S |  | Look up one MAC address |
 | `show mac address-table count` | S |  | Number of MAC addresses per VLAN |
@@ -345,10 +403,17 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `show netconf-yang status` | R, S, F |  | Whether NETCONF runs, and on which port |
 | `show ntp associations` | R, S, F |  | NTP servers and their state |
 | `show ntp associations detail` | R, S, F |  | Each NTP server in full |
+| `show ntp authentication-keys` | R, S, F |  | Keys, and which are trusted |
+| `show ntp information` | R, S, F |  | The NTP program |
+| `show ntp packets` | R, S, F |  | NTP packets received |
 | `show ntp status` | R, S, F |  | NTP synchronization and stratum |
+| `show object-group` | R, S, F |  | Object groups |
+| `show object-group <name>` | R, S, F |  | One object group |
 | `show pagp neighbor` | S |  | Partners heard over PAgP |
 | `show parameter-map type inspect` | R |  | Timeouts and limits |
 | `show parameter-map type inspect <name>` | R |  | One parameter map |
+| `show parser view` | R, S |  | The view of this session |
+| `show parser view all` | R, S |  | Every view |
 | `show platform software yang-management process` | R, S, F |  | State of the model-driven programmability processes |
 | `show policy-firewall sessions` | R |  | Sessions of the zone policy |
 | `show policy-firewall stats` | R |  | Session counts and drops outside any policy |
@@ -377,8 +442,8 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `show processes cpu history` | R, S, F |  | CPU use over the last minute, hour and three days |
 | `show processes cpu sorted` | R, S, F |  | Show CPU use per process, busiest first |
 | `show protocols` | R, S, F |  | Active network routing protocols |
-| `show redundancy` | R, S, F |  | Active and standby supervisor |
-| `show redundancy states` | R, S, F |  | Redundancy state in short |
+| `show redundancy` | R, S |  | Active and standby supervisor |
+| `show redundancy states` | R, S |  | Redundancy state in short |
 | `show reload` | R, S, F |  | Scheduled reload information |
 | `show route` | F |  | Routing table with interface names |
 | `show route-map` | R, S, F |  | Route map information |
@@ -390,6 +455,7 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `show service-policy` | F |  | Inspection counters and connection limits |
 | `show sessions` | R, S, F |  | Information about Telnet connections |
 | `show shun` | F |  | Hosts that are shunned |
+| `show sla monitor configuration` | F |  | How the probes are set up |
 | `show sla monitor operational-state` | F |  | What the probes measured |
 | `show snmp` | R, S, F |  | SNMP agent counters |
 | `show snmp community` | R, S, F |  | Communities and their access |
@@ -410,13 +476,13 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `show startup-config` | R, S, F |  | The saved configuration |
 | `show storm-control` | S |  | Storm-control thresholds and state (broadcast) |
 | `show storm-control <args...>` | S |  | [interface] [broadcast \| multicast \| unicast] |
-| `show switch` | R, S, F |  | Members of the switch stack |
-| `show switch <1-9>` | R, S, F |  | One member of the stack |
-| `show switch detail` | R, S, F |  | Members, stack ports and neighbors |
-| `show switch neighbors` | R, S, F |  | Which member each stack port reaches |
-| `show switch stack-ports` | R, S, F |  | State of the stack ports |
-| `show switch stack-ports summary` | R, S, F |  | State of the stack ports and cables |
-| `show switch stack-ring speed` | R, S, F |  | Speed of the stack ring, and whether it is closed |
+| `show switch` | R, S |  | Members of the switch stack |
+| `show switch <1-9>` | R, S |  | One member of the stack |
+| `show switch detail` | R, S |  | Members, stack ports and neighbors |
+| `show switch neighbors` | R, S |  | Which member each stack port reaches |
+| `show switch stack-ports` | R, S |  | State of the stack ports |
+| `show switch stack-ports summary` | R, S |  | State of the stack ports and cables |
+| `show switch stack-ring speed` | R, S |  | Speed of the stack ring, and whether it is closed |
 | `show tacacs` | R, S, F |  | TACACS+ servers and their counters |
 | `show tcp brief` | R, S, F |  | TCP connections: local and foreign address and state |
 | `show tcp brief all` | R, S, F |  | TCP connections, plus the ports listening |
@@ -428,6 +494,8 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `show time-range <name>` | R, S, F |  | One time range |
 | `show timeout` | F |  | Connection timeouts |
 | `show track` | R, S, F |  | Track objects and what depends on them |
+| `show track <1-1000>` | R, S, F |  | One track object |
+| `show track brief` | R, S, F |  | One line for each track object |
 | `show url-filter` | F |  | Web filters and what they matched |
 | `show users` | R, S, F |  | Display information about terminal lines |
 | `show version` | R, S, F |  | System hardware and software status |
@@ -461,11 +529,14 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 
 | Lệnh | Thiết bị | `no` | Tác dụng |
 |---|---|---|---|
+| `clear aaa local user lockout username <name>` | R, S, F |  | Unlock a user |
 | `clear access-list <name> counters` | F |  | Reset hit counts |
 | `clear access-list counters` | R, S |  | Reset ACL match counters |
 | `clear arp-cache` | R, S, F |  | Clear the entire ARP cache |
 | `clear arp-cache <ip>` | R, S, F |  | Clear one ARP entry |
 | `clear asp drop` | F |  | Reset the drop counters |
+| `clear bgp ipv4 unicast` | R, S, F |  | The same as clear ip bgp |
+| `clear bgp ipv4 unicast <rest...>` | R, S, F |  | The same as clear ip bgp |
 | `clear configure access-list <name>` | F |  | Remove the whole list |
 | `clear conn` | F |  | Drop every connection |
 | `clear conn address <ip>` | F |  | Drop the connections of one host |
@@ -478,6 +549,7 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `clear crypto sa peer <ip>` | R |  | Take the tunnel to one peer down |
 | `clear crypto session` | R |  | Take the tunnels down; they are built again |
 | `clear host <name>` | R, S, F |  | <name> \| *: remove names from the DNS cache |
+| `clear ip access-list counters` | R, S |  | Reset ACL match counters |
 | `clear ip arp inspection statistics` | S |  | Reset the DAI counters |
 | `clear ip arp vrf <vrf> inspection statistics` | R, S |  | Reset the DAI counters, in a VRF |
 | `clear ip bgp <target>` | R, S, F |  | * \| <neighbor> \| <as> |
@@ -486,22 +558,27 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `clear ip bgp <target> soft` | R, S, F |  | Reapply policy and send routes again without dropping the session |
 | `clear ip bgp <target> soft in` | R, S, F |  | Reapply inbound policy without dropping the session |
 | `clear ip bgp <target> soft out` | R, S, F |  | Reapply policy and send routes again without dropping the session |
+| `clear ip bgp dampening` | R, S, F |  | Forget the penalties |
 | `clear ip bgp vpnv4 vrf <vrf> <target>` | R, S |  | * \| <neighbor> \| <as>, in a VRF |
 | `clear ip bgp vpnv4 vrf <vrf> <target> in` | R, S |  | Reapply inbound policy without dropping the session, in a VRF |
 | `clear ip bgp vpnv4 vrf <vrf> <target> out` | R, S |  | Reapply policy and send routes again without dropping the session, in a VRF |
 | `clear ip bgp vpnv4 vrf <vrf> <target> soft` | R, S |  | Reapply policy and send routes again without dropping the session, in a VRF |
 | `clear ip bgp vpnv4 vrf <vrf> <target> soft in` | R, S |  | Reapply inbound policy without dropping the session, in a VRF |
 | `clear ip bgp vpnv4 vrf <vrf> <target> soft out` | R, S |  | Reapply policy and send routes again without dropping the session, in a VRF |
+| `clear ip bgp vpnv4 vrf <vrf> dampening` | R, S |  | Forget the penalties, in a VRF |
 | `clear ip dhcp binding <which>` | R, S, F |  | * \| <address> |
 | `clear ip eigrp neighbors` | R, S, F |  | Reset all EIGRP adjacencies |
 | `clear ip eigrp vrf <vrf> neighbors` | R, S |  | Reset all EIGRP adjacencies, in a VRF |
 | `clear ip igmp group` | R, S |  | Forget the memberships until hosts report again |
 | `clear ip mroute <group>` | R, S |  | * or one group |
 | `clear ip mroute vrf <vrf> <group>` | R, S |  | * or one group, in a VRF |
-| `clear ip nat translation <which>` | R |  | Clear dynamic translations (*) |
+| `clear ip nat statistics` | R, S |  | Reset the NAT counters |
+| `clear ip nat translation <which...>` | R, S |  | * \| inside <global> <local> \| tcp\|udp <global> <port> <local> <port>: *, inside, tcp, udp, icmp |
+| `clear ip ospf <1-65535> process` | R, S, F |  | Restart one process |
 | `clear ip ospf process` | R, S, F |  | Restart OSPF (new router ID, new DR election) |
 | `clear ip route *` | R, S, F |  | Delete all routes and learn them again |
 | `clear ip route vrf <vrf> *` | R, S |  | Delete all routes and learn them again, in a VRF |
+| `clear ip sla statistics` | R, S |  | Start counting again |
 | `clear ips statistics` | F |  | Forget hits and events |
 | `clear ipv6 access-list` | R, S |  | Reset the match counters of IPv6 access lists |
 | `clear ipv6 dhcp binding <which>` | R, S |  | *: forget every client |
@@ -526,11 +603,12 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `debug ip dhcp server packet` | R, S, F | có | DHCP server packets |
 | `debug ip icmp` | R, S, F | có | ICMP transactions |
 | `debug ip igmp` | R, S | có | IGMP reports and leaves |
-| `debug ip nat` | R | có | NAT events |
+| `debug ip nat` | R, S | có | NAT events |
 | `debug ip ospf adj` | R, S, F | có | OSPF adjacency events |
 | `debug ip ospf hello` | R, S, F | có | OSPF hello events |
 | `debug ip packet` | R, S, F | có | General IP debugging and IPSO security transactions |
 | `debug ip pim` | R, S | có | PIM joins, prunes and registers |
+| `debug ip policy` | R, S | có | Policy routing |
 | `debug ip rip` | R, S, F | có | RIP protocol transactions |
 | `debug isis adj-packets` | R, S | có | IS-IS adjacency related packets |
 | `debug isis update-packets` | R, S | có | IS-IS update related packets |
@@ -548,11 +626,12 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `undebug ip dhcp server packet` | R, S, F |  | DHCP server packets |
 | `undebug ip icmp` | R, S, F |  | ICMP transactions |
 | `undebug ip igmp` | R, S |  | IGMP reports and leaves |
-| `undebug ip nat` | R |  | NAT events |
+| `undebug ip nat` | R, S |  | NAT events |
 | `undebug ip ospf adj` | R, S, F |  | OSPF adjacency events |
 | `undebug ip ospf hello` | R, S, F |  | OSPF hello events |
 | `undebug ip packet` | R, S, F |  | General IP debugging and IPSO security transactions |
 | `undebug ip pim` | R, S |  | PIM joins, prunes and registers |
+| `undebug ip policy` | R, S |  | Policy routing |
 | `undebug ip rip` | R, S, F |  | RIP protocol transactions |
 | `undebug isis adj-packets` | R, S |  | IS-IS adjacency related packets |
 | `undebug isis update-packets` | R, S |  | IS-IS update related packets |
@@ -741,14 +820,14 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `ssl trust-point` | F | có | Show a temporary certificate again |
 | `ssl trust-point <trustpoint>` | F | có | The certificate VPN users are shown |
 | `ssl-policy <name>` | F | có | Which HTTPS connections the firewall reads |
-| `stack-mac persistent timer` | R, S, F | có | Take the MAC address of a new active switch after 4 minutes |
-| `stack-mac persistent timer <0-60>` | R, S, F |  | Minutes until the stack changes its MAC address, 0 for never |
+| `stack-mac persistent timer` | R, S | có | Take the MAC address of a new active switch after 4 minutes |
+| `stack-mac persistent timer <0-60>` | R, S |  | Minutes until the stack changes its MAC address, 0 for never |
 | `subnet <network> <mask>` | F | có | A network and its mask |
 | `subnet <prefix>` | F | có | An IPv6 network: X:X::/<0-128> |
-| `switch <1-9> priority <1-15>` | R, S, F |  | Priority in the election of the active switch |
-| `switch <1-9> provision` | R, S, F | có | Stop expecting a switch under this number |
-| `switch <1-9> provision <type>` | R, S, F |  | Expect a switch of a type under this number |
-| `switch <1-9> renumber <1-9>` | R, S, F |  | New number for a member, from its next boot |
+| `switch <1-9> priority <1-15>` | R, S |  | Priority in the election of the active switch |
+| `switch <1-9> provision` | R, S | có | Stop expecting a switch under this number |
+| `switch <1-9> provision <type>` | R, S |  | Expect a switch of a type under this number |
+| `switch <1-9> renumber <1-9>` | R, S |  | New number for a member, from its next boot |
 | `sysopt connection permit-vpn` | F | có | Traffic from a tunnel skips the interface access lists (default) |
 | `sysopt connection tcpmss` | F | có | Leave the segment size alone |
 | `sysopt connection tcpmss <500-1460>` | F |  | Largest TCP segment for connections through the firewall |
@@ -762,8 +841,14 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `time-range <name>` | R, S, F | có | When access list entries apply |
 | `timeout <what>` | F | có | Back to the default |
 | `timeout <what> <time>` | F | có | conn \| half-closed \| embryonic \| udp \| icmp, as hh:mm:ss |
-| `track <1-1000>` | F | có | Remove a track object |
-| `track <1-1000> interface <name> line-protocol` | F |  | Follow the state of an interface |
+| `track <1-1000>` | R, S, F | có | Open a track object |
+| `track <1-1000> interface <name> ip routing` | R, S, F |  | Up while the interface is up and has an address |
+| `track <1-1000> interface <name> line-protocol` | R, S, F |  | Follow the state of an interface |
+| `track <1-1000> ip route <network> <mask> reachability` | R, S |  | Up while the route is in the table |
+| `track <1-1000> ip sla <1-2147483647>` | R, S |  | Follow a probe: up while it answers in time |
+| `track <1-1000> ip sla <1-2147483647> state` | R, S |  | Follow a probe: up while it answers in time |
+| `track <1-1000> list boolean <how>` | R, S, F |  | Up when all (and) or one (or) of its objects are |
+| `track <1-1000> list threshold <how>` | R, S, F |  | Up when enough of its objects are |
 | `track <1-1000> rtr <1-2147483647> reachability` | F |  | Follow a probe |
 | `tunnel-group <ip>` | F | có | Remove the peer or the connection profile |
 | `tunnel-group <ip> <part...>` | F | có | Remove the peer, or only some of its settings (ipsec-attributes, general-attributes, webvpn-attributes) |
@@ -807,7 +892,11 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `dir` | R, S, F |  | Files in flash |
 | `dir <filesystem>` | R, S, F |  | flash: |
 | `disable` | R, S, F |  | Turn off privileged commands |
+| `disable <0-15>` | R, S, F |  | Go down to a privilege level |
 | `enable` | R, S, F |  | Turn on privileged commands |
+| `enable <1-15>` | R, S, F |  | Go to a privilege level |
+| `enable view` | R, S |  | Go into the root view, to define views |
+| `enable view <name>` | R, S |  | See only what a view includes |
 | `erase nvram:` | R, S, F |  | Erase the startup configuration |
 | `erase startup-config` | R, S, F |  | Erase the startup configuration |
 | `failover active` | F | có | Make this unit the active one |
@@ -821,7 +910,7 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `ping ipv6 <host>` | R, S, F |  | IPv6 echo |
 | `ping vrf <vrf> <host>` | R, S |  | Send echo messages, in a VRF |
 | `ping vrf <vrf> <host> <options...>` | R, S |  | Echo options, in a VRF: repeat, size, source, timeout, df-bit |
-| `redundancy force-switchover` | R, S, F |  | Hand over to the standby switch |
+| `redundancy force-switchover` | R, S |  | Hand over to the standby switch |
 | `reload` | R, S, F |  | Halt and perform a cold restart |
 | `reload at <hh:mm>` | R, S, F |  | Reload at a specific time |
 | `reload at <hh:mm> <day-month-reason...>` | R, S, F |  | Reload at a time and date, with a reason |
@@ -829,9 +918,10 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `reload in <mmm\|hhh:mm>` | R, S, F |  | Reload after a time interval |
 | `reload in <mmm\|hhh:mm> <reason...>` | R, S, F |  | Reload after a time interval, with a reason |
 | `reload slot <1-9>` | R, S, F |  | Reload one member of the stack |
+| `send log <text...>` | R, S, F |  | Put a line in the log |
 | `shun <ip>` | F | có | Drop everything from a host at once |
 | `ssh <args...>` | R, S, F |  | -l <user> <ip>: open an SSH session |
-| `switch <1-9> stack port <1-2> <enable\|disable>` | R, S, F |  | Enable or disable a stack port: enable, disable |
+| `switch <1-9> stack port <1-2> <enable\|disable>` | R, S |  | Enable or disable a stack port: enable, disable |
 | `telnet <host>` | R, S, F |  | Open a telnet connection (address or name) |
 | `telnet <host> <port>` | R, S, F |  | Open a TCP connection to a port |
 | `terminal history size <lines>` | R, S, F |  | Set history buffer size |
@@ -869,7 +959,7 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `address-family vpnv4 unicast` | R, S |  | Routes of the VRFs, to the other provider edge routers |
 | `af-interface <name...>` | R, S |  | default, or an interface: timers, authentication, summaries: default |
 | `aggregate-address <ip> <mask>` | R, S, F | có | Configure BGP aggregate entries |
-| `aggregate-address <ip> <mask> summary-only` | R, S, F |  | Filter more specific routes from updates |
+| `aggregate-address <ip> <mask> <options...>` | R, S, F | có | [as-set] [summary-only] [suppress-map <map>] [attribute-map <map>]: as-set, summary-only, suppress-map, attribute-map |
 | `aggregate-address <prefix>` | R, S, F | có | IPv6: configure BGP aggregate entries |
 | `aggregate-address <prefix> summary-only` | R, S, F |  | IPv6: filter more specific routes from updates |
 | `area <area> authentication` | R, S, F | có | Simple password authentication in the area |
@@ -877,8 +967,10 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `area <area> authentication message-digest` | R, S, F | có | Message digest authentication in the area |
 | `area <area> default-cost` | R, S, F | có | Metric 1 |
 | `area <area> default-cost <0-16777215>` | R, S, F | có | Metric of the default route sent into a stub area |
+| `area <area> filter-list prefix <name> <direction>` | R, S, F | có | Filter the networks that pass between areas |
 | `area <area> nssa` | R, S, F | có | Not-so-stubby area: external routes may start here |
 | `area <area> nssa default-information-originate` | R, S, F | có | NSSA with a default route from the border router |
+| `area <area> nssa no-redistribution` | R, S, F | có | NSSA that hears nothing this border router redistributes |
 | `area <area> nssa no-summary` | R, S, F | có | Totally NSSA: only a default route comes in |
 | `area <area> range <ip> <mask>` | R, S, F | có | Summarize routes between areas |
 | `area <area> range <ip> <mask> not-advertise` | R, S, F | có | Hide these networks from other areas |
@@ -899,28 +991,68 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `auto-cost reference-bandwidth` | R, S, F | có | Back to 100 Mbps |
 | `auto-cost reference-bandwidth <mbps>` | R, S, F |  | Bandwidth that gets cost 1, in Mbps |
 | `auto-summary` | R, S, F | có | Summarize at classful boundaries |
+| `bgp always-compare-med` | R, S, F | có | Compare MED between different neighbor ASes |
+| `bgp bestpath as-path ignore` | R, S, F | có | Change how the best path is chosen |
+| `bgp bestpath as-path multipath-relax` | R, S, F | có | Change how the best path is chosen |
+| `bgp bestpath compare-routerid` | R, S, F | có | Change how the best path is chosen |
+| `bgp bestpath med confed` | R, S, F | có | Change how the best path is chosen |
+| `bgp bestpath med missing-as-worst` | R, S, F | có | Change how the best path is chosen |
 | `bgp cluster-id` | R, S, F | có | Use the router ID |
 | `bgp cluster-id <ip>` | R, S, F |  | Configure Route-Reflector Cluster-id |
+| `bgp confederation identifier` | R, S, F | có | No confederation |
+| `bgp confederation identifier <as>` | R, S, F |  | The AS the confederation is to the outside |
+| `bgp confederation peers <as...>` | R, S, F | có | Other member ASes |
+| `bgp dampening` | R, S, F | có | Hold back routes that flap |
+| `bgp dampening <1-45> <1-20000> <1-20000> <1-255>` | R, S, F |  | Half-life, reuse and suppress penalties, maximum minutes |
 | `bgp default ipv4-unicast` | R, S, F | có | New neighbors are active for IPv4 |
 | `bgp default local-preference` | R, S, F | có | Back to 100 |
 | `bgp default local-preference <value>` | R, S, F |  | Local preference of routes from other ASes |
+| `bgp deterministic-med` | R, S, F | có | Compare MED per neighbor AS first (paths are always compared that way here) (stored in the configuration; no effect in the simulation) |
+| `bgp enforce-first-as` | R, S, F | có | The neighbor must be first in the path (stored in the configuration; no effect in the simulation) |
+| `bgp fast-external-fallover` | R, S, F | có | Close eBGP sessions when the link goes down (stored in the configuration; no effect in the simulation) |
+| `bgp graceful-restart` | R, S, F | có | Graceful restart capability (stored in the configuration; no effect in the simulation) |
+| `bgp graceful-restart restart-time` | R, S, F | có | Remove: longest restart of ours |
+| `bgp graceful-restart restart-time <1-3600>` | R, S, F | có | Longest restart of ours (stored in the configuration; no effect in the simulation) |
+| `bgp graceful-restart stalepath-time` | R, S, F | có | Remove: how long stale paths are kept |
+| `bgp graceful-restart stalepath-time <1-3600>` | R, S, F | có | How long stale paths are kept (stored in the configuration; no effect in the simulation) |
+| `bgp listen limit <1-5000>` | R, S, F |  | How many such neighbors |
+| `bgp listen range <prefix> peer-group <name>` | R, S, F | có | Accept neighbors from a subnet, with the settings of a group |
 | `bgp log-neighbor-changes` | R, S, F |  | Log neighbor up/down (always on) |
+| `bgp maxas-limit` | R, S, F | có | Remove: longest as path |
+| `bgp maxas-limit <1-254>` | R, S, F | có | Longest AS path (stored in the configuration; no effect in the simulation) |
+| `bgp nexthop trigger delay` | R, S, F | có | Remove: next hop tracking delay |
+| `bgp nexthop trigger delay <0-100>` | R, S, F | có | Next hop tracking delay (stored in the configuration; no effect in the simulation) |
 | `bgp router-id` | R, S, F | có | Choose the router ID automatically |
 | `bgp router-id <ip>` | R, S, F |  | Override the configured router ID |
+| `bgp scan-time` | R, S, F | có | Remove: background scan interval |
+| `bgp scan-time <5-60>` | R, S, F | có | Background scan interval (stored in the configuration; no effect in the simulation) |
+| `capability vrf-lite` | R, S | có | Skip the provider edge checks in a VRF (stored in the configuration; no effect in the simulation) |
+| `compatible rfc1583` | R, S, F | có | Choose external paths as RFC 1583 says (stored in the configuration; no effect in the simulation) |
+| `continue` | R, S, F | có | Go on with the next entry after this one |
+| `continue <1-65535>` | R, S, F | có | Go on with that entry after this one |
 | `default-information originate` | R, S, F | có | Advertise a default route in level 2 |
-| `default-information originate always` | R, S, F |  | Advertise a default route even without having one |
+| `default-information originate <options...>` | R, S, F | có | always \| metric <n> \| metric-type 1\|2 \| route-map <name>: always, metric, metric-type, route-map |
 | `default-metric` | R, S, F | có | Metric 20, or 1 for BGP routes |
 | `default-metric <1-16>` | R, S, F |  | Metric of redistributed routes |
 | `default-metric <bandwidth> <delay> <reliability> <load> <mtu>` | R, S, F |  | Metric of redistributed routes |
 | `default-metric <value>` | R, S, F |  | Metric of redistributed routes |
+| `description` | R, S, F | có | Remove the comment |
+| `description <text...>` | R, S, F |  | Route-map comment |
 | `distance` | R, S, F | có | Back to 110 |
 | `distance <1-255>` | R, S, F | có | Administrative distance |
 | `distance bgp` | R, S, F | có | Back to 20, 200 and 200 |
 | `distance bgp <external> <internal> <local>` | R, S, F |  | Administrative distances |
 | `distance eigrp` | R, S, F | có | Back to 90 and 170 |
 | `distance eigrp <internal> <external>` | R, S, F |  | Administrative distances |
+| `distance ospf` | R, S, F | có | One distance for every kind of route |
+| `distance ospf <options...>` | R, S, F |  | external \| inter-area \| intra-area, each with its distance: external, inter-area, intra-area |
+| `distribute-list <list...>` | R, S, F | có | Filter networks: [prefix \| route-map] <list> in\|out [<interface> \| <source>] |
 | `domain-password` | R, S | có | No password |
 | `domain-password <password>` | R, S | có | Clear text password in level 2 link state packets |
+| `eigrp event-log-size` | R, S, F | có | Remove: lines kept in the event log |
+| `eigrp event-log-size <0-443604>` | R, S, F | có | Lines kept in the event log (stored in the configuration; no effect in the simulation) |
+| `eigrp log-neighbor-changes` | R, S, F | có | Log neighbors coming and going (stored in the configuration; no effect in the simulation) |
+| `eigrp log-neighbor-warnings` | R, S, F | có | Log warnings about neighbors (stored in the configuration; no effect in the simulation) |
 | `eigrp router-id` | R, S, F | có | Choose the router ID automatically |
 | `eigrp router-id <ip>` | R, S, F |  | Router ID for this EIGRP process |
 | `eigrp stub` | R, S, F | có | A stub router: advertises its connected and summary routes only |
@@ -928,12 +1060,18 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `exit-address-family` | R, S, F |  | Exit from address family configuration mode |
 | `exit-af-interface` | R, S |  | Back to the address family |
 | `exit-af-topology` | R, S |  | Back to the address family |
+| `fast-reroute per-prefix enable prefix-priority` | R, S, F | có | Remove: keep a loop-free backup path |
+| `fast-reroute per-prefix enable prefix-priority <low\|high>` | R, S, F | có | Keep a loop-free backup path (stored in the configuration; no effect in the simulation): low, high |
+| `flash-update-threshold` | R, S, F | có | Remove: no triggered update this close to a regular one |
+| `flash-update-threshold <0-30>` | R, S, F | có | No triggered update this close to a regular one (stored in the configuration; no effect in the simulation) |
 | `hello-interval` | R, S | có | Default hello time |
 | `hello-interval <seconds>` | R, S |  | EIGRP hello interval |
 | `hold-time` | R, S | có | Default hold time |
 | `hold-time <seconds>` | R, S |  | EIGRP hold time |
 | `ip prefix-list <name>` | R, S, F | có | Remove a prefix list |
 | `ip prefix-list <name> <rule...>` | R, S, F |  | [seq n] permit\|deny <network/length> [ge n] [le n] |
+| `ip prefix-list <name> description` | R, S, F | có | Remove the description |
+| `ip prefix-list <name> description <text...>` | R, S, F |  | Describe a prefix list |
 | `ip prefix-list <name> seq <n>` | R, S, F | có | Remove one entry |
 | `ip prefix-list <name> seq <n> <rule...>` | R, S, F | có | Remove one entry |
 | `ip route <network> <mask> <via...>` | R, S, F | có | Static route: next hop and/or exit interface [distance] |
@@ -949,47 +1087,109 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `ipv6 router rip <name>` | R, S | có | RIP for IPv6 (RIPng) process |
 | `is-type` | R, S | có | Both levels |
 | `is-type <type>` | R, S |  | The levels this router takes part in: level-1, level-1-2, level-2-only |
-| `log-adjacency-changes` | R, S | có | Log neighbors coming and going (on by default) |
+| `ispf` | R, S, F | có | Recalculate only the changed part of the tree (stored in the configuration; no effect in the simulation) |
+| `log-adjacency-changes` | R, S, F | có | Log neighbors coming and going (on by default) |
+| `log-adjacency-changes detail` | R, S, F |  | Log every change of state |
+| `match as-path` | R, S, F | có | Undo: match a bgp as path list |
+| `match as-path <lists...>` | R, S, F | có | Match a BGP AS path list |
 | `match community` | R, S, F | có | Match any community |
 | `match community <list>` | R, S, F |  | Match BGP community list |
+| `match interface` | R, S, F | có | Undo: match the first hop interface of a route |
+| `match interface <names...>` | R, S, F | có | Match the first hop interface of a route |
 | `match ip address` | R, S, F | có | Match everything |
-| `match ip address <acl>` | R, S, F |  | Match an access list |
+| `match ip address <lists...>` | R, S, F |  | Match any of several access lists |
 | `match ip address prefix-list <name>` | R, S, F |  | Match a prefix list |
+| `match ip next-hop` | R, S, F | có | Undo: match the next hop of a route, by access or prefix list |
+| `match ip next-hop <lists...>` | R, S, F | có | Match the next hop of a route, by access or prefix list |
 | `match ipv6 address` | R, S, F | có | Match everything |
 | `match ipv6 address prefix-list <name>` | R, S, F |  | Match an IPv6 prefix list |
+| `match length` | R, S, F | có | Any length |
+| `match length <min> <max>` | R, S, F |  | Packet length, for policy routing |
+| `match local-preference` | R, S, F | có | Undo: match bgp local preference |
+| `match local-preference <values...>` | R, S, F | có | Match BGP local preference |
+| `match metric` | R, S, F | có | Undo: match the metric of a route |
+| `match metric <values...>` | R, S, F | có | Match the metric of a route |
+| `match route-type` | R, S, F | có | Undo: match the route type |
+| `match route-type <type...>` | R, S, F | có | Match the route type: internal, external, local, level-1, level-2 |
+| `match tag` | R, S, F | có | Undo: match the tag of a route |
+| `match tag <tags...>` | R, S, F | có | Match the tag of a route |
+| `max-lsa` | R, S, F | có | Remove: most lsas taken from others |
+| `max-lsa <1-4294967294>` | R, S, F | có | Most LSAs taken from others (stored in the configuration; no effect in the simulation) |
+| `max-metric router-lsa` | R, S, F | có | Be the last way through for other routers |
+| `max-metric router-lsa <options...>` | R, S, F |  | on-startup <seconds> \| include-stub \| external-lsa \| summary-lsa: on-startup, include-stub, external-lsa, summary-lsa |
 | `maximum-paths` | R, S, F | có | Four paths |
 | `maximum-paths <1-32>` | R, S, F |  | Equal-cost paths |
 | `maximum-paths ibgp` | R, S, F | có | The best path only |
 | `maximum-paths ibgp <1-32>` | R, S, F |  | Forward packets over multiple internal paths |
 | `metric` | R, S | có | Metric 10 |
 | `metric <1-16777214>` | R, S | có | Default metric of every interface |
+| `metric maximum-hops` | R, S, F | có | Remove: networks further away are unreachable |
+| `metric maximum-hops <1-255>` | R, S, F | có | Networks further away are unreachable (stored in the configuration; no effect in the simulation) |
 | `metric weights` | R, S, F | có | K1 and K3 only |
 | `metric weights <tos> <k1> <k2> <k3> <k4> <k5>` | R, S, F |  | Modify metric coefficients |
 | `metric-style` | R, S | có | Narrow metrics |
 | `metric-style <style>` | R, S | có | narrow (up to 63 a link), wide, or transition (both): narrow, wide, transition |
+| `mpls ldp autoconfig` | R | có | Run LDP wherever OSPF runs (stored in the configuration; no effect in the simulation) |
+| `mpls ldp sync` | R | có | Wait for LDP before using a link (stored in the configuration; no effect in the simulation) |
 | `multi-topology` | R, S | có | Compute IPv6 paths apart from IPv4 |
-| `neighbor <ip>` | R, S, F | có | Remove a neighbor |
+| `neighbor <ip>` | R, S, F | có | Send updates straight to this router |
+| `neighbor <ip> <interface...>` | R, S, F | có | A neighbor spoken to by unicast |
+| `neighbor <ip> <options...>` | R, S, F |  | cost \| poll-interval \| priority: cost, poll-interval, priority |
 | `neighbor <ip> activate` | R, S, F | có | Exchange routes of this address family with this neighbor |
+| `neighbor <ip> advertise-map <map> <condition> <map2>` | R, S, F |  | exist-map \| non-exist-map: advertise some routes only while another route is there, or is not |
+| `neighbor <ip> advertise-map <rest...>` | R, S, F | có | Advertise them always |
+| `neighbor <ip> advertisement-interval` | R, S, F | có | Remove: shortest time between updates |
+| `neighbor <ip> advertisement-interval <0-600>` | R, S, F | có | Shortest time between updates (stored in the configuration; no effect in the simulation) |
 | `neighbor <ip> allowas-in` | R, S | có | Accept paths with our own AS in them, up to three times |
 | `neighbor <ip> allowas-in <1-10>` | R, S |  | Accept paths with our own AS in them |
 | `neighbor <ip> as-override` | R, S | có | Put our AS in place of the neighbor's own in paths (sites with the same AS) |
+| `neighbor <ip> capability orf prefix-list both` | R, S, F | có | Outbound route filter capability (stored in the configuration; no effect in the simulation) |
 | `neighbor <ip> default-originate` | R, S, F | có | Originate default route to this neighbor |
+| `neighbor <ip> default-originate route-map <name>` | R, S, F |  | Only while a route passes the map |
 | `neighbor <ip> description` | R, S, F | có | Remove the description |
 | `neighbor <ip> description <text...>` | R, S, F |  | Neighbor specific description |
+| `neighbor <ip> disable-connected-check` | R, S, F | có | An eBGP neighbor one hop away by its loopback |
+| `neighbor <ip> distribute-list <name> <direction>` | R, S, F | có | Filter by an access list: in or out: in, out |
+| `neighbor <ip> dmzlink-bw` | R, S, F | có | Carry link bandwidth (stored in the configuration; no effect in the simulation) |
 | `neighbor <ip> ebgp-multihop` | R, S, F | có | Allow EBGP neighbors not on directly connected networks |
 | `neighbor <ip> ebgp-multihop <1-255>` | R, S, F |  | Maximum hop count |
+| `neighbor <ip> fall-over` | R, S, F | có | Close the session when the route to the neighbor goes |
+| `neighbor <ip> fall-over bfd` | R, S, F | có | Close the session when BFD loses the neighbor |
+| `neighbor <ip> filter-list <name> <direction>` | R, S, F | có | Filter by an AS path access list: in or out: in, out |
+| `neighbor <ip> local-as` | R, S, F | có | Our own AS |
+| `neighbor <ip> local-as <as>` | R, S, F |  | Be another AS towards this neighbor (migrations) |
+| `neighbor <ip> local-as <as> <options...>` | R, S, F |  | no-prepend [replace-as]: no-prepend, no-prepend replace-as |
+| `neighbor <ip> maximum-prefix` | R, S, F | có | No limit |
+| `neighbor <ip> maximum-prefix <options...>` | R, S, F | có | <limit> [threshold %] [warning-only \| restart <minutes>] |
 | `neighbor <ip> next-hop-self` | R, S, F | có | Disable the next hop calculation for this neighbor |
+| `neighbor <ip> next-hop-self all` | R, S, F |  | For reflected routes too |
+| `neighbor <ip> next-hop-unchanged` | R, S, F | có | Leave the next hop of eBGP routes as it is |
 | `neighbor <ip> password` | R, S, F | có | Undo: set a password (tcp md5) |
 | `neighbor <ip> password <string>` | R, S, F |  | Set a password (TCP MD5) |
 | `neighbor <ip> peer-group <name>` | R, S, F | có | Put a neighbor in a peer group |
+| `neighbor <ip> prefix-list <name> <direction>` | R, S, F | có | Filter updates to or from this neighbor by prefix: in or out: in, out |
 | `neighbor <ip> remote-as <as>` | R, S, F | có | Specify a BGP neighbor |
+| `neighbor <ip> remove-private-as` | R, S, F | có | Take private AS numbers out of paths sent |
+| `neighbor <ip> remove-private-as all` | R, S, F |  | Out of mixed paths too |
+| `neighbor <ip> remove-private-as all replace-as` | R, S, F |  | Put our AS in their place |
 | `neighbor <ip> route-map <map> <direction>` | R, S, F | có | Apply route map to neighbor: in or out: in, out |
 | `neighbor <ip> route-reflector-client` | R, S, F | có | Configure a neighbor as Route Reflector client |
 | `neighbor <ip> send-community` | R, S, F | có | Send Community attribute to this neighbor |
 | `neighbor <ip> send-community <kind>` | R, S, F |  | both \| extended \| standard: both, extended, standard |
 | `neighbor <ip> shutdown` | R, S, F | có | Administratively shut down this neighbor |
+| `neighbor <ip> soft-reconfiguration inbound` | R, S, F | có | Keep routes as received, for received-routes |
+| `neighbor <ip> timers` | R, S, F | có | Undo: keepalive and hold time of this neighbor |
+| `neighbor <ip> timers <0-65535> <0-65535>` | R, S, F |  | Keepalive and hold time of this neighbor |
+| `neighbor <ip> transport connection-mode` | R, S, F | có | Undo: active \| passive: who opens the tcp connection |
+| `neighbor <ip> transport connection-mode <mode>` | R, S, F |  | active \| passive: who opens the TCP connection |
+| `neighbor <ip> transport path-mtu-discovery` | R, S, F | có | Path MTU discovery of the session (stored in the configuration; no effect in the simulation) |
+| `neighbor <ip> ttl-security` | R, S, F | có | Any distance |
+| `neighbor <ip> ttl-security hops` | R, S, F | có | Undo: accept packets from at most so many hops away; both ends send ttl 255 |
+| `neighbor <ip> ttl-security hops <1-254>` | R, S, F |  | Accept packets from at most so many hops away; both ends send TTL 255 |
 | `neighbor <ip> update-source` | R, S, F | có | Use the outgoing interface |
 | `neighbor <ip> update-source <name...>` | R, S, F |  | Source of routing updates |
+| `neighbor <ip> version` | R, S, F | có | Remove: bgp version |
+| `neighbor <ip> version 4` | R, S, F | có | BGP version (stored in the configuration; no effect in the simulation) |
 | `neighbor <ip> weight` | R, S, F | có | Undo: default weight for routes from this neighbor |
 | `neighbor <ip> weight <0-65535>` | R, S, F |  | Default weight for routes from this neighbor |
 | `neighbor <name> peer-group` | R, S, F | có | Create a peer group: settings that neighbors share |
@@ -998,9 +1198,20 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `network <ip> <wildcard>` | R, S, F | có | Enable EIGRP on interfaces matching a wildcard |
 | `network <ip> <wildcard> area <area>` | R, S | có | Enable OSPF on interfaces matching the address and wildcard |
 | `network <ip> mask <mask>` | R, S, F | có | Announce a network from the routing table |
+| `network <ip> mask <mask> backdoor` | R, S, F |  | Prefer the route an IGP has |
+| `network <ip> mask <mask> route-map <name>` | R, S, F | có | Announce a network with attributes from a route map |
+| `network <ip> route-map <name>` | R, S, F |  | The same for a classful network or an IPv6 prefix |
 | `network <network> <mask> area <area>` | F | có | Enable OSPF on interfaces in this network (mask or wildcard) |
+| `next-hop-self` | R, S | có | Announce this router as the next hop (the default) |
+| `nsf` | R, S, F | có | Keep forwarding while the process restarts (stored in the configuration; no effect in the simulation) |
+| `nsf <cisco\|ietf>` | R, S, F | có | Keep forwarding while the process restarts (stored in the configuration; no effect in the simulation): cisco, ietf |
+| `nsr` | R, S, F | có | Hand the process to a standby supervisor (stored in the configuration; no effect in the simulation) |
+| `offset-list <list...>` | R, S, F | có | Make routes look further away: <acl> in\|out <offset> [<interface>] |
+| `output-delay` | R, S, F | có | Remove: milliseconds between packets of one update |
+| `output-delay <8-50>` | R, S, F | có | Milliseconds between packets of one update (stored in the configuration; no effect in the simulation) |
 | `passive-interface` | R, S | có | Suppress address family hellos here |
 | `passive-interface <name...>` | R, S, F | có | Suppress routing updates on an interface (or "default") |
+| `prefix-suppression` | R, S, F | có | Do not announce the networks of links between routers |
 | `redistribute <protocol...>` | R, S, F | có | Redistribute information from another routing protocol |
 | `redistribute isis ip level-2 into level-1` | R, S | có | Let level 2 routes into the area (route leaking) |
 | `redistribute isis ip level-2 into level-1 distribute-list <acl>` | R, S | có | Those an access list permits |
@@ -1018,23 +1229,65 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `router-id <ip>` | R, S, F |  | Set the OSPF router ID |
 | `set <what...>` | R, S, F | có | Remove a set clause |
 | `set as-path prepend <as...>` | R, S, F |  | Prepend to the AS path |
+| `set comm-list <list> delete` | R, S, F |  | Take the communities on a list off the route |
 | `set community <values...>` | R, S, F |  | BGP community: 65001:100 \| no-export \| no-advertise [additive] |
-| `set ip next-hop <ip>` | R, S, F |  | Next hop address |
+| `set default interface <name...>` | R, S, F |  | Output interface when the routing table has only a default route |
+| `set global` | R, S, F |  | Look the destination up in the global table |
+| `set interface <name...>` | R, S, F |  | Output interface |
+| `set ip default next-hop <addresses...>` | R, S, F |  | Next hop when the routing table has only a default route |
+| `set ip df <0-1>` | R, S, F |  | The Don't Fragment bit: 0, 1 |
+| `set ip dscp <value>` | R, S, F |  | Mark the packet: 0-63, ef, af31, cs5 ... |
+| `set ip next-hop <addresses...>` | R, S, F |  | Next hop address; several are tried in order (policy routing) |
+| `set ip next-hop verify-availability` | R, S, F |  | Use the next hop only while it answers |
+| `set ip next-hop verify-availability <ip> <1-65535> track <1-1000>` | R, S, F |  | A next hop that is used while a track object is up |
+| `set ip precedence <value>` | R, S, F |  | Mark the packet: 0-7 or a name |
 | `set ipv6 next-hop <address>` | R, S, F |  | IPv6 next hop address |
 | `set local-preference <value>` | R, S, F |  | BGP local preference |
-| `set metric <value>` | R, S, F |  | Metric value (MED for BGP) |
+| `set metric <sign> <value>` | R, S, F |  | Add to (+) or take from (-) the metric |
+| `set metric <value>` | R, S, F |  | Metric value (MED for BGP); +10 and -10 change it by that much |
 | `set metric-type <type>` | R, S, F |  | OSPF external type: type-1, type-2 |
 | `set origin <origin>` | R, S, F |  | BGP origin code: igp, incomplete |
+| `set tag <0-4294967295>` | R, S, F |  | Tag value for the destination routing protocol |
+| `set vrf <name>` | R, S |  | Look the destination up in a VRF |
 | `set weight <value>` | R, S, F |  | BGP weight |
 | `set-overload-bit` | R, S | có | Ask the others not to send traffic through this router |
 | `shutdown` | R, S, F | có | Leave this interface out of the address family |
+| `snmp-server context` | R, S, F | có | Remove: snmp context |
+| `snmp-server context <name>` | R, S, F | có | SNMP context (stored in the configuration; no effect in the simulation) |
+| `split-horizon` | R, S | có | Do not send routes back where they came from (the default) |
+| `summary-address <ip> <mask>` | R, S, F | có | Summarize redistributed routes |
+| `summary-address <ip> <mask> <options...>` | R, S, F |  | not-advertise \| tag <n>: not-advertise, tag |
 | `summary-address <network>` | R, S | có | Summarize, as X:X::/n |
 | `summary-address <network> <mask>` | R, S | có | Summarize, with a mask |
 | `summary-address <network> <mask> <level>` | R, S | có | In these levels: level-1, level-2, level-1-2 |
-| `summary-prefix <prefix>` | R, S | có | One prefix instead of its parts, in level 2 |
+| `summary-prefix <prefix>` | R, S, F | có | One prefix instead of its parts, in level 2 |
 | `summary-prefix <prefix> <level>` | R, S | có | In these levels: level-1, level-2, level-1-2 |
 | `synchronization` | R, S, F | có | Do not wait for the IGP (the default) |
+| `table-map` | R, S, F | có | Remove: route map for the routing table |
+| `table-map <name>` | R, S, F | có | Route map for the routing table (stored in the configuration; no effect in the simulation) |
+| `timers active-time` | R, S, F | có | Remove: minutes to wait for answers to a query |
+| `timers active-time <1-65535>` | R, S, F | có | Minutes to wait for answers to a query (stored in the configuration; no effect in the simulation) |
+| `timers active-time disabled` | R, S, F | có | Wait for ever (stored in the configuration; no effect in the simulation) |
+| `timers basic` | R, S, F | có | Remove: update, invalid, hold-down and flush timers |
+| `timers basic <0-4294967295> <1-4294967295> <0-4294967295> <1-4294967295>` | R, S, F | có | Update, invalid, hold-down and flush timers (stored in the configuration; no effect in the simulation) |
+| `timers bgp` | R, S, F | có | Back to 60 and 180 |
+| `timers bgp <0-65535> <0-65535>` | R, S, F |  | Keepalive and hold time |
+| `timers graceful-restart purge-time` | R, S, F | có | Remove: seconds to keep routes of a restarting neighbor |
+| `timers graceful-restart purge-time <20-300>` | R, S, F | có | Seconds to keep routes of a restarting neighbor (stored in the configuration; no effect in the simulation) |
+| `timers lsa arrival` | R, S, F | có | Remove: shortest time between two copies of an lsa, in ms |
+| `timers lsa arrival <0-600000>` | R, S, F | có | Shortest time between two copies of an LSA, in ms (stored in the configuration; no effect in the simulation) |
+| `timers pacing flood` | R, S, F | có | Remove: time between flooded packets, in ms |
+| `timers pacing flood <5-100>` | R, S, F | có | Time between flooded packets, in ms (stored in the configuration; no effect in the simulation) |
+| `timers throttle lsa` | R, S, F | có | Remove: delay between lsas, in ms |
+| `timers throttle lsa <0-600000> <1-600000> <1-600000>` | R, S, F | có | Delay between LSAs, in ms (stored in the configuration; no effect in the simulation) |
+| `timers throttle spf` | R, S, F | có | Remove: delay between route calculations, in ms |
+| `timers throttle spf <1-600000> <1-600000> <1-600000>` | R, S, F | có | Delay between route calculations, in ms (stored in the configuration; no effect in the simulation) |
 | `topology base` | R, S |  | Metrics, redistribution and load balancing |
+| `traffic-share` | R, S | có | Remove: share traffic by metric |
+| `traffic-share balanced` | R, S | có | Share traffic by metric (stored in the configuration; no effect in the simulation) |
+| `traffic-share min across-interfaces` | R, S | có | Use only the cheapest of the paths (stored in the configuration; no effect in the simulation) |
+| `ttl-security all-interfaces` | R, S, F | có | Only believe packets sent with TTL 255 (stored in the configuration; no effect in the simulation) |
+| `validate-update-source` | R, S, F | có | Only believe updates from the same network (stored in the configuration; no effect in the simulation) |
 | `variance` | R, S, F | có | Equal-cost paths only |
 | `variance <1-128>` | R, S, F |  | Control load balancing variance |
 | `version` | R, S, F | có | Send version 1, receive both |
@@ -1069,7 +1322,8 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `glbp <args...>` | R, S | có | <group> ip [vip] \| priority <n> \| preempt \| weighting <n> \| load-balancing <mode> |
 | `ip access-group <acl> <direction>` | R, S | có | Filter packets in \| out with an ACL: in, out |
 | `ip address` | R, S, F | có | Remove the IPv4 address |
-| `ip address <ip> <mask>` | R, S, F |  | Set the IPv4 address and mask |
+| `ip address <ip> <mask>` | R, S, F | có | Set the IPv4 address and mask |
+| `ip address <ip> <mask> secondary` | R, S, F | có | Another subnet on the same link |
 | `ip address <ip> <mask> standby <ip>` | F |  | Addresses of the active and the standby unit |
 | `ip address dhcp` | R, S, F | có | Get this interface address from a DHCP server |
 | `ip address dhcp setroute` | F |  | Address and default route from a DHCP server |
@@ -1084,6 +1338,8 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `ip authentication key-chain eigrp <as> <chain>` | R, S, F | có | Key chain with the authentication keys |
 | `ip authentication mode eigrp <as>` | R, S, F | có | No authentication |
 | `ip authentication mode eigrp <as> <mode>` | R, S, F | có | Keyed message digest: md5 |
+| `ip bandwidth-percent eigrp <1-65535>` | R, S, F | có | Remove: share of the bandwidth eigrp may use |
+| `ip bandwidth-percent eigrp <1-65535> <1-999999>` | R, S, F | có | Share of the bandwidth EIGRP may use (stored in the configuration; no effect in the simulation) |
 | `ip dhcp relay information trusted` | R, S, F | có | Accept DHCP option 82 from a snooping switch on this interface |
 | `ip dhcp snooping limit rate` | S | có | No rate limit |
 | `ip dhcp snooping limit rate <pps>` | S |  | DHCP packets per second allowed in |
@@ -1103,40 +1359,72 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `ip igmp static-group <group>` | R, S | có | Always send the group here, asked or not |
 | `ip igmp version` | R, S | có | IGMP version 2 |
 | `ip igmp version <n>` | R, S |  | IGMP version: 2 (default), or 3 for source-specific groups: 2, 3 |
+| `ip local-proxy-arp` | R, S, F | có | Answer ARP for hosts on this very subnet too (private VLANs) |
 | `ip mtu` | R, S, F | có | Default IP MTU |
 | `ip mtu <bytes>` | R, S, F |  | Set IP Maximum Transmission Unit |
 | `ip multicast boundary` | R, S | có | No boundary |
 | `ip multicast boundary <acl>` | R, S | có | Only the groups of a standard access list may pass |
-| `ip nat <side>` | R | có | inside \| outside: inside, outside |
+| `ip nat <side>` | R, S | có | inside \| outside: inside, outside |
+| `ip next-hop-self eigrp <as>` | R, S, F | có | Announce this router as the next hop (the default) |
 | `ip ospf <pid> area <area>` | R, S, F | có | Enable OSPF on this interface |
 | `ip ospf authentication` | R, S, F | có | Simple password authentication |
 | `ip ospf authentication <type>` | R, S, F |  | message-digest \| null: message-digest, null |
+| `ip ospf authentication key-chain` | R, S, F | có | As the area says |
+| `ip ospf authentication key-chain <name>` | R, S, F |  | Keys from a key chain |
 | `ip ospf authentication-key` | R, S, F | có | Remove the password |
 | `ip ospf authentication-key <key>` | R, S, F |  | Authentication password (key), up to 8 characters |
 | `ip ospf cost` | R, S, F | có | Cost from bandwidth |
 | `ip ospf cost <cost>` | R, S, F |  | Interface cost |
+| `ip ospf database-filter all out` | R, S, F | có | Send no LSAs out of this interface |
 | `ip ospf dead-interval` | R, S, F | có | Four hello intervals |
 | `ip ospf dead-interval <seconds>` | R, S, F |  | Seconds before a silent neighbor is declared down |
+| `ip ospf dead-interval minimal hello-multiplier <3-20>` | R, S, F |  | Dead after one second: this many hellos in it |
+| `ip ospf demand-circuit` | R, S, F | có | Stay quiet once the neighbors agree (stored in the configuration; no effect in the simulation) |
+| `ip ospf flood-reduction` | R, S, F | có | Do not repeat LSAs that did not change (stored in the configuration; no effect in the simulation) |
 | `ip ospf hello-interval` | R, S, F | có | Hello every 10 seconds |
 | `ip ospf hello-interval <seconds>` | R, S, F |  | Seconds between hellos |
 | `ip ospf message-digest-key <1-255>` | R, S, F | có | Remove a key |
 | `ip ospf message-digest-key <1-255> md5 <key>` | R, S, F |  | Message digest authentication key |
+| `ip ospf mtu-ignore` | R, S, F | có | Exchange databases even when the MTUs differ |
 | `ip ospf network` | R, S, F | có | Network type from the interface |
-| `ip ospf network <type>` | R, S, F |  | broadcast \| point-to-point: broadcast, point-to-point |
+| `ip ospf network <type>` | R, S, F |  | broadcast \| non-broadcast \| point-to-multipoint \| point-to-point: broadcast, non-broadcast, point-to-multipoint, point-to-point |
+| `ip ospf prefix-suppression` | R, S, F | có | Do not announce the network of this link |
+| `ip ospf prefix-suppression disable` | R, S, F |  | Announce it whatever the process says |
 | `ip ospf priority` | R, S, F | có | Priority 1 |
 | `ip ospf priority <0-255>` | R, S, F |  | DR election priority (0 = never DR) |
+| `ip ospf resync-timeout` | R, S, F | có | Remove: time to resynchronise after a restart |
+| `ip ospf resync-timeout <1-65535>` | R, S, F | có | Time to resynchronise after a restart (stored in the configuration; no effect in the simulation) |
+| `ip ospf retransmit-interval` | R, S, F | có | Five seconds |
+| `ip ospf retransmit-interval <1-65535>` | R, S, F |  | Seconds between retransmissions |
+| `ip ospf transmit-delay` | R, S, F | có | One second |
+| `ip ospf transmit-delay <1-65535>` | R, S, F |  | Seconds added to the age of LSAs sent here |
+| `ip ospf ttl-security hops` | R, S, F | có | Remove: how far a neighbor may be |
+| `ip ospf ttl-security hops <1-254>` | R, S, F | có | How far a neighbor may be (stored in the configuration; no effect in the simulation) |
 | `ip pim dense-mode` | R, S | có | Send everywhere until told to stop |
 | `ip pim dr-priority` | R, S | có | Priority 1 |
 | `ip pim dr-priority <n>` | R, S | có | Highest becomes the designated router (default 1) |
 | `ip pim passive` | R, S | có | Hosts only: no PIM neighbors here |
 | `ip pim sparse-dense-mode` | R, S | có | Sparse for groups with a rendezvous point, dense for the rest |
 | `ip pim sparse-mode` | R, S | có | Send only where asked, by a rendezvous point |
+| `ip policy route-map` | R, S | có | Go by the routing table again |
+| `ip policy route-map <name>` | R, S | có | Policy routing of packets that come in here |
+| `ip proxy-arp` | R, S, F | có | Answer ARP for networks we route to (the default) |
+| `ip rip advertise` | R, S, F | có | Remove: seconds between updates here |
+| `ip rip advertise <1-300>` | R, S, F | có | Seconds between updates here (stored in the configuration; no effect in the simulation) |
 | `ip rip authentication key-chain` | R, S, F | có | No authentication |
 | `ip rip authentication key-chain <chain>` | R, S, F |  | Key chain with the authentication keys (RIP version 2) |
 | `ip rip authentication mode` | R, S, F | có | Clear text |
 | `ip rip authentication mode <mode>` | R, S, F |  | text \| md5: text, md5 |
+| `ip rip receive version` | R, S, F | có | As the process says |
+| `ip rip receive version <versions...>` | R, S, F |  | 1 \| 2 \| 1 2: 1, 2 |
+| `ip rip send version` | R, S, F | có | As the process says |
+| `ip rip send version <versions...>` | R, S, F |  | 1 \| 2 \| 1 2: 1, 2 |
+| `ip rip triggered` | R, S, F | có | Updates only when something changes (stored in the configuration; no effect in the simulation) |
+| `ip split-horizon` | R, S, F | có | Do not send RIP routes back where they came from (the default) |
+| `ip split-horizon eigrp <as>` | R, S, F | có | Do not send routes back where they came from (the default) |
 | `ip summary-address eigrp <as> <ip> <mask>` | R, S, F | có | Perform address summarization |
 | `ip summary-address eigrp <as> <ip> <mask> <1-255>` | R, S, F |  | Summary with its own administrative distance |
+| `ip summary-address rip <ip> <mask>` | R, S, F | có | Perform address summarization |
 | `ip tcp adjust-mss` | R, S | có | Leave the segment size alone |
 | `ip tcp adjust-mss <500-1460>` | R, S | có | Lower the segment size of TCP connections through here (1452 for PPPoE) |
 | `ip unnumbered` | R | có | Stop borrowing an address |
@@ -1144,6 +1432,10 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `ip unreachables` | R, S, F | có | Send ICMP unreachables for packets dropped here (default) |
 | `ip verify source` | S | có | IP Source Guard: filter on the source IP |
 | `ip verify source <options...>` | S |  | port-security: filter on the source IP and MAC |
+| `ip verify unicast <options...>` | R, S | có | Do not check sources |
+| `ip verify unicast reverse-path` | R, S |  | The same as source reachable-via rx |
+| `ip verify unicast reverse-path <acl>` | R, S |  | With an access list of exceptions |
+| `ip verify unicast source reachable-via <options...>` | R, S |  | rx \| any [allow-default] [<acl>]: drop packets whose source is not reachable (uRPF): rx, any |
 | `ip vrf forwarding` | R, S | có | Back to the global routing table (its address goes) |
 | `ip vrf forwarding <name>` | R, S | có | Put the interface in a VRF (its address goes) |
 | `ipv6 address` | R, S, F | có | Remove every IPv6 address |
@@ -1217,7 +1509,7 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `lldp receive` | R, S, F | có | Accept LLDP on this port |
 | `lldp transmit` | R, S, F | có | Send LLDP on this port |
 | `management-only` | F | có | Traffic to the firewall only, never through it |
-| `mdix auto` | R, S, F | có | Detect the cable type and swap pairs automatically (default) |
+| `mdix auto` | R, S | có | Detect the cable type and swap pairs automatically (default) |
 | `mls qos trust` | S | có | Stop trusting markings on this port |
 | `mls qos trust <what>` | S |  | dscp \| cos: keep the marking that arrives on this port: dscp, cos |
 | `mpls ip` | R | có | LDP and labelled packets on this interface |
@@ -1226,6 +1518,8 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `mtu <bytes>` | R, S, F |  | Set the interface Maximum Transmission Unit |
 | `nameif` | F | có | Take the interface out of use |
 | `nameif <name>` | F |  | Name the interface: policies know it by this name |
+| `ntp broadcast client` | R, S, F | có | Listen to broadcast time servers (stored in the configuration; no effect in the simulation) |
+| `ntp disable` | R, S, F | có | Ignore NTP packets that arrive here |
 | `peer default ip address` | R | có | Give users no address |
 | `peer default ip address pool <name>` | R |  | Addresses for the users |
 | `peer default ipv6 pool` | R | có | Give users no IPv6 prefix |
@@ -1307,7 +1601,7 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `tunnel source <source...>` | R |  | Interface or address the tunnel starts at |
 | `tunnel vrf` | R | có | The global routing table |
 | `tunnel vrf <vrf>` | R |  | VRF the packets outside the tunnel travel in |
-| `udld port` | R, S, F | có | Enable UDLD on this port |
+| `udld port` | R, S | có | Enable UDLD on this port |
 | `vlan <vlan>` | F |  | 802.1Q VLAN of this sub-interface |
 | `vrf forwarding` | R, S | có | Back to the global routing table (its address goes) |
 | `vrf forwarding <name>` | R, S | có | Put the interface in a VRF (its address goes) |
@@ -1319,20 +1613,46 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 
 | Lệnh | Thiết bị | `no` | Tác dụng |
 |---|---|---|---|
+| `aaa accounting commands <0-15> <list>` | R, S, F | có | Stop telling them |
+| `aaa accounting commands <0-15> <list> <mode> <methods...>` | R, S, F |  | Tell the servers every command of this level |
+| `aaa accounting connection default` | R, S, F | có | Remove: record outgoing sessions |
+| `aaa accounting connection default start-stop <methods...>` | R, S, F | có | Record outgoing sessions (stored in the configuration; no effect in the simulation) |
+| `aaa accounting dot1x default` | R, S, F | có | Remove: record 802.1x sessions |
+| `aaa accounting dot1x default start-stop <methods...>` | R, S, F | có | Record 802.1X sessions (stored in the configuration; no effect in the simulation) |
 | `aaa accounting exec <list>` | R, S, F | có | Stop EXEC accounting |
 | `aaa accounting exec <list> <mode> <methods...>` | R, S, F |  | start-stop\|stop-only group <group>: record EXEC sessions |
+| `aaa accounting network default` | R, S, F | có | Remove: record network sessions |
+| `aaa accounting network default start-stop <methods...>` | R, S, F | có | Record network sessions (stored in the configuration; no effect in the simulation) |
+| `aaa accounting system default` | R, S, F | có | Remove: record restarts |
+| `aaa accounting system default start-stop <methods...>` | R, S, F | có | Record restarts (stored in the configuration; no effect in the simulation) |
+| `aaa accounting update newinfo` | R, S, F | có | Send a record when something changes (stored in the configuration; no effect in the simulation) |
+| `aaa accounting update periodic` | R, S, F | có | Remove: send records regularly |
+| `aaa accounting update periodic <1-71582>` | R, S, F | có | Send records regularly (stored in the configuration; no effect in the simulation) |
+| `aaa authentication dot1x default` | R, S, F | có | Nobody |
+| `aaa authentication dot1x default <methods...>` | R, S, F |  | Who checks devices on 802.1X ports |
+| `aaa authentication enable default` | R, S, F | có | The enable secret |
+| `aaa authentication enable default <methods...>` | R, S, F |  | Who checks the password of enable |
 | `aaa authentication login <list>` | R, S, F | có | Delete a login method list |
 | `aaa authentication login <list> <methods...>` | R, S, F |  | default\|<name> then group radius\|tacacs+\|<group>, local, line, enable, none |
 | `aaa authentication ppp <list>` | R | có | Delete the list |
 | `aaa authentication ppp <list> <methods...>` | R |  | default then group radius, local: who checks dial-up users |
+| `aaa authorization commands <0-15> <list>` | R, S, F | có | Stop asking |
+| `aaa authorization commands <0-15> <list> <methods...>` | R, S, F |  | Ask whether a user may run each command of this level |
+| `aaa authorization config-commands` | R, S, F | có | Authorize configuration commands too (stored in the configuration; no effect in the simulation) |
 | `aaa authorization console` | R, S, F | có | Apply EXEC authorization on the console too |
 | `aaa authorization exec <list>` | R, S, F | có | Delete an authorization list |
 | `aaa authorization exec <list> <methods...>` | R, S, F |  | Where the EXEC privilege level comes from |
+| `aaa authorization network <list>` | R, S, F | có | Remove: authorize network services |
+| `aaa authorization network <list> <methods...>` | R, S, F | có | Authorize network services (stored in the configuration; no effect in the simulation) |
 | `aaa group server <protocol> <name>` | R, S, F | có | radius\|tacacs+ <name>: a named list of servers |
+| `aaa local authentication attempts max-fail` | R, S, F | có | Never lock |
+| `aaa local authentication attempts max-fail <1-65535>` | R, S, F |  | Lock a local user after so many wrong passwords |
 | `aaa new-model` | R, S, F | có | Enable AAA (method lists for login, authorization and accounting) |
 | `aaa session-id <type>` | R, S, F |  | common \| unique: common, unique |
 | `access-list <number>` | R, S | có | Delete a numbered ACL |
 | `access-list <number> <entry...>` | R, S | có | Numbered ACL entry: permit\|deny\|remark ... |
+| `alias <mode> <name>` | R, S | có | Remove an alias |
+| `alias <mode> <name> <command...>` | R, S |  | A short word for a command |
 | `archive` | R, S, F | có | Archive the configuration (path, maximum, write-memory, time-period, log config) |
 | `arp access-list <name>` | S | có | Define an ARP ACL (IP-to-MAC pairs for static hosts) |
 | `banner exec` | R, S, F | có | Remove the EXEC banner |
@@ -1345,7 +1665,15 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `boot system` | R, S, F | có | Boot the first image in flash |
 | `boot system <file>` | R, S, F |  | flash:<file>: the system image to boot |
 | `boot system flash <file>` | R, S, F |  | The system image to boot from flash |
+| `boot-end-marker` | R, S | có | End of the boot commands (stored in the configuration; no effect in the simulation) |
+| `boot-start-marker` | R, S | có | Start of the boot commands (stored in the configuration; no effect in the simulation) |
+| `cdp advertise-v2` | R, S, F | có | CDP version 2 (stored in the configuration; no effect in the simulation) |
+| `cdp holdtime` | R, S, F | có | Remove: seconds a neighbor is remembered |
+| `cdp holdtime <10-255>` | R, S, F | có | Seconds a neighbor is remembered (stored in the configuration; no effect in the simulation) |
+| `cdp log mismatch duplex` | R, S, F | có | Log duplex mismatches (stored in the configuration; no effect in the simulation) |
 | `cdp run` | R, S, F | có | Enable CDP (on by default) |
+| `cdp timer` | R, S, F | có | Remove: seconds between cdp messages |
+| `cdp timer <5-254>` | R, S, F | có | Seconds between CDP messages (stored in the configuration; no effect in the simulation) |
 | `class-map <args...>` | R, S | có | Delete a class map |
 | `class-map <name>` | R, S |  | Create a class map (match-all) |
 | `class-map match-all <name>` | R, S |  | Every match line must match |
@@ -1354,6 +1682,10 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `class-map type inspect <name>` | R |  | Traffic to inspect (match-all) |
 | `class-map type inspect match-all <name>` | R |  | Every match line must match |
 | `class-map type inspect match-any <name>` | R |  | Any match line may match |
+| `clock calendar-valid` | R, S, F | có | Trust the hardware clock (stored in the configuration; no effect in the simulation) |
+| `clock summer-time` | R, S, F | có | Remove: daylight saving time |
+| `clock summer-time <name> recurring` | R, S, F | có | Daylight saving time (stored in the configuration; no effect in the simulation) |
+| `clock summer-time <name> recurring <when...>` | R, S, F | có | Daylight saving time (stored in the configuration; no effect in the simulation) |
 | `clock timezone` | R, S, F | có | Back to UTC |
 | `clock timezone <name> <hours>` | R, S, F |  | Time zone name and offset from UTC |
 | `clock timezone <name> <hours> <minutes>` | R, S, F |  | Time zone name and offset from UTC |
@@ -1394,24 +1726,33 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `crypto pki enroll <trustpoint>` | R, S |  | Ask the authority for our certificate |
 | `crypto pki server <name>` | R, S | có | Stop being an authority |
 | `crypto pki trustpoint <name>` | R, S | có | Remove it, and its certificates |
+| `enable algorithm-type <type> secret <password...>` | R, S, F |  | md5 \| scrypt \| sha256: how the secret is stored |
 | `enable password` | R, S, F | có | Remove the enable password |
 | `enable password <password...>` | R, S, F |  | Clear-text password for privileged EXEC |
+| `enable password level <1-15> <password...>` | R, S, F |  | Password of a privilege level |
 | `enable secret` | R, S, F | có | Remove the enable secret |
 | `enable secret <password...>` | R, S, F |  | Hashed password for privileged EXEC |
 | `enable secret <rest...>` | R, S, F | có | Remove the enable secret |
+| `enable secret level <1-15>` | R, S, F | có | Remove it |
+| `enable secret level <1-15> <password...>` | R, S, F |  | Password of a privilege level |
 | `ephone <tag>` | R |  | Phone definition |
 | `ephone-dn <tag>` | R |  | Directory number |
 | `errdisable recovery cause <cause>` | S | có | Recover on a timer: arp-inspection \| bpduguard \| channel-misconfig \| dhcp-rate-limit \| link-flap \| psecure-violation \| storm-control \| all |
 | `errdisable recovery interval` | S | có | Back to 300 seconds |
 | `errdisable recovery interval <seconds>` | S |  | Seconds before recovery (30-86400, default 300) |
+| `exception memory minimum` | R, S | có | Remove: restart when memory runs out |
+| `exception memory minimum <1-4294967295>` | R, S | có | Restart when memory runs out (stored in the configuration; no effect in the simulation) |
 | `hostname` | R, S, F | có | Back to the default name |
 | `hostname <name>` | R, S, F |  | Set system name |
 | `ip access-list <type> <name>` | R, S | có | standard \| extended <name or number> |
+| `ip access-list resequence <acl> <1-2147483647> <1-2147483647>` | R, S |  | Number the entries of an access list again: first number, step |
 | `ip arp inspection filter <acl> vlan <list>` | S | có | Check ARP against an ARP ACL first |
 | `ip arp inspection filter <acl> vlan <list> static` | S |  | Check ARP against the ARP ACL only (implicit deny) |
 | `ip arp inspection validate` | S | có | Turn off the extra validation checks |
 | `ip arp inspection validate <checks...>` | S | có | src-mac \| dst-mac \| ip (all in one command: each one replaces the last) |
 | `ip arp inspection vlan <list>` | S | có | Inspect ARP in these VLANs |
+| `ip as-path access-list <1-500>` | R, S, F | có | Remove an AS path filter |
+| `ip as-path access-list <1-500> <action> <regexp...>` | R, S, F | có | AS path filter: permit \| deny, and a regular expression (_ is a separator) |
 | `ip community-list <name>` | R, S, F | có | Remove a community list |
 | `ip community-list <name> <action> <values...>` | R, S, F | có | <1-99> or a name, permit \| deny, and the communities |
 | `ip community-list standard <name> <action> <values...>` | R, S, F | có | Named community list: permit \| deny, and the communities |
@@ -1430,27 +1771,53 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `ip dhcp snooping vlan <list>` | S | có | Snoop DHCP in these VLANs |
 | `ip dns server` | R, S, F | có | Answer DNS queries from the host table, forwarding the rest |
 | `ip domain lookup` | R, S, F | có | Enable DNS name lookup (on by default) |
+| `ip domain lookup source-interface` | R, S, F | có | Remove: address dns questions come from |
+| `ip domain lookup source-interface <name...>` | R, S, F | có | Address DNS questions come from (stored in the configuration; no effect in the simulation) |
 | `ip domain name` | R, S, F | có | Remove the domain name |
 | `ip domain name <name>` | R, S, F |  | Default domain name (needed for RSA keys) |
+| `ip domain retry` | R, S, F | có | Remove: tries for a name server |
+| `ip domain retry <0-100>` | R, S, F | có | Tries for a name server (stored in the configuration; no effect in the simulation) |
+| `ip domain round-robin` | R, S, F | có | Take turns among addresses (stored in the configuration; no effect in the simulation) |
+| `ip domain timeout` | R, S, F | có | Remove: seconds to wait for a name server |
+| `ip domain timeout <1-3600>` | R, S, F | có | Seconds to wait for a name server (stored in the configuration; no effect in the simulation) |
 | `ip domain-lookup` | R, S, F | có | Enable DNS name lookup (on by default) |
 | `ip domain-name` | R, S, F | có | Remove the domain name |
 | `ip domain-name <name>` | R, S, F |  | Default domain name (needed for RSA keys) |
-| `ip ftp password` | R, S, F | có | Remove the FTP password |
-| `ip ftp password <password>` | R, S, F |  | Password for FTP copies |
-| `ip ftp username` | R, S, F | có | Use anonymous FTP |
-| `ip ftp username <name>` | R, S, F |  | User name for FTP copies |
+| `ip ftp passive` | R, S | có | Passive FTP (stored in the configuration; no effect in the simulation) |
+| `ip ftp password` | R, S | có | Remove the FTP password |
+| `ip ftp password <password>` | R, S |  | Password for FTP copies |
+| `ip ftp source-interface` | R, S | có | Remove: address ftp transfers come from |
+| `ip ftp source-interface <name...>` | R, S | có | Address FTP transfers come from (stored in the configuration; no effect in the simulation) |
+| `ip ftp username` | R, S | có | Use anonymous FTP |
+| `ip ftp username <name>` | R, S |  | User name for FTP copies |
 | `ip host <name...>` | R, S, F | có | Remove a static host entry |
 | `ip host <name> <addresses...>` | R, S, F |  | Static name-to-address mapping (up to 8 addresses) |
-| `ip http authentication` | R, S, F | có | Back to the enable password |
-| `ip http authentication local` | R, S, F |  | Check web and API logins against the local users |
-| `ip http secure-server` | R, S, F | có | Run the HTTPS server (TCP 443), needed for RESTCONF |
-| `ip http server` | R, S, F | có | Run the HTTP server (TCP 80) |
+| `ip http access-class` | R, S | có | Remove: who may use the web server |
+| `ip http access-class <acl>` | R, S | có | Who may use the web server (stored in the configuration; no effect in the simulation) |
+| `ip http access-class ipv4` | R, S | có | Remove: who may use the web server |
+| `ip http access-class ipv4 <acl>` | R, S | có | Who may use the web server (stored in the configuration; no effect in the simulation) |
+| `ip http authentication` | R, S | có | Back to the enable password |
+| `ip http authentication local` | R, S |  | Check web and API logins against the local users |
+| `ip http client source-interface` | R, S | có | Remove: address web requests come from |
+| `ip http client source-interface <name...>` | R, S | có | Address web requests come from (stored in the configuration; no effect in the simulation) |
+| `ip http max-connections` | R, S | có | Remove: web sessions at one time |
+| `ip http max-connections <1-16>` | R, S | có | Web sessions at one time (stored in the configuration; no effect in the simulation) |
+| `ip http port` | R, S | có | Remove: port of the web server |
+| `ip http port <1-65535>` | R, S | có | Port of the web server (stored in the configuration; no effect in the simulation) |
+| `ip http secure-port` | R, S | có | Remove: port of the secure web server |
+| `ip http secure-port <1-65535>` | R, S | có | Port of the secure web server (stored in the configuration; no effect in the simulation) |
+| `ip http secure-server` | R, S | có | Run the HTTPS server (TCP 443), needed for RESTCONF |
+| `ip http server` | R, S | có | Run the HTTP server (TCP 80) |
+| `ip http timeout-policy idle` | R, S | có | Remove: when web sessions close |
+| `ip http timeout-policy idle <1-600> life <1-86400> requests <1-86400>` | R, S | có | When web sessions close (stored in the configuration; no effect in the simulation) |
 | `ip igmp snooping` | S | có | Send groups only to the ports that asked (on by default) |
 | `ip igmp snooping querier` | S | có | Ask the hosts where there is no multicast router (needs an address in the VLAN) |
 | `ip igmp snooping vlan <id>` | S | có | Snooping in one VLAN |
 | `ip igmp snooping vlan <id> mrouter interface <name...>` | S | có | A port with a multicast router behind it |
 | `ip igmp snooping vlan <id> static <group> interface <name...>` | S | có | A port that always gets the group |
 | `ip inspect log drop-pkt` | R | có | Log every packet the zone policy drops |
+| `ip local policy route-map` | R, S | có | Go by the routing table again |
+| `ip local policy route-map <name>` | R, S | có | Policy routing of packets this device sends itself |
 | `ip local pool <name>` | R, F | có | Remove the pool |
 | `ip local pool <name> <low> <high>` | R | có | Addresses for dial-up users: first and last |
 | `ip mroute <network> <mask> <next-hop>` | R, S | có | Where packets from these sources should come in (RPF) |
@@ -1462,7 +1829,7 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `ip multicast-routing vrf <vrf>` | R, S | có | Forward multicast, in a VRF |
 | `ip name-server` | R, S, F | có | Remove every name server |
 | `ip name-server <servers...>` | R, S, F | có | DNS servers to ask (up to 6) |
-| `ip nat <rest...>` | R | có | inside source static\|list ... \| pool <name> <start> <end> netmask <mask> |
+| `ip nat <rest...>` | R, S | có | inside source static\|list\|route-map ... \| outside source ... \| inside destination list ... \| pool ... \| translation ...: inside, outside, pool, translation |
 | `ip pim autorp listener` | R, S | có | Pass Auto-RP on through sparse-mode interfaces |
 | `ip pim bsr-candidate` | R, S | có | Do not offer to be the bootstrap router |
 | `ip pim bsr-candidate <interface>` | R, S |  | Offer to be the bootstrap router, which tells everybody the rendezvous points |
@@ -1517,15 +1884,48 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `ip pim vrf <vrf> ssm` | R, S | có | No source-specific range, in a VRF |
 | `ip pim vrf <vrf> ssm default` | R, S | có | Source-specific multicast for 232.0.0.0/8, in a VRF |
 | `ip pim vrf <vrf> ssm range <acl>` | R, S | có | Source-specific multicast for the groups of an access list, in a VRF |
+| `ip radius source-interface` | R, S | có | Remove: address radius packets come from |
+| `ip radius source-interface <name...>` | R, S | có | Address RADIUS packets come from (stored in the configuration; no effect in the simulation) |
 | `ip routing` | S | có | Enable IP routing (Layer 3 switch) |
+| `ip scp server enable` | R, S | có | Take files over SSH (stored in the configuration; no effect in the simulation) |
 | `ip sla <1-2147483647>` | R, S | có | Remove a probe |
+| `ip sla enable reaction-alerts` | R, S | có | Send reactions as alerts (stored in the configuration; no effect in the simulation) |
+| `ip sla logging traps` | R, S | có | Log reactions as traps (stored in the configuration; no effect in the simulation) |
+| `ip sla reaction-configuration <1-2147483647>` | R, S | có | Remove the reactions |
+| `ip sla reaction-configuration <1-2147483647> <options...>` | R, S |  | react timeout\|rtt [threshold-value <up> <down>] action-type trapOnly: log when it goes wrong: react |
+| `ip sla responder` | R, S | có | Answer the UDP operations of other routers |
 | `ip sla schedule <1-2147483647>` | R, S | có | Stop the probe |
 | `ip sla schedule <1-2147483647> life forever start-time now` | R, S |  | Start the probe |
+| `ip sla schedule <1-2147483647> start-time now` | R, S |  | Start the probe |
+| `ip sla schedule <1-2147483647> start-time now life forever` | R, S |  | Start the probe |
 | `ip source binding <mac> vlan <id> <ip> interface <name...>` | S | có | A static binding for a host with a fixed address |
+| `ip ssh authentication-retries` | R, S, F | có | Remove: tries to log in |
+| `ip ssh authentication-retries <0-5>` | R, S, F | có | Tries to log in (stored in the configuration; no effect in the simulation) |
+| `ip ssh dh min size` | R, S | có | Remove: smallest diffie-hellman key |
+| `ip ssh dh min size <1024\|2048\|4096>` | R, S | có | Smallest Diffie-Hellman key (stored in the configuration; no effect in the simulation): 1024, 2048, 4096 |
+| `ip ssh logging events` | R, S | có | Log SSH sessions (stored in the configuration; no effect in the simulation) |
+| `ip ssh maxstartups` | R, S | có | Remove: logins at one time |
+| `ip ssh maxstartups <2-128>` | R, S | có | Logins at one time (stored in the configuration; no effect in the simulation) |
+| `ip ssh server algorithm encryption` | R, S | có | Remove: ciphers of the server |
+| `ip ssh server algorithm encryption <list...>` | R, S | có | Ciphers of the server (stored in the configuration; no effect in the simulation) |
+| `ip ssh server algorithm kex` | R, S | có | Remove: key exchange of the server |
+| `ip ssh server algorithm kex <list...>` | R, S | có | Key exchange of the server (stored in the configuration; no effect in the simulation) |
+| `ip ssh server algorithm mac` | R, S | có | Remove: integrity checks of the server |
+| `ip ssh server algorithm mac <list...>` | R, S | có | Integrity checks of the server (stored in the configuration; no effect in the simulation) |
+| `ip ssh source-interface` | R, S, F | có | Remove: address ssh sessions come from |
+| `ip ssh source-interface <name...>` | R, S, F | có | Address SSH sessions come from (stored in the configuration; no effect in the simulation) |
+| `ip ssh time-out` | R, S, F | có | Remove: seconds to log in |
+| `ip ssh time-out <1-120>` | R, S, F | có | Seconds to log in (stored in the configuration; no effect in the simulation) |
 | `ip ssh version` | R, S, F | có | Accept both SSH versions (1.99) |
 | `ip ssh version <n>` | R, S, F |  | 1 \| 2 |
+| `ip tacacs source-interface` | R, S | có | Remove: address tacacs+ packets come from |
+| `ip tacacs source-interface <name...>` | R, S | có | Address TACACS+ packets come from (stored in the configuration; no effect in the simulation) |
 | `ip tcp synwait-time` | R, S, F | có | Back to 30 seconds |
 | `ip tcp synwait-time <seconds>` | R, S, F |  | How long an outgoing connection waits for a SYN-ACK (5-300, default 30) |
+| `ip telnet source-interface` | R, S | có | Remove: address telnet sessions come from |
+| `ip telnet source-interface <name...>` | R, S | có | Address telnet sessions come from (stored in the configuration; no effect in the simulation) |
+| `ip tftp source-interface` | R, S | có | Remove: address tftp transfers come from |
+| `ip tftp source-interface <name...>` | R, S | có | Address TFTP transfers come from (stored in the configuration; no effect in the simulation) |
 | `ip vrf <name>` | R, S | có | Remove a VRF |
 | `ipv6 access-list <name>` | R, S | có | IPv6 access list, by name |
 | `ipv6 dhcp pool <name>` | R, S | có | Delete a DHCPv6 pool |
@@ -1536,29 +1936,64 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `ipv6 prefix-list <name> <rule...>` | R, S, F |  | [seq n] permit\|deny <network/length> [ge n] [le n] |
 | `ipv6 unicast-routing` | R, S | có | Forward IPv6 and send router advertisements |
 | `key chain <name>` | R, S, F | có | Key-chain management |
+| `license boot level` | R, S | có | Remove: feature set |
+| `license boot level <name...>` | R, S | có | Feature set (stored in the configuration; no effect in the simulation) |
+| `license smart enable` | R, S | có | Smart licensing (stored in the configuration; no effect in the simulation) |
+| `line aux 0` | R, S, F |  | The auxiliary port |
 | `line console <n>` | R, S, F |  | The console port |
 | `line vty <first> <last>` | R, S, F |  | Virtual terminal lines (telnet and SSH) |
+| `lldp holdtime` | R, S, F | có | Remove: seconds a neighbor is remembered |
+| `lldp holdtime <0-65535>` | R, S, F | có | Seconds a neighbor is remembered (stored in the configuration; no effect in the simulation) |
+| `lldp reinit` | R, S, F | có | Remove: seconds to wait after a restart |
+| `lldp reinit <2-5>` | R, S, F | có | Seconds to wait after a restart (stored in the configuration; no effect in the simulation) |
 | `lldp run` | R, S, F | có | Enable LLDP (off by default) |
+| `lldp timer` | R, S, F | có | Remove: seconds between lldp messages |
+| `lldp timer <5-65534>` | R, S, F | có | Seconds between LLDP messages (stored in the configuration; no effect in the simulation) |
 | `logging <ip>` | R, S, F |  | Syslog server IP address (same as logging host) |
 | `logging buffered` | R, S, F | có | Copy logging messages to an internal buffer |
 | `logging buffered <size> <level>` | R, S, F |  | Buffer size and severity level |
 | `logging buffered <size\|level>` | R, S, F |  | Buffer size (4096-2147483647) or severity level |
 | `logging console` | R, S, F | có | Send log messages to the console |
 | `logging console <level>` | R, S, F |  | Console logging severity level |
+| `logging count` | R, S, F | có | Count each kind of message (stored in the configuration; no effect in the simulation) |
+| `logging facility` | R, S, F | có | local7 |
+| `logging facility <name>` | R, S, F |  | Facility of messages to syslog servers: kern, user, mail, daemon, auth, syslog, lpr, news, uucp, sys9, sys10, sys11, sys12, sys13, sys14, cron, local0, local1, local2, local3, local4, local5, local6, local7 |
+| `logging history` | R, S, F | có | Remove: messages kept for snmp |
+| `logging history <level>` | R, S, F | có | Messages kept for SNMP (stored in the configuration; no effect in the simulation) |
 | `logging host <ip>` | R, S, F | có | Set syslog server IP address |
+| `logging host <ip> <options...>` | R, S, F | có | transport udp\|tcp port <n> \| vrf <name>: transport, vrf, discriminator |
 | `logging monitor` | R, S, F | có | Set terminal line (monitor) logging level |
 | `logging monitor <level>` | R, S, F |  | Set terminal line (monitor) logging level: emergencies, alerts, critical, errors, warnings, notifications, informational, debugging |
 | `logging on` | R, S, F | có | Enable logging to all enabled destinations |
+| `logging origin-id` | R, S, F | có | Nothing |
+| `logging origin-id <kind...>` | R, S, F |  | hostname \| ip \| ipv6 \| string <text>: put before each message to a server: hostname, ip, ipv6, string |
+| `logging persistent url` | R, S, F | có | Remove: keep messages in flash |
+| `logging persistent url <url>` | R, S, F | có | Keep messages in flash (stored in the configuration; no effect in the simulation) |
+| `logging queue-limit` | R, S, F | có | Remove: messages waiting |
+| `logging queue-limit <100-2147483647>` | R, S, F | có | Messages waiting (stored in the configuration; no effect in the simulation) |
+| `logging rate-limit` | R, S, F | có | Remove: messages for each second |
+| `logging rate-limit <1-10000>` | R, S, F | có | Messages for each second (stored in the configuration; no effect in the simulation) |
+| `logging rate-limit console` | R, S, F | có | Remove: messages on the console for each second |
+| `logging rate-limit console <1-10000>` | R, S, F | có | Messages on the console for each second (stored in the configuration; no effect in the simulation) |
 | `logging source-interface` | R, S, F | có | Use the outgoing interface address |
 | `logging source-interface <name...>` | R, S, F |  | Interface whose address syslog packets carry |
 | `logging trap` | R, S, F | có | Reset the syslog server level |
 | `logging trap <level>` | R, S, F |  | Set syslog server logging level: emergencies, alerts, critical, errors, warnings, notifications, informational, debugging |
+| `logging userinfo` | R, S, F | có | Log users going to a privilege level |
 | `login block-for` | R, S, F | có | Remove login blocking |
 | `login block-for <seconds> attempts <tries> within <seconds>` | R, S, F |  | Block logins after repeated failures |
+| `login delay` | R, S | có | One second |
+| `login delay <1-10>` | R, S |  | Seconds between two logins |
 | `login on-failure log` | R, S, F | có | Log failed logins |
 | `login on-success log` | R, S, F | có | Log successful logins |
+| `login quiet-mode access-class` | R, S | có | Nobody |
+| `login quiet-mode access-class <acl>` | R, S |  | Who may still log in while logins are blocked |
 | `mac address-table static <mac> vlan <vlan>` | S | có | Remove a static MAC address entry |
 | `mac address-table static <mac> vlan <vlan> interface <name...>` | S |  | Static MAC address entry |
+| `memory free low-watermark processor` | R, S | có | Remove: warn when memory runs low |
+| `memory free low-watermark processor <1-4294967295>` | R, S | có | Warn when memory runs low (stored in the configuration; no effect in the simulation) |
+| `memory reserve critical` | R, S | có | Remove: memory kept for logging |
+| `memory reserve critical <1-4294967295>` | R, S | có | Memory kept for logging (stored in the configuration; no effect in the simulation) |
 | `mls qos` | S | có | Enable QoS (untrusted ports then reset DSCP to 0) |
 | `monitor session <id>` | S | có | Remove a SPAN session |
 | `monitor session <id> destination interface <name>` | S | có | SPAN destination interface |
@@ -1568,41 +2003,104 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `mpls ldp router-id` | R | có | Highest loopback address |
 | `mpls ldp router-id <interface>` | R | có | The address LDP goes by: usually Loopback0 |
 | `mpls ldp router-id <interface> force` | R | có | The address LDP goes by: usually Loopback0 |
+| `multilink bundle-name authenticated` | R, S | có | Name of multilink bundles (stored in the configuration; no effect in the simulation) |
 | `netconf-yang` | R, S, F | có | Enable NETCONF over SSH on TCP 830 (logins need aaa new-model) |
+| `ntp access-group <kind>` | R, S, F | có | Anybody |
+| `ntp access-group <kind> <acl>` | R, S, F |  | peer \| query-only \| serve \| serve-only: who may ask for the time: peer, query-only, serve, serve-only |
+| `ntp authenticate` | R, S, F | có | Only believe servers that know a trusted key |
+| `ntp authentication-key <1-65535>` | R, S, F | có | Remove a key |
+| `ntp authentication-key <1-65535> md5 <key>` | R, S, F |  | A key, by its number |
+| `ntp authentication-key <1-65535> md5 <key> 7` | R, S, F |  | A key, as saved |
+| `ntp logging` | R, S, F | có | Log NTP messages (stored in the configuration; no effect in the simulation) |
 | `ntp master` | R, S, F | có | Serve this clock as the reference (stratum 8) |
 | `ntp master <stratum>` | R, S, F |  | Serve this clock as the reference at this stratum |
+| `ntp max-associations` | R, S, F | có | Remove: servers and clients at one time |
+| `ntp max-associations <1-4294967295>` | R, S, F | có | Servers and clients at one time (stored in the configuration; no effect in the simulation) |
+| `ntp peer <ip>` | R, S, F | có | Agree on the time with another device |
+| `ntp peer <ip> <options...>` | R, S, F |  | prefer \| key <n> \| source <interface>: prefer, key, source |
 | `ntp server <ip>` | R, S, F | có | Synchronize the clock from this server |
+| `ntp server <ip> <options...>` | R, S, F | có | prefer \| key <n> \| source <interface> \| version <n>: prefer, key, source, version, iburst |
+| `ntp source` | R, S, F | có | The interface they leave by |
+| `ntp source <name...>` | R, S, F |  | Address NTP packets come from |
+| `ntp trusted-key <1-65535>` | R, S, F | có | Trust servers that know this key |
+| `ntp update-calendar` | R, S, F | có | Set the hardware clock too (stored in the configuration; no effect in the simulation) |
+| `object-group network <name>` | R, S, F | có | A group of addresses for access lists |
+| `object-group service <name>` | R, S, F | có | A group of protocols and ports for access lists |
 | `parameter-map type inspect <name>` | R | có | Timeouts and limits for inspected sessions |
+| `parser view <name>` | R, S | có | A set of commands for one kind of user (needs aaa new-model) |
 | `policy-map <name>` | R, S, F | có | Create or edit a policy map |
 | `policy-map type inspect <name>` | R | có | What to do with each class: inspect, pass or drop |
+| `privilege <mode> <rule...>` | R, S | có | exec\|configure\|interface\|line\|router [all] level <n> <command>: who may use a command: level, all |
+| `process cpu statistics limit entry-percentage` | R, S | có | Remove: processes kept in the statistics |
+| `process cpu statistics limit entry-percentage <1-100>` | R, S | có | Processes kept in the statistics (stored in the configuration; no effect in the simulation) |
+| `process cpu threshold type total rising` | R, S | có | Remove: warn when the processor is busy |
+| `process cpu threshold type total rising <1-100> interval <5-86400>` | R, S | có | Warn when the processor is busy (stored in the configuration; no effect in the simulation) |
 | `radius server <name>` | R, S, F | có | Define a RADIUS server |
+| `radius-server attribute 6 on-for-login-auth` | R, S, F | có | Send the service type (stored in the configuration; no effect in the simulation) |
+| `radius-server deadtime` | R, S, F | có | Remove: minutes to leave a dead server alone |
+| `radius-server deadtime <0-1440>` | R, S, F | có | Minutes to leave a dead server alone (stored in the configuration; no effect in the simulation) |
 | `radius-server host <ip>` | R, S, F | có | Legacy RADIUS server definition |
 | `radius-server host <ip> <options...>` | R, S, F |  | [auth-port n] [acct-port n] [key secret] |
 | `radius-server key <secret...>` | R, S, F |  | Shared secret for RADIUS servers without their own |
+| `radius-server retransmit` | R, S, F | có | Remove: tries for each server |
+| `radius-server retransmit <0-100>` | R, S, F | có | Tries for each server (stored in the configuration; no effect in the simulation) |
+| `radius-server timeout` | R, S, F | có | Remove: seconds to wait for a server |
+| `radius-server timeout <1-1000>` | R, S, F | có | Seconds to wait for a server (stored in the configuration; no effect in the simulation) |
+| `radius-server vsa send authentication` | R, S, F | có | Send vendor attributes (stored in the configuration; no effect in the simulation) |
 | `restconf` | R, S, F | có | Enable the RESTCONF API (needs ip http secure-server) |
+| `scheduler allocate` | R, S | có | Remove: share of time for processes |
+| `scheduler allocate <3000-60000> <1000-8000>` | R, S | có | Share of time for processes (stored in the configuration; no effect in the simulation) |
 | `security passwords min-length` | R, S, F | có | Remove minimum password length |
 | `security passwords min-length <length>` | R, S, F |  | Minimum length of passwords |
+| `service compress-config` | R, S | có | Compress the startup configuration (stored in the configuration; no effect in the simulation) |
+| `service config` | R, S | có | Load the configuration from the network (stored in the configuration; no effect in the simulation) |
+| `service dhcp` | R, S | có | DHCP server and relay (stored in the configuration; no effect in the simulation) |
+| `service finger` | R, S | có | Answer finger (stored in the configuration; no effect in the simulation) |
+| `service internal` | R, S | có | Internal commands (stored in the configuration; no effect in the simulation) |
+| `service nagle` | R, S | có | Gather small TCP packets (stored in the configuration; no effect in the simulation) |
+| `service pad` | R, S | có | X.25 pad commands (stored in the configuration; no effect in the simulation) |
 | `service password-encryption` | R, S, F | có | Hide clear-text passwords (type 7) |
 | `service sequence-numbers` | R, S, F | có | Stamp logger messages with a sequence number |
+| `service tcp-keepalives-in` | R, S | có | Notice dead incoming sessions (stored in the configuration; no effect in the simulation) |
+| `service tcp-keepalives-out` | R, S | có | Notice dead outgoing sessions (stored in the configuration; no effect in the simulation) |
+| `service tcp-small-servers` | R, S | có | Echo and similar services over TCP (stored in the configuration; no effect in the simulation) |
 | `service timestamps` | R, S, F | có | Timestamp debug/log messages |
 | `service timestamps debug` | R, S, F | có | Timestamp debug messages |
 | `service timestamps debug <args...>` | R, S, F |  | uptime \| datetime [msec] [localtime] [show-timezone]: datetime, uptime |
 | `service timestamps log` | R, S, F | có | Timestamp log messages |
 | `service timestamps log <args...>` | R, S, F |  | uptime \| datetime [msec] [localtime] [show-timezone]: datetime, uptime |
+| `service udp-small-servers` | R, S | có | Echo and similar services over UDP (stored in the configuration; no effect in the simulation) |
+| `service unsupported-transceiver` | R, S | có | Accept third-party modules (stored in the configuration; no effect in the simulation) |
 | `snmp-server` | R, S, F | có | Turn the SNMP agent off and clear its settings |
+| `snmp-server chassis-id` | R, S, F | có | Remove: serial number for snmp |
+| `snmp-server chassis-id <text...>` | R, S, F | có | Serial number for SNMP (stored in the configuration; no effect in the simulation) |
 | `snmp-server community <name>` | R, S, F | có | Read-only community string (v1/v2c) |
 | `snmp-server community <name> <access...>` | R, S, F |  | RO\|RW [acl]: community string and what it may do |
 | `snmp-server contact` | R, S, F | có | Clear sysContact |
 | `snmp-server contact <text...>` | R, S, F |  | sysContact |
 | `snmp-server enable traps` | R, S, F | có | Send traps (linkUp and linkDown) to the trap hosts |
 | `snmp-server enable traps <types...>` | R, S, F | có | snmp linkdown linkup ... |
+| `snmp-server engineID local` | R, S, F | có | Remove: snmpv3 engine |
+| `snmp-server engineID local <id>` | R, S, F | có | SNMPv3 engine (stored in the configuration; no effect in the simulation) |
 | `snmp-server group <name> v3` | R, S, F | có | Delete a v3 group |
 | `snmp-server group <name> v3 <level>` | R, S, F |  | SNMPv3 group: noauth \| auth \| priv: noauth, auth, priv |
 | `snmp-server group <name> v3 <level> <views...>` | R, S, F |  | [read <view>] [write <view>] |
 | `snmp-server host <ip>` | R, S, F | có | Stop sending traps to this host |
 | `snmp-server host <ip> <options...>` | R, S, F | có | [traps] [version 1\|2c\|3 noauth\|auth\|priv] <community\|user> |
+| `snmp-server ifindex persist` | R, S, F | có | Keep interface numbers over a restart (stored in the configuration; no effect in the simulation) |
 | `snmp-server location` | R, S, F | có | Clear sysLocation |
 | `snmp-server location <text...>` | R, S, F |  | sysLocation |
+| `snmp-server packetsize` | R, S, F | có | Remove: largest snmp packet |
+| `snmp-server packetsize <484-17940>` | R, S, F | có | Largest SNMP packet (stored in the configuration; no effect in the simulation) |
+| `snmp-server queue-length` | R, S, F | có | Remove: traps waiting for each host |
+| `snmp-server queue-length <1-5000>` | R, S, F | có | Traps waiting for each host (stored in the configuration; no effect in the simulation) |
+| `snmp-server source-interface traps` | R, S, F | có | Remove: address traps come from |
+| `snmp-server source-interface traps <name...>` | R, S, F | có | Address traps come from (stored in the configuration; no effect in the simulation) |
+| `snmp-server system-shutdown` | R, S, F | có | Allow a restart over SNMP (stored in the configuration; no effect in the simulation) |
+| `snmp-server tftp-server-list` | R, S, F | có | Remove: tftp servers snmp may use |
+| `snmp-server tftp-server-list <acl>` | R, S, F | có | TFTP servers SNMP may use (stored in the configuration; no effect in the simulation) |
+| `snmp-server trap-source` | R, S, F | có | Remove: address traps come from |
+| `snmp-server trap-source <name...>` | R, S, F | có | Address traps come from (stored in the configuration; no effect in the simulation) |
 | `snmp-server user <name> <group> v3` | R, S, F | có | SNMPv3 user without authentication |
 | `snmp-server user <name> <group> v3 <security...>` | R, S, F |  | auth md5\|sha <password> [priv des\|aes 128 <password>] |
 | `spanning-tree mode <mode>` | S |  | pvst \| rapid-pvst: pvst, rapid-pvst |
@@ -1613,15 +2111,17 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `spanning-tree vlan <list> priority <n>` | S |  | Bridge priority (0-61440, in steps of 4096) |
 | `spanning-tree vlan <list> root <which>` | S |  | primary \| secondary: primary, secondary |
 | `tacacs server <name>` | R, S, F | có | Define a TACACS+ server |
+| `tacacs-server directed-request` | R, S, F | có | Take user@server names (stored in the configuration; no effect in the simulation) |
 | `tacacs-server host <ip>` | R, S, F | có | Legacy TACACS+ server definition |
 | `tacacs-server host <ip> <options...>` | R, S, F |  | [key secret] |
 | `tacacs-server key <secret...>` | R, S, F |  | Shared secret for TACACS+ servers without their own |
+| `tacacs-server timeout` | R, S, F | có | Remove: seconds to wait for a server |
+| `tacacs-server timeout <1-1000>` | R, S, F | có | Seconds to wait for a server (stored in the configuration; no effect in the simulation) |
 | `telephony-service` | R |  | Configure CME |
 | `time-range <name>` | R, S, F | có | Remove a time range |
 | `track <1-1000>` | R, S, F | có | Remove a track object |
-| `track <1-1000> interface <name> line-protocol` | R, S, F |  | Follow the state of an interface |
-| `track <1-1000> ip sla <1-2147483647> reachability` | R, S, F |  | Follow a probe |
-| `udld enable` | R, S, F | có | Enable UDLD on fiber-optic ports |
+| `track <1-1000> ip sla <1-2147483647> reachability` | R, S |  | Follow a probe |
+| `udld enable` | R, S | có | Enable UDLD on fiber-optic ports |
 | `username <name>` | R, S, F | có | Delete a local user |
 | `username <name> <rest...>` | R, S, F |  | <name> [privilege <0-15>] secret\|password <password> |
 | `vlan <id>` | S | có | Create or modify a VLAN |
@@ -1630,6 +2130,7 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `vtp mode <mode>` | S |  | Configure VTP device mode: server, client, transparent, off |
 | `vtp password <password>` | S |  | Set the password for the VTP administrative domain |
 | `vtp version <version>` | S |  | Set the administrative domain VTP version |
+| `warm-reboot` | R, S | có | Restart without loading the image again (stored in the configuration; no effect in the simulation) |
 | `zone security <name>` | R | có | Security zone: a group of interfaces that trust each other |
 | `zone-pair security <args...>` | R | có | Remove a zone pair |
 | `zone-pair security <name>` | R |  | Edit a zone pair |
@@ -1640,18 +2141,24 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | Lệnh | Thiết bị | `no` | Tác dụng |
 |---|---|---|---|
 | `<entry...>` | R, S | có | <seq> \| <entry>: delete an entry |
+| `<network-address>` | R, S | có | A subnet, as 10.0.0.0/8 |
+| `<network-address> <mask>` | R, S | có | A subnet and its mask |
 | `<seq> <entry...>` | R, S |  | Insert an entry at a sequence number |
 | `absolute` | R, S, F | có | Remove the dates |
 | `absolute <when...>` | R, S, F |  | [start hh:mm day month year] [end hh:mm day month year] |
+| `absolute-timeout` | R, S, F | có | Remove: close every session after so many minutes |
+| `absolute-timeout <0-10000>` | R, S, F | có | Close every session after so many minutes (stored in the configuration; no effect in the simulation) |
 | `ac name` | R, F | có | Use the host name |
 | `ac name <name>` | R, F |  | Name of the access concentrator in its offers |
 | `access-class <acl> in` | R, S, F | có | Filter incoming VTY connections with an IP access list |
+| `access-class <acl> in vrf-also` | R, S |  | Filter logins, also those from a VRF |
 | `address ipv4 <ip>` | R, S, F |  | The server address |
 | `address ipv4 <ip> auth-port <port> acct-port <port>` | R, S, F |  | The server address and its RADIUS ports |
 | `address prefix` | R, S | có | Give no addresses |
 | `address prefix <prefix>` | R, S | có | Prefix to give addresses from |
 | `address-family ipv4` | R, S, F | có | The VRF carries IPv4 |
 | `address-family ipv6` | R, S, F | có | The VRF carries IPv6 |
+| `any` | R, S | có | Every address |
 | `anyconnect enable` | F | có | Allow tunnels from VPN clients |
 | `audit-trail <state>` | R |  | Log every session that starts and stops: on, off |
 | `authentication pre-share` | R |  | A key both sides know |
@@ -1659,6 +2166,8 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `authorization exec` | R, S, F | có | Back to the default authorization list |
 | `authorization exec <list>` | R, S, F |  | Use this AAA method list for EXEC authorization |
 | `auto assign <first> to <last>` | R |  | Assign free DNs |
+| `automate-tester username` | R, S, F | có | Remove: ask regularly whether the server is there |
+| `automate-tester username <name>` | R, S, F | có | Ask regularly whether the server is there (stored in the configuration; no effect in the simulation) |
 | `bandwidth` | R, S, F | có | Remove the bandwidth guarantee |
 | `bandwidth <args...>` | R, S |  | <kbps> \| percent <n> \| remaining percent <n>: guaranteed share (CBWFQ) |
 | `banner` | F | có | Remove the text |
@@ -1670,8 +2179,11 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `certificate ca <data>` | R, S, F |  | The authority; one line each, up to the root |
 | `class <name>` | R, S, F | có | Actions for a class map (or class-default) |
 | `class type inspect <name>` | R | có | Actions for a class map |
+| `commands <mode> <kind> <command...>` | R, S | có | exec\|configure\|interface include\|exclude [all] <command> |
 | `create cnf-files` | R |  | Serve SEP device profiles |
 | `database entry <serial> <state> <expires> <subject...>` | R, S, F |  | A certificate that was issued (written by the device) |
+| `deadtime` | R, S, F | có | Remove: minutes to leave a dead server alone |
+| `deadtime <0-1440>` | R, S, F | có | Minutes to leave a dead server alone (stored in the configuration; no effect in the simulation) |
 | `decrypt known-key <server...>` | F | có | host <ip> \| object <name> \| object-group <name>: one of our own servers, whose key the firewall holds |
 | `decrypt resign` | F | có | Leave other sites alone |
 | `decrypt resign <trustpoint>` | F | có | Read HTTPS to any other site, with a certificate signed again by this authority |
@@ -1679,10 +2191,16 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `default-domain value <name>` | F |  | Domain added to short names |
 | `default-router` | R, S, F | có | Remove the default gateway |
 | `default-router <ip>` | R, S, F |  | Default gateway handed to clients |
+| `delay` | R, S, F | có | Change at once |
+| `delay down <0-180>` | R, S, F |  | Seconds to stay up after it failed |
+| `delay down <0-180> up <0-180>` | R, S, F |  | Both |
+| `delay up <0-180>` | R, S, F |  | Seconds to stay down after it came back |
+| `delay up <0-180> down <0-180>` | R, S, F |  | Both |
 | `deny <entry...>` | R, S, F | có | ip host <ip> mac host <mac> |
 | `description` | R, S, F | có | Remove the description |
 | `description <text...>` | R, S, F |  | What the zone pair is for |
 | `device-role <role>` | S |  | host (drop RAs, the default) \| router (allow RAs): host, router |
+| `dns <name> name-server <ip>` | R, S |  | Time for a name server to answer |
 | `dns-server` | F | có | Users keep their own DNS |
 | `dns-server <address>` | R, S | có | DNS server for the clients |
 | `dns-server <ip>` | R, S, F |  | DNS server handed to clients |
@@ -1692,12 +2210,18 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `domain-name <name>` | R, S, F |  | DNS domain handed to clients |
 | `drop` | R | có | Drop it |
 | `drop log` | R | có | Drop it and write it to the log |
+| `eigrp` | R, S | có | Protocol eigrp |
 | `enable <nameif>` | F | có | Let VPN clients connect on this interface |
 | `encryption <algorithm...>` | R |  | aes [128 \| 192 \| 256] or 3des: aes, 3des |
 | `enrollment self` | R, S, F |  | An authority that signs itself (a root) |
 | `enrollment selfsigned` | R, S |  | An authority that signs itself (a root) |
 | `enrollment terminal` | R, S, F |  | Certificates are typed in under certificate chain |
 | `enrollment url <url>` | R, S, F |  | Ask the authority at http://<address> |
+| `escape-character` | R, S, F | có | Remove: the character that leaves a session |
+| `escape-character <text>` | R, S, F | có | The character that leaves a session (stored in the configuration; no effect in the simulation) |
+| `esp` | R, S | có | Protocol esp |
+| `exec-character-bits` | R, S, F | có | Remove: character size |
+| `exec-character-bits <7\|8>` | R, S, F | có | Character size (stored in the configuration; no effect in the simulation): 7, 8 |
 | `exec-timeout` | R, S, F | có | Back to 10 minutes |
 | `exec-timeout <minutes>` | R, S, F |  | Log idle sessions out |
 | `exec-timeout <minutes> <seconds>` | R, S, F | có | Log idle sessions out |
@@ -1705,15 +2229,30 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `fair-queue` | R, S | có | Flow-based fair queuing |
 | `frequency <1-604800>` | R, S, F |  | Seconds between probes (a probe also runs each time the network changes) |
 | `grant auto` | R, S, F | có | Sign every request; those of other authorities still wait |
+| `gre` | R, S | có | Protocol gre |
 | `group <number>` | R, F |  | Diffie-Hellman group: 1, 2, 5, 14, 15, 16, 19, 20, 21: 1, 2, 5, 14, 15, 16, 19, 20, 21 |
+| `group-object <name>` | R, S, F | có | Everything in another group of the same kind |
 | `hash <algorithm>` | R |  | sha \| sha256 \| sha384 \| sha512: sha, sha256, sha384, sha512 |
 | `hidekeys` | R, S, F | có | Log passwords and keys as ***** |
+| `history hours-of-statistics-kept` | R, S | có | Remove: hours of statistics kept |
+| `history hours-of-statistics-kept <0-25>` | R, S | có | Hours of statistics kept (stored in the configuration; no effect in the simulation) |
+| `history lives-kept` | R, S | có | Remove: history kept |
+| `history lives-kept <0-2>` | R, S | có | History kept (stored in the configuration; no effect in the simulation) |
+| `history size <0-256>` | R, S, F |  | Commands remembered |
+| `host <ip>` | R, S, F | có | One address |
+| `http get <url>` | R, S |  | Time to open a connection to a web server |
+| `icmp` | R, S | có | Protocol icmp |
+| `icmp <type>` | R, S | có | One kind of ICMP message |
 | `icmp idle-time` | R | có | Back to the default |
 | `icmp idle-time <n>` | R |  | How long a silent ping session lasts |
-| `icmp-echo <ip>` | R, S, F |  | Ping this address |
-| `icmp-echo <ip> source-interface <name...>` | R, S, F |  | Ping this address from an interface |
+| `icmp-echo <ip>` | R, S |  | Ping this address |
+| `icmp-echo <ip> <options...>` | R, S |  | source-ip <ip> \| source-interface <name>: source-ip, source-interface |
+| `igmp` | R, S | có | Protocol igmp |
 | `inspect` | R | có | Let it pass and remember the session, so the answers come back |
 | `inspect <parameter-map>` | R | có | Inspect with the limits of a parameter map |
+| `ip` | R, S | có | Protocol ip |
+| `ip radius source-interface` | R, S | có | Remove: address packets to this group come from |
+| `ip radius source-interface <name>` | R, S | có | Address packets to this group come from (stored in the configuration; no effect in the simulation) |
 | `ip source-address <address> port 2000` | R |  | SCCP source address |
 | `ipv6 access-class <acl> in` | R, S | có | Filter IPv6 logins with an IPv6 access list |
 | `issuer-name <name...>` | R, S, F |  | The name of the authority: CN=... |
@@ -1724,6 +2263,8 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `keypair` | R, S, F | có | Forget the key pair |
 | `keypair <label>` | R, S, F | có | The key pair to use (crypto key generate ecdsa label ...) |
 | `lease <days>` | R, S, F |  | Lease time in days |
+| `length` | R, S, F | có | 24 lines |
+| `length <0-512>` | R, S, F |  | Lines on a screen (0: no pauses) |
 | `lifetime` | R | có | One day |
 | `lifetime <60-86400>` | R |  | Seconds |
 | `lifetime certificate <days>` | R, S, F |  | How long certificates are good for (1 to 1825 days) |
@@ -1747,13 +2288,22 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `name <name>` | R, S, F |  | Name the VLAN |
 | `name <text...>` | R |  | Display name |
 | `network <ip> <mask>` | R, S, F |  | Subnet this pool leases from |
+| `no-exec` | R, S, F | có | No command line here (stored in the configuration; no effect in the simulation) |
 | `notify syslog` | R, S, F | có | Also send each command to syslog |
 | `notify syslog contenttype plaintext` | R, S, F |  | Also send each command to syslog |
+| `num-packets` | F | có | Remove: packets for each probe |
+| `num-packets <1-100>` | F | có | Packets for each probe (stored in the configuration; no effect in the simulation) |
 | `number <digits>` | R |  | Extension |
+| `object <1-1000>` | R, S, F | có | An object of this list |
+| `object <1-1000> not` | R, S, F |  | An object that has to be down |
+| `object <1-1000> weight <1-255>` | R, S, F |  | An object and what it counts for |
 | `option 150` | R, S, F | có | Remove phone TFTP server |
 | `option 150 ip <address>` | R, S, F |  | Phone TFTP server |
 | `option 43` | R, S, F | có | Remove option 43 |
 | `option 43 hex <hex>` | R, S, F |  | Vendor option 43: controller addresses for lightweight APs (f104 + the WLC IP in hex) |
+| `ospf` | R, S | có | Protocol ospf |
+| `owner` | R, S | có | Remove: who runs this operation |
+| `owner <text...>` | R, S | có | Who runs this operation (stored in the configuration; no effect in the simulation) |
 | `pass` | R | có | Let it pass in this direction only |
 | `password` | R, S, F | có | Remove the line password |
 | `password <password...>` | R, S, F |  | Line password (used by `login`) |
@@ -1761,12 +2311,15 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `path <url>` | R, S, F |  | flash:$h-config \| tftp://<ip>/$h-config ($h hostname, $t time) |
 | `periodic <when...>` | R, S, F | có | daily \| weekdays \| weekend \| <days> hh:mm to hh:mm |
 | `permit <entry...>` | R, S, F | có | ip host <ip> mac host <mac> |
+| `pim` | R, S | có | Protocol pim |
 | `police` | R, S | có | Remove the policer |
 | `police <args...>` | R, S | có | [cir] <bps> [conform-action transmit] [exceed-action drop \| transmit \| set-dscp-transmit <dscp>] |
 | `prefix-delegation pool` | R, S | có | Delegate no prefixes |
 | `prefix-delegation pool <name>` | R, S | có | Give whole prefixes to routers, from an "ipv6 local pool" |
 | `priority` | R, S | có | Remove the priority queue |
 | `priority <args...>` | R, S |  | <kbps> \| percent <n>: low-latency queue (LLQ) |
+| `privilege level` | R, S, F | có | Level 1 |
+| `privilege level <0-15>` | R, S, F |  | Privilege level of logins on this line |
 | `queue-limit` | R, S | có | Back to 64 packets |
 | `queue-limit <args...>` | R, S | có | Back to 64 packets |
 | `queue-limit <packets>` | R, S |  | Class queue depth in packets before tail drop (default 64) |
@@ -1778,22 +2331,34 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `random-detect precedence <value> <min> <max>` | R, S |  | Thresholds in packets for one precedence |
 | `random-detect precedence <value> <min> <max> <denominator>` | R, S |  | Thresholds and mark probability denominator |
 | `random-detect precedence-based` | R, S |  | WRED by IP precedence |
+| `range <first> <last>` | R, S | có | Every address from one to another |
 | `rd` | R, S | có | Remove the route distinguisher |
 | `rd <rd>` | R, S | có | Route distinguisher, as <asn>:<n> |
 | `remark <text...>` | R, S |  | Add a comment |
+| `request-data-size` | R, S, F | có | Remove: bytes in the packets |
+| `request-data-size <0-16384>` | R, S, F | có | Bytes in the packets (stored in the configuration; no effect in the simulation) |
+| `retransmit` | R, S, F | có | Remove: tries for this server |
+| `retransmit <0-100>` | R, S, F | có | Tries for this server (stored in the configuration; no effect in the simulation) |
 | `revocation-check` | R, S, F | có | Do not check |
 | `revocation-check <method>` | R, S, F | có | crl (ask the authority which certificates it took back) \| none |
+| `rotary` | R, S, F | có | Remove: rotary group |
+| `rotary <0-100>` | R, S, F | có | Rotary group (stored in the configuration; no effect in the simulation) |
 | `route-target both <target>` | R, S | có | Export and import this community, as <asn>:<n> |
 | `route-target export <target>` | R, S | có | Mark our routes with this community, as <asn>:<n> |
 | `route-target import <target>` | R, S | có | Take in routes marked with this community, as <asn>:<n> |
+| `secret <password...>` | R, S |  | The password of this view |
 | `sequence <seq>` | R, S | có | Delete an entry by its sequence number |
 | `sequence <seq> <entry...>` | R, S |  | An entry with its sequence number |
 | `server name <name>` | R, S, F | có | Add a server (by name) to this group |
-| `service name` | R, F | có | Remove the service name |
-| `service name <name>` | R, F |  | Service clients may ask for |
+| `service name` | R | có | Remove the service name |
+| `service name <name>` | R |  | Service clients may ask for |
 | `service-policy <name>` | R, S | có | Child policy: queue inside this class (hierarchical QoS under a shaper) |
 | `service-policy type inspect` | R | có | Remove the policy: nothing passes |
 | `service-policy type inspect <name>` | R | có | The policy map that decides |
+| `session-limit` | R, S, F | có | Remove: sessions at one time |
+| `session-limit <0-4294967295>` | R, S, F | có | Sessions at one time (stored in the configuration; no effect in the simulation) |
+| `session-timeout` | R, S, F | có | Remove: close idle outgoing sessions |
+| `session-timeout <0-35791>` | R, S, F | có | Close idle outgoing sessions (stored in the configuration; no effect in the simulation) |
 | `sessions maximum` | R | có | Back to the default |
 | `sessions maximum <n>` | R |  | Most sessions of a class at a time |
 | `sessions per-mac limit` | R, F | có | Default limit |
@@ -1802,8 +2367,8 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `set dscp <value>` | R, S |  | Mark the class: ef \| af11-af43 \| cs1-cs7 \| default \| 0-63 |
 | `set ikev2-profile` | R | có | Use IKEv1 |
 | `set ikev2-profile <name>` | R |  | Use IKEv2 with this profile |
-| `set ip dscp <value>` | R, S |  | Mark the class with a DSCP |
-| `set ip precedence <value>` | R, S |  | Mark the class with an IP precedence (0-7) |
+| `set ip dscp <value>` | R, S, F |  | Mark the class with a DSCP |
+| `set ip precedence <value>` | R, S, F |  | Mark the class with an IP precedence (0-7) |
 | `set peer <ip>` | R | có | The far end; another one is a backup |
 | `set pfs` | R | có | No second key exchange |
 | `set pfs <group>` | R |  | A second key exchange for the tunnel itself (IKEv1): group1, group2, group5, group14, group15, group16, group19, group20, group21 |
@@ -1812,28 +2377,59 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `shape average <args...>` | R, S | có | Remove shaping |
 | `shape average <bps>` | R, S |  | Shape the class to an average rate |
 | `shutdown` | R, S, F | có | Stop answering |
+| `single-connection` | R, S, F | có | Keep one connection open (stored in the configuration; no effect in the simulation) |
+| `speed` | R, S, F | có | Remove: console speed |
+| `speed <300-115200>` | R, S, F | có | Console speed (stored in the configuration; no effect in the simulation) |
 | `split-tunnel-network-list` | F | có | Remove the list |
 | `split-tunnel-network-list value <name>` | F |  | Standard access list with the networks behind the VPN |
 | `split-tunnel-policy <which>` | F |  | tunnelall \| tunnelspecified: tunnelall, tunnelspecified |
+| `stopbits` | R, S, F | có | Remove: console stop bits |
+| `stopbits <1\|1.5\|2>` | R, S, F | có | Console stop bits (stored in the configuration; no effect in the simulation): 1, 1.5, 2 |
 | `subject-alt-name` | R, S, F | có | No other names |
 | `subject-alt-name <names...>` | R, S, F | có | Other names and addresses the certificate is good for |
 | `subject-name` | R, S, F | có | Back to the name of the trustpoint |
 | `subject-name <name...>` | R, S, F | có | Who the certificate is for: CN=... |
+| `summary-prefix <prefix>` | R, S, F | có | Summarize redistributed routes |
+| `summary-prefix <prefix> <options...>` | R, S, F |  | not-advertise \| tag <n>: not-advertise, tag |
+| `tag <text...>` | R, S |  | A note about this operation |
+| `tcp` | R, S | có | Any tcp port |
+| `tcp <ports...>` | R, S | có | [source] [eq \| gt \| lt \| range] <port> |
 | `tcp finwait-time` | R | có | Back to the default |
 | `tcp finwait-time <n>` | R |  | How long a TCP session lasts after a FIN |
 | `tcp idle-time` | R | có | Back to the default |
 | `tcp idle-time <n>` | R |  | How long a silent TCP session lasts, in seconds |
 | `tcp synwait-time` | R | có | Back to the default |
 | `tcp synwait-time <n>` | R |  | How long a TCP session may take to open |
+| `tcp-connect <ip> <port>` | R, S |  | Time to open a TCP connection |
+| `tcp-connect <ip> <port> <options...>` | R, S |  | Time to open a TCP connection: source-ip, source-port, control |
+| `tcp-udp` | R, S | có | Any tcp-udp port |
+| `tcp-udp <ports...>` | R, S | có | [source] [eq \| gt \| lt \| range] <port> |
+| `threshold <0-2147483647>` | F |  | Milliseconds above which an answer is too slow |
+| `threshold <0-60000>` | R, S |  | Milliseconds above which an answer is too slow |
+| `threshold <kind> up <1-255> down <0-255>` | R, S, F |  | percentage \| weight: when the list goes up and down |
 | `time-period` | R, S, F | có | Stop periodic archives |
 | `time-period <minutes>` | R, S, F |  | Archive every so many minutes (1-525600) |
+| `timeout` | R, S, F | có | Remove: seconds to wait for this server |
+| `timeout <1-1000>` | R, S, F | có | Seconds to wait for this server (stored in the configuration; no effect in the simulation) |
 | `timeout <1-604800000>` | R, S, F |  | Milliseconds to wait for the answer |
+| `tos <0-255>` | R, S, F |  | Type of service of the packets |
 | `transport input <list...>` | R, S, F |  | ssh \| telnet \| all \| none: ssh, telnet, all, none |
+| `transport output` | R, S, F | có | Anything |
+| `transport output <list...>` | R, S, F |  | What may be opened from here: ssh \| telnet \| all \| none: ssh, telnet, all, none |
+| `transport preferred` | R, S, F | có | Remove: what a word that is no command is tried as |
+| `transport preferred <none\|telnet\|ssh>` | R, S, F | có | What a word that is no command is tried as (stored in the configuration; no effect in the simulation): none, telnet, ssh |
 | `tunnel-group-list enable` | F |  | Let users pick their group |
 | `type <model>` | R |  | Handset model |
 | `type echo protocol ipicmpecho <ip> interface <nameif>` | F |  | Ping this address out of a named interface |
+| `udp` | R, S | có | Any udp port |
+| `udp <ports...>` | R, S | có | [source] [eq \| gt \| lt \| range] <port> |
 | `udp idle-time` | R | có | Back to the default |
 | `udp idle-time <n>` | R |  | How long a silent UDP session lasts |
+| `udp-echo <ip> <port>` | R, S |  | One UDP packet to a router with ip sla responder |
+| `udp-echo <ip> <port> <options...>` | R, S |  | One UDP packet to a router with ip sla responder: source-ip, source-port, control |
+| `udp-jitter <ip> <port>` | R, S |  | Delay, jitter and loss to a router with ip sla responder |
+| `udp-jitter <ip> <port> <options...>` | R, S |  | Delay, jitter and loss to a router with ip sla responder: source-ip, source-port, control, codec, num-packets, interval |
+| `verify-data` | R, S | có | Check the contents of the answers (stored in the configuration; no effect in the simulation) |
 | `virtual-template` | R, F | có | Remove the template |
 | `virtual-template <1-200>` | R, F |  | Template for the interface each user gets |
 | `vpn-filter` | F | có | No filter |
@@ -1842,5 +2438,7 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `vpn-simultaneous-logins <1-100>` | F |  | Connections one user may have |
 | `vpn-tunnel-protocol` | F | có | Back to ssl-client |
 | `vpn-tunnel-protocol <protocols...>` | F | có | ikev2 and/or ssl-client: how the users may connect: ikev2, ssl-client |
-| `vrf <name>` | R, S |  | The pool serves clients in this VRF |
+| `vrf` | R, S | có | Remove: vrf of the operation |
+| `vrf <name>` | R, S | có | VRF of the operation (stored in the configuration; no effect in the simulation) |
+| `width <0-512>` | R, S, F |  | Columns on a screen |
 | `write-memory` | R, S, F | có | Archive every time the configuration is saved |

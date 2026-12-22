@@ -10,9 +10,13 @@ import type { IpDevice, PingResult, Route, TracerouteResult } from '../devices/i
 import { L3Device } from '../devices/l3-device';
 import { Router } from '../devices/router';
 import { ospfConfig } from '../routing/ospf';
-import { setClauses } from './commands-routing';
+import { natConfig } from '../services/nat';
+import { groupLines, policyInterfaceConfig } from './commands-policy';
+import { matchClauses, setClauses } from './commands-routing';
 import { formatAclEntry } from '../services/acl';
 import { Switch } from '../devices/switch';
+import { md5Crypt } from '../services/management';
+import { commandAaaConfig } from './commands-manage';
 import { DEFAULT_CONFIG_REGISTER, IosDevice } from '../devices/ios-device';
 import type { Vrf } from '../devices/vrf';
 import { mplsConfig } from './commands-mpls';
@@ -237,12 +241,12 @@ export function runningConfig(d: Device & IpDevice): string {
   if (d instanceof Switch && d.stack) out.push(...d.stack.config(), '!');
   if (ios?.bootSystem.length) out.push('boot-start-marker', ...ios.bootSystem.map((f) => `boot system flash:${f}`), 'boot-end-marker', '!');
   if (ios) {
-    const access = ios.mgmt.globalConfig().filter((l) => l !== 'service password-encryption');
+    const access = [...ios.mgmt.globalConfig().filter((l) => l !== 'service password-encryption'), ...ios.privileges.config((pw) => md5Crypt(pw)), ...ios.loginGuard.config()];
     if (access.length) out.push(...access, '!');
     const dns = ios.dns.config();
     if (dns.length) out.push(...dns, '!');
-    const aaa = ios.aaa.config();
-    if (aaa.length) out.push(...aaa, '!');
+    const aaa = [...ios.aaa.config(), ...(ios.aaa.newModel ? commandAaaConfig(ios) : [])];
+    if (aaa.length) out.push(...aaa, '!', ...ios.privileges.viewConfig((pw) => md5Crypt(pw)));
     const tz = ios.ntp.config().filter((l) => l.startsWith('clock'));
     if (tz.length) out.push(...tz, '!');
     const discovery = [...(ios.discovery.cdpEnabled ? [] : ['no cdp run']), ...(ios.discovery.lldpEnabled ? ['lldp run'] : [])];
@@ -368,7 +372,7 @@ export function runningConfig(d: Device & IpDevice): string {
     } else {
       if (d instanceof Firewall) out.push(...firewallInterfaceConfig(i));
       const pair = i.failoverIp;
-      out.push(i.ppp?.negotiated ? ' ip address negotiated' : i.ppp?.unnumbered ? ` ip unnumbered ${i.ppp.unnumbered}` : i.dhcpClient ? ' ip address dhcp' : i.pppoe?.client ? ` ip address pppoe${i.pppoe.setroute ? ' setroute' : ''}` : pair ? ` ip address ${pair.active} ${prefixToMask(pair.prefix)} standby ${pair.standby}` : i.ip ? ` ip address ${i.ip.address} ${prefixToMask(i.ip.prefix)}` : ' no ip address');
+      out.push(i.ppp?.negotiated ? ' ip address negotiated' : i.ppp?.unnumbered ? ` ip unnumbered ${i.ppp.unnumbered}` : i.dhcpClient ? ' ip address dhcp' : i.pppoe?.client ? ` ip address pppoe${i.pppoe.setroute ? ' setroute' : ''}` : pair ? ` ip address ${pair.active} ${prefixToMask(pair.prefix)} standby ${pair.standby}` : i.ip ? ` ip address ${i.ip.address} ${prefixToMask(i.ip.prefix)}` : ' no ip address', ...(i.secondary ?? []).map((x) => ` ip address ${x.address} ${prefixToMask(x.prefix)} secondary`));
       out.push(...ipv6InterfaceConfig(i), ...dhcp6InterfaceConfig(i));
       if (i.routed && i.channelGroup) out.push(` channel-group ${i.channelGroup.id} mode ${i.channelGroup.mode}`);
     }
@@ -378,6 +382,7 @@ export function runningConfig(d: Device & IpDevice): string {
     if (i.accessGroup?.out) out.push(` ip access-group ${i.accessGroup.out} out`);
     for (const dir of ['in', 'out'] as const) if (i.trafficFilter?.[dir]) out.push(` ipv6 traffic-filter ${i.trafficFilter[dir]} ${dir}`);
     if (i.nat) out.push(` ip nat ${i.nat}`);
+    out.push(...policyInterfaceConfig(i));
     out.push(...multicastInterfaceConfig(i));
     if (i.zone !== undefined) out.push(` zone-member security ${i.zone}`);
     if (i.mpls) out.push(' mpls ip');
@@ -389,6 +394,10 @@ export function runningConfig(d: Device & IpDevice): string {
     if (i.delay !== undefined) out.push(` delay ${i.delay}`);
     if (i.rip?.authMode) out.push(` ip rip authentication mode ${i.rip.authMode}`);
     if (i.rip?.keyChain) out.push(` ip rip authentication key-chain ${i.rip.keyChain}`);
+    if (i.rip?.send) out.push(` ip rip send version ${i.rip.send.join(' ')}`);
+    if (i.rip?.receive) out.push(` ip rip receive version ${i.rip.receive.join(' ')}`);
+    for (const x of i.rip?.summaries ?? []) out.push(` ip summary-address rip ${x.network} ${prefixToMask(x.prefix)}`);
+    if (i.rip?.splitHorizon === false) out.push(' no ip split-horizon');
     out.push(...isisInterfaceConfig(i));
     out.push(...routing6InterfaceConfig(d, i));
     for (const [as, t] of Object.entries(i.eigrp ?? {})) {
@@ -398,6 +407,8 @@ export function runningConfig(d: Device & IpDevice): string {
       if (t.hold !== undefined) out.push(` ip hold-time eigrp ${as} ${t.hold}`);
       if (t.authMode) out.push(` ip authentication mode eigrp ${as} ${t.authMode}`);
       if (t.keyChain) out.push(` ip authentication key-chain eigrp ${as} ${t.keyChain}`);
+      if (t.splitHorizon === false) out.push(` no ip split-horizon eigrp ${as}`);
+      if (t.nextHopSelf === false) out.push(` no ip next-hop-self eigrp ${as}`);
       for (const x of t.summaries ?? []) out.push(` ip summary-address eigrp ${as} ${x.network} ${prefixToMask(x.prefix)}${x.ad ? ` ${x.ad}` : ''}`);
     }
     if (o?.process) out.push(` ip ospf ${o.process.pid} area ${o.process.area}`);
@@ -405,7 +416,14 @@ export function runningConfig(d: Device & IpDevice): string {
     if (o?.cost) out.push(` ip ospf cost ${o.cost}`);
     if (o?.priority !== undefined) out.push(` ip ospf priority ${o.priority}`);
     if (o?.helloInterval) out.push(` ip ospf hello-interval ${o.helloInterval}`);
-    if (o?.deadInterval) out.push(` ip ospf dead-interval ${o.deadInterval}`);
+    if (o?.helloMultiplier) out.push(` ip ospf dead-interval minimal hello-multiplier ${o.helloMultiplier}`);
+    else if (o?.deadInterval) out.push(` ip ospf dead-interval ${o.deadInterval}`);
+    if (o?.retransmit) out.push(` ip ospf retransmit-interval ${o.retransmit}`);
+    if (o?.transmitDelay) out.push(` ip ospf transmit-delay ${o.transmitDelay}`);
+    if (o?.mtuIgnore) out.push(' ip ospf mtu-ignore');
+    if (o?.databaseFilter) out.push(' ip ospf database-filter all out');
+    if (o?.prefixSuppression !== undefined) out.push(` ip ospf prefix-suppression${o.prefixSuppression ? '' : ' disable'}`);
+    if (o?.keyChain) out.push(` ip ospf authentication key-chain ${o.keyChain}`);
     if (o?.auth) out.push(` ip ospf authentication${o.auth === 'simple' ? '' : ` ${o.auth}`}`);
     if (o?.authKey) out.push(` ip ospf authentication-key ${o.authKey}`);
     for (const k of o?.mdKeys ?? []) out.push(` ip ospf message-digest-key ${k.id} md5 ${k.key}`);
@@ -460,11 +478,8 @@ export function runningConfig(d: Device & IpDevice): string {
   }
   if (d instanceof Switch && d.defaultGateway) out.push(`ip default-gateway ${d.defaultGateway}`);
   const routers: [IpDevice, string][] = [[d, ''], ...(d instanceof L3Device ? ([...d.vrfs.values()] as Vrf[]).map((v): [IpDevice, string] => [v, ` vrf ${v.vrfName}`]) : [])];
-  for (const [x, vrf] of routers) if (x instanceof Router) {
-    const nat = x.nat;
-    if (x === d) for (const pool of nat.pools.values()) out.push(`ip nat pool ${pool.name} ${pool.start} ${pool.end} netmask ${prefixToMask(pool.prefix)}`);
-    for (const r of nat.rules) out.push(`ip nat inside source list ${r.acl} ${r.iface ? `interface ${r.iface}` : `pool ${r.pool}`}${vrf}${r.overload ? ' overload' : ''}`);
-    for (const st of nat.statics) out.push(`ip nat inside source static ${st.local} ${st.global}${vrf}`);
+  for (const [x, vrf] of routers) if (x instanceof L3Device && !(d instanceof Firewall)) {
+    out.push(...natConfig(x.nat, vrf, prefixToMask, x === d));
   }
   if (!(d instanceof Firewall)) for (const [x] of routers) if (x instanceof L3Device) out.push(...multicastConfig(x, x === d ? undefined : (x as Vrf).vrfName));
   for (const [x, vrf] of routers) for (const r of x.staticRoutes) {
@@ -474,16 +489,19 @@ export function runningConfig(d: Device & IpDevice): string {
       out.push(`route ${zoneName} ${r.network} ${prefixToMask(r.prefix)} ${r.nextHop} ${r.ad}${routeTrack(r)}`);
       continue;
     }
-    out.push(`ip route${vrf} ${r.network} ${prefixToMask(r.prefix)} ${via}${r.ad !== 1 ? ` ${r.ad}` : ''}${r.global ? ' global' : ''}${routeTrack(r)}`);
+    out.push(`ip route${vrf} ${r.network} ${prefixToMask(r.prefix)} ${via}${r.ad !== 1 ? ` ${r.ad}` : ''}${r.global ? ' global' : ''}${r.tag !== undefined ? ` tag ${r.tag}` : ''}${r.name !== undefined ? ` name ${r.name}` : ''}${r.permanent ? ' permanent' : ''}${routeTrack(r)}`);
   }
   for (const [x, vrf] of routers) for (const r of x.ipv6.statics) out.push(d instanceof Firewall ? `ipv6 route ${d.interfaces.find((i) => i.name === r.exitInterface)?.nameif ?? r.exitInterface} ${r.network}/${r.prefix} ${r.nextHop} ${r.ad}` : ipv6RouteConfig(r).replace('ipv6 route', `ipv6 route${vrf}`));
   if (d instanceof L3Device) {
+    if (d.localPolicy !== undefined) out.push(`ip local policy route-map ${d.localPolicy}`);
+    for (const [n, es] of d.asPathLists) for (const e of es) out.push(`ip as-path access-list ${n} ${e.action} ${e.regexp}`);
+    for (const [n, t] of d.prefixNotes) out.push(`ip prefix-list ${n} description ${t}`);
     for (const [name, es] of d.prefixLists) for (const e of es) out.push(`${e.network.includes(':') ? 'ipv6' : 'ip'} prefix-list ${name} seq ${e.seq} ${e.action} ${e.network}/${e.prefix}${e.ge ? ` ge ${e.ge}` : ''}${e.le ? ` le ${e.le}` : ''}`);
     for (const [name, es] of d.routeMaps) for (const e of es) {
       out.push('!', `route-map ${name} ${e.action} ${e.seq}`);
-      for (const a of e.matchAcls) out.push(` match ip address ${a}`);
-      for (const p of e.matchPrefixLists) out.push(` match ${d.prefixLists.get(p)?.[0]?.network.includes(':') ? 'ipv6' : 'ip'} address prefix-list ${p}`);
-      for (const c of e.matchCommunities ?? []) out.push(` match community ${c}`);
+      if (e.description) out.push(` description ${e.description}`);
+      for (const c of matchClauses(e, (p) => d.prefixLists.get(p)?.[0]?.network.includes(':') ?? false)) out.push(` match ${c.typed}`);
+      if (e.continue !== undefined) out.push(` continue${e.continue === true ? '' : ` ${e.continue}`}`);
       for (const c of setClauses(e)) out.push(` set ${c}`);
     }
     for (const [name, es] of d.communityLists) for (const e of es) out.push(`ip community-list ${/^\d+$/.test(name) ? '' : 'standard '}${name} ${e.action} ${e.values.join(' ')}`);
@@ -491,6 +509,7 @@ export function runningConfig(d: Device & IpDevice): string {
       out.push('!', `key chain ${name}`);
       for (const [id, text] of keys) out.push(` key ${id}`, ...(text ? [`  key-string ${text}`] : []));
     }
+    if (!(d instanceof Firewall)) for (const [n, g] of d.objectGroups) out.push('!', `object-group ${g.kind} ${n}`, ...(g.description ? [` description ${g.description}`] : []), ...groupLines(g).map((l) => ` ${l}`));
     for (const acl of d.acls.values()) {
       if (/^\d+$/.test(acl.name)) {
         out.push('!');
@@ -524,7 +543,7 @@ export function runningConfig(d: Device & IpDevice): string {
   const ntp = ios?.ntp.config().filter((l) => l.startsWith('ntp')) ?? [];
   if (ntp.length) out.push(...ntp, '!');
   out.push('end');
-  const text = out.join('\n');
+  const text = (ios ? ios.kept.weave(out) : out).join('\n');
   return text.replace('{bytes}', String(text.length));
 }
 

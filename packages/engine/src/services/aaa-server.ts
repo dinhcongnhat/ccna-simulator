@@ -12,6 +12,8 @@ export interface AaaUserEntry {
   password: string;
   /** Sent as `shell:priv-lvl` (RADIUS Cisco-AVPair, or TACACS+ authorization). */
   privilege: number;
+  /** Commands this user may not run, whatever the level (each covers everything that begins with it). */
+  denied?: string[];
 }
 
 /** A network device (NAS) allowed to ask this server, and the secret it must use. */
@@ -78,10 +80,17 @@ export class AaaServerService {
     }
     if (msg.type === 'author') {
       const u = msg.username !== undefined ? this.users.get(msg.username) : undefined;
+      if (msg.command !== undefined) {
+        const typed = msg.command;
+        const ok = u !== undefined && u.privilege >= (msg.level ?? 15) && !u.denied?.some((c) => typed === c || typed.startsWith(`${c} `));
+        this.stamp(`TACACS+ ${ok ? 'Passed' : 'Failed'} authorization: ${msg.username ?? '?'} command "${typed}" from ${src}`);
+        return { ...base, status: ok ? 'pass' : 'fail' };
+      }
       this.stamp(`TACACS+ ${u ? 'Passed' : 'Failed'} authorization: ${msg.username ?? '?'} shell priv-lvl=${u?.privilege ?? '-'} from ${src}`);
       return u ? { ...base, status: 'pass', privilege: u.privilege } : { ...base, status: 'fail' };
     }
-    this.stamp(`TACACS+ accounting ${msg.record ?? ''} for ${msg.username ?? '?'} from ${src}`);
+    if (msg.command !== undefined) this.stamp(`TACACS+ accounting ${msg.username ?? '?'} ran "${msg.command}" (level ${msg.level}) on ${src}`);
+    else this.stamp(`TACACS+ accounting ${msg.record ?? ''} for ${msg.username ?? '?'} from ${src}`);
     return { ...base, status: 'success' };
   }
 }

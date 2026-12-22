@@ -230,7 +230,7 @@ describe('NAT', () => {
     ['en', 'conf t'].forEach((c) => cli.execute(c));
     expect(cli.execute('ip nat inside source list 1 pool NOPE')).toContain('Pool NOPE does not exist');
     expect(cli.execute('ip nat pool X 10.0.0.1 10.0.1.1 netmask 255.255.255.0')).toContain('same subnet');
-    expect(cli.execute('ip nat outside source static 1.1.1.1 2.2.2.2')).toContain('Invalid input');
+    expect(cli.execute('ip nat sideways source static 1.1.1.1 2.2.2.2')).toContain('Invalid input');
   });
 });
 

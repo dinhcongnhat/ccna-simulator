@@ -53,11 +53,14 @@ import { INVALID_INPUT, applyFilter, caret, diagnose, faultyArgument, helpRows, 
 import { finished, runToEnd, type ShellJob } from './job';
 import { NO_COMMANDS } from './commands-no';
 import { PPP_COMMANDS } from './commands-ppp';
+import { MANAGE_COMMANDS, mayRun, privilegeName } from './commands-manage';
 import { TRACKING_COMMANDS } from './commands-tracking';
 import { EXTRA_COMMANDS, routeEntry, showIpInterfaceFull } from './commands-extra';
 import { ROUTING_COMMANDS } from './commands-routing';
 import { Vrf } from '../devices/vrf';
 import { MPLS_COMMANDS } from './commands-mpls';
+import { POLICY_COMMANDS } from './commands-policy';
+import { sectionOf } from './kept';
 import { ISIS_COMMANDS } from './commands-isis';
 import { STACK_COMMANDS } from './commands-stack';
 import { configurePortLike } from '../devices/stack';
@@ -87,6 +90,10 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   user: '>',
   privileged: '#',
   config: '(config)#',
+  'config-view': '(config-view)#',
+  'config-track': '(config-track)#',
+  'config-service-group': '(config-service-group)#',
+  'config-network-group': '(config-network-group)#',
   'config-if': '(config-if)#',
   'config-if-range': '(config-if-range)#',
   'config-subif': '(config-subif)#',
@@ -202,6 +209,8 @@ function expandCommand(syntax: string, words: string[], negated: boolean): strin
  */
 export class CliSession implements Shell, Session {
   mode: Mode = 'user';
+  level?: number;
+  view?: string;
   currentInterface?: Interface;
   currentRange?: Interface[];
   currentVlan?: number;
@@ -258,8 +267,41 @@ export class CliSession implements Shell, Session {
     this.seenBoot = device instanceof IosDevice ? device.bootCount : 0;
     this.seenLog = this.logSeq;
     if (device instanceof IosDevice && device.inRommon && !this.remote) return;
-    if ((options.privilege ?? 1) >= 15) this.mode = 'privileged';
+    this.startAt(options.privilege ?? 1);
+    if (device instanceof IosDevice) this.readLine(device);
     if (!this.remote && !options.loggedIn && device instanceof IosDevice && device.consoleLoginRequired) this.consoleLogin(device);
+    else if (!this.remote && options.privilege === undefined && device instanceof IosDevice) this.startAt(device.mgmt.console.privilege ?? 1);
+  }
+
+  /** Level 1 starts in user EXEC, everything above it at `#`. */
+  private startAt(level: number): void {
+    this.mode = level > 1 ? 'privileged' : 'user';
+    this.level = level > 1 && level < 15 ? level : level === 0 ? 0 : undefined;
+  }
+
+  /** `length`, `width` and `history size` of the line this terminal is on. */
+  private readLine(d: IosDevice): void {
+    const l = this.remote ? d.mgmt.vty : d.mgmt.console;
+    if (l.length !== undefined) this.terminal.length = l.length;
+    if (l.width !== undefined) this.terminal.width = l.width;
+    if (l.historySize !== undefined) this.terminal.historySize = l.historySize;
+  }
+
+  /** Whether the privilege level, the view and the AAA servers let this session run a command. */
+  private allowed(cmd: Command, command: string): boolean {
+    const d = this.device;
+    if (!(d instanceof IosDevice) || this.internal) return true;
+    if (!mayRun(this, d, cmd, command)) return false;
+    if (!d.aaa.newModel || (!d.aaa.commandAuthorization.size && !d.aaa.commandAccounting.size)) return true;
+    const level = d.privileges.levelFor(privilegeName(this.mode), command, cmd.modes.includes('user') ? 1 : 15);
+    const user = this.remote ? this.user.split('@')[0] : undefined;
+    let ok: boolean | undefined = !this.remote && !d.aaa.authorizeConsole ? true : undefined;
+    if (ok === undefined) {
+      d.aaa.authorizeCommand(level, command, user, (x) => (ok = x));
+      if (ok === undefined) d.network?.run();
+    }
+    if (ok) d.aaa.accountCommand(level, command, user);
+    return ok ?? false;
   }
 
   /** True when the device reloaded since this session last looked. */
@@ -309,6 +351,7 @@ export class CliSession implements Shell, Session {
 
   private resetContext(): void {
     this.mode = 'user';
+    this.level = this.view = undefined;
     this.currentInterface = this.currentRange = this.currentVlan = this.currentOspf = this.currentPool = undefined;
     this.currentIsis = this.currentRip = this.currentEigrp = this.currentBgp = this.currentRouteMap = undefined;
     this.currentAcl = this.currentArpAcl = this.currentLine = this.currentAaaServer = this.currentAaaGroup = undefined;
@@ -399,7 +442,7 @@ export class CliSession implements Shell, Session {
         this.consoleLogin(d);
         return r.reason;
       }
-      if (r.privilege >= 15) this.mode = 'privileged';
+      this.startAt(r.privilege);
       return '';
     };
     const askPassword = (user: string | undefined) => this.io.ask('Password: ', (pw) => finish(user, pw), true);
@@ -415,6 +458,7 @@ export class CliSession implements Shell, Session {
   logOut(): string | void {
     const d = this.device;
     this.mode = 'user';
+    this.level = this.view = undefined;
     if (!(d instanceof IosDevice) || !d.consoleLoginRequired) return;
     if (d.aaa.newModel) d.aaa.account('stop', undefined);
     this.consoleLogin(d);
@@ -482,6 +526,11 @@ export class CliSession implements Shell, Session {
     }
     // `nat (inside, outside)` with a space is one word all the same.
     if (this.device instanceof Firewall) line = line.replace(/\(\s*([\w.-]+)\s*,\s*([\w.-]+)\s*\)/, '($1,$2)');
+    if (this.device instanceof IosDevice && !(this.device instanceof Firewall) && !this.internal) {
+      const word = /^\s*(\S+)/.exec(line)?.[1];
+      const alias = word ? this.device.privileges.alias(privilegeName(this.mode), word) : undefined;
+      if (alias && !line.trimEnd().endsWith('?')) line = line.replace(word!, alias);
+    }
     const input = line.trim();
     if (!input) return '';
     if (!input.endsWith('?')) {
@@ -535,6 +584,14 @@ export class CliSession implements Shell, Session {
       match = this.match(negated ? words.slice(1) : words, negated);
       if (!match) this.mode = saved;
     }
+    if (!match && this.mode === 'user' && this.device instanceof IosDevice && (this.device.privileges.rules.length || this.view !== undefined)) {
+      // `privilege exec level 1 ...` hands a privileged command to everybody.
+      this.mode = 'privileged';
+      const lent = this.match(negated ? words.slice(1) : words, negated);
+      this.mode = 'user';
+      this.level ??= 1;
+      if (lent && lent !== 'ambiguous' && mayRun(this, this.device, lent.cmd, expandCommand(lent.cmd.syntax, words, negated).toLowerCase())) match = lent;
+    }
     if (match === 'ambiguous') return `% Ambiguous command:  "${input}"`;
     // A firewall does not take a mistyped word for a host name.
     if (!match && !(this.device instanceof Firewall) && EXEC.includes(this.mode) && words.length === 1 && !this.startsCommand(words[0]!)) {
@@ -543,6 +600,11 @@ export class CliSession implements Shell, Session {
       return out;
     }
     if (!match) return this.refuse(line);
+    const full = expandCommand(match.cmd.syntax, words, negated).toLowerCase();
+    if (!this.allowed(match.cmd, full)) {
+      this.mode = typedIn;
+      return this.device instanceof IosDevice && this.device.aaa.commandAuthorization.size && this.remote ? 'Command authorization failed.\n' : this.markAt(line, line.length - line.trimStart().length);
+    }
     const from = this.logSeq;
     const outputs: string[] = [];
     // In `interface range` mode an interface command runs once per port; anything else runs once.
@@ -648,6 +710,10 @@ export class CliSession implements Shell, Session {
         if (tok.endsWith('...>')) return args.push(words.slice(i).join(' ')), true;
         // A sequence number is a number: "line con 0" in an ACL sub-mode is a global command, not entry "line".
         if (tok === '<seq>') return /^\d+$/.test(w) && (args.push(w), true);
+        // An address: anything else on the line is another command.
+        if (tok === '<network-address>') return /^\d+\.\d+\./.test(w) && (args.push(w), true);
+        // `<1-255>` in the middle of a line: a word there belongs to another command.
+        if (i < tokens.length - 1 && /^<\d+-\d+>$/.test(tok) && !/^\d+$/.test(w)) return false;
         if (tok.startsWith('<')) return args.push(w), true;
         return tok.startsWith(w.toLowerCase());
       });
@@ -758,11 +824,11 @@ export class CliSession implements Shell, Session {
 let onFirewalls: Command[] | undefined;
 
 /** Interface commands that mean nothing on a switchport: they need an SVI or `no switchport`. */
-const LAYER3 = /^(no )?(ip (ospf|summary-address|hello-interval|hold-time|authentication|rip|helper-address|dhcp relay|address dhcp)|ipv6 (address|enable|ospf|nd (?!raguard))|standby|vrrp|glbp)/;
+const LAYER3 = /^(no )?(ip (nat|policy|verify unicast|proxy-arp|local-proxy-arp|ospf|summary-address|hello-interval|hold-time|authentication|rip|helper-address|dhcp relay|address dhcp)|ipv6 (address|enable|ospf|nd (?!raguard))|standby|vrrp|glbp)/;
 const layer2 = (d: Device, i: Interface): boolean => d instanceof Switch && !i.routed && (i.kind === 'physical' || i.kind === 'port-channel');
 
 const SWITCH_ONLY = /^(show |clear |debug |undebug )?(ip igmp snooping|ip arp inspection|arp access-list|ip verify source|ip source binding|ip dhcp snooping|errdisable|storm-control|ipv6 nd raguard|device-role|mls qos|switchport|port-security|vlan|vtp|mac address-table|interfaces (<\S+ )?(status|trunk|switchport)|spanning-tree|etherchannel|channel-group|lacp|pagp|interfaces? port-channel|monitor|power inline|ip routing|ip default-gateway)/;
-const ROUTER_ONLY = /^(show |clear |debug |undebug )?(zone|zone-pair|zone-member|parameter-map|policy-firewall|ip inspect|mpls|ip bgp vpnv4 all|tunnel|keepalive|crypto (?:isakmp|ipsec|map|ikev2|session|sa)|(?:class-map|policy-map|service-policy) type|ip nat|encapsulation|ephone|telephony-service|ppp|pppoe|pppoe-client|bba-group|dialer|dialer-group|peer default|ip unnumbered|ip address negotiated|ip local pool|aaa authentication ppp)/;
+const ROUTER_ONLY = /^(show |clear |debug |undebug )?(zone|zone-pair|zone-member|parameter-map|policy-firewall|ip inspect|mpls|ip bgp vpnv4 all|tunnel|keepalive|crypto (?:isakmp|ipsec|map|ikev2|session|sa)|(?:class-map|policy-map|service-policy) type|encapsulation|ephone|telephony-service|ppp|pppoe|pppoe-client|bba-group|dialer|dialer-group|peer default|ip unnumbered|ip address negotiated|ip local pool|aaa authentication ppp)/;
 const ROUTER_MODES: Mode[] = ['config-cmap-inspect', 'config-pmap-inspect', 'config-pmap-c-inspect', 'config-sec-zone', 'config-sec-zone-pair', 'config-profile', 'config-subif', 'config-ephone', 'config-ephone-dn', 'config-telephony', 'config-bba-group', 'config-isakmp', 'config-crypto-map', 'ipsec-profile', 'cfg-crypto-trans', 'config-ikev2-proposal', 'config-ikev2-keyring', 'config-ikev2-keyring-peer', 'config-ikev2-profile'];
 /** Whether help and completion offer a command on a switch or on a router. */
 function supports(c: Command, isSwitch: boolean): boolean {
@@ -849,6 +915,7 @@ function defaultPorts(s: Session, ports: Interface[]): string {
   for (const p of ports) {
     if (s.device instanceof Switch && p.channelGroup) s.device.leaveChannel(p);
     configurePortLike(p);
+    if (s.device instanceof IosDevice) s.device.kept.clear(`interface ${p.name}`);
     p.adminUp = s.device instanceof Switch;
   }
   s.device.network?.converge();
@@ -899,8 +966,16 @@ function parseRouteTarget(d: IpDevice, network: string, mask: string, rest: stri
   const at = words.findIndex((w) => w.length > 1 && 'track'.startsWith(w.toLowerCase()));
   if (at > 0) {
     track = int(words[at + 1], 1, 1000);
-    if (words.length !== at + 2) throw wrong(words[at + 2]);
-    words.length = at;
+    words.splice(at, 2);
+  }
+  let name: string | undefined;
+  let tag: number | undefined;
+  let permanent = false;
+  for (let k = words.length - 1; k > 0; k--) {
+    const w = words[k]!.toLowerCase();
+    if (w === 'permanent') permanent = Boolean(words.splice(k, 1));
+    else if (w === 'tag' && words[k + 1]) tag = int(words.splice(k, 2)[1], 1, 4294967295);
+    else if (w === 'name' && words[k + 1]) name = words.splice(k, 2)[1];
   }
   const global = d instanceof Vrf && words.length > 1 && words.at(-1)!.toLowerCase() === 'global' ? (words.pop(), true) : false;
   let exitInterface: string | undefined;
@@ -913,27 +988,45 @@ function parseRouteTarget(d: IpDevice, network: string, mask: string, rest: stri
   }
   if (!nextHop && !exitInterface) throw wrong();
   if (ad < 1 || ad > 255) throw wrong(String(ad));
-  return { network, prefix, nextHop, exitInterface, ad, ...(track !== undefined ? { track } : {}), ...(global ? { global } : {}) };
+  return { network, prefix, nextHop, exitInterface, ad, ...(track !== undefined ? { track } : {}), ...(name !== undefined ? { name } : {}), ...(tag !== undefined ? { tag } : {}), ...(permanent ? { permanent } : {}), ...(global ? { global } : {}) };
 }
 
-const COMMANDS: Command[] = [
+export const COMMANDS: Command[] = [
   // Mode navigation
-  { syntax: 'enable', modes: ['user'], help: 'Turn on privileged commands', run: (s) => {
-    const mgmt = (s.device as Partial<IosDevice>).mgmt;
-    const needed = mgmt?.enableRequired;
+  { syntax: 'enable', modes: EXEC, help: 'Turn on privileged commands', run: (s) => {
+    if (s.mode === 'privileged' && (s.level ?? 15) >= 15 && s.view === undefined) return;
+    const d = s.device instanceof IosDevice ? s.device : undefined;
+    const enter = (): string => {
+      s.mode = 'privileged';
+      s.level = s.view = undefined;
+      if (d?.extras.logging.userinfo) d.log.push(`%SYS-5-PRIV_AUTH_PASS: Privilege level set to 15 by ${s.remote ? s.user.split('@')[0] : 'unknown'} on ${s.remote ? 'vty0' : 'console'}`);
+      return '';
+    };
+    const methods = d?.aaa.newModel ? d.aaa.enableMethods : undefined;
+    if (d && methods) {
+      if (methods[0]!.kind === 'none') return enter();
+      s.io.ask('Password: ', (pw) => {
+        // TACACS+ and RADIUS check the password of the user; the enable method the secret of this box.
+        let ok: boolean | undefined;
+        d.aaa.authenticate(methods, { username: s.remote ? s.user.split('@')[0] : '$enab15$', password: pw }, (o) => (ok = o.status === 'pass'));
+        if (ok === undefined) d.network?.run();
+        return ok ? enter() : '% Access denied';
+      }, true);
+      return;
+    }
+    const needed = d?.mgmt.enableRequired;
     if (needed === undefined) {
       // Over telnet or SSH, IOS refuses enable until an enable password exists.
       if (s.remote) throw new Error('No password set');
-      s.mode = 'privileged';
+      enter();
       return;
     }
-    s.io.ask('Password: ', (pw) => {
-      if (pw !== needed) return '% Bad secrets';
-      s.mode = 'privileged';
-      return '';
-    }, true);
+    s.io.ask('Password: ', (pw) => (pw === needed ? enter() : '% Bad secrets'), true);
   } },
-  { syntax: 'disable', modes: ['privileged'], help: 'Turn off privileged commands', run: (s) => void (s.mode = 'user') },
+  { syntax: 'disable', modes: ['privileged'], help: 'Turn off privileged commands', run: (s) => {
+    s.mode = 'user';
+    s.level = s.view = undefined;
+  } },
   { syntax: 'configure terminal', modes: ['privileged'], help: 'Enter configuration mode', run: (s) => {
     s.mode = 'config';
     return 'Enter configuration commands, one per line.  End with CNTL/Z.';
@@ -1080,6 +1173,7 @@ const COMMANDS: Command[] = [
     const i = iface(s);
     if (i.dhcpClient && s.device instanceof L3Device) s.device.disableDhcpClient(i);
     i.ip = undefined;
+    i.secondary = undefined;
   } },
   { syntax: 'encapsulation dot1q <vlan>', modes: ['config-subif'], help: 'IEEE 802.1Q VLAN tag for this sub-interface', run: (s, [v]) => {
     Object.assign(iface(s), { encapVlan: vlanId(v), encapNative: false });
@@ -1159,10 +1253,12 @@ const COMMANDS: Command[] = [
   ...LOGGING_COMMANDS,
   ...OSPF_COMMANDS,
   ...ROUTING_COMMANDS,
+  ...POLICY_COMMANDS,
   ...VRF_COMMANDS, ...MPLS_COMMANDS, ...TUNNEL_COMMANDS, ...ZONE_COMMANDS, ...MULTICAST_COMMANDS, ...ISIS_COMMANDS, ...STACK_COMMANDS, ...DHCP6_COMMANDS, ...ROUTING6_COMMANDS,
   ...NO_COMMANDS,
   ...PPP_COMMANDS,
   ...TRACKING_COMMANDS,
+  ...MANAGE_COMMANDS,
   ...SERVICE_COMMANDS,
   ...SWITCHING_COMMANDS,
   ...IPV6_COMMANDS,

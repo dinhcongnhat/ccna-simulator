@@ -130,6 +130,9 @@ export interface TacacsMessage {
   privilege?: number;
   /** Accounting: start or stop record. */
   record?: 'start' | 'stop';
+  /** Command authorization and accounting. */
+  command?: string;
+  level?: number;
   key: string;
 }
 
@@ -288,6 +291,9 @@ export interface NtpMessage {
   time?: number;
   /** The server's reference, for `show ntp associations` on the client. */
   reference?: string;
+  /** `ntp authenticate`: the number of the key, and proof of knowing it. */
+  key?: number;
+  mac?: string;
 }
 
 /** The DNS record types the simulator serves (CCNA v2.0 objective 4.4, plus SOA for zones). */
@@ -341,6 +347,7 @@ export interface RipRoute {
   prefix: number;
   metric: number;
   nextHop?: Ipv4Address;
+  tag?: number;
 }
 
 export interface RipMessage {
@@ -382,6 +389,8 @@ export interface UdpPacket extends IpHeader {
   hsrp?: HsrpMessage;
   glbp?: GlbpMessage;
   rtp?: number;
+  /** An IP SLA operation measuring the path to a responder. */
+  sla?: { id: number; seq: number; reply?: boolean };
   /** One packet of a test stream to a multicast group. */
   stream?: { id: number; seq: number; bytes: number };
   dtmf?: string;
@@ -462,6 +471,7 @@ export interface NssaLsa extends LsaHeader {
   prefix: number;
   metric: number;
   metricType?: 1 | 2;
+  tag?: number;
 }
 
 /** Type 5: a route from outside OSPF. */
@@ -472,6 +482,7 @@ export interface ExternalLsa extends LsaHeader {
   metric: number;
   /** Type 1 adds the cost to reach the advertising router; type 2 (the default) does not. */
   metricType?: 1 | 2;
+  tag?: number;
 }
 
 /** OSPFv3 type 8: what a router has on one link. It never leaves that link. */
@@ -526,6 +537,8 @@ export interface OspfDbd {
   routerId: Ipv4Address;
   area: number;
   auth?: OspfAuth;
+  /** Database descriptions: the IP MTU of the sending interface. */
+  mtu?: number;
   lsas: Lsa[];
 }
 
@@ -546,6 +559,9 @@ export interface EigrpRouteTlv {
   delay: number;
   hops: number;
   external?: boolean;
+  tag?: number;
+  /** Who to send to, when that is not the router that says so (`no ip next-hop-self eigrp`). */
+  nextHop?: Ipv4Address;
 }
 
 export interface EigrpMessage {
@@ -576,6 +592,8 @@ export const RIP_MAC: MacAddress = '0100.5e00.0009';
 
 /** BGP messages, carried in TCP 179 segments. */
 export interface BgpPath {
+  /** Member autonomous systems of a confederation it went through: shown in brackets, not counted. */
+  confed?: number[];
   network: Ipv4Address;
   prefix: number;
   nextHop: Ipv4Address;

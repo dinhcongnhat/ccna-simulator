@@ -40,7 +40,7 @@ export interface AaaGroup {
 }
 
 /** One step of a method list, tried in order until one gives an answer. */
-export type AaaMethod = { kind: 'group'; group: string } | { kind: 'local' } | { kind: 'line' } | { kind: 'enable' } | { kind: 'none' };
+export type AaaMethod = { kind: 'group'; group: string } | { kind: 'local' } | { kind: 'line' } | { kind: 'enable' } | { kind: 'none' } | { kind: 'local-case' } | { kind: 'if-authenticated' };
 
 export interface AccountingList {
   mode: 'start-stop' | 'stop-only';
@@ -65,6 +65,8 @@ export function parseMethods(words: string[]): AaaMethod[] {
       if (!g) throw new Error('Invalid input detected at \'^\' marker.');
       out.push({ kind: 'group', group: g.toLowerCase() === 'tacacs+' || g.toLowerCase() === 'radius' ? g.toLowerCase() : g });
     } else if ('local'.startsWith(w) && w.length >= 3) out.push({ kind: 'local' });
+    else if (w === 'local-case') out.push({ kind: 'local-case' });
+    else if (w === 'if-authenticated') out.push({ kind: 'if-authenticated' });
     else if (w === 'line') out.push({ kind: 'line' });
     else if (w === 'enable') out.push({ kind: 'enable' });
     else if (w === 'none') out.push({ kind: 'none' });
@@ -99,6 +101,9 @@ export interface AaaContext {
   portType?: RadiusMessage['portType'];
   /** Dial-up users prove their password with CHAP instead of sending it. */
   chap?: ChapProof;
+  /** Command authorization: the command and its level. */
+  command?: string;
+  level?: number;
 }
 
 /** The digest a CHAP peer answers a challenge with. */
@@ -122,6 +127,14 @@ export class Aaa {
   readonly ppp = new Map<string, AaaMethod[]>();
   readonly authorization = new Map<string, AaaMethod[]>();
   readonly accounting = new Map<string, AccountingList>();
+  /** `aaa authorization commands <level> <list>`, by `<level> <list>`. */
+  readonly commandAuthorization = new Map<string, AaaMethod[]>();
+  /** `aaa accounting commands <level> <list>`. */
+  readonly commandAccounting = new Map<string, AccountingList>();
+  /** `aaa authentication enable default`. */
+  enableMethods?: AaaMethod[];
+  /** `aaa authentication dot1x default`. */
+  dot1x?: AaaMethod[];
   readonly servers = new Map<string, AaaServer>();
   readonly groups = new Map<string, AaaGroup>();
   /** `radius-server key` / `tacacs-server key`: used by servers with no key of their own. */
@@ -166,6 +179,9 @@ export class Aaa {
       switch (m.kind) {
         case 'none':
           return done({ status: 'pass', method: label });
+        case 'if-authenticated':
+          return next(k + 1);
+        case 'local-case':
         case 'local': {
           const u = ctx.username !== undefined ? this.hooks.users.get(ctx.username) : undefined;
           // An unknown user is an error, so the next method gets a turn; a wrong password is a failure.
@@ -199,7 +215,9 @@ export class Aaa {
       const m = methods[k]!;
       switch (m.kind) {
         case 'none':
+        case 'if-authenticated':
           return done(1);
+        case 'local-case':
         case 'local': {
           const u = ctx.username !== undefined ? this.hooks.users.get(ctx.username) : undefined;
           return u ? done(u.privilege) : next(k + 1);
@@ -215,6 +233,34 @@ export class Aaa {
       }
     };
     next(0);
+  }
+
+  /** Asks whether a user may run a command of this level. No list for the level means yes. */
+  authorizeCommand(level: number, command: string, username: string | undefined, done: (allowed: boolean) => void): void {
+    const methods = this.commandAuthorization.get(`${level} default`);
+    if (!methods) return done(true);
+    const next = (k: number): void => {
+      const m = methods[k];
+      if (!m) return done(false);
+      if (m.kind === 'none' || m.kind === 'if-authenticated') return done(true);
+      if (m.kind === 'local' || m.kind === 'local-case') {
+        const u = username !== undefined ? this.hooks.users.get(username) : undefined;
+        return u ? done(u.privilege >= level) : next(k + 1);
+      }
+      if (m.kind !== 'group') return next(k + 1);
+      // RADIUS has no way to ask about one command.
+      const servers = this.serversOf(m.group).filter((x) => x.protocol === 'tacacs+');
+      this.askServers(servers, 'author', { username, command, level }, (o) => (o.status === 'error' ? next(k + 1) : done(o.status === 'pass')));
+    };
+    next(0);
+  }
+
+  /** Tells the TACACS+ servers that a user ran a command of this level. */
+  accountCommand(level: number, command: string, username: string | undefined): void {
+    const list = this.commandAccounting.get(`${level} default`);
+    const group = list?.methods.find((m): m is Extract<AaaMethod, { kind: 'group' }> => m.kind === 'group');
+    if (!group) return;
+    for (const s of this.serversOf(group.group)) if (s.protocol === 'tacacs+') this.hooks.sendTacacs(s, { type: 'acct', session: ++requestCounter, username, record: 'stop', command, level, key: this.keyOf(s) ?? '' });
   }
 
   /** Sends an EXEC accounting record to the first group in the default list, if one is set. */
@@ -255,7 +301,7 @@ export class Aaa {
         key !== undefined &&
         (s.protocol === 'radius'
           ? this.hooks.sendRadius(s, s.authPort, { code: 'access-request', id: id & 0xff, username: ctx.username, password: ctx.password, ...(ctx.chap ? { chap: ctx.chap } : {}), portType: ctx.portType ?? 'Virtual', key })
-          : this.hooks.sendTacacs(s, { type: kind, session: id, username: ctx.username, password: kind === 'authen' ? ctx.password : undefined, key }));
+          : this.hooks.sendTacacs(s, { type: kind, session: id, username: ctx.username, password: kind === 'authen' ? ctx.password : undefined, ...(ctx.command !== undefined ? { command: ctx.command, level: ctx.level } : {}), key }));
       if (!sent) {
         s.stats.timeouts++;
         return next(k + 1);

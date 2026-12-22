@@ -7,7 +7,7 @@ import { Router } from '../devices/router';
 import type { L3Device } from '../devices/l3-device';
 import type { Lsa } from '../core/frames';
 import { Switch } from '../devices/switch';
-import { showOspfInterfaceBrief } from '../routing/ospf';
+import { showOspfInterfaceBrief, type OspfNeighbor, type OspfProcess } from '../routing/ospf';
 import { showSpanningTreeVlan } from '../switching/stp';
 import { EXEC, INVALID, requireIos, requireIp, requireL3, requireRouter, requireSwitch, type Command, type Session } from './common';
 import { runningConfig, showArp, showIpIntBrief, showIpRoute } from './show';
@@ -152,9 +152,9 @@ function capabilities(d: IosDevice, name?: string): string {
     .join('\n\n');
 }
 
-function ospfNeighborDetail(r: L3Device): string {
+export function ospfNeighborDetail(r: L3Device, which: (n: OspfNeighbor, i: Interface) => boolean = () => true): string {
   return [r, ...r.vrfs.values()].flatMap((x) => [...x.ospf.values()])
-    .flatMap((p) => p.neighbors().map(({ oi, n }) => [
+    .flatMap((p) => p.neighbors().filter(({ oi, n }) => which(n, oi.iface)).map(({ oi, n }) => [
       ` Neighbor ${n.routerId}, interface address ${n.address}`,
       `    In the area ${oi.area} via interface ${oi.iface.name}`,
       `    Neighbor priority is ${n.priority}, State is ${n.state}, ${n.stateChanges} state changes`,
@@ -173,14 +173,14 @@ const LS_TYPES = {
   external: ['Type-5 AS External Link States', 'AS External Link'],
 } as const;
 
-function ospfDatabaseDetail(r: L3Device, type: keyof typeof LS_TYPES): string {
+export function ospfDatabaseDetail(r: L3Device, type: keyof typeof LS_TYPES, which: (l: Lsa, p: OspfProcess) => boolean = () => true): string {
   const t = now(r);
   const out: string[] = [];
   const [title, name] = LS_TYPES[type];
   for (const [pid, p] of r.ospf) {
     out.push('', `            OSPF Router with ID (${p.routerId ?? '0.0.0.0'}) (Process ID ${pid})`);
     for (const area of type === 'external' ? [undefined] : p.areas) {
-      const list = [...p.lsdb.values()].filter((x) => x.lsType === type && x.area === area);
+      const list = [...p.lsdb.values()].filter((x) => x.lsType === type && x.area === area && which(x, p));
       if (!list.length && area !== undefined) continue;
       out.push('', `                ${title}${area === undefined ? '' : ` (Area ${area})`}`);
       for (const l of list) {
@@ -204,7 +204,7 @@ function ospfDatabaseDetail(r: L3Device, type: keyof typeof LS_TYPES): string {
   return out.join('\n');
 }
 
-function ospfBorderRouters(r: L3Device): string {
+export function ospfBorderRouters(r: L3Device): string {
   const out: string[] = [];
   for (const [pid, p] of r.ospf) {
     out.push('', `            OSPF Router with ID (${p.routerId ?? '0.0.0.0'}) (Process ID ${pid})`, '', '                Base Topology (MTID 0)', '', 'Internal Router Routing Table', 'Codes: i - Intra-area route, I - Inter-area route', '');
@@ -294,14 +294,6 @@ function dhcpServerStats(r: L3Device): string {
   return ['Memory usage         0', `Address pools        ${s.pools.size}`, 'Database agents      0', `Automatic bindings   ${s.bindings.size}`, 'Manual bindings      0', 'Expired bindings     0', 'Malformed messages   0', '', 'Message              Received', ...['DISCOVER', 'REQUEST', 'DECLINE', 'RELEASE', 'INFORM'].map((m) => `${`DHCP${m}`.padEnd(21)}${s.received.get(m.toLowerCase()) ?? 0}`), '', 'Message              Sent', ...['OFFER', 'ACK', 'NAK'].map((m) => `${`DHCP${m}`.padEnd(21)}${s.sent.get(m.toLowerCase()) ?? 0}`)].join('\n');
 }
 
-function natVerbose(r: Router): string {
-  const rows = r.nat.entries.map((e) => {
-    const p = (a: string, port?: number) => (e.proto && port !== undefined ? `${a}:${port}` : a);
-    return `${(e.proto ?? '---').padEnd(4)}${p(e.insideGlobal, e.globalPort).padEnd(23)}${p(e.insideLocal, e.localPort).padEnd(23)}${(e.outside ? p(e.outside, e.outsidePort) : '---').padEnd(23)}${e.outside ? p(e.outside, e.outsidePort) : '---'}\n    flags: ${e.dynamic ? `${e.proto ? 'extended' : 'dynamic'}, use_count: 0` : 'static, use_count: 0'}`;
-  });
-  return ['Pro Inside global         Inside local           Outside local          Outside global', ...rows].join('\n');
-}
-
 function showBoot(d: IosDevice): string {
   return [`BOOT variable = ${d.bootSystem.map((f) => `flash:${f},1`).join(';')}`, 'CONFIG_FILE variable =', 'BOOTLDR variable does not exist', `Configuration register is 0x${d.configRegister.toString(16).toUpperCase()}${d.nextConfigRegister === d.configRegister ? '' : ` (will be 0x${d.nextConfigRegister.toString(16).toUpperCase()} at next reload)`}`].join('\n');
 }
@@ -377,7 +369,6 @@ export const EXTRA_COMMANDS: Command[] = [
   { syntax: 'show ip ospf database asbr-summary', modes: EXEC, help: 'ASBR summary link states', run: (s) => ospfDatabaseDetail(requireL3(s), 'asbr-summary') },
   { syntax: 'show ip ospf database nssa-external', modes: EXEC, help: 'NSSA external link states', run: (s) => ospfDatabaseDetail(requireL3(s), 'nssa') },
   { syntax: 'show ip ospf database external', modes: EXEC, help: 'External link states', run: (s) => ospfDatabaseDetail(requireL3(s), 'external') },
-  { syntax: 'show ip ospf border-routers', modes: EXEC, help: 'Border and boundary router information', run: (s) => ospfBorderRouters(requireL3(s)) },
 
   // Switching
   { syntax: 'show spanning-tree root', modes: EXEC, help: 'Root bridge of each VLAN', run: (s) => stpRoot(requireSwitch(s)) },
@@ -397,7 +388,6 @@ export const EXTRA_COMMANDS: Command[] = [
     return 'IP address        Detection method   Detection time          VRF';
   } },
   { syntax: 'show ip dhcp server statistics', modes: EXEC, help: 'Messages and bindings', run: (s) => dhcpServerStats(requireL3(s)) },
-  { syntax: 'show ip nat translations verbose', modes: EXEC, help: 'Translations with their flags', run: (s) => natVerbose(requireRouter(s)) },
   { syntax: 'show boot', modes: EXEC, help: 'Boot attributes', run: (s) => showBoot(requireIos(s)) },
   { syntax: 'show bootvar', modes: EXEC, help: 'Boot attributes', run: (s) => showBoot(requireIos(s)) },
   { syntax: 'show file systems', modes: EXEC, help: 'List filesystems', run: (s) => fileSystems(requireIos(s)) },

@@ -137,7 +137,7 @@ export function captureDevice(dev: Device): DeviceSpec {
     for (const [lo, hi] of dev.dhcpServer.excluded) srvLines.push(`dhcp exclude ${lo} ${hi}`);
     for (const [u, p] of dev.fileUsers.entries()) srvLines.push(`adduser ${u} ${p}`);
     for (const [ip, cl] of dev.aaa.clients.entries()) srvLines.push(`aaa client add ${ip} ${cl.key}`);
-    for (const u of dev.aaa.users.values()) srvLines.push(`aaa user add ${u.name} ${u.password} privilege ${u.privilege}`);
+    for (const u of dev.aaa.users.values()) srvLines.push(`aaa user add ${u.name} ${u.password} privilege ${u.privilege}`, ...(u.denied ?? []).map((c) => `aaa user deny ${u.name} ${c}`));
     if (srvLines.length > 0) spec.config = srvLines.join('\n');
   } else if (dev instanceof WirelessController) {
     spec.config = new WlcShell(dev).config({ forLabReplay: true }).join('\n');

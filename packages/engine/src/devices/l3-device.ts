@@ -4,7 +4,7 @@ import type { BgpPath } from '../core/frames';
 import type { Resolved } from './ip-device';
 import type { Vrf } from './vrf';
 import type { Tcb, TcpEvent } from '../core/tcp';
-import { BROADCAST_MAC, ipToInt, networkAddress, prefixToMask, type Ipv4Address, type MacAddress } from '../core/addressing';
+import { BROADCAST_MAC, ipToInt, sameSubnet, networkAddress, prefixToMask, type Ipv4Address, type MacAddress } from '../core/addressing';
 import { Ipv6Packet,
   EIGRP_GROUP,
   EIGRP_MAC,
@@ -38,7 +38,7 @@ import { Ipv6Packet,
 import { BgpProcess, BGP_PORT, type BgpHost } from '../routing/bgp';
 import { EigrpProcess } from '../routing/eigrp';
 import { IsisProcess } from '../routing/isis';
-import { prefixListPermits, type OfferedRoute, type PrefixListEntry, type Redistribution, type RouteMapEntry, type RoutingHost } from '../routing/policy';
+import { asPathPermits, prefixListPermits, type DistributeList, runRouteMap, setMetric, type AsPathEntry, type OfferedRoute, type RouteFacts, type RouteType, type PrefixListEntry, type Redistribution, type RouteMapEntry, type RoutingHost } from '../routing/policy';
 import { RipProcess } from '../routing/rip';
 import { Glbp } from '../routing/glbp';
 import { Hsrp } from '../routing/hsrp';
@@ -47,14 +47,15 @@ import { OspfProcess } from '../routing/ospf';
 import { isGroupMac, isLinkGroup } from '../services/igmp';
 import { Multicast } from '../services/multicast';
 import { Qos } from '../services/qos';
-import { aclLogLine, evaluateAcl, evaluateAcl6, type Acl, type AclEntry } from '../services/acl';
+import { aclLogLine, evaluateAcl, evaluateAcl6, type Acl, type AclEntry, type IosObjectGroup } from '../services/acl';
 import type { Ipv6StaticRoute } from '../ipv6/stack';
 import { ipv6View } from '../ipv6/view';
 import { ipv6MulticastMac } from '../core/ipv6';
 import { toIpv6 } from '../ipv6/convert';
 import { DhcpClient, DhcpServer } from '../services/dhcp';
+import { Nat } from '../services/nat';
 import { inTimeRange, type TimeRange } from '../services/time-range';
-import { Tracking } from '../services/tracking';
+import { Tracking, type SlaProbe, type SlaResult } from '../services/tracking';
 import type { IpPool } from '../services/ip-pool';
 import type { Interface } from './device';
 import { IosDevice } from './ios-device';
@@ -97,12 +98,20 @@ export abstract class L3Device extends IosDevice {
   readonly eigrpNames = new Set<string>();
   readonly routeMaps = new Map<string, RouteMapEntry[]>();
   readonly prefixLists = new Map<string, PrefixListEntry[]>();
+  /** `ip prefix-list <name> description`. */
+  readonly prefixNotes = new Map<string, string>();
   /** `ip community-list`. */
   readonly communityLists = new Map<string, { action: 'permit' | 'deny'; values: string[] }[]>();
   /** `key chain <name>`: passwords by key number, for RIP and EIGRP. */
   readonly keyChains = new Map<string, Map<number, string>>();
   private readonly reportedOnce = new Set<string>();
+  /** `ip as-path access-list`. */
+  readonly asPathLists = new Map<string, AsPathEntry[]>();
   readonly acls = new Map<string, Acl>();
+  /** `object-group network|service <name>`, which access list entries may name. */
+  readonly objectGroups = new Map<string, IosObjectGroup>();
+  /** `ip local policy route-map <name>`: policy routing of what this device sends itself. */
+  localPolicy?: string;
   /** `ipv6 access-list <name>`. */
   readonly acls6 = new Map<string, Acl>();
   readonly dhcpServer = new DhcpServer();
@@ -116,6 +125,8 @@ export abstract class L3Device extends IosDevice {
     log: (line) => void this.log.push(line),
     findIface: (name) => this.findIface(name),
     ping: (target, source) => this.slaPing(target, source),
+    launch: (p) => this.slaLaunch(p),
+    route: (network, prefix) => this.routingTable().find((x) => x.network === network && x.prefix === prefix),
     tag: this.trackTag,
   });
 
@@ -127,6 +138,44 @@ export abstract class L3Device extends IosDevice {
     const from = source === undefined ? undefined : this.findIface(source);
     return source !== undefined && (!from?.isUp || !from.ip) ? undefined : this.probe(target, from?.ip?.address);
   }
+
+  /** The operations beyond a ping: a TCP handshake, a DNS question, a burst of UDP. */
+  private slaLaunch(p: SlaProbe): (() => SlaResult | undefined) | undefined {
+    const from = p.source === undefined ? undefined : this.findIface(p.source);
+    if (p.source !== undefined && (!from?.isUp || !from.ip)) return undefined;
+    const source = p.sourceIp ?? from?.ip?.address;
+    const once = (f: (() => number | undefined) | undefined) => f && (() => {
+      const rtt = f();
+      return rtt === undefined ? undefined : { rtt };
+    });
+    switch (p.kind) {
+      case 'icmp-echo':
+        return once(this.probe(p.target!, source));
+      case 'dns':
+        return once(this.probeDns(p.target!, p.name!));
+      case 'udp-jitter':
+      case 'udp-echo': {
+        const count = p.kind === 'udp-echo' ? 1 : 10;
+        const f = this.probeUdp(p.target!, p.port!, source, count);
+        return f && (() => {
+          const t = f();
+          if (!t.length) return undefined;
+          const gaps = t.slice(1).map((x, k) => Math.abs(x - t[k]!));
+          return { rtt: t.reduce((a, b) => a + b, 0) / t.length, min: Math.min(...t), max: Math.max(...t), jitter: gaps.length ? gaps.reduce((a, b) => a + b, 0) / gaps.length : 0, sent: count, received: t.length };
+        });
+      }
+      case 'tcp-connect':
+      case 'http': {
+        const c = this.connect(p.target!, p.port!, p.timeout);
+        return () => {
+          if (c.conn) this.tcp.close(c.conn);
+          return c.status === 'open' ? { rtt: c.elapsedMs ?? 0 } : undefined;
+        };
+      }
+    }
+  }
+  /** `ip sla responder`: answer other routers' UDP operations. */
+  slaResponder = false;
 
   protected override trackUp(id: number): boolean {
     return this.tracking.isUp(id);
@@ -149,7 +198,7 @@ export abstract class L3Device extends IosDevice {
   }
   /** `access-class <acl> in` on the VTY lines filters Telnet and SSH by source address. An ACL that does not exist permits all. */
   protected override acceptsConnection(p: TcpPacket): boolean {
-    if (p.dstPort === BGP_PORT) return this.bgp?.accepts(p.src) ?? false;
+    if (p.dstPort === BGP_PORT) return this.bgp?.accepts(p.src, p.ttl) ?? false;
     if (p.dstPort === LDP_PORT) return this.mpls.accepts(p.src);
     if (!super.acceptsConnection(p)) return false;
     // An IPv4 access-class says nothing about IPv6 (`ipv6 access-class` does): a gap real networks forget about too.
@@ -255,6 +304,108 @@ export abstract class L3Device extends IosDevice {
     deliver: (i, p) => this.deliverGroup(i, p),
     schedule: (ms, label, run) => void this.schedule(ms, label, run),
   });
+
+  // ---------------------------------------------------------------- policy routing, uRPF
+
+  /** Whether a route map entry takes a packet (policy routing and NAT). */
+  private packetMatches(e: RouteMapEntry, p: IpPacket, egress?: string): boolean {
+    if (e.matchLength && (packetBytes(p) < e.matchLength[0] || packetBytes(p) > e.matchLength[1])) return false;
+    if (e.matchInterfaces?.length && !(egress !== undefined && e.matchInterfaces.includes(egress))) return false;
+    // As for access groups: a list that does not exist takes everything.
+    return !e.matchAcls.length || e.matchAcls.some((a) => (this.acls.has(a) ? evaluateAcl(this.acls.get(a)!, p) === 'permit' : true));
+  }
+
+  private entryFor(map: string, p: IpPacket, egress?: string): RouteMapEntry | undefined {
+    const e = this.routeMaps.get(map)?.find((x) => this.packetMatches(x, p, egress));
+    return e?.action === 'permit' ? e : undefined;
+  }
+
+  protected override policyRoute(ingress: Interface | undefined, p: IpPacket): { p: IpPacket; path?: Resolved } {
+    const name = ingress ? ingress.policyMap : this.localPolicy;
+    if (name === undefined || p.dst.includes(':')) return { p };
+    const e = this.entryFor(name, p);
+    const about = `IP: s=${p.src} (${ingress ? ingress.name : 'local'}), d=${p.dst}, len ${packetBytes(p)}`;
+    if (!e) {
+      this.debug.event('ip policy', `${about}, policy rejected -- normal forwarding`);
+      return { p };
+    }
+    e.hits ??= { packets: 0, bytes: 0 };
+    e.hits.packets++;
+    e.hits.bytes += packetBytes(p);
+    const { dscp, precedence } = e.set;
+    const mark = dscp ?? (precedence === undefined ? undefined : precedence << 3);
+    const q = mark === undefined ? p : { ...p, dscp: mark };
+    const path = this.policyPath(e.set, p.dst);
+    this.debug.event('ip policy', `${about}, policy match${path ? `\nIP: route map ${name}, item ${e.seq}, permit\n${about}, policy routed\nIP: ${ingress?.name ?? 'local'} to ${path.iface.name} ${path.arpTarget}` : ''}`);
+    return { p: q, path };
+  }
+
+  /** Where the `set` lines of policy routing send a packet; undefined leaves it to the routing table. */
+  private policyPath(set: RouteMapEntry['set'], dst: Ipv4Address): Resolved | undefined {
+    const near = (ip: Ipv4Address): Resolved | undefined => {
+      const way = this.lookup(ip);
+      return way?.route.code === 'C' ? { ...way, arpTarget: ip } : undefined;
+    };
+    const via = (name: string): Resolved | undefined => {
+      const i = this.findIface(name);
+      return i?.isUp ? { route: { code: 'S', network: dst, prefix: 32, ad: 0, metric: 0, iface: i }, iface: i, arpTarget: dst } : undefined;
+    };
+    for (const t of set.tracked ?? []) if (this.tracking.isUp(t.track) && near(t.ip)) return near(t.ip);
+    for (const h of [...(set.nextHop ? [set.nextHop] : []), ...(set.moreHops ?? [])]) if (near(h) && (!set.verify || this.arpTable.has(h))) return near(h);
+    for (const n of set.interfaces ?? []) if (via(n)) return via(n);
+    if (set.vrf !== undefined) return (set.vrf === 'global' ? this : this.vrfs.get(set.vrf))?.lookup(dst);
+    const known = this.lookup(dst);
+    if (known && known.route.prefix > 0) return undefined;
+    for (const h of set.defaultNextHops ?? []) if (near(h)) return near(h);
+    return set.defaultInterface === undefined ? undefined : via(set.defaultInterface);
+  }
+
+  /** `ip verify unicast source reachable-via`: the source must be reachable, with `rx` out of this very interface. */
+  protected override sourceVerified(iface: Interface, p: IpPacket): boolean {
+    const rpf = iface.rpf;
+    if (!rpf || p.src === '0.0.0.0' || p.dst === LIMITED_BROADCAST) return true;
+    const table = this.routingTable().filter((r) => networkAddress(p.src, r.prefix) === r.network);
+    const longest = Math.max(-1, ...table.map((r) => r.prefix));
+    const best = table.filter((r) => r.prefix === longest && !r.discard);
+    const ways = best.map((r) => r.iface ?? (r.nextHop ? this.lookup(r.nextHop)?.iface : undefined));
+    if ((longest > 0 || (longest === 0 && rpf.allowDefault)) && (rpf.mode === 'any' ? ways.length > 0 : ways.includes(iface))) return true;
+    const acl = rpf.acl === undefined ? undefined : this.acls.get(rpf.acl);
+    if (acl && evaluateAcl(acl, p, (e, q) => this.logAcl(acl, e, q)) === 'permit') return true;
+    rpf.drops++;
+    return false;
+  }
+
+  // ---------------------------------------------------------------- NAT
+
+  readonly nat: Nat = new Nat({
+    aclPermits: (name, p) => {
+      const acl = this.acls.get(name);
+      return acl ? evaluateAcl(acl, p) === 'permit' : undefined;
+    },
+    mapPermits: (map, p, egress) => (this.routeMaps.has(map) ? this.entryFor(map, p, egress) !== undefined : undefined),
+    interfaceAddress: (name) => this.findIface(name)?.ip?.address,
+    now: () => this.now,
+  });
+
+  protected override natInbound(iface: Interface, p: IpPacket): IpPacket {
+    if (iface.nat !== 'outside' || !this.nat.configured) return p;
+    const out = this.nat.inbound(p);
+    if (out.dst !== p.dst) this.debug.event('ip nat', `NAT*: s=${p.src}, d=${p.dst}->${out.dst} [0]`);
+    return out;
+  }
+
+  protected override natOutbound(ingress: Interface, egress: Interface, p: IpPacket): IpPacket | undefined {
+    if (ingress.nat !== 'inside' || egress.nat !== 'outside' || !this.nat.configured) return p;
+    const out = this.nat.outbound(p, egress.name);
+    if (out && out.src !== p.src) this.debug.event('ip nat', `NAT*: s=${p.src}->${out.src}, d=${p.dst} [0]`);
+    return out;
+  }
+
+  /** Answer ARP on the outside for NAT global addresses (static and pool), as IOS does. */
+  protected override answersArpFor(iface: Interface, ip: Ipv4Address): boolean {
+    if (iface.nat !== 'outside' || !iface.ip || !sameSubnet(ip, iface.ip.address, iface.ip.prefix)) return false;
+    return this.nat.globals().includes(ip) && !this.ownsIp(ip);
+  }
 
   /** Class maps, policy maps and service policies. */
   readonly qos = new Qos({
@@ -448,6 +599,12 @@ export abstract class L3Device extends IosDevice {
   // ---------------------------------------------------------------- first hop redundancy: HSRP, VRRP and GLBP
 
   protected override handleUdpControl(iface: Interface, p: UdpPacket): boolean {
+    if (p.sla) {
+      if (p.sla.reply) this.resolveWaiter(`sla:${p.sla.id}:${p.sla.seq}`, p);
+      else if (this.slaResponder) this.sendIp({ kind: 'udp', src: p.dst, dst: p.src, ttl: 255, srcPort: p.dstPort, dstPort: p.srcPort, sla: { ...p.sla, reply: true } });
+      else return false;
+      return true;
+    }
     if (p.hsrp && p.dstPort === 1985) {
       this.hsrp.receive(iface, p.hsrp, p.src);
       return true;
@@ -499,6 +656,7 @@ export abstract class L3Device extends IosDevice {
       },
       table: () => (six ? this.ipv6.routingTable() : this.routingTable()),
       offered: (sources) => this.offered(sources, six),
+      permits: (f, network, prefix, facts) => this.listPermits(f, network, prefix, facts),
       keyChain: (name) => this.keyChains.get(name),
       report: (key, message) => {
         if (this.reportedOnce.has(key)) return;
@@ -582,7 +740,8 @@ export abstract class L3Device extends IosDevice {
 
   ripProcess(): RipProcess {
     return (this.rip ??= new RipProcess(this.routingHost({
-      sendRip: (iface: Interface, rip: RipMessage) => {
+      sendRip: (iface: Interface, rip: RipMessage, to?: Ipv4Address) => {
+        if (to) return this.sendIp({ kind: 'udp', src: iface.ip!.address, dst: to, ttl: 2, srcPort: RIP_PORT, dstPort: RIP_PORT, rip });
         const v2 = rip.version === 2;
         this.transmitL3(iface, v2 ? RIP_MAC : BROADCAST_MAC, { kind: 'udp', src: iface.ip!.address, dst: v2 ? RIP_GROUP : LIMITED_BROADCAST, ttl: 2, srcPort: RIP_PORT, dstPort: RIP_PORT, rip });
       },
@@ -594,7 +753,7 @@ export abstract class L3Device extends IosDevice {
     if (!p) {
       p = new EigrpProcess(as, this.routingHost({
         sendEigrp: (iface: Interface, eigrp: EigrpMessage, to?: { ip: Ipv4Address; mac: MacAddress }) =>
-          this.transmitL3(iface, to?.mac ?? EIGRP_MAC, { kind: 'eigrp', src: iface.ip!.address, dst: to?.ip ?? EIGRP_GROUP, ttl: 2, eigrp }),
+          to?.mac === '' ? this.sendIp({ kind: 'eigrp', src: iface.ip!.address, dst: to.ip, ttl: 2, eigrp }) : this.transmitL3(iface, to?.mac ?? EIGRP_MAC, { kind: 'eigrp', src: iface.ip!.address, dst: to?.ip ?? EIGRP_GROUP, ttl: 2, eigrp }),
       }));
       this.eigrp.set(as, p);
     }
@@ -648,7 +807,11 @@ export abstract class L3Device extends IosDevice {
       send: (t: Tcb, bgp: BgpMessage, ttl: number) => this.sendIp({ kind: 'tcp', ttl, src: t.local, dst: t.remote, srcPort: t.localPort, dstPort: t.remotePort, flags: 'psh', bgp }),
       close: (t: Tcb) => this.tcp.close(t),
       routeMap: (name: string) => this.routeMaps.get(name),
-      matches: (e: RouteMapEntry, network: Ipv4Address, prefix: number, communities?: string[]) => this.routeMapMatches(e, network, prefix, communities),
+      matches: (e: RouteMapEntry, network: Ipv4Address, prefix: number, facts?: RouteFacts) => this.routeMapMatches(e, network, prefix, facts),
+      asPathPermits: (list: string, path: number[]) => asPathPermits(this.asPathLists.get(list), path),
+      prefixPermits: (list: string, network: Ipv4Address, prefix: number) => !this.prefixLists.has(list) || prefixListPermits(this.prefixLists.get(list)!, network, prefix),
+      aclPermits: (list: string, network: Ipv4Address) => this.standardAclPermits(list, network) ?? true,
+      communityMatch: (list: string, one: string) => this.communityMatch(list, [one]),
     })));
   }
 
@@ -686,10 +849,36 @@ export abstract class L3Device extends IosDevice {
     return hit?.action === 'permit';
   }
 
-  private routeMapMatches(e: RouteMapEntry, network: Ipv4Address, prefix: number, communities: string[] = []): boolean {
-    if (e.matchCommunities?.length && !e.matchCommunities.some((l) => this.communityMatch(l, communities))) return false;
+  /** Every kind of `match` line there is must agree; of the values on one kind, one is enough. */
+  private routeMapMatches(e: RouteMapEntry, network: Ipv4Address, prefix: number, f: RouteFacts = {}): boolean {
+    const any = <T>(want: T[] | undefined, ok: (v: T) => boolean) => !want?.length || want.some(ok);
+    if (!any(e.matchCommunities, (l) => this.communityMatch(l, f.communities ?? []))) return false;
+    if (!any(e.matchTags, (t) => t === (f.tag ?? 0)) || !any(e.matchMetrics, (m) => m === f.metric) || !any(e.matchInterfaces, (i) => i === f.iface)) return false;
+    if (!any(e.matchNextHops, (l) => f.nextHop !== undefined && (this.standardAclPermits(l, f.nextHop) ?? prefixListPermits(this.prefixLists.get(l) ?? [], f.nextHop, 32)))) return false;
+    if (!any(e.matchAsPaths, (l) => asPathPermits(this.asPathLists.get(l), f.asPath ?? []))) return false;
+    if (!any(e.matchLocalPrefs, (l) => l === f.localPref) || !any(e.matchRouteTypes, (t) => f.types?.includes(t) ?? false)) return false;
     if (!e.matchAcls.length && !e.matchPrefixLists.length) return true;
     return e.matchAcls.some((a) => this.standardAclPermits(a, network) ?? true) || e.matchPrefixLists.some((l) => prefixListPermits(this.prefixLists.get(l) ?? [], network, prefix));
+  }
+
+  /** Whether any route in the table passes a route map, for `default-information originate route-map`. */
+  private mapHits(name: string): boolean {
+    const map = this.routeMaps.get(name);
+    return !map || this.routingTable().some((x) => runRouteMap(map, (e) => this.routeMapMatches(e, x.network, x.prefix, this.factsOf(x))) !== undefined);
+  }
+
+  /** What a `distribute-list` says about a network. */
+  private listPermits(f: DistributeList, network: Ipv4Address, prefix: number, facts: RouteFacts): boolean {
+    if (f.kind === 'acl') return this.standardAclPermits(f.list, network) ?? true;
+    if (f.kind === 'prefix') return !this.prefixLists.has(f.list) || prefixListPermits(this.prefixLists.get(f.list)!, network, prefix);
+    const map = this.routeMaps.get(f.list);
+    return !map || runRouteMap(map, (e) => this.routeMapMatches(e, network, prefix, facts)) !== undefined;
+  }
+
+  /** What route maps can ask about a route in the table. */
+  private factsOf(r: Route): RouteFacts {
+    const types: RouteType[] = r.code === 'O' || r.code === 'D' ? (r.external ? ['external', ...(r.metricType ? [`external type-${r.metricType}` as const] : [])] : ['internal']) : r.code === 'I' ? [`level-${r.level ?? 2}` as const] : r.code === 'B' ? [r.ad === this.bgp?.distance.external ? 'external' : 'internal'] : [];
+    return { tag: r.tag, metric: r.metric, nextHop: r.nextHop, iface: (r.iface?.real ?? r.iface)?.name, types };
   }
 
   /** The routes `redistribute` lines take in: installed routes of that source, plus the networks it runs on. */
@@ -699,7 +888,7 @@ export abstract class L3Device extends IosDevice {
     const table = six ? this.ipv6.routingTable() : this.routingTable();
     const [ospf, eigrp] = six ? [this.ospf6, this.eigrp6] : [this.ospf, this.eigrp];
     const connected = table.filter((r) => r.code === 'C');
-    const routesOf = ({ protocol, id, name, includeConnected, levels }: Redistribution): Route[] => {
+    const routesOf = ({ protocol, id, name, includeConnected, levels, match }: Redistribution): Route[] => {
       const from = (code: Route['code'], enabled: (i: Interface) => boolean, pid?: number) => [...table.filter((r) => r.code === code && (pid === undefined || r.process === pid)), ...(six && !includeConnected ? [] : connected.filter((r) => enabled(six ? ipv6View(this.ipv6, r.iface!) : r.iface!)))];
       switch (protocol) {
         case 'connected':
@@ -711,7 +900,7 @@ export abstract class L3Device extends IosDevice {
         case 'eigrp':
           return from('D', (i) => eigrp.get(id!)?.enabled(i) ?? false, id);
         case 'ospf':
-          return from('O', (i) => ospf.get(id!)?.ifaces.has(i) ?? false, id);
+          return from('O', (i) => ospf.get(id!)?.ifaces.has(i) ?? false, id).filter((r) => !match?.length || match.some((m) => (m === 'internal' ? !r.external : r.external === true && Number(m.at(-1)) === (r.metricType ?? 2) && m.startsWith('nssa') === (r.nssa === true))));
         case 'bgp':
           // Only external BGP routes leave BGP, or an iBGP mesh would feed itself through the IGP.
           return table.filter((r) => r.code === 'B' && r.process === id && (r.ad === (six ? this.bgp?.family('ipv6') : this.bgp)?.distance.external || r.vpn !== undefined));
@@ -728,16 +917,18 @@ export abstract class L3Device extends IosDevice {
         if (seen.has(key)) continue;
         seen.add(key);
         const map = source.routeMap === undefined ? undefined : this.routeMaps.get(source.routeMap);
-        const entry = map?.find((e) => this.routeMapMatches(e, route.network, route.prefix));
-        if (map && entry?.action !== 'permit') continue;
-        out.push({ route, source, metric: entry?.set.metric ?? source.metric, metricType: entry?.set.metricType ?? source.metricType });
+        const sets = map ? runRouteMap(map, (e) => this.routeMapMatches(e, route.network, route.prefix, this.factsOf(route))) : [];
+        if (!sets) continue;
+        const o: OfferedRoute = { route, source, metric: source.metric, metricType: source.metricType, tag: source.tag ?? route.tag };
+        for (const set of sets) Object.assign(o, { metric: setMetric(set, o.metric ?? (set.metricStep ? route.metric : undefined)), metricType: set.metricType ?? o.metricType, tag: set.tag ?? o.tag });
+        out.push(o);
       }
     }
     return out;
   }
 
   protected override handleEigrp(iface: Interface, p: EigrpPacket, frame: Frame): void {
-    for (const proc of this.eigrp.values()) proc.receive(iface, p.src, frame.src, p.eigrp);
+    for (const proc of this.eigrp.values()) proc.receive(iface, p.src, frame.src, p.eigrp, p.dst !== EIGRP_GROUP);
   }
 
   /** BGP lives on TCP port 179, on either side of the connection. */
@@ -748,7 +939,7 @@ export abstract class L3Device extends IosDevice {
       else if (ev.type !== 'data') this.mpls.disconnected(ev.tcb);
       return;
     }
-    if (ev.type === 'none' || !this.bgp || (ev.tcb.localPort !== BGP_PORT && ev.tcb.remotePort !== BGP_PORT)) return;
+    if (ev.type === 'none' || !this.bgp || (ev.tcb.localPort !== BGP_PORT && ev.tcb.remotePort !== BGP_PORT) || !this.bgp.ttlAccepted(p.src, p.ttl)) return;
     if (ev.type === 'open' || ev.type === 'accepted') this.bgp.connected(ev.tcb);
     else if (ev.type === 'data' && p.bgp) this.bgp.receive(ev.tcb, p.bgp);
     else if (ev.type !== 'data') this.bgp.disconnected(ev.tcb);
@@ -760,6 +951,7 @@ export abstract class L3Device extends IosDevice {
       p = new OspfProcess(pid, this.routingHost({
         sendOspf: (iface: Interface, msg: OspfMessage, to?: { ip: Ipv4Address; mac: MacAddress; routed?: boolean }) => this.sendOspf(iface, msg, to),
         hasNonOspfDefault: () => this.routingTable().some((r) => r.prefix === 0 && r.code !== 'O'),
+        mapHits: (name: string) => this.mapHits(name),
       }));
       this.ospf.set(pid, p);
     }
@@ -810,7 +1002,7 @@ export abstract class L3Device extends IosDevice {
     const name = iface.accessGroup?.[dir];
     const acl = name ? this.acls.get(name) : undefined;
     // An access-group pointing at an ACL that does not exist filters nothing.
-    return !acl || evaluateAcl(acl, p, (e, packet) => this.logAcl(acl, e, packet)) === 'permit';
+    return !acl || evaluateAcl(acl, p, (e, packet) => this.logAcl(acl, e, packet, dir === 'in' ? iface.name : undefined)) === 'permit';
   }
 
   protected override permits6(iface: Interface, dir: 'in' | 'out', p: Ipv6Packet): boolean {
@@ -822,14 +1014,14 @@ export abstract class L3Device extends IosDevice {
   /** ACL entries with `log`: the first packet of a flow at once, the rest as a count every five minutes. */
   private readonly aclFlows = new Map<string, { acl: Acl; entry: AclEntry; packet: IpPacket; count: number; at: number }>();
 
-  private logAcl(acl: Acl, entry: AclEntry, packet: IpPacket): void {
+  private logAcl(acl: Acl, entry: AclEntry, packet: IpPacket, from?: string): void {
     // Source ports of a new connection differ each time; IOS keys on them too.
     const key = `${acl.name}|${entry.seq}|${packet.kind}|${packet.src}|${packet.dst}|${'dstPort' in packet ? `${packet.srcPort}>${packet.dstPort}` : ''}`;
     const flow = this.aclFlows.get(key);
     if (flow) return void flow.count++;
     if (this.aclFlows.size >= 500) this.aclFlows.delete(this.aclFlows.keys().next().value!);
     this.aclFlows.set(key, { acl, entry, packet, count: 0, at: this.now });
-    this.log.push(aclLogLine(acl, entry, packet, 1));
+    this.log.push(aclLogLine(acl, entry, packet, 1, from));
   }
 
   protected reportAclFlows(): void {
@@ -854,6 +1046,7 @@ export abstract class L3Device extends IosDevice {
       if (c.state === 'bound' && c.lease?.router && iface.ip) out.push({ network: '0.0.0.0', prefix: 0, nextHop: c.lease.router, ad: 254 });
     }
     out.push(...this.pppRoutes());
+    for (const o of this.nat.outsides) if (o.addRoute) out.push({ network: o.local, prefix: 32, nextHop: o.global, ad: 1 });
     return out;
   }
 

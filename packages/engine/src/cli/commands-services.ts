@@ -1,10 +1,9 @@
-import { isValidIp, parsePrefix, networkAddress, prefixToMask } from '../core/addressing';
-import type { Router } from '../devices/router';
+import { IosDevice } from '../devices/ios-device';
+import { ipToInt, isValidIp, parsePrefix, networkAddress, prefixToMask } from '../core/addressing';
 import { Switch } from '../devices/switch';
 import type { L3Device } from '../devices/l3-device';
 import { numberedAclType, parseAclEntry, showAccessLists, type Acl } from '../services/acl';
 import { showDhcpBinding, showDhcpPool } from '../services/dhcp';
-import { showNatTranslations } from '../services/nat';
 import { EXEC, IF_MODES, INVALID, abbrev, iface, int, ip, requireIp, requireL3, requireRouter, type Command, type Session, wrong } from './common';
 import { resolveHost } from './commands-dns';
 import { SessionLink, beginLogin } from './remote';
@@ -27,7 +26,7 @@ function addEntry(acl: Acl, words: string[], seq?: number): void {
 function numbered(r: L3Device, num: string): Acl {
   const type = numberedAclType(Number(num));
   let acl = r.acls.get(num);
-  if (!acl) r.acls.set(num, (acl = { name: num, type, entries: [], inRange: r.rangeActive }));
+  if (!acl) r.acls.set(num, (acl = { name: num, type, entries: [], inRange: r.rangeActive, groups: r.objectGroups }));
   return acl;
 }
 
@@ -51,100 +50,19 @@ const direction = (word: string | undefined): 'in' | 'out' => {
 
 const allAcls = (d: L3Device): Acl[] => [...d.acls.values(), ...d.acls6.values()];
 
-// ---------------------------------------------------------------- NAT parsing
-
-function natCommand(r: Router, rest: string, remove: boolean): string | void {
-  const w = rest.split(/\s+/);
-  const at = w.findIndex((x) => x.toLowerCase() === 'vrf');
-  if (at > 0) {
-    const v = r.vrfs.get(w[at + 1] ?? '');
-    if (!v) throw new Error(`VRF ${w[at + 1]} does not exist or is not configured`);
-    // Pools belong to the whole router.
-    for (const [name, p] of r.nat.pools) if (w.includes(name)) v.nat.pools.set(name, p);
-    return natCommand(v, [...w.slice(0, at), ...w.slice(at + 2)].join(' '), remove);
-  }
-  const nat = r.nat;
-  if (abbrev(w[0], 'pool')) {
-    const [, name, start, end, kw, val] = w;
-    if (!name) throw new Error(INVALID);
-    if (remove) return void nat.pools.delete(name);
-    ip(start);
-    ip(end);
-    let prefix: number;
-    if (abbrev(kw, 'netmask')) prefix = parsePrefix(ip(val));
-    else if (abbrev(kw, 'prefix-length')) prefix = int(val, 1, 32);
-    else throw new Error(INVALID);
-    if (networkAddress(start!, prefix) !== networkAddress(end!, prefix)) throw new Error(`End address not on same subnet as start address`);
-    nat.pools.set(name, { name, start: start!, end: end!, prefix });
-    return;
-  }
-  if (!abbrev(w[0], 'inside')) throw wrong(w[0]);
-  if (!abbrev(w[1], 'source')) throw wrong(w[1]);
-  if (abbrev(w[2], 'static')) {
-    const local = ip(w[3]);
-    const global = ip(w[4]);
-    const k = nat.statics.findIndex((st) => st.local === local);
-    if (remove) {
-      if (k >= 0) nat.statics.splice(k, 1);
-      return;
-    }
-    if (k >= 0) throw new Error(`${local} already mapped (${local} -> ${nat.statics[k]!.global})`);
-    nat.statics.push({ local, global });
-    return;
-  }
-  if (!abbrev(w[2], 'list')) throw wrong(w[2]);
-  if (!w[3]) throw new Error('Incomplete command.');
-  const acl = w[3];
-  let rule: { acl: string; pool?: string; iface?: string; overload: boolean };
-  if (abbrev(w[4], 'interface')) {
-    const name = r.iface(w[5] ?? '').name;
-    if (!abbrev(w[6], 'overload')) throw new Error(INVALID);
-    rule = { acl, iface: name, overload: true };
-  } else if (abbrev(w[4], 'pool') && w[5]) {
-    rule = { acl, pool: w[5], overload: abbrev(w[6], 'overload') };
-    if (!remove && !nat.pools.has(w[5])) throw new Error(`Pool ${w[5]} does not exist`);
-  } else throw wrong(w[4]);
-  const k = nat.rules.findIndex((x) => x.acl === acl);
-  if (k >= 0) nat.rules.splice(k, 1);
-  if (!remove) nat.rules.push(rule);
-}
-
-function natStatistics(r: Router): string {
-  const nat = r.nat;
-  const table = nat.table();
-  const extended = table.filter((e) => e.proto).length;
-  const inside = r.interfaces.filter((i) => i.nat === 'inside').map((i) => i.name);
-  const outside = r.interfaces.filter((i) => i.nat === 'outside').map((i) => i.name);
-  const lines = [
-    `Total active translations: ${table.length} (${nat.statics.length} static, ${table.length - nat.statics.length} dynamic; ${extended} extended)`,
-    'Outside interfaces:',
-    `  ${outside.join(', ')}`,
-    'Inside interfaces:',
-    `  ${inside.join(', ')}`,
-    `Hits: ${nat.hits}  Misses: ${nat.misses}`,
-    'Dynamic mappings:',
-  ];
-  for (const rule of nat.rules) {
-    lines.push('-- Inside Source', `[Id: 1] access-list ${rule.acl} ${rule.iface ? `interface ${rule.iface}` : `pool ${rule.pool}`} refcount ${table.filter((e) => e.dynamic).length}`);
-    const pool = rule.pool ? nat.pools.get(rule.pool) : undefined;
-    if (pool) {
-      const total = ipNum(pool.end) - ipNum(pool.start) + 1;
-      const allocated = new Set(table.filter((e) => e.dynamic && ipNum(e.insideGlobal) >= ipNum(pool.start) && ipNum(e.insideGlobal) <= ipNum(pool.end)).map((e) => e.insideGlobal)).size;
-      lines.push(` pool ${pool.name}: netmask ${prefixToMask(pool.prefix)}`, `\tstart ${pool.start} end ${pool.end}`, `\ttype generic, total addresses ${total}, allocated ${allocated} (${Math.round((allocated / total) * 100)}%), misses ${nat.misses}`);
-    }
-  }
-  return lines.join('\n');
-}
-
-function ipNum(a: string): number {
-  return a.split('.').reduce((acc, p) => acc * 256 + Number(p), 0);
-}
-
 // ---------------------------------------------------------------- telnet
+
+/** `transport output` on the line this session came in on. */
+export function mayOpen(s: Session, protocol: 'ssh' | 'telnet'): void {
+  if (!(s.device instanceof IosDevice)) return;
+  const line = s.remote ? s.device.mgmt.vty : s.device.mgmt.console;
+  if (line.output && !line.output.has(protocol)) throw new Error(`${protocol} connections not permitted from this terminal`);
+}
 
 /** Telnet to an address; `name` is the host name it was resolved from, for the "Trying" line. */
 export function telnet(s: Session, dst: string, port: number, name?: string): string {
   const d = requireIp(s);
+  mayOpen(s, 'telnet');
   const result = d.connect(ip(dst), port);
   d.network?.run();
   const head = name ? `Trying ${name} (${dst}${port !== 23 ? `, ${port}` : ''})... ` : `Trying ${dst}${port !== 23 ? `, ${port}` : ''} ... `;
@@ -177,7 +95,7 @@ export const SERVICE_COMMANDS: Command[] = [
   // DHCP server
   { syntax: 'ip dhcp excluded-address <low>', modes: ['config'], help: 'Never lease this address', run: (s, [lo]) => void requireL3(s).dhcpServer.excluded.push([ip(lo), lo!]) },
   { syntax: 'ip dhcp excluded-address <low> <high>', modes: ['config'], help: 'Never lease addresses in this range', run: (s, [lo, hi]) => {
-    if (ipNum(ip(hi)) < ipNum(ip(lo))) throw new Error(INVALID);
+    if (ipToInt(ip(hi)) < ipToInt(ip(lo))) throw new Error(INVALID);
     requireL3(s).dhcpServer.excluded.push([lo!, hi!]);
   } },
   { syntax: 'no ip dhcp excluded-address <low...>', modes: ['config'], help: 'Remove an excluded range', run: (s, [range]) => {
@@ -240,23 +158,6 @@ export const SERVICE_COMMANDS: Command[] = [
   { syntax: 'no ip dhcp relay information trust-all', modes: ['config'], help: 'Check option 82 per interface', run: (s) => void (requireL3(s).dhcpRelayTrustAll = false) },
   { syntax: 'ip address dhcp', modes: IF_MODES, help: 'Get this interface address from a DHCP server', run: (s) => requireL3(s).enableDhcpClient(iface(s)) },
 
-  // NAT
-  { syntax: 'ip nat <side>', modes: IF_MODES, help: 'inside | outside', choices: ['inside', 'outside'], run: (s, [side]) => {
-    requireRouter(s);
-    if (abbrev(side, 'inside')) iface(s).nat = 'inside';
-    else if (abbrev(side, 'outside')) iface(s).nat = 'outside';
-    else throw new Error(INVALID);
-  } },
-  { syntax: 'no ip nat <side>', modes: IF_MODES, help: 'Remove the NAT role', run: (s) => void (iface(s).nat = undefined) },
-  { syntax: 'ip nat <rest...>', modes: ['config'], help: 'inside source static|list ... | pool <name> <start> <end> netmask <mask>', run: (s, [rest]) => natCommand(requireRouter(s), rest!, false) },
-  { syntax: 'no ip nat <rest...>', modes: ['config'], help: 'Remove a NAT rule or pool', run: (s, [rest]) => natCommand(requireRouter(s), rest!, true) },
-  { syntax: 'show ip nat translations', modes: EXEC, help: 'NAT translation table', run: (s) => showNatTranslations(requireRouter(s).nat) },
-  { syntax: 'show ip nat statistics', modes: EXEC, help: 'NAT counters and pools', run: (s) => natStatistics(requireRouter(s)) },
-  { syntax: 'clear ip nat translation <which>', modes: ['privileged'], help: 'Clear dynamic translations (*)', run: (s, [which]) => {
-    if (which !== '*') throw new Error(INVALID);
-    requireRouter(s).nat.clearDynamic();
-  } },
-
   // ACLs
   { syntax: 'access-list <number> <entry...>', modes: ['config'], help: 'Numbered ACL entry: permit|deny|remark ...', run: (s, [num, rest]) => addEntry(numbered(requireL3(s), num!), rest!.split(/\s+/)) },
   { syntax: 'no access-list <number>', modes: ['config'], help: 'Delete a numbered ACL', run: (s, [num]) => void requireL3(s).acls.delete(num!) },
@@ -268,7 +169,7 @@ export const SERVICE_COMMANDS: Command[] = [
     if (/^\d+$/.test(name!) && numberedAclType(Number(name)) !== type) throw new Error(INVALID);
     let acl = r.acls.get(name!);
     if (acl && acl.type !== type) throw new Error(`A named ${acl.type} IP access list with this name already exists`);
-    if (!acl) r.acls.set(name!, (acl = { name: name!, type, entries: [], inRange: r.rangeActive }));
+    if (!acl) r.acls.set(name!, (acl = { name: name!, type, entries: [], inRange: r.rangeActive, groups: r.objectGroups }));
     s.currentAcl = acl;
     s.mode = type === 'standard' ? 'config-std-nacl' : 'config-ext-nacl';
   } },
@@ -309,7 +210,7 @@ export const SERVICE_COMMANDS: Command[] = [
   { syntax: 'ipv6 access-list <name>', modes: ['config', 'config-ipv6-acl'], help: 'IPv6 access list, by name', run: (s, [name]) => {
     const r = requireL3(s);
     let acl = r.acls6.get(name!);
-    if (!acl) r.acls6.set(name!, (acl = { name: name!, type: 'ipv6', entries: [], inRange: r.rangeActive }));
+    if (!acl) r.acls6.set(name!, (acl = { name: name!, type: 'ipv6', entries: [], inRange: r.rangeActive, groups: r.objectGroups }));
     s.currentAcl = acl;
     s.mode = 'config-ipv6-acl';
   } },

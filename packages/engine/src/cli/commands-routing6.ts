@@ -223,6 +223,10 @@ export const ROUTING6_COMMANDS: Command[] = [
   { syntax: 'summary-address <network> <mask>', modes: AF_IF, help: 'Summarize, with a mask', run: (s, [n, m]) => summary6(s, n, m, true) },
   { syntax: 'no summary-address <network>', modes: AF_IF, help: 'Advertise the parts again', run: (s, [n]) => summary6(s, n, undefined, false) },
   { syntax: 'no summary-address <network> <mask>', modes: AF_IF, help: 'Advertise the parts again', run: (s, [n, m]) => summary6(s, n, m, false) },
+  { syntax: 'split-horizon', modes: AF_IF, help: 'Do not send routes back where they came from (the default)', run: (s) => perInterface(s, { splitHorizon: undefined }) },
+  { syntax: 'no split-horizon', modes: AF_IF, help: 'Send routes back out where they came from', run: (s) => perInterface(s, { splitHorizon: false }) },
+  { syntax: 'next-hop-self', modes: AF_IF, help: 'Announce this router as the next hop (the default)', run: (s) => perInterface(s, { nextHopSelf: undefined }) },
+  { syntax: 'no next-hop-self', modes: AF_IF, help: 'Keep the real next hop', run: (s) => perInterface(s, { nextHopSelf: false }) },
   ...([true, false] as const).map((on): Command => ({ syntax: `${on ? '' : 'no '}passive-interface`, modes: AF_IF, help: on ? 'Suppress address family hellos here' : 'Send hellos here', run: (s) => target(s).p.passive.set(target(s).i?.name, on) })),
   ...([true, false] as const).map((on): Command => ({ syntax: `${on ? '' : 'no '}shutdown`, modes: AF_IF, help: on ? 'Leave this interface out of the address family' : 'Take this interface in', run: (s) => {
     if (!target(s).p.v6) throw new NoSuchCommand();

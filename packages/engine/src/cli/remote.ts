@@ -202,8 +202,9 @@ export function beginLogin(io: Interaction, from: IpDevice, host: string, protoc
   };
   if (!target) return refuse(`${lead}${closed.trimStart()}`);
   const mgmt = target.mgmt;
+  if (target.loginGuard.blocks(target.network?.scheduler.now ?? 0, (acl) => target.lets(acl, conn?.conn?.local ?? '0.0.0.0'))) return refuse(`${lead}% Connection refused by remote host`);
   const finish = (user: string | undefined, password: string | undefined): string => {
-    const result = target.login('vty', protocol, user, password);
+    const result = target.login('vty', protocol, user, password, conn?.conn?.local);
     const logins = target.extras.loginLog;
     const where = `[user: ${user ?? ''}] [Source: ${conn?.conn?.local ?? 'UNKNOWN'}] [localport: ${protocol === 'ssh' ? 22 : 23}]`;
     if (result.ok && logins.success) target.log.push(`%SEC_LOGIN-5-LOGIN_SUCCESS: Login Success ${where} at ${target.ntp.format(target.ntp.time)}`);
@@ -212,6 +213,14 @@ export function beginLogin(io: Interaction, from: IpDevice, host: string, protoc
     const onClose = target.aaa.newModel ? () => target.aaa.account('stop', user) : undefined;
     io.remote = { shell: open(target, result.privilege, user), host, onClose, link };
     io.link = undefined;
+    const auto = user !== undefined ? mgmt.users.get(user)?.autocommand : undefined;
+    if (auto && result.ok) {
+      const out = io.remote.shell.execute(auto);
+      io.remote = undefined;
+      link?.closeFromServer();
+      onClose?.();
+      return `${out}${closed}`;
+    }
     return '';
   };
   const steps = target.loginPrompts('vty', protocol);

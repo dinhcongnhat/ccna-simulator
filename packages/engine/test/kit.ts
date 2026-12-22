@@ -2,10 +2,10 @@ import { expect } from 'vitest';
 import { captureDevice, CliSession, configureDevice, runningConfig, Topology, type Device, type IosDevice, type Pc } from '../src/index';
 
 /** Types configuration lines on a device; returns the lines it complained about. */
-export const type = (d: IosDevice, lines: string): string[] => {
+export const type = (d: IosDevice, lines: string | string[]): string[] => {
   const cli = new CliSession(d, { loggedIn: true, privilege: 15 });
   cli.execute('configure terminal');
-  return lines.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => [l, cli.execute(l)] as const).filter(([, x]) => /^%(?! Interface)|\^/m.test(x) && !/^%[A-Z]/.test(x)).map(([l, x]) => `${l} -> ${x}`);
+  return (typeof lines === 'string' ? lines.split('\n') : lines).map((l) => l.trim()).filter(Boolean).map((l) => [l, cli.execute(l)] as const).filter(([, x]) => /^%(?! Interface)|\^/m.test(x) && !/^%[A-Z]/.test(x)).map(([l, x]) => `${l} -> ${x}`);
 };
 export const show = (d: IosDevice, line: string): string => new CliSession(d, { loggedIn: true, privilege: 15 }).execute(line);
 export const settle = (net: Topology, rounds = 10, ms = 1000): void => {

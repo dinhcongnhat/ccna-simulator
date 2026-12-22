@@ -186,6 +186,15 @@ export interface Interface {
   counters: PortCounters;
   // Layer 3 (routers, PCs, SVIs)
   ip?: { address: Ipv4Address; prefix: number };
+  /** `ip address <ip> <mask> secondary`. */
+  secondary?: { address: Ipv4Address; prefix: number }[];
+  /** `ip policy route-map <name>`: policy routing of packets that come in here. */
+  policyMap?: string;
+  /** `ip verify unicast source reachable-via rx|any [allow-default] [acl]`, and what it dropped. */
+  rpf?: { mode: 'rx' | 'any'; allowDefault?: boolean; acl?: string; drops: number };
+  /** `no ip proxy-arp` and `ip local-proxy-arp`. */
+  proxyArp?: boolean;
+  localProxyArp?: boolean;
   // Sub-interfaces
   parent?: Interface;
   /** `encapsulation dot1Q <vlan>` on a sub-interface. */
@@ -209,7 +218,7 @@ export interface Interface {
   /** EIGRP settings by AS number (`ip hello-interval eigrp`, `ip hold-time eigrp`). */
   eigrp?: Record<number, InterfaceEigrpConfig>;
   /** RIP authentication (`ip rip authentication ...`). */
-  rip?: { authMode?: 'text' | 'md5'; keyChain?: string };
+  rip?: InterfaceRipConfig;
   /** IS-IS: `ip router isis`, `ipv6 router isis` and `isis ...`. */
   isis?: import('../routing/isis').InterfaceIsisConfig;
   /** A switch port turned into a router interface with `no switchport`. */
@@ -457,6 +466,17 @@ export interface HsrpInterfaceConfig {
   groups: HsrpGroupConfig[];
 }
 
+export interface InterfaceRipConfig {
+  authMode?: 'text' | 'md5';
+  keyChain?: string;
+  /** `ip rip send version ...`, `ip rip receive version ...`. */
+  send?: (1 | 2)[];
+  receive?: (1 | 2)[];
+  /** `ip summary-address rip`. */
+  summaries?: { network: string; prefix: number }[];
+  /** `no ip split-horizon`. */
+  splitHorizon?: false;
+}
 export interface InterfaceEigrpConfig {
   /** IPv6: `ipv6 eigrp <as>`. */
   enabled?: boolean;
@@ -466,6 +486,9 @@ export interface InterfaceEigrpConfig {
   summaries?: { network: string; prefix: number; ad?: number }[];
   authMode?: 'md5';
   keyChain?: string;
+  /** `no ip split-horizon eigrp <as>`, `no ip next-hop-self eigrp <as>`. */
+  splitHorizon?: false;
+  nextHopSelf?: false;
 }
 
 export interface InterfaceOspfConfig {
@@ -475,7 +498,17 @@ export interface InterfaceOspfConfig {
   priority?: number;
   helloInterval?: number;
   deadInterval?: number;
-  network?: 'broadcast' | 'point-to-point';
+  network?: 'broadcast' | 'point-to-point' | 'non-broadcast' | 'point-to-multipoint';
+  /** `ip ospf dead-interval minimal hello-multiplier <n>`: dead after one second, n hellos in it. */
+  helloMultiplier?: number;
+  retransmit?: number;
+  transmitDelay?: number;
+  /** `ip ospf authentication key-chain <name>`. */
+  keyChain?: string;
+  mtuIgnore?: boolean;
+  /** `ip ospf database-filter all out`. */
+  databaseFilter?: boolean;
+  prefixSuppression?: boolean;
   /** `ip ospf authentication [message-digest | null]`; without it the area decides. */
   auth?: 'simple' | 'message-digest' | 'null';
   /** `ip ospf authentication-key`. */

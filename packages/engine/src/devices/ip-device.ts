@@ -179,6 +179,10 @@ export interface StaticRoute {
   track?: number;
   /** `ip route vrf <name> ... global`: the next hop is outside the VRF. */
   global?: boolean;
+  /** `name <text>`, `tag <n>` and `permanent`. */
+  name?: string;
+  tag?: number;
+  permanent?: boolean;
 }
 
 /** The interface that throws everything away. */
@@ -210,6 +214,8 @@ export interface Route {
   level?: 1 | 2;
   /** BGP, in a VRF: the packet goes to this router with this label. */
   vpn?: { pe: Ipv4Address; label: number };
+  /** `tag`, carried by OSPF, EIGRP and RIP for route maps to look at. */
+  tag?: number;
   /** When a dynamic route was learned, for the age column. */
   learnedAt?: number;
 }
@@ -444,10 +450,20 @@ export abstract class IpDevice extends Device {
 
   ownsIp(ip: Ipv4Address): boolean {
     if (isV6(ip)) return this.ipv6.owns(ip);
-    return this.ownInterfaces.some((i) => i.ip?.address === ip && i.isUp);
+    return this.ownInterfaces.some((i) => i.ip !== undefined && (i.ip.address === ip || i.secondary?.some((x) => x.address === ip)) && i.isUp);
   }
 
   // ---------------------------------------------------------------- hooks for routers
+
+  /** `ip policy route-map`: another way for a packet than the routing table says, and its new marking. */
+  protected policyRoute(_ingress: Interface | undefined, p: IpPacket): { p: IpPacket; path?: Resolved } {
+    return { p };
+  }
+
+  /** `ip verify unicast source`: whether the source of a packet may come in here. */
+  protected sourceVerified(_iface: Interface, _p: IpPacket): boolean {
+    return true;
+  }
 
   /** Extra static routes from the control plane, such as the default route DHCP hands a router. */
   protected extraStatics(): StaticRoute[] {
@@ -639,6 +655,40 @@ export abstract class IpDevice extends Device {
     };
   }
 
+  /** Several small UDP packets to an `ip sla responder`; the function gives each round trip that was answered. */
+  protected probeUdp(dst: Ipv4Address, port: number, source: Ipv4Address | undefined, count: number): (() => number[]) | undefined {
+    const id = this.newEchoId();
+    const srcPort = this.nextPort++;
+    const times: number[] = [];
+    let left = true;
+    for (let seq = 0; seq < count; seq++) {
+      this.schedule(seq * 20, 'ip sla', () => {
+        const at = this.now;
+        this.waiters.set(`sla:${id}:${seq}`, { resolve: () => void times.push(this.now - at) });
+        left = this.originate(dst, (src) => ({ kind: 'udp', src: source ?? src, dst, ttl: this.initialTtl, srcPort, dstPort: port, sla: { id, seq } })) && left;
+      });
+    }
+    return () => {
+      for (let seq = 0; seq < count; seq++) this.waiters.delete(`sla:${id}:${seq}`);
+      return left ? times : [];
+    };
+  }
+
+  /** One DNS question whose answer the caller looks for later. */
+  protected probeDns(server: Ipv4Address, name: string): (() => number | undefined) | undefined {
+    const id = this.dnsId++ & 0xffff;
+    const at = this.now;
+    if (!this.originate(server, (src) => ({ kind: 'udp', src, dst: server, ttl: this.initialTtl, srcPort: this.nextPort++, dstPort: 53, dns: { id, response: false, name, qtype: 'A', rd: true } }))) return undefined;
+    let took: number | undefined;
+    this.dnsWaiting.set(id, () => (took = this.now - at));
+    return () => {
+      this.dnsWaiting.delete(id);
+      this.dnsReplies.delete(id);
+      return took;
+    };
+  }
+  private readonly dnsWaiting = new Map<number, () => void>();
+
   /** The routing table as installed: connected and local routes plus the best static and dynamic routes. */
   routingTable(): Route[] {
     const routes: Route[] = [];
@@ -649,6 +699,7 @@ export abstract class IpDevice extends Device {
       if (i.ppp?.unnumbered) continue;
       routes.push({ code: 'C', network: networkAddress(address, prefix), prefix, ad: 0, metric: 0, iface: i });
       if (prefix < 32) routes.push({ code: 'L', network: address, prefix: 32, ad: 0, metric: 0, iface: i });
+      for (const x of i.secondary ?? []) routes.push({ code: 'C', network: networkAddress(x.address, x.prefix), prefix: x.prefix, ad: 0, metric: 0, iface: i }, { code: 'L', network: x.address, prefix: 32, ad: 0, metric: 0, iface: i });
     }
     const connected = [...routes];
 
@@ -658,14 +709,15 @@ export abstract class IpDevice extends Device {
     const candidates: Route[] = [];
     for (const s of statics) {
       if (s.track !== undefined && !this.trackUp(s.track)) continue;
+      const tag = s.tag === undefined ? {} : { tag: s.tag };
       if (s.exitInterface === NULL0) {
-        candidates.push({ code: 'S', network: s.network, prefix: s.prefix, ad: s.ad, metric: 0, discard: true });
+        candidates.push({ code: 'S', network: s.network, prefix: s.prefix, ad: s.ad, metric: 0, discard: true, ...tag });
         continue;
       }
       const iface = s.global ? this.globalExit(s) : s.exitInterface ? this.findIface(s.exitInterface) : undefined;
-      if ((s.exitInterface || s.global) && !iface?.isUp) continue;
+      if ((s.exitInterface || s.global) && !iface?.isUp && !(s.permanent && iface)) continue;
       if (!iface && s.nextHop && !this.resolveVia([...connected, ...candidates], s.nextHop, 0)) continue;
-      candidates.push({ code: 'S', network: s.network, prefix: s.prefix, ad: s.ad, metric: 0, nextHop: s.nextHop, iface });
+      candidates.push({ code: 'S', network: s.network, prefix: s.prefix, ad: s.ad, metric: 0, nextHop: s.nextHop, iface, ...tag });
     }
     // Statics that recurse through other statics are checked again now that all are known.
     const usable = [
@@ -940,6 +992,7 @@ export abstract class IpDevice extends Device {
   /** A DNS response addressed to us. Routers running `ip dns server` override this to relay forwarded answers. */
   protected receiveDnsReply(p: UdpPacket): void {
     this.dnsReplies.set(p.dns!.id, p.dns!);
+    if (p.dns!.answers?.length) this.dnsWaiting.get(p.dns!.id)?.();
   }
 
   private expect(key: string, timeoutMs: number, resolve: (reply: IpPacket | undefined) => void): void {
@@ -956,7 +1009,7 @@ export abstract class IpDevice extends Device {
     this.waiters.delete(key);
   }
 
-  private resolveWaiter(key: string, p: IpPacket): void {
+  protected resolveWaiter(key: string, p: IpPacket): void {
     const waiter = this.waiters.get(key);
     if (!waiter) return;
     this.waiters.delete(key);
@@ -1002,8 +1055,9 @@ export abstract class IpDevice extends Device {
       this.schedule(0, `local ${p.dst}`, () => this.deliverLocal(p));
       return;
     }
-    const path = this.lookup(p.dst);
-    if (path) this.output(p, path);
+    const policed = this.policyRoute(undefined, p);
+    const path = policed.path ?? this.lookup(p.dst);
+    if (path) this.output(policed.p, path);
   }
 
   // ---------------------------------------------------------------- receive path
@@ -1025,6 +1079,7 @@ export abstract class IpDevice extends Device {
       return;
     }
     if (!this.permits(iface, 'in', p)) return this.icmpError('unreachable', p, iface, 'admin');
+    if (!this.sourceVerified(iface, p)) return;
     if (!this.admits(iface, p, frame)) return;
     if (dhcp && this.handleDhcp(iface, p)) return void this.ipStats.delivered++;
     if ((p.kind === 'ospf' && this.ownsIp(p.dst)) || p.kind === 'eigrp' || p.kind === 'vrrp' || multicast) this.ipStats.delivered++;
@@ -1151,13 +1206,15 @@ export abstract class IpDevice extends Device {
     if (p.transfer || p.tacacs) this.handleTcpData(p);
   }
 
-  protected forward(p: IpPacket, ingress: Interface): void {
+  protected forward(received: IpPacket, ingress: Interface): void {
+    const policed = this.policyRoute(ingress, received);
+    const { p } = policed;
     const ttl = p.ttl - 1;
     if (ttl <= 0) {
       this.ipStats.ttlExpired++;
       return this.icmpError('time-exceeded', p, ingress);
     }
-    const path = this.lookup(p.dst);
+    const path = policed.path ?? this.lookup(p.dst);
     if (!path) {
       this.ipStats.noRoute++;
       return this.icmpError('unreachable', p, ingress, 'net');
@@ -1240,7 +1297,8 @@ export abstract class IpDevice extends Device {
       return;
     }
     this.pendingArp.set(arpTarget, held ? [held] : []);
-    const ip = iface.ip!;
+    // Ask from the address on the subnet of the target: the primary one, or a secondary.
+    const ip = [iface.ip!, ...(iface.secondary ?? [])].find((x) => sameSubnet(x.address, arpTarget, x.prefix)) ?? iface.ip!;
     this.transmitL3(iface, BROADCAST_MAC, {
       kind: 'arp',
       op: 'request',
@@ -1269,7 +1327,7 @@ export abstract class IpDevice extends Device {
       return;
     }
     const virtual = this.virtualMacFor(iface, p.targetIp, p.op === 'request' ? p.senderMac : undefined);
-    const forMe = p.targetIp === ip.address || virtual !== undefined;
+    const forMe = p.targetIp === ip.address || iface.secondary?.some((x) => x.address === p.targetIp) || virtual !== undefined;
     // RFC 826: always refresh an existing entry; only create one when we are the target.
     // Replies to proxy ARP carry an off-subnet sender IP, so no subnet check here.
     if ((forMe || this.arpTable.has(p.senderIp)) && !this.arpTable.get(p.senderIp)?.static) {
@@ -1290,9 +1348,9 @@ export abstract class IpDevice extends Device {
   }
 
   private shouldProxy(iface: Interface, target: Ipv4Address): boolean {
-    if (!this.forwarding || !this.proxyArp) return false;
+    if (!this.forwarding || !this.proxyArp || iface.proxyArp === false) return false;
     const ip = iface.ip!;
-    if (sameSubnet(target, ip.address, ip.prefix)) return false;
+    if ([ip, ...(iface.secondary ?? [])].some((x) => sameSubnet(target, x.address, x.prefix))) return iface.localProxyArp === true;
     const path = this.lookup(target);
     return path !== undefined && path.iface !== iface;
   }
@@ -1364,16 +1422,21 @@ export abstract class IpDevice extends Device {
   }
 
   /** Assigns an address, rejecting overlaps with other interfaces like IOS does. */
-  setIp(iface: Interface, address: Ipv4Address, prefix: number): void {
+  setIp(iface: Interface, address: Ipv4Address, prefix: number, secondary = false): void {
     ipToInt(address);
     const net = networkAddress(address, prefix);
     if (prefix < 31 && (address === net || address === broadcastOf(address, prefix))) throw new Error('Bad mask /' + prefix + ' for address ' + address);
     for (const other of this.ownInterfaces) {
       if (other === iface || !other.ip || isPointToPoint(other)) continue;
-      const shorter = Math.min(prefix, other.ip.prefix);
-      if (sameSubnet(address, other.ip.address, shorter)) {
+      if ([other.ip, ...(other.secondary ?? [])].some((x) => sameSubnet(address, x.address, Math.min(prefix, x.prefix)))) {
         throw new Error(`${networkAddress(address, prefix)} overlaps with ${other.name}`);
       }
+    }
+    if (secondary) {
+      if (!iface.ip) throw new Error('Primary address must be configured first');
+      if (iface.ip.address === address) throw new Error('Secondary can\'t be same as primary');
+      iface.secondary = [...(iface.secondary ?? []).filter((x) => x.address !== address), { address, prefix }];
+      return;
     }
     iface.ip = { address, prefix };
     iface.dhcpClient = undefined;

@@ -3,7 +3,7 @@ import type { RipMessage, RipRoute } from '../core/frames';
 import type { Interface } from '../devices/device';
 import { netsOf, realOf } from '../ipv6/view';
 import type { Route } from '../devices/ip-device';
-import { age, byPrefix, PassiveSet, prefixKey, signedBy, signWith, redistributionConfig, type Redistribution, type RoutingHost } from './policy';
+import { admits, age, byPrefix, distributeConfig, filterText, offsetConfig, offsetFor, type DistributeList, type OffsetList, PassiveSet, prefixKey, signedBy, signWith, redistributionConfig, type Redistribution, type RoutingHost } from './policy';
 
 export const RIP_AD = 120;
 export const RIP_INFINITY = 16;
@@ -13,7 +13,7 @@ const MAX_PATHS = 4;
 const ROUTES_PER_PACKET = 25;
 
 export interface RipHost extends RoutingHost {
-  sendRip(iface: Interface, msg: RipMessage): void;
+  sendRip(iface: Interface, msg: RipMessage, to?: Ipv4Address): void;
 }
 
 interface Gateway {
@@ -31,6 +31,7 @@ export interface RipEntry {
   /** The metric it had before it was lost, and the rounds of hold-down left. */
   was?: number;
   hold?: number;
+  tag?: number;
 }
 
 const classfulOf = (ip: Ipv4Address) => networkAddress(ip, classfulPrefix(ip));
@@ -44,6 +45,11 @@ export class RipProcess {
   defaultOriginate = false;
   defaultMetric?: number;
   distance = RIP_AD;
+  readonly filters: DistributeList[] = [];
+  readonly offsets: OffsetList[] = [];
+  /** `neighbor <ip>`: updates sent straight to a router, also on passive interfaces. */
+  readonly statics: Ipv4Address[] = [];
+  maximumPaths = MAX_PATHS;
   readonly passive = new PassiveSet();
   readonly redistribute = new Map<string, Redistribution>();
   readonly table = new Map<string, RipEntry>();
@@ -84,7 +90,9 @@ export class RipProcess {
   tick(): void {
     this.heard.clear();
     for (const i of this.interfaces()) {
-      if (i.kind === 'loopback' || this.passive.has(i)) continue;
+      if (i.kind === 'loopback') continue;
+      if (!this.v6) for (const ip of this.statics) if (sameSubnet(ip, i.ip!.address, i.ip!.prefix)) this.advertise(i, ip);
+      if (this.passive.has(i)) continue;
       if (!this.asked.has(i)) {
         this.asked.add(i);
         this.transmit(i, { command: 'request', version: this.sends, routes: [] });
@@ -96,26 +104,37 @@ export class RipProcess {
 
   /** Only version 2 can carry authentication. */
   private authOf(i: Interface): 'text' | 'md5' | undefined {
-    return i.rip?.keyChain && this.sends === 2 ? (i.rip.authMode ?? 'text') : undefined;
+    return i.rip?.keyChain && this.versionsOut(i).includes(2) ? (i.rip.authMode ?? 'text') : undefined;
   }
 
-  private transmit(i: Interface, msg: RipMessage): void {
+  private transmit(i: Interface, msg: RipMessage, to?: Ipv4Address): void {
     const mode = this.authOf(i);
-    this.host.sendRip(i, mode ? { ...msg, auth: signWith(mode, this.host.keyChain(i.rip!.keyChain!)) } : msg);
+    this.host.sendRip(i, mode && msg.version === 2 ? { ...msg, auth: signWith(mode, this.host.keyChain(i.rip!.keyChain!)) } : msg, to);
   }
 
-  private advertise(out: Interface): void {
-    const routes = this.update(out);
-    for (let k = 0; k < routes.length; k += ROUTES_PER_PACKET) this.transmit(out, { command: 'response', version: this.sends, routes: routes.slice(k, k + ROUTES_PER_PACKET) });
+  /** The versions an interface sends: `ip rip send version`, or what the process says. */
+  private versionsOut(i: Interface): (1 | 2)[] {
+    return i.rip?.send ?? [this.sends];
+  }
+
+  private advertise(out: Interface, to?: Ipv4Address): void {
+    for (const version of this.versionsOut(out)) {
+      const routes = this.update(out, version);
+      for (let k = 0; k < routes.length; k += ROUTES_PER_PACKET) this.transmit(out, { command: 'response', version, routes: routes.slice(k, k + ROUTES_PER_PACKET) }, to);
+    }
   }
 
   /** What an update out of `out` carries, after split horizon and summarization. */
-  private update(out: Interface): RipRoute[] {
+  private update(out: Interface, version: 1 | 2 = this.sends): RipRoute[] {
     const best = new Map<string, RipRoute>();
-    const v1 = this.sends === 1;
+    const v1 = version === 1;
+    const summaries = out.rip?.summaries ?? [];
     const outMajor = classfulOf(out.ip!.address);
-    const add = (r: RipRoute) => {
+    const add = (r: RipRoute, source?: string) => {
       let { network, prefix } = r;
+      if (r.metric < RIP_INFINITY && !admits(this.host, this.filters, 'out', r, { tag: r.tag, metric: r.metric }, out, source)) return;
+      const inside = summaries.find((x) => prefix > x.prefix && networkAddress(network, x.prefix) === x.network);
+      if (inside) [network, prefix] = [inside.network, inside.prefix];
       const cp = classfulPrefix(network);
       if (prefix > 0 && prefix > cp && (v1 || this.autoSummary) && classfulOf(network) !== outMajor) [network, prefix] = [classfulOf(network), cp];
       // RIPv1 carries no mask: a subnet only makes sense to a receiver that uses the same one.
@@ -123,23 +142,24 @@ export class RipProcess {
       if (v1 && prefix > 0 && prefix < cp) return;
       const key = `${network}/${prefix}`;
       const have = best.get(key);
-      if (!have || r.metric < have.metric) best.set(key, { network, prefix, metric: r.metric });
+      if (!have || r.metric < have.metric) best.set(key, { network, prefix, metric: Math.min(RIP_INFINITY, r.metric + (this.offsets.length ? offsetFor(this.host, this.offsets, 'out', r, out) : 0)), ...(r.tag && !v1 && !inside ? { tag: r.tag } : {}) });
     };
     const own = new Set(netsOf(out).map((n) => `${networkAddress(n.address, n.prefix)}/${n.prefix}`));
-    for (const [key, r] of this.local) if (!own.has(key)) add(r);
+    for (const [key, r] of this.local) if (!own.has(key)) add(r, this.sourceOf.get(key));
     for (const p of this.poisoned.values()) if (!this.local.has(prefixKey(p.route))) add(p.route);
     for (const [key, e] of this.table) {
       if (this.local.has(key)) continue;
       // Split horizon: never tell a network about a route learned from it. Poison is the exception.
-      if (e.metric < RIP_INFINITY && e.gateways.some((g) => g.iface === out)) continue;
-      add({ network: e.network, prefix: e.prefix, metric: Math.min(RIP_INFINITY, e.metric + (this.v6 ? 0 : 1)) });
+      if (out.rip?.splitHorizon !== false && e.metric < RIP_INFINITY && e.gateways.some((g) => g.iface === out)) continue;
+      add({ network: e.network, prefix: e.prefix, metric: Math.min(RIP_INFINITY, e.metric + (this.v6 ? 0 : 1)), ...(e.tag ? { tag: e.tag } : {}) });
     }
     return [...best.values()].sort(byPrefix);
   }
 
   receive(iface: Interface, src: Ipv4Address, msg: RipMessage): void {
     if (!this.enabled(iface) || !sameSubnet(src, iface.ip!.address, iface.ip!.prefix) || src === iface.ip!.address) return;
-    if (this.version !== undefined && msg.version !== this.version) return this.host.report(`rip-v${src}`, `%RIP-4-VERSION: ignored v${msg.version} update from ${src} (illegal version) on ${iface.name}`);
+    const takes = this.v6 ? undefined : (iface.rip?.receive ?? (this.version !== undefined ? [this.version] : undefined));
+    if (takes && !takes.includes(msg.version as 1 | 2)) return this.host.report(`rip-v${src}`, `%RIP-4-VERSION: ignored v${msg.version} update from ${src} (illegal version) on ${iface.name}`);
     if (!signedBy(this.authOf(iface), this.host.keyChain(iface.rip?.keyChain ?? ''), msg.auth)) return this.host.report(`rip-auth${src}`, `%RIP-4-AUTH: ignored v${msg.version} packet from ${src} (invalid authentication) on ${iface.name}`);
     if (msg.command === 'request') {
       if (!this.passive.has(iface)) this.advertise(iface);
@@ -154,21 +174,29 @@ export class RipProcess {
       const prefix = major === classfulOf(iface.ip!.address) && r.network !== major ? iface.ip!.prefix : classfulPrefix(r.network);
       return { ...r, network: networkAddress(r.network, prefix), prefix };
     });
+    const taken = routes.flatMap((r) => (r.metric < RIP_INFINITY && !admits(this.host, this.filters, 'in', r, { tag: r.tag, metric: r.metric, nextHop: src }, iface) ? [] : [this.offsets.length ? { ...r, metric: Math.min(RIP_INFINITY, r.metric + offsetFor(this.host, this.offsets, 'in', r, iface)) } : r]));
     const key = `${iface.name}|${src}`;
     const have = this.heard.get(key);
     if (have) {
-      const keys = new Set(routes.map(prefixKey));
-      have.routes = [...have.routes.filter((r) => !keys.has(prefixKey(r))), ...routes];
-    } else this.heard.set(key, { gw: { address: src, iface }, routes });
+      const keys = new Set(taken.map(prefixKey));
+      have.routes = [...have.routes.filter((r) => !keys.has(prefixKey(r))), ...taken];
+    } else this.heard.set(key, { gw: { address: src, iface }, routes: taken });
   }
+
+  /** Where a redistributed network came from, for `distribute-list ... out <source>`. */
+  private readonly sourceOf = new Map<string, string>();
 
   /** Networks this router injects itself: its RIP interfaces, redistributed routes and the default route. */
   private localRoutes(): Map<string, RipRoute> {
+    this.sourceOf.clear();
     const out = new Map<string, RipRoute>();
     for (const o of this.host.offered(this.redistribute.values())) {
       const { route } = o;
       const metric = o.metric ?? this.defaultMetric ?? (o.source.protocol === 'connected' || o.source.protocol === 'static' ? 1 : RIP_INFINITY);
-      if (metric < RIP_INFINITY && !this.table.has(prefixKey(route))) out.set(prefixKey(route), { network: route.network, prefix: route.prefix, metric });
+      if (metric < RIP_INFINITY && !this.table.has(prefixKey(route))) {
+        out.set(prefixKey(route), { network: route.network, prefix: route.prefix, metric, ...(o.tag ? { tag: o.tag } : {}) });
+        this.sourceOf.set(prefixKey(route), `${o.source.protocol}${o.source.id !== undefined ? ` ${o.source.id}` : ''}`);
+      }
     }
     for (const i of this.interfaces()) {
       for (const n of netsOf(i)) {
@@ -188,20 +216,20 @@ export class RipProcess {
     for (const [key, p] of this.poisoned) if (local.has(key) || p.left-- <= 0) this.poisoned.delete(key);
     this.local = local;
 
-    const offers = new Map<string, { network: Ipv4Address; prefix: number; metric: number; gateways: Gateway[] }>();
+    const offers = new Map<string, { network: Ipv4Address; prefix: number; metric: number; gateways: Gateway[]; tag?: number }>();
     for (const { gw, routes } of this.heard.values()) {
       if (!this.enabled(gw.iface)) continue;
       for (const r of routes) {
         const key = prefixKey(r);
         if (r.metric >= RIP_INFINITY || local.has(key)) continue;
         const have = offers.get(key);
-        if (!have || r.metric < have.metric) offers.set(key, { network: r.network, prefix: r.prefix, metric: r.metric, gateways: [gw] });
-        else if (r.metric === have.metric && have.gateways.length < MAX_PATHS) have.gateways.push(gw);
+        if (!have || r.metric < have.metric) offers.set(key, { network: r.network, prefix: r.prefix, metric: r.metric, gateways: [gw], tag: r.tag });
+        else if (r.metric === have.metric && have.gateways.length < this.maximumPaths) have.gateways.push(gw);
       }
     }
     for (const [key, e] of this.table) {
       const offer = offers.get(key);
-      const install = () => Object.assign(e, { metric: offer!.metric, gateways: offer!.gateways, heardAt: this.host.clock, hold: undefined, was: undefined });
+      const install = () => Object.assign(e, { metric: offer!.metric, gateways: offer!.gateways, tag: offer!.tag, heardAt: this.host.clock, hold: undefined, was: undefined });
       if (local.has(key)) {
         this.table.delete(key);
       } else if (e.hold !== undefined) {
@@ -231,7 +259,7 @@ export class RipProcess {
   }
 
   get routes(): Route[] {
-    return [...this.table.values()].filter((e) => e.metric < RIP_INFINITY).flatMap((e) => e.gateways.map((g): Route => ({ code: 'R', network: e.network, prefix: e.prefix, ad: this.distance, metric: e.metric, nextHop: g.address, iface: realOf(g.iface), learnedAt: e.heardAt })));
+    return [...this.table.values()].filter((e) => e.metric < RIP_INFINITY).flatMap((e) => e.gateways.map((g): Route => ({ code: 'R', network: e.network, prefix: e.prefix, ad: this.distance, metric: e.metric, nextHop: g.address, iface: realOf(g.iface), ...(e.tag ? { tag: e.tag } : {}), learnedAt: e.heardAt })));
   }
 
   config(): string[] {
@@ -241,7 +269,11 @@ export class RipProcess {
       ...(this.version ? [` version ${this.version}`] : []),
       ...[...this.redistribute.values()].map(redistributionConfig),
       ...this.passive.config(),
+      ...this.filters.map(distributeConfig),
+      ...this.offsets.map(offsetConfig),
+      ...(this.maximumPaths !== MAX_PATHS ? [` maximum-paths ${this.maximumPaths}`] : []),
       ...this.networks.map((n) => ` network ${n}`),
+      ...this.statics.map((n) => ` neighbor ${n}`),
       ...(this.defaultMetric !== undefined ? [` default-metric ${this.defaultMetric}`] : []),
       ...(this.defaultOriginate ? [' default-information originate'] : []),
       ...(this.distance !== RIP_AD ? [` distance ${this.distance}`] : []),
@@ -257,16 +289,15 @@ export class RipProcess {
     for (const e of this.table.values()) for (const g of e.gateways) sources.set(g.address, Math.max(sources.get(g.address) ?? 0, e.heardAt));
     return [
       'Routing Protocol is "rip"',
-      '  Outgoing update filter list for all interfaces is not set',
-      '  Incoming update filter list for all interfaces is not set',
+      ...filterText(this.filters),
       `  Sending updates every 30 seconds, next due in ${30 - (Math.floor(t / 1000) % 30)} seconds`,
       '  Invalid after 180 seconds, hold down 180, flushed after 240',
       `  Redistributing: rip${[...this.redistribute.values()].map((r) => `, ${r.protocol}${r.id ? ` ${r.id}` : ''}`).join('')}`,
       `  Default version control: send version ${this.sends}, receive ${this.version ? `version ${this.version}` : 'any version'}`,
       '    Interface             Send  Recv  Triggered RIP  Key-chain',
-      ...this.interfaces().filter((i) => !this.passive.has(i)).map((i) => `    ${i.name.padEnd(22)}${String(this.sends).padEnd(6)}${recv}`),
+      ...this.interfaces().filter((i) => !this.passive.has(i)).map((i) => `    ${i.name.padEnd(22)}${this.versionsOut(i).join(' ').padEnd(6)}${(i.rip?.receive?.join(' ') ?? recv).padEnd(21)}${i.rip?.keyChain ?? ''}`.trimEnd()),
       `  Automatic network summarization is ${this.autoSummary ? 'in effect' : 'not in effect'}`,
-      `  Maximum path: ${MAX_PATHS}`,
+      `  Maximum path: ${this.maximumPaths}`,
       '  Routing for Networks:',
       ...this.networks.map((n) => `    ${n}`),
       ...(this.interfaces().some((i) => this.passive.has(i)) ? ['  Passive Interface(s):', ...this.interfaces().filter((i) => this.passive.has(i)).map((i) => `    ${i.name}`)] : []),

@@ -11,6 +11,9 @@ export type VtpMode = 'server' | 'client' | 'transparent' | 'off';
 export const SYSLOG_LEVELS = ['emergencies', 'alerts', 'critical', 'errors', 'warnings', 'notifications', 'informational', 'debugging'] as const;
 export type SyslogLevel = (typeof SYSLOG_LEVELS)[number];
 
+/** Syslog facilities by their number. */
+export const FACILITIES = ['kern', 'user', 'mail', 'daemon', 'auth', 'syslog', 'lpr', 'news', 'uucp', 'sys9', 'sys10', 'sys11', 'sys12', 'sys13', 'sys14', 'cron', 'local0', 'local1', 'local2', 'local3', 'local4', 'local5', 'local6', 'local7'];
+
 export interface StaticMacEntry {
   mac: string;
   vlan: number;
@@ -40,6 +43,13 @@ export class IosExtras {
     monitorLevel: undefined as SyslogLevel | undefined,
     /** `logging source-interface`: the address syslog packets leave from. */
     sourceInterface: undefined as string | undefined,
+    /** `logging host <ip> transport udp port <n>`. */
+    hostOptions: new Map<string, { protocol?: 'udp' | 'tcp'; port?: number; vrf?: string }>(),
+    /** `logging facility`: 23 is local7, the default. */
+    facility: undefined as number | undefined,
+    /** `logging origin-id hostname|ip|string <text>`. */
+    originId: undefined as string | undefined,
+    userinfo: false,
   };
   /** `login on-success log` and `login on-failure log`. */
   readonly loginLog = { success: false, failure: false };
@@ -76,7 +86,13 @@ export class IosExtras {
     const out: string[] = [];
     if (this.logging.trap) out.push(`logging trap ${this.logging.trap}`);
     if (this.logging.sourceInterface) out.push(`logging source-interface ${this.logging.sourceInterface}`);
-    for (const h of this.logging.hosts) out.push(`logging host ${h}`);
+    if (this.logging.facility !== undefined && this.logging.facility !== 23) out.push(`logging facility ${FACILITIES[this.logging.facility]}`);
+    if (this.logging.originId) out.push(`logging origin-id ${this.logging.originId}`);
+    if (this.logging.userinfo) out.push('logging userinfo');
+    for (const h of this.logging.hosts) {
+      const o = this.logging.hostOptions.get(h);
+      out.push(`logging host ${h}${o?.vrf ? ` vrf ${o.vrf}` : ''}${o?.protocol ? ` transport ${o.protocol}${o.port !== undefined ? ` port ${o.port}` : ''}` : ''}`);
+    }
     for (const m of this.staticMacs) out.push(`mac address-table static ${m.mac} vlan ${m.vlan} interface ${m.port}`);
     for (const [id, s] of [...this.span].sort(([a], [b]) => a - b)) {
       for (const src of s.sources) out.push(`monitor session ${id} source interface ${src.name}${src.direction === 'both' ? '' : ` ${src.direction}`}`);

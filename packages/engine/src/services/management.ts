@@ -21,6 +21,13 @@ export interface LineConfig {
   accessClass6?: string;
   /** `authorization exec <list>`. */
   authorList?: string;
+  /** `privilege level <n>`: where a session on this line starts. */
+  privilege?: number;
+  length?: number;
+  width?: number;
+  historySize?: number;
+  /** `transport output`; unset allows both. */
+  output?: Set<Transport>;
 }
 
 export interface LocalUser {
@@ -29,7 +36,14 @@ export interface LocalUser {
   password: string;
   /** `secret` (hashed, type 5) rather than `password` (clear text, or type 7 with password encryption). */
   secret: boolean;
+  /** How the secret is stored: MD5 (5), PBKDF2 (8) or scrypt (9). */
+  algorithm?: 5 | 8 | 9;
+  /** `username ... autocommand`: run at login, then the session closes. */
+  autocommand?: string;
 }
+
+/** The user's own level wins over the line's, unless it is the default. */
+const startLevel = (u: LocalUser, l: LineConfig) => (u.privilege !== 1 ? u.privilege : (l.privilege ?? 1));
 
 export type LoginResult = { ok: true; privilege: number } | { ok: false; reason: string };
 
@@ -42,12 +56,19 @@ export class Management {
   readonly users = new Map<string, LocalUser>();
   enableSecret?: string;
   enablePassword?: string;
+  enableAlgorithm: 5 | 8 | 9 = 5;
+  /** `line aux 0`, once it was configured. */
+  aux?: LineConfig;
   passwordEncryption = false;
   readonly console: LineConfig = { login: 'none', transport: new Set() };
   /** IOS defaults: `login` with no password (so telnet is refused a session), and both transports. */
   readonly vty: LineConfig = { login: 'line', transport: new Set(['telnet', 'ssh']) };
   /** The highest VTY line number configured (`line vty 0 4` or `line vty 0 15`). */
   vtyLast = 4;
+
+  matches(needed: string, typed: string): boolean {
+    return needed === typed;
+  }
 
   get sshEnabled(): boolean {
     return this.rsaModulus !== undefined;
@@ -81,16 +102,16 @@ export class Management {
   authenticate(protocol: Transport, username: string | undefined, password: string | undefined): LoginResult {
     const local = (): LoginResult => {
       const u = username ? this.users.get(username) : undefined;
-      return u && u.password === password ? { ok: true, privilege: u.privilege } : { ok: false, reason: protocol === 'ssh' ? '% Authentication failed.' : '% Login invalid' };
+      return u && u.password === password ? { ok: true, privilege: startLevel(u, this.vty) } : { ok: false, reason: protocol === 'ssh' ? '% Authentication failed.' : '% Login invalid' };
     };
     if (protocol === 'ssh') {
       if (this.vty.login !== 'local') return { ok: false, reason: '% Authentication failed.' };
       return local();
     }
-    if (this.vty.login === 'none') return { ok: true, privilege: 1 };
+    if (this.vty.login === 'none') return { ok: true, privilege: this.vty.privilege ?? 1 };
     if (this.vty.login === 'local') return local();
     if (this.vty.password === undefined) return { ok: false, reason: 'Password required, but none set' };
-    return this.vty.password === password ? { ok: true, privilege: 1 } : { ok: false, reason: '% Login invalid' };
+    return this.vty.password === password ? { ok: true, privilege: this.vty.privilege ?? 1 } : { ok: false, reason: '% Login invalid' };
   }
 
   /** Checks a console login without AAA: the line password, the local users, or nothing. */
@@ -98,10 +119,10 @@ export class Management {
     const c = this.console;
     if (c.login === 'local') {
       const u = username ? this.users.get(username) : undefined;
-      return u && u.password === password ? { ok: true, privilege: u.privilege } : { ok: false, reason: '% Login invalid' };
+      return u && u.password === password ? { ok: true, privilege: startLevel(u, c) } : { ok: false, reason: '% Login invalid' };
     }
-    if (c.login === 'line' && c.password !== undefined) return c.password === password ? { ok: true, privilege: 1 } : { ok: false, reason: '% Login invalid' };
-    return { ok: true, privilege: 1 };
+    if (c.login === 'line' && c.password !== undefined) return c.password === password ? { ok: true, privilege: c.privilege ?? 1 } : { ok: false, reason: '% Login invalid' };
+    return { ok: true, privilege: c.privilege ?? 1 };
   }
 
   /** The password `enable` asks for, if any: the secret wins over the plain password. */
@@ -113,11 +134,12 @@ export class Management {
   globalConfig(): string[] {
     const out: string[] = [];
     if (this.passwordEncryption) out.push('service password-encryption');
-    if (this.enableSecret !== undefined) out.push(`enable secret 5 ${md5Crypt(this.enableSecret)}`);
+    if (this.enableSecret !== undefined) out.push(`enable secret ${this.enableAlgorithm} ${md5Crypt(this.enableSecret, this.enableAlgorithm)}`);
     if (this.enablePassword !== undefined) out.push(`enable password ${this.shown(this.enablePassword)}`);
     for (const u of this.users.values()) {
       const prio = u.privilege !== 1 ? ` privilege ${u.privilege}` : '';
-      out.push(`username ${u.name}${prio} ${u.secret ? `secret 5 ${md5Crypt(u.password)}` : `password ${this.shown(u.password)}`}`);
+      out.push(`username ${u.name}${prio} ${u.secret ? `secret ${u.algorithm ?? 5} ${md5Crypt(u.password, u.algorithm)}` : `password ${this.shown(u.password)}`}`);
+      if (u.autocommand) out.push(`username ${u.name} autocommand ${u.autocommand}`);
     }
     if (this.domainName) out.push(`ip domain-name ${this.domainName}`);
     if (this.sshVersion) out.push(`ip ssh version ${this.sshVersion}`);
@@ -128,9 +150,13 @@ export class Management {
   lineConfig(): string[] {
     const block = (name: string, l: LineConfig, vty: boolean): string[] => {
       const out = [name];
+      if (l.privilege !== undefined) out.push(` privilege level ${l.privilege}`);
       if (l.execTimeout) out.push(` exec-timeout ${l.execTimeout[0]} ${l.execTimeout[1]}`);
       if (l.password !== undefined) out.push(` password ${this.shown(l.password)}`);
       if (l.loggingSynchronous) out.push(' logging synchronous');
+      if (l.length !== undefined) out.push(` length ${l.length}`);
+      if (l.width !== undefined) out.push(` width ${l.width}`);
+      if (l.historySize !== undefined) out.push(` history size ${l.historySize}`);
       if (l.login === 'line' && (vty || l.password !== undefined)) out.push(' login');
       if (l.login === 'local') out.push(' login local');
       if (vty && l.accessClass) out.push(` access-class ${l.accessClass} in`);
@@ -138,9 +164,10 @@ export class Management {
       if (l.authorList) out.push(` authorization exec ${l.authorList}`);
       if (l.authList) out.push(` login authentication ${l.authList}`);
       if (vty && !(l.transport.size === 2)) out.push(` transport input ${l.transport.size === 0 ? 'none' : [...l.transport].join(' ')}`);
+      if (l.output) out.push(` transport output ${l.output.size === 0 ? 'none' : [...l.output].join(' ')}`);
       return out;
     };
-    return [...block('line con 0', this.console, false), '!', ...block(`line vty 0 ${this.vtyLast}`, this.vty, true)];
+    return [...block('line con 0', this.console, false), '!', ...(this.aux ? [...block('line aux 0', this.aux, false), '!'] : []), ...block(`line vty 0 ${this.vtyLast}`, this.vty, true)];
   }
 
   /** How a clear-text password appears: as typed, or type 7 once `service password-encryption` is on. */
@@ -172,14 +199,14 @@ const CRYPT_CHARS = './0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstu
  * Stands in for an MD5-crypt (type 5) hash: same shape (`$1$salt$hash`), one-way enough to show
  * that the secret is not stored as typed. It is not real MD5.
  */
-export function md5Crypt(pw: string): string {
+export function md5Crypt(pw: string, type: 5 | 8 | 9 = 5): string {
   let h = 0x811c9dc5;
   const chars: string[] = [];
   for (let round = 0; round < 22; round++) {
     for (let i = 0; i < pw.length; i++) h = Math.imul(h ^ pw.charCodeAt(i) ^ round, 0x01000193) >>> 0;
     chars.push(CRYPT_CHARS[h % 64]!);
   }
-  const hash = `$1$mERr$${chars.join('')}`;
+  const hash = type === 5 ? `$1$mERr$${chars.join('')}` : `$${type}$mERrKq0Zt1vXpE$${chars.join('')}${chars.join('').slice(0, 21)}`;
   hashed.set(hash, pw);
   return hash;
 }

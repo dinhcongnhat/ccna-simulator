@@ -27,7 +27,7 @@ export function ipv6View(stack: Ipv6Stack, i: Interface): Interface {
 /** The interface behind a view. */
 export const realOf = (i: Interface): Interface => i.real ?? i;
 
-/** The networks on an interface: its one IPv4 network, or every global IPv6 prefix. */
+/** The networks on an interface: its IPv4 network and the secondary ones, or every global IPv6 prefix. */
 export function netsOf(i: Interface): { address: string; prefix: number }[] {
-  return i.nets ?? (i.ip ? [i.ip] : []);
+  return i.nets ?? (i.ip ? [i.ip, ...(i.secondary ?? [])] : []);
 }

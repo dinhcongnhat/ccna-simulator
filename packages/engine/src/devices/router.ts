@@ -1,7 +1,7 @@
 import { Cme } from '../services/cme';
 import type { Tcb } from '../core/tcp';
 import { isIpv6Packet, type Frame, type IpPacket, type Ipv6Packet, type PppoePacket, type TcpData, type UdpPacket } from '../core/frames';
-import { sameSubnet, type Ipv4Address } from '../core/addressing';
+import { type Ipv4Address } from '../core/addressing';
 import { nthPrefix } from '../services/dhcp6';
 import type { Ipv6StaticRoute } from '../ipv6/stack';
 import { evaluateAcl, evaluateAcl6 } from '../services/acl';
@@ -10,7 +10,6 @@ import { IosVpn, rangeOf } from '../security/ios-vpn';
 import { NATT_PORT, selectorText } from '../security/vpn';
 import { ESP_OVERHEAD, Tunnels } from '../services/tunnels';
 import { isV6, toIp, toIpv6 } from '../ipv6/convert';
-import { Nat } from '../services/nat';
 import { packetBytes } from '../services/qos';
 import { displayIfName, normaliseIfName, shortName, type Interface } from './device';
 import { ipMtu, type Resolved, type StaticRoute } from './ip-device';
@@ -61,14 +60,6 @@ export class Router extends L3Device {
     }
     super.handleUdp(p);
   }
-
-  readonly nat = new Nat({
-    aclPermits: (name, p) => {
-      const acl = this.acls.get(name);
-      return acl ? evaluateAcl(acl, p) === 'permit' : undefined;
-    },
-    interfaceAddress: (name) => this.findIface(name)?.ip?.address,
-  });
 
   /** The zone-based policy firewall. */
   readonly zones = new ZonePolicy({
@@ -448,27 +439,5 @@ export class Router extends L3Device {
 
   protected lldpCapabilities(): string[] {
     return ['R'];
-  }
-
-  // ---------------------------------------------------------------- QoS and NAT
-
-  protected override natInbound(iface: Interface, p: IpPacket): IpPacket {
-    if (iface.nat !== 'outside' || !this.nat.configured) return p;
-    const out = this.nat.inbound(p);
-    if (out.dst !== p.dst) this.debug.event('ip nat', `NAT*: s=${p.src}, d=${p.dst}->${out.dst} [0]`);
-    return out;
-  }
-
-  protected override natOutbound(ingress: Interface, egress: Interface, p: IpPacket): IpPacket | undefined {
-    if (ingress.nat !== 'inside' || egress.nat !== 'outside' || !this.nat.configured) return p;
-    const out = this.nat.outbound(p);
-    if (out && out.src !== p.src) this.debug.event('ip nat', `NAT*: s=${p.src}->${out.src}, d=${p.dst} [0]`);
-    return out;
-  }
-
-  /** Answer ARP on the outside for NAT global addresses (static and pool), as IOS does. */
-  protected override answersArpFor(iface: Interface, ip: Ipv4Address): boolean {
-    if (iface.nat !== 'outside' || !iface.ip || !sameSubnet(ip, iface.ip.address, iface.ip.prefix)) return false;
-    return this.nat.globals().includes(ip);
   }
 }

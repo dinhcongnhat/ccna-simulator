@@ -1,5 +1,6 @@
 import type { Ipv4Address } from '../core/addressing';
 import type { NtpMessage } from '../core/frames';
+import { digest } from '../core/digest';
 import type { ScheduledEvent } from '../core/scheduler';
 
 /** A device boots believing it is midnight on 1 March 1993, like an IOS box with no calendar. */
@@ -11,7 +12,9 @@ export interface NtpHooks {
   now(): number;
   log: string[];
   /** Sends an NTP request to a server; false when there is no route to it. */
-  request(server: Ipv4Address, msg: NtpMessage): boolean;
+  request(server: Ipv4Address, msg: NtpMessage, source?: string): boolean;
+  /** Whether an ACL lets this address through; undefined when there is no such ACL. */
+  permits?(acl: string, src: Ipv4Address): boolean | undefined;
   schedule(delayMs: number, label: string, run: () => void): ScheduledEvent | undefined;
 }
 
@@ -41,6 +44,17 @@ export class NtpClock {
   master?: number;
   readonly servers: Ipv4Address[] = [];
   sync?: NtpSync;
+  readonly options = new Map<Ipv4Address, { prefer?: boolean; key?: number; source?: string; peer?: boolean }>();
+  /** `ntp source`. */
+  source?: string;
+  authenticate = false;
+  readonly keys = new Map<number, string>();
+  readonly trusted = new Set<number>();
+  /** `ntp access-group`. */
+  readonly access = new Map<'peer' | 'query-only' | 'serve' | 'serve-only', string>();
+  /** Interfaces with `ntp disable`. */
+  readonly disabled = new Set<string>();
+  readonly packets = { in: 0, out: 0, badAuth: 0 };
   private answered = false;
   /** A new server was synced to this round. */
   private resynced = false;
@@ -71,25 +85,54 @@ export class NtpClock {
     return this.master !== undefined || this.sync !== undefined;
   }
 
+  private ask(server: Ipv4Address): void {
+    const o = this.options.get(server);
+    const secret = o?.key !== undefined ? this.keys.get(o.key) : undefined;
+    this.packets.out++;
+    this.hooks.request(server, { mode: 'client', ...(o?.key !== undefined && secret !== undefined ? { key: o.key, mac: digest(`${o.key}|${secret}`) } : {}) }, o?.source ?? this.source);
+  }
+
+  /** `ntp authenticate`: only a server that proves it knows a trusted key is believed. */
+  private believed(msg: NtpMessage): boolean {
+    if (!this.authenticate) return true;
+    const secret = msg.key !== undefined && this.trusted.has(msg.key) ? this.keys.get(msg.key) : undefined;
+    return secret !== undefined && msg.mac === digest(`${msg.key}|${secret}`);
+  }
+
+  private serves(src: Ipv4Address): boolean {
+    const groups = [...this.access].filter(([k]) => k !== 'query-only').map(([, acl]) => this.hooks.permits?.(acl, src) ?? false);
+    return !groups.length || groups.some(Boolean);
+  }
+
   tick(): void {
     this.answered = false;
     this.resynced = false;
     if (this.master !== undefined || !this.servers.length) return;
-    for (const server of this.servers) this.hooks.request(server, { mode: 'client' });
+    for (const server of this.servers) this.ask(server);
     this.hooks.schedule(NTP_RETRY_MS, 'ntp retry', () => {
       if (this.answered) return;
-      for (const server of this.servers) this.hooks.request(server, { mode: 'client' });
+      for (const server of this.servers) this.ask(server);
     });
   }
 
   /** Handles a request (returns the reply) or a reply from one of our servers. */
   receive(src: Ipv4Address, msg: NtpMessage): NtpMessage | undefined {
+    this.packets.in++;
     if (msg.mode === 'client') {
+      if (!this.serves(src)) return undefined;
       const stratum = this.stratum;
+      const proof = msg.key !== undefined ? this.keys.get(msg.key) : undefined;
+      if (proof !== undefined) this.packets.out++;
       if (stratum === undefined || stratum >= 15) return undefined;
-      return { mode: 'server', stratum, time: this.time, reference: this.master !== undefined ? '127.127.1.1' : this.sync!.server };
+      return { mode: 'server', stratum, time: this.time, reference: this.master !== undefined ? '127.127.1.1' : this.sync!.server, ...(proof !== undefined ? { key: msg.key!, mac: digest(`${msg.key}|${proof}`) } : {}) };
     }
-    if (this.answered || this.master !== undefined || !this.servers.includes(src) || msg.time === undefined || msg.stratum === undefined) return undefined;
+    // A preferred server wins over one that answered first.
+    const better = this.options.get(src)?.prefer && this.sync && !this.options.get(this.sync.server)?.prefer;
+    if ((this.answered && !better) || this.master !== undefined || !this.servers.includes(src) || msg.time === undefined || msg.stratum === undefined) return undefined;
+    if (!this.believed(msg)) {
+      this.packets.badAuth++;
+      return undefined;
+    }
     this.answered = true;
     this.offset = msg.time - BOOT_TIME - this.hooks.now();
     const fresh = this.sync?.server !== src;
@@ -192,7 +235,15 @@ export class NtpClock {
     const out: string[] = [];
     if (this.timezone.name !== 'UTC' || this.timezone.hours || this.timezone.minutes) out.push(`clock timezone ${this.timezone.name} ${this.timezone.hours} ${this.timezone.minutes}`);
     if (this.master !== undefined) out.push(this.master === 8 ? 'ntp master' : `ntp master ${this.master}`);
-    for (const s of this.servers) out.push(`ntp server ${s}`);
+    if (this.authenticate) out.push('ntp authenticate');
+    for (const [n, key] of this.keys) out.push(`ntp authentication-key ${n} md5 ${key}`);
+    for (const n of this.trusted) out.push(`ntp trusted-key ${n}`);
+    if (this.source) out.push(`ntp source ${this.source}`);
+    for (const [k, acl] of this.access) out.push(`ntp access-group ${k} ${acl}`);
+    for (const s of this.servers) {
+      const o = this.options.get(s);
+      out.push(`ntp ${o?.peer ? 'peer' : 'server'} ${s}${o?.key !== undefined ? ` key ${o.key}` : ''}${o?.prefer ? ' prefer' : ''}${o?.source ? ` source ${o.source}` : ''}`);
+    }
     return out;
   }
 }

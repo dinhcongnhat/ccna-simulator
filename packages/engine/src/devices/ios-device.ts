@@ -1,3 +1,5 @@
+import { LoginGuard } from '../services/login-guard';
+import { Privileges } from '../services/privileges';
 import { Syslog } from '../services/syslog';
 import { Debug, type DebugFlag } from '../services/debug';
 import { BROADCAST_MAC, isValidIp } from '../core/addressing';
@@ -10,6 +12,7 @@ import { Management, type LoginResult, type Transport } from '../services/manage
 import { NetconfServer, NETCONF_PORT } from '../services/netconf';
 import { NtpClock } from '../services/ntp';
 import { SnmpAgent } from '../services/snmp';
+import { KeptConfig } from '../services/kept';
 import { IosExtras } from '../services/system-extras';
 import { buildMib } from '../services/snmp-mib';
 import { duplexOf, peerUp, sampleLoad, rebuildInPlace, type Device, type Interface } from './device';
@@ -128,6 +131,8 @@ export abstract class IosDevice extends IpDevice {
   /** Load from the frames this device really handled. */
   readonly cpu: CpuMeter = new CpuMeter(this, 20_000);
   readonly mgmt = new Management();
+  readonly privileges = new Privileges();
+  readonly loginGuard = new LoginGuard();
   readonly aaa: Aaa;
   readonly snmp: SnmpAgent;
   readonly http: HttpConfig = { server: false, secure: false, authLocal: false, restconf: false };
@@ -139,6 +144,8 @@ export abstract class IosDevice extends IpDevice {
   readonly dns = new IosDnsConfig();
   /** Banners, syslog targets, login hardening, VTP, static MACs and SPAN sessions. */
   readonly extras = new IosExtras();
+  /** Settings without an effect here, which the configuration still shows. */
+  readonly kept = new KeptConfig();
   private readonly forwarded = new Map<number, ForwardedQuery>();
   private forwardId = 0x5000;
   /** CDP platform string, as `show cdp neighbors` shows it. */
@@ -212,7 +219,8 @@ export abstract class IosDevice extends IpDevice {
     this.ntp = new NtpClock({
       now: () => this.now,
       log: this.log,
-      request: (server, msg) => this.originate(server, (src) => ({ kind: 'udp', src, dst: server, ttl: 255, srcPort: 123, dstPort: 123, ntp: msg })),
+      permits: (acl, src) => this.standardAclPermits(acl, src),
+      request: (server, msg, source) => this.originate(server, (src) => ({ kind: 'udp', src: (source && this.findIface(source)?.ip?.address) || src, dst: server, ttl: 255, srcPort: 123, dstPort: 123, ntp: msg })),
       schedule: (ms, label, run) => this.schedule(ms, label, run),
     });
     // Stamp syslog messages as they are logged, so the time is the time of the event.
@@ -302,6 +310,11 @@ export abstract class IosDevice extends IpDevice {
   }
 
   /** A standard ACL check on a source address, for `snmp-server community ... <acl>`. Routers override. */
+  /** Whether an ACL lets an address in; one that does not exist lets nobody in. */
+  lets(acl: string, src: string): boolean {
+    return this.standardAclPermits(acl, src) ?? false;
+  }
+
   protected standardAclPermits(_acl: string, _src: string): boolean | undefined {
     return undefined;
   }
@@ -411,7 +424,20 @@ export abstract class IosDevice extends IpDevice {
    * or the local users; with it, the line's method list, which may ask RADIUS or TACACS+ servers
    * across the network (the topology runs until they answer or time out).
    */
-  login(line: 'console' | 'vty', protocol: Transport | 'console', username: string | undefined, password: string | undefined): LoginResult {
+  login(line: 'console' | 'vty', protocol: Transport | 'console', username: string | undefined, password: string | undefined, source = '0.0.0.0'): LoginResult {
+    const guard = this.loginGuard;
+    const lockable = username !== undefined && this.mgmt.users.has(username) && this.aaa.newModel;
+    const failed = protocol === 'ssh' ? '% Authentication failed.' : '% Authentication failed';
+    const result: LoginResult = lockable && guard.locked.has(username) ? { ok: false, reason: failed } : this.checkLogin(line, protocol, username, password);
+    if (result.ok) guard.succeeded(username);
+    else {
+      const f = { user: username ?? '', source, port: protocol === 'ssh' ? 22 : protocol === 'telnet' ? 23 : 0, at: this.ntp.time, when: this.now };
+      this.log.push(...guard.failed(f, lockable, this.extras.loginBlock, (at) => this.ntp.format(at)));
+    }
+    return result;
+  }
+
+  private checkLogin(line: 'console' | 'vty', protocol: Transport | 'console', username: string | undefined, password: string | undefined): LoginResult {
     if (!this.aaa.newModel) return line === 'vty' ? this.mgmt.authenticate(protocol as Transport, username, password) : this.mgmt.authenticateConsole(username, password);
     const cfg = line === 'vty' ? this.mgmt.vty : this.mgmt.console;
     const failed = protocol === 'ssh' ? '% Authentication failed.' : '% Authentication failed';
@@ -498,10 +524,16 @@ export abstract class IosDevice extends IpDevice {
   /** Messages waiting for the syslog servers leave once there is a route. */
   private sendSyslog(): boolean {
     if (!this.syslog.queue.length) return false;
-    const name = this.extras.logging.sourceInterface;
+    const { sourceInterface: name, hostOptions: options, originId } = this.extras.logging;
     const source = name ? this.findIface(name) : undefined;
     return this.syslog.flush((host, priority, m) =>
-      this.originate(host, (src) => ({ kind: 'udp', src: source?.isUp && source.ip ? source.ip.address : src, dst: host, ttl: 255, srcPort: 51514, dstPort: 514, syslog: { priority, severity: m.severity, hostname: this.hostname, text: m.text } })),
+      // Over TCP the session needs a listener, which no server here has: those messages are lost.
+      options.get(host)?.protocol === 'tcp' ||
+      this.originate(host, (via) => {
+        const src = source?.isUp && source.ip ? source.ip.address : via;
+        const id = !originId ? '' : originId === 'hostname' ? `${this.hostname}: ` : originId === 'ip' ? `${src}: ` : originId.startsWith('string ') ? `${originId.slice(7)}: ` : '';
+        return { kind: 'udp', src, dst: host, ttl: 255, srcPort: 51514, dstPort: options.get(host)?.port ?? 514, syslog: { priority, severity: m.severity, hostname: this.hostname, text: id + m.text } };
+      }),
     ) > 0;
   }
 

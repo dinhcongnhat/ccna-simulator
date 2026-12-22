@@ -103,6 +103,10 @@ export type Mode =
   | 'config-ca-trustpoint'
   | 'config-ca-chain'
   | 'config-ca-server'
+  | 'config-network-group'
+  | 'config-service-group'
+  | 'config-track'
+  | 'config-view'
   | 'config-ssl-policy';
 
 /** The parts of a CLI session that commands read and change. */
@@ -151,10 +155,16 @@ export interface Session {
   onJob?: (job: ShellJob) => void;
   /** Set by `reload` once confirmed: the session restarts the device after the command finishes. */
   reloadRequested?: string;
+  /** Privilege level; unset is 1 in user EXEC and 15 in privileged EXEC. */
+  level?: number;
+  /** The parser view this session is in. */
+  view?: string;
   /** Who typed into this session, for the configuration change logger (`console`, or a VTY user). */
   readonly user: string;
   /** Opens a session on another device, for telnet and SSH. */
   spawn(device: IosDevice, privilege: number, user?: string): Shell;
+  /** Runs a line as if it had been typed here. */
+  execute(line: string): string;
   /** Ends a console EXEC session: back to user EXEC, or to the login prompt when the console has one. */
   logOut(): string | void;
 }
@@ -251,6 +261,10 @@ export const CONFIG_MODES: Mode[] = [
   'config-ca-trustpoint',
   'config-ca-chain',
   'config-ca-server',
+  'config-network-group',
+  'config-service-group',
+  'config-track',
+  'config-view',
   'config-ssl-policy',
 ];
 export const IF_MODES: Mode[] = ['config-if', 'config-if-range', 'config-subif'];

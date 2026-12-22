@@ -379,6 +379,20 @@ export class ServerShell extends PcShell {
       svc.users.set(name, { name, password, privilege });
       return `User ${name} added (privilege ${privilege}).`;
     }
+    if (what === 'user' && verb === 'deny') {
+      const [name, ...words] = rest;
+      const u = svc.users.get(name ?? '');
+      if (!u || !words.length) return u || !name ? 'usage: aaa user deny <name> <command>' : `aaa: no user ${name}`;
+      u.denied = [...new Set([...(u.denied ?? []), words.join(' ').toLowerCase()])];
+      return `User ${name} may not run "${words.join(' ')}" (devices ask with aaa authorization commands).`;
+    }
+    if (what === 'user' && verb === 'allow') {
+      const [name, ...words] = rest;
+      const u = svc.users.get(name ?? '');
+      if (!u) return `aaa: no user ${name ?? ''}`;
+      u.denied = (u.denied ?? []).filter((c) => c !== words.join(' ').toLowerCase());
+      return `User ${name} may run "${words.join(' ')}".`;
+    }
     if (what === 'user' && (verb === 'del' || verb === 'delete')) return svc.users.delete(rest[0] ?? '') ? `User ${rest[0]} deleted.` : `aaa: no user ${rest[0] ?? ''}`;
     if (what === 'client' && verb === 'add') {
       const [address, key] = rest;
@@ -392,10 +406,10 @@ export class ServerShell extends PcShell {
       const lines = [`AAA service: ${this.server.aaaRunning ? 'running (RADIUS 1812/1813 and 1645/1646, TACACS+ 49)' : 'idle (no network devices yet)'}`, '', 'Network devices:'];
       for (const c of svc.clients.values()) lines.push(`  ${c.address.padEnd(16)} secret ${c.key}`);
       lines.push('', 'Users:');
-      for (const u of svc.users.values()) lines.push(`  ${u.name.padEnd(16)} privilege ${u.privilege}`);
+      for (const u of svc.users.values()) lines.push(`  ${u.name.padEnd(16)} privilege ${u.privilege}${u.denied?.length ? `, denied: ${u.denied.join(', ')}` : ''}`);
       return lines.join('\n');
     }
-    return 'usage: aaa user add|delete ..., aaa client add|delete ..., aaa show, aaa log';
+    return 'usage: aaa user add|delete|deny|allow ..., aaa client add|delete ..., aaa show, aaa log';
   }
 
   // ---------------------------------------------------------------- HTTP and RESTCONF

@@ -4,7 +4,7 @@ import { portSpeedMbps, shortName, type Interface } from '../devices/device';
 import type { InterfaceEigrpConfig } from '../devices/device';
 import type { Route } from '../devices/ip-device';
 import { netsOf, realOf } from '../ipv6/view';
-import { age, byPrefix, PassiveSet, prefixKey, redistributionConfig, signedBy, signWith, type EigrpSeed, type Redistribution, type RoutingHost } from './policy';
+import { admits, age, byPrefix, distributeConfig, offsetConfig, offsetFor, PassiveSet, type DistributeList, type OffsetList, prefixKey, redistributionConfig, signedBy, signWith, type EigrpSeed, type Redistribution, type RoutingHost } from './policy';
 
 export type KValues = [number, number, number, number, number];
 const DEFAULT_K: KValues = [1, 0, 1, 0, 0];
@@ -20,6 +20,9 @@ interface Vector {
   delay: number;
   hops: number;
   external?: boolean;
+  tag?: number;
+  /** Another router on the link that is the real next hop. */
+  nextHop?: Ipv4Address;
 }
 
 export interface EigrpNeighbor {
@@ -85,6 +88,10 @@ export class EigrpProcess {
   /** `auto-summary`: summarize at classful boundaries. Off by default since IOS 15. */
   autoSummary = false;
   stub?: StubKind[];
+  readonly filters: DistributeList[] = [];
+  readonly offsets: OffsetList[] = [];
+  /** `neighbor <ip> <interface>`: unicast there, and nobody else is listened to. */
+  readonly statics = new Map<Ipv4Address, string>();
   readonly passive = new PassiveSet();
   readonly redistribute = new Map<string, Redistribution>();
   readonly neighborTable = new Map<Ipv4Address, EigrpNeighbor>();
@@ -128,6 +135,7 @@ export class EigrpProcess {
     if (this.v6) return this.tuning(i).enabled ?? this.name !== undefined;
     const ip = ipToInt(i.ip.address);
     return this.networks.some((n) => {
+      if (n.address === '0.0.0.0' && !n.wildcard) return true;
       if (!n.wildcard) {
         const first = Number(n.address.split('.')[0]);
         const cp = first < 128 ? 8 : first < 192 ? 16 : 24;
@@ -233,6 +241,10 @@ export class EigrpProcess {
     }
   }
 
+  private staticOn(i: Interface): Ipv4Address[] {
+    return [...this.statics].filter(([, name]) => name === realOf(i).name).map(([ip]) => ip);
+  }
+
   helloInterval(i: Interface): number {
     return this.tuning(i).hello ?? 5;
   }
@@ -244,11 +256,16 @@ export class EigrpProcess {
     this.sent[msg.opcode]++;
     const conf = this.tuning(i);
     const auth = conf?.authMode ? { auth: signWith('md5', this.host.keyChain(conf.keyChain ?? '')) } : {};
-    this.host.sendEigrp(i, { ...msg, ...auth, as: this.as, k: this.k, routerId: this.routerId }, to && { ip: to.address, mac: to.mac });
+    const full = { ...msg, ...auth, as: this.as, k: this.k, routerId: this.routerId };
+    const known = to ? [] : this.staticOn(i);
+    if (known.length) for (const ip of known) this.host.sendEigrp(i, full, { ip, mac: '' });
+    else this.host.sendEigrp(i, full, to && { ip: to.address, mac: to.mac });
   }
 
-  receive(iface: Interface, src: Ipv4Address, mac: MacAddress, msg: EigrpMessage): void {
+  receive(iface: Interface, src: Ipv4Address, mac: MacAddress, msg: EigrpMessage, unicast = true): void {
     if (msg.as !== this.as || !this.enabled(iface) || this.passive.has(iface) || iface.ip!.address === src) return;
+    const known = this.staticOn(iface);
+    if (known.length && (!unicast || !known.includes(src))) return;
     const where = `${this.label} ${this.as}: Neighbor ${src} (${iface.name})`;
     if (!sameSubnet(src, iface.ip!.address, iface.ip!.prefix)) return this.host.report(`eigrp-subnet${src}`, `%DUAL-6-NBRINFO: ${where} is blocked: not on common subnet (${iface.ip!.address}/${iface.ip!.prefix})`);
     if (msg.k.join() !== this.k.join()) return this.host.report(`eigrp-k${src}${msg.k.join()}`, `%DUAL-5-NBRCHANGE: ${where} is down: K-value mismatch`);
@@ -302,6 +319,11 @@ export class EigrpProcess {
 
   // ---------------------------------------------------------------- DUAL
 
+  /** `offset-list`, as extra delay in microseconds: 256 of metric for every 10. */
+  private offset(direction: 'in' | 'out', r: { network: Ipv4Address; prefix: number }, i: Interface): number {
+    return this.offsets.length ? Math.ceil(offsetFor(this.host, this.offsets, direction, r, i) / 256) * 10 : 0;
+  }
+
   private entry(network: Ipv4Address, prefix: number): Topo {
     const key = `${network}/${prefix}`;
     let t = this.topology.get(key);
@@ -313,13 +335,17 @@ export class EigrpProcess {
   }
 
   private learn(n: EigrpNeighbor, opcode: 'update' | 'query' | 'reply', r: EigrpRouteTlv): void {
+    if (Number.isFinite(r.delay)) {
+      if (!admits(this.host, this.filters, 'in', r, { tag: r.tag, nextHop: n.address, iface: realOf(n.iface).name, types: [r.external ? 'external' : 'internal'] }, n.iface)) r = { ...r, delay: Infinity };
+      else r = { ...r, delay: r.delay + this.offset('in', r, n.iface) };
+    }
     const known = this.topology.has(prefixKey(r));
     if (!known && !Number.isFinite(r.delay)) {
       if (opcode === 'query') this.reply(n, r.network, r.prefix);
       return;
     }
     const t = this.entry(r.network, r.prefix);
-    if (Number.isFinite(r.delay)) t.paths.set(n.address, { bandwidth: r.bandwidth, delay: r.delay, hops: r.hops, external: r.external });
+    if (Number.isFinite(r.delay)) t.paths.set(n.address, { bandwidth: r.bandwidth, delay: r.delay, hops: r.hops, external: r.external, ...(r.tag ? { tag: r.tag } : {}), ...(r.nextHop && r.nextHop !== n.iface.ip?.address ? { nextHop: r.nextHop } : {}) });
     else t.paths.delete(n.address);
     this.dirty = true;
     if (opcode === 'reply') t.active?.waiting.delete(n.address);
@@ -380,7 +406,7 @@ export class EigrpProcess {
   private settleOn(t: Topo): void {
     const best = this.feasible(t)[0];
     if (best && best.distance < t.fd) t.fd = best.distance;
-    const now = best ? `${best.neighbor?.address ?? 'local'}|${best.distance}|${best.vector.hops}` : 'none';
+    const now = this.standing(t);
     if (now !== t.told) {
       if (t.told !== undefined || best) {
         t.since = this.host.clock;
@@ -395,8 +421,11 @@ export class EigrpProcess {
   /** The route as told out of `out`: unreachable where it would point back at whoever taught us (split horizon). */
   private tlv(t: Topo, out: Interface): EigrpRouteTlv {
     const best = this.feasible(t)[0];
-    if (!best || best.neighbor?.iface === out || this.withheld(t, best, out)) return { network: t.network, prefix: t.prefix, bandwidth: 1, delay: Infinity, hops: 0 };
-    return { network: t.network, prefix: t.prefix, bandwidth: best.vector.bandwidth, delay: best.vector.delay, hops: best.vector.hops + 1, external: best.vector.external };
+    const conf = this.tuning(out);
+    const back = best?.neighbor?.iface === out;
+    const source = { Rconnected: 'connected', Rstatic: 'static' }[best?.neighbor ? '' : (t.local?.via ?? '')];
+    if (!best || (back && conf.splitHorizon !== false) || this.withheld(t, best, out) || !admits(this.host, this.filters, 'out', t, { tag: best.vector.tag, types: [best.vector.external ? 'external' : 'internal'] }, out, source)) return { network: t.network, prefix: t.prefix, bandwidth: 1, delay: Infinity, hops: 0 };
+    return { network: t.network, prefix: t.prefix, bandwidth: best.vector.bandwidth, delay: best.vector.delay + this.offset('out', t, out), hops: best.vector.hops + 1, external: best.vector.external, ...(best.vector.tag ? { tag: best.vector.tag } : {}), ...(back && conf.nextHopSelf === false ? { nextHop: best.vector.nextHop ?? best.neighbor!.address } : {}) };
   }
 
   /** End of a round: drop silent neighbors and follow our own interfaces and redistributed routes. */
@@ -407,13 +436,13 @@ export class EigrpProcess {
       else if (n.heardInRound < this.round) this.drop(n, 'holding time expired');
     }
     const local = new Map<string, NonNullable<Topo['local']> & { network: Ipv4Address; prefix: number }>();
-    for (const { route, source, metric } of this.host.offered(this.redistribute.values())) {
+    for (const { route, source, metric, tag } of this.host.offered(this.redistribute.values())) {
       const seed = source.seed ?? this.defaultMetric;
       const direct = source.protocol === 'connected' || source.protocol === 'static' || source.protocol === 'eigrp';
       if (!seed && !direct) continue;
       const i = route.iface;
       void metric;
-      local.set(prefixKey(route), { network: route.network, prefix: route.prefix, via: source.protocol === 'connected' ? 'Rconnected' : source.protocol === 'static' ? 'Rstatic' : 'Redistributed', bandwidth: seed?.bandwidth ?? (i ? interfaceBandwidth(i) : 1_000_000), delay: seed ? seed.delay * 10 : i ? interfaceDelay(i) : 10, hops: 0, external: true });
+      local.set(prefixKey(route), { network: route.network, prefix: route.prefix, via: source.protocol === 'connected' ? 'Rconnected' : source.protocol === 'static' ? 'Rstatic' : 'Redistributed', bandwidth: seed?.bandwidth ?? (i ? interfaceBandwidth(i) : 1_000_000), delay: seed ? seed.delay * 10 : i ? interfaceDelay(i) : 10, hops: 0, external: true, ...(tag ? { tag } : {}) });
     }
     for (const i of this.interfaces()) {
       for (const s of this.summaries(i)) {
@@ -431,7 +460,7 @@ export class EigrpProcess {
     }
     for (const [key, l] of local) {
       const t = this.topology.get(key);
-      const same = t?.local && t.local.bandwidth === l.bandwidth && t.local.delay === l.delay && t.local.via === l.via && t.local.iface === l.iface;
+      const same = t?.local && t.local.bandwidth === l.bandwidth && t.local.delay === l.delay && t.local.via === l.via && t.local.tag === l.tag && t.local.iface === l.iface;
       if (same) continue;
       // A route we learned from EIGRP comes back through redistribution: that is not a new source.
       if (l.external && t && !t.local && t.paths.size && this.routes.some((r) => prefixKey(r) === key)) continue;
@@ -470,7 +499,7 @@ export class EigrpProcess {
 
   private standing(t: Topo): string {
     const best = this.feasible(t)[0];
-    return best ? `${best.neighbor?.address ?? 'local'}|${best.distance}|${best.vector.hops}` : 'none';
+    return best ? `${best.neighbor?.address ?? 'local'}|${best.distance}|${best.vector.hops}|${best.vector.tag ?? 0}|${best.vector.nextHop ?? ''}` : 'none';
   }
 
   reset(reason = 'manually cleared'): void {
@@ -489,7 +518,7 @@ export class EigrpProcess {
 
   get routes(): Route[] {
     return [...this.topology.values()].flatMap((t): Route[] => (t.local?.via === 'Summary' ? [{ code: 'D', network: t.network, prefix: t.prefix, ad: this.summaryDistance(t), metric: this.rib(this.metric(t.local)), discard: true, learnedAt: t.since, process: this.as }] :
-      this.installed(t).map((c): Route => ({ code: 'D', network: t.network, prefix: t.prefix, ad: c.vector.external ? this.distance.external : this.distance.internal, metric: this.rib(c.distance), nextHop: c.neighbor!.address, iface: realOf(c.neighbor!.iface), external: c.vector.external, learnedAt: t.since, process: this.as }))),
+      this.installed(t).map((c): Route => ({ code: 'D', network: t.network, prefix: t.prefix, ad: c.vector.external ? this.distance.external : this.distance.internal, metric: this.rib(c.distance), nextHop: c.vector.nextHop ?? c.neighbor!.address, iface: realOf(c.neighbor!.iface), external: c.vector.external, ...(c.vector.tag ? { tag: c.vector.tag } : {}), learnedAt: t.since, process: this.as }))),
     );
   }
 
@@ -513,6 +542,9 @@ export class EigrpProcess {
       ...this.networks.map((n) => ` network ${n.address}${n.wildcard ? ` ${n.wildcard}` : ''}`),
       ...[...this.redistribute.values()].map(redistributionConfig),
       ...this.passive.config(),
+      ...this.filters.map(distributeConfig),
+      ...this.offsets.map(offsetConfig),
+      ...[...this.statics].map(([ip, name]) => ` neighbor ${ip} ${name}`),
       ...(this.autoSummary ? [' auto-summary'] : []),
       ...(this.stub ? [` eigrp stub ${this.stub.join(' ')}`] : []),
       ...(this.configuredRouterId ? [` eigrp router-id ${this.configuredRouterId}`] : []),
@@ -532,12 +564,13 @@ export class EigrpProcess {
       ...(c.keyChain ? [`authentication key-chain ${c.keyChain}`] : []),
       ...(c.summaries ?? []).map((x) => `summary-address ${this.v6 ? `${x.network}/${x.prefix}` : `${x.network} ${prefixToMask(x.prefix)}`}`),
     ];
+    const flags = (c: InterfaceEigrpConfig) => [...(c.splitHorizon === false ? ['no split-horizon'] : []), ...(c.nextHopSelf === false ? ['no next-hop-self'] : [])];
     const switched = (c: InterfaceEigrpConfig) => (!this.v6 || c.enabled === undefined ? [] : [c.enabled ? 'no shutdown' : 'shutdown']);
-    each('default', [...tuned(this.defaults), ...(this.passive.byDefault ? ['passive-interface'] : []), ...switched(this.defaults)]);
+    each('default', [...tuned(this.defaults), ...flags(this.defaults), ...(this.passive.byDefault ? ['passive-interface'] : []), ...switched(this.defaults)]);
     for (const i of this.host.interfaces) {
       const quiet = this.passive.has(i);
       const c = i.eigrp?.[this.as] ?? {};
-      each(i.name, [...tuned(c), ...(quiet !== this.passive.byDefault ? [quiet ? 'passive-interface' : 'no passive-interface'] : []), ...switched(c)]);
+      each(i.name, [...tuned(c), ...flags(c), ...(quiet !== this.passive.byDefault ? [quiet ? 'passive-interface' : 'no passive-interface'] : []), ...switched(c)]);
     }
     const base = [
       ...(this.variance !== 1 ? [`variance ${this.variance}`] : []),
@@ -545,11 +578,14 @@ export class EigrpProcess {
       ...(this.defaultMetric ? [`default-metric ${this.defaultMetric.bandwidth} ${this.defaultMetric.delay} ${this.defaultMetric.reliability} ${this.defaultMetric.load} ${this.defaultMetric.mtu}`] : []),
       ...(this.distance.internal !== 90 || this.distance.external !== 170 ? [`distance eigrp ${this.distance.internal} ${this.distance.external}`] : []),
       ...[...this.redistribute.values()].map((x) => redistributionConfig(x).trim()),
+      ...this.filters.map((f) => distributeConfig(f).trim()),
+      ...this.offsets.map((o) => offsetConfig(o).trim()),
       ...(this.autoSummary ? ['auto-summary'] : []),
     ];
     out.push('  !', '  topology base', ...base.map((l) => `   ${l}`), '  exit-af-topology');
     if (this.k.join() !== DEFAULT_K.join()) out.push(`  metric weights 0 ${this.k.join(' ')}`);
     out.push(...this.networks.map((n) => `  network ${n.address}${n.wildcard ? ` ${n.wildcard}` : ''}`));
+    out.push(...[...this.statics].map(([ip, name]) => `  neighbor ${ip} ${name}`));
     if (this.stub) out.push(`  eigrp stub ${this.stub.join(' ')}`);
     if (this.configuredRouterId) out.push(`  eigrp router-id ${this.configuredRouterId}`);
     return [...out, ' exit-address-family'];

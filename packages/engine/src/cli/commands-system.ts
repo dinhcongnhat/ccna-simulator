@@ -436,7 +436,7 @@ export const SYSTEM_COMMANDS: Command[] = [
   { syntax: 'show terminal', modes: EXEC, help: 'Display terminal configuration parameters', run: (s) => showTerminal(s) },
   { syntax: 'show users', modes: EXEC, help: 'Display information about terminal lines', run: (s) => showUsers(s) },
   { syntax: 'show sessions', modes: EXEC, help: 'Information about Telnet connections', run: () => '% No connections open' },
-  { syntax: 'show privilege', modes: EXEC, help: 'Show current privilege level', run: (s) => `Current privilege level is ${s.mode === 'privileged' ? 15 : 1}` },
+  { syntax: 'show privilege', modes: EXEC, help: 'Show current privilege level', run: (s) => (s.view !== undefined ? `Currently in View Context with view '${s.view}'` : `Current privilege level is ${s.level ?? (s.mode === 'user' ? 1 : 15)}`) },
   { syntax: 'show line', modes: EXEC, help: 'TTY line information', run: (s) => showLine(requireIos(s)) },
 
   // --- platform -----------------------------------------------------------

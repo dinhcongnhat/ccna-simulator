@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { commandReference } from '../src';
+import { KEPT_MARK } from '../src/cli/kept';
 
 /**
  * docs/COMMANDS.md is written from the commands themselves, so it cannot promise something else.
@@ -37,6 +38,7 @@ it('docs/COMMANDS.md lists every command', async () => {
     else table.set(syntax, { on, help: c.choices ? `${c.help}: ${c.choices.join(', ')}` : c.help, no: negated });
   }
   const count = [...rows.values()].reduce((n, t) => n + t.size, 0);
+  const stored = [...rows.values()].reduce((n, t) => n + [...t.values()].filter((r) => r.help.includes(KEPT_MARK)).length, 0);
   const body = [...rows].map(([name, table]) => {
     const lines = [...table].sort(([a], [b]) => (a < b ? -1 : 1)).map(([syntax, r]) => `| \`${cell(syntax)}\` | ${r.on} | ${r.no ? 'có' : ''} | ${cell(r.help)} |`);
     return `## ${name}\n\n| Lệnh | Thiết bị | \`no\` | Tác dụng |\n|---|---|---|---|\n${lines.join('\n')}\n`;
@@ -45,7 +47,7 @@ it('docs/COMMANDS.md lists every command', async () => {
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có ${count} lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu \`^\` dưới từ sai, giống thiết bị thật.
+CNETLAB có ${count} lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và ${stored} lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu \`^\` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **\`no\`**: có dạng \`no\` để gỡ cấu hình.
@@ -68,7 +70,7 @@ CNETLAB có ${count} lệnh cho router, switch và tường lửa. Lệnh trong 
 | IS-IS | Hai mức, metric narrow và wide, DIS và pseudonode trên mạng LAN, IPv4 và IPv6 (một hoặc hai topology), tóm tắt, route leaking, xác thực, qua GRE và trong VRF. Mỗi router một mảnh LSP. Tường lửa không chạy IS-IS |
 | Multicast | IPv4: IGMPv2 và IGMPv3, IGMP snooping (có querier), PIM sparse (RP tĩnh hoặc BSR, chuyển sang đường ngắn nhất), SSM, PIM dense, assert, qua GRE và trong VRF. Có Auto-RP và BSR. Không có MSDP và multicast IPv6 (MLD, PIM6). |
 | VRF và MPLS | VRF cho định tuyến tĩnh, RIP, EIGRP, OSPF, BGP, DHCP, HSRP/VRRP/GLBP, chuyển route giữa các VRF. MPLS dùng LDP, gỡ nhãn ở chặng áp chót, VPN lớp 3 qua BGP VPNv4 với \`as-override\` và \`allowas-in\`. VPN qua MPLS chở IPv4; route OSPF từ PE sang CE là \`O E2\` |
-| Switch | \`ip routing\` bật định tuyến trên SVI và cổng \`no switchport\`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT, như switch truy cập thật |
+| Switch | \`ip routing\` bật định tuyến trên SVI và cổng \`no switchport\`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. NAT làm được khi bật định tuyến, như các dòng switch lớp 3 cao cấp |
 | Tường lửa | Trạng thái kết nối, NAT (IPv4, IPv6, NAT64), chính sách, kiểm tra ứng dụng, lọc web theo tên miền và đường dẫn, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. OSPFv3. Sandbox chấm điểm tệp theo nội dung văn bản của tệp, không chạy tệp |
 | VPN | IKEv2 site-to-site và người dùng từ xa (TLS hoặc IKEv2/IPsec), IPv4 và IPv6, khóa chia sẻ trước hoặc chứng chỉ, CA nhiều cấp có thu hồi, địa chỉ dự phòng và NAT-T. Gói tin được mã hóa thật bằng khóa của phiên. Mỗi mục crypto map có một child SA |
 | \`duplex\` | Lệch duplex làm mất gói theo một mô hình: 10% khung khi đường dây rảnh, nhiều hơn khi bận |
@@ -78,7 +80,7 @@ CNETLAB có ${count} lệnh cho router, switch và tường lửa. Lệnh trong 
 
 ## Không hỗ trợ
 
-NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NAT ở router hoặc tường lửa. Lệnh bị từ chối, không in kết quả giả.
+Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 `;
   await expect([intro, ...body].join('\n')).toMatchFileSnapshot('../../../docs/COMMANDS.md');
 });

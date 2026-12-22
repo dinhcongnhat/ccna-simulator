@@ -1,3 +1,4 @@
+import { mayOpen } from './commands-services';
 import { isValidIp } from '../core/addressing';
 import { showCdp, showCdpNeighbors, showLldp, showLldpNeighbors } from '../services/discovery';
 import { decodeType7, fromMd5Crypt, type Transport } from '../services/management';
@@ -27,11 +28,16 @@ function now(s: Session): number {
 
 /** `enable secret 0 cisco` and `enable secret cisco` mean the same. */
 /** A password as typed, or as a saved configuration holds it: `0 <clear>`, `7 <type 7>` or `5 <md5 hash>`. */
+export function secretFrom(rest: string): string {
+  return password(rest);
+}
+
 function password(rest: string): string {
   const w = rest.trim().split(/\s+/);
   if (w.length === 2 && w[0] === '0') return w[1]!;
   if (w.length === 2 && w[0] === '7' && /^\d{2}[0-9A-F]+$/i.test(w[1]!)) return decodeType7(w[1]!);
   if (w.length === 2 && w[0] === '5' && w[1]!.startsWith('$1$')) return fromMd5Crypt(w[1]!);
+  if (w.length === 2 && (w[0] === '8' || w[0] === '9') && w[1]!.startsWith(`$${w[0]}$`)) return fromMd5Crypt(w[1]!);
   if (w.length !== 1 || !w[0]) throw new Error(INVALID);
   return w[0];
 }
@@ -39,17 +45,39 @@ function password(rest: string): string {
 function parseUsername(s: Session, name: string, rest: string): void {
   const mgmt = requireIos(s).mgmt;
   const w = rest.split(/\s+/);
-  let privilege = 1;
+  const known = mgmt.users.get(name);
+  if (abbrev(w[0], 'autocommand') && w[0]!.length > 3) {
+    if (!known) throw new Error(`User ${name} does not exist: give it a password first`);
+    known.autocommand = w.slice(1).join(' ');
+    return;
+  }
+  let privilege = known?.privilege ?? 1;
+  let algorithm: 5 | 8 | 9 = 5;
   let k = 0;
   if (abbrev(w[k], 'privilege')) {
     privilege = int(w[k + 1], 0, 15);
+    k += 2;
+  }
+  if (known && k === 2 && w.length === 2) return void (known.privilege = privilege);
+  if (abbrev(w[k], 'algorithm-type')) {
+    algorithm = secretAlgorithm(w[k + 1]);
     k += 2;
   }
   const kind = w[k];
   const secret = abbrev(kind, 'secret');
   if (!secret && !abbrev(kind, 'password')) throw wrong(kind);
   const pw = password(w.slice(k + 1).join(' '));
-  mgmt.users.set(name, { name, privilege, password: pw, secret });
+  const typed = w[k + 1];
+  if (secret && (typed === '8' || typed === '9') && w.length > k + 2) algorithm = Number(typed) as 8 | 9;
+  mgmt.users.set(name, { name, privilege, password: pw, secret, ...(secret && algorithm !== 5 ? { algorithm } : {}), ...(known?.autocommand ? { autocommand: known.autocommand } : {}) });
+}
+
+/** `algorithm-type md5|sha256|scrypt`. */
+export function secretAlgorithm(word: string | undefined): 5 | 8 | 9 {
+  if (abbrev(word, 'md5')) return 5;
+  if (word && word.length > 1 && abbrev(word, 'sha256')) return 8;
+  if (word && word.length > 1 && abbrev(word, 'scrypt')) return 9;
+  throw wrong(word);
 }
 
 function transports(list: string): Set<Transport> {
@@ -131,7 +159,11 @@ export const MANAGEMENT_COMMANDS: Command[] = [
   { syntax: 'show lldp neighbors detail', modes: EXEC, help: 'LLDP neighbors with addresses and capabilities', run: (s) => showLldpNeighbors(requireIos(s).discovery, now(s), true) },
 
   // Passwords and local users
-  { syntax: 'enable secret <password...>', modes: ['config'], help: 'Hashed password for privileged EXEC', run: (s, [pw]) => void (requireIos(s).mgmt.enableSecret = password(pw!)) },
+  { syntax: 'enable secret <password...>', modes: ['config'], help: 'Hashed password for privileged EXEC', run: (s, [pw]) => {
+    const { mgmt } = requireIos(s);
+    mgmt.enableSecret = password(pw!);
+    mgmt.enableAlgorithm = /^9 \$9\$/.test(pw!) ? 9 : /^8 \$8\$/.test(pw!) ? 8 : 5;
+  } },
   { syntax: 'no enable secret', modes: ['config'], help: 'Remove the enable secret', run: (s) => void (requireIos(s).mgmt.enableSecret = undefined) },
   { syntax: 'enable password <password...>', modes: ['config'], help: 'Clear-text password for privileged EXEC', run: (s, [pw]) => {
     const mgmt = requireIos(s).mgmt;
@@ -224,6 +256,7 @@ export const MANAGEMENT_COMMANDS: Command[] = [
     if ('error' in resolved) return resolved.error;
     const host = resolved.address;
     const d = requireIp(s);
+    mayOpen(s, 'ssh');
     const r = d.connect(host, 22);
     d.network?.run();
     if (r.status === 'open') return resolved.banner + beginLogin(s.io, d, host, 'ssh', user, (dev, prio, u) => s.spawn(dev, prio, u), r);

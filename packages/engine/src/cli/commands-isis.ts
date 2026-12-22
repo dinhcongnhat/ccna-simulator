@@ -146,7 +146,7 @@ const bothForms = (syntax: string, modes: Mode[], help: string, run: (s: Session
 ];
 
 export const ISIS_COMMANDS: Command[] = [
-  ...bothForms('router isis', [...ROUTERS, ...R], 'IS-IS routing process', enter),
+  ...bothForms('router isis', [...new Set([...ROUTERS, ...R])], 'IS-IS routing process', enter),
   ...bothForms('no router isis', ['config'], 'Remove IS-IS', remove),
 
   // ---- the process
