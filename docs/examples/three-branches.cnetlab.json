@@ -1,0 +1,365 @@
+{
+ "id": "three-branches",
+ "title": "Three branches · WAN",
+ "summary": "OSPF · EIGRP · BGP · NAT · VLAN · Wi-Fi · Syslog · NTP",
+ "briefing": "HQ nối BR1 và BR2 bằng OSPF, tầng 2 của BR2 chạy EIGRP, BR3 đi qua ISP bằng BGP. Từ PC1 chạy tracert 10.2.10.10, sau đó shutdown Gi0/1 trên HQ và chạy lại để thấy đường vòng qua BR2. Xem show logging trên HQ và nhật ký Syslog trên SRV1.",
+ "domain": "3.0",
+ "blueprint": [
+  "3.0",
+  "4.0"
+ ],
+ "difficulty": 3,
+ "kind": "guided",
+ "topology": {
+  "devices": [
+   {
+    "hostname": "HQ",
+    "kind": "router",
+    "at": [
+     430,
+     190
+    ],
+    "ports": 4,
+    "config": "configure terminal\ninterface Gi0/0\n description SW1\n no shutdown\n exit\ninterface Gi0/0.10\n encapsulation dot1Q 10\n ip address 10.1.10.1 255.255.255.0\n ip nat inside\n exit\ninterface Gi0/0.20\n encapsulation dot1Q 20\n ip address 10.1.20.1 255.255.255.0\n ip nat inside\n exit\ninterface Gi0/0.30\n encapsulation dot1Q 30\n ip address 10.1.30.1 255.255.255.0\n ip nat inside\n exit\ninterface Gi0/0.99\n encapsulation dot1Q 99\n ip address 10.1.99.1 255.255.255.0\n exit\ninterface Gi0/1\n description BR1\n ip address 10.255.1.1 255.255.255.252\n ip nat inside\n no shutdown\n exit\ninterface Gi0/2\n description BR2\n ip address 10.255.2.1 255.255.255.252\n ip nat inside\n no shutdown\n exit\ninterface Gi0/3\n description ISP\n ip address 203.0.113.2 255.255.255.252\n ip nat outside\n no shutdown\n exit\nip dhcp excluded-address 10.1.10.1 10.1.10.99\nip dhcp excluded-address 10.1.20.1 10.1.20.99\nip dhcp excluded-address 10.1.99.1 10.1.99.99\nip dhcp pool STAFF\n network 10.1.10.0 255.255.255.0\n default-router 10.1.10.1\n exit\nip dhcp pool WIFI\n network 10.1.20.0 255.255.255.0\n default-router 10.1.20.1\n exit\nip dhcp pool APS\n network 10.1.99.0 255.255.255.0\n default-router 10.1.99.1\n exit\nip route 0.0.0.0 0.0.0.0 203.0.113.1\nrouter ospf 1\n router-id 1.1.1.1\n network 10.1.0.0 0.0.255.255 area 0\n network 10.255.1.0 0.0.0.3 area 0\n network 10.255.2.0 0.0.0.3 area 0\n redistribute bgp 65001 subnets\n default-information originate\n exit\nrouter bgp 65001\n neighbor 203.0.113.1 remote-as 65000\n network 10.1.10.0 mask 255.255.255.0\n network 10.1.30.0 mask 255.255.255.0\n network 10.2.10.0 mask 255.255.255.0\n network 10.3.10.0 mask 255.255.255.0\n exit\naccess-list 100 deny ip 10.0.0.0 0.255.255.255 10.4.0.0 0.0.255.255\naccess-list 100 permit ip 10.0.0.0 0.255.255.255 any\nip nat inside source list 100 interface GigabitEthernet0/3 overload\nservice timestamps log datetime msec\nlogging host 10.1.30.10\nlogging trap informational\nlogging source-interface GigabitEthernet0/0.30\nntp master 3\nend"
+   },
+   {
+    "hostname": "BR1",
+    "kind": "router",
+    "at": [
+     190,
+     60
+    ],
+    "ports": 3,
+    "config": "configure terminal\ninterface Gi0/0\n description HQ\n ip address 10.255.1.2 255.255.255.252\n no shutdown\n exit\ninterface Gi0/1\n description LAN\n ip address 10.2.10.1 255.255.255.0\n no shutdown\n exit\ninterface Gi0/2\n description BR2 (backup)\n ip address 10.255.3.1 255.255.255.252\n ip ospf cost 50\n no shutdown\n exit\nrouter ospf 1\n router-id 2.2.2.2\n network 10.2.10.0 0.0.0.255 area 0\n network 10.255.1.0 0.0.0.3 area 0\n network 10.255.3.0 0.0.0.3 area 0\n passive-interface GigabitEthernet0/1\n exit\nservice timestamps log datetime msec\nlogging host 10.1.30.10\nlogging trap informational\nlogging source-interface GigabitEthernet0/1\nntp server 10.1.30.1\nend"
+   },
+   {
+    "hostname": "BR2",
+    "kind": "router",
+    "at": [
+     190,
+     330
+    ],
+    "ports": 3,
+    "config": "configure terminal\ninterface Gi0/0\n description HQ\n ip address 10.255.2.2 255.255.255.252\n no shutdown\n exit\ninterface Gi0/1\n description BR1 (backup)\n ip address 10.255.3.2 255.255.255.252\n ip ospf cost 50\n no shutdown\n exit\ninterface Gi0/2\n description FLOOR2\n ip address 10.255.4.1 255.255.255.252\n no shutdown\n exit\nrouter eigrp 100\n network 10.255.4.0 0.0.0.3\n no auto-summary\n redistribute ospf 1 metric 100000 10 255 1 1500\n exit\nrouter ospf 1\n router-id 3.3.3.3\n network 10.255.2.0 0.0.0.3 area 0\n network 10.255.3.0 0.0.0.3 area 0\n redistribute eigrp 100 subnets\n exit\nservice timestamps log datetime msec\nlogging host 10.1.30.10\nlogging trap informational\nlogging source-interface GigabitEthernet0/2\nntp server 10.1.30.1\nend"
+   },
+   {
+    "hostname": "FLOOR2",
+    "kind": "router",
+    "at": [
+     0,
+     330
+    ],
+    "ports": 3,
+    "config": "configure terminal\ninterface Gi0/0\n description BR2\n ip address 10.255.4.2 255.255.255.252\n no shutdown\n exit\ninterface Gi0/1\n description LAN\n ip address 10.3.10.1 255.255.255.0\n no shutdown\n exit\nrouter eigrp 100\n network 10.255.4.0 0.0.0.3\n network 10.3.10.0 0.0.0.255\n passive-interface GigabitEthernet0/1\n no auto-summary\n exit\nservice timestamps log datetime msec\nlogging host 10.1.30.10\nlogging trap informational\nlogging source-interface GigabitEthernet0/1\nntp server 10.1.30.1\nend"
+   },
+   {
+    "hostname": "ISP",
+    "kind": "router",
+    "at": [
+     680,
+     190
+    ],
+    "ports": 3,
+    "config": "configure terminal\ninterface Gi0/0\n description HQ\n ip address 203.0.113.1 255.255.255.252\n no shutdown\n exit\ninterface Gi0/1\n description BR3\n ip address 203.0.113.5 255.255.255.252\n no shutdown\n exit\ninterface Gi0/2\n description WEB\n ip address 198.51.100.1 255.255.255.0\n no shutdown\n exit\nrouter bgp 65000\n neighbor 203.0.113.2 remote-as 65001\n neighbor 203.0.113.6 remote-as 65003\n network 198.51.100.0 mask 255.255.255.0\n exit\nend"
+   },
+   {
+    "hostname": "BR3",
+    "kind": "router",
+    "at": [
+     680,
+     330
+    ],
+    "ports": 2,
+    "config": "configure terminal\ninterface Gi0/0\n description ISP\n ip address 203.0.113.6 255.255.255.252\n no shutdown\n exit\ninterface Gi0/1\n description LAN\n ip address 10.4.10.1 255.255.255.0\n no shutdown\n exit\nrouter bgp 65003\n neighbor 203.0.113.5 remote-as 65000\n network 10.4.10.0 mask 255.255.255.0\n exit\nservice timestamps log datetime msec\nlogging host 10.1.30.10\nlogging trap informational\nlogging source-interface GigabitEthernet0/1\nntp server 10.1.30.1\nend"
+   },
+   {
+    "hostname": "SW1",
+    "kind": "switch",
+    "at": [
+     430,
+     330
+    ],
+    "ports": 8,
+    "config": "configure terminal\nvlan 10\n name STAFF\n exit\nvlan 20\n name WIFI\n exit\nvlan 30\n name SERVERS\n exit\nvlan 99\n name MGMT\n exit\ninterface range Gi0/1 - 2\n switchport mode trunk\n switchport trunk allowed vlan 10,20,30,99\n exit\ninterface Gi0/3\n switchport mode access\n switchport access vlan 99\n spanning-tree portfast\n exit\ninterface Gi0/4\n switchport mode access\n switchport access vlan 30\n spanning-tree portfast\n exit\ninterface Gi0/5\n switchport mode access\n switchport access vlan 10\n spanning-tree portfast\n exit\ninterface vlan 99\n ip address 10.1.99.2 255.255.255.0\n no shutdown\n exit\nip default-gateway 10.1.99.1\nservice timestamps log datetime msec\nlogging host 10.1.30.10\nlogging trap informational\nntp server 10.1.99.1\nend"
+   },
+   {
+    "hostname": "WLC1",
+    "kind": "wlc",
+    "at": [
+     250,
+     460
+    ],
+    "config": "config interface address management 10.1.99.5 255.255.255.0 10.1.99.1\nconfig interface vlan management 99\nconfig interface create staff 20\nconfig interface address dynamic-interface staff 10.1.20.5 255.255.255.0 10.1.20.1\nconfig wlan create 1 Corp Corp\nconfig wlan interface 1 staff\nconfig wlan security wpa akm 802.1x disable 1\nconfig wlan security wpa akm psk enable 1\nconfig wlan security wpa akm psk set-key ascii LabWifi2026 1\nconfig wlan enable 1"
+   },
+   {
+    "hostname": "AP1",
+    "kind": "ap",
+    "at": [
+     370,
+     460
+    ],
+    "ip": "dhcp",
+    "primaryBase": {
+     "name": "WLC1",
+     "address": "10.1.99.5"
+    }
+   },
+   {
+    "hostname": "SRV1",
+    "kind": "server",
+    "at": [
+     490,
+     460
+    ],
+    "ip": "10.1.30.10/24",
+    "gateway": "10.1.30.1"
+   },
+   {
+    "hostname": "PC1",
+    "kind": "pc",
+    "at": [
+     610,
+     460
+    ],
+    "ip": "dhcp"
+   },
+   {
+    "hostname": "LAPTOP1",
+    "kind": "pc",
+    "at": [
+     370,
+     580
+    ],
+    "ip": "dhcp",
+    "wireless": true,
+    "wifi": {
+     "ssid": "Corp",
+     "key": "LabWifi2026"
+    }
+   },
+   {
+    "hostname": "PC2",
+    "kind": "pc",
+    "at": [
+     0,
+     60
+    ],
+    "ip": "10.2.10.10/24",
+    "gateway": "10.2.10.1"
+   },
+   {
+    "hostname": "PC3",
+    "kind": "pc",
+    "at": [
+     0,
+     460
+    ],
+    "ip": "10.3.10.10/24",
+    "gateway": "10.3.10.1"
+   },
+   {
+    "hostname": "PC4",
+    "kind": "pc",
+    "at": [
+     760,
+     460
+    ],
+    "ip": "10.4.10.10/24",
+    "gateway": "10.4.10.1"
+   },
+   {
+    "hostname": "WEB",
+    "kind": "server",
+    "at": [
+     680,
+     60
+    ],
+    "ip": "198.51.100.10/24",
+    "gateway": "198.51.100.1"
+   }
+  ],
+  "links": [
+   [
+    "HQ Gi0/0",
+    "SW1 Gi0/1"
+   ],
+   [
+    "HQ Gi0/1",
+    "BR1 Gi0/0",
+    null,
+    {
+     "distanceKm": 600
+    }
+   ],
+   [
+    "HQ Gi0/2",
+    "BR2 Gi0/0",
+    null,
+    {
+     "distanceKm": 900
+    }
+   ],
+   [
+    "HQ Gi0/3",
+    "ISP Gi0/0",
+    null,
+    {
+     "distanceKm": 20
+    }
+   ],
+   [
+    "BR1 Gi0/2",
+    "BR2 Gi0/1",
+    null,
+    {
+     "distanceKm": 1200
+    }
+   ],
+   [
+    "BR2 Gi0/2",
+    "FLOOR2 Gi0/0"
+   ],
+   [
+    "ISP Gi0/1",
+    "BR3 Gi0/0",
+    null,
+    {
+     "distanceKm": 1700,
+     "extraDelayMs": 2
+    }
+   ],
+   [
+    "ISP Gi0/2",
+    "WEB Eth0"
+   ],
+   [
+    "WLC1 Gi1",
+    "SW1 Gi0/2"
+   ],
+   [
+    "AP1 Gi0",
+    "SW1 Gi0/3"
+   ],
+   [
+    "SRV1 Eth0",
+    "SW1 Gi0/4"
+   ],
+   [
+    "PC1 Eth0",
+    "SW1 Gi0/5"
+   ],
+   [
+    "PC2 Eth0",
+    "BR1 Gi0/1"
+   ],
+   [
+    "PC3 Eth0",
+    "FLOOR2 Gi0/1"
+   ],
+   [
+    "PC4 Eth0",
+    "BR3 Gi0/1"
+   ]
+  ]
+ },
+ "objectives": [
+  {
+   "text": "HQ · OSPF với BR1",
+   "check": {
+    "type": "ospfNeighbor",
+    "device": "HQ",
+    "neighbor": "2.2.2.2",
+    "state": "FULL"
+   }
+  },
+  {
+   "text": "HQ · OSPF với BR2",
+   "check": {
+    "type": "ospfNeighbor",
+    "device": "HQ",
+    "neighbor": "3.3.3.3",
+    "state": "FULL"
+   }
+  },
+  {
+   "text": "HQ · BGP với ISP (AS 65000)",
+   "check": {
+    "type": "bgpNeighbor",
+    "device": "HQ",
+    "neighbor": "203.0.113.1",
+    "remoteAs": 65000
+   }
+  },
+  {
+   "text": "HQ · NAT overload ra Internet",
+   "check": {
+    "type": "natOverload",
+    "device": "HQ"
+   }
+  },
+  {
+   "text": "BR1 · Đồng hồ theo NTP",
+   "check": {
+    "type": "ntpSynced",
+    "device": "BR1",
+    "server": "10.1.30.1"
+   }
+  },
+  {
+   "text": "LAPTOP1 · SSID Corp",
+   "check": {
+    "type": "wirelessClient",
+    "device": "LAPTOP1",
+    "ssid": "Corp",
+    "network": "10.1.20.0",
+    "prefix": 24
+   }
+  },
+  {
+   "text": "PC1 → PC2 (OSPF)",
+   "check": {
+    "type": "ping",
+    "from": "PC1",
+    "to": "10.2.10.10",
+    "expect": "success"
+   }
+  },
+  {
+   "text": "PC1 → PC3 (OSPF + EIGRP)",
+   "check": {
+    "type": "ping",
+    "from": "PC1",
+    "to": "10.3.10.10",
+    "expect": "success"
+   }
+  },
+  {
+   "text": "PC1 → PC4 (BGP)",
+   "check": {
+    "type": "ping",
+    "from": "PC1",
+    "to": "10.4.10.10",
+    "expect": "success"
+   }
+  },
+  {
+   "text": "PC3 → PC4 (EIGRP + OSPF + BGP)",
+   "check": {
+    "type": "ping",
+    "from": "PC3",
+    "to": "10.4.10.10",
+    "expect": "success"
+   }
+  },
+  {
+   "text": "LAPTOP1 → WEB (NAT)",
+   "check": {
+    "type": "ping",
+    "from": "LAPTOP1",
+    "to": "198.51.100.10",
+    "expect": "success"
+   }
+  }
+ ],
+ "solution": {}
+}

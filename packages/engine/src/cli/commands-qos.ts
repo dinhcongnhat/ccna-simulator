@@ -1,7 +1,7 @@
 import { interfaceDelay } from '../routing/eigrp';
 import { mediaFault } from '../core/topology';
 import { newCounters, portSpeedMbps, type Interface } from '../devices/device';
-import type { Router } from '../devices/router';
+import { Router } from '../devices/router';
 import { parseDscp } from '../services/dscp';
 import { CLASS_DEFAULT, QOS_PROTOCOLS, interfacesWithPolicy, showClassMap, showPolicyMap, showPolicyMapInterface, type ClassMatch, type PolicyClass, type Rate } from '../services/qos';
 import { EXEC, IF_MODES, INVALID, L2_IF_MODES, abbrev, iface, int, requireIos, requireRouter, requireSwitch, type Command, type Session } from './common';
@@ -103,7 +103,7 @@ function recheck(r: Router, policy: string): void {
 
 /** `speed 10|100|1000|auto` on a router port: the rate it really sends at, which is what congests. */
 function setSpeed(s: Session, value: string): void {
-  requireRouter(s);
+  requireIos(s);
   const i = iface(s);
   if (i.kind !== 'physical') throw new Error(INVALID);
   if (abbrev(value, 'auto')) return void (i.speed = undefined);
@@ -318,9 +318,9 @@ export const QOS_COMMANDS: Command[] = [
   { syntax: 'show interfaces <name>', modes: EXEC, help: 'Interface state, load and output queue', run: (s, [name]) => showInterfaceDetail(requireIos(s).iface(name!)) },
   { syntax: 'show interfaces <type> <number>', modes: EXEC, help: 'Interface state, load and output queue', run: (s, [t, n]) => showInterfaceDetail(requireIos(s).iface(t! + n!)) },
   { syntax: 'clear counters', modes: ['privileged'], help: 'Reset interface and QoS counters', run: (s) => {
-    const r = requireRouter(s);
-    r.qos.clearCounters();
-    for (const i of r.interfaces) {
+    const d = requireIos(s);
+    if (d instanceof Router) d.qos.clearCounters();
+    for (const i of d.interfaces) {
       i.queueStats = undefined;
       i.counters = newCounters();
     }

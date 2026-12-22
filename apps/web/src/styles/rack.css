@@ -440,6 +440,12 @@
   transform: rotate(180deg);
   text-align: center;
 }
+.r2d-bench h3.flat {
+  position: static;
+  writing-mode: horizontal-tb;
+  transform: none;
+  margin-left: -36px;
+}
 .r2d-bench p {
   margin: 0;
   color: var(--muted);

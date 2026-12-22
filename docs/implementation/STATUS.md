@@ -43,7 +43,7 @@
 - `Rack3DCanvas` now uses drei `ContactShadows` + a locally generated `Environment` (no shadow maps, no HDR download); both are skipped with *Low quality* on.
 - CNETLAB 7 moves OAuth state, verifier and exchange codes to EF storage.
 - CNETLAB 7 invalidates issued bearer tokens on password reset and change.
-- Unsupported on purpose (outside CCNA 200-301 engine scope): EIGRP, RIP, BGP. Static MAC and SPAN are configuration/`show` only (no traffic mirroring). The laptop host is Wi-Fi only.
+- Unsupported in Phase 8: EIGRP, RIP, BGP (added in Realism v2, see below). Static MAC and SPAN are configuration/`show` only (no traffic mirroring). The laptop host is Wi-Fi only.
 - CNETLAB 5 replaces the nested DOM label roots with sprites. CNETLAB 7 tests navigation directly to login.
 - Behind an extra proxy/CDN, configure nginx `real_ip` so the per-IP sign-in limit sees client addresses.
 
@@ -142,3 +142,32 @@ Final rerun on the updated controller and UI passed `npm run typecheck`, `npm te
 - Deployed the requested working tree to https://netlab.congnhat.io.vn on 2026-12-21. Kept the existing API binary, set ACADEMY_PUBLIC_URL to the public HTTPS origin in the host .env and retained the PostgreSQL container and volume. Tagged the three previous images, saved the prior environment and compose configuration privately, and ran a PostgreSQL custom-format backup with pg_dump. Verified pg_restore could list and read the archive. Host-only rollback script and release evidence are under /root/.local/state/cnetlab/releases/20261221T152000Z.
 - Commands included `docker compose config --quiet`, `docker compose --progress plain build web grader`, isolated container checks with `nginx -t` and grader /health, then `docker compose up -d --no-deps --no-build --pull never grader api web`. Web image 454ce85328e7, grader d924e7fcdf3e, API 9f440cc4b524. The public index and index-QMA5z1JU.js matched the deployed origin. `curl -fsS https://netlab.congnhat.io.vn/api/v1/health` returned healthy with PostgreSQL 16 and grader online.
 - Chromium guest sessions on the candidate and public site confirmed Core Switch creation, 15 HQ devices, 27/27 checks twice, Wi-Fi, portal, printing, scanning and login form rendering. The public check's final zero-console-errors assertion failed because the page CSP rejected Cloudflare Insights analytics on two loads. The same-origin app checks passed. A separate public Rack 2D check confirmed CORE1 at U39 and two SFP connectors. No CSP change or new third-party permissions. No real account sign-in performed. The build audit flagged Vite in development dependencies. `npm audit --omit=dev --json` returned zero reported issues. Production uses nginx static files and the bundled grader. Review the dev-only update separately.
+
+## Realism v2 (2026-12-22, branch `feature/realism-v2`, not pushed, not deployed)
+
+Plan: `PLAN_V2.md` next to this repository. Commits: `214d835` clock, delay, logging and parser; `29d7ea7` show commands and PC shell; `bca2290` RIP, EIGRP, BGP; `ac8cba3` configuration window; `168b7ac` rack; the acceptance commit after it.
+
+| Gate | Result on 2026-12-22 |
+|---|---|
+| `npm run typecheck` | PASS, 9 workspaces |
+| `npm test` | PASS, 1,614 tests: engine 1,286, web 284, lab-domain 15, engine-adapter 9, lab-runtime 9, ai-gateway 6, contracts 2, device-catalog 2, grader 1 |
+| `npm run build` | PASS, still warns about chunks over 500 kB |
+| `dotnet test` | PASS, 21 tests |
+| Playwright, `chromium` and `upstream-en`, 2 workers | PASS, 81 of 81 |
+
+Measured with 42 devices and 36 cables in one 42U rack, OSPF on 18 routers, on the 4-CPU build machine without a GPU:
+
+| Step | Time |
+|---|---|
+| Mount 42 devices in one step | 27 ms |
+| One CLI line | 11 ms |
+| Unplug a cable and find new routes | 32 ms |
+| Undo it | 75 ms |
+| Load the saved lab, runtime only | 0.55 s (8.9 s before `Topology.hold`) |
+| Open the saved file in Rack 2D | 0.84 s |
+| Select a device in Rack 2D, script time | about 50 ms |
+| Select a device with 3D beside it, software rendering | 0.1 to 0.6 s |
+
+Not measured: frame rate on a real GPU, coverage. Known gaps: the Data Center consoles do not refresh the drawing while a ping runs, command history is shared by all modes, and grading has no EIGRP or BGP checks for instructor-authored exercises. Limits per command are in [COMMANDS.md](../COMMANDS.md).
+
+Correction: commit `214d835` broke the production build and every browser test (0 of 72) until `29d7ea7` fixed it.

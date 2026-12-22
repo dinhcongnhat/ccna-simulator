@@ -1,3 +1,4 @@
+import branchesLab from '../../../../../docs/examples/three-branches.cnetlab.json';
 import enterpriseLab from '../../../../../docs/examples/enterprise-hq.cnetlab.json';
 import hardwareLab from '../../../../../docs/examples/office-hardware.cnetlab.json';
 import officeLab from '../../../../../docs/examples/office-network.cnetlab.json';
@@ -10,7 +11,7 @@ import { snapshotTopologyToLabDefinition } from '../../state/customContent';
 import { useUiPrefs } from '../../i18n/locale';
 import type { UserLabSummary } from '../../services/apiClient';
 
-const starters = { enterprise: enterpriseLab, hardware: hardwareLab, office: officeLab };
+const starters = { enterprise: enterpriseLab, branches: branchesLab, hardware: hardwareLab, office: officeLab };
 type Source = keyof typeof starters | 'blank' | 'sandbox' | 'template' | 'file';
 
 export function relativeTime(iso: string | null | undefined, isVi: boolean): string {
@@ -69,7 +70,7 @@ function CreateLabDialog({ onClose, onCreated }: { onClose: () => void; onCreate
   const [description, setDescription] = useState('');
   const [tags, setTags] = useState('');
   const [source, setSource] = useState<Source>('blank');
-  const starter = source === 'enterprise' || source === 'hardware' || source === 'office' ? starters[source] : undefined;
+  const starter = source in starters ? starters[source as keyof typeof starters] : undefined;
   const [templateId, setTemplateId] = useState(LABS[0]?.id ?? '');
   const [fileJson, setFileJson] = useState<string | null>(null);
   const [fileName, setFileName] = useState('');
@@ -131,7 +132,7 @@ function CreateLabDialog({ onClose, onCreated }: { onClose: () => void; onCreate
     setBusy(true);
     const res = await myLabsRepo.create({
       title: name,
-      description: description || (source === 'enterprise' ? enterpriseLab.summary : ''),
+      description: description || (source === 'enterprise' || source === 'branches' ? starters[source].summary : ''),
       tags,
       definitionJson: JSON.stringify(def),
     });
@@ -195,6 +196,9 @@ function CreateLabDialog({ onClose, onCreated }: { onClose: () => void; onCreate
                 ],
                 [
                   'enterprise', enterpriseLab.title, 'Core L3 · 6 VLAN · DHCP · DNS · Wi-Fi',
+                ],
+                [
+                  'branches', branchesLab.title, 'OSPF · EIGRP · BGP · NAT · Wi-Fi · Syslog · NTP',
                 ],
                 [
                   'hardware',hardwareLab.title,isVi?'Máy in · Máy quét · SFP DAC':'Print · Scan · SFP DAC',

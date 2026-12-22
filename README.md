@@ -8,7 +8,7 @@ Nền tảng học tập, thực hành mạng máy tính toàn diện (**Network
 
 ## Thực hành dịch vụ CNETLAB
 
-Để bắt đầu nhanh, mở **My Lab → Lab mới → Nhập file JSON** rồi chọn một tệp mẫu. Cả bốn tệp đều chứa cấu hình khởi đầu và dùng được khi chưa đăng nhập.
+Để bắt đầu nhanh, mở **My Lab → Lab mới → Nhập file JSON** rồi chọn một tệp mẫu. Cả năm tệp đều chứa cấu hình khởi đầu và dùng được khi chưa đăng nhập.
 
 **Chỉ sử dụng thông tin đăng nhập dành cho bài tập.** Tệp JSON và các phiên bản My Lab có thể chứa khóa Wi-Fi, khóa RADIUS và tài khoản mô phỏng. Hãy kiểm tra nội dung trước khi chia sẻ. Lệnh `show run-config commands` trên WLC che khóa khi hiển thị.
 
@@ -17,6 +17,7 @@ Nền tảng học tập, thực hành mạng máy tính toàn diện (**Network
 | [Web và DNS](docs/examples/web-dns.cnetlab.json) | Trên PC1 mở `https://www.cnetlab.local`, sau đó thử `https://alias.cnetlab.local` để xem cảnh báo chứng chỉ. |
 | [Điện thoại CME](docs/examples/phone-cme.cnetlab.json) | Trên PHONE1 nhập 1002 rồi chọn Gọi. Mở PHONE2 và chọn Trả lời. |
 | [Wi-Fi Enterprise](docs/examples/wifi-enterprise.cnetlab.json) | Trên LAPTOP1 kiểm tra SSID Corp, IP VLAN 20 và mở `http://192.168.10.100`. Dùng tài khoản lab `alice` với mật khẩu `Wonder1` để kết nối lại. |
+| [Ba chi nhánh](docs/examples/three-branches.cnetlab.json) | Trên PC1 chạy `tracert 10.2.10.10`, tháo cáp HQ–BR1 rồi chạy lại để thấy đường vòng qua BR2 và thời gian tăng từ 6 ms lên 21 ms. Xem `show logging` trên HQ. |
 | [SFP-LX](docs/examples/sfp-lx.cnetlab.json) | Kiểm tra Gi0/25 của SW1 và Gi0/52 của SW2, sau đó thay cáp SM bằng MM để xem trạng thái lỗi. |
 
 - Mở `#/labs/dns-records`. Trên SRV, vào GUI → Services → DNS để thêm bản ghi A trỏ tới IP của SRV. Trong HTTP, sửa `/index.html` và lưu. Đặt DNS của PC1 trỏ tới SRV rồi mở Web Browser hoặc gõ `curl http://www.ccna.lab`. Tên host phải khớp bản ghi vừa tạo. Dùng `ipconfig /displaydns`, `ipconfig /flushdns`, `nslookup -type=MX ccna.lab` và `curl -Iv https://www.ccna.lab` để chẩn đoán. Chứng chỉ dùng thời gian mô phỏng bắt đầu ngày 01/01/2026 UTC.
@@ -164,6 +165,7 @@ dotnet test server/Academy.Tests/Academy.Tests.csproj
 
 ## Tài liệu kỹ thuật & Ghi nhận bản quyền
 
+- [Bảng lệnh IOS được hỗ trợ (`COMMANDS.md`)](docs/COMMANDS.md)
 - [Trạng thái triển khai (`STATUS.md`)](docs/implementation/STATUS.md)
 - [Đánh giá gốc Upstream (`UPSTREAM_BASELINE.md`)](docs/implementation/UPSTREAM_BASELINE.md)
 - [Ma trận năng lực đã xác minh (`CAPABILITY_MATRIX.md`)](docs/implementation/CAPABILITY_MATRIX.md)

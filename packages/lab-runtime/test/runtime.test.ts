@@ -211,4 +211,20 @@ describe('rack edits', () => {
     rt2.execute({ type: 'cli.execute', deviceId: 'r1', sessionId: 'console', line: 'enable' });
     expect(log(rt2)).toEqual(before);
   });
+
+  it('opens a saved lab with its routes, powering everything on at once', () => {
+    const rt = LabSessionRuntime.createVerticalSliceDemo('s-ospf');
+    const cli = (r: LabSessionRuntime, line: string) => JSON.stringify(r.execute({ type: 'cli.execute', deviceId: 'r1', sessionId: 'console', line }));
+    expect(rt.execute({ type: 'device.create', deviceId: 'r2', profileId: 'generic-router-1u', hostname: 'R2' }).ok).toBe(true);
+    const port = (d: string, k: number) => rt.getProjection().devices.find((x) => x.id === d)!.ports.filter((x) => x.role === 'network')[k]!.id;
+    expect(rt.execute({ type: 'cable.connect', cableId: 'wan', a: { deviceId: 'r1', portId: port('r1', 1) }, b: { deviceId: 'r2', portId: port('r2', 1) }, media: 'copper-crossover' }).ok).toBe(true);
+    for (const line of ['enable', 'conf t', 'int g0/1', 'ip address 10.0.0.1 255.255.255.252', 'no shut', 'router ospf 1', 'network 10.0.0.0 0.0.0.3 area 0', 'end']) cli(rt, line);
+    for (const line of ['enable', 'conf t', 'int lo0', 'ip address 9.9.9.9 255.255.255.255', 'int g0/1', 'ip address 10.0.0.2 255.255.255.252', 'no shut', 'router ospf 1', 'network 0.0.0.0 255.255.255.255 area 0', 'end'])
+      rt.execute({ type: 'cli.execute', deviceId: 'r2', sessionId: 'console', line });
+    expect(cli(rt, 'show ip route')).toMatch(/O +9\.9\.9\.9 \[110\/2\] via 10\.0\.0\.2/);
+    const again = new LabSessionRuntime({ sessionId: 's-ospf-2' });
+    expect(again.loadSnapshotJson(JSON.stringify(rt.exportSnapshot())).ok).toBe(true);
+    cli(again, 'enable');
+    expect(cli(again, 'show ip route')).toMatch(/O +9\.9\.9\.9 \[110\/2\] via 10\.0\.0\.2/);
+  });
 });

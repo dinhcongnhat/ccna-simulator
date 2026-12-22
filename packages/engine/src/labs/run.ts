@@ -106,38 +106,39 @@ export class LabRun {
     // Each CLI command can converge the live topology. Apply VLANs before booting
     // routed services so early ARP replies cannot leak through default access VLANs.
     const bootOrder = [...lab.topology.devices].sort((a,b)=>Number(b.kind==='switch')-Number(a.kind==='switch'));
-    for (const spec of bootOrder) {
-      const d = this.device(spec.hostname);
-      if (d instanceof Pc && spec.printerSettings) d.office.restore(spec.printerSettings);
-      if (d instanceof Pc && spec.officeAddress) d.office.restoreTarget(spec.officeAddress);
-      if (d instanceof LightweightAp && spec.primaryBase && typeof spec.primaryBase.name==='string' && spec.primaryBase.name.length<=64 && typeof spec.primaryBase.address==='string' && isValidIp(spec.primaryBase.address)) d.primaryBase={...spec.primaryBase};
-      if (d instanceof Pc && spec.share) d.shares.restore(spec.share);
-      if (d instanceof Pc && spec.web) d.web.restore(spec.web);
-      if (d instanceof Server && typeof spec.dnsEnabled === 'boolean') d.dnsEnabled = spec.dnsEnabled;
-      if (d instanceof Pc && spec.mac) d.nic.mac = spec.mac;
-      if (d instanceof Pc && spec.dscp !== undefined) d.marking = spec.dscp;
-      if (d instanceof Pc && spec.ip && spec.ip !== 'dhcp') {
-        const [address = '', len = '24'] = spec.ip.split('/');
-        d.configure(address, parsePrefix(len), spec.gateway);
+    this.topology.hold(() => {
+      for (const spec of bootOrder) {
+        const d = this.device(spec.hostname);
+        if (d instanceof Pc && spec.printerSettings) d.office.restore(spec.printerSettings);
+        if (d instanceof Pc && spec.officeAddress) d.office.restoreTarget(spec.officeAddress);
+        if (d instanceof LightweightAp && spec.primaryBase && typeof spec.primaryBase.name==='string' && spec.primaryBase.name.length<=64 && typeof spec.primaryBase.address==='string' && isValidIp(spec.primaryBase.address)) d.primaryBase={...spec.primaryBase};
+        if (d instanceof Pc && spec.share) d.shares.restore(spec.share);
+        if (d instanceof Pc && spec.web) d.web.restore(spec.web);
+        if (d instanceof Server && typeof spec.dnsEnabled === 'boolean') d.dnsEnabled = spec.dnsEnabled;
+        if (d instanceof Pc && spec.mac) d.nic.mac = spec.mac;
+        if (d instanceof Pc && spec.dscp !== undefined) d.marking = spec.dscp;
+        if (d instanceof Pc && spec.ip && spec.ip !== 'dhcp') {
+          const [address = '', len = '24'] = spec.ip.split('/');
+          d.configure(address, parsePrefix(len), spec.gateway);
+        }
+        if (d instanceof Pc && spec.dns) d.dnsServer = spec.dns;
+        for (const line of d instanceof Pc ? (spec.flows ?? []) : []) {
+          const [name = '', dst = '', ...opts] = line.split(/\s+/);
+          (d as Pc).flows.push(parseFlow(name, dst, opts));
+        }
+        if (d instanceof Pc && spec.ipv6 && spec.ipv6 !== 'auto') {
+          const { address, prefix } = parseIpv6Prefix(spec.ipv6);
+          d.configureIpv6(address, prefix, spec.gateway6);
+        }
+        if (d instanceof Server) for (const [path, text] of Object.entries(spec.files ?? {})) d.files.set(path, text.replace(/^\n/, ''));
+        // A saved Wi-Fi profile: the laptop joins on its own once the APs are up.
+        if (d instanceof Pc && d.wifi && spec.wifi) d.wifi.profile = { ...spec.wifi };
+        if (spec.config) configure(d, spec.config);
+        // Power-cycled with a break during boot: the router waits in ROMMON.
+        if (spec.rommon && d instanceof IosDevice) d.reload('power-on', { rommon: true });
       }
-      if (d instanceof Pc && spec.dns) d.dnsServer = spec.dns;
-      for (const line of d instanceof Pc ? (spec.flows ?? []) : []) {
-        const [name = '', dst = '', ...opts] = line.split(/\s+/);
-        (d as Pc).flows.push(parseFlow(name, dst, opts));
-      }
-      if (d instanceof Pc && spec.ipv6 && spec.ipv6 !== 'auto') {
-        const { address, prefix } = parseIpv6Prefix(spec.ipv6);
-        d.configureIpv6(address, prefix, spec.gateway6);
-      }
-      if (d instanceof Server) for (const [path, text] of Object.entries(spec.files ?? {})) d.files.set(path, text.replace(/^\n/, ''));
-      // A saved Wi-Fi profile: the laptop joins on its own once the APs are up.
-      if (d instanceof Pc && d.wifi && spec.wifi) d.wifi.profile = { ...spec.wifi };
-      if (spec.config) configure(d, spec.config);
-      // Power-cycled with a break during boot: the router waits in ROMMON.
-      if (spec.rommon && d instanceof IosDevice) d.reload('power-on', { rommon: true });
-    }
+    });
     // DHCP and SLAAC clients ask once the network is built and spanning tree has settled, as if just powered on.
-    this.topology.converge();
     for (const spec of lab.topology.devices) {
       const d = this.device(spec.hostname);
       if (d instanceof Pc && spec.ip === 'dhcp') d.renew();

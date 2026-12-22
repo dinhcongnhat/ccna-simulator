@@ -639,22 +639,27 @@ export class CliSession implements Shell, Session {
 
   /** The commands this device accepts in `mode`; configuration modes also take `do <EXEC command>`. */
   private grammar(mode: Mode): GrammarEntry[] {
-    const own = COMMANDS.filter((c) => c.modes.includes(mode) && this.supports(c)).flatMap(withChoices);
+    const own = COMMANDS.filter((c) => c.modes.includes(mode) && supports(c, this.device instanceof Switch)).flatMap(withChoices);
     if (!CONFIG_MODES.includes(mode)) return own;
-    const exec = COMMANDS.filter((c) => c.modes.includes('privileged') && this.supports(c) && !c.syntax.startsWith('no ')).flatMap(withChoices);
+    const exec = COMMANDS.filter((c) => c.modes.includes('privileged') && supports(c, this.device instanceof Switch) && !c.syntax.startsWith('no ')).flatMap(withChoices);
     return [...own, ...exec.map((c) => ({ syntax: `do ${c.syntax}`, help: c.help }))];
   }
+}
 
-  private supports(c: Command): boolean {
-    const isSwitch = this.device instanceof Switch;
-    if (/arp inspection|arp access-list|verify source|source binding|errdisable|storm-control|raguard|device-role|mls qos/.test(c.syntax)) return isSwitch;
-    if (/class-map|policy-map|service-policy/.test(c.syntax)) return !isSwitch;
-    if (/switchport|vlan|mac address|trunk|default-gateway|ip routing|spanning-tree|channel|port-security|interfaces status/.test(c.syntax)) return isSwitch;
-    if (/snooping/.test(c.syntax)) return isSwitch;
-    if (/^(no )?router |eigrp|bgp| rip|route-map|prefix-list|ip protocols/.test(c.syntax)) return !isSwitch;
-    if (/encapsulation|ospf|nat|dhcp|access|helper|bandwidth|router-id|passive|network|default-information|auto-cost|ipv6|standby|vrrp|glbp/.test(c.syntax)) return !isSwitch;
-    return true;
-  }
+const SWITCH_ONLY = /^(show |clear |debug |undebug )?(ip arp inspection|arp access-list|ip verify source|ip source binding|ip dhcp snooping|errdisable|storm-control|ipv6 nd raguard|device-role|mls qos|switchport|port-security|vlan|vtp|mac address-table|interfaces (<\S+ )?(status|trunk|switchport)|spanning-tree|etherchannel|channel-group|lacp|pagp|interfaces? port-channel|monitor|power inline|ip routing|ip default-gateway)/;
+const ROUTER_ONLY = /^(show |clear |debug |undebug )?(class-map|policy-map|service-policy|random-detect|router |route-map|ip (eigrp|bgp|rip|ospf|protocols|prefix-list|nat|dhcp|access-group|access-lists?|hello-interval|hold-time|route \*)|access-lists?|eigrp|bgp|encapsulation|ipv6|ping ipv6|standby|vrrp|glbp|ephone|telephony-service)/;
+const ROUTER_MODES: Mode[] = ['config-subif', 'config-router', 'config-router-eigrp', 'config-router-bgp', 'config-router-rip', 'config-route-map', 'dhcp-config', 'config-pmap', 'config-pmap-c', 'config-ephone', 'config-ephone-dn', 'config-telephony'];
+/** Whether help and completion offer a command on a switch or on a router. */
+function supports(c: Command, isSwitch: boolean): boolean {
+  const syntax = c.syntax.replace(/^no /, '');
+  if (SWITCH_ONLY.test(syntax)) return isSwitch;
+  if (ROUTER_ONLY.test(syntax) || c.modes.every((m) => ROUTER_MODES.includes(m)) || syntax.startsWith('ping ipv6')) return !isSwitch;
+  return true;
+}
+
+/** Every IOS command there is, for the reference in docs/COMMANDS.md. */
+export function commandReference(): { syntax: string; modes: Mode[]; help: string; choices?: string[]; router: boolean; switch: boolean }[] {
+  return COMMANDS.map((c) => ({ syntax: c.syntax, modes: c.modes, help: c.help, choices: c.choices, router: supports(c, false), switch: supports(c, true) }));
 }
 
 /** How deep a mode is, for the indentation of `show archive log config`. */

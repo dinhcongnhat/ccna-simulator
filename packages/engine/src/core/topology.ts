@@ -209,6 +209,21 @@ export class Topology {
     return this.scheduler.runUntilIdle();
   }
 
+  private held = 0;
+
+  /**
+   * Runs `build` without letting the network react in between, then converges once: a saved lab
+   * powers on as a whole, not one configuration line at a time.
+   */
+  hold<T>(build: () => T): T {
+    this.held++;
+    try {
+      return build();
+    } finally {
+      if (--this.held === 0) this.converge();
+    }
+  }
+
   /**
    * Lets control-plane protocols (OSPF) catch up after a change. Each round stands in for one
    * hello interval: every device sends its periodic messages, the network runs, then each device
@@ -216,6 +231,7 @@ export class Topology {
    * nothing changes, so the CLI and the grader always see a converged network.
    */
   converge(maxRounds = MAX_ROUNDS): void {
+    if (this.held) return;
     this.run();
     for (let round = 0; round < maxRounds; round++) {
       for (const d of this.devices.values()) {

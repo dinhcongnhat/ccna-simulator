@@ -436,7 +436,7 @@ export function Rack2DElevation({ openPorts }: { openPorts: Set<string> }) {
             dropHardware(e);
           }}
         >
-          <h3>
+          <h3 className={loose.length ? undefined : 'flat'}>
             {vi ? 'Ngoài tủ' : 'Bench'} ({loose.length})
           </h3>
           {loose.map((d) => (

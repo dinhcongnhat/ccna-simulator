@@ -450,29 +450,31 @@ export class LabSessionRuntime {
     }
 
     this.cliLogByDevice.clear();
-    for (const cfg of snapshot.deviceConfigs) {
-      const eng = freshAdapter.getEngineDevice(cfg.deviceId);
-      if (!eng) continue;
-      if (cfg.ipv4 && eng instanceof Pc) {
-        eng.configure(cfg.ipv4.address, cfg.ipv4.prefix, cfg.ipv4.gateway);
-      }
-      if (cfg.startupConfig !== undefined && eng instanceof IosDevice) {
-        eng.startupConfig = cfg.startupConfig;
-      }
-      if (eng instanceof Switch && cfg.vlans) {
-        for (const [vid, vname] of cfg.vlans) {
-          eng.vlans.set(vid, vname);
+    freshAdapter.topology.hold(() => {
+      for (const cfg of snapshot.deviceConfigs) {
+        const eng = freshAdapter.getEngineDevice(cfg.deviceId);
+        if (!eng) continue;
+        if (cfg.ipv4 && eng instanceof Pc) {
+          eng.configure(cfg.ipv4.address, cfg.ipv4.prefix, cfg.ipv4.gateway);
+        }
+        if (cfg.startupConfig !== undefined && eng instanceof IosDevice) {
+          eng.startupConfig = cfg.startupConfig;
+        }
+        if (eng instanceof Switch && cfg.vlans) {
+          for (const [vid, vname] of cfg.vlans) {
+            eng.vlans.set(vid, vname);
+          }
+        }
+        if (cfg.runningConfigText && eng instanceof IosDevice) {
+          IosDevice.applyConfig?.(eng, cfg.runningConfigText);
+        } else if (cfg.cliCommands.length > 0) {
+          freshAdapter.replayConfigCommands(cfg.deviceId, cfg.cliCommands);
+        }
+        if (cfg.cliCommands.length > 0) {
+          this.cliLogByDevice.set(cfg.deviceId, [...cfg.cliCommands]);
         }
       }
-      if (cfg.runningConfigText && eng instanceof IosDevice) {
-        IosDevice.applyConfig?.(eng, cfg.runningConfigText);
-      } else if (cfg.cliCommands.length > 0) {
-        freshAdapter.replayConfigCommands(cfg.deviceId, cfg.cliCommands);
-      }
-      if (cfg.cliCommands.length > 0) {
-        this.cliLogByDevice.set(cfg.deviceId, [...cfg.cliCommands]);
-      }
-    }
+    });
 
     // Reconcile power & converge deterministically after replaying all configs
     freshAdapter.reconcile(snapshot.physical);

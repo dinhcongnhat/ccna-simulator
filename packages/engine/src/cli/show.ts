@@ -382,6 +382,7 @@ export function runningConfig(d: Device & IpDevice): string {
     if (i.lldp?.receive === false) out.push(' no lldp receive');
     if (!i.adminUp) out.push(' shutdown');
     if (d instanceof Router && i.kind === 'physical') out.push(' duplex auto', ` speed ${i.speed ?? 'auto'}`);
+    else if (i.speed) out.push(` speed ${i.speed}`);
     out.push('!');
   }
   if (d instanceof Router) {

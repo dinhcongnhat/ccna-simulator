@@ -516,7 +516,7 @@ export const useStudio = create<StudioState>((set, get) => {
         selectedPortRef: undefined,
         gradeReport: undefined,
         lastError: undefined,
-        statusNotice: `Imported "${runtime.title}" (${loaded.projection.devices.length} devices, ${loaded.projection.cables.length} cables).`,
+        statusNotice: say(`Đã nhập "${runtime.title}" (${loaded.projection.devices.length} thiết bị, ${loaded.projection.cables.length} cáp).`, `Imported "${runtime.title}" (${loaded.projection.devices.length} devices, ${loaded.projection.cables.length} cables).`),
       });
       scheduleAutosave();
       return { ok: true };

@@ -260,4 +260,18 @@ describe('running-config replay', () => {
     expect(runningConfig(fresh)).toContain('banner motd ^CLab^C');
     expect(runningConfig(fresh)).toContain(' mtu 1600');
   });
+
+  it('sets port speed and clears counters on a switch, and offers only what the device has', () => {
+    const sw = new Switch('SWX');
+    const cli = new CliSession(sw, { loggedIn: true, privilege: 15 });
+    for (const l of ['configure terminal', 'interface g0/3', 'speed 100', 'end']) expect(isCliError(cli.execute(l))).toBe(false);
+    expect(cli.execute('show running-config')).toMatch(/interface GigabitEthernet0\/3\n(?: .*\n)* speed 100/);
+    expect(isCliError(cli.execute('clear counters'))).toBe(false);
+    expect(cli.execute('?')).toMatch(/^ {2}copy /m);
+    cli.execute('configure terminal');
+    expect(cli.execute('ip ?')).toMatch(/^ {2}route /m);
+    const r = new CliSession(new Router('RX'), { loggedIn: true, privilege: 15 });
+    r.execute('configure terminal');
+    expect(r.execute('?')).not.toMatch(/^ {2}vtp /m);
+  });
 });
