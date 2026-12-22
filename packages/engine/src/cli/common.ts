@@ -51,6 +51,7 @@ export type Mode =
   | 'config-ephone'
   | 'config-std-nacl'
   | 'config-ext-nacl'
+  | 'config-ipv6-acl'
   | 'config-arp-nacl'
   | 'config-line'
   | 'config-radius-server'
@@ -180,6 +181,7 @@ export const CONFIG_MODES: Mode[] = [
   'config-ephone',
   'config-std-nacl',
   'config-ext-nacl',
+  'config-ipv6-acl',
   'config-arp-nacl',
   'config-line',
   'config-radius-server',

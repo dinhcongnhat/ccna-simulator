@@ -307,6 +307,7 @@ export abstract class IpDevice extends Device {
       transmit: (iface, mac, p) => this.transmitL3(iface, mac, p),
       deliver: (p) => this.accept(p),
       intercept: (iface, p) => this.interceptIpv6(iface, p),
+      permits: (iface, dir, p) => this.permits6(iface, dir, p),
       proxies: (iface, address) => this.answersNdFor(iface, address),
       extra: () => this.extraIpv6Statics(),
       dynamic: () => this.dynamicIpv6Routes(),
@@ -403,6 +404,10 @@ export abstract class IpDevice extends Device {
    * A firewall takes every packet that is not control traffic here and decides itself what becomes of
    * it. Returns true when it did.
    */
+  protected permits6(_iface: Interface, _dir: 'in' | 'out', _p: Ipv6Packet): boolean {
+    return true;
+  }
+
   protected interceptIpv6(_iface: Interface, _p: Ipv6Packet): boolean {
     return false;
   }

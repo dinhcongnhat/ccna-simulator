@@ -173,6 +173,8 @@ export interface Interface {
   unreachables?: boolean;
   /** `ip access-group <acl> in|out`. */
   accessGroup?: { in?: string; out?: string };
+  /** `ipv6 traffic-filter <acl> in|out`. */
+  trafficFilter?: { in?: string; out?: string };
   /** Firewalls: `nameif`, the name policies know this interface by. Without one the interface passes nothing. */
   nameif?: string;
   /** Firewalls: `security-level`, 0 (untrusted) to 100 (trusted). */

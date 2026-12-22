@@ -61,7 +61,6 @@ CNETLAB có ${count} lệnh cho router, switch và tường lửa. Lệnh trong 
 | BGP | Có multipath, route reflector, community, \`aggregate-address\`, mật khẩu, peer-group, IPv6. Chính sách mới có hiệu lực ngay, không cần chờ \`clear ip bgp … soft\` |
 | RIP | RIPv1, RIPv2 và RIPng (IPv6). Xác thực chỉ với phiên bản 2 |
 | Switch | \`ip routing\` bật định tuyến trên SVI và cổng \`no switchport\`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT và chính sách QoS theo lớp |
-| ACL trên cổng switch | Chỉ chiều vào (\`in\`), và chỉ lọc IPv4 |
 | Tường lửa | Trạng thái kết nối, NAT (IPv4, IPv6, NAT64), chính sách, kiểm tra ứng dụng, lọc web theo tên miền và đường dẫn, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. OSPFv3. Không có sandbox |
 | VPN | IKEv2 site-to-site và người dùng từ xa (TLS hoặc IKEv2/IPsec), IPv4 và IPv6, khóa chia sẻ trước hoặc chứng chỉ, CA nhiều cấp có thu hồi, địa chỉ dự phòng và NAT-T. Gói tin được mã hóa thật bằng khóa của phiên. Mỗi mục crypto map có một child SA |
 | \`duplex\` | Lệch duplex làm mất gói theo một mô hình: 10% khung khi đường dây rảnh, nhiều hơn khi bận |

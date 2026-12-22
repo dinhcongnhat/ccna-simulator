@@ -1,5 +1,5 @@
 /** Every configuration form for routers and switches. See `model.ts` for what the templates mean. */
-import { ACL_IF, CDP, DESC, DESCRIPTION, DUPLEX, ENABLED, FHRP, IFACE, IFACE_PATTERN, IP, IPV6_IF, L3_BASIC, LLDP_RX, LLDP_TX, MASK, METRICS, MSS, MTU, NAME, NAME_IF, NET, OSPF_IF, PRIO, REDIST, REDIST_IGP, ROUTER_L3, SECRET, SPEED, V6, VLANS, WILD, flag, isSub, list, p, pick, value } from './fields';
+import { ACL6_IF, ACL_IF, CDP, DESC, DESCRIPTION, DUPLEX, ENABLED, FHRP, IFACE, IFACE_PATTERN, IP, IPV6_IF, L3_BASIC, LLDP_RX, LLDP_TX, MASK, METRICS, MSS, MTU, NAME, NAME_IF, NET, OSPF_IF, PRIO, REDIST, REDIST_IGP, ROUTER_L3, SECRET, SPEED, V6, VLANS, WILD, flag, isSub, list, p, pick, value } from './fields';
 import { FIREWALL_SECTIONS, SHARED_WITH_FIREWALL } from './firewallSchema';
 import type { BlockSpec, Item, Label, ListItem } from './model';
 import { pkiSection } from './pkiSchema';
@@ -35,6 +35,9 @@ export const GROUPS: Record<Section['group'], Label> = {
 
 /** A BGP neighbor by address, or a peer group by name. */
 const WHO = p('ip', ['Láng giềng hoặc nhóm', 'Neighbor or group'], 'text', '10.99.0.2', { pattern: PEER });
+const WHO6 = `any|host ${V6}|${V6}/\\d+`;
+const PORT_OP = 'eq|neq|lt|gt|range';
+const PORT_NO = '[a-z\\d]+(?: [a-z\\d]+)?';
 const MOMENT = '\\d{1,2}:\\d\\d \\d{1,2} [A-Za-z]+ \\d{4}';
 
 export const SECTIONS: Section[] = [
@@ -69,7 +72,8 @@ export const SECTIONS: Section[] = [
         DESCRIPTION,
         flag('routed', ['Lớp 3: cổng định tuyến (no switchport)', 'Layer 3: routed port (no switchport)'], 'no switchport'),
         value('ip', ['Lớp 3: IPv4 (cổng định tuyến)', 'Layer 3: IPv4 (routed port)'], 'ip address {ip} {mask}', [p('ip', IP, 'ip', '10.99.0.1'), p('mask', MASK, 'mask', '255.255.255.0')], { clear: 'no ip address' }),
-        value('aclIn', ['Lớp 3: ACL chiều vào', 'Layer 3: inbound ACL'], 'ip access-group {acl} in', [p('acl', ['ACL', 'ACL'], 'text', '10')]),
+        ...ACL_IF,
+        ...ACL6_IF,
         value('mode', ['Chế độ', 'Mode'], 'switchport mode {mode}', [pick('mode', ['Chế độ', 'Mode'], [['access', ['Access (thiết bị cuối)', 'Access (end device)']], ['trunk', ['Trunk (nhiều VLAN)', 'Trunk (many VLANs)']]], 'trunk')], {}),
         value('access', ['VLAN access', 'Access VLAN'], 'switchport access vlan {vlan}', [p('vlan', ['VLAN', 'VLAN'], 'number', '10')], { clear: 'no switchport access vlan' }),
         value('voice', ['Voice VLAN', 'Voice VLAN'], 'switchport voice vlan {vlan}', [p('vlan', ['VLAN', 'VLAN'], 'number', '20')], { clear: 'no switchport voice vlan' }),
@@ -103,7 +107,7 @@ export const SECTIONS: Section[] = [
     intro: ['Dùng để quản trị switch, hoặc làm gateway khi bật định tuyến.', 'For managing the switch, or as a gateway once routing is on.'],
     blocks: [
       { id: 'l3', label: ['Lớp 3', 'Layer 3'], items: [flag('routing', ['Bật định tuyến (ip routing)', 'Routing between VLANs (ip routing)'], 'ip routing'), value('gateway', ['Default gateway của switch', 'Default gateway of the switch'], 'ip default-gateway {ip}', [p('ip', IP, 'ip', '10.99.0.254')], { clear: 'no ip default-gateway' })] },
-      { id: 'svi', label: ['Interface VLAN', 'VLAN interface'], header: 'interface {name}', keys: [NAME_IF('Vlan10', 'Vlan\\d+')], editable: true, items: [ENABLED, DESCRIPTION, ...L3_BASIC.slice(1), ...ACL_IF, ...METRICS, ...OSPF_IF, ...FHRP, ...IPV6_IF, ...ROUTING6_IF] },
+      { id: 'svi', label: ['Interface VLAN', 'VLAN interface'], header: 'interface {name}', keys: [NAME_IF('Vlan10', 'Vlan\\d+')], editable: true, items: [ENABLED, DESCRIPTION, ...L3_BASIC.slice(1), ...ACL_IF, ...ACL6_IF, ...METRICS, ...OSPF_IF, ...FHRP, ...IPV6_IF, ...ROUTING6_IF] },
     ],
   },
   // ---- switching
@@ -399,6 +403,10 @@ export const SECTIONS: Section[] = [
       },
       { id: 'named', label: ['ACL mở rộng (đặt tên)', 'Extended ACL (named)'], header: 'ip access-list extended {name}', keys: [p('name', NAME, 'text', 'WEB-ONLY')], editable: true, ordered: true, items: [extendedEntries(true)] },
       { id: 'namedStd', label: ['ACL chuẩn (đặt tên)', 'Standard ACL (named)'], header: 'ip access-list standard {name}', keys: [p('name', NAME, 'text', 'ADMINS')], editable: true, ordered: true, items: [list('entries', ['Dòng', 'Entries'], '[{seq} ]{action} {src}', [p('seq', ['Thứ tự', 'Seq'], 'number', '10'), pick('action', ['Xử lý', 'Action'], ['permit', 'deny']), p('src', ['Nguồn', 'Source'], 'text', '10.99.0.0 0.0.0.255', { pattern: 'any|host \\S+|\\d[\\d.]+(?: \\d[\\d.]+)?' })])] },
+      {
+        id: 'v6', label: ['ACL IPv6', 'IPv6 ACL'], header: 'ipv6 access-list {name}', keys: [p('name', NAME, 'text', 'WEB6-ONLY')], editable: true, ordered: true,
+        items: [list('entries', ['Dòng', 'Entries'], '[sequence {seq} ]{action} {proto} {src}[ {sop} {sport}] {dst}[ {dop} {dport}][ {flag}]', [p('seq', ['Thứ tự', 'Seq'], 'number', '10'), pick('action', ['Xử lý', 'Action'], ['permit', 'deny']), pick('proto', ['Giao thức', 'Protocol'], ['ipv6', 'tcp', 'udp', 'icmp', 'ospf', 'eigrp', 'esp'], 'tcp'), p('src', ['Nguồn', 'Source'], 'text', 'any', { pattern: WHO6 }), p('sop', ['Cổng nguồn', 'Source port'], 'text', '', { pattern: PORT_OP }), p('sport', ['Số cổng', 'Port'], 'text', '', { pattern: PORT_NO }), p('dst', ['Đích', 'Destination'], 'text', '2001:DB8:99::/64', { pattern: WHO6 }), p('dop', ['Cổng đích', 'Destination port'], 'text', 'eq', { pattern: PORT_OP }), p('dport', ['Số cổng', 'Port'], 'text', '443', { pattern: PORT_NO }), p('flag', ['Thêm', 'Extra'], 'text', '', { pattern: '[a-z][a-z-]*(?: log)?' })])],
+      },
     ],
   },
   {
@@ -439,6 +447,7 @@ export const SECTIONS: Section[] = [
           flag('sync', ['Log không chen vào lệnh đang gõ', 'Messages do not break up typing'], 'logging synchronous'),
           ...(kind === 'vty' ? [
             value('transport', ['Giao thức cho phép', 'Allowed protocols'], 'transport input {what}', [pick('what', ['Giao thức', 'Protocol'], [['ssh', ['Chỉ SSH', 'SSH only']], ['telnet', ['Chỉ Telnet', 'Telnet only']], ['none', ['Không cho phép', 'None']]])], { clear: 'transport input all' }),
+            value('acl6', ['Giới hạn IPv6 bằng ACL', 'Restrict IPv6 with an ACL'], 'ipv6 access-class {acl} in', [p('acl', ['ACL IPv6', 'IPv6 ACL'], 'text', 'WEB6-ONLY')], { clear: 'no ipv6 access-class {acl} in' }),
             value('acl', ['Giới hạn bằng ACL', 'Restrict with an ACL'], 'access-class {acl} in', [p('acl', ['ACL', 'ACL'], 'text', '10')], { clear: 'no access-class {acl} in' }),
           ] : []),
         ],

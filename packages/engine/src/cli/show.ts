@@ -357,6 +357,7 @@ export function runningConfig(d: Device & IpDevice): string {
     for (const h of i.helpers ?? []) out.push(` ip helper-address ${h}`);
     if (i.accessGroup?.in) out.push(` ip access-group ${i.accessGroup.in} in`);
     if (i.accessGroup?.out) out.push(` ip access-group ${i.accessGroup.out} out`);
+    for (const dir of ['in', 'out'] as const) if (i.trafficFilter?.[dir]) out.push(` ipv6 traffic-filter ${i.trafficFilter[dir]} ${dir}`);
     if (i.nat) out.push(` ip nat ${i.nat}`);
     if (i.servicePolicy?.input) out.push(` service-policy input ${i.servicePolicy.input}`);
     if (i.servicePolicy?.output) out.push(` service-policy output ${i.servicePolicy.output}`);
@@ -470,6 +471,7 @@ export function runningConfig(d: Device & IpDevice): string {
       }
     }
   }
+  if (d instanceof L3Device) for (const acl of d.acls6.values()) out.push('!', `ipv6 access-list ${acl.name}`, ...acl.entries.map((e) => ` ${e.action === 'remark' ? '' : `sequence ${e.seq} `}${formatAclEntry(e, acl.type, true)}`));
   if (ios) {
     const http = [
       ...(ios.http.server ? ['ip http server'] : []),

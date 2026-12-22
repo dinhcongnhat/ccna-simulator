@@ -1,11 +1,15 @@
 import { wrong } from '../core/input-error';
 import { intToIp, ipToInt, isValidIp, type Ipv4Address } from '../core/addressing';
-import type { IpPacket } from '../core/frames';
+import { ipv6Network, isValidIpv6, normaliseIpv6, iosIpv6 } from '../core/ipv6';
+import type { Ipv6Packet, IpPacket } from '../core/frames';
+import { toIp } from '../ipv6/convert';
 
 /** An address with wildcard bits: `any` is 0.0.0.0 255.255.255.255, `host x` is x 0.0.0.0. */
 export interface AddressMatch {
   address: Ipv4Address;
   wildcard: Ipv4Address;
+  /** IPv6 goes by prefix length instead of a wildcard. */
+  prefix?: number;
 }
 
 export interface PortMatch {
@@ -13,7 +17,7 @@ export interface PortMatch {
   ports: number[];
 }
 
-export type AclProtocol = 'ip' | 'icmp' | 'tcp' | 'udp' | 'ospf' | 'eigrp';
+export type AclProtocol = 'ip' | 'icmp' | 'tcp' | 'udp' | 'ospf' | 'eigrp' | 'esp' | 'ipv6';
 
 export interface AclEntry {
   seq: number;
@@ -36,13 +40,14 @@ export interface AclEntry {
 export interface Acl {
   /** A number ("10", "100") or a name. */
   name: string;
-  type: 'standard' | 'extended';
+  type: 'standard' | 'extended' | 'ipv6';
   entries: AclEntry[];
   /** Whether a time range applies now, by the device's clock. */
   inRange?: (name: string) => boolean;
 }
 
 export const ANY: AddressMatch = { address: '0.0.0.0', wildcard: '255.255.255.255' };
+const ANY6: AddressMatch = { address: '::', wildcard: '', prefix: 0 };
 
 /** Well-known ports by the keyword IOS accepts and prints. */
 export const PORT_NAMES: Record<string, number> = {
@@ -66,6 +71,9 @@ const ICMP_TYPE_OF: Record<string, string> = { 'echo-request': 'echo', 'echo-rep
 // IOS numbers (only for display): which ports are shown by name.
 const SHOWN_BY_NAME = new Set(['ftp', 'telnet', 'smtp', 'domain', 'bootps', 'bootpc', 'tftp', 'www', 'pop3', 'ntp', 'snmp', 'syslog']);
 
+/** ICMPv6 messages by the name an IPv6 ACL uses, and what they are called on the wire here. */
+const ICMP6_TYPES: Record<string, string> = { 'echo-request': 'echo-request', 'echo-reply': 'echo-reply', 'nd-ns': 'ns', 'nd-na': 'na', 'router-solicitation': 'rs', 'router-advertisement': 'ra', unreachable: 'unreachable', 'time-exceeded': 'time-exceeded', 'packet-too-big': 'packet-too-big' };
+
 /** Standard ACLs are numbered 1-99 and 1300-1999; extended 100-199 and 2000-2699. */
 export function numberedAclType(n: number): 'standard' | 'extended' {
   if ((n >= 1 && n <= 99) || (n >= 1300 && n <= 1999)) return 'standard';
@@ -88,6 +96,15 @@ class Words {
   get done(): boolean {
     return this.i >= this.words.length;
   }
+}
+
+function parseAddress6(w: Words): AddressMatch {
+  const first = w.next().toLowerCase();
+  if (first === 'any') return ANY6;
+  const [address = '', length] = (first === 'host' ? w.next() : first).split('/');
+  const prefix = first === 'host' ? 128 : Number(length);
+  if (!isValidIpv6(address) || (first === 'host') !== (length === undefined) || !Number.isInteger(prefix) || prefix < 0 || prefix > 128) throw wrong(address);
+  return { address: ipv6Network(normaliseIpv6(address), prefix), wildcard: '', prefix };
 }
 
 function parseAddress(w: Words, standard: boolean): AddressMatch {
@@ -129,6 +146,7 @@ function parsePortMatch(w: Words): PortMatch | undefined {
  * `deny tcp any host 10.1.1.1 eq www`, `remark Block guests`.
  */
 export function parseAclEntry(type: Acl['type'], words: string[], seq: number): AclEntry {
+  const six = type === 'ipv6';
   const w = new Words(words);
   const action = w.next().toLowerCase();
   if (action === 'remark') return { seq, action: 'remark', remark: words.slice(1).join(' '), protocol: 'ip', src: ANY, matches: 0 };
@@ -139,25 +157,31 @@ export function parseAclEntry(type: Acl['type'], words: string[], seq: number): 
     if (!w.done) throw wrong(w.peek());
     return { seq, action, protocol: 'ip', src, log, matches: 0 };
   }
-  const protocol = w.next().toLowerCase();
-  if (!['ip', 'icmp', 'tcp', 'udp', 'ospf', 'eigrp'].includes(protocol)) throw wrong(protocol);
+  const known = ['icmp', 'tcp', 'udp', 'ospf', 'eigrp', ...(six ? ['ipv6', 'esp'] : ['ip'])];
+  // `permit 2001:db8::/64 any` and `permit any any` leave out the protocol: any IPv6.
+  const bare = six && !known.includes(w.peek() ?? 'ipv6');
+  const protocol = bare ? 'ipv6' : w.next().toLowerCase();
+  if (!known.includes(protocol)) throw wrong(protocol);
+  const address = () => (six ? parseAddress6(w) : parseAddress(w, false));
   const ported = protocol === 'tcp' || protocol === 'udp';
-  const entry: AclEntry = { seq, action, protocol: protocol as AclProtocol, src: parseAddress(w, false), matches: 0 };
+  const entry: AclEntry = { seq, action, protocol: protocol as AclProtocol, src: address(), matches: 0 };
   if (ported) entry.srcPort = parsePortMatch(w);
-  entry.dst = parseAddress(w, false);
+  entry.dst = address();
   if (ported) entry.dstPort = parsePortMatch(w);
   while (!w.done) {
     const k = w.next().toLowerCase();
     if (k === 'log') entry.log = true;
+    else if (six && k === 'sequence') entry.seq = Number(w.next());
     else if (k === 'time-range') entry.timeRange = w.next();
     else if (k === 'established' && protocol === 'tcp') entry.established = true;
-    else if (protocol === 'icmp' && ICMP_TYPES.includes(k) && !entry.icmpType) entry.icmpType = k;
+    else if (protocol === 'icmp' && (six ? Object.keys(ICMP6_TYPES) : ICMP_TYPES).includes(k) && !entry.icmpType) entry.icmpType = k;
     else throw wrong(k);
   }
   return entry;
 }
 
 function addressMatches(m: AddressMatch, ip: Ipv4Address): boolean {
+  if (m.prefix !== undefined) return m.prefix === 0 || (ip.includes(':') && ipv6Network(ip, m.prefix) === m.address);
   const care = ~ipToInt(m.wildcard) >>> 0;
   return ((ipToInt(ip) & care) >>> 0) === ((ipToInt(m.address) & care) >>> 0);
 }
@@ -184,29 +208,40 @@ function entryMatches(e: AclEntry, p: IpPacket): boolean {
   if (!addressMatches(e.src, p.src)) return false;
   if (!e.dst) return true; // standard: source only
   if (!addressMatches(e.dst, p.dst)) return false;
-  if (e.protocol !== 'ip' && e.protocol !== p.kind) return false;
+  if (e.protocol !== 'ip' && e.protocol !== 'ipv6' && e.protocol !== p.kind) return false;
   if (p.kind === 'tcp' || p.kind === 'udp') {
     if (!portMatches(e.srcPort, p.srcPort) || !portMatches(e.dstPort, p.dstPort)) return false;
     if (e.established && p.kind === 'tcp' && p.flags === 'syn') return false;
   } else if (e.srcPort || e.dstPort || e.established) {
     return false;
   }
-  if (e.icmpType && (p.kind !== 'icmp' || ICMP_TYPE_OF[p.type] !== e.icmpType)) return false;
+  if (e.icmpType && (p.kind !== 'icmp' || (e.src.prefix === undefined ? ICMP_TYPE_OF[p.type] !== e.icmpType : ICMP6_TYPES[e.icmpType] !== p.type))) return false;
   return true;
 }
 
-/** Top-down, first match wins, with the implicit `deny any` at the end. Counts matches like IOS. */
+/** Top-down, first match wins. Counts matches like IOS. */
+function firstMatch(acl: Acl, p: IpPacket, onLog?: (e: AclEntry, p: IpPacket) => void): AclEntry | undefined {
+  const e = acl.entries.find((x) => x.action !== 'remark' && (x.timeRange === undefined || acl.inRange?.(x.timeRange)) && entryMatches(x, p));
+  if (!e) return undefined;
+  e.matches++;
+  if (e.log) onLog?.(e, p);
+  return e;
+}
+
+/** What the list says, with the implicit `deny any` at the end. */
 export function evaluateAcl(acl: Acl, p: IpPacket, onLog?: (e: AclEntry, p: IpPacket) => void): 'permit' | 'deny' {
-  for (const e of acl.entries) {
-    if (e.action === 'remark' || (e.timeRange !== undefined && !acl.inRange?.(e.timeRange)) || !entryMatches(e, p)) continue;
-    e.matches++;
-    if (e.log) onLog?.(e, p);
-    return e.action;
-  }
-  return 'deny';
+  return firstMatch(acl, p, onLog)?.action === 'permit' ? 'permit' : 'deny';
+}
+
+/** An IPv6 ACL lets Neighbor Discovery through before its implicit `deny ipv6 any any`, or nobody would find anybody. */
+export function evaluateAcl6(acl: Acl, p: Ipv6Packet, onLog?: (e: AclEntry, p: IpPacket) => void): 'permit' | 'deny' {
+  const e = firstMatch(acl, toIp(p), onLog);
+  if (e) return e.action === 'permit' ? 'permit' : 'deny';
+  return p.kind === 'icmpv6' && (p.type === 'ns' || p.type === 'na') ? 'permit' : 'deny';
 }
 
 function formatAddress(m: AddressMatch, standard: boolean): string {
+  if (m.prefix !== undefined) return m.prefix === 0 ? 'any' : m.prefix === 128 ? `host ${iosIpv6(m.address)}` : `${iosIpv6(m.address)}/${m.prefix}`;
   if (m.wildcard === '255.255.255.255') return 'any';
   if (m.wildcard === '0.0.0.0') return standard ? m.address : `host ${m.address}`;
   return standard ? `${m.address}, wildcard bits ${m.wildcard}` : `${m.address} ${m.wildcard}`;
@@ -241,16 +276,22 @@ const ICMP_NUMBERS: Record<string, string> = { 'echo-request': '8/0', 'echo-repl
 /** The flow an ACL `log` entry reports on, and how IOS words it. */
 export function aclLogLine(acl: Acl, e: AclEntry, p: IpPacket, packets: number): string {
   const verdict = e.action === 'permit' ? 'permitted' : 'denied';
+  const ip = acl.type === 'ipv6' ? 'IPV6_ACL-6-ACCESSLOG' : 'SEC-6-IPACCESSLOG';
   const count = `${packets} packet${packets === 1 ? '' : 's'}`;
   if (acl.type === 'standard') return `%SEC-6-IPACCESSLOGS: list ${acl.name} ${verdict} ${p.src} ${count}`;
-  if (p.kind === 'tcp' || p.kind === 'udp') return `%SEC-6-IPACCESSLOGP: list ${acl.name} ${verdict} ${p.kind} ${p.src}(${p.srcPort}) -> ${p.dst}(${p.dstPort}), ${count}`;
-  if (p.kind === 'icmp') return `%SEC-6-IPACCESSLOGDP: list ${acl.name} ${verdict} icmp ${p.src} -> ${p.dst} (${ICMP_NUMBERS[p.type] ?? '0/0'}), ${count}`;
-  return `%SEC-6-IPACCESSLOGNP: list ${acl.name} ${verdict} ${p.kind === 'ospf' ? 89 : p.kind === 'eigrp' ? 88 : 112} ${p.src} -> ${p.dst}, ${count}`;
+  if (p.kind === 'tcp' || p.kind === 'udp') return `%${ip}P: list ${acl.name} ${verdict} ${p.kind} ${p.src}(${p.srcPort}) -> ${p.dst}(${p.dstPort}), ${count}`;
+  if (p.kind === 'icmp') return `%${ip}DP: list ${acl.name} ${verdict} icmp ${p.src} -> ${p.dst} (${ICMP_NUMBERS[p.type] ?? '0/0'}), ${count}`;
+  return `%${ip}NP: list ${acl.name} ${verdict} ${p.kind === 'ospf' ? 89 : p.kind === 'eigrp' ? 88 : 112} ${p.src} -> ${p.dst}, ${count}`;
 }
 
 export function showAccessLists(acls: Iterable<Acl>): string {
   const out: string[] = [];
   for (const acl of acls) {
+    if (acl.type === 'ipv6') {
+      out.push(`IPv6 access list ${acl.name}`);
+      for (const e of acl.entries) if (e.action !== 'remark') out.push(`    ${formatAclEntry(e, acl.type)}${e.matches ? ` (${e.matches} match${e.matches === 1 ? '' : 'es'})` : ''} sequence ${e.seq}`);
+      continue;
+    }
     out.push(`${acl.type === 'standard' ? 'Standard' : 'Extended'} IP access list ${acl.name}`);
     for (const e of acl.entries) {
       if (e.action === 'remark') continue;

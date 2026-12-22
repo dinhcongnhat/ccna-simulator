@@ -177,6 +177,8 @@ export const MANAGEMENT_COMMANDS: Command[] = [
       line(s).accessClass = acl!;
     },
   },
+  { syntax: 'ipv6 access-class <acl> in', modes: ['config-line'], help: 'Filter IPv6 logins with an IPv6 access list', run: (s, [acl]) => void (line(s).accessClass6 = acl!) },
+  { syntax: 'no ipv6 access-class <acl> in', modes: ['config-line'], help: 'Remove the IPv6 access class', run: (s) => void (line(s).accessClass6 = undefined) },
   { syntax: 'no access-class <acl> in', modes: ['config-line'], help: 'Remove the VTY access class', run: (s) => void (line(s).accessClass = undefined) },
   { syntax: 'transport input <list...>', modes: ['config-line'], help: 'ssh | telnet | all | none', choices: ['ssh', 'telnet', 'all', 'none'], run: (s, [list]) => void (line(s).transport = transports(list!)) },
   { syntax: 'exec-timeout <minutes>', modes: ['config-line'], help: 'Log idle sessions out', run: (s, [m]) => void (line(s).execTimeout = [int(m, 0, 35791), 0]) },

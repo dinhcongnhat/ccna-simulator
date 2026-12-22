@@ -1,5 +1,5 @@
 import { BROADCAST_MAC, type MacAddress } from '../core/addressing';
-import { STP_MAC, type BpduPacket, type Frame, type IpPacket, type Packet, type UdpPacket } from '../core/frames';
+import { isIpv6Packet, STP_MAC, type BpduPacket, type Frame, type IpPacket, type Packet, type UdpPacket } from '../core/frames';
 import { ArpInspection } from '../switching/arp-inspection';
 import { sourceGuardAllows, type SourceBinding } from '../switching/source-guard';
 import { Bundles, copyL2, sameL2, type ChannelView } from '../switching/etherchannel';
@@ -301,7 +301,7 @@ export class Switch extends L3Device {
     if (!this.stp.forwarding(ingress, vlan)) return; // a discarding port neither learns nor forwards
     if (p.kind === 'icmpv6' && p.type === 'ra' && this.raGuardDrops(on)) return;
     // A port ACL filters what comes in, whether it is switched or routed.
-    if (isIpv4(p) && ingress.accessGroup?.in && !this.permits(ingress, 'in', p)) return;
+    if (!this.portAcl(ingress, 'in', p)) return;
 
     if (p.kind === 'arp' && this.dai.enabled(vlan) && !(ingress.arpInspection?.trust ?? on.arpInspection?.trust) && !this.dai.inspect(on, vlan, frame, p)) return;
     if (isIpv4(p) && !sourceGuardAllows(this, ingress, vlan, frame, p)) return;
@@ -515,7 +515,14 @@ export class Switch extends L3Device {
   }
 
   /** Sends a frame out of a logical port: tagged on a trunk outside the native VLAN, hashed across a bundle. */
+  /** The ACLs of a switch port: they see every packet of their version of IP, whatever its destination. */
+  private portAcl(port: Interface, dir: 'in' | 'out', p: Packet): boolean {
+    if (isIpv4(p)) return !port.accessGroup?.[dir] || this.permits(port, dir, p);
+    return !isIpv6Packet(p) || this.permits6(port, dir, p);
+  }
+
   private egress(port: Interface, vlan: number, frame: Frame): void {
+    if (!this.portAcl(port, 'out', frame.payload)) return;
     const tagged = port.mode === 'trunk' ? vlan !== port.nativeVlan : vlan === port.voiceVlan;
     const { vlan: _drop, ...untagged } = frame;
     const out = tagged ? { ...untagged, vlan } : untagged;

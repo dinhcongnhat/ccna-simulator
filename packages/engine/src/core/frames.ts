@@ -823,6 +823,8 @@ export interface Icmpv6Packet {
   prefixes?: { prefix: string; length: number }[];
   /** Errors only: the packet that caused the error. */
   original?: Ipv6Packet;
+  /** Why a packet was unreachable. */
+  code?: IcmpPacket['code'];
 }
 
 /** IPv6 with TCP or UDP inside; the addresses of `inner` are the same as those of the header. */

@@ -65,7 +65,7 @@ describe('Layer 3 switch', () => {
     expect(ping(a, '192.0.2.1')).toBe(true);
   });
 
-  it('filters on an SVI, and on a switchport on the way in', () => {
+  it('filters on an SVI, and on a switchport both ways', () => {
     const { d1, d2, acc, a, b, ping } = campus();
     for (const d of [d1, d2]) ios(d, 'conf t\nip access-list extended USERS\ndeny icmp any host 192.0.2.1\npermit ip any any\nint vlan 10\nip access-group USERS in');
     expect(ping(a, '192.0.2.1')).toBe(false);
@@ -73,7 +73,10 @@ describe('Layer 3 switch', () => {
     expect(ping(b, '192.0.2.1')).toBe(true);
     ios(acc, 'conf t\naccess-list 100 deny icmp any any\naccess-list 100 permit ip any any\nint g0/4\nip access-group 100 in');
     expect(ping(b, '192.0.2.1')).toBe(false);
-    expect(() => ios(acc, 'conf t\nint g0/4\nip access-group 100 out')).toThrow();
+    ios(acc, 'conf t\nint g0/4\nno ip access-group 100 in');
+    expect(ping(b, '192.0.2.1')).toBe(true);
+    ios(acc, 'conf t\nint g0/4\nip access-group 100 out');
+    expect(ping(b, '192.0.2.1')).toBe(false);
   });
 
   it('routes IPv6 between SVIs', () => {

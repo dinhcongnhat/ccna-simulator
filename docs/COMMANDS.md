@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 1245 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 1253 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -18,7 +18,6 @@ CNETLAB có 1245 lệnh cho router, switch và tường lửa. Lệnh trong bả
 | BGP | Có multipath, route reflector, community, `aggregate-address`, mật khẩu, peer-group, IPv6. Chính sách mới có hiệu lực ngay, không cần chờ `clear ip bgp … soft` |
 | RIP | RIPv1, RIPv2 và RIPng (IPv6). Xác thực chỉ với phiên bản 2 |
 | Switch | `ip routing` bật định tuyến trên SVI và cổng `no switchport`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT và chính sách QoS theo lớp |
-| ACL trên cổng switch | Chỉ chiều vào (`in`), và chỉ lọc IPv4 |
 | Tường lửa | Trạng thái kết nối, NAT (IPv4, IPv6, NAT64), chính sách, kiểm tra ứng dụng, lọc web theo tên miền và đường dẫn, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. OSPFv3. Không có sandbox |
 | VPN | IKEv2 site-to-site và người dùng từ xa (TLS hoặc IKEv2/IPsec), IPv4 và IPv6, khóa chia sẻ trước hoặc chứng chỉ, CA nhiều cấp có thu hồi, địa chỉ dự phòng và NAT-T. Gói tin được mã hóa thật bằng khóa của phiên. Mỗi mục crypto map có một child SA |
 | `duplex` | Lệch duplex làm mất gói theo một mô hình: 10% khung khi đường dây rảnh, nhiều hơn khi bận |
@@ -176,6 +175,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show ip traffic` | R, S, F |  | IP protocol statistics |
 | `show ip verify source` | S |  | IP Source Guard filters per port |
 | `show ips` | F |  | Signatures, hits and the latest attacks |
+| `show ipv6 access-list` | R, S |  | IPv6 access lists with match counters |
+| `show ipv6 access-list <name>` | R, S |  | One IPv6 access list |
 | `show ipv6 eigrp interfaces` | R, S |  | EIGRP for IPv6: interfaces |
 | `show ipv6 eigrp neighbors` | R, S |  | EIGRP for IPv6: neighbors |
 | `show ipv6 eigrp topology` | R, S |  | EIGRP for IPv6: topology |
@@ -338,6 +339,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `clear ip ospf process` | R, S, F |  | Restart OSPF (new router ID, new DR election) |
 | `clear ip route *` | R, S, F |  | Delete all routes and learn them again |
 | `clear ips statistics` | F |  | Forget hits and events |
+| `clear ipv6 access-list` | R, S |  | Reset the match counters of IPv6 access lists |
 | `clear ipv6 eigrp neighbors` | R, S |  | Reset all EIGRP adjacencies |
 | `clear ipv6 ospf process` | R, S, F |  | Restart OSPFv3 |
 | `clear logging` | R, S, F |  | Clear logging buffer |
@@ -876,6 +878,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ipv6 ospf priority <0-255>` | R, S, F |  | DR election priority (0 = never DR) |
 | `ipv6 rip <name> enable` | R, S | có | Run RIPng on this interface |
 | `ipv6 summary-address eigrp <as> <prefix>` | R, S | có | Perform address summarization |
+| `ipv6 traffic-filter <acl> <direction>` | R, S | có | Filter IPv6 packets in \| out with an access list: in, out |
 | `lldp receive` | R, S, F | có | Accept LLDP on this port |
 | `lldp transmit` | R, S, F | có | Send LLDP on this port |
 | `management-only` | F | có | Traffic to the firewall only, never through it |
@@ -1070,6 +1073,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ip ssh version <n>` | R, S, F |  | 1 \| 2 |
 | `ip tcp synwait-time` | R, S, F | có | Back to 30 seconds |
 | `ip tcp synwait-time <seconds>` | R, S, F |  | How long an outgoing connection waits for a SYN-ACK (5-300, default 30) |
+| `ipv6 access-list <name>` | R, S | có | IPv6 access list, by name |
 | `ipv6 nd raguard policy <name>` | S | có | Create or edit an RA guard policy |
 | `ipv6 prefix-list <name>` | R, S, F | có | Remove a prefix list |
 | `ipv6 prefix-list <name> <rule...>` | R, S, F |  | [seq n] permit\|deny <network/length> [ge n] [le n] |
@@ -1221,6 +1225,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `icmp-echo <ip>` | R, S, F |  | Ping this address |
 | `icmp-echo <ip> source-interface <name...>` | R, S, F |  | Ping this address from an interface |
 | `ip source-address <address> port 2000` | R |  | SCCP source address |
+| `ipv6 access-class <acl> in` | R, S | có | Filter IPv6 logins with an IPv6 access list |
 | `issuer-name <name...>` | R, S, F |  | The name of the authority: CN=... |
 | `key` | R, S, F | có | Remove the shared secret |
 | `key <id>` | R, S, F | có | Configure a key |
@@ -1278,6 +1283,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `remark <text...>` | R, S |  | Add a comment |
 | `revocation-check` | R, S, F | có | Do not check |
 | `revocation-check <method>` | R, S, F | có | crl (ask the authority which certificates it took back) \| none |
+| `sequence <seq>` | R, S | có | Delete an entry by its sequence number |
+| `sequence <seq> <entry...>` | R, S |  | An entry with its sequence number |
 | `server name <name>` | R, S, F | có | Add a server (by name) to this group |
 | `service name` | R, F | có | Remove the service name |
 | `service name <name>` | R, F |  | Service clients may ask for |

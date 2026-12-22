@@ -941,8 +941,8 @@ function forget(d: Firewall, name: string): void {
 }
 
 /** IOS commands a firewall has no use for, or has its own version of. */
-const NOT_ON_FIREWALLS = /^(show |clear |debug |undebug )?(standby|vrrp|glbp|ephone|telephony-service|class-map|policy-map|service-policy|random-detect|ip nat|ip access-(group|list)|ip inspect|access-lists?|ipv6 (?:unicast-routing|nd raguard|router (?:rip|eigrp)|rip|eigrp|hello-interval|hold-time|authentication|summary-address)|qos|traffic|boot-start-marker|ip sla|pppoe|pppoe-client|ppp|bba-group|dialer|dialer-group|ip unnumbered|crypto pki|enrollment selfsigned|ip address negotiated|peer default|ip local pool|aaa authentication ppp|encapsulation ppp|ip tcp adjust-mss)/;
-const ROUTER_ONLY_MODES: Mode[] = ['config-std-nacl', 'config-ext-nacl', 'config-cmap', 'config-pmap', 'config-pmap-c', 'config-ephone', 'config-ephone-dn', 'config-telephony', 'config-router-named', 'config-router-eigrp-af', 'config-router-af-if', 'config-router-af-topo', 'config-rtr-rip', 'config-rtr-eigrp'];
+const NOT_ON_FIREWALLS = /^(show |clear |debug |undebug )?(standby|vrrp|glbp|ephone|telephony-service|class-map|policy-map|service-policy|random-detect|ip nat|ip access-(group|list)|ip inspect|access-lists?|ipv6 (?:unicast-routing|nd raguard|router (?:rip|eigrp)|rip|eigrp|hello-interval|hold-time|authentication|summary-address|access-list|traffic-filter|access-class)|qos|traffic|boot-start-marker|ip sla|pppoe|pppoe-client|ppp|bba-group|dialer|dialer-group|ip unnumbered|crypto pki|enrollment selfsigned|ip address negotiated|peer default|ip local pool|aaa authentication ppp|encapsulation ppp|ip tcp adjust-mss)/;
+const ROUTER_ONLY_MODES: Mode[] = ['config-std-nacl', 'config-ext-nacl', 'config-ipv6-acl', 'config-cmap', 'config-pmap', 'config-pmap-c', 'config-ephone', 'config-ephone-dn', 'config-telephony', 'config-router-named', 'config-router-eigrp-af', 'config-router-af-if', 'config-router-af-topo', 'config-rtr-rip', 'config-rtr-eigrp'];
 
 /** The command list of a firewall: its own commands, and those of a router that make sense on one. */
 export function firewallCommands(router: Command[]): Command[] {

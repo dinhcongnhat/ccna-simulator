@@ -32,7 +32,7 @@ const PREPARE: Record<string, string> = {
   'ospf/ospf/active': 'router ospf 1\npassive-interface default',
   'aaa/aaa/login': 'aaa new-model', 'aaa/aaa/exec': 'aaa new-model',
   'interfaces/if/duplex': 'interface g0/0\nspeed 100', 'ports/port/duplex': 'interface g0/1\nspeed 100', 'fw-zones/if/duplex': 'interface g0/1\nspeed 100',
-  'ports/port/ip': 'interface g0/1\nno switchport', 'ports/port/aclIn': 'interface g0/1\nno switchport',
+  'ports/port/ip': 'interface g0/1\nno switchport',
   ...Object.fromEntries(['hsrp', 'vrrp', 'glbp'].map((i) => [`svi/svi/${i}`, 'interface vlan 10\nip address 10.99.0.1 255.255.255.0'])),
   'policy/map/matchCommunity': 'ip community-list standard CUSTOMERS permit 65001:100',
   ...Object.fromEntries(['v6on', 'v6', 'v6ll'].map((i) => [`fw-subs/sub/${i}`, 'interface g0/2.20\nvlan 20'])), 'fw-channel/if/level': 'interface port-channel1\nnameif inside',

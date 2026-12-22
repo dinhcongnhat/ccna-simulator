@@ -1,6 +1,6 @@
 import type { Tcb, TcpEvent } from '../core/tcp';
 import { BROADCAST_MAC, networkAddress, prefixToMask, type Ipv4Address, type MacAddress } from '../core/addressing';
-import {
+import { Ipv6Packet,
   EIGRP_GROUP,
   EIGRP_MAC,
   GLBP_GROUP,
@@ -36,7 +36,7 @@ import { Glbp } from '../routing/glbp';
 import { Hsrp } from '../routing/hsrp';
 import { Vrrp } from '../routing/vrrp';
 import { OspfProcess } from '../routing/ospf';
-import { aclLogLine, evaluateAcl, type Acl, type AclEntry } from '../services/acl';
+import { aclLogLine, evaluateAcl, evaluateAcl6, type Acl, type AclEntry } from '../services/acl';
 import { ipv6View } from '../ipv6/view';
 import { ipv6MulticastMac } from '../core/ipv6';
 import { toIpv6 } from '../ipv6/convert';
@@ -79,6 +79,8 @@ export abstract class L3Device extends IosDevice {
   readonly keyChains = new Map<string, Map<number, string>>();
   private readonly reportedOnce = new Set<string>();
   readonly acls = new Map<string, Acl>();
+  /** `ipv6 access-list <name>`. */
+  readonly acls6 = new Map<string, Acl>();
   readonly dhcpServer = new DhcpServer();
   /** `ip local pool`: addresses for dial-up and VPN clients. */
   readonly pools = new Map<string, IpPool>();
@@ -124,10 +126,10 @@ export abstract class L3Device extends IosDevice {
   protected override acceptsConnection(p: TcpPacket): boolean {
     if (p.dstPort === BGP_PORT) return this.bgp?.accepts(p.src) ?? false;
     if (!super.acceptsConnection(p)) return false;
-    // An IPv4 access-class says nothing about IPv6: a gap real networks forget about too.
-    if (p.src.includes(':')) return true;
-    const name = this.mgmt.vty.accessClass;
-    const acl = name !== undefined && (p.dstPort === 22 || p.dstPort === 23) ? this.acls.get(name) : undefined;
+    // An IPv4 access-class says nothing about IPv6 (`ipv6 access-class` does): a gap real networks forget about too.
+    const six = p.src.includes(':');
+    const name = six ? this.mgmt.vty.accessClass6 : this.mgmt.vty.accessClass;
+    const acl = name !== undefined && (p.dstPort === 22 || p.dstPort === 23) ? (six ? this.acls6 : this.acls).get(name) : undefined;
     return !acl || evaluateAcl(acl, p) === 'permit';
   }
   readonly dhcpClients = new Map<Interface, DhcpClient>();
@@ -522,6 +524,12 @@ export abstract class L3Device extends IosDevice {
     const acl = name ? this.acls.get(name) : undefined;
     // An access-group pointing at an ACL that does not exist filters nothing.
     return !acl || evaluateAcl(acl, p, (e, packet) => this.logAcl(acl, e, packet)) === 'permit';
+  }
+
+  protected override permits6(iface: Interface, dir: 'in' | 'out', p: Ipv6Packet): boolean {
+    const name = iface.trafficFilter?.[dir];
+    const acl = name ? this.acls6.get(name) : undefined;
+    return !acl || evaluateAcl6(acl, p, (e, packet) => this.logAcl(acl, e, packet)) === 'permit';
   }
 
   /** ACL entries with `log`: the first packet of a flow at once, the rest as a count every five minutes. */

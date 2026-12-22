@@ -13,7 +13,8 @@ import { SessionLink, beginLogin } from './remote';
 
 function addEntry(acl: Acl, words: string[], seq?: number): void {
   const rules = acl.entries.filter((e) => e.action !== 'remark');
-  const next = seq ?? (rules.length ? Math.max(...rules.map((e) => e.seq)) + 10 : 10);
+  const own = acl.type === 'ipv6' && /\bsequence\s+(\d+)\s*$/i.exec(words.join(' '));
+  const next = own ? int(own[1], 1, 4294967294) : seq ?? (rules.length ? Math.max(...rules.map((e) => e.seq)) + 10 : 10);
   const entry = parseAclEntry(acl.type, words, next);
   // A remark takes no sequence number of its own; it sits above the entry that follows it.
   if (entry.action !== 'remark' && rules.some((e) => e.seq === next)) throw new Error('Duplicate sequence number');
@@ -40,7 +41,15 @@ function currentAcl(s: Session): Acl {
   return s.currentAcl!;
 }
 
-const ACL_MODES: Session['mode'][] = ['config-std-nacl', 'config-ext-nacl'];
+const ACL_MODES: Session['mode'][] = ['config-std-nacl', 'config-ext-nacl', 'config-ipv6-acl'];
+
+const direction = (word: string | undefined): 'in' | 'out' => {
+  const d = (['in', 'out'] as const).find((x) => abbrev(word, x));
+  if (!d) throw new Error(INVALID);
+  return d;
+};
+
+const allAcls = (d: L3Device): Acl[] => [...d.acls.values(), ...d.acls6.values()];
 
 // ---------------------------------------------------------------- NAT parsing
 
@@ -275,8 +284,6 @@ export const SERVICE_COMMANDS: Command[] = [
     const i = iface(s);
     const d = abbrev(dir, 'in') ? 'in' : abbrev(dir, 'out') ? 'out' : undefined;
     if (!d) throw new Error(INVALID);
-    // A switchport takes a port ACL, and only on the way in.
-    if (d === 'out' && s.device instanceof Switch && !i.routed && (i.kind === 'physical' || i.kind === 'port-channel')) throw new Error(INVALID);
     i.accessGroup = { ...i.accessGroup, [d]: name };
   } },
   { syntax: 'no ip access-group <acl> <direction>', modes: IF_MODES, help: 'Remove the ACL from this interface', run: (s, [, dir]) => {
@@ -284,11 +291,37 @@ export const SERVICE_COMMANDS: Command[] = [
     const d = abbrev(dir, 'in') ? 'in' : 'out';
     if (i.accessGroup) delete i.accessGroup[d];
   } },
-  { syntax: 'show access-lists', modes: EXEC, help: 'Every ACL with match counters', run: (s) => showAccessLists(requireL3(s).acls.values()) },
-  { syntax: 'show access-lists <name>', modes: EXEC, help: 'One ACL', run: (s, [name]) => showAccessLists([...requireL3(s).acls.values()].filter((a) => a.name === name)) },
+  { syntax: 'show access-lists', modes: EXEC, help: 'Every ACL with match counters', run: (s) => showAccessLists(allAcls(requireL3(s))) },
+  { syntax: 'show access-lists <name>', modes: EXEC, help: 'One ACL', run: (s, [name]) => showAccessLists(allAcls(requireL3(s)).filter((a) => a.name === name)) },
   { syntax: 'show ip access-lists', modes: EXEC, help: 'Every IP ACL with match counters', run: (s) => showAccessLists(requireL3(s).acls.values()) },
   { syntax: 'clear access-list counters', modes: ['privileged'], help: 'Reset ACL match counters', run: (s) => {
-    for (const acl of requireL3(s).acls.values()) for (const e of acl.entries) e.matches = 0;
+    for (const acl of allAcls(requireL3(s))) for (const e of acl.entries) e.matches = 0;
+  } },
+
+  { syntax: 'ipv6 access-list <name>', modes: ['config', 'config-ipv6-acl'], help: 'IPv6 access list, by name', run: (s, [name]) => {
+    const r = requireL3(s);
+    let acl = r.acls6.get(name!);
+    if (!acl) r.acls6.set(name!, (acl = { name: name!, type: 'ipv6', entries: [], inRange: r.rangeActive }));
+    s.currentAcl = acl;
+    s.mode = 'config-ipv6-acl';
+  } },
+  { syntax: 'no ipv6 access-list <name>', modes: ['config'], help: 'Delete an IPv6 access list', run: (s, [name]) => void requireL3(s).acls6.delete(name!) },
+  { syntax: 'sequence <seq> <entry...>', modes: ['config-ipv6-acl'], help: 'An entry with its sequence number', run: (s, [seq, rest]) => addEntry(currentAcl(s), rest!.split(/\s+/), int(seq, 1, 4294967294)) },
+  { syntax: 'no sequence <seq>', modes: ['config-ipv6-acl'], help: 'Delete an entry by its sequence number', run: (s, [seq]) => {
+    const acl = currentAcl(s);
+    acl.entries = acl.entries.filter((e) => e.seq !== Number(seq));
+  } },
+  { syntax: 'ipv6 traffic-filter <acl> <direction>', modes: IF_MODES, help: 'Filter IPv6 packets in | out with an access list', choices: ['in', 'out'], run: (s, [name, dir]) => {
+    requireL3(s);
+    iface(s).trafficFilter = { ...iface(s).trafficFilter, [direction(dir)]: name };
+  } },
+  { syntax: 'no ipv6 traffic-filter <acl> <direction>', modes: IF_MODES, help: 'Remove the IPv6 access list from this interface', run: (s, [, dir]) => {
+    delete iface(s).trafficFilter?.[direction(dir)];
+  } },
+  { syntax: 'show ipv6 access-list', modes: EXEC, help: 'IPv6 access lists with match counters', run: (s) => showAccessLists(requireL3(s).acls6.values()) },
+  { syntax: 'show ipv6 access-list <name>', modes: EXEC, help: 'One IPv6 access list', run: (s, [name]) => showAccessLists([...requireL3(s).acls6.values()].filter((a) => a.name === name)) },
+  { syntax: 'clear ipv6 access-list', modes: ['privileged'], help: 'Reset the match counters of IPv6 access lists', run: (s) => {
+    for (const acl of requireL3(s).acls6.values()) for (const e of acl.entries) e.matches = 0;
   } },
 
   // Telnet as a reachability test for TCP (and extended ACLs)

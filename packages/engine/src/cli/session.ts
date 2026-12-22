@@ -102,6 +102,7 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   'dhcp-config': '(dhcp-config)#',
   'config-std-nacl': '(config-std-nacl)#',
   'config-ext-nacl': '(config-ext-nacl)#',
+  'config-ipv6-acl': '(config-ipv6-acl)#',
   'config-arp-nacl': '(config-arp-nacl)#',
   'config-line': '(config-line)#',
   'config-radius-server': '(config-radius-server)#',

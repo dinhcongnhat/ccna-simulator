@@ -91,10 +91,17 @@ export const ACL_IF: Item[] = [
   value('aclOut', ['ACL chiều ra', 'Outbound ACL'], 'ip access-group {acl} out', [p('acl', ['ACL', 'ACL'], 'text', '20')]),
 ];
 
+/** `ipv6 traffic-filter`: IPv6 access lists on an interface. */
+export const ACL6_IF: Item[] = [
+  value('acl6In', ['ACL IPv6 chiều vào', 'Inbound IPv6 ACL'], 'ipv6 traffic-filter {acl} in', [p('acl', ['ACL IPv6', 'IPv6 ACL'], 'text', 'WEB6-ONLY')]),
+  value('acl6Out', ['ACL IPv6 chiều ra', 'Outbound IPv6 ACL'], 'ipv6 traffic-filter {acl} out', [p('acl', ['ACL IPv6', 'IPv6 ACL'], 'text', 'WEB6-ONLY')]),
+];
+
 export const ROUTER_L3: Item[] = [
   ...L3_BASIC,
   NAT_SIDE,
   ...ACL_IF,
+  ...ACL6_IF,
   ...METRICS,
   ...OSPF_IF,
   ...FHRP,

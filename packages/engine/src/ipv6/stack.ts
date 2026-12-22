@@ -1,5 +1,5 @@
 import type { MacAddress } from '../core/addressing';
-import type { Frame, Icmpv6Packet, IpPacket, Ipv6Packet } from '../core/frames';
+import type { IcmpPacket, Frame, Icmpv6Packet, IpPacket, Ipv6Packet } from '../core/frames';
 import {
   ALL_NODES,
   ALL_ROUTERS,
@@ -62,6 +62,8 @@ export interface Ipv6Host {
   deliver(p: IpPacket): void;
   /** A firewall decides itself what becomes of a packet that is not Neighbor Discovery. Returns true when it did. */
   intercept(iface: Interface, p: Ipv6Packet): boolean;
+  /** Access lists: whether a packet may come in, or go out after being routed. */
+  permits(iface: Interface, dir: 'in' | 'out', p: Ipv6Packet): boolean;
   /** Addresses that are not ours but are reached through us, such as translated ones. */
   proxies(iface: Interface, address: Ipv6Address): boolean;
   /** Routes something else on this device adds, such as a VPN client. */
@@ -350,6 +352,7 @@ export class Ipv6Stack {
   receive(iface: Interface, p: Ipv6Packet, frame: Frame): void {
     const proxied = p.kind === 'icmpv6' && p.type === 'ns' && p.target !== undefined && this.host.proxies(iface, p.target);
     if (!this.enabled(iface) || !(proxied || this.accepts(iface, frame.dst))) return;
+    if (!this.host.permits(iface, 'in', p)) return this.error('unreachable', p, iface, 'admin');
     if (p.kind === 'icmpv6' && (p.type === 'ns' || p.type === 'na' || p.type === 'rs' || p.type === 'ra')) return this.neighborDiscovery(iface, p, frame);
     if (p.kind === 'ipv6' && (isIpv6Multicast(p.dst) || this.ownsOn(iface, p.dst) || this.owns(p.dst)) && this.host.control(iface, toIp(p), frame)) return;
     if (!isLinkLocal(p.dst) && !isLinkLocal(p.src) && !isIpv6Multicast(p.dst) && this.host.intercept(iface, p)) return;
@@ -420,14 +423,16 @@ export class Ipv6Stack {
     if (hopLimit <= 0) return this.error('time-exceeded', p, ingress);
     const path = this.lookup(p.dst);
     if (!path) return this.error('unreachable', p, ingress);
+    if (!this.host.permits(path.iface, 'out', p)) return this.error('unreachable', p, ingress, 'admin');
     this.output({ ...p, hopLimit }, path);
   }
 
   /** Tells the sender why its packet went nowhere. */
-  error(type: 'time-exceeded' | 'unreachable', p: Ipv6Packet, ingress: Interface): void {
+  error(type: 'time-exceeded' | 'unreachable', p: Ipv6Packet, ingress: Interface, code?: IcmpPacket['code']): void {
+    if (isIpv6Multicast(p.dst)) return;
     if (p.kind === 'icmpv6' && p.type !== 'echo-request' && p.type !== 'echo-reply') return;
     const src = this.sourceFor(ingress, p.src);
-    this.send({ kind: 'icmpv6', type, src, dst: p.src, hopLimit: this.host.hopLimit, id: p.kind === 'icmpv6' ? p.id : 0, seq: p.kind === 'icmpv6' ? p.seq : 0, original: p }, ingress);
+    this.send({ kind: 'icmpv6', type, src, dst: p.src, hopLimit: this.host.hopLimit, id: p.kind === 'icmpv6' ? p.id : 0, seq: p.kind === 'icmpv6' ? p.seq : 0, original: p, ...(code ? { code } : {}) }, ingress);
   }
 
   // ---------------------------------------------------------------- Neighbor Discovery

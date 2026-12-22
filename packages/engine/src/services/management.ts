@@ -17,6 +17,8 @@ export interface LineConfig {
   authList?: string;
   /** `access-class <acl> in`: the ACL that filters who may connect (VTY lines only). */
   accessClass?: string;
+  /** `ipv6 access-class <acl> in`. */
+  accessClass6?: string;
   /** `authorization exec <list>`. */
   authorList?: string;
 }
@@ -132,6 +134,7 @@ export class Management {
       if (l.login === 'line' && (vty || l.password !== undefined)) out.push(' login');
       if (l.login === 'local') out.push(' login local');
       if (vty && l.accessClass) out.push(` access-class ${l.accessClass} in`);
+      if (vty && l.accessClass6) out.push(` ipv6 access-class ${l.accessClass6} in`);
       if (l.authorList) out.push(` authorization exec ${l.authorList}`);
       if (l.authList) out.push(` login authentication ${l.authList}`);
       if (vty && !(l.transport.size === 2)) out.push(` transport input ${l.transport.size === 0 ? 'none' : [...l.transport].join(' ')}`);
