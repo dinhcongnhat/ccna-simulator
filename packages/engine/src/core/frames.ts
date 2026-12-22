@@ -754,7 +754,7 @@ export type Icmpv6Type = 'echo-request' | 'echo-reply' | 'time-exceeded' | 'unre
 
 /**
  * IPv6 with an ICMPv6 payload. Neighbor Discovery (NS, NA, RS, RA) replaces ARP and carries
- * SLAAC, so ICMPv6 is the only IPv6 payload the engine needs for ping, traceroute and addressing.
+ * SLAAC. TCP and UDP over IPv6 travel in `Ipv6DataPacket`.
  */
 export interface Icmpv6Packet {
   kind: 'icmpv6';
@@ -771,8 +771,21 @@ export interface Icmpv6Packet {
   /** RA: on-link prefixes for SLAAC. */
   prefixes?: { prefix: string; length: number }[];
   /** Errors only: the packet that caused the error. */
-  original?: Icmpv6Packet;
+  original?: Ipv6Packet;
 }
+
+/** IPv6 with TCP or UDP inside; the addresses of `inner` are the same as those of the header. */
+export interface Ipv6DataPacket {
+  kind: 'ipv6';
+  src: string;
+  dst: string;
+  hopLimit: number;
+  inner: TcpPacket | UdpPacket;
+}
+
+export type Ipv6Packet = Icmpv6Packet | Ipv6DataPacket;
+
+export const isIpv6Packet = (p: Packet): p is Ipv6Packet => p.kind === 'icmpv6' || p.kind === 'ipv6';
 
 // ---------------------------------------------------------------- 802.11
 
@@ -802,7 +815,7 @@ export interface Dot11Frame {
 }
 
 /** Layer 3 payloads the engine understands. New protocols extend this union. */
-export type Packet = ArpPacket | IpPacket | PppoePacket | Icmpv6Packet | BpduPacket | ChannelPdu | DiscoveryPdu | Dot11Frame;
+export type Packet = ArpPacket | IpPacket | PppoePacket | Ipv6Packet | BpduPacket | ChannelPdu | DiscoveryPdu | Dot11Frame;
 
 /** An Ethernet II frame, optionally carrying an 802.1Q tag while on a trunk. */
 export interface Frame {

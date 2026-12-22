@@ -8,8 +8,10 @@ import {
   type Ipv4Address,
   type MacAddress,
 } from '../core/addressing';
-import { isIpPacket } from '../core/frames';
-import type { ArpPacket, DnsMessage, DnsType, Frame, EigrpPacket, IcmpPacket, IpPacket, Packet, PppoePacket, TcpData, TcpPacket, TftpMessage, TransferMessage, UdpPacket } from '../core/frames';
+import { isIpPacket, isIpv6Packet } from '../core/frames';
+import { normaliseIpv6 } from '../core/ipv6';
+import { isV6, toIpv6 } from '../ipv6/convert';
+import type { ArpPacket, DnsMessage, DnsType, Frame, EigrpPacket, IcmpPacket, IpPacket, Ipv6Packet, Packet, PppoePacket, TcpData, TcpPacket, TftpMessage, TransferMessage, UdpPacket } from '../core/frames';
 import { micro } from '../core/latency';
 import type { ScheduledEvent } from '../core/scheduler';
 import { TcpStack, type Tcb, type TcpEvent } from '../core/tcp';
@@ -293,6 +295,8 @@ export abstract class IpDevice extends Device {
         return device.ipv6HopLimit;
       },
       transmit: (iface, mac, p) => this.transmitL3(iface, mac, p),
+      deliver: (p) => this.accept(p),
+      intercept: (iface, p) => this.interceptIpv6(iface, p),
       schedule: (ms, label, run) => this.schedule(ms, label, run),
       cancel: (e) => this.cancel(e),
       now: () => this.now,
@@ -325,6 +329,7 @@ export abstract class IpDevice extends Device {
   }
 
   ownsIp(ip: Ipv4Address): boolean {
+    if (isV6(ip)) return this.ipv6.owns(ip);
     return this.interfaces.some((i) => i.ip?.address === ip && i.isUp);
   }
 
@@ -354,6 +359,10 @@ export abstract class IpDevice extends Device {
    * A firewall takes every packet that is not control traffic here and decides itself what becomes of
    * it. Returns true when it did.
    */
+  protected interceptIpv6(_iface: Interface, _p: Ipv6Packet): boolean {
+    return false;
+  }
+
   protected intercept(_iface: Interface, _p: IpPacket, _frame: Frame): boolean {
     return false;
   }
@@ -635,8 +644,9 @@ export abstract class IpDevice extends Device {
    * schedule until it gives up (`timeout`). The result fills in as the topology runs; close an
    * open connection with `tcpClose` when done with it.
    */
-  connect(dst: Ipv4Address, port: number, giveUpMs?: number): ConnectResult {
-    ipToInt(dst);
+  connect(dst: string, port: number, giveUpMs?: number): ConnectResult {
+    if (isV6(dst)) dst = normaliseIpv6(dst);
+    else ipToInt(dst);
     const srcPort = this.nextPort++;
     const result: ConnectResult = { destination: dst, port, status: 'pending', localPort: srcPort };
     const { resend, giveUp } = synSchedule({ ...this.synTiming, ...(giveUpMs !== undefined ? { giveUpMs } : {}) });
@@ -801,6 +811,7 @@ export abstract class IpDevice extends Device {
       const p = this.numbered(build(src));
       return this.marking && p.dscp === undefined ? { ...p, dscp: this.marking } : p;
     };
+    if (isV6(dst)) return this.ipv6.originate(dst, (src) => toIpv6(marked(src))!);
     if (this.ownsIp(dst)) {
       // Talking to yourself never touches the wire.
       const p = marked(dst);
@@ -821,6 +832,7 @@ export abstract class IpDevice extends Device {
   /** Routes a packet we built ourselves (replies, relayed DHCP). Locally generated traffic skips outbound ACLs. */
   protected sendIp(packet: IpPacket): void {
     const p = this.numbered(packet);
+    if (isV6(p.dst)) return this.ipv6.send(toIpv6(p)!);
     if (this.ownsIp(p.dst)) {
       this.schedule(0, `local ${p.dst}`, () => this.deliverLocal(p));
       return;
@@ -834,7 +846,7 @@ export abstract class IpDevice extends Device {
   /** Entry point for frames that reached this device's Layer 3 on `iface`. */
   protected receiveL3(iface: Interface, frame: Frame): void {
     const p = frame.payload;
-    if (p.kind === 'icmpv6') return this.ipv6.receive(iface, p, frame);
+    if (isIpv6Packet(p)) return this.ipv6.receive(iface, p, frame);
     if (p.kind === 'bpdu' || p.kind === 'lacp' || p.kind === 'pagp' || p.kind === 'cdp' || p.kind === 'lldp' || p.kind === 'dot11') return; // link-local protocols
     const multicast = this.acceptsMulticast(frame.dst, iface);
     if (frame.dst !== iface.mac && frame.dst !== BROADCAST_MAC && !multicast && !this.acceptsMac(frame.dst, iface)) return;
@@ -868,6 +880,11 @@ export abstract class IpDevice extends Device {
   protected deliverLocal(p: IpPacket): void {
     this.ipStats.delivered++;
     if (p.kind === 'icmp') this.ipStats.icmpIn[p.type]++;
+    this.accept(p);
+  }
+
+  /** A packet for one of our own addresses, whichever version of IP brought it. */
+  private accept(p: IpPacket): void {
     if (p.flow !== undefined) return flowTrace.arrive(this, p);
     if (p.kind === 'icmp') {
       if (p.type === 'echo-request') return this.sendIp({ ...p, type: 'echo-reply', src: p.dst, dst: p.src, ttl: this.initialTtl });

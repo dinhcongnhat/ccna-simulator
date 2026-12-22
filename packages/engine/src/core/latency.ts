@@ -69,6 +69,8 @@ function dataBytes(p: Packet): number {
   switch (p.kind) {
     case 'icmp':
       return 8 + (p.bytes ?? 32);
+    case 'ipv6':
+      return dataBytes(p.inner);
     case 'icmpv6':
       return 8 + (p.type.startsWith('echo') ? 32 : 24);
     case 'tcp': {
@@ -97,7 +99,7 @@ function dataBytes(p: Packet): number {
 /** Size of the Ethernet frame, header and checksum included (64 bytes at least). */
 export function frameBytes(frame: Frame): number {
   const p = frame.payload;
-  const ip = p.kind === 'icmpv6' ? 40 : isIpPacket(p) ? 20 : 0;
+  const ip = p.kind === 'icmpv6' || p.kind === 'ipv6' ? 40 : isIpPacket(p) ? 20 : 0;
   return Math.max(64, 18 + (frame.vlan !== undefined ? 4 : 0) + ip + dataBytes(p));
 }
 
@@ -198,6 +200,7 @@ export function micro(ms: number): number {
  */
 function lossFor(p: Packet): 'drop' | 'resend' | 'keep' {
   if (p.kind === 'icmp') return 'drop';
+  if (p.kind === 'ipv6') return lossFor(p.inner);
   if (p.kind === 'icmpv6') return p.type.startsWith('echo') ? 'drop' : 'keep';
   if (p.kind === 'tcp') return p.flags === 'syn' ? 'drop' : 'resend';
   if (p.kind === 'udp') return p.hsrp || p.glbp || p.capwap || p.rip ? 'keep' : 'drop';

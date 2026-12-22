@@ -1,24 +1,27 @@
 import { intToIp, ipToInt, isValidIp, networkAddress, parsePrefix, prefixToMask, type Ipv4Address } from '../core/addressing';
 import type { IpPacket } from '../core/frames';
 import { wrong } from '../core/input-error';
+import { ipv6Network, isValidIpv6, normaliseIpv6, parseIpv6, parseIpv6Prefix } from '../core/ipv6';
+import { isV6 } from '../ipv6/convert';
 import { formatPortMatch, parsePort, portMatches, type PortMatch } from '../services/acl';
 
 /**
  * What a firewall's policies are written in: network and service objects, object groups and
  * extended access lists with netmasks (not wildcards). Names are resolved when a packet is
- * checked, so changing an object changes every rule that uses it.
+ * checked, so changing an object changes every rule that uses it. A rule, an object or a group may hold
+ * addresses of both versions of IP; `any` means both, `any4` and `any6` one of them.
  */
 
 export type AddrSpec =
-  | { k: 'any' }
+  | { k: 'any'; only?: 4 | 6 }
   | { k: 'host'; ip: Ipv4Address }
   | { k: 'net'; ip: Ipv4Address; prefix: number }
   | { k: 'object'; name: string }
   | { k: 'group'; name: string }
   | { k: 'interface'; name: string };
 
-export type FwProtocol = 'ip' | 'tcp' | 'udp' | 'icmp' | 'ospf' | 'eigrp' | 'esp';
-export const FW_PROTOCOLS: FwProtocol[] = ['ip', 'tcp', 'udp', 'icmp', 'ospf', 'eigrp', 'esp'];
+export type FwProtocol = 'ip' | 'tcp' | 'udp' | 'icmp' | 'icmp6' | 'ospf' | 'eigrp' | 'esp';
+export const FW_PROTOCOLS: FwProtocol[] = ['ip', 'tcp', 'udp', 'icmp', 'icmp6', 'ospf', 'eigrp', 'esp'];
 export const ICMP_TYPES: Record<string, string> = { echo: 'echo-request', 'echo-reply': 'echo-reply', unreachable: 'unreachable', 'time-exceeded': 'time-exceeded' };
 
 /** A protocol with ports: `tcp destination eq 443`. */
@@ -92,24 +95,25 @@ export class PolicyStore {
 
   // ---------------------------------------------------------------- resolving names
 
-  /** The address ranges a spec stands for, as [first, last] numbers. */
+  /** The IPv4 address ranges a spec stands for, as [first, last] numbers. */
   spans(spec: AddrSpec, depth = 0): [number, number][] {
     switch (spec.k) {
       case 'any':
-        return [[0, 0xffffffff]];
+        return spec.only === 6 ? [] : [[0, 0xffffffff]];
       case 'host': {
+        if (isV6(spec.ip)) return [];
         const n = ipToInt(spec.ip);
         return [[n, n]];
       }
       case 'net':
-        return [subnetSpan(spec.ip, spec.prefix)];
+        return isV6(spec.ip) ? [] : [subnetSpan(spec.ip, spec.prefix)];
       case 'interface': {
         const ip = this.interfaceIp(spec.name);
         return ip ? [[ipToInt(ip), ipToInt(ip)]] : [];
       }
       case 'object': {
         const v = this.networks.get(spec.name)?.value;
-        if (!v) return [];
+        if (!v || isV6(v.k === 'range' ? v.from : v.ip)) return [];
         if (v.k === 'host') return [[ipToInt(v.ip), ipToInt(v.ip)]];
         return v.k === 'subnet' ? [subnetSpan(v.ip, v.prefix)] : [[ipToInt(v.from), ipToInt(v.to)]];
       }
@@ -120,8 +124,31 @@ export class PolicyStore {
     }
   }
 
-  covers(spec: AddrSpec, ip: Ipv4Address): boolean {
-    if (spec.k === 'any') return true;
+  /** The same for IPv6. */
+  private spans6(spec: AddrSpec, depth = 0): [bigint, bigint][] {
+    const one = (ip: string): [bigint, bigint][] => (isV6(ip) ? [[parseIpv6(ip), parseIpv6(ip)]] : []);
+    const net = (ip: string, prefix: number): [bigint, bigint][] => {
+      if (!isV6(ip)) return [];
+      const first = parseIpv6(ipv6Network(ip, prefix));
+      return [[first, first | ((1n << BigInt(128 - prefix)) - 1n)]];
+    };
+    if (spec.k === 'host') return one(spec.ip);
+    if (spec.k === 'net') return net(spec.ip, spec.prefix);
+    if (spec.k === 'object') {
+      const v = this.networks.get(spec.name)?.value;
+      if (!v) return [];
+      return v.k === 'host' ? one(v.ip) : v.k === 'subnet' ? net(v.ip, v.prefix) : isV6(v.from) ? [[parseIpv6(v.from), parseIpv6(v.to)]] : [];
+    }
+    if (spec.k !== 'group' || depth > 8) return [];
+    return (this.groups.get(spec.name)?.members ?? []).flatMap((m) => (m.k === 'address' ? this.spans6(m.spec, depth + 1) : m.k === 'group' ? this.spans6({ k: 'group', name: m.name }, depth + 1) : []));
+  }
+
+  covers(spec: AddrSpec, ip: string): boolean {
+    if (spec.k === 'any') return spec.only === undefined || spec.only === (isV6(ip) ? 6 : 4);
+    if (isV6(ip)) {
+      const n = parseIpv6(ip);
+      return this.spans6(spec).some(([a, b]) => n >= a && n <= b);
+    }
     const n = ipToInt(ip);
     return this.spans(spec).some(([a, b]) => n >= a && n <= b);
   }
@@ -155,7 +182,7 @@ export class PolicyStore {
     if (!this.covers(e.src, p.src) || !this.covers(e.dst, p.dst)) return false;
     const ports = p.kind === 'tcp' || p.kind === 'udp' ? { src: p.srcPort, dst: p.dstPort } : { src: undefined, dst: undefined };
     if (e.protocol.k !== 'protocol') return this.serviceList(e.protocol.name).some((s) => serviceMatches(s, p));
-    if (e.protocol.name !== 'ip' && e.protocol.name !== p.kind) return false;
+    if (e.protocol.name !== 'ip' && e.protocol.name !== protocolName(p)) return false;
     if (e.icmpType && (p.kind !== 'icmp' || ICMP_TYPES[e.icmpType] !== p.type)) return false;
     return this.portOk(e.srcPort, ports.src, p.kind) && this.portOk(e.dstPort, ports.dst, p.kind);
   }
@@ -187,8 +214,9 @@ export class PolicyStore {
   parseAddress(w: WordReader): AddrSpec {
     const first = w.next();
     const word = first.toLowerCase();
-    if (word === 'any' || word === 'any4') return { k: 'any' };
-    if (word === 'host') return { k: 'host', ip: address(w.next()) };
+    if (word === 'any') return { k: 'any' };
+    if (word === 'any4' || word === 'any6') return { k: 'any', only: word === 'any4' ? 4 : 6 };
+    if (word === 'host') return { k: 'host', ip: anyAddress(w.next()) };
     if (word === 'interface') return { k: 'interface', name: w.next() };
     if (word === 'object') {
       const name = w.next();
@@ -199,6 +227,10 @@ export class PolicyStore {
       const name = w.next();
       if (this.groups.get(name)?.kind !== 'network') throw new Error(`object-group ${name} of type network does not exist`);
       return { k: 'group', name };
+    }
+    if (isV6(first)) {
+      const { ip, prefix } = network6(first);
+      return prefix === 128 ? { k: 'host', ip } : prefix === 0 ? { k: 'any', only: 6 } : { k: 'net', ip, prefix };
     }
     const net = address(first);
     const mask = w.next();
@@ -253,7 +285,7 @@ export class PolicyStore {
       if (k === 'log') e.log = true;
       else if (k === 'inactive') e.inactive = true;
       else if (k === 'time-range') e.timeRange = w.next();
-      else if (protocol.k === 'protocol' && protocol.name === 'icmp' && k in ICMP_TYPES && !e.icmpType) e.icmpType = k;
+      else if (protocol.k === 'protocol' && (protocol.name === 'icmp' || protocol.name === 'icmp6') && k in ICMP_TYPES && !e.icmpType) e.icmpType = k;
       else throw wrong(k);
     }
     return e;
@@ -285,8 +317,11 @@ function subnetSpan(ip: Ipv4Address, prefix: number): [number, number] {
   return [lo, (lo | (~mask >>> 0)) >>> 0];
 }
 
+/** `icmp` is the ping of IPv4 and `icmp6` that of IPv6; they are told apart by the addresses. */
+const protocolName = (p: IpPacket): string => (p.kind === 'icmp' && isV6(p.src) ? 'icmp6' : p.kind);
+
 function serviceMatches(s: ServiceSpec, p: IpPacket): boolean {
-  if (s.protocol !== 'ip' && s.protocol !== p.kind) return false;
+  if (s.protocol !== 'ip' && s.protocol !== protocolName(p)) return false;
   if (s.icmpType && (p.kind !== 'icmp' || ICMP_TYPES[s.icmpType] !== p.type)) return false;
   if (p.kind !== 'tcp' && p.kind !== 'udp') return !s.srcPort && !s.dstPort;
   return portMatches(s.srcPort, p.srcPort) && portMatches(s.dstPort, p.dstPort);
@@ -317,6 +352,22 @@ export function address(word: string): Ipv4Address {
   return word;
 }
 
+/** An address of either version of IP. */
+export function anyAddress(word: string): string {
+  if (!isV6(word)) return address(word);
+  if (!isValidIpv6(word)) throw wrong(word);
+  return normaliseIpv6(word);
+}
+
+/** `2001:db8:10::/64`. */
+export function network6(word: string): { ip: string; prefix: number } {
+  const slash = word.lastIndexOf('/');
+  if (slash < 0 || !isValidIpv6(word.slice(0, slash))) throw wrong(word);
+  const { address: ip, prefix } = parseIpv6Prefix(word);
+  if (ipv6Network(ip, prefix) !== ip) throw new Error(`${word} is not a network: did you mean ${ipv6Network(ip, prefix)}/${prefix}?`);
+  return { ip, prefix };
+}
+
 const PORT_OPS = ['eq', 'neq', 'lt', 'gt', 'range'];
 
 export function parsePorts(w: WordReader): PortMatch | undefined {
@@ -337,7 +388,7 @@ export function parseService(words: string[]): ServiceSpec {
   while (!w.done) {
     const k = w.next();
     const word = k.toLowerCase();
-    if (s.protocol === 'icmp' && word in ICMP_TYPES) s.icmpType = word;
+    if ((s.protocol === 'icmp' || s.protocol === 'icmp6') && word in ICMP_TYPES) s.icmpType = word;
     else if ((s.protocol === 'tcp' || s.protocol === 'udp') && (word === 'source' || word === 'destination')) {
       const ports = parsePorts(w);
       if (!ports) throw new Error('Incomplete command.');
@@ -354,11 +405,11 @@ export function formatService(s: ServiceSpec): string {
 export function formatAddr(s: AddrSpec): string {
   switch (s.k) {
     case 'any':
-      return 'any';
+      return `any${s.only ?? ''}`;
     case 'host':
       return `host ${s.ip}`;
     case 'net':
-      return `${s.ip} ${prefixToMask(s.prefix)}`;
+      return isV6(s.ip) ? `${s.ip}/${s.prefix}` : `${s.ip} ${prefixToMask(s.prefix)}`;
     case 'object':
       return `object ${s.name}`;
     case 'group':
@@ -401,7 +452,7 @@ export function formatAce(e: FwAce): string {
 export function formatNetworkValue(o: NetworkObject): string | undefined {
   const v = o.value;
   if (!v) return undefined;
-  return v.k === 'host' ? `host ${v.ip}` : v.k === 'subnet' ? `subnet ${v.ip} ${prefixToMask(v.prefix)}` : `range ${v.from} ${v.to}`;
+  return v.k === 'host' ? `host ${v.ip}` : v.k === 'subnet' ? `subnet ${isV6(v.ip) ? `${v.ip}/${v.prefix}` : `${v.ip} ${prefixToMask(v.prefix)}`}` : `range ${v.from} ${v.to}`;
 }
 
 export const spanText = ([a, b]: [number, number]): string => (a === b ? intToIp(a) : `${intToIp(a)}-${intToIp(b)}`);

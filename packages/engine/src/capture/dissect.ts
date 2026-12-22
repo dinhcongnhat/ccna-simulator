@@ -38,6 +38,8 @@ export function protocolOf(p: Packet): string {
       return 'EIGRP';
     case 'esp':
       return 'ESP';
+    case 'ipv6':
+      return protocolOf(p.inner);
     case 'icmpv6':
       return 'ICMPv6';
     case 'pppoe':
@@ -340,6 +342,8 @@ function info(p: Packet): string {
       return `${capitalised(p.eigrp.opcode)}${p.eigrp.init ? ' (Init)' : ''}, AS ${p.eigrp.as}${p.eigrp.routes?.length ? `, ${p.eigrp.routes.length} routes` : ''}`;
     case 'pppoe':
       return p.ppp ? pppInfo(p.ppp) : `${PPPOE_CODES[p.code][0]}${p.ac !== undefined ? ` AC-Name='${p.ac}'` : ''}${p.error ? ` (${p.error})` : ''}`;
+    case 'ipv6':
+      return info(p.inner);
     case 'icmpv6':
       return p.target ? `${ICMPV6_NAMES[p.type]} for ${p.target}` : `${ICMPV6_NAMES[p.type]}`;
     case 'bpdu':
@@ -360,7 +364,7 @@ function info(p: Packet): string {
 export function summarize(frame: Frame): FrameSummary {
   const p = frame.payload;
   const protocol = protocolOf(p);
-  const ip = p.kind === 'icmpv6' ? p : ipOf(p);
+  const ip = p.kind === 'icmpv6' || p.kind === 'ipv6' ? p : ipOf(p);
   if (ip) return { protocol, source: ip.src, destination: ip.dst, info: info(p) };
   const destination = frame.dst === BROADCAST_MAC ? 'Broadcast' : frame.dst;
   return { protocol, source: frame.src, destination, info: info(p) };
@@ -370,7 +374,7 @@ export function summarize(frame: Frame): FrameSummary {
 export function dissect(frame: Frame): Layer[] {
   const p = frame.payload;
   const layers: Layer[] = [];
-  const ethertype = p.kind === 'arp' ? 'ARP (0x0806)' : p.kind === 'icmpv6' ? 'IPv6 (0x86dd)' : p.kind === 'pppoe' ? (p.ppp ? 'PPPoE Session (0x8864)' : 'PPPoE Discovery (0x8863)') : isIp(p) ? 'IPv4 (0x0800)' : p.kind === 'dot11' && p.subtype.startsWith('ea') ? '802.1X Authentication (0x888e)' : 'none (802.3 with LLC)';
+  const ethertype = p.kind === 'arp' ? 'ARP (0x0806)' : p.kind === 'icmpv6' || p.kind === 'ipv6' ? 'IPv6 (0x86dd)' : p.kind === 'pppoe' ? (p.ppp ? 'PPPoE Session (0x8864)' : 'PPPoE Discovery (0x8863)') : isIp(p) ? 'IPv4 (0x0800)' : p.kind === 'dot11' && p.subtype.startsWith('ea') ? '802.1X Authentication (0x888e)' : 'none (802.3 with LLC)';
   layers.push({
     title: `Ethernet II, Src: ${frame.src}, Dst: ${frame.dst}`,
     fields: [
@@ -393,6 +397,11 @@ export function dissect(frame: Frame): Layer[] {
           ['Target IP address', p.targetIp],
         ],
       });
+      break;
+    case 'ipv6':
+      layers.push({ title: `Internet Protocol Version 6, Src: ${p.src}, Dst: ${p.dst}`, fields: [['Hop Limit', String(p.hopLimit)], ['Next Header', p.inner.kind === 'tcp' ? 'TCP (6)' : 'UDP (17)']] });
+      // The same transport header as over IPv4: everything after its own two layers.
+      layers.push(...dissect({ ...frame, vlan: undefined, payload: p.inner }).slice(2));
       break;
     case 'icmpv6':
       layers.push({ title: `Internet Protocol Version 6, Src: ${p.src}, Dst: ${p.dst}`, fields: [['Hop Limit', String(p.hopLimit)], ['Next Header', 'ICMPv6 (58)']] });

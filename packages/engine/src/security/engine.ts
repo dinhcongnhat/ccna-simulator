@@ -6,6 +6,7 @@ import type { Resolved } from '../devices/ip-device';
 import { portOf, withPort } from '../services/nat';
 import { FwNat, formatNat, type FwNatRule, type Xlate } from './nat';
 import { PolicyStore, formatAce, type FwAce } from './policy';
+import { isV6 } from '../ipv6/convert';
 import { requestedHost, type WebFilter } from './web-filter';
 import { resign, type FirewallCa, type SslPolicy } from './tls';
 
@@ -313,7 +314,9 @@ export class FirewallEngine {
     if (!known) pass({ type: 'FLOW-LOOKUP', info: 'Found no matching flow, creating a new flow' });
 
     // ---- a new flow
-    const un = this.nat.untranslate(ingress, packet);
+    // IPv6 has addresses for everybody: it is routed as it is, and only IPv4 is translated.
+    const six = isV6(packet.src);
+    const un = six ? undefined : this.nat.untranslate(ingress, packet);
     let p: IpPacket = packet;
     if (un) {
       p = withPort({ ...p, dst: un.ip, src: un.src ?? p.src } as IpPacket, 'dst', un.port);
@@ -349,7 +352,7 @@ export class FirewallEngine {
 
     // Source translation, then a check that the answer would be translated back the same way.
     let mapped = { ip: p.src, port: portOf(p, 'src') };
-    const nat = this.nat.translate(ingress, egress, p, dry);
+    const nat = six ? undefined : this.nat.translate(ingress, egress, p, dry);
     if (nat === 'full') {
       if (!dry) this.host.log(`%FW-3-202010: NAT pool exhausted. Unable to create ${p.kind.toUpperCase()} connection from ${name(ingress)}:${p.src} to ${name(egress)}:${p.dst}`);
       return deny('nat-xlate-failed', { type: 'NAT', subtype: 'dynamic' });
@@ -364,7 +367,7 @@ export class FirewallEngine {
       const same = nat.ip === p.src && nat.port === portOf(p, 'src');
       pass({ type: 'NAT', subtype: same ? 'identity' : nat.rule.kind, config: ruleConfig(nat.rule), info: same ? `${p.src} keeps its address` : `${nat.rule.kind === 'dynamic' ? 'Dynamic' : 'Static'} translate ${p.src}/${portOf(p, 'src') ?? 0} to ${nat.ip}/${nat.port ?? 0}` });
     }
-    if (!un) {
+    if (!un && !six) {
       const back = this.nat.translate(egress, ingress, withPort(withPort({ ...p, src: p.dst, dst: p.src } as IpPacket, 'src', portOf(p, 'dst')), 'dst', portOf(p, 'src')), true);
       if (back === 'full' || (back && (back.ip !== p.dst || back.port !== portOf(p, 'dst')))) {
         if (!dry) this.host.log(`%FW-5-305013: Asymmetric NAT rules matched for forward and reverse flows; Connection for ${p.kind} src ${name(ingress)}:${p.src} dst ${name(egress)}:${p.dst} denied due to NAT reverse path failure`);

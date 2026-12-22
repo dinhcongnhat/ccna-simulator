@@ -1,12 +1,15 @@
-import { networkAddress, parsePrefix } from '../core/addressing';
+import { ipToInt, networkAddress, parsePrefix } from '../core/addressing';
 import type { IpPacket } from '../core/frames';
 import { NoSuchCommand } from '../core/input-error';
+import { parseIpv6 } from '../core/ipv6';
+import { isV6 } from '../ipv6/convert';
+import type { Ipv6StaticRoute } from '../ipv6/stack';
 import { Firewall, type ManagementRule } from '../devices/firewall';
 import type { Interface } from '../devices/device';
 import { parsePort } from '../services/acl';
 import { DEFAULT_TIMEOUTS, type Timeouts } from '../security/engine';
 import type { FwNatRule, NatTarget } from '../security/nat';
-import { address, formatAce, formatMember, ICMP_TYPES, parsePorts, parseService, WordReader, type AddrSpec, type GroupMember, type NetworkObject, type ObjectGroup } from '../security/policy';
+import { address, anyAddress, formatAce, formatMember, ICMP_TYPES, network6, parsePorts, parseService, WordReader, type AddrSpec, type GroupMember, type NetworkObject, type ObjectGroup } from '../security/policy';
 import { DH_GROUPS, IKE_ENCRYPTION, IKE_INTEGRITY } from '../security/vpn';
 import { WebFilter } from '../security/web-filter';
 import { CONFIG_MODES, EXEC, IF_MODES, L2_IF_MODES, abbrev, iface, int, ip, vlanId, wrong, type Command, type Mode, type Session } from './common';
@@ -50,6 +53,12 @@ const keyed = (s: Session) => fw(s).users.profiles.get(editing(s)) ?? fw(s).vpn.
 
 function networkObject(s: Session): NetworkObject {
   return fw(s).engine.policy.networks.get(editing(s))!;
+}
+
+function setValue(s: Session, value: NonNullable<NetworkObject['value']>): void {
+  const o = networkObject(s);
+  if (isV6(value.k === 'range' ? value.from : value.ip) && fw(s).engine.nat.byObject.has(o.name)) throw new Error('NAT is for IPv4 only: remove the nat line of this object first');
+  o.value = value;
 }
 
 function clearValue(s: Session): void {
@@ -204,6 +213,7 @@ function objectNat(s: Session, pair: string, kind: 'static' | 'dynamic', text: s
   const d = fw(s);
   const o = networkObject(s);
   if (!o.value) throw new Error(`Define the address of object ${o.name} first (host, subnet or range)`);
+  if (isV6(o.value.k === 'range' ? o.value.from : o.value.ip)) throw new Error('NAT is for IPv4 only: IPv6 addresses go out as they are');
   const w = new WordReader(split(text));
   const rule: FwNatRule = { ...natPair(d, pair), kind, source: { k: 'object', name: o.name }, to: natTarget(d, w.next()), object: o.name, translated: 0, untranslated: 0 };
   if (kind === 'static' && w.peek() === 'service') {
@@ -293,13 +303,14 @@ function packetTracer(s: Session, nameif: string, protocol: string, text: string
     const types = { 8: 'echo-request', 0: 'echo-reply', 3: 'unreachable', 11: 'time-exceeded' } as const;
     const t = types[int(type, 0, 255) as 8] ?? (() => { throw wrong(type); })();
     int(code, 0, 255);
-    p = { kind: 'icmp', type: t, src: ip(src), dst: ip(dst), ttl: 64, id: 1, seq: 0 };
+    p = { kind: 'icmp', type: t, src: anyAddress(src!), dst: anyAddress(dst), ttl: 64, id: 1, seq: 0 };
   } else if (kind === 'tcp' || kind === 'udp') {
     const [src, sport, dst, dport] = words;
     if (dport === undefined) throw new Error('Incomplete command.');
-    const base = { src: ip(src), srcPort: parsePort(sport!), dst: ip(dst), dstPort: parsePort(dport), ttl: 64 };
+    const base = { src: anyAddress(src!), srcPort: parsePort(sport!), dst: anyAddress(dst!), dstPort: parsePort(dport), ttl: 64 };
     p = kind === 'tcp' ? { kind, flags: 'syn', ...base } : { kind, ...base };
   } else throw wrong(protocol);
+  if (isV6(p.src) !== isV6(p.dst)) throw new Error('Both addresses are of the same version of IP');
   if (!i.isUp) return showTrace(d, nameif, { phases: [], drop: 'interface-down' });
   return showTrace(d, nameif, d.engine.process(i, p, { dry: true }));
 }
@@ -327,6 +338,10 @@ const staticRoute = (s: Session, [nameif, net, mask, gateway, ad]: string[]) => 
 
 const MANAGEMENT = (['ssh', 'telnet', 'http'] as const).flatMap((service): Command[] => {
   const rule = (s: Session, [net, mask, name]: string[]): ManagementRule => ({ service, ...network(net, mask), nameif: zone(fw(s), name).nameif! });
+  const rule6 = (s: Session, [net, name]: string[]): ManagementRule => {
+    const { ip: address, prefix } = network6(net!);
+    return { service, network: address, prefix, nameif: zone(fw(s), name).nameif! };
+  };
   const at = (s: Session, r: ManagementRule) => fw(s).management.findIndex((x) => JSON.stringify(x) === JSON.stringify(r));
   return [
     { syntax: `${service} <network> <mask> <nameif>`, modes: ['config'], help: `Hosts that may manage the firewall with ${service.toUpperCase()}`, run: (s, args) => {
@@ -335,6 +350,14 @@ const MANAGEMENT = (['ssh', 'telnet', 'http'] as const).flatMap((service): Comma
     } },
     { syntax: `no ${service} <network> <mask> <nameif>`, modes: ['config'], help: `Stop these hosts managing the firewall with ${service.toUpperCase()}`, run: (s, args) => {
       const k = at(s, rule(s, args));
+      if (k >= 0) fw(s).management.splice(k, 1);
+    } },
+    { syntax: `${service} <prefix> <nameif>`, modes: ['config'], help: `IPv6 hosts (X:X::/<0-128>) that may manage the firewall with ${service.toUpperCase()}`, run: (s, args) => {
+      const r = rule6(s, args);
+      if (at(s, r) < 0) fw(s).management.push(r);
+    } },
+    { syntax: `no ${service} <prefix> <nameif>`, modes: ['config'], help: `Stop these IPv6 hosts managing the firewall with ${service.toUpperCase()}`, run: (s, args) => {
+      const k = at(s, rule6(s, args));
       if (k >= 0) fw(s).management.splice(k, 1);
     } },
   ];
@@ -406,16 +429,19 @@ export const FIREWALL_COMMANDS: Command[] = [
   } },
   { syntax: 'no object network <name>', modes: ['config'], help: 'Delete an object', run: (s, [name]) => removeNamed(s, name!, 'object') },
   { syntax: 'no object service <name>', modes: ['config'], help: 'Delete an object', run: (s, [name]) => removeNamed(s, name!, 'object') },
-  { syntax: 'host <ip>', modes: NET_OBJ, help: 'One address', run: (s, [a]) => void (networkObject(s).value = { k: 'host', ip: ip(a) }) },
+  { syntax: 'host <ip>', modes: NET_OBJ, help: 'One address, IPv4 or IPv6', run: (s, [a]) => setValue(s, { k: 'host', ip: anyAddress(a!) }) },
+  { syntax: 'subnet <prefix>', modes: NET_OBJ, help: 'An IPv6 network: X:X::/<0-128>', run: (s, [n]) => setValue(s, { k: 'subnet', ...network6(n!) }) },
+  { syntax: 'no subnet <prefix>', modes: NET_OBJ, help: 'Remove the network', run: (s) => clearValue(s) },
   { syntax: 'subnet <network> <mask>', modes: NET_OBJ, help: 'A network and its mask', run: (s, [n, m]) => {
     const net = network(n, m);
-    networkObject(s).value = { k: 'subnet', ip: net.network, prefix: net.prefix };
+    setValue(s, { k: 'subnet', ip: net.network, prefix: net.prefix });
   } },
   { syntax: 'range <low> <high>', modes: NET_OBJ, help: 'First and last address', run: (s, [a, b]) => {
-    const [from, to] = [ip(a), ip(b)];
-    const n = (x: string) => x.split('.').reduce((t, o) => t * 256 + Number(o), 0);
+    const [from, to] = [anyAddress(a!), anyAddress(b!)];
+    if (isV6(from) !== isV6(to)) throw new Error('Both ends of a range are of the same version of IP');
+    const n = (x: string) => (isV6(x) ? parseIpv6(x) : BigInt(ipToInt(x)));
     if (n(from) > n(to)) throw new Error('The first address is higher than the last');
-    networkObject(s).value = { k: 'range', from, to };
+    setValue(s, { k: 'range', from, to });
   } },
   { syntax: 'no host <ip>', modes: NET_OBJ, help: 'Remove the address', run: (s) => clearValue(s) },
   { syntax: 'no subnet <network> <mask>', modes: NET_OBJ, help: 'Remove the network', run: (s) => clearValue(s) },
@@ -433,7 +459,7 @@ export const FIREWALL_COMMANDS: Command[] = [
   { syntax: 'no object-group network <name>', modes: ['config'], help: 'Delete a group', run: (s, [name]) => removeNamed(s, name!, 'group') },
   { syntax: 'no object-group service <name>', modes: ['config'], help: 'Delete a group', run: (s, [name]) => removeNamed(s, name!, 'group') },
   { syntax: 'no object-group service <name> <protocol>', modes: ['config'], help: 'Delete a group', run: (s, [name]) => removeNamed(s, name!, 'group') },
-  { syntax: 'network-object <address...>', modes: NET_GRP, help: 'host <ip> | <network> <mask> | object <name>', run: (s, [t]) => addMember(s, networkMember(s, t!)) },
+  { syntax: 'network-object <address...>', modes: NET_GRP, help: 'host <ip> | <network> <mask> | <ipv6 prefix> | object <name>', run: (s, [t]) => addMember(s, networkMember(s, t!)) },
   { syntax: 'no network-object <address...>', modes: NET_GRP, help: 'Remove a member', run: (s, [t]) => removeMember(s, networkMember(s, t!)) },
   { syntax: 'service-object <service...>', modes: SVC_GRP, help: 'tcp|udp destination eq <port> | icmp | object <name>', run: (s, [t]) => addMember(s, serviceMember(s, t!)) },
   { syntax: 'no service-object <service...>', modes: SVC_GRP, help: 'Remove a member', run: (s, [t]) => removeMember(s, serviceMember(s, t!)) },
@@ -558,6 +584,20 @@ export const FIREWALL_COMMANDS: Command[] = [
     const k = icmpRules.findIndex((x) => JSON.stringify(x) === want);
     if (k >= 0) icmpRules.splice(k, 1);
   } },
+  { syntax: 'ipv6 icmp <action> <source...>', modes: ['config'], help: 'permit|deny any|host <ipv6>|<prefix> <nameif>: who may ping the firewall over IPv6', run: (s, [a, rest]) => {
+    const r = icmpRule6(s, a, rest);
+    const { icmpRules } = fw(s);
+    if (!icmpRules.some((x) => JSON.stringify(x) === JSON.stringify(r))) icmpRules.push(r);
+  } },
+  { syntax: 'no ipv6 icmp <action> <source...>', modes: ['config'], help: 'Remove a rule about IPv6 pings to the firewall', run: (s, [a, rest]) => {
+    const want = JSON.stringify(icmpRule6(s, a, rest));
+    const { icmpRules } = fw(s);
+    const k = icmpRules.findIndex((x) => JSON.stringify(x) === want);
+    if (k >= 0) icmpRules.splice(k, 1);
+  } },
+  { syntax: 'ipv6 route <nameif> <prefix> <gateway>', modes: ['config'], help: 'IPv6 static route out of a named interface (::/0 for the default route)', run: (s, args) => fw(s).ipv6.addStatic(route6(s, args)) },
+  { syntax: 'ipv6 route <nameif> <prefix> <gateway> <distance>', modes: ['config'], help: 'IPv6 static route with an administrative distance', run: (s, args) => fw(s).ipv6.addStatic(route6(s, args)) },
+  ...['no ipv6 route <nameif> <prefix> <gateway>', 'no ipv6 route <nameif> <prefix> <gateway> <distance>'].map((syntax): Command => ({ syntax, modes: ['config'], help: 'Remove an IPv6 static route', run: (s, args) => fw(s).ipv6.removeStatic(route6(s, args)) })),
   { syntax: 'network <network> <mask> area <area>', modes: ['config-router'], help: 'Enable OSPF on interfaces in this network (mask or wildcard)', run: (s, args) => ospfNetwork(s, args, true) },
   { syntax: 'no network <network> <mask> area <area>', modes: ['config-router'], help: 'Remove a network statement', run: (s, args) => ospfNetwork(s, args, false) },
 
@@ -792,6 +832,23 @@ function icmpRule(s: Session, action: string | undefined, text: string | undefin
   return { action: verdict, ...where, nameif };
 }
 
+function icmpRule6(s: Session, action: string | undefined, text: string | undefined) {
+  const w = new WordReader(split(text));
+  const verdict = oneOf(action, ['permit', 'deny']) as 'permit' | 'deny';
+  const spec = fw(s).engine.policy.parseAddress(w);
+  if ((spec.k !== 'any' && spec.k !== 'host' && spec.k !== 'net') || (spec.k !== 'any' && !isV6(spec.ip))) throw new Error('Give any, host <ipv6 address> or an IPv6 prefix');
+  if (w.peek() !== undefined && w.peek()! in ICMP_TYPES) w.next();
+  const nameif = zone(fw(s), w.next()).nameif!;
+  if (!w.done) throw wrong(w.peek());
+  return { action: verdict, network: spec.k === 'any' ? '::' : spec.ip, prefix: spec.k === 'any' ? 0 : spec.k === 'host' ? 128 : spec.prefix, nameif };
+}
+
+function route6(s: Session, [nameif, prefixText, gateway, ad]: string[]): Ipv6StaticRoute {
+  const { ip: net, prefix } = network6(prefixText!);
+  if (!isV6(gateway ?? '')) throw wrong(gateway);
+  return { network: net, prefix, nextHop: anyAddress(gateway!), exitInterface: zone(fw(s), nameif).name, ad: ad === undefined ? 1 : int(ad, 1, 254) };
+}
+
 /** Firewalls write OSPF networks with a mask; a wildcard is taken too. */
 function ospfNetwork(s: Session, [net, mask, area]: string[], on: boolean): void {
   const p = s.currentOspf!;
@@ -836,14 +893,14 @@ function forget(d: Firewall, name: string): void {
 }
 
 /** IOS commands a firewall has no use for, or has its own version of. */
-const NOT_ON_FIREWALLS = /^(show |clear |debug |undebug )?(standby|vrrp|glbp|ephone|telephony-service|class-map|policy-map|service-policy|random-detect|ip nat|ip access-(group|list)|ip inspect|access-lists?|ipv6|ping ipv6|traceroute ipv6|qos|traffic|boot-start-marker|ip sla|pppoe|pppoe-client|ppp|bba-group|dialer|dialer-group|ip unnumbered|ip address negotiated|peer default|ip local pool|aaa authentication ppp|encapsulation ppp|ip tcp adjust-mss)/;
+const NOT_ON_FIREWALLS = /^(show |clear |debug |undebug )?(standby|vrrp|glbp|ephone|telephony-service|class-map|policy-map|service-policy|random-detect|ip nat|ip access-(group|list)|ip inspect|access-lists?|ipv6 (?:unicast-routing|nd raguard)|qos|traffic|boot-start-marker|ip sla|pppoe|pppoe-client|ppp|bba-group|dialer|dialer-group|ip unnumbered|ip address negotiated|peer default|ip local pool|aaa authentication ppp|encapsulation ppp|ip tcp adjust-mss)/;
 const ROUTER_ONLY_MODES: Mode[] = ['config-std-nacl', 'config-ext-nacl', 'config-cmap', 'config-pmap', 'config-pmap-c', 'config-ephone', 'config-ephone-dn', 'config-telephony'];
 
 /** The command list of a firewall: its own commands, and those of a router that make sense on one. */
 export function firewallCommands(router: Command[]): Command[] {
   const own = new Set(FIREWALL_COMMANDS.flatMap((c) => c.modes.map((m) => `${m}|${shape(c.syntax)}`)));
   const kept = router.flatMap((c): Command[] => {
-    if (NOT_ON_FIREWALLS.test(c.syntax.replace(/^no /, ''))) return [];
+    if (NOT_ON_FIREWALLS.test(c.syntax.replace(/^no /, '')) || /^(no )?ipv6 route /.test(c.syntax)) return [];
     const modes = c.modes.filter((m) => !ROUTER_ONLY_MODES.includes(m) && !own.has(`${m}|${shape(c.syntax)}`));
     return modes.length ? [{ ...c, modes }] : [];
   });

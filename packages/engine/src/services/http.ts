@@ -1,4 +1,5 @@
 import { isValidIp } from '../core/addressing';
+import { isValidIpv6 } from '../core/ipv6';
 import type { Tcb } from '../core/tcp';
 import type { TcpData } from '../core/frames';
 import type { Pc } from '../devices/pc';
@@ -200,7 +201,7 @@ export class HttpService {
       this.host.tcpSend(t, { app: 'https', tls: 'Certificate', text: JSON.stringify(certificate), certificate });
       return;
     }
-    const request = /^(GET|HEAD) (\/[^\s]*) HTTP\/1\.1\r\nHost: ([\w.-]+)/i.exec(data.text);
+    const request = /^(GET|HEAD) (\/[^\s]*) HTTP\/1\.1\r\nHost: ([\w.-]+|\[[\da-f:.]+\])/i.exec(data.text);
     if (!request) return;
     const name = request[3]!.toLowerCase();
     if (secure && this.handshakes.get(t) !== name) return;
@@ -213,20 +214,21 @@ export class HttpService {
     const start = now();
     const result: WebResult = { url, elapsedMs: 0 };
     const fail = (error: string) => Object.assign(result, { error, elapsedMs: now() - start });
-    const m = /^(?:(https?):\/\/)?([\w.-]+)(?::(\d+))?(\/[^\s#]*)?(?:#.*)?$/i.exec(url);
+    const m = /^(?:(https?):\/\/)?([\w.-]+|\[[\da-f:.]+\])(?::(\d+))?(\/[^\s#]*)?(?:#.*)?$/i.exec(url);
     const secure = m?.[1]?.toLowerCase() === 'https';
     const port = m?.[3] ? Number(m[3]) : secure ? 443 : 80;
     const name = m?.[2]?.toLowerCase() ?? '';
     if (!m || url.length > 2048 || port < 1 || port > 65535 || (/^[\d.]+$/.test(name) && !isValidIp(name)))
       return fail('(3) URL using bad/illegal format or missing URL');
-    const found = this.host.resolveName(name);
+    const usable = (a: string) => isValidIp(a) || isValidIpv6(a);
+    const found = this.host.resolveName(name.replace(/^\[|\]$/g, ''));
     let ip = found.address;
-    if (!ip || !isValidIp(ip)) return fail('(6) Could not resolve host: ' + name);
+    if (!ip || !usable(ip)) return fail('(6) Could not resolve host: ' + name);
     let connection = this.host.connect(ip, port);
     this.host.network?.run();
     // A name with several addresses: the next one is tried when nothing answers at this one.
     for (const other of (found.addresses ?? []).slice(1)) {
-      if (connection.conn || !isValidIp(other)) break;
+      if (connection.conn || !usable(other)) break;
       const next = this.host.connect(other, port);
       this.host.network?.run();
       if (next.conn) [ip, connection] = [other, next];

@@ -436,7 +436,7 @@ export function runningConfig(d: Device & IpDevice): string {
     }
     out.push(`ip route ${r.network} ${prefixToMask(r.prefix)} ${via}${r.ad !== 1 ? ` ${r.ad}` : ''}${routeTrack(r)}`);
   }
-  for (const r of d.ipv6.statics) out.push(ipv6RouteConfig(r));
+  for (const r of d.ipv6.statics) out.push(d instanceof Firewall ? `ipv6 route ${d.interfaces.find((i) => i.name === r.exitInterface)?.nameif ?? r.exitInterface} ${r.network}/${r.prefix} ${r.nextHop} ${r.ad}` : ipv6RouteConfig(r));
   if (d instanceof L3Device) {
     for (const [name, es] of d.prefixLists) for (const e of es) out.push(`ip prefix-list ${name} seq ${e.seq} ${e.action} ${e.network}/${e.prefix}${e.ge ? ` ge ${e.ge}` : ''}${e.le ? ` le ${e.le}` : ''}`);
     for (const [name, es] of d.routeMaps) for (const e of es) {

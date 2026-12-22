@@ -1,5 +1,5 @@
 import type { MacAddress } from '../core/addressing';
-import type { Frame, Icmpv6Packet } from '../core/frames';
+import type { Frame, Icmpv6Packet, IpPacket, Ipv6Packet } from '../core/frames';
 import {
   ALL_NODES,
   ALL_ROUTERS,
@@ -19,6 +19,7 @@ import { micro } from '../core/latency';
 import type { ScheduledEvent } from '../core/scheduler';
 import type { Interface, Ipv6InterfaceAddress } from '../devices/device';
 import type { PingResult, TracerouteResult } from '../devices/ip-device';
+import { toIp } from './convert';
 
 /** How long a Neighbor Solicitation waits for an answer before queued packets are dropped. */
 export const ND_TIMEOUT_MS = 2_000;
@@ -63,7 +64,11 @@ export interface Ipv6Host {
   routing(): boolean;
   /** Hop limit for locally originated packets: 64 on IOS, 128 on Windows. */
   readonly hopLimit: number;
-  transmit(iface: Interface, dstMac: MacAddress, p: Icmpv6Packet): void;
+  transmit(iface: Interface, dstMac: MacAddress, p: Ipv6Packet): void;
+  /** TCP or UDP for us, or an error about what we sent. */
+  deliver(p: IpPacket): void;
+  /** A firewall decides itself what becomes of a packet that is not Neighbor Discovery. Returns true when it did. */
+  intercept(iface: Interface, p: Ipv6Packet): boolean;
   schedule(delayMs: number, label: string, run: () => void): ScheduledEvent | undefined;
   cancel(e: ScheduledEvent | undefined): void;
   now(): number;
@@ -81,7 +86,7 @@ export class Ipv6Stack {
   readonly neighbors: NeighborEntry[] = [];
   /** A host's default router: learned from an RA (link-local) or configured. */
   gateway?: Ipv6Address;
-  private pending = new Map<string, Icmpv6Packet[]>();
+  private pending = new Map<string, Ipv6Packet[]>();
   private waiters = new Map<string, { resolve: (p: Icmpv6Packet | undefined) => void; timer?: ScheduledEvent }>();
   private echoId = 1;
 
@@ -149,6 +154,15 @@ export class Ipv6Stack {
       if (competing.every((o) => o.ad >= r.ad)) routes.push(r);
     }
     return routes;
+  }
+
+  /** The way to `dst` out of one interface, whatever the routing table prefers. */
+  lookupVia(iface: Interface, dst: Ipv6Address): Path | undefined {
+    const usual = this.lookup(dst);
+    if (!usual || usual.iface === iface || !iface.isUp) return usual;
+    if (this.globals(iface).some((a) => ipv6InPrefix(dst, a.address, a.prefix))) return { iface, nextHop: dst };
+    const route = this.statics.filter((r) => r.exitInterface === iface.name && r.nextHop && ipv6InPrefix(dst, r.network, r.prefix)).sort((a, b) => b.prefix - a.prefix)[0];
+    return route && { iface, nextHop: route.nextHop! };
   }
 
   lookup(dst: Ipv6Address, table = this.routingTable()): Path | undefined {
@@ -287,7 +301,8 @@ export class Ipv6Stack {
     return any ?? this.linkLocal(iface);
   }
 
-  private originate(dst: Ipv6Address, build: (src: Ipv6Address) => Icmpv6Packet): boolean {
+  /** Sends a packet of our own, from the address of the interface it leaves by. False when there is no route. */
+  originate(dst: Ipv6Address, build: (src: Ipv6Address) => Ipv6Packet): boolean {
     if (this.owns(dst)) {
       const p = build(dst);
       this.host.schedule(0, `local ${dst}`, () => this.deliverLocal(p, undefined));
@@ -300,7 +315,7 @@ export class Ipv6Stack {
     return true;
   }
 
-  private send(p: Icmpv6Packet, via?: Interface): void {
+  send(p: Ipv6Packet, via?: Interface): void {
     if (this.owns(p.dst)) {
       this.host.schedule(0, `local ${p.dst}`, () => this.deliverLocal(p, undefined));
       return;
@@ -321,9 +336,10 @@ export class Ipv6Stack {
     return dstMac === i.mac || this.groups(i).some((g) => ipv6MulticastMac(g) === dstMac);
   }
 
-  receive(iface: Interface, p: Icmpv6Packet, frame: Frame): void {
+  receive(iface: Interface, p: Ipv6Packet, frame: Frame): void {
     if (!this.enabled(iface) || !this.accepts(iface, frame.dst)) return;
-    if (p.type === 'ns' || p.type === 'na' || p.type === 'rs' || p.type === 'ra') return this.neighborDiscovery(iface, p, frame);
+    if (p.kind === 'icmpv6' && (p.type === 'ns' || p.type === 'na' || p.type === 'rs' || p.type === 'ra')) return this.neighborDiscovery(iface, p, frame);
+    if (!isLinkLocal(p.dst) && !isLinkLocal(p.src) && !isIpv6Multicast(p.dst) && this.host.intercept(iface, p)) return;
     if (this.ownsOn(iface, p.dst) || this.owns(p.dst) || (isIpv6Multicast(p.dst) && this.groups(iface).includes(p.dst))) return this.deliverLocal(p, iface);
     if (!this.host.routing() || isLinkLocal(p.dst) || isLinkLocal(p.src)) return;
     this.forward(p, iface);
@@ -376,7 +392,8 @@ export class Ipv6Stack {
     for (const i of this.activeInterfaces()) if (i.kind !== 'loopback' && this.globals(i).length) this.advertise(i);
   }
 
-  private deliverLocal(p: Icmpv6Packet, ingress: Interface | undefined): void {
+  deliverLocal(p: Ipv6Packet, ingress: Interface | undefined): void {
+    if (p.kind === 'ipv6' || p.original?.kind === 'ipv6') return this.host.deliver(toIp(p));
     if (p.type === 'echo-request') {
       const src = isIpv6Multicast(p.dst) ? (ingress ? this.sourceFor(ingress, p.src) : p.dst) : p.dst;
       return this.send({ ...p, type: 'echo-reply', src, dst: p.src, hopLimit: this.host.hopLimit }, ingress);
@@ -385,7 +402,7 @@ export class Ipv6Stack {
     if (p.type === 'time-exceeded' || p.type === 'unreachable') return this.resolveWaiter(`${p.id}:${p.seq}`, p);
   }
 
-  private forward(p: Icmpv6Packet, ingress: Interface): void {
+  private forward(p: Ipv6Packet, ingress: Interface): void {
     const hopLimit = p.hopLimit - 1;
     if (hopLimit <= 0) return this.error('time-exceeded', p, ingress);
     const path = this.lookup(p.dst);
@@ -393,10 +410,11 @@ export class Ipv6Stack {
     this.output({ ...p, hopLimit }, path);
   }
 
-  private error(type: 'time-exceeded' | 'unreachable', p: Icmpv6Packet, ingress: Interface): void {
-    if (p.type !== 'echo-request' && p.type !== 'echo-reply') return;
+  /** Tells the sender why its packet went nowhere. */
+  error(type: 'time-exceeded' | 'unreachable', p: Ipv6Packet, ingress: Interface): void {
+    if (p.kind === 'icmpv6' && p.type !== 'echo-request' && p.type !== 'echo-reply') return;
     const src = this.sourceFor(ingress, p.src);
-    this.send({ kind: 'icmpv6', type, src, dst: p.src, hopLimit: this.host.hopLimit, id: p.id, seq: p.seq, original: p }, ingress);
+    this.send({ kind: 'icmpv6', type, src, dst: p.src, hopLimit: this.host.hopLimit, id: p.kind === 'icmpv6' ? p.id : 0, seq: p.kind === 'icmpv6' ? p.seq : 0, original: p }, ingress);
   }
 
   // ---------------------------------------------------------------- Neighbor Discovery
@@ -422,7 +440,7 @@ export class Ipv6Stack {
   }
 
   /** Sends to a neighbor, resolving its MAC with a Neighbor Solicitation first. Packets wait in a queue meanwhile. */
-  private output(p: Icmpv6Packet, path: Path): void {
+  output(p: Ipv6Packet, path: Path): void {
     const { iface, nextHop } = path;
     const entry = this.neighbor(nextHop, iface);
     if (entry) return this.host.transmit(iface, entry.mac, p);

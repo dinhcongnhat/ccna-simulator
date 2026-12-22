@@ -520,7 +520,7 @@ export class PcShell implements Shell {
     if (!name || !Number.isInteger(port) || port < 1 || port > 65535) return 'Usage: telnet <host> [port]';
     const dst = this.host(name)?.address;
     if (!dst) return `Connecting To ${name}...Could not open connection to the host, on port ${port}: Connect failed`;
-    if (!isValidIp(dst)) return 'Usage: telnet <host> [port]';
+    if (!isValidIp(dst) && !isValidIpv6(dst)) return 'Usage: telnet <host> [port]';
     const r = this.connect(dst, port);
     if (r.status === 'open' && port === 23) return `Trying ${dst} ...Open${this.login(dst, 'telnet', undefined, r)}`;
     if (r.status === 'open') {
@@ -534,7 +534,7 @@ export class PcShell implements Shell {
     const { user, host: name } = parseSsh(args);
     if (!user || !name) return 'Usage: ssh -l <username> <host>';
     const host = this.host(name)?.address;
-    if (!host || !isValidIp(host)) return `ssh: Could not resolve hostname ${name}: No such host is known.`;
+    if (!host || (!isValidIp(host) && !isValidIpv6(host))) return `ssh: Could not resolve hostname ${name}: No such host is known.`;
     const r = this.connect(host, 22);
     if (r.status === 'open') return this.login(host, 'ssh', user, r);
     return `% Connection ${r.status === 'refused' ? 'refused by remote host' : 'timed out; remote host not responding'}`;

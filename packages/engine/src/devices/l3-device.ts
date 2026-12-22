@@ -111,6 +111,8 @@ export abstract class L3Device extends IosDevice {
   protected override acceptsConnection(p: TcpPacket): boolean {
     if (p.dstPort === BGP_PORT) return this.bgp?.accepts(p.src) ?? false;
     if (!super.acceptsConnection(p)) return false;
+    // An IPv4 access-class says nothing about IPv6: a gap real networks forget about too.
+    if (p.src.includes(':')) return true;
     const name = this.mgmt.vty.accessClass;
     const acl = name !== undefined && (p.dstPort === 22 || p.dstPort === 23) ? this.acls.get(name) : undefined;
     return !acl || evaluateAcl(acl, p) === 'permit';

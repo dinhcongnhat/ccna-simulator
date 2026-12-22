@@ -152,7 +152,7 @@ export class Vpn {
   /** The crypto map entry that wants this packet, on the interface it leaves by. */
   match(egress: Interface, p: IpPacket): CryptoEntry | undefined {
     const map = this.mapOn.get(egress.nameif ?? '');
-    if (!map || p.kind === 'esp') return undefined;
+    if (!map || p.kind === 'esp' || p.src.includes(':')) return undefined;
     return this.maps.find((e) => {
       const acl = e.map === map && e.peers.length && e.acl ? this.host.policy.acls.get(e.acl) : undefined;
       return acl !== undefined && this.host.policy.check(acl, p)?.action === 'permit';

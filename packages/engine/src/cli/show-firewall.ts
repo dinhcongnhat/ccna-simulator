@@ -2,6 +2,7 @@ import { firewallTlsConfig } from './commands-firewall-tls';
 import { firewallAccessConfig } from './commands-firewall-access';
 import { interfaceStatus, runningConfig, showIpRoute } from './show';
 import { prefixToMask } from '../core/addressing';
+import { isV6 } from '../ipv6/convert';
 import { shortName } from '../devices/device';
 import type { Firewall } from '../devices/firewall';
 import { DEFAULT_TIMEOUTS, DROP_TEXT, type FwConn, type Timeouts, type Verdict } from '../security/engine';
@@ -50,8 +51,8 @@ export function firewallConfig(d: Firewall): string[] {
   ]);
   section((Object.keys(DEFAULT_TIMEOUTS) as (keyof Timeouts)[]).filter((k) => e.timeouts[k] !== DEFAULT_TIMEOUTS[k]).map((k) => `timeout ${TIMEOUT_WORDS[k]} ${clock(e.timeouts[k])}`));
   section([
-    ...d.management.map((r) => `${r.service} ${r.network} ${prefixToMask(r.prefix)} ${r.nameif}`),
-    ...d.icmpRules.map((r) => `icmp ${r.action} ${r.prefix === 0 ? 'any' : r.prefix === 32 ? `host ${r.network}` : `${r.network} ${prefixToMask(r.prefix)}`} ${r.nameif}`),
+    ...d.management.map((r) => `${r.service} ${isV6(r.network) ? `${r.network}/${r.prefix}` : `${r.network} ${prefixToMask(r.prefix)}`} ${r.nameif}`),
+    ...d.icmpRules.map((r) => isV6(r.network) ? `ipv6 icmp ${r.action} ${r.prefix === 0 ? 'any' : r.prefix === 128 ? `host ${r.network}` : `${r.network}/${r.prefix}`} ${r.nameif}` : `icmp ${r.action} ${r.prefix === 0 ? 'any' : r.prefix === 32 ? `host ${r.network}` : `${r.network} ${prefixToMask(r.prefix)}`} ${r.nameif}`),
   ]);
   section([...e.filters.values()].flatMap((f) => f.config()));
   for (const lines of firewallTlsConfig(d)) section(lines);

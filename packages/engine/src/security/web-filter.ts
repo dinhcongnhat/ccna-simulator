@@ -37,6 +37,6 @@ export function requestedHost(d: TcpData): { host: string; url: string } | undef
     return host ? { host, url: `https://${host}/` } : undefined;
   }
   if (d.app !== 'http') return undefined;
-  const m = /^\S+ (\S+) HTTP\/[\d.]+\r\nHost: ([^\s:]+)/i.exec(d.text);
+  const m = /^\S+ (\S+) HTTP\/[\d.]+\r\nHost: (\[[^\]\s]+\]|[^\s:]+)/i.exec(d.text);
   return m ? { host: m[2]!, url: `http://${m[2]}${m[1]}` } : undefined;
 }

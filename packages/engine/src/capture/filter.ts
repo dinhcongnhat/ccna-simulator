@@ -1,4 +1,4 @@
-import { ipOf, isIpPacket, type Frame, type TcpFlags } from '../core/frames';
+import { ipOf, isIpv6Packet, type Frame, type TcpFlags } from '../core/frames';
 import { protocolOf } from './dissect';
 
 export type FramePredicate = (frame: Frame) => boolean;
@@ -17,9 +17,9 @@ const FLAG_BITS: Record<string, TcpFlags[]> = {
   push: ['psh'],
 };
 
-/** A PPPoE session is looked into: a filter for `icmp` finds pings of dial-up users too. */
+/** A PPPoE session and IPv6 are looked into: a filter for `icmp` finds pings of dial-up users too. */
 const through = (test: FramePredicate): FramePredicate => (f) => {
-  const inner = f.payload.kind === 'pppoe' ? ipOf(f.payload) : undefined;
+  const inner = f.payload.kind === 'pppoe' ? ipOf(f.payload) : f.payload.kind === 'ipv6' ? f.payload.inner : undefined;
   return test(f) || (inner !== undefined && test({ ...f, payload: inner }));
 };
 
@@ -27,17 +27,17 @@ function protocolMatch(word: string): FramePredicate {
   if (word === 'pppoe') return (f) => f.payload.kind === 'pppoe';
   if (word === 'ppp') return (f) => f.payload.kind === 'pppoe' && f.payload.ppp !== undefined;
   if (['lcp', 'pap', 'chap', 'ipcp'].includes(word)) return (f) => f.payload.kind === 'pppoe' && f.payload.ppp?.protocol === word.toUpperCase();
+  if (word === 'ip') return (f) => ipOf(f.payload) !== undefined;
+  if (word === 'ipv6') return (f) => isIpv6Packet(f.payload);
   if (word === 'ike') return (f) => ipOf(f.payload)?.kind === 'udp' && protocolOf(f.payload) === 'IKEv2';
   return through(plainMatch(word));
 }
 
 function plainMatch(word: string): FramePredicate {
   if (word === 'eth') return () => true;
-  if (word === 'ip') return (f) => isIpPacket(f.payload);
   // Like Wireshark, a transport protocol matches everything it carries (`tcp` includes Telnet and HTTP).
   if (word === 'tcp' || word === 'udp') return (f) => f.payload.kind === word;
   if (word === 'ssh') return (f) => f.payload.kind === 'tcp' && (f.payload.srcPort === 22 || f.payload.dstPort === 22);
-  if (word === 'ipv6') return (f) => f.payload.kind === 'icmpv6';
   if (word === 'vlan') return (f) => f.vlan !== undefined;
   if (word === 'tacacs') return (f) => f.payload.kind === 'tcp' && f.payload.tacacs !== undefined;
   if (word === 'rip') return (f) => f.payload.kind === 'udp' && f.payload.rip !== undefined;

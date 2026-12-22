@@ -99,7 +99,7 @@ export class ThreatDetection {
     const known = this.scanners.get(src);
     if (known) Object.assign(known, { last: now, targets: Math.max(known.targets, seen.size) });
     if (known || seen.size < SCAN_LIMIT) return;
-    const spared = this.except.some((e) => e.prefix === 0 || ipToInt(src) >>> (32 - e.prefix) === ipToInt(e.network) >>> (32 - e.prefix));
+    const spared = !src.includes(':') && this.except.some((e) => e.prefix === 0 || ipToInt(src) >>> (32 - e.prefix) === ipToInt(e.network) >>> (32 - e.prefix));
     const s: Scanner = { ip: src, since: now, last: now, targets: seen.size, shunned: this.shun && !spared };
     this.scanners.set(src, s);
     this.host.log(`%FW-4-733101: Host ${src} is attacking. ${seen.size} different addresses or ports of ours were tried from interface ${nameif} within a minute`);

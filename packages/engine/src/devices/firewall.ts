@@ -1,6 +1,8 @@
 import { flowTrace } from '../core/flow-trace';
 import { BROADCAST_MAC, networkAddress, type Ipv4Address, type MacAddress } from '../core/addressing';
-import type { Frame, IpPacket, Packet, TcpData, TcpPacket, VpnControl } from '../core/frames';
+import { isIpv6Packet, type Frame, type IpPacket, type Ipv6Packet, type Packet, type TcpData, type TcpPacket, type VpnControl } from '../core/frames';
+import { ipv6InPrefix } from '../core/ipv6';
+import { isV6, toIp, toIpv6 } from '../ipv6/convert';
 import type { Tcb } from '../core/tcp';
 import { RemoteAccess, VPN_PORT, type FromUser, type VpnUserSession } from '../security/remote-access';
 import { ThreatDetection } from '../security/threats';
@@ -91,7 +93,7 @@ export class Firewall extends Router {
     {
       now: () => this.now,
       log: (line) => void this.log.push(line),
-      path: (dst) => this.lookup(dst),
+      path: (dst) => (isV6(dst) ? this.six(this.ipv6.lookup(dst), dst) : this.lookup(dst)),
       pathVia: (egress, dst) => this.pathVia(egress, dst),
       owns: (ip) => this.ownsIp(ip),
       vpnPeer: (egress, p) => (this.users.sessions.get(p.dst)?.iface === egress.nameif ? p.dst : this.vpnPeer(egress, p)),
@@ -277,15 +279,30 @@ export class Firewall extends Router {
   protected override receiveL3(iface: Interface, frame: Frame): void {
     const p = frame.payload;
     if (p.kind === 'udp' && p.failover) return this.failover.receive(iface, p.failover);
-    if (!iface.nameif || p.kind === 'icmpv6') return;
-    if (this.failover.negotiating) return;
+    if (!iface.nameif) return;
+    if (this.failover.negotiating || (this.failover.passive && isIpv6Packet(p))) return;
     if (this.failover.passive && (p.kind === 'ospf' || p.kind === 'eigrp' || (p.kind === 'udp' && p.rip))) return;
     super.receiveL3(iface, frame);
   }
 
   protected override transmitL3(iface: Interface, dstMac: MacAddress, payload: Packet, srcMac?: MacAddress): void {
-    if (!iface.nameif) return;
+    // The unit in reserve has the same IPv6 addresses as the active one, so it stays silent.
+    if (!iface.nameif || (isIpv6Packet(payload) && (this.failover.passive || this.failover.negotiating))) return;
     super.transmitL3(iface, dstMac, payload, srcMac);
+  }
+
+  protected override get routesIpv6(): boolean {
+    return true;
+  }
+
+  /** IPv6 meets the same rules, zones and connection table as IPv4. */
+  protected override interceptIpv6(iface: Interface, p: Ipv6Packet): boolean {
+    this.pass(iface, toIp(p));
+    return true;
+  }
+
+  private six(path: { iface: Interface; nextHop: string } | undefined, dst: string): Resolved | undefined {
+    return path && { route: { code: 'S', network: dst, prefix: 128, ad: 1, metric: 0, iface: path.iface }, iface: path.iface, arpTarget: path.nextHop };
   }
 
   protected override intercept(iface: Interface, p: IpPacket, frame: Frame): boolean {
@@ -321,6 +338,7 @@ export class Firewall extends Router {
   private pass(iface: Interface, p: IpPacket, vpn?: Ipv4Address): void {
     const v = this.engine.process(iface, p, { vpn });
     if (v.local) {
+      if (isV6(p.dst)) return this.ipv6.deliverLocal(toIpv6(p)!, iface);
       if (p.kind === 'udp' && p.ike && !this.failover.passive && this.users.receiveIke(iface, p)) return;
       if (p.kind === 'udp' && p.ike) return this.vpn.receive(iface, p.src, p.ike, { local: p.dstPort, remote: p.srcPort });
       return this.deliverLocal(p);
@@ -328,7 +346,8 @@ export class Firewall extends Router {
     if (v.drop) {
       this.ipStats.denied++;
       if (v.drop === 'no-route') this.ipStats.noRoute++;
-      if (v.drop === 'ttl-exceeded') this.icmpError('time-exceeded', p, iface);
+      if (v.drop === 'ttl-exceeded' && isV6(p.src)) this.ipv6.error('time-exceeded', toIpv6(p)!, iface);
+      else if (v.drop === 'ttl-exceeded') this.icmpError('time-exceeded', p, iface);
       if ((v.drop === 'web-filter' || v.drop === 'ips-drop') && v.conn) this.refuse(v.conn);
       return;
     }
@@ -346,7 +365,8 @@ export class Firewall extends Router {
   private leave(p: IpPacket, egress: Interface, peer: Ipv4Address | undefined): void {
     if (!peer) {
       const path = this.pathVia(egress, p.dst);
-      if (path) this.output(p, path, false);
+      if (path && isV6(p.dst)) this.ipv6.output(toIpv6(p)!, { iface: path.iface, nextHop: path.arpTarget });
+      else if (path) this.output(p, path, false);
       return;
     }
     if (this.users.carry(peer, p, sizeOf(p))) return;
@@ -370,6 +390,7 @@ export class Firewall extends Router {
    * provider route there, installed or waiting. This is how an answer leaves by the line its question came in by.
    */
   private pathVia(iface: Interface, dst: Ipv4Address): Resolved | undefined {
+    if (isV6(dst)) return this.six(this.ipv6.lookupVia(iface, dst), dst);
     const usual = this.lookup(dst);
     if (!iface.ip || !iface.isUp || usual?.iface === iface) return usual;
     const here = (ip: Ipv4Address) => networkAddress(ip, iface.ip!.prefix) === networkAddress(iface.ip!.address, iface.ip!.prefix);
@@ -435,20 +456,21 @@ export class Firewall extends Router {
 
   /** Whether a packet addressed to the firewall itself is let in. */
   private localAllowed(iface: Interface, p: IpPacket): boolean {
-    const matches = (r: { network: Ipv4Address; prefix: number; nameif: string }) => r.nameif === iface.nameif && networkAddress(p.src, r.prefix) === r.network;
+    const six = isV6(p.src);
+    const matches = (r: { network: Ipv4Address; prefix: number; nameif: string }) => r.nameif === iface.nameif && isV6(r.network) === six && (six ? ipv6InPrefix(p.src, r.network, r.prefix) : networkAddress(p.src, r.prefix) === r.network);
     // Only the address of the interface the packet came in by: the others are "behind" the firewall.
-    const own = iface.ip?.address === p.dst;
+    const own = six ? this.ipv6.ownsOn(iface, p.dst) : iface.ip?.address === p.dst;
     if (p.kind === 'icmp') {
       if (p.type !== 'echo-request') return true;
       if (!own) return false;
-      const rules = this.icmpRules.filter((r) => r.nameif === iface.nameif);
+      const rules = this.icmpRules.filter((r) => r.nameif === iface.nameif && isV6(r.network) === six);
       return !rules.length || rules.find(matches)?.action === 'permit';
     }
     if (p.kind !== 'tcp') return true;
     if (this.tcp.find(p.dst, p.dstPort, p.src, p.srcPort)) return true;
     if (own && p.flags === 'syn') {
-      if (p.dstPort === BGP_PORT) return true;
-      if (p.dstPort === VPN_PORT && this.users.enabled.has(iface.nameif ?? '')) return true;
+      if (p.dstPort === BGP_PORT && !six) return true;
+      if (p.dstPort === VPN_PORT && !six && this.users.enabled.has(iface.nameif ?? '')) return true;
       if (this.management.some((r) => SERVICE_PORTS[r.service].includes(p.dstPort) && matches(r))) return true;
     }
     this.log.push(`%FW-3-710003: TCP access denied by ACL from ${p.src}/${p.srcPort} to ${iface.nameif}:${p.dst}/${p.dstPort}`);

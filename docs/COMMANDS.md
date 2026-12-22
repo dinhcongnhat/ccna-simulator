@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 1082 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 1089 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -162,12 +162,12 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show ip traffic` | R, S, F |  | IP protocol statistics |
 | `show ip verify source` | S |  | IP Source Guard filters per port |
 | `show ips` | F |  | Signatures, hits and the latest attacks |
-| `show ipv6 interface <name...>` | R, S |  | brief \| <interface>: IPv6 addresses and groups: brief |
+| `show ipv6 interface <name...>` | R, S, F |  | brief \| <interface>: IPv6 addresses and groups: brief |
 | `show ipv6 nd raguard policy` | S |  | RA guard policies and where they are attached |
 | `show ipv6 nd raguard policy <name>` | S |  | One RA guard policy |
-| `show ipv6 neighbors` | R, S |  | IPv6 neighbor cache (the ARP of IPv6) |
-| `show ipv6 route` | R, S |  | IPv6 routing table |
-| `show ipv6 route <filter>` | R, S |  | connected \| static \| local: connected, static, local |
+| `show ipv6 neighbors` | R, S, F |  | IPv6 neighbor cache (the ARP of IPv6) |
+| `show ipv6 route` | R, S, F |  | IPv6 routing table |
+| `show ipv6 route <filter>` | R, S, F |  | connected \| static \| local: connected, static, local |
 | `show key chain` | R, S, F |  | Key chains |
 | `show lacp neighbor` | S, F |  | The device at the other end of each member |
 | `show license` | R, S, F |  | Show license information |
@@ -402,8 +402,9 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `group-policy <name>` | F | có | Remove a group policy |
 | `group-policy <name> attributes` | F | có | Change a group policy |
 | `group-policy <name> internal` | F |  | Settings for a group of VPN users |
-| `host <ip>` | F | có | One address |
+| `host <ip>` | F | có | One address, IPv4 or IPv6 |
 | `http <network> <mask> <nameif>` | F | có | Hosts that may manage the firewall with HTTP |
+| `http <prefix> <nameif>` | F | có | IPv6 hosts (X:X::/<0-128>) that may manage the firewall with HTTP |
 | `icmp <action> <source...>` | F | có | permit\|deny any\|host <ip>\|<network> <mask> <nameif>: who may ping the firewall |
 | `ikev2 local-authentication pre-shared-key` | F | có | Remove the key |
 | `ikev2 local-authentication pre-shared-key <key>` | F | có | The same key on both sides; for users, the key their computers know the firewall by |
@@ -425,6 +426,9 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ips` | F | có | Stop looking for attacks |
 | `ips <mode> fail-open` | F |  | inline blocks attacks in web traffic, promiscuous only reports them: inline, promiscuous |
 | `ips signature <id> disable` | F | có | Ignore one signature |
+| `ipv6 icmp <action> <source...>` | F | có | permit\|deny any\|host <ipv6>\|<prefix> <nameif>: who may ping the firewall over IPv6 |
+| `ipv6 route <nameif> <prefix> <gateway>` | F | có | IPv6 static route out of a named interface (::/0 for the default route) |
+| `ipv6 route <nameif> <prefix> <gateway> <distance>` | F | có | IPv6 static route with an administrative distance |
 | `lifetime seconds <seconds>` | F |  | How long a tunnel lives before it is negotiated again |
 | `monitor-interface <nameif>` | F | có | A failure here counts for failover (default) |
 | `nat` | F | có | Remove the translation of this object |
@@ -432,7 +436,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `nat <pair> source <rule...>` | F | có | (real,mapped) source static\|dynamic <object> <object\|interface> [destination static <mapped> <real>] |
 | `nat <pair> static <mapped...>` | F |  | (real,mapped) static <address\|object\|interface> [service tcp\|udp <real port> <mapped port>] |
 | `nat <rule...>` | F | có | Remove the translation of this object |
-| `network-object <address...>` | F | có | host <ip> \| <network> <mask> \| object <name> |
+| `network-object <address...>` | F | có | host <ip> \| <network> <mask> \| <ipv6 prefix> \| object <name> |
 | `object network <name>` | F | có | A named host, subnet or range |
 | `object service <name>` | F | có | A named service |
 | `object-group network <name>` | F | có | A group of hosts and networks |
@@ -456,12 +460,15 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `sla monitor schedule <1-2147483647>` | F | có | Stop the probe |
 | `sla monitor schedule <1-2147483647> life forever start-time now` | F |  | Start the probe |
 | `ssh <network> <mask> <nameif>` | F | có | Hosts that may manage the firewall with SSH |
+| `ssh <prefix> <nameif>` | F | có | IPv6 hosts (X:X::/<0-128>) that may manage the firewall with SSH |
 | `ssl-policy <name>` | F | có | Which HTTPS connections the firewall reads |
 | `subnet <network> <mask>` | F | có | A network and its mask |
+| `subnet <prefix>` | F | có | An IPv6 network: X:X::/<0-128> |
 | `sysopt connection permit-vpn` | F | có | Traffic from a tunnel skips the interface access lists (default) |
 | `sysopt connection tcpmss` | F | có | Leave the segment size alone |
 | `sysopt connection tcpmss <500-1460>` | F |  | Largest TCP segment for connections through the firewall |
 | `telnet <network> <mask> <nameif>` | F | có | Hosts that may manage the firewall with TELNET |
+| `telnet <prefix> <nameif>` | F | có | IPv6 hosts (X:X::/<0-128>) that may manage the firewall with TELNET |
 | `threat-detection scanning-threat` | F | có | Notice hosts that scan addresses and ports |
 | `threat-detection scanning-threat shun` | F |  | Notice scanners and shut them out |
 | `threat-detection scanning-threat shun duration` | F | có | Back to one hour |
@@ -519,7 +526,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ping <host>` | R, S, F |  | Send echo messages |
 | `ping <host> <options...>` | R, S, F |  | Echo options: repeat, size, source, timeout, df-bit |
 | `ping ip <host>` | R, S, F |  | IP echo |
-| `ping ipv6 <host>` | R, S |  | IPv6 echo |
+| `ping ipv6 <host>` | R, S, F |  | IPv6 echo |
 | `reload` | R, S, F |  | Halt and perform a cold restart |
 | `reload at <hh:mm>` | R, S, F |  | Reload at a specific time |
 | `reload at <hh:mm> <day-month-reason...>` | R, S, F |  | Reload at a time and date, with a reason |
@@ -735,12 +742,12 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ip unreachables` | R, S, F | có | Send ICMP unreachables for packets dropped here (default) |
 | `ip verify source` | S | có | IP Source Guard: filter on the source IP |
 | `ip verify source <options...>` | S |  | port-security: filter on the source IP and MAC |
-| `ipv6 address` | R, S | có | Remove every IPv6 address |
-| `ipv6 address <address> link-local` | R, S |  | Set the link-local address (FE80::/10) |
-| `ipv6 address <prefix...>` | R, S | có | Remove one IPv6 address |
-| `ipv6 address <prefix>` | R, S |  | Global address, as X:X:X:X::X/<0-128> |
-| `ipv6 address <prefix> eui-64` | R, S |  | Global address with an EUI-64 interface ID |
-| `ipv6 enable` | R, S | có | Link-local address only |
+| `ipv6 address` | R, S, F | có | Remove every IPv6 address |
+| `ipv6 address <address> link-local` | R, S, F |  | Set the link-local address (FE80::/10) |
+| `ipv6 address <prefix...>` | R, S, F | có | Remove one IPv6 address |
+| `ipv6 address <prefix>` | R, S, F |  | Global address, as X:X:X:X::X/<0-128> |
+| `ipv6 address <prefix> eui-64` | R, S, F |  | Global address with an EUI-64 interface ID |
+| `ipv6 enable` | R, S, F | có | Link-local address only |
 | `ipv6 nd raguard attach-policy` | S | có | RA guard with the default (host) policy |
 | `ipv6 nd raguard attach-policy <name>` | S | có | RA guard with a named policy |
 | `lldp receive` | R, S, F | có | Accept LLDP on this port |

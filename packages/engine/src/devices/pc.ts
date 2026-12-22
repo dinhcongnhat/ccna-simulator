@@ -8,7 +8,7 @@ import type { StaticRoute, SynTiming } from './ip-device';
 import { RemoteClient } from '../services/vpn-client';
 import type { TrafficFlow } from '../services/traffic';
 import { BROADCAST_MAC, ipToInt, isValidIp, type Ipv4Address } from '../core/addressing';
-import { ALL_NODES, ipv6MulticastMac, ipv6Network, isLinkLocal, normaliseIpv6, type Ipv6Address } from '../core/ipv6';
+import { ALL_NODES, ipv6MulticastMac, ipv6Network, isLinkLocal, isValidIpv6, normaliseIpv6, type Ipv6Address } from '../core/ipv6';
 import type { DhcpMessage, Dot11Frame, Frame, PppoePacket, UdpPacket } from '../core/frames';
 import { DhcpClient } from '../services/dhcp';
 import { canonicalName } from '../services/dns';
@@ -358,6 +358,7 @@ export class Pc extends IpDevice {
    */
   resolveName(name: string): HostResolution {
     if (isValidIp(name)) return { fqdn: name, address: name };
+    if (name.includes(':') && isValidIpv6(name)) return { fqdn: name, address: normaliseIpv6(name) };
     const fqdn = canonicalName(!name.includes('.') && this.searchSuffix ? `${name}.${this.searchSuffix}` : name);
     const server = this.resolver;
     if (!server) return { fqdn, error: 'no-server' };
