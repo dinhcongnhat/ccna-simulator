@@ -64,6 +64,8 @@ export interface FwAce {
   icmpType?: string;
   log?: boolean;
   inactive?: boolean;
+  /** `time-range <name>`: only then. */
+  timeRange?: string;
   hits: number;
 }
 
@@ -76,6 +78,8 @@ const ANY_ACE = { protocol: { k: 'protocol', name: 'ip' }, src: { k: 'any' }, ds
 
 /** Objects, groups and access lists of one firewall. */
 export class PolicyStore {
+  /** Whether a time range applies now, by the firewall's clock. */
+  inRange: (name: string) => boolean = () => false;
   readonly networks = new Map<string, NetworkObject>();
   readonly services = new Map<string, ServiceObject>();
   readonly groups = new Map<string, ObjectGroup>();
@@ -145,7 +149,7 @@ export class PolicyStore {
   // ---------------------------------------------------------------- access lists
 
   matches(e: FwAce, p: IpPacket): boolean {
-    if (e.action === 'remark' || e.inactive) return false;
+    if (e.action === 'remark' || e.inactive || (e.timeRange !== undefined && !this.inRange(e.timeRange))) return false;
     if (!this.covers(e.src, p.src) || !this.covers(e.dst, p.dst)) return false;
     const ports = p.kind === 'tcp' || p.kind === 'udp' ? { src: p.srcPort, dst: p.dstPort } : { src: undefined, dst: undefined };
     if (e.protocol.k !== 'protocol') return this.serviceList(e.protocol.name).some((s) => serviceMatches(s, p));
@@ -236,6 +240,7 @@ export class PolicyStore {
       const k = w.next().toLowerCase();
       if (k === 'log') e.log = true;
       else if (k === 'inactive') e.inactive = true;
+      else if (k === 'time-range') e.timeRange = w.next();
       else if (protocol.k === 'protocol' && protocol.name === 'icmp' && k in ICMP_TYPES && !e.icmpType) e.icmpType = k;
       else throw wrong(k);
     }
@@ -374,7 +379,7 @@ function formatPorts(m: FwAce['dstPort']): string {
 export function formatAce(e: FwAce): string {
   if (e.action === 'remark') return `remark ${e.remark}`;
   const protocol = e.protocol.k === 'protocol' ? e.protocol.name : `${e.protocol.k === 'group' ? 'object-group' : 'object'} ${e.protocol.name}`;
-  return `${e.action} ${protocol} ${formatAddr(e.src)}${formatPorts(e.srcPort)} ${formatAddr(e.dst)}${formatPorts(e.dstPort)}${e.icmpType ? ` ${e.icmpType}` : ''}${e.log ? ' log' : ''}${e.inactive ? ' inactive' : ''}`;
+  return `${e.action} ${protocol} ${formatAddr(e.src)}${formatPorts(e.srcPort)} ${formatAddr(e.dst)}${formatPorts(e.dstPort)}${e.icmpType ? ` ${e.icmpType}` : ''}${e.log ? ' log' : ''}${e.timeRange ? ` time-range ${e.timeRange}` : ''}${e.inactive ? ' inactive' : ''}`;
 }
 
 export function formatNetworkValue(o: NetworkObject): string | undefined {

@@ -26,7 +26,7 @@ function addEntry(acl: Acl, words: string[], seq?: number): void {
 function numbered(r: L3Device, num: string): Acl {
   const type = numberedAclType(Number(num));
   let acl = r.acls.get(num);
-  if (!acl) r.acls.set(num, (acl = { name: num, type, entries: [] }));
+  if (!acl) r.acls.set(num, (acl = { name: num, type, entries: [], inRange: r.rangeActive }));
   return acl;
 }
 
@@ -251,7 +251,7 @@ export const SERVICE_COMMANDS: Command[] = [
     if (/^\d+$/.test(name!) && numberedAclType(Number(name)) !== type) throw new Error(INVALID);
     let acl = r.acls.get(name!);
     if (acl && acl.type !== type) throw new Error(`A named ${acl.type} IP access list with this name already exists`);
-    if (!acl) r.acls.set(name!, (acl = { name: name!, type, entries: [] }));
+    if (!acl) r.acls.set(name!, (acl = { name: name!, type, entries: [], inRange: r.rangeActive }));
     s.currentAcl = acl;
     s.mode = type === 'standard' ? 'config-std-nacl' : 'config-ext-nacl';
   } },

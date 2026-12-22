@@ -167,6 +167,8 @@ export interface StaticRoute {
   exitInterface?: string;
   /** Administrative distance; anything above 1 makes a floating static route. */
   ad: number;
+  /** `track <n>`: the route is only there while that object is up. */
+  track?: number;
 }
 
 /** The interface that throws everything away. */
@@ -443,6 +445,33 @@ export abstract class IpDevice extends Device {
 
   // ---------------------------------------------------------------- routing table
 
+  protected trackUp(_id: number): boolean {
+    return true;
+  }
+
+  /**
+   * One ping for a probe: no timer of its own, the caller looks for the answer when it likes. With `out` it
+   * leaves by that interface whatever the routing table says.
+   */
+  protected probe(dst: Ipv4Address, source: Ipv4Address | undefined, out?: Resolved): (() => number | undefined) | undefined {
+    const id = this.newEchoId();
+    const key = `icmp:${id}:0`;
+    const at = this.now;
+    let rtt: number | undefined;
+    this.waiters.set(key, { resolve: (reply) => {
+      if (reply?.kind === 'icmp' && reply.type === 'echo-reply') rtt = this.now - at;
+    } });
+    const build = (src: Ipv4Address): IpPacket => ({ kind: 'icmp', type: 'echo-request', src: source ?? src, dst, ttl: this.initialTtl, id, seq: 0, bytes: 28 });
+    if (out) {
+      if (!out.iface.isUp || !out.iface.ip) return undefined;
+      this.output(build(out.iface.ip.address), out);
+    } else if (!this.originate(dst, build)) return undefined;
+    return () => {
+      this.waiters.delete(key);
+      return rtt;
+    };
+  }
+
   /** The routing table as installed: connected and local routes plus the best static and dynamic routes. */
   routingTable(): Route[] {
     const routes: Route[] = [];
@@ -461,6 +490,7 @@ export abstract class IpDevice extends Device {
       : [...this.extraStatics(), ...this.hostRoutes, ...(this.defaultGateway ? [{ network: '0.0.0.0', prefix: 0, nextHop: this.defaultGateway, ad: 1 }] : [])];
     const candidates: Route[] = [];
     for (const s of statics) {
+      if (s.track !== undefined && !this.trackUp(s.track)) continue;
       if (s.exitInterface === NULL0) {
         candidates.push({ code: 'S', network: s.network, prefix: s.prefix, ad: s.ad, metric: 0, discard: true });
         continue;

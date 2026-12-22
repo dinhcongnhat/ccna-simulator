@@ -50,6 +50,7 @@ import { INVALID_INPUT, applyFilter, caret, diagnose, faultyArgument, helpRows, 
 import { finished, runToEnd, type ShellJob } from './job';
 import { NO_COMMANDS } from './commands-no';
 import { PPP_COMMANDS } from './commands-ppp';
+import { TRACKING_COMMANDS } from './commands-tracking';
 import { EXTRA_COMMANDS, routeEntry, showIpInterfaceFull } from './commands-extra';
 import { ROUTING_COMMANDS } from './commands-routing';
 import { LOGGING_COMMANDS } from './commands-logging';
@@ -112,6 +113,8 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   'config-ipsec-proposal': '(config-ipsec-proposal)#',
   'config-tunnel-ipsec': '(config-tunnel-ipsec)#',
   'config-bba-group': '(config-bba-group)#',
+  'config-ip-sla': '(config-ip-sla)#',
+  'config-time-range': '(config-time-range)#',
 };
 
 /** Sub-modes inside sub-modes: a command the inner one does not know is tried in its parent first. */
@@ -813,6 +816,13 @@ function parseRouteTarget(d: IpDevice, network: string, mask: string, rest: stri
   ip(network);
   if (networkAddress(network, prefix) !== network) throw new Error('Inconsistent address and mask');
   const words = rest.split(/\s+/);
+  let track: number | undefined;
+  const at = words.findIndex((w) => w.length > 1 && 'track'.startsWith(w.toLowerCase()));
+  if (at > 0) {
+    track = int(words[at + 1], 1, 1000);
+    if (words.length !== at + 2) throw wrong(words[at + 2]);
+    words.length = at;
+  }
   let exitInterface: string | undefined;
   let nextHop: string | undefined;
   let ad = 1;
@@ -823,7 +833,7 @@ function parseRouteTarget(d: IpDevice, network: string, mask: string, rest: stri
   }
   if (!nextHop && !exitInterface) throw wrong();
   if (ad < 1 || ad > 255) throw wrong(String(ad));
-  return { network, prefix, nextHop, exitInterface, ad };
+  return { network, prefix, nextHop, exitInterface, ad, ...(track !== undefined ? { track } : {}) };
 }
 
 const COMMANDS: Command[] = [
@@ -1046,6 +1056,7 @@ const COMMANDS: Command[] = [
   ...ROUTING_COMMANDS,
   ...NO_COMMANDS,
   ...PPP_COMMANDS,
+  ...TRACKING_COMMANDS,
   ...SERVICE_COMMANDS,
   ...SWITCHING_COMMANDS,
   ...IPV6_COMMANDS,

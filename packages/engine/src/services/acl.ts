@@ -28,6 +28,8 @@ export interface AclEntry {
   /** TCP `established`: matches everything but the opening SYN. */
   established?: boolean;
   log?: boolean;
+  /** `time-range <name>`: only then. */
+  timeRange?: string;
   matches: number;
 }
 
@@ -36,6 +38,8 @@ export interface Acl {
   name: string;
   type: 'standard' | 'extended';
   entries: AclEntry[];
+  /** Whether a time range applies now, by the device's clock. */
+  inRange?: (name: string) => boolean;
 }
 
 export const ANY: AddressMatch = { address: '0.0.0.0', wildcard: '255.255.255.255' };
@@ -145,6 +149,7 @@ export function parseAclEntry(type: Acl['type'], words: string[], seq: number): 
   while (!w.done) {
     const k = w.next().toLowerCase();
     if (k === 'log') entry.log = true;
+    else if (k === 'time-range') entry.timeRange = w.next();
     else if (k === 'established' && protocol === 'tcp') entry.established = true;
     else if (protocol === 'icmp' && ICMP_TYPES.includes(k) && !entry.icmpType) entry.icmpType = k;
     else throw wrong(k);
@@ -193,7 +198,7 @@ function entryMatches(e: AclEntry, p: IpPacket): boolean {
 /** Top-down, first match wins, with the implicit `deny any` at the end. Counts matches like IOS. */
 export function evaluateAcl(acl: Acl, p: IpPacket, onLog?: (e: AclEntry, p: IpPacket) => void): 'permit' | 'deny' {
   for (const e of acl.entries) {
-    if (e.action === 'remark' || !entryMatches(e, p)) continue;
+    if (e.action === 'remark' || (e.timeRange !== undefined && !acl.inRange?.(e.timeRange)) || !entryMatches(e, p)) continue;
     e.matches++;
     if (e.log) onLog?.(e, p);
     return e.action;
@@ -227,6 +232,7 @@ export function formatAclEntry(e: AclEntry, type: Acl['type'], forConfig = false
   if (e.icmpType) parts.push(e.icmpType);
   if (e.established) parts.push('established');
   if (e.log) parts.push('log');
+  if (e.timeRange) parts.push(`time-range ${e.timeRange}`);
   return parts.join(' ');
 }
 

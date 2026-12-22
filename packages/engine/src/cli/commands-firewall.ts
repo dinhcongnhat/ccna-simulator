@@ -10,6 +10,7 @@ import { address, formatAce, formatMember, ICMP_TYPES, parsePorts, parseService,
 import { DH_GROUPS, IKE_ENCRYPTION, IKE_INTEGRITY } from '../security/vpn';
 import { WebFilter } from '../security/web-filter';
 import { CONFIG_MODES, EXEC, IF_MODES, abbrev, iface, int, ip, vlanId, wrong, type Command, type Mode, type Session } from './common';
+import { FIREWALL_TRACKING_COMMANDS } from './commands-tracking';
 import { configFile } from './commands-files';
 import { replaceConfig } from './commands-archive';
 import {
@@ -335,6 +336,7 @@ const MANAGEMENT = (['ssh', 'telnet', 'http'] as const).flatMap((service): Comma
 });
 
 export const FIREWALL_COMMANDS: Command[] = [
+  ...FIREWALL_TRACKING_COMMANDS,
   // ---- interfaces
   { syntax: 'nameif <name>', modes: IF_MODES, help: 'Name the interface: policies know it by this name', run: (s, [name]) => {
     const d = fw(s);
@@ -458,6 +460,8 @@ export const FIREWALL_COMMANDS: Command[] = [
   } },
   { syntax: 'route <nameif> <network> <mask> <gateway>', modes: ['config'], help: 'Static route out of a named interface (0 0 for the default route)', run: (s, args) => fw(s).addStaticRoute(staticRoute(s, args)) },
   { syntax: 'route <nameif> <network> <mask> <gateway> <distance>', modes: ['config'], help: 'Static route with an administrative distance', run: (s, args) => fw(s).addStaticRoute(staticRoute(s, args)) },
+  { syntax: 'route <nameif> <network> <mask> <gateway> <distance> track <1-1000>', modes: ['config'], help: 'Static route that goes away when a track object is down', run: (s, args) => fw(s).addStaticRoute({ ...staticRoute(s, args), track: int(args[5], 1, 1000) }) },
+  { syntax: 'no route <nameif> <network> <mask> <gateway> <distance> track <1-1000>', modes: ['config'], help: 'Remove a static route', run: (s, args) => fw(s).removeStaticRoute(staticRoute(s, args)) },
   { syntax: 'no route <nameif> <network> <mask> <gateway>', modes: ['config'], help: 'Remove a static route', run: (s, args) => fw(s).removeStaticRoute(staticRoute(s, args)) },
   { syntax: 'no route <nameif> <network> <mask> <gateway> <distance>', modes: ['config'], help: 'Remove a static route', run: (s, args) => fw(s).removeStaticRoute(staticRoute(s, args)) },
 
@@ -767,7 +771,7 @@ function forget(d: Firewall, name: string): void {
 }
 
 /** IOS commands a firewall has no use for, or has its own version of. */
-const NOT_ON_FIREWALLS = /^(show |clear |debug |undebug )?(standby|vrrp|glbp|ephone|telephony-service|class-map|policy-map|service-policy|random-detect|ip nat|ip access-(group|list)|ip inspect|access-lists?|ipv6|ping ipv6|traceroute ipv6|qos|traffic|boot-start-marker)/;
+const NOT_ON_FIREWALLS = /^(show |clear |debug |undebug )?(standby|vrrp|glbp|ephone|telephony-service|class-map|policy-map|service-policy|random-detect|ip nat|ip access-(group|list)|ip inspect|access-lists?|ipv6|ping ipv6|traceroute ipv6|qos|traffic|boot-start-marker|ip sla|pppoe|pppoe-client|ppp|bba-group|dialer|dialer-group|ip unnumbered|ip address negotiated|peer default|ip local pool|aaa authentication ppp|encapsulation ppp|ip tcp adjust-mss)/;
 const ROUTER_ONLY_MODES: Mode[] = ['config-std-nacl', 'config-ext-nacl', 'config-cmap', 'config-pmap', 'config-pmap-c', 'config-ephone', 'config-ephone-dn', 'config-telephony'];
 
 /** The command list of a firewall: its own commands, and those of a router that make sense on one. */

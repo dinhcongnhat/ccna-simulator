@@ -35,6 +35,8 @@ import { Vrrp } from '../routing/vrrp';
 import { OspfProcess } from '../routing/ospf';
 import { aclLogLine, evaluateAcl, type Acl, type AclEntry } from '../services/acl';
 import { DhcpClient, DhcpServer } from '../services/dhcp';
+import { inTimeRange, type TimeRange } from '../services/time-range';
+import { Tracking } from '../services/tracking';
 import type { IpPool } from '../services/ip-pool';
 import type { Interface } from './device';
 import { IosDevice } from './ios-device';
@@ -67,9 +69,43 @@ export abstract class L3Device extends IosDevice {
   readonly dhcpServer = new DhcpServer();
   /** `ip local pool`: addresses for dial-up and VPN clients. */
   readonly pools = new Map<string, IpPool>();
+  /** `time-range`: when access list entries apply. */
+  readonly timeRanges = new Map<string, TimeRange>();
+  /** `ip sla` probes and `track` objects. */
+  readonly tracking: Tracking = new Tracking({
+    now: () => this.now,
+    log: (line) => void this.log.push(line),
+    findIface: (name) => this.findIface(name),
+    ping: (target, source) => this.slaPing(target, source),
+    tag: this.trackTag,
+  });
+
+  protected get trackTag(): string {
+    return 'TRACK-6-STATE';
+  }
+
+  protected slaPing(target: Ipv4Address, source: string | undefined): (() => number | undefined) | undefined {
+    const from = source === undefined ? undefined : this.findIface(source);
+    return source !== undefined && (!from?.isUp || !from.ip) ? undefined : this.probe(target, from?.ip?.address);
+  }
+
+  protected override trackUp(id: number): boolean {
+    return this.tracking.isUp(id);
+  }
+
+  /** Whether an access list entry with this time range applies now. */
+  readonly rangeActive = (name: string): boolean => {
+    const r = this.timeRanges.get(name);
+    return r !== undefined && inTimeRange(r, this.localTime);
+  };
+
+  /** The clock on the wall here, in milliseconds. */
+  get localTime(): number {
+    return this.ntp.time + this.ntp.zoneOffsetMs;
+  }
   override runTimers(): boolean {
     this.reportAclFlows();
-    return super.runTimers();
+    return super.runTimers() || this.tracking.due();
   }
   /** `access-class <acl> in` on the VTY lines filters Telnet and SSH by source address. An ACL that does not exist permits all. */
   protected override acceptsConnection(p: TcpPacket): boolean {
@@ -84,7 +120,8 @@ export abstract class L3Device extends IosDevice {
     interfaces: this.interfaces,
     log: this.log,
     now: () => this.now,
-    findIface: (name) => this.findIface(name),
+    // `standby track <n>` names a track object.
+    findIface: (name) => (/^\d+$/.test(name) ? { isUp: this.tracking.isUp(Number(name)) } : this.findIface(name)),
     send: (iface, msg, srcMac) => {
       if (!iface.ip) return;
       const v2 = msg.version === 2;
@@ -129,6 +166,7 @@ export abstract class L3Device extends IosDevice {
   override tick(): void {
     super.tick();
     this.tickServices();
+    this.tracking.tick();
     this.hsrp.tick();
     this.vrrp.tick();
     this.glbp.tick();
@@ -148,6 +186,7 @@ export abstract class L3Device extends IosDevice {
 
   override settle(): boolean {
     let changed = this.settleServices();
+    changed = this.tracking.settle() || changed;
     changed = this.hsrp.settle() || changed;
     changed = this.vrrp.settle() || changed;
     changed = this.glbp.settle() || changed;

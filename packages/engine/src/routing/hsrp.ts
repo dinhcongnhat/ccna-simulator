@@ -33,7 +33,7 @@ export interface HsrpHooks {
   interfaces: Interface[];
   log: string[];
   now(): number;
-  findIface(name: string): Interface | undefined;
+  findIface(name: string): { isUp: boolean } | undefined;
   send(iface: Interface, msg: HsrpMessage, srcMac: MacAddress): void;
 }
 

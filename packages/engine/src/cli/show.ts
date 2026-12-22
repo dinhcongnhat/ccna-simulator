@@ -1,5 +1,6 @@
 import { Firewall } from '../devices/firewall';
 import { firewallConfig, firewallInterfaceConfig } from './show-firewall';
+import { routeTrack, trackingConfig } from './commands-tracking';
 import { bbaConfig, pppInterfaceConfig } from './commands-ppp';
 import type { LogTimestamps } from '../devices/ios-device';
 import { classfulPrefix, networkAddress, prefixToMask } from '../core/addressing';
@@ -300,6 +301,8 @@ export function runningConfig(d: Device & IpDevice): string {
   }
   if (d instanceof L3Device && !(d instanceof Firewall)) for (const p of d.pools.values()) out.push(`ip local pool ${p.name} ${p.first} ${p.end}`);
   if (d instanceof Router && !(d instanceof Firewall)) out.push(...bbaConfig(d));
+  // A probe names an interface, so on a firewall it waits for the names.
+  if (d instanceof L3Device && !(d instanceof Firewall)) out.push(...trackingConfig(d));
   for (const i of d.interfaces) {
     // Made for a dial-up user, from the template; not part of the configuration.
     if (i.kind === 'virtual-access') continue;
@@ -410,7 +413,7 @@ export function runningConfig(d: Device & IpDevice): string {
     else if (i.speed || i.duplex) out.push(...(i.speed ? [` speed ${i.speed}`] : []), ...(i.duplex ? [` duplex ${i.duplex}`] : []));
     out.push('!');
   }
-  if (d instanceof Firewall) out.push(...firewallConfig(d));
+  if (d instanceof Firewall) out.push(...trackingConfig(d), ...firewallConfig(d));
   if (d instanceof L3Device) {
     for (const p of d.eigrp.values()) out.push(...p.config());
     for (const p of d.ospf.values()) out.push(...ospfConfig(p));
@@ -428,10 +431,10 @@ export function runningConfig(d: Device & IpDevice): string {
     const via = [r.exitInterface, r.nextHop].filter(Boolean).join(' ');
     const zoneName = d instanceof Firewall && r.nextHop && r.exitInterface ? d.findIface(r.exitInterface)?.nameif : undefined;
     if (zoneName) {
-      out.push(`route ${zoneName} ${r.network} ${prefixToMask(r.prefix)} ${r.nextHop} ${r.ad}`);
+      out.push(`route ${zoneName} ${r.network} ${prefixToMask(r.prefix)} ${r.nextHop} ${r.ad}${routeTrack(r)}`);
       continue;
     }
-    out.push(`ip route ${r.network} ${prefixToMask(r.prefix)} ${via}${r.ad !== 1 ? ` ${r.ad}` : ''}`);
+    out.push(`ip route ${r.network} ${prefixToMask(r.prefix)} ${via}${r.ad !== 1 ? ` ${r.ad}` : ''}${routeTrack(r)}`);
   }
   for (const r of d.ipv6.statics) out.push(ipv6RouteConfig(r));
   if (d instanceof L3Device) {

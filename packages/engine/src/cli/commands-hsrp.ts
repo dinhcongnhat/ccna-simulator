@@ -14,6 +14,9 @@ function hsrpIface(s: Session): Interface {
   return i;
 }
 
+/** What `track` names: an interface, or the number of a track object. */
+const tracked = (i: Interface, word: string): string => (/^\d+$/.test(word) ? String(int(word, 1, 1000)) : i.device.iface(word).name);
+
 /** Finds (or with `create`, adds) a group on the interface. */
 function group(i: Interface, n: number, create: boolean): HsrpGroupConfig | undefined {
   const cfg = (i.hsrp ??= { version: 1, groups: [] });
@@ -52,7 +55,7 @@ function standby(s: Session, rest: string, remove: boolean): string | void {
     if (abbrev(kw, 'ip')) g.vip = undefined;
     else if (abbrev(kw, 'priority')) g.priority = HSRP_DEFAULT_PRIORITY;
     else if (abbrev(kw, 'preempt')) g.preempt = false;
-    else if (abbrev(kw, 'track')) g.tracks = args[0] ? g.tracks.filter((t) => t.iface !== i.device.iface(args[0]!).name) : [];
+    else if (abbrev(kw, 'track')) g.tracks = args[0] ? g.tracks.filter((t) => t.iface !== tracked(i, args[0]!)) : [];
     else throw new Error(INVALID);
     // A group whose last setting is gone is gone itself.
     if (g.vip === undefined && g.priority === HSRP_DEFAULT_PRIORITY && !g.preempt && !g.tracks.length) i.hsrp!.groups = i.hsrp!.groups.filter((x) => x !== g);
@@ -73,11 +76,11 @@ function standby(s: Session, rest: string, remove: boolean): string | void {
   if (abbrev(kw, 'priority')) return void (group(i, n, true)!.priority = int(args[0], 0, 255));
   if (abbrev(kw, 'preempt')) return void (group(i, n, true)!.preempt = true);
   if (abbrev(kw, 'track')) {
-    const target = i.device.iface(args[0] ?? '');
+    const target = tracked(i, args[0] ?? '');
     const value = abbrev(args[1], 'decrement') ? args[2] : args[1];
     const decrement = value === undefined ? 10 : int(value, 1, 255);
     const g = group(i, n, true)!;
-    g.tracks = [...g.tracks.filter((t) => t.iface !== target.name), { iface: target.name, decrement }];
+    g.tracks = [...g.tracks.filter((t) => t.iface !== target), { iface: target, decrement }];
     return;
   }
   if (kw === undefined) throw new Error('Incomplete command.');

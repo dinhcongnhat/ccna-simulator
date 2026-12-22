@@ -101,6 +101,7 @@ export class Firewall extends Router {
 
   constructor(hostname: string, plan: PortPlan = 8) {
     super(hostname, plan, 'firewall');
+    this.engine.policy.inRange = this.rangeActive;
     this.proxyArp = false;
     // Quiet by default: a neighbour on the Internet side learns nothing, and built connections stay off the console.
     this.discovery.cdpEnabled = false;
@@ -226,6 +227,22 @@ export class Firewall extends Router {
   }
 
   // ---------------------------------------------------------------- rounds and timers
+
+  protected override get trackTag(): string {
+    return 'FW-6-622001';
+  }
+
+  /** Out of the named interface, through the provider behind it, whatever the routing table says now. */
+  protected override slaPing(target: Ipv4Address, source: string | undefined): (() => number | undefined) | undefined {
+    const iface = this.findIface(source ?? '');
+    if (!iface?.isUp || !iface.ip || this.failover.passive) return undefined;
+    const near = networkAddress(target, iface.ip.prefix) === networkAddress(iface.ip.address, iface.ip.prefix);
+    const route = [...this.staticRoutes, ...this.extraStatics()]
+      .filter((r) => r.nextHop && networkAddress(target, r.prefix) === r.network && (r.exitInterface === iface.name || (!r.exitInterface && networkAddress(r.nextHop, iface.ip!.prefix) === networkAddress(iface.ip!.address, iface.ip!.prefix))))
+      .sort((a, b) => b.prefix - a.prefix)[0];
+    const arpTarget = near || iface.overlay ? target : route?.nextHop;
+    return arpTarget ? this.probe(target, undefined, { route: { code: 'S', network: target, prefix: 32, ad: 1, metric: 0, iface }, iface, arpTarget }) : undefined;
+  }
 
   protected override get routingSuspended(): boolean {
     return this.failover.passive;
