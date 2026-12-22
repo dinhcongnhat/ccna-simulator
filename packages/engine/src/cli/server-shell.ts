@@ -1,4 +1,5 @@
-import { isValidIp } from '../core/addressing';
+import { isValidIp, ipToInt, networkAddress, parsePrefix } from '../core/addressing';
+import { showDhcpBinding, showDhcpPool } from '../services/dhcp';
 import type { SnmpMessage, SnmpVarbind } from '../core/frames';
 import type { IosDevice } from '../devices/ios-device';
 import type { Server } from '../devices/server';
@@ -37,6 +38,10 @@ const SERVER_HELP = `Server commands (the PC commands work too: ping, traceroute
   named-checkzone <zone> <file>                         DNS server: check a zone file (<zone>.zone or db.<zone>)
   rndc reload                                           DNS server: load every zone and report
   cat /var/log/named.log                                DNS queries answered
+  dhcp status | dhcp on | dhcp off                      DHCP server service control
+  dhcp exclude <low> [high]                            Reserve static addresses
+  dhcp pool <name> <net> <mask> [gw] [dns]              Add/update a DHCP pool on this server
+  dhcp bindings | dhcp pools                            Show active DHCP leases or pools
   ss -tan | netstat -tan                                TCP connections and listening ports`;
 
 /** Splits a command line on spaces, keeping 'quoted strings' and "quoted strings" together. */
@@ -127,6 +132,8 @@ export class ServerShell extends PcShell {
         return this.snmp(cmd, rest);
       case 'aaa':
         return this.aaa(rest);
+      case 'dhcp':
+        return this.dhcp(rest);
       case 'adduser':
       case 'useradd': {
         const [name, password] = rest;
@@ -167,6 +174,55 @@ export class ServerShell extends PcShell {
   }
 
   // ---------------------------------------------------------------- files
+
+  /** `dhcp status|on|off|pool|bindings|pools`: manages this Linux Server's DHCP daemon (synced with GUI). */
+  private dhcp(args: string[]): string {
+    const sub = (args[0] ?? 'status').toLowerCase();
+    if (sub === 'on' || sub === 'start') {
+      this.server.dhcpEnabled = true;
+      return 'isc-dhcp-server: started (UDP/67 listening)';
+    }
+    if (sub === 'off' || sub === 'stop') {
+      this.server.dhcpEnabled = false;
+      return 'isc-dhcp-server: stopped';
+    }
+    if (sub === 'bindings' || sub === 'leases') {
+      return showDhcpBinding(this.server.dhcpServer);
+    }
+    if (sub === 'pools') {
+      return showDhcpPool(this.server.dhcpServer);
+    }
+    if (sub === 'exclude') {
+      const [, low, high = low] = args;
+      if (!low || !high || !isValidIp(low) || !isValidIp(high) || ipToInt(low) > ipToInt(high)) {
+        return 'usage: dhcp exclude <low> [high]';
+      }
+      this.server.dhcpServer.excluded.push([low, high]);
+      return 'DHCP exclusion saved.';
+    }
+    if (sub === 'pool') {
+      const [, name, net, mask, gw, dns] = args;
+      if (!name || !net || !mask || !isValidIp(net)) {
+        return 'usage: dhcp pool <name> <network> <mask> [gateway] [dns]';
+      }
+      try {
+        const prefix = parsePrefix(mask);
+        this.server.dhcpServer.pools.set(name, {
+          name,
+          network: networkAddress(net, prefix),
+          prefix,
+          defaultRouter: gw && isValidIp(gw) ? gw : undefined,
+          dns: dns && isValidIp(dns) ? dns : undefined,
+          leaseDays: 1,
+        });
+        this.server.dhcpEnabled = true;
+        return `DHCP pool '${name}' (${networkAddress(net, prefix)}/${prefix}) saved and DHCP service enabled.`;
+      } catch {
+        return 'Invalid subnet mask.';
+      }
+    }
+    return `DHCP service: ${this.server.dhcpEnabled ? 'ACTIVE' : 'STOPPED'}\nPools: ${this.server.dhcpServer.pools.size}, Active leases: ${this.server.dhcpServer.bindings.size}`;
+  }
 
   /** `cat > file <<EOF`: the lines that follow, up to the terminator, become the file. */
   private writeFile(path: string, end: string, append = false): string {
@@ -342,7 +398,7 @@ export class ServerShell extends PcShell {
     const [, scheme, host, portText, path = '/'] = m;
     const target = deviceAt(this.server, host!);
     // Plain web servers (PCs) keep the simple behaviour.
-    if (!target) return super.curl([url!]);
+    if (!target) return super.curl(args);
     const port = portText ? Number(portText) : scheme!.toLowerCase() === 'https' ? 443 : 80;
     const r = this.connect(host!, port);
     if (r.status === 'refused') return `curl: (7) Failed to connect to ${host} port ${port} after ${r.elapsedMs ?? 0} ms: Connection refused`;

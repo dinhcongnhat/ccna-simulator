@@ -146,7 +146,7 @@ describe('TCP connections', () => {
   it('serves web pages and file transfers over real connections that close afterwards', () => {
     const pc = new PcShell(t.pc);
     t.net.trace.length = 0;
-    expect(pc.execute('curl http://192.168.1.100')).toContain('It works!');
+    expect(pc.execute('curl http://192.168.1.100')).toBe(t.srv.httpBody);
     const web = t.net.trace.filter((e) => e.from === 'SW1 Gi0/3' || e.to === 'SW1 Gi0/3').map((e) => summarize(e.frame)).filter((s) => s.protocol === 'HTTP');
     expect(web.map((s) => s.info)).toEqual(['GET / HTTP/1.1', 'HTTP/1.1 200 OK']);
     expect(compileFilter('http && tcp.flags.push == 1')(t.net.trace.find((e) => summarize(e.frame).protocol === 'HTTP')!.frame)).toBe(true);
@@ -154,7 +154,7 @@ describe('TCP connections', () => {
     expect(new ServerShell(t.srv).execute('ss -tan')).toMatch(/LISTEN\s+0\s+0\s+0\.0\.0\.0:80/);
 
     const https = pc.execute('curl https://192.168.1.100');
-    expect(https).toContain('It works!');
+    expect(https).toBe(t.srv.httpBody);
     expect(t.net.trace.some((e) => summarize(e.frame).protocol === 'TLSv1.2')).toBe(true);
   });
 

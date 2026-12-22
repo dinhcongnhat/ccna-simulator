@@ -1,4 +1,6 @@
-import { useMemo } from "react";
+import { MonitorButton } from "../features/devices/pc/Desktop";
+import {deviceMime,readDeviceDrop} from "./SandboxToolbar";
+import { useEffect, useMemo, useRef } from "react";
 import {
   Background,
   BaseEdge,
@@ -9,6 +11,7 @@ import {
   Position,
   ReactFlow,
   getBezierPath,
+  type ReactFlowInstance,
   type Edge,
   type EdgeProps,
   type Node,
@@ -25,7 +28,7 @@ import {
   type Interface,
 } from "@ccna-sim/engine";
 import { useNetwork } from "../state/network";
-import { DeviceIcon, ICON_LABEL, iconKindOf } from "./DeviceIcon";
+import { DeviceIcon, ICON_LABEL, iconKindOf, badgeOf } from "./DeviceIcon";
 
 /** The small grey line under a node's name. */
 function subtitle(d: Device): string | undefined {
@@ -50,7 +53,7 @@ function subtitle(d: Device): string | undefined {
   return undefined;
 }
 
-type DeviceNode = Node<{ device: Device }, "device">;
+type DeviceNode = Node<{ device: Device; open?: (id:string)=>void }, "device">;
 
 function DeviceNodeView({ data, selected }: NodeProps<DeviceNode>) {
   const d = data.device;
@@ -65,7 +68,10 @@ function DeviceNodeView({ data, selected }: NodeProps<DeviceNode>) {
       <Handle type="source" position={Position.Bottom} id="b" />
       <Handle type="source" position={Position.Left} id="l" />
       <Handle type="source" position={Position.Right} id="r" />
-      <DeviceIcon kind={kind} size={52} className="icon" />
+      <span className="pc-monitor">
+        <DeviceIcon kind={kind} badge={badgeOf(d)} size={52} className="icon" />
+        {data.open && d.powered && (kind==="pc"||kind==="laptop") && <MonitorButton name={d.hostname} open={()=>data.open?.(d.id)}/>}
+      </span>
       <span className="name">{d.hostname}</span>
       {sub && <span className="addr">{sub}</span>}
     </div>
@@ -85,6 +91,9 @@ function light(i: Interface): PortLight {
 export const CABLE_LABEL: Record<CableType, string> = {
   straight: "Copper straight-through",
   crossover: "Copper crossover",
+  "sfp-dac": "SFP · DAC",
+  "fiber-sm": "Fiber SM",
+  "fiber-mm": "Fiber MM",
 };
 
 type CableEdgeData = {
@@ -182,7 +191,7 @@ function handles(
   return dx > 0 ? ["r", "l"] : ["l", "r"];
 }
 
-export function TopologyCanvas() {
+export function TopologyCanvas({ onOpenGui }: { onOpenGui?: (deviceId: string) => void } = {}) {
   const {
     topology,
     positions,
@@ -190,19 +199,32 @@ export function TopologyCanvas() {
     selectedId,
     capture,
     select,
-    connect,
+    requestConnect,
     disconnect,
     removeDevice,
     move,
     openCapture,
   } = useNetwork();
 
+  const canvas = useRef<ReactFlowInstance<DeviceNode, Edge> | null>(null);
+  const lastSize = useRef(topology.devices.size);
+  const placedByDrop = useRef(false);
+  const deviceCount = topology.devices.size;
+  useEffect(() => {
+    // Clicks append nodes below the diagram. Keep the current viewport for precise drops.
+    if (deviceCount > lastSize.current && !placedByDrop.current) {
+      void canvas.current?.fitView({ padding: 0.25 });
+    }
+    lastSize.current = deviceCount;
+    placedByDrop.current = false;
+  }, [deviceCount, topology]);
+
   const { nodes, edges } = useMemo(() => {
     const nodes: DeviceNode[] = [...topology.devices.values()].map((d) => ({
       id: d.id,
       type: "device",
       position: positions.get(d.id) ?? { x: 0, y: 0 },
-      data: { device: d },
+      data: { device: d, open: onOpenGui },
       selected: d.id === selectedId,
     }));
     const edges: Edge[] = topology.links.map((l): Edge => {
@@ -281,16 +303,30 @@ export function TopologyCanvas() {
     return { nodes, edges };
     // `version` is the signal that engine state changed underneath the same topology object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [topology, positions, version, selectedId, capture]);
+  }, [topology, positions, version, selectedId, capture, onOpenGui]);
 
   return (
     <ReactFlow
+      onInit={(flow) => { canvas.current = flow; }}
+      onDragOver={e=>{if(e.dataTransfer.types.includes(deviceMime)){e.preventDefault();e.dataTransfer.dropEffect='copy'}}}
+      onDrop={e=>{
+        const drop=readDeviceDrop(e.dataTransfer);
+        if (!drop || !canvas.current) return;
+        e.preventDefault();
+        const p = canvas.current.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+        placedByDrop.current = true;
+        useNetwork.getState().addDevice(drop.kind,{x:Math.round(p.x-48),y:Math.round(p.y-40)},{ports:drop.ports});
+      }}
       nodes={nodes}
       edges={edges}
       nodeTypes={nodeTypes}
       edgeTypes={edgeTypes}
       connectionMode={ConnectionMode.Loose}
       onNodeClick={(_, n) => select(n.id)}
+      onNodeDoubleClick={(_, n) => {
+        select(n.id);
+        onOpenGui?.(n.id);
+      }}
       onPaneClick={() => select(undefined)}
       onNodesChange={(changes) => {
         for (const c of changes) {
@@ -299,7 +335,7 @@ export function TopologyCanvas() {
         if (changes.some((c) => c.type === "position"))
           useNetwork.getState().touch(false);
       }}
-      onConnect={(c) => connect(c.source, c.target)}
+      onConnect={(c) => requestConnect(c.source, c.target)}
       onNodesDelete={(ns) => ns.forEach((n) => removeDevice(n.id))}
       onEdgeClick={(_, e) =>
         openCapture(
@@ -323,11 +359,12 @@ export function TopologyCanvas() {
         <svg width="34" height="10" aria-hidden>
           <line x1="2" y1="5" x2="32" y2="5" className="lg-straight" />
         </svg>
-        Straight-through
+        RJ45 · Straight-through
         <svg width="34" height="10" aria-hidden>
           <line x1="2" y1="5" x2="32" y2="5" className="lg-crossover" />
         </svg>
         Crossover
+        <span className="wire-key sm">SM</span><span className="wire-key mm">MM</span><span className="wire-key dac">DAC</span>
         <span className="lg-lights">
           <i className="port-dot up" /> up <i className="port-dot blocked" />{" "}
           STP blocking <i className="port-dot down" /> down

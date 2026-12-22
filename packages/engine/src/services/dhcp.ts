@@ -15,6 +15,7 @@ export interface DhcpPool {
   dns?: Ipv4Address;
   domain?: string;
   /** `option 43 hex f104.<ip>`: tells Cisco lightweight APs where their controller is. */
+  option150?: string;
   option43?: string;
   leaseDays: number;
 }
@@ -66,6 +67,7 @@ export class DhcpServer {
       router: pool.defaultRouter,
       dns: pool.dns,
       option43: pool.option43,
+      option150: pool.option150,
       domain: pool.domain,
       leaseDays: pool.leaseDays,
     });
@@ -84,7 +86,7 @@ export class DhcpServer {
       }
       const ip = msg.requested;
       const holder = ip ? this.bindings.get(ip) : undefined;
-      if (!ip || networkAddress(ip, pool.prefix!) !== pool.network || this.isExcluded(ip) || (holder && holder.mac !== msg.chaddr)) return reply('nak');
+      if (!ip || ownAddresses.includes(ip) || networkAddress(ip, pool.prefix!) !== pool.network || this.isExcluded(ip) || (holder && holder.mac !== msg.chaddr)) return reply('nak');
       this.offers.delete(msg.chaddr);
       this.bindings.set(ip, { address: ip, mac: msg.chaddr, pool: pool.name, leasedAt: now });
       return reply('ack', ip);
@@ -97,9 +99,15 @@ export class DhcpServer {
     const first = ipToInt(pool.network!) + 1;
     const last = ipToInt(pool.network!) + 2 ** (32 - pool.prefix!) - 2;
     const offered = new Set(this.offers.values());
+    const reserved = this.excluded.map(([lo, hi]) => [ipToInt(lo), ipToInt(hi)] as const);
     for (let n = first; n <= last; n++) {
+      const skip = reserved.find(([lo, hi]) => lo <= n && n <= hi);
+      if (skip) {
+        n = skip[1];
+        continue;
+      }
       const ip = intToIp(n);
-      if (!this.isExcluded(ip) && !this.bindings.has(ip) && !offered.has(ip) && !ownAddresses.includes(ip)) return ip;
+      if (!this.bindings.has(ip) && !offered.has(ip) && !ownAddresses.includes(ip)) return ip;
     }
     return undefined;
   }

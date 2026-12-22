@@ -1,0 +1,97 @@
+{
+  "id": "office-network",
+  "title": "PC · DNS · Web",
+  "summary": "PC1 nhận IP qua DHCP. Mở www.office.lab và thư mục mạng trên PC2.",
+  "briefing": "Trên PC1, thử ipconfig /release, ipconfig /renew và nslookup www.office.lab. Mở http://www.office.lab rồi truy cập \\\\pc2.office.lab\\Public trong This PC. Trên PC2, sửa index.html và chọn Đăng web. Dùng PC1 truy cập http://pc2.office.lab.",
+  "domain": "4.0",
+  "blueprint": ["4.0"],
+  "difficulty": 1,
+  "kind": "guided",
+  "topology": {
+    "devices": [
+      { "kind": "pc", "hostname": "PC1", "ip": "dhcp", "at": [0, 330] },
+      {
+        "kind": "pc",
+        "hostname": "PC2",
+        "ip": "192.168.10.20/24",
+        "gateway": "192.168.10.1",
+        "dns": "192.168.10.100",
+        "at": [452, 330],
+        "share": {
+          "enabled": true,
+          "writable": true,
+          "folder": "Public",
+          "files": [
+            {
+              "name": "index.html",
+              "content": "<style>\nbody { background: #ecfdf5; padding: 24px; }\nh1 { color: #047857; }\n</style>\n<h1>Xin chào từ PC2</h1>\n<p>Trang web do tôi tạo trong This PC.</p>\n<a href=\"http://www.office.lab\">Office Portal</a>"
+            },
+            {
+              "name": "README.txt",
+              "content": "Trên PC2, mở index.html, sửa nội dung và chọn Đăng web. Từ PC1, mở http://pc2.office.lab để kiểm tra."
+            }
+          ]
+        }
+      },
+      { "kind": "switch", "hostname": "SW1", "at": [245, 164] },
+      {
+        "kind": "router",
+        "hostname": "R1",
+        "at": [0, 0],
+        "config": "conf t\ninterface g0/0\nip address 192.168.10.1 255.255.255.0\nno shutdown\nend"
+      },
+      {
+        "kind": "server",
+        "hostname": "SRV",
+        "at": [452, 0],
+        "ip": "192.168.10.100/24",
+        "gateway": "192.168.10.1",
+        "dns": "192.168.10.100",
+        "config": "dhcp exclude 192.168.10.1 192.168.10.20\ndhcp pool OFFICE 192.168.10.0 255.255.255.0 192.168.10.1 192.168.10.100",
+        "dnsEnabled": true,
+        "files": {
+          "office.lab.zone": "$TTL 60\n@ IN SOA ns.office.lab. admin.office.lab. 1 3600 600 86400 60\n@ IN NS ns.office.lab.\nns IN A 192.168.10.100\n@ IN A 192.168.10.100\nwww IN A 192.168.10.100\npc2 IN A 192.168.10.20",
+          "10.168.192.in-addr.arpa.zone": "$TTL 60\n@ IN SOA ns.office.lab. admin.office.lab. 1 3600 600 86400 60\n@ IN NS ns.office.lab.\n100 IN PTR ns.office.lab.\n20 IN PTR pc2.office.lab."
+        },
+        "web": {
+          "http": true,
+          "https": true,
+          "sites": [
+            [
+              "*",
+              {
+                "title": "Office Portal",
+                "maintenance": false,
+                "certificate": { "cn": "www.office.lab", "san": ["office.lab"], "issuer": "Office Lab", "expires": 1988150400000 },
+                "files": [
+                  [
+                    "/index.html",
+                    {
+                      "contentType": "text/html",
+                      "body": "<style>body { padding: 24px; background: #eff6ff; color: #193869; } h1 { color: #235fea; } small { font-weight: bold; }</style><small>OFFICE.LAB</small><h1>Office Portal</h1><p>Website này chạy trên máy chủ SRV.</p><hr><p><a href=\"/team.html\">Thư mục của nhóm</a></p>"
+                    }
+                  ],
+                  [
+                    "/team.html",
+                    {
+                      "contentType": "text/html",
+                      "body": "<h2>Chia sẻ nội bộ</h2><p>Trong This PC, nhập đường dẫn</p><code>\\\\pc2.office.lab\\Public</code><p><a href=\"/\">Office Portal</a></p>"
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        }
+      }
+    ],
+    "links": [
+      ["PC1 Eth0", "SW1 Gi0/1"],
+      ["PC2 Eth0", "SW1 Gi0/2"],
+      ["SRV Eth0", "SW1 Gi0/3"],
+      ["R1 Gi0/0", "SW1 Gi0/4"]
+    ]
+  },
+  "objectives": [{ "text": "PC1 kết nối được SRV", "check": { "type": "ping", "from": "PC1", "to": "192.168.10.100", "expect": "success" } }],
+  "solution": {}
+}

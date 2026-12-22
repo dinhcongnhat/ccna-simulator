@@ -54,3 +54,20 @@
 5. **Web App Architecture:**
    - Hash routing (`#/`, `#/labs`, `#/labs/:id`, `#/exam`, `#/pbq`), Zustand stores (`network.ts`, `study.ts`, `exam.ts`, `pbq.ts`), React Flow 2D canvas, xterm.js terminal (`WeakMap<Shell, ConsoleSession>`).
    - Currently runs engine synchronously on the main thread with no physical rack model, no 3D view, no IndexedDB autosave, and English-only UI.
+
+## CNETLAB services · 2026-12-21
+
+Local HEAD `3976abe2c47af5d32dd4b3abbb2a64ab86abdba6`, origin unchanged. Started with 91 modified/untracked entries from `git status --short`, including DeviceConfigView and API endpoints. Preserved the working tree. Inspected workspace scripts, engine barrel, TCP/PC/server/CLI, capture, DNS, existing unit and Playwright cases. Node 22.24.0, npm 10.9.9, .NET 8.0.134. Checked-in lockfile unchanged at start. `npm ci --offline --no-audit` passed. `dotnet test server/Academy.Tests --no-restore` passed 19/19.
+Baseline `npm run typecheck`, `npm test`, `npm run build` passed. In apps/web, `npx playwright test --project=chromium --project=upstream-en --workers=3` passed 41/43. Both Data Center flows hit the 30s deadline (grade after reload, camera dialog close).
+
+### Office hardware and rack follow-up, 2026-12-21
+
+Local HEAD 3976abe2c47af5d32dd4b3abbb2a64ab86abdba6 had 148 changed/untracked entries before this pass. Retained the workspace lockfile and prior work. Reviewed the engine exports, Pc TCP dispatcher, CAPWAP, CME, physical contracts and both lab views. Baseline `npm test -w @ccna-sim/engine -- cme.test sfp.test wireless.test cables.test shares.test` passed 23/23. The printer previously opened TCP listeners and updated counters in React without transporting jobs.
+
+### Print, HTML and guided cabling, 2026-12-21
+
+HEAD 3976abe2c47af5d32dd4b3abbb2a64ab86abdba6. Started with 156 changed/untracked entries and existing workspace dependencies. Preserved prior changes and lockfile. Reviewed the shared Preview, OfficeService, Studio validation and account components. Baseline `npm test -w @ccna-sim/engine -- office.test desktop.test` passed 7/7.
+
+### Enterprise campus lab, 2026-12-21
+
+Started with 157 entries from `git status --short` at HEAD 3976abe2c47af5d32dd4b3abbb2a64ab86abdba6. Retained the checked-in dependency setup and earlier changes. Reviewed LabRun, the My Lab serializer, multilayer switch/SVI handling, DHCP server and relay paths, the DNS and office starters, and grading checks. Baseline `npm test -w @ccna-sim/engine -- office.test desktop.test` passed 9/9.

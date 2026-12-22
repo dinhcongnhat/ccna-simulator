@@ -203,9 +203,18 @@ export function wrapUpstreamLabRun(run: LabRun): { physical: PhysicalTopology; a
   for (const spec of run.lab.topology.devices) {
     const eng = run.device(spec.hostname);
     const academyId = spec.hostname.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
-    const kind = eng instanceof Pc && eng.wifi ? 'laptop' : eng.kind;
+    const kind =
+      eng instanceof Pc && eng.isCamera
+        ? 'camera'
+        : eng instanceof Pc && eng.isPrinter
+          ? 'printer'
+          : eng instanceof Pc && eng.isVoip
+            ? 'voip'
+            : eng instanceof Pc && eng.wifi
+              ? 'laptop'
+              : eng.kind;
     const physIfaces = eng.interfaces.filter((i) => i.kind === 'physical');
-    const profile = defaultProfileForKind(kind, physIfaces.length);
+    const profile = eng instanceof Pc && eng.scannerOnly ? requireDeviceProfile('generic-network-scanner') : defaultProfileForKind(kind, physIfaces.length);
 
     adapter.bindExistingDevice(academyId, eng);
     engineIdToAcademyId.set(eng.id, academyId);
@@ -223,6 +232,7 @@ export function wrapUpstreamLabRun(run: LabRun): { physical: PhysicalTopology; a
       hostname: eng.hostname,
       profileId: profile.id,
       logicalPosition: pos,
+      optics: Object.fromEntries(physIfaces.flatMap((i,n)=>i.transceiver && netPorts[n] ? [[netPorts[n].id,i.transceiver.fiber] as const] : [])),
       powerSwitchOn: true,
       powerMode: 'virtual-default',
     });
@@ -258,7 +268,7 @@ export function wrapUpstreamLabRun(run: LabRun): { physical: PhysicalTopology; a
       id: `vlink-${idx + 1}`,
       a: { deviceId: aDevId, portId: aPortId },
       b: { deviceId: bDevId, portId: bPortId },
-      media: link.cable === 'crossover' ? 'copper-crossover' : 'copper-straight',
+      media: link.cable==='sfp-dac'||link.cable==='fiber-mm'||link.cable==='fiber-sm'?link.cable:link.cable === 'crossover' ? 'copper-crossover' : 'copper-straight',
       label: `L${idx + 1}`,
       color: link.cable === 'crossover' ? '#d97706' : '#2563eb',
       routeWaypoints: [],

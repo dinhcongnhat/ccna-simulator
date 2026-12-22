@@ -8,8 +8,82 @@ public sealed class AcademyUser
     [MaxLength(160)] public string Email { get; set; } = string.Empty;
     [MaxLength(120)] public string DisplayName { get; set; } = string.Empty;
     public string PasswordHash { get; set; } = string.Empty;
+    public Guid SecurityStamp { get; set; } = Guid.NewGuid();
     /// <summary>learner | instructor | editor | admin</summary>
     [MaxLength(32)] public string Role { get; set; } = "learner";
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    /// <summary>Google account subject ("sub") once the user signed in with Google.</summary>
+    [MaxLength(64)] public string? GoogleSubject { get; set; }
+    [MaxLength(512)] public string? AvatarUrl { get; set; }
+    public bool EmailVerified { get; set; }
+    public bool IsActive { get; set; } = true;
+    /// <summary>Version of the Terms of Use the user accepted, and when.</summary>
+    [MaxLength(32)] public string? TermsVersion { get; set; }
+    public DateTime? TermsAcceptedAtUtc { get; set; }
+    public DateTime? LastLoginAtUtc { get; set; }
+}
+
+/// <summary>Short-lived PKCE state or exchange grant, keyed by a hash of its typed handle.</summary>
+public sealed class OAuthGrant
+{
+    [MaxLength(128)] public required string Id { get; set; }
+    public string Verifier { get; set; } = string.Empty;
+    public string ReturnTo { get; set; } = string.Empty;
+    public Guid? UserId { get; set; }
+    public Guid? SecurityStamp { get; set; }
+    public DateTime ExpiresAtUtc { get; set; }
+}
+
+/// <summary>Single-use password reset token; only its SHA-256 hash is stored.</summary>
+public sealed class PasswordResetToken
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserId { get; set; }
+    [MaxLength(128)] public string TokenHash { get; set; } = string.Empty;
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime ExpiresAtUtc { get; set; }
+    public DateTime? UsedAtUtc { get; set; }
+}
+
+/// <summary>A lab a learner built for themselves ("My Lab"): private to its owner.</summary>
+public sealed class UserLab
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid OwnerUserId { get; set; }
+    [MaxLength(160)] public string Title { get; set; } = string.Empty;
+    [MaxLength(2000)] public string Description { get; set; } = string.Empty;
+    [MaxLength(400)] public string Tags { get; set; } = string.Empty;
+    /// <summary>Serialized engine LabDefinition (topology, device configs, objectives).</summary>
+    public string DefinitionJson { get; set; } = "{}";
+    public int DeviceCount { get; set; }
+    public int LinkCount { get; set; }
+    /// <summary>Latest saved version number (0 = autosave only).</summary>
+    public int Revision { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime? LastOpenedAtUtc { get; set; }
+}
+
+/// <summary>A named checkpoint of a UserLab the owner can restore.</summary>
+public sealed class UserLabVersion
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserLabId { get; set; }
+    public int Revision { get; set; }
+    [MaxLength(200)] public string Note { get; set; } = string.Empty;
+    public string DefinitionJson { get; set; } = "{}";
+    public int DeviceCount { get; set; }
+    public int LinkCount { get; set; }
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>History entries for a UserLab: created, opened, saved, restored, graded.</summary>
+public sealed class UserLabActivity
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid UserLabId { get; set; }
+    [MaxLength(32)] public string Kind { get; set; } = string.Empty;
+    [MaxLength(400)] public string Summary { get; set; } = string.Empty;
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 

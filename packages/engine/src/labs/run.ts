@@ -1,4 +1,6 @@
-import { parsePrefix } from '../core/addressing';
+import { fitOptic } from '../core/topology';
+import { LightweightAp } from '../devices/ap';
+import { isValidIp, parsePrefix } from '../core/addressing';
 import { parseIpv6Prefix } from '../core/ipv6';
 import { Topology } from '../core/topology';
 import type { Device } from '../devices/device';
@@ -35,6 +37,16 @@ function endpoint(spec: string): [string, string] {
 /** Lines that mean a command was refused, on any of the shells. */
 export const SHELL_ERROR = /^(% |%Error|Invalid Command|Incorrect input|Request failed|Error|usage:|ERROR!|Unable to connect)/;
 
+/** IOS notices that start with `%` but report success: an access or voice VLAN created on the fly. */
+export function isVlanCreatedNotice(out: string): boolean {
+  return /^% (Access|Voice) VLAN does not exist\. Creating vlan/.test(out);
+}
+
+/** True when a command's output is an error, not one of IOS's informational `%` notices. */
+export function isShellError(out: string): boolean {
+  return SHELL_ERROR.test(out) && !isVlanCreatedNotice(out);
+}
+
 /**
  * Runs a device's starting configuration and throws on the first error, so a broken lab fails its
  * tests. IOS devices start from privileged EXEC; other devices take their own shell's commands.
@@ -52,7 +64,7 @@ function configure(device: Device, commands: string): void {
   for (const raw of commands.trim().split('\n')) {
     const line = typed(shell, raw);
     const out = shell.execute(line);
-    if (SHELL_ERROR.test(out) && !out.startsWith('% Access VLAN')) throw new Error(`${device.hostname}: "${line}" -> ${out}`);
+    if (isShellError(out)) throw new Error(`${device.hostname}: "${line}" -> ${out}`);
   }
 }
 
@@ -68,7 +80,18 @@ export class LabRun {
 
   constructor(readonly lab: LabDefinition) {
     for (const spec of lab.topology.devices) {
-      const d = createDevice(spec.kind, spec.hostname, { wireless: spec.wireless });
+      const d = createDevice(spec.kind, spec.hostname, {
+        wireless: spec.wireless,
+        camera: spec.camera,
+        printer: spec.printer,
+        scannerOnly: spec.scannerOnly === true,
+        voip: spec.voip,
+        portCount: spec.ports,
+      });
+      for (const [name, fiber] of Object.entries(spec.optics ?? {})) {
+        if (fiber !== 'mm' && fiber !== 'sm') throw new Error('Invalid optical module');
+        fitOptic(d.iface(name), fiber);
+      }
       this.topology.add(d);
       this.byLabName.set(spec.hostname.toLowerCase(), d);
       this.positions.set(d.id, { x: spec.at[0], y: spec.at[1] });
@@ -78,8 +101,17 @@ export class LabRun {
       const [hb, ib] = endpoint(b);
       this.topology.connect(this.device(ha).iface(ia), this.device(hb).iface(ib), cable);
     }
-    for (const spec of lab.topology.devices) {
+    // Each CLI command can converge the live topology. Apply VLANs before booting
+    // routed services so early ARP replies cannot leak through default access VLANs.
+    const bootOrder = [...lab.topology.devices].sort((a,b)=>Number(b.kind==='switch')-Number(a.kind==='switch'));
+    for (const spec of bootOrder) {
       const d = this.device(spec.hostname);
+      if (d instanceof Pc && spec.printerSettings) d.office.restore(spec.printerSettings);
+      if (d instanceof Pc && spec.officeAddress) d.office.restoreTarget(spec.officeAddress);
+      if (d instanceof LightweightAp && spec.primaryBase && typeof spec.primaryBase.name==='string' && spec.primaryBase.name.length<=64 && typeof spec.primaryBase.address==='string' && isValidIp(spec.primaryBase.address)) d.primaryBase={...spec.primaryBase};
+      if (d instanceof Pc && spec.share) d.shares.restore(spec.share);
+      if (d instanceof Pc && spec.web) d.web.restore(spec.web);
+      if (d instanceof Server && typeof spec.dnsEnabled === 'boolean') d.dnsEnabled = spec.dnsEnabled;
       if (d instanceof Pc && spec.mac) d.nic.mac = spec.mac;
       if (d instanceof Pc && spec.dscp !== undefined) d.marking = spec.dscp;
       if (d instanceof Pc && spec.ip && spec.ip !== 'dhcp') {
@@ -147,7 +179,7 @@ export class LabRun {
       for (const raw of commands.trim().split('\n')) {
         const line = typed(shell, raw);
         const out = shell.execute(line);
-        if (SHELL_ERROR.test(out) && !out.startsWith('% Access VLAN')) throw new Error(`${name}: "${line}" -> ${out}`);
+        if (isShellError(out)) throw new Error(`${name}: "${line}" -> ${out}`);
       }
     }
     this.lab.objectives.forEach((o, i) => {

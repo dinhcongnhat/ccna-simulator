@@ -76,7 +76,7 @@ describe('@ccna-sim/lab-domain', () => {
     s = run(s, { type: 'device.create', deviceId: 'pp1', profileId: 'passive-patch-24', hostname: 'PP1' });
     s = run(s, { type: 'device.create', deviceId: 'pp2', profileId: 'passive-patch-24', hostname: 'PP2' });
 
-    // Unsupported SFP port blocked
+    // SFP to RJ45 blocked
     const sfp = reducePhysicalCommand(s, {
       type: 'cable.connect',
       cableId: 'bad-sfp',
@@ -85,7 +85,7 @@ describe('@ccna-sim/lab-domain', () => {
       media: 'fiber-sm',
     });
     expect(sfp.ok).toBe(false);
-    if (!sfp.ok) expect(sfp.error.code).toBe('PORT_UNSUPPORTED');
+    if (!sfp.ok) expect(sfp.error.code).toBe('WRONG_MEDIA');
 
     // Wrong media (fiber on copper RJ45)
     const fiberOnRj45 = reducePhysicalCommand(s, {

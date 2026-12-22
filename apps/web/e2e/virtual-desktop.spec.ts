@@ -1,0 +1,112 @@
+import { test, expect } from '@playwright/test';
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('./');
+  await expect(page.locator('.pc-screen')).toHaveCount(3);
+});
+test('opens the PC monitor by keyboard and uses the same IP and CMD as the topology', async ({ page }) => {
+  const id = (s: string) => page.getByTestId(s);
+  const pc = page.getByRole('button', { name: 'Desktop PC1', exact: true });
+  await pc.focus();
+  await page.keyboard.press('Enter');
+  await id('pc-app-ip').click();
+  await id('gui-ipv4-input').fill('192.168.10.16');
+  await id('gui-apply-ip-btn').click();
+  await expect(id('pc-desktop')).toContainText('192.168.10.16');
+  await id('pc-close-app').click();
+  await id('pc-app-cli').click();
+  await expect(page.locator('dialog .xterm-helper-textarea')).toBeFocused();
+  await page.keyboard.type('ping 192.168.30.10');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('dialog .xterm-rows')).toContainText('Reply from 192.168.30.10');
+  await page.keyboard.press('Escape');
+  await expect(id('pc-app-ip')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(id('pc-desktop')).toHaveCount(0);
+  await expect(page.locator('.device-node .addr').filter({ hasText: '192.168.10.16' })).toBeVisible();
+});
+test('shares a text file from PC1 to PC3 and rejects access after disabling sharing', async ({ page }) => {
+  const id = (s: string) => page.getByTestId(s);
+  const open = async (host: string) => {
+    await page.locator('.pc-screen[aria-label="Desktop ' + host + '"]').click();
+    await id('pc-app-files').click();
+  };
+  const connect = async () => {
+    await page.getByRole('button', { name: 'Network', exact: true }).click();
+    await id('share-path').fill('\\\\192.168.10.10\\Public');
+    await id('share-connect').click();
+  };
+  await id('pc-preview-files').click();
+  await id('share-enabled').check();
+  await id('share-new').click();
+  await id('share-filename').fill('lab.txt');
+  await id('share-content').fill('PC1 → PC3');
+  await id('share-save').click();
+  await id('devcfg-close-btn').click();
+  await open('PC3');
+  await connect();
+  await expect(page.locator('.share-app')).toContainText('Read only');
+  await page.getByRole('button', { name: 'lab.txt' }).click();
+  await expect(id('share-content')).toHaveValue('PC1 → PC3');
+  await id('share-save').click();
+  await id('devcfg-close-btn').click();
+  await open('PC1');
+  await id('share-enabled').uncheck();
+  await id('devcfg-close-btn').click();
+  await open('PC3');
+  await page.getByRole('button', { name: 'lab.txt' }).click();
+  await expect(id('share-content')).toHaveValue('PC1 → PC3');
+  await connect();
+  await expect(page.locator('.share-app')).toContainText('Connection refused');
+});
+
+test('keeps minimized drafts and restores saved files in My Lab', async ({ page }) => {
+  const id = (s: string) => page.getByTestId(s);
+  await page.goto('./#/my-labs');
+  await id('mylab-new').click();
+  await page.getByLabel(/Lab name/).fill('Desktop persistence');
+  await id('mylab-create-submit').click();
+  await id('add-pc-btn').click();
+  await page.locator('.pc-screen').click();
+  await id('pc-app-files').click();
+  await id('share-new').click();
+  await id('share-filename').fill('notes.txt');
+  await id('share-content').fill('Local draft');
+  await page.getByTitle('Minimize').click();
+  await id('pc-app-cli').click();
+  await id('pc-close-app').click();
+  await id('pc-app-files').click();
+  await expect(id('share-content')).toHaveValue('Local draft');
+  await id('share-save').click();
+  await id('devcfg-close-btn').click();
+  await expect(page.locator('.mylab-save-state')).toContainText('Saved', { timeout: 8000 });
+  await page.reload();
+  await page.locator('.pc-screen').click();
+  await id('pc-app-files').click();
+  await page.getByRole('button', { name: 'notes.txt' }).click();
+  await expect(id('share-content')).toHaveValue('Local draft');
+});
+
+test('imports the desktop lab and sends a file back to the writable share', async ({ page }) => {
+  const id = (name: string) => page.getByTestId(name);
+  await page.goto('./#/my-labs');
+  await id('mylab-new').click();
+  await page.getByText('Import JSON file', { exact: true }).click();
+  await page.locator('input[type=file]').setInputFiles('../../docs/examples/pc-desktop.cnetlab.json');
+  await id('mylab-create-submit').click();
+  await page.locator('.pc-screen[aria-label="Desktop PC2"]').click();
+  await id('pc-app-files').click();
+  await page.getByRole('button', { name: 'Network', exact: true }).click();
+  await id('share-path').fill('192.168.10.10');
+  await id('share-connect').click();
+  await page.getByRole('button', { name: 'huong-dan.txt' }).click();
+  await expect(id('share-content')).toHaveValue(/Xin chào PC2/);
+  await page.getByLabel('Local file').selectOption('phan-hoi.txt');
+  await page.getByRole('button', { name: 'Upload', exact: true }).click();
+  await expect(page.locator('.share-app')).toContainText('File sent.');
+  await id('devcfg-close-btn').click();
+  await page.locator('.pc-screen[aria-label="Desktop PC1"]').click();
+  await id('pc-app-files').click();
+  await page.getByRole('button', { name: 'phan-hoi.txt' }).click();
+  await expect(id('share-content')).toHaveValue(/PC2 đã đọc/);
+});

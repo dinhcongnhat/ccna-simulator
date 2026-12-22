@@ -1,0 +1,230 @@
+{
+  "id": "office-hardware",
+  "title": "Office · Wi-Fi · VoIP",
+  "summary": "In, quét và gọi qua hai switch nối bằng SFP DAC.",
+  "briefing": "PC1 và LAPTOP1 mở In & quét, kết nối 192.168.10.60 hoặc máy quét 192.168.10.61. Đặt tài liệu trên máy trước khi quét. PHONE1 gọi 1002. Wi-Fi Corp dùng tài khoản lab alice / Wonder1.",
+  "domain": "4.0",
+  "blueprint": [
+    "4.0"
+  ],
+  "difficulty": 1,
+  "kind": "guided",
+  "topology": {
+    "devices": [
+      {
+        "hostname": "SW2",
+        "kind": "switch",
+        "at": [
+          590,
+          155
+        ],
+        "config": "conf t\nvlan 100\nint g0/1\nswitchport mode access\nswitchport access vlan 100\nint range g0/2 - 3\nswitchport mode access\nswitchport voice vlan 100\npower inline auto\nvlan 10\nint g0/25\nswitchport mode access\nswitchport access vlan 10\nint range g0/4 - 6\nswitchport mode access\nswitchport access vlan 10\nend",
+        "ports": 26
+      },
+      {
+        "hostname": "SW1",
+        "kind": "switch",
+        "at": [
+          230,
+          155
+        ],
+        "config": "conf t\n  vlan 10\n  name MGMT\n  vlan 20\n  name STAFF\n  interface g0/1\n  switchport mode trunk\n  interface g0/2\n  switchport mode trunk\n  interface range g0/3 - 6\n  switchport access vlan 10\nint g0/25\nswitchport mode access\nswitchport access vlan 10\nend",
+        "ports": 26
+      },
+      {
+        "hostname": "R1",
+        "kind": "router",
+        "at": [
+          410,
+          0
+        ],
+        "config": "conf t\n  interface g0/0\n  no shutdown\n  interface g0/0.10\n  encapsulation dot1Q 10\n  ip address 192.168.10.1 255.255.255.0\n  interface g0/0.20\n  encapsulation dot1Q 20\n  ip address 192.168.20.1 255.255.255.0\n  exit\n  ip dhcp excluded-address 192.168.10.1 192.168.10.9\n  ip dhcp excluded-address 192.168.20.1 192.168.20.9\n  ip dhcp pool MGMT\n  network 192.168.10.0 255.255.255.0\n  default-router 192.168.10.1\n  ip dhcp pool STAFF\n  network 192.168.20.0 255.255.255.0\n  default-router 192.168.20.1\nexit\nint g0/1\nip address 10.0.0.1 255.255.255.0\nno shut\nip dhcp pool PHONES\nnetwork 10.0.0.0 255.255.255.0\ndefault-router 10.0.0.1\noption 150 ip 10.0.0.1\ntelephony-service\nmax-ephones 2\nmax-dn 2\nip source-address 10.0.0.1 port 2000\nauto assign 1 to 2\nephone-dn 1\nnumber 1001\nephone-dn 2\nnumber 1002\ntelephony-service\ncreate cnf-files\nend"
+      },
+      {
+        "hostname": "WLC1",
+        "kind": "wlc",
+        "at": [
+          20,
+          155
+        ],
+        "config": "config interface address management 192.168.10.5 255.255.255.0 192.168.10.1\n  config interface vlan management 10\nconfig interface create staff 20\nconfig interface address dynamic-interface staff 192.168.20.5 255.255.255.0 192.168.20.1\nconfig radius auth add 1 192.168.10.100 1812 ascii RadKey123\nconfig wlan create 2 Corp Corp\nconfig wlan interface 2 staff\nconfig wlan radius_server auth add 2 1\nconfig wlan enable 2"
+      },
+      {
+        "hostname": "AP1",
+        "kind": "ap",
+        "at": [
+          230,
+          315
+        ]
+      },
+      {
+        "hostname": "SRV",
+        "kind": "server",
+        "ip": "192.168.10.100/24",
+        "gateway": "192.168.10.1",
+        "at": [
+          100,
+          0
+        ],
+        "config": "aaa client add 192.168.10.5 RadKey123\naaa user add alice Wonder1"
+      },
+      {
+        "hostname": "LAPTOP1",
+        "kind": "pc",
+        "wireless": true,
+        "ip": "dhcp",
+        "wifi": {
+          "ssid": "Corp",
+          "username": "alice",
+          "password": "Wonder1"
+        },
+        "at": [
+          20,
+          315
+        ],
+        "officeAddress": "192.168.10.60"
+      },
+      {
+        "hostname": "PHONE1",
+        "kind": "pc",
+        "voip": true,
+        "at": [
+          680,
+          0
+        ]
+      },
+      {
+        "hostname": "PHONE2",
+        "kind": "pc",
+        "voip": true,
+        "at": [
+          850,
+          155
+        ]
+      },
+      {
+        "kind": "pc",
+        "hostname": "PC1",
+        "ip": "192.168.10.21/24",
+        "gateway": "192.168.10.1",
+        "officeAddress": "192.168.10.60",
+        "share": {
+          "enabled": false,
+          "writable": false,
+          "folder": "Public",
+          "files": [
+            {
+              "name": "Report.txt",
+              "content": "CNETLAB   /   OFFICE\n\nBáo cáo kiểm tra mạng văn phòng.\nPC1 · VLAN 10\nLAPTOP1 · VLAN 20\nPHONE1 → PHONE2 · VLAN 100"
+            }
+          ]
+        },
+        "at": [
+          425,
+          315
+        ]
+      },
+      {
+        "kind": "pc",
+        "hostname": "MFP1",
+        "ip": "192.168.10.60/24",
+        "gateway": "192.168.10.1",
+        "printer": true,
+        "at": [
+          590,
+          315
+        ]
+      },
+      {
+        "kind": "pc",
+        "hostname": "SCAN1",
+        "ip": "192.168.10.61/24",
+        "gateway": "192.168.10.1",
+        "printer": true,
+        "scannerOnly": true,
+        "at": [
+          770,
+          315
+        ]
+      }
+    ],
+    "links": [
+      [
+        "R1 Gi0/0",
+        "SW1 Gi0/1"
+      ],
+      [
+        "WLC1 Gi1",
+        "SW1 Gi0/2"
+      ],
+      [
+        "AP1 Gi0",
+        "SW1 Gi0/3"
+      ],
+      [
+        "SRV Eth0",
+        "SW1 Gi0/4"
+      ],
+      [
+        "SW1 Gi0/25",
+        "SW2 Gi0/25",
+        "sfp-dac"
+      ],
+      [
+        "R1 Gi0/1",
+        "SW2 Gi0/1"
+      ],
+      [
+        "PHONE1 Eth0",
+        "SW2 Gi0/2"
+      ],
+      [
+        "PHONE2 Eth0",
+        "SW2 Gi0/3"
+      ],
+      [
+        "PC1 Eth0",
+        "SW2 Gi0/4"
+      ],
+      [
+        "MFP1 Eth0",
+        "SW2 Gi0/5"
+      ],
+      [
+        "SCAN1 Eth0",
+        "SW2 Gi0/6"
+      ]
+    ]
+  },
+  "objectives": [
+    {
+      "text": "LAPTOP1 nhận địa chỉ VLAN 20",
+      "check": {
+        "type": "wirelessClient",
+        "device": "LAPTOP1",
+        "ssid": "Corp",
+        "network": "192.168.20.0",
+        "prefix": 24
+      }
+    },
+    {
+      "text": "LAPTOP1 liên lạc được với SRV",
+      "check": {
+        "type": "ping",
+        "from": "LAPTOP1",
+        "to": "192.168.10.100",
+        "expect": "success"
+      }
+    },
+    {
+      "text": "PC1 liên lạc được với MFP1",
+      "check": {
+        "type": "ping",
+        "from": "PC1",
+        "to": "192.168.10.60",
+        "expect": "success"
+      }
+    }
+  ],
+  "solution": {}
+}

@@ -80,6 +80,8 @@ export interface Interface {
   device: Device;
   mac: MacAddress;
   adminUp: boolean;
+  media: 'copper' | 'fiber';
+  transceiver?: {type:'1000BASE-SX'|'1000BASE-LX';fiber:'mm'|'sm';wavelength:number};
   link?: Link;
   /** Line protocol state. Physical ports need a cable; virtual interfaces follow their own rules. */
   readonly isUp: boolean;
@@ -149,6 +151,20 @@ export interface Interface {
   raGuard?: string;
   /** `service-policy input|output <policy-map>`. */
   servicePolicy?: { input?: string; output?: string };
+  /** `switchport voice vlan <id>`: the auxiliary VLAN for an IP phone on an access port. */
+  voiceVlan?: number;
+  /** `switchport nonegotiate`: DTP frames are not sent. */
+  nonegotiate?: boolean;
+  /** `switchport trunk encapsulation dot1q|negotiate` (multilayer switches). */
+  trunkEncapsulation?: 'dot1q' | 'negotiate';
+  /** `mtu <bytes>`; undefined keeps 1500. */
+  mtu?: number;
+  /** `ip mtu <bytes>`. */
+  ipMtu?: number;
+  /** `power inline auto|never`: PoE on this port (default auto). */
+  powerInline?: 'auto' | 'never';
+  /** `udld port`. */
+  udld?: boolean;
   /** `mls qos trust dscp|cos`: keep the marking that arrives (with `mls qos` on, untrusted ports reset DSCP to 0). */
   qosTrust?: 'dscp' | 'cos';
   /** `speed 10|100|1000` in Mbps: the rate the port really sends at. Unset means auto (the port's full speed). */
@@ -312,6 +328,23 @@ export abstract class Device {
     return this.topology;
   }
 
+  /**
+   * Adds physical ports after the existing ones, as a bigger model or an expansion module would.
+   * IOS lists physical ports ahead of virtual interfaces, so the new ports go right after the
+   * last physical one rather than after an SVI, loopback or port-channel.
+   */
+  protected appendPhysicalPorts(names: string[], adminUp: boolean): Interface[] {
+    let lastPhysical = -1;
+    this.interfaces.forEach((i, idx) => {
+      if (i.kind === 'physical') lastPhysical = idx;
+    });
+    const added = names.map((n) => this.addInterface(n, adminUp));
+    this.interfaces.splice(this.interfaces.length - added.length, added.length);
+    this.interfaces.splice(lastPhysical + 1, 0, ...added);
+    this.topology?.converge();
+    return added;
+  }
+
   protected addInterface(name: string, adminUp: boolean, kind: InterfaceKind = 'physical', isUp?: (i: Interface) => boolean): Interface {
     const upRule = isUp ?? ((i: Interface) => i.adminUp && !i.errDisabled && peerUp(i));
     const iface: Interface = {
@@ -323,6 +356,7 @@ export abstract class Device {
       device: this,
       mac: nextMac(),
       adminUp,
+      media: 'copper',
       get isUp() {
         return this.device.powered && upRule(this);
       },

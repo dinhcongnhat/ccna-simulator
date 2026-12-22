@@ -102,9 +102,18 @@ function Objective({ result, index }: { result: ObjectiveResult; index: number }
 }
 
 /** The lab sheet beside the canvas: briefing, live objectives, hints, check, reset and solution. */
-export function LabPanel({ onBack, onOpen }: { onBack: () => void; onOpen: (labId: string) => void }) {
+export function LabPanel({
+  onBack,
+  onOpen,
+  onCollapse,
+}: {
+  onBack: () => void;
+  onOpen: (labId: string) => void;
+  onCollapse?: () => void;
+}) {
   const { run, results, completed, progress, showSolution, check, reset, revealSolution } = useStudy();
   const locale = useUiPrefs((s) => s.locale);
+  const isVi = locale === 'vi';
   if (!run) return null;
   const { lab } = run;
   const p = progress[lab.id];
@@ -113,15 +122,34 @@ export function LabPanel({ onBack, onOpen }: { onBack: () => void; onOpen: (labI
 
   return (
     <div className="lab-sheet">
-      <button className="link back" onClick={onBack}>
-        ← All labs
-      </button>
+      <div className="lab-panel-head">
+        <button type="button" className="link back" onClick={onBack}>
+          ← {isVi ? 'Kho Lab' : 'All labs'}
+        </button>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <span className="pill-meta num">
+            {passed}/{results.length}
+          </span>
+          {onCollapse && (
+            <button
+              type="button"
+              className="btn-xs"
+              data-testid="lab-panel-collapse-btn"
+              title={isVi ? 'Thu gọn bảng đề bài' : 'Collapse briefing panel'}
+              onClick={onCollapse}
+            >
+              ◀ {isVi ? 'Thu gọn' : 'Hide'}
+            </button>
+          )}
+        </div>
+      </div>
+
       <h2>{lab.title}</h2>
       <div className="lab-meta">
         <span className="tag" title={DOMAINS[lab.domain]}>
-          {lab.domain} {DOMAINS[lab.domain]}
+          {lab.domain}
         </span>
-        {lab.blueprint.map((b) => (
+        {lab.blueprint.slice(0, 2).map((b) => (
           <span key={b} className="tag">
             {b}
           </span>
@@ -129,34 +157,40 @@ export function LabPanel({ onBack, onOpen }: { onBack: () => void; onOpen: (labI
         <Difficulty level={lab.difficulty} />
       </div>
 
-      <div className="briefing">
-        <RichText text={lab.briefing} />
-      </div>
+      <details className="lab-collapsible" open>
+        <summary>{isVi ? 'Đề bài & Yêu cầu' : 'Briefing'}</summary>
+        <div className="briefing">
+          <RichText text={lab.briefing} />
+        </div>
+      </details>
 
       {lab.addressing && (
-        <table className="addressing">
-          <thead>
-            <tr>
-              <th>Device</th>
-              <th>Interface</th>
-              <th>Address</th>
-              <th>Gateway</th>
-            </tr>
-          </thead>
-          <tbody>
-            {lab.addressing.map((row, i) => (
-              <tr key={i}>
-                <td>{row.device}</td>
-                <td>{row.interface}</td>
-                <td>
-                  {row.address}
-                  {row.note && <small> {row.note}</small>}
-                </td>
-                <td>{row.gateway ?? ''}</td>
+        <details className="lab-collapsible">
+          <summary>{isVi ? 'Bảng địa chỉ IP (Addressing)' : 'Addressing Table'}</summary>
+          <table className="addressing">
+            <thead>
+              <tr>
+                <th>Device</th>
+                <th>Interface</th>
+                <th>Address</th>
+                <th>Gateway</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {lab.addressing.map((row, i) => (
+                <tr key={i}>
+                  <td>{row.device}</td>
+                  <td>{row.interface}</td>
+                  <td>
+                    {row.address}
+                    {row.note && <small> {row.note}</small>}
+                  </td>
+                  <td>{row.gateway ?? ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
       )}
 
       <h3>

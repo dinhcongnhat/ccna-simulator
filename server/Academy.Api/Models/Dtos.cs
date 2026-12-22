@@ -6,7 +6,8 @@ namespace Academy.Api.Models;
 public sealed record RegisterRequest(
     [Required, EmailAddress, MaxLength(160)] string Email,
     [Required, MinLength(8), MaxLength(128)] string Password,
-    [Required, MinLength(2), MaxLength(120)] string DisplayName
+    [Required, MinLength(2), MaxLength(120)] string DisplayName,
+    bool AcceptTerms = false
 );
 
 public sealed record LoginRequest(
@@ -14,8 +15,48 @@ public sealed record LoginRequest(
     [Required] string Password
 );
 
-public sealed record AuthUserDto(Guid Id, string Email, string DisplayName, string Role);
+public sealed record AuthUserDto(
+    Guid Id,
+    string Email,
+    string DisplayName,
+    string Role,
+    string? AvatarUrl = null,
+    bool HasPassword = true,
+    bool GoogleLinked = false,
+    DateTime? CreatedAtUtc = null
+);
 public sealed record AuthResponse(string Token, AuthUserDto User);
+
+public sealed record AuthProvidersResponse(bool Password, bool Google, bool PasswordReset, bool Registration, string TermsVersion);
+public sealed record UpdateProfileRequest([Required, MinLength(2), MaxLength(120)] string DisplayName);
+public sealed record ChangePasswordRequest(string? CurrentPassword, [Required] string NewPassword);
+public sealed record ForgotPasswordRequest([Required, EmailAddress] string Email);
+public sealed record ResetPasswordRequest([Required] string Token, [Required] string Password);
+public sealed record OAuthExchangeRequest([Required] string Code);
+
+// ---- My Lab ---------------------------------------------------------------
+public sealed record UserLabSummaryDto(
+    Guid Id, string Title, string Description, string Tags, int DeviceCount, int LinkCount,
+    int Revision, DateTime CreatedAtUtc, DateTime UpdatedAtUtc, DateTime? LastOpenedAtUtc);
+public sealed record UserLabDetailDto(
+    Guid Id, string Title, string Description, string Tags, string DefinitionJson, int DeviceCount, int LinkCount,
+    int Revision, DateTime CreatedAtUtc, DateTime UpdatedAtUtc, DateTime? LastOpenedAtUtc);
+public sealed record CreateUserLabRequest(
+    [Required, MinLength(1), MaxLength(160)] string Title,
+    [MaxLength(2000)] string? Description,
+    [MaxLength(400)] string? Tags,
+    [Required] string DefinitionJson);
+public sealed record UpdateUserLabRequest(
+    [MaxLength(160)] string? Title,
+    [MaxLength(2000)] string? Description,
+    [MaxLength(400)] string? Tags,
+    string? DefinitionJson,
+    /// <summary>When true, also records a restorable version with this note.</summary>
+    bool CreateVersion = false,
+    [MaxLength(200)] string? Note = null);
+public sealed record UserLabVersionDto(int Revision, string Note, int DeviceCount, int LinkCount, DateTime CreatedAtUtc);
+public sealed record UserLabActivityDto(string Kind, string Summary, DateTime CreatedAtUtc);
+public sealed record AddUserLabActivityRequest([Required, MaxLength(32)] string Kind, [MaxLength(400)] string? Summary);
 
 public sealed record ChoiceDto(string Id, string Text);
 
@@ -120,6 +161,28 @@ public sealed record CreateLabSubmissionRequest(
 );
 
 public sealed record UpdateUserRoleRequest([Required] string Role);
+
+public sealed record AdminCreateUserRequest(
+    [Required, EmailAddress, MaxLength(160)] string Email,
+    [Required, MinLength(8), MaxLength(128)] string Password,
+    [Required, MinLength(2), MaxLength(120)] string DisplayName,
+    [Required] string Role
+);
+
+public sealed record AdminUserDto(Guid Id, string Email, string DisplayName, string Role, DateTime CreatedAtUtc);
+
+public sealed record AdminCreateQuestionRequest(
+    [Required, MaxLength(128)] string ExternalId,
+    [Required] string Type,
+    [Required] string Language,
+    [Required] string DomainTag,
+    [Required] string Difficulty,
+    [Required] string Stem,
+    string? CliExhibit,
+    [Required] List<ChoiceDto> Choices,
+    [Required] List<string> CorrectChoiceIds,
+    string? Explanation
+);
 
 public sealed record TutorAskRequest(
     [Required, MaxLength(1000)] string Question,

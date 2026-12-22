@@ -199,8 +199,8 @@ export const SERVICE_COMMANDS: Command[] = [
 
   // DHCP relay and client
   { syntax: 'ip helper-address <ip>', modes: IF_MODES, help: 'Relay DHCP broadcasts to this server', run: (s, [addr]) => {
-    requireRouter(s);
     const i = iface(s);
+    if (i.kind !== 'svi') requireRouter(s);
     i.helpers = [...new Set([...(i.helpers ?? []), ip(addr)])];
   } },
   { syntax: 'no ip helper-address', modes: IF_MODES, help: 'Stop relaying', run: (s) => void (iface(s).helpers = undefined) },
@@ -210,8 +210,9 @@ export const SERVICE_COMMANDS: Command[] = [
     if (!i.helpers?.length) i.helpers = undefined;
   } },
   { syntax: 'ip dhcp relay information trusted', modes: IF_MODES, help: 'Accept DHCP option 82 from a snooping switch on this interface', run: (s) => {
-    requireRouter(s);
-    iface(s).dhcpRelayTrusted = true;
+    const i = iface(s);
+    if (i.kind !== 'svi') requireRouter(s);
+    i.dhcpRelayTrusted = true;
   } },
   { syntax: 'no ip dhcp relay information trusted', modes: IF_MODES, help: 'Drop DHCP packets with option 82 and no relay address', run: (s) => void (iface(s).dhcpRelayTrusted = undefined) },
   { syntax: 'ip dhcp relay information trust-all', modes: ['config'], help: 'Accept DHCP option 82 on every interface', run: (s) => void (requireRouter(s).dhcpRelayTrustAll = true) },

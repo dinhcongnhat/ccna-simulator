@@ -45,7 +45,7 @@ export function externalDeviceWorldPositionMm(state: PhysicalTopology, deviceId:
   const maxRackX = state.racks.reduce((acc, r) => Math.max(acc, r.positionMm[0] + r.widthMm / 2), 300);
   const col = idx % 3;
   const row = Math.floor(idx / 3);
-  return [maxRackX + 620 + col * 380, 780, -250 + row * 480];
+  return [maxRackX + 680 + col * 520, 780, -260 + row * 520];
 }
 
 /** Computes world coordinates (mm) and outward unit normal for a physical port anchor. */
@@ -161,7 +161,30 @@ export function computeCableWaypointsMm(
     return [anchorA.positionMm, exitA, sideA, topA, topB, sideB, exitB, anchorB.positionMm];
   }
 
-  // Rack to workbench external PC/AP: exit rack side channel smoothly toward workbench
+  // A long diagonal between a high switch and the desk would cross the
+  // faceplates. Keep the bend and descent outside the frame in rack coordinates.
+  const cabinet=rackA??rackB;
+  if(cabinet){
+    const inside=rackA?exitA:exitB;
+    const outside=rackA?exitB:exitA;
+    const normal=rackA?anchorA.normal:anchorB.normal;
+    const angle=cabinet.rotationDeg*Math.PI/180;
+    const sin=Math.sin(angle),cos=Math.cos(angle);
+    const [x,,z]=cabinet.positionMm;
+    const sign=(outside[0]-x)*cos-(outside[2]-z)*sin>=0?1:-1;
+    const lane=(laneIndex%6)*8;
+    const side=sign*(cabinet.widthMm/2+35+lane);
+    const face=(normal[0]*sin+normal[2]*cos>0?1:-1)*(cabinet.depthMm/2+45+lane);
+    const point=(lx:number,y:number,lz:number):Vec3Mm=>[x+cos*lx+sin*lz,y,z-sin*lx+cos*lz];
+    const y=inside[1],desk=Math.max(150,outside[1]-38-lane);
+    const route=[
+      inside,point(side*.72,y-12,face),point(side,y-30,face),
+      point(side,desk,face),point(side,desk,face*.7),
+      [(outside[0]+x+cos*side)/2,desk,(outside[2]+z-sin*side)/2] as Vec3Mm,outside,
+    ];
+    return [anchorA.positionMm,...(rackA?route:route.reverse()),anchorB.positionMm];
+  }
+  // Two workbench devices.
   const midX = (exitA[0] + exitB[0]) / 2;
   const floorOrDeskY = Math.min(exitA[1], exitB[1]) - 60;
   const midZ = (exitA[2] + exitB[2]) / 2 + (laneIndex % 5) * 14;

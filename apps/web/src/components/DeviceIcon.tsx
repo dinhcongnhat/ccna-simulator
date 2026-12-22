@@ -4,7 +4,8 @@
  * here as original SVG rather than copied from any vendor's icon library, so the repo can
  * ship them, recolour them and draw them at any size.
  */
-import { Pc, Switch, type Device } from "@ccna-sim/engine";
+import type { ProjectedDevice } from "@ccna-sim/contracts";
+import { Pc, Switch, mediaFault, type Device } from "@ccna-sim/engine";
 
 export type IconKind =
   | "router"
@@ -12,30 +13,72 @@ export type IconKind =
   | "l3switch"
   | "pc"
   | "laptop"
+  | "camera"
+  | "scanner"
+  | "printer"
+  | "voip"
   | "server"
   | "wlc"
   | "ap"
   | "firewall"
+  | "patch-panel"
+  | "pdu"
+  | "cable-manager"
+  | "blank-panel"
   | "cloud";
 
 export const ICON_LABEL: Record<IconKind, string> = {
   router: "Router",
   switch: "Switch",
-  l3switch: "Multilayer switch",
+  l3switch: "Core Switch (Layer 3)",
   pc: "PC",
   laptop: "Laptop",
+  camera: "IP Camera",
+  scanner: "Network Scanner",
+  printer: "Network Printer",
+  voip: "IP Phone (VoIP)",
   server: "Server",
   wlc: "Wireless LAN controller",
   ap: "Access point",
   firewall: "Firewall",
   cloud: "Cloud",
+  "patch-panel": "Patch panel",
+  pdu: "Power distribution unit",
+  "cable-manager": "Cable manager",
+  "blank-panel": "Blanking panel",
 };
 
-/** The symbol for a live device: laptops are Wi-Fi PCs, and a switch with `ip routing` is a multilayer switch. */
+/** The symbol for a live device: laptops are Wi-Fi PCs, cameras/printers/voip are specialized end hosts, and L3 switches have `ip routing`. */
 export function iconKindOf(d: Device): IconKind {
+  if (d instanceof Pc && d.isCamera) return "camera";
+  if(d instanceof Pc && d.scannerOnly)return "scanner";
+  if (d instanceof Pc && d.isPrinter) return "printer";
+  if (d instanceof Pc && d.isVoip) return "voip";
   if (d instanceof Pc && d.wifi) return "laptop";
   if (d instanceof Switch && d.ipRouting) return "l3switch";
   return d.kind;
+}
+
+const BADGE_LABEL = { off: "Power off", fault: "Port fault", voip: "Registered", wifi: "Connected" };
+type Badge = keyof typeof BADGE_LABEL;
+
+function statusBadge(powered: boolean, fault?: boolean, registered?: boolean, connected?: boolean): Badge | undefined {
+  if (!powered) return "off";
+  if (fault) return "fault";
+  if (registered) return "voip";
+  if (connected) return "wifi";
+}
+
+export function badgeOf(d: Device) {
+  const host = d instanceof Pc ? d : undefined;
+  return statusBadge(d.powered && (!host?.phone || host.phone.poe),
+    d.interfaces.some(i => i.errDisabled || (i.link && mediaFault(i.link))),
+    host?.voipConfig?.registered, host?.wifi?.connected);
+}
+
+export function ProjectedIcon({ device: d, size, className }: { device: ProjectedDevice; size: number; className?: string }) {
+  return <DeviceIcon kind={d.profileId==="generic-network-scanner"?"scanner":d.ipRouting ? "l3switch" : d.category} size={size} className={className}
+    badge={statusBadge(d.powered, d.hasFault, d.phoneRegistered, d.wifiConnected)} />;
 }
 
 type Pt = [number, number];
@@ -230,28 +273,8 @@ function Shape({ kind }: { kind: IconKind }) {
             ],
           )}
           {crossArrows(lid, [13, 32, 22])}
-          <g className="ico-arrows">
-            <polygon
-              points={arrow(
-                { o: [6, 14], u: [40, 0], v: [0, 31] },
-                [14, 50],
-                [50, 50],
-                8,
-                20,
-                14,
-              )}
-            />
-            <polygon
-              points={arrow(
-                { o: [6, 14], u: [40, 0], v: [0, 31] },
-                [86, 50],
-                [50, 50],
-                8,
-                20,
-                14,
-              )}
-            />
-          </g>
+          <path fill="none" stroke="white" strokeWidth="4.2" strokeLinejoin="round"
+            d="M13 20 V38 H24 M28 21 H39 L30 29 H35 Q40 29 40 33.5 Q40 38 35 38 H28" />
         </>
       );
     }
@@ -382,19 +405,78 @@ function Shape({ kind }: { kind: IconKind }) {
           <polygon className="ico-key" points="27,36 37,36 38,39.5 26,39.5" />
         </>
       );
-    case "server":
+    case "camera":
       return (
         <>
-          <polygon className="ico-top" points="20,6 44,6 50,2 26,2" />
-          <polygon className="ico-side" points="44,6 50,2 50,42 44,46" />
-          <rect className="ico-front" x="20" y="6" width="24" height="40" />
-          <g className="ico-bays">
-            <rect x="23" y="10" width="18" height="4" />
-            <rect x="23" y="17" width="18" height="4" />
-            <rect x="23" y="24" width="18" height="4" />
-            <circle cx="32" cy="38" r="2" />
-          </g>
+          <rect className="ico-side" x="6" y="34" width="10" height="8" rx="1.5" />
+          <polygon className="ico-side" points="16,38 26,38 26,31 20,31" />
+          <polygon className="ico-top" points="16,12 46,12 52,18 12,18" />
+          <rect className="ico-front" x="12" y="18" width="38" height="16" rx="3" />
+          <polygon className="ico-side" points="50,18 57,15 57,33 50,34" />
+          <circle className="ico-screen" cx="31" cy="26" r="5.5" />
+          <circle className="ico-key" cx="31" cy="26" r="2.6" />
+          <circle className="ico-led" cx="18" cy="22" r="1.7" />
         </>
+      );
+    case "scanner":
+      return <><path className="ico-front" d="M6 30h52v11H6z"/><path className="ico-top" d="M6 30l8-15h36l8 15Z"/><path className="ico-side" d="M14 15l4-11h28l4 11Z"/><path className="ico-screen" d="M13 27l4-9h30l4 9Z"/><path className="ico-led" d="M14 23h36v2H14z"/><circle className="ico-led" cx="50" cy="35" r="2"/></>;
+    case "printer":
+      return (
+        <>
+          {/* Paper feed sheet at top */}
+          <rect className="ico-screen" x="18" y="4" width="28" height="11" rx="1" />
+          {/* Printer main body */}
+          <polygon className="ico-top" points="10,14 54,14 58,20 6,20" />
+          <rect className="ico-front" x="6" y="20" width="52" height="17" rx="2.5" />
+          {/* Control LED & paper output tray */}
+          <circle className="ico-led" cx="50" cy="24" r="2" />
+          <rect className="ico-side" x="15" y="31" width="34" height="6" rx="1" />
+          <rect className="ico-screen" x="19" y="34" width="26" height="10" rx="1" />
+          <line x1="23" y1="38" x2="41" y2="38" stroke="currentColor" strokeWidth="1.4" opacity="0.45" />
+          <line x1="23" y1="41" x2="36" y2="41" stroke="currentColor" strokeWidth="1.4" opacity="0.45" />
+        </>
+      );
+    case "voip":
+      return (
+        <>
+          {/* Angled VoIP desk phone base */}
+          <polygon className="ico-top" points="12,10 52,10 56,38 8,38" />
+          <rect className="ico-side" x="8" y="38" width="48" height="5" rx="1.5" />
+          {/* Handset on left cradle */}
+          <rect className="ico-front" x="13" y="11" width="11" height="25" rx="4" />
+          <rect className="ico-key" x="15" y="13" width="7" height="5" rx="2" />
+          <rect className="ico-key" x="15" y="29" width="7" height="5" rx="2" />
+          {/* Lit LCD Screen + dial keypad on right */}
+          <rect className="ico-screen" x="28" y="13" width="21" height="10" rx="1.5" />
+          <circle className="ico-led" cx="31" cy="27.5" r="1.4" />
+          <circle className="ico-led" cx="38" cy="27.5" r="1.4" />
+          <circle className="ico-led" cx="45" cy="27.5" r="1.4" />
+          <circle className="ico-led" cx="31" cy="32.5" r="1.4" />
+          <circle className="ico-led" cx="38" cy="32.5" r="1.4" />
+          <circle className="ico-led" cx="45" cy="32.5" r="1.4" />
+        </>
+      );
+    case "patch-panel":
+    case "pdu":
+    case "cable-manager":
+    case "blank-panel":
+    case "server":
+      return (
+        <g transform={kind === "server" ? undefined : "translate(0 6)"}>
+          {slab([[14,4],[61,4],[50,14],[3,14]], [[3,14],[50,14],[50,29],[3,29]], [[50,14],[61,4],[61,19],[50,29]])}
+          {kind === "server" && <>
+            <path className="ico-side" d="M50 29L61 19V33L50 43Z" />
+            <rect className="ico-front" x="3" y="29" width="47" height="14" />
+            {[18,32].map(y => <g key={y}>
+              {[7,19,31].map(x => <rect key={x} className="ico-bays" x={x} y={y} width="10" height="7" rx="1" />)}
+              <circle className="ico-led" cx="45" cy={y+3} r="1.8" />
+            </g>)}
+          </>}
+          {kind === "patch-panel" && Array.from({length: 6}, (_,i) =>
+            <path key={i} className="ico-bays" transform={`translate(${6+7*i},18)`} d="M0 0h5v6H4v2H1V6H0Z" />)}
+          {kind === "pdu" && [10,21,32,43].map(x => <circle key={x} className="ico-bays" cx={x} cy="21" r="4" />)}
+          {kind === "cable-manager" && [8,18,28,38,48].map(x => <path key={x} className="ico-side" d={`M${x} 16v11h-4V16Z`} />)}
+        </g>
       );
     case "firewall":
       return (
@@ -426,6 +508,7 @@ export function DeviceIcon({
   y,
   className,
   title,
+  badge,
 }: {
   kind: IconKind;
   size?: number;
@@ -433,6 +516,7 @@ export function DeviceIcon({
   y?: number;
   className?: string;
   title?: string;
+  badge?: Badge;
 }) {
   return (
     <svg
@@ -447,8 +531,13 @@ export function DeviceIcon({
       role={title ? "img" : undefined}
       aria-hidden={title ? undefined : true}
     >
-      {title && <title>{title}</title>}
+      <title>{title ?? ICON_LABEL[kind]}{badge && ` · ${BADGE_LABEL[badge]}`}</title>
       <Shape kind={kind} />
+      {badge && <g data-badge={badge} transform="translate(54 38)" stroke="#fff" strokeWidth="2" strokeLinecap="round" fill="none">
+        <circle r="9" fill={badge === "off" ? "#475569" : badge === "fault" ? "#bd302f" : "#047857"} />
+        <path d={{off:"M0 -5V0 M-3 -3a4.5 4.5 0 1 0 6 0", fault:"M-3 -3l6 6M-3 3l6 -6",
+          voip:"M-4 0l3 3 5 -6", wifi:"M-5 -2q5 -5 10 0 M-3 1q3 -3 6 0 M0 4h.1"}[badge]} />
+      </g>}
     </svg>
   );
 }

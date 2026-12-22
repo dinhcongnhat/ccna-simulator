@@ -335,6 +335,9 @@ export abstract class IpDevice extends Device {
   protected handleUdp(_p: UdpPacket): void {}
 
   /** A TCP data segment addressed to us (TACACS+). */
+  protected connectionClosed(_conn: Tcb): void {}
+  protected applicationData(_conn: Tcb, _data: TcpData): void {}
+
   protected handleTcpData(_p: TcpPacket): void {}
 
   /** Addresses we answer ARP for besides our own, such as NAT global addresses. */
@@ -718,7 +721,8 @@ export abstract class IpDevice extends Device {
 
   private tcpEvent(p: TcpPacket, ev: TcpEvent): void {
     if (ev.type === 'open' || ev.type === 'refused') return this.resolveWaiter(`tcp:${p.dstPort}`, p);
-    // Telnet, SSH and HTTP data only feeds the capture: the sessions run directly between the shells.
+    if (ev.type === 'closed' || ev.type === 'reset') this.connectionClosed(ev.tcb);
+    if (ev.type === 'data' && p.data) return this.applicationData(ev.tcb, p.data);
     if (p.flags !== 'psh') return;
     if (p.transfer?.op === 'reply') return void this.transferReplies.set(p.transfer.id, p.transfer);
     if (p.transfer || p.tacacs) this.handleTcpData(p);
@@ -760,7 +764,7 @@ export abstract class IpDevice extends Device {
     // Protocols with their own retransmission (RADIUS, SNMP, CAPWAP, DNS, TFTP, and TCP once the SYN is through)
     // survive the dropped first packet on IOS, so they wait for ARP here instead of modeling retries.
     // A SYN is dropped like a ping, and the connection retransmits it.
-    const hold = this.queueDuringArp || (p.kind === 'tcp' && p.flags !== 'syn' && p.flow === undefined) || (p.kind === 'udp' && (p.radius ?? p.snmp ?? p.capwap ?? p.tftp ?? p.dns) !== undefined);
+    const hold = this.queueDuringArp || (p.kind === 'tcp' && p.flags !== 'syn' && p.flow === undefined) || (p.kind === 'udp' && (p.dhcp?.op === 'release' || (p.radius ?? p.snmp ?? p.capwap ?? p.tftp ?? p.dns) !== undefined));
     const queue = this.pendingArp.get(arpTarget);
     if (queue) {
       if (hold) queue.push(p);

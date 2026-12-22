@@ -96,9 +96,15 @@ export class Switch extends IosDevice {
   /** Port-channel line protocol at the end of the last round, to log changes. */
   private channelUp = new Map<Interface, boolean>();
 
+  /** Largest access switch the simulator models (48 ports). */
+  static readonly MAX_PORTS = 48;
+
   constructor(hostname: string, portCount = 8) {
     super(hostname);
-    for (let i = 1; i <= portCount; i++) this.addInterface(`GigabitEthernet0/${i}`, true);
+    for (let i = 1; i <= portCount; i++) {
+      const port=this.addInterface(`GigabitEthernet0/${i}`,true);
+      if ((portCount===26 && i>24)||(portCount===52 && i>48)) port.media='fiber';
+    }
     this.configureInterface('Vlan1'); // every Catalyst ships with a (shut down) management SVI
     const sw = this;
     this.storm = new StormControl({
@@ -136,6 +142,16 @@ export class Switch extends IosDevice {
   /** The switch's base MAC, used in its bridge ID. */
   get bridgeMac(): MacAddress {
     return this.interfaces[0]!.mac;
+  }
+
+  /** Adds `count` GigabitEthernet ports (Gi0/9, Gi0/10, ...), up to {@link Switch.MAX_PORTS}. */
+  addPorts(count: number): Interface[] {
+    const have = this.interfaces.filter((i) => i.kind === 'physical').length;
+    if (!Number.isInteger(count) || count < 1 || have + count > Switch.MAX_PORTS) {
+      throw new Error(`${this.hostname} supports at most ${Switch.MAX_PORTS} ports (has ${have})`);
+    }
+    const names = Array.from({ length: count }, (_, k) => `GigabitEthernet0/${have + k + 1}`);
+    return this.appendPhysicalPorts(names, true);
   }
 
   /** Physical switchports, without SVIs. */
@@ -461,20 +477,20 @@ export class Switch extends IosDevice {
   }
 
   private ingressVlan(port: Interface, frame: Frame): number | undefined {
-    if (port.mode === 'access') return frame.vlan === undefined ? port.accessVlan : undefined;
+    if (port.mode === 'access') return frame.vlan === undefined ? port.accessVlan : frame.vlan === port.voiceVlan && this.vlans.has(frame.vlan) ? frame.vlan : undefined;
     const vlan = frame.vlan ?? port.nativeVlan;
     return this.carriesVlan(port, vlan) ? vlan : undefined;
   }
 
   carriesVlan(port: Interface, vlan: number): boolean {
     if (!this.vlans.has(vlan)) return false;
-    if (port.mode === 'access') return port.accessVlan === vlan;
+    if (port.mode === 'access') return port.accessVlan === vlan || port.voiceVlan === vlan;
     return port.allowedVlans === 'all' || port.allowedVlans.has(vlan);
   }
 
   /** Sends a frame out of a logical port: tagged on a trunk outside the native VLAN, hashed across a bundle. */
   private egress(port: Interface, vlan: number, frame: Frame): void {
-    const tagged = port.mode === 'trunk' && vlan !== port.nativeVlan;
+    const tagged = port.mode === 'trunk' ? vlan !== port.nativeVlan : vlan === port.voiceVlan;
     const { vlan: _drop, ...untagged } = frame;
     const out = tagged ? { ...untagged, vlan } : untagged;
     if (port.kind !== 'port-channel') return this.send(port, out);

@@ -312,8 +312,8 @@ export class WlcShell implements Shell {
     return lines.join('\n');
   }
 
-  /** `show run-config commands`. */
-  config(): string[] {
+  /** The interactive CLI always masks keys. Lab definitions need simulated keys for replay. */
+  config(options: { forLabReplay?: boolean } = {}): string[] {
     const w = this.wlc;
     const out = [`config sysname ${w.hostname}`];
     for (const i of w.wlcInterfaces()) {
@@ -321,7 +321,7 @@ export class WlcShell implements Shell {
       else if (i.vlan !== 0) out.push(`config interface vlan management ${i.vlan}`);
       if (i.address) out.push(`config interface address ${i.name === 'management' ? 'management' : `dynamic-interface ${i.name}`} ${i.address} ${prefixToMask(i.prefix!)} ${i.gateway}`);
     }
-    for (const s of w.aaa.servers.values()) out.push(`config radius auth add ${s.name} ${s.address} ${s.authPort} ascii ****`);
+    for (const s of w.aaa.servers.values()) out.push(`config radius auth add ${s.name} ${s.address} ${s.authPort} ascii ${options.forLabReplay ? s.key : '****'}`);
     for (const wl of [...w.wlans.values()].sort((a, b) => a.id - b.id)) {
       out.push(`config wlan create ${wl.id} ${wl.profile} ${wl.ssid}`);
       if (wl.interface !== 'management') out.push(`config wlan interface ${wl.id} ${wl.interface}`);
@@ -332,7 +332,7 @@ export class WlcShell implements Shell {
         if (!wl.akm.dot1x) out.push(`config wlan security wpa akm 802.1x disable ${wl.id}`);
         if (wl.akm.psk) out.push(`config wlan security wpa akm psk enable ${wl.id}`);
         if (wl.akm.sae) out.push(`config wlan security wpa akm sae enable ${wl.id}`);
-        if (wl.psk) out.push(`config wlan security wpa akm psk set-key ascii **** ${wl.id}`);
+        if (wl.psk) out.push(`config wlan security wpa akm psk set-key ascii ${options.forLabReplay ? wl.psk : '****'} ${wl.id}`);
       }
       for (const r of wl.radius) out.push(`config wlan radius_server auth add ${wl.id} ${r}`);
       if (wl.enabled) out.push(`config wlan enable ${wl.id}`);

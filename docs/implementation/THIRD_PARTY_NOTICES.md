@@ -33,3 +33,5 @@ All runtime dependencies are open-source packages resolved via `package-lock.jso
 - **Fonts:** UI uses licensed web-safe / open-source typography (`Be Vietnam Pro`, `Inter`, system sans-serif fallback) and monospace system stacks for terminal output.
 - **Educational Content & Question Bank:** All Academy-authored lessons, seed questions, and physical rack lab templates are original training content tagged with provenance and license status (`original-academy`). No official Cisco exam dumps or NDA-protected exam items are included.
 - **Disclaimer:** Network Academy is an independent educational simulation platform and is not affiliated with, endorsed by, or an official product of Cisco Systems, Inc.
+
+- DOMPurify 3.5.2, Copyright Cure53 and other contributors. MPL-2.0 OR Apache-2.0. Used unmodified for simulated HTML in the web client. https://github.com/cure53/DOMPurify (see node_modules/dompurify/LICENSE).

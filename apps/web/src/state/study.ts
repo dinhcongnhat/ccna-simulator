@@ -3,7 +3,6 @@ import {
   LabRun,
   PROBE_CHECKS,
   Progress,
-  findLab,
   isComplete,
   parseProgress,
   type ObjectiveResult,
@@ -11,6 +10,7 @@ import {
   type Topology,
 } from '@ccna-sim/engine';
 import { useNetwork, type XY } from './network';
+import { findAnyLab } from './customContent';
 
 const STORAGE_KEY = 'ccna-sim:progress:v1';
 
@@ -64,7 +64,7 @@ export const useStudy = create<StudyState>((set, get) => ({
   showSolution: false,
 
   start: (labId) => {
-    const lab = findLab(labId);
+    const lab = findAnyLab(labId);
     if (!lab) return;
     const net = useNetwork.getState();
     if (!get().run) parked = { topology: net.topology, positions: net.positions };

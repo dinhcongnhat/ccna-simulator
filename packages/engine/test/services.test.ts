@@ -281,14 +281,14 @@ describe('ACLs', () => {
     const shell = new PcShell(pc1);
     expect(pingOk(pc1, '192.168.2.10')).toBe(true);
     expect(shell.execute('curl http://192.168.2.10')).toContain('No route to host');
-    expect(shell.execute('curl https://192.168.2.10')).toContain('It works!');
+    expect(shell.execute('curl https://192.168.2.10')).toBe(srv.httpBody);
     expect(shell.execute('telnet 192.168.2.10')).toContain('Connection refused');
     expect(ios(r1, 'show access-lists')).toMatch(/Extended IP access list NO-WEB\n    10 deny tcp 192\.168\.1\.0 0\.0\.0\.255 host 192\.168\.2\.10 eq www \(1 match\)\n    20 permit ip any any \(\d+ matches\)/);
     expect(ios(r1, 'show running-config')).toContain('ip access-list extended NO-WEB\n remark Guests may ping the server but not browse it\n 10 deny tcp 192.168.1.0 0.0.0.255 host 192.168.2.10 eq www\n 20 permit ip any any');
     // Insert above, then delete by sequence number.
     ios(r1, 'conf t\nip access-list extended NO-WEB\n5 deny icmp any any echo\nno 10');
     expect(pingOk(pc1, '192.168.2.10')).toBe(false);
-    expect(shell.execute('curl 192.168.2.10')).toContain('It works!');
+    expect(shell.execute('curl 192.168.2.10')).toBe(srv.httpBody);
     void srv;
   });
 

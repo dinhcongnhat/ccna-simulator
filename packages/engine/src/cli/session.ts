@@ -24,6 +24,8 @@ import { FILE_COMMANDS, applyConfigLines } from './commands-files';
 import { RELOAD_COMMANDS } from './commands-reload';
 import { TCP_COMMANDS } from './commands-tcp';
 import { ARCHIVE_COMMANDS } from './commands-archive';
+import { SYSTEM_COMMANDS, type TerminalSettings } from './commands-system';
+import { VOICE_COMMANDS } from './commands-voice';
 import { DNS_COMMANDS, resolveHost, unknownWord } from './commands-dns';
 import { telnet } from './commands-services';
 import { Interaction, type Shell } from './remote';
@@ -61,6 +63,9 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   'config-subif': '(config-subif)#',
   'config-vlan': '(config-vlan)#',
   'config-router': '(config-router)#',
+  'config-telephony': '(config-telephony)#',
+  'config-ephone-dn': '(config-ephone-dn)#',
+  'config-ephone': '(config-ephone)#',
   'dhcp-config': '(dhcp-config)#',
   'config-std-nacl': '(config-std-nacl)#',
   'config-ext-nacl': '(config-ext-nacl)#',
@@ -128,6 +133,10 @@ export class CliSession implements Shell, Session {
   currentPolicyMap?: PolicyMap;
   currentPolicyClass?: PolicyClass;
   readonly io = new Interaction();
+  /** Commands typed in this session, for `show history` and the arrow keys. */
+  readonly history: string[] = [];
+  /** `terminal length`, `terminal width`, `terminal monitor`, `terminal history size`. */
+  readonly terminal: TerminalSettings = { length: 24, width: 80, monitor: false, historySize: 10 };
   readonly remote: boolean;
   readonly user: string;
   /** This session's number in `show archive log config`. */
@@ -329,6 +338,10 @@ export class CliSession implements Shell, Session {
     }
     const input = line.trim();
     if (!input) return '';
+    if (!input.endsWith('?')) {
+      this.history.push(input);
+      if (this.history.length > 256) this.history.shift();
+    }
     if (input.endsWith('?')) return this.help(line.trimStart().slice(0, line.trimStart().lastIndexOf('?')));
 
     const words = input.split(/\s+/);
@@ -840,8 +853,10 @@ const COMMANDS: Command[] = [
   ...AAA_COMMANDS,
   ...SNMP_COMMANDS,
   ...DNS_COMMANDS,
+  ...VOICE_COMMANDS,
   ...TCP_COMMANDS,
   ...ARCHIVE_COMMANDS,
+  ...SYSTEM_COMMANDS,
 ];
 
 /** An IPv6 address, an IPv4 address, or a host name to resolve first. */

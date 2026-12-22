@@ -135,7 +135,7 @@ function mulberry32(seed: number): () => number {
 
 /** Every host's flows, in topology order. */
 export function trafficFlows(net: Topology): { host: Pc; flow: TrafficFlow }[] {
-  return [...net.devices.values()].flatMap((d) => (d instanceof Pc ? d.flows.map((flow) => ({ host: d, flow })) : []));
+  return [...net.devices.values()].flatMap((d) => (d instanceof Pc ? [...d.flows,...(d.phone?.media?[d.phone.media]:[])].map((flow) => ({ host: d, flow })) : []));
 }
 
 /** Sends one probe along the flow's real path and records where it met a forwarding device. */

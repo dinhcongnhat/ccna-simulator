@@ -18,9 +18,30 @@ public sealed class AuthTokenService
     public AuthTokenService(IConfiguration config)
     {
         _secret = config["ACADEMY_JWT_SECRET"]
-            ?? "dev-only-network-academy-jwt-signing-key-32chars-min!";
+            ?? DevFallbackSecret;
         _issuer = config["ACADEMY_JWT_ISSUER"] ?? "network-academy-api";
         _audience = config["ACADEMY_JWT_AUDIENCE"] ?? "network-academy-web";
+    }
+
+    private const string DevFallbackSecret = "dev-only-network-academy-jwt-signing-key-32chars-min!";
+    private static readonly string[] KnownWeakSecrets =
+    [
+        DevFallbackSecret,
+        "replace_with_at_least_32_characters_secret_key!",
+        "REPLACE_WITH_AT_LEAST_32_CHARS_RANDOM_SECRET_KEY",
+    ];
+
+    /// <summary>Refuses to start outside Development without a strong, non-default JWT signing secret.</summary>
+    public static void EnsureProductionSecret(IConfiguration config, IHostEnvironment env)
+    {
+        if (env.IsDevelopment()) return;
+        var secret = config["ACADEMY_JWT_SECRET"];
+        if (string.IsNullOrWhiteSpace(secret) || secret.Length < 32 || KnownWeakSecrets.Contains(secret, StringComparer.Ordinal))
+        {
+            throw new InvalidOperationException(
+                "ACADEMY_JWT_SECRET must be set to a random value of at least 32 characters in non-Development environments " +
+                "(e.g. `openssl rand -base64 48`).");
+        }
     }
 
     public SymmetricSecurityKey SigningKey => new(Encoding.UTF8.GetBytes(_secret));
@@ -37,6 +58,7 @@ public sealed class AuthTokenService
             new Claim(ClaimTypes.Email, user.Email),
             new Claim(ClaimTypes.Name, user.DisplayName),
             new Claim(ClaimTypes.Role, user.Role),
+            new Claim("security_stamp", user.SecurityStamp.ToString()),
         };
 
         var creds = new SigningCredentials(SigningKey, SecurityAlgorithms.HmacSha256);

@@ -213,6 +213,10 @@ describe('WLANs and clients', () => {
     expect(t.pc.execute('netsh wlan connect ssid=Corp user=alice password=Wonder1')).toContain('successfully');
     expect(t.lap.nic.ip?.address).toMatch(/^192\.168\.20\./);
     expect(t.w.execute('show client summary')).toContain('alice');
+    t.srv.httpBody = '<h1>Enterprise portal</h1>';
+    expect(t.pc.execute('curl http://192.168.10.100')).toBe(t.srv.httpBody);
+    expect(t.pc.execute('ping 192.168.10.100')).toContain('Received = 4');
+    expect(t.net.trace.some(e=>summarize(e.frame).protocol==='CAPWAP-Data')).toBe(true);
     expect(t.w.execute('show radius summary')).toMatch(/1 +192\.168\.10\.100 +1812 +Enabled +2 +1 +1 +0/);
     expect(admin.execute('aaa log')).toContain('RADIUS Passed authentication: alice');
     // A dead RADIUS server: the client is told the server did not respond.
@@ -276,6 +280,10 @@ describe('WLANs and clients', () => {
     t.w.execute('config wlan security wpa wpa2 disable 3');
     t.w.execute('config wlan security wpa akm sae enable 3');
     t.w.execute('config wlan radius_server auth add 3 2');
+    const replay = new WlcShell(new WirelessController('NEW'));
+    for (const line of t.w.config({ forLabReplay: true })) expect(replay.execute(line)).toBe('');
+    expect(replay.wlc.wlans.get(1)?.psk).toBe('CorpWiFi2024');
+    expect(replay.wlc.radiusServer(2)?.key).toBe('k');
     const cfg = t.w.execute('show run-config commands');
     expect(cfg).toContain('config wlan security wpa akm psk set-key ascii **** 1');
     expect(cfg).toContain('config wlan security wpa wpa3 enable 3');

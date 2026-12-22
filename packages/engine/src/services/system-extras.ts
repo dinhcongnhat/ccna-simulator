@@ -1,0 +1,100 @@
+/**
+ * IOS settings that have no protocol behaviour of their own in the simulator but must be
+ * accepted, stored, shown in `show` output and written to the running-config exactly as IOS
+ * does: banners, syslog targets, login hardening, VTP identity, static MAC entries and SPAN.
+ */
+
+export type BannerKind = 'motd' | 'login' | 'exec';
+export type SpanDirection = 'both' | 'rx' | 'tx';
+export type VtpMode = 'server' | 'client' | 'transparent' | 'off';
+
+export const SYSLOG_LEVELS = ['emergencies', 'alerts', 'critical', 'errors', 'warnings', 'notifications', 'informational', 'debugging'] as const;
+export type SyslogLevel = (typeof SYSLOG_LEVELS)[number];
+
+export interface StaticMacEntry {
+  mac: string;
+  vlan: number;
+  port: string;
+}
+
+export interface SpanSession {
+  sources: { name: string; direction: SpanDirection }[];
+  destination?: string;
+}
+
+export class IosExtras {
+  readonly banners: Partial<Record<BannerKind, string>> = {};
+  readonly logging = {
+    hosts: [] as string[],
+    trap: undefined as SyslogLevel | undefined,
+    /** `logging buffered <size>`; undefined keeps the default buffer. */
+    bufferedSize: undefined as number | undefined,
+    bufferedLevel: undefined as SyslogLevel | undefined,
+    /** `no logging console` turns console messages off. */
+    console: true,
+    consoleLevel: undefined as SyslogLevel | undefined,
+  };
+  loginBlock?: { seconds: number; attempts: number; within: number };
+  passwordMinLength?: number;
+  readonly vtp = { mode: 'server' as VtpMode, domain: '', password: '', version: 1, revision: 0 };
+  readonly staticMacs: StaticMacEntry[] = [];
+  readonly span = new Map<number, SpanSession>();
+  udld = false;
+
+  /** Global running-config lines, in the order IOS prints them. */
+  globalConfig(): string[] {
+    const out: string[] = [];
+    if (this.passwordMinLength !== undefined) out.push(`security passwords min-length ${this.passwordMinLength}`);
+    if (this.loginBlock) out.push(`login block-for ${this.loginBlock.seconds} attempts ${this.loginBlock.attempts} within ${this.loginBlock.within}`);
+    if (this.logging.bufferedSize !== undefined || this.logging.bufferedLevel) {
+      out.push(`logging buffered${this.logging.bufferedSize !== undefined ? ` ${this.logging.bufferedSize}` : ''}${this.logging.bufferedLevel ? ` ${this.logging.bufferedLevel}` : ''}`);
+    }
+    if (!this.logging.console) out.push('no logging console');
+    else if (this.logging.consoleLevel) out.push(`logging console ${this.logging.consoleLevel}`);
+    return out;
+  }
+
+  /** Running-config lines that IOS prints after the interfaces (syslog hosts, banners, SPAN). */
+  trailingConfig(): string[] {
+    const out: string[] = [];
+    if (this.logging.trap) out.push(`logging trap ${this.logging.trap}`);
+    for (const h of this.logging.hosts) out.push(`logging host ${h}`);
+    for (const m of this.staticMacs) out.push(`mac address-table static ${m.mac} vlan ${m.vlan} interface ${m.port}`);
+    for (const [id, s] of [...this.span].sort(([a], [b]) => a - b)) {
+      for (const src of s.sources) out.push(`monitor session ${id} source interface ${src.name}${src.direction === 'both' ? '' : ` ${src.direction}`}`);
+      if (s.destination) out.push(`monitor session ${id} destination interface ${s.destination}`);
+    }
+    for (const kind of ['exec', 'login', 'motd'] as const) {
+      const text = this.banners[kind];
+      if (text !== undefined) out.push(`banner ${kind} ^C${text}^C`);
+    }
+    return out;
+  }
+}
+
+/** `logging trap 4` and `logging trap warnings` both name level 4. */
+export function syslogLevel(word: string | undefined): SyslogLevel {
+  if (word === undefined) throw new Error("Invalid input detected at '^' marker.");
+  if (/^\d$/.test(word)) {
+    const n = Number(word);
+    if (n > 7) throw new Error("Invalid input detected at '^' marker.");
+    return SYSLOG_LEVELS[n]!;
+  }
+  const hit = SYSLOG_LEVELS.filter((l) => l.startsWith(word.toLowerCase()));
+  if (hit.length !== 1) throw new Error("Invalid input detected at '^' marker.");
+  return hit[0]!;
+}
+
+/**
+ * Parses the text after `banner motd`. The first character (or `^C`) is the delimiter; the
+ * banner ends at its next occurrence. Returns undefined when the delimiter has not closed yet.
+ */
+export function parseBanner(text: string): { delimiter: string; body?: string; rest: string } {
+  const t = text.trimStart();
+  const delimiter = t.startsWith('^C') ? '^C' : t.charAt(0);
+  if (!delimiter) throw new Error("Invalid input detected at '^' marker.");
+  const after = t.slice(delimiter.length);
+  const end = after.indexOf(delimiter);
+  if (end === -1) return { delimiter, rest: after };
+  return { delimiter, body: after.slice(0, end), rest: '' };
+}

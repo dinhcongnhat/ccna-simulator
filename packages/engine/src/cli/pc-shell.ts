@@ -1,4 +1,5 @@
-import { isValidIp, parsePrefix, prefixToMask } from '../core/addressing';
+import { DriveCommands } from './pc-files';
+import { networkAddress, isValidIp, parsePrefix, prefixToMask } from '../core/addressing';
 import { isLinkLocal, isValidIpv6, normaliseIpv6, parseIpv6Prefix } from '../core/ipv6';
 import type { Device } from '../devices/device';
 import { IpDevice, type ConnectResult, type PingResult, type TracerouteResult } from '../devices/ip-device';
@@ -12,11 +13,16 @@ import { trafficCommand } from '../services/traffic';
 import { DNS_TYPES, RCODE_TEXT, canonicalName, formatRecord, reverseName, soaBlock } from '../services/dns';
 
 const PC_HELP = `Available commands:
+  hostname | getmac | route print | cls
+  dir | cd | md | rd | type | echo text > file | copy | move | ren | del
+  net share | net view \\\\host | net use Z: \\\\host\\share | net use Z: /delete
   ipconfig [/all]                        Show the IP configuration
   ipconfig <ip> <mask|/len> [gateway] [dns]   Set a static IP address (Packet Tracer style)
   ipconfig /renew                        Get an address from DHCP
   ipconfig /release                      Give the DHCP address back
+  ipconfig /displaydns                   Show cached records and remaining TTL
   ipconfig /flushdns                     Clear the DNS resolver cache
+  netsh interface ip show config | show dns
   netsh interface ip set dns Ethernet0 static <ip> | dhcp   Set the DNS server
   nslookup [-type=A|AAAA|CNAME|MX|NS|PTR|SOA] <name|ip> [server]   Ask a DNS server
   ipv6config                             Show the IPv6 configuration
@@ -28,7 +34,7 @@ const PC_HELP = `Available commands:
   arp -d                                 Clear the ARP cache
   telnet <host> [port]                   Open a telnet session (or a TCP connection to a port)
   ssh -l <user> <host>                   Open an SSH session
-  curl http://<host>[:port]              Fetch a web page (tests TCP 80 or 443)
+  curl [-Ivk] <url> | wget <url>              Fetch a web page (tests TCP 80 or 443)
   netstat -an                            TCP connections and their states
   (<host> is an IPv4 or IPv6 address, or a name the DNS server resolves)
   arpspoof <ip> [-n count]               Lab attack tool: gratuitous ARP claiming <ip> (ARP poisoning)
@@ -49,11 +55,14 @@ Wi-Fi (laptops):
 /** A Windows-flavoured command prompt for PCs, close to Packet Tracer's. */
 export class PcShell implements Shell {
   readonly io = new Interaction();
+  private lookup?: { type?: DnsType; server?: string };
 
-  constructor(readonly pc: Pc) {}
+  private readonly drive: DriveCommands;
+  constructor(readonly pc: Pc) { this.drive=new DriveCommands(pc.shares); }
 
   get prompt(): string {
-    return this.io.prompt ?? 'C:\\>';
+    if (this.lookup) return '> ';
+    return this.io.prompt ?? this.drive.cwd+'>';
   }
 
   get masked(): boolean {
@@ -74,7 +83,7 @@ export class PcShell implements Shell {
   }
 
   execute(line: string): string {
-    const out = this.io.active ? this.io.execute(line) : this.run(line);
+    const out = this.io.active ? this.io.execute(line) : this.lookup ? this.lookupCommand(line.trim()) : this.run(line);
     this.pc.network?.converge();
     return out;
   }
@@ -87,6 +96,23 @@ export class PcShell implements Shell {
       case '?':
       case 'help':
         return this.pc.wifi ? PC_HELP + WIFI_HELP : PC_HELP;
+      case 'hostname':
+        return this.pc.hostname;
+      case 'cls':
+        return '\x1b[2J\x1b[H\x1b[3J';
+      case 'getmac':
+        return 'Physical Address    Adapter\n'+this.pc.nic.mac.replaceAll('.','').toUpperCase().match(/../g)?.join('-')+'   '+this.pc.nic.name;
+      case 'route': {
+        if (args[0]?.toLowerCase()!=='print') return 'Usage: route print';
+        const ip=this.pc.nic.ip;
+        const rows=['IPv4 Route Table','Network Destination   Netmask           Gateway           Interface'];
+        if(ip){
+          if(this.pc.defaultGateway)rows.push('0.0.0.0'.padEnd(22)+'0.0.0.0'.padEnd(18)+this.pc.defaultGateway.padEnd(18)+ip.address);
+          rows.push(networkAddress(ip.address,ip.prefix).padEnd(22)+prefixToMask(ip.prefix).padEnd(18)+'On-link'.padEnd(18)+ip.address);
+          rows.push(ip.address.padEnd(22)+'255.255.255.255'.padEnd(18)+'On-link'.padEnd(18)+ip.address);
+        }
+        return rows.join('\n');
+      }
       case 'netsh':
         return this.netsh(args);
       case 'ipconfig':
@@ -106,6 +132,7 @@ export class PcShell implements Shell {
         return this.telnet(args);
       case 'ssh':
         return this.ssh(args);
+      case 'wget':
       case 'curl':
         return this.curl(args);
       case 'netstat':
@@ -119,13 +146,19 @@ export class PcShell implements Shell {
       case 'traffic':
         return trafficCommand(this.pc, args);
       default:
-        return `Invalid Command.`;
+        return (this.pc.hasDesktop ? this.drive.run(line) : undefined) ?? 'Invalid Command.';
     }
   }
 
   private ipconfigCommand(args: string[]): string {
-    const flag = args[0]?.toLowerCase();
-    if (!flag) return this.ipconfig(false);
+    const option=args[0]?.toLowerCase();
+    if (!option) return this.ipconfig(false);
+    const flag='/'+option.replace(/^[-/]/,'');
+    if(flag==='/?'||flag==='/help')return 'ipconfig [/all | /release | /renew | /flushdns | /displaydns] [adapter]';
+    if((flag==='/renew'||flag==='/release') && args[1]){
+      const requested=args.slice(1).join(' ').replaceAll('"','').toLowerCase();
+      if(![this.pc.nic.name.toLowerCase(),this.pc.wifi?'wi-fi':'ethernet','*'].includes(requested))return 'No adapter is in the state permissible for this operation.';
+    }
     if (flag === '/all') return this.ipconfig(true);
     if (flag === '/renew') {
       this.pc.renew();
@@ -135,7 +168,13 @@ export class PcShell implements Shell {
       }
       return this.ipconfig(false);
     }
-    if (flag === '/flushdns') return '\nWindows IP Configuration\n\nSuccessfully flushed the DNS Resolver Cache.\n';
+    if (flag === '/displaydns') return this.pc.dnsCache().map(r =>
+      `Record Name . . . . . : ${r.name}\nTime To Live  . . . . : ${r.ttl}\n${isValidIp(r.address) ? 'A' : 'AAAA'} Record : ${r.address}`
+    ).join('\n\n') || 'DNS Resolver Cache is empty.';
+    if (flag === '/flushdns') {
+      this.pc.flushDns();
+      return '\nWindows IP Configuration\n\nSuccessfully flushed the DNS Resolver Cache.\n';
+    }
     if (flag === '/release') {
       this.pc.release();
       this.pc.network?.run();
@@ -149,6 +188,11 @@ export class PcShell implements Shell {
   private netsh(args: string[]): string {
     const wifi = this.pc.wifi;
     const [ctx, verb, ...rest] = args.map((a, i) => (i < 2 ? a.toLowerCase() : a));
+    if (ctx === 'interface' && (verb === 'ip' || verb === 'ipv4') && rest[0]?.toLowerCase() === 'show') {
+      const option = rest[1]?.toLowerCase();
+      if (option === 'config' || option === 'address') return this.ipconfig(true);
+      if (option === 'dns' || option === 'dnsservers') return 'DNS Servers: ' + (this.pc.dnsServer ?? 'None');
+    }
     if (ctx === 'interface') return this.netshDns(args);
     if (ctx !== 'wlan') return 'The following command was not found: netsh ' + args.join(' ');
     if (!wifi) return 'There is no wireless interface on the system.';
@@ -213,7 +257,7 @@ export class PcShell implements Shell {
   private ipconfig(all: boolean): string {
     const pc = this.pc;
     const ip = pc.nic.ip;
-    const lines = ['', `${this.pc.nic.name} Connection:(default port)`, '', `   Connection-specific DNS Suffix..: ${pc.lease?.domain ?? ''}`];
+    const lines = ['', 'Windows IP Configuration', ...(all?['   Host Name.......................: '+pc.hostname]:[]), '', `${this.pc.nic.name} Connection:(default port)`, '', `   Connection-specific DNS Suffix..: ${pc.lease?.domain ?? ''}`];
     lines.push(`   Physical Address................: ${pc.nic.mac.toUpperCase()}`);
     lines.push(`   Link-local IPv6 Address.........: ${pc.ipv6.linkLocal(pc.nic).toUpperCase()}`);
     for (const a of pc.ipv6.globals(pc.nic)) lines.push(`   IPv6 Address....................: ${a.address.toUpperCase()}/${a.prefix}`);
@@ -346,20 +390,14 @@ export class PcShell implements Shell {
   }
 
   protected curl(args: string[]): string {
-    const m = /^(?:(https?):\/\/)?([\w.-]+)(?::(\d+))?\/?$/i.exec(args[0] ?? '');
-    if (!m || (/^[\d.]+$/.test(m[2]!) && !isValidIp(m[2]!))) return `curl: (3) URL using bad/illegal format or missing URL`;
-    const host = this.host(m[2]!)?.address;
-    if (!host || !isValidIp(host)) return `curl: (6) Could not resolve host: ${m[2]}`;
-    const port = m[3] ? Number(m[3]) : m[1]?.toLowerCase() === 'https' ? 443 : 80;
-    const r = this.connect(host, port);
-    if (r.status === 'open') {
-      const page = `<html><body><h1>It works!</h1><p>Served by ${host}:${port}</p></body></html>`;
-      this.http(r, `GET / HTTP/1.1\r\nHost: ${m[2]}\r\nUser-Agent: curl/8.5.0\r\n\r\n`, `HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n${page}`);
-      return page;
-    }
-    if (r.status === 'refused') return `curl: (7) Failed to connect to ${host} port ${port}: Connection refused`;
-    if (r.status === 'unreachable' || r.status === 'no-route') return `curl: (7) Failed to connect to ${host} port ${port}: No route to host`;
-    return `curl: (28) Failed to connect to ${host} port ${port}: Timed out`;
+    const flags = args.filter(a => a.startsWith('-')).join('');
+    const url = args.find(a => !a.startsWith('-')) ?? '';
+    const r = this.pc.web.fetch(url, { head: flags.includes('I'), insecure: flags.includes('k') });
+    if (!r.response) return 'curl: ' + r.error;
+    const verbose = flags.includes('v');
+    const prefix = verbose ? `* Connected to ${r.ip}\n> ${r.request?.trim()}\n` : '';
+    const headers = verbose || /[Ii]/.test(flags) ? r.response.headers + '\r\n\r\n' : '';
+    return prefix + headers + r.response.body;
   }
 
   /**
@@ -397,18 +435,42 @@ export class PcShell implements Shell {
     const words = args.map((a) => a.toLowerCase().replace(/^name=/, '').replace(/"/g, ''));
     const at = words.findIndex((w) => w === 'static' || w === 'source=static' || w === 'dhcp' || w === 'source=dhcp');
     if (!(words[1] === 'ip' || words[1] === 'ipv4') || words[2] !== 'set') return `The following command was not found: netsh ${args.join(' ')}`;
-    if (words[3] !== 'dns' || at < 0) return 'Usage: netsh interface ip set dns Ethernet0 static <ip> | dhcp';
+    if (!['dns', 'dnsservers'].includes(words[3] ?? '') || at < 0) return 'Usage: netsh interface ip set dns Ethernet0 static <ip> | dhcp';
     if (words[at]!.endsWith('dhcp')) {
       this.pc.dnsServer = this.pc.lease?.dns;
       return '';
     }
-    const server = args[at + 1]?.replace(/^addr=/i, '');
+    const server = args[at + 1]?.replace(/^(addr|address)=/i, '');
     if (!server || !isValidIp(server)) return 'The parameter is incorrect.';
     this.pc.dnsServer = server;
     return '';
   }
 
   /** Windows nslookup: names the server (by a reverse lookup of its address), then asks the question. */
+  private lookupCommand(line: string): string {
+    const session = this.lookup!;
+    if (/^exit$/i.test(line)) { this.lookup = undefined; return ''; }
+    if (!line) return '';
+    if (/^(help|\?)$/i.test(line)) return 'name [server] | set type=A|AAAA|CNAME|MX|NS|PTR|SOA | server <ip> | exit';
+    const set = /^set\s+(?:type|q|querytype)=(\w+)$/i.exec(line);
+    if (set) {
+      const type = set[1]!.toUpperCase() as DnsType;
+      if (!DNS_TYPES.includes(type)) return 'unknown query type: ' + type;
+      session.type = type;
+      return '';
+    }
+    const server = /^server\s+(\S+)$/i.exec(line);
+    if (server) {
+      if (!isValidIp(server[1]!)) return 'Invalid DNS server address.';
+      session.server = server[1];
+      return 'Default Server: ' + session.server;
+    }
+    const args = line.split(/\s+/);
+    if (session.server && args.length === 1) args.push(session.server);
+    if (session.type) args.unshift('-type=' + session.type);
+    return this.nslookup(args);
+  }
+
   private nslookup(args: string[]): string {
     let qtype: DnsType | undefined;
     const rest: string[] = [];
@@ -423,7 +485,11 @@ export class PcShell implements Shell {
       qtype = t;
     }
     const [name, serverArg] = rest;
-    if (!name) return 'Usage: nslookup [-type=A|AAAA|CNAME|MX|NS|PTR|SOA] <name|ip> [server]';
+    if (!name || name === '-') {
+      if (serverArg && !isValidIp(serverArg)) return 'Invalid DNS server address.';
+      this.lookup = { type: qtype, server: serverArg };
+      return 'Default Server: ' + (serverArg ?? this.pc.dnsServer ?? 'UnKnown');
+    }
     if (serverArg && !isValidIp(serverArg)) return `*** Can't find address for server ${serverArg}: Non-existent domain`;
     const server = serverArg ?? this.pc.dnsServer;
     if (!server) return ['*** Default servers are not available', 'Server:  UnKnown', 'Address:  127.0.0.1', '', `*** UnKnown can't find ${name}: No response from server`].join('\n');

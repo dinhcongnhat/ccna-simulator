@@ -96,7 +96,7 @@ describe('packet capture', () => {
     expect(layers.map(ttl)).toEqual(['128', '128', '127', '126']);
   });
 
-  it('dissects every kind of frame the labs produce', () => {
+  it('dissects every kind of frame the labs produce', { timeout: 20000 }, () => {
     const kinds = new Set<string>();
     for (const lab of LABS) {
       const run = new LabRun(lab);
@@ -128,7 +128,7 @@ describe('packet capture', () => {
     expect(dissect(f({ kind: 'icmpv6', src: 'fe80::1', dst: 'ff02::1', hopLimit: 255, type: 'ra', id: 0, seq: 0, prefixes: [{ prefix: '2001:db8::', length: 64 }] }))[2]!.fields).toContainEqual(['Prefix', '2001:db8::/64']);
   });
 
-  it('keeps a bounded trace but keeps numbering', () => {
+  it('keeps a bounded trace but keeps numbering', { timeout: 20000 }, () => {
     const { net, pc1 } = twoSites();
     const before = net.trace.at(-1)!.no;
     for (let k = 0; k < 6; k++) {

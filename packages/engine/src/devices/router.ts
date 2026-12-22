@@ -1,3 +1,6 @@
+import { Cme } from '../services/cme';
+import type { Tcb } from '../core/tcp';
+import type { TcpData } from '../core/frames';
 import { BROADCAST_MAC, prefixToMask, sameSubnet, type Ipv4Address, type MacAddress } from '../core/addressing';
 import {
   GLBP_GROUP,
@@ -41,6 +44,27 @@ export class Router extends IosDevice {
   readonly ospf = new Map<number, OspfProcess>();
   readonly acls = new Map<string, Acl>();
   readonly dhcpServer = new DhcpServer();
+  readonly cme = new Cme(this);
+  protected override get listeningPorts() {
+    return this.cme.enabled && this.cme.source ? [...super.listeningPorts,2000] : super.listeningPorts;
+  }
+  protected override connectionClosed(t:Tcb) { this.cme.drop(t); }
+  protected override applicationData(t:Tcb,data:TcpData) {
+    if(data.app==='sccp') this.cme.receive(t,data.text,this.now);
+  }
+  override runTimers() {
+    this.cme.expire(this.now);
+    return super.runTimers();
+  }
+  protected override handleUdp(p:UdpPacket) {
+    if(p.tftp?.op==='rrq' && p.dstPort===69 && this.cme.ready) {
+      const {file,id}=p.tftp;
+      const data=this.cme.file(file);
+      this.sendIp({kind:'udp',src:p.dst,dst:p.src,ttl:64,srcPort:69,dstPort:p.srcPort,tftp:{id,file,op:data?'data':'error',data}});
+      return;
+    }
+    super.handleUdp(p);
+  }
 
   /** `access-class <acl> in` on the VTY lines filters Telnet and SSH by source address. An ACL that does not exist permits all. */
   protected override acceptsConnection(p: TcpPacket): boolean {
@@ -95,15 +119,30 @@ export class Router extends IosDevice {
     },
   });
   /** `ip dhcp relay information trust-all`. */
-  dhcpRelayTrustAll = false;
   /** `ipv6 unicast-routing`. */
   ipv6Routing = false;
   /** DHCP client interfaces that were down at the last round, so a lease is requested when they come up. */
   private readonly dhcpWasDown = new Set<Interface>();
 
+  /** Most GigabitEthernet ports a router model in the simulator carries (with NIM modules). */
+  static readonly MAX_PORTS = 8;
+
   constructor(hostname: string, portCount = 3) {
     super(hostname);
-    for (let i = 0; i < portCount; i++) this.addInterface(`GigabitEthernet0/${i}`, false);
+    for (let i = 0; i < portCount; i++) {
+      const port=this.addInterface(`GigabitEthernet0/${i}`,false);
+      if (portCount===5 && i>=3) port.media='fiber';
+    }
+  }
+
+  /** Adds `count` GigabitEthernet ports (shut down, like a new NIM), up to {@link Router.MAX_PORTS}. */
+  addPorts(count: number): Interface[] {
+    const have = this.interfaces.filter((i) => i.kind === 'physical').length;
+    if (!Number.isInteger(count) || count < 1 || have + count > Router.MAX_PORTS) {
+      throw new Error(`${this.hostname} supports at most ${Router.MAX_PORTS} ports (has ${have})`);
+    }
+    const names = Array.from({ length: count }, (_, k) => `GigabitEthernet0/${have + k}`);
+    return this.appendPhysicalPorts(names, false);
   }
 
   get forwarding(): boolean {
@@ -342,10 +381,7 @@ export class Router extends IosDevice {
     if (!iface.ip) return false;
     const toUs = this.ownsIp(p.dst);
     if (msg.op === 'offer' || msg.op === 'ack' || msg.op === 'nak') {
-      if (!toUs || !msg.giaddr) return false;
-      const out = this.interfaces.find((i) => i.ip?.address === msg.giaddr && i.isUp);
-      if (out) this.dhcpBroadcast(out, { kind: 'udp', src: msg.giaddr, dst: LIMITED_BROADCAST, ttl: 255, srcPort: 67, dstPort: 68, dhcp: msg });
-      return true;
+      return super.handleDhcp(iface, p);
     }
     if (p.dst !== LIMITED_BROADCAST && !toUs) return false;
     // Option 82 with no relay address means a snooping switch added it. IOS drops such packets
@@ -358,12 +394,7 @@ export class Router extends IosDevice {
       if (reply) this.dhcpReply(iface, reply);
       return true;
     }
-    if (p.dst === LIMITED_BROADCAST && iface.helpers?.length) {
-      for (const helper of iface.helpers) {
-        this.sendIp({ kind: 'udp', src: iface.ip.address, dst: helper, ttl: 255, srcPort: 67, dstPort: 67, dhcp: { ...msg, giaddr: msg.giaddr ?? iface.ip.address } });
-      }
-      return true;
-    }
+    super.handleDhcp(iface, p);
     return true;
   }
 

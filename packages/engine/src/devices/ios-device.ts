@@ -1,4 +1,4 @@
-import { isValidIp } from '../core/addressing';
+import { BROADCAST_MAC, isValidIp } from '../core/addressing';
 import { CDP_MAC, LLDP_MAC, type DiscoveryPdu, type DnsMessage, type DnsRecord, type Frame, type SnmpMessage, type TcpPacket, type UdpPacket } from '../core/frames';
 import { IosDnsConfig, addressFromReverse, canonicalName } from '../services/dns';
 import { Aaa, type AaaContext } from '../services/aaa';
@@ -8,6 +8,7 @@ import { Management, type LoginResult, type Transport } from '../services/manage
 import { NetconfServer, NETCONF_PORT } from '../services/netconf';
 import { NtpClock } from '../services/ntp';
 import { SnmpAgent } from '../services/snmp';
+import { IosExtras } from '../services/system-extras';
 import { buildMib } from '../services/snmp-mib';
 import { rebuildInPlace, type Interface } from './device';
 import { IpDevice, LIMITED_BROADCAST, type SynTiming } from './ip-device';
@@ -68,6 +69,32 @@ interface ForwardedQuery {
  * access (local users, enable passwords, VTY lines and the SSH server).
  */
 export abstract class IosDevice extends IpDevice {
+  /** DHCP relay is shared by router interfaces and routed switch SVIs.
+   * Transit unicasts (including RELEASE) still follow the normal IP forwarding path. */
+  protected override handleDhcp(iface: Interface, p: UdpPacket): boolean {
+    const msg = p.dhcp;
+    if (!this.forwarding || !iface.ip || !msg || p.dstPort !== 67) return false;
+    if (msg.op === 'offer' || msg.op === 'ack' || msg.op === 'nak') {
+      if (!msg.giaddr || !this.ownsIp(p.dst)) return false;
+      const out = this.interfaces.find((i) => i.ip?.address === msg.giaddr && i.isUp);
+      if (out) this.transmitL3(out, BROADCAST_MAC, {
+        kind: 'udp', src: msg.giaddr, dst: LIMITED_BROADCAST, ttl: 255, srcPort: 67, dstPort: 68, dhcp: msg,
+      });
+      return true;
+    }
+    if (p.dst !== LIMITED_BROADCAST || !iface.helpers?.length) return false;
+    if (msg.option82 && !msg.giaddr && !iface.dhcpRelayTrusted && !this.dhcpRelayTrustAll) return true;
+    for (const helper of iface.helpers) {
+      this.sendIp({
+        kind: 'udp', src: iface.ip.address, dst: helper, ttl: 255, srcPort: 67, dstPort: 67,
+        dhcp: { ...msg, giaddr: msg.giaddr ?? iface.ip.address },
+      });
+    }
+    return true;
+  }
+
+  dhcpRelayTrustAll = false;
+
   readonly mgmt = new Management();
   readonly aaa: Aaa;
   readonly snmp: SnmpAgent;
@@ -78,6 +105,8 @@ export abstract class IosDevice extends IpDevice {
   readonly ntp: NtpClock;
   /** `ip domain lookup`, `ip name-server`, `ip host` and `ip dns server`. */
   readonly dns = new IosDnsConfig();
+  /** Banners, syslog targets, login hardening, VTP, static MACs and SPAN sessions. */
+  readonly extras = new IosExtras();
   private readonly forwarded = new Map<number, ForwardedQuery>();
   private forwardId = 0x5000;
   /** CDP platform string, as `show cdp neighbors` shows it. */
@@ -197,6 +226,7 @@ export abstract class IosDevice extends IpDevice {
       platform: this.platform,
       capabilities: kind === 'cdp' ? this.cdpCapabilities() : this.lldpCapabilities(),
       address: advertisedAddress(port, this.interfaces),
+      voiceVlan: kind === 'cdp' ? port.voiceVlan : undefined,
       nativeVlan: kind === 'cdp' ? this.nativeVlanOf(port) : undefined,
       holdtime: kind === 'cdp' ? CDP_HOLDTIME : LLDP_HOLDTIME,
       version: this.software,
@@ -483,6 +513,8 @@ export abstract class IosDevice extends IpDevice {
       const old = ports.get(i.name);
       if (!old) continue;
       i.mac = old.mac;
+      i.media = old.media;
+      i.transceiver = old.transceiver;
       const link = old.link;
       if (!link) continue;
       if (link.a === old) link.a = i;

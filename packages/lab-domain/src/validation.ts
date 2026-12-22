@@ -196,6 +196,9 @@ export function validateCableConnect(state: PhysicalTopology, cable: CableSegmen
     }
   }
 
+  if(cable.media==='sfp-dac' && (devA.optics?.[portA.id]||devB.optics?.[portB.id])){
+    return {ok:false,error:{code:'WRONG_MEDIA',message:'Remove optical modules before installing the SFP DAC.'}};
+  }
   // Media & role compatibility checks
   if (!portA.media.includes(cable.media) || !portB.media.includes(cable.media)) {
     return {

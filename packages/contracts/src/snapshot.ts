@@ -181,7 +181,7 @@ export const RackLabFixtureSchema = z.object({
       id: IdSchema,
       a: z.object({ deviceId: IdSchema, portId: IdSchema }),
       b: z.object({ deviceId: IdSchema, portId: IdSchema }),
-      media: z.enum(['copper-straight', 'copper-crossover', 'fiber-sm', 'fiber-mm', 'console', 'power']),
+      media: z.enum(['copper-straight', 'copper-crossover', 'fiber-sm', 'fiber-mm', 'sfp-dac', 'console', 'power']),
       color: z.string().optional(),
       label: z.string().optional(),
     }),

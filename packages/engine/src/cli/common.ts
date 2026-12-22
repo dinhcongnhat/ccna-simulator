@@ -24,6 +24,9 @@ export type Mode =
   | 'config-vlan'
   | 'config-router'
   | 'dhcp-config'
+  | 'config-telephony'
+  | 'config-ephone-dn'
+  | 'config-ephone'
   | 'config-std-nacl'
   | 'config-ext-nacl'
   | 'config-arp-nacl'
@@ -48,6 +51,7 @@ export interface Session {
   currentRange?: Interface[];
   currentVlan?: number;
   currentOspf?: OspfProcess;
+  voiceId?: number;
   currentPool?: DhcpPool;
   currentAcl?: Acl;
   /** `arp access-list <name>`. */
@@ -103,6 +107,9 @@ export const CONFIG_MODES: Mode[] = [
   'config-vlan',
   'config-router',
   'dhcp-config',
+  'config-telephony',
+  'config-ephone-dn',
+  'config-ephone',
   'config-std-nacl',
   'config-ext-nacl',
   'config-arp-nacl',

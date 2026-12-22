@@ -70,11 +70,9 @@ export function CoursesView({ onNavigate }: { onNavigate: (hash: string) => void
     <div className="academy-page" data-testid="courses-view">
       <div className="page-header">
         <div>
-          <h1>{locale === 'vi' ? 'Trung tâm Giáo trình (Learning Center)' : 'Learning Center'}</h1>
+          <h1>{locale === 'vi' ? 'Giáo trình CCNA' : 'Learning Center'}</h1>
           <p className="muted">
-            {locale === 'vi'
-              ? 'Giáo trình nguyên bản có kiểm chứng bản quyền, gắn trực tiếp tới phòng Lab CLI và tủ Rack 3D.'
-              : 'Original licensed curriculum modules directly linked to live CLI labs and 3D rack scenarios.'}
+            {locale === 'vi' ? 'Bài giảng gắn trực tiếp phòng Lab thực hành.' : 'Structured modules linked to live network labs.'}
           </p>
         </div>
         <label className="inline-select">

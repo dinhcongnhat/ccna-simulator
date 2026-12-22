@@ -1,0 +1,120 @@
+{
+  "id": "web-dns",
+  "title": "Web và DNS nội bộ",
+  "summary": "Trên PC1 mở https://www.cnetlab.local rồi thử https://alias.cnetlab.local để xem cảnh báo tên chứng chỉ.",
+  "briefing": "Trên PC1 mở https://www.cnetlab.local rồi thử https://alias.cnetlab.local để xem cảnh báo tên chứng chỉ.",
+  "domain": "4.0",
+  "blueprint": [
+    "4.0"
+  ],
+  "difficulty": 1,
+  "kind": "guided",
+  "topology": {
+    "devices": [
+      {
+        "hostname": "PC1",
+        "kind": "pc",
+        "ip": "192.168.1.10/24",
+        "dns": "192.168.1.100",
+        "at": [
+          0,
+          120
+        ]
+      },
+      {
+        "hostname": "SRV",
+        "kind": "server",
+        "ip": "192.168.1.100/24",
+        "at": [
+          340,
+          120
+        ],
+        "web": {
+          "http": true,
+          "https": true,
+          "sites": [
+            [
+              "*",
+              {
+                "title": "Cổng thông tin CNETLAB",
+                "maintenance": false,
+                "certificate": {
+                  "cn": "SRV",
+                  "san": [],
+                  "issuer": "SRV",
+                  "expires": 1893456000000
+                },
+                "files": [
+                  [
+                    "/index.html",
+                    {
+                      "contentType": "text/html",
+                      "body": "<h1>Chào mừng đến CNETLAB</h1><p>PC1 đã kết nối tới máy chủ nội bộ.</p><a href=\"/about.html\">Xem thông tin</a>"
+                    }
+                  ],
+                  [
+                    "/about.html",
+                    {
+                      "contentType": "text/html",
+                      "body": "<h1>Máy chủ SRV</h1><p>DNS và HTTP dùng chung địa chỉ 192.168.1.100.</p><a href=\"/\">Trang chủ</a>"
+                    }
+                  ]
+                ]
+              }
+            ],
+            [
+              "www.cnetlab.local",
+              {
+                "title": "Cổng thông tin CNETLAB",
+                "maintenance": false,
+                "certificate": {
+                  "cn": "www.cnetlab.local",
+                  "san": [],
+                  "issuer": "www.cnetlab.local",
+                  "expires": 1893456000000
+                },
+                "files": [
+                  [
+                    "/index.html",
+                    {
+                      "contentType": "text/html",
+                      "body": "<h1>Chào mừng đến CNETLAB</h1><p>PC1 đã kết nối tới máy chủ nội bộ.</p><a href=\"/about.html\">Xem thông tin</a>"
+                    }
+                  ],
+                  [
+                    "/about.html",
+                    {
+                      "contentType": "text/html",
+                      "body": "<h1>Máy chủ SRV</h1><p>DNS và HTTP dùng chung địa chỉ 192.168.1.100.</p><a href=\"/\">Trang chủ</a>"
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "files": {
+          "cnetlab.local.zone": "$TTL 30\n@ IN SOA ns.lab.invalid. admin.cnetlab.local. 1 3600 600 86400 60\n@ IN NS ns.lab.invalid.\nwww IN A 192.168.1.100\nalias IN CNAME www.cnetlab.local.\n"
+        }
+      }
+    ],
+    "links": [
+      [
+        "PC1 Eth0",
+        "SRV Eth0"
+      ]
+    ]
+  },
+  "objectives": [
+    {
+      "text": "PC1 liên lạc được với SRV",
+      "check": {
+        "type": "ping",
+        "from": "PC1",
+        "to": "192.168.1.100",
+        "expect": "success"
+      }
+    }
+  ],
+  "solution": {}
+}

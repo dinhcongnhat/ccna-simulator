@@ -1,0 +1,58 @@
+{
+  "id": "sfp-lx",
+  "title": "Đường quang LX trên sợi đơn mode",
+  "summary": "Hai switch dùng LX và cáp SM. Thử nối lại bằng cáp MM rồi chạy show interfaces g0/25 trên SW1.",
+  "briefing": "Hai switch dùng LX và cáp SM. Thử nối lại bằng cáp MM rồi chạy show interfaces g0/25 trên SW1.",
+  "domain": "4.0",
+  "blueprint": [
+    "4.0"
+  ],
+  "difficulty": 1,
+  "kind": "guided",
+  "topology": {
+    "devices": [
+      {
+        "hostname": "SW1",
+        "kind": "switch",
+        "at": [
+          0,
+          120
+        ],
+        "ports": 26,
+        "optics": {
+          "Gi0/25": "sm"
+        }
+      },
+      {
+        "hostname": "SW2",
+        "kind": "switch",
+        "at": [
+          340,
+          120
+        ],
+        "ports": 52,
+        "optics": {
+          "Gi0/52": "sm"
+        }
+      }
+    ],
+    "links": [
+      [
+        "SW1 g0/25",
+        "SW2 g0/52",
+        "fiber-sm"
+      ]
+    ]
+  },
+  "objectives": [
+    {
+      "text": "Cổng quang của SW1 hoạt động",
+      "check": {
+        "type": "interfaceUp",
+        "device": "SW1",
+        "interface": "Gi0/25"
+      }
+    }
+  ],
+  "solution": {}
+}

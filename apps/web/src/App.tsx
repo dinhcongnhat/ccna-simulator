@@ -1,33 +1,53 @@
-import { useEffect, useState } from 'react';
-import { Router, WirelessController, findLab } from '@ccna-sim/engine';
+import {CallOverlay} from './features/devices/phone/CallOverlay';
+import { DesktopPreview, type DesktopApp } from './features/devices/pc/Desktop';
+import { Glyph } from './components/Glyph';
+import { lazy, useCallback, useEffect, useState } from 'react';
+import { Pc, Router, WirelessController } from '@ccna-sim/engine';
 import { TopologyCanvas } from './components/TopologyCanvas';
 import { DeviceTerminal } from './components/DeviceTerminal';
+import { iconKindOf } from './components/DeviceIcon';
+import { DeviceConfigModal } from './components/DeviceConfigModal';
+import { DeviceConfigView } from './components/DeviceConfigView';
+import { SaveCustomLabModal } from './components/SaveCustomLabModal';
+import { SandboxToolbar } from './components/SandboxToolbar';
+import { ConnectPortsModal } from './components/ConnectPortsModal';
+import { CnetLogoMark, CnetWordmark } from './components/CnetBrandLogo';
 import { LabCatalog } from './components/LabCatalog';
 import { LabPanel } from './components/LabPanel';
 import { CapturePanel } from './components/CapturePanel';
 import { WlcPanel } from './components/WlcPanel';
-import { ExamView } from './components/ExamView';
-import { PbqView } from './components/pbq/PbqView';
 import { useNetwork } from './state/network';
-import { DeviceIcon } from './components/DeviceIcon';
 import { useStudy } from './state/study';
 import { useExam } from './state/exam';
 import { usePbq } from './state/pbq';
 import { useAiGateway } from './state/aiGateway';
-import { DataCenterStudio } from './features/rack/DataCenterStudio';
+import { useAuth } from './state/auth';
+import { findAnyLab, getAllPublicLabs } from './state/customContent';
 import { DashboardView } from './features/academy/DashboardView';
-import { CoursesView } from './features/academy/CoursesView';
-import { QuestionBankView } from './features/academy/QuestionBankView';
-import { AuthoringView } from './features/academy/AuthoringView';
-import { AdminView } from './features/academy/AdminView';
 import { AiTutorDrawer } from './features/academy/AiTutorDrawer';
+import { LoginView, OAuthCallbackView, ResetPasswordView, type AuthMode } from './features/auth/LoginView';
+import { AccountView } from './features/auth/AccountView';
+import { LegalView } from './features/legal/LegalView';
+import { MyLabsView } from './features/mylab/MyLabsView';
+import { MyLabWorkspace } from './features/mylab/MyLabWorkspace';
+import { UserMenu } from './components/UserMenu';
 import { t, useUiPrefs } from './i18n/locale';
 
-/**
- * Preserves all upstream routes ("", "#/labs", "#/labs/<id>", "#/exam", "#/pbq")
- * and adds full Network Academy modules ("#/dashboard", "#/courses", "#/questions", "#/datacenter", "#/authoring", "#/admin").
- */
+const QuestionBankView = lazy(() => import('./features/academy/QuestionBankView').then(m => ({ default: m.QuestionBankView })));
+const ExamView = lazy(() => import('./components/ExamView').then(m => ({ default: m.ExamView })));
+const PbqView = lazy(() => import('./components/pbq/PbqView').then(m => ({ default: m.PbqView })));
+const DataCenterStudio = lazy(() => import('./features/rack/DataCenterStudio').then(m => ({ default: m.DataCenterStudio })));
+const AuthoringView = lazy(() => import('./features/academy/AuthoringView').then(m => ({ default: m.AuthoringView })));
+const AdminView = lazy(() => import('./features/academy/AdminView').then(m => ({ default: m.AdminView })));
+
 type Route =
+  | { view: 'login'; mode: AuthMode; error?: string; next: string }
+  | { view: 'oauth'; code: string; next: string }
+  | { view: 'reset'; token: string }
+  | { view: 'legal'; doc: 'terms' | 'privacy' }
+  | { view: 'mylabs' }
+  | { view: 'mylab'; id: string }
+  | { view: 'account' }
   | { view: 'sandbox' }
   | { view: 'catalog' }
   | { view: 'lab'; id: string }
@@ -35,15 +55,42 @@ type Route =
   | { view: 'pbq' }
   | { view: 'datacenter' }
   | { view: 'dashboard' }
-  | { view: 'courses' }
   | { view: 'questions' }
   | { view: 'authoring' }
   | { view: 'admin' };
 
+/** Only in-app hash routes may be used as a post-login destination (no open redirects). */
+function safeNext(value: string | null): string {
+  return value && /^#\/[\w\-/?=&%.]*$/.test(value) && !/^#\/(login|register|forgot-password|auth|reset-password)\b/.test(value)
+    ? value
+    : '#/dashboard';
+}
+
 function parseHash(hash: string): Route {
+  const q = new URLSearchParams(hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '');
+  const auth = /^#\/(login|register|forgot-password)\b/.exec(hash);
+  if (auth)
+    return {
+      view: 'login',
+      mode: auth[1] === 'register' ? 'register' : auth[1] === 'forgot-password' ? 'forgot' : 'login',
+      error: q.get('error') ?? undefined,
+      next: safeNext(q.get('next')),
+    };
+  if (/^#\/auth\/callback\b/.test(hash))
+    return {
+      view: 'oauth',
+      code: q.get('code') ?? '',
+      next: safeNext(q.get('next')),
+    };
+  if (/^#\/reset-password\b/.test(hash)) return { view: 'reset', token: q.get('token') ?? '' };
+  if (/^#\/terms\b/.test(hash)) return { view: 'legal', doc: 'terms' };
+  if (/^#\/privacy\b/.test(hash)) return { view: 'legal', doc: 'privacy' };
+  if (/^#\/account\b/.test(hash)) return { view: 'account' };
+  const my = /^#\/my-labs(?:\/([\w-]+))?/.exec(hash);
+  if (my) return my[1] ? { view: 'mylab', id: my[1] } : { view: 'mylabs' };
   if (/^#\/datacenter\b/.test(hash)) return { view: 'datacenter' };
   if (/^#\/dashboard\b/.test(hash) || /^#\/overview\b/.test(hash)) return { view: 'dashboard' };
-  if (/^#\/courses\b/.test(hash)) return { view: 'courses' };
+  if (/^#\/courses\b/.test(hash)) return { view: 'catalog' };
   if (/^#\/questions\b/.test(hash)) return { view: 'questions' };
   if (/^#\/authoring\b/.test(hash)) return { view: 'authoring' };
   if (/^#\/admin\b/.test(hash)) return { view: 'admin' };
@@ -59,23 +106,9 @@ function go(hash: string) {
 }
 
 export function App() {
-  const {
-    topology,
-    selectedId,
-    error,
-    capture,
-    cable,
-    setCable,
-    addDevice,
-    removeDevice,
-    loadDemo,
-    clear,
-    openCapture,
-    closeCapture,
-    sendBreak,
-  } = useNetwork();
+  const { topology, selectedId, error, capture, removeDevice, loadDemo, clear, openCapture, closeCapture, sendBreak, touch } = useNetwork();
   useNetwork((s) => s.version);
-  const { run, start, exit } = useStudy();
+  const { run, results: labResults, start, exit } = useStudy();
   const activeClientExam = useExam((s) => Boolean(s.exam && !s.result));
   const activePbqExam = usePbq((s) => Boolean(s.session?.mode === 'exam' && !s.session.result));
   const {
@@ -88,18 +121,32 @@ export function App() {
     refreshTopologyContextFile,
     triggerContextAsk,
   } = useAiGateway();
+  const { user, hydrate } = useAuth();
   const { locale, theme, sidebarOpen, setLocale, setTheme, toggleSidebar } = useUiPrefs();
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash));
   const [gui, setGui] = useState(false);
+  const [modal, setModal] = useState<{id:string; desktop?:boolean; app?:DesktopApp}>();
+  const openDesktop = useCallback((id:string, app?:DesktopApp) => setModal({id,desktop:true,app}),[]);
+  useEffect(()=>setModal(undefined),[route]);
+  const [consoleMode, setConsoleMode] = useState<'cli' | 'gui'>('cli');
+  const [labCollapsed, setLabCollapsed] = useState(false);
+  const [consoleCollapsed, setConsoleCollapsed] = useState(false);
+  const [saveLabOpen, setSaveLabOpen] = useState(false);
 
-  // Sync HTML lang & theme on mount
+  useEffect(() => {
+    if (selectedId) setConsoleCollapsed(false);
+  }, [selectedId]);
+
+  useEffect(() => {
+    void hydrate();
+  }, [hydrate]);
+
   useEffect(() => {
     document.documentElement.lang = locale;
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;
   }, [locale, theme]);
 
-  // Simulated clock follows wall clock for scheduled reloads & errdisable recovery
   useEffect(() => {
     const timer = window.setInterval(() => useNetwork.getState().tick(1000), 1000);
     return () => window.clearInterval(timer);
@@ -113,16 +160,24 @@ export function App() {
 
   useEffect(() => {
     if (route.view === 'lab') {
-      if (!findLab(route.id)) go('#/labs');
-      else if (run?.lab.id !== route.id) start(route.id);
+      if (!findAnyLab(route.id)) go('#/labs');
+      else if (run?.lab.id !== route.id) {
+        start(route.id);
+        // Open a console on the first router/switch so the learner can type straight away.
+        const net = useNetwork.getState();
+        const first = [...net.topology.devices.values()].find((d) => d.kind === 'router' || d.kind === 'switch');
+        if (first) net.select(first.id);
+      }
     } else if (run) {
       exit();
     }
   }, [route, run, start, exit]);
 
   const selected = selectedId ? topology.devices.get(selectedId) : undefined;
+  const guiModalDevice = modal ? topology.devices.get(modal.id) : undefined;
+  const pcs = selected ? [] : Array.from(topology.devices.values()).filter((d):d is Pc=>d instanceof Pc && d.hasDesktop);
   const inLab = route.view === 'lab' && run;
-  const isUpstreamCanvas = route.view === 'sandbox' || route.view === 'lab';
+  const isUpstreamCanvas = route.view === 'sandbox' || route.view === 'lab' || route.view === 'mylab';
   const isActiveTimedExam = (route.view === 'exam' && activeClientExam) || (route.view === 'pbq' && activePbqExam);
 
   useEffect(() => {
@@ -130,44 +185,78 @@ export function App() {
   }, [route.view, isActiveTimedExam, setRouteAndExamLock]);
 
   const activeLlmProfile = llmProfiles.find((p) => p.id === activeProfileId) ?? llmProfiles[0];
-  const pageHasOwnH1 =
-    route.view === 'dashboard' ||
-    route.view === 'courses' ||
-    route.view === 'questions' ||
-    route.view === 'authoring' ||
-    route.view === 'admin';
 
   const navClick = (hash: string) => {
     go(hash);
     if (sidebarOpen) toggleSidebar();
   };
 
+  // Full-screen account pages: sign-in/registration, OAuth hand-off, password reset, legal.
+  if (route.view === 'login') {
+    return (
+      <div className="layout login">
+        <LoginView
+          key={route.mode}
+          initialMode={route.mode}
+          oauthError={route.error}
+          returnTo={route.next}
+          onSuccess={() => go(route.next)}
+        />
+      </div>
+    );
+  }
+  if (route.view === 'oauth') {
+    return (
+      <div className="layout login">
+        <OAuthCallbackView code={route.code} next={route.next} onFailed={(err) => go(`#/login?error=${err}`)} />
+      </div>
+    );
+  }
+  if (route.view === 'reset') {
+    return (
+      <div className="layout login">
+        <ResetPasswordView token={route.token} onDone={() => go('#/login')} />
+      </div>
+    );
+  }
+  if (route.view === 'legal') {
+    return (
+      <div className="layout login">
+        <LegalView doc={route.doc} />
+      </div>
+    );
+  }
+
+  const labPassed = labResults.filter((r) => r.status === 'pass').length;
+
   return (
-    <div className={`layout ${route.view}`}>
+    <div
+      className={`layout ${route.view}${inLab && labCollapsed ? ' lab-collapsed' : ''}${isUpstreamCanvas && consoleCollapsed ? ' console-collapsed' : ''}`}
+    >
       <a href="#main-content" className="skip-link">
         {t(locale, 'skipToContent')}
       </a>
 
+      {/* Sleek Single-Row Deep Navy Header */}
       <header className="academy-header">
         <div className="academy-brand">
           <button
             type="button"
-            className="btn-sm"
+            className="nav-menu-btn"
             aria-label={locale === 'vi' ? 'Mở menu điều hướng' : 'Toggle navigation menu'}
             aria-expanded={sidebarOpen}
             data-testid="sidebar-toggle"
             onClick={toggleSidebar}
           >
-            ☰
+            <Glyph name="menu" />
           </button>
-          {pageHasOwnH1 ? (
-            <span className="academy-brand-title">{t(locale, 'brand')}</span>
-          ) : (
-            <h1>{t(locale, 'brand')}</h1>
-          )}
+          <button type="button" className="cnet-brand-link" onClick={() => go('#/dashboard')}>
+            <CnetLogoMark size={26} />
+            <CnetWordmark />
+          </button>
         </div>
 
-        <nav className="tabs" aria-label="Mode">
+        <nav className="tabs" aria-label="Main navigation">
           <button
             type="button"
             className={route.view === 'dashboard' ? 'active' : ''}
@@ -202,6 +291,14 @@ export function App() {
           </button>
           <button
             type="button"
+            className={route.view === 'questions' ? 'active' : ''}
+            aria-current={route.view === 'questions' ? 'page' : undefined}
+            onClick={() => go('#/questions')}
+          >
+            {t(locale, 'navQuestions')}
+          </button>
+          <button
+            type="button"
             className={route.view === 'exam' ? 'active' : ''}
             aria-current={route.view === 'exam' ? 'page' : undefined}
             onClick={() => go('#/exam')}
@@ -218,146 +315,112 @@ export function App() {
           </button>
         </nav>
 
-        {route.view === 'sandbox' && (
-          <div className="toolbar" role="toolbar" aria-label="Topology">
-            <button type="button" className="add-device" onClick={() => addDevice('router')}>
-              <DeviceIcon kind="router" size={20} /> + Router
-            </button>
-            <button type="button" className="add-device" onClick={() => addDevice('switch')}>
-              <DeviceIcon kind="switch" size={20} /> + Switch
-            </button>
-            <button type="button" className="add-device" onClick={() => addDevice('pc')}>
-              <DeviceIcon kind="pc" size={20} /> + PC
-            </button>
-            <button type="button" className="add-device" onClick={() => addDevice('laptop')}>
-              <DeviceIcon kind="laptop" size={20} /> + Laptop
-            </button>
-            <button type="button" className="add-device" onClick={() => addDevice('server')}>
-              <DeviceIcon kind="server" size={20} /> + Server
-            </button>
-            <button type="button" className="add-device" onClick={() => addDevice('wlc')}>
-              <DeviceIcon kind="wlc" size={20} /> + WLC
-            </button>
-            <button type="button" className="add-device" onClick={() => addDevice('ap')}>
-              <DeviceIcon kind="ap" size={20} /> + AP
-            </button>
-            <label className="cable-pick" title="The cable a drag between two devices fits">
-              Cable
-              <select value={cable} onChange={(e) => setCable(e.target.value as typeof cable)}>
-                <option value="auto">Automatic</option>
-                <option value="straight">Straight-through</option>
-                <option value="crossover">Crossover</option>
-              </select>
-            </label>
-            <span className="sep" />
-            <button type="button" onClick={loadDemo}>
-              {t(locale, 'loadDemo')}
-            </button>
-            <button
-              type="button"
-              onClick={() => window.confirm('Start from an empty canvas?') && clear()}
-            >
-              {t(locale, 'clearCanvas')}
-            </button>
-          </div>
-        )}
-
         <div className="header-right-tools">
           {isUpstreamCanvas && (
             <button
               type="button"
               className={capture.open ? 'active' : ''}
-              aria-pressed={capture.open}
+              aria-pressed={capture.open} aria-label={t(locale,'capture')} title={t(locale,'capture')}
               onClick={() => (capture.open ? closeCapture() : openCapture(capture.link))}
             >
-              {t(locale, 'capture')}
+              <Glyph name="tools"/><span className="capture-label">{t(locale, 'capture')}</span>
             </button>
           )}
           {!examLocked && (
             <button
               type="button"
-              className={`btn-sm ${tutorOpen ? 'active' : ''}`}
+              className={tutorOpen ? 'active' : ''}
               aria-pressed={tutorOpen}
               data-testid="header-ai-tutor-btn"
               onClick={() => setTutorOpen(!tutorOpen)}
-              title={
-                activeLlmProfile
-                  ? `BYOK Active: ${activeLlmProfile.label}`
-                  : locale === 'vi'
-                    ? 'Mở Trợ lý AI & Cấu hình API Gateway (BYOK)'
-                    : 'Open AI Tutor & BYOK API Gateway'
-              }
+              title={activeLlmProfile ? `AI: ${activeLlmProfile.label}` : 'AI Tutor'}
             >
-              {locale === 'vi' ? '✨ Trợ lý AI' : '✨ AI Tutor'}
+              <Glyph name="ai" size={15}/> AI
             </button>
           )}
           <button
             type="button"
-            className="btn-sm"
             data-testid="locale-toggle"
             aria-label={locale === 'vi' ? 'Switch language to English' : 'Chuyển sang Tiếng Việt'}
             onClick={() => setLocale(locale === 'vi' ? 'en' : 'vi')}
           >
-            {locale === 'vi' ? 'VI → EN' : 'EN → VI'}
+            {locale === 'vi' ? 'VI' : 'EN'}
           </button>
           <button
             type="button"
-            className="btn-sm"
             aria-label={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
             onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
           >
-            {theme === 'light' ? '☾' : '☀'}
+            <Glyph name={theme === 'light' ? 'moon' : 'sun'} />
           </button>
+          <UserMenu onNavigate={go} />
         </div>
-
-        {isUpstreamCanvas && error && (
-          <span className="hint bad-text" role="alert">
-            {error}
-          </span>
-        )}
       </header>
 
       {/* Collapsible Full Platform Sidebar */}
       {sidebarOpen && (
-        <nav className="academy-nav-drawer" aria-label="Academy Platform Modules">
-          <div className="nav-section-label">{locale === 'vi' ? 'Học tập' : 'Learning'}</div>
-          <button type="button" className={route.view === 'dashboard' ? 'active' : ''} onClick={() => navClick('#/dashboard')}>
-            <span>{t(locale, 'navOverview')}</span>
-          </button>
-          <button type="button" className={route.view === 'courses' ? 'active' : ''} onClick={() => navClick('#/courses')}>
-            <span>{t(locale, 'navCourses')}</span>
-          </button>
-          <button type="button" className={route.view === 'questions' ? 'active' : ''} onClick={() => navClick('#/questions')}>
-            <span>{t(locale, 'navQuestions')}</span>
-          </button>
-          <button type="button" className={route.view === 'exam' ? 'active' : ''} onClick={() => navClick('#/exam')}>
-            <span>{t(locale, 'navExam')}</span>
-          </button>
-          <button type="button" className={route.view === 'pbq' ? 'active' : ''} onClick={() => navClick('#/pbq')}>
-            <span>{t(locale, 'navPbq')}</span>
-          </button>
+        <>
+          <div className="academy-nav-backdrop" onClick={toggleSidebar} aria-hidden="true" />
+          <nav className="academy-nav-drawer" aria-label="Platform Modules">
+            <div className="nav-section-label">{locale === 'vi' ? 'Học tập' : 'Learning'}</div>
+            <button type="button" className={route.view === 'dashboard' ? 'active' : ''} onClick={() => navClick('#/dashboard')}>
+              <span>{t(locale, 'navOverview')}</span>
+            </button>
+            <button type="button" className={route.view === 'questions' ? 'active' : ''} onClick={() => navClick('#/questions')}>
+              <span>{t(locale, 'navQuestions')}</span>
+            </button>
+            <button type="button" className={route.view === 'exam' ? 'active' : ''} onClick={() => navClick('#/exam')}>
+              <span>{t(locale, 'navExam')}</span>
+            </button>
+            <button type="button" className={route.view === 'pbq' ? 'active' : ''} onClick={() => navClick('#/pbq')}>
+              <span>{t(locale, 'navPbq')}</span>
+            </button>
 
-          <div className="nav-section-label">{locale === 'vi' ? 'Thực hành Lab' : 'Hands-on Labs'}</div>
-          <button type="button" className={route.view === 'datacenter' ? 'active' : ''} onClick={() => navClick('#/datacenter')}>
-            <span>{t(locale, 'navDatacenter')}</span>
-            <span className="tag">3D</span>
-          </button>
-          <button type="button" className={route.view === 'sandbox' ? 'active' : ''} onClick={() => navClick('#/')}>
-            <span>{t(locale, 'navStudio')}</span>
-          </button>
-          <button type="button" className={route.view === 'catalog' || route.view === 'lab' ? 'active' : ''} onClick={() => navClick('#/labs')}>
-            <span>{t(locale, 'navLabs')}</span>
-            <span className="tag">84</span>
-          </button>
+            <div className="nav-section-label">{locale === 'vi' ? 'Thực hành Lab' : 'Network Labs'}</div>
+            <button type="button" className={route.view === 'datacenter' ? 'active' : ''} onClick={() => navClick('#/datacenter')}>
+              <span>{t(locale, 'navDatacenter')}</span>
+              <span className="tag">3D</span>
+            </button>
+            <button type="button" className={route.view === 'sandbox' ? 'active' : ''} onClick={() => navClick('#/')}>
+              <span>{t(locale, 'navStudio')}</span>
+            </button>
+            <button
+              type="button"
+              className={route.view === 'catalog' || route.view === 'lab' ? 'active' : ''}
+              onClick={() => navClick('#/labs')}
+            >
+              <span>{t(locale, 'navLabs')}</span>
+              <span className="tag">{getAllPublicLabs().length}</span>
+            </button>
+            <button
+              type="button"
+              data-testid="sidebar-mylab-btn"
+              className={route.view === 'mylabs' || route.view === 'mylab' ? 'active' : ''}
+              onClick={() => navClick('#/my-labs')}
+            >
+              <span>My Lab</span>
+              <span className="tag">{user ? (locale === 'vi' ? 'Riêng' : 'Private') : locale === 'vi' ? 'Khách' : 'Guest'}</span>
+            </button>
 
-          <div className="nav-section-label">{locale === 'vi' ? 'Giảng viên & Quản trị' : 'Authoring & Admin'}</div>
-          <button type="button" className={route.view === 'authoring' ? 'active' : ''} onClick={() => navClick('#/authoring')}>
-            <span>{t(locale, 'navAuthoring')}</span>
-          </button>
-          <button type="button" className={route.view === 'admin' ? 'active' : ''} onClick={() => navClick('#/admin')}>
-            <span>{t(locale, 'navAdmin')}</span>
-          </button>
-        </nav>
+            {user && <div className="nav-section-label">{locale === 'vi' ? 'Tài khoản & Quản trị' : 'Account & Admin'}</div>}
+            {user && (
+              <button type="button" className={route.view === 'account' ? 'active' : ''} onClick={() => navClick('#/account')}>
+                <span>{locale === 'vi' ? 'Tài khoản' : 'Account'}</span>
+              </button>
+            )}
+            {user?.role === 'admin' && (
+              <button
+                type="button"
+                data-testid="sidebar-admin-btn"
+                className={route.view === 'admin' || route.view === 'authoring' ? 'active' : ''}
+                onClick={() => navClick('#/admin')}
+              >
+                <span>{locale === 'vi' ? 'Quản trị hệ thống' : 'Admin Portal'}</span>
+                <span className="tag">ADMIN</span>
+              </button>
+            )}
+          </nav>
+        </>
       )}
 
       {route.view === 'datacenter' ? (
@@ -367,27 +430,18 @@ export function App() {
       ) : route.view === 'dashboard' ? (
         <main id="main-content" className="catalog-wrap">
           <DashboardView onNavigate={go} />
-          <footer className="academy-footer-note">{t(locale, 'disclaimer')}</footer>
-        </main>
-      ) : route.view === 'courses' ? (
-        <main id="main-content" className="catalog-wrap">
-          <CoursesView onNavigate={go} />
-          <footer className="academy-footer-note">{t(locale, 'disclaimer')}</footer>
         </main>
       ) : route.view === 'questions' ? (
         <main id="main-content" className="catalog-wrap">
           <QuestionBankView />
-          <footer className="academy-footer-note">{t(locale, 'disclaimer')}</footer>
         </main>
       ) : route.view === 'authoring' ? (
         <main id="main-content" className="catalog-wrap">
-          <AuthoringView onNavigate={go} />
-          <footer className="academy-footer-note">{t(locale, 'disclaimer')}</footer>
+          {user?.role === 'admin' ? <AuthoringView onNavigate={go} /> : <AdminView onNavigate={go} />}
         </main>
       ) : route.view === 'admin' ? (
         <main id="main-content" className="catalog-wrap">
-          <AdminView />
-          <footer className="academy-footer-note">{t(locale, 'disclaimer')}</footer>
+          <AdminView onNavigate={go} />
         </main>
       ) : route.view === 'pbq' ? (
         <main id="main-content" className="catalog-wrap">
@@ -396,111 +450,209 @@ export function App() {
       ) : route.view === 'exam' ? (
         <main id="main-content" className="catalog-wrap">
           <ExamView />
-          <footer className="academy-footer-note">{t(locale, 'disclaimer')}</footer>
+        </main>
+      ) : route.view === 'mylabs' ? (
+        <main id="main-content" className="catalog-wrap">
+          <MyLabsView onOpen={(id) => go(`#/my-labs/${id}`)} />
+        </main>
+      ) : route.view === 'account' ? (
+        <main id="main-content" className="catalog-wrap">
+          <AccountView onNavigate={go} />
         </main>
       ) : route.view === 'catalog' ? (
         <main id="main-content" className="catalog-wrap">
           <LabCatalog
             onOpen={(id) => go(`#/labs/${id}`)}
             onOpen3D={(id) => go(`#/datacenter?lab=${id}`)}
+            onCreateInSandbox={() => go('#/')}
           />
         </main>
       ) : (
         <>
-          {inLab && (
+          {inLab && !labCollapsed && (
             <aside className="lab-panel">
-              <LabPanel onBack={() => go('#/labs')} onOpen={(id) => go(`#/labs/${id}`)} />
+              <LabPanel onBack={() => go('#/labs')} onOpen={(id) => go(`#/labs/${id}`)} onCollapse={() => setLabCollapsed(true)} />
             </aside>
           )}
           <main id="main-content" className="canvas">
+            <h1 className="sr-only">{inLab ? run.lab.title : route.view === 'mylab' ? 'My Lab' : 'Sandbox'}</h1>
+            {route.view === 'sandbox' && (
+              <SandboxToolbar
+                onSave={() => setSaveLabOpen(true)}
+                onLoadDemo={loadDemo}
+                onClear={() => window.confirm(locale === 'vi' ? 'Xóa toàn bộ sơ đồ hiện tại?' : 'Start from an empty canvas?') && clear()}
+              />
+            )}
+            {route.view === 'mylab' && <MyLabWorkspace key={route.id} labId={route.id} onBack={() => go('#/my-labs')} />}
+
+            {error && (
+              <div className="sandbox-error-strip" role="alert">
+                {error}
+              </div>
+            )}
+
             <div className="flow">
-              <TopologyCanvas key={inLab ? run.lab.id : 'sandbox'} />
+              {(labCollapsed && inLab) || consoleCollapsed ? (
+                <div className="canvas-float-pills">
+                  <div>
+                    {inLab && labCollapsed && (
+                      <button type="button" className="btn-sm" data-testid="lab-panel-expand-btn" onClick={() => setLabCollapsed(false)}>
+                        <Glyph name="collapse" size={16}/> {locale === 'vi' ? 'Đề bài' : 'Briefing'} ({labPassed}/{labResults.length})
+                      </button>
+                    )}
+                  </div>
+                  <div>
+                    {consoleCollapsed && (
+                      <button type="button" className="btn-sm" data-testid="console-expand-btn" onClick={() => setConsoleCollapsed(false)}>
+                        ◀ {selected ? selected.hostname : locale === 'vi' ? 'Cấu hình' : 'Config'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : null}
+              {!guiModalDevice&&<CallOverlay topology={topology} change={touch}/>}
+              <TopologyCanvas
+                key={inLab ? run.lab.id : route.view === 'mylab' ? `mylab-${route.id}` : 'sandbox'}
+                onOpenGui={openDesktop}
+              />
             </div>
             {capture.open && <CapturePanel canEdit={!inLab} />}
           </main>
-          <aside className="console">
-            {selected ? (
-              <>
-                <div className="console-bar">
-                  <span>
-                    {selected.hostname} <small>{selected.kind}</small>
-                  </span>
-                  {selected instanceof WirelessController && (
-                    <button type="button" aria-pressed={gui} onClick={() => setGui(!gui)}>
-                      {gui ? 'CLI' : 'Web GUI'}
-                    </button>
-                  )}
-                  {selected instanceof Router && (
-                    <button
-                      type="button"
-                      title="Ctrl+Break: within a minute of a reload, stops the boot in ROMMON"
-                      onClick={sendBreak}
-                    >
-                      Send Break
-                    </button>
-                  )}
-                  {!inLab && (
+
+          {!consoleCollapsed && (
+            <aside className="console">
+              {selected ? (
+                <>
+                  <div className="console-bar">
+                    <span>
+                      {selected.hostname} <small>{iconKindOf(selected)}</small>
+                    </span>
+                    <div className="segmented-control" role="tablist" aria-label="Config Mode">
+                      <button
+                        type="button"
+                        role="tab"
+                        data-testid="panel-mode-cli"
+                        aria-selected={consoleMode === 'cli'}
+                        className={consoleMode === 'cli' ? 'active' : ''}
+                        onClick={() => setConsoleMode('cli')}
+                      >
+                        CLI
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        data-testid="panel-mode-gui"
+                        aria-selected={consoleMode === 'gui'}
+                        className={consoleMode === 'gui' ? 'active' : ''}
+                        onClick={() => setConsoleMode('gui')}
+                      >
+                        GUI
+                      </button>
+                    </div>
                     <button
                       type="button"
                       className="btn-xs"
-                      onClick={() => {
-                        const file = refreshTopologyContextFile();
-                        triggerContextAsk({ kind: 'lab', file }, 'diagnose-lab');
-                      }}
+                      data-testid="sandbox-open-gui-btn"
+                      title={locale === 'vi' ? 'Mở cửa sổ cấu hình lớn' : 'Open full GUI modal'}
+                      onClick={() => setModal({id:selected.id})}
                     >
-                      ✨ AI
+                      <Glyph name="expand" size={15}/>
                     </button>
-                  )}
-                  {!inLab && (
-                    <button type="button" onClick={() => removeDevice(selected.id)}>
-                      {t(locale, 'deleteDevice')}
+                    {selected instanceof Pc && selected.hasDesktop && selected.powered && (
+                      <button type="button" className="btn-xs" title="Desktop" onClick={()=>openDesktop(selected.id)}>
+                        <Glyph name="desktop"/>
+                      </button>
+                    )}
+                    {selected instanceof WirelessController && consoleMode === 'cli' && (
+                      <button type="button" className="btn-xs" aria-pressed={gui} onClick={() => setGui(!gui)}>
+                        {gui ? 'CLI' : 'Web GUI'}
+                      </button>
+                    )}
+                    {selected instanceof Router && consoleMode === 'cli' && (
+                      <button
+                        type="button"
+                        className="btn-xs"
+                        aria-label="Send Break"
+                        title="Send Break (Ctrl+Break / ROMMON)"
+                        onClick={sendBreak}
+                      >
+                        Break
+                      </button>
+                    )}
+                    {!inLab && (
+                      <button
+                        type="button"
+                        className="btn-xs"
+                        onClick={() => {
+                          const file = refreshTopologyContextFile();
+                          triggerContextAsk({ kind: 'lab', file }, 'diagnose-lab');
+                        }}
+                      >
+                        <Glyph name="ai" size={15}/> AI
+                      </button>
+                    )}
+                    {!inLab && (
+                      <button type="button" className="btn-xs" title={t(locale, 'deleteDevice')} aria-label={t(locale, 'deleteDevice')} onClick={() => removeDevice(selected.id)}>
+                        <Glyph name="trash" size={15}/>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn-xs"
+                      data-testid="console-collapse-btn"
+                      title={locale === 'vi' ? 'Thu gọn bảng cấu hình' : 'Collapse config panel'}
+                      onClick={() => setConsoleCollapsed(true)}
+                    >
+                      <Glyph name="collapse" size={16}/>
                     </button>
-                  )}
-                </div>
-                {selected instanceof WirelessController && gui ? (
-                  <WlcPanel wlc={selected} />
-                ) : (
-                  <DeviceTerminal key={selected.id} device={selected} />
-                )}
-              </>
-            ) : inLab ? (
-              <div className="empty">
-                <p>No device selected.</p>
-                <p>Click a device on the canvas to open its console, then work through the objectives in the lab sheet.</p>
-              </div>
-            ) : (
-              <div className="empty">
-                <p>{locale === 'vi' ? 'Chưa chọn thiết bị.' : 'No device selected.'}</p>
-                <p>
-                  {locale === 'vi' ? (
-                    <>
-                      Thử ngay: chọn <b>PC1</b> và gõ <code>ping 192.168.30.10</code>, hoặc mở{' '}
-                      <a href="#/datacenter">Data Center 3D</a> để thực hành đấu nối tủ Rack 42U + Patch Panel.
-                    </>
+                  </div>
+                  {guiModalDevice===selected ? null : consoleMode === 'gui' ? (
+                    <DeviceConfigView key={`inline-gui-${selected.id}`} device={selected} variant="panel" onChanged={() => touch()} />
+                  ) : selected instanceof WirelessController && gui ? (
+                    <WlcPanel wlc={selected} />
                   ) : (
-                    <>
-                      Try the demo: open <b>PC1</b> and run <code>ping 192.168.30.10</code> or <code>tracert 192.168.30.10</code>, then open <b>R1</b> and run{' '}
-                      <code>enable</code> and <code>show ip route</code>.
-                    </>
+                    <div className="terminal-shell">
+                      <div className="terminal-frame">
+                        <DeviceTerminal key={selected.id} device={selected} />
+                      </div>
+                    </div>
                   )}
-                </p>
-                <p>
-                  {locale === 'vi' ? (
-                    <>
-                      Khám phá <a href="#/labs">84 bài Lab</a> hoặc <a href="#/dashboard">Tổng quan học tập</a>.
-                    </>
-                  ) : (
-                    <>
-                      Ready for guided practice? Open the <a href="#/labs">Labs</a> tab or <a href="#/datacenter">Data Center 3D</a>.
-                    </>
-                  )}
-                </p>
-              </div>
-            )}
-          </aside>
+                </>
+              ) : (
+                <>
+                  <div className="console-bar">
+                    <span><Glyph name="grid" size={16}/>{pcs.length ? (locale==='vi'?'Máy tính':'Computers') : (locale === 'vi' ? 'Thiết bị' : 'Devices')}</span>
+                    <button
+                      type="button"
+                      className="btn-xs"
+                      data-testid="console-collapse-btn"
+                      title={locale === 'vi' ? 'Thu gọn bảng cấu hình' : 'Collapse config panel'}
+                      onClick={() => setConsoleCollapsed(true)}
+                    >
+                      <Glyph name="collapse" size={16}/>
+                    </button>
+                  </div>
+                  {pcs.length ? <DesktopPreview pcs={pcs} open={openDesktop}/> :
+                    <div className="empty"><Glyph name="ip" size={32}/>
+                      <strong>{locale === 'vi' ? 'Chọn thiết bị trên sơ đồ' : 'Select a device on the canvas'}</strong>
+                    </div>}
+                </>
+              )}
+            </aside>
+          )}
         </>
       )}
 
+      {guiModalDevice && <DeviceConfigModal key={guiModalDevice.id} device={guiModalDevice} startDesktop={modal?.desktop} initialApp={modal?.app} onChanged={touch} onClose={() => setModal(undefined)} />}
+
+      <SaveCustomLabModal
+        open={saveLabOpen}
+        defaultScope={user?.role === 'admin' ? 'admin' : 'personal'}
+        onClose={() => setSaveLabOpen(false)}
+        onSaved={(labId) => go(`#/labs/${labId}`)}
+      />
+
+      <ConnectPortsModal />
       <AiTutorDrawer />
     </div>
   );

@@ -35,6 +35,9 @@ const CATEGORY_PRIORITY: Record<DeviceCategory, number> = {
   pdu: 90,
   pc: 100,
   laptop: 100,
+  camera: 100,
+  printer: 100,
+  voip: 100,
   ap: 100,
 };
 

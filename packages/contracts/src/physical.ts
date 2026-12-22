@@ -46,6 +46,7 @@ export const CableMediaSchema = z.enum([
   'copper-crossover',
   'fiber-sm',
   'fiber-mm',
+  'sfp-dac',
   'console',
   'power',
 ]);
@@ -101,6 +102,9 @@ export const DeviceCategorySchema = z.enum([
   'switch',
   'pc',
   'laptop',
+  'camera',
+  'printer',
+  'voip',
   'server',
   'wlc',
   'ap',
@@ -119,9 +123,9 @@ export const DeviceProfileSchema = z.object({
   category: DeviceCategorySchema,
   /** null for passive/infrastructure hardware (patch panel, PDU, cable manager, blank). */
   engineFactoryKey: z
-    .enum(['router', 'switch', 'pc', 'laptop', 'server', 'wlc', 'ap'])
+    .enum(['router', 'switch', 'pc', 'laptop', 'camera', 'printer', 'voip', 'server', 'wlc', 'ap'])
     .nullable(),
-  enginePortCount: z.number().int().min(0).max(48).optional(),
+  enginePortCount: z.number().int().min(0).max(52).optional(),
   rackMountable: z.boolean(),
   heightU: z.number().int().min(0).max(12),
   widthMm: z.number().positive().max(1200),
@@ -178,6 +182,7 @@ export const PhysicalDeviceSchema = z.object({
   /** For PDU devices only: per-outlet enable/disable map. */
   pduOutlets: z.record(z.string(), z.boolean()).optional(),
   /** Optional custom port alias overrides (e.g. from rack-lab fixture semantic IDs). */
+  optics: z.record(z.string(),z.enum(['mm','sm'])).optional(),
   portAliases: z.record(z.string(), z.string()).optional(),
 });
 export type PhysicalDevice = z.infer<typeof PhysicalDeviceSchema>;

@@ -1,0 +1,68 @@
+{
+  "id": "phone-cme",
+  "title": "Gọi nội bộ 1001 và 1002",
+  "summary": "Trên PHONE1 mở GUI, nhập 1002 và bấm Gọi. Mở PHONE2 để trả lời. Xem show ephone registered trên R1.",
+  "briefing": "Trên PHONE1 mở GUI, nhập 1002 và bấm Gọi. Mở PHONE2 để trả lời. Xem show ephone registered trên R1.",
+  "domain": "4.0",
+  "blueprint": [
+    "4.0"
+  ],
+  "difficulty": 1,
+  "kind": "guided",
+  "topology": {
+    "devices": [
+      {
+        "hostname": "R1",
+        "kind": "router",
+        "at": [
+          220,
+          0
+        ],
+        "config": "conf t\nint g0/0\nip address 10.0.0.1 255.255.255.0\nno shut\nip dhcp pool PHONES\nnetwork 10.0.0.0 255.255.255.0\ndefault-router 10.0.0.1\noption 150 ip 10.0.0.1\ntelephony-service\nmax-ephones 2\nmax-dn 2\nip source-address 10.0.0.1 port 2000\nauto assign 1 to 2\nephone-dn 1\nnumber 1001\nephone-dn 2\nnumber 1002\ntelephony-service\ncreate cnf-files\nend"
+      },
+      {
+        "hostname": "SW1",
+        "kind": "switch",
+        "at": [
+          220,
+          150
+        ],
+        "config": "conf t\nvlan 100\nint g0/1\nswitchport mode access\nswitchport access vlan 100\nint range g0/2 - 3\nswitchport mode access\nswitchport voice vlan 100\npower inline auto\nend"
+      },
+      {
+        "hostname": "PHONE1",
+        "kind": "pc",
+        "voip": true,
+        "at": [
+          80,
+          310
+        ]
+      },
+      {
+        "hostname": "PHONE2",
+        "kind": "pc",
+        "voip": true,
+        "at": [
+          360,
+          310
+        ]
+      }
+    ],
+    "links": [
+      [
+        "R1 g0/0",
+        "SW1 g0/1"
+      ],
+      [
+        "PHONE1 Eth0",
+        "SW1 g0/2"
+      ],
+      [
+        "PHONE2 Eth0",
+        "SW1 g0/3"
+      ]
+    ]
+  },
+  "objectives": [],
+  "solution": {}
+}

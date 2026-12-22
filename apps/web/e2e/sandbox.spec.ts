@@ -8,6 +8,8 @@ test.beforeEach(async ({ page }) => {
 
 test('loads the demo network', async ({ page }) => {
   await expect(page).toHaveTitle(/CCNA Simulator/);
+  await expect(page.locator('.device-node svg.device-icon title')).toHaveCount(7);
+  await expect(page.locator('.sandbox-bar .ico-server title')).toHaveText('Server');
   for (const name of ['R1', 'R2', 'SW1', 'PC1']) await expect(page.locator('.device-node .name', { hasText: name }).first()).toBeVisible();
   await expect(page.locator('.react-flow__edge')).not.toHaveCount(0);
 });

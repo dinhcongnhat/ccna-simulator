@@ -7,6 +7,7 @@ public sealed class AcademyDbContext : DbContext
 {
     public AcademyDbContext(DbContextOptions<AcademyDbContext> options) : base(options) { }
 
+    public DbSet<OAuthGrant> OAuthGrants => Set<OAuthGrant>();
     public DbSet<AcademyUser> Users => Set<AcademyUser>();
     public DbSet<Certification> Certifications => Set<Certification>();
     public DbSet<BlueprintVersion> BlueprintVersions => Set<BlueprintVersion>();
@@ -21,9 +22,15 @@ public sealed class AcademyDbContext : DbContext
     public DbSet<LabSubmission> LabSubmissions => Set<LabSubmission>();
     public DbSet<UserProgress> UserProgress => Set<UserProgress>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
+    public DbSet<UserLab> UserLabs => Set<UserLab>();
+    public DbSet<UserLabVersion> UserLabVersions => Set<UserLabVersion>();
+    public DbSet<UserLabActivity> UserLabActivities => Set<UserLabActivity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<OAuthGrant>().HasIndex(g => g.ExpiresAtUtc);
+        modelBuilder.Entity<PasswordResetToken>().Property(t => t.UsedAtUtc).IsConcurrencyToken();
         modelBuilder.Entity<AcademyUser>()
             .HasIndex(u => u.Email)
             .IsUnique();
@@ -46,5 +53,23 @@ public sealed class AcademyDbContext : DbContext
         modelBuilder.Entity<UserProgress>()
             .HasIndex(p => new { p.UserId, p.LessonId })
             .IsUnique();
+
+        modelBuilder.Entity<AcademyUser>()
+            .HasIndex(u => u.GoogleSubject)
+            .IsUnique();
+
+        modelBuilder.Entity<PasswordResetToken>()
+            .HasIndex(t => t.TokenHash)
+            .IsUnique();
+
+        modelBuilder.Entity<UserLab>()
+            .HasIndex(l => new { l.OwnerUserId, l.UpdatedAtUtc });
+
+        modelBuilder.Entity<UserLabVersion>()
+            .HasIndex(v => new { v.UserLabId, v.Revision })
+            .IsUnique();
+
+        modelBuilder.Entity<UserLabActivity>()
+            .HasIndex(a => new { a.UserLabId, a.CreatedAtUtc });
     }
 }

@@ -96,8 +96,14 @@ test('a WLAN built in the controller GUI carries a wireless laptop', async ({ pa
   await expect(objective(page, 'AP1 has joined WLC1')).toHaveClass(/pass/);
 
   await openDevice(page, 'WLC1');
-  await typeLines(page, 'config interface create staff 20', 'config interface address dynamic-interface staff 192.168.20.5 255.255.255.0 192.168.20.1');
   await page.getByRole('button', { name: 'Web GUI' }).click();
+  const setup = page.locator('.wlc-panel form').filter({hasText:'Save VLAN'});
+  await setup.getByLabel('Name').fill('staff');
+  await setup.getByLabel('VLAN').fill('20');
+  await setup.getByLabel('IPv4').fill('192.168.20.5');
+  await setup.getByLabel('Gateway').fill('192.168.20.1');
+  await setup.getByRole('button', {name:'Save VLAN'}).click();
+  await expect(page.getByLabel('Equivalent CLI')).toContainText('config interface create staff 20');
   await page.getByLabel('WLAN ID').fill('1');
   await page.getByLabel('SSID').fill('Staff');
   await page.getByLabel('Security').selectOption('wpa2-psk');
@@ -111,6 +117,7 @@ test('a WLAN built in the controller GUI carries a wireless laptop', async ({ pa
   await openDevice(page, 'LAPTOP1');
   await typeLines(page, 'netsh wlan connect ssid=Staff key=CorpWiFi2024');
   await expect(objective(page, 'LAPTOP1 is on Staff')).toHaveClass(/pass/);
+  await expect(page.locator('.device-node .ico-laptop [data-badge="wifi"]')).toBeVisible();
 });
 
 test('NETCONF from the server console configures a router', async ({ page }) => {

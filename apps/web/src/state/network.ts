@@ -1,9 +1,9 @@
 import { create } from 'zustand';
-import { CliSession, Pc, Router, Switch, Topology, createDevice, createShell, type CableType, type Device, type Shell } from '@ccna-sim/engine';
+import { compatibleMedia, fitOptic, mediaFault, correctCable, CliSession, Pc, Router, Switch, Topology, createDevice, createShell, type CableType, type Device, type Interface, type Shell } from '@ccna-sim/engine';
 
 export type DeviceKind = Device['kind'];
 /** What the toolbar can add: every device kind, plus a laptop (a PC with Wi-Fi). */
-export type PaletteKind = DeviceKind | 'laptop';
+export type PaletteKind = DeviceKind | 'l3switch' | 'laptop' | 'camera' | 'printer' | 'scanner' | 'voip';
 export interface XY {
   x: number;
   y: number;
@@ -92,7 +92,20 @@ function demoTopology(): { topology: Topology; positions: Map<string, XY> } {
   return { topology: net, positions };
 }
 
-const PREFIX: Record<PaletteKind, string> = { router: 'R', switch: 'SW', pc: 'PC', laptop: 'LAPTOP', server: 'SRV', wlc: 'WLC', ap: 'AP' };
+const PREFIX: Record<PaletteKind, string> = {
+  router: 'R',
+  switch: 'SW',
+  l3switch: 'CORE',
+  pc: 'PC',
+  laptop: 'LAPTOP',
+  camera: 'CAM',
+  printer: 'PRT',
+  scanner: 'SCAN',
+  voip: 'PHONE',
+  server: 'SRV',
+  wlc: 'WLC',
+  ap: 'AP',
+};
 
 function nextHostname(topology: Topology, kind: PaletteKind): string {
   for (let n = 1; ; n++) if (!topology.find(`${PREFIX[kind]}${n}`)) return `${PREFIX[kind]}${n}`;
@@ -124,8 +137,17 @@ interface NetworkState {
   tick: (ms: number) => void;
   /** Swaps in another network, such as a lab's. */
   load: (topology: Topology, positions: Map<string, XY>) => void;
-  addDevice: (kind: PaletteKind, at?: XY) => void;
+  addDevice: (kind: PaletteKind, at?: XY, options?: { ports?: number }) => void;
   removeDevice: (id: string) => void;
+  /** Adds physical ports to a switch or router (a bigger model or an expansion module). */
+  addPorts: (id: string, count: number) => void;
+  setOptic: (iface: Interface, fiber?: 'mm'|'sm') => void;
+  /** A cable dragged between two devices, waiting for the learner to pick the ports. */
+  pendingLink?: { aId: string; bId: string };
+  requestConnect: (aId: string, bId: string) => void;
+  cancelConnect: () => void;
+  /** Cables two named ports; `cable` overrides the toolbar choice. */
+  connectPorts: (aId: string, aPort: string, bId: string, bPort: string, cable?: 'auto' | CableType) => boolean;
   /** The cable the next drag fits: `auto` picks the right one for the device pair. */
   cable: 'auto' | CableType;
   setCable: (cable: 'auto' | CableType) => void;
@@ -151,6 +173,11 @@ export const useNetwork = create<NetworkState>((set, get) => ({
     if (!shell) shells.set(device.id, (shell = createShell(device)));
     return shell;
   },
+  setOptic: (iface, fiber) => {
+    fitOptic(iface, fiber);
+    get().topology.converge();
+    get().touch();
+  },
   touch: (config = true) => set((s) => ({ version: s.version + 1, configVersion: s.configVersion + (config ? 1 : 0) })),
   breaks: 0,
   sendBreak: () => set((s) => ({ breaks: s.breaks + 1 })),
@@ -168,10 +195,25 @@ export const useNetwork = create<NetworkState>((set, get) => ({
       version: s.version + 1,
       configVersion: s.configVersion + 1,
     })),
-  addDevice: (kind, at) => {
+  addDevice: (kind, at, options) => {
     const { topology, positions } = get();
     const hostname = nextHostname(topology, kind);
-    const device = topology.add(kind === 'laptop' ? createDevice('pc', hostname, { wireless: true }) : createDevice(kind, hostname));
+    const device = topology.add(
+      kind === 'l3switch'
+        ? createDevice('switch', hostname, { portCount: options?.ports ?? 26 })
+        : (kind === 'switch' || kind === 'router') && options?.ports
+        ? createDevice(kind, hostname, { portCount: options.ports })
+        : kind === 'laptop'
+        ? createDevice('pc', hostname, { wireless: true })
+        : kind === 'camera'
+          ? createDevice('pc', hostname, { camera: true })
+          : kind === 'scanner' ? createDevice('pc',hostname,{scannerOnly:true}) : kind === 'printer'
+            ? createDevice('pc', hostname, { printer: true })
+            : kind === 'voip'
+              ? createDevice('pc', hostname, { voip: true })
+              : createDevice(kind, hostname),
+    );
+    if (kind === 'l3switch') script(device, 'configure terminal\nip routing\nend');
     topology.converge();
     const n = topology.devices.size;
     positions.set(device.id, at ?? { x: 60 + (n % 5) * 140, y: 480 + Math.floor(n / 5) * 120 });
@@ -186,6 +228,46 @@ export const useNetwork = create<NetworkState>((set, get) => ({
     positions.delete(id);
     shells.delete(id);
     set((s) => ({ version: s.version + 1, configVersion: s.configVersion + 1, selectedId: selectedId === id ? undefined : selectedId }));
+  },
+  addPorts: (id, count) => {
+    const device = get().topology.devices.get(id);
+    if (!(device instanceof Switch || device instanceof Router)) return;
+    try {
+      device.addPorts(count);
+      get().topology.converge();
+      set((s) => ({ version: s.version + 1, configVersion: s.configVersion + 1, error: undefined }));
+    } catch (err) {
+      set({ error: (err as Error).message });
+    }
+  },
+  requestConnect: (aId, bId) => {
+    if (!aId || !bId || aId === bId) return;
+    set({ pendingLink: { aId, bId }, error: undefined });
+  },
+  cancelConnect: () => set({ pendingLink: undefined }),
+  connectPorts: (aId, aPort, bId, bPort, cableChoice) => {
+    const { topology, cable } = get();
+    const a = topology.devices.get(aId);
+    const b = topology.devices.get(bId);
+    if (!a || !b || a === b) return false;
+    const pa = a.interfaces.find((i) => i.name === aPort);
+    const pb = b.interfaces.find((i) => i.name === bPort);
+    if (!pa || !pb) {
+      set({ error: 'Port not found' });
+      return false;
+    }
+    if (pa.link || pb.link) {
+      set({ error: `${pa.link ? pa.fullName : pb.fullName} is already cabled` });
+      return false;
+    }
+    const chosen = cableChoice ?? cable;
+    const wire=chosen==='auto'?correctCable(pa,pb):chosen;
+    const fault=mediaFault({a:pa,b:pb,cable:wire});
+    if(!compatibleMedia(pa,pb,wire)||(wire==='sfp-dac'&&fault)){set({error:fault});return false;}
+    topology.connect(pa,pb,wire);
+    topology.converge();
+    set((s) => ({ version: s.version + 1, configVersion: s.configVersion + 1, error: fault, pendingLink: undefined }));
+    return true;
   },
   cable: 'auto',
   setCable: (cable) => set({ cable }),
@@ -211,6 +293,7 @@ export const useNetwork = create<NetworkState>((set, get) => ({
     set((s) => ({ version: s.version + 1, configVersion: s.configVersion + 1, capture: s.capture.link === linkId ? { open: s.capture.open } : s.capture }));
   },
   move: (id, at) => {
+    // (positions are mutated in place; the canvas re-reads them on the next version bump)
     get().positions.set(id, at);
   },
   loadDemo: () => {
@@ -219,3 +302,15 @@ export const useNetwork = create<NetworkState>((set, get) => ({
   },
   clear: () => get().load(new Topology(), new Map()),
 }));
+
+/** The cable-able ports of a device, in display order, with what each is plugged into. */
+export function cablePorts(device: Device): { iface: Interface; peer?: string }[] {
+  if (device instanceof Pc && device.wifi) return [];
+  return device.interfaces
+    .filter((i) => i.kind === 'physical')
+    .map((i) => {
+      const link = i.link;
+      const far = link ? (link.a === i ? link.b : link.a) : undefined;
+      return { iface: i, peer: far ? far.fullName : undefined };
+    });
+}

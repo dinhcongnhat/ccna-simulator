@@ -2,9 +2,11 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Academy.Api.Data;
+using Academy.Api.Endpoints;
 using Academy.Api.Models;
 using Academy.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -28,8 +30,28 @@ builder.Services.AddDbContext<AcademyDbContext>(options =>
     }
 });
 
+AuthTokenService.EnsureProductionSecret(builder.Configuration, builder.Environment);
 var tokenService = new AuthTokenService(builder.Configuration);
 builder.Services.AddSingleton(tokenService);
+// Read lazily from the final configuration (test hosts and secret stores add values after this point).
+builder.Services.AddSingleton(sp => PlatformOptions.From(sp.GetRequiredService<IConfiguration>()));
+builder.Services.AddMemoryCache();
+builder.Services.AddSingleton<LoginThrottle>();
+builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+builder.Services.AddHttpClient<IGoogleOAuthClient, GoogleOAuthClient>(c => c.Timeout = TimeSpan.FromSeconds(15));
+
+// Behind the bundled Nginx (or another reverse proxy) the client IP arrives in X-Forwarded-For.
+// Only trust it when the API is not reachable directly (ACADEMY_TRUST_FORWARDED_HEADERS=true).
+if (string.Equals(builder.Configuration["ACADEMY_TRUST_FORWARDED_HEADERS"], "true", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(o =>
+    {
+        o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        o.KnownNetworks.Clear();
+        o.KnownProxies.Clear();
+        o.ForwardLimit = 1;
+    });
+}
 builder.Services.AddSingleton<IPasswordHasher<AcademyUser>, PasswordHasher<AcademyUser>>();
 builder.Services.AddHttpClient<IGraderClient, HttpGraderClient>();
 builder.Services.AddHttpClient<ILlmGatewayService, HttpLlmGatewayService>();
@@ -38,6 +60,18 @@ builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var db = context.HttpContext.RequestServices.GetRequiredService<AcademyDbContext>();
+                if (!Guid.TryParse(context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ||
+                    !Guid.TryParse(context.Principal?.FindFirstValue("security_stamp"), out var stamp) ||
+                    !await db.Users.AsNoTracking().AnyAsync(
+                        u => u.Id == id && u.IsActive && u.SecurityStamp == stamp, context.HttpContext.RequestAborted))
+                    context.Fail("Session revoked.");
+            }
+        };
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
@@ -72,6 +106,15 @@ builder.Services.AddRateLimiter(options =>
         opt.PermitLimit = 20;
         opt.QueueLimit = 2;
     });
+    // Sign-in, sign-up and reset requests: ACADEMY_AUTH_RATE_LIMIT (default 20) per minute per client IP.
+    options.AddPolicy("auth", http =>
+    {
+        var cfg = http.RequestServices.GetRequiredService<IConfiguration>();
+        var authLimit = int.TryParse(cfg["ACADEMY_AUTH_RATE_LIMIT"], out var al) && al > 0 ? al : 20;
+        return RateLimitPartition.GetFixedWindowLimiter(
+            http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = authLimit, QueueLimit = 0 });
+    });
     options.AddFixedWindowLimiter("llm-gateway", opt =>
     {
         opt.Window = TimeSpan.FromMinutes(1);
@@ -103,9 +146,14 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AcademyDbContext>();
     await db.Database.EnsureCreatedAsync();
-    await SeedData.EnsureSeededAsync(db, builder.Configuration);
+    await SchemaUpgrader.UpgradeAsync(db, app.Logger);
+    await SeedData.EnsureSeededAsync(db, builder.Configuration, app.Environment, app.Logger);
 }
 
+if (string.Equals(builder.Configuration["ACADEMY_TRUST_FORWARDED_HEADERS"], "true", StringComparison.OrdinalIgnoreCase))
+{
+    app.UseForwardedHeaders();
+}
 app.UseCors();
 app.UseRateLimiter();
 app.UseAuthentication();
@@ -161,61 +209,8 @@ api.MapGet("/health", async (AcademyDbContext db, IGraderClient grader, Cancella
 // ============================================================================
 // Auth (PBKDF2 salted password hash + HMAC-SHA256 JWT)
 // ============================================================================
-api.MapPost("/auth/register", async (RegisterRequest req, AcademyDbContext db, IPasswordHasher<AcademyUser> hasher, AuthTokenService tokens) =>
-{
-    var email = req.Email.Trim().ToLowerInvariant();
-    if (string.IsNullOrWhiteSpace(email) || req.Password.Length < 8)
-    {
-        return Results.BadRequest(new { message = "Valid email and password (min 8 chars) required." });
-    }
-    if (await db.Users.AnyAsync(u => u.Email == email))
-    {
-        return Results.Conflict(new { message = "An account with this email already exists." });
-    }
-    var user = new AcademyUser
-    {
-        Email = email,
-        DisplayName = ContentSanitizer.SanitizeText(req.DisplayName),
-        Role = "learner"
-    };
-    user.PasswordHash = hasher.HashPassword(user, req.Password);
-    db.Users.Add(user);
-    await db.SaveChangesAsync();
-    await RecordAuditAsync(db, user.Email, "AUTH_REGISTER", "User", user.Id.ToString(), "Registered new learner account.");
-
-    return Results.Created($"/api/v1/users/{user.Id}", new AuthResponse(
-        tokens.IssueToken(user),
-        new AuthUserDto(user.Id, user.Email, user.DisplayName, user.Role)
-    ));
-});
-
-api.MapPost("/auth/login", async (LoginRequest req, AcademyDbContext db, IPasswordHasher<AcademyUser> hasher, AuthTokenService tokens) =>
-{
-    var email = req.Email.Trim().ToLowerInvariant();
-    var user = await db.Users.FirstOrDefaultAsync(u => u.Email == email);
-    if (user is null)
-    {
-        return Results.Unauthorized();
-    }
-    var verified = hasher.VerifyHashedPassword(user, user.PasswordHash, req.Password);
-    if (verified == PasswordVerificationResult.Failed)
-    {
-        return Results.Unauthorized();
-    }
-    await RecordAuditAsync(db, user.Email, "AUTH_LOGIN", "User", user.Id.ToString(), "User authenticated.");
-    return Results.Ok(new AuthResponse(
-        tokens.IssueToken(user),
-        new AuthUserDto(user.Id, user.Email, user.DisplayName, user.Role)
-    ));
-});
-
-api.MapGet("/auth/me", async (ClaimsPrincipal principal, AcademyDbContext db) =>
-{
-    var uid = CurrentUserId(principal);
-    var user = await db.Users.FindAsync(uid);
-    if (user is null) return Results.Unauthorized();
-    return Results.Ok(new AuthUserDto(user.Id, user.Email, user.DisplayName, user.Role));
-}).RequireAuthorization();
+api.MapAccountEndpoints();
+api.MapMyLabEndpoints();
 
 // ============================================================================
 // Versioned Learning Catalog (Certifications, Blueprints, Courses, Lessons, Progress)
@@ -738,6 +733,41 @@ api.MapGet("/admin/audit", async (AcademyDbContext db) =>
     Results.Ok(await db.AuditEvents.OrderByDescending(a => a.CreatedAtUtc).Take(100).AsNoTracking().ToListAsync()))
     .RequireAuthorization("StaffOnly");
 
+api.MapGet("/admin/users", async (AcademyDbContext db) =>
+    Results.Ok(await db.Users
+        .OrderByDescending(u => u.CreatedAtUtc)
+        .Select(u => new AdminUserDto(u.Id, u.Email, u.DisplayName, u.Role, u.CreatedAtUtc))
+        .AsNoTracking()
+        .ToListAsync()))
+    .RequireAuthorization("AdminOnly");
+
+api.MapPost("/admin/users", async (AdminCreateUserRequest req, ClaimsPrincipal principal, AcademyDbContext db, IPasswordHasher<AcademyUser> hasher) =>
+{
+    var allowed = new[] { "learner", "instructor", "editor", "admin" };
+    var email = req.Email.Trim().ToLowerInvariant();
+    var role = req.Role.Trim().ToLowerInvariant();
+    if (!allowed.Contains(role)) return Results.BadRequest(new { message = "Invalid role." });
+    if (string.IsNullOrWhiteSpace(email) || req.Password.Length < 8)
+    {
+        return Results.BadRequest(new { message = "Valid email and password (min 8 chars) required." });
+    }
+    if (await db.Users.AnyAsync(u => u.Email == email))
+    {
+        return Results.Conflict(new { message = "An account with this email already exists." });
+    }
+    var user = new AcademyUser
+    {
+        Email = email,
+        DisplayName = ContentSanitizer.SanitizeText(req.DisplayName),
+        Role = role
+    };
+    user.PasswordHash = hasher.HashPassword(user, req.Password);
+    db.Users.Add(user);
+    await db.SaveChangesAsync();
+    await RecordAuditAsync(db, CurrentUserEmail(principal), "USER_CREATED", "User", user.Id.ToString(), $"Admin created {user.Email} ({user.Role}).");
+    return Results.Created($"/api/v1/admin/users/{user.Id}", new AdminUserDto(user.Id, user.Email, user.DisplayName, user.Role, user.CreatedAtUtc));
+}).RequireAuthorization("AdminOnly");
+
 api.MapPut("/admin/users/{id:guid}/role", async (Guid id, UpdateUserRoleRequest req, ClaimsPrincipal principal, AcademyDbContext db) =>
 {
     var allowed = new[] { "learner", "instructor", "editor", "admin" };
@@ -751,6 +781,48 @@ api.MapPut("/admin/users/{id:guid}/role", async (Guid id, UpdateUserRoleRequest 
     await RecordAuditAsync(db, CurrentUserEmail(principal), "USER_ROLE_CHANGED", "User", target.Id.ToString(), $"{target.Email}: {oldRole} -> {nextRole}");
     return Results.Ok(new AuthUserDto(target.Id, target.Email, target.DisplayName, target.Role));
 }).RequireAuthorization("AdminOnly");
+
+api.MapDelete("/admin/users/{id:guid}", async (Guid id, ClaimsPrincipal principal, AcademyDbContext db) =>
+{
+    var uid = CurrentUserId(principal);
+    if (uid == id) return Results.BadRequest(new { message = "Cannot delete your own admin account." });
+    var target = await db.Users.FindAsync(id);
+    if (target is null) return Results.NotFound();
+    var email = target.Email;
+    db.Users.Remove(target);
+    await db.SaveChangesAsync();
+    await RecordAuditAsync(db, CurrentUserEmail(principal), "USER_DELETED", "User", id.ToString(), $"Deleted user {email}.");
+    return Results.NoContent();
+}).RequireAuthorization("AdminOnly");
+
+api.MapPost("/admin/questions", async (AdminCreateQuestionRequest req, ClaimsPrincipal principal, AcademyDbContext db) =>
+{
+    var stem = ContentSanitizer.SanitizeText(req.Stem);
+    if (string.IsNullOrWhiteSpace(stem) || string.IsNullOrWhiteSpace(req.ExternalId))
+    {
+        return Results.BadRequest(new { message = "ExternalId and Stem are required." });
+    }
+    var q = new Question
+    {
+        ExternalId = req.ExternalId.Trim(),
+        StemFingerprint = ContentSanitizer.NormalizeFingerprint(stem),
+        Type = req.Type,
+        Language = req.Language,
+        DomainTag = req.DomainTag,
+        Difficulty = req.Difficulty,
+        Stem = stem,
+        CliExhibit = req.CliExhibit is null ? null : ContentSanitizer.SanitizeText(req.CliExhibit),
+        ChoicesJson = JsonSerializer.Serialize(req.Choices),
+        CorrectChoiceIdsJson = JsonSerializer.Serialize(req.CorrectChoiceIds),
+        Explanation = ContentSanitizer.SanitizeText(req.Explanation ?? string.Empty),
+        RightsStatus = "admin-authored",
+        Status = "published"
+    };
+    db.Questions.Add(q);
+    await db.SaveChangesAsync();
+    await RecordAuditAsync(db, CurrentUserEmail(principal), "QUESTION_CREATED", "Question", q.ExternalId, $"Added {q.DomainTag} question {q.ExternalId}.");
+    return Results.Created($"/api/v1/admin/questions/{q.Id}", new { q.Id, q.ExternalId, q.Status });
+}).RequireAuthorization("StaffOnly");
 
 // ============================================================================
 // Stateless BYOK Multi-Provider LLM API Gateway

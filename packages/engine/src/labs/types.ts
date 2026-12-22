@@ -1,3 +1,4 @@
+import type { WebConfig } from '../services/http';
 import type { DnsType } from '../core/frames';
 import type { Device } from '../devices/device';
 import type { CableType } from '../core/topology';
@@ -37,10 +38,26 @@ export interface LabDeviceSpec {
   gateway6?: string;
   /** PCs only: a fixed MAC address, for labs whose solution has to name it (ARP ACLs, static bindings). */
   mac?: string;
+  /** Routers and switches only: physical port count when the model differs from the default (switch 8, router 3). */
+  ports?: number;
+  share?: import('../services/shares').ShareConfig;
+  web?: WebConfig;
+  dnsEnabled?: boolean;
+  optics?: Record<string, 'mm' | 'sm'>;
   /** Commands run before the lab starts: IOS from privileged EXEC, or the device's own shell (servers, controllers). */
   config?: string;
   /** PCs only: a laptop with a Wi-Fi radio instead of an Ethernet port. */
   wireless?: boolean;
+  /** PCs only: an IP camera end host. */
+  camera?: boolean;
+  /** PCs only: a network printer end host. */
+  printer?: boolean;
+  scannerOnly?: boolean;
+  printerSettings?: import('../devices/pc').PrinterSettings;
+  officeAddress?: string;
+  primaryBase?: import('../devices/ap').ApController;
+  /** PCs only: an IP Phone (VoIP) end host. */
+  voip?: boolean;
   /** Laptops only: a saved Wi-Fi profile, joined automatically once an AP beacons the SSID. */
   wifi?: { ssid: string; key?: string; username?: string; password?: string };
   /** Servers only: files to put on the server (inventories, playbooks, config backups), by name. */

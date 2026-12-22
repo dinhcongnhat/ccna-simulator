@@ -1,4 +1,4 @@
-import { CliSession, type Device, type IpDevice } from '../src';
+import { CliSession, isVlanCreatedNotice, type Device, type IpDevice } from '../src';
 
 /** Runs IOS commands on a device from privileged EXEC and returns the output of the last one. */
 export function ios(device: Device, commands: string): string {
@@ -7,7 +7,7 @@ export function ios(device: Device, commands: string): string {
   let out = '';
   for (const line of commands.trim().split('\n')) {
     out = cli.execute(line.trim());
-    if (out.startsWith('% ') && !out.startsWith('% Access VLAN')) throw new Error(`${device.hostname}: "${line.trim()}" -> ${out}`);
+    if (out.startsWith('% ') && !isVlanCreatedNotice(out)) throw new Error(`${device.hostname}: "${line.trim()}" -> ${out}`);
   }
   return out;
 }

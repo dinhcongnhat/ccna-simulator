@@ -20,7 +20,13 @@ function presetCommands(id: number, preset: Preset, key: string, radius: string)
     case 'wpa2-psk':
       return [c('akm 802.1x disable'), c('akm psk enable'), `config wlan security wpa akm psk set-key ascii ${key} ${id}`];
     case 'wpa3-sae':
-      return [c('wpa3 enable'), c('wpa2 disable'), c('akm 802.1x disable'), c('akm sae enable'), `config wlan security wpa akm psk set-key ascii ${key} ${id}`];
+      return [
+        c('wpa3 enable'),
+        c('wpa2 disable'),
+        c('akm 802.1x disable'),
+        c('akm sae enable'),
+        `config wlan security wpa akm psk set-key ascii ${key} ${id}`,
+      ];
     case 'wpa2-enterprise':
       return radius ? [`config wlan radius_server auth add ${id} ${radius}`] : [];
   }
@@ -41,7 +47,10 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
     const results: { cmd: string; out: string }[] = [];
     for (const cmd of cmds) {
       const out = shell.execute(cmd);
-      results.push({ cmd: cmd.replace(/(set-key ascii )\S+/, '$1****').replace(/(ascii )\S+$/, '$1****'), out });
+      results.push({
+        cmd: cmd.startsWith('config radius auth add ') ? cmd.replace(/(ascii ).*$/, '$1****') : cmd.replace(/(set-key ascii ).*( \d+)$/, '$1****$2'),
+        out,
+      });
       if (out) break;
     }
     setLog(results);
@@ -68,10 +77,23 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
       <h3>WLANs</h3>
       <table>
         <thead>
-          <tr><th>ID</th><th>SSID</th><th>Security</th><th>Interface</th><th>Status</th><th /></tr>
+          <tr>
+            <th>ID</th>
+            <th>SSID</th>
+            <th>Security</th>
+            <th>Interface</th>
+            <th>Status</th>
+            <th />
+          </tr>
         </thead>
         <tbody>
-          {wlans.length === 0 && <tr><td colSpan={6} className="muted">No WLANs yet.</td></tr>}
+          {wlans.length === 0 && (
+            <tr>
+              <td colSpan={6} className="muted">
+                No WLANs yet.
+              </td>
+            </tr>
+          )}
           {wlans.map((w) => {
             const sec = wlanSecurity(w);
             return (
@@ -79,7 +101,9 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
                 <td>{w.id}</td>
                 <td>{w.ssid}</td>
                 <td>{typeof sec === 'string' ? PRESET_LABEL[sec] : <span className="bad">incomplete</span>}</td>
-                <td>{w.interface} (VLAN {wlc.vlanOf(w) ?? '?'})</td>
+                <td>
+                  {w.interface} (VLAN {wlc.vlanOf(w) ?? '?'})
+                </td>
                 <td>{w.enabled ? 'Enabled' : 'Disabled'}</td>
                 <td>
                   <button onClick={() => run([`config wlan ${w.enabled ? 'disable' : 'enable'} ${w.id}`])}>{w.enabled ? 'Disable' : 'Enable'}</button>
@@ -93,30 +117,50 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
 
       <fieldset className="wlc-form">
         <legend>New WLAN</legend>
-        <label>ID <input aria-label="WLAN ID" value={form.id} placeholder="auto" size={4} onChange={(e) => setForm({ ...form, id: e.target.value })} /></label>
-        <label>SSID <input aria-label="SSID" value={form.ssid} onChange={(e) => setForm({ ...form, ssid: e.target.value })} /></label>
+        <label>
+          ID <input aria-label="WLAN ID" value={form.id} placeholder="auto" size={4} onChange={(e) => setForm({ ...form, id: e.target.value })} />
+        </label>
+        <label>
+          SSID <input aria-label="SSID" value={form.ssid} onChange={(e) => setForm({ ...form, ssid: e.target.value })} />
+        </label>
         <label>
           Security{' '}
           <select aria-label="Security" value={form.preset} onChange={(e) => setForm({ ...form, preset: e.target.value as Preset })}>
-            {(Object.keys(PRESET_LABEL) as Preset[]).map((p) => <option key={p} value={p}>{PRESET_LABEL[p]}</option>)}
+            {(Object.keys(PRESET_LABEL) as Preset[]).map((p) => (
+              <option key={p} value={p}>
+                {PRESET_LABEL[p]}
+              </option>
+            ))}
           </select>
         </label>
         {(form.preset === 'wpa2-psk' || form.preset === 'wpa3-sae') && (
-          <label>Passphrase <input aria-label="Passphrase" type="password" value={form.key} onChange={(e) => setForm({ ...form, key: e.target.value })} /></label>
+          <label>
+            Passphrase <input aria-label="Passphrase" type="password" value={form.key} onChange={(e) => setForm({ ...form, key: e.target.value })} />
+          </label>
         )}
         {form.preset === 'wpa2-enterprise' && (
           <label>
             RADIUS{' '}
             <select aria-label="RADIUS server" value={form.radius} onChange={(e) => setForm({ ...form, radius: e.target.value })}>
               <option value="">all servers</option>
-              {[...wlc.aaa.servers].filter(([, srv]) => srv.protocol === 'radius').map(([index, srv]) => <option key={index} value={index}>{index}: {srv.address}</option>)}
+              {[...wlc.aaa.servers]
+                .filter(([, srv]) => srv.protocol === 'radius')
+                .map(([index, srv]) => (
+                  <option key={index} value={index}>
+                    {index}: {srv.address}
+                  </option>
+                ))}
             </select>
           </label>
         )}
         <label>
           Interface{' '}
           <select aria-label="Interface" value={form.iface} onChange={(e) => setForm({ ...form, iface: e.target.value })}>
-            {interfaces.map((i) => <option key={i.name} value={i.name}>{i.name} (VLAN {i.vlan})</option>)}
+            {interfaces.map((i) => (
+              <option key={i.name} value={i.name}>
+                {i.name} (VLAN {i.vlan})
+              </option>
+            ))}
           </select>
         </label>
         <button onClick={create}>Apply</button>
@@ -128,16 +172,95 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
         </pre>
       )}
 
+      <h3>Interfaces</h3>
+      <ul>
+        {interfaces.map((i) => (
+          <li key={i.name}>
+            {i.name} · VLAN {i.vlan} · {i.address ?? '—'}/{i.prefix ?? '—'} · {i.gateway ?? '—'}
+            {i.name !== 'management' && <button onClick={() => run(['config interface delete ' + i.name])}>Delete {i.name}</button>}
+          </li>
+        ))}
+      </ul>
+      <form
+        className="wlc-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const fields = new FormData(e.currentTarget);
+          const name = String(fields.get('name'));
+          const vlan = fields.get('vlan');
+          const create = interfaces.some((i) => i.name === name) ? 'vlan' : 'create';
+          run([
+            `config interface ${create} ${name} ${vlan}`,
+            `config interface address ${name === 'management' ? '' : 'dynamic-interface '}${name} ${fields.get('ip')} ${fields.get('mask')} ${fields.get('gateway')}`,
+          ]);
+        }}
+      >
+        <label>
+          Name <input required name="name" pattern="[a-zA-Z0-9_]+" />
+        </label>
+        <label>
+          VLAN <input required type="number" min={1} max={4094} name="vlan" />
+        </label>
+        <label>
+          IPv4 <input required name="ip" />
+        </label>
+        <label>
+          Mask <input required name="mask" defaultValue="255.255.255.0" />
+        </label>
+        <label>
+          Gateway <input required name="gateway" />
+        </label>
+        <button type="submit">Save VLAN</button>
+      </form>
+      <h3>RADIUS · 802.1X</h3>
+      <form
+        className="wlc-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const fields = new FormData(e.currentTarget);
+          run([`config radius auth add ${fields.get('id')} ${fields.get('address')} 1812 ascii ${fields.get('secret')}`]);
+          e.currentTarget.reset();
+        }}
+      >
+        <label>
+          Index <input required type="number" name="id" min={1} max={17} />
+        </label>
+        <label>
+          Server IP <input required name="address" />
+        </label>
+        <label>
+          Shared secret <input type="password" required name="secret" pattern="\S+" />
+        </label>
+        <button type="submit">Add RADIUS</button>
+      </form>
       <h3>Access points</h3>
       <table>
         <thead>
-          <tr><th>AP</th><th>IP</th><th>2.4 GHz</th><th>5 GHz</th></tr>
+          <tr>
+            <th>AP</th>
+            <th>IP</th>
+            <th>2.4 GHz</th>
+            <th>5 GHz</th>
+          </tr>
         </thead>
         <tbody>
-          {wlc.aps.size === 0 && <tr><td colSpan={4} className="muted">No APs joined.</td></tr>}
+          {wlc.aps.size === 0 && (
+            <tr>
+              <td colSpan={4} className="muted">
+                No APs joined.
+              </td>
+            </tr>
+          )}
           {[...wlc.aps.values()].map((ap) => {
             const [b, a] = wlc.assigned.get(ap.name) ?? [];
-            return <tr key={ap.name}><td>{ap.name}</td><td>{ap.address}</td><td>{b ? `ch ${b}` : ''}</td><td>{a ? `ch ${a}` : ''}</td></tr>;
+            return (
+              <tr key={ap.name}>
+                <td>{ap.name}</td>
+                <td>{ap.address}</td>
+                <td>{b ? `ch ${b}` : ''}</td>
+                <td>{a ? `ch ${a}` : ''}</td>
+              </tr>
+            );
           })}
         </tbody>
       </table>
@@ -145,12 +268,30 @@ export function WlcPanel({ wlc }: { wlc: WirelessController }) {
       <h3>Clients</h3>
       <table>
         <thead>
-          <tr><th>MAC</th><th>AP</th><th>WLAN</th><th>State</th><th>IP</th></tr>
+          <tr>
+            <th>MAC</th>
+            <th>AP</th>
+            <th>WLAN</th>
+            <th>State</th>
+            <th>IP</th>
+          </tr>
         </thead>
         <tbody>
-          {wlc.clients.size === 0 && <tr><td colSpan={5} className="muted">No clients.</td></tr>}
+          {wlc.clients.size === 0 && (
+            <tr>
+              <td colSpan={5} className="muted">
+                No clients.
+              </td>
+            </tr>
+          )}
           {[...wlc.clients.values()].map((c) => (
-            <tr key={c.mac}><td>{c.mac}</td><td>{c.ap}</td><td>{c.wlan}</td><td>{c.state}</td><td>{c.ip ?? ''}</td></tr>
+            <tr key={c.mac}>
+              <td>{c.mac}</td>
+              <td>{c.ap}</td>
+              <td>{c.wlan}</td>
+              <td>{c.state}</td>
+              <td>{c.ip ?? ''}</td>
+            </tr>
           ))}
         </tbody>
       </table>

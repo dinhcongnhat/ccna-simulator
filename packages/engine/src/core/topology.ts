@@ -13,7 +13,7 @@ let linkCounter = 0;
  * Auto-MDIX on either end swaps the pairs itself, so the wrong cable only matters when both
  * ends have it turned off (`no mdix auto`).
  */
-export type CableType = 'straight' | 'crossover';
+export type CableType = 'straight' | 'crossover' | 'fiber-sm' | 'fiber-mm' | 'sfp-dac';
 
 export interface Link {
   id: string;
@@ -29,11 +29,32 @@ export function portWiring(i: Interface): 'mdi' | 'mdix' {
 
 /** The cable the textbook rule picks: like devices crossover, unlike devices straight-through. */
 export function correctCable(a: Interface, b: Interface): CableType {
+  if (a.media==='fiber' && b.media==='fiber') return (a.transceiver??b.transceiver)?.fiber==='sm'?'fiber-sm':'fiber-mm';
   return portWiring(a) === portWiring(b) ? 'crossover' : 'straight';
 }
 
-/** False when the pairs do not line up: the wrong cable and Auto-MDIX turned off at both ends. */
+export function fitOptic(port: Interface, fiber?: 'mm'|'sm') {
+  if (port.media!=='fiber') throw new Error('SFP requires an optical port');
+  port.transceiver = !fiber ? undefined : fiber==='sm' ? {type:'1000BASE-LX',fiber,wavelength:1310} : {type:'1000BASE-SX',fiber,wavelength:850};
+}
+
+export function compatibleMedia(a: Interface, b: Interface, cable: CableType): boolean {
+  return a.media === b.media && (cable === 'sfp-dac' || cable === 'fiber-mm' || cable === 'fiber-sm') === (a.media === 'fiber');
+}
+
+export function mediaFault({a,b,cable}: Pick<Link,'a'|'b'|'cable'>): string|undefined {
+  const fiber=cable==='fiber-mm'||cable==='fiber-sm';
+  if (!compatibleMedia(a,b,cable)) return 'Cable and port media mismatch';
+  if (cable==='sfp-dac' && (a.transceiver || b.transceiver)) return 'Remove both optical modules before installing a direct attach cable';
+  if (!fiber) return;
+  if (!a.transceiver || !b.transceiver) return 'Missing SFP transceiver';
+  if (a.transceiver.type!==b.transceiver.type || a.transceiver.wavelength!==b.transceiver.wavelength) return 'Incompatible SFP transceivers';
+  if (cable!=='fiber-'+a.transceiver.fiber || a.transceiver.fiber!==b.transceiver.fiber) return 'Fiber mismatch: '+a.transceiver.type+' requires '+a.transceiver.fiber.toUpperCase();
+}
+
 export function cableWorks(link: Link): boolean {
+  if (mediaFault(link)) return false;
+  if (link.a.media==='fiber') return true;
   return link.cable === correctCable(link.a, link.b) || link.a.mdix !== false || link.b.mdix !== false;
 }
 
@@ -90,6 +111,7 @@ export class Topology {
 
   /** Cables two ports. With no `cable`, the right one for the device pair is used. */
   connect(a: Interface, b: Interface, cable: CableType = correctCable(a, b)): Link {
+    if (!['straight','crossover','fiber-mm','fiber-sm','sfp-dac'].includes(cable)) throw new Error('Unknown cable');
     if (a.link || b.link) throw new Error('Interface already cabled');
     if (a.kind !== 'physical' || b.kind !== 'physical') throw new Error('Only physical ports take a cable');
     if (a.device === b.device) throw new Error('Cannot cable a device to itself');

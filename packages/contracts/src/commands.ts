@@ -75,6 +75,12 @@ export const CommandSchema = z.discriminatedUnion('type', [
     deviceId: IdSchema,
   }),
   z.object({
+    type: z.literal('device.optic'),
+    deviceId: IdSchema,
+    portId: IdSchema,
+    fiber: z.enum(['mm','sm']).nullable(),
+  }),
+  z.object({
     type: z.literal('device.rename'),
     deviceId: IdSchema,
     hostname: z.string().min(1).max(64),

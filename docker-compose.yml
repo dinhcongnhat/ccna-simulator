@@ -43,13 +43,37 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://0.0.0.0:5080
       ACADEMY_DB_CONNECTION: Host=postgres;Port=5432;Database=network_academy;Username=academy;Password=${POSTGRES_PASSWORD:-change_me_in_production}
-      ACADEMY_JWT_SECRET: ${ACADEMY_JWT_SECRET:-replace_with_at_least_32_characters_secret_key!}
+      # Required: the API refuses to start without a random secret of 32+ characters.
+      ACADEMY_JWT_SECRET: ${ACADEMY_JWT_SECRET:?Set ACADEMY_JWT_SECRET in .env (openssl rand -base64 48)}
       GRADER_BASE_URL: http://grader:4190
       GRADER_SHARED_SECRET: ${GRADER_SHARED_SECRET:-internal_grader_secret_change_me}
       ACADEMY_CORS_ORIGINS: ${ACADEMY_CORS_ORIGINS:-http://localhost:8080}
-      ACADEMY_SEED_ADMIN_PASSWORD: ${ACADEMY_SEED_ADMIN_PASSWORD:-AdminDemo123!}
+      # Public origin users open (used for OAuth redirects and password-reset links).
+      ACADEMY_PUBLIC_URL: ${ACADEMY_PUBLIC_URL:-http://localhost:8080}
+      # Only nginx (web) reaches the API on the internal network, so its X-Forwarded-* are trusted.
+      ACADEMY_TRUST_FORWARDED_HEADERS: "true"
+      ACADEMY_AUTH_RATE_LIMIT: ${ACADEMY_AUTH_RATE_LIMIT:-20}
+      ACADEMY_ALLOW_REGISTRATION: ${ACADEMY_ALLOW_REGISTRATION:-true}
+      ACADEMY_TERMS_VERSION: ${ACADEMY_TERMS_VERSION:-2026-12-21}
+      # First administrator (created only while no active admin exists; password >= 12 chars).
+      ACADEMY_SEED_ADMIN_EMAIL: ${ACADEMY_SEED_ADMIN_EMAIL:-}
+      ACADEMY_SEED_ADMIN_PASSWORD: ${ACADEMY_SEED_ADMIN_PASSWORD:-}
+      # Google sign-in: enabled when both are set. Redirect URI defaults to {ACADEMY_PUBLIC_URL}/api/v1/auth/google/callback.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-}
+      # Password-reset e-mail: "Forgot password" appears only when SMTP_HOST is set.
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-CNETLAB}
+      SMTP_USE_SSL: ${SMTP_USE_SSL:-true}
+    # Loopback only: the public entry point is the web container. Clients reaching the API port
+    # directly could otherwise spoof X-Forwarded-For past the per-IP sign-in rate limit.
     ports:
-      - "5080:5080"
+      - "127.0.0.1:5080:5080"
     networks:
       - internal
       - default
@@ -58,6 +82,10 @@ services:
     build:
       context: .
       dockerfile: deploy/Dockerfile.web
+      args:
+        VITE_SUPPORT_EMAIL: ${VITE_SUPPORT_EMAIL:-}
+        VITE_LEGAL_ENTITY: ${VITE_LEGAL_ENTITY:-CNETLAB}
+        VITE_TERMS_VERSION: ${ACADEMY_TERMS_VERSION:-2026-12-21}
     restart: unless-stopped
     depends_on:
       - api

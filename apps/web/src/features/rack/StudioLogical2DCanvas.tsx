@@ -1,3 +1,5 @@
+import {hardwareOver,dropHardware} from './hardwareDrop';
+import { MonitorButton } from '../devices/pc/Desktop';
 import { useMemo, useRef, useState } from 'react';
 import {
   Background,
@@ -15,32 +17,13 @@ import {
   type Node,
   type NodeProps,
 } from '@xyflow/react';
-import type { ProjectedDevice, ProjectedLogicalLink } from '@ccna-sim/contracts';
-import { DeviceIcon, type IconKind } from '../../components/DeviceIcon';
+import type { CableMedia, ProjectedDevice, ProjectedLogicalLink } from '@ccna-sim/contracts';
+import { ProjectedIcon } from '../../components/DeviceIcon';
 import { useStudio } from '../../state/studio';
 import { useUiPrefs } from '../../i18n/locale';
 
 type StudioNodeData = { device: ProjectedDevice };
 type StudioNode = Node<StudioNodeData, 'studioDevice'>;
-
-function iconKindForCategory(cat: ProjectedDevice['category']): IconKind {
-  switch (cat) {
-    case 'router':
-      return 'router';
-    case 'switch':
-      return 'switch';
-    case 'server':
-      return 'server';
-    case 'wlc':
-      return 'wlc';
-    case 'ap':
-      return 'ap';
-    case 'laptop':
-      return 'laptop';
-    default:
-      return 'pc';
-  }
-}
 
 function StudioDeviceNode({ data, selected }: NodeProps<StudioNode>) {
   const d = data.device;
@@ -53,7 +36,10 @@ function StudioDeviceNode({ data, selected }: NodeProps<StudioNode>) {
       <Handle type="source" position={Position.Bottom} id="b" />
       <Handle type="source" position={Position.Left} id="l" />
       <Handle type="source" position={Position.Right} id="r" />
-      <DeviceIcon kind={iconKindForCategory(d.category)} size={48} className="icon" />
+      <span className="pc-monitor">
+        <ProjectedIcon device={d} size={48} className="icon" />
+        {d.powered && (d.category==='pc'||d.category==='laptop') && <MonitorButton name={d.hostname} open={()=>useStudio.getState().openGuiConfig(d.id,true)}/>}
+      </span>
       <span className="name">{d.hostname}</span>
       {d.subtitle && <span className="addr">{d.subtitle}</span>}
       {d.placement && <span className="node-rack-pill">U{d.placement.startU}</span>}
@@ -139,14 +125,15 @@ function pickHandles(a: { x: number; y: number }, b: { x: number; y: number }): 
  * Logical 2D Topology View backed by the exact same `LabSessionRuntime` as Rack 3D and Rack 2D.
  * Displays `via PP1` for passive patch-panel paths and enforces explicit segment choice when deleting multi-segment paths (A19).
  */
-export function StudioLogical2DCanvas() {
+export function StudioLogical2DCanvas({media}:{media:CableMedia}) {
+  const project=useRef<((p:{x:number;y:number})=>{x:number;y:number})|null>(null);
   const locale = useUiPrefs((s) => s.locale);
   const {
     projection,
     selectedDeviceId,
     selectDevice,
     selectCable,
-    setTerminalOpen,
+    openGuiConfig,
     dispatch,
   } = useStudio();
 
@@ -227,6 +214,12 @@ export function StudioLogical2DCanvas() {
   return (
     <div className="s2d-wrap" data-testid="studio-logical-2d">
       <ReactFlow
+        onInit={flow=>{project.current=flow.screenToFlowPosition}}
+        onDragOver={e=>hardwareOver(e,false)}
+        onDrop={e=>{
+          const p=project.current?.({x:e.clientX,y:e.clientY});
+          if(p)dropHardware(e,undefined,{x:Math.round(p.x-48),y:Math.round(p.y-40)});
+        }}
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
@@ -235,7 +228,7 @@ export function StudioLogical2DCanvas() {
         onNodeClick={(_, n) => selectDevice(n.id)}
         onNodeDoubleClick={(_, n) => {
           selectDevice(n.id);
-          setTerminalOpen(true);
+          openGuiConfig(n.id,true);
         }}
         onPaneClick={() => {
           selectDevice(undefined);
@@ -252,15 +245,15 @@ export function StudioLogical2DCanvas() {
           if (!conn.source || !conn.target) return;
           const devA = projection.devices.find((d) => d.id === conn.source);
           const devB = projection.devices.find((d) => d.id === conn.target);
-          const freeA = devA?.ports.find((p) => p.role === 'network' && p.supported && !p.cabled);
-          const freeB = devB?.ports.find((p) => p.role === 'network' && p.supported && !p.cabled);
+          const freeA = devA?.ports.find((p) => p.media.includes(media) && p.supported && !p.cabled);
+          const freeB = devB?.ports.find((p) => p.media.includes(media) && p.supported && !p.cabled);
           if (!freeA || !freeB) return;
           dispatch({
             type: 'cable.connect',
             cableId: `c-${Date.now().toString(36)}`,
             a: { deviceId: conn.source, portId: freeA.id },
             b: { deviceId: conn.target, portId: freeB.id },
-            media: 'copper-straight',
+            media,
             label: `${devA?.hostname}-${devB?.hostname}`,
           });
         }}
@@ -279,7 +272,7 @@ export function StudioLogical2DCanvas() {
       >
         <Background />
         <Controls />
-        <MiniMap pannable zoomable />
+        {nodes.length > 8 && <MiniMap pannable zoomable />}
         <Panel position="bottom-right" className="cable-legend" aria-label="Legend">
           <span className="lg-lights">
             <i className="port-dot up" /> up <i className="port-dot blocked" /> STP blocking{' '}

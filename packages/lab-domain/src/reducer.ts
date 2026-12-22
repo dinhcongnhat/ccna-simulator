@@ -51,6 +51,9 @@ function defaultHostnameForCategory(state: PhysicalTopology, profileId: string):
     switch: 'SW',
     pc: 'PC',
     laptop: 'LAPTOP',
+    camera: 'CAM',
+    printer: 'PRT',
+    voip: 'PHONE',
     server: 'SRV',
     wlc: 'WLC',
     ap: 'AP',
@@ -59,7 +62,7 @@ function defaultHostnameForCategory(state: PhysicalTopology, profileId: string):
     'cable-manager': 'CM',
     'blank-panel': 'BLK',
   };
-  const prefix = prefixMap[profile?.category ?? ''] ?? 'DEV';
+  const prefix = profileId === 'generic-core-switch-24' ? 'CORE' : prefixMap[profile?.category ?? ''] ?? 'DEV';
   const existing = new Set(state.devices.map((d) => d.hostname.toLowerCase()));
   for (let n = 1; ; n++) {
     const candidate = `${prefix}${n}`;
@@ -259,6 +262,18 @@ export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCo
       };
     }
 
+    case 'device.optic': {
+      const target=state.devices.find(d=>d.id===command.deviceId);
+      if (!target || !getDeviceProfile(target.profileId)?.ports.some(p=>p.id===command.portId && p.connector==='sfp' && p.supported))
+        return {ok:false,error:{code:'PORT_UNSUPPORTED',message:'Select an optical port.'}};
+      if(command.fiber && state.cables.some(c=>c.media==='sfp-dac'&&[c.a,c.b].some(end=>end.deviceId===target.id&&end.portId===command.portId))){
+        return {ok:false,error:{code:'PORT_OCCUPIED',message:'Disconnect the SFP DAC before installing an optical module.'}};
+      }
+      const optics={...target.optics};
+      if (command.fiber) optics[command.portId]=command.fiber;
+      else delete optics[command.portId];
+      return {ok:true,state:{...state,devices:state.devices.map(d=>d===target?{...target,optics}:d)},mutatesEngine:true,undoable:true};
+    }
     case 'device.rename': {
       const target = state.devices.find((d) => d.id === command.deviceId);
       if (!target) {
@@ -430,6 +445,7 @@ export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCo
         'copper-crossover': '#d97706',
         'fiber-sm': '#eab308',
         'fiber-mm': '#06b6d4',
+        'sfp-dac': '#a78bfa',
         console: '#0284c7',
         power: '#1e293b',
       };

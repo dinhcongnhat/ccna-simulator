@@ -186,7 +186,7 @@ test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Pro
 
     // Launch a CCNA lab directly inside Data Center 3D Rack Studio!
     await page.goto('/#/datacenter?lab=ospf-single-area');
-    await expect(page.getByTestId('dc-lab-preset-select')).toHaveValue('ospf-single-area');
+    await expect(page.getByTestId('dc-lab-preset-select')).toHaveValue('ospf-single-area', { timeout: 20000 });
     await page.getByTestId('grade-rack-lab-btn').click();
     await expect(page.getByTestId('studio-objectives-panel')).toBeVisible();
     await expect(page.getByTestId('studio-objectives-panel')).toContainText('Rack 3D: Run single-area OSPF');

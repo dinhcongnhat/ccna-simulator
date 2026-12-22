@@ -1,3 +1,9 @@
+import { OfficeService } from '../services/office';
+import { FolderShare } from '../services/shares';
+import { Handset } from '../services/cme';
+import { HttpService, HTML } from '../services/http';
+import type { Tcb } from '../core/tcp';
+import type { TcpData } from '../core/frames';
 import type { SynTiming } from './ip-device';
 import type { TrafficFlow } from '../services/traffic';
 import { BROADCAST_MAC, ipToInt, isValidIp, type Ipv4Address } from '../core/addressing';
@@ -22,8 +28,46 @@ export interface HostResolution {
 export interface PcOptions {
   /** A laptop: the NIC is a Wi-Fi radio (`Wireless0`) that is up only while associated. */
   wireless?: boolean;
+  /** An IP camera (CCTV / PoE end host): wired NIC with camera stream metadata. */
+  camera?: boolean;
+  /** A network printer (IPP/LPD/JetDirect 9100). */
+  printer?: boolean;
+  scannerOnly?: boolean;
+  /** An IP Phone / VoIP handset (SIP/SCCP, DSCP EF 46, Voice VLAN). */
+  voip?: boolean;
   /** The NIC's name, for devices built on the PC (`GigabitEthernet0` on an AP). */
   nicName?: string;
+}
+
+export interface CameraSettings {
+  location: string;
+  resolution: '720p' | '1080p' | '4K';
+  rtspPort: number;
+  httpPort: number;
+  motionDetect: boolean;
+  streamPath: string;
+}
+
+export interface PrinterSettings {
+  model: string;
+  location: string;
+  ippPort: number;
+  jetDirectPort: number;
+  status: 'ready' | 'printing' | 'offline';
+  paperTrayPercent: number;
+  jobsCompleted: number;
+  duplex: boolean;
+}
+
+export interface VoipSettings {
+  extension: string;
+  displayName: string;
+  callManagerIp: string;
+  protocol: 'SIP' | 'SCCP';
+  sipPort: number;
+  voiceVlan: number;
+  registered: boolean;
+  lineStatus: 'idle' | 'active' | 'ringing';
 }
 
 /**
@@ -36,8 +80,30 @@ export class Pc extends IpDevice {
   protected override readonly queueDuringArp = true;
   protected override readonly initialTtl = 128;
   protected override readonly ipv6HopLimit = 128;
+  get hasDesktop() { return this.kind === 'pc' && !this.isVoip && !this.isCamera && !this.isPrinter; }
+  readonly office = new OfficeService(this);
+  readonly shares = new FolderShare(this);
+  readonly web = new HttpService(this);
+  httpEnabled = true;
+  httpsEnabled = true;
+  get httpTitle() { return this.web.defaultSite.title; }
+  set httpTitle(title: string) { this.web.defaultSite.title = title; }
+  get httpBody() { return this.web.defaultSite.files.get('/index.html')?.body ?? ''; }
+  set httpBody(body: string) { this.web.defaultSite.files.set('/index.html', { body, contentType: HTML }); }
+
+  protected override applicationData(conn: Tcb, data: TcpData) {
+    if (data.app === 'ipp'||data.app === 'escl'||data.app === 'jetdirect') this.office.receive(conn,data);
+    if (data.app === 'share') this.shares.receive(conn, data);
+    if (data.app === 'sccp') this.phone?.receive(conn,data,this.now);
+    if (data.app === 'http' || data.app === 'https') this.web.receive(conn, data);
+  }
+
   protected override get listeningPorts(): readonly number[] {
-    return [80, 443];
+    const ports = this.httpEnabled ? [80] : [];
+    if (this.isPrinter) return this.scannerOnly ? ports : [...ports, 631, 9100];
+    if (!this.isVoip && this.httpsEnabled) ports.push(443);
+    if (this.shares.enabled) ports.push(445);
+    return ports;
   }
   /** Windows resends a SYN after 3 s and 6 s, then gives up 21 s after the first. */
   protected override get synTiming(): SynTiming {
@@ -51,6 +117,16 @@ export class Pc extends IpDevice {
   /** Set while the PC has a self-assigned 169.254.x.x address because no DHCP server answered. */
   apipa = false;
   dnsServer?: Ipv4Address;
+  private readonly cache = new Map<string, { server: string; name: string; fqdn: string; address: string; expires: number }>();
+
+  flushDns() { this.cache.clear(); }
+
+  dnsCache() {
+    for (const [key, entry] of this.cache) {
+      if (entry.expires <= this.now || entry.server !== this.dnsServer) this.cache.delete(key);
+    }
+    return [...this.cache.values()].map(r => ({ ...r, ttl: Math.ceil((r.expires - this.now) / 1000) }));
+  }
   /** Traffic generator flows this host sends during `traffic run`. */
   readonly flows: TrafficFlow[] = [];
   /** A DNS suffix set by hand; otherwise the domain name from DHCP is used. */
@@ -58,10 +134,64 @@ export class Pc extends IpDevice {
   lease?: DhcpMessage;
   /** The Wi-Fi supplicant, on wireless clients only. */
   readonly wifi?: WifiClient;
+  /** True when this host represents an IP Security Camera. */
+  readonly isCamera: boolean;
+  /** True when this host represents a Network Printer. */
+  readonly isPrinter: boolean;
+  readonly scannerOnly: boolean;
+  /** True when this host represents an IP Phone (VoIP). */
+  readonly isVoip: boolean;
+  readonly phone?: Handset;
+  /** Camera stream & management parameters (for IP Camera devices). */
+  cameraConfig?: CameraSettings;
+  /** Network printer parameters. */
+  printerConfig?: PrinterSettings;
+  /** VoIP IP Phone parameters. */
+  voipConfig?: VoipSettings;
   private readonly client: DhcpClient;
 
   constructor(hostname: string, options: PcOptions = {}) {
     super(hostname);
+    this.isCamera = Boolean(options.camera);
+    this.scannerOnly = Boolean(options.scannerOnly);
+    this.isPrinter = this.scannerOnly || Boolean(options.printer);
+    this.isVoip = Boolean(options.voip);
+    if (this.isCamera) {
+      this.cameraConfig = {
+        location: 'Main Entrance',
+        resolution: '1080p',
+        rtspPort: 554,
+        httpPort: 80,
+        motionDetect: true,
+        streamPath: '/stream1',
+      };
+    }
+    if (this.isPrinter) {
+      this.printerConfig = {
+        model: this.scannerOnly ? 'CNET Scan 300' : 'CNET MFP 400',
+        location: 'Floor 2 Office',
+        ippPort: 631,
+        jetDirectPort: 9100,
+        status: 'ready',
+        paperTrayPercent: 85,
+        jobsCompleted: 0,
+        duplex: true,
+      };
+    }
+    if (this.isVoip) {
+      this.phone = new Handset(this);
+      this.marking = 46; // Expedited Forwarding (EF) DSCP for VoIP QoS
+      this.voipConfig = {
+        extension: '',
+        displayName: hostname,
+        callManagerIp: '',
+        protocol: 'SCCP',
+        sipPort: 2000,
+        voiceVlan: 100,
+        registered: false,
+        lineStatus: 'idle',
+      };
+    }
     this.nic = options.wireless
       ? this.addInterface('Wireless0', true, 'radio', (i) => i.adminUp && this.wifi!.connected)
       : this.addInterface(options.nicName ?? 'Ethernet0', true);
@@ -162,13 +292,22 @@ export class Pc extends IpDevice {
     const fqdn = canonicalName(!name.includes('.') && this.searchSuffix ? `${name}.${this.searchSuffix}` : name);
     const server = this.dnsServer;
     if (!server) return { fqdn, error: 'no-server' };
+    const cached = this.dnsCache().find(r => r.name === fqdn);
+    if (cached) return { fqdn: cached.fqdn, address: cached.address };
     for (const qtype of ['A', 'AAAA'] as const) {
       const r = this.dnsQuery(server, fqdn, qtype);
       if (r.status !== 'answer') return { fqdn, error: 'timeout' };
       const { rcode = 'NOERROR', answers = [] } = r.reply;
       if (rcode !== 'NOERROR') return { fqdn, error: rcode };
       const hit = answers.find((a) => a.type === qtype);
-      if (hit) return { fqdn: hit.name, address: hit.data };
+      if (hit) {
+        const ttl = Math.min(...answers.map(a => a.ttl));
+        if (ttl > 0 && Number.isFinite(ttl)) {
+          if (this.cache.size >= 256) this.cache.delete(this.cache.keys().next().value!);
+          this.cache.set(fqdn, { name: fqdn, server, fqdn: hit.name, address: hit.data, expires: this.now + ttl * 1000 });
+        }
+        return { fqdn: hit.name, address: hit.data };
+      }
     }
     return { fqdn, error: 'no-address' };
   }
@@ -185,8 +324,15 @@ export class Pc extends IpDevice {
 
   /** `ipconfig /release`: tells the server and drops the address. */
   release(): void {
+    const previousDns=this.lease?.dns;
     const msg = this.client.release();
-    if (msg && this.nic.ip && msg.serverId) this.sendIp({ kind: 'udp', src: this.nic.ip.address, dst: msg.serverId, ttl: 128, srcPort: 68, dstPort: 67, dhcp: msg });
+    if(previousDns && previousDns===this.dnsServer)this.dnsServer=undefined;
+    this.flushDns();
+    if (msg && this.nic.ip && msg.serverId) {
+      // An uncached gateway must be able to answer ARP before the source IP is removed.
+      this.sendIp({ kind: 'udp', src: this.nic.ip.address, dst: msg.serverId, ttl: 128, srcPort: 68, dstPort: 67, dhcp: msg });
+      this.network?.run();
+    }
     this.dhcp = true;
     this.nic.ip = undefined;
     this.defaultGateway = undefined;
@@ -251,6 +397,11 @@ export class Pc extends IpDevice {
     });
   }
 
+  protected override handleUdp(p:UdpPacket):void {
+    if(this.phone && p.rtp)this.phone.receiveAudio(p);
+    else super.handleUdp(p);
+  }
+
   private broadcast(p: UdpPacket): void {
     this.transmitL3(this.nic, BROADCAST_MAC, p);
   }
@@ -268,13 +419,26 @@ export class Pc extends IpDevice {
 
   /** On a wireless client, everything leaves through the radio to the AP we are associated with. */
   protected override send(out: Interface, frame: Frame): void {
+    if (this.phone?.vlan) frame={...frame,vlan:this.phone.vlan};
     if (out.kind !== 'radio') return super.send(out, frame);
     const bss = this.wifi?.bss;
     if (!bss || (!this.wifi!.connected && frame.payload.kind !== 'dot11')) return;
     this.network?.transmitAir(out, bss.radio, `air:${bss.radio.device.id}`, frame);
   }
 
+  override settle() {
+    this.phone?.boot();
+    return super.settle();
+  }
+  override runTimers() {
+    this.phone?.advance(this.now);
+    return super.runTimers();
+  }
   receive(on: Interface, frame: Frame, from?: Interface): void {
+    if (this.phone) {
+      if (frame.payload.kind==='cdp') return this.phone.learn(frame.payload.voiceVlan);
+      if (!this.phone.poe || frame.vlan!==this.phone.vlan) return;
+    }
     if (frame.payload.kind === 'dot11') {
       if (this.wifi && from) this.wifi.receive(frame.payload as Dot11Frame, from);
       return;

@@ -1,0 +1,117 @@
+{
+  "id": "wifi-enterprise",
+  "title": "Wi-Fi doanh nghiệp qua RADIUS",
+  "summary": "LAPTOP1 nhận địa chỉ VLAN 20 sau khi đăng nhập Corp. Mở http://192.168.10.100 và thử ngắt kết nối, nhập sai rồi đúng mật khẩu của tài khoản mô phỏng alice. Mật khẩu lab là Wonder1.",
+  "briefing": "LAPTOP1 nhận địa chỉ VLAN 20 sau khi đăng nhập Corp. Mở http://192.168.10.100 và thử ngắt kết nối, nhập sai rồi đúng mật khẩu của tài khoản mô phỏng alice. Mật khẩu lab là Wonder1.",
+  "domain": "4.0",
+  "blueprint": [
+    "4.0"
+  ],
+  "difficulty": 1,
+  "kind": "guided",
+  "topology": {
+    "devices": [
+      {
+        "hostname": "R1",
+        "kind": "router",
+        "at": [
+          250,
+          0
+        ],
+        "config": "conf t\n  interface g0/0\n  no shutdown\n  interface g0/0.10\n  encapsulation dot1Q 10\n  ip address 192.168.10.1 255.255.255.0\n  interface g0/0.20\n  encapsulation dot1Q 20\n  ip address 192.168.20.1 255.255.255.0\n  exit\n  ip dhcp excluded-address 192.168.10.1 192.168.10.9\n  ip dhcp excluded-address 192.168.20.1 192.168.20.9\n  ip dhcp pool MGMT\n  network 192.168.10.0 255.255.255.0\n  default-router 192.168.10.1\n  ip dhcp pool STAFF\n  network 192.168.20.0 255.255.255.0\n  default-router 192.168.20.1"
+      },
+      {
+        "hostname": "SW1",
+        "kind": "switch",
+        "at": [
+          250,
+          150
+        ],
+        "config": "conf t\n  vlan 10\n  name MGMT\n  vlan 20\n  name STAFF\n  interface g0/1\n  switchport mode trunk\n  interface g0/2\n  switchport mode trunk\n  interface range g0/3 - 6\n  switchport access vlan 10"
+      },
+      {
+        "hostname": "WLC1",
+        "kind": "wlc",
+        "at": [
+          30,
+          150
+        ],
+        "config": "config interface address management 192.168.10.5 255.255.255.0 192.168.10.1\n  config interface vlan management 10\nconfig interface create staff 20\nconfig interface address dynamic-interface staff 192.168.20.5 255.255.255.0 192.168.20.1\nconfig radius auth add 1 192.168.10.100 1812 ascii RadKey123\nconfig wlan create 2 Corp Corp\nconfig wlan interface 2 staff\nconfig wlan radius_server auth add 2 1\nconfig wlan enable 2"
+      },
+      {
+        "hostname": "AP1",
+        "kind": "ap",
+        "at": [
+          250,
+          300
+        ]
+      },
+      {
+        "hostname": "SRV",
+        "kind": "server",
+        "ip": "192.168.10.100/24",
+        "gateway": "192.168.10.1",
+        "at": [
+          470,
+          150
+        ],
+        "config": "aaa client add 192.168.10.5 RadKey123\naaa user add alice Wonder1"
+      },
+      {
+        "hostname": "LAPTOP1",
+        "kind": "pc",
+        "wireless": true,
+        "ip": "dhcp",
+        "wifi": {
+          "ssid": "Corp",
+          "username": "alice",
+          "password": "Wonder1"
+        },
+        "at": [
+          40,
+          325
+        ]
+      }
+    ],
+    "links": [
+      [
+        "R1 Gi0/0",
+        "SW1 Gi0/1"
+      ],
+      [
+        "WLC1 Gi1",
+        "SW1 Gi0/2"
+      ],
+      [
+        "AP1 Gi0",
+        "SW1 Gi0/3"
+      ],
+      [
+        "SRV Eth0",
+        "SW1 Gi0/4"
+      ]
+    ]
+  },
+  "objectives": [
+    {
+      "text": "LAPTOP1 nhận địa chỉ VLAN 20",
+      "check": {
+        "type": "wirelessClient",
+        "device": "LAPTOP1",
+        "ssid": "Corp",
+        "network": "192.168.20.0",
+        "prefix": 24
+      }
+    },
+    {
+      "text": "LAPTOP1 liên lạc được với SRV",
+      "check": {
+        "type": "ping",
+        "from": "LAPTOP1",
+        "to": "192.168.10.100",
+        "expect": "success"
+      }
+    }
+  ],
+  "solution": {}
+}

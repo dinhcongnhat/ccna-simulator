@@ -1,0 +1,47 @@
+{
+  "id": "pc-desktop",
+  "title": "Hai PC chia sẻ thư mục",
+  "summary": "Ping và trao đổi tệp giữa PC1 và PC2.",
+  "briefing": "Trên PC2, mở CMD và chạy `ping 192.168.10.10`. Trong Chia sẻ tệp → Mạng, nhập `\\\\192.168.10.10\\Public`. Đọc huong-dan.txt, sau đó gửi phan-hoi.txt và kiểm tra trên PC1.",
+  "domain": "1.0",
+  "blueprint": ["1.0"],
+  "difficulty": 1,
+  "kind": "guided",
+  "topology": {
+    "devices": [
+      {
+        "hostname": "PC1",
+        "kind": "pc",
+        "at": [0, 0],
+        "ip": "192.168.10.10/24",
+        "share": {
+          "enabled": true,
+          "folder": "Public",
+          "writable": true,
+          "files": [
+            {"name": "huong-dan.txt", "content": "Xin chào PC2!\nHãy chọn phan-hoi.txt trên máy của bạn rồi bấm Gửi."}
+          ]
+        }
+      },
+      {
+        "hostname": "PC2",
+        "kind": "pc",
+        "at": [420, 0],
+        "ip": "192.168.10.20/24",
+        "share": {
+          "enabled": false,
+          "folder": "Public",
+          "writable": false,
+          "files": [
+            {"name": "phan-hoi.txt", "content": "PC2 đã đọc được thư mục Public trên PC1."}
+          ]
+        }
+      }
+    ],
+    "links": [["PC1 Eth0", "PC2 Eth0"]]
+  },
+  "objectives": [
+    {"text": "PC2 ping được PC1", "check": {"type": "ping", "from": "PC2", "to": "192.168.10.10", "expect": "success"}}
+  ],
+  "solution": {}
+}

@@ -81,6 +81,19 @@ export class WifiClient {
   state: WifiState = 'disconnected';
   /** The profile in use, kept after a drop so the client can reconnect on its own. */
   profile?: WifiProfile;
+  saved?: WifiProfile;
+  /** Ideal free-space estimate, assumed 15 dBm transmitter. Not a hardware reading. */
+  distanceMeters = 10;
+  signal(channel: number) {
+    const mhz = channel <= 14 ? (channel === 14 ? 2484 : 2407 + channel * 5) : 5000 + channel * 5;
+    return Math.round(15 - 20 * Math.log10(4 * Math.PI * this.distanceMeters * mhz / 300));
+  }
+
+  leave() {
+    const saved = this.profile;
+    this.disconnect();
+    this.saved = saved;
+  }
   /** The AP radio we are talking to; its MAC is the BSSID. */
   bss?: Beacon;
   /** Why the last attempt failed or the connection dropped, in Windows' words. */
@@ -104,6 +117,7 @@ export class WifiClient {
   /** Starts an association. Run the network, then read `state` and `reason`. */
   connect(profile: WifiProfile): void {
     if (this.state !== 'disconnected') this.disconnect();
+    this.saved = undefined;
     this.profile = profile;
     this.reason = undefined;
     const bss = this.hooks
@@ -134,6 +148,7 @@ export class WifiClient {
   disconnect(): void {
     if (this.bss && this.state !== 'disconnected') this.send({ kind: 'dot11', subtype: 'deauth', reason: 'Deauthenticated because sending station is leaving' });
     this.profile = undefined;
+    this.saved = undefined;
     this.drop(undefined);
   }
 

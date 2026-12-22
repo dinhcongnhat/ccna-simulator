@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { LabRun, findLab } from '@ccna-sim/engine';
+import { LabRun } from '@ccna-sim/engine';
+import { findAnyLab } from './customContent';
 import type {
   AcademyObjective,
   CableMedia,
@@ -126,10 +127,13 @@ interface StudioState {
   inspectorOpen: boolean;
   terminalOpen: boolean;
   objectivesOpen: boolean;
+  guiConfigDeviceId?: Id;
+  guiDesktop?: boolean;
 
   // Actions
   setViewMode: (mode: StudioViewMode) => void;
   selectDevice: (deviceId?: Id) => void;
+  openGuiConfig: (deviceId?: Id, desktop?: boolean) => void;
   selectPort: (ref?: PortRef) => void;
   selectCable: (cableId?: Id) => void;
   selectRack: (rackId?: Id) => void;
@@ -189,8 +193,15 @@ export const useStudio = create<StudioState>((set, get) => {
     inspectorOpen: true,
     terminalOpen: true,
     objectivesOpen: false,
+    guiConfigDeviceId: undefined,
 
     setViewMode: (mode) => set({ viewMode: mode }),
+    openGuiConfig: (deviceId, desktop=false) =>
+      set((s) => ({
+        guiConfigDeviceId: deviceId,
+        guiDesktop: desktop,
+        selectedDeviceId: deviceId ?? s.selectedDeviceId,
+      })),
     selectDevice: (deviceId) =>
       set((s) => ({
         selectedDeviceId: deviceId,
@@ -264,6 +275,11 @@ export const useStudio = create<StudioState>((set, get) => {
         label: `${cableTool.source.deviceId}-${ref.deviceId}`,
       });
       if (res.ok) {
+        const endpoint = (p: PortRef) => {
+          const device = get().projection.devices.find(d=>d.id===p.deviceId);
+          const socket = device?.ports.find(x=>x.id===p.portId);
+          return (device?.hostname ?? p.deviceId) + ' · ' + (socket?.nativeName ?? socket?.label ?? p.portId);
+        };
         set({
           cableTool: {
             ...cableTool,
@@ -271,7 +287,7 @@ export const useStudio = create<StudioState>((set, get) => {
             source: undefined,
           },
           selectedCableId: cableId,
-          statusNotice: `Connected ${cableTool.source.deviceId}:${cableTool.source.portId} ↔ ${ref.deviceId}:${ref.portId} (${cableTool.media}).`,
+          statusNotice: `${endpoint(cableTool.source)} ↔ ${endpoint(ref)}`,
         });
       } else {
         // Keep source selected or reset cleanly while displaying exact actionable error
@@ -444,7 +460,7 @@ export const useStudio = create<StudioState>((set, get) => {
     },
 
     loadCcnaLabIn3D: (labId) => {
-      const lab = findLab(labId);
+      const lab = findAnyLab(labId);
       if (!lab) return false;
       const run = new LabRun(lab);
       const { physical, adapter } = wrapUpstreamLabRun(run);

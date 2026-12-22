@@ -147,6 +147,15 @@ function buildPduProfile(): DeviceProfile {
   });
 }
 
+function optics(first:number,count:number,x:number,z:number):PortSpec[] {
+  return Array.from({length:count},(_,i)=>({
+    id:'sfp'+(i+1), label:'SFP '+(i+1), role:'network', connector:'sfp',
+    media:['fiber-mm','fiber-sm','sfp-dac'], face:'front', outwardNormal:[0,0,1],
+    anchorMm:[x+Math.floor(i/2)*19,i%2?-8:8,z],
+    engineInterfaceSelector:'physical-ethernet:'+(first+i),supported:true,socketCapacity:1,
+  }));
+}
+
 const RAW_PROFILES: DeviceProfile[] = [
   DeviceProfileSchema.parse({
     id: 'generic-router-1u',
@@ -260,10 +269,10 @@ const RAW_PROFILES: DeviceProfile[] = [
     id: 'generic-switch-24',
     version: 1,
     displayName: 'Distribution Switch 1U (24x GE + 2 SFP)',
-    displayNameVi: 'Switch phân phối 1U (24 cổng GE + 2 SFP khóa)',
+    displayNameVi: 'Switch phân phối 1U (24 cổng GE + 2 SFP)',
     category: 'switch',
     engineFactoryKey: 'switch',
-    enginePortCount: 24,
+    enginePortCount: 26,
     rackMountable: true,
     heightU: 1,
     widthMm: RACK_W,
@@ -273,7 +282,7 @@ const RAW_PROFILES: DeviceProfile[] = [
     chassisColor: '#374151',
     accentColor: '#0369a1',
     assetSource: 'procedural-original-mit',
-    notes: '24 verified Gigabit copper ports (Gi0/1..Gi0/24). Dual SFP slots are rendered visually but locked (unsupported optics in engine). Dual redundant PSU inputs.',
+    notes: '24 verified Gigabit copper ports (Gi0/1..Gi0/24). Two SFP uplinks at Gi0/25 and Gi0/26. Dual redundant PSU inputs.',
     ports: [
       ...makeFrontEthernetPorts(24, 0, {
         startXMm: -165,
@@ -283,32 +292,7 @@ const RAW_PROFILES: DeviceProfile[] = [
         labelPrefix: 'Gi0/',
         labelBase: 1,
       }),
-      {
-        id: 'sfp1',
-        label: 'SFP 1 (Locked)',
-        role: 'network',
-        connector: 'sfp',
-        media: ['fiber-sm', 'fiber-mm'],
-        face: 'front',
-        anchorMm: [125, 0, 170],
-        outwardNormal: [0, 0, 1],
-        supported: false,
-        unsupportedReason: 'Optical SFP/fiber transceivers are not modeled by the current simulation engine.',
-        socketCapacity: 1,
-      },
-      {
-        id: 'sfp2',
-        label: 'SFP 2 (Locked)',
-        role: 'network',
-        connector: 'sfp',
-        media: ['fiber-sm', 'fiber-mm'],
-        face: 'front',
-        anchorMm: [150, 0, 170],
-        outwardNormal: [0, 0, 1],
-        supported: false,
-        unsupportedReason: 'Optical SFP/fiber transceivers are not modeled by the current simulation engine.',
-        socketCapacity: 1,
-      },
+      ...optics(24,2,156,170),
       {
         id: 'console',
         label: 'CON',
@@ -586,6 +570,147 @@ const RAW_PROFILES: DeviceProfile[] = [
   }),
 
   DeviceProfileSchema.parse({
+    id: 'generic-ip-camera',
+    version: 1,
+    displayName: 'IP Security Camera (PoE)',
+    displayNameVi: 'Camera IP (PoE)',
+    category: 'camera',
+    engineFactoryKey: 'camera',
+    rackMountable: false,
+    heightU: 0,
+    widthMm: 140,
+    depthMm: 160,
+    defaultMountFace: 'front',
+    estimatedWatts: 12,
+    chassisColor: '#0f1e36',
+    accentColor: '#0ea5e9',
+    assetSource: 'procedural-original-mit',
+    notes: 'External PoE IP security camera with Ethernet0 RJ45 uplink supporting Static/DHCP IPv4, IPv6, HTTP/RTSP status and GUI configuration.',
+    ports: [
+      {
+        id: 'eth0',
+        label: 'Eth0 (PoE)',
+        role: 'network',
+        connector: 'rj45',
+        media: ['copper-straight', 'copper-crossover'],
+        face: 'rear',
+        anchorMm: [0, 0, -80],
+        outwardNormal: [0, 0, -1],
+        engineInterfaceSelector: 'physical-ethernet:0',
+        supported: true,
+        socketCapacity: 1,
+      },
+      {
+        id: 'psu1',
+        label: 'DC 12V',
+        role: 'power',
+        connector: 'iec-c14',
+        media: ['power'],
+        face: 'rear',
+        anchorMm: [35, 0, -80],
+        outwardNormal: [0, 0, -1],
+        supported: true,
+        socketCapacity: 1,
+      },
+    ],
+    internalPairs: [],
+  }),
+
+  DeviceProfileSchema.parse({
+    id: 'generic-network-printer',
+    version: 1,
+    displayName: 'Network Printer (IPP / JetDirect)',
+    displayNameVi: 'Máy in mạng (Network Printer)',
+    category: 'printer',
+    engineFactoryKey: 'printer',
+    rackMountable: false,
+    heightU: 0,
+    widthMm: 260,
+    depthMm: 240,
+    defaultMountFace: 'front',
+    estimatedWatts: 35,
+    chassisColor: '#e2e8f0',
+    accentColor: '#0ea5e9',
+    assetSource: 'procedural-original-mit',
+    notes: 'Network office laser printer with Ethernet0 RJ45 port supporting IPP (631), JetDirect (9100), Static/DHCP IPv4 & IPv6.',
+    ports: [
+      {
+        id: 'eth0',
+        label: 'Eth0',
+        role: 'network',
+        connector: 'rj45',
+        media: ['copper-straight', 'copper-crossover'],
+        face: 'rear',
+        anchorMm: [0, 0, -120],
+        outwardNormal: [0, 0, -1],
+        engineInterfaceSelector: 'physical-ethernet:0',
+        supported: true,
+        socketCapacity: 1,
+      },
+      {
+        id: 'psu1',
+        label: 'AC Power',
+        role: 'power',
+        connector: 'iec-c14',
+        media: ['power'],
+        face: 'rear',
+        anchorMm: [60, 0, -120],
+        outwardNormal: [0, 0, -1],
+        supported: true,
+        socketCapacity: 1,
+      },
+    ],
+    internalPairs: [],
+  }),
+
+  DeviceProfileSchema.parse({
+    id: 'generic-ip-phone',
+    version: 1,
+    displayName: 'IP Phone (VoIP / PoE)',
+    displayNameVi: 'Điện thoại IP (VoIP)',
+    category: 'voip',
+    engineFactoryKey: 'voip',
+    rackMountable: false,
+    heightU: 0,
+    widthMm: 180,
+    depthMm: 170,
+    defaultMountFace: 'front',
+    estimatedWatts: 10,
+    chassisColor: '#1e293b',
+    accentColor: '#0ea5e9',
+    assetSource: 'procedural-original-mit',
+    notes: 'Enterprise VoIP desk phone with PoE Ethernet0 uplink, SIP/SCCP call manager config, Voice VLAN & DSCP EF (46) QoS marking.',
+    ports: [
+      {
+        id: 'eth0',
+        label: 'SW (PoE)',
+        role: 'network',
+        connector: 'rj45',
+        media: ['copper-straight', 'copper-crossover'],
+        face: 'rear',
+        anchorMm: [0, 0, -85],
+        outwardNormal: [0, 0, -1],
+        engineInterfaceSelector: 'physical-ethernet:0',
+        supported: true,
+        socketCapacity: 1,
+      },
+      {
+        id: 'psu1',
+        label: 'DC 48V',
+        role: 'power',
+        connector: 'iec-c14',
+        media: ['power'],
+        face: 'rear',
+        anchorMm: [45, 0, -85],
+        outwardNormal: [0, 0, -1],
+        supported: true,
+        socketCapacity: 1,
+      },
+    ],
+    internalPairs: [],
+  }),
+
+  DeviceProfileSchema.parse({
     id: 'generic-ap',
     version: 1,
     displayName: 'Lightweight Access Point (External)',
@@ -680,11 +805,41 @@ const RAW_PROFILES: DeviceProfile[] = [
 ];
 
 /** Canonical alias map so fixtures like `examples/rack-lab.example.json` resolve cleanly. */
+const printer = RAW_PROFILES.find(p=>p.id==='generic-network-printer')!;
+RAW_PROFILES.push(DeviceProfileSchema.parse({
+  ...printer,id:'generic-network-scanner',displayName:'Network scanner (eSCL)',displayNameVi:'Máy quét mạng (eSCL)',
+  notes:'Flatbed document scanner on Ethernet0. Simulated eSCL scan via TCP port 80.',
+}));
+const sw24 = RAW_PROFILES.find(p=>p.id==='generic-switch-24')!;
+RAW_PROFILES.splice(RAW_PROFILES.indexOf(sw24) + 1, 0, DeviceProfileSchema.parse({
+  ...sw24, id: 'generic-core-switch-24', accentColor: '#3448bc',
+  displayName: 'Core Switch L3 (24 GE + 2 SFP)', displayNameVi: 'Core Switch L3 (24 GE + 2 SFP)',
+  notes: 'Multilayer switch with IP routing enabled. Gi0/1 to Gi0/24 copper and Gi0/25 to Gi0/26 SFP.',
+}));
+const router = RAW_PROFILES.find(p=>p.id==='generic-router-1u')!;
+RAW_PROFILES.push(DeviceProfileSchema.parse({
+  ...sw24,id:'generic-switch-48',enginePortCount:52,
+  displayName:'Access switch 48 GE + 4 SFP',displayNameVi:'Switch 48 GE + 4 SFP',
+  notes:'Odd ports above even ports, four optical uplinks.',
+  ports:[...makeFrontEthernetPorts(48,0,{startXMm:-192,pitchMm:14.5,zMm:170,rows:2,labelPrefix:'Gi0/',labelBase:1}),
+    ...optics(48,4,166,170),...sw24.ports.filter(p=>p.role!=='network')],
+}),DeviceProfileSchema.parse({
+  ...router,id:'generic-router-sfp',enginePortCount:5,displayName:'Router 3 GE + 2 SFP',displayNameVi:'Router 3 GE + 2 SFP',
+  ports:[...router.ports,...optics(3,2,100,150)],notes:'SFP uplinks at Gi0/3 and Gi0/4.',
+}));
+
 const PROFILE_ALIASES: Record<string, string> = {
   'generic-router': 'generic-router-1u',
   'generic-switch': 'generic-switch-8',
   'generic-server': 'generic-server-2u',
   'generic-wlc': 'generic-wlc-1u',
+  'generic-camera': 'generic-ip-camera',
+  camera: 'generic-ip-camera',
+  'generic-printer': 'generic-network-printer',
+  printer: 'generic-network-printer',
+  'generic-phone': 'generic-ip-phone',
+  voip: 'generic-ip-phone',
+  phone: 'generic-ip-phone',
   'patch-panel': 'passive-patch-24',
   pdu: 'rack-pdu-8',
 };
@@ -711,9 +866,11 @@ export function requireDeviceProfile(profileId: string): DeviceProfile {
 
 /** Maps upstream engine device kind + wireless/portCount options to a verified Academy profile. */
 export function defaultProfileForKind(
-  kind: 'router' | 'switch' | 'pc' | 'laptop' | 'server' | 'wlc' | 'ap',
+  kind: 'router' | 'switch' | 'pc' | 'laptop' | 'camera' | 'printer' | 'voip' | 'server' | 'wlc' | 'ap',
   portCount?: number,
 ): DeviceProfile {
+  if (kind==='switch' && portCount && portCount>26) return requireDeviceProfile('generic-switch-48');
+  if (kind==='router' && portCount===5) return requireDeviceProfile('generic-router-sfp');
   if (kind === 'switch' && portCount && portCount > 8) return requireDeviceProfile('generic-switch-24');
   switch (kind) {
     case 'router':
@@ -728,6 +885,12 @@ export function defaultProfileForKind(
       return requireDeviceProfile('generic-ap');
     case 'laptop':
       return requireDeviceProfile('generic-laptop');
+    case 'camera':
+      return requireDeviceProfile('generic-ip-camera');
+    case 'printer':
+      return requireDeviceProfile('generic-network-printer');
+    case 'voip':
+      return requireDeviceProfile('generic-ip-phone');
     default:
       return requireDeviceProfile('generic-pc');
   }

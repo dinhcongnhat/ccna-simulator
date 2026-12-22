@@ -19,7 +19,9 @@ describe('@ccna-sim/engine-adapter', () => {
       expect(item.ok, `Profile ${item.profileId} failed: ${item.errors.join(', ')}`).toBe(true);
     }
     const sw24 = report.find((r) => r.profileId === 'generic-switch-24');
-    expect(sw24?.verifiedPorts).toHaveLength(24);
+    expect(sw24?.verifiedPorts).toHaveLength(26);
+    expect(sw24?.verifiedPorts[25]?.nativeName).toBe('GigabitEthernet0/26');
+    expect(report.find(r=>r.profileId==='generic-switch-48')?.verifiedPorts).toHaveLength(52);
     expect(sw24?.verifiedPorts[0]?.nativeName).toBe('GigabitEthernet0/1');
     expect(sw24?.verifiedPorts[23]?.nativeName).toBe('GigabitEthernet0/24');
   });

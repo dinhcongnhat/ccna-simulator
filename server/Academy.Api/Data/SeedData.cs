@@ -7,38 +7,98 @@ namespace Academy.Api.Data;
 
 public static class SeedData
 {
-    public static async Task EnsureSeededAsync(AcademyDbContext db, IConfiguration config)
+    /// <summary>
+    /// Seeds the curriculum once, and the accounts the environment allows:
+    /// - Development: demo admin / instructor / learner accounts (for local work and tests).
+    /// - Other environments: no demo accounts. An admin is created only when
+    ///   ACADEMY_SEED_ADMIN_EMAIL and ACADEMY_SEED_ADMIN_PASSWORD are both set and no admin exists yet.
+    /// </summary>
+    public static async Task EnsureSeededAsync(AcademyDbContext db, IConfiguration config, IHostEnvironment env, ILogger logger)
     {
-        if (await db.Users.AnyAsync()) return;
+        await EnsureAccountsAsync(db, config, env, logger);
+        if (await db.Certifications.AnyAsync()) return;
+        await SeedCurriculumAsync(db);
+    }
 
+    private static async Task EnsureAccountsAsync(AcademyDbContext db, IConfiguration config, IHostEnvironment env, ILogger logger)
+    {
         var hasher = new PasswordHasher<AcademyUser>();
-
-        var admin = new AcademyUser
+        if (env.IsDevelopment())
         {
-            Email = "admin@network-academy.local",
-            DisplayName = "Academy Admin",
-            Role = "admin"
-        };
-        admin.PasswordHash = hasher.HashPassword(admin, config["ACADEMY_SEED_ADMIN_PASSWORD"] ?? "AdminDemo123!");
+            if (await db.Users.AnyAsync()) return;
+            var admin = new AcademyUser { Email = "admin@network-academy.local", DisplayName = "Academy Admin", Role = "admin", EmailVerified = true };
+            admin.PasswordHash = hasher.HashPassword(admin, config["ACADEMY_SEED_ADMIN_PASSWORD"] ?? "AdminDemo123!");
+            var instructor = new AcademyUser { Email = "instructor@network-academy.local", DisplayName = "CCNA Instructor", Role = "instructor", EmailVerified = true };
+            instructor.PasswordHash = hasher.HashPassword(instructor, "InstructorDemo123!");
+            var learner = new AcademyUser { Email = "learner@network-academy.local", DisplayName = "Hoc Vien CCNA", Role = "learner", EmailVerified = true };
+            learner.PasswordHash = hasher.HashPassword(learner, "LearnerDemo123!");
+            db.Users.AddRange(admin, instructor, learner);
+            await db.SaveChangesAsync();
+            logger.LogWarning("Development environment: seeded demo accounts (never use Development in production).");
+            return;
+        }
 
-        var instructor = new AcademyUser
+        await DisableLegacyDemoAccountsAsync(db, hasher, logger);
+
+        var email = config["ACADEMY_SEED_ADMIN_EMAIL"]?.Trim().ToLowerInvariant();
+        var password = config["ACADEMY_SEED_ADMIN_PASSWORD"];
+        if (string.IsNullOrEmpty(email) || string.IsNullOrEmpty(password)) return;
+        if (await db.Users.AnyAsync(u => u.Role == "admin" && u.IsActive)) return;
+        if (password.Length < 12 || password == "AdminDemo123!")
         {
-            Email = "instructor@network-academy.local",
-            DisplayName = "CCNA Instructor",
-            Role = "instructor"
-        };
-        instructor.PasswordHash = hasher.HashPassword(instructor, "InstructorDemo123!");
-
-        var learner = new AcademyUser
+            logger.LogError("ACADEMY_SEED_ADMIN_PASSWORD is too weak (min 12 characters, not the demo default); admin not created.");
+            return;
+        }
+        var existing = await db.Users.FirstOrDefaultAsync(u => u.Email == email);
+        if (existing is not null)
         {
-            Email = "learner@network-academy.local",
-            DisplayName = "Hoc Vien CCNA",
-            Role = "learner"
-        };
-        learner.PasswordHash = hasher.HashPassword(learner, "LearnerDemo123!");
+            // Only reached when no active admin exists: promote, re-enable and set the configured password.
+            existing.Role = "admin";
+            existing.IsActive = true;
+            existing.PasswordHash = hasher.HashPassword(existing, password);
+        }
+        else
+        {
+            var admin = new AcademyUser { Email = email, DisplayName = "Administrator", Role = "admin", EmailVerified = true };
+            admin.PasswordHash = hasher.HashPassword(admin, password);
+            db.Users.Add(admin);
+        }
+        await db.SaveChangesAsync();
+        logger.LogInformation("Bootstrap administrator ensured for the configured ACADEMY_SEED_ADMIN_EMAIL.");
+    }
 
-        db.Users.AddRange(admin, instructor, learner);
+    /// <summary>Demo accounts earlier builds seeded in every environment, with their published passwords.</summary>
+    private static readonly (string Email, string Password)[] LegacyDemoAccounts =
+    [
+        ("admin@network-academy.local", "AdminDemo123!"),
+        ("instructor@network-academy.local", "InstructorDemo123!"),
+        ("learner@network-academy.local", "LearnerDemo123!"),
+    ];
 
+    /// <summary>
+    /// Outside Development, deactivates any legacy demo account that still accepts its published
+    /// password (anyone could sign in with it). Accounts whose password was changed are left alone;
+    /// nothing is deleted, so an operator can re-enable an account after resetting its password.
+    /// </summary>
+    private static async Task DisableLegacyDemoAccountsAsync(AcademyDbContext db, PasswordHasher<AcademyUser> hasher, ILogger logger)
+    {
+        var emails = LegacyDemoAccounts.Select(a => a.Email).ToList();
+        var users = await db.Users.Where(u => emails.Contains(u.Email) && u.IsActive).ToListAsync();
+        var disabled = 0;
+        foreach (var user in users)
+        {
+            var demoPassword = LegacyDemoAccounts.First(a => a.Email == user.Email).Password;
+            if (string.IsNullOrEmpty(user.PasswordHash)) continue;
+            if (hasher.VerifyHashedPassword(user, user.PasswordHash, demoPassword) == PasswordVerificationResult.Failed) continue;
+            user.IsActive = false;
+            disabled++;
+            logger.LogWarning("Deactivated legacy demo account {Email}: it still used its published demo password.", user.Email);
+        }
+        if (disabled > 0) await db.SaveChangesAsync();
+    }
+
+    private static async Task SeedCurriculumAsync(AcademyDbContext db)
+    {
         var cert = new Certification
         {
             Code = "CCNA-200-301",
@@ -229,7 +289,7 @@ public static class SeedData
             ObjectivesJson = rackObjectives,
             RightsStatus = "original-academy",
             Status = "published",
-            CreatedByUserId = instructor.Id
+            CreatedByUserId = Guid.Empty // system-seeded template
         });
 
         db.AuditEvents.Add(new AuditEvent

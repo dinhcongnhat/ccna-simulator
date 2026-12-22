@@ -1,8 +1,9 @@
+import { mediaFault } from '../core/topology';
 import { portSpeedMbps, type Interface } from '../devices/device';
 import type { Router } from '../devices/router';
 import { parseDscp } from '../services/dscp';
 import { CLASS_DEFAULT, QOS_PROTOCOLS, interfacesWithPolicy, showClassMap, showPolicyMap, showPolicyMapInterface, type ClassMatch, type PolicyClass, type Rate } from '../services/qos';
-import { EXEC, IF_MODES, INVALID, L2_IF_MODES, abbrev, iface, int, requireRouter, requireSwitch, type Command, type Session } from './common';
+import { EXEC, IF_MODES, INVALID, L2_IF_MODES, abbrev, iface, int, requireIos, requireRouter, requireSwitch, type Command, type Session } from './common';
 
 /**
  * QoS: the Modular QoS CLI on routers (class maps, policy maps, `service-policy`) and the
@@ -124,10 +125,11 @@ export function showInterfaceDetail(i: Interface): string {
     `  Hardware is iGbE, address is ${i.mac} (bia ${i.mac})`,
     ...(i.description ? [`  Description: ${i.description}`] : []),
     ...(i.ip ? [`  Internet address is ${i.ip.address}/${i.ip.prefix}`] : []),
-    `  MTU 1500 bytes, BW ${bw} Kbit/sec, DLY 10 usec,`,
+    `  MTU ${i.mtu ?? 1500} bytes, BW ${bw} Kbit/sec, DLY 10 usec,`,
     `     reliability 255/255, txload ${Math.max(1, Math.min(255, Math.round((255 * (q?.outputRate ?? 0)) / (bw * 1000))))}/255, rxload 1/255`,
     '  Encapsulation ARPA, loopback not set',
-    `  Full Duplex, ${mbps >= 1000 ? '1000Mbps' : `${mbps}Mbps`}, ${i.speed ? 'link type is force-up' : 'link type is auto'}, media type is RJ45`,
+    `  Full Duplex, ${mbps >= 1000 ? '1000Mbps' : `${mbps}Mbps`}, ${i.speed ? 'link type is force-up' : 'link type is auto'}, media type is ${i.media==='fiber'?i.link?.cable==='sfp-dac'?'SFP DAC':i.transceiver?.type??'SFP empty':'RJ45'}`,
+    ...(i.link && mediaFault(i.link) ? ['  '+mediaFault(i.link)] : []),
     `  Input queue: 0/75/0/0 (size/max/drops/flushes); Total output drops: ${q?.drops ?? 0}`,
     `  Queueing strategy: ${policy ? 'Class-based queueing' : 'fifo'}`,
     `  Output queue: ${q?.depth ?? 0}/${policy ? (q?.max ?? 1000) : 40} (size/max)`,
@@ -305,8 +307,8 @@ export const QOS_COMMANDS: Command[] = [
   { syntax: 'duplex <mode>', modes: IF_MODES, help: 'auto | full | half', choices: ['auto', 'full', 'half'], run: (_s, [m]) => {
     if (!['auto', 'full', 'half'].includes(m!.toLowerCase())) throw new Error(INVALID);
   } },
-  { syntax: 'show interfaces <name>', modes: EXEC, help: 'Interface state, load and output queue', run: (s, [name]) => showInterfaceDetail(requireRouter(s).iface(name!)) },
-  { syntax: 'show interfaces <type> <number>', modes: EXEC, help: 'Interface state, load and output queue', run: (s, [t, n]) => showInterfaceDetail(requireRouter(s).iface(t! + n!)) },
+  { syntax: 'show interfaces <name>', modes: EXEC, help: 'Interface state, load and output queue', run: (s, [name]) => showInterfaceDetail(requireIos(s).iface(name!)) },
+  { syntax: 'show interfaces <type> <number>', modes: EXEC, help: 'Interface state, load and output queue', run: (s, [t, n]) => showInterfaceDetail(requireIos(s).iface(t! + n!)) },
   { syntax: 'clear counters', modes: ['privileged'], help: 'Reset interface and QoS counters', run: (s) => {
     const r = requireRouter(s);
     r.qos.clearCounters();

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { ProjectedIcon } from '../../components/DeviceIcon';
+import { useState,useEffect } from 'react';
 import type { MountFace } from '@ccna-sim/contracts';
 import { estimateCableLengthMeters } from '@ccna-sim/lab-domain';
 import { useStudio } from '../../state/studio';
@@ -15,6 +16,7 @@ export function StudioInspector() {
     cableTool,
     selectDevice,
     selectCable,
+    openGuiConfig,
     setTerminalOpen,
     startCableTool,
     clickPortInCableMode,
@@ -29,6 +31,7 @@ export function StudioInspector() {
   const [placeFace, setPlaceFace] = useState<MountFace>('front');
 
   const device = projection.devices.find((d) => d.id === selectedDeviceId);
+  useEffect(()=>{setPlaceRackId(device?.placement?.rackId??"");setPlaceU(device?.placement?.startU??10);setPlaceFace(device?.placement?.mountFace??"front");setRenameDraft(null)},[device?.id,device?.placement?.rackId,device?.placement?.startU,device?.placement?.mountFace]);
   const selectedCable = projection.cables.find((c) => c.id === selectedCableId);
   const tracedPath = selectedCableId
     ? projection.resolvedPaths.find((p) => p.segmentIds.includes(selectedCableId))
@@ -96,19 +99,29 @@ export function StudioInspector() {
               <>
                 <div className="insp-header-row">
                   <div>
-                    <h3 className="insp-title">{device.hostname}</h3>
+                    <h3 className="insp-title"><ProjectedIcon device={device} size={22} /> {device.hostname}</h3>
                     <span className="muted small">
                       ID: <code>{device.id}</code> · {device.profileId}
                     </span>
                   </div>
                   {device.engineKind && (
-                    <button
-                      type="button"
-                      className="btn-primary btn-sm"
-                      onClick={() => setTerminalOpen(true)}
-                    >
-                      CLI
-                    </button>
+                    <div className="insp-btn-row">
+                      <button
+                        type="button"
+                        className="btn-primary btn-xs"
+                        data-testid="inspector-open-gui-btn"
+                        onClick={() => openGuiConfig(device.id)}
+                      >
+                        ⚙ GUI
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-xs"
+                        onClick={() => setTerminalOpen(true)}
+                      >
+                        CLI
+                      </button>
+                    </div>
                   )}
                 </div>
 
@@ -337,6 +350,12 @@ export function StudioInspector() {
                       </div>
                       <div className="insp-port-meta small">
                         <span>{port.statusLabel}</span>
+                        {port.connector==='sfp' && (projection.cables.some(c=>c.id===port.cableId&&c.media==='sfp-dac')?<strong>SFP · DAC</strong>:<label>SFP
+                          <select aria-label={'SFP '+port.label} value={port.optic??''} onChange={e=>dispatch({type:'device.optic',deviceId:device.id,portId:port.id,fiber:e.target.value==='mm'?'mm':e.target.value==='sm'?'sm':null})}>
+                            <option value="">{locale==='vi'?'Tháo module':'Remove module'}</option>
+                            <option value="mm">1000BASE-SX · MM</option><option value="sm">1000BASE-LX · SM</option>
+                          </select>
+                        </label>)}
                         {port.vlanSummary && <span> · {port.vlanSummary}</span>}
                         {port.ipSummary && <span> · {port.ipSummary}</span>}
                         {port.peerSummary && <span> → {port.peerSummary}</span>}

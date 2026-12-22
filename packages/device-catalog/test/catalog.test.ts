@@ -35,9 +35,9 @@ describe('@ccna-sim/device-catalog', () => {
 
     const sw24 = getDeviceProfile('generic-switch-24');
     const supportedNet = sw24!.ports.filter((p) => p.role === 'network' && p.supported);
-    const lockedSfp = sw24!.ports.filter((p) => p.connector === 'sfp');
-    expect(supportedNet).toHaveLength(24);
-    expect(lockedSfp).toHaveLength(2);
-    expect(lockedSfp.every((p) => !p.supported && !!p.unsupportedReason)).toBe(true);
+    const sfp = sw24!.ports.filter((p) => p.connector === 'sfp');
+    expect(supportedNet).toHaveLength(26);
+    expect(sfp).toHaveLength(2);
+    expect(sfp.every((p) => p.supported && !!p.engineInterfaceSelector)).toBe(true);
   });
 });

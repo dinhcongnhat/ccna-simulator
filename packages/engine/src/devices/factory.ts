@@ -6,8 +6,12 @@ import { Server } from './server';
 import { Switch } from './switch';
 import { WirelessController } from './wlc';
 
-/** Builds a device of any kind with factory defaults. A wireless `pc` is a laptop with a Wi-Fi radio. */
-export function createDevice(kind: DeviceKind, hostname: string, options: { wireless?: boolean; portCount?: number } = {}): Device {
+/** Builds a device of any kind with factory defaults. */
+export function createDevice(
+  kind: DeviceKind,
+  hostname: string,
+  options: { wireless?: boolean; camera?: boolean; printer?: boolean; scannerOnly?: boolean; voip?: boolean; portCount?: number } = {},
+): Device {
   switch (kind) {
     case 'router':
       return new Router(hostname, options.portCount);

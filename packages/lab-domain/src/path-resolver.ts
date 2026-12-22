@@ -235,7 +235,10 @@ function mediaFamilyCompatible(a: CableMedia, b: CableMedia): boolean {
  * Combines copper segment wiring across passive straight-through patch panel chains:
  * An odd number of crossover segments yields a net crossover path; an even number (0, 2, ...) yields straight-through.
  */
-function resolveEffectiveEngineCableType(medias: CableMedia[]): 'straight' | 'crossover' | undefined {
+function resolveEffectiveEngineCableType(medias: CableMedia[]): 'straight' | 'crossover' | 'fiber-sm' | 'fiber-mm' | 'sfp-dac' | undefined {
+  const first = medias[0];
+  if(first==='sfp-dac' && medias.length===1)return first;
+  if ((first==='fiber-sm' || first==='fiber-mm') && medias.every(m=>m===first)) return first;
   if (medias.some((m) => !isCopperMedia(m))) return undefined;
   const crossoverCount = medias.filter((m) => m === 'copper-crossover').length;
   return crossoverCount % 2 === 1 ? 'crossover' : 'straight';
@@ -381,7 +384,7 @@ function walkFromPort(
         hops: orderedForward ? hops : [...hops].reverse(),
         a: orderedForward ? startRef : nextPort,
         b: orderedForward ? nextPort : startRef,
-        media: engineCableType === 'crossover' ? 'copper-crossover' : 'copper-straight',
+        media: engineCableType === 'sfp-dac' || engineCableType === 'fiber-sm' || engineCableType === 'fiber-mm' ? engineCableType : engineCableType === 'crossover' ? 'copper-crossover' : 'copper-straight',
         engineCableType,
       };
     }
@@ -697,7 +700,13 @@ export function resolveConsoleGraph(state: PhysicalTopology): ProjectedConsoleLi
     if (!da || !db) continue;
     const pa = getDeviceProfile(da.profileId);
     const pb = getDeviceProfile(db.profileId);
-    const aIsHost = pa?.category === 'pc' || pa?.category === 'laptop' || pa?.category === 'server';
+    const aIsHost =
+      pa?.category === 'pc' ||
+      pa?.category === 'laptop' ||
+      pa?.category === 'camera' ||
+      pa?.category === 'printer' ||
+      pa?.category === 'voip' ||
+      pa?.category === 'server';
     const host = aIsHost ? { dev: da, portId: cable.a.portId } : { dev: db, portId: cable.b.portId };
     const target = aIsHost ? { dev: db, portId: cable.b.portId } : { dev: da, portId: cable.a.portId };
     out.push({

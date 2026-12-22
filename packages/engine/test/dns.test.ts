@@ -185,7 +185,12 @@ describe('DNS clients and servers', () => {
     expect(sh.execute('nslookup -type=mx www.ccna.lab')).toContain('ccna.lab\n        primary name server = ns1.ccna.lab');
     expect(sh.execute('nslookup -type=aaaa www')).toContain('Address:  2001:db8:1::100');
     expect(sh.execute('nslookup -type=txt www')).toBe('unknown query type: txt');
-    expect(sh.execute('nslookup')).toMatch(/^Usage: nslookup/);
+    expect(sh.execute('nslookup')).toContain('Default Server');
+    expect(sh.execute('server 192.168.1.100')).toContain('192.168.1.100');
+    expect(sh.execute('set type=AAAA')).toBe('');
+    expect(sh.execute('www')).toContain('2001:db8:1::100');
+    sh.execute('exit');
+    expect(sh.prompt).not.toBe('> ');
   });
 
   it('nslookup reports a missing or silent server, and can ask another one', () => {
@@ -209,7 +214,7 @@ describe('DNS clients and servers', () => {
     expect(sh.execute('ping nope')).toBe('Ping request could not find host nope. Please check the name and try again.');
     expect(sh.execute('tracert srv.ccna.lab')).toContain('Tracing route to srv.ccna.lab [192.168.1.100]');
     expect(sh.execute('tracert nope')).toBe('Unable to resolve target system name nope.');
-    expect(sh.execute('curl http://www.ccna.lab')).toContain('It works!');
+    expect(sh.execute('curl http://www.ccna.lab')).toBe(t.srv.httpBody);
     expect(sh.execute('curl http://nope.ccna.lab')).toBe('curl: (6) Could not resolve host: nope.ccna.lab');
     expect(sh.execute('telnet nope')).toContain('Could not open connection to the host');
     expect(sh.execute('telnet www 80')).toContain('Trying 192.168.1.100 ...Open');
@@ -261,6 +266,8 @@ describe('DNS clients and servers', () => {
     expect(sh.execute('rndc reload')).toMatch(/no zone files/);
     expect(sh.execute('help')).toContain('named-checkzone');
     // With no zones, nothing listens on UDP 53.
+    expect(t.pc1.resolveName("www").address).toBe("192.168.1.100");
+    t.pc1.flushDns();
     expect(t.pc1.resolveName('www').error).toBe('timeout');
   });
 

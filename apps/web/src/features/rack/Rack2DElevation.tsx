@@ -1,3 +1,5 @@
+import {hardwareOver,hardwareDrag,dropHardware} from './hardwareDrop';
+import { ProjectedIcon } from '../../components/DeviceIcon';
 import { useMemo, useState } from 'react';
 import type { MountFace, ProjectedDevice, ProjectedPort } from '@ccna-sim/contracts';
 import { getCompatibleFreePorts } from '@ccna-sim/lab-domain';
@@ -20,12 +22,14 @@ export function Rack2DElevation() {
     cableTool,
     selectDevice,
     selectRack,
+    openGuiConfig,
     setTerminalOpen,
     clickPortInCableMode,
     dispatch,
   } = useStudio();
 
   const [face, setFace] = useState<MountFace>('front');
+  const [dropU,setDrop]=useState<number>();
   const [compactEmpty, setCompactEmpty] = useState(true);
 
   const activeRack =
@@ -78,8 +82,10 @@ export function Rack2DElevation() {
     const isCandidate = compatibleKeys.has(key);
     const isSelected = selectedPortRef?.deviceId === device.id && selectedPortRef?.portId === port.id;
 
+    const wire=projection.cables.find(c=>c.id===port.cableId);
     return (
       <button
+        data-media={wire?.media}
         key={port.id}
         type="button"
         data-testid={`rack2d-port-${device.id}-${port.id}`}
@@ -87,6 +93,7 @@ export function Rack2DElevation() {
         className={[
           'r2d-port-btn',
           `role-${port.role}`,
+          `connector-${port.connector}`,
           `led-${port.led}`,
           port.cabled ? 'cabled' : '',
           !port.supported ? 'unsupported' : '',
@@ -97,11 +104,11 @@ export function Rack2DElevation() {
           .filter(Boolean)
           .join(' ')}
         aria-label={`${device.hostname} ${port.nativeName ?? port.label} (${port.statusLabel})${port.peerSummary ? ` connected to ${port.peerSummary}` : ''}`}
-        title={`${port.nativeName ?? port.label} — ${port.statusLabel}${port.vlanSummary ? ` · ${port.vlanSummary}` : ''}${port.peerSummary ? ` → ${port.peerSummary}` : ''}${port.unsupportedReason ? ` (${port.unsupportedReason})` : ''}`}
+        title={`${wire?wire.media+' · ':''}${port.nativeName ?? port.label} — ${port.statusLabel}${port.vlanSummary ? ` · ${port.vlanSummary}` : ''}${port.peerSummary ? ` → ${port.peerSummary}` : ''}${port.unsupportedReason ? ` (${port.unsupportedReason})` : ''}`}
         onClick={() => clickPortInCableMode({ deviceId: device.id, portId: port.id })}
       >
         <span className={`led-dot led-${port.led}`} aria-hidden="true" />
-        <span className="r2d-port-name">{port.nativeName ?? port.label}</span>
+        <span className="r2d-port-name">{port.nativeName?.replace('GigabitEthernet','Gi').replace('Ethernet','Eth') ?? port.label.replace(/ (FRONT|REAR)$/,'')}{wire?.media==='sfp-dac'?' · DAC':port.connector==='sfp'?' · '+(port.optic?.toUpperCase()??'SFP'):''}</span>
         {!port.supported && <span className="r2d-lock-tag">LOCK</span>}
       </button>
     );
@@ -165,8 +172,9 @@ export function Rack2DElevation() {
             <div className="r2d-cabinet">
               <div className="r2d-cabinet-head">
                 <strong>{activeRack.label}</strong>
+                <span>{projection.devices.filter(d=>d.placement?.rackId===activeRack.id).reduce((n,d)=>n+d.heightU,0)} / {activeRack.units}U · {locale==='vi'?'Đã lắp':'Used'}</span>
                 <span>
-                  {activeRack.units}U · {activeRack.widthMm}×{activeRack.depthMm}mm ·{' '}
+                  {activeRack.widthMm}×{activeRack.depthMm}mm ·{' '}
                   {face === 'front' ? t(locale, 'frontView') : t(locale, 'rearView')}
                 </span>
               </div>
@@ -178,39 +186,54 @@ export function Rack2DElevation() {
                   return (
                     <div
                       key={row.u}
+                      data-drop={dropU===row.u?(dev||row.reserved?'blocked':'free'):undefined}
+                      onDragOver={e=>{if(hardwareOver(e))setDrop(row.u)}}
+                      onDragLeave={()=>setDrop(undefined)}
+                      onDrop={e=>{setDrop(undefined);dropHardware(e,{rackId:activeRack.id,startU:row.u,mountFace:face})}}
                       className={`r2d-row${dev ? ' occupied' : ' empty'}${dev?.id === selectedDeviceId ? ' selected' : ''}${row.reserved ? ' reserved' : ''}`}
                       data-testid={`rack2d-u-${row.u}`}
                     >
                       <span className="r2d-u-num">U{row.u}</span>
                       {dev ? (
-                        <div className={`r2d-chassis${!dev.powered ? ' power-off' : ''}`}>
+                        <div draggable={!dev.placement?.locked}
+                          onDragStart={e=>hardwareDrag(e,dev.id,true)}
+                          className={`r2d-chassis${!dev.powered ? ' power-off' : ''}`}>
                           <div className="r2d-chassis-meta">
                             <button
                               type="button"
-                              className="r2d-dev-select"
+                              className="r2d-dev-select" draggable={dev.rackMountable&&!dev.placement?.locked}
                               onClick={() => selectDevice(dev.id)}
                             >
                               <span className={`led-dot ${dev.powered ? 'led-green' : 'led-off'}`} aria-hidden="true" />
-                              <strong>{dev.hostname}</strong>
+                              <strong><ProjectedIcon device={dev} size={22} /> {dev.hostname}</strong>
                               <span className="r2d-dev-cat">
                                 {dev.category} · {dev.heightU}U
                                 {dev.placement?.locked ? ' 🔒' : ''}
                               </span>
                             </button>
                             {dev.engineKind && (
-                              <button
-                                type="button"
-                                className="btn-xs"
-                                onClick={() => {
-                                  selectDevice(dev.id);
-                                  setTerminalOpen(true);
-                                }}
-                              >
-                                CLI
-                              </button>
+                              <div className="insp-btn-row">
+                                <button
+                                  type="button"
+                                  className="btn-xs btn-primary"
+                                  onClick={() => openGuiConfig(dev.id)}
+                                >
+                                  GUI
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-xs"
+                                  onClick={() => {
+                                    selectDevice(dev.id);
+                                    setTerminalOpen(true);
+                                  }}
+                                >
+                                  CLI
+                                </button>
+                              </div>
                             )}
                           </div>
-                          <div className="r2d-port-strip">
+                          <div data-category={dev.category} className={visiblePorts.some(p=>p.connector==='sfp')?'r2d-port-strip optical':'r2d-port-strip'}>
                             {visiblePorts.length > 0 ? (
                               visiblePorts.map((p) => renderPortButton(dev, p))
                             ) : (
@@ -225,13 +248,13 @@ export function Rack2DElevation() {
                       ) : (
                         <div className="r2d-empty-slot">
                           <span className="muted small">
-                            {row.reserved
+                            {dropU===row.u&&!row.reserved?'↓ U'+row.u:row.reserved
                               ? locale === 'vi'
                                 ? 'Khe U dự trữ'
                                 : 'Reserved U'
                               : locale === 'vi'
-                                ? 'Khe trống'
-                                : 'Empty slot'}
+                                ? ''
+                                : ''}
                           </span>
                           {!row.reserved && selectedDevice?.rackMountable && (
                             <button
@@ -263,9 +286,9 @@ export function Rack2DElevation() {
         </section>
 
         {/* Workbench External Devices (PCs, Laptops, APs, Unmounted rack devices) */}
-        <section className="r2d-bench-col" aria-label="Workbench & Unmounted Devices">
+        <section className="r2d-bench-col" onDragOver={e=>hardwareOver(e,false)} onDrop={e=>dropHardware(e)} aria-label="Workbench & Unmounted Devices">
           <h3 className="r2d-bench-title">
-            {locale === 'vi' ? 'Bàn làm việc & Thiết bị ngoài tủ' : 'Workbench & Unmounted Devices'} (
+            {locale === 'vi' ? 'Thiết bị ngoài tủ' : 'Workbench & Unmounted Devices'} (
             {unplacedDevices.length})
           </h3>
           {unplacedDevices.length === 0 ? (
@@ -277,29 +300,42 @@ export function Rack2DElevation() {
               {unplacedDevices.map((dev) => (
                 <div
                   key={dev.id}
+                  draggable={dev.rackMountable} onDragStart={e=>hardwareDrag(e,dev.id,true)}
                   className={`r2d-bench-card${dev.id === selectedDeviceId ? ' selected' : ''}`}
                 >
                   <div className="r2d-chassis-meta">
                     <button
                       type="button"
-                      className="r2d-dev-select"
+                      className="r2d-dev-select" draggable={dev.rackMountable&&!dev.placement?.locked}
                       onClick={() => selectDevice(dev.id)}
                     >
                       <span className={`led-dot ${dev.powered ? 'led-green' : 'led-off'}`} aria-hidden="true" />
-                      <strong>{dev.hostname}</strong>
+                      <strong><ProjectedIcon device={dev} size={22} /> {dev.hostname}</strong>
                       <span className="r2d-dev-cat">{dev.subtitle ?? dev.category}</span>
                     </button>
                     {dev.engineKind && (
-                      <button
-                        type="button"
-                        className="btn-xs"
-                        onClick={() => {
-                          selectDevice(dev.id);
-                          setTerminalOpen(true);
-                        }}
-                      >
-                        CLI
-                      </button>
+                      <div className="insp-btn-row">
+                        {dev.powered && (dev.category === 'pc' || dev.category === 'laptop') && (
+                          <button type="button" className="btn-xs" onClick={() => openGuiConfig(dev.id, true)}>Desktop</button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn-xs btn-primary"
+                          onClick={() => openGuiConfig(dev.id)}
+                        >
+                          GUI
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-xs"
+                          onClick={() => {
+                            selectDevice(dev.id);
+                            setTerminalOpen(true);
+                          }}
+                        >
+                          CLI
+                        </button>
+                      </div>
                     )}
                   </div>
                   <div className="r2d-port-strip">

@@ -1,6 +1,9 @@
-import type { SnmpMessage, TcpPacket, TransferMessage, UdpPacket } from '../core/frames';
+import { BROADCAST_MAC } from '../core/addressing';
+import type { DhcpMessage, SnmpMessage, TcpPacket, TransferMessage, UdpPacket } from '../core/frames';
 import { AaaServerService } from '../services/aaa-server';
+import { DhcpServer } from '../services/dhcp';
 import { ZoneSet, loadZones } from '../services/dns';
+import type { Interface } from './device';
 import { LIMITED_BROADCAST, type SynTiming } from './ip-device';
 import { formatVarbind, translateOid } from '../services/snmp';
 import { Pc } from './pc';
@@ -17,6 +20,12 @@ const RADIUS_PORTS = [1812, 1813, 1645, 1646];
 export class Server extends Pc {
   override readonly kind = 'server' as const;
   readonly aaa: AaaServerService;
+  /** Full Packet Tracer–style DHCP server engine (responds on UDP 67 when enabled). */
+  readonly dhcpServer = new DhcpServer();
+  dhcpEnabled = false;
+  dnsEnabled = true;
+  syslogEnabled = true;
+  ntpEnabled = true;
   /** Text files on the server (playbooks, inventories), by path. */
   readonly files = new Map<string, string>();
   /** Accounts for FTP, SCP and SFTP, by user name. */
@@ -27,11 +36,15 @@ export class Server extends Pc {
   readonly queryLog: string[] = [];
   /** Lines `snmptrapd` wrote, newest last. */
   readonly trapLog: string[] = [];
+  /** Syslog messages received on UDP 514, newest last. */
+  readonly syslogLog: string[] = [];
   private readonly snmpReplies = new Map<number, SnmpMessage>();
   private snmpId = 1000;
 
   constructor(hostname: string) {
     super(hostname);
+    this.httpTitle = 'CNETLAB Enterprise Web Server';
+    this.httpBody = '<h1>Welcome to CNETLAB Server</h1><p>HTTP/HTTPS service is running.</p>';
     this.aaa = new AaaServerService(() => this.now);
   }
 
@@ -41,7 +54,11 @@ export class Server extends Pc {
   }
 
   protected override get listeningPorts(): readonly number[] {
-    return [80, 443, ...(this.aaa.clients.size ? [49] : []), ...(this.fileUsers.size ? [21, 22] : [])];
+    return [
+      ...super.listeningPorts,
+      ...(this.aaa.clients.size ? [49] : []),
+      ...(this.fileUsers.size ? [21, 22] : []),
+    ];
   }
 
   /**
@@ -57,9 +74,51 @@ export class Server extends Pc {
     return this.aaa.clients.size > 0;
   }
 
+  protected override handleDhcp(iface: Interface, p: UdpPacket): boolean {
+    if (p.dstPort === 68) return super.handleDhcp(iface, p);
+    if (!this.dhcpEnabled || !this.nic.ip || !p.dhcp) return false;
+    const msg = p.dhcp;
+    const toUs = p.dst === LIMITED_BROADCAST || p.dst === this.nic.ip.address;
+    if (!toUs) return false;
+    const via = msg.giaddr ?? this.nic.ip.address;
+    const pool = this.dhcpServer.poolFor(via);
+    if (pool || msg.op === 'release') {
+      const reserved = [this.nic.ip.address];
+      if (pool?.defaultRouter) reserved.push(pool.defaultRouter);
+      if (pool?.dns) reserved.push(pool.dns);
+      const reply = this.dhcpServer.respond(msg, via, this.nic.ip.address, reserved, this.now);
+      if (reply) this.sendDhcpReply(reply);
+      return true;
+    }
+    return false;
+  }
+
+  private sendDhcpReply(reply: DhcpMessage): void {
+    if (!this.nic.ip) return;
+    if (reply.giaddr) {
+      this.sendIp({ kind: 'udp', src: this.nic.ip.address, dst: reply.giaddr, ttl: 64, srcPort: 67, dstPort: 67, dhcp: reply });
+    } else {
+      this.transmitL3(this.nic, BROADCAST_MAC, {
+        kind: 'udp',
+        src: this.nic.ip.address,
+        dst: LIMITED_BROADCAST,
+        ttl: 64,
+        srcPort: 67,
+        dstPort: 68,
+        dhcp: reply,
+      });
+    }
+  }
+
   protected override handleUdp(p: UdpPacket): void {
     if (p.tftp && p.dstPort === 69) return this.tftp(p);
-    if (p.dns && !p.dns.response && p.dstPort === 53) return this.dns(p);
+    if (p.dns && !p.dns.response && p.dstPort === 53 && this.dnsEnabled) return this.dns(p);
+    if (p.dstPort === 514 && this.syslogEnabled) {
+      const s = Math.floor(this.now / 1000);
+      const ts = `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+      this.syslogLog.push(`${ts} ${p.src} syslog: UDP/514 event received`);
+      return;
+    }
     if (p.radius && RADIUS_PORTS.includes(p.dstPort) && this.aaaRunning) {
       const reply = this.aaa.radius(p.src, p.radius);
       if (reply) this.sendIp({ kind: 'udp', src: p.dst, dst: p.src, ttl: 64, srcPort: p.dstPort, dstPort: p.srcPort, radius: reply });

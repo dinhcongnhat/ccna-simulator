@@ -1,0 +1,812 @@
+{
+  "id": "enterprise-hq",
+  "title": "Enterprise · HQ",
+  "summary": "Core L3 · 2 Access · 6 VLAN · DHCP · DNS · Wi-Fi · In & quét",
+  "briefing": "Từ PC1, chạy ipconfig /all rồi nslookup print.corp.lab. Mở https://portal.corp.lab và thư mục \\\\files.corp.lab\\Public. In Report.txt tới print.corp.lab. Đặt tài liệu lên SCAN1, dùng LAPTOP1 quét từ scan.corp.lab. Xem Mục tiêu để kiểm tra cấu hình.",
+  "domain": "4.0",
+  "blueprint": [
+    "2.0",
+    "3.0",
+    "4.0"
+  ],
+  "difficulty": 2,
+  "kind": "guided",
+  "topology": {
+    "devices": [
+      {
+        "hostname": "CORE1",
+        "kind": "switch",
+        "at": [
+          460,
+          147
+        ],
+        "ports": 26,
+        "optics": {
+          "Gi0/26": "mm"
+        },
+        "config": "configure terminal\nvlan 10\n name OPERATIONS\n exit\nvlan 20\n name FINANCE\n exit\nvlan 30\n name PRINT\n exit\nvlan 40\n name SERVERS\n exit\nvlan 50\n name WIFI\n exit\nvlan 99\n name MGMT\n exit\nip routing\nip name-server 10.60.40.10\nspanning-tree vlan 10,20,30,40,50,99 priority 4096\ninterface Gi0/1\n description DNS1\n switchport mode access\n switchport access vlan 40\n spanning-tree portfast\n exit\ninterface Gi0/2\n description DHCP1\n switchport mode access\n switchport access vlan 40\n spanning-tree portfast\n exit\ninterface Gi0/3\n description WEB1\n switchport mode access\n switchport access vlan 40\n spanning-tree portfast\n exit\ninterface Gi0/4\n description FILE1\n switchport mode access\n switchport access vlan 40\n spanning-tree portfast\n exit\ninterface Gi0/5\n description AAA1\n switchport mode access\n switchport access vlan 40\n spanning-tree portfast\n exit\ninterface Gi0/6\n description WLC1\n switchport mode trunk\n switchport trunk allowed vlan 50,99\n exit\ninterface range Gi0/7 - 24\n description UNUSED\n shutdown\n exit\ninterface Gi0/25\n description ASW1-DAC\n switchport mode trunk\n switchport trunk allowed vlan 10,30,99\n exit\ninterface Gi0/26\n description ASW2-SX\n switchport mode trunk\n switchport trunk allowed vlan 20,30,99\n exit\ninterface vlan 10\n ip address 10.60.10.1 255.255.255.0\n ip helper-address 10.60.40.20\n no shutdown\n exit\ninterface vlan 20\n ip address 10.60.20.1 255.255.255.0\n ip helper-address 10.60.40.20\n no shutdown\n exit\ninterface vlan 30\n ip address 10.60.30.1 255.255.255.0\n no shutdown\n exit\ninterface vlan 40\n ip address 10.60.40.1 255.255.255.0\n no shutdown\n exit\ninterface vlan 50\n ip address 10.60.50.1 255.255.255.0\n ip helper-address 10.60.40.20\n no shutdown\n exit\ninterface vlan 99\n ip address 10.60.99.1 255.255.255.0\n ip helper-address 10.60.40.20\n no shutdown\n exit\nend"
+      },
+      {
+        "hostname": "ASW1",
+        "kind": "switch",
+        "at": [
+          230,
+          306
+        ],
+        "ports": 26,
+        "config": "configure terminal\nvlan 10\n name OPERATIONS\n exit\nvlan 30\n name PRINT\n exit\nvlan 99\n name MGMT\n exit\nip default-gateway 10.60.99.1\nip name-server 10.60.40.10\ninterface vlan 99\n ip address 10.60.99.2 255.255.255.0\n no shutdown\n exit\ninterface Gi0/25\n description CORE1\n switchport mode trunk\n switchport trunk allowed vlan 10,30,99\n exit\ninterface Gi0/1\n description PC1\n switchport mode access\n switchport access vlan 10\n spanning-tree portfast\n exit\ninterface Gi0/2\n description MFP1\n switchport mode access\n switchport access vlan 30\n spanning-tree portfast\n exit\ninterface Gi0/3\n description AP1\n switchport mode access\n switchport access vlan 99\n spanning-tree portfast\n exit\ninterface range Gi0/4 - 24\n description UNUSED\n shutdown\n exit\ninterface Gi0/26\n shutdown\n exit\nend"
+      },
+      {
+        "hostname": "ASW2",
+        "kind": "switch",
+        "at": [
+          690,
+          306
+        ],
+        "ports": 26,
+        "config": "configure terminal\nvlan 20\n name FINANCE\n exit\nvlan 30\n name PRINT\n exit\nvlan 99\n name MGMT\n exit\nip default-gateway 10.60.99.1\nip name-server 10.60.40.10\ninterface vlan 99\n ip address 10.60.99.3 255.255.255.0\n no shutdown\n exit\ninterface Gi0/25\n description CORE1\n switchport mode trunk\n switchport trunk allowed vlan 20,30,99\n exit\ninterface Gi0/1\n description PC2\n switchport mode access\n switchport access vlan 20\n spanning-tree portfast\n exit\ninterface Gi0/2\n description SCAN1\n switchport mode access\n switchport access vlan 30\n spanning-tree portfast\n exit\ninterface range Gi0/3 - 24\n description UNUSED\n shutdown\n exit\ninterface Gi0/26\n shutdown\n exit\nend",
+        "optics": {
+          "Gi0/25": "mm"
+        }
+      },
+      {
+        "hostname": "DNS1",
+        "kind": "server",
+        "at": [
+          0,
+          0
+        ],
+        "ip": "10.60.40.10/24",
+        "gateway": "10.60.40.1",
+        "dns": "10.60.40.10",
+        "web": {
+          "http": false,
+          "https": false,
+          "sites": [
+            [
+              "*",
+              {
+                "title": "DNS1",
+                "maintenance": false,
+                "certificate": {
+                  "cn": "dns1.corp.lab",
+                  "san": [],
+                  "issuer": "CNETLAB",
+                  "expires": 2082758400000
+                },
+                "files": []
+              }
+            ]
+          ]
+        },
+        "dnsEnabled": true,
+        "files": {
+          "corp.lab.zone": "$TTL 300\n@ IN SOA dns1.corp.lab. admin.corp.lab. 1 3600 600 86400 300\n@ IN NS dns1.corp.lab.\ndns1 IN A 10.60.40.10\ndhcp1 IN A 10.60.40.20\nportal IN A 10.60.40.30\nfiles IN A 10.60.40.40\naaa1 IN A 10.60.40.50\nprint IN A 10.60.30.10\nscan IN A 10.60.30.20\ncore1 IN A 10.60.99.1\nasw1 IN A 10.60.99.2\nasw2 IN A 10.60.99.3\nwlc1 IN A 10.60.99.5\nwww IN CNAME portal.corp.lab.",
+          "30.60.10.in-addr.arpa.zone": "$TTL 300\n@ IN SOA dns1.corp.lab. admin.corp.lab. 1 3600 600 86400 300\n@ IN NS dns1.corp.lab.\n10 IN PTR print.corp.lab.\n20 IN PTR scan.corp.lab.",
+          "40.60.10.in-addr.arpa.zone": "$TTL 300\n@ IN SOA dns1.corp.lab. admin.corp.lab. 1 3600 600 86400 300\n@ IN NS dns1.corp.lab.\n10 IN PTR dns1.corp.lab.\n20 IN PTR dhcp1.corp.lab.\n30 IN PTR portal.corp.lab.\n40 IN PTR files.corp.lab.\n50 IN PTR aaa1.corp.lab.",
+          "99.60.10.in-addr.arpa.zone": "$TTL 300\n@ IN SOA dns1.corp.lab. admin.corp.lab. 1 3600 600 86400 300\n@ IN NS dns1.corp.lab.\n1 IN PTR core1.corp.lab.\n2 IN PTR asw1.corp.lab.\n3 IN PTR asw2.corp.lab.\n5 IN PTR wlc1.corp.lab."
+        }
+      },
+      {
+        "hostname": "DHCP1",
+        "kind": "server",
+        "at": [
+          230,
+          0
+        ],
+        "ip": "10.60.40.20/24",
+        "gateway": "10.60.40.1",
+        "dns": "10.60.40.10",
+        "web": {
+          "http": false,
+          "https": false,
+          "sites": [
+            [
+              "*",
+              {
+                "title": "DHCP1",
+                "maintenance": false,
+                "certificate": {
+                  "cn": "dhcp1.corp.lab",
+                  "san": [],
+                  "issuer": "CNETLAB",
+                  "expires": 2082758400000
+                },
+                "files": []
+              }
+            ]
+          ]
+        },
+        "config": "dhcp exclude 10.60.10.1 10.60.10.99\ndhcp exclude 10.60.10.200 10.60.10.254\ndhcp pool OPERATIONS 10.60.10.0 255.255.255.0 10.60.10.1 10.60.40.10\ndhcp exclude 10.60.20.1 10.60.20.99\ndhcp exclude 10.60.20.200 10.60.20.254\ndhcp pool FINANCE 10.60.20.0 255.255.255.0 10.60.20.1 10.60.40.10\ndhcp exclude 10.60.50.1 10.60.50.99\ndhcp exclude 10.60.50.200 10.60.50.254\ndhcp pool WIFI 10.60.50.0 255.255.255.0 10.60.50.1 10.60.40.10\ndhcp exclude 10.60.99.1 10.60.99.99\ndhcp exclude 10.60.99.200 10.60.99.254\ndhcp pool MGMT 10.60.99.0 255.255.255.0 10.60.99.1 10.60.40.10",
+        "dnsEnabled": false
+      },
+      {
+        "hostname": "WEB1",
+        "kind": "server",
+        "at": [
+          460,
+          0
+        ],
+        "ip": "10.60.40.30/24",
+        "gateway": "10.60.40.1",
+        "dns": "10.60.40.10",
+        "web": {
+          "http": true,
+          "https": true,
+          "sites": [
+            [
+              "*",
+              {
+                "title": "Enterprise HQ",
+                "maintenance": false,
+                "certificate": {
+                  "cn": "portal.corp.lab",
+                  "san": [
+                    "www.corp.lab"
+                  ],
+                  "issuer": "CNETLAB",
+                  "expires": 2082758400000
+                },
+                "files": [
+                  [
+                    "/index.html",
+                    {
+                      "contentType": "text/html",
+                      "body": "<!doctype html><html lang=\"vi\"><head><title>Enterprise HQ</title><style>body{margin:0;color:#173751;background:#eef4fa;font-family:system-ui}header{background:linear-gradient(115deg,#0b2144,#085969);padding:22px;color:white}h2{margin:6px 0}main{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px}article{padding:14px;background:white;border:1px solid #daE4ed;border-radius:10px}b{display:block;margin-bottom:5px;color:#05558a}small{color:#82e3d9;letter-spacing:2px}code{font-size:13px}@media(max-width:450px){main{grid-template-columns:1fr}}</style></head><body><header><small>CNETLAB  /  HQ</small><h2>Cổng nội bộ</h2>Enterprise · 10.60.40.30</header><main><article><b>In tài liệu</b>print.corp.lab<br><code>10.60.30.10</code></article><article><b>Quét tài liệu</b>scan.corp.lab<br><code>10.60.30.20</code></article><article><b>Thư mục dùng chung</b><code>\\\\files.corp.lab\\Public</code></article><article><b>Wi-Fi nhân viên</b>Corp · VLAN 50</article></main></body></html>"
+                    }
+                  ]
+                ]
+              }
+            ]
+          ]
+        },
+        "dnsEnabled": false
+      },
+      {
+        "hostname": "AAA1",
+        "kind": "server",
+        "at": [
+          920,
+          0
+        ],
+        "ip": "10.60.40.50/24",
+        "gateway": "10.60.40.1",
+        "dns": "10.60.40.10",
+        "web": {
+          "http": false,
+          "https": false,
+          "sites": [
+            [
+              "*",
+              {
+                "title": "AAA1",
+                "maintenance": false,
+                "certificate": {
+                  "cn": "aaa1.corp.lab",
+                  "san": [],
+                  "issuer": "CNETLAB",
+                  "expires": 2082758400000
+                },
+                "files": []
+              }
+            ]
+          ]
+        },
+        "config": "aaa client add 10.60.99.5 LabRadius60\naaa user add staff LabStaff60",
+        "dnsEnabled": false
+      },
+      {
+        "hostname": "WLC1",
+        "kind": "wlc",
+        "at": [
+          890,
+          165
+        ],
+        "config": "config interface address management 10.60.99.5 255.255.255.0 10.60.99.1\nconfig interface vlan management 99\nconfig interface create staff 50\nconfig interface address dynamic-interface staff 10.60.50.5 255.255.255.0 10.60.50.1\nconfig radius auth add 1 10.60.40.50 1812 ascii LabRadius60\nconfig wlan create 1 Corp Corp\nconfig wlan interface 1 staff\nconfig wlan radius_server auth add 1 1\nconfig wlan enable 1"
+      },
+      {
+        "hostname": "AP1",
+        "kind": "ap",
+        "at": [
+          0,
+          306
+        ],
+        "ip": "dhcp",
+        "primaryBase": {
+          "name": "WLC1",
+          "address": "10.60.99.5"
+        }
+      },
+      {
+        "hostname": "PC1",
+        "kind": "pc",
+        "at": [
+          218,
+          475
+        ],
+        "ip": "dhcp",
+        "officeAddress": "print.corp.lab",
+        "web": {
+          "http": false,
+          "https": false,
+          "sites": [
+            [
+              "*",
+              {
+                "title": "PC1",
+                "maintenance": false,
+                "certificate": {
+                  "cn": "pc1.corp.lab",
+                  "san": [],
+                  "issuer": "CNETLAB",
+                  "expires": 2082758400000
+                },
+                "files": []
+              }
+            ]
+          ]
+        },
+        "share": {
+          "enabled": false,
+          "writable": false,
+          "folder": "Public",
+          "files": [
+            {
+              "name": "Report.txt",
+              "content": "ENTERPRISE HQ    /    PC1\n\nPhòng ban     OPERATIONS\nVLAN          10\n\nBiên bản kiểm tra máy in\nprint.corp.lab"
+            },
+            {
+              "name": "Start.html",
+              "content": "<!doctype html><html lang=\"vi\"><head><title>Enterprise HQ</title><style>body{margin:0;color:#173751;background:#eef4fa;font-family:system-ui}header{background:linear-gradient(115deg,#0b2144,#085969);padding:22px;color:white}h2{margin:6px 0}main{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px}article{padding:14px;background:white;border:1px solid #daE4ed;border-radius:10px}b{display:block;margin-bottom:5px;color:#05558a}small{color:#82e3d9;letter-spacing:2px}code{font-size:13px}@media(max-width:450px){main{grid-template-columns:1fr}}</style></head><body><header><small>CNETLAB  /  HQ</small><h2>Cổng nội bộ</h2>Enterprise · 10.60.40.30</header><main><article><b>In tài liệu</b>print.corp.lab<br><code>10.60.30.10</code></article><article><b>Quét tài liệu</b>scan.corp.lab<br><code>10.60.30.20</code></article><article><b>Thư mục dùng chung</b><code>\\\\files.corp.lab\\Public</code></article><article><b>Wi-Fi nhân viên</b>Corp · VLAN 50</article></main></body></html>"
+            },
+            {
+              "name": "HQ-Guide.txt",
+              "content": "ENTERPRISE HQ   /   CNETLAB\n\nVLAN   Tên VLAN        Gateway         Cấp IP\n10     OPERATIONS      10.60.10.1      DHCP 100–199\n20     FINANCE         10.60.20.1      DHCP 100–199\n30     PRINT           10.60.30.1      IP tĩnh\n40     SERVERS         10.60.40.1      IP tĩnh\n50     WIFI            10.60.50.1      DHCP 100–199\n99     MGMT            10.60.99.1      DHCP 100–199\n\nMặt nạ 255.255.255.0\nCORE1 định tuyến. ASW1 nối DAC. ASW2 nối quang SX.\n\nDNS1   10.60.40.10    corp.lab\nDHCP1  10.60.40.20    4 pool\nWEB1   10.60.40.30    https://portal.corp.lab\nFILE1  10.60.40.40    \\\\files.corp.lab\\Public\nAAA1   10.60.40.50    RADIUS\nWLC1   10.60.99.5     Corp\nMFP1   10.60.30.10    print.corp.lab\nSCAN1  10.60.30.20    scan.corp.lab\n\n1. CMD > ipconfig /all\n2. CMD > nslookup print.corp.lab\n3. Mở cổng nội bộ trong Trình duyệt.\n4. In Report.txt trên MFP1.\n5. Đặt tài liệu trên SCAN1. Mở In & quét, kết nối scan.corp.lab rồi quét vào Documents.\n6. Mở thư mục chung trên FILE1 để xem cấu hình mẫu.\n"
+            }
+          ]
+        }
+      },
+      {
+        "hostname": "PC2",
+        "kind": "pc",
+        "at": [
+          832,
+          475
+        ],
+        "ip": "dhcp",
+        "officeAddress": "print.corp.lab",
+        "web": {
+          "http": false,
+          "https": false,
+          "sites": [
+            [
+              "*",
+              {
+                "title": "PC2",
+                "maintenance": false,
+                "certificate": {
+                  "cn": "pc2.corp.lab",
+                  "san": [],
+                  "issuer": "CNETLAB",
+                  "expires": 2082758400000
+                },
+                "files": []
+              }
+            ]
+          ]
+        },
+        "share": {
+          "enabled": false,
+          "writable": false,
+          "folder": "Public",
+          "files": [
+            {
+              "name": "Report.txt",
+              "content": "ENTERPRISE HQ    /    PC2\n\nPhòng ban     FINANCE\nVLAN          20\n\nBiên bản kiểm tra máy in\nprint.corp.lab"
+            },
+            {
+              "name": "Start.html",
+              "content": "<!doctype html><html lang=\"vi\"><head><title>Enterprise HQ</title><style>body{margin:0;color:#173751;background:#eef4fa;font-family:system-ui}header{background:linear-gradient(115deg,#0b2144,#085969);padding:22px;color:white}h2{margin:6px 0}main{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px}article{padding:14px;background:white;border:1px solid #daE4ed;border-radius:10px}b{display:block;margin-bottom:5px;color:#05558a}small{color:#82e3d9;letter-spacing:2px}code{font-size:13px}@media(max-width:450px){main{grid-template-columns:1fr}}</style></head><body><header><small>CNETLAB  /  HQ</small><h2>Cổng nội bộ</h2>Enterprise · 10.60.40.30</header><main><article><b>In tài liệu</b>print.corp.lab<br><code>10.60.30.10</code></article><article><b>Quét tài liệu</b>scan.corp.lab<br><code>10.60.30.20</code></article><article><b>Thư mục dùng chung</b><code>\\\\files.corp.lab\\Public</code></article><article><b>Wi-Fi nhân viên</b>Corp · VLAN 50</article></main></body></html>"
+            },
+            {
+              "name": "HQ-Guide.txt",
+              "content": "ENTERPRISE HQ   /   CNETLAB\n\nVLAN   Tên VLAN        Gateway         Cấp IP\n10     OPERATIONS      10.60.10.1      DHCP 100–199\n20     FINANCE         10.60.20.1      DHCP 100–199\n30     PRINT           10.60.30.1      IP tĩnh\n40     SERVERS         10.60.40.1      IP tĩnh\n50     WIFI            10.60.50.1      DHCP 100–199\n99     MGMT            10.60.99.1      DHCP 100–199\n\nMặt nạ 255.255.255.0\nCORE1 định tuyến. ASW1 nối DAC. ASW2 nối quang SX.\n\nDNS1   10.60.40.10    corp.lab\nDHCP1  10.60.40.20    4 pool\nWEB1   10.60.40.30    https://portal.corp.lab\nFILE1  10.60.40.40    \\\\files.corp.lab\\Public\nAAA1   10.60.40.50    RADIUS\nWLC1   10.60.99.5     Corp\nMFP1   10.60.30.10    print.corp.lab\nSCAN1  10.60.30.20    scan.corp.lab\n\n1. CMD > ipconfig /all\n2. CMD > nslookup print.corp.lab\n3. Mở cổng nội bộ trong Trình duyệt.\n4. In Report.txt trên MFP1.\n5. Đặt tài liệu trên SCAN1. Mở In & quét, kết nối scan.corp.lab rồi quét vào Documents.\n6. Mở thư mục chung trên FILE1 để xem cấu hình mẫu.\n"
+            }
+          ]
+        }
+      },
+      {
+        "hostname": "LAPTOP1",
+        "kind": "pc",
+        "at": [
+          0,
+          475
+        ],
+        "ip": "dhcp",
+        "officeAddress": "print.corp.lab",
+        "web": {
+          "http": false,
+          "https": false,
+          "sites": [
+            [
+              "*",
+              {
+                "title": "LAPTOP1",
+                "maintenance": false,
+                "certificate": {
+                  "cn": "laptop1.corp.lab",
+                  "san": [],
+                  "issuer": "CNETLAB",
+                  "expires": 2082758400000
+                },
+                "files": []
+              }
+            ]
+          ]
+        },
+        "share": {
+          "enabled": false,
+          "writable": false,
+          "folder": "Public",
+          "files": [
+            {
+              "name": "Report.txt",
+              "content": "ENTERPRISE HQ    /    LAPTOP1\n\nPhòng ban     WIFI\nVLAN          50\n\nBiên bản kiểm tra máy in\nprint.corp.lab"
+            },
+            {
+              "name": "Start.html",
+              "content": "<!doctype html><html lang=\"vi\"><head><title>Enterprise HQ</title><style>body{margin:0;color:#173751;background:#eef4fa;font-family:system-ui}header{background:linear-gradient(115deg,#0b2144,#085969);padding:22px;color:white}h2{margin:6px 0}main{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px}article{padding:14px;background:white;border:1px solid #daE4ed;border-radius:10px}b{display:block;margin-bottom:5px;color:#05558a}small{color:#82e3d9;letter-spacing:2px}code{font-size:13px}@media(max-width:450px){main{grid-template-columns:1fr}}</style></head><body><header><small>CNETLAB  /  HQ</small><h2>Cổng nội bộ</h2>Enterprise · 10.60.40.30</header><main><article><b>In tài liệu</b>print.corp.lab<br><code>10.60.30.10</code></article><article><b>Quét tài liệu</b>scan.corp.lab<br><code>10.60.30.20</code></article><article><b>Thư mục dùng chung</b><code>\\\\files.corp.lab\\Public</code></article><article><b>Wi-Fi nhân viên</b>Corp · VLAN 50</article></main></body></html>"
+            },
+            {
+              "name": "HQ-Guide.txt",
+              "content": "ENTERPRISE HQ   /   CNETLAB\n\nVLAN   Tên VLAN        Gateway         Cấp IP\n10     OPERATIONS      10.60.10.1      DHCP 100–199\n20     FINANCE         10.60.20.1      DHCP 100–199\n30     PRINT           10.60.30.1      IP tĩnh\n40     SERVERS         10.60.40.1      IP tĩnh\n50     WIFI            10.60.50.1      DHCP 100–199\n99     MGMT            10.60.99.1      DHCP 100–199\n\nMặt nạ 255.255.255.0\nCORE1 định tuyến. ASW1 nối DAC. ASW2 nối quang SX.\n\nDNS1   10.60.40.10    corp.lab\nDHCP1  10.60.40.20    4 pool\nWEB1   10.60.40.30    https://portal.corp.lab\nFILE1  10.60.40.40    \\\\files.corp.lab\\Public\nAAA1   10.60.40.50    RADIUS\nWLC1   10.60.99.5     Corp\nMFP1   10.60.30.10    print.corp.lab\nSCAN1  10.60.30.20    scan.corp.lab\n\n1. CMD > ipconfig /all\n2. CMD > nslookup print.corp.lab\n3. Mở cổng nội bộ trong Trình duyệt.\n4. In Report.txt trên MFP1.\n5. Đặt tài liệu trên SCAN1. Mở In & quét, kết nối scan.corp.lab rồi quét vào Documents.\n6. Mở thư mục chung trên FILE1 để xem cấu hình mẫu.\n"
+            }
+          ]
+        },
+        "wireless": true,
+        "wifi": {
+          "ssid": "Corp",
+          "username": "staff",
+          "password": "LabStaff60"
+        }
+      },
+      {
+        "hostname": "FILE1",
+        "kind": "pc",
+        "at": [
+          690,
+          0
+        ],
+        "ip": "10.60.40.40/24",
+        "gateway": "10.60.40.1",
+        "dns": "10.60.40.10",
+        "web": {
+          "http": false,
+          "https": false,
+          "sites": [
+            [
+              "*",
+              {
+                "title": "FILE1",
+                "maintenance": false,
+                "certificate": {
+                  "cn": "file1.corp.lab",
+                  "san": [],
+                  "issuer": "CNETLAB",
+                  "expires": 2082758400000
+                },
+                "files": []
+              }
+            ]
+          ]
+        },
+        "share": {
+          "enabled": true,
+          "writable": false,
+          "folder": "Public",
+          "files": [
+            {
+              "name": "Danh-ba.txt",
+              "content": "Enterprise HQ\n\nMáy in     print.corp.lab\nMáy quét   scan.corp.lab\nCổng web   https://portal.corp.lab"
+            },
+            {
+              "name": "HQ-Guide.txt",
+              "content": "ENTERPRISE HQ   /   CNETLAB\n\nVLAN   Tên VLAN        Gateway         Cấp IP\n10     OPERATIONS      10.60.10.1      DHCP 100–199\n20     FINANCE         10.60.20.1      DHCP 100–199\n30     PRINT           10.60.30.1      IP tĩnh\n40     SERVERS         10.60.40.1      IP tĩnh\n50     WIFI            10.60.50.1      DHCP 100–199\n99     MGMT            10.60.99.1      DHCP 100–199\n\nMặt nạ 255.255.255.0\nCORE1 định tuyến. ASW1 nối DAC. ASW2 nối quang SX.\n\nDNS1   10.60.40.10    corp.lab\nDHCP1  10.60.40.20    4 pool\nWEB1   10.60.40.30    https://portal.corp.lab\nFILE1  10.60.40.40    \\\\files.corp.lab\\Public\nAAA1   10.60.40.50    RADIUS\nWLC1   10.60.99.5     Corp\nMFP1   10.60.30.10    print.corp.lab\nSCAN1  10.60.30.20    scan.corp.lab\n\n1. CMD > ipconfig /all\n2. CMD > nslookup print.corp.lab\n3. Mở cổng nội bộ trong Trình duyệt.\n4. In Report.txt trên MFP1.\n5. Đặt tài liệu trên SCAN1. Mở In & quét, kết nối scan.corp.lab rồi quét vào Documents.\n6. Mở thư mục chung trên FILE1 để xem cấu hình mẫu.\n"
+            },
+            {
+              "name": "CORE1.txt",
+              "content": "configure terminal\nvlan 10\n name OPERATIONS\n exit\nvlan 20\n name FINANCE\n exit\nvlan 30\n name PRINT\n exit\nvlan 40\n name SERVERS\n exit\nvlan 50\n name WIFI\n exit\nvlan 99\n name MGMT\n exit\nip routing\nip name-server 10.60.40.10\nspanning-tree vlan 10,20,30,40,50,99 priority 4096\ninterface Gi0/1\n description DNS1\n switchport mode access\n switchport access vlan 40\n spanning-tree portfast\n exit\ninterface Gi0/2\n description DHCP1\n switchport mode access\n switchport access vlan 40\n spanning-tree portfast\n exit\ninterface Gi0/3\n description WEB1\n switchport mode access\n switchport access vlan 40\n spanning-tree portfast\n exit\ninterface Gi0/4\n description FILE1\n switchport mode access\n switchport access vlan 40\n spanning-tree portfast\n exit\ninterface Gi0/5\n description AAA1\n switchport mode access\n switchport access vlan 40\n spanning-tree portfast\n exit\ninterface Gi0/6\n description WLC1\n switchport mode trunk\n switchport trunk allowed vlan 50,99\n exit\ninterface range Gi0/7 - 24\n description UNUSED\n shutdown\n exit\ninterface Gi0/25\n description ASW1-DAC\n switchport mode trunk\n switchport trunk allowed vlan 10,30,99\n exit\ninterface Gi0/26\n description ASW2-SX\n switchport mode trunk\n switchport trunk allowed vlan 20,30,99\n exit\ninterface vlan 10\n ip address 10.60.10.1 255.255.255.0\n ip helper-address 10.60.40.20\n no shutdown\n exit\ninterface vlan 20\n ip address 10.60.20.1 255.255.255.0\n ip helper-address 10.60.40.20\n no shutdown\n exit\ninterface vlan 30\n ip address 10.60.30.1 255.255.255.0\n no shutdown\n exit\ninterface vlan 40\n ip address 10.60.40.1 255.255.255.0\n no shutdown\n exit\ninterface vlan 50\n ip address 10.60.50.1 255.255.255.0\n ip helper-address 10.60.40.20\n no shutdown\n exit\ninterface vlan 99\n ip address 10.60.99.1 255.255.255.0\n ip helper-address 10.60.40.20\n no shutdown\n exit\nend"
+            },
+            {
+              "name": "ASW1.txt",
+              "content": "configure terminal\nvlan 10\n name OPERATIONS\n exit\nvlan 30\n name PRINT\n exit\nvlan 99\n name MGMT\n exit\nip default-gateway 10.60.99.1\nip name-server 10.60.40.10\ninterface vlan 99\n ip address 10.60.99.2 255.255.255.0\n no shutdown\n exit\ninterface Gi0/25\n description CORE1\n switchport mode trunk\n switchport trunk allowed vlan 10,30,99\n exit\ninterface Gi0/1\n description PC1\n switchport mode access\n switchport access vlan 10\n spanning-tree portfast\n exit\ninterface Gi0/2\n description MFP1\n switchport mode access\n switchport access vlan 30\n spanning-tree portfast\n exit\ninterface Gi0/3\n description AP1\n switchport mode access\n switchport access vlan 99\n spanning-tree portfast\n exit\ninterface range Gi0/4 - 24\n description UNUSED\n shutdown\n exit\ninterface Gi0/26\n shutdown\n exit\nend"
+            },
+            {
+              "name": "ASW2.txt",
+              "content": "configure terminal\nvlan 20\n name FINANCE\n exit\nvlan 30\n name PRINT\n exit\nvlan 99\n name MGMT\n exit\nip default-gateway 10.60.99.1\nip name-server 10.60.40.10\ninterface vlan 99\n ip address 10.60.99.3 255.255.255.0\n no shutdown\n exit\ninterface Gi0/25\n description CORE1\n switchport mode trunk\n switchport trunk allowed vlan 20,30,99\n exit\ninterface Gi0/1\n description PC2\n switchport mode access\n switchport access vlan 20\n spanning-tree portfast\n exit\ninterface Gi0/2\n description SCAN1\n switchport mode access\n switchport access vlan 30\n spanning-tree portfast\n exit\ninterface range Gi0/3 - 24\n description UNUSED\n shutdown\n exit\ninterface Gi0/26\n shutdown\n exit\nend"
+            },
+            {
+              "name": "DHCP1.txt",
+              "content": "dhcp exclude 10.60.10.1 10.60.10.99\ndhcp exclude 10.60.10.200 10.60.10.254\ndhcp pool OPERATIONS 10.60.10.0 255.255.255.0 10.60.10.1 10.60.40.10\ndhcp exclude 10.60.20.1 10.60.20.99\ndhcp exclude 10.60.20.200 10.60.20.254\ndhcp pool FINANCE 10.60.20.0 255.255.255.0 10.60.20.1 10.60.40.10\ndhcp exclude 10.60.50.1 10.60.50.99\ndhcp exclude 10.60.50.200 10.60.50.254\ndhcp pool WIFI 10.60.50.0 255.255.255.0 10.60.50.1 10.60.40.10\ndhcp exclude 10.60.99.1 10.60.99.99\ndhcp exclude 10.60.99.200 10.60.99.254\ndhcp pool MGMT 10.60.99.0 255.255.255.0 10.60.99.1 10.60.40.10"
+            },
+            {
+              "name": "DNS1.txt",
+              "content": "$TTL 300\n@ IN SOA dns1.corp.lab. admin.corp.lab. 1 3600 600 86400 300\n@ IN NS dns1.corp.lab.\ndns1 IN A 10.60.40.10\ndhcp1 IN A 10.60.40.20\nportal IN A 10.60.40.30\nfiles IN A 10.60.40.40\naaa1 IN A 10.60.40.50\nprint IN A 10.60.30.10\nscan IN A 10.60.30.20\ncore1 IN A 10.60.99.1\nasw1 IN A 10.60.99.2\nasw2 IN A 10.60.99.3\nwlc1 IN A 10.60.99.5\nwww IN CNAME portal.corp.lab."
+            }
+          ]
+        }
+      },
+      {
+        "hostname": "MFP1",
+        "kind": "pc",
+        "at": [
+          415,
+          475
+        ],
+        "ip": "10.60.30.10/24",
+        "gateway": "10.60.30.1",
+        "dns": "10.60.40.10",
+        "printer": true,
+        "scannerOnly": false,
+        "printerSettings": {
+          "model": "CNET MFP 400",
+          "location": "Tầng 1 · HQ",
+          "ippPort": 631,
+          "jetDirectPort": 9100,
+          "status": "ready",
+          "paperTrayPercent": 100,
+          "jobsCompleted": 0,
+          "duplex": true
+        }
+      },
+      {
+        "hostname": "SCAN1",
+        "kind": "pc",
+        "at": [
+          620,
+          475
+        ],
+        "ip": "10.60.30.20/24",
+        "gateway": "10.60.30.1",
+        "dns": "10.60.40.10",
+        "printer": true,
+        "scannerOnly": true,
+        "printerSettings": {
+          "model": "CNET Scan 300",
+          "location": "Tầng 2 · HQ",
+          "ippPort": 631,
+          "jetDirectPort": 9100,
+          "status": "ready",
+          "paperTrayPercent": 100,
+          "jobsCompleted": 0,
+          "duplex": false
+        }
+      }
+    ],
+    "links": [
+      [
+        "CORE1 Gi0/25",
+        "ASW1 Gi0/25",
+        "sfp-dac"
+      ],
+      [
+        "CORE1 Gi0/26",
+        "ASW2 Gi0/25",
+        "fiber-mm"
+      ],
+      [
+        "DNS1 Eth0",
+        "CORE1 Gi0/1",
+        "straight"
+      ],
+      [
+        "DHCP1 Eth0",
+        "CORE1 Gi0/2",
+        "straight"
+      ],
+      [
+        "WEB1 Eth0",
+        "CORE1 Gi0/3",
+        "straight"
+      ],
+      [
+        "FILE1 Eth0",
+        "CORE1 Gi0/4",
+        "straight"
+      ],
+      [
+        "AAA1 Eth0",
+        "CORE1 Gi0/5",
+        "straight"
+      ],
+      [
+        "WLC1 Gi1",
+        "CORE1 Gi0/6",
+        "straight"
+      ],
+      [
+        "AP1 Gi0",
+        "ASW1 Gi0/3",
+        "straight"
+      ],
+      [
+        "PC1 Eth0",
+        "ASW1 Gi0/1",
+        "straight"
+      ],
+      [
+        "PC2 Eth0",
+        "ASW2 Gi0/1",
+        "straight"
+      ],
+      [
+        "MFP1 Eth0",
+        "ASW1 Gi0/2",
+        "straight"
+      ],
+      [
+        "SCAN1 Eth0",
+        "ASW2 Gi0/2",
+        "straight"
+      ]
+    ]
+  },
+  "objectives": [
+    {
+      "text": "CORE1 · Định tuyến Layer 3",
+      "check": {
+        "type": "ipRouting",
+        "device": "CORE1"
+      }
+    },
+    {
+      "text": "ASW1 · Trunk 10,30,99",
+      "check": {
+        "type": "trunk",
+        "device": "ASW1",
+        "interface": "Gi0/25",
+        "allowed": [
+          10,
+          30,
+          99
+        ]
+      }
+    },
+    {
+      "text": "ASW1 · IP quản trị 10.60.99.2",
+      "check": {
+        "type": "interfaceIp",
+        "device": "ASW1",
+        "interface": "Vlan99",
+        "address": "10.60.99.2",
+        "prefix": 24
+      }
+    },
+    {
+      "text": "ASW2 · Trunk 20,30,99",
+      "check": {
+        "type": "trunk",
+        "device": "ASW2",
+        "interface": "Gi0/25",
+        "allowed": [
+          20,
+          30,
+          99
+        ]
+      }
+    },
+    {
+      "text": "ASW2 · IP quản trị 10.60.99.3",
+      "check": {
+        "type": "interfaceIp",
+        "device": "ASW2",
+        "interface": "Vlan99",
+        "address": "10.60.99.3",
+        "prefix": 24
+      }
+    },
+    {
+      "text": "CORE1 · DHCP relay VLAN 10",
+      "check": {
+        "type": "helperAddress",
+        "device": "CORE1",
+        "interface": "Vlan10",
+        "address": "10.60.40.20"
+      }
+    },
+    {
+      "text": "CORE1 · DHCP relay VLAN 20",
+      "check": {
+        "type": "helperAddress",
+        "device": "CORE1",
+        "interface": "Vlan20",
+        "address": "10.60.40.20"
+      }
+    },
+    {
+      "text": "CORE1 · DHCP relay VLAN 50",
+      "check": {
+        "type": "helperAddress",
+        "device": "CORE1",
+        "interface": "Vlan50",
+        "address": "10.60.40.20"
+      }
+    },
+    {
+      "text": "CORE1 · DHCP relay VLAN 99",
+      "check": {
+        "type": "helperAddress",
+        "device": "CORE1",
+        "interface": "Vlan99",
+        "address": "10.60.40.20"
+      }
+    },
+    {
+      "text": "PC1 · DHCP VLAN 10",
+      "check": {
+        "type": "dhcpLease",
+        "device": "PC1",
+        "network": "10.60.10.0",
+        "prefix": 24,
+        "gateway": "10.60.10.1"
+      }
+    },
+    {
+      "text": "PC1 · DNS 10.60.40.10",
+      "check": {
+        "type": "nameServer",
+        "device": "PC1",
+        "address": "10.60.40.10"
+      }
+    },
+    {
+      "text": "PC2 · DHCP VLAN 20",
+      "check": {
+        "type": "dhcpLease",
+        "device": "PC2",
+        "network": "10.60.20.0",
+        "prefix": 24,
+        "gateway": "10.60.20.1"
+      }
+    },
+    {
+      "text": "PC2 · DNS 10.60.40.10",
+      "check": {
+        "type": "nameServer",
+        "device": "PC2",
+        "address": "10.60.40.10"
+      }
+    },
+    {
+      "text": "LAPTOP1 · DHCP VLAN 50",
+      "check": {
+        "type": "dhcpLease",
+        "device": "LAPTOP1",
+        "network": "10.60.50.0",
+        "prefix": 24,
+        "gateway": "10.60.50.1"
+      }
+    },
+    {
+      "text": "LAPTOP1 · DNS 10.60.40.10",
+      "check": {
+        "type": "nameServer",
+        "device": "LAPTOP1",
+        "address": "10.60.40.10"
+      }
+    },
+    {
+      "text": "AP1 · Kết nối WLC1",
+      "check": {
+        "type": "apJoined",
+        "device": "AP1",
+        "controller": "WLC1"
+      }
+    },
+    {
+      "text": "LAPTOP1 · SSID Corp",
+      "check": {
+        "type": "wirelessClient",
+        "device": "LAPTOP1",
+        "ssid": "Corp",
+        "network": "10.60.50.0",
+        "prefix": 24
+      }
+    },
+    {
+      "text": "DNS1 · Vùng corp.lab",
+      "check": {
+        "type": "zoneLoaded",
+        "device": "DNS1",
+        "zone": "corp.lab"
+      }
+    },
+    {
+      "text": "PC1 · print.corp.lab",
+      "check": {
+        "type": "dnsResolve",
+        "from": "PC1",
+        "name": "print.corp.lab",
+        "expect": "10.60.30.10"
+      }
+    },
+    {
+      "text": "PC2 · scan.corp.lab",
+      "check": {
+        "type": "dnsResolve",
+        "from": "PC2",
+        "name": "scan.corp.lab",
+        "expect": "10.60.30.20"
+      }
+    },
+    {
+      "text": "LAPTOP1 · portal.corp.lab",
+      "check": {
+        "type": "dnsResolve",
+        "from": "LAPTOP1",
+        "name": "portal.corp.lab",
+        "expect": "10.60.40.30"
+      }
+    },
+    {
+      "text": "PC1 · files.corp.lab",
+      "check": {
+        "type": "dnsResolve",
+        "from": "PC1",
+        "name": "files.corp.lab",
+        "expect": "10.60.40.40"
+      }
+    },
+    {
+      "text": "PC1 → portal.corp.lab · TCP 443",
+      "check": {
+        "type": "connect",
+        "from": "PC1",
+        "to": "10.60.40.30",
+        "port": 443,
+        "expect": "open"
+      }
+    },
+    {
+      "text": "PC2 → files.corp.lab · TCP 445",
+      "check": {
+        "type": "connect",
+        "from": "PC2",
+        "to": "10.60.40.40",
+        "port": 445,
+        "expect": "open"
+      }
+    },
+    {
+      "text": "LAPTOP1 → print.corp.lab · TCP 631",
+      "check": {
+        "type": "connect",
+        "from": "LAPTOP1",
+        "to": "10.60.30.10",
+        "port": 631,
+        "expect": "open"
+      }
+    },
+    {
+      "text": "PC2 → print.corp.lab · TCP 9100",
+      "check": {
+        "type": "connect",
+        "from": "PC2",
+        "to": "10.60.30.10",
+        "port": 9100,
+        "expect": "open"
+      }
+    },
+    {
+      "text": "PC1 → scan.corp.lab · TCP 80",
+      "check": {
+        "type": "connect",
+        "from": "PC1",
+        "to": "10.60.30.20",
+        "port": 80,
+        "expect": "open"
+      }
+    }
+  ],
+  "solution": {}
+}

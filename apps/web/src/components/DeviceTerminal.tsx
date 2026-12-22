@@ -44,7 +44,18 @@ export function DeviceTerminal({ device, shell: own, onCommand }: { device: Devi
     const { shellFor, touch } = useNetwork.getState();
     const shell = own ?? shellFor(device);
     const changed = onCommand ?? touch;
-    const term = new Terminal({ fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 12, cursorBlink: true, convertEol: true });
+    const term = new Terminal({
+      fontFamily: "'JetBrains Mono', ui-monospace, Menlo, monospace",
+      fontSize: 12,
+      cursorBlink: true,
+      convertEol: true,
+      theme: {
+        background: '#081529',
+        foreground: '#f8fafc',
+        cursor: '#0ea5e9',
+        selectionBackground: 'rgba(14, 165, 233, 0.35)',
+      },
+    });
     // Size the terminal to its panel so long IOS lines wrap instead of running off the edge.
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -81,6 +92,11 @@ export function DeviceTerminal({ device, shell: own, onCommand }: { device: Devi
     } else {
       writeln(`Connected to ${device.hostname}. Type ? for help, Tab to complete a command.`);
       writeln('');
+      // Like a real console line: the MOTD banner, then the exec banner, before the first prompt.
+      const banners = (device as { extras?: { banners: Partial<Record<'motd' | 'exec', string>> } }).extras?.banners;
+      for (const text of [banners?.motd, banners?.exec]) {
+        if (text) writeln(text.replace(/\r?\n/g, '\r\n'));
+      }
       prompt();
     }
 

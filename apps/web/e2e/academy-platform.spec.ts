@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
 
-test.describe('Network Academy Platform Modules (Vietnamese default + EN toggle)', () => {
-  test('navigates Overview Dashboard, Learning Center, Question Bank Import Staging, and Lab Authoring Publish Gate (A18)', async ({
+test.describe('Network Academy Platform Modules, Admin Gate & Multi-Module Admin Console', () => {
+  test('navigates Overview Dashboard, redirects removed Courses route, validates Question Bank Import, and enforces Admin RBAC Portal (Overview, Labs, Questions, Users, Authoring Gate)', async ({
     page,
   }) => {
-    // Default Vietnamese dashboard
+    // 1. Default Vietnamese dashboard (Courses removed -> Personal Labs shown!)
     await page.goto('./#/dashboard');
     await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
     await expect(page.getByTestId('dashboard-view')).toContainText('Tổng quan học tập');
@@ -16,14 +16,11 @@ test.describe('Network Academy Platform Modules (Vietnamese default + EN toggle)
     await page.getByTestId('locale-toggle').click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
 
-    // Learning Center: complete quick quiz
+    // 2. Removed Courses route cleanly falls back to Lab Catalog (zero dead page)
     await page.goto('./#/courses');
-    await expect(page.getByTestId('courses-view')).toBeVisible();
-    await page.locator('.lesson-quiz input[type="radio"]').nth(1).check();
-    await page.locator('.lesson-quiz button', { hasText: 'Kiểm tra đáp án' }).click();
-    await expect(page.locator('.lesson-quiz .quiz-feedback')).toContainText('Chính xác');
+    await expect(page.getByTestId('lab-catalog')).toBeVisible();
 
-    // Question Bank: practice + staged JSON import with duplicate detection & copyright check
+    // 3. Question Bank: staged JSON import with duplicate detection & copyright check
     await page.goto('./#/questions');
     await expect(page.getByTestId('question-bank-view')).toBeVisible();
     await page.getByRole('button', { name: /Nhập JSON/ }).click();
@@ -54,12 +51,104 @@ test.describe('Network Academy Platform Modules (Vietnamese default + EN toggle)
     await page.locator('.import-card button[type="submit"]').click();
     await expect(page.locator('.import-card [role="status"]')).toContainText('Đã nạp 1 câu hỏi');
 
-    // Lab Authoring Publish Gate (A18): Rejects unsolvable solution, passes valid solution
-    await page.goto('./#/authoring');
+    // 4. Admin Portal & Authoring MUST be gated behind Admin Login when not signed in as Admin!
+    const mockUsers = [
+      { id: 'admin-1', email: 'admin@network-academy.local', displayName: 'Academy Admin', role: 'admin', createdAtUtc: '2026-01-01T00:00:00Z' },
+    ];
+    await page.route('**/api/v1/auth/login', async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          token: 'e2e-admin-jwt',
+          user: { id: 'admin-1', email: 'admin@network-academy.local', displayName: 'Academy Admin', role: 'admin' },
+        }),
+      });
+    });
+    await page.route('**/api/v1/admin/**', async (route) => {
+      const url = route.request().url();
+      if (url.includes('/analytics')) {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            totalUsers: mockUsers.length,
+            totalLessons: 0,
+            totalQuestions: 260,
+            publishedLabTemplates: 84,
+            examAttemptsCount: 5,
+            labSubmissionsCount: 12,
+            avgExamScaledScore: 860,
+            pendingImportsCount: 0,
+          }),
+        });
+      }
+      if (url.includes('/audit')) {
+        return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+      }
+      if (url.includes('/users') && route.request().method() === 'GET') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify(mockUsers),
+        });
+      }
+      if (url.includes('/users') && route.request().method() === 'POST') {
+        const body = route.request().postDataJSON() as { email: string; displayName: string; role: string };
+        const created = { id: `u-${mockUsers.length + 1}`, email: body.email, displayName: body.displayName, role: body.role, createdAtUtc: '2026-12-21T00:00:00Z' };
+        mockUsers.push(created);
+        return route.fulfill({
+          status: 201,
+          contentType: 'application/json',
+          body: JSON.stringify(created),
+        });
+      }
+      return route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ id: 'q-new', externalId: 'adm-q', status: 'published' }) });
+    });
+
+    await page.goto('./#/admin');
+    await expect(page.getByTestId('admin-auth-gate')).toBeVisible();
+    await expect(page.getByTestId('admin-nav-labs')).toHaveCount(0);
+
+    // Sign in as Admin -> unlocks all 4 Admin modules!
+    await page.getByTestId('admin-login-email').fill('admin@network-academy.local');
+    await page.getByTestId('admin-login-password').fill('TestAdminPass123!');
+    await page.getByTestId('admin-login-submit').click();
+    await expect(page.getByTestId('admin-module-overview')).toBeVisible();
+
+    // 5. Module: Lab Management -> add & publish a new System Lab + test Publish Gate
+    await page.getByTestId('admin-nav-labs').click();
+    await expect(page.getByTestId('admin-module-labs')).toBeVisible();
+    await page.getByTestId('admin-add-lab-btn').click();
+    await page.getByTestId('admin-lab-title-input').fill('Admin Enterprise DHCP & VoIP Lab');
+    await page.getByTestId('admin-lab-save-btn').click();
+    await expect(page.getByTestId('admin-module-labs')).toContainText('Admin Enterprise DHCP & VoIP Lab');
+
+    // Integrated Publish Gate (Authoring) inside Admin Lab Management
+    await page.getByTestId('admin-lab-authoring-tab').click();
     await expect(page.getByTestId('authoring-view')).toBeVisible();
-    // Inject empty (unsolvable) solution -> must be BLOCKED!
-    await page.locator('.authoring-view textarea, [data-testid="authoring-view"] textarea').fill('{}');
+    await page.locator('[data-testid="authoring-view"] textarea').fill('{}');
     await page.getByTestId('author-publish-btn').click();
     await expect(page.getByTestId('author-gate-result')).toContainText('BLOCKED');
+
+    // 6. Module: Question Management -> add new CCNA question & verify it appears in Question Bank
+    await page.getByTestId('admin-nav-questions').click();
+    await expect(page.getByTestId('admin-module-questions')).toBeVisible();
+    await page.getByTestId('admin-add-question-btn').click();
+    await page.getByTestId('admin-q-stem-input').fill('DHCP Server lắng nghe trên cổng UDP nào?');
+    await page.getByTestId('admin-q-opt-a').fill('UDP 67');
+    await page.getByTestId('admin-q-opt-b').fill('TCP 23');
+    await page.getByTestId('admin-q-save-btn').click();
+    await expect(page.getByTestId('admin-module-questions')).toContainText('DHCP Server lắng nghe trên cổng UDP nào?');
+
+    // 7. Module: User Management -> create a new learner user
+    await page.getByTestId('admin-nav-users').click();
+    await expect(page.getByTestId('admin-module-users')).toBeVisible();
+    await page.getByTestId('admin-add-user-btn').click();
+    await page.getByTestId('admin-u-email').fill('hocvien01@cnetlab.local');
+    await page.getByTestId('admin-u-name').fill('Học viên CCNA 01');
+    await page.getByTestId('admin-u-pass').fill('Password123!');
+    await page.getByTestId('admin-u-save-btn').click();
+    await expect(page.getByTestId('admin-module-users')).toContainText('hocvien01@cnetlab.local');
   });
 });

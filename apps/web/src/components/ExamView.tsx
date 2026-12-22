@@ -46,8 +46,7 @@ function Setup() {
     <div className="exam-setup">
       <h2>Practice exam</h2>
       <p className="muted">
-        Timed multiple-choice questions written from the CCNA 200-301 v2.0 topics, drawn in the same proportions as the real exam. You get {SECONDS_PER_QUESTION} seconds a
-        question, the real exam&rsquo;s pace. Results are scored out of 1000 and broken down by domain, with a lab to practise for every question you miss.
+        Timed CCNA 200-301 mock exam ({SECONDS_PER_QUESTION}s per question), scored out of 1000 by domain.
       </p>
 
       <fieldset className="choice">

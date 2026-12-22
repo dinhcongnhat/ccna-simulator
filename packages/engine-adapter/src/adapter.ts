@@ -7,7 +7,7 @@ import {
   Switch,
   Topology,
   WirelessController,
-  createDevice,
+  createDevice, fitOptic, mediaFault,
   createShell,
   runningConfig,
   shortName,
@@ -76,9 +76,22 @@ export function instantiateEngineDevice(profile: DeviceProfile, hostname: string
   if (profile.engineFactoryKey === 'laptop') {
     return createDevice('pc', hostname, { wireless: true });
   }
-  return createDevice(profile.engineFactoryKey, hostname, {
-    portCount: profile.enginePortCount,
-  });
+  if (profile.engineFactoryKey === 'camera') {
+    return createDevice('pc', hostname, { camera: true });
+  }
+  if (profile.engineFactoryKey === 'printer') {
+    return createDevice('pc', hostname, { printer: true, scannerOnly:profile.id==='generic-network-scanner' });
+  }
+  if (profile.engineFactoryKey === 'voip') {
+    return createDevice('pc', hostname, { voip: true });
+  }
+  const dev=createDevice(profile.engineFactoryKey, hostname, {portCount:profile.enginePortCount});
+  if (dev instanceof Switch && profile.id === 'generic-core-switch-24') dev.ipRouting = true;
+  for(const spec of profile.ports) if(spec.connector==='sfp' && spec.engineInterfaceSelector) {
+    const port=resolveEngineInterfaceForSelector(dev,spec.engineInterfaceSelector);
+    if (port) port.media='fiber';
+  }
+  return dev;
 }
 
 /** Launch-time / test-time verification proving every supported profile port binds to a real engine interface. */
@@ -213,6 +226,10 @@ export class EngineAdapter {
         this.lastPowerState.set(pdev.id, true);
       } else if (engineDev.hostname !== pdev.hostname) {
         engineDev.hostname = pdev.hostname;
+      }
+      for (const spec of profile.ports) if (spec.connector==='sfp') {
+        const port=this.resolveInterface(pdev,spec.id);
+        if(port && port.media==='fiber') fitOptic(port,pdev.optics?.[spec.id]);
       }
     }
 
@@ -368,7 +385,12 @@ export class EngineAdapter {
 
     // Enforce physical console cable requirement when lab policy requires it (applies to infrastructure devices, not PCs/laptops)
     const profile = getDeviceProfile(pdev.profileId);
-    const isEndHost = profile?.category === 'pc' || profile?.category === 'laptop';
+    const isEndHost =
+      profile?.category === 'pc' ||
+      profile?.category === 'laptop' ||
+      profile?.category === 'camera' ||
+      profile?.category === 'printer' ||
+      profile?.category === 'voip';
     if (state.requireConsoleCable && !isEndHost) {
       const consoleLinks = resolveConsoleGraph(state);
       const hasConsole = consoleLinks.some((c) => c.targetDeviceId === academyDeviceId || c.hostDeviceId === academyDeviceId);
@@ -576,7 +598,8 @@ export class EngineAdapter {
           errDisabled,
           activityCount,
           led,
-          statusLabel,
+          optic:iface?.transceiver?.fiber,
+          statusLabel:iface?.link ? mediaFault(iface.link)??statusLabel : statusLabel,
           vlanSummary,
           ipSummary,
           channelGroup,
@@ -590,6 +613,10 @@ export class EngineAdapter {
         profileId: pdev.profileId,
         category: profile.category,
         engineKind: engineDev?.kind,
+        ipRouting: engineDev instanceof Switch && engineDev.ipRouting,
+        phoneRegistered: engineDev instanceof Pc && engineDev.voipConfig?.registered,
+        wifiConnected: engineDev instanceof Pc && engineDev.wifi?.connected,
+        hasFault: engineDev?.interfaces.some(i => i.errDisabled || (i.link && mediaFault(i.link))),
         rackMountable: profile.rackMountable,
         heightU: profile.heightU,
         widthMm: profile.widthMm,

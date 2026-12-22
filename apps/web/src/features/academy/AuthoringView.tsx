@@ -161,15 +161,13 @@ export function AuthoringView({ onNavigate }: { onNavigate: (hash: string) => vo
     <div className="academy-page" data-testid="authoring-view">
       <div className="page-header">
         <div>
-          <h1>{locale === 'vi' ? 'Soạn thảo Lab Template (Lab Authoring Studio)' : 'Lab Authoring Studio'}</h1>
+          <h1>{locale === 'vi' ? 'Soạn thảo Lab Template' : 'Lab Authoring'}</h1>
           <p className="muted">
-            {locale === 'vi'
-              ? 'Đóng gói topology 2D/3D hiện tại thành template có mục tiêu Typed DSL (không chạy JS tùy ý), kiểm chứng tự động bài giải mẫu và test âm tính trước khi xuất bản.'
-              : 'Package the live 2D/3D workspace into a versioned lab template with typed DSL checks (no arbitrary JS), automated model-solution verification, and negative fault gating.'}
+            {locale === 'vi' ? 'Đóng gói topology & kiểm chứng mục tiêu tự động.' : 'Package topologies and verify typed lab objectives.'}
           </p>
         </div>
         <button type="button" onClick={() => onNavigate('#/datacenter')}>
-          {locale === 'vi' ? 'Chỉnh sửa Topology / Rack 3D' : 'Edit Topology in Studio'}
+          {locale === 'vi' ? 'Mở Data Center' : 'Open Studio'}
         </button>
       </div>
 

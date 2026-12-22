@@ -10,6 +10,7 @@ import { academyDb, recordSpacedReview, type SpacedReviewRecord } from '../../st
 import { apiClient } from '../../services/apiClient';
 import { useUiPrefs } from '../../i18n/locale';
 import { useAiGateway } from '../../state/aiGateway';
+import { useCustomContent } from '../../state/customContent';
 import { FULL_CCNA_QUESTION_BANK, PDF_CCNA_246_QUESTIONS } from './curriculumData';
 import { QuestionTopologyDiagram } from './QuestionTopologyDiagram';
 import { AiMarkdownBody } from './AiMarkdownBody';
@@ -93,7 +94,20 @@ type SourceFilter = 'all' | 'pdf-246' | 'topology-only' | 'vi' | 'en';
 
 export function QuestionBankView() {
   const locale = useUiPrefs((s) => s.locale);
-  const [questions, setQuestions] = useState<ImportQuestionItem[]>(FULL_CCNA_QUESTION_BANK);
+  const { adminQuestions, deletedQuestionIds } = useCustomContent();
+  const [importedQuestions, setImportedQuestions] = useState<ImportQuestionItem[]>([]);
+  const questions = useMemo(() => {
+    const del = new Set(deletedQuestionIds);
+    const seen = new Set<string>();
+    const out: ImportQuestionItem[] = [];
+    for (const q of [...adminQuestions, ...importedQuestions, ...FULL_CCNA_QUESTION_BANK]) {
+      if (del.has(q.externalId) || seen.has(q.externalId)) continue;
+      seen.add(q.externalId);
+      out.push(q);
+    }
+    return out;
+  }, [adminQuestions, importedQuestions, deletedQuestionIds]);
+  const setQuestions = setImportedQuestions;
   const [searchQuery, setSearchQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('pdf-246');
   const [domainFilter, setDomainFilter] = useState('all');
@@ -410,20 +424,20 @@ export function QuestionBankView() {
     <div className="academy-page" data-testid="question-bank-view">
       <div className="page-header">
         <div>
-          <h1>{locale === 'vi' ? 'Ngân hàng câu hỏi CCNA & Luyện tập theo số câu' : 'CCNA Question Bank & Custom Practice Sessions'}</h1>
+          <h1>{locale === 'vi' ? 'Ngân hàng câu hỏi CCNA' : 'CCNA Question Bank'}</h1>
           <p className="muted">
             {locale === 'vi'
-              ? `Tích hợp trọn bộ ${PDF_CCNA_246_QUESTIONS.length} câu PDF (đã xác minh đáp án, giải thích chi tiết & tái tạo ${topoCount} sơ đồ Topology SVG) cùng kho câu hỏi gốc (${questions.length} câu tổng).`
-              : `Includes all ${PDF_CCNA_246_QUESTIONS.length} verified PDF study questions (with ${topoCount} recreated vector topologies & detailed explanations) plus original bank (${questions.length} total).`}
+              ? `${PDF_CCNA_246_QUESTIONS.length} câu PDF · ${topoCount} sơ đồ · ${questions.length} câu hỏi.`
+              : `${PDF_CCNA_246_QUESTIONS.length} PDF questions · ${topoCount} SVG topologies · ${questions.length} total.`}
           </p>
         </div>
         <button type="button" className="btn-primary" onClick={() => setShowImport(!showImport)}>
           {showImport
             ? locale === 'vi'
-              ? 'Đóng trình nhập câu hỏi'
-              : 'Close Import Wizard'
+              ? 'Đóng nhập câu hỏi'
+              : 'Close Import'
             : locale === 'vi'
-              ? 'Nhập JSON / CSV (Staging)'
+              ? 'Nhập JSON / CSV'
               : 'Import JSON / CSV'}
         </button>
       </div>

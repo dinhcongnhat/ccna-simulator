@@ -44,6 +44,7 @@ export interface ProjectedPort {
   errDisabled?: string;
   activityCount: number;
   led: PortLedState;
+  optic?: 'mm'|'sm';
   statusLabel: string;
   vlanSummary?: string;
   ipSummary?: string;
@@ -57,6 +58,10 @@ export interface ProjectedDevice {
   hostname: string;
   profileId: Id;
   category: DeviceCategory;
+  ipRouting?: boolean;
+  phoneRegistered?: boolean;
+  wifiConnected?: boolean;
+  hasFault?: boolean;
   engineKind?: 'router' | 'switch' | 'pc' | 'server' | 'wlc' | 'ap';
   rackMountable: boolean;
   heightU: number;
@@ -90,7 +95,7 @@ export interface ResolvedPath {
   a: PortRef;
   b?: PortRef;
   media: CableMedia;
-  engineCableType?: 'straight' | 'crossover';
+  engineCableType?: 'straight' | 'crossover' | 'fiber-sm' | 'fiber-mm' | 'sfp-dac';
   engineLinkId?: string;
   diagnostic?: DomainError;
 }
@@ -104,7 +109,7 @@ export interface ProjectedLogicalLink {
   targetDeviceId: Id;
   targetPortId: Id;
   targetNativeName: string;
-  cable: 'straight' | 'crossover';
+  cable: 'straight' | 'crossover' | 'fiber-sm' | 'fiber-mm' | 'sfp-dac';
   segmentIds: Id[];
   viaPatchPanels: Id[];
   sourceLight: 'up' | 'blocked' | 'down';

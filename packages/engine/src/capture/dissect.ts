@@ -28,7 +28,7 @@ export function protocolOf(p: Packet): string {
       if (p.data) return APP_PROTOCOL[p.data.app];
       return p.tacacs ? 'TACACS+' : p.transfer ? (p.transfer.protocol === 'ftp' ? 'FTP' : 'SSHv2') : 'TCP';
     case 'udp':
-      return p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
+      return p.rtp ? 'RTP' : p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
     case 'ospf':
       return 'OSPF';
     case 'vrrp':
@@ -50,7 +50,7 @@ export function protocolOf(p: Packet): string {
   }
 }
 
-const APP_PROTOCOL: Record<TcpData['app'], string> = { telnet: 'TELNET', ssh: 'SSHv2', http: 'HTTP', https: 'TLSv1.2' };
+const APP_PROTOCOL: Record<TcpData['app'], string> = { ipp:'IPP',escl:'eSCL',jetdirect:'JetDirect',share: 'File Share', sccp:'SCCP', telnet: 'TELNET', ssh: 'SSHv2', http: 'HTTP', https: 'TLSv1.2' };
 
 /** Flag names as Wireshark lists them, and the flags byte. */
 const TCP_FLAGS: Record<TcpFlags, [string, number]> = {
@@ -78,6 +78,13 @@ function tcpInfo(p: TcpPacket): string {
 function appInfo(p: TcpPacket, d: TcpData): string {
   const toServer = p.dstPort < p.srcPort;
   switch (d.app) {
+    case 'ipp': case 'jetdirect': case 'escl':
+      if (d.officeReply) return d.officeReply.ok ? 'OK' : d.officeReply.error;
+      return d.text.match(/"op":"(print|scan|status)"/)?.[1] ?? 'Office request';
+    case 'share':
+      if (d.shareReply) return d.shareReply.ok ? 'OK' : d.shareReply.error;
+      return d.text.match(/"op":"(list|read|write|view)"/)?.[1]?.toUpperCase() ?? 'File request';
+    case 'sccp': return d.text;
     case 'telnet':
       return `Telnet Data: ${printable(d.text) || '(Enter)'}`;
     case 'ssh':
@@ -85,7 +92,7 @@ function appInfo(p: TcpPacket, d: TcpData): string {
     case 'http':
       return d.text.split('\r\n')[0]!;
     case 'https':
-      return 'Application Data';
+      return d.tls ?? 'Application Data';
   }
 }
 
@@ -217,6 +224,7 @@ function info(p: Packet): string {
         return `CAPWAP-Control - ${c.type.split('-').map(capitalised).join(' ')}${c.apName ? ` (${c.apName})` : ''}`;
       }
       if (p.dhcp) return `DHCP ${p.dhcp.op[0]!.toUpperCase()}${p.dhcp.op.slice(1)}  - Transaction ID 0x${p.dhcp.xid.toString(16)}`;
+      if (p.rtp) return 'RTP sequence '+p.rtp+(p.dtmf?' · DTMF '+p.dtmf:'');
       if (p.tftp) return tftpInfo(p.tftp);
       if (p.glbp) return `Hello, group ${p.glbp.group}, priority ${p.glbp.priority}${p.glbp.forwarders ? `, ${p.glbp.forwarders.length} forwarders` : ''}`;
       if (p.hsrp) return `Hello (state ${p.hsrp.state[0]!.toUpperCase()}${p.hsrp.state.slice(1)}), group ${p.hsrp.group}, priority ${p.hsrp.priority}`;
@@ -315,6 +323,7 @@ export function dissect(frame: Frame): Layer[] {
           ['Platform', p.platform],
           ['Capabilities', p.capabilities.join(' ')],
           ...(p.address ? [['Management Address', p.address] as [string, string]] : []),
+          ...(p.voiceVlan !== undefined ? [['Voice VLAN', String(p.voiceVlan)] as [string, string]] : []),
           ...(p.nativeVlan !== undefined ? [['Native VLAN', String(p.nativeVlan)] as [string, string]] : []),
           ['Holdtime', `${p.holdtime} sec`],
         ],
@@ -361,7 +370,17 @@ function transport(p: IpPacket): Layer[] {
       const d = p.data;
       if (d?.app === 'telnet') layers.push({ title: 'Telnet', fields: d.text.split(/(?<=\n)/).map((line): [string, string] => ['Data', printable(line)]) });
       else if (d?.app === 'ssh') layers.push({ title: 'SSH Protocol', fields: [['Packet Length', String(d.text.length + 32)], ['Encrypted Packet', '(contents hidden by encryption)']] });
+      else if (d?.app === 'sccp') {
+        const [message, ...parameters] = d.text.split(' ');
+        layers.push({ title: 'Skinny Client Control Protocol (SCCP)', fields: [
+          ['Message', message!],
+          ['Parameters', printable(parameters.join(' '))],
+        ] });
+      }
+      else if(d?.app==='ipp'||d?.app==='escl'||d?.app==='jetdirect') layers.push({title:APP_PROTOCOL[d.app],fields:[['Operation',appInfo(p,d)]]});
+      else if (d?.app === 'share') layers.push({ title: 'Simulated File Share', fields: [['Message', appInfo(p, d)]] });
       else if (d?.app === 'http') layers.push({ title: 'Hypertext Transfer Protocol', fields: d.text.split('\r\n').filter(Boolean).map((line): [string, string] => ['', printable(line)]) });
+      else if (d?.tls) layers.push({ title: 'Transport Layer Security', fields: [['Handshake', d.tls], ['Record', printable(d.text)]] });
       else if (d?.app === 'https') layers.push({ title: 'Transport Layer Security', fields: [['Content Type', 'Application Data (23)'], ['Encrypted Application Data', `(${d.text.length} bytes hidden by encryption)`]] });
       if (p.transfer?.protocol === 'ftp') layers.push({ title: 'File Transfer Protocol (FTP)', fields: [['Request/Response', transferInfo(p)], ...(p.transfer.data !== undefined ? [['Data', `${p.transfer.data.length} bytes (clear text)`] as [string, string]] : [])] });
       else if (p.transfer) layers.push({ title: 'SSH Protocol', fields: [['Protocol', 'SSH-2.0'], ['Encrypted Packet', `(${p.transfer.protocol.toUpperCase()} session hidden by encryption)`]] });
@@ -379,6 +398,13 @@ function transport(p: IpPacket): Layer[] {
       return [{ title: 'Virtual Router Redundancy Protocol', fields: [['Version', '2'], ['Packet type', 'Advertisement (1)'], ['Virtual Rtr ID', String(p.vrrp.group)], ['Priority', `${p.vrrp.priority}${p.vrrp.priority === 255 ? ' (Current Master, IP address owner)' : ''}`], ['Adver Int', String(p.vrrp.interval)], ['IP Address', p.vrrp.vip]] }];
     case 'udp': {
       const layers: Layer[] = [{ title: `User Datagram Protocol, Src Port: ${p.srcPort}, Dst Port: ${p.dstPort}`, fields: [['Source Port', String(p.srcPort)], ['Destination Port', String(p.dstPort)]] }];
+      if (p.rtp !== undefined) {
+        layers.push({ title: 'Real-time Transport Protocol (RTP)', fields: [
+          ['Sequence number', String(p.rtp)],
+          ...(p.dtmf?[['DTMF',p.dtmf] as [string,string]]:[]),
+          ['DSCP', String(p.dscp ?? 0)],
+        ] });
+      }
       if (p.dhcp) {
         const d = p.dhcp;
         const opt = (name: string, v: string | number | undefined): [string, string][] => (v === undefined ? [] : [[name, String(v)]]);
@@ -394,6 +420,8 @@ function transport(p: IpPacket): Layer[] {
             ...opt('Requested IP Address', d.requested),
             ...opt('Router', d.router),
             ...opt('Domain Name Server', d.dns),
+            ...opt('Vendor Specific Information (43)', d.option43),
+            ...opt('TFTP Server Address (150)', d.option150),
             ...(d.option82 ? [['Relay Agent Information (82)', `circuit-id ${d.option82.circuitId}, remote-id ${d.option82.remoteId}`] as [string, string]] : []),
           ],
         });

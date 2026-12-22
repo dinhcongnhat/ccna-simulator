@@ -22,9 +22,11 @@ test.describe('Data Center Studio 3D + Rack 2D + Logical 2D + CLI vertical slice
     // 3D canvas mounts (or fallback if headless GPU absent) and accepts pointer interaction
     const viewport3d = page.getByTestId('rack-3d-viewport');
     const fallback = page.getByTestId('webgl-fallback');
+    // The studio shell mounts before the lazy 3D route has resolved.
+    await expect(viewport3d.or(fallback).first()).toBeVisible({ timeout: 30000 });
     if (await viewport3d.isVisible()) {
       const canvas = viewport3d.locator('canvas').first();
-      await expect(canvas).toBeVisible();
+      await expect(canvas).toBeVisible({ timeout: 30000 });
       const box = await canvas.boundingBox();
       if (box) {
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -83,6 +85,7 @@ test.describe('Data Center Studio 3D + Rack 2D + Logical 2D + CLI vertical slice
     // Switch to Rack 2D Elevation -> verify R1 Gi0/0 LED is green & test unplugging c2 rear patch segment
     await page.getByTestId('view-tab-rack2d').click();
     await expect(page.getByTestId('rack-2d-elevation')).toBeVisible();
+    await expect(page.getByTestId('rack-2d-elevation').locator('.ico-patch-panel title').first()).toHaveText('Patch panel');
     await expect(page.getByTestId('rack2d-port-r1-eth0')).toHaveClass(/led-green/);
 
     // Open Wiring tab in Inspector, trace cable PP1-R1 (c2), and disconnect it (Negative test A06/A08)
@@ -141,6 +144,7 @@ test.describe('Data Center Studio 3D + Rack 2D + Logical 2D + CLI vertical slice
     await expect(page.getByTestId('webgl-fallback')).toBeVisible();
     await page.getByTestId('webgl-fallback').getByRole('button').click();
     await expect(page.getByTestId('rack-2d-elevation')).toBeVisible();
+    await expect(page.getByTestId('rack-2d-elevation').locator('.ico-patch-panel title').first()).toHaveText('Patch panel');
 
     // Open Rack Generator Wizard, preview, and generate 2 new racks
     await page.getByTestId('open-rack-generator').click();
@@ -148,4 +152,19 @@ test.describe('Data Center Studio 3D + Rack 2D + Logical 2D + CLI vertical slice
     await page.locator('.rack-gen-dialog button[type="submit"]').click();
     await expect(page.locator('.r2d-rack-tabs button')).toHaveCount(2);
   });
+});
+
+test('leaves a mounted 3D canvas for full-screen login without a DOM removal error', async ({page})=>{
+  const errors:string[]=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('console',message=>{
+    if(/removeChild|synchronously unmount/i.test(message.text())) errors.push(message.text());
+  });
+  await page.goto('./#/datacenter');
+  await expect(page.locator('.r3d-container canvas').or(page.getByTestId('webgl-fallback')).first()).toBeVisible({timeout:30000});
+  await page.evaluate(()=>{location.hash='#/login'});
+  await expect(page.locator('input[type="password"]').first()).toBeVisible();
+  await expect(page.getByTestId('datacenter-studio')).toHaveCount(0);
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  expect(errors).toEqual([]);
 });

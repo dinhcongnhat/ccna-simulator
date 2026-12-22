@@ -60,6 +60,7 @@ export * from './services/qos';
 export * from './switching/storm-control';
 export * from './exam';
 export * from './services/dns';
+export * from './services/http';
 export * from './services/queuing';
 export * from './services/traffic';
 export { configFile, applyConfigLines } from './cli/commands-files';
@@ -68,3 +69,6 @@ export * from './cli/commands-tcp';
 export * from './services/archive';
 export * from './cli/commands-archive';
 export * from './pbq';
+
+export * from './services/shares';
+export * from './services/office';

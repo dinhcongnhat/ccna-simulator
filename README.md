@@ -6,6 +6,26 @@ Nền tảng học tập, thực hành mạng máy tính toàn diện (**Network
 
 ---
 
+## Thực hành dịch vụ CNETLAB
+
+Để bắt đầu nhanh, mở **My Lab → Lab mới → Nhập file JSON** rồi chọn một tệp mẫu. Cả bốn tệp đều chứa cấu hình khởi đầu và dùng được khi chưa đăng nhập.
+
+**Chỉ sử dụng thông tin đăng nhập dành cho bài tập.** Tệp JSON và các phiên bản My Lab có thể chứa khóa Wi-Fi, khóa RADIUS và tài khoản mô phỏng. Hãy kiểm tra nội dung trước khi chia sẻ. Lệnh `show run-config commands` trên WLC che khóa khi hiển thị.
+
+| Tệp | Thao tác kiểm tra |
+| --- | --- |
+| [Web và DNS](docs/examples/web-dns.cnetlab.json) | Trên PC1 mở `https://www.cnetlab.local`, sau đó thử `https://alias.cnetlab.local` để xem cảnh báo chứng chỉ. |
+| [Điện thoại CME](docs/examples/phone-cme.cnetlab.json) | Trên PHONE1 nhập 1002 rồi chọn Gọi. Mở PHONE2 và chọn Trả lời. |
+| [Wi-Fi Enterprise](docs/examples/wifi-enterprise.cnetlab.json) | Trên LAPTOP1 kiểm tra SSID Corp, IP VLAN 20 và mở `http://192.168.10.100`. Dùng tài khoản lab `alice` với mật khẩu `Wonder1` để kết nối lại. |
+| [SFP-LX](docs/examples/sfp-lx.cnetlab.json) | Kiểm tra Gi0/25 của SW1 và Gi0/52 của SW2, sau đó thay cáp SM bằng MM để xem trạng thái lỗi. |
+
+- Mở `#/labs/dns-records`. Trên SRV, vào GUI → Services → DNS để thêm bản ghi A trỏ tới IP của SRV. Trong HTTP, sửa `/index.html` và lưu. Đặt DNS của PC1 trỏ tới SRV rồi mở Web Browser hoặc gõ `curl http://www.ccna.lab`. Tên host phải khớp bản ghi vừa tạo. Dùng `ipconfig /displaydns`, `ipconfig /flushdns`, `nslookup -type=MX ccna.lab` và `curl -Iv https://www.ccna.lab` để chẩn đoán. Chứng chỉ dùng thời gian mô phỏng bắt đầu ngày 01/01/2026 UTC.
+- Mở `#/labs/wlan-enterprise-guest`. Trên WLC1, dùng Web GUI để khai báo RADIUS và ánh xạ WLAN Corp vào giao diện staff. Thử mật khẩu sai và đúng trên LAPTOP1, kiểm tra địa chỉ DHCP VLAN 20 và truy cập `http://192.168.10.100`. RSSI là ước tính theo khoảng cách.
+- Với điện thoại IP, cấu hình voice VLAN và PoE trên switch, DHCP option 150 và CME trên router. Xem [cấu hình hai máy 1001 và 1002](packages/engine/test/cme.test.ts). Kiểm tra `show ephone registered`, sau đó bấm gọi và trả lời. Capture hiển thị TFTP, SCCP qua TCP 2000 và RTP có DSCP 46. Mô hình hỗ trợ một line mỗi máy, chưa có truyền âm thanh hoặc tương tác với điện thoại vật lý.
+- Trong Sandbox chọn switch Generic 24 GE hoặc 48 GE có SFP. Lắp LX ở hai đầu và chọn Quang SM. Thử thay bằng MM để thấy lỗi trong `show interfaces g0/25` trên switch 24 cổng. Dùng `show interfaces transceiver` và `show inventory` để xem module. Trong Data Center có thể thay module từ Inspector. Xem [đo hiệu năng rack 42U](docs/implementation/RACK_BENCHMARK.md).
+
+HTTP và HTTPS chỉ chạy trên mạng IPv4 mô phỏng. TLS mô phỏng bản ghi bắt tay và kiểm tra tên, hạn chứng chỉ. Trình duyệt lọc HTML tĩnh bằng DOMPurify, giới hạn ảnh raster và điều hướng nội bộ. My Lab lưu cấu hình web và module quang cùng sơ đồ. Xem [phạm vi hỗ trợ](docs/implementation/CAPABILITY_MATRIX.md).
+
 ## Kiến trúc & Nguyên lý cốt lõi
 
 1. **Pure Client-Side Simulation Engine (`@ccna-sim/engine`)**: Toàn bộ định tuyến, chuyển mạch, VLAN, STP, OSPF, DHCP, NAT, ACL, IPv6, Wireless, SSH/AAA, SNMP, RESTCONF/NETCONF cùng **84 bài lab CCNA** (trong đó tuyển chọn lộ trình **50 Bài Lab Trọng Tâm CCNA** Việt hóa đầy đủ, chạy mượt trên cả **Lab 2D** lẫn **Tủ Rack 3D**) chạy trực tiếp bằng TypeScript trong trình duyệt — **không cần GNS3, EVE-NG, Cisco IOS image hay VM/container cho từng thiết bị**.
@@ -68,10 +88,12 @@ GRADER_PORT=4190 GRADER_HOST=127.0.0.1 node apps/grader/dist/server.mjs
 
 # Terminal 2 — Chạy ASP.NET Core 8 API kết nối PostgreSQL 16 (port 5080)
 cd server/Academy.Api
-ConnectionStrings__Default="Host=127.0.0.1;Port=5432;Database=network_academy;Username=academy;Password=academy_dev_change_me" \
-Grader__BaseUrl="http://127.0.0.1:4190" \
+ASPNETCORE_ENVIRONMENT=Development \
+ACADEMY_DB_CONNECTION="Host=127.0.0.1;Port=5432;Database=network_academy;Username=academy;Password=academy_dev_change_me" \
+GRADER_BASE_URL="http://127.0.0.1:4190" \
 ASPNETCORE_URLS="http://127.0.0.1:5080" \
 dotnet run
+# Không có PostgreSQL? Dùng ACADEMY_USE_INMEMORY_DB=true thay cho ACADEMY_DB_CONNECTION.
 
 # Terminal 3 — Chạy Web UI
 npm run dev
@@ -84,7 +106,35 @@ cp .env.example .env
 docker compose up --build
 ```
 
-> Tài khoản demo mặc định khi bật `Academy:SeedDemoUsers=true` trong môi trường phát triển được ghi chú trong [`.env.example`](.env.example).
+> Tài khoản demo (`admin@ / instructor@ / learner@network-academy.local`) **chỉ** được tạo khi
+> `ASPNETCORE_ENVIRONMENT=Development`. Ở Production không có tài khoản demo nào; tài khoản demo cũ
+> còn dùng mật khẩu công khai sẽ tự bị vô hiệu hóa khi API khởi động.
+
+### 3. Triển khai Production
+
+Khi nâng cấp, API chạy `SchemaUpgrader` để bổ sung `Users.SecurityStamp` và `OAuthGrants`. Các JWT cũ thiếu claim `security_stamp` sẽ bị từ chối. Người dùng phải đăng nhập lại sau khi đổi hoặc đặt lại mật khẩu. Các instance cần cùng PostgreSQL, cấu hình JWT và Google OAuth. State kèm PKCE hết hạn sau 10 phút, mã đổi token dùng một lần hết hạn sau 2 phút. Hãy bắt đầu lại các lượt đăng nhập đang dở khi nâng cấp. Cơ sở dữ liệu InMemory chỉ phục vụ phát triển và kiểm thử cục bộ.
+
+1. **Bí mật bắt buộc** trong `.env`: `ACADEMY_JWT_SECRET` (≥ 32 ký tự ngẫu nhiên — `openssl rand -base64 48`),
+   `POSTGRES_PASSWORD`, `GRADER_SHARED_SECRET`. Thiếu `ACADEMY_JWT_SECRET` thì `docker compose` dừng ngay.
+2. **Địa chỉ công khai**: `ACADEMY_PUBLIC_URL=https://<tên-miền>` và `ACADEMY_CORS_ORIGINS` cùng giá trị.
+3. **Quản trị viên đầu tiên**: đặt `ACADEMY_SEED_ADMIN_EMAIL` + `ACADEMY_SEED_ADMIN_PASSWORD` (≥ 12 ký tự).
+   Chỉ được tạo/kích hoạt lại khi chưa có admin nào đang hoạt động.
+4. **Đăng nhập Google** (tùy chọn — nút chỉ hiện khi cấu hình đủ):
+   - Google Cloud Console → *APIs & Services* → *OAuth consent screen*: loại *External*, scope `openid email profile`.
+   - *Credentials* → *Create credentials* → *OAuth client ID* → *Web application*.
+   - *Authorized redirect URIs*: `https://<tên-miền>/api/v1/auth/google/callback` (đúng bằng `ACADEMY_PUBLIC_URL` + đường dẫn này).
+   - Điền `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` vào `.env`, rồi `docker compose up -d --build api`.
+   - Luồng: authorization code + PKCE ở máy chủ; secret không bao giờ xuống trình duyệt. Tài khoản Google
+     có email đã xác minh trùng với tài khoản email/mật khẩu sẽ được liên kết vào tài khoản đó.
+5. **Quên mật khẩu** (tùy chọn): cấu hình `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`.
+   Khi chưa có SMTP, liên kết "Quên mật khẩu?" được ẩn.
+6. **Điều khoản & quyền riêng tư**: trang `#/terms` và `#/privacy`. Đặt `VITE_LEGAL_ENTITY` (tên pháp nhân),
+   `VITE_SUPPORT_EMAIL` (email liên hệ) và tăng `ACADEMY_TERMS_VERSION` khi nội dung thay đổi. Nội dung mẫu cần
+   được bộ phận pháp lý của bạn rà soát trước khi công bố.
+7. **Reverse proxy / CDN**: chỉ container `web` (nginx) được công khai; API chỉ nghe `127.0.0.1:5080`.
+   Nếu phía trước còn một proxy/CDN (ví dụ Cloudflare), cấu hình `set_real_ip_from` + `real_ip_header` trong
+   [`deploy/nginx.conf`](deploy/nginx.conf) để giới hạn tần suất đăng nhập tính theo IP thật của người dùng.
+8. Header bảo mật (CSP, HSTS, Permissions-Policy…) nằm ở [`deploy/security-headers.conf`](deploy/security-headers.conf).
 
 ---
 

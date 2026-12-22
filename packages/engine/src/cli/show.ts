@@ -174,6 +174,30 @@ export function showInterfacesSwitchport(sw: Switch, i: Interface): string {
 
 // ---------------------------------------------------------------- running-config
 
+/** Running-config lines for interface settings kept outside any protocol module (voice VLAN, DTP, PoE, MTU). */
+function interfaceExtrasConfig(d: Device, i: Interface): string[] {
+  const out: string[] = [];
+  if (d instanceof Switch && (i.kind === 'physical' || i.kind === 'port-channel')) {
+    if (i.voiceVlan !== undefined) out.push(` switchport voice vlan ${i.voiceVlan}`);
+    if (i.nonegotiate) out.push(' switchport nonegotiate');
+    if (i.powerInline === 'never') out.push(' power inline never');
+    if (i.udld) out.push(' udld port');
+  }
+  if (i.mtu !== undefined) out.push(` mtu ${i.mtu}`);
+  if (i.ipMtu !== undefined) out.push(` ip mtu ${i.ipMtu}`);
+  return out;
+}
+
+/** VTP lines IOS writes into the running-config (a named domain, or a non-server mode). */
+function vtpConfig(sw: Switch): string[] {
+  const v = sw.extras.vtp;
+  const out: string[] = [];
+  if (v.domain) out.push(`vtp domain ${v.domain}`);
+  if (v.mode !== 'server') out.push(`vtp mode ${v.mode}`);
+  if (v.version !== 1) out.push(`vtp version ${v.version}`);
+  return out;
+}
+
 export function runningConfig(d: Device & IpDevice): string {
   const ios = d instanceof IosDevice ? d : undefined;
   const out: string[] = ['Building configuration...', '', 'Current configuration : {bytes} bytes', '!', 'version 15.2'];
@@ -198,6 +222,8 @@ export function runningConfig(d: Device & IpDevice): string {
     if (archive.length) out.push(...archive, '!');
     const ftp = [...(ios.ftpLogin.username ? [`ip ftp username ${ios.ftpLogin.username}`] : []), ...(ios.ftpLogin.password ? [`ip ftp password ${ios.ftpLogin.password}`] : [])];
     if (ftp.length) out.push(...ftp, '!');
+    const extras = ios.extras.globalConfig();
+    if (extras.length) out.push(...extras, '!');
   }
   if (d instanceof Router && d.dhcpRelayTrustAll) out.push('ip dhcp relay information trust-all', '!');
   if (d instanceof Switch && (d.snooping.vlans.size || d.snooping.enabled || !d.snooping.option82)) {
@@ -217,9 +243,11 @@ export function runningConfig(d: Device & IpDevice): string {
     if (d.mlsQos) out.push('mls qos', '!');
     for (const p of d.raGuardPolicies.values()) if (p.name !== 'default') out.push(`ipv6 nd raguard policy ${p.name}`, ` device-role ${p.role}`, '!');
   }
-  if (d instanceof Router) out.push(...d.qos.config());
+  if (d instanceof Router) out.push(...d.qos.config(), ...d.cme.config());
   if (d instanceof Router && d.ipv6Routing) out.push('ipv6 unicast-routing', '!');
   if (d instanceof Switch) {
+    const vtp = vtpConfig(d);
+    if (vtp.length) out.push(...vtp, '!');
     const stp = d.stp;
     out.push(`spanning-tree mode ${stp.mode}`);
     if (stp.portfastDefault) out.push('spanning-tree portfast default');
@@ -246,6 +274,7 @@ export function runningConfig(d: Device & IpDevice): string {
       if (pool.defaultRouter) out.push(` default-router ${pool.defaultRouter}`);
       if (pool.dns) out.push(` dns-server ${pool.dns}`);
       if (pool.domain) out.push(` domain-name ${pool.domain}`);
+      if (pool.option150) out.push(` option 150 ip ${pool.option150}`);
       if (pool.option43) out.push(` option 43 hex ${pool.option43}`);
       if (pool.leaseDays !== 1) out.push(` lease ${pool.leaseDays}`);
       out.push('!');
@@ -257,6 +286,7 @@ export function runningConfig(d: Device & IpDevice): string {
     if (i.kind === 'subinterface' && i.encapVlan !== undefined) out.push(` encapsulation dot1Q ${i.encapVlan}${i.encapNative ? ' native' : ''}`);
     if (d instanceof Switch && (i.kind === 'physical' || i.kind === 'port-channel')) {
       if (i.accessVlan !== 1) out.push(` switchport access vlan ${i.accessVlan}`);
+      if (i.trunkEncapsulation) out.push(` switchport trunk encapsulation ${i.trunkEncapsulation}`);
       if (i.nativeVlan !== 1) out.push(` switchport trunk native vlan ${i.nativeVlan}`);
       if (i.allowedVlans !== 'all') out.push(` switchport trunk allowed vlan ${formatVlanList(i.allowedVlans)}`);
       if (i.mode === 'trunk') out.push(' switchport mode trunk');
@@ -292,6 +322,7 @@ export function runningConfig(d: Device & IpDevice): string {
       out.push(i.dhcpClient ? ' ip address dhcp' : i.ip ? ` ip address ${i.ip.address} ${prefixToMask(i.ip.prefix)}` : ' no ip address');
       out.push(...ipv6InterfaceConfig(i));
     }
+    out.push(...interfaceExtrasConfig(d, i));
     for (const h of i.helpers ?? []) out.push(` ip helper-address ${h}`);
     if (i.accessGroup?.in) out.push(` ip access-group ${i.accessGroup.in} in`);
     if (i.accessGroup?.out) out.push(` ip access-group ${i.accessGroup.out} out`);
@@ -376,6 +407,8 @@ export function runningConfig(d: Device & IpDevice): string {
     if (ios.netconf.enabled) out.push('!', 'netconf-yang');
     if (ios.nextConfigRegister !== DEFAULT_CONFIG_REGISTER) out.push('!', `config-register ${IosDevice.register(ios.nextConfigRegister).toLowerCase()}`);
   }
+  const trailing = ios?.extras.trailingConfig() ?? [];
+  if (trailing.length) out.push('!', ...trailing);
   out.push('!', ...(ios ? ios.mgmt.lineConfig() : ['line con 0', '!', 'line vty 0 4', ' login']), '!');
   const ntp = ios?.ntp.config().filter((l) => l.startsWith('ntp')) ?? [];
   if (ntp.length) out.push(...ntp, '!');

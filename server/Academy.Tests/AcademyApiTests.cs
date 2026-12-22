@@ -110,10 +110,39 @@ public sealed class FakeLlmUpstreamHandler : HttpMessageHandler
     }
 }
 
+public sealed class FakeGoogleClient : IGoogleOAuthClient
+{
+    /// <summary>The account the next callback signs in as (null simulates a failed exchange).</summary>
+    public GoogleUserInfo? Next { get; set; }
+    public string? LastVerifier { get; private set; }
+
+    public string BuildAuthorizeUrl(string state, string codeChallenge) =>
+        $"https://accounts.google.test/auth?state={Uri.EscapeDataString(state)}&code_challenge={codeChallenge}";
+
+    public Task<GoogleUserInfo?> CompleteAsync(string code, string codeVerifier, CancellationToken ct)
+    {
+        LastVerifier = codeVerifier;
+        return Task.FromResult(code == "good-code" ? Next : null);
+    }
+}
+
+public sealed class CapturingEmailSender : IEmailSender
+{
+    public List<(string To, string Subject, string Text)> Sent { get; } = new();
+
+    public Task<bool> SendAsync(string to, string subject, string textBody, string htmlBody, CancellationToken ct)
+    {
+        lock (Sent) Sent.Add((to, subject, textBody));
+        return Task.FromResult(true);
+    }
+}
+
 public sealed class AcademyFactory : WebApplicationFactory<Program>
 {
     private readonly string _dbName = $"AcademyTests_{Guid.NewGuid():N}";
     public FakeLlmUpstreamHandler LlmHandler { get; } = new();
+    public FakeGoogleClient Google { get; } = new();
+    public CapturingEmailSender Mail { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -125,6 +154,11 @@ public sealed class AcademyFactory : WebApplicationFactory<Program>
                 ["ACADEMY_INMEMORY_DB_NAME"] = _dbName,
                 ["ACADEMY_JWT_SECRET"] = "test-suite-signing-key-minimum-32-characters-long!",
                 ["ACADEMY_LLM_SKIP_DNS_CHECK"] = "true",
+                ["ACADEMY_AUTH_RATE_LIMIT"] = "1000",
+                ["ACADEMY_PUBLIC_URL"] = "https://lab.test",
+                ["GOOGLE_CLIENT_ID"] = "test-client-id.apps.googleusercontent.com",
+                ["GOOGLE_CLIENT_SECRET"] = "test-client-secret",
+                ["SMTP_HOST"] = "smtp.test",
             });
         });
 
@@ -132,6 +166,10 @@ public sealed class AcademyFactory : WebApplicationFactory<Program>
         {
             services.RemoveAll<IGraderClient>();
             services.AddSingleton<IGraderClient, StubGraderClient>();
+            services.RemoveAll<IGoogleOAuthClient>();
+            services.AddSingleton<IGoogleOAuthClient>(Google);
+            services.RemoveAll<IEmailSender>();
+            services.AddSingleton<IEmailSender>(Mail);
             services.RemoveAll<ILlmGatewayService>();
             services.AddSingleton<ILlmGatewayService>(sp =>
                 new HttpLlmGatewayService(new HttpClient(LlmHandler), sp.GetRequiredService<IConfiguration>()));
@@ -150,7 +188,7 @@ public sealed class AcademyApiTests : IClassFixture<AcademyFactory>
 
     private async Task<AuthResponse> RegisterAndAuthAsync(string email, string password, string name)
     {
-        var resp = await _client.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest(email, password, name));
+        var resp = await _client.PostAsJsonAsync("/api/v1/auth/register", new RegisterRequest(email, password, name, AcceptTerms: true));
         resp.EnsureSuccessStatusCode();
         return (await resp.Content.ReadFromJsonAsync<AuthResponse>())!;
     }

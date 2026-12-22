@@ -32,7 +32,12 @@ export type TcpFlags = 'syn' | 'syn-ack' | 'ack' | 'psh' | 'fin' | 'rst' | 'rst-
 
 /** Application bytes in a TCP segment: Telnet and HTTP travel in clear text; SSH and HTTPS are encrypted. */
 export interface TcpData {
-  app: 'telnet' | 'ssh' | 'http' | 'https';
+  tls?: 'ClientHello' | 'ServerHello' | 'Certificate';
+  certificate?: import('../services/http').SiteCertificate;
+  web?: import('../services/http').WebResponse;
+  shareReply?: import('../services/shares').ShareReply;
+  officeReply?: import('../services/office').OfficeReply;
+  app: 'ipp' | 'escl' | 'jetdirect' | 'share' | 'sccp' | 'telnet' | 'ssh' | 'http' | 'https';
   text: string;
 }
 
@@ -199,6 +204,7 @@ export interface DhcpMessage {
   /** Relay agent information (option 82), inserted by a DHCP snooping switch. */
   option82?: { circuitId: string; remoteId: string };
   /** Vendor-specific option 43, as hex: Cisco APs read their controller addresses from it. */
+  option150?: string;
   option43?: string;
 }
 
@@ -296,6 +302,8 @@ export interface UdpPacket extends IpHeader {
   dhcp?: DhcpMessage;
   hsrp?: HsrpMessage;
   glbp?: GlbpMessage;
+  rtp?: number;
+  dtmf?: string;
   tftp?: TftpMessage;
   ntp?: NtpMessage;
   radius?: RadiusMessage;
@@ -446,6 +454,7 @@ interface DiscoveryFields {
   /** The sender's management address, if it has one. */
   address?: Ipv4Address;
   /** CDP only: the sending port's native (or access) VLAN. */
+  voiceVlan?: number;
   nativeVlan?: number;
   /** Seconds a receiver keeps the entry: 180 for CDP, 120 for LLDP. */
   holdtime: number;
