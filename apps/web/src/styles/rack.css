@@ -357,6 +357,17 @@
   gap: 16px 12px;
   margin: 9px 0;
 }
+.r2d-member {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.r2d-member > b {
+  min-width: 16px;
+  font-family: var(--font-mono);
+}
 .r2d-block {
   display: grid;
   gap: 3px;

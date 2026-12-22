@@ -267,7 +267,8 @@ export const useStudio = create<StudioState>((set, get) => {
     objectivesOpen: false,
     guiConfigDeviceId: undefined,
 
-    setViewMode: (mode) => set({ viewMode: mode }),
+    // A graphics card that was reset works again: opening 3D once more tries it.
+    setViewMode: (mode) => set({ viewMode: mode, webglLost: false }),
     openGuiConfig: (deviceId, desktop=false) =>
       set((s) => ({
         guiConfigDeviceId: deviceId,

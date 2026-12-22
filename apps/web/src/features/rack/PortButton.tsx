@@ -78,6 +78,13 @@ export const PortButton = memo(function PortButton({ device, port, mark, selecte
   );
 });
 
+/** The switches of a stack, by the first number of their port names (Gi2/0/1, PSU 2). One group without a number for anything else. */
+export function stackMembers(ports: ProjectedPort[]): { member?: number; ports: ProjectedPort[] }[] {
+  const of = (p: ProjectedPort) => Number(/^[A-Za-z]+(\d+)\/\d+\/\d+$/.exec(p.label)?.[1] ?? (p.role === 'power' ? /^PSU (\d+)$/.exec(p.label)?.[1] : undefined) ?? 1);
+  const members = [...new Set(ports.filter((p) => p.role === 'network').map(of))].sort((a, b) => a - b);
+  return members.length < 2 ? [{ ports }] : members.map((member) => ({ member, ports: ports.filter((p) => of(p) === member) }));
+}
+
 /** Groups the sockets of one face the way the panel prints them: blocks of up to 24, uplinks apart. */
 export function portBlocks(ports: ProjectedPort[]): { ports: ProjectedPort[]; rows: 1 | 2; dense: boolean }[] {
   const copper = ports.filter((p) => p.role === 'network' && p.connector !== 'sfp');

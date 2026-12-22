@@ -24,7 +24,8 @@ test.describe('Data Center Studio 3D + Rack 2D + Logical 2D + CLI vertical slice
     const fallback = page.getByTestId('webgl-fallback');
     // The studio shell mounts before the lazy 3D route has resolved.
     await expect(viewport3d.or(fallback).first()).toBeVisible({ timeout: 30000 });
-    if (await viewport3d.isVisible()) {
+    // The viewport may load once more after it first shows, so only the fallback tells the two apart.
+    if (!(await fallback.isVisible())) {
       const canvas = viewport3d.locator('canvas').first();
       await expect(canvas).toBeVisible({ timeout: 30000 });
       const box = await canvas.boundingBox();
@@ -167,4 +168,19 @@ test('leaves a mounted 3D canvas for full-screen login without a DOM removal err
   await expect(page.getByTestId('datacenter-studio')).toHaveCount(0);
   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   expect(errors).toEqual([]);
+});
+
+test('3D opens again after leaving it', async ({ page }) => {
+  await page.goto('./#/datacenter');
+  const id = (x: string) => page.getByTestId(x);
+  for (let round = 0; round < 2; round++) {
+    await id('view-tab-3d').click();
+    await expect(page.locator('.r3d-container canvas').or(id('webgl-fallback')).first()).toBeVisible({ timeout: 30000 });
+    if (round === 0) test.skip(await id('webgl-fallback').isVisible(), 'WebGL unavailable');
+    await id('view-tab-rack2d').click();
+    await page.waitForTimeout(900); // the old context is freed half a second after the view goes
+  }
+  await id('view-tab-3d').click();
+  await expect(page.locator('.r3d-container canvas')).toBeVisible({ timeout: 30000 });
+  await expect(id('webgl-fallback')).toHaveCount(0);
 });

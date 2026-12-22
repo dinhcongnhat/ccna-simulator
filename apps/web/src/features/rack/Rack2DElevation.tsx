@@ -9,7 +9,7 @@ import { addRack, cableAt, nudge, openConsole, setLock, setPower, unmount, unplu
 import { cableLooks, relatedCables } from './cableLook';
 import { dropHardware, hardwareDrag, hardwareOver, landing, type Landing } from './hardwareDrop';
 import { explain } from './messages';
-import { PortButton, portBlocks, type PortMark } from './PortButton';
+import { PortButton, portBlocks, stackMembers, type PortMark } from './PortButton';
 import { RackCables } from './RackCables';
 import { RackMenu, type MenuTarget } from './RackMenu';
 import { usePlugDrag } from './usePlugDrag';
@@ -192,13 +192,22 @@ export function Rack2DElevation({ openPorts }: { openPorts: Set<string> }) {
       {...extra}
     />
   );
+  const blocks = (device: ProjectedDevice, ports: ProjectedPort[], up: boolean) =>
+    portBlocks(ports).map((b, i) => (
+      <div key={i} className={`r2d-block rows-${b.rows}${b.dense ? ' dense' : ''}`} style={{ '--cols': Math.ceil(b.ports.length / b.rows) } as React.CSSProperties}>
+        {b.ports.map((p, n) => portButton(device, p, { dense: b.dense, exit: up || (b.rows === 2 && n % 2 === 0) ? 'up' : 'down' }))}
+      </div>
+    ));
   const portStrip = (device: ProjectedDevice, ports: ProjectedPort[], up = false) => (
     <div className="r2d-port-strip" data-category={device.category}>
-      {portBlocks(ports).map((b, i) => (
-        <div key={i} className={`r2d-block rows-${b.rows}${b.dense ? ' dense' : ''}`} style={{ '--cols': Math.ceil(b.ports.length / b.rows) } as React.CSSProperties}>
-          {b.ports.map((p, n) => portButton(device, p, { dense: b.dense, exit: up || (b.rows === 2 && n % 2 === 0) ? 'up' : 'down' }))}
-        </div>
-      ))}
+      {stackMembers(ports).map(({ member, ports: own }) =>
+        member === undefined ? blocks(device, own, up) : (
+          <div key={member} className="r2d-member">
+            <b title={vi ? `Switch ${member} của cụm` : `Switch ${member} of the stack`}>{member}</b>
+            {blocks(device, own, up)}
+          </div>
+        ),
+      )}
     </div>
   );
   const buttons = (d: ProjectedDevice) => (

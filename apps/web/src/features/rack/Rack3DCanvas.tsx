@@ -1169,6 +1169,8 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
           // Demand-rendered frames only. Benchmarks read completed frame statistics.
           gl.info.autoReset = true;
           const onLost = (e: Event) => {
+            // Leaving the 3D view frees its context on purpose, half a second later: nothing is broken then.
+            if (!dom.isConnected) return;
             e.preventDefault();
             setWebglLost(true);
           };

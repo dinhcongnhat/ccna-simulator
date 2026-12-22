@@ -1,9 +1,32 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+
+/** Chunks that import each other can run before what they need exists: the page then dies on load. Fail the build instead.
+ *  The parts of the engine do import each other, and only use what they import once a lab runs. */
+const ENGINE = /^assets\/(simulation|lab-catalog|assessments)-/;
+const noChunkCycles = (): Plugin => ({
+  name: 'no-chunk-cycles',
+  apply: 'build',
+  generateBundle(_, bundle) {
+    const done = new Set<string>();
+    const visit = (name: string, path: string[]): void => {
+      if (path.includes(name)) {
+        const cycle = path.slice(path.indexOf(name));
+        if (cycle.every((c) => ENGINE.test(c))) return;
+        this.error(`Chunks import each other: ${[...cycle, name].join(' -> ')}. Give what they share a group of its own in vite.config.ts.`);
+      }
+      const chunk = bundle[name];
+      if (done.has(name) || chunk?.type !== 'chunk') return;
+      for (const next of chunk.imports) visit(next, [...path, name]);
+      done.add(name);
+    };
+    for (const name of Object.keys(bundle)) visit(name, []);
+  },
+});
 
 // `base` is relative so static bundle builds work under subpaths as well as root domains.
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), noChunkCycles()],
   base: './',
   build: {
     rolldownOptions: {
@@ -20,6 +43,8 @@ export default defineConfig({
             { name: 'ui-runtime', test: /node_modules[\\/](react|react-dom|scheduler|zustand|use-sync-external-store)[\\/]/, priority: 3 },
             // The engine uses yaml: left to itself it lands in the studio chunk, which imports the engine (a cycle that crashes on load).
             { name: 'yaml', test: /node_modules[\\/]yaml[\\/]/, priority: 3 },
+            // The same for the cryptography behind VPN, TLS and certificates.
+            { name: 'crypto', test: /node_modules[\\/]@noble[\\/]/, priority: 3 },
             { name: 'validation', test: /node_modules[\\/]zod[\\/]/ },
             { name: 'topology', includeDependenciesRecursively: true, test: /node_modules[\\/](@xyflow|d3-[^/\\]+)[\\/]/ },
           ],

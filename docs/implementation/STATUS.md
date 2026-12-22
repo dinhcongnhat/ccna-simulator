@@ -233,3 +233,16 @@ Commits: `6225006` rack; `f774bc5` and `4f0ef78` firewall engine; the commit wit
 | Playwright, `chromium` and `upstream-en`, 3 workers | PASS, 96 of 96 |
 
 Not measured: frame rate on a real GPU, coverage. Double-click on a port in the 3D view has not been checked in a browser. Not supported on the firewall: NAT and VPN for IPv6, OSPFv3, certificates for VPN, a CA signed by another CA, web filter by path. VPN and TLS are modelled, not encrypted. This replaces the firewall limits of the section above.
+
+## Limits closed (2026-12-22, branch `feature/realism-v2`, not pushed)
+
+Scope of every feature, with what differs from a real device: the table at the top of [COMMANDS.md](../COMMANDS.md). This section replaces the "Not supported" lists above.
+
+- **Routing**: OSPFv3 and virtual links, EIGRP and BGP for IPv6, RIPng, BGP peer groups, VRF, MPLS with Layer 3 VPN, IS-IS, multicast with static RP, BSR and Auto-RP.
+- **Routers**: GRE, VTI, IPsec with IKEv1 and IKEv2, zone-based firewall.
+- **Firewall**: NAT and VPN for IPv6, NAT64, OSPFv3, certificates with a chain of authorities and revocation, web filter by path, file sandbox. VPN and TLS traffic is encrypted, with keys derived from the simulated clock.
+- **Switches**: StackWise, class-based QoS on switch ports.
+- **TCP**: path MTU discovery, and the stall when a router does not report it.
+- **Build**: an earlier commit of this branch put the cryptography library in a chunk that imported the engine, so the built site died on load. The library has its own chunk, and `vite build` now fails when chunks import each other.
+
+Still not modelled: MSDP and IPv6 multicast (MLD, PIM6), IPv6 over the MPLS VPN, a second stack forming after a split, NAT on switches. The sandbox reads the text of a file and runs nothing.

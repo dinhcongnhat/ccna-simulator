@@ -74,8 +74,10 @@ export function StackPanel({ device, stack, isVi, onDone }: Props) {
                   {[m.number, ...free].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
               </label>
+              <div className="stack-buttons">
               <button type="button" className="btn-sm" data-testid={`stack-power-${m.place + 1}`} disabled={m.on && !stack.canLose(m)} aria-pressed={m.on} onClick={() => power(m)}>{m.on ? L('Tắt nguồn', 'Power off') : L('Bật nguồn', 'Power on')}</button>
               <button type="button" className="btn-sm" data-testid={`stack-reload-${m.place + 1}`} disabled={!m.role || !stack.canLose(m)} onClick={() => send(L(`Switch ${m.number} đang khởi động lại.`, `Switch ${m.number} is reloading.`), false, `reload slot ${m.number}`)}>{L('Khởi động lại', 'Reload')}</button>
+              </div>
             </div>
             <button
               type="button"
