@@ -66,6 +66,8 @@ export interface FwAce {
   inactive?: boolean;
   /** `time-range <name>`: only then. */
   timeRange?: string;
+  /** `access-list ... standard`: a list of networks, for split tunnelling and routing. */
+  standard?: boolean;
   hits: number;
 }
 
@@ -205,6 +207,16 @@ export class PolicyStore {
     return prefix === 32 ? { k: 'host', ip: net } : prefix === 0 ? { k: 'any' } : { k: 'net', ip: net, prefix };
   }
 
+  /** Everything after `access-list NAME standard`: an action and one network. */
+  parseStandard(words: string[]): FwAce {
+    const w = new WordReader(words);
+    const action = w.next().toLowerCase();
+    if (action !== 'permit' && action !== 'deny') throw wrong(action);
+    const src = this.parseAddress(w);
+    if (!w.done) throw wrong(w.peek());
+    return { ...ANY_ACE, action, src, standard: true };
+  }
+
   /** Everything after `access-list NAME extended`. */
   parseAce(words: string[]): FwAce {
     const w = new WordReader(words);
@@ -263,7 +275,7 @@ export class PolicyStore {
   }
 
   aclConfig(): string[] {
-    return [...this.acls.values()].flatMap((a) => a.entries.map((e) => `access-list ${a.name} ${e.action === 'remark' ? '' : 'extended '}${formatAce(e)}`));
+    return [...this.acls.values()].flatMap((a) => a.entries.map((e) => `access-list ${a.name} ${aceLine(e)}`));
   }
 }
 
@@ -376,8 +388,12 @@ function formatPorts(m: FwAce['dstPort']): string {
 }
 
 /** A rule without its list name: `permit tcp any object WEB eq 443 log`. */
+/** A rule as it follows the list's name. */
+export const aceLine = (e: FwAce): string => (e.action === 'remark' ? formatAce(e) : `${e.standard ? 'standard' : 'extended'} ${formatAce(e)}`);
+
 export function formatAce(e: FwAce): string {
   if (e.action === 'remark') return `remark ${e.remark}`;
+  if (e.standard) return `${e.action} ${formatAddr(e.src)}`;
   const protocol = e.protocol.k === 'protocol' ? e.protocol.name : `${e.protocol.k === 'group' ? 'object-group' : 'object'} ${e.protocol.name}`;
   return `${e.action} ${protocol} ${formatAddr(e.src)}${formatPorts(e.srcPort)} ${formatAddr(e.dst)}${formatPorts(e.dstPort)}${e.icmpType ? ` ${e.icmpType}` : ''}${e.log ? ' log' : ''}${e.timeRange ? ` time-range ${e.timeRange}` : ''}${e.inactive ? ' inactive' : ''}`;
 }

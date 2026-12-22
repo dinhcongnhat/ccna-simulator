@@ -4,11 +4,12 @@ import { Handset } from '../services/cme';
 import { HttpService, HTML } from '../services/http';
 import type { Tcb } from '../core/tcp';
 import type { TcpData } from '../core/frames';
-import type { SynTiming } from './ip-device';
+import type { StaticRoute, SynTiming } from './ip-device';
+import { RemoteClient } from '../services/vpn-client';
 import type { TrafficFlow } from '../services/traffic';
 import { BROADCAST_MAC, ipToInt, isValidIp, type Ipv4Address } from '../core/addressing';
 import { ALL_NODES, ipv6MulticastMac, ipv6Network, isLinkLocal, normaliseIpv6, type Ipv6Address } from '../core/ipv6';
-import type { DhcpMessage, Dot11Frame, Frame, UdpPacket } from '../core/frames';
+import type { DhcpMessage, Dot11Frame, Frame, PppoePacket, UdpPacket } from '../core/frames';
 import { DhcpClient } from '../services/dhcp';
 import { canonicalName } from '../services/dns';
 import { WifiClient, isBeaconing } from '../wireless/wifi';
@@ -82,6 +83,26 @@ export class Pc extends IpDevice {
   protected override readonly echoBytes = 32;
   protected override readonly ipv6HopLimit = 128;
   get hasDesktop() { return this.kind === 'pc' && !this.isVoip && !this.isCamera && !this.isPrinter; }
+  /** PPPoE dial-up and the VPN client. */
+  readonly remote: RemoteClient = new RemoteClient(this, {
+    addAdapter: (kind, name) => this.addInterface(name, true, kind, (i) => i.adminUp && i.overlay !== undefined),
+    removeAdapter: (i) => void this.interfaces.splice(this.interfaces.indexOf(i), 1),
+    frame: (ether, to, p) => this.transmitFrame(ether, to, p),
+    deliver: (link, p) => this.receiveL3(link, { src: link.mac, dst: link.mac, payload: p }),
+    send: (to, build) => this.originate(to, build),
+    newPort: () => this.newPort(),
+    now: () => this.now,
+  });
+  /** The DNS server in use: the VPN's or the dial-up provider's comes first. */
+  get resolver(): Ipv4Address | undefined {
+    return this.remote.dns ?? this.dnsServer;
+  }
+  protected override extraStatics(): StaticRoute[] {
+    return this.remote.routes();
+  }
+  protected override handlePppoe(ether: Interface, frame: Frame, p: PppoePacket): void {
+    this.remote.pppoe.receive(ether, frame, p);
+  }
   readonly office = new OfficeService(this);
   readonly shares = new FolderShare(this);
   readonly web = new HttpService(this);
@@ -93,6 +114,7 @@ export class Pc extends IpDevice {
   set httpBody(body: string) { this.web.defaultSite.files.set('/index.html', { body, contentType: HTML }); }
 
   protected override applicationData(conn: Tcb, data: TcpData) {
+    if (this.remote.tcpData(conn, data)) return;
     if (data.app === 'ipp'||data.app === 'escl'||data.app === 'jetdirect') this.office.receive(conn,data);
     if (data.app === 'share') this.shares.receive(conn, data);
     if (data.app === 'sccp') this.phone?.receive(conn,data,this.now);
@@ -137,7 +159,7 @@ export class Pc extends IpDevice {
 
   dnsCache() {
     for (const [key, entry] of this.cache) {
-      if (entry.expires <= this.now || entry.server !== this.dnsServer) this.cache.delete(key);
+      if (entry.expires <= this.now || entry.server !== this.resolver) this.cache.delete(key);
     }
     return [...this.cache.values()].map(r => ({ ...r, ttl: Math.ceil((r.expires - this.now) / 1000) }));
   }
@@ -294,7 +316,7 @@ export class Pc extends IpDevice {
 
   /** The suffix added to single-label names ("srv" becomes "srv.ccna.lab"). */
   get searchSuffix(): string | undefined {
-    return this.dnsSuffix ?? this.lease?.domain;
+    return this.remote.domain ?? this.dnsSuffix ?? this.lease?.domain;
   }
 
   /**
@@ -304,7 +326,7 @@ export class Pc extends IpDevice {
   resolveName(name: string): HostResolution {
     if (isValidIp(name)) return { fqdn: name, address: name };
     const fqdn = canonicalName(!name.includes('.') && this.searchSuffix ? `${name}.${this.searchSuffix}` : name);
-    const server = this.dnsServer;
+    const server = this.resolver;
     if (!server) return { fqdn, error: 'no-server' };
     const cached = this.dnsCache().find(r => r.name === fqdn);
     if (cached) return { fqdn: cached.fqdn, address: cached.address };
@@ -412,6 +434,7 @@ export class Pc extends IpDevice {
   }
 
   protected override handleUdp(p:UdpPacket):void {
+    if (p.dtls) return this.remote.receive(p);
     if(this.phone && p.rtp)this.phone.receiveAudio(p);
     else super.handleUdp(p);
   }
@@ -428,6 +451,7 @@ export class Pc extends IpDevice {
   /** A wireless client reconnects on its own while it still has a profile, like Windows does. */
   override tick(): void {
     super.tick();
+    this.remote.tick();
     if (this.wifi && this.wifi.state === 'disconnected' && this.wifi.profile) this.wifi.connect(this.wifi.profile);
   }
 
@@ -442,11 +466,13 @@ export class Pc extends IpDevice {
 
   override settle() {
     this.phone?.boot();
-    return super.settle();
+    const remote = this.remote.settle();
+    return super.settle() || remote;
   }
   override runTimers() {
     this.phone?.advance(this.now);
-    return super.runTimers();
+    const remote = this.remote.runTimers();
+    return super.runTimers() || remote;
   }
   receive(on: Interface, frame: Frame, from?: Interface): void {
     if (this.phone) {

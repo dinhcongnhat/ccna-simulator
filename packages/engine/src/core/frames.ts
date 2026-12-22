@@ -41,6 +41,8 @@ export interface TcpData {
   tls?: 'ClientHello' | 'ServerHello' | 'Certificate';
   certificate?: import('../services/http').SiteCertificate;
   web?: import('../services/http').WebResponse;
+  /** The login of a remote-access VPN client, inside TLS. */
+  vpn?: VpnControl;
   shareReply?: import('../services/shares').ShareReply;
   officeReply?: import('../services/office').OfficeReply;
   app: 'ipp' | 'escl' | 'jetdirect' | 'share' | 'sccp' | 'telnet' | 'ssh' | 'http' | 'https';
@@ -357,6 +359,7 @@ export interface UdpPacket extends IpHeader {
   dns?: DnsMessage;
   ike?: IkeMessage;
   failover?: FailoverMessage;
+  dtls?: DtlsMessage;
 }
 
 // ---------------------------------------------------------------- OSPF
@@ -564,6 +567,20 @@ export interface IkeMessage {
   /** The tunnel (CHILD_SA): the SPI the sender wants to receive on, ESP proposals and protected networks. */
   child?: { spi: number; proposals: string[]; selectors: { local: [number, number]; remote: [number, number] }[] };
   notify?: 'NO_PROPOSAL_CHOSEN' | 'AUTHENTICATION_FAILED' | 'TS_UNACCEPTABLE' | 'INVALID_SPI' | 'DELETE' | 'ALIVE';
+}
+
+/** A remote-access VPN client logging in over TLS, and the firewall's answer. */
+export type VpnControl =
+  | { op: 'login'; username: string; password: string; group?: string; client: string }
+  | { op: 'accept'; session: string; address: Ipv4Address; prefix: number; dns: Ipv4Address[]; domain?: string; banner?: string; /** Networks behind the tunnel; everything when absent. */ routes?: { network: Ipv4Address; prefix: number }[]; mtu: number; group: string }
+  | { op: 'reject'; reason: string; groups?: string[] };
+
+/** DTLS (UDP 443) between a VPN client and the firewall: packets of the user, and "are you there?". */
+export interface DtlsMessage {
+  type: 'data' | 'dpd' | 'dpd-ack' | 'bye';
+  session: string;
+  inner?: IpPacket;
+  reason?: string;
 }
 
 /** What travels inside a PPP session: link setup, the login, the address, then ordinary IP packets. */

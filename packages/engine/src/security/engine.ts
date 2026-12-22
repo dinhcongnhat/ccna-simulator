@@ -1,3 +1,4 @@
+import { Ips } from './threats';
 import type { Ipv4Address } from '../core/addressing';
 import type { IcmpPacket, IpPacket, TcpPacket } from '../core/frames';
 import type { Interface } from '../devices/device';
@@ -63,6 +64,8 @@ export type DropCode =
   | 'vpn-down'
   | 'shunned'
   | 'ttl-exceeded'
+  | 'ips-drop'
+  | 'vpn-filter'
   | 'no-connection';
 
 export const DROP_TEXT: Record<DropCode, string> = {
@@ -81,6 +84,8 @@ export const DROP_TEXT: Record<DropCode, string> = {
   'vpn-spoof': 'Clear text packet for a flow that must be encrypted',
   'vpn-down': 'VPN tunnel is being negotiated',
   shunned: 'Source address is shunned',
+  'ips-drop': 'Attack blocked by intrusion prevention',
+  'vpn-filter': 'Not allowed by the vpn-filter of the group policy',
   'ttl-exceeded': 'Time to live exceeded',
   'no-connection': 'No matching connection',
 };
@@ -122,6 +127,8 @@ export interface EngineHost {
   localAllowed(ingress: Interface, p: IpPacket): boolean;
   /** A connection appeared or went, for the other unit. */
   changed(conn: FwConn, alive: boolean): void;
+  /** A new flow was refused: threat detection counts these. */
+  refused?(ingress: Interface, p: IpPacket, why: DropCode): void;
 }
 
 export interface Timeouts {
@@ -166,6 +173,7 @@ export class FirewallEngine {
   decrementTtl = false;
   readonly timeouts: Timeouts = { ...DEFAULT_TIMEOUTS };
   readonly shunned = new Set<Ipv4Address>();
+  readonly ips = new Ips();
   readonly drops = new Map<DropCode, number>();
   created = 0;
   peak = 0;
@@ -261,7 +269,10 @@ export class FirewallEngine {
     const pass = (phase: Omit<TracePhase, 'result' | 'config'> & { config?: string[] }) => void phases.push({ config: [], ...phase, result: 'ALLOW' });
     const deny = (drop: DropCode, phase?: Omit<TracePhase, 'result' | 'config'> & { config?: string[] }): Verdict => {
       if (phase) phases.push({ config: [], ...phase, result: 'DROP' });
-      if (!dry) this.drops.set(drop, (this.drops.get(drop) ?? 0) + 1);
+      if (!dry) {
+        this.drops.set(drop, (this.drops.get(drop) ?? 0) + 1);
+        this.host.refused?.(ingress, packet, drop);
+      }
       return { drop, phases, egress };
     };
     let egress: Interface | undefined;
@@ -435,6 +446,18 @@ export class FirewallEngine {
       // The route moved to another interface: the connection cannot follow it, a new one can.
       if (!dry) this.close(conn, 'Route changed');
       return deny('no-route', { type: 'ROUTE-LOOKUP' });
+    }
+    const attack = p.kind === 'tcp' && p.data ? this.ips.match(p.data) : undefined;
+    if (attack && p.kind === 'tcp') {
+      const blocked = this.ips.mode === 'inline';
+      if (!dry) {
+        this.ips.record({ at: this.host.now(), signature: attack.id, src: p.src, dst: p.dst, blocked, request: p.data!.text.split('\r\n')[0]!.slice(0, 120) });
+        this.host.log(`%FW-4-400${String(attack.id).slice(-3)}: IPS:${attack.id} ${attack.name} from ${p.src} to ${p.dst} on interface ${name(side === 'opener' ? conn.inIf : conn.outIf)}${blocked ? ' (blocked)' : ''}`);
+      }
+      if (blocked) {
+        if (!dry) this.close(conn, 'TCP Reset by IPS');
+        return { ...deny('ips-drop', { type: 'INSPECT', subtype: 'ips', config: ['policy-map global_policy', ' class inspection_default', '  ips inline fail-open'], info: attack.name }), conn };
+      }
     }
     if (p.kind === 'tcp' && p.data && !conn.inspected && side === 'opener' && this.activeFilter) {
       const asked = requestedHost(p.data);

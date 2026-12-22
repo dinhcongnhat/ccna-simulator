@@ -93,3 +93,8 @@ export * from './security/web-filter';
 export { connections } from './cli/show-firewall';
 export * from './services/pppoe';
 export * from './services/ip-pool';
+export * from './security/remote-access';
+export * from './security/threats';
+export * from './services/vpn-client';
+export * from './services/time-range';
+export * from './services/tracking';

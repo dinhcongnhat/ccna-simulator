@@ -76,7 +76,7 @@ function dataBytes(p: Packet): number {
       return 20 + Math.min(body, 1460);
     }
     case 'udp':
-      return 8 + (p.dhcp ? 300 : p.syslog ? p.syslog.text.length + 5 : p.rip ? 4 + 20 * p.rip.routes.length : p.rtp !== undefined ? 172 : (p.tftp?.data?.length ?? 0) > 0 ? 516 : 48);
+      return 8 + (p.dtls ? 37 + (p.dtls.inner ? 20 + dataBytes(p.dtls.inner) : 0) : p.dhcp ? 300 : p.syslog ? p.syslog.text.length + 5 : p.rip ? 4 + 20 * p.rip.routes.length : p.rtp !== undefined ? 172 : (p.tftp?.data?.length ?? 0) > 0 ? 516 : 48);
     case 'ospf':
       return 64;
     case 'eigrp':

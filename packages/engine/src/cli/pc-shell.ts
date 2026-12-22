@@ -7,6 +7,7 @@ import { Pc } from '../devices/pc';
 import { CliSession } from './session';
 import { finished, runToEnd, type ShellJob } from './job';
 import { pathping, windowsPingJob, windowsTraceJob, type WindowsPing } from './ping';
+import { rasdial, remoteAdapters, vpnCommand } from './pc-remote';
 import { arpCommand, dashed, getMac, hostShow, netstatCommand, routeCommand, routePrint, systemInfo, taskList, windowsVersion } from './host-commands';
 import { Interaction, SessionLink, beginLogin, parseSsh, type Shell } from './remote';
 import { SECURITY_LABEL } from '../wireless/wifi';
@@ -51,6 +52,8 @@ const PC_HELP = `Available commands:
   telnet <host> [port]                   Open a telnet session (or a TCP connection to a port)
   ssh -l <user> <host>                   Open an SSH session
   curl [-Ivk] <url> | wget <url>              Fetch a web page (tests TCP 80 or 443)
+  rasdial "Broadband Connection" <user> <password> | rasdial /disconnect   Dial a provider with PPPoE
+  vpn list | add | connect | status | disconnect | remove   Company VPN (vpn /? for details)
   netstat -an | -r | -s | -e             Connections, routes, protocol or interface statistics
   (<host> is an IPv4 or IPv6 address, or a name the DNS server resolves)
   arpspoof <ip> [-n count]               Lab attack tool: gratuitous ARP claiming <ip> (ARP poisoning)
@@ -147,6 +150,10 @@ export class PcShell implements Shell {
         return this.netsh(args);
       case 'ipconfig':
         return this.ipconfigCommand(args);
+      case 'rasdial':
+        return rasdial(this.pc, line.trim());
+      case 'vpn':
+        return vpnCommand(this.pc, line.trim());
       case 'nslookup':
         return this.nslookup(args);
       case 'ipv6config':
@@ -312,6 +319,7 @@ export class PcShell implements Shell {
       if (pc.lease?.serverId) out.push(row('DHCP Server', pc.lease.serverId));
       if (pc.dnsServer) out.push(row('DNS Servers', pc.dnsServer));
     }
+    out.push(...remoteAdapters(pc, row, all));
     return [...out, ''].join('\n');
   }
 

@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 907 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 1058 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -131,6 +131,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show ip eigrp traffic` | R, S, F |  | Packets sent and received |
 | `show ip interface` | R, S, F |  | IP settings of every interface |
 | `show ip interface <name...>` | R, S, F |  | brief \| <interface>: IP settings, ACLs and NAT: brief |
+| `show ip local pool` | R, F |  | Address pools and who has which address |
 | `show ip nat statistics` | R |  | NAT counters and pools |
 | `show ip nat translations` | R |  | NAT translation table |
 | `show ip nat translations verbose` | R |  | Translations with their flags |
@@ -154,10 +155,12 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show ip route` | R, S, F |  | IP routing table |
 | `show ip route <filter>` | R, S, F |  | connected \| static \| rip \| eigrp \| ospf \| bgp \| <address>: connected, static, rip, eigrp, ospf, bgp |
 | `show ip route summary` | R, S, F |  | Summary of all routes |
+| `show ip sla statistics` | R, S |  | What the probes measured |
 | `show ip source binding` | S |  | DHCP snooping and static bindings |
 | `show ip ssh` | R, S, F |  | SSH server state and version |
 | `show ip traffic` | R, S, F |  | IP protocol statistics |
 | `show ip verify source` | S |  | IP Source Guard filters per port |
+| `show ips` | F |  | Signatures, hits and the latest attacks |
 | `show ipv6 interface <name...>` | R, S |  | brief \| <interface>: IPv6 addresses and groups: brief |
 | `show ipv6 nd raguard policy` | S |  | RA guard policies and where they are attached |
 | `show ipv6 nd raguard policy <name>` | S |  | One RA guard policy |
@@ -203,6 +206,9 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show port-security address` | S |  | Secure MAC addresses |
 | `show port-security interface <name>` | S |  | Port security on one port |
 | `show power inline` | S |  | Inline power (PoE) status |
+| `show ppp all` | R |  | PPP links: how far each one got, and who is at the far end |
+| `show pppoe session` | R |  | PPPoE sessions, as client and as server |
+| `show pppoe statistics` | R |  | PPPoE packets by type |
 | `show privilege` | R, S, F |  | Show current privilege level |
 | `show processes` | R, S, F |  | Active process statistics |
 | `show processes cpu` | R, S, F |  | Show CPU use per process |
@@ -219,6 +225,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show service-policy` | F |  | Inspection counters and connection limits |
 | `show sessions` | R, S, F |  | Information about Telnet connections |
 | `show shun` | F |  | Hosts that are shunned |
+| `show sla monitor operational-state` | F |  | What the probes measured |
 | `show snmp` | R, S, F |  | SNMP agent counters |
 | `show snmp community` | R, S, F |  | Communities and their access |
 | `show snmp group` | R, S, F |  | SNMPv3 groups |
@@ -243,7 +250,11 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show tech-support` | R, S, F |  | Everything support asks for |
 | `show telephony-service` | R |  | CME configuration |
 | `show terminal` | R, S, F |  | Display terminal configuration parameters |
+| `show threat-detection scanning-threat` | F |  | Hosts caught scanning |
+| `show time-range` | R, S, F |  | Time ranges, and whether they apply now |
+| `show time-range <name>` | R, S, F |  | One time range |
 | `show timeout` | F |  | Connection timeouts |
+| `show track` | R, S, F |  | Track objects and what depends on them |
 | `show url-filter` | F |  | Web filters and what they matched |
 | `show users` | R, S, F |  | Display information about terminal lines |
 | `show version` | R, S, F |  | System hardware and software status |
@@ -252,10 +263,16 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `show vlan id <vlan>` | S |  | VTP VLAN status by VLAN id |
 | `show vlan name <name>` | S |  | VTP VLAN status by VLAN name |
 | `show vlan summary` | S |  | VLAN summary information |
+| `show vpdn group` | F |  | Provider groups |
+| `show vpdn session pppoe state` | F |  | PPPoE sessions |
+| `show vpn-sessiondb` | F |  | VPN sessions by type |
+| `show vpn-sessiondb anyconnect` | F |  | Users connected with a VPN client |
+| `show vpn-sessiondb l2l` | F |  | Site-to-site tunnels |
 | `show vrrp` | R, S |  | VRRP groups in detail |
 | `show vrrp brief` | R, S |  | One line per VRRP group |
 | `show vtp password` | S |  | VTP password |
 | `show vtp status` | S |  | VTP domain status |
+| `show webvpn anyconnect` | F |  | Whether VPN clients are allowed, and where |
 | `show xlate` | F |  | Address translations in use |
 
 ## debug, clear
@@ -287,8 +304,11 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `clear ip nat translation <which>` | R |  | Clear dynamic translations (*) |
 | `clear ip ospf process` | R, S, F |  | Restart OSPF (new router ID, new DR election) |
 | `clear ip route *` | R, S, F |  | Delete all routes and learn them again |
+| `clear ips statistics` | F |  | Forget hits and events |
 | `clear logging` | R, S, F |  | Clear logging buffer |
 | `clear mac address-table dynamic` | S |  | Clear learned addresses |
+| `clear pppoe all` | R, F |  | Hang up and dial again |
+| `clear threat-detection shun` | F |  | Let every scanner back in |
 | `clear xlate` | F |  | Forget dynamic translations and their connections |
 | `debug all` | R, S, F | có | Turn all debugging off |
 | `debug arp` | R, S, F | có | IP ARP and HP Probe transactions |
@@ -302,6 +322,9 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `debug ip ospf hello` | R, S, F | có | OSPF hello events |
 | `debug ip packet` | R, S, F | có | General IP debugging and IPSO security transactions |
 | `debug ip rip` | R, S, F | có | RIP protocol transactions |
+| `debug ppp authentication` | R | có | CHAP and PAP |
+| `debug ppp negotiation` | R | có | PPP link setup (LCP, IPCP) |
+| `debug pppoe events` | R | có | PPPoE discovery |
 | `debug spanning-tree events` | S | có | Spanning tree topology events |
 | `undebug all` | R, S, F |  | Turn all debugging off |
 | `undebug arp` | R, S, F |  | IP ARP and HP Probe transactions |
@@ -315,6 +338,9 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `undebug ip ospf hello` | R, S, F |  | OSPF hello events |
 | `undebug ip packet` | R, S, F |  | General IP debugging and IPSO security transactions |
 | `undebug ip rip` | R, S, F |  | RIP protocol transactions |
+| `undebug ppp authentication` | R |  | CHAP and PAP |
+| `undebug ppp negotiation` | R |  | PPP link setup (LCP, IPCP) |
+| `undebug pppoe events` | R |  | PPPoE discovery |
 | `undebug spanning-tree events` | S |  | Spanning tree topology events |
 
 ## Tường lửa: chính sách, NAT, VPN, dự phòng
@@ -328,6 +354,13 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `access-list <name> line <number> extended <rule...>` | F |  | Put a rule at this place in the list |
 | `access-list <name> line <number> remark <text...>` | F |  | Put a comment at this place in the list |
 | `access-list <name> remark <text...>` | F | có | A comment in the list |
+| `access-list <name> standard <rule...>` | F | có | permit\|deny <network> <mask> \| host <ip> \| any: networks for split tunnelling |
+| `address-pool` | F | có | Remove the pool |
+| `address-pool <name>` | F |  | Pool the users get an address from |
+| `authentication-server-group` | F | có | Local users |
+| `authentication-server-group <name>` | F |  | LOCAL, or a AAA server group (RADIUS) |
+| `authentication-server-group <name> <fallback>` | F |  | LOCAL: local users when the servers do not answer: LOCAL |
+| `bba-group pppoe <name>` | R |  | Broadband access group: what PPPoE users get |
 | `class <name>` | F |  | The class of the global policy: inspection_default |
 | `crypto ikev2 enable <nameif>` | F | có | Answer and start negotiations on this interface |
 | `crypto ikev2 policy <number>` | F | có | Encryption of the negotiation |
@@ -340,6 +373,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `crypto map <map> interface <nameif>` | F | có | Use the map on this interface |
 | `default deny` | F | có | What happens to sites that are not listed |
 | `default permit` | F | có | What happens to sites that are not listed |
+| `default-group-policy` | F | có | Back to DfltGrpPolicy |
+| `default-group-policy <name>` | F |  | Policy for users of this profile |
 | `deny domain <domain>` | F | có | A domain and everything under it (* for every site) |
 | `description` | F | có | Remove the description |
 | `description <text...>` | F |  | What this object is for |
@@ -352,7 +387,12 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `failover lan interface <name> <interface>` | F | có | The link to the other unit |
 | `failover lan unit <unit>` | F | có | primary \| secondary: primary, secondary |
 | `group <number>` | F |  | Diffie-Hellman group: 1 \| 2 \| 5 \| 14 \| 15 \| 16 \| 19 \| 20 \| 21 |
+| `group-alias <name>` | F | có | Remove a name |
+| `group-alias <name> enable` | F | có | Name users see for this profile |
 | `group-object <name>` | F | có | Everything in another group |
+| `group-policy <name>` | F | có | Remove a group policy |
+| `group-policy <name> attributes` | F |  | Change a group policy |
+| `group-policy <name> internal` | F |  | Settings for a group of VPN users |
 | `host <ip>` | F | có | One address |
 | `http <network> <mask> <nameif>` | F | có | Hosts that may manage the firewall with HTTP |
 | `icmp <action> <source...>` | F | có | permit\|deny any\|host <ip>\|<network> <mask> <nameif>: who may ping the firewall |
@@ -365,6 +405,12 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `integrity <algorithm>` | F |  | sha512 \| sha384 \| sha256 \| sha: sha512, sha384, sha256, sha |
 | `interface <name...>` | R, S, F | có | Select an interface to configure |
 | `interface range <list...>` | R, S, F |  | Configure several interfaces at once (g0/1 - 4) |
+| `ip local pool <name>` | F | có | Remove the pool |
+| `ip local pool <name> <range> mask <mask>` | F | có | Addresses for VPN users: <first>-<last> |
+| `ip sla <1-2147483647>` | R, S |  | A probe that measures a path |
+| `ips` | F | có | Stop looking for attacks |
+| `ips <mode> fail-open` | F |  | inline blocks attacks in web traffic, promiscuous only reports them: inline, promiscuous |
+| `ips signature <id> disable` | F | có | Ignore one signature |
 | `lifetime seconds <seconds>` | F |  | How long a tunnel lives before it is negotiated again |
 | `monitor-interface <nameif>` | F | có | A failure here counts for failover (default) |
 | `nat` | F | có | Remove the translation of this object |
@@ -386,22 +432,46 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `range <low> <high>` | F | có | First and last address |
 | `route <nameif> <network> <mask> <gateway>` | F | có | Static route out of a named interface (0 0 for the default route) |
 | `route <nameif> <network> <mask> <gateway> <distance>` | F | có | Static route with an administrative distance |
+| `route <nameif> <network> <mask> <gateway> <distance> track <1-1000>` | F | có | Static route that goes away when a track object is down |
 | `same-security-traffic permit <scope>` | F | có | inter-interface \| intra-interface: inter-interface, intra-interface |
 | `service <service...>` | F |  | tcp\|udp [source <ports>] [destination <ports>] \| icmp [type] |
 | `service-object <service...>` | F | có | tcp\|udp destination eq <port> \| icmp \| object <name> |
 | `service-policy global_policy global` | F |  | Apply the global policy (always on) |
 | `set connection <options...>` | F | có | conn-max <n> \| embryonic-conn-max <n> \| per-client-max <n> \| decrement-ttl |
+| `sla monitor <1-2147483647>` | F | có | A probe that watches a provider |
+| `sla monitor schedule <1-2147483647>` | F | có | Stop the probe |
+| `sla monitor schedule <1-2147483647> life forever start-time now` | F |  | Start the probe |
 | `ssh <network> <mask> <nameif>` | F | có | Hosts that may manage the firewall with SSH |
 | `subnet <network> <mask>` | F | có | A network and its mask |
 | `sysopt connection permit-vpn` | F | có | Traffic from a tunnel skips the interface access lists (default) |
+| `sysopt connection tcpmss` | F | có | Leave the segment size alone |
+| `sysopt connection tcpmss <500-1460>` | F |  | Largest TCP segment for connections through the firewall |
 | `telnet <network> <mask> <nameif>` | F | có | Hosts that may manage the firewall with TELNET |
+| `threat-detection scanning-threat` | F | có | Notice hosts that scan addresses and ports |
+| `threat-detection scanning-threat shun` | F |  | Notice scanners and shut them out |
+| `threat-detection scanning-threat shun duration <30-2592000>` | F |  | Seconds a scanner stays shut out |
+| `threat-detection scanning-threat shun except ip-address <network> <mask>` | F |  | Never shut these addresses out |
+| `time-range <name>` | R, S, F | có | When access list entries apply |
 | `timeout <what>` | F | có | Back to the default |
 | `timeout <what> <time>` | F | có | conn \| half-closed \| embryonic \| udp \| icmp, as hh:mm:ss |
+| `track <1-1000>` | F | có | Remove a track object |
+| `track <1-1000> interface <name> line-protocol` | F |  | Follow the state of an interface |
+| `track <1-1000> rtr <1-2147483647> reachability` | F |  | Follow a probe |
 | `tunnel-group <ip>` | F | có | Remove the peer |
 | `tunnel-group <ip> <part...>` | F | có | Remove the peer, or only its key (ipsec-attributes) |
 | `tunnel-group <ip> ipsec-attributes` | F |  | The key shared with this peer |
 | `tunnel-group <ip> type ipsec-l2l` | F |  | A site-to-site VPN peer |
+| `tunnel-group <name> general-attributes` | F |  | Address pool, login servers and policy |
+| `tunnel-group <name> type remote-access` | F |  | A connection profile for VPN users |
+| `tunnel-group <name> webvpn-attributes` | F |  | The names users pick from |
 | `url-filter <name>` | F | có | A list of web sites to allow or block |
+| `vpdn group <name>` | F | có | Remove the provider |
+| `vpdn group <name> localname <username>` | F |  | The subscriber name at the provider |
+| `vpdn group <name> ppp authentication <method>` | F |  | pap \| chap: pap, chap |
+| `vpdn group <name> request dialout pppoe` | F |  | A provider to dial with PPPoE |
+| `vpdn username <name>` | F | có | Remove a subscriber name |
+| `vpdn username <name> password <password>` | F |  | Password of a subscriber name |
+| `webvpn` | F |  | VPN over TLS for users |
 
 ## EXEC khác
 
@@ -452,6 +522,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `test aaa group <group> <user> <password> legacy` | R, S, F |  | Ask the servers in a group to authenticate a user |
 | `traceroute <host>` | R, S, F |  | Trace route to destination |
 | `traceroute <host> <options...>` | R, S, F |  | Trace options: timeout, ttl |
+| `vpn-sessiondb logoff all` | F |  | Disconnect every user |
+| `vpn-sessiondb logoff name <name>` | F |  | Disconnect one user |
 | `write erase` | R, S, F |  | Erase the startup configuration |
 | `write memory` | R, S, F |  | Save the configuration |
 
@@ -576,10 +648,15 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `delay <tens-of-microseconds>` | R, S, F |  | Throughput delay, used for the EIGRP metric |
 | `description` | R, S, F | có | Remove the description |
 | `description <text...>` | R, S, F |  | Interface description |
+| `dialer pool` | R | có | Leave the dialer pool |
+| `dialer pool <1-255>` | R |  | The dialer pool this interface uses |
+| `dialer-group` | R | có | Remove the dialer group |
+| `dialer-group <1-255>` | R |  | Interesting traffic list (a PPPoE dialer stays connected) |
 | `duplex` | R, S, F | có | Back to auto |
 | `duplex <mode>` | R, S, F |  | auto \| full \| half: auto, full, half |
 | `encapsulation dot1q <vlan>` | R, F |  | IEEE 802.1Q VLAN tag for this sub-interface |
 | `encapsulation dot1q <vlan> native` | R, F |  | Untagged (native) VLAN for this sub-interface |
+| `encapsulation ppp` | R | có | Point-to-Point Protocol |
 | `glbp <args...>` | R, S | có | <group> ip [vip] \| priority <n> \| preempt \| weighting <n> \| load-balancing <mode> |
 | `ip access-group <acl> <direction>` | R, S | có | Filter packets in \| out with an ACL: in, out |
 | `ip address` | R, S, F | có | Remove the IPv4 address |
@@ -587,6 +664,9 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ip address <ip> <mask> standby <ip>` | F |  | Addresses of the active and the standby unit |
 | `ip address dhcp` | R, S, F | có | Get this interface address from a DHCP server |
 | `ip address dhcp setroute` | F |  | Address and default route from a DHCP server |
+| `ip address negotiated` | R | có | Take the address the provider gives (IPCP) |
+| `ip address pppoe` | F | có | Address from the provider over PPPoE |
+| `ip address pppoe setroute` | F | có | Address and default route from the provider |
 | `ip arp inspection limit` | S | có | Back to the default limit |
 | `ip arp inspection limit none` | S |  | No ARP rate limit |
 | `ip arp inspection limit rate <pps>` | S |  | ARP packets per second before the port is err-disabled (default 15) |
@@ -631,6 +711,10 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ip rip authentication mode <mode>` | R, S, F |  | text \| md5: text, md5 |
 | `ip summary-address eigrp <as> <ip> <mask>` | R, S, F | có | Perform address summarization |
 | `ip summary-address eigrp <as> <ip> <mask> <1-255>` | R, S, F |  | Summary with its own administrative distance |
+| `ip tcp adjust-mss` | R, S | có | Leave the segment size alone |
+| `ip tcp adjust-mss <500-1460>` | R, S | có | Lower the segment size of TCP connections through here (1452 for PPPoE) |
+| `ip unnumbered` | R | có | Stop borrowing an address |
+| `ip unnumbered <name...>` | R |  | Borrow the address of another interface |
 | `ip unreachables` | R, S, F | có | Send ICMP unreachables for packets dropped here (default) |
 | `ip verify source` | S | có | IP Source Guard: filter on the source IP |
 | `ip verify source <options...>` | S |  | port-security: filter on the source IP and MAC |
@@ -652,7 +736,28 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `mtu <bytes>` | R, S, F |  | Set the interface Maximum Transmission Unit |
 | `nameif` | F | có | Take the interface out of use |
 | `nameif <name>` | F |  | Name the interface: policies know it by this name |
+| `peer default ip address` | R | có | Give users no address |
+| `peer default ip address pool <name>` | R |  | Addresses for the users |
 | `power inline <mode>` | S |  | Inline power (PoE) configuration: auto, never |
+| `ppp authentication` | R | có | Let anyone in without a password |
+| `ppp authentication <methods...>` | R |  | chap \| pap, in order of preference [callin]: chap, pap, chap pap, pap chap, chap callin, pap callin, chap pap callin |
+| `ppp chap hostname` | R | có | Use the host name |
+| `ppp chap hostname <name>` | R |  | User name for CHAP (default: the host name) |
+| `ppp chap password` | R | có | Do not answer CHAP |
+| `ppp chap password <password...>` | R |  | [0] <password>: password for CHAP |
+| `ppp ipcp dns` | R | có | No DNS servers for the users |
+| `ppp ipcp dns <ip>` | R |  | DNS server for the users |
+| `ppp ipcp dns <ip> <ip>` | R |  | DNS servers for the users |
+| `ppp ipcp dns request` | R | có | Ask the provider for DNS servers |
+| `ppp ipcp route default` | R | có | Install a default route to the provider |
+| `ppp pap sent-username` | R | có | Do not use PAP |
+| `ppp pap sent-username <name> password <password...>` | R |  | User name and password for PAP (sent in clear text) |
+| `pppoe client vpdn group` | F | có | Remove the provider group |
+| `pppoe client vpdn group <name>` | F |  | Dial with this provider group |
+| `pppoe enable` | R | có | Serve PPPoE clients on this port with the group "global" |
+| `pppoe enable group <name>` | R | có | Serve PPPoE clients on this port |
+| `pppoe-client dial-pool-number` | R | có | Stop dialling through this port |
+| `pppoe-client dial-pool-number <1-255>` | R | có | Dial PPPoE through this port for a dialer pool |
 | `security-level <0-100>` | F |  | Trust: 0 for the Internet, 100 for the inside |
 | `service-policy <direction> <name>` | R | có | input \| output <policy-map> |
 | `shutdown` | R, S, F | có | Shut down the interface |
@@ -708,6 +813,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `aaa accounting exec <list> <mode> <methods...>` | R, S, F |  | start-stop\|stop-only group <group>: record EXEC sessions |
 | `aaa authentication login <list>` | R, S, F | có | Delete a login method list |
 | `aaa authentication login <list> <methods...>` | R, S, F |  | default\|<name> then group radius\|tacacs+\|<group>, local, line, enable, none |
+| `aaa authentication ppp <list>` | R | có | Delete the list |
+| `aaa authentication ppp <list> <methods...>` | R |  | default then group radius, local: who checks dial-up users |
 | `aaa authorization console` | R, S, F | có | Apply EXEC authorization on the console too |
 | `aaa authorization exec <list>` | R, S, F | có | Delete an authorization list |
 | `aaa authorization exec <list> <methods...>` | R, S, F |  | Where the EXEC privilege level comes from |
@@ -724,6 +831,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `banner login <text...>` | R, S, F |  | Set login banner |
 | `banner motd` | R, S, F | có | Remove the MOTD banner |
 | `banner motd <text...>` | R, S, F |  | Set Message of the Day banner |
+| `bba-group pppoe <name>` | R | có | Remove the group and end its sessions |
 | `boot system` | R, S, F | có | Boot the first image in flash |
 | `boot system <file>` | R, S, F |  | flash:<file>: the system image to boot |
 | `boot system flash <file>` | R, S, F |  | The system image to boot from flash |
@@ -788,10 +896,15 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `ip http authentication local` | R, S, F |  | Check web and API logins against the local users |
 | `ip http secure-server` | R, S, F | có | Run the HTTPS server (TCP 443), needed for RESTCONF |
 | `ip http server` | R, S, F | có | Run the HTTP server (TCP 80) |
+| `ip local pool <name>` | R, F | có | Remove the pool |
+| `ip local pool <name> <low> <high>` | R | có | Addresses for dial-up users: first and last |
 | `ip name-server` | R, S, F | có | Remove every name server |
 | `ip name-server <servers...>` | R, S, F | có | DNS servers to ask (up to 6) |
 | `ip nat <rest...>` | R | có | inside source static\|list ... \| pool <name> <start> <end> netmask <mask> |
 | `ip routing` | S | có | Enable IP routing (Layer 3 switch) |
+| `ip sla <1-2147483647>` | R, S | có | Remove a probe |
+| `ip sla schedule <1-2147483647>` | R, S | có | Stop the probe |
+| `ip sla schedule <1-2147483647> life forever start-time now` | R, S |  | Start the probe |
 | `ip source binding <mac> vlan <id> <ip> interface <name...>` | S | có | A static binding for a host with a fixed address |
 | `ip ssh version` | R, S, F | có | Accept both SSH versions (1.99) |
 | `ip ssh version <n>` | R, S, F |  | 1 \| 2 |
@@ -875,6 +988,10 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `tacacs-server host <ip> <options...>` | R, S, F |  | [key secret] |
 | `tacacs-server key <secret...>` | R, S, F |  | Shared secret for TACACS+ servers without their own |
 | `telephony-service` | R |  | Configure CME |
+| `time-range <name>` | R, S, F | có | Remove a time range |
+| `track <1-1000>` | R, S, F | có | Remove a track object |
+| `track <1-1000> interface <name> line-protocol` | R, S, F |  | Follow the state of an interface |
+| `track <1-1000> ip sla <1-2147483647> reachability` | R, S, F |  | Follow a probe |
 | `udld enable` | R, S, F | có | Enable UDLD on fiber-optic ports |
 | `username <name>` | R, S, F | có | Delete a local user |
 | `username <name> <rest...>` | R, S, F |  | <name> [privilege <0-15>] secret\|password <password> |
@@ -890,28 +1007,44 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 |---|---|---|---|
 | `<entry...>` | R, S | có | <seq> \| <entry>: delete an entry |
 | `<seq> <entry...>` | R, S |  | Insert an entry at a sequence number |
+| `absolute` | R, S, F | có | Remove the dates |
+| `absolute <when...>` | R, S, F |  | [start hh:mm day month year] [end hh:mm day month year] |
+| `ac name` | R, F | có | Use the host name |
+| `ac name <name>` | R, F |  | Name of the access concentrator in its offers |
 | `access-class <acl> in` | R, S, F | có | Filter incoming VTY connections with an IP access list |
 | `address ipv4 <ip>` | R, S, F |  | The server address |
 | `address ipv4 <ip> auth-port <port> acct-port <port>` | R, S, F |  | The server address and its RADIUS ports |
+| `anyconnect enable` | F | có | Allow tunnels from VPN clients |
 | `authorization exec` | R, S, F | có | Back to the default authorization list |
 | `authorization exec <list>` | R, S, F |  | Use this AAA method list for EXEC authorization |
 | `auto assign <first> to <last>` | R |  | Assign free DNs |
 | `bandwidth` | R, F | có | Remove the bandwidth guarantee |
 | `bandwidth <args...>` | R |  | <kbps> \| percent <n> \| remaining percent <n>: guaranteed share (CBWFQ) |
+| `banner` | F | có | Remove the text |
+| `banner value <text...>` | F |  | Text users see after logging in |
 | `button <mapping>` | R |  | Line 1:DN |
 | `class <name>` | R, F | có | Actions for a class map (or class-default) |
 | `create cnf-files` | R |  | Serve SEP device profiles |
+| `default-domain` | F | có | Remove the domain |
+| `default-domain value <name>` | F |  | Domain added to short names |
 | `default-router` | R, S, F | có | Remove the default gateway |
 | `default-router <ip>` | R, S, F |  | Default gateway handed to clients |
 | `deny <entry...>` | R, S, F | có | ip host <ip> mac host <mac> |
 | `device-role <role>` | S |  | host (drop RAs, the default) \| router (allow RAs): host, router |
+| `dns-server` | F | có | Users keep their own DNS |
 | `dns-server <ip>` | R, S, F |  | DNS server handed to clients |
+| `dns-server value <ip>` | F |  | DNS server for the users |
+| `dns-server value <ip> <ip>` | F |  | DNS servers for the users |
 | `domain-name <name>` | R, S, F |  | DNS domain handed to clients |
+| `enable <nameif>` | F | có | Let VPN clients connect on this interface |
 | `exec-timeout` | R, S, F | có | Back to 10 minutes |
 | `exec-timeout <minutes>` | R, S, F |  | Log idle sessions out |
 | `exec-timeout <minutes> <seconds>` | R, S, F | có | Log idle sessions out |
 | `fair-queue` | R | có | Flow-based fair queuing |
+| `frequency <1-604800>` | R, S, F |  | Seconds between probes (a probe also runs each time the network changes) |
 | `hidekeys` | R, S, F | có | Log passwords and keys as ***** |
+| `icmp-echo <ip>` | R, S, F |  | Ping this address |
+| `icmp-echo <ip> source-interface <name...>` | R, S, F |  | Ping this address from an interface |
 | `ip source-address <address> port 2000` | R |  | SCCP source address |
 | `key` | R, S, F | có | Remove the shared secret |
 | `key <id>` | R, S, F | có | Configure a key |
@@ -946,6 +1079,7 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `password <password...>` | R, S, F |  | Line password (used by `login`) |
 | `path` | R, S, F | có | Stop archiving |
 | `path <url>` | R, S, F |  | flash:$h-config \| tftp://<ip>/$h-config ($h hostname, $t time) |
+| `periodic <when...>` | R, S, F | có | daily \| weekdays \| weekend \| <days> hh:mm to hh:mm |
 | `permit <entry...>` | R, S, F | có | ip host <ip> mac host <mac> |
 | `police` | R | có | Remove the policer |
 | `police <args...>` | R | có | [cir] <bps> [conform-action transmit] [exceed-action drop \| transmit \| set-dscp-transmit <dscp>] |
@@ -964,15 +1098,32 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `random-detect precedence-based` | R |  | WRED by IP precedence |
 | `remark <text...>` | R, S |  | Add a comment |
 | `server name <name>` | R, S, F | có | Add a server (by name) to this group |
+| `service name` | R, F | có | Remove the service name |
+| `service name <name>` | R, F |  | Service clients may ask for |
 | `service-policy <name>` | R | có | Child policy: queue inside this class (hierarchical QoS under a shaper) |
+| `sessions per-mac limit` | R, F | có | Default limit |
+| `sessions per-mac limit <1-1000>` | R, F |  | Sessions one MAC address may open |
 | `set <args...>` | R | có | Stop marking |
 | `set dscp <value>` | R |  | Mark the class: ef \| af11-af43 \| cs1-cs7 \| default \| 0-63 |
 | `set ip dscp <value>` | R |  | Mark the class with a DSCP |
 | `set ip precedence <value>` | R |  | Mark the class with an IP precedence (0-7) |
 | `shape average <args...>` | R | có | Remove shaping |
 | `shape average <bps>` | R |  | Shape the class to an average rate |
+| `split-tunnel-network-list` | F | có | Remove the list |
+| `split-tunnel-network-list value <name>` | F |  | Standard access list with the networks behind the VPN |
+| `split-tunnel-policy <which>` | F |  | tunnelall \| tunnelspecified: tunnelall, tunnelspecified |
 | `time-period` | R, S, F | có | Stop periodic archives |
 | `time-period <minutes>` | R, S, F |  | Archive every so many minutes (1-525600) |
+| `timeout <1-604800000>` | R, S, F |  | Milliseconds to wait for the answer |
 | `transport input <list...>` | R, S, F |  | ssh \| telnet \| all \| none: ssh, telnet, all, none |
+| `tunnel-group-list enable` | F |  | Let users pick their group |
 | `type <model>` | R |  | Handset model |
+| `type echo protocol ipicmpecho <ip> interface <nameif>` | F |  | Ping this address out of a named interface |
+| `virtual-template` | R, F | có | Remove the template |
+| `virtual-template <1-200>` | R, F |  | Template for the interface each user gets |
+| `vpn-filter` | F | có | No filter |
+| `vpn-filter value <name>` | F |  | Extended access list: what the users may reach |
+| `vpn-idle-timeout <time>` | F |  | Minutes without traffic before a user is disconnected, or none |
+| `vpn-simultaneous-logins <1-100>` | F |  | Connections one user may have |
+| `vpn-tunnel-protocol <protocols...>` | F |  | ssl-client (the simulator has VPN over TLS for users): ssl-client |
 | `write-memory` | R, S, F | có | Archive every time the configuration is saved |

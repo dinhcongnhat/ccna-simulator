@@ -98,6 +98,8 @@ export function captureDevice(dev: Device): DeviceSpec {
       spec.mac = dev.nic.mac;
     }
     if (dev.hasDesktop) spec.share = dev.shares.snapshot();
+    const remote = dev.remote.snapshot();
+    if (remote) spec.remote = remote;
     if (dev.kind === 'server' || (dev.kind === 'pc' && !dev.isVoip && !dev.isCamera && !dev.isPrinter)) spec.web = dev.web.snapshot();
     if (dev.dhcp) spec.ip = 'dhcp';
     else if (dev.nic.ip) spec.ip = `${dev.nic.ip.address}/${dev.nic.ip.prefix}`;
@@ -190,6 +192,7 @@ export function configureDevice(d: Device, spec: Partial<DeviceSpec>): void {
   if (d instanceof LightweightAp && spec.primaryBase && typeof spec.primaryBase.name==='string' && spec.primaryBase.name.length<=64 && typeof spec.primaryBase.address==='string' && isValidIp(spec.primaryBase.address)) d.primaryBase={...spec.primaryBase};
   if (d instanceof Pc && spec.share) d.shares.restore(spec.share);
   if (d instanceof Pc && spec.web) d.web.restore(spec.web);
+  if (d instanceof Pc && spec.remote) d.remote.restore(spec.remote);
   if (d instanceof Server && typeof spec.dnsEnabled === 'boolean') d.dnsEnabled = spec.dnsEnabled;
   if (d instanceof Pc && spec.mac) d.nic.mac = spec.mac;
   if (d instanceof Pc && spec.dscp !== undefined) d.marking = spec.dscp;

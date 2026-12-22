@@ -29,7 +29,7 @@ export function protocolOf(p: Packet): string {
       if (p.data) return APP_PROTOCOL[p.data.app];
       return p.bgp ? 'BGP' : p.tacacs ? 'TACACS+' : p.transfer ? (p.transfer.protocol === 'ftp' ? 'FTP' : 'SSHv2') : 'TCP';
     case 'udp':
-      return p.syslog ? 'Syslog' : p.rip ? 'RIPv2' : p.rtp ? 'RTP' : p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.ike ? 'IKEv2' : p.failover ? 'Failover' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
+      return p.syslog ? 'Syslog' : p.rip ? 'RIPv2' : p.rtp ? 'RTP' : p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.ike ? 'IKEv2' : p.dtls ? 'DTLSv1.2' : p.failover ? 'Failover' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
     case 'ospf':
       return 'OSPF';
     case 'vrrp':
@@ -324,6 +324,7 @@ function info(p: Packet): string {
       if (p.glbp) return `Hello, group ${p.glbp.group}, priority ${p.glbp.priority}${p.glbp.forwarders ? `, ${p.glbp.forwarders.length} forwarders` : ''}`;
       if (p.hsrp) return `Hello (state ${p.hsrp.state[0]!.toUpperCase()}${p.hsrp.state.slice(1)}), group ${p.hsrp.group}, priority ${p.hsrp.priority}`;
       if (p.ntp) return `NTP Version 4, ${p.ntp.mode}`;
+      if (p.dtls) return `Application Data${p.dtls.type === 'data' ? '' : ' (control)'}, encrypted`;
       if (p.ike) return `${p.ike.exchange} ${p.ike.response ? 'Response' : 'Request'}${p.ike.notify ? ` (${p.ike.notify})` : ''}`;
       if (p.failover) return p.failover.config !== undefined ? 'Configuration replication' : `Hello, ${p.failover.unit} unit, ${p.failover.role}`;
       return `${p.srcPort} → ${p.dstPort}`;
@@ -519,6 +520,7 @@ function transport(p: IpPacket): Layer[] {
       }
       if (p.syslog) layers.push({ title: 'Syslog message', fields: [['Facility', FACILITIES[p.syslog.priority >> 3] ?? 'LOCAL7'], ['Level', `${SEVERITIES[p.syslog.severity]} (${p.syslog.severity})`], ['Message', p.syslog.text]] });
       if (p.rip) layers.push({ title: 'Routing Information Protocol', fields: [['Command', capitalised(p.rip.command)], ['Version', `RIPv${p.rip.version}`], ...p.rip.routes.map((r): [string, string] => ['IP Address', `${r.network}/${r.prefix}, Metric: ${r.metric}`])] });
+      if (p.dtls) layers.push({ title: 'Datagram Transport Layer Security', fields: [['Content Type', 'Application Data (23)'], ['Encrypted Application Data', '(the packet inside, addresses included, is hidden by encryption)']] });
       if (p.dhcp) {
         const d = p.dhcp;
         const opt = (name: string, v: string | number | undefined): [string, string][] => (v === undefined ? [] : [[name, String(v)]]);

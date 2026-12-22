@@ -10,6 +10,7 @@ import { address, formatAce, formatMember, ICMP_TYPES, parsePorts, parseService,
 import { DH_GROUPS, IKE_ENCRYPTION, IKE_INTEGRITY } from '../security/vpn';
 import { WebFilter } from '../security/web-filter';
 import { CONFIG_MODES, EXEC, IF_MODES, abbrev, iface, int, ip, vlanId, wrong, type Command, type Mode, type Session } from './common';
+import { FIREWALL_ACCESS_COMMANDS } from './commands-firewall-access';
 import { FIREWALL_TRACKING_COMMANDS } from './commands-tracking';
 import { configFile } from './commands-files';
 import { replaceConfig } from './commands-archive';
@@ -129,10 +130,11 @@ function openGroup(s: Session, name: string, kind: ObjectGroup['kind'], protocol
 
 // ---------------------------------------------------------------- access lists
 
-function addRule(s: Session, name: string, text: string, line?: string): void {
+function addRule(s: Session, name: string, text: string, line?: string, standard = false): void {
   const { policy } = fw(s).engine;
-  const e = policy.parseAce(split(text));
+  const e = standard ? policy.parseStandard(split(text)) : policy.parseAce(split(text));
   const acl = policy.acls.get(name) ?? { name, entries: [] };
+  if (acl.entries.some((x) => x.action !== 'remark' && e.action !== 'remark' && Boolean(x.standard) !== standard)) throw new Error(`access-list ${name} is ${standard ? 'an extended' : 'a standard'} list`);
   if (e.action !== 'remark' && acl.entries.some((x) => formatAce({ ...x, log: undefined, inactive: undefined }) === formatAce({ ...e, log: undefined, inactive: undefined }))) {
     // The same rule again only changes its log and inactive flags.
     const same = acl.entries.find((x) => formatAce({ ...x, log: undefined, inactive: undefined }) === formatAce({ ...e, log: undefined, inactive: undefined }))!;
@@ -144,11 +146,11 @@ function addRule(s: Session, name: string, text: string, line?: string): void {
   policy.acls.set(name, acl);
 }
 
-function removeRule(s: Session, name: string, text: string): void {
+function removeRule(s: Session, name: string, text: string, standard = false): void {
   const { policy } = fw(s).engine;
   const acl = policy.acls.get(name);
   if (!acl) throw new Error(`access-list ${name} does not exist`);
-  const want = formatAce(policy.parseAce(split(text)));
+  const want = formatAce(standard ? policy.parseStandard(split(text)) : policy.parseAce(split(text)));
   const k = acl.entries.findIndex((e) => formatAce(e) === want || formatAce({ ...e, log: undefined, inactive: undefined }) === want);
   if (k < 0) throw new Error('Specified access-list entry does not exist');
   acl.entries.splice(k, 1);
@@ -337,6 +339,7 @@ const MANAGEMENT = (['ssh', 'telnet', 'http'] as const).flatMap((service): Comma
 
 export const FIREWALL_COMMANDS: Command[] = [
   ...FIREWALL_TRACKING_COMMANDS,
+  ...FIREWALL_ACCESS_COMMANDS,
   // ---- interfaces
   { syntax: 'nameif <name>', modes: IF_MODES, help: 'Name the interface: policies know it by this name', run: (s, [name]) => {
     const d = fw(s);
@@ -370,6 +373,7 @@ export const FIREWALL_COMMANDS: Command[] = [
   { syntax: 'no ip address', modes: IF_MODES, help: 'Remove the IPv4 address', run: (s) => {
     const i = iface(s);
     if (i.dhcpClient) fw(s).disableDhcpClient(i);
+    if (i.pppoe) Object.assign(i.pppoe, { client: undefined, setroute: undefined });
     i.ip = i.failoverIp = undefined;
   } },
   { syntax: 'same-security-traffic permit <scope>', modes: ['config'], help: 'inter-interface | intra-interface', choices: ['inter-interface', 'intra-interface'], run: (s, [w]) => void (fw(s).engine.sameSecurity[scope(w)] = true) },
@@ -433,6 +437,8 @@ export const FIREWALL_COMMANDS: Command[] = [
   { syntax: 'access-list <name> line <number> extended <rule...>', modes: ['config'], help: 'Put a rule at this place in the list', run: (s, [name, n, rule]) => addRule(s, name!, rule!, n) },
   { syntax: 'access-list <name> remark <text...>', modes: ['config'], help: 'A comment in the list', run: (s, [name, text]) => addRule(s, name!, `remark ${text}`) },
   { syntax: 'access-list <name> line <number> remark <text...>', modes: ['config'], help: 'Put a comment at this place in the list', run: (s, [name, n, text]) => addRule(s, name!, `remark ${text}`, n) },
+  { syntax: 'access-list <name> standard <rule...>', modes: ['config'], help: 'permit|deny <network> <mask> | host <ip> | any: networks for split tunnelling', run: (s, [name, rule]) => addRule(s, name!, rule!, undefined, true) },
+  { syntax: 'no access-list <name> standard <rule...>', modes: ['config'], help: 'Remove one network', run: (s, [name, rule]) => removeRule(s, name!, rule!, true) },
   { syntax: 'no access-list <name> extended <rule...>', modes: ['config'], help: 'Remove one rule', run: (s, [name, rule]) => removeRule(s, name!, rule!) },
   { syntax: 'no access-list <name> remark <text...>', modes: ['config'], help: 'Remove a comment', run: (s, [name, text]) => removeRule(s, name!, `remark ${text}`) },
   { syntax: 'no access-list <name>', modes: ['config'], help: 'Remove the whole list', run: (s, [name]) => removeList(s, name!) },
@@ -751,6 +757,7 @@ function setAddress(s: Session, a: string | undefined, m: string | undefined, b?
   const prefix = parsePrefix(m!);
   if (b !== undefined && networkAddress(ip(b), prefix) !== networkAddress(ip(a), prefix)) throw new Error('The standby address must be in the same network');
   const standby = b !== undefined && d.failover.passive;
+  if (i.pppoe) Object.assign(i.pppoe, { client: undefined, setroute: undefined });
   d.setIp(i, standby ? ip(b) : ip(a), prefix);
   i.failoverIp = b === undefined ? undefined : { active: ip(a), standby: ip(b), prefix };
 }
@@ -766,6 +773,7 @@ function forget(d: Firewall, name: string): void {
   for (const list of [d.management, d.icmpRules] as { nameif: string }[][]) for (let k = list.length - 1; k >= 0; k--) if (list[k]!.nameif === name) list.splice(k, 1);
   d.vpn.mapOn.delete(name);
   d.vpn.enabled.delete(name);
+  d.users.enabled.delete(name);
   d.failover.unmonitored.delete(name);
   d.engine.clear((c) => c.inIf.nameif === name || c.outIf.nameif === name);
 }

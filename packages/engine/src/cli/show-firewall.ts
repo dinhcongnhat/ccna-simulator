@@ -1,9 +1,10 @@
+import { firewallAccessConfig } from './commands-firewall-access';
 import { interfaceStatus, runningConfig, showIpRoute } from './show';
 import { prefixToMask } from '../core/addressing';
 import type { Firewall } from '../devices/firewall';
 import { DEFAULT_TIMEOUTS, DROP_TEXT, type FwConn, type Timeouts, type Verdict } from '../security/engine';
 import { formatNat, type FwNatRule } from '../security/nat';
-import { formatAce, formatNetworkValue, spanText } from '../security/policy';
+import { aceLine, formatAce, formatNetworkValue, spanText } from '../security/policy';
 
 /** What a firewall prints: its part of the running-config and its `show` commands. */
 
@@ -16,7 +17,7 @@ export const TIMEOUT_WORDS: Record<keyof Timeouts, string> = { conn: 'conn', hal
 
 /** The interface lines that only firewalls have. */
 export function firewallInterfaceConfig(i: Firewall['interfaces'][number]): string[] {
-  return [...(i.nameif ? [` nameif ${i.nameif}`, ` security-level ${i.securityLevel ?? 0}`] : []), ...(i.managementOnly ? [' management-only'] : [])];
+  return [...(i.nameif ? [` nameif ${i.nameif}`, ` security-level ${i.securityLevel ?? 0}`] : []), ...(i.managementOnly ? [' management-only'] : []), ...(i.pppoe?.vpdn ? [` pppoe client vpdn group ${i.pppoe.vpdn}`] : [])];
 }
 
 /** Everything about policies, translations, tunnels and failover, in an order that can be typed back in. */
@@ -58,11 +59,13 @@ export function firewallConfig(d: Firewall): string[] {
     ' class inspection_default',
     ...[...e.inspect].sort().map((p) => `  inspect ${p}`),
     ...(e.activeFilter ? [`  inspect http ${e.activeFilter}`] : []),
+    ...(e.ips.mode ? [`  ips ${e.ips.mode} fail-open`] : []),
     ...limits.map((l) => `  set connection ${l}`),
     ...(e.decrementTtl ? ['  set connection decrement-ttl'] : []),
     'service-policy global_policy global',
   ]);
   section(d.vpn.config());
+  for (const lines of firewallAccessConfig(d)) section(lines);
   section(d.failover.config());
   return out;
 }
@@ -124,7 +127,7 @@ export function showAccessList(d: Firewall, name?: string): string {
   return lists
     .flatMap((a) => [
       `access-list ${a.name}; ${a.entries.filter((e) => e.action !== 'remark').length} elements`,
-      ...a.entries.map((e, k) => `access-list ${a.name} line ${k + 1} ${e.action === 'remark' ? '' : 'extended '}${formatAce(e)}${e.action === 'remark' ? '' : ` (hitcnt=${e.hits})${e.inactive ? ' (inactive)' : ''}`}`),
+      ...a.entries.map((e, k) => `access-list ${a.name} line ${k + 1} ${aceLine(e)}${e.action === 'remark' ? '' : ` (hitcnt=${e.hits})${e.inactive ? ' (inactive)' : ''}`}`),
     ])
     .join('\n');
 }

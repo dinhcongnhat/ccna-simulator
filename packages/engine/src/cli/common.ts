@@ -66,7 +66,11 @@ export type Mode =
   | 'config-tunnel-ipsec'
   | 'config-bba-group'
   | 'config-ip-sla'
-  | 'config-time-range';
+  | 'config-time-range'
+  | 'config-webvpn'
+  | 'config-group-policy'
+  | 'config-tunnel-general'
+  | 'config-tunnel-webvpn';
 
 /** The parts of a CLI session that commands read and change. */
 export interface Session {
@@ -176,6 +180,10 @@ export const CONFIG_MODES: Mode[] = [
   'config-bba-group',
   'config-ip-sla',
   'config-time-range',
+  'config-webvpn',
+  'config-group-policy',
+  'config-tunnel-general',
+  'config-tunnel-webvpn',
 ];
 export const IF_MODES: Mode[] = ['config-if', 'config-if-range', 'config-subif'];
 /** Switchport commands: one interface, or a range of them. */

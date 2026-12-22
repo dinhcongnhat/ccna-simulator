@@ -44,6 +44,8 @@ export interface LabDeviceSpec {
   ports?: number;
   share?: import('../services/shares').ShareConfig;
   web?: WebConfig;
+  /** PCs: saved VPN connections and PPPoE dial-up. */
+  remote?: import('../services/vpn-client').RemoteSettings;
   dnsEnabled?: boolean;
   /** Ports other than a known model's, in order: `8ge+4sfp++2qsfp28`. */
   layout?: string;

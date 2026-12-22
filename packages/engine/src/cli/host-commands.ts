@@ -60,11 +60,16 @@ export function taskList(pc: Pc): string {
 export function routePrint(pc: Pc): string {
   const ip = pc.nic.ip;
   const row = (dest: string, mask: string, gw: string, metric: number) => `${dest.padStart(17)}${mask.padStart(17)}${gw.padStart(16)}${(ip?.address ?? '').padStart(16)}${String(metric).padStart(7)}`;
-  const out = ['===========================================================================', 'Interface List', `  1...${dashed(pc.nic.mac).toLowerCase().replaceAll('-', ' ')} ......${pc.nic.name}`, '===========================================================================', '', 'IPv4 Route Table', '===========================================================================', 'Active Routes:', 'Network Destination        Netmask          Gateway       Interface  Metric'];
+  const out = ['===========================================================================', 'Interface List', `  1...${dashed(pc.nic.mac).toLowerCase().replaceAll('-', ' ')} ......${pc.nic.name}`, ...pc.interfaces.filter((i) => i !== pc.nic).map((i, k) => ` ${String(k + 2).padStart(2)}...........................${i.name}`), '===========================================================================', '', 'IPv4 Route Table', '===========================================================================', 'Active Routes:', 'Network Destination        Netmask          Gateway       Interface  Metric'];
   if (ip && pc.nic.isUp) {
     if (pc.defaultGateway) out.push(row('0.0.0.0', '0.0.0.0', pc.defaultGateway, 25));
     out.push(row(networkAddress(ip.address, ip.prefix), prefixToMask(ip.prefix), 'On-link', 281), row(ip.address, '255.255.255.255', 'On-link', 281));
     for (const r of pc.hostRoutes) out.push(row(r.network, prefixToMask(r.prefix), r.nextHop!, 26));
+  }
+  // What the VPN and the dial-up line add; their own address stands for the interface.
+  for (const r of pc.remote.routes()) {
+    const via = r.exitInterface ? pc.findIface(r.exitInterface) : pc.nic;
+    out.push(`${r.network.padStart(17)}${prefixToMask(r.prefix).padStart(17)}${(r.exitInterface ? 'On-link' : (r.nextHop ?? '')).padStart(16)}${(via?.ip?.address ?? '').padStart(16)}${'1'.padStart(7)}`);
   }
   out.push('===========================================================================', 'Persistent Routes:');
   if (pc.hostRoutes.length) out.push('  Network Address          Netmask  Gateway Address  Metric', ...pc.hostRoutes.map((r) => `${r.network.padStart(17)}${prefixToMask(r.prefix).padStart(17)}${r.nextHop!.padStart(17)}       1`));

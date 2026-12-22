@@ -115,6 +115,10 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   'config-bba-group': '(config-bba-group)#',
   'config-ip-sla': '(config-ip-sla)#',
   'config-time-range': '(config-time-range)#',
+  'config-webvpn': '(config-webvpn)#',
+  'config-group-policy': '(config-group-policy)#',
+  'config-tunnel-general': '(config-tunnel-general)#',
+  'config-tunnel-webvpn': '(config-tunnel-webvpn)#',
 };
 
 /** Sub-modes inside sub-modes: a command the inner one does not know is tried in its parent first. */
