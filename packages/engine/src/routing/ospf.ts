@@ -1,7 +1,7 @@
 import { classfulPrefix, ipToInt, networkAddress, prefixToMask, type Ipv4Address, type MacAddress } from '../core/addressing';
 import type { ExternalLsa, Lsa, LsaLink, NetworkLsa, OspfAuth, OspfHello, OspfMessage, OspfPacket, RouterLsa } from '../core/frames';
 import { digest } from '../security/vpn';
-import { portSpeedMbps, shortName, type Interface } from '../devices/device';
+import { displayIfName, portSpeedMbps, shortName, type Interface } from '../devices/device';
 import type { Route } from '../devices/ip-device';
 
 import { redistributionConfig, type OfferedRoute, type Redistribution } from './policy';
@@ -1122,6 +1122,6 @@ export function ospfConfig(p: OspfProcess): string[] {
 }
 
 function displayName(lower: string): string {
-  return lower.replace(/^gigabitethernet/, 'GigabitEthernet').replace(/^loopback/, 'Loopback').replace(/^fastethernet/, 'FastEthernet');
+  return displayIfName(lower);
 }
 

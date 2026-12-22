@@ -7,6 +7,7 @@ import { Nat } from '../services/nat';
 import { Qos } from '../services/qos';
 import { displayIfName, normaliseIfName, type Interface } from './device';
 import { L3Device } from './l3-device';
+import { parseLayout, portNames, setPortType, type PortPlan, type PortType } from './ports';
 
 /**
  * An IOS-style router. Physical GigabitEthernet ports start shut down, like a fresh ISR.
@@ -58,22 +59,17 @@ export class Router extends L3Device {
   /** Most GigabitEthernet ports a router model in the simulator carries (with NIM modules). */
   static readonly MAX_PORTS = 8;
 
-  constructor(hostname: string, portCount = 3) {
+  /** Most ports with modules of any kind. */
+  static readonly MAX_WITH_MODULES: number = 24;
+
+  constructor(hostname: string, plan: PortPlan = 3, family: 'router' | 'firewall' = 'router') {
     super(hostname);
-    for (let i = 0; i < portCount; i++) {
-      const port=this.addInterface(`GigabitEthernet0/${i}`,false);
-      if (portCount===5 && i>=3) port.media='fiber';
-    }
+    for (const { name, type } of portNames(parseLayout(family, plan), 0)) setPortType(this.addInterface(name, false), type);
   }
 
-  /** Adds `count` GigabitEthernet ports (shut down, like a new NIM), up to {@link Router.MAX_PORTS}. */
-  addPorts(count: number): Interface[] {
-    const have = this.interfaces.filter((i) => i.kind === 'physical').length;
-    if (!Number.isInteger(count) || count < 1 || have + count > Router.MAX_PORTS) {
-      throw new Error(`${this.hostname} supports at most ${Router.MAX_PORTS} ports (has ${have})`);
-    }
-    const names = Array.from({ length: count }, (_, k) => `GigabitEthernet0/${have + k}`);
-    return this.appendPhysicalPorts(names, false);
+  /** Adds `count` ports (shut down, like a new NIM): up to {@link Router.MAX_PORTS} of copper, more with SFP or QSFP modules. */
+  addPorts(count: number, type: PortType = 'ge'): Interface[] {
+    return this.addModule(count, type, 0, type === 'ge' ? Router.MAX_PORTS : Router.MAX_WITH_MODULES, false);
   }
 
   get forwarding(): boolean {

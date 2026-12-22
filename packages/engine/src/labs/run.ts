@@ -1,5 +1,6 @@
 import { linkConditions } from '../core/latency';
 import { fitOptic } from '../core/topology';
+import { isOptic } from '../devices/ports';
 import { Topology } from '../core/topology';
 import type { Device } from '../devices/device';
 import { Pc } from '../devices/pc';
@@ -47,11 +48,12 @@ export class LabRun {
         printer: spec.printer,
         scannerOnly: spec.scannerOnly === true,
         voip: spec.voip,
-        portCount: spec.ports,
+        portCount: spec.layout ?? spec.ports,
+        nic: spec.nic,
       });
-      for (const [name, fiber] of Object.entries(spec.optics ?? {})) {
-        if (fiber !== 'mm' && fiber !== 'sm') throw new Error('Invalid optical module');
-        fitOptic(d.iface(name), fiber);
+      for (const [name, optic] of Object.entries(spec.optics ?? {})) {
+        if (!isOptic(optic)) throw new Error('Invalid optical module');
+        fitOptic(d.iface(name), optic);
       }
       this.topology.add(d);
       this.byLabName.set(spec.hostname.toLowerCase(), d);

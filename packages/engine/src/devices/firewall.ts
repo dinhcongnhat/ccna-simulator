@@ -8,6 +8,7 @@ import { Vpn, type Tunnel } from '../security/vpn';
 import { BGP_PORT } from '../routing/bgp';
 import type { Interface } from './device';
 import { LIMITED_BROADCAST, type ArpEntry } from './ip-device';
+import type { PortPlan } from './ports';
 import { Router } from './router';
 
 /** `ssh|telnet|http <network> <mask> <nameif>`: who may manage the firewall, and from where. */
@@ -98,10 +99,8 @@ export class Firewall extends Router {
     importState: (s) => this.importState(s as SharedState),
   });
 
-  constructor(hostname: string, portCount = 8) {
-    super(hostname, portCount);
-    // The large model has four SFP cages after its copper ports.
-    this.interfaces.forEach((i, k) => (i.media = portCount === 16 && k >= 12 ? 'fiber' : 'copper'));
+  constructor(hostname: string, plan: PortPlan = 8) {
+    super(hostname, plan, 'firewall');
     this.proxyArp = false;
     // Quiet by default: a neighbour on the Internet side learns nothing, and built connections stay off the console.
     this.discovery.cdpEnabled = false;

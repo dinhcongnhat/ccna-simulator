@@ -5,6 +5,7 @@ export * from './core/topology';
 export * from './core/latency';
 export * from './core/tcp';
 export * from './devices/device';
+export * from './devices/ports';
 export * from './devices/ip-device';
 export * from './devices/switch';
 export * from './devices/l3-device';

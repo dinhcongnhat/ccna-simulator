@@ -11,6 +11,7 @@ import type { Device } from '../devices/device';
 import { createDevice } from '../devices/factory';
 import { IosDevice } from '../devices/ios-device';
 import { Pc } from '../devices/pc';
+import { cageOf, layoutOf, layoutText, opticOf } from '../devices/ports';
 import { Server } from '../devices/server';
 import { WirelessController } from '../devices/wlc';
 import { parseFlow } from '../services/traffic';
@@ -54,7 +55,7 @@ function extractReplayableIosConfig(dev: IosDevice): string | undefined {
   }
 
   // Dry-run against a fresh clone so ONLY 100% error-free IOS commands are persisted
-  const probe = createDevice(dev.kind, dev.hostname, { portCount: dev.interfaces.filter((i) => i.kind === 'physical').length });
+  const probe = createDevice(dev.kind, dev.hostname, { portCount: layoutOf(dev.interfaces.filter((i) => i.kind === 'physical')) });
   const cli = new CliSession(probe, { loggedIn: true, internal: true });
   cli.execute('enable');
   cli.execute('conf t');
@@ -108,6 +109,9 @@ export function captureDevice(dev: Device): DeviceSpec {
     if (dev.gateway6) spec.gateway6 = dev.gateway6;
   }
   if (dev instanceof Server) {
+    const cage = cageOf(dev.nic);
+    if (cage) spec.nic = cage;
+    if (dev.nic.transceiver) spec.optics = { [dev.nic.name]: opticOf(dev.nic)! };
     spec.dnsEnabled = dev.dnsEnabled;
     if (dev.files.size > 0) {
       spec.files = Object.fromEntries(dev.files.entries());
@@ -130,11 +134,14 @@ export function captureDevice(dev: Device): DeviceSpec {
   } else if (dev instanceof WirelessController) {
     spec.config = new WlcShell(dev).config({ forLabReplay: true }).join('\n');
   } else if (dev instanceof IosDevice) {
-    const physical = dev.interfaces.filter((i) => i.kind === 'physical').length;
+    const ports = dev.interfaces.filter((i) => i.kind === 'physical');
+    const physical = ports.length;
     const defaultPorts = dev.kind === 'switch' ? 8 : dev.kind === 'router' ? 3 : dev.kind === 'firewall' ? 8 : physical;
-    const modules = dev.interfaces.flatMap(i => i.transceiver ? [[i.name, i.transceiver.fiber] as const] : []);
+    const modules = dev.interfaces.flatMap(i => i.transceiver ? [[i.name, opticOf(i)!] as const] : []);
     if (modules.length) spec.optics = Object.fromEntries(modules);
     if (physical !== defaultPorts) spec.ports = physical;
+    const layout = layoutOf(ports);
+    if ((dev.kind === 'router' || dev.kind === 'firewall' || dev.kind === 'switch') && layout !== layoutText(dev.kind, physical)) spec.layout = layout;
     spec.config = extractReplayableIosConfig(dev);
   }
   return spec;

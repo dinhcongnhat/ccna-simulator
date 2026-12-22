@@ -45,7 +45,12 @@ export interface LabDeviceSpec {
   share?: import('../services/shares').ShareConfig;
   web?: WebConfig;
   dnsEnabled?: boolean;
-  optics?: Record<string, 'mm' | 'sm'>;
+  /** Ports other than a known model's, in order: `8ge+4sfp++2qsfp28`. */
+  layout?: string;
+  /** Servers only: a 10G or faster network card instead of the RJ45 port. */
+  nic?: import('../devices/ports').Cage;
+  /** Optical modules by port: `sm`, or `sm@1000` for a slower module than the cage takes. */
+  optics?: Record<string, import('../devices/ports').Optic>;
   /** Commands run before the lab starts: IOS from privileged EXEC, or the device's own shell (servers, controllers). */
   config?: string;
   /** PCs only: a laptop with a Wi-Fi radio instead of an Ethernet port. */

@@ -12,7 +12,8 @@ import { NtpClock } from '../services/ntp';
 import { SnmpAgent } from '../services/snmp';
 import { IosExtras } from '../services/system-extras';
 import { buildMib } from '../services/snmp-mib';
-import { duplexOf, peerUp, sampleLoad, rebuildInPlace, type Interface } from './device';
+import { duplexOf, peerUp, sampleLoad, rebuildInPlace, type Device, type Interface } from './device';
+import { layoutOf, type PortPlan } from './ports';
 import { CpuMeter } from '../services/cpu';
 import { IpDevice, LIMITED_BROADCAST, type SynTiming } from './ip-device';
 
@@ -79,6 +80,15 @@ export interface LogTimestamps {
   showTimezone: boolean;
 }
 export const DEFAULT_TIMESTAMPS: Readonly<LogTimestamps> = { kind: 'datetime', msec: true, localtime: false, showTimezone: false };
+
+/** "3 Gigabit Ethernet interfaces", and a line more for every faster kind. */
+export function portInventory(d: Device): string[] {
+  const kinds: [RegExp, string][] = [[/^Gig/, 'Gigabit Ethernet'], [/^Ten/, 'Ten Gigabit Ethernet'], [/^TwentyFive/, 'Twenty Five Gigabit Ethernet'], [/^Hundred/, 'Hundred Gigabit Ethernet']];
+  return kinds.flatMap(([re, name]) => {
+    const n = d.interfaces.filter((i) => i.kind === 'physical' && re.test(i.name)).length;
+    return n ? [`${n} ${name} interfaces`] : [];
+  });
+}
 
 /** Whether the physical layer is up: what "GigabitEthernet0/0 is up" says before the line protocol. */
 function carrier(i: Interface): boolean {
@@ -584,15 +594,17 @@ export abstract class IosDevice extends IpDevice {
     // The constructor wraps log.push again; drop the old wrapper so messages are stamped once.
     delete (this.log as { push?: unknown }).push;
     this.log.length = 0;
-    const Ctor = this.constructor as new (hostname: string, ports: number) => IosDevice;
+    const Ctor = this.constructor as new (hostname: string, ports: PortPlan) => IosDevice;
     const name = this.defaultHostname;
-    rebuildInPlace(this, () => new Ctor(name, ports.size));
+    const layout = layoutOf([...ports.values()]);
+    rebuildInPlace(this, () => new Ctor(name, layout));
     this.hostname = name;
     for (const i of this.interfaces) {
       const old = ports.get(i.name);
       if (!old) continue;
       i.mac = old.mac;
       i.media = old.media;
+      i.cage = old.cage;
       i.transceiver = old.transceiver;
       const link = old.link;
       if (!link) continue;
@@ -647,7 +659,6 @@ export abstract class IosDevice extends IpDevice {
   }
 
   private bootBanner(loadErrors: string[]): string[] {
-    const ports = this.interfaces.filter((i) => i.kind === 'physical').length;
     return [
       'System Bootstrap, Version 15.0(1r)M15, RELEASE SOFTWARE (fc1)',
       'Technical Support: http://www.cisco.com/techsupport',
@@ -662,7 +673,7 @@ export abstract class IosDevice extends IpDevice {
       'Copyright (c) 1986-2016 by Cisco Systems, Inc.',
       '',
       `${this.platform} processor with 491520K/32768K bytes of memory.`,
-      `${ports} Gigabit Ethernet interfaces`,
+      ...portInventory(this),
       '255K bytes of non-volatile configuration memory.',
       '',
       ...(this.bootedBlank && (this.configRegister & IGNORE_STARTUP_BIT) === 0 ? ['', 'Configuration register is not set to ignore NVRAM, but NVRAM is empty.'] : []),

@@ -1,3 +1,4 @@
+import { cageMbps, portNames, setPortType, type Cage, type PortType, type Transceiver } from './ports';
 import type { Frame } from '../core/frames';
 import { cableWorks, type Link, type Topology } from '../core/topology';
 import type { ScheduledEvent } from '../core/scheduler';
@@ -81,7 +82,10 @@ export interface Interface {
   mac: MacAddress;
   adminUp: boolean;
   media: 'copper' | 'fiber';
-  transceiver?: {type:'1000BASE-SX'|'1000BASE-LX';fiber:'mm'|'sm';wavelength:number};
+  /** Ports that take a module: the kind of cage. */
+  cage?: Cage;
+  /** The optical module in the cage. */
+  transceiver?: Transceiver;
   link?: Link;
   /** Line protocol state. Physical ports need a cable; virtual interfaces follow their own rules. */
   readonly isUp: boolean;
@@ -252,6 +256,7 @@ export interface QueueStats {
 export function portSpeedMbps(i: Interface): number {
   const base = i.parent ?? i;
   if (base.speed) return base.speed;
+  if (base.media === 'fiber') return cageMbps(base);
   const n = base.name.toLowerCase();
   if (n.startsWith('fastethernet')) return 100;
   if (n.startsWith('serial')) return 1.544;
@@ -362,6 +367,9 @@ export function peerUp(i: Interface): boolean {
 export function shortName(name: string): string {
   return name
     .replace(/^GigabitEthernet/, 'Gi')
+    .replace(/^TenGigabitEthernet/, 'Te')
+    .replace(/^TwentyFiveGigE/, 'Twe')
+    .replace(/^HundredGigE/, 'Hu')
     .replace(/^FastEthernet/, 'Fa')
     .replace(/^Ethernet/, 'Eth')
     .replace(/^Loopback/, 'Lo')
@@ -435,6 +443,15 @@ export abstract class Device {
     this.interfaces.splice(this.interfaces.length - added.length, added.length);
     this.interfaces.splice(lastPhysical + 1, 0, ...added);
     this.topology?.converge();
+    return added;
+  }
+
+  /** Plugs in a module with `count` ports of one type, numbered on from the ports there are. */
+  protected addModule(count: number, type: PortType, first: number, limit: number, adminUp: boolean): Interface[] {
+    const have = this.interfaces.filter((i) => i.kind === 'physical').length;
+    if (!Number.isInteger(count) || count < 1 || have + count > limit) throw new Error(`${this.hostname} supports at most ${limit} ports (has ${have})`);
+    const added = this.appendPhysicalPorts(portNames([{ count, type }], first + have).map((p) => p.name), adminUp);
+    for (const p of added) setPortType(p, type);
     return added;
   }
 
@@ -540,6 +557,9 @@ const IF_PREFIXES: Record<string, string> = {
   eth: 'ethernet',
   e: 'ethernet',
   g: 'gigabitethernet',
+  te: 'tengigabitethernet',
+  twe: 'twentyfivegige',
+  hu: 'hundredgige',
   f: 'fastethernet',
   lo: 'loopback',
   vl: 'vlan',
@@ -561,6 +581,9 @@ export function displayIfName(name: string): string {
   const n = normaliseIfName(name);
   const proper: Record<string, string> = {
     gigabitethernet: 'GigabitEthernet',
+    tengigabitethernet: 'TenGigabitEthernet',
+    twentyfivegige: 'TwentyFiveGigE',
+    hundredgige: 'HundredGigE',
     fastethernet: 'FastEthernet',
     ethernet: 'Ethernet',
     loopback: 'Loopback',

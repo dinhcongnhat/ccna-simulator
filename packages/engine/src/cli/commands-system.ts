@@ -1,4 +1,6 @@
 import { shortName, type Interface } from '../devices/device';
+import { PORT_TYPES, cageOf } from '../devices/ports';
+import { hardwareName } from './commands-qos';
 import { IosDevice } from '../devices/ios-device';
 import { duplexOf, portSpeedMbps } from '../devices/device';
 import { showCpuHistory } from '../services/cpu';
@@ -179,7 +181,7 @@ function showMemory(d: IosDevice): string {
 }
 
 function optics(d: IosDevice) {
-  return d.interfaces.filter(p=>p.media==='fiber').map(p=>p.name+' SFP '+(p.link?.cable==='sfp-dac'?'DAC':p.transceiver?p.transceiver.type+' '+p.transceiver.wavelength+' nm '+p.transceiver.fiber.toUpperCase():'empty'));
+  return d.interfaces.filter(p=>p.media==='fiber').map(p=>p.name+' '+PORT_TYPES[cageOf(p)!].label.split(' ')[0]+' '+(p.link?.cable==='sfp-dac'?'DAC':p.transceiver?p.transceiver.type+' '+p.transceiver.wavelength+' nm '+p.transceiver.fiber.toUpperCase():'empty'));
 }
 
 function showInventory(d: IosDevice): string {
@@ -450,7 +452,7 @@ export const SYSTEM_COMMANDS: Command[] = [
   { syntax: 'show protocols', modes: EXEC, help: 'Active network routing protocols', run: (s) => showProtocols(requireIos(s)) },
   { syntax: 'show controllers <name...>', modes: EXEC, help: 'Interface controller status', run: (s, [name]) => {
     const i = requireIos(s).iface(name!.replace(/\s+/g, ''));
-    return [`Interface ${i.name}`, `Hardware is iGbE`, `HWIDB: ${i.mac}, INSTANCE: ${i.mac}`, `  Link is ${i.isUp ? 'UP' : 'DOWN'}, ${i.isUp ? `${portSpeedMbps(i)}Mbps ${duplexOf(i) === 'full' ? 'Full' : 'Half'} Duplex` : 'no carrier'}`, `  Auto-MDIX ${i.mdix === false ? 'off' : 'on'}`].join('\n');
+    return [`Interface ${i.name}`, `Hardware is ${hardwareName(i)}`, `HWIDB: ${i.mac}, INSTANCE: ${i.mac}`, `  Link is ${i.isUp ? 'UP' : 'DOWN'}, ${i.isUp ? `${portSpeedMbps(i)}Mbps ${duplexOf(i) === 'full' ? 'Full' : 'Half'} Duplex` : 'no carrier'}`, `  Auto-MDIX ${i.mdix === false ? 'off' : 'on'}`].join('\n');
   } },
   { syntax: 'show crypto key mypubkey rsa', modes: ['privileged'], help: 'Show RSA public keys', run: (s) => showCryptoKey(requireIos(s)) },
 

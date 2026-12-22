@@ -1,6 +1,7 @@
 import { interfaceDelay } from '../routing/eigrp';
 import { mediaFault } from '../core/topology';
 import { duplexOf, newCounters, portSpeedMbps, type Interface } from '../devices/device';
+import { PORT_TYPES, cageOf } from '../devices/ports';
 import { Router } from '../devices/router';
 import { parseDscp } from '../services/dscp';
 import { CLASS_DEFAULT, QOS_PROTOCOLS, interfacesWithPolicy, showClassMap, showPolicyMap, showPolicyMapInterface, type ClassMatch, type PolicyClass, type Rate } from '../services/qos';
@@ -102,10 +103,11 @@ function recheck(r: Router, policy: string): void {
 }
 
 /** `speed 10|100|1000|auto` on a router port: the rate it really sends at, which is what congests. */
-function setSpeed(s: Session, value: string): void {
+function setSpeed(s: Session, value: string): string | void {
   requireIos(s);
   const i = iface(s);
   if (i.kind !== 'physical') throw new Error(INVALID);
+  if (i.media === 'fiber') return 'Speed is fixed by the module in this port';
   // Gigabit and auto speeds negotiate duplex themselves; a fixed one does not survive them.
   if (abbrev(value, 'auto')) return void Object.assign(i, { speed: undefined, duplex: i.duplex === 'half' ? undefined : i.duplex });
   const mbps = int(value, 10, 1000);
@@ -125,6 +127,14 @@ function setDuplex(s: Session, value: string): string | void {
   i.duplex = mode;
 }
 
+/** "SFP+ DAC". */
+export const dacName = (i: Interface): string => `${PORT_TYPES[cageOf(i) ?? 'sfp'].label.split(' ')[0]} DAC`;
+
+export function hardwareName(i: Interface): string {
+  const cage = cageOf(i);
+  return cage && cage !== 'sfp' ? `${PORT_TYPES[cage].mbps / 1000}G Ethernet` : 'iGbE';
+}
+
 /** `show interfaces <name>`: state, load, and the output queue as the traffic generator left it. */
 export function showInterfaceDetail(i: Interface): string {
   const state = !i.adminUp ? 'administratively down' : i.isUp ? 'up' : 'down';
@@ -140,13 +150,13 @@ export function showInterfaceDetail(i: Interface): string {
   const avg = q && q.packets ? q.bytes / q.packets : 1500;
   return [
     `${i.name} is ${state}, line protocol is ${i.isUp ? 'up' : 'down'}`,
-    `  Hardware is iGbE, address is ${i.mac} (bia ${i.mac})`,
+    `  Hardware is ${hardwareName(i)}, address is ${i.mac} (bia ${i.mac})`,
     ...(i.description ? [`  Description: ${i.description}`] : []),
     ...(i.ip ? [`  Internet address is ${i.ip.address}/${i.ip.prefix}`] : []),
     `  MTU ${i.mtu ?? 1500} bytes, BW ${bw} Kbit/sec, DLY ${interfaceDelay(i)} usec,`,
     `     reliability 255/255, txload ${share(outBps)}/255, rxload ${share(inBps)}/255`,
     '  Encapsulation ARPA, loopback not set',
-    `  ${duplexOf(i) === 'full' ? 'Full' : 'Half'} Duplex, ${mbps >= 1000 ? '1000Mbps' : `${mbps}Mbps`}, ${i.speed ? 'link type is force-up' : 'link type is auto'}, media type is ${i.media==='fiber'?i.link?.cable==='sfp-dac'?'SFP DAC':i.transceiver?.type??'SFP empty':'RJ45'}`,
+    `  ${duplexOf(i) === 'full' ? 'Full' : 'Half'} Duplex, ${mbps > 1000 ? `${mbps / 1000}Gb/s` : `${mbps}Mbps`}, ${i.speed ? 'link type is force-up' : 'link type is auto'}, media type is ${i.media==='fiber'?i.link?.cable==='sfp-dac'?dacName(i):i.transceiver?.type??`${PORT_TYPES[cageOf(i)!].label.split(' ')[0]} empty`:'RJ45'}`,
     ...(i.link && mediaFault(i.link) ? ['  '+mediaFault(i.link)] : []),
     `  Input queue: 0/75/0/0 (size/max/drops/flushes); Total output drops: ${q?.drops ?? 0}`,
     `  Queueing strategy: ${policy ? 'Class-based queueing' : 'fifo'}`,

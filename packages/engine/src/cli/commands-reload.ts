@@ -1,4 +1,4 @@
-import { IosDevice, type ScheduledReload } from '../devices/ios-device';
+import { IosDevice, portInventory, type ScheduledReload } from '../devices/ios-device';
 import { Router } from '../devices/router';
 import { Switch } from '../devices/switch';
 import { EXEC, INVALID, requireIos, type Command, type Session } from './common';
@@ -135,7 +135,6 @@ function configRegister(text: string): number {
 function showVersion(d: IosDevice): string {
   const now = d.network?.scheduler.now ?? 0;
   const uptime = Math.max(60_000, now - d.bootedAt);
-  const ports = d.interfaces.filter((i) => i.kind === 'physical').length;
   const register = IosDevice.register(d.configRegister);
   const next = d.nextConfigRegister !== d.configRegister ? ` (will be ${IosDevice.register(d.nextConfigRegister)} at next reload)` : '';
   return [
@@ -151,7 +150,7 @@ function showVersion(d: IosDevice): string {
     `Last reload reason: ${d.lastReloadReason === 'power-on' ? 'PowerOn' : d.lastReloadReason}`,
     '',
     `${d.platform} (revision 1.0) with 491520K/32768K bytes of memory.`,
-    `${ports} Gigabit Ethernet interfaces`,
+    ...portInventory(d),
     ...(d instanceof Switch ? [`Base ethernet MAC Address       : ${d.bridgeMac}`] : []),
     '255K bytes of non-volatile configuration memory.',
     `${d instanceof Router ? '250880K' : '65536K'} bytes of flash memory.`,

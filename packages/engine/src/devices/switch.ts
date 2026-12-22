@@ -5,7 +5,8 @@ import { sourceGuardAllows, type SourceBinding } from '../switching/source-guard
 import { channelProtocol, copyL2, negotiates, sameL2, type ChannelView, type MemberFlag } from '../switching/etherchannel';
 import { SpanningTree } from '../switching/stp';
 import { StormControl } from '../switching/storm-control';
-import { displayIfName, normaliseIfName, shortName, type ErrDisableReason, type Interface } from './device';
+import { displayIfName, normaliseIfName, portSpeedMbps, shortName, type ErrDisableReason, type Interface } from './device';
+import { parseLayout, portNames, setPortType, type PortPlan, type PortType } from './ports';
 import { L3Device } from './l3-device';
 import type { Ipv4Address } from '../core/addressing';
 
@@ -63,6 +64,14 @@ const MAC_FLAP_MOVES = 10;
  * Runs per-VLAN spanning tree, bundles ports into EtherChannels (LACP, PAgP or static) and
  * enforces port security, DHCP snooping, Dynamic ARP Inspection and IP Source Guard.
  */
+/** The short path costs of IEEE 802.1D: 4 for 1G, 3 for two or more of them together, 2 for 10G, 1 above. */
+function stpCost(p: Interface, members: Interface[]): number {
+  const mbps = members.length ? Math.max(...members.map((i) => (i.media === 'fiber' ? portSpeedMbps(i) : 1000))) : 1000;
+  if (mbps > 10_000) return 1;
+  if (mbps === 10_000) return members.length > 1 ? 1 : 2;
+  return p.kind === 'port-channel' && members.length > 1 ? 3 : 4;
+}
+
 export class Switch extends L3Device {
   readonly kind = 'switch' as const;
   readonly defaultHostname = 'Switch';
@@ -103,12 +112,12 @@ export class Switch extends L3Device {
   /** Largest access switch the simulator models (48 ports). */
   static readonly MAX_PORTS = 48;
 
-  constructor(hostname: string, portCount = 8) {
+  /** Most ports with modules of any kind. */
+  static readonly MAX_WITH_MODULES = 60;
+
+  constructor(hostname: string, plan: PortPlan = 8) {
     super(hostname);
-    for (let i = 1; i <= portCount; i++) {
-      const port=this.addInterface(`GigabitEthernet0/${i}`,true);
-      if ((portCount===26 && i>24)||(portCount===52 && i>48)) port.media='fiber';
-    }
+    for (const { name, type } of portNames(parseLayout('switch', plan), 1)) setPortType(this.addInterface(name, true), type);
     this.configureInterface('Vlan1'); // every Catalyst ships with a (shut down) management SVI
     const sw = this;
     this.storm = new StormControl({
@@ -133,7 +142,7 @@ export class Switch extends L3Device {
       logicalPorts: () => this.logicalPorts(),
       carriesVlan: (p, v) => this.carriesVlan(p, v),
       sendBpdu: (port, bpdu) => this.egress(port, bpdu.vlan, { src: port.mac, dst: STP_MAC, payload: bpdu }),
-      defaultCost: (p) => (p.kind === 'port-channel' && this.bundledMembers(p).length > 1 ? 3 : 4),
+      defaultCost: (p) => stpCost(p, p.kind === 'port-channel' ? this.bundledMembers(p) : [p]),
       portNumber: (p) => (p.kind === 'port-channel' ? 64 : 0) + Number(/(\d+)$/.exec(p.name)?.[1] ?? 0),
       flushMacs: (vlan) => this.flushMacs((e) => e.vlan === vlan && !this.stp.portfast(e.port)),
     });
@@ -153,14 +162,9 @@ export class Switch extends L3Device {
     return this.interfaces[0]!.mac;
   }
 
-  /** Adds `count` GigabitEthernet ports (Gi0/9, Gi0/10, ...), up to {@link Switch.MAX_PORTS}. */
-  addPorts(count: number): Interface[] {
-    const have = this.interfaces.filter((i) => i.kind === 'physical').length;
-    if (!Number.isInteger(count) || count < 1 || have + count > Switch.MAX_PORTS) {
-      throw new Error(`${this.hostname} supports at most ${Switch.MAX_PORTS} ports (has ${have})`);
-    }
-    const names = Array.from({ length: count }, (_, k) => `GigabitEthernet0/${have + k + 1}`);
-    return this.appendPhysicalPorts(names, true);
+  /** Adds `count` ports (Gi0/9, Gi0/10, ...): up to {@link Switch.MAX_PORTS} of copper, more with SFP or QSFP modules. */
+  addPorts(count: number, type: PortType = 'ge'): Interface[] {
+    return this.addModule(count, type, 1, type === 'ge' ? Switch.MAX_PORTS : Switch.MAX_WITH_MODULES, true);
   }
 
   /** Physical switchports, without SVIs. */

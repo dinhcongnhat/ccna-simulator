@@ -1,5 +1,6 @@
 import { classfulPrefix, intToIp, ipToInt, isValidIp, networkAddress, prefixToMask } from '../core/addressing';
 import { newCounters, peerUp, shortName, type Interface } from '../devices/device';
+import { cageOf, opticsFor } from '../devices/ports';
 import type { IosDevice } from '../devices/ios-device';
 import type { IpDevice, Route } from '../devices/ip-device';
 import { Router } from '../devices/router';
@@ -142,7 +143,7 @@ function capabilities(d: IosDevice, name?: string): string {
       i.name,
       `  Model:                 ${d.platform.replace(/^cisco /, '')}`,
       `  Type:                  ${i.media === 'fiber' ? (i.transceiver?.type ?? 'Not Present') : '10/100/1000BaseTX'}`,
-      `  Speed:                 ${i.media === 'fiber' ? '1000' : '10,100,1000,auto'}`,
+      `  Speed:                 ${i.media === 'fiber' ? [...new Set(opticsFor(cageOf(i)!).map((o) => o.module.mbps))].sort((a, b) => a - b).join(',') : '10,100,1000,auto'}`,
       '  Duplex:                half,full,auto',
       ...(d instanceof Switch ? ['  Trunk encap. type:     802.1Q', '  Trunk mode:            on,off,desirable,nonegotiate', '  Channel:               yes', '  Broadcast suppression: percentage(0-100)', '  Port Security:         yes', '  SPAN:                  source/destination'] : ['  Channel:               no']),
       '  CoS rewrite:           yes',

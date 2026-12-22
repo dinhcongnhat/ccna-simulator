@@ -2,6 +2,9 @@ import { Scheduler } from './scheduler';
 import { LatencyModel, frameBytes, type LinkConditions } from './latency';
 import type { Frame } from './frames';
 import type { Device, Interface } from '../devices/device';
+import { PORT_TYPES, cageOf, sameFormFactor } from '../devices/ports';
+
+export { fitOptic } from '../devices/ports';
 
 let linkCounter = 0;
 
@@ -38,9 +41,10 @@ export function correctCable(a: Interface, b: Interface): CableType {
   return portWiring(a) === portWiring(b) ? 'crossover' : 'straight';
 }
 
-export function fitOptic(port: Interface, fiber?: 'mm'|'sm') {
-  if (port.media!=='fiber') throw new Error('SFP requires an optical port');
-  port.transceiver = !fiber ? undefined : fiber==='sm' ? {type:'1000BASE-LX',fiber,wavelength:1310} : {type:'1000BASE-SX',fiber,wavelength:850};
+/** The cable to reach for when nobody says which: a direct attach cable between two empty cages that take one. */
+export function handyCable(a: Interface, b: Interface): CableType {
+  const [ca, cb] = [cageOf(a), cageOf(b)];
+  return ca && cb && !a.transceiver && !b.transceiver && sameFormFactor(ca, cb) ? 'sfp-dac' : correctCable(a, b);
 }
 
 export function compatibleMedia(a: Interface, b: Interface, cable: CableType): boolean {
@@ -50,10 +54,12 @@ export function compatibleMedia(a: Interface, b: Interface, cable: CableType): b
 export function mediaFault({a,b,cable}: Pick<Link,'a'|'b'|'cable'>): string|undefined {
   const fiber=cable==='fiber-mm'||cable==='fiber-sm';
   if (!compatibleMedia(a,b,cable)) return 'Cable and port media mismatch';
+  const cages = [cageOf(a), cageOf(b)] as const;
+  if (cages[0] && cages[1] && cable==='sfp-dac' && !sameFormFactor(cages[0], cages[1])) return `A direct attach cable does not fit both ${PORT_TYPES[cages[0]].label} and ${PORT_TYPES[cages[1]].label}`;
   if (cable==='sfp-dac' && (a.transceiver || b.transceiver)) return 'Remove both optical modules before installing a direct attach cable';
   if (!fiber) return;
   if (!a.transceiver || !b.transceiver) return 'Missing SFP transceiver';
-  if (a.transceiver.type!==b.transceiver.type || a.transceiver.wavelength!==b.transceiver.wavelength) return 'Incompatible SFP transceivers';
+  if (a.transceiver.type!==b.transceiver.type || a.transceiver.wavelength!==b.transceiver.wavelength) return `Incompatible SFP transceivers: ${a.transceiver.type} and ${b.transceiver.type}`;
   if (cable!=='fiber-'+a.transceiver.fiber || a.transceiver.fiber!==b.transceiver.fiber) return 'Fiber mismatch: '+a.transceiver.type+' requires '+a.transceiver.fiber.toUpperCase();
 }
 

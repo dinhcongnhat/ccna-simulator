@@ -67,7 +67,7 @@ export class Discovery {
 
 /** CDP abbreviates interface names with a space: "Gig 0/1". */
 function cdpPort(name: string): string {
-  return name.replace(/^GigabitEthernet/, 'Gig ').replace(/^FastEthernet/, 'Fas ').replace(/^Ethernet/, 'Eth ');
+  return name.replace(/^GigabitEthernet/, 'Gig ').replace(/^TenGigabitEthernet/, 'Ten ').replace(/^TwentyFiveGigE/, 'Twe ').replace(/^HundredGigE/, 'Hun ').replace(/^FastEthernet/, 'Fas ').replace(/^Ethernet/, 'Eth ');
 }
 
 const CDP_CAPABILITY_NAMES: Record<string, string> = { R: 'Router', B: 'Source-Route-Bridge', S: 'Switch', I: 'IGMP' };

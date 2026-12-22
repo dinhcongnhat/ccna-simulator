@@ -1,5 +1,5 @@
 import { prefixToMask } from '../core/addressing';
-import type { Interface } from '../devices/device';
+import { shortName, type Interface } from '../devices/device';
 import type { IosDevice } from '../devices/ios-device';
 import { compareOid, type MibEntry } from './snmp';
 
@@ -105,5 +105,5 @@ export function buildMib(d: IosDevice): MibEntry[] {
 }
 
 function shortIf(name: string): string {
-  return name.replace(/^GigabitEthernet/, 'Gi').replace(/^FastEthernet/, 'Fa').replace(/^Loopback/, 'Lo').replace(/^Port-channel/, 'Po').replace(/^Vlan/, 'Vl');
+  return shortName(name);
 }
