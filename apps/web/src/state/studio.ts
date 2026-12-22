@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { LabRun } from '@ccna-sim/engine';
+import { cableTargets, suggestCable } from '@ccna-sim/lab-domain';
+import { useUiPrefs } from '../i18n/locale';
 import { findAnyLab } from './customContent';
 import type {
   AcademyObjective,
@@ -8,6 +10,7 @@ import type {
   DomainError,
   Id,
   LabGradeReport,
+  MountFace,
   PortRef,
   ResultEnvelope,
   SessionProjection,
@@ -24,15 +27,21 @@ import {
 } from '@ccna-sim/lab-runtime';
 import { loadLabDraft, saveLabDraft } from '../storage/academyDb';
 
-export type StudioViewMode = 'logical-2d' | 'rack-3d' | 'rack-2d';
+export type StudioViewMode = 'logical-2d' | 'rack-split' | 'rack-3d' | 'rack-2d';
+/** `auto` picks the cable that fits the two ports. */
+export type CableChoice = CableMedia | 'auto';
+export type CableColorBy = 'type' | 'vlan' | 'state';
 export type SaveStatus = 'saved' | 'saving' | 'unsaved' | 'error';
 
 export interface CableToolState {
   active: boolean;
-  media: CableMedia;
+  media: CableChoice;
   repeat: boolean;
   source?: PortRef;
 }
+
+/** A notice in the language of the page. */
+const say = (vi: string, en: string) => (useUiPrefs.getState().locale === 'vi' ? vi : en);
 
 /** Optional Web Worker verification client for non-blocking background grading/replay. */
 class BackgroundWorkerClient {
@@ -109,6 +118,13 @@ interface StudioState {
   projection: SessionProjection;
   viewMode: StudioViewMode;
   selectedDeviceId?: Id;
+  /** Every device picked in the rack, the selected one included. */
+  selectedIds: Id[];
+  /** The device whose ports are shown enlarged. */
+  portZoomId?: Id;
+  /** Side of the rack the 2D elevation shows; the 3D camera turns with it. */
+  rackFace: MountFace;
+  cableColorBy: CableColorBy;
   selectedPortRef?: PortRef;
   selectedCableId?: Id;
   selectedRackId?: Id;
@@ -133,6 +149,11 @@ interface StudioState {
   // Actions
   setViewMode: (mode: StudioViewMode) => void;
   selectDevice: (deviceId?: Id) => void;
+  /** Adds a device to the picked ones, or takes it out. */
+  toggleDevice: (deviceId: Id) => void;
+  setPortZoom: (deviceId?: Id) => void;
+  setRackFace: (face: MountFace) => void;
+  setCableColorBy: (by: CableColorBy) => void;
   openGuiConfig: (deviceId?: Id, desktop?: boolean) => void;
   selectPort: (ref?: PortRef) => void;
   selectCable: (cableId?: Id) => void;
@@ -148,7 +169,7 @@ interface StudioState {
   clearError: () => void;
 
   // Cabling workflow state machine: idle -> choose media -> pick A -> pick B -> validate/commit
-  startCableTool: (media: CableMedia, repeat?: boolean) => void;
+  startCableTool: (media: CableChoice, repeat?: boolean, source?: PortRef) => void;
   stopCableTool: () => void;
   clickPortInCableMode: (ref: PortRef) => ResultEnvelope | undefined;
 
@@ -168,6 +189,36 @@ interface StudioState {
 
 const initialRuntime = LabSessionRuntime.createVerticalSliceDemo('datacenter-default');
 
+function noticeFor(command: DomainCommand): string | undefined {
+  switch (command.type) {
+    case 'cable.disconnect':
+      return say('Đã rút cáp. Ctrl+Z để cắm lại.', 'Cable unplugged. Ctrl+Z plugs it back in.');
+    case 'device.remove':
+      return say('Đã xóa thiết bị. Ctrl+Z để lấy lại cả cấu hình.', 'Device deleted. Ctrl+Z brings it back, configuration included.');
+    case 'history.undo':
+      return say('Đã hoàn tác.', 'Undone.');
+    case 'history.redo':
+      return say('Đã làm lại.', 'Redone.');
+    default:
+      return undefined;
+  }
+}
+
+/** Ports the active cable tool can still go into, keyed `device::port`. */
+export function openPorts(s: Pick<StudioState, 'cableTool' | 'runtime' | 'projection'>): Set<string> {
+  const { cableTool, runtime, projection } = s;
+  if (!cableTool.active) return new Set();
+  const media = cableTool.media === 'auto' ? undefined : cableTool.media;
+  if (cableTool.source) return new Set(cableTargets(runtime.currentPhysical, cableTool.source, media).keys());
+  return new Set(
+    projection.devices.flatMap((d) =>
+      d.ports
+        .filter((p) => p.supported && !p.cabled && (!media || (p.media.includes(media) && !(p.optic && media === 'sfp-dac'))))
+        .map((p) => `${d.id}::${p.id}`),
+    ),
+  );
+}
+
 export const useStudio = create<StudioState>((set, get) => {
   const scheduleAutosave = () => {
     set({ saveStatus: 'unsaved' });
@@ -181,10 +232,13 @@ export const useStudio = create<StudioState>((set, get) => {
   return {
     runtime: initialRuntime,
     projection: initialRuntime.getProjection(),
-    viewMode: 'rack-3d',
+    viewMode: typeof window !== 'undefined' && window.innerWidth <= 900 ? 'rack-2d' : 'rack-split',
     selectedDeviceId: 'r1',
+    selectedIds: ['r1'],
+    rackFace: 'front',
+    cableColorBy: 'type',
     selectedRackId: 'rack1',
-    cableTool: { active: false, media: 'copper-straight', repeat: false },
+    cableTool: { active: false, media: 'auto', repeat: false },
     gradingBusy: false,
     saveStatus: 'saved',
     cameraPreset: 'front',
@@ -203,10 +257,24 @@ export const useStudio = create<StudioState>((set, get) => {
         guiConfigDeviceId: deviceId,
         guiDesktop: desktop,
         selectedDeviceId: deviceId ?? s.selectedDeviceId,
+        selectedIds: deviceId ? [deviceId] : s.selectedIds,
       })),
+    toggleDevice: (deviceId) =>
+      set((s) => {
+        const selectedIds = s.selectedIds.includes(deviceId)
+          ? s.selectedIds.filter((id) => id !== deviceId)
+          : [...s.selectedIds, deviceId];
+        return { selectedIds, selectedDeviceId: selectedIds.at(-1), selectedPortRef: undefined, selectedCableId: undefined };
+      }),
+    setPortZoom: (portZoomId) => set({ portZoomId }),
+    setRackFace: (rackFace) => set({ rackFace, cameraPreset: rackFace }),
+    setCableColorBy: (cableColorBy) => set({ cableColorBy }),
     selectDevice: (deviceId) =>
       set((s) => ({
         selectedDeviceId: deviceId,
+        selectedIds: deviceId ? [deviceId] : [],
+        // The rack on screen follows the selection, whichever view it was made in.
+        selectedRackId: s.projection.devices.find((d) => d.id === deviceId)?.placement?.rackId ?? s.selectedRackId,
         selectedPortRef: undefined,
         selectedCableId: undefined,
         inspectorOpen: deviceId ? true : s.inspectorOpen,
@@ -215,6 +283,7 @@ export const useStudio = create<StudioState>((set, get) => {
       set({
         selectedPortRef: ref,
         selectedDeviceId: ref?.deviceId ?? get().selectedDeviceId,
+        selectedIds: ref ? [ref.deviceId] : get().selectedIds,
         selectedCableId: undefined,
         inspectorOpen: true,
       }),
@@ -224,25 +293,27 @@ export const useStudio = create<StudioState>((set, get) => {
         inspectorOpen: cableId ? true : get().inspectorOpen,
       }),
     selectRack: (rackId) => set({ selectedRackId: rackId }),
-    setCameraPreset: (cameraPreset) => set({ cameraPreset }),
+    setCameraPreset: (cameraPreset) => set(cameraPreset === 'iso' ? { cameraPreset } : { cameraPreset, rackFace: cameraPreset }),
     setHideCables: (hideCables) => set({ hideCables }),
     setSelectedCablesOnly: (selectedCablesOnly) => set({ selectedCablesOnly }),
     setLowQuality: (lowQuality) => set({ lowQuality }),
     setWebglLost: (webglLost) =>
       set((s) => ({
         webglLost,
-        viewMode: webglLost && s.viewMode === 'rack-3d' ? 'rack-2d' : s.viewMode,
+        viewMode: webglLost && (s.viewMode === 'rack-3d' || s.viewMode === 'rack-split') ? 'rack-2d' : s.viewMode,
       })),
     setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
     setTerminalOpen: (terminalOpen) => set({ terminalOpen }),
     setObjectivesOpen: (objectivesOpen) => set({ objectivesOpen }),
     clearError: () => set({ lastError: undefined, statusNotice: undefined }),
 
-    startCableTool: (media, repeat = false) =>
+    startCableTool: (media, repeat = false, source) =>
       set({
-        cableTool: { active: true, media, repeat, source: undefined },
+        cableTool: { active: true, media, repeat, source },
         lastError: undefined,
-        statusNotice: `Cable tool active (${media}): select Port A, then Port B. Press Esc to cancel.`,
+        statusNotice: source
+          ? say('Chọn cổng còn lại. Các cổng cắm được đang sáng. Esc để hủy.', 'Choose the other port. Ports that fit are lit. Esc cancels.')
+          : say('Chọn cổng thứ nhất, rồi cổng thứ hai. Esc để hủy.', 'Choose the first port, then the second. Esc cancels.'),
       }),
 
     stopCableTool: () =>
@@ -262,9 +333,19 @@ export const useStudio = create<StudioState>((set, get) => {
           cableTool: { ...cableTool, source: ref },
           selectedPortRef: ref,
           selectedDeviceId: ref.deviceId,
+          selectedIds: [ref.deviceId],
           lastError: undefined,
-          statusNotice: `Endpoint A selected (${ref.deviceId}:${ref.portId}). Select compatible Endpoint B.`,
+          statusNotice: say(
+            'Chọn cổng còn lại. Các cổng cắm được đang sáng. Esc để hủy.',
+            'Choose the other port. Ports that fit are lit. Esc cancels.',
+          ),
         });
+        return undefined;
+      }
+      const physical = get().runtime.currentPhysical;
+      const fit = cableTool.media === 'auto' ? suggestCable(physical, cableTool.source, ref) : undefined;
+      if (fit && !fit.ok) {
+        set({ lastError: fit.error, statusNotice: undefined, cableTool: { ...cableTool, source: undefined } });
         return undefined;
       }
       const cableId = `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
@@ -273,7 +354,7 @@ export const useStudio = create<StudioState>((set, get) => {
         cableId,
         a: cableTool.source,
         b: ref,
-        media: cableTool.media,
+        media: fit?.ok ? fit.media : (cableTool.media as CableMedia),
         label: `${cableTool.source.deviceId}-${ref.deviceId}`,
       });
       if (res.ok) {
@@ -307,16 +388,7 @@ export const useStudio = create<StudioState>((set, get) => {
         set({
           projection: res.projection,
           lastError: undefined,
-          statusNotice:
-            command.type === 'device.place'
-              ? `Placed ${command.deviceId} at U${command.startU}.`
-              : command.type === 'cable.disconnect'
-                ? `Disconnected cable ${command.cableId}.`
-                : command.type === 'history.undo'
-                  ? 'Undid last physical action.'
-                  : command.type === 'history.redo'
-                    ? 'Redid physical action.'
-                    : undefined,
+          statusNotice: noticeFor(command),
         });
         scheduleAutosave();
       } else if (!res.ok) {
@@ -437,6 +509,8 @@ export const useStudio = create<StudioState>((set, get) => {
       set({
         projection: loaded.projection,
         selectedDeviceId: loaded.projection.devices[0]?.id,
+        selectedIds: loaded.projection.devices.slice(0, 1).map((d) => d.id),
+        portZoomId: undefined,
         selectedRackId: loaded.projection.racks[0]?.id,
         selectedCableId: undefined,
         selectedPortRef: undefined,
@@ -456,6 +530,8 @@ export const useStudio = create<StudioState>((set, get) => {
         activeCcnaLabId: undefined,
         projection: fresh.getProjection(),
         selectedDeviceId: 'r1',
+        selectedIds: ['r1'],
+        portZoomId: undefined,
         selectedRackId: 'rack1',
         selectedCableId: undefined,
         selectedPortRef: undefined,
@@ -493,6 +569,8 @@ export const useStudio = create<StudioState>((set, get) => {
         activeCcnaLabId: lab.id,
         projection: proj,
         selectedDeviceId: proj.devices[0]?.id,
+        selectedIds: proj.devices.slice(0, 1).map((d) => d.id),
+        portZoomId: undefined,
         selectedRackId: proj.racks[0]?.id,
         selectedCableId: undefined,
         selectedPortRef: undefined,

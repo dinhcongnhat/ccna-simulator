@@ -1,3 +1,4 @@
+import { wrong } from '../core/input-error';
 import { intToIp, ipToInt, isValidIp, type Ipv4Address } from '../core/addressing';
 import type { IpPacket } from '../core/frames';
 
@@ -65,6 +66,7 @@ const SHOWN_BY_NAME = new Set(['ftp', 'telnet', 'smtp', 'domain', 'bootps', 'boo
 export function numberedAclType(n: number): 'standard' | 'extended' {
   if ((n >= 1 && n <= 99) || (n >= 1300 && n <= 1999)) return 'standard';
   if ((n >= 100 && n <= 199) || (n >= 2000 && n <= 2699)) return 'extended';
+  if (Number.isNaN(n)) throw wrong();
   throw new Error(`Invalid access list number ${n}`);
 }
 
@@ -89,10 +91,10 @@ function parseAddress(w: Words, standard: boolean): AddressMatch {
   if (first === 'any') return ANY;
   if (first === 'host') {
     const host = w.next();
-    if (!isValidIp(host)) throw new Error(`Invalid input detected at '^' marker.`);
+    if (!isValidIp(host)) throw wrong(host);
     return { address: host, wildcard: '0.0.0.0' };
   }
-  if (!isValidIp(first)) throw new Error(`Invalid input detected at '^' marker.`);
+  if (!isValidIp(first)) throw wrong(first);
   const next = w.peek();
   // A standard ACL takes a bare address as a host; an extended one always needs the wildcard.
   const wildcard = next && isValidIp(next) ? w.next() : standard ? '0.0.0.0' : undefined;
@@ -105,7 +107,7 @@ function parseAddress(w: Words, standard: boolean): AddressMatch {
 function parsePort(word: string): number {
   const lower = word.toLowerCase();
   const n = PORT_NAMES[lower] ?? PORT_ALIASES[lower] ?? Number(word);
-  if (!Number.isInteger(n) || n < 0 || n > 65535) throw new Error(`Invalid port ${word}`);
+  if (!Number.isInteger(n) || n < 0 || n > 65535) throw wrong(word);
   return n;
 }
 
@@ -126,15 +128,15 @@ export function parseAclEntry(type: Acl['type'], words: string[], seq: number): 
   const w = new Words(words);
   const action = w.next().toLowerCase();
   if (action === 'remark') return { seq, action: 'remark', remark: words.slice(1).join(' '), protocol: 'ip', src: ANY, matches: 0 };
-  if (action !== 'permit' && action !== 'deny') throw new Error(`Invalid input detected at '^' marker.`);
+  if (action !== 'permit' && action !== 'deny') throw wrong(action);
   if (type === 'standard') {
     const src = parseAddress(w, true);
     const log = w.peek() === 'log' ? (w.next(), true) : undefined;
-    if (!w.done) throw new Error(`Invalid input detected at '^' marker.`);
+    if (!w.done) throw wrong(w.peek());
     return { seq, action, protocol: 'ip', src, log, matches: 0 };
   }
   const protocol = w.next().toLowerCase();
-  if (!['ip', 'icmp', 'tcp', 'udp', 'ospf', 'eigrp'].includes(protocol)) throw new Error(`Invalid input detected at '^' marker.`);
+  if (!['ip', 'icmp', 'tcp', 'udp', 'ospf', 'eigrp'].includes(protocol)) throw wrong(protocol);
   const ported = protocol === 'tcp' || protocol === 'udp';
   const entry: AclEntry = { seq, action, protocol: protocol as AclProtocol, src: parseAddress(w, false), matches: 0 };
   if (ported) entry.srcPort = parsePortMatch(w);
@@ -145,7 +147,7 @@ export function parseAclEntry(type: Acl['type'], words: string[], seq: number): 
     if (k === 'log') entry.log = true;
     else if (k === 'established' && protocol === 'tcp') entry.established = true;
     else if (protocol === 'icmp' && ICMP_TYPES.includes(k) && !entry.icmpType) entry.icmpType = k;
-    else throw new Error(`Invalid input detected at '^' marker.`);
+    else throw wrong(k);
   }
   return entry;
 }

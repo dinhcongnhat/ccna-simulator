@@ -1,3 +1,4 @@
+import { NoSuchCommand } from '../core/input-error';
 import { isValidIp, parsePrefix, networkAddress } from '../core/addressing';
 import { isValidIpv6, normaliseIpv6 } from '../core/ipv6';
 import type { Interface } from '../devices/device';
@@ -36,13 +37,13 @@ import { Interaction, type Shell } from './remote';
 import { completeLine, continuations, matchingKeywords, previousKeyword, type GrammarEntry, resolveKeyword } from './completion';
 
 export type { Shell } from './remote';
-import { CONFIG_MODES, EXEC, IF_MODES, L2_IF_MODES, INVALID, abbrev, iface, int, ip, parseVlanList, requireIp, requireSwitch, vlanId, type Command, type Mode, type Session } from './common';
+import { CONFIG_MODES, EXEC, IF_MODES, L2_IF_MODES, INVALID, abbrev, iface, int, ip, parseVlanList, requireIp, requireSwitch, vlanId, type Command, type Mode, type Session, wrong } from './common';
 import { IPV6_COMMANDS } from './commands-ipv6';
 import { OSPF_COMMANDS } from './commands-ospf';
 import { SERVICE_COMMANDS } from './commands-services';
 import { SWITCHING_COMMANDS } from './commands-switching';
 import { L2_SECURITY_COMMANDS } from './commands-l2security';
-import { INVALID_INPUT, applyFilter, caret, diagnose, faultyArgument, helpRows, isCliError } from './parser';
+import { INVALID_INPUT, applyFilter, caret, diagnose, faultyArgument, helpRows, isCliError, wordsWithColumns } from './parser';
 import { finished, runToEnd, type ShellJob } from './job';
 import { NO_COMMANDS } from './commands-no';
 import { EXTRA_COMMANDS, routeEntry, showIpInterfaceFull } from './commands-extra';
@@ -479,7 +480,11 @@ export class CliSession implements Shell, Session {
       } catch (err) {
         const message = (err as Error).message;
         const syntax = match.cmd.syntax;
-        outputs.push(message === INVALID || message.startsWith('Invalid IPv4 address') ? this.markAt(line, line.length - line.trimStart().length + faultyArgument(syntax, line.trimStart(), negated)) : `% ${message}`);
+        const lead = line.length - line.trimStart().length;
+        const at = blamed(err as Error, line);
+        if (at !== undefined) outputs.push(this.markAt(line, at, typedIn));
+        else if (message === INVALID || message.startsWith('Invalid IPv4 address')) outputs.push(this.markAt(line, lead + faultyArgument(syntax, line.trimStart(), negated), typedIn));
+        else outputs.push(`% ${message}`);
       }
       if (this.mode !== 'config-if-range') break;
     }
@@ -497,9 +502,9 @@ export class CliSession implements Shell, Session {
   private doColumns = 0;
 
   /** The `^` under column `at` of the typed line, then the error. */
-  private markAt(line: string, at: number): string {
+  private markAt(line: string, at: number, typedIn = this.mode): string {
     void line;
-    const mode = this.doColumns ? this.promptMode : this.mode;
+    const mode = this.doColumns ? this.promptMode : typedIn;
     return caret(`${this.device.hostname}${PROMPT_SUFFIX[mode]}`.length, at + this.doColumns);
   }
 
@@ -550,6 +555,18 @@ export class CliSession implements Shell, Session {
       });
       if (ok) hits.push({ cmd, args });
     }
+    // A keyword typed in full is that keyword: "ip address" cut short is not an abbreviated "ipv6 address".
+    hits = hits.filter((h) => {
+      const tokens = h.cmd.syntax.replace(/^no /, '').split(' ');
+      return tokens.every((t, i) => {
+        const w = words[i]?.toLowerCase();
+        if (!w || t.startsWith('<') || t === w) return true;
+        return !candidates.some((c) => {
+          const other = c.syntax.replace(/^no /, '').split(' ');
+          return other[i] === w && other.slice(0, i).every((o, k) => o === tokens[k]);
+        });
+      });
+    });
     // A command that starts with a free argument (ACL lines: "10 permit ...") only matches as a last resort.
     const keyworded = hits.filter((h) => !h.cmd.syntax.replace(/^no /, '').startsWith('<'));
     if (hits.length > 1 && keyworded.length) hits = keyworded;
@@ -718,6 +735,22 @@ function parseRange(d: Device, list: string): Interface[] {
   return out;
 }
 
+/** Column of the word an error is about: the one it names, or the interface that does not exist. */
+function blamed(err: Error, line: string): number | undefined {
+  if (err instanceof NoSuchCommand) {
+    const typed = wordsWithColumns(line);
+    return (typed.find(({ word }) => !['no', 'do', 'ip', 'show', 'clear', 'debug'].some((k) => abbrev(word, k) && (word.length > 1 || k === 'no'))) ?? typed.at(-1))?.at;
+  }
+  const name = (err as { word?: string }).word ?? /^(?:\S+ has no interface|Invalid interface) (.+)$/.exec(err.message)?.[1];
+  if (!name) return undefined;
+  const words = wordsWithColumns(line);
+  const same = (test: (w: string) => boolean) => words.filter((w) => test(w.word.toLowerCase())).at(-1)?.at;
+  const n = name.toLowerCase();
+  const exact = same((w) => w === n);
+  if (exact !== undefined || (err as { word?: string }).word) return exact;
+  return same((w) => n.endsWith(w)) ?? words.at(-1)?.at;
+}
+
 const INVALID_RANGE = `Invalid input detected at '^' marker.`;
 
 /** Parses the tail of `ip route <net> <mask> ...`: next hop, exit interface, or both, then an optional AD. */
@@ -734,8 +767,8 @@ function parseRouteTarget(d: IpDevice, network: string, mask: string, rest: stri
     else if (/^\d+$/.test(w)) ad = Number(w);
     else exitInterface = d.iface(w).name;
   }
-  if (!nextHop && !exitInterface) throw new Error(`Invalid input detected at '^' marker.`);
-  if (ad < 1 || ad > 255) throw new Error('Invalid distance');
+  if (!nextHop && !exitInterface) throw wrong();
+  if (ad < 1 || ad > 255) throw wrong(String(ad));
   return { network, prefix, nextHop, exitInterface, ad };
 }
 
@@ -831,15 +864,16 @@ const COMMANDS: Command[] = [
   // VLANs
   { syntax: 'vlan <id>', modes: ['config', 'config-vlan'], help: 'Create or modify a VLAN', run: (s, [id]) => {
     const sw = requireSwitch(s);
-    const n = vlanId(id);
-    if (!sw.vlans.has(n)) sw.vlans.set(n, `VLAN${String(n).padStart(4, '0')}`);
-    s.currentVlan = n;
+    // `vlan 10,20,30-32` creates them all.
+    const list = [...parseVlanList(id!)];
+    for (const n of list) if (!sw.vlans.has(n)) sw.vlans.set(n, `VLAN${String(n).padStart(4, '0')}`);
+    s.currentVlan = list.at(-1);
     s.mode = 'config-vlan';
   } },
   { syntax: 'no vlan <id>', modes: ['config'], help: 'Delete a VLAN', run: (s, [id]) => {
-    const n = vlanId(id);
-    if (n === 1) throw new Error('Default VLAN 1 may not be deleted.');
-    requireSwitch(s).vlans.delete(n);
+    const list = parseVlanList(id!);
+    if (list.has(1)) throw new Error('Default VLAN 1 may not be deleted.');
+    for (const n of list) requireSwitch(s).vlans.delete(n);
   } },
   { syntax: 'name <name>', modes: ['config-vlan'], help: 'Name the VLAN', run: (s, [name]) => {
     if (s.currentVlan !== undefined && name) requireSwitch(s).vlans.set(s.currentVlan, name);
@@ -887,7 +921,7 @@ const COMMANDS: Command[] = [
     const m = mode?.toLowerCase();
     if (m !== undefined && 'access'.startsWith(m)) iface(s).mode = 'access';
     else if (m !== undefined && 'trunk'.startsWith(m)) iface(s).mode = 'trunk';
-    else throw new Error('Invalid input detected');
+    else throw wrong(mode);
     synced(s);
   } },
   { syntax: 'switchport access vlan <id>', modes: L2_IF_MODES, help: 'Set the access VLAN', run: (s, [id]) => {

@@ -2,7 +2,7 @@ import { isCliError } from './parser';
 import { IosDevice } from '../devices/ios-device';
 import { Switch } from '../devices/switch';
 import type { TransferProtocol, TransferResult } from '../devices/ip-device';
-import { EXEC, INVALID, abbrev, requireIos, type Command, type Session } from './common';
+import { EXEC, INVALID, abbrev, requireIos, type Command, type Session, wrong } from './common';
 import type { Shell } from './remote';
 import { runningConfig } from './show';
 
@@ -35,13 +35,13 @@ export function parseLocation(word: string): Location {
   const flash = /^flash\d?:\/?(.*)$/i.exec(word);
   if (flash) return { kind: 'flash', file: flash[1] || undefined };
   const remote = /^(tftp|ftp|scp|sftp)(?::(.*))?$/i.exec(word);
-  if (!remote) throw new Error(INVALID);
+  if (!remote) throw wrong(word);
   const protocol = remote[1]!.toLowerCase() as TransferProtocol;
   const rest = remote[2] ?? '';
   if (!rest) return { kind: 'remote', protocol };
   // tftp://host/file, ftp://user:password@host/file, scp://user@host/file
   const url = /^\/\/(?:([^:@/]+)(?::([^@/]*))?@)?([^/]+)(?:\/(.*))?$/.exec(rest);
-  if (!url) throw new Error(INVALID);
+  if (!url) throw wrong(word);
   return { kind: 'remote', protocol, username: url[1], password: url[2], host: url[3], file: url[4] || undefined };
 }
 

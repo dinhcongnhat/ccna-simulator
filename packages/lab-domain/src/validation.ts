@@ -254,6 +254,9 @@ export function validateCableConnect(state: PhysicalTopology, cable: CableSegmen
     };
   }
 
+  // Two active ports form a path of one cable: there is no patch panel to loop or branch through.
+  if (portA.role === 'network' && portB.role === 'network') return { ok: true };
+
   // Simulate candidate physical graph to catch passive loops, self-device loops through patch panels, or mixed media!
   const candidateState: PhysicalTopology = {
     ...state,

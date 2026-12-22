@@ -3,7 +3,7 @@ import { IosDevice } from '../devices/ios-device';
 import { Router } from '../devices/router';
 import { Switch } from '../devices/switch';
 import { parseBanner, syslogLevel, type BannerKind, type SpanDirection, type VtpMode } from '../services/system-extras';
-import { EXEC, INVALID, abbrev, iface, int, ip, requireIos, requireSwitch, vlanId, type Command, type Session } from './common';
+import { EXEC, INVALID, abbrev, iface, int, ip, requireIos, requireSwitch, vlanId, type Command, type Session, wrong } from './common';
 import { showInterfaceDetail } from './commands-qos';
 import { formatVlanList, runningConfig, showInterfacesSwitchport, showVlanBrief } from './show';
 
@@ -388,7 +388,7 @@ function spanDirection(word: string | undefined): SpanDirection {
 
 function vtpMode(word: string | undefined): VtpMode {
   for (const m of ['server', 'client', 'transparent', 'off'] as const) if (abbrev(word, m)) return m;
-  throw new Error(INVALID);
+  throw wrong(word);
 }
 
 function mtu(arg: string | undefined, min: number, max: number): number {

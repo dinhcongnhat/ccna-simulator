@@ -69,7 +69,7 @@ describe('IOS CLI edge cases', () => {
     const { device, run } = on(new Router('R1'));
     run('enable', 'conf t', 'int g0/0', 'ip address 10.0.0.1 255.255.255.0', 'no shut', 'exit');
     expect(run('ip route 192.168.1.1 255.255.255.0 10.0.0.2')).toMatch(/Inconsistent address and mask/);
-    expect(run('ip route 192.168.1.0 255.255.255.0 10.0.0.2 300')).toMatch(/Invalid distance/);
+    expect(run('ip route 192.168.1.0 255.255.255.0 10.0.0.2 300')).toMatch(/^ +\^\n% Invalid input detected at '\^' marker\.$/);
     expect(run('ip route 192.168.1.0 255.255.255.0 10.0.0.2')).toBe('');
     // Gi0/0 has no cable, so the route is configured but not installed in the routing table.
     expect(run('do show running-config')).toMatch(/ip route 192\.168\.1\.0 255\.255\.255\.0 10\.0\.0\.2/);

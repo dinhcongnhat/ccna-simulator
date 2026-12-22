@@ -144,6 +144,11 @@ export class LabRun {
       if (d instanceof Pc && spec.ipv6 === 'auto') d.autoconfigureIpv6();
     }
     this.topology.converge();
+    // Last, so that what building the lab logged does not follow the saved lines.
+    for (const spec of lab.topology.devices) {
+      const d = this.device(spec.hostname);
+      if (d instanceof IosDevice && Array.isArray(spec.log)) d.syslog.restore(spec.log.filter((l) => typeof l === 'string').slice(-300).map((l) => l.slice(0, 500)));
+    }
   }
 
   device(labName: string): Device {

@@ -293,7 +293,7 @@ export class LabSessionRuntime {
         };
       }
       const current = this.physical;
-      const rec = this.adapter.reconcile(prev);
+      const rec = this.adapter.reconcile(prev, { bringBack: true });
       if (!rec.ok) {
         this.undoStack.push(prev);
         return {
@@ -320,7 +320,7 @@ export class LabSessionRuntime {
         };
       }
       const current = this.physical;
-      const rec = this.adapter.reconcile(next);
+      const rec = this.adapter.reconcile(next, { bringBack: true });
       if (!rec.ok) {
         this.redoStack.push(next);
         return {
@@ -408,6 +408,8 @@ export class LabSessionRuntime {
         if (eng.startupConfig !== undefined) {
           entry.startupConfig = eng.startupConfig;
         }
+        const log = eng.syslog.saved();
+        if (log.length) entry.log = log;
       }
       if (eng instanceof Switch) {
         entry.vlans = [...eng.vlans.entries()];
@@ -474,6 +476,10 @@ export class LabSessionRuntime {
 
     // Reconcile power & converge deterministically after replaying all configs
     freshAdapter.reconcile(snapshot.physical);
+    for (const cfg of snapshot.deviceConfigs) {
+      const eng = freshAdapter.getEngineDevice(cfg.deviceId);
+      if (cfg.log && eng instanceof IosDevice) eng.syslog.restore(cfg.log);
+    }
 
     this.adapter = freshAdapter;
     this.physical = structuredClone(snapshot.physical);

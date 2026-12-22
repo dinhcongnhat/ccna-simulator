@@ -120,6 +120,11 @@ export class Syslog {
     this.bufferBytes = 0;
   }
 
+  /** The end of the buffer, small enough to save with a lab. */
+  saved(): string[] {
+    return this.env.buffer.slice(-300).map((l) => l.slice(0, 500));
+  }
+
   /** Puts back a buffer saved with a lab, or the one from before an edit that was rolled back. */
   restore(lines: readonly string[]): void {
     this.clear();

@@ -51,6 +51,9 @@ export interface ProfileVerificationEntry {
   errors: string[];
 }
 
+/** As many removed devices as there are undo steps. */
+const MAX_REMOVED = 60;
+
 /** Resolves a profile port's `engineInterfaceSelector` against a live engine `Device`. */
 export function resolveEngineInterfaceForSelector(
   engineDevice: Device,
@@ -170,6 +173,8 @@ export class EngineAdapter {
   private readonly shells = new Map<string, Shell>();
   private readonly lastPowerState = new Map<Id, boolean>();
   private readonly cliSequence = new Map<string, number>();
+  /** Devices taken out of the lab, kept whole so that undoing the removal brings their configuration back. */
+  private readonly removed = new Map<Id, Device>();
   public options: EngineAdapterOptions;
 
   constructor(topology?: Topology, options: EngineAdapterOptions = {}) {
@@ -214,12 +219,14 @@ export class EngineAdapter {
    * Atomically reconciles physical devices, passive-resolved paths, and power states into `@ccna-sim/engine`.
    * Disconnects removed/changed paths before connecting new ones; rolls back on engine error so no partial state leaks.
    */
-  reconcile(state: PhysicalTopology): { ok: true; resolvedPaths: ResolvedPath[] } | { ok: false; message: string } {
+  reconcile(state: PhysicalTopology, { bringBack = false } = {}): { ok: true; resolvedPaths: ResolvedPath[] } | { ok: false; message: string } {
     // 1. Reconcile active devices (create new, remove deleted, sync renames)
     const desiredIds = new Set(state.devices.map((d) => d.id));
     for (const [id, dev] of [...this.devicesByAcademyId.entries()]) {
       if (!desiredIds.has(id)) {
         this.topology.remove(dev);
+        this.removed.set(id, dev);
+        if (this.removed.size > MAX_REMOVED) this.removed.delete(this.removed.keys().next().value!);
         this.devicesByAcademyId.delete(id);
         this.academyIdByEngineId.delete(dev.id);
         this.lastPowerState.delete(id);
@@ -237,12 +244,14 @@ export class EngineAdapter {
       if (!profile || !profile.engineFactoryKey) continue;
       let engineDev = this.devicesByAcademyId.get(pdev.id);
       if (!engineDev) {
-        engineDev = instantiateEngineDevice(profile, pdev.hostname) ?? undefined;
+        engineDev = (bringBack ? this.removed.get(pdev.id) : undefined) ?? instantiateEngineDevice(profile, pdev.hostname) ?? undefined;
         if (!engineDev) continue;
+        this.removed.delete(pdev.id);
+        engineDev.hostname = pdev.hostname;
         this.topology.add(engineDev);
         this.devicesByAcademyId.set(pdev.id, engineDev);
         this.academyIdByEngineId.set(engineDev.id, pdev.id);
-        this.lastPowerState.set(pdev.id, true);
+        this.lastPowerState.set(pdev.id, engineDev.powered);
       } else if (engineDev.hostname !== pdev.hostname) {
         engineDev.hostname = pdev.hostname;
       }

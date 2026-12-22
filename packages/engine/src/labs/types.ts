@@ -56,6 +56,8 @@ export interface LabDeviceSpec {
   printer?: boolean;
   scannerOnly?: boolean;
   printerSettings?: import('../devices/pc').PrinterSettings;
+  /** The logging buffer of a saved lab, oldest first, put back when it is opened again. */
+  log?: string[];
   officeAddress?: string;
   primaryBase?: import('../devices/ap').ApController;
   /** PCs only: an IP Phone (VoIP) end host. */

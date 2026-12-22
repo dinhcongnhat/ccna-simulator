@@ -1,8 +1,10 @@
-import {hardwareOver,dropHardware} from './hardwareDrop';
+import {hardwareOver,dropHardware,landing,type Landing} from './hardwareDrop';
+import { cableLooks, relatedCables } from './cableLook';
+import { explain } from './messages';
 import { Hardware, Tag } from './models/Hardware';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, useThree } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import wallpaper from '../../styles/ribbon.svg';
 import { ContactShadows, Environment, Lightformer, OrbitControls, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
@@ -76,8 +78,14 @@ function CameraController({
   devices,
   selectedRackId,
   revision,
+  focus,
+  slow,
 }: {
   full: boolean;
+  /** Drawn by the processor: the camera jumps instead of flying. */
+  slow: boolean;
+  /** Device to fly to: it changes when something outside this view selects or moves a device. */
+  focus?: { key: string; at: THREE.Vector3; angle: number; reach: number; mounted: boolean };
   onFramed: (full: boolean) => void;
   preset: 'front' | 'rear' | 'iso';
   racks: Rack[];
@@ -92,7 +100,7 @@ function CameraController({
   latest.current = { racks, devices };
   const rack = racks.find((r) => r.id === selectedRackId) ?? racks[0];
   // Re-frame when the rack or what is mounted in it changes (not on LED/state updates).
-  const occupancy = rack
+  const occupancy = rack && !focus?.mounted
     ? devices
         .filter((d) => d.placement?.rackId === rack.id)
         .map((d) => `${d.placement!.startU}+${d.placement!.heightU}`)
@@ -157,12 +165,49 @@ function CameraController({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [full, preset, rackKey, selectedRackId, camera, invalidate, size.width, size.height, onFramed]);
 
+  const flight = useRef<{ from: THREE.Vector3; to: THREE.Vector3; aimFrom: THREE.Vector3; aimTo: THREE.Vector3; t: number }>(null);
+  const lastFocus = useRef(focus?.key);
+  useEffect(() => {
+    if (!focus || focus.key === lastFocus.current || !controlsRef.current) return;
+    lastFocus.current = focus.key;
+    if (full) return;
+    const dist = Math.max(0.62, focus.reach) / 2 / Math.tan((CAMERA_FOV * Math.PI) / 360) / Math.min(1, size.width / size.height);
+    const dir = preset === 'iso' ? new THREE.Vector3(0.62, 0.34, 0.71) : new THREE.Vector3(0, 0.1, preset === 'rear' && focus.mounted ? -1 : 1);
+    dir.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), focus.angle);
+    const to = focus.at.clone().addScaledVector(dir, dist);
+    // Already in clear view from this side: the picture stays still.
+    const seen = focus.at.clone().project(camera);
+    const eye = camera.position.clone().sub(focus.at);
+    const facing = eye.clone().normalize().dot(dir) > 0.45;
+    if (facing && eye.length() < dist * 2.4 && Math.abs(seen.x) < 0.75 && Math.abs(seen.y) < 0.7) return;
+    if (slow || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      camera.position.copy(to);
+      controlsRef.current.target.copy(focus.at);
+      controlsRef.current.update();
+    } else flight.current = { from: camera.position.clone(), to, aimFrom: controlsRef.current.target.clone(), aimTo: focus.at, t: 0 };
+    invalidate();
+  }, [focus, full, preset, slow, camera, invalidate, size.width, size.height]);
+  useFrame((_, dt) => {
+    const f = flight.current;
+    if (!f || !controlsRef.current) return;
+    f.t = Math.min(1, f.t + Math.min(dt, 0.05) / 0.45);
+    const k = 1 - (1 - f.t) ** 3;
+    camera.position.lerpVectors(f.from, f.to, k);
+    controlsRef.current.target.lerpVectors(f.aimFrom, f.aimTo, k);
+    controlsRef.current.update();
+    if (f.t === 1) flight.current = null;
+    invalidate();
+  });
+
   return (
     <OrbitControls
       ref={controlsRef}
+      onStart={() => {
+        flight.current = null;
+      }}
       makeDefault
       zoomToCursor
-      enableDamping
+      enableDamping={!slow}
       dampingFactor={0.08}
       minDistance={0.3}
       maxDistance={14}
@@ -902,8 +947,11 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
   const locale = useUiPrefs((s) => s.locale);
   const theme = useUiPrefs((s) => s.theme);
   const {
+    runtime,
     projection,
     selectedDeviceId,
+    selectedIds,
+    cableColorBy,
     selectedPortRef,
     selectedCableId,
     selectedRackId,
@@ -926,6 +974,12 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
     clickPortInCableMode,
   } = useStudio();
 
+  // A device picked in this view is already under the pointer: the camera stays put.
+  const fromHere = useRef(false);
+  const heldKey = useRef<string>(undefined);
+  useEffect(() => {
+    fromHere.current = false;
+  });
   const [full, setFull] = useState(false);
   const [framed, setFramed] = useState<boolean>();
   const camera=useRef<THREE.Camera|null>(null);
@@ -935,7 +989,7 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
     const box=e.currentTarget.getBoundingClientRect();
     const ray=new THREE.Raycaster();
     ray.setFromCamera(new THREE.Vector2((e.clientX-box.left)*2/box.width-1,1-(e.clientY-box.top)*2/box.height),camera.current);
-    let nearest: {rack:Rack;startU:number;mountFace:'front'|'rear';distance:number;blocked:boolean}|undefined;
+    let nearest: {rack:Rack;startU:number;mountFace:'front'|'rear';distance:number;land?:Landing}|undefined;
     for(const rack of projection.racks){
       const center=mmVecToThree(rack.positionMm);
       const angle=THREE.MathUtils.degToRad(rack.rotationDeg);
@@ -949,13 +1003,13 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
       const local=point.sub(center).applyAxisAngle(new THREE.Vector3(0,1,0),-angle);
       const startU=1+Math.floor((local.y*1000-RACK_BASE_HEIGHT_MM)/UNIT_HEIGHT_MM);
       if(Math.abs(local.x)>.25||startU<1||startU>rack.units||(nearest&&distance>=nearest.distance))continue;
-      const blocked=rack.reservedU.includes(startU)||projection.devices.some(d=>d.placement?.rackId===rack.id&&startU>=d.placement.startU&&startU<d.placement.startU+d.heightU);
-      nearest={rack,startU,mountFace:front?'front':'rear',distance,blocked};
+      nearest={rack,startU,mountFace:front?'front':'rear',distance};
     }
-    return nearest;
+    return nearest&&{...nearest,land:landing(nearest.rack.id,nearest.startU,nearest.mountFace)};
   }
   const [hovered, setHovered] = useState<{ device: ProjectedDevice; port: ProjectedPort } | null>(null);
   const webglAvailable = useMemo(() => detectWebGL(), []);
+  const [software, setSoftware] = useState(false);
   const floorTex = useDisposable(() => {
     const tex = makeFloorTileTexture(theme === 'dark');
     tex.repeat.set(40, 40);
@@ -965,15 +1019,12 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
 
   const visibleCables = useMemo(() => {
     if (hideCables) return [];
-    if (selectedCablesOnly) {
-      if (selectedCableId) return projection.cables.filter((c) => c.id === selectedCableId);
-      if (selectedDeviceId) {
-        return projection.cables.filter((c) => c.a.deviceId === selectedDeviceId || c.b.deviceId === selectedDeviceId);
-      }
-      return [];
-    }
-    return projection.cables;
-  }, [hideCables, selectedCablesOnly, selectedCableId, selectedDeviceId, projection.cables]);
+    const looks = cableLooks(projection, cableColorBy, true);
+    const painted = projection.cables.map((c) => ({ ...c, color: looks.get(c.id)?.color ?? c.color }));
+    if (!selectedCablesOnly) return painted;
+    const wanted = relatedCables(projection, { cableId: selectedCableId, deviceIds: selectedIds });
+    return painted.filter((c) => wanted?.has(c.id));
+  }, [hideCables, selectedCablesOnly, selectedCableId, selectedIds, cableColorBy, projection]);
 
   if (!webglAvailable || webglLost) {
     return (
@@ -988,6 +1039,26 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
       </div>
     );
   }
+
+  const chosen = projection.devices.find((d) => d.id === selectedDeviceId);
+  const home = projection.racks.find((r) => r.id === chosen?.placement?.rackId);
+  const focusKey = chosen && !fromHere.current ? `${chosen.id}@${home?.id ?? ''}:${chosen.placement?.startU ?? ''}` : heldKey.current;
+  heldKey.current = focusKey;
+  const focus = chosen &&
+    focusKey && {
+      key: focusKey,
+      mounted: Boolean(home),
+      angle: THREE.MathUtils.degToRad(home?.rotationDeg ?? 0),
+      reach: home ? mmToMeters(chosen.heightU * UNIT_HEIGHT_MM) + 0.45 : 0.9,
+      at: home
+        ? mmVecToThree([home.positionMm[0], home.positionMm[1] + placementCenterYMm(chosen.placement!.startU, chosen.heightU), home.positionMm[2]]).add(
+            new THREE.Vector3(0, 0, (cameraPreset === 'rear' ? -1 : 1) * mmToMeters(home.depthMm / 2)).applyAxisAngle(
+              new THREE.Vector3(0, 1, 0),
+              THREE.MathUtils.degToRad(home.rotationDeg),
+            ),
+          )
+        : mmVecToThree(externalDeviceWorldPositionMm(runtime.currentPhysical, chosen.id)),
+    };
 
   // Workbench under the unplaced devices; mirrors externalDeviceWorldPositionMm's 3-column grid.
   const externalCount = projection.devices.filter((d) => !d.placement).length;
@@ -1021,7 +1092,7 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
           const hit = hitRack(e);
           dropHardware(e,hit?{rackId:hit.rack.id,startU:hit.startU,mountFace:hit.mountFace}:undefined);
         }}>
-      {slot&&<div className="rack-slot-hint" role="status">{slot.rack.label} · U{slot.startU} · {slot.mountFace} {slot.blocked?(locale==='vi'?'· Đã chiếm':'· Occupied'):''}</div>}
+      {slot&&<div className="rack-slot-hint" role="status">{slot.rack.label} · {slot.land?.units??'U'+slot.startU}{slot.land?.error?' · '+explain(slot.land.error,locale==='vi'):slot.land?.swapWith?' ⇄ '+slot.land.swapWith:''}</div>}
       {/* Compact camera & filter bar */}
       <div className="r3d-overlay-bar" role="toolbar" aria-label="3D Camera Controls">
         <button type="button" data-testid="rack-framing" disabled={framed !== full} aria-pressed={full} onClick={()=>setFull(!full)}>{full?(locale==='vi'?'Cận cảnh':'Equipment'):(locale==='vi'?'Toàn tủ':'Full rack')}</button>
@@ -1078,6 +1149,12 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
           const { gl } = state;
           if (import.meta.env.DEV) Object.assign(gl.domElement, { studioRenderer: state.get });
           const dom = gl.domElement;
+          const ctx = gl.getContext();
+          const info = ctx.getExtension('WEBGL_debug_renderer_info');
+          if (info && /swiftshader|llvmpipe|softpipe|software|basic render/i.test(String(ctx.getParameter(info.UNMASKED_RENDERER_WEBGL)))) {
+            setSoftware(true);
+            setLowQuality(true);
+          }
           // Demand-rendered frames only. Benchmarks read completed frame statistics.
           gl.info.autoReset = true;
           const onLost = (e: Event) => {
@@ -1172,8 +1249,8 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
         )}
 
         {slot&&<group position={mmVecToThree(slot.rack.positionMm)} rotation={[0,THREE.MathUtils.degToRad(slot.rack.rotationDeg),0]}>
-          <mesh position={[0,mmToMeters(placementCenterYMm(slot.startU,1)),(slot.mountFace==='front'?1:-1)*mmToMeters(slot.rack.depthMm/2)]}>
-            <boxGeometry args={[.49,.043,.006]}/><meshBasicMaterial color={slot.blocked?'#f43f5e':'#2dd4bf'} transparent opacity={.72}/>
+          <mesh position={[0,mmToMeters(placementCenterYMm(slot.land?.startU??slot.startU,slot.land?.heightU??1)),(slot.mountFace==='front'?1:-1)*mmToMeters(slot.rack.depthMm/2)]}>
+            <boxGeometry args={[.49,.0435*(slot.land?.heightU??1),.006]}/><meshBasicMaterial color={slot.land?.error?'#f43f5e':'#2dd4bf'} transparent opacity={.72}/>
           </mesh>
         </group>}
         {/* 19-inch racks */}
@@ -1193,18 +1270,23 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
             key={device.id}
             device={device}
             projection={projection}
-            selected={device.id === selectedDeviceId}
+            selected={selectedIds.includes(device.id)}
             selectedPortRef={selectedPortRef}
             visibleCables={visibleCables}
             cableSource={cableTool.active ? cableTool.source : undefined}
             compatiblePortKeys={compatiblePortKeys}
             quality={lowQuality ? 'low' : 'high'}
-            onSelectDevice={() => selectDevice(device.id)}
+            onSelectDevice={() => {
+              fromHere.current = true;
+              selectDevice(device.id);
+            }}
             onOpenCli={() => {
+              fromHere.current = true;
               selectDevice(device.id);
               setTerminalOpen(true);
             }}
             onClickPort={(port) => {
+              fromHere.current = true;
               if (cableTool.active && !compatiblePortKeys.has(device.id + '::' + port.id)) {
                 selectDevice(device.id);
                 return;
@@ -1228,6 +1310,8 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
           devices={projection.devices}
           selectedRackId={selectedRackId}
           revision={projection.revision}
+          focus={focus || undefined}
+          slow={software}
         />
       </Canvas>
     </div>

@@ -1,3 +1,4 @@
+import { INVALID, NoSuchCommand, wrong } from '../core/input-error';
 import type { ShellJob } from './job';
 import { isValidIp } from '../core/addressing';
 import type { Device, Interface } from '../devices/device';
@@ -148,20 +149,20 @@ export const IF_MODES: Mode[] = ['config-if', 'config-if-range', 'config-subif']
 export const L2_IF_MODES: Mode[] = ['config-if', 'config-if-range'];
 export const EXEC: Mode[] = ['user', 'privileged'];
 
-export const INVALID = `Invalid input detected at '^' marker.`;
+export { INVALID, wrong };
 
 export function requireSwitch(s: Session): Switch {
-  if (!(s.device instanceof Switch)) throw new Error('Invalid input detected');
+  if (!(s.device instanceof Switch)) throw new NoSuchCommand();
   return s.device;
 }
 
 export function requireRouter(s: Session): Router {
-  if (!(s.device instanceof Router)) throw new Error(INVALID);
+  if (!(s.device instanceof Router)) throw new NoSuchCommand();
   return s.device;
 }
 
 export function requireIos(s: Session): IosDevice {
-  if (!(s.device instanceof IosDevice)) throw new Error(INVALID);
+  if (!(s.device instanceof IosDevice)) throw new NoSuchCommand();
   return s.device;
 }
 
@@ -172,18 +173,18 @@ export function requireIp(s: Session): IpDevice {
 
 export function vlanId(arg: string | undefined): number {
   const n = Number(arg);
-  if (!Number.isInteger(n) || n < 1 || n > 4094) throw new Error('Bad VLAN list');
+  if (!Number.isInteger(n) || n < 1 || n > 4094) throw wrong(arg);
   return n;
 }
 
 export function ip(arg: string | undefined): string {
-  if (!arg || !isValidIp(arg)) throw new Error(INVALID);
+  if (!arg || !isValidIp(arg)) throw wrong(arg);
   return arg;
 }
 
 export function int(arg: string | undefined, min: number, max: number): number {
   const n = Number(arg);
-  if (!Number.isInteger(n) || n < min || n > max) throw new Error(INVALID);
+  if (!Number.isInteger(n) || n < min || n > max) throw wrong(arg);
   return n;
 }
 
@@ -199,7 +200,9 @@ export function abbrev(word: string | undefined, keyword: string): boolean {
 export function parseVlanList(list: string): Set<number> {
   const out = new Set<number>();
   for (const part of list.split(',')) {
-    const [a, b] = part.split('-').map((x) => vlanId(x));
+    if (!/^\d+(-\d+)?$/.test(part)) throw wrong(list);
+    const [a, b] = part.split('-').map(Number);
+    if (a! < 1 || (b ?? a!) > 4094) throw new Error('Bad VLAN list');
     for (let v = a!; v <= (b ?? a!); v++) out.add(v);
   }
   return out;

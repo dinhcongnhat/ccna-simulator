@@ -16,7 +16,7 @@ import {
 export const RackTemplatePresetSchema = z.enum(['branch-12u', 'closet-24u', 'datacenter-42u', 'custom']);
 export type RackTemplatePreset = z.infer<typeof RackTemplatePresetSchema>;
 
-export const CommandSchema = z.discriminatedUnion('type', [
+export const BasicCommandSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('rack.create'),
     rackId: IdSchema,
@@ -139,6 +139,12 @@ export const CommandSchema = z.discriminatedUnion('type', [
     conditions: LinkConditionsSchema.optional(),
   }),
   z.object({
+    type: z.literal('cable.update'),
+    cableId: IdSchema,
+    label: z.string().max(64).optional(),
+    color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  }),
+  z.object({
     type: z.literal('cable.disconnect'),
     cableId: IdSchema,
   }),
@@ -190,6 +196,15 @@ export const CommandSchema = z.discriminatedUnion('type', [
   }),
 ]);
 
+/** Several physical edits that succeed or fail together and are undone in one step. */
+export const BatchCommandSchema = z.object({
+  type: z.literal('batch'),
+  commands: z.array(BasicCommandSchema).min(1).max(400),
+});
+
+export const CommandSchema = z.discriminatedUnion('type', [...BasicCommandSchema.options, BatchCommandSchema]);
+
+export type BasicCommand = z.infer<typeof BasicCommandSchema>;
 export type DomainCommand = z.infer<typeof CommandSchema>;
 
 export const RequestEnvelopeSchema = z.object({

@@ -1,26 +1,15 @@
 import { useMemo } from 'react';
-import { getCompatibleFreePorts } from '@ccna-sim/lab-domain';
-import { useStudio } from '../../state/studio';
+import { openPorts, useStudio } from '../../state/studio';
 import { Glyph } from '../../components/Glyph';
 import { ProjectedIcon } from '../../components/DeviceIcon';
 
+/** Free ports the active cable tool can go into, keyed `device::port`. */
 export function useRackCandidates() {
-  const { runtime, projection, cableTool, viewMode } = useStudio();
-  return useMemo(() => {
-    const keys = new Set<string>();
-    if (viewMode !== 'rack-3d' || !cableTool.active) return keys;
-    if (cableTool.source) {
-      for (const p of getCompatibleFreePorts(runtime.currentPhysical, cableTool.source, cableTool.media))
-        keys.add(p.deviceId + '::' + p.portId);
-    } else {
-      for (const d of projection.devices)
-        for (const p of d.ports)
-          if (p.supported && !p.cabled && p.media.includes(cableTool.media) && !(p.optic && cableTool.media === 'sfp-dac'))
-            keys.add(d.id + '::' + p.id);
-    }
-    return keys;
-  }, [cableTool, runtime, projection.devices, viewMode]);
+  const { runtime, projection, cableTool } = useStudio();
+  return useMemo(() => openPorts({ runtime, projection, cableTool }), [cableTool, runtime, projection]);
 }
+
+const isData = (role: string) => role === 'network' || role === 'passive';
 
 export function CablePicker({ vi, candidates }: { vi: boolean; candidates: Set<string> }) {
   const { projection, cableTool, selectedDeviceId, selectDevice, startCableTool, stopCableTool, clickPortInCableMode } = useStudio();
@@ -28,7 +17,9 @@ export function CablePicker({ vi, candidates }: { vi: boolean; candidates: Set<s
   const a = projection.devices.find((d) => d.id === source?.deviceId);
   const port = a?.ports.find((p) => p.id === source?.portId);
   const devices = projection.devices.flatMap((d) => {
-    const ports = d.ports.filter((p) => p.media.includes(media));
+    const ports = d.ports.filter((p) =>
+      media !== 'auto' ? p.media.includes(media) : !port || port.role === p.role || (isData(p.role) && isData(port.role)),
+    );
     const free = ports.filter((p) => candidates.has(d.id + '::' + p.id));
     return ports.length && d.id !== source?.deviceId ? [{ d, ports, free }] : [];
   });

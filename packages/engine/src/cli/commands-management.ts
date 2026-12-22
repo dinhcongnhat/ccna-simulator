@@ -2,7 +2,7 @@ import { isValidIp } from '../core/addressing';
 import { showCdp, showCdpNeighbors, showLldp, showLldpNeighbors } from '../services/discovery';
 import { decodeType7, fromMd5Crypt, type Transport } from '../services/management';
 import { parseClockSet } from '../services/ntp';
-import { EXEC, INVALID, abbrev, iface, int, ip, requireIos, requireIp, type Command, type Session } from './common';
+import { EXEC, INVALID, abbrev, iface, int, ip, requireIos, requireIp, type Command, type Session, wrong } from './common';
 import { beginLogin, parseSsh } from './remote';
 import { resolveHost } from './commands-dns';
 
@@ -46,7 +46,7 @@ function parseUsername(s: Session, name: string, rest: string): void {
   }
   const kind = w[k];
   const secret = abbrev(kind, 'secret');
-  if (!secret && !abbrev(kind, 'password')) throw new Error(INVALID);
+  if (!secret && !abbrev(kind, 'password')) throw wrong(kind);
   const pw = password(w.slice(k + 1).join(' '));
   mgmt.users.set(name, { name, privilege, password: pw, secret });
 }
@@ -253,5 +253,6 @@ export const MANAGEMENT_COMMANDS: Command[] = [
   { syntax: 'show clock', modes: EXEC, help: 'The time on this device', run: (s) => requireIos(s).ntp.showClock() },
   { syntax: 'show clock detail', modes: EXEC, help: 'The time and where it came from', run: (s) => requireIos(s).ntp.showClock(true) },
   { syntax: 'show ntp status', modes: EXEC, help: 'NTP synchronization and stratum', run: (s) => requireIos(s).ntp.showStatus() },
+  { syntax: 'show ntp associations detail', modes: EXEC, help: 'Each NTP server in full', run: (s) => requireIos(s).ntp.showAssociationsDetail() },
   { syntax: 'show ntp associations', modes: EXEC, help: 'NTP servers and their state', run: (s) => requireIos(s).ntp.showAssociations() },
 ];

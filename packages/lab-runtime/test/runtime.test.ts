@@ -165,3 +165,50 @@ describe('time and link conditions', () => {
     expect(rt.execute({ type: 'cable.setConditions', cableId: cable.id, conditions: { lossPct: 200 } }).ok).toBe(false);
   });
 });
+
+describe('rack edits', () => {
+  it('brings a removed device back with its configuration when the removal is undone', () => {
+    const rt = LabSessionRuntime.createVerticalSliceDemo('undo');
+    for (const line of ['enable', 'configure terminal', 'interface g0/0', 'description to the core', 'end'])
+      rt.execute({ type: 'cli.execute', deviceId: 'r1', sessionId: 'console', line });
+    const links = rt.engineAdapter.topology.links.length;
+    rt.execute({ type: 'device.remove', deviceId: 'r1' });
+    expect(rt.engineAdapter.topology.links.length).toBeLessThan(links);
+    expect(rt.execute({ type: 'history.undo' }).ok).toBe(true);
+    expect(rt.engineAdapter.exportDeviceRunningConfig('r1')).toContain('description to the core');
+    expect(rt.engineAdapter.topology.links).toHaveLength(links);
+
+    rt.execute({ type: 'device.remove', deviceId: 'r1' });
+    rt.execute({ type: 'device.create', deviceId: 'r1', profileId: 'generic-router-1u' });
+    expect(rt.engineAdapter.exportDeviceRunningConfig('r1')).not.toContain('description to the core');
+  });
+
+  it('runs a batch as one undo step, or not at all', () => {
+    const rt = LabSessionRuntime.createVerticalSliceDemo('batch');
+    const depth = rt.getProjection().undoDepth;
+    const cables = rt.currentPhysical.cables.length;
+    const [first, second] = rt.currentPhysical.cables;
+    const drop = (cableId: string) => ({ type: 'cable.disconnect' as const, cableId });
+    expect(rt.execute({ type: 'batch', commands: [drop(first!.id), drop('nope')] }).ok).toBe(false);
+    expect(rt.currentPhysical.cables).toHaveLength(cables);
+    expect(rt.execute({ type: 'batch', commands: [drop(first!.id), drop(second!.id)] }).ok).toBe(true);
+    expect(rt.getProjection().undoDepth).toBe(depth + 1);
+    rt.execute({ type: 'history.undo' });
+    expect(rt.currentPhysical.cables).toHaveLength(cables);
+  });
+
+  it('keeps the log of a router with the saved lab', () => {
+    const rt = LabSessionRuntime.createVerticalSliceDemo('s-log');
+    for (const line of ['enable', 'conf t', 'int g0/0', 'no shut', 'shut', 'end']) rt.execute({ type: 'cli.execute', deviceId: 'r1', sessionId: 'console', line });
+    const log = (r: LabSessionRuntime) => {
+      const res = r.execute({ type: 'cli.execute', deviceId: 'r1', sessionId: 'console', line: 'show logging' });
+      return JSON.stringify(res).match(/%[A-Z]+-\d-[A-Z_]+: [^\\"]+/g) ?? [];
+    };
+    const before = log(rt);
+    expect(before.some((l) => l.includes('administratively down'))).toBe(true);
+    const rt2 = new LabSessionRuntime({ sessionId: 's-log-2' });
+    expect(rt2.loadSnapshotJson(JSON.stringify(rt.exportSnapshot())).ok).toBe(true);
+    rt2.execute({ type: 'cli.execute', deviceId: 'r1', sessionId: 'console', line: 'enable' });
+    expect(log(rt2)).toEqual(before);
+  });
+});

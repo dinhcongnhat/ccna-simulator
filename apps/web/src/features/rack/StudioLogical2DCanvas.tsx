@@ -19,7 +19,9 @@ import {
 } from '@xyflow/react';
 import type { CableMedia, ProjectedDevice, ProjectedLogicalLink } from '@ccna-sim/contracts';
 import { ProjectedIcon } from '../../components/DeviceIcon';
-import { useStudio } from '../../state/studio';
+import { cableTargets } from '@ccna-sim/lab-domain';
+import { useStudio, type CableChoice } from '../../state/studio';
+import { connect } from './actions';
 import { useUiPrefs } from '../../i18n/locale';
 
 type StudioNodeData = { device: ProjectedDevice };
@@ -125,10 +127,11 @@ function pickHandles(a: { x: number; y: number }, b: { x: number; y: number }): 
  * Logical 2D Topology View backed by the exact same `LabSessionRuntime` as Rack 3D and Rack 2D.
  * Displays `via PP1` for passive patch-panel paths and enforces explicit segment choice when deleting multi-segment paths (A19).
  */
-export function StudioLogical2DCanvas({media}:{media:CableMedia}) {
+export function StudioLogical2DCanvas({media}:{media:CableChoice}) {
   const project=useRef<((p:{x:number;y:number})=>{x:number;y:number})|null>(null);
   const locale = useUiPrefs((s) => s.locale);
   const {
+    runtime,
     projection,
     selectedDeviceId,
     selectDevice,
@@ -243,6 +246,16 @@ export function StudioLogical2DCanvas({media}:{media:CableMedia}) {
         }}
         onConnect={(conn) => {
           if (!conn.source || !conn.target) return;
+          if (media === 'auto') {
+            const state = runtime.currentPhysical;
+            const free = projection.devices.find((d) => d.id === conn.source)?.ports.filter((p) => p.role === 'network' && p.supported && !p.cabled);
+            for (const p of free ?? []) {
+              const a = { deviceId: conn.source, portId: p.id };
+              const hit = [...cableTargets(state, a).keys()].find((k) => k.startsWith(`${conn.target}::`));
+              if (hit) return void connect(a, { deviceId: conn.target, portId: hit.split('::')[1]! });
+            }
+            return;
+          }
           const devA = projection.devices.find((d) => d.id === conn.source);
           const devB = projection.devices.find((d) => d.id === conn.target);
           const freeA = devA?.ports.find((p) => p.media.includes(media) && p.supported && !p.cabled);

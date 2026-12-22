@@ -1,7 +1,7 @@
 import { sameSubnet } from '../core/addressing';
 import type { HsrpGroupConfig, Interface } from '../devices/device';
 import { HSRP_DEFAULT_PRIORITY, showStandby, showStandbyBrief } from '../routing/hsrp';
-import { EXEC, INVALID, abbrev, iface, int, ip, requireRouter, type Command, type Session } from './common';
+import { EXEC, INVALID, abbrev, iface, int, ip, requireRouter, type Command, type Session, wrong } from './common';
 
 /** HSRP: `standby` on router interfaces and sub-interfaces. */
 
@@ -80,7 +80,8 @@ function standby(s: Session, rest: string, remove: boolean): string | void {
     g.tracks = [...g.tracks.filter((t) => t.iface !== target.name), { iface: target.name, decrement }];
     return;
   }
-  throw new Error(INVALID);
+  if (kw === undefined) throw new Error('Incomplete command.');
+  throw wrong(kw);
 }
 
 export const HSRP_COMMANDS: Command[] = [

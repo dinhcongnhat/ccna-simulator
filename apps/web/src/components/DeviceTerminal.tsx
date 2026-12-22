@@ -51,7 +51,8 @@ export function DeviceTerminal({ device, shell: own, onCommand }: { device: Devi
     fit.fit();
     const resize = new ResizeObserver(() => fit.fit());
     resize.observe(host.current!);
-    term.focus();
+    // Picking a device in the rack must not take the arrow and Delete keys away from it.
+    if (!document.activeElement?.closest('.r2d-wrap')) term.focus();
 
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== 'keydown') return true;

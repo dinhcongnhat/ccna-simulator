@@ -1,12 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RackFrameType, RackTemplatePreset } from '@ccna-sim/contracts';
-import { planRackGeneration, presetDefaults } from '@ccna-sim/lab-domain';
+import { planRackGeneration, planRackKit, presetDefaults, type RackKit } from '@ccna-sim/lab-domain';
+import { newId } from './actions';
 import { useStudio } from '../../state/studio';
 import { useUiPrefs } from '../../i18n/locale';
 
+const KITS: { id: RackKit; vi: [string, string]; en: [string, string] }[] = [
+  { id: 'small-office', vi: ['Văn phòng nhỏ', '12U: router, switch 24 cổng, patch panel, 2 PC, 1 AP'], en: ['Small office', '12U: router, 24-port switch, patch panel, 2 PCs, 1 AP'] },
+  { id: 'floor', vi: ['Tủ tầng', '24U: 2 switch truy cập nối SFP lên switch L3, 2 patch panel, router'], en: ['Floor closet', '24U: 2 access switches with SFP uplinks to an L3 switch, 2 patch panels, router'] },
+  { id: 'core', vi: ['Tủ core', '42U: 2 core L3, 2 phân phối, 2 router, 2 máy chủ, đấu dự phòng'], en: ['Core', '42U: 2 L3 cores, 2 distribution, 2 routers, 2 servers, redundant links'] },
+];
+
 export function RackGeneratorModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const locale = useUiPrefs((s) => s.locale);
-  const { runtime, dispatch } = useStudio();
+  const { runtime, dispatch, selectRack, selectDevice } = useStudio();
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   const [preset, setPreset] = useState<RackTemplatePreset>('datacenter-42u');
@@ -72,6 +79,14 @@ export function RackGeneratorModal({ open, onClose }: { open: boolean; onClose: 
     addInfrastructure,
   ]);
 
+  const build = (kit: RackKit) => {
+    const { rackId, commands } = planRackKit(runtime.currentPhysical, kit, newId('kit'));
+    if (!dispatch({ type: 'batch', commands }).ok) return;
+    selectRack(rackId);
+    const first = commands.find((c) => c.type === 'device.create' && c.placement);
+    if (first?.type === 'device.create') selectDevice(first.deviceId);
+    onClose();
+  };
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const res = dispatch({
@@ -111,6 +126,19 @@ export function RackGeneratorModal({ open, onClose }: { open: boolean; onClose: 
             ✕
           </button>
         </div>
+
+        <div className="rack-kits">
+          {KITS.map((k) => {
+            const [name, what] = locale === 'vi' ? k.vi : k.en;
+            return (
+              <button key={k.id} type="button" data-testid={`rack-kit-${k.id}`} onClick={() => build(k.id)}>
+                <strong>{name}</strong>
+                <span>{what}</span>
+              </button>
+            );
+          })}
+        </div>
+        <h4>{locale === 'vi' ? 'Hoặc tạo tủ theo kích thước' : 'Or make racks to size'}</h4>
 
         <div className="rack-gen-grid">
           <label>

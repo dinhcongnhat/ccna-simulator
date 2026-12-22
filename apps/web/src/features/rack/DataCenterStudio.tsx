@@ -10,7 +10,7 @@ import { DEVICE_PROFILES } from '@ccna-sim/device-catalog';
 import { DeviceTerminal } from '../../components/DeviceTerminal';
 import { DeviceConfigModal } from '../../components/DeviceConfigModal';
 import { DeviceConfigView } from '../../components/DeviceConfigView';
-import { useStudio } from '../../state/studio';
+import { useStudio, type CableChoice } from '../../state/studio';
 import { useAiGateway } from '../../state/aiGateway';
 import { t, useUiPrefs } from '../../i18n/locale';
 import { CORE_50_SET, getLabVi } from '../academy/ccnaLabsVi';
@@ -18,6 +18,9 @@ import { Rack2DElevation } from './Rack2DElevation';
 import { StudioLogical2DCanvas } from './StudioLogical2DCanvas';
 import { StudioInspector } from './StudioInspector';
 import { RackGeneratorModal } from './RackGeneratorModal';
+import { RackSplit } from './RackSplit';
+import { unplugSelection } from './actions';
+import { explain } from './messages';
 
 const Rack3DCanvas = lazy(() => import('./Rack3DCanvas'));
 
@@ -70,14 +73,14 @@ export function DataCenterStudio() {
     activeCcnaLabId,
   } = useStudio();
 
-  const guided = viewMode === "rack-3d" && cableTool.active;
+  const guided = (viewMode === 'rack-3d' || viewMode === 'rack-split') && cableTool.active;
   const candidates = useRackCandidates();
   const [catalogOpen, setCatalogOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 1100 : true));
   const [catalogQuery, setCatalogQuery] = useState('');
   const [rackGenOpen, setRackGenOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [dockTab, setDockTab] = useState<DockTab>('terminal');
-  const [selectedMedia, setSelectedMedia] = useState<CableMedia>('copper-straight');
+  const [selectedMedia, setSelectedMedia] = useState<CableChoice>('auto');
   const [repeatCable, setRepeatCable] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
 
@@ -119,6 +122,8 @@ export function DataCenterStudio() {
       if (e.key === 'Escape') {
         if (moreOpen) setMoreOpen(false);
         else if (cableTool.active) stopCableTool();
+      } else if (e.key === 'Delete' && !e.defaultPrevented && !target.closest('.react-flow, dialog')) {
+        if (unplugSelection()) e.preventDefault();
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         e.preventDefault();
         dispatch({ type: 'history.undo' });
@@ -204,6 +209,16 @@ export function DataCenterStudio() {
             <button
               type="button"
               role="tab"
+              data-testid="view-tab-split"
+              aria-selected={viewMode === 'rack-split'}
+              className={viewMode === 'rack-split' ? 'active' : ''}
+              onClick={() => setViewMode('rack-split')}
+            >
+              {t(locale, 'viewRackSplit')}
+            </button>
+            <button
+              type="button"
+              role="tab"
               data-testid="view-tab-3d"
               aria-selected={viewMode === 'rack-3d'}
               className={viewMode === 'rack-3d' ? 'active' : ''}
@@ -227,6 +242,18 @@ export function DataCenterStudio() {
         <span className="dc-toolbar-sep" aria-hidden="true" />
 
         <div className="dc-toolbar-group">
+          {(['undo', 'redo'] as const).map((k) => {
+            const depth = k === 'undo' ? projection.undoDepth : projection.redoDepth;
+            const label = `${t(locale, k)} (${depth}) · Ctrl+${k === 'undo' ? 'Z' : 'Y'}`;
+            return (
+              <button key={k} type="button" className="btn-icon" data-testid={`studio-${k}`} title={label} aria-label={label} disabled={!depth} onClick={() => dispatch({ type: `history.${k}` })}>
+                {k === 'undo' ? '↶' : '↷'}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="dc-toolbar-group">
           <label className="sr-only" htmlFor="cable-media-select">
             Cable media
           </label>
@@ -235,11 +262,12 @@ export function DataCenterStudio() {
             style={{ maxWidth: 150 }}
             value={cableTool.active ? cableTool.media : selectedMedia}
             onChange={(e) => {
-              const next = e.target.value as CableMedia;
+              const next = e.target.value as CableChoice;
               setSelectedMedia(next);
               if (cableTool.active) startCableTool(next, repeatCable);
             }}
           >
+            <option value="auto">{isVi ? 'Tự chọn cáp' : 'Automatic cable'}</option>
             {CABLE_MEDIA_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {isVi ? opt.labelVi : opt.labelEn}
@@ -378,26 +406,6 @@ export function DataCenterStudio() {
                 </button>
                 <button
                   type="button"
-                  disabled={projection.undoDepth === 0}
-                  onClick={() => {
-                    dispatch({ type: 'history.undo' });
-                    setMoreOpen(false);
-                  }}
-                >
-                  ↶ {t(locale, 'undo')} ({projection.undoDepth})
-                </button>
-                <button
-                  type="button"
-                  disabled={projection.redoDepth === 0}
-                  onClick={() => {
-                    dispatch({ type: 'history.redo' });
-                    setMoreOpen(false);
-                  }}
-                >
-                  ↷ {t(locale, 'redo')} ({projection.redoDepth})
-                </button>
-                <button
-                  type="button"
                   onClick={() => {
                     dispatch({ type: 'sim.converge', maxRounds: 8 });
                     setMoreOpen(false);
@@ -470,7 +478,7 @@ export function DataCenterStudio() {
       {lastError && (
         <div className="dc-alert dc-alert-error" role="alert" data-testid="studio-error-banner">
           <span>
-            <strong>[{lastError.code}]</strong> {lastError.message}
+            <strong>[{lastError.code}]</strong> {explain(lastError, isVi)}
           </span>
           <button type="button" className="btn-xs" aria-label="Dismiss error" onClick={clearError}>
             ✕
@@ -538,18 +546,22 @@ export function DataCenterStudio() {
 
         <section className="dc-canvas-area" aria-label="Simulation Canvas">
           {viewMode === 'logical-2d' && <StudioLogical2DCanvas media={selectedMedia} />}
-          {viewMode === 'rack-3d' && (
-            <Suspense
-              fallback={
-                <div className="r3d-loading" role="status" aria-busy="true">
-                  {isVi ? 'Đang tải Rack 3D…' : 'Loading 3D Rack…'}
-                </div>
+          {viewMode !== 'logical-2d' && (
+            <RackSplit
+              flat={<Rack2DElevation openPorts={candidates} />}
+              solid={
+                <Suspense
+                  fallback={
+                    <div className="r3d-loading" role="status" aria-busy="true">
+                      {isVi ? 'Đang tải Rack 3D…' : 'Loading 3D Rack…'}
+                    </div>
+                  }
+                >
+                  <Rack3DCanvas compatiblePortKeys={candidates} />
+                </Suspense>
               }
-            >
-              <Rack3DCanvas compatiblePortKeys={candidates} />
-            </Suspense>
+            />
           )}
-          {viewMode === 'rack-2d' && <Rack2DElevation />}
         </section>
 
         {guided ? <CablePicker vi={isVi} candidates={candidates}/> : inspectorOpen && <StudioInspector />}

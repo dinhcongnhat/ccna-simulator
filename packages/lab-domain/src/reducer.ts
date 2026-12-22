@@ -491,6 +491,35 @@ export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCo
       };
     }
 
+    case 'cable.update': {
+      if (!state.cables.some((c) => c.id === command.cableId)) {
+        return { ok: false, error: { code: 'CABLE_NOT_FOUND', message: `Cable "${command.cableId}" not found.` } };
+      }
+      return {
+        ok: true,
+        state: {
+          ...state,
+          cables: state.cables.map((c) =>
+            c.id === command.cableId ? { ...c, label: command.label ?? c.label, color: command.color ?? c.color } : c,
+          ),
+        },
+        mutatesEngine: false,
+        undoable: true,
+      };
+    }
+
+    case 'batch': {
+      let next = state;
+      let mutatesEngine = false;
+      for (const step of command.commands) {
+        const res = reducePhysicalCommand(next, step);
+        if (!res.ok) return res;
+        next = res.state;
+        mutatesEngine ||= res.mutatesEngine;
+      }
+      return { ok: true, state: next, mutatesEngine, undoable: next !== state };
+    }
+
     case 'cable.disconnect': {
       if (!state.cables.some((c) => c.id === command.cableId)) {
         return { ok: false, error: { code: 'CABLE_NOT_FOUND', message: `Cable "${command.cableId}" not found.` } };

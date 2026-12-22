@@ -1,12 +1,20 @@
 import type { DragEvent } from 'react';
 import { getDeviceProfile } from '@ccna-sim/device-catalog';
-import type { MountFace } from '@ccna-sim/contracts';
+import { checkSlot, planShift, planSwap, unitRange } from '@ccna-sim/lab-domain';
+import type { BasicCommand, DomainError, Id, MountFace } from '@ccna-sim/contracts';
 import { useStudio } from '../../state/studio';
+import { shift, unmount } from './actions';
+
 const profileType = 'application/x-cnet-profile';
 const deviceType = 'application/x-cnet-chassis';
+
+/** What is being dragged. The browser hides the data until the drop, but the ghost needs it earlier. */
+let dragged: { deviceId: Id } | { profileId: Id } | undefined;
+
 export function hardwareDrag(e: DragEvent, id: string, existing = false) {
   e.dataTransfer.effectAllowed = existing ? 'move' : 'copy';
   e.dataTransfer.setData(existing ? deviceType : profileType, id);
+  dragged = existing ? { deviceId: id } : { profileId: id };
 }
 export function hardwareOver(e: DragEvent, existing = true) {
   const move = existing && e.dataTransfer.types.includes(deviceType);
@@ -15,24 +23,83 @@ export function hardwareOver(e: DragEvent, existing = true) {
   e.dataTransfer.dropEffect = move ? 'move' : 'copy';
   return true;
 }
+
+export interface Landing {
+  /** Bottom U it would take, and how many. */
+  startU: number;
+  heightU: number;
+  units: string;
+  error?: DomainError;
+  /** Device it would trade places with. */
+  swapWith?: string;
+  /** Number of devices moving together. */
+  group?: number;
+  commands?: BasicCommand[];
+}
+
+/** Where the dragged hardware would land if dropped on this U, and whether it may. */
+export function landing(rackId: Id, u: number, mountFace: MountFace): Landing | undefined {
+  if (!dragged) return undefined;
+  const { runtime, selectedIds } = useStudio.getState();
+  const state = runtime.currentPhysical;
+  const id = 'deviceId' in dragged ? dragged.deviceId : undefined;
+  const profileId = 'profileId' in dragged ? dragged.profileId : state.devices.find((d) => d.id === id)?.profileId;
+  const heightU = Math.max(1, getDeviceProfile(profileId ?? '')?.heightU ?? 1);
+  const as = (startU: number, extra: Partial<Landing> = {}): Landing => ({ startU, heightU, units: unitRange({ startU, heightU }), ...extra });
+  const from = state.placements.find((p) => p.deviceId === id);
+
+  if (id && from?.rackId === rackId && from.mountFace === mountFace && selectedIds.length > 1 && selectedIds.includes(id)) {
+    const ids = selectedIds.filter((x) => state.placements.some((p) => p.deviceId === x && p.rackId === rackId));
+    const plan = planShift(state, ids, u - from.startU);
+    return as(u, { group: ids.length, ...(plan.ok ? { commands: plan.commands } : { error: plan.error }) });
+  }
+  // Pointing at the top or the bottom U of the space it needs both work.
+  const tries = Array.from({ length: heightU }, (_, i) => u - i);
+  const checks = tries.map((startU) => checkSlot(state, dragged!, { rackId, startU, mountFace }));
+  const fit = checks.findIndex((c) => c.ok);
+  if (fit >= 0) return as(tries[fit]!);
+  const there = state.placements.find((p) => p.rackId === rackId && u >= p.startU && u < p.startU + p.heightU);
+  const swap = id && there ? planSwap(state, id, there.deviceId) : undefined;
+  if (swap?.ok)
+    return as(there!.startU, {
+      commands: swap.commands,
+      swapWith: state.devices.find((d) => d.id === there!.deviceId)?.hostname,
+    });
+  const first = checks[0]!;
+  return as(u, { error: first.ok ? undefined : first.error });
+}
+
 export function dropHardware(
   e: DragEvent,
   placement?: { rackId: string; startU: number; mountFace: MountFace },
   logicalPosition?: { x: number; y: number },
 ) {
   e.preventDefault();
-  const { dispatch, selectDevice, projection } = useStudio.getState();
+  const { dispatch, selectDevice, projection, selectedIds } = useStudio.getState();
   const id = e.dataTransfer.getData(deviceType);
   const profileId = e.dataTransfer.getData(profileType);
-  if (id && placement && projection.devices.some((d) => d.id === id && d.rackMountable && !d.placement?.locked)) {
-    if (dispatch({ type: 'device.place', deviceId: id, ...placement }).ok) selectDevice(id);
+  const land = placement && landing(placement.rackId, placement.startU, placement.mountFace);
+  dragged = undefined;
+  const at = placement && { ...placement, startU: land && !land.error ? land.startU : placement.startU };
+  if (id) {
+    const device = projection.devices.find((d) => d.id === id && d.rackMountable);
+    if (!device) return;
+    if (!at) {
+      unmount(selectedIds.includes(id) ? selectedIds : [id]);
+    } else if (land?.group) {
+      shift(selectedIds, land.startU - device.placement!.startU);
+    } else if (land?.commands) {
+      if (dispatch({ type: 'batch', commands: land.commands }).ok) selectDevice(id);
+    } else if (at.startU !== device.placement?.startU || at.rackId !== device.placement.rackId || at.mountFace !== device.placement.mountFace) {
+      if (dispatch({ type: 'device.place', deviceId: id, ...at }).ok) selectDevice(id);
+    }
     return;
   }
   const profile = getDeviceProfile(profileId);
   if (!profile) return;
   const deviceId = profile.category.slice(0, 3) + '-' + crypto.randomUUID();
   if (
-    dispatch({ type: 'device.create', profileId, deviceId, placement: profile.rackMountable ? placement : undefined, logicalPosition }).ok
+    dispatch({ type: 'device.create', profileId, deviceId, placement: profile.rackMountable ? at : undefined, logicalPosition }).ok
   )
     selectDevice(deviceId);
 }

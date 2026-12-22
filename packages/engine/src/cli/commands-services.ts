@@ -3,7 +3,7 @@ import type { Router } from '../devices/router';
 import { numberedAclType, parseAclEntry, showAccessLists, type Acl } from '../services/acl';
 import { showDhcpBinding, showDhcpPool } from '../services/dhcp';
 import { showNatTranslations } from '../services/nat';
-import { EXEC, IF_MODES, INVALID, abbrev, iface, int, ip, requireIp, requireRouter, type Command, type Session } from './common';
+import { EXEC, IF_MODES, INVALID, abbrev, iface, int, ip, requireIp, requireRouter, type Command, type Session, wrong } from './common';
 import { resolveHost } from './commands-dns';
 import { SessionLink, beginLogin } from './remote';
 
@@ -31,7 +31,7 @@ function numbered(r: Router, num: string): Acl {
 function aclType(word: string | undefined): Acl['type'] {
   if (abbrev(word, 'standard')) return 'standard';
   if (abbrev(word, 'extended')) return 'extended';
-  throw new Error(INVALID);
+  throw wrong(word);
 }
 
 function currentAcl(s: Session): Acl {
@@ -59,7 +59,8 @@ function natCommand(r: Router, rest: string, remove: boolean): string | void {
     nat.pools.set(name, { name, start: start!, end: end!, prefix });
     return;
   }
-  if (!abbrev(w[0], 'inside') || !abbrev(w[1], 'source')) throw new Error(INVALID);
+  if (!abbrev(w[0], 'inside')) throw wrong(w[0]);
+  if (!abbrev(w[1], 'source')) throw wrong(w[1]);
   if (abbrev(w[2], 'static')) {
     const local = ip(w[3]);
     const global = ip(w[4]);
@@ -72,7 +73,8 @@ function natCommand(r: Router, rest: string, remove: boolean): string | void {
     nat.statics.push({ local, global });
     return;
   }
-  if (!abbrev(w[2], 'list') || !w[3]) throw new Error(INVALID);
+  if (!abbrev(w[2], 'list')) throw wrong(w[2]);
+  if (!w[3]) throw new Error('Incomplete command.');
   const acl = w[3];
   let rule: { acl: string; pool?: string; iface?: string; overload: boolean };
   if (abbrev(w[4], 'interface')) {
@@ -82,7 +84,7 @@ function natCommand(r: Router, rest: string, remove: boolean): string | void {
   } else if (abbrev(w[4], 'pool') && w[5]) {
     rule = { acl, pool: w[5], overload: abbrev(w[6], 'overload') };
     if (!remove && !nat.pools.has(w[5])) throw new Error(`Pool ${w[5]} does not exist`);
-  } else throw new Error(INVALID);
+  } else throw wrong(w[4]);
   const k = nat.rules.findIndex((x) => x.acl === acl);
   if (k >= 0) nat.rules.splice(k, 1);
   if (!remove) nat.rules.push(rule);

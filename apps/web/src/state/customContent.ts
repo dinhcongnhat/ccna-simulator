@@ -144,6 +144,10 @@ export function snapshotTopologyToLabDefinition(params: {
       kind: dev.kind,
       at: [Math.round(pos.x), Math.round(pos.y)],
     };
+    if (dev instanceof IosDevice) {
+      const log = dev.syslog.saved();
+      if (log.length) spec.log = log;
+    }
     if (dev instanceof Pc) {
       if (dev.wifi) spec.wireless = true;
       if (dev.isCamera) spec.camera = true;

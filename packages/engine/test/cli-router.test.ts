@@ -52,7 +52,7 @@ describe('IOS CLI on a router', () => {
   it('rejects switch commands on a router and router commands on a switch', () => {
     const r = new CliSession(new Router('R1'));
     ['en', 'conf t', 'int g0/0'].forEach((c) => r.execute(c));
-    expect(r.execute('switchport mode access')).toMatch(/^% Invalid input/);
+    expect(r.execute("switchport mode access")).toMatch(/^ +\^\n% Invalid input/);
     const s = new CliSession(new Switch('SW1'));
     ['en', 'conf t', 'int g0/1'].forEach((c) => s.execute(c));
     expect(s.execute('ip address 10.0.0.1 255.255.255.0')).toMatch(/^% Invalid input/);

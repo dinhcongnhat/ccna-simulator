@@ -195,7 +195,7 @@ dialog .office-call {
     min-height: 42px;
   }
 }
-[draggable='true']:is(.add-device, .dc-catalog-item, .r2d-chassis, .r2d-bench-card, .tb-menu button) {
+[draggable='true']:is(.add-device, .dc-catalog-item, .tb-menu button) {
   cursor: grab;
 }
 .react-flow__edge:is(.cable-fiber-mm, .cable-fiber-sm, .cable-sfp-dac):not(.link-captured) .react-flow__edge-path {
@@ -252,123 +252,6 @@ dialog .office-call {
 .wire-preview i:last-child {
   transform: rotate(180deg);
 }
-.r2d-cabinet {
-  background: #111923;
-  color: #eaf3ff;
-  border: 6px solid #263140;
-  border-radius: 9px;
-  box-shadow:
-    0 12px 28px #0e223c33,
-    inset 0 0 0 1px #687282;
-}
-.r2d-cabinet-head {
-  background: linear-gradient(#344254, #1b2431);
-  font-size: 12px;
-  color: #eaf3ff;
-  flex-wrap: wrap;
-  gap: 5px;
-  border-bottom: 2px solid #0b121d;
-  padding: 12px;
-}
-.r2d-cabinet-head strong {
-  border-left: 3px solid #4ad8c0;
-  padding-left: 9px;
-  letter-spacing: 0.08em;
-}
-.r2d-slots {
-  padding: 0 6px 6px;
-  gap: 2px;
-}
-.r2d-row {
-  grid-template-columns: 44px minmax(0, 1fr) 14px;
-  min-height: 28px;
-  border: 0;
-  position: relative;
-}
-.r2d-row::after,
-.r2d-u-num {
-  background: linear-gradient(90deg, #34404d, #525e6d 40%, #2f3947);
-  color: #e6f0ff;
-  border: 0;
-}
-.r2d-row::after {
-  content: '';
-  background:
-    radial-gradient(circle, #080d16 2px, #8190a0 2.6px, transparent 3px) 50% 50% / 12px 12px,
-    #435163;
-}
-.r2d-u-num {
-  font-size: 11px;
-}
-.r2d-cabinet .r2d-chassis {
-  border: 1px solid #647387;
-  border-radius: 3px;
-  padding: 7px 9px;
-  background: linear-gradient(170deg, #475869, #222e3d);
-  box-shadow: inset 0 1px #ffffff25;
-}
-.r2d-cabinet .r2d-dev-select {
-  color: #f0f8ff;
-  background: transparent;
-  padding: 0;
-  flex-wrap: wrap;
-}
-.r2d-cabinet .r2d-dev-cat,
-.r2d-cabinet .muted {
-  color: #c4d2df;
-}
-.r2d-cabinet .r2d-dev-select:hover {
-  color: #95e5ff;
-}
-.r2d-cabinet .r2d-chassis-meta {
-  flex-wrap: wrap;
-  gap: 5px;
-}
-.r2d-cabinet .r2d-row.selected .r2d-chassis {
-  border-color: #67cffc;
-  box-shadow: inset 3px 0 #67cffc;
-}
-.r2d-row .r2d-empty-slot {
-  color: #b1c8e0;
-  min-width: 0;
-  background:
-    radial-gradient(ellipse, #0d131c 1.4px, transparent 1.7px) 0 0 / 5px 5px,
-    #232f3b;
-  border: 1px solid #384657;
-}
-.r2d-row[data-drop] {
-  outline: 2px solid #35d399;
-  z-index: 1;
-}
-.r2d-row[data-drop='blocked'] {
-  outline-color: #f97086;
-}
-.r2d-row[data-drop='free'] .r2d-empty-slot {
-  background: #11514c;
-}
-.r2d-cabinet .r2d-port-btn {
-  position: relative;
-  min-height: 31px;
-  padding: 5px 6px;
-  font-size: 11px;
-  color: #e0e8f5;
-  background: #0d1621;
-  border: 1px solid #718099;
-  box-shadow: inset 0 2px 3px #0009;
-  border-radius: 3px;
-}
-.r2d-cabinet .r2d-port-btn.cabled {
-  box-shadow: inset 0 -3px var(--wire, #4c9aff);
-  background: #182842;
-}
-.r2d-cabinet .r2d-port-btn.connector-sfp {
-  border: 2px solid #adc2d9;
-}
-.r2d-cabinet .r2d-port-btn:is(:hover, .selected, .cable-source, .cable-candidate) {
-  outline: 2px solid #67e8f9;
-  outline-offset: -2px;
-  background: #164863;
-}
 .rack-slot-hint {
   position: absolute;
   z-index: 8;
@@ -384,9 +267,6 @@ dialog .office-call {
 @media (max-width: 900px) {
   .wire-key {
     display: none;
-  }
-  .r2d-layout {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 520px) {
@@ -448,34 +328,6 @@ dialog .office-call {
     inset: 0 0 47px;
   }
 }
-.r2d-port-strip[data-category='patch-panel'] {
-  display: grid;
-  grid-template-columns: repeat(12, minmax(30px, 1fr));
-  overflow: auto;
-}
-.r2d-port-strip[data-category='patch-panel'] .r2d-port-btn {
-  justify-content: center;
-  gap: 3px;
-  padding: 4px 1px;
-}
-.r2d-cabinet .r2d-port-strip[data-category='cable-manager'] {
-  background: repeating-linear-gradient(90deg, #111b26 0 8px, #354252 8px 11px);
-  height: 18px;
-  border-block: 3px solid #101a28;
-  border-radius: 4px;
-}
-.r2d-port-strip[data-category='cable-manager'] .muted {
-  display: none;
-}
-.r2d-row .r2d-empty-slot button {
-  font-size: 11px;
-  padding: 1px 7px;
-  min-height: 24px;
-}
-.r2d-port-strip[data-category='patch-panel'] .led-dot {
-  width: 6px;
-  height: 6px;
-}
 .devcfg-section:has(.phone-display) .devcfg-field input {
   padding: 10px 12px;
   font: 600 18px var(--font-mono);
@@ -508,14 +360,6 @@ dialog .office-call {
     left: calc(50% + 204px);
     top: 35%;
   }
-}
-.r2d-dev-select[draggable='true']::before {
-  content: '⠿';
-  font-size: 16px;
-  opacity: 0.8;
-}
-.r2d-dev-select[draggable='true'] {
-  cursor: grab;
 }
 
 .plug-panel {

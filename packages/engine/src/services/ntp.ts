@@ -168,6 +168,26 @@ export class NtpClock {
     ].join('\n');
   }
 
+  showAssociationsDetail(): string {
+    if (!this.configured) return '%NTP is not enabled.';
+    const block = (address: string, state: string, stratum: number, reference: string, more: string[] = []) =>
+      [`${address} configured, ipv4, ${state}, stratum ${stratum}`, `ref ID ${reference}, time ${this.format(this.time, true)}`, ...more].join('\n');
+    const out: string[] = [];
+    if (this.master !== undefined) out.push(block('127.127.1.1', 'our_master, sane, valid', this.master - 1, '.LOCL.'));
+    for (const s of this.servers) {
+      const sync = this.sync?.server === s ? this.sync : undefined;
+      out.push(
+        sync
+          ? block(s, 'our_master, sane, valid', sync.stratum - 1, sync.reference, [
+              `our mode client, peer mode server, our poll intvl 64`,
+              `last reply ${Math.round((this.hooks.now() - sync.at) / 1000)} sec ago, version 4`,
+            ])
+          : block(s, 'insane, invalid, unsynced', 16, '.INIT.', ['our mode client, peer mode unspec, our poll intvl 64', 'no reply received']),
+      );
+    }
+    return out.join('\n\n');
+  }
+
   config(): string[] {
     const out: string[] = [];
     if (this.timezone.name !== 'UTC' || this.timezone.hours || this.timezone.minutes) out.push(`clock timezone ${this.timezone.name} ${this.timezone.hours} ${this.timezone.minutes}`);

@@ -26,6 +26,8 @@ export const DeviceReplayConfigSchema = z.object({
     })
     .optional(),
   startupConfig: z.string().optional(),
+  /** End of the logging buffer, oldest first. */
+  log: z.array(z.string().max(500)).max(300).optional(),
 });
 export type DeviceReplayConfig = z.infer<typeof DeviceReplayConfigSchema>;
 
