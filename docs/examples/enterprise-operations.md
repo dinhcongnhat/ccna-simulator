@@ -108,9 +108,10 @@ Trong cửa sổ Cấu hình của firewall có mục **Quay PPPoE**, **Theo dõ
 
 ## Giới hạn
 
-- VPN và IPsec mô phỏng đăng nhập, đóng gói và định tuyến, không mã hóa thật.
+- VPN và IPsec mã hóa gói tin bằng khóa của phiên. Khóa sinh từ đồng hồ mô phỏng để lab chạy lại giống nhau, nên không dùng ngoài lab.
 - IPS nhận ra một số mẫu tấn công phổ biến, trong HTTP và trong HTTPS đã giải mã.
-- NAT và VPN chỉ chạy với IPv4. Quy tắc truy cập và định tuyến tĩnh chạy với cả IPv6.
-- Khi đường chính hỏng, khách phải dùng địa chỉ thứ hai của WEB. Ngoài thực tế, DNS hoặc BGP lo việc này.
-- Lab không giả lập trang web bị treo do sai MTU. Chỉ có việc sửa MSS là thật.
+- Mẫu này chỉ dùng IPv4. NAT, VPN, quy tắc truy cập và định tuyến của firewall chạy được cả với IPv6.
+- Sandbox chấm điểm tệp theo nội dung văn bản, không chạy tệp.
+- Khi đường chính hỏng, khách phải dùng địa chỉ thứ hai của WEB. Ngoài thực tế, DNS hoặc BGP lo việc này, và lab dựng được cả hai cách đó.
+- Muốn thấy trang web bị treo do sai MTU, gõ `no ip unreachables` trên router có MTU nhỏ rồi bỏ `ip tcp adjust-mss`.
 - Danh sách lệnh đầy đủ ở [COMMANDS.md](../COMMANDS.md), cột F.

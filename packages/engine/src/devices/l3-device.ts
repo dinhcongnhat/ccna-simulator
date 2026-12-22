@@ -276,6 +276,7 @@ export abstract class L3Device extends IosDevice {
   protected override handleGroup(iface: Interface, p: IpPacket): void {
     if (p.kind === 'pim') return this.multicast.receive(iface, p.src, p.pim);
     if (p.kind === 'igmp') this.multicast.igmp(iface, p.src, p.igmp);
+    if (p.kind === 'udp' && p.autorp) return this.multicast.receiveAutoRp(iface, p);
     if (p.kind === 'igmp' || isLinkGroup(p.dst)) return super.handleGroup(iface, p);
     const q = this.qosIn(iface, p);
     if (q) this.multicast.data(iface, q);

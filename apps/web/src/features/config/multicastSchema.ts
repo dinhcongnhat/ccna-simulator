@@ -45,6 +45,13 @@ export const MULTICAST_SECTIONS: Section[] = [
           list('rps', ['Ứng cử làm RP', 'Candidate RPs'], 'ip pim rp-candidate {port}[ group-list {acl}][ priority {prio}]', [PORT, { ...ACL, example: '' }, p('prio', PRIO, 'number', '5')], { clear: 'no ip pim rp-candidate {port}' }),
         ],
       },
+      {
+        id: 'autorp', label: ['Tự chọn RP (Auto-RP)', 'Automatic RP (Auto-RP)'], items: [
+          list('announce', ['Ứng cử làm RP', 'Candidate RPs'], 'ip pim send-rp-announce {port} scope {ttl}[ group-list {acl}]', [PORT, p('ttl', ['TTL', 'TTL'], 'number', '16'), { ...ACL, example: '' }], { clear: 'no ip pim send-rp-announce {port}' }),
+          value('agent', ['Làm mapping agent', 'Mapping agent'], 'ip pim send-rp-discovery {port} scope {ttl}', [PORT, p('ttl', ['TTL', 'TTL'], 'number', '16')], { clear: 'no ip pim send-rp-discovery' }),
+          flag('listener', ['Chuyển Auto-RP qua cả cổng sparse', 'Pass Auto-RP on through sparse interfaces'], 'ip pim autorp listener'),
+        ],
+      },
       { id: 'rpf', label: ['Đường về nguồn (RPF)', 'Way back to the source (RPF)'], items: [list('mroutes', ['Route multicast tĩnh', 'Static multicast routes'], 'ip mroute {net} {mask} {hop}[ {ad}]', [p('net', NET, 'ip', '10.98.0.0'), p('mask', MASK, 'mask', '255.255.255.0'), p('hop', ['Router kế tiếp', 'Next router'], 'text', '10.99.0.2'), p('ad', ['AD', 'AD'], 'number', '')], { hint: RPF })] },
     ],
   },

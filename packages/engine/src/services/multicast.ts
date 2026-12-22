@@ -1,5 +1,5 @@
 import { compareIp, ipToInt, sameSubnet, type Ipv4Address } from '../core/addressing';
-import type { IgmpMessage, IpPacket, PimEntry, PimMessage, PimRp } from '../core/frames';
+import type { AutoRpMessage, IgmpMessage, IpPacket, PimEntry, PimMessage, PimRp, UdpPacket } from '../core/frames';
 import { isPointToPoint, type Interface } from '../devices/device';
 import type { Resolved } from '../devices/ip-device';
 import { packetBytes } from './qos';
@@ -105,6 +105,8 @@ export interface MulticastHost {
   schedule(ms: number, label: string, run: () => void): void;
 }
 
+const AUTORP_ANNOUNCE = '224.0.1.39';
+const AUTORP_DISCOVERY = '224.0.1.40';
 const keyOf = (group: Ipv4Address, source?: Ipv4Address) => `${source ?? '*'}|${group}`;
 
 /** RFC 5059: which of several equal rendezvous points serves a group. */
@@ -124,6 +126,12 @@ export class Multicast {
   sptInfinity = false;
   bsrCandidate?: { iface: string; hash: number; priority: number };
   readonly rpCandidates: { iface: string; acl?: string; priority: number }[] = [];
+  /** `ip pim send-rp-announce`: we offer to be the rendezvous point. */
+  readonly announces: { iface: string; scope: number; acl?: string }[] = [];
+  /** `ip pim send-rp-discovery`: we are a mapping agent. */
+  discovery?: { iface?: string; scope: number };
+  /** `ip pim autorp listener`: Auto-RP is flooded on sparse interfaces too. */
+  autorpListener = false;
   readonly mroutes: StaticMroute[] = [];
 
   readonly neighbors = new Map<Interface, Map<Ipv4Address, PimNeighbor>>();
@@ -133,6 +141,10 @@ export class Multicast {
   bsr?: { address: Ipv4Address; priority: number; hash: number; round: number; since: number; rps: PimRp[]; mine: boolean };
   /** What candidate RPs told us, while we are the BSR. */
   private readonly offers = new Map<Ipv4Address, { rp: PimRp; round: number }>();
+  /** What the mapping agent says, or what we say as the mapping agent. */
+  autorp?: { agent: Ipv4Address; round: number; since: number; rps: PimRp[]; mine: boolean };
+  /** What candidates announced, while we are a mapping agent. */
+  private readonly announced = new Map<Ipv4Address, { rp: PimRp; round: number }>();
   private readonly drs = new Map<Interface, Ipv4Address>();
   /** What we asked of the routers upstream: `interface|neighbor`, then entry keys. */
   private asked = new Map<string, { i: Interface; to: Ipv4Address; joins: Map<string, PimEntry>; prunes: Map<string, PimEntry> }>();
@@ -179,15 +191,19 @@ export class Multicast {
   }
 
   /** Every mapping that covers a group, best first. */
-  rpMappings(group: Ipv4Address): { rp: Ipv4Address; how: 'static' | 'bsr' }[] {
+  rpMappings(group: Ipv4Address): { rp: Ipv4Address; how: 'static' | 'autorp' | 'bsr' }[] {
     if (this.isSsm(group)) return [];
     const statics = this.staticRps.filter((r) => r.acl === undefined || (this.host.aclGroup(r.acl, group) ?? false));
     const { bsr } = this;
     const learned = (bsr?.rps ?? [])
       .flatMap((rp) => rp.groups.filter((g) => sameSubnet(group, g.network, g.prefix)).map((g) => ({ rp, prefix: g.prefix })))
       .sort((a, b) => b.prefix - a.prefix || a.rp.priority - b.rp.priority || Number(rpHash(group, bsr!.hash, b.rp.address) - rpHash(group, bsr!.hash, a.rp.address)) || compareIp(b.rp.address, a.rp.address));
+    const told = (this.autorp?.rps ?? [])
+      .flatMap((rp) => rp.groups.filter((g) => sameSubnet(group, g.network, g.prefix)).map((g) => ({ rp, prefix: g.prefix })))
+      .sort((a, b) => b.prefix - a.prefix || compareIp(b.rp.address, a.rp.address));
     return [
       ...statics.filter((r) => r.override).map((r) => ({ rp: r.rp, how: 'static' as const })),
+      ...told.map((r) => ({ rp: r.rp.address, how: 'autorp' as const })),
       ...learned.map((r) => ({ rp: r.rp.address, how: 'bsr' as const })),
       ...statics.filter((r) => !r.override).map((r) => ({ rp: r.rp, how: 'static' as const })),
     ];
@@ -421,6 +437,7 @@ export class Multicast {
     if (!links.length) return;
     for (const a of this.asked.values()) this.joinPrune(a.i, a.to, [...a.joins.values()], [...a.prunes.values()]);
     this.tickBsr();
+    this.tickAutoRp();
   }
 
   settle(): boolean {
@@ -472,6 +489,8 @@ export class Multicast {
       } else if (e.source !== undefined && !this.active(e)) e.spt = false;
     }
     if (this.bsr && !this.bsr.mine && stale(this.bsr.round)) this.bsr = undefined;
+    if (this.autorp && !this.autorp.mine && stale(this.autorp.round)) this.autorp = undefined;
+    for (const [a, o] of this.announced) if (stale(o.round)) this.announced.delete(a);
     for (const [a, o] of this.offers) if (stale(o.round)) this.offers.delete(a);
     return this.update() || changed;
   }
@@ -509,6 +528,56 @@ export class Multicast {
     if (this.bsr && this.bsr.address !== m.bsr && this.better(this.bsr, heard)) return;
     this.bsr = { ...heard, hash: m.hash, round: this.round, since: this.bsr?.address === m.bsr ? this.bsr.since : this.host.now(), rps: m.rps, mine: false };
     for (const o of this.links) if (o !== i) this.pim(o, m);
+  }
+
+  // ---------------------------------------------------------------- Auto-RP
+
+  /** Auto-RP groups are flooded dense, so a sparse interface lets them by only with the listener. */
+  private carriesAutoRp(i: Interface): boolean {
+    return i.kind !== 'loopback' && i.pim !== undefined && (i.pim.mode !== 'sparse' || this.autorpListener);
+  }
+
+  private sendAutoRp(src: Ipv4Address, ttl: number, autorp: AutoRpMessage, except?: Interface): void {
+    if (ttl < 1) return;
+    const dst = autorp.type === 'announce' ? AUTORP_ANNOUNCE : AUTORP_DISCOVERY;
+    for (const i of this.links) if (i !== except && this.carriesAutoRp(i) && this.within(i, dst)) this.host.emit(i, { kind: 'udp', src, dst, ttl, srcPort: 496, dstPort: 496, autorp });
+  }
+
+  private tickAutoRp(): void {
+    for (const x of this.announces) {
+      const i = this.host.findIface(x.iface);
+      if (!i?.ip || !i.isUp || !i.pim) continue;
+      const rp: PimRp = { address: i.ip.address, priority: 0, groups: x.acl === undefined ? [{ network: '224.0.0.0', prefix: 4 }] : this.host.aclPrefixes(x.acl) };
+      if (this.discovery) this.announced.set(rp.address, { rp, round: this.round });
+      this.sendAutoRp(rp.address, x.scope, { type: 'announce', rp });
+    }
+    const { discovery } = this;
+    const from = discovery?.iface === undefined ? this.links.map((i) => i.ip!.address).sort(compareIp).at(-1) : this.host.findIface(discovery.iface)?.ip?.address;
+    if (!discovery || from === undefined) {
+      if (this.autorp?.mine) this.autorp = undefined;
+      return;
+    }
+    // One rendezvous point per range: the highest address wins.
+    const best = new Map<string, PimRp>();
+    for (const { rp } of this.announced.values()) for (const g of rp.groups) {
+      const key = `${g.network}/${g.prefix}`;
+      const now = best.get(key);
+      if (!now || compareIp(rp.address, now.address) > 0) best.set(key, { address: rp.address, priority: 0, groups: [g] });
+    }
+    const rps = [...best.values()];
+    if (!this.autorp || this.autorp.mine || compareIp(from, this.autorp.agent) > 0) this.autorp = { agent: from, round: this.round, since: this.autorp?.mine ? this.autorp.since : this.host.now(), rps, mine: true };
+    this.sendAutoRp(from, discovery.scope, { type: 'discovery', agent: from, rps });
+  }
+
+  receiveAutoRp(i: Interface, p: UdpPacket): void {
+    const m = p.autorp;
+    if (!m || !i.pim || !this.carriesAutoRp(i) || !this.within(i, p.dst) || this.host.owns(p.src) || this.rpf(p.src)?.iface !== i) return;
+    if (m.type === 'announce') {
+      if (this.discovery) this.announced.set(m.rp.address, { rp: m.rp, round: this.round });
+    } else if (!this.autorp || this.autorp.agent === m.agent || compareIp(m.agent, this.autorp.agent) > 0) {
+      this.autorp = { agent: m.agent, round: this.round, since: this.autorp?.agent === m.agent ? this.autorp.since : this.host.now(), rps: m.rps, mine: false };
+    }
+    if (this.enabled) this.sendAutoRp(p.src, p.ttl - 1, m, i);
   }
 
   // ---------------------------------------------------------------- IGMP from hosts

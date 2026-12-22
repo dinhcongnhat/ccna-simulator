@@ -7,6 +7,7 @@ import { portOf, withPort } from '../services/nat';
 import { FwNat, formatNat, type FwNatRule, type Xlate } from './nat';
 import { PolicyStore, formatAce, type FwAce } from './policy';
 import { isV6 } from '../ipv6/convert';
+import { fileIn, Sandbox } from './sandbox';
 import { requestedHost, type WebFilter } from './web-filter';
 import type { TcpData } from '../core/frames';
 import { publicKey } from './crypto';
@@ -23,6 +24,8 @@ import type { SiteCertificate } from '../services/http';
 
 export interface FwConn {
   id: number;
+  /** The path of the last web request, to name the file in the answer. */
+  asked?: string;
   protocol: 'tcp' | 'udp' | 'icmp';
   /** Where the side that opened it sits, and where the other side does. */
   inIf: Interface;
@@ -74,6 +77,7 @@ export type DropCode =
   | 'shunned'
   | 'ttl-exceeded'
   | 'ips-drop'
+  | 'file-drop'
   | 'vpn-filter'
   | 'no-connection';
 
@@ -94,6 +98,7 @@ export const DROP_TEXT: Record<DropCode, string> = {
   'vpn-down': 'VPN tunnel is being negotiated',
   shunned: 'Source address is shunned',
   'ips-drop': 'Attack blocked by intrusion prevention',
+  'file-drop': 'File blocked by the sandbox',
   'vpn-filter': 'Not allowed by the vpn-filter of the group policy',
   'ttl-exceeded': 'Time to live exceeded',
   'no-connection': 'No matching connection',
@@ -192,6 +197,7 @@ export class FirewallEngine {
   readonly timeouts: Timeouts = { ...DEFAULT_TIMEOUTS };
   readonly shunned = new Set<Ipv4Address>();
   readonly ips = new Ips();
+  readonly sandbox: Sandbox;
   readonly drops = new Map<DropCode, number>();
   created = 0;
   peak = 0;
@@ -202,6 +208,7 @@ export class FirewallEngine {
     interfaceIp: (nameif: string) => Ipv4Address | undefined,
     private readonly pki: Pki,
   ) {
+    this.sandbox = new Sandbox(host);
     this.policy = new PolicyStore(interfaceIp);
     this.nat = new FwNat(this.policy, () => host.now());
   }
@@ -495,6 +502,13 @@ export class FirewallEngine {
         if (!dry) this.close(conn, 'TCP Reset by IPS');
         return { ...deny('ips-drop', { type: 'INSPECT', subtype: 'ips', config: ['policy-map global_policy', ' class inspection_default', '  ips inline fail-open'], info: attack.name }), conn };
       }
+    }
+    if (p.kind === 'tcp' && side === 'opener' && data && !dry) conn.asked = data.text.split(' ')[1];
+    const file = p.kind === 'tcp' && this.sandbox.mode ? fileIn({ ...p, data }, conn.asked) : undefined;
+    const held = file && this.sandbox.check(file, p.src, p.dst, dry);
+    if (held !== undefined) {
+      if (!dry) this.close(conn, 'TCP Reset by file inspection');
+      return { ...deny('file-drop', { type: 'INSPECT', subtype: 'file', config: ['policy-map global_policy', ' class inspection_default', `  inspect file ${this.sandbox.mode}`], info: held }), conn };
     }
     if (data && side === 'opener' && this.activeFilter) {
       const asked = requestedHost(data, conn.tls !== undefined);

@@ -117,13 +117,17 @@ function showPimNeighbors(d: L3Device): string {
 function showMapping(d: L3Device): string {
   const m = d.multicast;
   const now = clock(d);
-  const self = [...m.staticRps.map((r) => r.rp), ...(m.bsr?.rps ?? []).map((r) => r.address)].some((a) => d.answersTo(a));
+  const self = [...m.staticRps.map((r) => r.rp), ...(m.autorp?.rps ?? []).map((r) => r.address), ...(m.bsr?.rps ?? []).map((r) => r.address)].some((a) => d.answersTo(a));
   const ranges = new Map<string, string[]>();
+  for (const r of m.autorp?.rps ?? []) for (const g of r.groups) {
+    const key = `${g.network}/${g.prefix}`;
+    ranges.set(key, [...(ranges.get(key) ?? []), `  RP ${r.address} (?), v2v1`, `    Info source: ${m.autorp!.agent} (?), elected via Auto-RP`, `         Uptime: ${hms(now - m.autorp!.since)}, expires: 00:02:${String(Math.max(0, 59 - (Math.floor(now / 1000) % 60))).padStart(2, '0')}`]);
+  }
   for (const r of m.bsr?.rps ?? []) for (const g of r.groups) {
     const key = `${g.network}/${g.prefix}`;
     ranges.set(key, [...(ranges.get(key) ?? []), `  RP ${r.address} (?), v2`, `    Info source: ${m.bsr!.address} (?), via bootstrap, priority ${r.priority}, holdtime 150`, `         Uptime: ${hms(now - m.bsr!.since)}, expires: 00:02:${String(Math.max(0, 29 - (Math.floor(now / 1000) % 30))).padStart(2, '0')}`]);
   }
-  return ['PIM Group-to-RP Mappings', ...(self ? ['This system is an RP'] : []), ...(m.bsr?.mine ? ['This system is the Bootstrap Router (v2)'] : []), '', ...[...ranges].flatMap(([g, lines]) => [`Group(s) ${g}`, ...lines]), ...m.staticRps.flatMap((r) => [...(r.acl === undefined ? ['Group(s): 224.0.0.0/4, Static'] : [`Acl: ${r.acl}, Static${r.override ? '-Override' : ''}`]), `    RP: ${r.rp} (?)`])].join('\n');
+  return ['PIM Group-to-RP Mappings', ...(self ? ['This system is an RP'] : []), ...(m.autorp?.mine ? ['This system is an RP-mapping agent'] : []), ...(m.bsr?.mine ? ['This system is the Bootstrap Router (v2)'] : []), '', ...[...ranges].flatMap(([g, lines]) => [`Group(s) ${g}`, ...lines]), ...m.staticRps.flatMap((r) => [...(r.acl === undefined ? ['Group(s): 224.0.0.0/4, Static'] : [`Acl: ${r.acl}, Static${r.override ? '-Override' : ''}`]), `    RP: ${r.rp} (?)`])].join('\n');
 }
 
 function showRp(d: L3Device): string {
@@ -239,6 +243,9 @@ export function multicastConfig(d: L3Device, vrf?: string): string[] {
     ...m.staticRps.map((r) => `ip pim ${v}rp-address ${r.rp}${r.acl === undefined ? '' : ` ${r.acl}`}${r.override ? ' override' : ''}`),
     ...(c ? [`ip pim ${v}bsr-candidate ${c.iface} ${c.hash}${c.priority ? ` ${c.priority}` : ''}`] : []),
     ...m.rpCandidates.map((r) => `ip pim ${v}rp-candidate ${r.iface}${r.acl === undefined ? '' : ` group-list ${r.acl}`}${r.priority ? ` priority ${r.priority}` : ''}`),
+    ...m.announces.map((r) => `ip pim ${v}send-rp-announce ${r.iface} scope ${r.scope}${r.acl === undefined ? '' : ` group-list ${r.acl}`}`),
+    ...(m.discovery ? [`ip pim ${v}send-rp-discovery ${m.discovery.iface === undefined ? '' : `${m.discovery.iface} `}scope ${m.discovery.scope}`] : []),
+    ...(m.autorpListener ? [`ip pim ${v}autorp listener`] : []),
     ...(m.ssm ? [`ip pim ${v}ssm ${m.ssm.acl === undefined ? 'default' : `range ${m.ssm.acl}`}`] : []),
     ...(m.sptInfinity ? [`ip pim ${v}spt-threshold infinity`] : []),
     ...m.mroutes.map((r) => `ip mroute ${v}${r.network} ${prefixToMask(r.prefix)} ${r.neighbor ?? r.iface}${r.distance ? ` ${r.distance}` : ''}`),
@@ -314,6 +321,22 @@ export const MULTICAST_COMMANDS: Command[] = [
   { syntax: 'no ip pim spt-threshold <when>', modes: CONFIG, help: 'Leave the shared tree at the first packet', run: (s) => after(s, () => void (mc(s).sptInfinity = false)) },
   { syntax: 'no ip pim spt-threshold', modes: CONFIG, help: 'Leave the shared tree at the first packet', run: (s) => after(s, () => void (mc(s).sptInfinity = false)) },
   ...(['ip pim bsr-candidate <interface>', 'ip pim bsr-candidate <interface> <hash>', 'ip pim bsr-candidate <interface> <hash> <priority>'] as const).map((syntax): Command => ({ syntax, modes: CONFIG, help: 'Offer to be the bootstrap router, which tells everybody the rendezvous points', run: (s, [i, hash, priority]) => void (mc(s).bsrCandidate = { iface: known(s, i!).name, hash: hash === undefined ? 0 : int(hash, 0, 32), priority: priority === undefined ? 0 : int(priority, 0, 255) }) })),
+  ...(['ip pim send-rp-announce <interface> scope <ttl>', 'ip pim send-rp-announce <interface> scope <ttl> group-list <acl>'] as const).map((syntax): Command => ({ syntax, modes: CONFIG, help: 'Auto-RP: offer to be a rendezvous point', run: (s, [i, ttl, acl]) => {
+    const list = mc(s).announces;
+    const iface = known(s, i!).name;
+    const at = list.findIndex((r) => r.iface === iface);
+    list.splice(at < 0 ? list.length : at, at < 0 ? 0 : 1, { iface, scope: int(ttl, 1, 255), ...(acl === undefined ? {} : { acl }) });
+  } })),
+  ...(['no ip pim send-rp-announce <interface>', 'no ip pim send-rp-announce <interface> <rest...>'] as const).map((syntax): Command => ({ syntax, modes: CONFIG, help: 'Auto-RP: do not offer to be a rendezvous point', run: (s, [i]) => {
+    const list = mc(s).announces;
+    const at = list.findIndex((r) => r.iface === known(s, i!).name);
+    if (at >= 0) list.splice(at, 1);
+  } })),
+  { syntax: 'ip pim send-rp-discovery scope <ttl>', modes: CONFIG, help: 'Auto-RP: be the mapping agent, which tells everybody the rendezvous points', run: (s, [ttl]) => void (mc(s).discovery = { scope: int(ttl, 1, 255) }) },
+  { syntax: 'ip pim send-rp-discovery <interface> scope <ttl>', modes: CONFIG, help: 'Auto-RP: be the mapping agent, with the address of this interface', run: (s, [i, ttl]) => void (mc(s).discovery = { iface: known(s, i!).name, scope: int(ttl, 1, 255) }) },
+  ...(['no ip pim send-rp-discovery', 'no ip pim send-rp-discovery <rest...>'] as const).map((syntax): Command => ({ syntax, modes: CONFIG, help: 'Auto-RP: do not be the mapping agent', run: (s) => void (mc(s).discovery = undefined) })),
+  { syntax: 'ip pim autorp listener', modes: CONFIG, help: 'Pass Auto-RP on through sparse-mode interfaces', run: (s) => void (mc(s).autorpListener = true) },
+  { syntax: 'no ip pim autorp listener', modes: CONFIG, help: 'Auto-RP only where dense mode is allowed', run: (s) => void (mc(s).autorpListener = false) },
   { syntax: 'no ip pim bsr-candidate <rest...>', modes: CONFIG, help: 'Do not offer to be the bootstrap router', run: (s) => void (mc(s).bsrCandidate = undefined) },
   { syntax: 'no ip pim bsr-candidate', modes: CONFIG, help: 'Do not offer to be the bootstrap router', run: (s) => void (mc(s).bsrCandidate = undefined) },
   { syntax: 'ip pim rp-candidate <interface>', modes: CONFIG, help: 'Offer to be a rendezvous point', run: (s, [i]) => rpCandidate(s, i!) },

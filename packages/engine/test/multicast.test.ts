@@ -257,4 +257,37 @@ describe('multicast', () => {
     expect(type(r3, 'interface g0/0\nip igmp join-group 224.0.0.5')[0]).toContain('reserved');
     for (const c of ['show ip mroute count', 'show ip pim interface', 'show ip pim rp', 'show ip pim rp mapping', 'show ip pim bsr-router', 'show ip igmp interface', 'show ip igmp interface g0/0']) expect(show(r3, c), c).not.toMatch(/Invalid|Incomplete|Ambiguous/);
   });
+
+  it('learns the RP by Auto-RP, on sparse interfaces only with the listener', () => {
+    const { net, r1, r2, r3, src, a } = campus('sparse', false);
+    expect(type(r2, 'ip pim send-rp-announce lo0 scope 16')).toEqual([]);
+    expect(type(r1, 'ip pim send-rp-discovery lo0 scope 16')).toEqual([]);
+    settle(net, 4, 30_000);
+    expect(r3.multicast.rp(GROUP)).toBeUndefined();
+    for (const r of [r1, r2, r3]) expect(type(r, 'ip pim autorp listener')).toEqual([]);
+    settle(net, 4, 30_000);
+    expect(show(r3, 'show ip pim rp mapping')).toMatch(/Group\(s\) 224\.0\.0\.0\/4\n {2}RP 2\.2\.2\.2 \(\?\), v2v1\n {4}Info source: 1\.1\.1\.1 \(\?\), elected via Auto-RP/);
+    expect(show(r1, 'show ip pim rp mapping')).toContain('This system is an RP-mapping agent');
+    a.igmp.join(a.nic, GROUP);
+    settle(net, 1, 30_000);
+    send(net, src);
+    expect(got(a).packets).toBe(10);
+    roundTrip(r1, new Router('R1', '4ge'));
+    roundTrip(r2, new Router('R2', '4ge'));
+    // The highest address wins, and a lost candidate is forgotten.
+    expect(type(r3, 'ip pim send-rp-announce lo0 scope 16')).toEqual([]);
+    settle(net, 3, 30_000);
+    expect(r1.multicast.rp(GROUP)).toBe('3.3.3.3');
+    expect(type(r3, 'no ip pim send-rp-announce lo0')).toEqual([]);
+    settle(net, 8, 30_000);
+    expect(r1.multicast.rp(GROUP)).toBe('2.2.2.2');
+  });
+
+  it('floods Auto-RP in sparse-dense mode without the listener', () => {
+    const { net, r1, r2, r3 } = campus('sparse-dense', false);
+    type(r2, 'ip pim send-rp-announce lo0 scope 16');
+    type(r1, 'ip pim send-rp-discovery scope 16');
+    settle(net, 4, 30_000);
+    expect(r3.multicast.rp(GROUP)).toBe('2.2.2.2');
+  });
 });

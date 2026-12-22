@@ -4,7 +4,7 @@ import { protocolOf } from './dissect';
 export type FramePredicate = (frame: Frame) => boolean;
 
 /** Words a filter accepts on their own, like Wireshark's protocol filters. */
-const PROTOCOLS = ['arp', 'icmp', 'tcp', 'udp', 'dhcp', 'hsrp', 'vrrp', 'glbp', 'tftp', 'ftp', 'ssh', 'ntp', 'ospf', 'icmpv6', 'stp', 'lacp', 'pagp', 'cdp', 'lldp', 'radius', 'tacacs', 'snmp', 'dns', 'capwap', 'eapol', 'wlan', 'telnet', 'http', 'tls', 'syslog', 'rip', 'eigrp', 'bgp', 'pppoe', 'pppoed', 'ppp', 'lcp', 'pap', 'chap', 'ipcp', 'esp', 'ike', 'gre', 'ipip', 'mpls', 'ldp', 'isakmp', 'igmp', 'pim', 'isis'];
+const PROTOCOLS = ['arp', 'icmp', 'tcp', 'udp', 'dhcp', 'hsrp', 'vrrp', 'glbp', 'tftp', 'ftp', 'ssh', 'ntp', 'ospf', 'icmpv6', 'stp', 'lacp', 'pagp', 'cdp', 'lldp', 'radius', 'tacacs', 'snmp', 'dns', 'capwap', 'eapol', 'wlan', 'telnet', 'http', 'tls', 'syslog', 'rip', 'eigrp', 'bgp', 'pppoe', 'pppoed', 'ppp', 'lcp', 'pap', 'chap', 'ipcp', 'esp', 'ike', 'gre', 'ipip', 'mpls', 'ldp', 'isakmp', 'igmp', 'pim', 'autorp', 'isis'];
 
 const FIELDS = ['ip.dsfield.dscp', 'ip.addr', 'ip.src', 'ip.dst', 'eth.addr', 'eth.src', 'eth.dst', 'vlan', 'vlan.id', 'tcp.port', 'udp.port', 'tcp.flags.syn', 'tcp.flags.ack', 'tcp.flags.fin', 'tcp.flags.reset', 'tcp.flags.push'];
 
@@ -44,6 +44,7 @@ function plainMatch(word: string): FramePredicate {
   if (word === 'tacacs') return (f) => f.payload.kind === 'tcp' && f.payload.tacacs !== undefined;
   if (word === 'igmp' || word === 'pim' || word === 'isis') return (f) => f.payload.kind === word;
   if (word === 'rip') return (f) => f.payload.kind === 'udp' && f.payload.rip !== undefined;
+  if (word === 'autorp') return (f) => f.payload.kind === 'udp' && f.payload.autorp !== undefined;
   if (word === 'capwap') return (f) => f.payload.kind === 'udp' && f.payload.capwap !== undefined;
   if (word === 'wlan') return (f) => f.payload.kind === 'dot11';
   if (word === 'telnet' || word === 'http' || word === 'tls') {
@@ -183,6 +184,7 @@ export function isKeepalive(f: Frame): boolean {
   if (p.kind === 'ospf') return p.ospf.type === 'hello';
   if (p.kind === 'vrrp') return true;
   if (p.kind === 'pim') return p.pim.type === 'hello' || p.pim.type === 'bootstrap' || p.pim.type === 'rp-advertise';
+  if (p.kind === 'udp' && p.autorp) return true;
   if (p.kind === 'igmp') return p.igmp.type === 'query' && p.igmp.group === undefined;
   if (p.kind === 'udp' && p.capwap) return p.capwap.type === 'echo-request' || p.capwap.type === 'echo-response';
   return p.kind === 'udp' && (p.hsrp !== undefined || p.glbp !== undefined || p.ntp !== undefined || (p.failover !== undefined && p.failover.config === undefined) || (p.ike?.exchange === 'INFORMATIONAL' && p.ike.notify === 'ALIVE'));

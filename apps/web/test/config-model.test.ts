@@ -38,6 +38,7 @@ const PREPARE: Record<string, string> = {
   ...Object.fromEntries(['note', 'policy'].map((i) => [`zones/pair/${i}`, 'zone security TRONG\nzone security NGOAI\npolicy-map type inspect RA-INTERNET'])),
   ...Object.fromEntries(['pimDr', 'pimPassive', 'mcastBoundary'].flatMap((i) => [['interfaces/if', 'interface g0/0'], ['subinterfaces/sub', 'interface g0/0.10\nencapsulation dot1q 10'], ['svi/svi', 'interface vlan 10'], ['tunnels/tunnel', 'interface tunnel0']].map(([b, at]) => [`${b}/${i}`, `${at}\nip pim sparse-mode`]))),
   ...Object.fromEntries(['redist', 'default', 'distance', 'mt', 'summaries6'].map((i) => [`isis/six/${i}`, 'router isis'])),
+  'multicast/autorp/announce': 'interface g0/0\nip pim sparse-mode', 'multicast/autorp/agent': 'interface g0/0\nip pim sparse-mode',
   'multicast/bsr/bsr': 'interface g0/0\nip pim sparse-mode', 'multicast/bsr/rps': 'interface g0/0\nip pim sparse-mode',
   'mpls/mpls/rid': 'interface Loopback0', 'bgp/bgp/vrfs': 'vrf definition KHACH-A\nrd 65000:1\naddress-family ipv4',
   'ospf/ospf/active': 'router ospf 1\npassive-interface default',

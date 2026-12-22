@@ -74,7 +74,7 @@ const MIRRORED: [RegExp, number][] = [
   [/^show ip (pim|igmp) (?!snooping)/, 3],
   [/^clear ip mroute /, 3],
   [/^(no )?ip multicast-routing$/, 2],
-  [/^(no )?ip pim (rp-address|ssm|spt-threshold|bsr-candidate|rp-candidate)( |$)/, 2],
+  [/^(no )?ip pim (rp-address|ssm|spt-threshold|bsr-candidate|rp-candidate|send-rp-announce|send-rp-discovery|autorp)( |$)/, 2],
   [/^(no )?ip mroute <network>/, 2],
   [/^(no )?ip route <network>/, 2],
   [/^(no )?ip dhcp excluded-address /, 3],

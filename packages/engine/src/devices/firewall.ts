@@ -406,7 +406,7 @@ export class Firewall extends Router {
       if (v.drop === 'no-route') this.ipStats.noRoute++;
       if (v.drop === 'ttl-exceeded' && isV6(p.src)) this.ipv6.error('time-exceeded', toIpv6(p)!, iface);
       else if (v.drop === 'ttl-exceeded') this.icmpError('time-exceeded', p, iface);
-      if ((v.drop === 'web-filter' || v.drop === 'ips-drop') && v.conn) this.refuse(v.conn);
+      if ((v.drop === 'web-filter' || v.drop === 'ips-drop' || v.drop === 'file-drop') && v.conn) this.refuse(v.conn);
       return;
     }
     const { out, path, egress } = v;
@@ -612,6 +612,7 @@ export class Firewall extends Router {
   override runTimers(): boolean {
     if (!this.failover.passive) this.engine.expire();
     this.threats.expire();
+    this.engine.sandbox.finish();
     return super.runTimers();
   }
 

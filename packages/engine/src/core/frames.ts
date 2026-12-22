@@ -387,6 +387,7 @@ export interface UdpPacket extends IpHeader {
   dtmf?: string;
   syslog?: SyslogMessage;
   rip?: RipMessage;
+  autorp?: AutoRpMessage;
   tftp?: TftpMessage;
   ntp?: NtpMessage;
   radius?: RadiusMessage;
@@ -792,6 +793,11 @@ export interface PimRp {
   priority: number;
   groups: { network: Ipv4Address; prefix: number }[];
 }
+
+/** Auto-RP, in UDP 496: candidates announce themselves to 224.0.1.39, the mapping agent tells everybody on 224.0.1.40. */
+export type AutoRpMessage =
+  | { type: 'announce'; rp: PimRp }
+  | { type: 'discovery'; agent: Ipv4Address; rps: PimRp[] };
 
 export type PimMessage =
   | { type: 'hello'; holdtime: number; priority: number }

@@ -244,6 +244,15 @@ export const FIREWALL_ACCESS_COMMANDS: Command[] = [
   { syntax: 'ips signature <id> disable', modes: ['config'], help: 'Ignore one signature', run: (s, [n]) => void fw(s).engine.ips.disabled.add(signature(n)) },
   { syntax: 'no ips signature <id> disable', modes: ['config'], help: 'Use the signature again', run: (s, [n]) => void fw(s).engine.ips.disabled.delete(signature(n)) },
   { syntax: 'show ips', modes: EXEC, help: 'Signatures, hits and the latest attacks', run: (s) => showIps(fw(s)) },
+  { syntax: 'inspect file <mode>', modes: ['config-fw-pmap-c'], help: 'Send unknown files to the sandbox: block known malware, hold until the verdict, or only monitor', choices: ['block', 'hold', 'monitor'], run: (s, [m]) => {
+    const mode = (['block', 'hold', 'monitor'] as const).find((x) => m !== undefined && x.startsWith(m.toLowerCase()));
+    if (!mode) throw wrong(m);
+    fw(s).engine.sandbox.mode = mode;
+  } },
+  { syntax: 'no inspect file', modes: ['config-fw-pmap-c'], help: 'Stop checking files', run: (s) => void (fw(s).engine.sandbox.mode = undefined) },
+  { syntax: 'no inspect file <mode>', modes: ['config-fw-pmap-c'], help: 'Stop checking files', run: (s) => void (fw(s).engine.sandbox.mode = undefined) },
+  { syntax: 'show sandbox', modes: EXEC, help: 'Files the sandbox has seen and what it thinks of them', run: (s) => showSandbox(fw(s)) },
+  { syntax: 'clear sandbox', modes: ['privileged'], help: 'Forget every file and verdict', run: (s) => fw(s).engine.sandbox.files.clear() },
   { syntax: 'clear ips statistics', modes: ['privileged'], help: 'Forget hits and events', run: (s) => {
     const { ips } = fw(s).engine;
     ips.hits.clear();
@@ -308,6 +317,25 @@ export function showIps(d: Firewall): string {
     'ID     Severity  State     Hits  Signature',
     ...SIGNATURES.map((x) => `${String(x.id).padEnd(7)}${x.severity.padEnd(10)}${(ips.disabled.has(x.id) ? 'disabled' : 'enabled').padEnd(10)}${String(ips.hits.get(x.id) ?? 0).padStart(4)}  ${x.name}`),
     ...(ips.events.length ? ['', 'Latest events:', ...ips.events.slice(-10).reverse().map((e) => `  ${clock(now - e.at)} ago  ${e.src} -> ${e.dst}  ${SIGNATURES.find((x) => x.id === e.signature)?.name}  ${e.blocked ? 'blocked' : 'reported'}  ${e.request}`)] : []),
+  ].join('\n');
+}
+
+function showSandbox(d: Firewall): string {
+  const { sandbox } = d.engine;
+  sandbox.finish();
+  const now = d.network?.scheduler.now ?? 0;
+  const mode = { block: 'block (malware is stopped once it is known)', hold: 'hold (unknown files wait for the verdict)', monitor: 'monitor (files are only reported)' };
+  return [
+    `File inspection: ${sandbox.mode ? mode[sandbox.mode] : 'off'}`,
+    ...[...sandbox.files.values()].reverse().flatMap((f) => [
+      '',
+      `${f.name}, ${f.size} bytes, first seen ${clock(now - f.since)} ago`,
+      `  SHA-256: ${f.hash}`,
+      `  Verdict: ${f.verdict ? `${f.verdict}, score ${f.score}` : `analysing, ${Math.ceil((f.ready - now) / 1000)} seconds left`}`,
+      ...(f.verdict ? f.does.map((x) => `    ${x}`) : []),
+      ...(f.receivers.size ? [`  Received by: ${[...f.receivers].join(', ')}`] : []),
+      ...(f.blocked ? [`  Blocked: ${f.blocked} times`] : []),
+    ]),
   ].join('\n');
 }
 

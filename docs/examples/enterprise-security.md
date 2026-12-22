@@ -56,6 +56,6 @@ Gói ping đầu tiên có thể mất vì thiết bị còn hỏi ARP hoặc đ
 
 ## Giới hạn
 
-- Mẫu này chỉ dùng IPv4. Firewall cũng chuyển tiếp và lọc được IPv6, nhưng NAT và VPN thì chỉ có IPv4.
-- VPN mô phỏng việc thương lượng và đóng gói, không mã hóa thật.
+- Mẫu này chỉ dùng IPv4. Firewall chạy được IPv6 cho chuyển tiếp, lọc, NAT và VPN.
+- VPN mã hóa gói tin bằng khóa của phiên. Khóa sinh từ đồng hồ mô phỏng để lab chạy lại giống nhau, nên không dùng ngoài lab.
 - Lệnh theo kiểu firewall doanh nghiệp phổ biến. Danh sách đầy đủ ở [COMMANDS.md](../COMMANDS.md), cột F.

@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 1746 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 1768 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -23,10 +23,10 @@ CNETLAB có 1746 lệnh cho router, switch và tường lửa. Lệnh trong bả
 | QoS theo lớp | `class-map`, `policy-map`, `service-policy` trên router và switch, cả hai chiều. Trên port-channel thì gắn vào từng cổng thành viên |
 | MTU của đường đi | TCP đặt bit cấm phân mảnh. Router báo gói quá lớn thì bên gửi chia nhỏ hơn; ICMP bị chặn (`no ip unreachables`) thì trang dài treo còn ping vẫn chạy, sửa bằng `ip tcp adjust-mss` |
 | IS-IS | Hai mức, metric narrow và wide, DIS và pseudonode trên mạng LAN, IPv4 và IPv6 (một hoặc hai topology), tóm tắt, route leaking, xác thực, qua GRE và trong VRF. Mỗi router một mảnh LSP. Tường lửa không chạy IS-IS |
-| Multicast | IPv4: IGMPv2 và IGMPv3, IGMP snooping (có querier), PIM sparse (RP tĩnh hoặc BSR, chuyển sang đường ngắn nhất), SSM, PIM dense, assert, qua GRE và trong VRF. Không có Auto-RP, MSDP và multicast IPv6 (MLD, PIM6). |
+| Multicast | IPv4: IGMPv2 và IGMPv3, IGMP snooping (có querier), PIM sparse (RP tĩnh hoặc BSR, chuyển sang đường ngắn nhất), SSM, PIM dense, assert, qua GRE và trong VRF. Có Auto-RP và BSR. Không có MSDP và multicast IPv6 (MLD, PIM6). |
 | VRF và MPLS | VRF cho định tuyến tĩnh, RIP, EIGRP, OSPF, BGP, DHCP, HSRP/VRRP/GLBP, chuyển route giữa các VRF. MPLS dùng LDP, gỡ nhãn ở chặng áp chót, VPN lớp 3 qua BGP VPNv4 với `as-override` và `allowas-in`. VPN qua MPLS chở IPv4; route OSPF từ PE sang CE là `O E2` |
-| Switch | `ip routing` bật định tuyến trên SVI và cổng `no switchport`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT và chính sách QoS theo lớp |
-| Tường lửa | Trạng thái kết nối, NAT (IPv4, IPv6, NAT64), chính sách, kiểm tra ứng dụng, lọc web theo tên miền và đường dẫn, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. OSPFv3. Không có sandbox |
+| Switch | `ip routing` bật định tuyến trên SVI và cổng `no switchport`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT, như switch truy cập thật |
+| Tường lửa | Trạng thái kết nối, NAT (IPv4, IPv6, NAT64), chính sách, kiểm tra ứng dụng, lọc web theo tên miền và đường dẫn, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. OSPFv3. Sandbox chấm điểm tệp theo nội dung văn bản của tệp, không chạy tệp |
 | VPN | IKEv2 site-to-site và người dùng từ xa (TLS hoặc IKEv2/IPsec), IPv4 và IPv6, khóa chia sẻ trước hoặc chứng chỉ, CA nhiều cấp có thu hồi, địa chỉ dự phòng và NAT-T. Gói tin được mã hóa thật bằng khóa của phiên. Mỗi mục crypto map có một child SA |
 | `duplex` | Lệch duplex làm mất gói theo một mô hình: 10% khung khi đường dây rảnh, nhiều hơn khi bận |
 | `show processes cpu` | Tính từ số khung thiết bị đã xử lý so với 20.000 gói mỗi giây |
@@ -386,6 +386,7 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `show running-config` | R, S, F |  | Current operating configuration |
 | `show running-config <section...>` | F |  | Part of the configuration: access-list, object, nat, crypto, failover ... |
 | `show running-config interface <name...>` | R, S, F |  | Show running-config for one interface |
+| `show sandbox` | F |  | Files the sandbox has seen and what it thinks of them |
 | `show service-policy` | F |  | Inspection counters and connection limits |
 | `show sessions` | R, S, F |  | Information about Telnet connections |
 | `show shun` | F |  | Hosts that are shunned |
@@ -510,6 +511,7 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `clear logging` | R, S, F |  | Clear logging buffer |
 | `clear mac address-table dynamic` | S |  | Clear learned addresses |
 | `clear pppoe all` | R, F |  | Hang up and dial again |
+| `clear sandbox` | F |  | Forget every file and verdict |
 | `clear threat-detection shun` | F |  | Let every scanner back in |
 | `clear xlate` | F |  | Forget dynamic translations and their connections |
 | `clear zone-pair counter` | R |  | Reset the packet counters |
@@ -666,6 +668,8 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `ikev2 remote-authentication pre-shared-key` | F | có | Remove the key of the peer |
 | `ikev2 remote-authentication pre-shared-key <key>` | F | có | The key the peer has to know; it may differ from ours |
 | `inspect <protocol>` | F | có | dns \| ftp \| icmp \| tftp \| snmp \| http: dns, ftp, icmp, tftp, snmp, http |
+| `inspect file` | F | có | Stop checking files |
+| `inspect file <mode>` | F | có | Send unknown files to the sandbox: block known malware, hold until the verdict, or only monitor: block, hold, monitor |
 | `inspect http <filter>` | F | có | Check every web request against a url-filter |
 | `inspect tls` | F | có | Stop reading HTTPS |
 | `inspect tls <policy>` | F | có | Decrypt HTTPS as this ssl-policy says, so that IPS can read it |
@@ -1459,6 +1463,7 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `ip name-server` | R, S, F | có | Remove every name server |
 | `ip name-server <servers...>` | R, S, F | có | DNS servers to ask (up to 6) |
 | `ip nat <rest...>` | R | có | inside source static\|list ... \| pool <name> <start> <end> netmask <mask> |
+| `ip pim autorp listener` | R, S | có | Pass Auto-RP on through sparse-mode interfaces |
 | `ip pim bsr-candidate` | R, S | có | Do not offer to be the bootstrap router |
 | `ip pim bsr-candidate <interface>` | R, S |  | Offer to be the bootstrap router, which tells everybody the rendezvous points |
 | `ip pim bsr-candidate <interface> <hash>` | R, S |  | Offer to be the bootstrap router, which tells everybody the rendezvous points |
@@ -1472,11 +1477,20 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `ip pim rp-candidate <interface>` | R, S | có | Offer to be a rendezvous point |
 | `ip pim rp-candidate <interface> <options...>` | R, S |  | [group-list <acl>] [priority <0-255>], lowest first |
 | `ip pim rp-candidate <interface> <rest...>` | R, S | có | Do not offer to be a rendezvous point |
+| `ip pim send-rp-announce <interface>` | R, S | có | Auto-RP: do not offer to be a rendezvous point |
+| `ip pim send-rp-announce <interface> <rest...>` | R, S | có | Auto-RP: do not offer to be a rendezvous point |
+| `ip pim send-rp-announce <interface> scope <ttl>` | R, S |  | Auto-RP: offer to be a rendezvous point |
+| `ip pim send-rp-announce <interface> scope <ttl> group-list <acl>` | R, S |  | Auto-RP: offer to be a rendezvous point |
+| `ip pim send-rp-discovery` | R, S | có | Auto-RP: do not be the mapping agent |
+| `ip pim send-rp-discovery <interface> scope <ttl>` | R, S |  | Auto-RP: be the mapping agent, with the address of this interface |
+| `ip pim send-rp-discovery <rest...>` | R, S | có | Auto-RP: do not be the mapping agent |
+| `ip pim send-rp-discovery scope <ttl>` | R, S |  | Auto-RP: be the mapping agent, which tells everybody the rendezvous points |
 | `ip pim spt-threshold` | R, S | có | Leave the shared tree at the first packet |
 | `ip pim spt-threshold <when>` | R, S | có | When to leave the shared tree: 0 (first packet) or infinity (never): 0, infinity |
 | `ip pim ssm` | R, S | có | No source-specific range |
 | `ip pim ssm default` | R, S | có | Source-specific multicast for 232.0.0.0/8 |
 | `ip pim ssm range <acl>` | R, S | có | Source-specific multicast for the groups of an access list |
+| `ip pim vrf <vrf> autorp listener` | R, S | có | Pass Auto-RP on through sparse-mode interfaces, in a VRF |
 | `ip pim vrf <vrf> bsr-candidate` | R, S | có | Do not offer to be the bootstrap router, in a VRF |
 | `ip pim vrf <vrf> bsr-candidate <interface>` | R, S |  | Offer to be the bootstrap router, which tells everybody the rendezvous points, in a VRF |
 | `ip pim vrf <vrf> bsr-candidate <interface> <hash>` | R, S |  | Offer to be the bootstrap router, which tells everybody the rendezvous points, in a VRF |
@@ -1490,6 +1504,14 @@ NAT trên switch, đúng như dòng Catalyst truy cập ngoài đời: đặt NA
 | `ip pim vrf <vrf> rp-candidate <interface>` | R, S | có | Offer to be a rendezvous point, in a VRF |
 | `ip pim vrf <vrf> rp-candidate <interface> <options...>` | R, S |  | [group-list <acl>] [priority <0-255>], lowest first, in a VRF |
 | `ip pim vrf <vrf> rp-candidate <interface> <rest...>` | R, S | có | Do not offer to be a rendezvous point, in a VRF |
+| `ip pim vrf <vrf> send-rp-announce <interface>` | R, S | có | Auto-RP: do not offer to be a rendezvous point, in a VRF |
+| `ip pim vrf <vrf> send-rp-announce <interface> <rest...>` | R, S | có | Auto-RP: do not offer to be a rendezvous point, in a VRF |
+| `ip pim vrf <vrf> send-rp-announce <interface> scope <ttl>` | R, S |  | Auto-RP: offer to be a rendezvous point, in a VRF |
+| `ip pim vrf <vrf> send-rp-announce <interface> scope <ttl> group-list <acl>` | R, S |  | Auto-RP: offer to be a rendezvous point, in a VRF |
+| `ip pim vrf <vrf> send-rp-discovery` | R, S | có | Auto-RP: do not be the mapping agent, in a VRF |
+| `ip pim vrf <vrf> send-rp-discovery <interface> scope <ttl>` | R, S |  | Auto-RP: be the mapping agent, with the address of this interface, in a VRF |
+| `ip pim vrf <vrf> send-rp-discovery <rest...>` | R, S | có | Auto-RP: do not be the mapping agent, in a VRF |
+| `ip pim vrf <vrf> send-rp-discovery scope <ttl>` | R, S |  | Auto-RP: be the mapping agent, which tells everybody the rendezvous points, in a VRF |
 | `ip pim vrf <vrf> spt-threshold` | R, S | có | Leave the shared tree at the first packet, in a VRF |
 | `ip pim vrf <vrf> spt-threshold <when>` | R, S | có | When to leave the shared tree: 0 (first packet) or infinity (never), in a VRF: 0, infinity |
 | `ip pim vrf <vrf> ssm` | R, S | có | No source-specific range, in a VRF |

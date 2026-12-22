@@ -66,6 +66,7 @@ export function firewallConfig(d: Firewall): string[] {
     ...(e.activeFilter ? [`  inspect http ${e.activeFilter}`] : []),
     ...(e.activeSsl ? [`  inspect tls ${e.activeSsl}`] : []),
     ...(e.ips.mode ? [`  ips ${e.ips.mode} fail-open`] : []),
+    ...(e.sandbox.mode ? [`  inspect file ${e.sandbox.mode}`] : []),
     ...limits.map((l) => `  set connection ${l}`),
     ...(e.decrementTtl ? ['  set connection decrement-ttl'] : []),
     'service-policy global_policy global',

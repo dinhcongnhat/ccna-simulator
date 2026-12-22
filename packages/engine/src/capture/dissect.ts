@@ -30,7 +30,7 @@ export function protocolOf(p: Packet): string {
       if (p.data) return APP_PROTOCOL[p.data.app];
       return p.bgp ? 'BGP' : p.ldp ? 'LDP' : p.tacacs ? 'TACACS+' : p.transfer ? (p.transfer.protocol === 'ftp' ? 'FTP' : 'SSHv2') : 'TCP';
     case 'udp':
-      return p.syslog ? 'Syslog' : p.rip ? 'RIPv2' : p.rtp ? 'RTP' : p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.dhcp6 ? 'DHCPv6' : p.ldp ? 'LDP' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.ike ? (/^(MM|QM)/.test(p.ike.exchange) ? 'ISAKMP' : 'IKEv2') : p.esp ? 'ESP' : p.dtls ? 'DTLSv1.2' : p.failover ? 'Failover' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
+      return p.syslog ? 'Syslog' : p.rip ? 'RIPv2' : p.autorp ? 'Auto-RP' : p.rtp ? 'RTP' : p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.dhcp6 ? 'DHCPv6' : p.ldp ? 'LDP' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.ike ? (/^(MM|QM)/.test(p.ike.exchange) ? 'ISAKMP' : 'IKEv2') : p.esp ? 'ESP' : p.dtls ? 'DTLSv1.2' : p.failover ? 'Failover' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
     case 'igmp':
       return p.igmp.version === 3 ? 'IGMPv3' : 'IGMPv2';
     case 'pim':
@@ -194,6 +194,11 @@ const ICMPV6_NAMES: Record<string, string> = {
   ra: 'Router Advertisement',
 };
 
+/** Which unreachable: the code of RFC 792, or Packet Too Big in ICMPv6 (a type of its own there). */
+const UNREACHABLE = { net: [0, 'Network unreachable'], host: [1, 'Host unreachable'], frag: [4, 'Fragmentation needed'], admin: [13, 'Communication administratively filtered'] } as const;
+const icmpName = (p: { type: string; code?: keyof typeof UNREACHABLE }, names: Record<string, string>, v6 = false): string =>
+  p.type !== 'unreachable' || !p.code ? names[p.type]! : v6 && p.code === 'frag' ? 'Packet Too Big' : v6 ? names[p.type]! : `${names[p.type]} (${UNREACHABLE[p.code][1]})`;
+
 const isIp = isIpPacket;
 
 const PPPOE_CODES: Record<PppoePacket['code'], [string, string]> = {
@@ -335,7 +340,7 @@ function info(p: Packet): string {
       if (p.op === 'request') return `Who has ${p.targetIp}? Tell ${p.senderIp}`;
       return p.senderIp === p.targetIp ? `Gratuitous ARP for ${p.senderIp} (Reply)` : `${p.senderIp} is at ${p.senderMac}`;
     case 'icmp':
-      return `${ICMP_NAMES[p.type]}  id=${p.id}, seq=${p.seq}, ttl=${p.ttl}`;
+      return p.type === 'unreachable' ? icmpName(p, ICMP_NAMES) : `${ICMP_NAMES[p.type]}  id=${p.id}, seq=${p.seq}, ttl=${p.ttl}`;
     case 'tcp':
       if (p.transfer) return transferInfo(p);
       if (p.bgp) return bgpInfo(p.bgp);
@@ -345,6 +350,7 @@ function info(p: Packet): string {
       return tcpInfo(p);
     case 'udp': {
       if (p.syslog) return `${FACILITIES[p.syslog.priority >> 3] ?? 'LOCAL7'}.${SEVERITIES[p.syslog.severity]}: ${p.syslog.text}`;
+      if (p.autorp) return p.autorp.type === 'announce' ? `RP announcement, ${p.autorp.rp.address}` : `RP mapping, ${p.autorp.rps.length} RP${p.autorp.rps.length === 1 ? '' : 's'}`;
       if (p.rip) return p.rip.command === 'request' ? 'Request' : `Response, ${p.rip.routes.length} route${p.rip.routes.length === 1 ? '' : 's'}`;
       if (p.dns) return dnsInfo(p.dns);
       if (p.radius) return `${RADIUS_NAMES[p.radius.code]} id=${p.radius.id}${p.radius.username ? `, User-Name ${p.radius.username}` : ''}`;
@@ -393,7 +399,7 @@ function info(p: Packet): string {
     case 'ipv6':
       return info(p.inner);
     case 'icmpv6':
-      return p.target ? `${ICMPV6_NAMES[p.type]} for ${p.target}` : `${ICMPV6_NAMES[p.type]}`;
+      return p.target ? `${ICMPV6_NAMES[p.type]} for ${p.target}` : icmpName(p, ICMPV6_NAMES, true);
     case 'isis':
       return isisSummary(p.isis);
     case 'bpdu':
@@ -459,7 +465,7 @@ export function dissect(frame: Frame): Layer[] {
       layers.push({ title: `Internet Protocol Version 6, Src: ${p.src}, Dst: ${p.dst}`, fields: [['Hop Limit', String(p.hopLimit)], ['Next Header', 'ICMPv6 (58)']] });
       layers.push({
         title: 'Internet Control Message Protocol v6',
-        fields: [['Type', ICMPV6_NAMES[p.type]!], ...(p.target ? [['Target Address', p.target] as [string, string]] : []), ...(p.prefixes ?? []).map((x) => ['Prefix', `${x.prefix}/${x.length}${x.noAuto ? ' (no autoconfiguration)' : ''}`] as [string, string]), ...(p.type === 'ra' ? [['Flags', [p.managed && 'Managed address configuration', p.other && 'Other configuration'].filter(Boolean).join(', ') || 'none'] as [string, string]] : [])],
+        fields: [['Type', icmpName(p, ICMPV6_NAMES, true)], ...(p.mtu ? [['MTU', String(p.mtu)] as [string, string]] : []), ...(p.target ? [['Target Address', p.target] as [string, string]] : []), ...(p.prefixes ?? []).map((x) => ['Prefix', `${x.prefix}/${x.length}${x.noAuto ? ' (no autoconfiguration)' : ''}`] as [string, string]), ...(p.type === 'ra' ? [['Flags', [p.managed && 'Managed address configuration', p.other && 'Other configuration'].filter(Boolean).join(', ') || 'none'] as [string, string]] : [])],
       });
       break;
     case 'bpdu':
@@ -524,7 +530,7 @@ export function dissect(frame: Frame): Layer[] {
 function transport(p: IpPacket): Layer[] {
   switch (p.kind) {
     case 'icmp':
-      return [{ title: 'Internet Control Message Protocol', fields: [['Type', ICMP_NAMES[p.type]!], ['Identifier', String(p.id)], ['Sequence Number', String(p.seq)]] }];
+      return [{ title: 'Internet Control Message Protocol', fields: [['Type', ICMP_NAMES[p.type]!], ...(p.type === 'unreachable' && p.code ? [['Code', `${UNREACHABLE[p.code][0]} (${UNREACHABLE[p.code][1]})`] as [string, string]] : []), ...(p.mtu ? [['MTU of next hop', String(p.mtu)] as [string, string]] : []), ['Identifier', String(p.id)], ['Sequence Number', String(p.seq)]] }];
     case 'tcp': {
       const [names, bits] = TCP_FLAGS[p.flags];
       const fields: [string, string][] = [['Source Port', String(p.srcPort)], ['Destination Port', String(p.dstPort)]];
@@ -611,6 +617,7 @@ function transport(p: IpPacket): Layer[] {
         ] });
       }
       if (p.syslog) layers.push({ title: 'Syslog message', fields: [['Facility', FACILITIES[p.syslog.priority >> 3] ?? 'LOCAL7'], ['Level', `${SEVERITIES[p.syslog.severity]} (${p.syslog.severity})`], ['Message', p.syslog.text]] });
+      if (p.autorp) layers.push({ title: 'Cisco Auto-RP', fields: [['Packet type', p.autorp.type === 'announce' ? 'RP announcement (1)' : 'RP mapping (2)'], ['Holdtime', '181 seconds'], ...(p.autorp.type === 'announce' ? [p.autorp.rp] : p.autorp.rps).flatMap((x) => x.groups.map((g): [string, string] => ['RP', `${x.address}: ${g.network}/${g.prefix}`]))] });
       if (p.rip) layers.push({ title: 'Routing Information Protocol', fields: [['Command', capitalised(p.rip.command)], ['Version', `RIPv${p.rip.version}`], ...p.rip.routes.map((r): [string, string] => ['IP Address', `${r.network}/${r.prefix}, Metric: ${r.metric}`])] });
       if (p.esp) layers.push({ title: 'Encapsulating Security Payload (UDP encapsulated, NAT-T)', fields: [['ESP SPI', `0x${p.esp.spi.toString(16).padStart(8, '0')}`], ['ESP Sequence', String(p.esp.seq)], ['Encrypted Data', hidden(p.esp.sealed)]] });
       if (p.dtls) layers.push({ title: 'Datagram Transport Layer Security', fields: [['Content Type', 'Application Data (23)'], ['Encrypted Application Data', p.dtls.esp ? hidden(p.dtls.esp.sealed) : '(control message)']] });
