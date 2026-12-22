@@ -107,6 +107,14 @@ export type Mode =
   | 'config-service-group'
   | 'config-track'
   | 'config-view'
+  | 'config-flow-record'
+  | 'config-flow-exporter'
+  | 'config-flow-monitor'
+  | 'config-flow-top-talkers'
+  | 'config-cp'
+  | 'config-applet'
+  | 'config-kron-policy'
+  | 'config-kron-occurrence'
   | 'config-ssl-policy';
 
 /** The parts of a CLI session that commands read and change. */
@@ -265,6 +273,14 @@ export const CONFIG_MODES: Mode[] = [
   'config-service-group',
   'config-track',
   'config-view',
+  'config-flow-record',
+  'config-flow-exporter',
+  'config-flow-monitor',
+  'config-flow-top-talkers',
+  'config-cp',
+  'config-applet',
+  'config-kron-policy',
+  'config-kron-occurrence',
   'config-ssl-policy',
 ];
 export const IF_MODES: Mode[] = ['config-if', 'config-if-range', 'config-subif'];

@@ -38,6 +38,8 @@ export class Server extends Pc {
   readonly trapLog: string[] = [];
   /** Syslog messages received on UDP 514, newest last. */
   readonly syslogLog: string[] = [];
+  /** Flows that routers exported to this server. */
+  readonly netflowLog: (import('../core/frames').NetflowRecord & { exporter: string; port: number; at: number })[] = [];
   /** The same messages in parts, for the Syslog table. */
   readonly syslogMessages: ({ at: number; from: string } & SyslogMessage)[] = [];
   private readonly snmpReplies = new Map<number, SnmpMessage>();
@@ -128,6 +130,11 @@ export class Server extends Pc {
         this.syslogMessages.push({ at: this.now, from: p.src, ...m });
         if (this.syslogMessages.length > 1000) this.syslogMessages.splice(0, this.syslogMessages.length - 1000);
       }
+      return;
+    }
+    if (p.netflow) {
+      this.netflowLog.push(...p.netflow.flows.map((f) => ({ ...f, exporter: p.src, port: p.dstPort, at: this.now })));
+      if (this.netflowLog.length > 5000) this.netflowLog.splice(0, this.netflowLog.length - 5000);
       return;
     }
     if (p.radius && RADIUS_PORTS.includes(p.dstPort) && this.aaaRunning) {

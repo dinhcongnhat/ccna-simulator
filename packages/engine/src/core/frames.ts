@@ -379,6 +379,33 @@ export interface Dhcp6Message {
   relay?: { link: string; peer: string };
 }
 
+/** A BFD control packet (UDP 3784). */
+export interface BfdMessage {
+  state: 'Down' | 'Init' | 'Up';
+  mine: number;
+  yours: number;
+  interval: number;
+  minRx: number;
+  multiplier: number;
+}
+
+/** One flow, as a router counted it. */
+export interface NetflowRecord {
+  src: Ipv4Address;
+  dst: Ipv4Address;
+  protocol: number;
+  srcPort: number;
+  dstPort: number;
+  tos: number;
+  input: string;
+  output: string;
+  direction: 'input' | 'output';
+  packets: number;
+  bytes: number;
+  first: number;
+  last: number;
+}
+
 export interface UdpPacket extends IpHeader {
   kind: 'udp';
   srcPort: number;
@@ -391,6 +418,9 @@ export interface UdpPacket extends IpHeader {
   rtp?: number;
   /** An IP SLA operation measuring the path to a responder. */
   sla?: { id: number; seq: number; reply?: boolean };
+  bfd?: BfdMessage;
+  /** NetFlow export: finished flows on their way to a collector. */
+  netflow?: { version: number; flows: NetflowRecord[] };
   /** One packet of a test stream to a multicast group. */
   stream?: { id: number; seq: number; bytes: number };
   dtmf?: string;
@@ -771,6 +801,24 @@ export interface GrePacket extends IpHeader {
   kind: 'gre';
   key?: number;
   inner?: IpPacket | Ipv6Packet | IsisPacket;
+  nhrp?: NhrpMessage;
+}
+
+/** NHRP, right inside GRE: who is at which outside address of a DMVPN. */
+export interface NhrpMessage {
+  type: 'registration-request' | 'registration-reply' | 'resolution-request' | 'resolution-reply' | 'redirect';
+  /** The tunnel address and the outside address of the sender. */
+  from: Ipv4Address;
+  nbma: Ipv4Address;
+  target: Ipv4Address;
+  holdtime: number;
+  authentication?: string;
+  unique?: boolean;
+  refused?: boolean;
+  hops?: number;
+  /** What a resolution covers. */
+  network?: Ipv4Address;
+  prefix?: number;
 }
 
 export interface IpipPacket extends IpHeader {

@@ -55,11 +55,13 @@ import { toIpv6 } from '../ipv6/convert';
 import { DhcpClient, DhcpServer } from '../services/dhcp';
 import { Nat } from '../services/nat';
 import { inTimeRange, type TimeRange } from '../services/time-range';
+import { Bfd } from '../services/bfd';
+import { CLASSIC, Netflow } from '../services/netflow';
 import { Tracking, type SlaProbe, type SlaResult } from '../services/tracking';
 import type { IpPool } from '../services/ip-pool';
 import type { Interface } from './device';
 import { IosDevice } from './ios-device';
-import { LIMITED_BROADCAST, type Route, type StaticRoute } from './ip-device';
+import { LIMITED_BROADCAST, type Route, type StaticBfd, type StaticRoute } from './ip-device';
 
 const RIP_PORT = 520;
 const RIP6_PORT = 521;
@@ -129,6 +131,7 @@ export abstract class L3Device extends IosDevice {
     route: (network, prefix) => this.routingTable().find((x) => x.network === network && x.prefix === prefix),
     tag: this.trackTag,
   });
+  private readonly tellsAutomation = (this.tracking.onChange = (t) => this.automation.tracked(t.id, t.up));
 
   protected get trackTag(): string {
     return 'TRACK-6-STATE';
@@ -194,7 +197,8 @@ export abstract class L3Device extends IosDevice {
   override runTimers(): boolean {
     this.reportAclFlows();
     for (const v of this.vrfs.values()) v.runTimers();
-    return super.runTimers() || this.tracking.due();
+    const flows = this.netflow.expire();
+    return super.runTimers() || this.tracking.due() || flows;
   }
   /** `access-class <acl> in` on the VTY lines filters Telnet and SSH by source address. An ACL that does not exist permits all. */
   protected override acceptsConnection(p: TcpPacket): boolean {
@@ -416,11 +420,73 @@ export abstract class L3Device extends IosDevice {
     now: () => this.now,
   });
 
+  // ---------------------------------------------------------------- watching: BFD, NetFlow and the control plane policy
+
+  /** `ip route static bfd <interface> <next hop>`. */
+  readonly staticBfd: StaticBfd[] = [];
+  readonly bfd: Bfd = new Bfd({
+    now: () => this.now,
+    log: (line) => void this.log.push(line),
+    wanted: () => [
+      ...[...this.ospf.values()].flatMap((p) => p.bfdPeers().map((x) => ({ ...x, client: 'OSPF' as const }))),
+      ...[...this.eigrp.values()].flatMap((p) => p.bfdPeers().map((x) => ({ ...x, client: 'EIGRP' as const }))),
+      ...[...(this.bgp?.neighbors.values() ?? [])].filter((n) => n.fallOver === 'bfd' && n.state === 'Established').flatMap((n) => {
+        const way = this.lookup(n.address);
+        return way && way.arpTarget === n.address ? [{ iface: way.iface, address: n.address, client: 'BGP' as const }] : [];
+      }),
+      ...this.staticBfd.flatMap((x) => {
+        const iface = this.findIface(x.iface);
+        return iface ? [{ iface, address: x.address, client: 'STATIC' as const }] : [];
+      }),
+    ],
+    send: (iface, to, bfd) => {
+      const p: IpPacket = { kind: 'udp', src: iface.ip!.address, dst: to, ttl: 255, srcPort: 49152, dstPort: 3784, bfd };
+      this.sendIp(p);
+    },
+    lost: (iface, address, clients) => {
+      if (clients.has('OSPF')) for (const p of this.ospf.values()) p.bfdDown(iface, address);
+      if (clients.has('EIGRP')) for (const p of this.eigrp.values()) p.bfdDown(iface, address);
+      if (clients.has('BGP')) this.bgp?.bfdDown(address);
+    },
+  });
+
+  readonly netflow: Netflow = new Netflow({
+    now: () => this.now,
+    export: (to, port, source, flows, version) => {
+      const from = source === undefined ? undefined : this.findIface(source)?.ip?.address;
+      return this.originate(to, (src) => ({ kind: 'udp', src: from ?? src, dst: to, ttl: 255, srcPort: 51000, dstPort: port, netflow: { version, flows } }));
+    },
+  });
+
+  private flowSeen(iface: Interface, dir: 'input' | 'output', p: IpPacket): void {
+    const f = iface.netflow;
+    if (!f || p.flow !== undefined) return;
+    const names = [...((dir === 'input' ? f.ingress : f.egress) ? [CLASSIC] : []), ...(f[dir] ?? [])];
+    if (!names.length) return;
+    const out = dir === 'output' ? iface.name : this.ownsIp(p.dst) ? 'Local' : (this.lookup(p.dst)?.iface.name ?? 'Null');
+    for (const n of names) this.netflow.count(n, p, dir === 'input' ? iface.name : 'Null', out, packetBytes(p), dir);
+  }
+
+  /** `control-plane` with `service-policy input|output <name>`. */
+  readonly controlPlane = { name: 'Control Plane', servicePolicy: {} } as Pick<Interface, 'name' | 'servicePolicy'> as Interface;
+
+  protected override staticAlive(iface: string, nextHop: Ipv4Address): boolean {
+    if (!this.staticBfd.length) return true;
+    const i = this.findIface(iface);
+    return !this.staticBfd.some((x) => x.address === nextHop && x.iface === i?.name) || this.bfd.sessions.get(`${i!.name}|${nextHop}`)?.state === 'Up';
+  }
+
+  protected override polices(p: IpPacket): boolean {
+    return this.controlPlane.servicePolicy?.input === undefined || this.ownsIp(p.src) || this.qos.apply(this.controlPlane, 'input', p) !== undefined;
+  }
+
   protected override qosIn(iface: Interface, p: IpPacket): IpPacket | undefined {
+    if (iface.netflow) this.flowSeen(iface, 'input', p);
     return this.qos.apply(iface, 'input', p);
   }
 
   protected override qosOut(iface: Interface, p: IpPacket): IpPacket | undefined {
+    if (iface.netflow) this.flowSeen(iface, 'output', p);
     return this.qos.apply(iface, 'output', p);
   }
 
@@ -556,6 +622,7 @@ export abstract class L3Device extends IosDevice {
     super.tick();
     this.tickServices();
     this.tracking.tick();
+    this.bfd.tick();
     this.hsrp.tick();
     this.vrrp.tick();
     this.glbp.tick();
@@ -582,6 +649,7 @@ export abstract class L3Device extends IosDevice {
     let changed = this.settleServices();
     for (const v of this.vrfs.values()) changed = v.settle() || changed;
     changed = this.tracking.settle() || changed;
+    changed = this.bfd.settle() || changed;
     changed = this.hsrp.settle() || changed;
     changed = this.vrrp.settle() || changed;
     changed = this.glbp.settle() || changed;
@@ -603,6 +671,10 @@ export abstract class L3Device extends IosDevice {
       if (p.sla.reply) this.resolveWaiter(`sla:${p.sla.id}:${p.sla.seq}`, p);
       else if (this.slaResponder) this.sendIp({ kind: 'udp', src: p.dst, dst: p.src, ttl: 255, srcPort: p.dstPort, dstPort: p.srcPort, sla: { ...p.sla, reply: true } });
       else return false;
+      return true;
+    }
+    if (p.bfd) {
+      this.bfd.receive(iface, p.src, p.bfd);
       return true;
     }
     if (p.hsrp && p.dstPort === 1985) {

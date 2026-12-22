@@ -1,3 +1,5 @@
+import { Automation } from '../services/automation';
+import { EmbeddedCaptures } from '../services/embedded-capture';
 import { LoginGuard } from '../services/login-guard';
 import { Privileges } from '../services/privileges';
 import { Syslog } from '../services/syslog';
@@ -133,6 +135,16 @@ export abstract class IosDevice extends IpDevice {
   readonly mgmt = new Management();
   readonly privileges = new Privileges();
   readonly loginGuard = new LoginGuard();
+  readonly captures = new EmbeddedCaptures(() => this.now);
+  /** Event manager applets and kron jobs. */
+  readonly automation: Automation = new Automation({
+    now: () => this.now,
+    clock: () => this.ntp.time + this.ntp.zoneOffsetMs,
+    hostname: () => this.hostname,
+    log: (line) => void this.log.push(line),
+    shell: () => IosDevice.openShell?.(this),
+    reload: (reason) => (this.scheduledReload = { at: this.now, reason, by: 'EEM' } as typeof this.scheduledReload),
+  });
   readonly aaa: Aaa;
   readonly snmp: SnmpAgent;
   readonly http: HttpConfig = { server: false, secure: false, authLocal: false, restconf: false };
@@ -227,6 +239,7 @@ export abstract class IosDevice extends IpDevice {
     this.syslog = new Syslog({ now: () => this.now, config: () => this.extras.logging, stamp: (line, seq, debug) => this.stamp(line, seq, debug), buffer: this.log });
     this.log.push = (...lines: string[]) => {
       this.syslog.log(...lines);
+      for (const l of lines) this.automation.logged(l);
       return this.log.length;
     };
   }
@@ -240,13 +253,21 @@ export abstract class IosDevice extends IpDevice {
   /** `debug ...`. */
   readonly debug = new Debug({ print: (line) => this.syslog.debug(line), now: () => this.now, owns: (ip) => this.ownsIp(ip) });
 
+  /** Frames are only looked at while a debug or a capture wants them. */
+  watchFrames(): void {
+    this.watchFrame = this.debug.on || this.captures.active ? (dir, i, frame) => {
+      if (this.debug.on) this.debug.frame(dir, i, frame);
+      this.captures.watch(dir, i.name, frame);
+    } : undefined;
+  }
+
   /** Turns a debug on or off; frames are only looked at while one is on. */
   setDebug(flags: DebugFlag[], on: boolean): void {
     for (const f of flags) {
       if (on) this.debug.flags.add(f);
       else this.debug.flags.delete(f);
     }
-    this.watchFrame = this.debug.on ? (dir, i, frame) => this.debug.frame(dir, i, frame) : undefined;
+    this.watchFrames();
   }
 
   private stamp(line: string, seq: number, debug: boolean): string {
@@ -600,7 +621,8 @@ export abstract class IosDevice extends IpDevice {
   override runTimers(): boolean {
     for (const i of this.interfaces) if (i.kind === 'physical' || i.kind === 'dialer' || i.kind === 'virtual-access') sampleLoad(i.counters, this.now);
     this.cpu.sample(this.now);
-    const fired = IosDevice.onTimers?.(this) ?? false;
+    const acted = this.automation.due();
+    const fired = (IosDevice.onTimers?.(this) ?? false) || acted;
     const due = this.scheduledReload;
     if (!due || this.now < due.at) return fired;
     const reason = due.reason ?? 'Reload Command';

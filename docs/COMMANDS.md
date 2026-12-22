@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 2366 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 171 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 2490 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 173 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -62,6 +62,9 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show asp drop` | F |  | Why packets were dropped |
 | `show banner login` | R, S, F |  | Display the login banner |
 | `show banner motd` | R, S, F |  | Display the MOTD banner |
+| `show bfd neighbors` | R, S |  | BFD sessions |
+| `show bfd neighbors details` | R, S |  | BFD sessions, with timers and users |
+| `show bfd summary` | R, S |  | Number of BFD sessions |
 | `show bgp all summary` | R, S, F |  | Every address family |
 | `show bgp ipv4 unicast` | R, S, F |  | BGP for IPv4: the same as show ip bgp |
 | `show bgp ipv4 unicast <rest...>` | R, S, F |  | BGP for IPv4: the same as show ip bgp |
@@ -90,6 +93,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show conn` | F |  | Connections passing through the firewall |
 | `show conn address <ip>` | F |  | Connections of one host |
 | `show conn count` | F |  | How many connections there are |
+| `show control-plane host open-ports` | R, S |  | Ports the device listens on |
 | `show controllers <name...>` | R, S, F |  | Interface controller status |
 | `show crypto ca certificates` | F |  | Certificates of this device and their authorities |
 | `show crypto ca crls` | F |  | Revocation lists that were fetched |
@@ -112,6 +116,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show crypto pki server` | R, S |  | State of the authority, waiting requests and issued certificates |
 | `show crypto session` | R |  | Every peer in short |
 | `show debugging` | R, S, F |  | State of each debugging option |
+| `show dmvpn` | R, S |  | DMVPN peers |
+| `show dmvpn detail` | R, S |  | DMVPN peers and their IPsec sessions |
 | `show environment` | R, S, F |  | Temperature, fans and power supply |
 | `show environment all` | R, S, F |  | Temperature, fans and power supply |
 | `show ephone` | R |  | Handsets |
@@ -120,11 +126,20 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show etherchannel detail` | S |  | Detail of every channel group |
 | `show etherchannel port-channel` | S |  | Port-channel information |
 | `show etherchannel summary` | S |  | EtherChannels and their member ports |
+| `show event manager environment` | R, S |  | Variables |
+| `show event manager history events` | R, S |  | Applets that ran |
+| `show event manager policy registered` | R, S |  | Applets |
 | `show failover` | F |  | State of the firewall pair |
 | `show file systems` | R, S, F |  | List filesystems |
 | `show firewall` | F |  | Firewall mode |
 | `show flash` | R, S, F |  | Files in flash |
 | `show flash:` | R, S, F |  | Files in flash |
+| `show flow exporter` | R, S |  | Flow exporters |
+| `show flow exporter statistics` | R, S |  | What the exporters sent |
+| `show flow interface` | R, S |  | Interfaces with a monitor |
+| `show flow monitor` | R, S |  | Flow monitors |
+| `show flow monitor <name> cache` | R, S |  | Flows a monitor holds |
+| `show flow record` | R, S |  | Flow records |
 | `show glbp` | R, S |  | GLBP groups and forwarders in detail |
 | `show glbp brief` | R, S |  | GLBP gateways and forwarders, one line each |
 | `show history` | R, S, F |  | Display the session command history |
@@ -205,6 +220,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show ip bgp vpnv4 vrf <vrf> vpnv4 all` | R, S |  | VPN routes, by route distinguisher, in a VRF |
 | `show ip bgp vpnv4 vrf <vrf> vpnv4 all labels` | R, S |  | Labels of the VPN routes, in a VRF |
 | `show ip bgp vpnv4 vrf <vrf> vpnv4 all summary` | R, S |  | Summary of VPNv4 neighbors, in a VRF |
+| `show ip cache flow` | R, S, F |  | Flows in the cache |
+| `show ip cache verbose flow` | R, S, F |  | Flows in the cache |
 | `show ip cef` | R, S, F |  | Cisco Express Forwarding table |
 | `show ip cef vrf <vrf>` | R, S |  | Cisco Express Forwarding table, in a VRF |
 | `show ip community-list` | R, S, F |  | Community lists |
@@ -229,6 +246,10 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show ip eigrp vrf <vrf> topology <prefix>` | R, S |  | One route, as 10.0.0.0/24, in a VRF |
 | `show ip eigrp vrf <vrf> topology all-links` | R, S |  | Every path, loop-free or not, in a VRF |
 | `show ip eigrp vrf <vrf> traffic` | R, S |  | Packets sent and received, in a VRF |
+| `show ip flow cache` | R, S |  | Flows in the cache |
+| `show ip flow export` | R, S |  | What was sent to collectors |
+| `show ip flow interface` | R, S |  | Interfaces that count flows |
+| `show ip flow top-talkers` | R, S |  | The busiest flows |
 | `show ip igmp groups` | R, S |  | Groups the hosts joined |
 | `show ip igmp groups <group>` | R, S |  | One group |
 | `show ip igmp groups detail` | R, S |  | With the sources they asked for |
@@ -260,6 +281,13 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show ip nat translations <proto>` | R, S |  | Translations of one protocol: icmp, tcp, udp, verbose |
 | `show ip nat translations inside <ip>` | R, S |  | Translations of one inside host |
 | `show ip nat translations vrf <vrf>` | R, S |  | NAT translation table, in a VRF |
+| `show ip nhrp` | R, S |  | NHRP cache |
+| `show ip nhrp brief` | R, S |  | NHRP cache, one line each |
+| `show ip nhrp multicast` | R, S |  | Where multicast goes |
+| `show ip nhrp nhs` | R, S |  | Next hop servers |
+| `show ip nhrp nhs detail` | R, S |  | Next hop servers, with counters |
+| `show ip nhrp shortcut` | R, S |  | Destinations reached directly (phase 3) |
+| `show ip nhrp traffic` | R, S |  | NHRP messages |
 | `show ip ospf` | R, S, F |  | OSPF process summary |
 | `show ip ospf <seq>` | R, S, F |  | One process |
 | `show ip ospf <seq> <rest...>` | R, S, F |  | Any of these outputs for one process |
@@ -367,6 +395,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show isis spf-log` | R, S |  | Shortest path runs |
 | `show isis topology` | R, S |  | Shortest paths to every router |
 | `show key chain` | R, S, F |  | Key chains |
+| `show kron schedule` | R, S |  | When jobs run next |
 | `show lacp neighbor` | S, F |  | The device at the other end of each member |
 | `show license` | R, S, F |  | Show license information |
 | `show line` | R, S, F |  | TTY line information |
@@ -390,6 +419,11 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show mls qos interface` | S |  | Trust state of every port |
 | `show mls qos interface <name...>` | S |  | Trust state of one port |
 | `show monitor` | S |  | SPAN session information |
+| `show monitor capture` | S |  | Packet captures |
+| `show monitor capture <name>` | S |  | One packet capture |
+| `show monitor capture <name> buffer` | S |  | Captured packets, one line each |
+| `show monitor capture <name> buffer brief` | S |  | Captured packets, one line each |
+| `show monitor capture <name> buffer detailed` | S |  | Captured packets, field by field |
 | `show monitor session <id>` | S |  | One SPAN session |
 | `show mpls forwarding-table` | R |  | What happens to each incoming label |
 | `show mpls forwarding-table vrf <vrf>` | R |  | Labels of the routes of a VRF |
@@ -419,6 +453,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show policy-firewall stats` | R |  | Session counts and drops outside any policy |
 | `show policy-map` | R, S |  | Policy maps and their actions |
 | `show policy-map <name>` | R, S |  | One policy map |
+| `show policy-map control-plane` | R, S |  | What the control plane policy did |
+| `show policy-map control-plane input` | R, S |  | What the control plane policy did |
 | `show policy-map interface` | R, S |  | Service policies with per-class counters |
 | `show policy-map interface <name...>` | R, S |  | One interface: per-class counters |
 | `show policy-map type inspect` | R |  | Policy maps of the zone policy |
@@ -548,6 +584,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `clear crypto sa` | R |  | Take the tunnels down; they are built again |
 | `clear crypto sa peer <ip>` | R |  | Take the tunnel to one peer down |
 | `clear crypto session` | R |  | Take the tunnels down; they are built again |
+| `clear dmvpn session` | R, S |  | Start all DMVPN sessions again |
+| `clear flow monitor <name> cache` | R, S |  | Send its flows out and empty it |
 | `clear host <name>` | R, S, F |  | <name> \| *: remove names from the DNS cache |
 | `clear ip access-list counters` | R, S |  | Reset ACL match counters |
 | `clear ip arp inspection statistics` | S |  | Reset the DAI counters |
@@ -569,11 +607,13 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `clear ip dhcp binding <which>` | R, S, F |  | * \| <address> |
 | `clear ip eigrp neighbors` | R, S, F |  | Reset all EIGRP adjacencies |
 | `clear ip eigrp vrf <vrf> neighbors` | R, S |  | Reset all EIGRP adjacencies, in a VRF |
+| `clear ip flow stats` | R, S |  | Empty the cache |
 | `clear ip igmp group` | R, S |  | Forget the memberships until hosts report again |
 | `clear ip mroute <group>` | R, S |  | * or one group |
 | `clear ip mroute vrf <vrf> <group>` | R, S |  | * or one group, in a VRF |
 | `clear ip nat statistics` | R, S |  | Reset the NAT counters |
 | `clear ip nat translation <which...>` | R, S |  | * \| inside <global> <local> \| tcp\|udp <global> <port> <local> <port>: *, inside, tcp, udp, icmp |
+| `clear ip nhrp` | R, S |  | Forget what NHRP learned |
 | `clear ip ospf <1-65535> process` | R, S, F |  | Restart one process |
 | `clear ip ospf process` | R, S, F |  | Restart OSPF (new router ID, new DR election) |
 | `clear ip route *` | R, S, F |  | Delete all routes and learn them again |
@@ -899,8 +939,11 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `enable view <name>` | R, S |  | See only what a view includes |
 | `erase nvram:` | R, S, F |  | Erase the startup configuration |
 | `erase startup-config` | R, S, F |  | Erase the startup configuration |
+| `event manager run <name>` | R, S |  | Run an applet now (event none) |
 | `failover active` | F | có | Make this unit the active one |
 | `logout` | R, S, F |  | Exit from the EXEC |
+| `monitor capture <name>` | S | có | Remove a capture |
+| `monitor capture <name> <what...>` | S |  | interface <if> in\|out\|both \| match ipv4 any any \| buffer size <MB> \| limit \| start \| stop \| clear \| export flash:<file>: interface, match, access-list, buffer, limit, start, stop, clear, export |
 | `more <file>` | R, S, F |  | flash:<file>: show a file |
 | `packet-tracer input <nameif> <protocol> <packet...>` | F |  | tcp\|udp <source> <port> <destination> <port> \| icmp <source> 8 0 <destination>: what would happen to this packet |
 | `ping` | R, S, F |  | Send echo messages |
@@ -991,6 +1034,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `auto-cost reference-bandwidth` | R, S, F | có | Back to 100 Mbps |
 | `auto-cost reference-bandwidth <mbps>` | R, S, F |  | Bandwidth that gets cost 1, in Mbps |
 | `auto-summary` | R, S, F | có | Summarize at classful boundaries |
+| `bfd all-interfaces` | R, S | có | Watch every neighbor with BFD |
+| `bfd interface <name...>` | R, S | có | Watch the neighbors on one interface |
 | `bgp always-compare-med` | R, S, F | có | Compare MED between different neighbor ASes |
 | `bgp bestpath as-path ignore` | R, S, F | có | Change how the best path is chosen |
 | `bgp bestpath as-path multipath-relax` | R, S, F | có | Change how the best path is chosen |
@@ -1075,7 +1120,9 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ip prefix-list <name> seq <n>` | R, S, F | có | Remove one entry |
 | `ip prefix-list <name> seq <n> <rule...>` | R, S, F | có | Remove one entry |
 | `ip route <network> <mask> <via...>` | R, S, F | có | Static route: next hop and/or exit interface [distance] |
+| `ip route static bfd <interface> <ip>` | R, S, F | có | Static routes to this next hop follow BFD |
 | `ip route vrf <vrf> <network> <mask> <via...>` | R, S | có | Static route: next hop and/or exit interface [distance], in a VRF |
+| `ip route-cache flow` | R, S |  | Old form of ip flow ingress |
 | `ip router isis` | R, S | có | IS-IS for IPv4 on this interface |
 | `ip router isis <tag>` | R, S | có | IS-IS for IPv4 on this interface, with a name |
 | `ipv6 route <prefix> <via...>` | R, S | có | Static route: exit interface and/or next hop [distance] |
@@ -1300,6 +1347,10 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 |---|---|---|---|
 | `bandwidth` | R, S, F | có | Bandwidth from the port speed |
 | `bandwidth <kbps>` | R, S, F |  | Bandwidth in kbps (used for the OSPF cost) |
+| `bfd echo` | R, S | có | Echo packets (stored in the configuration; no effect in the simulation) |
+| `bfd interval` | R, S | có | No BFD on this interface |
+| `bfd interval <50-9999> min_rx <50-9999> multiplier <3-50>` | R, S |  | Notice a dead neighbor within milliseconds |
+| `bfd interval <rest...>` | R, S | có | No BFD on this interface |
 | `cdp enable` | R, S, F | có | Run CDP on this port |
 | `channel-group` | S, F | có | Leave the EtherChannel |
 | `channel-group <n>` | F | có | Leave the port-channel |
@@ -1320,6 +1371,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `encapsulation dot1q <vlan> native` | R, F |  | Untagged (native) VLAN for this sub-interface |
 | `encapsulation ppp` | R | có | Point-to-Point Protocol |
 | `glbp <args...>` | R, S | có | <group> ip [vip] \| priority <n> \| preempt \| weighting <n> \| load-balancing <mode> |
+| `if-state nhrp` | R, S | có | The line protocol follows the hub: down while no next hop server answers |
 | `ip access-group <acl> <direction>` | R, S | có | Filter packets in \| out with an ACL: in, out |
 | `ip address` | R, S, F | có | Remove the IPv4 address |
 | `ip address <ip> <mask>` | R, S, F | có | Set the IPv4 address and mask |
@@ -1344,6 +1396,9 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ip dhcp snooping limit rate` | S | có | No rate limit |
 | `ip dhcp snooping limit rate <pps>` | S |  | DHCP packets per second allowed in |
 | `ip dhcp snooping trust` | S | có | Trust this port (it leads to a DHCP server) |
+| `ip flow egress` | R, S | có | Count flows going out here (NetFlow) |
+| `ip flow ingress` | R, S | có | Count flows coming in here (NetFlow) |
+| `ip flow monitor <name> <direction>` | R, S | có | input \| output: count flows with a flow monitor: input, output |
 | `ip hello-interval eigrp <as>` | R, S, F | có | Default EIGRP hello time |
 | `ip hello-interval eigrp <as> <seconds>` | R, S, F | có | EIGRP hello interval |
 | `ip helper-address` | R, S, F | có | Stop relaying |
@@ -1366,6 +1421,21 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ip multicast boundary <acl>` | R, S | có | Only the groups of a standard access list may pass |
 | `ip nat <side>` | R, S | có | inside \| outside: inside, outside |
 | `ip next-hop-self eigrp <as>` | R, S, F | có | Announce this router as the next hop (the default) |
+| `ip nhrp authentication` | R, S | có | No shared word |
+| `ip nhrp authentication <text>` | R, S |  | A word that hub and spokes share (at most 8 characters) |
+| `ip nhrp holdtime` | R, S | có | 7200 seconds |
+| `ip nhrp holdtime <1-65535>` | R, S |  | Seconds others remember our address |
+| `ip nhrp map <ip> <nbma>` | R, S | có | Outside address of a tunnel address |
+| `ip nhrp map multicast <nbma>` | R, S | có | Outside address that multicast (routing protocols) goes to, or dynamic: every registered spoke: dynamic |
+| `ip nhrp network-id` | R, S | có | Turn NHRP off |
+| `ip nhrp network-id <1-4294967295>` | R, S |  | Turn NHRP on for this tunnel |
+| `ip nhrp network-id <n>` | R, S | có | Turn NHRP off |
+| `ip nhrp nhs <ip>` | R, S | có | Tunnel address of the hub |
+| `ip nhrp nhs <ip> nbma <nbma>` | R, S | có | The hub, with its outside address |
+| `ip nhrp nhs <ip> nbma <nbma> multicast` | R, S | có | The hub, with its outside address, which also gets multicast |
+| `ip nhrp redirect` | R, S | có | Hub: tell spokes that there is a shorter way (phase 3) |
+| `ip nhrp registration no-unique` | R, S | có | Our outside address may change: let the hub replace it |
+| `ip nhrp shortcut` | R, S | có | Spoke: follow redirects and install shortcuts (phase 3) |
 | `ip ospf <pid> area <area>` | R, S, F | có | Enable OSPF on this interface |
 | `ip ospf authentication` | R, S, F | có | Simple password authentication |
 | `ip ospf authentication <type>` | R, S, F |  | message-digest \| null: message-digest, null |
@@ -1373,6 +1443,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ip ospf authentication key-chain <name>` | R, S, F |  | Keys from a key chain |
 | `ip ospf authentication-key` | R, S, F | có | Remove the password |
 | `ip ospf authentication-key <key>` | R, S, F |  | Authentication password (key), up to 8 characters |
+| `ip ospf bfd` | R, S, F | có | Watch the OSPF neighbors here with BFD |
+| `ip ospf bfd disable` | R, S, F |  | No BFD here, whatever the process says |
 | `ip ospf cost` | R, S, F | có | Cost from bandwidth |
 | `ip ospf cost <cost>` | R, S, F |  | Interface cost |
 | `ip ospf database-filter all out` | R, S, F | có | Send no LSAs out of this interface |
@@ -1593,10 +1665,12 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `tunnel key <0-4294967295>` | R |  | Tells tunnels between the same two addresses apart; the same at both ends |
 | `tunnel mode` | R | có | Back to GRE |
 | `tunnel mode gre ip` | R |  | GRE over IPv4 (default): carries IPv4, IPv6 and routing protocols |
+| `tunnel mode gre multipoint` | R |  | GRE with many far ends, found by NHRP (DMVPN) |
 | `tunnel mode ipip` | R |  | IPv4 right inside IPv4 |
 | `tunnel mode ipsec ipv4` | R |  | IPsec without GRE (a virtual tunnel interface) |
 | `tunnel protection` | R | có | No encryption |
 | `tunnel protection ipsec profile <profile>` | R | có | Encrypt the tunnel |
+| `tunnel protection ipsec profile <profile> shared` | R |  | Encrypt; several tunnels from the same source share the protection |
 | `tunnel source` | R | có | No source |
 | `tunnel source <source...>` | R |  | Interface or address the tunnel starts at |
 | `tunnel vrf` | R | có | The global routing table |
@@ -1662,6 +1736,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `banner motd` | R, S, F | có | Remove the MOTD banner |
 | `banner motd <text...>` | R, S, F |  | Set Message of the Day banner |
 | `bba-group pppoe <name>` | R | có | Remove the group and end its sessions |
+| `bfd slow-timers` | R, S | có | Remove: timer of the control packets while echo runs |
+| `bfd slow-timers <1000-30000>` | R, S | có | Timer of the control packets while echo runs (stored in the configuration; no effect in the simulation) |
 | `boot system` | R, S, F | có | Boot the first image in flash |
 | `boot system <file>` | R, S, F |  | flash:<file>: the system image to boot |
 | `boot system flash <file>` | R, S, F |  | The system image to boot from flash |
@@ -1690,6 +1766,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `clock timezone <name> <hours>` | R, S, F |  | Time zone name and offset from UTC |
 | `clock timezone <name> <hours> <minutes>` | R, S, F |  | Time zone name and offset from UTC |
 | `config-register <value>` | R, S, F |  | 0x2102 loads the startup-config, 0x2142 ignores it (password recovery) |
+| `control-plane` | R, S |  | Policy for packets to the device itself |
+| `control-plane host` | R, S |  | Policy for packets to the device itself |
 | `crypto ikev2 keyring <name>` | R | có | Remove the keyring |
 | `crypto ikev2 policy <name>` | R | có | Remove the policy |
 | `crypto ikev2 profile <name>` | R | có | Remove the profile |
@@ -1740,8 +1818,15 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `errdisable recovery cause <cause>` | S | có | Recover on a timer: arp-inspection \| bpduguard \| channel-misconfig \| dhcp-rate-limit \| link-flap \| psecure-violation \| storm-control \| all |
 | `errdisable recovery interval` | S | có | Back to 300 seconds |
 | `errdisable recovery interval <seconds>` | S |  | Seconds before recovery (30-86400, default 300) |
+| `event manager applet <name>` | R, S | có | Actions the device takes by itself (EEM) |
+| `event manager applet <name> authorization bypass` | R, S |  | Do not ask AAA about its commands |
+| `event manager environment <name>` | R, S | có | Remove a variable |
+| `event manager environment <name> <value...>` | R, S |  | A variable for applets |
 | `exception memory minimum` | R, S | có | Remove: restart when memory runs out |
 | `exception memory minimum <1-4294967295>` | R, S | có | Restart when memory runs out (stored in the configuration; no effect in the simulation) |
+| `flow exporter <name>` | R, S | có | Where flows are sent |
+| `flow monitor <name>` | R, S | có | A cache: a record, and exporters |
+| `flow record <name>` | R, S | có | What tells flows apart, and what to count |
 | `hostname` | R, S, F | có | Back to the default name |
 | `hostname <name>` | R, S, F |  | Set system name |
 | `ip access-list <type> <name>` | R, S | có | standard \| extended <name or number> |
@@ -1783,6 +1868,16 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ip domain-lookup` | R, S, F | có | Enable DNS name lookup (on by default) |
 | `ip domain-name` | R, S, F | có | Remove the domain name |
 | `ip domain-name <name>` | R, S, F |  | Default domain name (needed for RSA keys) |
+| `ip flow-cache timeout active` | R, S | có | 30 minutes |
+| `ip flow-cache timeout active <1-60>` | R, S |  | Minutes after which a long flow is exported |
+| `ip flow-cache timeout inactive` | R, S | có | 15 seconds |
+| `ip flow-cache timeout inactive <10-600>` | R, S |  | Seconds of silence that end a flow |
+| `ip flow-export destination <ip> <1-65535>` | R, S | có | Send finished flows to a collector |
+| `ip flow-export source` | R, S | có | The interface it leaves by |
+| `ip flow-export source <name...>` | R, S |  | Address the export comes from |
+| `ip flow-export version` | R, S | có | Version 5 |
+| `ip flow-export version <1-9>` | R, S |  | Format: 1, 5 or 9 |
+| `ip flow-top-talkers` | R, S | có | The busiest flows |
 | `ip ftp passive` | R, S | có | Passive FTP (stored in the configuration; no effect in the simulation) |
 | `ip ftp password` | R, S | có | Remove the FTP password |
 | `ip ftp password <password>` | R, S |  | Password for FTP copies |
@@ -1936,6 +2031,9 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ipv6 prefix-list <name> <rule...>` | R, S, F |  | [seq n] permit\|deny <network/length> [ge n] [le n] |
 | `ipv6 unicast-routing` | R, S | có | Forward IPv6 and send router advertisements |
 | `key chain <name>` | R, S, F | có | Key-chain management |
+| `kron occurrence <name>` | R, S | có | Remove it |
+| `kron occurrence <name> <when...>` | R, S |  | in <hh:mm> \| at <hh:mm> [day], then oneshot \| recurring: in, at |
+| `kron policy-list <name>` | R, S | có | Commands to run on a schedule |
 | `license boot level` | R, S | có | Remove: feature set |
 | `license boot level <name...>` | R, S | có | Feature set (stored in the configuration; no effect in the simulation) |
 | `license smart enable` | R, S | có | Smart licensing (stored in the configuration; no effect in the simulation) |
@@ -2152,6 +2250,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ac name <name>` | R, F |  | Name of the access concentrator in its offers |
 | `access-class <acl> in` | R, S, F | có | Filter incoming VTY connections with an IP access list |
 | `access-class <acl> in vrf-also` | R, S |  | Filter logins, also those from a VRF |
+| `action <label>` | R, S | có | Remove an action |
+| `action <label> <what...>` | R, S | có | syslog msg "..." \| cli command "..." \| set \| if \| else \| end \| regexp \| puts \| mail \| reload \| exit: syslog, cli, mail, set, append, increment, decrement, regexp, info, puts, reload, exit, if, else, end |
 | `address ipv4 <ip>` | R, S, F |  | The server address |
 | `address ipv4 <ip> auth-port <port> acct-port <port>` | R, S, F |  | The server address and its RADIUS ports |
 | `address prefix` | R, S | có | Give no addresses |
@@ -2175,10 +2275,15 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `button <mapping>` | R |  | Line 1:DN |
 | `bypass domain <domain>` | F | có | Never read this domain or anything under it |
 | `ca-certificate` | R, S, F | có | Ask for a certificate that may sign others: an authority below another one |
+| `cache entries <16-1048576>` | R, S |  | Size of the cache |
+| `cache timeout active <1-604800>` | R, S |  | Seconds after which a long flow is exported |
+| `cache timeout inactive <1-604800>` | R, S |  | Seconds of silence that end a flow |
 | `certificate <data>` | R, S, F |  | Our own certificate |
 | `certificate ca <data>` | R, S, F |  | The authority; one line each, up to the root |
 | `class <name>` | R, S, F | có | Actions for a class map (or class-default) |
 | `class type inspect <name>` | R | có | Actions for a class map |
+| `cli <command...>` | R, S | có | An EXEC command |
+| `collect <field...>` | R, S | có | What to keep about each flow: counter bytes, counter bytes long, counter packets, counter packets long, timestamp sys-uptime first, timestamp sys-uptime last, transport tcp flags, interface input, interface output, ipv4 source mask, ipv4 destination mask, routing source as, routing destination as, routing next-hop address ipv4, ipv4 dscp, ipv4 tos, ipv4 ttl minimum, ipv4 ttl maximum |
 | `commands <mode> <kind> <command...>` | R, S | có | exec\|configure\|interface include\|exclude [all] <command> |
 | `create cnf-files` | R |  | Serve SEP device profiles |
 | `database entry <serial> <state> <expires> <subject...>` | R, S, F |  | A certificate that was issued (written by the device) |
@@ -2198,7 +2303,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `delay up <0-180> down <0-180>` | R, S, F |  | Both |
 | `deny <entry...>` | R, S, F | có | ip host <ip> mac host <mac> |
 | `description` | R, S, F | có | Remove the description |
-| `description <text...>` | R, S, F |  | What the zone pair is for |
+| `description <text...>` | R, S, F |  | A note |
+| `destination <ip>` | R, S |  | Address of the collector |
 | `device-role <role>` | S |  | host (drop RAs, the default) \| router (allow RAs): host, router |
 | `dns <name> name-server <ip>` | R, S |  | Time for a name server to answer |
 | `dns-server` | F | có | Users keep their own DNS |
@@ -2210,6 +2316,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `domain-name <name>` | R, S, F |  | DNS domain handed to clients |
 | `drop` | R | có | Drop it |
 | `drop log` | R | có | Drop it and write it to the log |
+| `dscp <0-63>` | R, S |  | Marking of the export |
 | `eigrp` | R, S | có | Protocol eigrp |
 | `enable <nameif>` | F | có | Let VPN clients connect on this interface |
 | `encryption <algorithm...>` | R |  | aes [128 \| 192 \| 256] or 3des: aes, 3des |
@@ -2220,12 +2327,16 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `escape-character` | R, S, F | có | Remove: the character that leaves a session |
 | `escape-character <text>` | R, S, F | có | The character that leaves a session (stored in the configuration; no effect in the simulation) |
 | `esp` | R, S | có | Protocol esp |
+| `event` | R, S | có | No event |
+| `event <what...>` | R, S | có | syslog pattern "..." \| track <n> state down \| timer watchdog time <s> \| timer cron cron-entry "..." \| cli pattern "..." sync yes \| none: syslog, track, timer, cli, none |
 | `exec-character-bits` | R, S, F | có | Remove: character size |
 | `exec-character-bits <7\|8>` | R, S, F | có | Character size (stored in the configuration; no effect in the simulation): 7, 8 |
 | `exec-timeout` | R, S, F | có | Back to 10 minutes |
 | `exec-timeout <minutes>` | R, S, F |  | Log idle sessions out |
 | `exec-timeout <minutes> <seconds>` | R, S, F | có | Log idle sessions out |
 | `exit-address-family` | R, S, F |  | Back to the VRF |
+| `export-protocol <protocol>` | R, S |  | netflow-v5 \| netflow-v9 \| ipfix: netflow-v5, netflow-v9, ipfix |
+| `exporter <name>` | R, S | có | Send finished flows there |
 | `fair-queue` | R, S | có | Flow-based fair queuing |
 | `frequency <1-604800>` | R, S, F |  | Seconds between probes (a probe also runs each time the network changes) |
 | `grant auto` | R, S, F | có | Sign every request; those of other authorities still wait |
@@ -2278,6 +2389,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `login local` | R, S, F | có | Ask for a username and password from the local user database |
 | `mac-address <mac>` | R |  | Phone MAC |
 | `match <args...>` | R, S | có | dscp <values> \| ip precedence <values> \| access-group [name] <acl> \| protocol <name> \| any |
+| `match <field...>` | R, S | có | A field that tells flows apart: ipv4 source address, ipv4 destination address, ipv4 protocol, ipv4 tos, ipv4 dscp, transport source-port, transport destination-port, interface input, interface output, flow direction |
 | `match address` | R | có | Protect nothing |
 | `match address <acl>` | R | có | Extended access list: the traffic to protect |
 | `max-dn <count>` | R |  | Directory capacity |
@@ -2314,6 +2426,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `pim` | R, S | có | Protocol pim |
 | `police` | R, S | có | Remove the policer |
 | `police <args...>` | R, S | có | [cir] <bps> [conform-action transmit] [exceed-action drop \| transmit \| set-dscp-transmit <dscp>] |
+| `policy-list <name>` | R, S |  | The commands to run |
 | `prefix-delegation pool` | R, S | có | Delegate no prefixes |
 | `prefix-delegation pool <name>` | R, S | có | Give whole prefixes to routers, from an "ipv6 local pool" |
 | `priority` | R, S | có | Remove the priority queue |
@@ -2334,6 +2447,10 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `range <first> <last>` | R, S | có | Every address from one to another |
 | `rd` | R, S | có | Remove the route distinguisher |
 | `rd <rd>` | R, S | có | Route distinguisher, as <asn>:<n> |
+| `record` | R, S | có | No record |
+| `record <name>` | R, S |  | The record to use |
+| `record netflow ipv4 original-input` | R, S |  | The seven fields of classic NetFlow |
+| `record netflow-original` | R, S |  | The seven fields of classic NetFlow |
 | `remark <text...>` | R, S |  | Add a comment |
 | `request-data-size` | R, S, F | có | Remove: bytes in the packets |
 | `request-data-size <0-16384>` | R, S, F | có | Bytes in the packets (stored in the configuration; no effect in the simulation) |
@@ -2353,6 +2470,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `service name` | R | có | Remove the service name |
 | `service name <name>` | R |  | Service clients may ask for |
 | `service-policy <name>` | R, S | có | Child policy: queue inside this class (hierarchical QoS under a shaper) |
+| `service-policy input <name>` | R, S | có | Limit what reaches the processor (CoPP) |
 | `service-policy type inspect` | R | có | Remove the policy: nothing passes |
 | `service-policy type inspect <name>` | R | có | The policy map that decides |
 | `session-limit` | R, S, F | có | Remove: sessions at one time |
@@ -2378,6 +2496,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `shape average <bps>` | R, S |  | Shape the class to an average rate |
 | `shutdown` | R, S, F | có | Stop answering |
 | `single-connection` | R, S, F | có | Keep one connection open (stored in the configuration; no effect in the simulation) |
+| `sort-by <key>` | R, S |  | bytes \| packets: bytes, packets |
+| `source <name...>` | R, S |  | Address the export comes from |
 | `speed` | R, S, F | có | Remove: console speed |
 | `speed <300-115200>` | R, S, F | có | Console speed (stored in the configuration; no effect in the simulation) |
 | `split-tunnel-network-list` | F | có | Remove the list |
@@ -2404,6 +2524,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `tcp-connect <ip> <port> <options...>` | R, S |  | Time to open a TCP connection: source-ip, source-port, control |
 | `tcp-udp` | R, S | có | Any tcp-udp port |
 | `tcp-udp <ports...>` | R, S | có | [source] [eq \| gt \| lt \| range] <port> |
+| `template data timeout <1-86400>` | R, S |  | Seconds between templates |
 | `threshold <0-2147483647>` | F |  | Milliseconds above which an answer is too slow |
 | `threshold <0-60000>` | R, S |  | Milliseconds above which an answer is too slow |
 | `threshold <kind> up <1-255> down <0-255>` | R, S, F |  | percentage \| weight: when the list goes up and down |
@@ -2412,12 +2533,15 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `timeout` | R, S, F | có | Remove: seconds to wait for this server |
 | `timeout <1-1000>` | R, S, F | có | Seconds to wait for this server (stored in the configuration; no effect in the simulation) |
 | `timeout <1-604800000>` | R, S, F |  | Milliseconds to wait for the answer |
+| `top <1-200>` | R, S |  | How many |
 | `tos <0-255>` | R, S, F |  | Type of service of the packets |
 | `transport input <list...>` | R, S, F |  | ssh \| telnet \| all \| none: ssh, telnet, all, none |
 | `transport output` | R, S, F | có | Anything |
 | `transport output <list...>` | R, S, F |  | What may be opened from here: ssh \| telnet \| all \| none: ssh, telnet, all, none |
 | `transport preferred` | R, S, F | có | Remove: what a word that is no command is tried as |
 | `transport preferred <none\|telnet\|ssh>` | R, S, F | có | What a word that is no command is tried as (stored in the configuration; no effect in the simulation): none, telnet, ssh |
+| `transport udp <1-65535>` | R, S |  | Port of the collector |
+| `ttl <1-255>` | R, S |  | Hops of the export |
 | `tunnel-group-list enable` | F |  | Let users pick their group |
 | `type <model>` | R |  | Handset model |
 | `type echo protocol ipicmpecho <ip> interface <nameif>` | F |  | Ping this address out of a named interface |

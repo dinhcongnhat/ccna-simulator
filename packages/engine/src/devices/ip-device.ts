@@ -185,6 +185,12 @@ export interface StaticRoute {
   permanent?: boolean;
 }
 
+/** `ip route static bfd <interface> <next hop>`: that way is only good while BFD hears the next hop. */
+export interface StaticBfd {
+  iface: string;
+  address: Ipv4Address;
+}
+
 /** The interface that throws everything away. */
 export const NULL0 = 'Null0';
 
@@ -628,6 +634,11 @@ export abstract class IpDevice extends Device {
 
   // ---------------------------------------------------------------- routing table
 
+  /** `ip route static bfd`: false while BFD does not hear the next hop. */
+  protected staticAlive(_iface: string, _nextHop: Ipv4Address): boolean {
+    return true;
+  }
+
   protected trackUp(_id: number): boolean {
     return true;
   }
@@ -709,6 +720,7 @@ export abstract class IpDevice extends Device {
     const candidates: Route[] = [];
     for (const s of statics) {
       if (s.track !== undefined && !this.trackUp(s.track)) continue;
+      if (s.nextHop && s.exitInterface && !this.staticAlive(s.exitInterface, s.nextHop)) continue;
       const tag = s.tag === undefined ? {} : { tag: s.tag };
       if (s.exitInterface === NULL0) {
         candidates.push({ code: 'S', network: s.network, prefix: s.prefix, ad: s.ad, metric: 0, discard: true, ...tag });
@@ -1083,6 +1095,7 @@ export abstract class IpDevice extends Device {
     if (!this.admits(iface, p, frame)) return;
     if (dhcp && this.handleDhcp(iface, p)) return void this.ipStats.delivered++;
     if ((p.kind === 'ospf' && this.ownsIp(p.dst)) || p.kind === 'eigrp' || p.kind === 'vrrp' || multicast) this.ipStats.delivered++;
+    if ((multicast || p.kind === 'ospf' || p.kind === 'eigrp' || p.kind === 'vrrp') && !this.polices(p)) return;
     if (p.kind === 'eigrp') return this.handleEigrp(iface, p, frame);
     // OSPF over a virtual link is sent to an address: it passes the routers in between like any packet.
     if (p.kind === 'ospf' && (multicast || this.ownsIp(p.dst))) return this.handleOspf(iface, p, frame);
@@ -1151,7 +1164,13 @@ export abstract class IpDevice extends Device {
     return true;
   }
 
+  /** `control-plane`: whether a packet for the device itself gets through its policy. */
+  protected polices(_p: IpPacket): boolean {
+    return true;
+  }
+
   protected deliverLocal(p: IpPacket): void {
+    if (!this.polices(p)) return;
     this.ipStats.delivered++;
     if (p.kind === 'icmp') this.ipStats.icmpIn[p.type]++;
     this.accept(p);
@@ -1272,6 +1291,10 @@ export abstract class IpDevice extends Device {
     if (ours) {
       this.ipStats.sent++;
       if (p.kind === 'icmp') this.ipStats.icmpOut[p.type]++;
+    }
+    if (iface.overlay?.sendTo) {
+      this.countSent(BROADCAST_MAC, p);
+      return iface.overlay.sendTo(p, arpTarget);
     }
     if (isPointToPoint(iface)) return this.transmitL3(iface, BROADCAST_MAC, p);
     const entry = this.arpTable.get(arpTarget);

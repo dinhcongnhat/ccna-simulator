@@ -27,6 +27,8 @@ export interface Overlay {
   /** The largest packet that fits. */
   mtu: number;
   send(p: import('../core/frames').IpPacket): void;
+  /** Several far ends: the packet and the next hop it goes to. */
+  sendTo?(p: import('../core/frames').IpPacket, nextHop: Ipv4Address): void;
   /** Links that carry IPv6 as it is (PPP); without it, what fits in the common form goes through `send`. */
   send6?(p: import('../core/frames').Ipv6Packet): void;
   /** GRE also carries IS-IS. */
@@ -296,6 +298,12 @@ export interface Interface {
   raGuard?: string;
   /** `service-policy input|output <policy-map>`. */
   servicePolicy?: { input?: string; output?: string };
+  /** `bfd interval ...`. */
+  bfd?: import('../services/bfd').BfdTimers;
+  /** `ip flow ingress|egress` and `ip flow monitor <name> input|output`. */
+  netflow?: { ingress?: boolean; egress?: boolean; input?: string[]; output?: string[] };
+  /** `isis bfd`, `ip ospf bfd`: `false` opts out of `bfd all-interfaces`. */
+  ospfBfd?: boolean;
   /** What the interface does with groups: memberships of the device itself, and settings of a router. */
   igmp?: {
     joins?: { group: string; source?: string }[];

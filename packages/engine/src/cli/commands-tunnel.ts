@@ -5,6 +5,7 @@ import { Router } from '../devices/router';
 import { formatAclEntry } from '../services/acl';
 import { DEFAULT_PROPOSAL, transformText, type IosVpn, type Ikev2Profile, type IsakmpPolicy, type KeyringPeer } from '../security/ios-vpn';
 import { DH_GROUPS, type CryptoEntry, type Tunnel } from '../security/vpn';
+import { nhrpConfig } from './commands-dmvpn';
 import type { TunnelConfig } from '../services/tunnels';
 import { CONFIG_MODES, EXEC, IF_MODES, INVALID, NoSuchCommand, iface, int, ip, requireRouter, wrong, type Command, type Mode, type Session } from './common';
 
@@ -114,12 +115,15 @@ export const TUNNEL_COMMANDS: Command[] = [
     t.source = i?.name ?? (isValidIp(x!) ? x : displayIfName(x!));
   } },
   { syntax: 'no tunnel source', modes: IF_MODES, help: 'No source', run: (s) => void delete tunnel(s).source },
-  { syntax: 'tunnel destination <ip>', modes: IF_MODES, help: 'Address of the far end', run: (s, [a]) => void (tunnel(s).destination = ip(a)) },
+  { syntax: 'tunnel destination <ip>', modes: IF_MODES, help: 'Address of the far end', run: (s, [a]) => {
+    if (tunnel(s).multipoint) throw new Error('Tunnel destination cannot be configured with multipoint GRE');
+    tunnel(s).destination = ip(a);
+  } },
   { syntax: 'no tunnel destination', modes: IF_MODES, help: 'No destination', run: (s) => void delete tunnel(s).destination },
-  { syntax: 'tunnel mode gre ip', modes: IF_MODES, help: 'GRE over IPv4 (default): carries IPv4, IPv6 and routing protocols', run: (s) => void (tunnel(s).mode = 'gre') },
-  { syntax: 'tunnel mode ipip', modes: IF_MODES, help: 'IPv4 right inside IPv4', run: (s) => void (tunnel(s).mode = 'ipip') },
-  { syntax: 'tunnel mode ipsec ipv4', modes: IF_MODES, help: 'IPsec without GRE (a virtual tunnel interface)', run: (s) => void (tunnel(s).mode = 'ipsec') },
-  { syntax: 'no tunnel mode', modes: IF_MODES, help: 'Back to GRE', run: (s) => void (tunnel(s).mode = 'gre') },
+  { syntax: 'tunnel mode gre ip', modes: IF_MODES, help: 'GRE over IPv4 (default): carries IPv4, IPv6 and routing protocols', run: (s) => void Object.assign(tunnel(s), { mode: 'gre', multipoint: undefined }) },
+  { syntax: 'tunnel mode ipip', modes: IF_MODES, help: 'IPv4 right inside IPv4', run: (s) => void Object.assign(tunnel(s), { mode: 'ipip', multipoint: undefined }) },
+  { syntax: 'tunnel mode ipsec ipv4', modes: IF_MODES, help: 'IPsec without GRE (a virtual tunnel interface)', run: (s) => void Object.assign(tunnel(s), { mode: 'ipsec', multipoint: undefined }) },
+  { syntax: 'no tunnel mode', modes: IF_MODES, help: 'Back to GRE', run: (s) => void Object.assign(tunnel(s), { mode: 'gre', multipoint: undefined }) },
   { syntax: 'tunnel key <0-4294967295>', modes: IF_MODES, help: 'Tells tunnels between the same two addresses apart; the same at both ends', run: (s, [n]) => void (tunnel(s).key = int(n, 0, 4_294_967_295)) },
   { syntax: 'no tunnel key', modes: IF_MODES, help: 'No key', run: (s) => void delete tunnel(s).key },
   { syntax: 'tunnel vrf <vrf>', modes: IF_MODES, help: 'VRF the packets outside the tunnel travel in', run: (s, [v]) => {
@@ -500,10 +504,13 @@ export function tunnelConfig(i: Interface): string[] {
       ...(t.keepalive ? [` keepalive ${t.keepalive.period} ${t.keepalive.retries}`] : []),
       ...(t.source ? [` tunnel source ${t.source}`] : []),
       ...(t.mode === 'ipsec' ? [' tunnel mode ipsec ipv4'] : t.mode === 'ipip' ? [' tunnel mode ipip'] : []),
+      ...(t.multipoint ? [' tunnel mode gre multipoint'] : []),
       ...(t.destination ? [` tunnel destination ${t.destination}`] : []),
       ...(t.key !== undefined ? [` tunnel key ${t.key}`] : []),
       ...(t.vrf ? [` tunnel vrf ${t.vrf}`] : []),
-      ...(t.protection ? [` tunnel protection ipsec profile ${t.protection}`] : []),
+      ...(t.protection ? [` tunnel protection ipsec profile ${t.protection}${t.shared ? ' shared' : ''}`] : []),
+      ...nhrpConfig(t),
+      ...(t.ifState ? [' if-state nhrp'] : []),
     ] : []),
   ];
 }

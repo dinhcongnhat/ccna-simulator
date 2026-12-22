@@ -1,4 +1,4 @@
-import type { LdpMessage, PimEntry, PimMessage, IsisPdu } from '../core/frames';
+import type { LdpMessage, PimEntry, PimMessage, IsisPdu, NhrpMessage } from '../core/frames';
 import { BROADCAST_MAC } from '../core/addressing';
 import { ipOf, isIpPacket, isIpv6Packet } from '../core/frames';
 import type { BgpMessage, DnsMessage, DnsRecord, Frame, IpPacket, Packet, PppoePacket, PppPayload, TcpData, TcpFlags, TcpPacket, UdpPacket } from '../core/frames';
@@ -45,7 +45,7 @@ export function protocolOf(p: Packet): string {
       return 'ESP';
     case 'gre':
     case 'ipip':
-      return p.inner ? protocolOf(p.inner) : 'GRE';
+      return p.inner ? protocolOf(p.inner) : p.kind === 'gre' && p.nhrp ? 'NHRP' : 'GRE';
     case 'ipv6':
       return protocolOf(p.inner);
     case 'icmpv6':
@@ -334,6 +334,9 @@ function ldpFields(m: LdpMessage): [string, string][] {
 
 const IKE1: Partial<Record<string, string>> = { MM_SA: 'Identity Protection (Main Mode), SA', MM_KE: 'Identity Protection (Main Mode), Key Exchange', MM_AUTH: 'Identity Protection (Main Mode), Identification', QM: 'Quick Mode' };
 
+const NHRP_TYPES = { 'registration-request': 'NHRP Registration Request', 'registration-reply': 'NHRP Registration Reply', 'resolution-request': 'NHRP Resolution Request', 'resolution-reply': 'NHRP Resolution Reply', redirect: 'NHRP Traffic Indication' };
+const nhrpText = (m: NhrpMessage): string => `${NHRP_TYPES[m.type]}${m.refused ? ' (refused)' : ''}, ${m.target}`;
+
 function info(p: Packet): string {
   switch (p.kind) {
     case 'arp':
@@ -389,6 +392,7 @@ function info(p: Packet): string {
       return `Announcement (v2), VRID ${p.vrrp.group}, Prio ${p.vrrp.priority}, Addr ${p.vrrp.vip}`;
     case 'gre':
     case 'ipip':
+      if (p.kind === 'gre' && p.nhrp) return nhrpText(p.nhrp);
       return p.inner ? info(p.inner) : 'Generic Routing Encapsulation (keepalive)';
     case 'esp':
       return `ESP (SPI=0x${p.spi.toString(16).padStart(8, '0')}), sequence ${p.seq}`;
@@ -595,6 +599,7 @@ function transport(p: IpPacket): Layer[] {
       return [{ title: 'Virtual Router Redundancy Protocol', fields: [['Version', '2'], ['Packet type', 'Advertisement (1)'], ['Virtual Rtr ID', String(p.vrrp.group)], ['Priority', `${p.vrrp.priority}${p.vrrp.priority === 255 ? ' (Current Master, IP address owner)' : ''}`], ['Adver Int', String(p.vrrp.interval)], ['IP Address', p.vrrp.vip]] }];
     case 'gre':
     case 'ipip': {
+      if (p.kind === 'gre' && p.nhrp) return [{ title: 'Generic Routing Encapsulation (NHRP)', fields: [['Protocol Type', 'NHRP (0x2001)']] }, { title: 'Next Hop Resolution Protocol', fields: [['Type', nhrpText(p.nhrp)], ['Source NBMA Address', p.nhrp.nbma], ['Source Protocol Address', p.nhrp.from], ['Destination Protocol Address', p.nhrp.target], ['Holding Time', String(p.nhrp.holdtime)], ...(p.nhrp.authentication !== undefined ? [['Authentication (clear text)', p.nhrp.authentication] as [string, string]] : [])] }];
       const own: Layer[] = p.kind === 'ipip' ? [] : [{ title: `Generic Routing Encapsulation (${p.inner ? (isIpv6Packet(p.inner) ? 'IPv6' : 'IP') : 'Keepalive'})`, fields: [['Protocol Type', p.inner ? (isIpv6Packet(p.inner) ? 'IPv6 (0x86dd)' : 'IP (0x0800)') : 'Possible GRE keepalive packet (0x0000)'], ...(p.key !== undefined ? [['Key', `0x${p.key.toString(16).padStart(8, '0')}`] as [string, string]] : [])] }];
       return p.inner ? [...own, ...(isIpv6Packet(p.inner) ? dissect({ src: '', dst: '', payload: p.inner }).slice(1) : isIpPacket(p.inner) ? ipLayers(p.inner) : [])] : own;
     }

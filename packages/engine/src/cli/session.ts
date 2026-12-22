@@ -53,6 +53,8 @@ import { INVALID_INPUT, applyFilter, caret, diagnose, faultyArgument, helpRows, 
 import { finished, runToEnd, type ShellJob } from './job';
 import { NO_COMMANDS } from './commands-no';
 import { PPP_COMMANDS } from './commands-ppp';
+import { OBSERVE_COMMANDS } from './commands-observe';
+import { DMVPN_COMMANDS } from './commands-dmvpn';
 import { MANAGE_COMMANDS, mayRun, privilegeName } from './commands-manage';
 import { TRACKING_COMMANDS } from './commands-tracking';
 import { EXTRA_COMMANDS, routeEntry, showIpInterfaceFull } from './commands-extra';
@@ -90,6 +92,14 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   user: '>',
   privileged: '#',
   config: '(config)#',
+  'config-kron-occurrence': '(config-kron-occurrence)#',
+  'config-kron-policy': '(config-kron-policy)#',
+  'config-applet': '(config-applet)#',
+  'config-cp': '(config-cp)#',
+  'config-flow-top-talkers': '(config-flow-top-talkers)#',
+  'config-flow-monitor': '(config-flow-monitor)#',
+  'config-flow-exporter': '(config-flow-exporter)#',
+  'config-flow-record': '(config-flow-record)#',
   'config-view': '(config-view)#',
   'config-track': '(config-track)#',
   'config-service-group': '(config-service-group)#',
@@ -606,6 +616,7 @@ export class CliSession implements Shell, Session {
       return this.device instanceof IosDevice && this.device.aaa.commandAuthorization.size && this.remote ? 'Command authorization failed.\n' : this.markAt(line, line.length - line.trimStart().length);
     }
     const from = this.logSeq;
+    if (this.device instanceof IosDevice && !this.internal && !this.device.automation.typed(full)) return this.messages(from).join('\n');
     const outputs: string[] = [];
     // In `interface range` mode an interface command runs once per port; anything else runs once.
     const targets = this.mode === 'config-if-range' && match.cmd.modes.includes('config-if-range') && this.currentRange ? this.currentRange : [this.currentInterface];
@@ -1259,6 +1270,8 @@ export const COMMANDS: Command[] = [
   ...PPP_COMMANDS,
   ...TRACKING_COMMANDS,
   ...MANAGE_COMMANDS,
+  ...DMVPN_COMMANDS,
+  ...OBSERVE_COMMANDS,
   ...SERVICE_COMMANDS,
   ...SWITCHING_COMMANDS,
   ...IPV6_COMMANDS,

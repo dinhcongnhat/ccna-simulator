@@ -136,16 +136,30 @@ export class Router extends L3Device {
     },
     secured: (i) => i.tunnel?.destination !== undefined && this.ipsec.isUp(i.tunnel.destination),
     mtu: (i) => ipMtu(i),
+    secure: (i, nbma) => {
+      if (this.ipsec.isUp(nbma)) return true;
+      this.tunnels.call(i, nbma);
+      const e = this.ipsec.entries.find((x) => x.tunnel === i.name && x.peers.includes(nbma));
+      if (e) this.ipsec.start(e, i);
+      return false;
+    },
+    route: (i, to) => {
+      const box = this.side(i.vrf) ?? this;
+      if (box.ownsIp(to)) return { ours: true, tunnel: false, nextHop: to, network: to, prefix: 32 };
+      const way = box.lookup(to);
+      return way && { ours: false, tunnel: way.iface === i, nextHop: way.arpTarget, network: way.route?.network ?? to, prefix: way.route?.prefix ?? 32 };
+    },
   });
 
   readonly ipsec: IosVpn = new IosVpn({
     interfaces: () => this.interfaces,
     sourceOf: (i) => this.tunnels.sourceOf(i),
+    farEnds: (i) => this.tunnels.farEnds(i),
     now: () => this.now,
     log: (line) => this.cryptoEvent(line),
     protects: (e, p) => {
       const i = this.ipsec.tunnelOf(e);
-      if (i) return i.tunnel!.mode === 'ipsec' || (p.kind === i.tunnel!.mode && p.dst === i.tunnel!.destination && p.src === this.tunnels.addressOf(i) && p.key === i.tunnel!.key);
+      if (i) return i.tunnel!.mode === 'ipsec' || (p.kind === i.tunnel!.mode && p.dst === e.peers[0] && p.src === this.tunnels.addressOf(i) && p.key === i.tunnel!.key);
       const acl = e.acl === undefined ? undefined : this.acls.get(e.acl);
       return acl !== undefined && evaluateAcl(acl, p) === 'permit';
     },
@@ -153,7 +167,7 @@ export class Router extends L3Device {
       const text = ([from, to]: [bigint, bigint]) => selectorText({ six: false, from, to });
       const i = this.ipsec.tunnelOf(e);
       if (i) {
-        const [own, far] = [this.tunnels.addressOf(i) ?? '0.0.0.0', i.tunnel!.destination!];
+        const [own, far] = [this.tunnels.addressOf(i) ?? '0.0.0.0', e.peers[0]!];
         return i.tunnel!.mode === 'ipsec' ? [{ local: text([0n, 0xffffffffn]), remote: text([0n, 0xffffffffn]) }] : [{ local: text(rangeOf(own, '0.0.0.0')), remote: text(rangeOf(far, '0.0.0.0')) }];
       }
       return (this.acls.get(e.acl ?? '')?.entries ?? []).flatMap((x) => (x.action === 'permit' && x.dst ? [{ local: text(rangeOf(x.src.address, x.src.wildcard)), remote: text(rangeOf(x.dst.address, x.dst.wildcard)) }] : []));
@@ -200,6 +214,7 @@ export class Router extends L3Device {
       // Behind port translation the same address also serves a host inside.
       if (p.kind === 'udp' && this.nat.configured && this.natInbound(iface, p).dst !== p.dst) return false;
       const ports = p.kind === 'udp' ? { local: p.dstPort, remote: p.srcPort } : undefined;
+      if (ike) this.tunnels.meet(p.src, p.dst);
       if (ike) this.ipsec.receive(iface, p.src, ike, ports);
       else this.unseal(iface, p.src, this.ipsec.decapsulate(iface, { ...esp!, src: p.src }, ports));
       return true;

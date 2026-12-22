@@ -440,6 +440,17 @@ export class OspfProcess {
     this.dirty = true;
   }
 
+  /** `bfd all-interfaces`. */
+  bfdAll = false;
+  /** Neighbors BFD should watch. */
+  bfdPeers(): { iface: Interface; address: Ipv4Address }[] {
+    return [...this.ifaces.values()].filter((oi) => oi.iface.ospfBfd ?? this.bfdAll).flatMap((oi) => [...oi.neighbors.values()].filter((n) => n.state === 'FULL').map((n) => ({ iface: oi.iface, address: n.address })));
+  }
+  bfdDown(iface: Interface, address: Ipv4Address): void {
+    const oi = this.ifaces.get(iface);
+    for (const n of [...(oi?.neighbors.values() ?? [])]) if (n.address === address) this.dropNeighbor(oi!, n, 'BFD node down');
+  }
+
   private dropNeighbor(oi: OspfInterface, n: OspfNeighbor, reason: string): void {
     if (n.state === 'FULL') this.logAdj(n, oi, 'FULL', 'DOWN', `Neighbor Down: ${reason}`);
     oi.neighbors.delete(n.routerId);
@@ -1378,6 +1389,7 @@ export function ospfConfig(p: OspfProcess): string[] {
   if (intra ?? inter ?? external) out.push(` distance ospf${intra ? ` intra-area ${intra}` : ''}${inter ? ` inter-area ${inter}` : ''}${external ? ` external ${external}` : ''}`);
   if (p.logChanges !== true) out.push(p.logChanges ? ' log-adjacency-changes detail' : ' no log-adjacency-changes');
   if (p.prefixSuppression) out.push(' prefix-suppression');
+  if (p.bfdAll) out.push(' bfd all-interfaces');
   if (p.maxMetric) out.push(` max-metric router-lsa${p.maxMetric.external ? ' external-lsa' : ''}${p.maxMetric.includeStub ? ' include-stub' : ''}${p.maxMetric.onStartup !== undefined ? ` on-startup ${p.maxMetric.onStartup}` : ''}${p.maxMetric.summary ? ' summary-lsa' : ''}`);
   for (const x of p.summaryAddresses) out.push(` ${p.v6 ? `summary-prefix ${x.network}/${x.prefix}` : `summary-address ${x.network} ${prefixToMask(x.prefix)}`}${x.advertise ? '' : ' not-advertise'}${x.tag !== undefined ? ` tag ${x.tag}` : ''}`);
   for (const [id, a] of [...p.areaConfig].sort(([x], [y]) => x - y)) {

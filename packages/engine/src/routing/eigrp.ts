@@ -304,6 +304,17 @@ export class EigrpProcess {
     this.send(n.iface, { opcode: 'update', init: true, routes }, n);
   }
 
+  /** `bfd all-interfaces` and `bfd interface <name>`. */
+  bfdAll = false;
+  readonly bfdOn = new Set<string>();
+  bfdPeers(): { iface: Interface; address: Ipv4Address }[] {
+    return [...this.neighborTable.values()].filter((n) => n.up && (this.bfdAll || this.bfdOn.has(n.iface.name))).map((n) => ({ iface: n.iface, address: n.address }));
+  }
+  bfdDown(iface: Interface, address: Ipv4Address): void {
+    const n = this.neighborTable.get(address);
+    if (n?.iface === iface) this.drop(n, 'BFD node down');
+  }
+
   /** `keep`: the neighbor is still there (it restarted), so stay ready to hear it. */
   private drop(n: EigrpNeighbor, reason: string, keep = false): void {
     if (n.up) this.host.log.push(`%DUAL-5-NBRCHANGE: ${this.label} ${this.as}: Neighbor ${n.address} (${n.iface.name}) is down: ${reason}`);
@@ -535,6 +546,8 @@ export class EigrpProcess {
       `${this.v6 ? 'ipv6 ' : ''}router eigrp ${this.as}`,
       ...(this.shutdown ? [' shutdown'] : []),
       ...(this.k.join() !== DEFAULT_K.join() ? [` metric weights 0 ${this.k.join(' ')}`] : []),
+      ...(this.bfdAll ? [' bfd all-interfaces'] : []),
+      ...[...this.bfdOn].map((n) => ` bfd interface ${n}`),
       ...(this.variance !== 1 ? [` variance ${this.variance}`] : []),
       ...(this.maximumPaths !== 4 ? [` maximum-paths ${this.maximumPaths}`] : []),
       ...(this.defaultMetric ? [` default-metric ${this.defaultMetric.bandwidth} ${this.defaultMetric.delay} ${this.defaultMetric.reliability} ${this.defaultMetric.load} ${this.defaultMetric.mtu}`] : []),

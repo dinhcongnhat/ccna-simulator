@@ -148,6 +148,8 @@ export class ServerShell extends PcShell {
         return this.snmp(cmd, rest);
       case 'aaa':
         return this.aaa(rest);
+      case 'nfdump':
+        return this.nfdump(rest);
       case 'dhcp':
         return this.dhcp(rest);
       case 'adduser':
@@ -367,6 +369,24 @@ export class ServerShell extends PcShell {
   }
 
   // ---------------------------------------------------------------- AAA server administration
+
+  /** `nfdump`, and `nfdump -s ip/bytes -n 10` for the busiest addresses. */
+  private nfdump(args: string[]): string {
+    const flows = this.server.netflowLog;
+    if (!flows.length) return 'No matched flows (point a router at this server with ip flow-export destination, or a flow exporter)';
+    const proto = (n: number) => ({ 1: 'ICMP', 6: 'TCP', 17: 'UDP', 47: 'GRE', 50: 'ESP' })[n] ?? String(n);
+    const n = Number(args[args.indexOf('-n') + 1]) || 10;
+    if (args.includes('-s')) {
+      const sum = new Map<string, { flows: number; packets: number; bytes: number }>();
+      for (const f of flows) for (const a of [f.src, f.dst]) {
+        const x = sum.get(a) ?? { flows: 0, packets: 0, bytes: 0 };
+        sum.set(a, { flows: x.flows + 1, packets: x.packets + f.packets, bytes: x.bytes + f.bytes });
+      }
+      return [`Top ${n} IP Addr ordered by bytes:`, 'IP Addr           Flows  Packets    Bytes', ...[...sum].sort((a, b) => b[1].bytes - a[1].bytes).slice(0, n).map(([a, x]) => `${a.padEnd(16)}${String(x.flows).padStart(7)}${String(x.packets).padStart(9)}${String(x.bytes).padStart(9)}`)].join('\n');
+    }
+    const last = flows.slice(-200);
+    return ['Duration  Proto      Src IP Addr:Port          Dst IP Addr:Port   Packets    Bytes  Exporter', ...last.map((f) => `${((f.last - f.first) / 1000).toFixed(3).padStart(8)}  ${proto(f.protocol).padEnd(5)}${`${f.src}:${f.srcPort}`.padStart(22)} -> ${`${f.dst}:${f.dstPort}`.padStart(21)}${String(f.packets).padStart(10)}${String(f.bytes).padStart(9)}  ${f.exporter}`), `Summary: total flows: ${flows.length}, total bytes: ${flows.reduce((a, f) => a + f.bytes, 0)}, total packets: ${flows.reduce((a, f) => a + f.packets, 0)}`].join('\n');
+  }
 
   private aaa(args: string[]): string {
     const svc = this.server.aaa;

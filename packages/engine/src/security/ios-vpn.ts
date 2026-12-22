@@ -57,6 +57,8 @@ export const DEFAULT_PROPOSAL: Ikev2Proposal = { encryption: ['aes-256', 'aes-19
 export interface IosVpnHost extends VpnHost {
   interfaces(): Interface[];
   sourceOf(tunnel: Interface): Interface | undefined;
+  /** The far ends of a protected tunnel. */
+  farEnds(tunnel: Interface): { peer: Ipv4Address; active: boolean }[];
 }
 
 const TUNNEL_SEQ = 65_537;
@@ -79,6 +81,8 @@ export class IosVpn extends Vpn {
   /** `crypto ipsec security-association lifetime seconds`. */
   saLifetime = 3600;
   private readonly protectors = new Map<string, CryptoEntry>();
+  /** Entries that start when there is traffic, not at once. */
+  private readonly waiting = new WeakSet<CryptoEntry>();
 
   constructor(private readonly ios: IosVpnHost) {
     super(ios);
@@ -98,11 +102,18 @@ export class IosVpn extends Vpn {
     for (const i of this.ios.interfaces()) {
       const t = i.tunnel;
       const profile = t?.protection === undefined ? undefined : this.profiles.get(t.protection);
-      if (!t || !profile || !t.destination || !i.adminUp) continue;
-      let e = this.protectors.get(i.name);
-      if (!e || e.peers[0] !== t.destination) this.protectors.set(i.name, (e = { map: `${i.name}-head-0`, seq: TUNNEL_SEQ, peers: [t.destination], proposals: [], turn: 0, failed: 0, tunnel: i.name }));
-      Object.assign(e, { proposals: profile.transforms, ikev2: profile.ikev2, pfs: profile.pfs });
-      out.push(e);
+      if (!t || !profile || !i.adminUp) continue;
+      const ends = this.ios.farEnds(i);
+      for (const { peer, active } of ends) {
+        const id = `${i.name}|${peer}`;
+        let e = this.protectors.get(id);
+        if (!e) this.protectors.set(id, (e = { map: `${i.name}-head-0`, seq: TUNNEL_SEQ, peers: [peer], proposals: [], turn: 0, failed: 0, tunnel: i.name }));
+        Object.assign(e, { proposals: profile.transforms, ikev2: profile.ikev2, pfs: profile.pfs });
+        if (active) this.waiting.delete(e);
+        else this.waiting.add(e);
+        out.push(e);
+      }
+      for (const id of this.protectors.keys()) if (id.startsWith(`${i.name}|`) && !ends.some((x) => id === `${i.name}|${x.peer}`)) this.protectors.delete(id);
     }
     return out;
   }
@@ -259,7 +270,7 @@ export class IosVpn extends Vpn {
     super.tick();
     for (const e of this.guards) {
       const source = this.tunnelOf(e) && this.ios.sourceOf(this.tunnelOf(e)!);
-      if (source?.isUp && this.tunnels.get(e.peers[0]!)?.state !== 'up') this.initiate(e, source.name);
+      if (!this.waiting.has(e) && source?.isUp && this.tunnels.get(e.peers[0]!)?.state !== 'up') this.initiate(e, source.name);
     }
   }
 

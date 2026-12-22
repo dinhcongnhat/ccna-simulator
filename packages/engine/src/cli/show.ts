@@ -9,6 +9,7 @@ import { peerUp, shortName, type Device, type Interface } from '../devices/devic
 import type { IpDevice, PingResult, Route, TracerouteResult } from '../devices/ip-device';
 import { L3Device } from '../devices/l3-device';
 import { Router } from '../devices/router';
+import { observeConfig, observeInterfaceConfig } from './commands-observe';
 import { ospfConfig } from '../routing/ospf';
 import { natConfig } from '../services/nat';
 import { groupLines, policyInterfaceConfig } from './commands-policy';
@@ -279,6 +280,7 @@ export function runningConfig(d: Device & IpDevice): string {
   }
   if (d instanceof L3Device) out.push(...d.qos.config());
   if (d instanceof Router) out.push(...d.cme.config());
+  if (d instanceof L3Device && !(d instanceof Firewall)) out.push(...d.netflow.config());
   if (d instanceof Router && !(d instanceof Firewall)) out.push(...zoneConfig(d));
   if (d instanceof L3Device) out.push(...vrfConfig(d));
   if (d instanceof L3Device && d.ipv6Routing) out.push('ipv6 unicast-routing', '!');
@@ -386,7 +388,7 @@ export function runningConfig(d: Device & IpDevice): string {
     out.push(...multicastInterfaceConfig(i));
     if (i.zone !== undefined) out.push(` zone-member security ${i.zone}`);
     if (i.mpls) out.push(' mpls ip');
-    out.push(...tunnelConfig(i));
+    out.push(...tunnelConfig(i), ...observeInterfaceConfig(i));
     if (i.servicePolicy?.input) out.push(` service-policy input ${i.servicePolicy.input}`);
     if (i.servicePolicy?.output) out.push(` service-policy output ${i.servicePolicy.output}`);
     if (i.bandwidth) out.push(` bandwidth ${i.bandwidth}`);
@@ -539,6 +541,7 @@ export function runningConfig(d: Device & IpDevice): string {
   const trailing = ios?.extras.trailingConfig() ?? [];
   if (trailing.length) out.push('!', ...trailing);
   if (d instanceof L3Device) out.push(...mplsConfig(d));
+  if (d instanceof L3Device && !(d instanceof Firewall)) out.push(...observeConfig(d));
   out.push('!', ...(ios ? ios.mgmt.lineConfig() : ['line con 0', '!', 'line vty 0 4', ' login']), '!');
   const ntp = ios?.ntp.config().filter((l) => l.startsWith('ntp')) ?? [];
   if (ntp.length) out.push(...ntp, '!');
