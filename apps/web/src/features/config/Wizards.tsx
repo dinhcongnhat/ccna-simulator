@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { Firewall, L3Device, Router, isValidIp, networkAddress, parsePrefix, prefixToMask, type Interface, type IosDevice } from '@ccna-sim/engine';
 import { applyCommands, type ApplyError, type Label, type Values } from './model';
 
-export type WizardId = 'vpn' | 'access' | 'fw-dial' | 'dial' | 'bras' | 'two-lines';
+export type WizardId = 'vpn' | 'access' | 'tls' | 'fw-dial' | 'dial' | 'bras' | 'two-lines';
 
 interface Field {
   key: string;
@@ -71,8 +71,10 @@ const siteToSite: Wizard = {
     return [
       { key: 'name', label: ['Tên', 'Name'], value: 'BRANCH', check: NAME },
       { key: 'peer', label: ['IP ngoài của tường lửa bên kia', 'Outside address of the far firewall'], example: '198.51.100.9', check: IP },
+      { key: 'backup', label: ['IP dự phòng bên kia (có thể bỏ trống)', 'Backup address over there (optional)'], example: '203.0.113.9', check: optional(IP) },
       { key: 'key', label: ['Khóa chung (từ 4 ký tự)', 'Pre-shared key (4 or more characters)'], secret: true, check: SECRET },
       { key: 'zone', label: ['Vùng ra Internet', 'Internet zone'], options: zones, value: zones[0], check: ANY },
+      { key: 'zone2', label: ['Đường Internet dự phòng ở đây', 'Backup Internet line here'], options: [['', ['Không có', 'None']], ...zones.map((z) => [z, [z, z]] as const)], value: '', check: ANY },
       { key: 'inside', label: ['Vùng cần bảo vệ', 'Protected zone'], options: zones, value: zones.at(-1), check: ANY },
       { key: 'local', label: ['Mạng ở đây', 'Network here'], example: '10.0.0.0', value: here.net, check: IP },
       { key: 'localMask', label: ['Mask', 'Mask'], value: here.mask, check: MASK },
@@ -81,23 +83,25 @@ const siteToSite: Wizard = {
       { key: 'encryption', label: ['Mã hóa', 'Encryption'], options: ['aes-256', 'aes-192', 'aes'], value: 'aes-256', check: ANY },
     ];
   },
-  conflict: (v) => v.zone === v.inside,
+  conflict: (v) => v.zone === v.inside || v.zone2 === v.zone || v.zone2 === v.inside || (Boolean(v.backup) && v.backup === v.peer),
   commands: (device, raw) => {
     const d = device as Firewall;
-    const v = raw as Record<'name' | 'peer' | 'key' | 'zone' | 'inside' | 'local' | 'localMask' | 'remote' | 'remoteMask' | 'encryption', string>;
+    const v = raw as Record<'name' | 'peer' | 'backup' | 'key' | 'zone' | 'zone2' | 'inside' | 'local' | 'localMask' | 'remote' | 'remoteMask' | 'encryption', string>;
     const map = d.vpn.mapOn.get(v.zone) ?? 'VPN-MAP';
     const seqs = d.vpn.maps.filter((m) => m.map === map);
-    const seq = seqs.find((m) => m.peer === v.peer)?.seq ?? Math.max(0, ...seqs.map((m) => m.seq)) + 10;
+    const seq = seqs.find((m) => m.peers.includes(v.peer))?.seq ?? Math.max(0, ...seqs.map((m) => m.seq)) + 10;
+    const lines = [v.zone, ...(v.zone2 ? [v.zone2] : [])];
+    const peers = [v.peer, ...(v.backup ? [v.backup] : [])];
     return [
       `object network ${v.name}-LOCAL`, `subnet ${net(v.local, v.localMask)}`, 'exit',
       `object network ${v.name}-REMOTE`, `subnet ${net(v.remote, v.remoteMask)}`, 'exit',
-      `nat (${v.inside},${v.zone}) source static ${v.name}-LOCAL ${v.name}-LOCAL destination static ${v.name}-REMOTE ${v.name}-REMOTE`,
+      ...lines.map((z) => `nat (${v.inside},${z}) source static ${v.name}-LOCAL ${v.name}-LOCAL destination static ${v.name}-REMOTE ${v.name}-REMOTE`),
       `access-list ${v.name}-VPN extended permit ip object ${v.name}-LOCAL object ${v.name}-REMOTE`,
       'crypto ikev2 policy 10', `encryption ${v.encryption}`, 'integrity sha256', 'group 14', 'exit',
       `crypto ipsec ikev2 ipsec-proposal ${v.encryption.toUpperCase()}`, `protocol esp encryption ${v.encryption}`, 'protocol esp integrity sha256', 'exit',
-      `crypto map ${map} ${seq} match address ${v.name}-VPN`, `crypto map ${map} ${seq} set peer ${v.peer}`, `crypto map ${map} ${seq} set ikev2 ipsec-proposal ${v.encryption.toUpperCase()}`,
-      `crypto map ${map} interface ${v.zone}`, `crypto ikev2 enable ${v.zone}`,
-      `tunnel-group ${v.peer} type ipsec-l2l`, `tunnel-group ${v.peer} ipsec-attributes`, `ikev2 pre-shared-key ${v.key}`, 'exit',
+      `crypto map ${map} ${seq} match address ${v.name}-VPN`, `crypto map ${map} ${seq} set peer ${peers.join(' ')}`, `crypto map ${map} ${seq} set ikev2 ipsec-proposal ${v.encryption.toUpperCase()}`,
+      ...lines.flatMap((z) => [`crypto map ${map} interface ${z}`, `crypto ikev2 enable ${z}`]),
+      ...peers.flatMap((x) => [`tunnel-group ${x} type ipsec-l2l`, `tunnel-group ${x} ipsec-attributes`, `ikev2 pre-shared-key ${v.key}`, 'exit']),
     ];
   },
 };
@@ -122,13 +126,16 @@ const userAccess: Wizard = {
       { key: 'dns', label: ['DNS nội bộ (có thể bỏ trống)', 'Company DNS (optional)'], example: '10.0.0.53', check: optional(IP) },
       { key: 'domain', label: ['Tên miền (có thể bỏ trống)', 'Domain (optional)'], example: 'congty.lab', check: optional((x) => /^[\w.-]+$/.test(x)) },
       { key: 'split', label: ['Đi qua VPN', 'Through the VPN'], options: [['yes', ['Chỉ mạng công ty', 'Only the company network']], ['no', ['Tất cả, kể cả Internet', 'Everything, Internet too']]], value: 'yes', check: ANY },
+      { key: 'kind', label: ['Kiểu kết nối', 'Connection type'], options: [['ssl', ['TLS (cổng 443)', 'TLS (port 443)']], ['both', ['TLS và IKEv2/IPsec', 'TLS and IKEv2/IPsec']], ['ikev2', ['Chỉ IKEv2/IPsec', 'Only IKEv2/IPsec']]], value: 'ssl', check: ANY },
+      { key: 'psk', label: ['Khóa của nhóm (chỉ cần cho IKEv2)', 'Group key (only for IKEv2)'], secret: true, check: optional(SECRET) },
       { key: 'user', label: ['Tài khoản đầu tiên', 'First user'], example: 'an.nguyen', check: USER },
       { key: 'password', label: ['Mật khẩu (từ 4 ký tự)', 'Password (4 or more characters)'], secret: true, check: SECRET },
     ];
   },
-  conflict: (v) => v.zone === v.inside,
-  commands: (_d, raw) => {
-    const v = raw as Record<'name' | 'zone' | 'inside' | 'local' | 'localMask' | 'first' | 'last' | 'mask' | 'dns' | 'domain' | 'split' | 'user' | 'password', string>;
+  conflict: (v) => v.zone === v.inside || (v.kind !== 'ssl' && !v.psk),
+  commands: (d, raw) => {
+    const map = (d as Firewall).vpn.mapOn.get(raw.zone ?? '') ?? 'VPN-MAP';
+    const v = raw as Record<'kind' | 'psk' | 'name' | 'zone' | 'inside' | 'local' | 'localMask' | 'first' | 'last' | 'mask' | 'dns' | 'domain' | 'split' | 'user' | 'password', string>;
     const split = v.split !== 'no';
     return [
       `username ${v.user} password ${v.password}`,
@@ -139,15 +146,49 @@ const userAccess: Wizard = {
       ...(split ? [] : [`nat (${v.zone},${v.zone}) dynamic interface`]), 'exit',
       ...(split ? [`access-list ${v.name}-SPLIT standard permit ${net(v.local, v.localMask)}`] : ['same-security-traffic permit intra-interface']),
       `nat (${v.inside},${v.zone}) source static ${v.name}-LAN ${v.name}-LAN destination static ${v.name}-USERS ${v.name}-USERS`,
-      'webvpn', `enable ${v.zone}`, 'anyconnect enable', 'exit',
-      `group-policy ${v.name} internal`, `group-policy ${v.name} attributes`,
+      ...(v.kind === 'ikev2' ? [] : ['webvpn', `enable ${v.zone}`, 'anyconnect enable', 'exit']),
+      ...(v.kind === 'ssl' ? [] : [
+        'crypto ikev2 policy 10', 'encryption aes-256', 'integrity sha256', 'group 14', 'exit', `crypto ikev2 enable ${v.zone}`,
+        'crypto ipsec ikev2 ipsec-proposal AES-256', 'protocol esp encryption aes-256', 'protocol esp integrity sha256', 'exit',
+        `crypto dynamic-map ${v.name}-PCS 10 set ikev2 ipsec-proposal AES-256`, `crypto map ${map} 65000 ipsec-isakmp dynamic ${v.name}-PCS`, `crypto map ${map} interface ${v.zone}`,
+      ]),
+      `group-policy ${v.name} internal`, `group-policy ${v.name} attributes`, `vpn-tunnel-protocol ${v.kind === 'both' ? 'ikev2 ssl-client' : v.kind === 'ikev2' ? 'ikev2' : 'ssl-client'}`,
       ...(split ? ['split-tunnel-policy tunnelspecified', `split-tunnel-network-list value ${v.name}-SPLIT`] : ['split-tunnel-policy tunnelall']),
       ...(v.dns ? [`dns-server value ${v.dns}`] : []), ...(v.domain ? [`default-domain value ${v.domain}`] : []), 'exit',
       `tunnel-group ${v.name}-VPN type remote-access`,
       `tunnel-group ${v.name}-VPN general-attributes`, `address-pool ${v.name}-POOL`, `default-group-policy ${v.name}`, 'exit',
       `tunnel-group ${v.name}-VPN webvpn-attributes`, `group-alias ${v.name} enable`, 'exit',
+      ...(v.kind === 'ssl' ? [] : [`tunnel-group ${v.name}-VPN ipsec-attributes`, 'ikev2 remote-authentication eap query-identity', `ikev2 local-authentication pre-shared-key ${v.psk}`, 'exit']),
     ];
   },
+};
+
+const DOMAINS = (v: string) => v.split(/[\s,]+/).every((x) => /^[\w-]+(\.[\w-]+)*$/.test(x));
+
+const readTls: Wizard = {
+  open: ['Đọc nội dung HTTPS để chống tấn công', 'Read HTTPS to stop attacks'],
+  create: ['Bật giải mã', 'Turn on decryption'],
+  done: ['Đã bật. Trên PC nhân viên, mở một trang HTTPS rồi bấm Tin cậy CA này.', 'Turned on. On staff computers, open an HTTPS page and press Trust this CA.'],
+  fields: (d) => {
+    const { networks } = (d as Firewall).engine.policy;
+    return [
+      { key: 'ca', label: ['Tên công ty trên chứng chỉ', 'Company name on certificates'], value: 'Cong ty CA', check: (v) => /^[^"?=]{2,60}$/.test(v) },
+      { key: 'outside', label: ['Đọc HTTPS nhân viên mở ra ngoài', 'Read HTTPS that staff open outside'], options: YES_NO, value: 'yes', check: ANY },
+      { key: 'server', label: ['Đọc HTTPS vào máy chủ của mình', 'Read HTTPS to our own server'], options: [['', ['Không', 'No']], ...[...networks.keys()].map((n) => [n, [n, n]] as const)], value: '', check: ANY },
+      { key: 'bypass', label: ['Trang không được đọc (cách nhau dấu cách)', 'Sites never read (separated by spaces)'], example: 'nganhang.vn benhvien.vn', check: optional(DOMAINS) },
+      { key: 'ips', label: ['IPS', 'IPS'], options: [['inline', ['Chặn tấn công', 'Block attacks']], ['promiscuous', ['Chỉ ghi nhận', 'Report only']]], value: 'inline', check: ANY },
+    ];
+  },
+  conflict: (v) => v.outside !== 'yes' && !v.server,
+  // The policy in use is extended, so what it already reads stays read.
+  commands: (d, v) => [
+    ...(v.outside === 'yes' ? ['crypto ca trustpoint COMPANY-CA', 'enrollment self', `subject-name CN=${v.ca}`, 'exit'] : []),
+    `ssl-policy ${(d as Firewall).engine.activeSsl ?? 'TLS-POLICY'}`,
+    ...(v.server ? [`decrypt known-key object ${v.server}`] : []),
+    ...(v.bypass ? v.bypass.split(/[\s,]+/).filter(Boolean).map((x) => `bypass domain ${x}`) : []),
+    ...(v.outside === 'yes' ? ['decrypt resign COMPANY-CA'] : []), 'exit',
+    'policy-map global_policy', 'class inspection_default', `ips ${v.ips} fail-open`, `inspect tls ${(d as Firewall).engine.activeSsl ?? 'TLS-POLICY'}`, 'exit', 'exit',
+  ],
 };
 
 const DIAL_DONE: Label = ['Đang quay số. Kết quả nằm ở mục Phiên PPPoE.', 'Dialling. The result is under PPPoE sessions.'];
@@ -292,7 +333,7 @@ const twoLines: Wizard = {
   },
 };
 
-export const WIZARDS: Record<WizardId, Wizard> = { vpn: siteToSite, access: userAccess, 'fw-dial': firewallDial, dial: routerDial, bras: provider, 'two-lines': twoLines };
+export const WIZARDS: Record<WizardId, Wizard> = { vpn: siteToSite, access: userAccess, tls: readTls, 'fw-dial': firewallDial, dial: routerDial, bras: provider, 'two-lines': twoLines };
 
 /** The fields as they start out. */
 export const wizardValues = (id: WizardId, d: IosDevice): Values => Object.fromEntries(WIZARDS[id].fields(d).map((f) => [f.key, f.value ?? '']));
@@ -333,7 +374,7 @@ export function WizardForm({ id, device, isVi, onDone }: { id: WizardId; device:
           ) : (
             <input
               type={f.secret ? 'password' : 'text'} autoComplete={f.secret ? 'new-password' : 'off'} spellCheck={false} placeholder={f.example ?? f.value} value={v[f.key]}
-              aria-invalid={(Boolean(v[f.key]) && wrong.includes(f)) || undefined} data-testid={`${tid}-${f.key}`} onChange={(e) => setV({ ...v, [f.key]: e.target.value.trim() })}
+              aria-invalid={(Boolean(v[f.key]) && wrong.includes(f)) || undefined} data-testid={`${tid}-${f.key}`} onChange={(e) => setV({ ...v, [f.key]: f.key === 'ca' || f.key === 'bypass' ? e.target.value.trimStart() : e.target.value.trim() })}
             />
           )}
         </label>

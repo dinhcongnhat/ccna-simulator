@@ -213,3 +213,23 @@ Commits: `c741c12` canvas; `77fc87d` forms and PC applications; `e61010c` the ne
 | Playwright, `chromium` and `upstream-en`, 2 workers | PASS, 91 of 91 |
 
 Not measured: frame rate on a real GPU, coverage. Not supported on the firewall: IPv6 forwarding, port channels, TLS decryption, IPsec clients, a second peer for site-to-site VPN, PPPoE together with failover. IPS reads clear HTTP only. VPN traffic is encapsulated, not encrypted. A wrong MTU does not stall TCP. This replaces the firewall limits of the section above for IPS and remote-access VPN.
+
+## Firewall limits closed, rack cabling (2026-12-22, branch `feature/realism-v2`, not pushed, not deployed)
+
+Commits: `6225006` rack; `f774bc5` and `4f0ef78` firewall engine; the commit with this section adds the windows, the lab and the guides.
+
+- **Rack**: double-click a port to pull its cable and hold it, then click another port, also in another rack. SFP modules can be added to a device. Several racks side by side.
+- **Firewall, CLI and forms**: backup peers for site-to-site VPN, NAT-T, port-channels, PPPoE with the failover pair, HTTPS decryption, IKEv2 for users, IPv6 forwarding and policies.
+- **PC**: the VPN application offers TLS or IKEv2/IPsec. The browser can trust or remove the company CA.
+- **Fixed on the way**: a firewall without a default route could not answer its VPN users; each user is now a host route (`V` in `show route`). Every TCP connection moved the simulated clock on by 9 seconds, because the timers for repeated SYNs were not cancelled; they are now.
+- **Enterprise example**: the branch VPN, the public web site and staff VPN also work on the backup line. 18 objectives.
+
+| Gate | Result on 2026-12-22 |
+|---|---|
+| Typecheck, all workspaces | PASS |
+| Unit tests | PASS, 2,356: engine 1,404, web 891, lab-domain 18, lab-runtime 17, engine-adapter 15, ai-gateway 6, contracts 2, device-catalog 2, grader 1 |
+| `vite build` | PASS, still warns about chunks over 500 kB |
+| `dotnet test` | PASS, 21 tests |
+| Playwright, `chromium` and `upstream-en`, 3 workers | PASS, 96 of 96 |
+
+Not measured: frame rate on a real GPU, coverage. Double-click on a port in the 3D view has not been checked in a browser. Not supported on the firewall: NAT and VPN for IPv6, OSPFv3, certificates for VPN, a CA signed by another CA, web filter by path. VPN and TLS are modelled, not encrypted. This replaces the firewall limits of the section above.

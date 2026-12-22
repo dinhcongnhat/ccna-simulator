@@ -166,7 +166,7 @@ export function showNameif(d: Firewall): string {
 
 /** The routing table with interface names as the policies use them. */
 export function showRoute(d: Firewall): string {
-  let text = showIpRoute(d);
+  let text = showIpRoute(d).replace('S - static, ', 'S - static, V - VPN, ');
   for (const i of [...d.interfaces].sort((a, b) => b.name.length - a.name.length)) if (i.nameif) text = text.replaceAll(i.name, i.nameif);
   return text;
 }

@@ -15,7 +15,7 @@ import { NATT_PORT, Vpn, type Tunnel } from '../security/vpn';
 import { BGP_PORT } from '../routing/bgp';
 import { Bundles, type ChannelView } from '../switching/etherchannel';
 import { displayIfName, normaliseIfName, type Interface } from './device';
-import { LIMITED_BROADCAST, type ArpEntry, type Resolved } from './ip-device';
+import { LIMITED_BROADCAST, type ArpEntry, type Resolved, type Route } from './ip-device';
 import type { PortPlan } from './ports';
 import { Router } from './router';
 
@@ -194,6 +194,15 @@ export class Firewall extends Router {
   }
 
   // ---------------------------------------------------------------- port-channels
+
+  /** Every connected VPN user is a host behind the interface they came in by, whatever the other routes say. */
+  override routingTable(): Route[] {
+    const users = [...(this.users?.sessions.values() ?? [])].flatMap((s): Route[] => {
+      const iface = this.interfaceNamed(s.iface);
+      return iface?.isUp ? [{ code: 'V', network: s.address, prefix: 32, ad: 1, metric: 0, iface }] : [];
+    });
+    return [...super.routingTable(), ...users];
+  }
 
   override configureInterface(name: string): Interface {
     const existing = this.findIface(name);

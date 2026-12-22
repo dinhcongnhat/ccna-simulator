@@ -54,6 +54,33 @@ describe('enterprise operations', { timeout: 30_000 }, () => {
     expect(reaches('PC-NV1', '198.51.100.10')).toBe(4);
   });
 
+  it('keeps the branch, the public web site and people at home working on the backup line', () => {
+    expect(reaches('PC-DN1', '10.10.40.10')).toBe(4);
+    expect(pc('PC-AN', 'curl http://192.0.2.11')).toContain('<title>Công ty</title>');
+    cli('ISP-A', 'configure terminal', 'interface Gi0/1', 'shutdown');
+    wait(60);
+    reaches('PC-DN1', '10.10.40.10');
+    wait(60);
+    expect(reaches('PC-DN1', '10.10.40.10')).toBe(4);
+    expect(cli('FW-DN', 'show crypto ikev2 sa')).toContain('192.0.2.10');
+    expect(pc('PC-AN', 'curl http://192.0.2.11')).toContain('<title>Công ty</title>');
+    const binh = run.device('PC-BINH') as Pc;
+    expect(binh.remote.connect('Công ty (đường phụ, IKEv2)')).toMatchObject({ status: 'connected', ike: { session: expect.any(Number) } });
+    expect(pc('PC-BINH', 'curl http://10.10.40.10')).toContain('<title>Cổng nội bộ</title>');
+    // Back on the main line, the branch returns to it by itself.
+    cli('ISP-A', 'configure terminal', 'interface Gi0/1', 'no shutdown');
+    wait(60);
+    reaches('PC-DN1', '10.10.40.10');
+    wait(60);
+    expect(reaches('PC-DN1', '10.10.40.10')).toBe(4);
+  });
+
+  it('stops an attack inside HTTPS on the public web site', () => {
+    expect(pc('PC-AN', 'curl -k https://203.0.113.3')).toContain('<title>Công ty</title>');
+    expect(pc('PC-AN', "curl -k https://203.0.113.3/?id=1'%20or%20'1'='1")).not.toContain('<title>');
+    expect(cli('FW-HCM', 'show ssl-policy')).toMatch(/2 with the key of the server/);
+  });
+
   it('lets people at home reach the servers and nothing else, by either kind of line', () => {
     expect(pc('PC-AN', 'curl http://file.congty.lab')).toContain('<title>Cổng nội bộ</title>');
     expect(reaches('PC-AN', '10.10.10.1')).toBe(0);

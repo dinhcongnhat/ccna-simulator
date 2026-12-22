@@ -119,6 +119,15 @@ describe('IKEv2 for users', () => {
     expect(ping('10.0.0.53')).toBe(false);
   });
 
+  it('reaches users without a default route: each one is a host route of its own', () => {
+    const { f, pc, ping } = world(`${IKE}\nexit\nno route outside 0 0 203.0.113.1\nroute outside 100.0.0.0 255.0.0.0 203.0.113.1`);
+    expect(pc.remote.connect('Cong ty', { password: 'Nha@2026' })).toMatchObject({ status: 'connected' });
+    expect(ping('10.0.0.53')).toBe(true);
+    expect(show(f, 'show route')).toMatch(/V +10\.99\.0\.10.* connected by VPN \(advertised\), outside/);
+    pc.remote.disconnect();
+    expect(show(f, 'show route')).not.toContain('10.99.0.10');
+  });
+
   it('never sends the password to a firewall that does not know the key', () => {
     const { pc, f } = world(IKE);
     pc.remote.saveProfile({ name: 'Sai khoa', type: 'ikev2', key: 'khac', server: '203.0.113.2', group: 'NhanVien', username: 'an' });

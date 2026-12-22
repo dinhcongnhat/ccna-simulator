@@ -58,6 +58,7 @@ function routeLine(r: Route, indent: boolean, showPrefix: boolean, now: number, 
   const dest = `${code.padEnd(indent ? 9 : 6)}${r.network}${showPrefix ? `/${r.prefix}` : ''}`;
   if (r.discard && r.code === 'S') return `${dest} is directly connected, Null0`;
   if (r.discard) return r.code === 'B' ? `${dest} [${r.ad}/${r.metric}] via 0.0.0.0, ${age(now - (r.learnedAt ?? now))}, Null0` : `${dest} is a summary, ${age(now - (r.learnedAt ?? now))}, Null0`;
+  if (r.code === 'V') return `${dest} connected by VPN (advertised), ${r.iface!.name}`;
   if (r.code === 'C' || r.code === 'L' || !r.nextHop) return `${dest} is directly connected, ${r.iface!.name}`;
   const learned = r.learnedAt !== undefined ? `, ${age(now - r.learnedAt)}` : '';
   const via = `[${r.ad}/${r.metric}] via ${r.nextHop}${learned}${r.iface ? `, ${r.iface.name}` : ''}`;

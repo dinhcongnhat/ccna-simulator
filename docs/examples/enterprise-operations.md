@@ -1,6 +1,6 @@
 # Enterprise · Vận hành thực tế
 
-Trong **My Lab → Lab mới**, chọn **Enterprise · Vận hành thực tế → Tạo và mở lab**. Mẫu có 22 thiết bị, 25 kết nối và 17 mục tiêu. Bấm **Mục tiêu → Kiểm tra** để chấm.
+Trong **My Lab → Lab mới**, chọn **Enterprise · Vận hành thực tế → Tạo và mở lab**. Mẫu có 22 thiết bị, 25 kết nối và 18 mục tiêu. Bấm **Mục tiêu → Kiểm tra** để chấm.
 
 Mọi tài khoản và mật khẩu trong mẫu chỉ dùng cho bài tập.
 
@@ -22,7 +22,7 @@ Mọi tài khoản và mật khẩu trong mẫu chỉ dùng cho bài tập.
 | --- | --- | --- |
 | Internet và nhà mạng | ISP-A, ISP-B, INET | INET 198.51.100.10. ISP-B nhận quay số PPPoE |
 | Trụ sở TP.HCM | FW-HCM, CORE1, CORE2, ASW-T1, ASW-T2, FILE, LOG, bốn máy tính | 10.10.0.0/16 |
-| DMZ | WEB | 172.16.10.10, công khai ở 203.0.113.3 |
+| DMZ | WEB | 172.16.10.10, công khai ở 203.0.113.3 (ISP-A) và 192.0.2.11 (ISP-B) |
 | Chi nhánh Đà Nẵng | FW-DN, SW-DN, PC-DN1, PC-DN2 | 10.20.10.0/24 |
 | Nhân viên làm ở nhà | PC-AN sau router Wi-Fi, PC-BINH cắm thẳng modem quang | Nhận địa chỉ VPN trong 10.99.0.0/24 |
 
@@ -73,10 +73,20 @@ PPPoE thêm 8 byte vào mỗi gói nên MTU còn 1492. Lệnh `ip tcp adjust-mss
 
 Trên PC-DN1, `ping 10.10.40.10`. Trên FW-DN, `show crypto ipsec sa` cho thấy số gói tăng. FW-DN lấy địa chỉ bằng PPPoE nhưng nhà mạng luôn cấp đúng 192.0.2.20, nên FW-HCM khai báo được đầu bên kia.
 
+FW-DN khai hai địa chỉ của trụ sở: `set peer 203.0.113.2 192.0.2.10`. Để thử đường phụ:
+
+1. Trên ISP-A, `shutdown` cổng Gi0/1 và chờ khoảng một phút.
+2. Trên PC-DN1, `ping 10.10.40.10` vài lần. Trên FW-DN, `show crypto ikev2 sa` cho thấy đầu bên kia đã là 192.0.2.10.
+3. Từ PC-AN, `curl http://192.0.2.11` vẫn mở được trang công ty, vì WEB có thêm một địa chỉ công khai ở ISP-B.
+4. Trên PC-BINH → **VPN**, chọn **Công ty (đường phụ, IKEv2)**. Kết nối này dùng IPsec, đi qua UDP 500 và 4500.
+5. Trên ISP-A, `no shutdown` cổng Gi0/1.
+
 ### 5. Tấn công vào trang web công ty
 
 1. Trên PC-BINH, chạy `curl http://203.0.113.3/?id=1'%20or%20'1'='1`. Trên FW-HCM, `show ips` ghi lại một lần SQL injection.
-2. Một máy bị từ chối ở 20 cổng hoặc địa chỉ khác nhau trong một phút sẽ bị chặn hẳn trong 10 phút. Xem ở `show threat-detection scanning-threat`, cho vào lại bằng `clear threat-detection shun`.
+2. Chạy lại với `curl -k https://203.0.113.3/?id=1'%20or%20'1'='1`. Firewall giữ khóa của WEB (`decrypt known-key object WEB`) nên đọc được cả HTTPS và vẫn chặn. Xem số phiên đã đọc bằng `show ssl-policy`.
+3. Một máy bị từ chối ở 20 cổng hoặc địa chỉ khác nhau trong một phút sẽ bị chặn hẳn trong 10 phút. Xem ở `show threat-detection scanning-threat`, cho vào lại bằng `clear threat-detection shun`.
+4. Muốn đọc cả HTTPS nhân viên mở ra ngoài: FW-HCM → Cấu hình → **Giải mã HTTPS**, bấm trợ giúp ở đầu mục. Sau đó mở https://198.51.100.10 trên PC-NV1. Trình duyệt cảnh báo cho tới khi bấm **Tin cậy CA này**. Công ty thật cài CA này lên mọi máy nhân viên bằng chính sách nhóm.
 
 ### 6. Chính sách theo giờ
 
@@ -84,7 +94,7 @@ Kế toán không ra Internet từ 18:00 các ngày trong tuần và cả cuối
 
 ## Tự làm lại bằng giao diện
 
-Trong cửa sổ Cấu hình của firewall có mục **Quay PPPoE**, **Theo dõi đường truyền**, **VPN cho nhân viên**, **VPN site-to-site** và **IPS và chống quét cổng**. Form thiết lập nhanh hỏi vài thông tin rồi cấu hình hết các phần liên quan. Với các form còn lại, bấm **Xem trước lệnh** để đối chiếu với CLI.
+Trong cửa sổ Cấu hình của firewall có mục **Quay PPPoE**, **Theo dõi đường truyền**, **VPN cho nhân viên**, **VPN site-to-site**, **Giải mã HTTPS**, **Port-channel** và **IPS và chống quét cổng**. Form thiết lập nhanh hỏi vài thông tin rồi cấu hình hết các phần liên quan. Với các form còn lại, bấm **Xem trước lệnh** để đối chiếu với CLI.
 
 ## Khi hỏng thì xem gì trước
 
@@ -92,16 +102,15 @@ Trong cửa sổ Cấu hình của firewall có mục **Quay PPPoE**, **Theo dõ
 | --- | --- |
 | Cả công ty mất Internet | `show track`, `show route` trên FW-HCM |
 | PPPoE không lên | `show pppoe session` ở hai đầu, rồi tài khoản và mật khẩu |
-| VPN nối được nhưng không vào được máy chủ | `show vpn-sessiondb anyconnect`, danh sách VPN-FILTER và SPLIT |
+| VPN nối được nhưng không vào được máy chủ | `show vpn-sessiondb anyconnect` hoặc `show vpn-sessiondb ra-ikev2-ipsec`, danh sách VPN-FILTER và SPLIT |
 | Một dịch vụ bị chặn | Packet tracer trên firewall, chỉ đúng quy tắc đã chặn |
 | Chi nhánh mất kết nối | `show crypto ipsec sa` ở hai đầu |
 
 ## Giới hạn
 
 - VPN và IPsec mô phỏng đăng nhập, đóng gói và định tuyến, không mã hóa thật.
-- VPN nhân viên chỉ chạy TLS/DTLS, chưa có IKEv2 trên máy tính.
-- IPS chỉ đọc HTTP không mã hóa, với một số mẫu tấn công phổ biến.
-- VPN chi nhánh và địa chỉ công khai của WEB chỉ chạy trên đường chính. Khi chuyển sang ISP-B, người dùng trụ sở vẫn ra được Internet nhưng hai dịch vụ này dừng.
-- PPPoE không dùng chung với cặp firewall dự phòng.
+- IPS nhận ra một số mẫu tấn công phổ biến, trong HTTP và trong HTTPS đã giải mã.
+- NAT và VPN chỉ chạy với IPv4. Quy tắc truy cập và định tuyến tĩnh chạy với cả IPv6.
+- Khi đường chính hỏng, khách phải dùng địa chỉ thứ hai của WEB. Ngoài thực tế, DNS hoặc BGP lo việc này.
 - Lab không giả lập trang web bị treo do sai MTU. Chỉ có việc sửa MSS là thật.
 - Danh sách lệnh đầy đủ ở [COMMANDS.md](../COMMANDS.md), cột F.

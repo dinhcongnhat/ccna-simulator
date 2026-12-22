@@ -1,6 +1,6 @@
 /** The configuration forms only a firewall has: zones, objects, policies, NAT, inspection, VPN and failover. */
 import { SIGNATURES, type Firewall, type IosDevice } from '@ccna-sim/engine';
-import { ACL_NAME, DESCRIPTION, DUPLEX, ENABLED, IFACE, IFACE_PATTERN, IP, MASK, METRICS, NAME, NAME_IF, NET, OSPF_IF, SECRET, SPEED, flag, isSub, timeRanges, list, p, pick, value } from './fields';
+import { ACL_NAME, DESCRIPTION, IPV6_IF, DUPLEX, ENABLED, IFACE, IFACE_PATTERN, IP, MASK, METRICS, NAME, NAME_IF, NET, OSPF_IF, SECRET, SPEED, flag, isSub, timeRanges, list, p, pick, value } from './fields';
 import type { Item, Label, Param } from './model';
 import type { Section } from './schema';
 import { trackSection } from './wanSchema';
@@ -11,20 +11,23 @@ const zones = (d: IosDevice): string[] => d.interfaces.flatMap((i) => (i.nameif 
 const policy = (d: IosDevice) => (d as Firewall).engine.policy;
 const networkGroups = (d: IosDevice) => [...policy(d).groups.values()].filter((g) => g.kind === 'network').map((g) => `object-group ${g.name}`);
 const serviceGroups = (d: IosDevice) => [...policy(d).groups.values()].filter((g) => g.kind === 'service').map((g) => `object-group ${g.name}`);
-const addresses = (d: IosDevice): string[] => ['any', ...[...policy(d).networks.keys()].map((n) => `object ${n}`), ...networkGroups(d)];
+const addresses = (d: IosDevice): string[] => ['any', 'any4', 'any6', ...[...policy(d).networks.keys()].map((n) => `object ${n}`), ...networkGroups(d)];
 const netNames = (d: IosDevice): string[] => [...policy(d).networks.keys(), ...networkGroups(d).map((g) => g.slice(13))];
 
 const zone = (key = 'zone', label: Label = ZONE, example = 'inside', more: Partial<Param> = {}): Param => p(key, label, 'text', example, { pattern: '[\\w.-]+', suggest: zones, ...more });
 
-const ADDR = '(?:any|host \\S+|object \\S+|object-group \\S+|interface \\S+|\\d[\\d.]* \\d[\\d.]*)';
+/** An address of either version of IP, and an IPv6 network. */
+const ANY_IP = '(?:\\d+\\.\\d+\\.\\d+\\.\\d+|[\\da-fA-F]*:[\\da-fA-F:.]*)';
+const NET6 = '[\\da-fA-F]*:[\\da-fA-F:.]*/\\d+';
+const ADDR = `(?:any[46]?|${NET6}|` + 'host \\S+|object \\S+|object-group \\S+|interface \\S+|\\d[\\d.]* \\d[\\d.]*)';
 const PORT = '(?:(?:eq|gt|lt|neq) \\S+|range \\S+ \\S+|object-group \\S+|echo-reply|echo|unreachable|time-exceeded)';
-const SERVICE = '(?:ip|icmp|ospf|eigrp|esp|(?:tcp|udp)(?: source (?:range \\S+ \\S+|\\w+ \\S+))?(?: destination (?:range \\S+ \\S+|\\w+ \\S+))?|icmp \\S+)';
+const SERVICE = '(?:ip|icmp6?|ospf|eigrp|esp|(?:tcp|udp)(?: source (?:range \\S+ \\S+|\\w+ \\S+))?(?: destination (?:range \\S+ \\S+|\\w+ \\S+))?|icmp6? \\S+)';
 
 /** One access rule, as `access-list NAME ` is followed by. */
 export const RULE = 'extended {action} {proto} {src}[ {sport}] {dst}[ {dport}][ {log}][ time-range {range}][ {inactive}]';
 export const RULE_PARAMS: Param[] = [
   pick('action', ['Xử lý', 'Action'], [['permit', ['Cho phép', 'Allow']], ['deny', ['Chặn', 'Deny']]]),
-  p('proto', ['Dịch vụ', 'Service'], 'text', 'tcp', { pattern: '(?:ip|tcp|udp|icmp|ospf|eigrp|esp|object \\S+|object-group \\S+)', suggest: (d) => ['ip', 'tcp', 'udp', 'icmp', 'esp', 'ospf', 'eigrp', ...[...policy(d).services.keys()].map((n) => `object ${n}`), ...serviceGroups(d)] }),
+  p('proto', ['Dịch vụ', 'Service'], 'text', 'tcp', { pattern: '(?:ip|tcp|udp|icmp6?|ospf|eigrp|esp|object \\S+|object-group \\S+)', suggest: (d) => ['ip', 'tcp', 'udp', 'icmp', 'icmp6', 'esp', 'ospf', 'eigrp', ...[...policy(d).services.keys()].map((n) => `object ${n}`), ...serviceGroups(d)] }),
   p('src', ['Nguồn', 'Source'], 'text', 'any', { pattern: ADDR, suggest: addresses }),
   p('sport', ['Cổng nguồn', 'Source port'], 'text', '', { pattern: PORT }),
   p('dst', ['Đích', 'Destination'], 'text', 'any', { pattern: ADDR, suggest: addresses }),
@@ -42,6 +45,7 @@ const ADDRESS_ITEMS: Item[] = [
   value('ip', ['IPv4', 'IPv4'], 'ip address {ip} {mask}[ standby {stby}]', [p('ip', IP, 'ip', '10.99.0.1'), p('mask', MASK, 'mask', '255.255.255.0'), p('stby', ['IP của máy dự phòng', 'Standby unit'], 'ip', '10.99.0.2')], { clear: 'no ip address' }),
   value('vpdn', ['PPPoE: nhà cung cấp', 'PPPoE: provider group'], 'pppoe client vpdn group {group}', [p('group', ['Nhóm vpdn', 'vpdn group'], 'text', 'ISP', { suggest: (d) => [...(d as Firewall).vpdnGroups.keys()] })], { clear: 'no pppoe client vpdn group' }),
   value('pppoe', ['PPPoE: quay số ở cổng này', 'PPPoE: dial on this port'], 'ip address pppoe[ {route}]', [{ key: 'route', label: ['Default route', 'Default route'], kind: 'select', options: [['', ['Không lấy', 'Not taken']], ['setroute', ['Lấy từ nhà cung cấp', 'From the provider']]], example: 'setroute' }], { hint: ['Khai báo tài khoản ở mục Quay PPPoE.', 'Enter the account under PPPoE dial-up.'] }),
+  ...IPV6_IF,
   flag('mgmtOnly', ['Chỉ dùng để quản trị', 'Management only'], 'management-only'),
   ...METRICS,
   ...OSPF_IF,
@@ -51,7 +55,13 @@ export const FIREWALL_SECTIONS: Section[] = [
   {
     id: 'fw-zones', group: 'interfaces', only: 'firewall', label: ['Cổng và vùng', 'Ports and zones'],
     intro: ['Mỗi cổng thuộc một vùng có tên. Khi chưa có chính sách, vùng tin cậy cao được đi sang vùng thấp hơn, chiều ngược lại bị chặn.', 'Every port belongs to a named zone. Without policies, a zone may reach zones of lower trust, and not the other way round.'],
-    blocks: [{ id: 'if', label: ['Cổng', 'Interface'], header: 'interface {name}', keys: [NAME_IF('GigabitEthernet0/1', '[A-Za-z]*(?:Ethernet|GigE)[\\d/]+')], items: [ENABLED, DESCRIPTION, ...ZONE_ITEMS, ...ADDRESS_ITEMS, SPEED, DUPLEX] }],
+    blocks: [{ id: 'if', label: ['Cổng', 'Interface'], header: 'interface {name}', keys: [NAME_IF('GigabitEthernet0/1', '[A-Za-z]*(?:Ethernet|GigE)[\\d/]+')], items: [ENABLED, DESCRIPTION, ...ZONE_ITEMS, ...ADDRESS_ITEMS, SPEED, DUPLEX,
+      value('channel', ['Gộp vào port-channel', 'Member of a port-channel'], 'channel-group {id} mode {mode}', [p('id', ['Số', 'Number'], 'number', '1'), pick('mode', ['Chế độ', 'Mode'], [['active', ['active (LACP)', 'active (LACP)']], ['passive', ['passive (LACP)', 'passive (LACP)']], ['on', ['on (không LACP)', 'on (no LACP)']]])], { clear: 'no channel-group', hint: ['Cổng thành viên không có vùng và IP riêng: đặt ở mục Port-channel.', 'A member has no zone or address of its own: set them under Port-channels.'] })] }],
+  },
+  {
+    id: 'fw-channel', group: 'interfaces', only: 'firewall', label: ['Port-channel', 'Port-channels'],
+    intro: ['Nhiều dây chạy như một: đứt một dây thì các dây còn lại vẫn mang lưu lượng. Tạo port-channel ở đây, rồi gộp cổng ở mục Cổng và vùng.', 'Several cables that work as one: when one breaks, the others carry the traffic. Create the port-channel here, then add ports under Ports and zones.'],
+    blocks: [{ id: 'if', label: ['Port-channel', 'Port-channel'], header: 'interface {name}', keys: [NAME_IF('Port-channel1', 'Port-channel\\d+')], editable: true, items: [ENABLED, DESCRIPTION, ...ZONE_ITEMS, ...ADDRESS_ITEMS.filter((i) => i.id !== 'pppoe' && i.id !== 'vpdn')] }],
   },
   {
     id: 'fw-subs', group: 'interfaces', only: 'firewall', label: ['Vùng theo VLAN', 'Zones on VLANs'],
@@ -98,9 +108,10 @@ export const FIREWALL_SECTIONS: Section[] = [
       {
         id: 'net', label: ['Địa chỉ', 'Address object'], header: 'object network {name}', keys: [p('name', NAME, 'text', 'WEB-SERVER')], editable: true,
         items: [
-          value('host', ['Một máy', 'One host'], 'host {ip}', [p('ip', IP, 'ip', '10.99.0.10')]),
+          value('host', ['Một máy (IPv4 hoặc IPv6)', 'One host (IPv4 or IPv6)'], 'host {ip}', [p('ip', IP, 'text', '10.99.0.10', { pattern: ANY_IP })]),
           value('subnet', ['Một mạng', 'A network'], 'subnet {net} {mask}', [p('net', NET, 'ip', '10.99.0.0'), p('mask', MASK, 'mask', '255.255.255.0')]),
-          value('range', ['Một dải', 'A range'], 'range {from} {to}', [p('from', ['Từ', 'From'], 'ip', '10.99.0.20'), p('to', ['Đến', 'To'], 'ip', '10.99.0.30')], { hint: ['Mỗi đối tượng chỉ giữ một trong ba kiểu trên.', 'An object holds only one of these three.'] }),
+          value('subnet6', ['Một mạng IPv6', 'An IPv6 network'], 'subnet {net}', [p('net', NET, 'text', '2001:db8:99::/64', { pattern: NET6 })]),
+          value('range', ['Một dải', 'A range'], 'range {from} {to}', [p('from', ['Từ', 'From'], 'text', '10.99.0.20', { pattern: ANY_IP }), p('to', ['Đến', 'To'], 'text', '10.99.0.30', { pattern: ANY_IP })], { hint: ['Mỗi đối tượng chỉ giữ một trong các kiểu trên.', 'An object holds only one of these.'] }),
           DESCRIPTION,
           value('nat', ['NAT của đối tượng', 'Translation of this object'], 'nat ({real},{mapped}) {kind} {to}[ service {proto} {rport} {mport}]', [
             zone('real', ['Từ vùng', 'From zone'], 'inside', { suggest: (d) => ['any', ...zones(d)] }),
@@ -152,7 +163,8 @@ export const FIREWALL_SECTIONS: Section[] = [
               value('connMax', ['Giới hạn: tổng số kết nối', 'Limits: all connections'], 'set connection conn-max {n}', [p('n', ['Số kết nối', 'Connections'], 'number', '5000')]),
               value('embryonic', ['Giới hạn: kết nối nửa mở (chống SYN flood)', 'Limits: half-open connections (SYN flood)'], 'set connection embryonic-conn-max {n}', [p('n', ['Số kết nối', 'Connections'], 'number', '100')]),
               value('perClient', ['Giới hạn: kết nối mỗi máy', 'Limits: connections per host'], 'set connection per-client-max {n}', [p('n', ['Số kết nối', 'Connections'], 'number', '200')]),
-              value('ips', ['Chống xâm nhập (IPS) trong web HTTP', 'Intrusion prevention (IPS) in HTTP'], 'ips {mode} fail-open', [pick('mode', ['Chế độ', 'Mode'], [['inline', ['Chặn tấn công', 'Block attacks']], ['promiscuous', ['Chỉ ghi nhận', 'Report only']]])], { clear: 'no ips', hint: ['Nội dung trong HTTPS đã mã hóa nên không kiểm tra được.', 'Traffic inside HTTPS is encrypted and cannot be read.'] }),
+              value('ips', ['Chống xâm nhập (IPS)', 'Intrusion prevention (IPS)'], 'ips {mode} fail-open', [pick('mode', ['Chế độ', 'Mode'], [['inline', ['Chặn tấn công', 'Block attacks']], ['promiscuous', ['Chỉ ghi nhận', 'Report only']]])], { clear: 'no ips', hint: ['Muốn xem được cả bên trong HTTPS, chọn một chính sách giải mã ở dòng dưới.', 'To look inside HTTPS as well, choose a decryption policy below.'] }),
+              value('tls', ['Giải mã HTTPS theo', 'Decrypt HTTPS with'], 'inspect tls {policy}', [p('policy', ['Chính sách', 'Policy'], 'text', 'TLS-OUT', { suggest: (d) => [...(d as Firewall).engine.sslPolicies.keys()] })], { clear: 'no inspect tls' }),
               flag('ttl', ['Giảm TTL (hiện trong traceroute)', 'Decrement TTL (show in traceroute)'], 'set connection decrement-ttl'),
             ],
           },
@@ -186,6 +198,21 @@ export const FIREWALL_SECTIONS: Section[] = [
     }],
   },
   {
+    id: 'fw-tls', group: 'policy', only: 'firewall', label: ['Giải mã HTTPS', 'HTTPS decryption'], wizard: 'tls',
+    intro: ['IPS chỉ đọc được HTTPS khi tường lửa giải mã nó. Với trang bên ngoài, tường lửa ký lại chứng chỉ bằng CA của công ty, nên máy nhân viên phải tin cậy CA đó. Với máy chủ của mình, tường lửa giữ khóa của máy chủ và người truy cập không thấy gì khác.', 'IPS reads HTTPS only when the firewall decrypts it. For sites outside, the firewall signs the certificate again with a company CA, which staff computers have to trust. For your own servers it holds their key, and visitors notice nothing.'],
+    blocks: [
+      { id: 'ca', label: ['CA của tường lửa', 'CA of the firewall'], header: 'crypto ca trustpoint {name}', keys: [p('name', NAME, 'text', 'CONG-TY')], editable: true, items: [value('subject', ['Tên hiện trên chứng chỉ', 'Name on certificates'], 'subject-name {cn}', [p('cn', NAME, 'rest', 'CN=Company CA', { pattern: '[Cc][Nn]=.+' })], { clear: 'no subject-name' })] },
+      {
+        id: 'policy', label: ['Chính sách giải mã', 'Decryption policy'], header: 'ssl-policy {name}', keys: [p('name', NAME, 'text', 'TLS-OUT')], editable: true,
+        items: [
+          list('known', ['Máy chủ của mình (tường lửa giữ khóa)', 'Our own servers (the firewall holds the key)'], 'decrypt known-key {server}', [p('server', ['Máy chủ', 'Server'], 'text', 'host 10.99.0.10', { pattern: '(?:host \\S+|object \\S+|object-group \\S+)', suggest: (d) => addresses(d).filter((a) => a.startsWith('object')) })]),
+          list('bypass', ['Không bao giờ giải mã (ngân hàng, y tế)', 'Never decrypt (banks, health)'], 'bypass domain {domain}', [p('domain', ['Tên miền', 'Domain'], 'text', 'bank.lab')]),
+          value('resign', ['Trang bên ngoài thì ký lại bằng CA', 'Sites outside are signed again with'], 'decrypt resign {ca}', [p('ca', ['CA', 'CA'], 'text', 'CONG-TY', { suggest: (d) => [...(d as Firewall).engine.cas.keys()] })], { clear: 'no decrypt resign' }),
+        ],
+      },
+    ],
+  },
+  {
     id: 'fw-vpn', group: 'policy', only: 'firewall', label: ['VPN site-to-site', 'Site-to-site VPN'], wizard: 'vpn',
     intro: ['Đường hầm IPsec tới tường lửa ở chi nhánh khác. Hai bên phải dùng cùng khóa và cùng kiểu mã hóa.', 'An IPsec tunnel to the firewall of another site. Both sides need the same key and the same encryption.'],
     blocks: [
@@ -210,7 +237,7 @@ export const FIREWALL_SECTIONS: Section[] = [
         items: [
           list('groups', ['Tường lửa bên kia', 'Peers'], 'tunnel-group {peer} type ipsec-l2l', [p('peer', IP, 'ip', '198.51.100.9')]),
           list('match', ['Lưu lượng đi vào đường hầm', 'Traffic for the tunnel'], 'crypto map {map} {seq} match address {acl}', [p('map', ['Crypto map', 'Crypto map'], 'text', 'VPN-MAP'), p('seq', ['Số', 'Number'], 'number', '10'), p('acl', ['Danh sách', 'List'], 'text', 'VPN-TRAFFIC', { suggest: (d) => [...policy(d).acls.keys()] })]),
-          list('peer', ['Đầu bên kia', 'Far end'], 'crypto map {map} {seq} set peer {peer}', [p('map', ['Crypto map', 'Crypto map'], 'text', 'VPN-MAP'), p('seq', ['Số', 'Number'], 'number', '10'), p('peer', IP, 'ip', '198.51.100.9')]),
+          list('peer', ['Đầu bên kia', 'Far end'], 'crypto map {map} {seq} set peer {peers}', [p('map', ['Crypto map', 'Crypto map'], 'text', 'VPN-MAP'), p('seq', ['Số', 'Number'], 'number', '10'), p('peers', ['IP, rồi các IP dự phòng (cách nhau dấu cách)', 'Address, then backup addresses (separated by spaces)'], 'rest', '198.51.100.9 203.0.113.9', { pattern: '\\d+(?:\\.\\d+){3}(?: \\d+(?:\\.\\d+){3})*' })], { replaces: true }),
           list('proposal', ['Gói mã hóa', 'Proposals'], 'crypto map {map} {seq} set ikev2 ipsec-proposal {names}', [p('map', ['Crypto map', 'Crypto map'], 'text', 'VPN-MAP'), p('seq', ['Số', 'Number'], 'number', '10'), p('names', ['Gói', 'Proposals'], 'rest', 'AES256')]),
           list('on', ['Dùng ở vùng', 'Used on zone'], 'crypto map {map} interface {zone}', [p('map', ['Crypto map', 'Crypto map'], 'text', 'VPN-MAP'), zone('zone', ZONE, 'outside')]),
           list('enable', ['Bật IKEv2 ở vùng', 'IKEv2 on zone'], 'crypto ikev2 enable {zone}', [zone('zone', ZONE, 'outside')]),
@@ -222,7 +249,7 @@ export const FIREWALL_SECTIONS: Section[] = [
   },
   {
     id: 'fw-access', group: 'policy', only: 'firewall', label: ['VPN cho nhân viên', 'VPN for users'], wizard: 'access',
-    intro: ['Nhân viên ở nhà mở ứng dụng VPN trên PC, đăng nhập, và dùng mạng công ty qua TLS. Tài khoản nằm ở mục Mật khẩu và người dùng, hoặc trên RADIUS server.', 'People at home open the VPN app on a PC, log in, and use the company network over TLS. Accounts are under Passwords and users, or on a RADIUS server.'],
+    intro: ['Nhân viên ở nhà mở ứng dụng VPN trên PC, đăng nhập, và dùng mạng công ty qua TLS hoặc IKEv2/IPsec. Tài khoản nằm ở mục Mật khẩu và người dùng, hoặc trên RADIUS server.', 'People at home open the VPN app on a PC, log in, and use the company network over TLS or IKEv2/IPsec. Accounts are under Passwords and users, or on a RADIUS server.'],
     blocks: [
       {
         id: 'base', label: ['Dùng chung', 'Common'],
@@ -231,6 +258,8 @@ export const FIREWALL_SECTIONS: Section[] = [
           list('split', ['Mạng đi qua VPN (split tunnel)', 'Networks reached through the VPN (split tunnel)'], 'access-list {name} standard permit {net} {mask}', [p('name', ACL_NAME, 'text', 'SPLIT'), p('net', NET, 'ip', '10.99.0.0'), p('mask', MASK, 'mask', '255.255.255.0')]),
           list('policies', ['Chính sách nhóm', 'Group policies'], 'group-policy {name} internal', [p('name', NAME, 'text', 'STAFF')], { clear: 'no group-policy {name}' }),
           list('profiles', ['Hồ sơ kết nối', 'Connection profiles'], 'tunnel-group {name} type remote-access', [p('name', NAME, 'text', 'STAFF-VPN')], { clear: 'no tunnel-group {name}' }),
+          list('dynamic', ['IKEv2: mã hóa cho máy nhân viên', 'IKEv2: encryption for user computers'], 'crypto dynamic-map {map} {seq} set ikev2 ipsec-proposal {names}', [p('map', ['Dynamic map', 'Dynamic map'], 'text', 'USERS'), p('seq', ['Số', 'Number'], 'number', '10'), p('names', ['Gói mã hóa', 'Proposals'], 'rest', 'AES256')], { replaces: true, clear: 'no crypto dynamic-map {map} {seq}' }),
+          list('dynamicUse', ['IKEv2: gắn vào crypto map', 'IKEv2: attached to a crypto map'], 'crypto map {map} {seq} ipsec-isakmp dynamic {dyn}', [p('map', ['Crypto map', 'Crypto map'], 'text', 'VPN-MAP'), p('seq', ['Số', 'Number'], 'number', '65000'), p('dyn', ['Dynamic map', 'Dynamic map'], 'text', 'USERS', { suggest: (d) => [...(d as Firewall).vpn.dynamic.keys()] })]),
         ],
       },
       {
@@ -243,6 +272,7 @@ export const FIREWALL_SECTIONS: Section[] = [
       {
         id: 'policy', label: ['Chính sách của nhóm', 'Group policy'], header: 'group-policy {name} attributes', keys: [p('name', NAME, 'text', 'STAFF')], editable: true,
         items: [
+          value('protocols', ['Kiểu kết nối được dùng', 'Allowed connections'], 'vpn-tunnel-protocol {names}', [pick('names', ['Kiểu', 'Type'], [['ikev2 ssl-client', ['TLS và IKEv2', 'TLS and IKEv2']], ['ikev2', ['Chỉ IKEv2/IPsec', 'Only IKEv2/IPsec']]])], { clear: 'no vpn-tunnel-protocol', hint: ['Để trống: chỉ TLS.', 'Empty: only TLS.'] }),
           value('splitMode', ['Lưu lượng nào đi qua VPN', 'What goes through the VPN'], 'split-tunnel-policy {mode}', [pick('mode', ['Chế độ', 'Mode'], [['tunnelspecified', ['Chỉ mạng công ty (split tunnel)', 'Only the company networks (split tunnel)']], ['tunnelall', ['Tất cả, kể cả Internet', 'Everything, Internet too']]])], { clear: 'split-tunnel-policy tunnelall' }),
           value('splitList', ['Danh sách mạng công ty', 'List of company networks'], 'split-tunnel-network-list value {acl}', [p('acl', ACL_NAME, 'text', 'SPLIT', { suggest: (d) => [...policy(d).acls.keys()] })], { clear: 'no split-tunnel-network-list' }),
           value('dns', ['DNS server', 'DNS servers'], 'dns-server value {a}[ {b}]', [p('a', ['Chính', 'First'], 'ip', '10.99.0.53'), p('b', ['Phụ', 'Second'], 'ip', '')], { clear: 'no dns-server' }),
@@ -259,6 +289,13 @@ export const FIREWALL_SECTIONS: Section[] = [
           value('pool', ['Pool địa chỉ', 'Address pool'], 'address-pool {name}', [p('name', NAME, 'text', 'VPN-POOL', { suggest: (d) => [...(d as Firewall).pools.keys()] })], { clear: 'no address-pool' }),
           value('policy', ['Chính sách nhóm', 'Group policy'], 'default-group-policy {name}', [p('name', NAME, 'text', 'STAFF', { suggest: (d) => [...(d as Firewall).users.policies.keys()] })], { clear: 'no default-group-policy' }),
           value('servers', ['Xác thực bằng nhóm server (RADIUS)', 'Log in with a server group (RADIUS)'], 'authentication-server-group {name}[ {fallback}]', [p('name', NAME, 'text', 'radius'), { key: 'fallback', label: ['Khi server không trả lời', 'When it does not answer'], kind: 'select', options: [['', ['Từ chối', 'Refuse']], ['LOCAL', ['Dùng tài khoản trên tường lửa', 'Use local accounts']]], example: 'LOCAL' }], { clear: 'no authentication-server-group' }),
+        ],
+      },
+      {
+        id: 'ike', label: ['IKEv2 của hồ sơ', 'IKEv2 of the profile'], header: 'tunnel-group {name} ipsec-attributes', keys: [p('name', NAME, 'text', 'STAFF-VPN', { pattern: '(?!\\d+\\.\\d+\\.)\\S+' })], editable: true,
+        items: [
+          flag('eap', ['Người dùng đăng nhập bằng tên và mật khẩu (EAP)', 'Users log in with a name and password (EAP)'], 'ikev2 remote-authentication eap query-identity'),
+          value('key', ['Khóa chung của nhóm (nhập trên PC)', 'Pre-shared key of the group (entered on the PC)'], 'ikev2 local-authentication pre-shared-key {key}', [p('key', SECRET, 'secret', 'Group-Key-1')], { clear: 'no ikev2 local-authentication pre-shared-key' }),
         ],
       },
       {
@@ -284,7 +321,8 @@ export const FIREWALL_SECTIONS: Section[] = [
   {
     id: 'fw-static', group: 'routing', only: 'firewall', label: ['Route tĩnh', 'Static routes'],
     intro: ['Route có số theo dõi (track) chỉ dùng khi đường đó còn sống. Xem mục Theo dõi đường truyền.', 'A route with a track number is used only while its line is alive. See Line monitoring.'],
-    blocks: [{ id: 'static', label: ['Route tĩnh', 'Static routes'], items: [list('routes', ['IPv4', 'IPv4'], 'route {zone} {net} {mask} {hop} {ad}[ track {track}]', [zone('zone', ZONE, 'outside'), p('net', NET, 'ip', '0.0.0.0'), p('mask', MASK, 'mask', '0.0.0.0'), p('hop', ['Next hop', 'Next hop'], 'ip', '10.99.0.9'), p('ad', ['AD', 'AD'], 'number', '1'), p('track', ['Theo dõi', 'Track'], 'number', '')])] }],
+    blocks: [{ id: 'static', label: ['Route tĩnh', 'Static routes'], items: [list('routes', ['IPv4', 'IPv4'], 'route {zone} {net} {mask} {hop} {ad}[ track {track}]', [zone('zone', ZONE, 'outside'), p('net', NET, 'ip', '0.0.0.0'), p('mask', MASK, 'mask', '0.0.0.0'), p('hop', ['Next hop', 'Next hop'], 'ip', '10.99.0.9'), p('ad', ['AD', 'AD'], 'number', '1'), p('track', ['Theo dõi', 'Track'], 'number', '')]),
+      list('routes6', ['IPv6', 'IPv6'], 'ipv6 route {zone} {net} {hop} {ad}', [zone('zone', ZONE, 'outside'), p('net', NET, 'text', '::/0', { pattern: NET6 }), p('hop', ['Next hop', 'Next hop'], 'text', '2001:db8:99::9', { pattern: ANY_IP }), p('ad', ['AD', 'AD'], 'number', '1')])] }],
   },
   trackSection('fw-track', 'firewall', 'sla monitor', 'rtr'),
   {
@@ -295,6 +333,8 @@ export const FIREWALL_SECTIONS: Section[] = [
       items: [
         list('hosts', ['Được đăng nhập', 'May log in'], '{service} {net} {mask} {zone}', [pick('service', ['Dịch vụ', 'Service'], ['ssh', 'http', 'telnet']), p('net', NET, 'ip', '10.99.0.0'), p('mask', MASK, 'mask', '255.255.255.0'), zone()]),
         list('icmp', ['Được ping tường lửa', 'May ping the firewall'], 'icmp {action} {src} {zone}', [pick('action', ['Xử lý', 'Action'], ['permit', 'deny']), p('src', ['Nguồn', 'Source'], 'text', 'any', { pattern: '(?:any|host \\S+|\\d[\\d.]* \\d[\\d.]*)' }), zone()]),
+        list('hosts6', ['Được đăng nhập qua IPv6', 'May log in over IPv6'], '{service} {net} {zone}', [pick('service', ['Dịch vụ', 'Service'], ['ssh', 'http', 'telnet']), p('net', NET, 'text', '2001:db8:99::/64', { pattern: NET6 }), zone()]),
+        list('icmp6', ['Được ping tường lửa qua IPv6', 'May ping the firewall over IPv6'], 'ipv6 icmp {action} {src} {zone}', [pick('action', ['Xử lý', 'Action'], ['permit', 'deny']), p('src', ['Nguồn', 'Source'], 'text', 'any', { pattern: `(?:any|host \\S+|${NET6})` }), zone()]),
       ],
     }],
   },

@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 1089 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 1090 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó; ngoại lệ ghi ở mục Mô phỏng một phần. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -19,8 +19,8 @@ CNETLAB có 1089 lệnh cho router, switch và tường lửa. Lệnh trong bả
 | RIP | IPv4. Xác thực chỉ với phiên bản 2 |
 | Switch | `ip routing` bật định tuyến trên SVI và cổng `no switchport`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT và chính sách QoS theo lớp |
 | ACL trên cổng switch | Chỉ chiều vào (`in`), và chỉ lọc IPv4 |
-| Tường lửa | Trạng thái kết nối, NAT, chính sách, kiểm tra ứng dụng, lọc web theo tên miền, cặp active/standby. IPv6 không đi qua. Không có IPS, sandbox, giải mã TLS |
-| VPN | IKEv2 site-to-site giữa hai tường lửa, khóa chia sẻ trước. Mỗi mục crypto map có một child SA. Không có NAT-T, VPN cho người dùng từ xa, chứng chỉ |
+| Tường lửa | Trạng thái kết nối, NAT, chính sách, kiểm tra ứng dụng, lọc web theo tên miền, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. Không có NAT cho IPv6, OSPFv3, sandbox. Lọc web theo tên miền, không theo đường dẫn |
+| VPN | IKEv2 site-to-site với khóa chia sẻ trước, địa chỉ dự phòng và NAT-T. Người dùng từ xa vào bằng TLS hoặc IKEv2/IPsec. Mỗi mục crypto map có một child SA. Chỉ chạy trên IPv4, không xác thực bằng chứng chỉ. Không mã hóa thật |
 | `duplex` | Lệch duplex làm mất gói theo một mô hình: 10% khung khi đường dây rảnh, nhiều hơn khi bận |
 | `show processes cpu` | Tính từ số khung thiết bị đã xử lý so với 20.000 gói mỗi giây |
 | `show environment` | Nhiệt độ theo mô hình: phòng 23 °C cộng tải CPU và số cổng đang hoạt động |
@@ -1141,7 +1141,8 @@ MPLS, VRF, IS-IS, multicast, IPsec trên router, zone-based firewall trên route
 | `split-tunnel-network-list` | F | có | Remove the list |
 | `split-tunnel-network-list value <name>` | F |  | Standard access list with the networks behind the VPN |
 | `split-tunnel-policy <which>` | F |  | tunnelall \| tunnelspecified: tunnelall, tunnelspecified |
-| `subject-name <name...>` | F |  | What people see as the issuer: CN=... |
+| `subject-name` | F | có | Back to the name of the trustpoint |
+| `subject-name <name...>` | F | có | What people see as the issuer: CN=... |
 | `time-period` | R, S, F | có | Stop periodic archives |
 | `time-period <minutes>` | R, S, F |  | Archive every so many minutes (1-525600) |
 | `timeout <1-604800000>` | R, S, F |  | Milliseconds to wait for the answer |

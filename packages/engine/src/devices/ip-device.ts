@@ -176,7 +176,7 @@ export interface StaticRoute {
 /** The interface that throws everything away. */
 export const NULL0 = 'Null0';
 
-export type RouteCode = 'C' | 'L' | 'S' | 'O' | 'R' | 'D' | 'B';
+export type RouteCode = 'C' | 'L' | 'S' | 'O' | 'R' | 'D' | 'B' | 'V';
 
 /** An entry in the routing table (RIB) as `show ip route` prints it. */
 export interface Route {
@@ -661,7 +661,10 @@ export abstract class IpDevice extends Device {
         const t = local && this.tcp.find(local, srcPort, dst, port);
         if (t) this.tcp.forget(t);
       };
+      const retries: (ScheduledEvent | undefined)[] = [];
       this.expect(`tcp:${srcPort}`, giveUp, (reply) => {
+        // Answered: the copies still waiting are not sent, and nothing has to wait for them.
+        for (const r of retries) this.cancel(r);
         result.elapsedMs = Math.round(this.now - started);
         if (!reply) {
           result.status = 'timeout';
@@ -683,9 +686,9 @@ export abstract class IpDevice extends Device {
       }
       // An unanswered SYN is sent again, which also covers the packets routers drop while they ARP.
       for (const at of resend) {
-        this.schedule(at, `connect ${dst}:${port} retransmit`, () => {
+        retries.push(this.schedule(at, `connect ${dst}:${port} retransmit`, () => {
           if (result.status === 'pending') this.originate(dst, syn);
-        });
+        }));
       }
     });
     return result;

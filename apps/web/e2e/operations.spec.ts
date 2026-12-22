@@ -22,9 +22,9 @@ test('the company runs as described: every objective passes', async ({ page }) =
   await expect(id(page, 'canvas-note')).toHaveCount(4);
   // Dial-up, tracking and the VPN need a few seconds of network time.
   await expect(async () => {
-    await page.getByRole('button', { name: /\(17\)/ }).click();
+    await page.getByRole('button', { name: /\(18\)/ }).click();
     await id(page, 'mylab-grade').click();
-    await expect(page.locator('.mylab-objective-list .res-pass')).toHaveCount(17, { timeout: 5_000 }).finally(() => page.getByRole('button', { name: /\(17\)/ }).click());
+    await expect(page.locator('.mylab-objective-list .res-pass')).toHaveCount(18, { timeout: 5_000 }).finally(() => page.getByRole('button', { name: /\(18\)/ }).click());
   }).toPass({ timeout: 45_000 });
 });
 
@@ -127,4 +127,59 @@ test('port names sit beside their own device, and 100G cables come up', async ({
   expect(near.length).toBe(50);
   // Within one device's width of a device, whatever the zoom.
   expect(near.filter((x) => x > 1)).toEqual([]);
+});
+
+test('the firewall reads HTTPS once the computer trusts the company CA, and people get in with IKEv2', async ({ page }) => {
+  await open(page);
+  await configure(page, 'FW-HCM');
+  await id(page, 'cfg-nav-fw-tls').click();
+  await id(page, 'wiz-tls-open').click();
+  await id(page, 'wiz-tls-ca').fill('Cong ty CA');
+  await id(page, 'wiz-tls-create').click();
+  await expect(id(page, 'wiz-tls-open')).toBeVisible();
+  await id(page, 'cfg-nav-view:tls').click();
+  await expect(id(page, 'cfg-table-tls').locator('tbody tr')).toHaveCount(1);
+  await expect(id(page, 'cfg-table-tls')).toContainText('DOC-HTTPS');
+  await id(page, 'devcfg-close-btn').click();
+
+  await page.getByRole('button', { name: 'Desktop PC-NV1', exact: true }).click();
+  await id(page, 'pc-app-browser').click();
+  await id(page, 'web-url').fill('https://198.51.100.10');
+  await id(page, 'web-url').press('Enter');
+  await id(page, 'web-trust-ca').click();
+  await expect(id(page, 'web-page').getByText('www.internet.lab')).toBeVisible();
+  await expect(id(page, 'web-trust-ca')).toHaveCount(0);
+  await id(page, 'devcfg-close-btn').click();
+
+  await page.getByRole('button', { name: 'Desktop PC-BINH', exact: true }).click();
+  await id(page, 'pc-app-vpn').click();
+  await id(page, 'vpn-saved').selectOption('Công ty (đường phụ, IKEv2)');
+  await expect(id(page, 'vpn-type')).toHaveValue('ikev2');
+  await id(page, 'vpn-key').fill('sai-khoa');
+  await id(page, 'vpn-connect').click();
+  await expect(id(page, 'vpn-error')).toContainText(/Khóa của nhóm sai|pre-shared key is wrong/);
+  await id(page, 'vpn-key').fill('LabNhom-2026');
+  await id(page, 'vpn-connect').click();
+  await expect(id(page, 'vpn-status')).toHaveAttribute('data-state', 'connected', { timeout: 15_000 });
+  await expect(id(page, 'vpn-facts')).toContainText('IKEv2/IPsec');
+});
+
+test('a port-channel and IPv6 are set up in the firewall window', async ({ page }) => {
+  await page.goto('./#/topology');
+  await page.locator('.sandbox-bar [popovertarget]').last().click();
+  await page.getByText(/^(Xóa trống|Clear)$/).click();
+  await id(page, 'model-menu-firewall').click();
+  await id(page, 'add-firewall-8ge+8sfp++4qsfp28').click();
+  await configure(page, 'FW1');
+  await id(page, 'cfg-nav-fw-zones').click();
+  for (const port of ['Gi0/2', 'Gi0/3']) {
+    await id(page, `cfg-pick-${port}`).click();
+    await id(page, 'cfg-if-channel-id').fill('1');
+    await id(page, 'cfg-if-channel-mode').selectOption('active');
+    await id(page, 'cfg-apply').click();
+  }
+  await id(page, 'cfg-nav-view:port-channels').click();
+  await expect(id(page, 'cfg-table-port-channels')).toContainText('Gi0/3');
+  await id(page, 'cfg-nav-show').click();
+  await expect(id(page, 'cfg-running-config')).toContainText('channel-group 1 mode active');
 });

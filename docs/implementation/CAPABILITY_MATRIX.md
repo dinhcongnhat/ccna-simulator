@@ -54,17 +54,19 @@ The command list with its limits is generated from the source: [docs/COMMANDS.md
 | PC `show` commands | simulated | pc-shell.test.ts. An addition of CNETLAB, a real Windows PC has none. |
 | RIP, EIGRP, BGP | simulated / partial | routing-protocols.test.ts and three labs. EIGRP summaries and stub, BGP multipath, route reflector and community. No IPv6, VRF or BGP peer groups. |
 | Configuration window | simulated | config-model.test.ts, config-gui.spec.ts. Forms read running-config and type IOS commands. |
+| Moving cables in the rack | implemented | academy-rack-holding.spec.ts, lab-domain.test.ts. Double-click a port to pull its cable, hold it, click another port to plug it in. SFP modules can be added. Several racks. Double-click in the 3D view has not been checked in a browser. |
 | Rack workbench | implemented | lab-domain.test.ts, runtime.test.ts, academy-rack-workbench.spec.ts. A device is duplicated with or without its configuration. Ready-made racks come configured unless the box is cleared. |
 | Three-branch scenario | verified simulation | docs/examples/three-branches.cnetlab.json, three-branches.test.ts, three-branches.spec.ts. OSPF, EIGRP, BGP, NAT, VLANs, Wi-Fi, syslog and NTP, with a pulled WAN cable. |
-| Firewall | simulated | firewall.test.ts, firewall.spec.ts. Zones, policies, NAT, inspection, web filter by domain, limits, packet tracer. IPv4 only. No sandbox or TLS decryption. |
-| Intrusion prevention, scan detection | simulated | enterprise-operations.test.ts, forms tests. A small set of signatures on clear HTTP; hosts that probe many ports or addresses can be shunned. |
-| Site-to-site VPN | simulated | enterprise-security.test.ts. IKEv2 between two firewalls with a shared key. Packets are encapsulated, not encrypted. No NAT-T or certificates. |
-| Remote-access VPN | simulated | remote-access.test.ts, enterprise-operations.test.ts, operations.spec.ts. TLS login with a DTLS tunnel, RADIUS or local users, split tunnel, filter, session limits. A VPN application on every PC. Not encrypted. |
+| Firewall | simulated | firewall.test.ts, firewall.spec.ts. Zones, policies, NAT, inspection, web filter by domain, limits, packet tracer. Port-channels with LACP. IPv6 for interfaces, static routes, objects, policies, management and packet tracer (firewall-ipv6.test.ts); no IPv6 NAT, no OSPFv3. No sandbox. |
+| HTTPS decryption | simulated | firewall-tls.test.ts, operations.spec.ts. Known-key for own servers, re-signing with a self-signed firewall CA, bypass by domain. PCs keep a store of trusted CAs. Nothing is really encrypted. |
+| Intrusion prevention, scan detection | simulated | enterprise-operations.test.ts, forms tests. A small set of signatures on HTTP, and on HTTPS that a decryption policy reads; hosts that probe many ports or addresses can be shunned. |
+| Site-to-site VPN | simulated | enterprise-security.test.ts. firewall-lines.test.ts. IKEv2 between two firewalls with a shared key, up to 10 peer addresses tried in order, NAT-T. Packets are encapsulated, not encrypted. IPv4 only, no certificates. |
+| Remote-access VPN | simulated | remote-access.test.ts, enterprise-operations.test.ts, operations.spec.ts. remote-ikev2.test.ts. TLS login with a DTLS tunnel, or IKEv2/IPsec with a group key and a user login, RADIUS or local users, split tunnel, filter, session limits. A VPN application on every PC. Not encrypted. |
 | PPPoE | simulated | pppoe.test.ts, enterprise-operations.test.ts, operations.spec.ts. Discovery, LCP, PAP, CHAP and IPCP between a provider router and a router, a firewall or a PC. No IPv6CP. |
 | Line tracking and failover to a second provider | simulated | enterprise-operations.test.ts. IP SLA echo, track, tracked static routes. |
 | Zones and notes on the canvas | implemented | annotations.test.ts, canvas browser tests. Colour, opacity, shape and border; kept in the lab file. |
 | Port speeds from 1G to 100G | simulated | SFP, SFP+, SFP28, QSFP+ and QSFP28 cages on switches and firewalls. A module must match its cage and the far end. |
-| Firewall pair | simulated | enterprise-security.test.ts. Active/standby. Configuration, connections and tunnels carry over. |
+| Firewall pair | simulated | enterprise-security.test.ts. Active/standby. Configuration, connections and tunnels carry over. Works with PPPoE (firewall-lines.test.ts). |
 | Enterprise with firewalls | verified simulation | docs/examples/enterprise-security.cnetlab.json, enterprise-security.test.ts, firewall.spec.ts. Loss of a firewall, an ISP or a core switch is tested. |
 | Checks for authored exercises | implemented | network-checks.test.ts, firewall.spec.ts. The checks of the built-in labs, chosen from a list or read from the running network. |
 | Controller, AP, phone, camera and printer windows | simulated | camera.test.ts, network-services.spec.ts, firewall.spec.ts. Cameras answer on the RTSP port, no video stream. |

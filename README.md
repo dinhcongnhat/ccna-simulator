@@ -18,7 +18,7 @@ Nền tảng học tập, thực hành mạng máy tính toàn diện (**Network
 | [Điện thoại CME](docs/examples/phone-cme.cnetlab.json) | Trên PHONE1 nhập 1002 rồi chọn Gọi. Mở PHONE2 và chọn Trả lời. |
 | [Wi-Fi Enterprise](docs/examples/wifi-enterprise.cnetlab.json) | Trên LAPTOP1 kiểm tra SSID Corp, IP VLAN 20 và mở `http://192.168.10.100`. Dùng tài khoản lab `alice` với mật khẩu `Wonder1` để kết nối lại. |
 | [Ba chi nhánh](docs/examples/three-branches.cnetlab.json) | Trên PC1 chạy `tracert 10.2.10.10`, tháo cáp HQ–BR1 rồi chạy lại để thấy đường vòng qua BR2 và thời gian tăng từ 6 ms lên 21 ms. Xem `show logging` trên HQ. |
-| [Doanh nghiệp vận hành thực tế](docs/examples/enterprise-operations.cnetlab.json) | 22 thiết bị: hai đường Internet (kênh thuê riêng và PPPoE), chi nhánh quay PPPoE, nhân viên ở nhà vào VPN, IPS, lõi 100G. Làm theo [hướng dẫn](docs/examples/enterprise-operations.md). |
+| [Doanh nghiệp vận hành thực tế](docs/examples/enterprise-operations.cnetlab.json) | 22 thiết bị: hai đường Internet (kênh thuê riêng và PPPoE), chi nhánh quay PPPoE, nhân viên ở nhà vào VPN, IPS đọc cả HTTPS, VPN và web chạy trên cả đường phụ, lõi 100G. Làm theo [hướng dẫn](docs/examples/enterprise-operations.md). |
 | [Doanh nghiệp có firewall](docs/examples/enterprise-security.cnetlab.json) | 34 thiết bị: cặp firewall dự phòng, DMZ, hai ISP, Wi-Fi khách và chi nhánh qua VPN. Làm theo [hướng dẫn](docs/examples/enterprise-security.md). |
 | [SFP-LX](docs/examples/sfp-lx.cnetlab.json) | Kiểm tra Gi0/25 của SW1 và Gi0/52 của SW2, sau đó thay cáp SM bằng MM để xem trạng thái lỗi. |
 

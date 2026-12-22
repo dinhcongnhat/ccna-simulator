@@ -55,6 +55,7 @@ export const FIREWALL_TLS_COMMANDS: Command[] = [
     if (!/^CN=.{1,120}$/i.test(n!)) throw wrong(n);
     ca(s).subject = n!;
   } },
+  ...['no subject-name', 'no subject-name <name...>'].map((syntax): Command => ({ syntax, modes: TRUSTPOINT, help: 'Back to the name of the trustpoint', run: (s) => void (ca(s).subject = `CN=${ca(s).name}`) })),
   { syntax: 'show crypto ca certificates', modes: EXEC, help: 'Authorities of the firewall and their fingerprints', run: (s) => {
     const list = [...fw(s).engine.cas.values()];
     return list.length ? list.map((c) => `CA Certificate\n  Status: Available\n  Trustpoint: ${c.name}\n  Issuer Name: ${c.subject}\n  Subject Name: ${c.subject}\n  Fingerprint: ${fingerprint(c)}`).join('\n\n') : 'No certificates';

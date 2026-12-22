@@ -14,6 +14,13 @@ const REASONS: [RegExp, string][] = [
   [/^there is no group "(.*)"$/, 'Không có nhóm "$1"'],
   [/^the authentication server does not answer$/, 'Máy chủ xác thực không trả lời'],
   [/^VPN client access is not enabled.*$/, 'Tường lửa chưa bật VPN cho người dùng'],
+  [/^(\S+) does not answer IKEv2 \(UDP 500\)$/, '$1 không trả lời IKEv2 (UDP 500)'],
+  [/^(\S+) and this computer have no IKEv2 encryption in common$/, '$1 và máy này không có kiểu mã hóa IKEv2 nào chung'],
+  [/^(\S+) stopped answering \(is UDP 4500 blocked on the way\?\)$/, '$1 ngừng trả lời (UDP 4500 có bị chặn trên đường đi không?)'],
+  [/^(\S+) allows no IPsec encryption for computers$/, '$1 chưa có gói mã hóa IPsec cho máy người dùng (dynamic map)'],
+  [/^(\S+) refused the group "(.*)" for IKEv2$/, '$1 không nhận nhóm "$2" cho IKEv2'],
+  [/^the pre-shared key is wrong, or this is not the company firewall$/, 'Khóa của nhóm sai, hoặc đây không phải tường lửa của công ty'],
+  [/^the login was refused$/, 'Đăng nhập bị từ chối'],
   [/^the server has no address left$/, 'Máy chủ đã hết địa chỉ để cấp'],
   [/^no address pool is set.*$/, 'Nhóm này chưa có pool địa chỉ'],
   [/^the VPN server does not answer; trying again$/, 'Máy chủ VPN không trả lời; đang thử lại'],
@@ -99,7 +106,8 @@ export function VpnPanel({ pc, isVi, notify }: HostProps) {
   };
   const status = { disconnected: isVi ? 'Chưa kết nối' : 'Disconnected', connecting: isVi ? 'Đang kết nối' : 'Connecting', connected: isVi ? 'Đã kết nối' : 'Connected', reconnecting: isVi ? 'Đang kết nối lại' : 'Reconnecting' }[state.status];
   const s = state.settings;
-  const text = (key: 'name' | 'server' | 'username', label: string, example: string) => (
+  const ike = form.type === 'ikev2';
+  const text = (key: 'name' | 'server' | 'username' | 'group', label: string, example: string) => (
     <label className="devcfg-field">
       {label}
       <input type="text" autoComplete="off" spellCheck={false} data-testid={`vpn-${key}`} value={form[key] ?? ''} placeholder={example} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
@@ -118,6 +126,7 @@ export function VpnPanel({ pc, isVi, notify }: HostProps) {
             <Facts testid="vpn-facts" rows={[
               [isVi ? 'Kết nối' : 'Connection', state.profile],
               [isVi ? 'Máy chủ' : 'Server', state.server],
+              [isVi ? 'Kiểu' : 'Type', s && (state.ike ? `IKEv2/IPsec (${state.ike.esp})` : 'TLS')],
               [isVi ? 'Người dùng' : 'User', state.user],
               [isVi ? 'Nhóm' : 'Group', s?.group],
               [isVi ? 'IP trong VPN' : 'VPN address', s && `${s.address}/${s.prefix}`],
@@ -151,7 +160,21 @@ export function VpnPanel({ pc, isVi, notify }: HostProps) {
                 {isVi ? 'Mật khẩu' : 'Password'}
                 <input type="password" autoComplete="new-password" data-testid="vpn-password" value={password} onChange={(e) => setPassword(e.target.value)} />
               </label>
-              {(state.groups?.length || form.group) && (
+              <label className="devcfg-field">
+                {isVi ? 'Kiểu kết nối' : 'Connection type'}
+                <select value={form.type ?? 'ssl'} data-testid="vpn-type" onChange={(e) => setForm({ ...form, type: e.target.value === 'ikev2' ? 'ikev2' : undefined, key: e.target.value === 'ikev2' ? form.key : undefined })}>
+                  <option value="ssl">{isVi ? 'TLS (cổng 443)' : 'TLS (port 443)'}</option>
+                  <option value="ikev2">IKEv2/IPsec</option>
+                </select>
+              </label>
+              {ike && text('group', isVi ? 'Nhóm (hồ sơ trên tường lửa)' : 'Group (profile on the firewall)', 'STAFF-VPN')}
+              {ike && (
+                <label className="devcfg-field">
+                  {isVi ? 'Khóa của nhóm' : 'Group key'}
+                  <input type="password" autoComplete="new-password" data-testid="vpn-key" value={form.key ?? ''} onChange={(e) => setForm({ ...form, key: e.target.value })} />
+                </label>
+              )}
+              {!ike && (state.groups?.length || form.group) && (
                 <label className="devcfg-field">
                   {isVi ? 'Nhóm' : 'Group'}
                   <select value={form.group ?? ''} data-testid="vpn-group" onChange={(e) => setForm({ ...form, group: e.target.value || undefined })}>
@@ -164,7 +187,7 @@ export function VpnPanel({ pc, isVi, notify }: HostProps) {
             <label className="remote-check"><input type="checkbox" checked={remember} data-testid="vpn-remember" onChange={(e) => setRemember(e.target.checked)} /> {isVi ? 'Nhớ mật khẩu (lưu trong bài lab)' : 'Remember the password (kept in the lab)'}</label>
             {(error || state.error) && <p className="ioscfg-error" role="alert" data-testid="vpn-error">{error || reason(state.error!, isVi)}</p>}
             <div className="remote-buttons">
-              <button type="submit" className="btn-primary" data-testid="vpn-connect" disabled={!form.server.trim() || !form.username?.trim()}>{isVi ? 'Kết nối' : 'Connect'}</button>
+              <button type="submit" className="btn-primary" data-testid="vpn-connect" disabled={!form.server.trim() || !form.username?.trim() || (ike && (!form.group?.trim() || !form.key))}>{isVi ? 'Kết nối' : 'Connect'}</button>
               {name !== NEW && <button type="button" data-testid="vpn-remove" onClick={() => { remote.removeProfile(name); choose([...remote.profiles.keys()][0] ?? NEW); notify(isVi ? 'Đã xóa kết nối.' : 'Connection removed.', `vpn remove "${name}"`); }}>{isVi ? 'Xóa kết nối này' : 'Remove this connection'}</button>}
             </div>
           </form>

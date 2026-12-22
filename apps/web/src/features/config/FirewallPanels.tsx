@@ -3,7 +3,7 @@
  * and packet tracer, which asks the engine what would happen to a packet.
  */
 import { useState } from 'react';
-import { DROP_TEXT, formatAce, networkAddress, parsePrefix, prefixToMask, isValidIp, type Firewall, type IpPacket, type TracePhase, type Verdict } from '@ccna-sim/engine';
+import { DROP_TEXT, formatAce, networkAddress, parsePrefix, prefixToMask, isValidIp, isValidIpv6, normaliseIpv6, type Firewall, type IpPacket, type TracePhase, type Verdict } from '@ccna-sim/engine';
 import { ParamInput } from './ParamInput';
 import { applyCommands, formatLine, invalidParams, RAW, type ApplyError, type ItemValue, type Label, type ListItem, type Values } from './model';
 
@@ -106,11 +106,12 @@ export function PacketTracer({ device, isVi }: { device: Firewall; isVi: boolean
   if (!zones.length) return <><h3>Packet tracer</h3><p className="ioscfg-empty">{isVi ? 'Chưa có cổng nào thuộc vùng.' : 'No port belongs to a zone yet.'}</p></>;
   const ports = q.protocol !== 'icmp';
   const port = (x: string) => /^\d+$/.test(x) && Number(x) > 0 && Number(x) < 65536;
-  const ready = isValidIp(q.src) && isValidIp(q.dst) && (!ports || (port(q.sport) && port(q.dport)));
+  const six = isValidIpv6(q.src) && isValidIpv6(q.dst);
+  const ready = ((isValidIp(q.src) && isValidIp(q.dst)) || six) && (!ports || (port(q.sport) && port(q.dport)));
   const trace = () => {
     const i = device.interfaceNamed(q.zone);
     if (!i) return;
-    const base = { src: q.src, dst: q.dst, ttl: 64 };
+    const base = { src: six ? normaliseIpv6(q.src) : q.src, dst: six ? normaliseIpv6(q.dst) : q.dst, ttl: 64 };
     const p: IpPacket = q.protocol === 'icmp' ? { kind: 'icmp', type: 'echo-request', id: 1, seq: 0, ...base }
       : q.protocol === 'tcp' ? { kind: 'tcp', flags: 'syn', srcPort: Number(q.sport), dstPort: Number(q.dport), ...base }
         : { kind: 'udp', srcPort: Number(q.sport), dstPort: Number(q.dport), ...base };

@@ -28,7 +28,7 @@ const age = (ms: number): string => {
 };
 const clock = (d: IosDevice) => d.network?.scheduler.now ?? 0;
 
-const ROUTE_SOURCE: Record<string, string> = { C: 'Connected', L: 'Local', S: 'Static', O: 'OSPF', R: 'RIP', D: 'EIGRP', B: 'BGP' };
+const ROUTE_SOURCE: Record<string, string> = { C: 'Connected', L: 'Local', S: 'Static', O: 'OSPF', R: 'RIP', D: 'EIGRP', B: 'BGP', V: 'VPN' };
 
 /** `*Mar  1 00:00:05.123: %LINK-3-UPDOWN: Interface ...` in its parts. */
 export function parseLog(line: string): { time: string; tag: string; severity?: number; text: string } {
@@ -37,6 +37,8 @@ export function parseLog(line: string): { time: string; tag: string; severity?: 
 }
 
 const exec = (d: IosDevice, line: string): void => void new CliSession(d, { loggedIn: true, privilege: 15 }).execute(line);
+
+const CHANNEL_FLAG: Record<string, string> = { P: '✓', D: 'down', I: 'stand-alone', s: 'suspended' };
 
 export const viewsFor = (kind: Kind): View[] => VIEWS.filter((v) => !v.only || v.only === kind || v.only.includes(kind));
 
@@ -118,12 +120,26 @@ export const VIEWS: View[] = [
     }),
   },
   {
+    id: 'port-channels', only: 'firewall', label: ['Port-channel', 'Port-channels'], empty: ['Chưa có port-channel nào.', 'No port-channels.'],
+    read: (d) => ({
+      columns: [['Port-channel', 'Port-channel'], ['Trạng thái', 'State'], ['Giao thức', 'Protocol'], ['Cổng', 'Port'], ['Trong nhóm', 'In the bundle']],
+      rows: d instanceof Firewall ? d.channels().flatMap((v) => v.members.map((m) => [shortName(v.po.name), v.po.isUp ? 'up' : 'down', v.protocol === 'on' ? 'on' : 'LACP', shortName(m.port.name), CHANNEL_FLAG[m.flag] ?? m.flag])) : [],
+    }),
+  },
+  {
+    id: 'tls', only: 'firewall', label: ['Giải mã HTTPS', 'HTTPS decryption'], empty: ['Chưa có chính sách giải mã nào.', 'No decryption policies.'],
+    read: (d) => ({
+      columns: [['Chính sách', 'Policy'], ['Đang dùng', 'In use'], ['Ký lại', 'Signed again'], ['Bằng khóa máy chủ', 'With the server key'], ['Bỏ qua', 'Bypassed'], ['Không đọc', 'Left alone']],
+      rows: d instanceof Firewall ? [...d.engine.sslPolicies.values()].map((p) => [p.name, d.engine.activeSsl === p.name ? '✓' : '', String(p.counts.resign), String(p.counts['known-key']), String(p.counts.bypass), String(p.counts.untouched)]) : [],
+    }),
+  },
+  {
     id: 'vpn-users', only: 'firewall', label: ['Người dùng VPN', 'VPN users'], empty: ['Chưa có ai kết nối VPN.', 'Nobody is connected to the VPN.'],
     read: (d) => {
       const list = d instanceof Firewall ? [...d.users.sessions.values()] : [];
       return {
-        columns: [['Người dùng', 'User'], ['IP trong VPN', 'VPN address'], ['IP bên ngoài', 'Public address'], ['Hồ sơ', 'Profile'], ['Chính sách', 'Policy'], ['Đã kết nối', 'Connected for'], ['Byte gửi', 'Bytes sent'], ['Byte nhận', 'Bytes received']],
-        rows: list.map((x) => [x.user, x.address, x.publicIp, x.profile, x.policy, age(clock(d) - x.since), String(x.sent.bytes), String(x.received.bytes)]),
+        columns: [['Người dùng', 'User'], ['IP trong VPN', 'VPN address'], ['IP bên ngoài', 'Public address'], ['Kiểu', 'Type'], ['Hồ sơ', 'Profile'], ['Chính sách', 'Policy'], ['Đã kết nối', 'Connected for'], ['Byte gửi', 'Bytes sent'], ['Byte nhận', 'Bytes received']],
+        rows: list.map((x) => [x.user, x.address, x.publicIp, x.ike ? 'IKEv2/IPsec' : 'TLS', x.profile, x.policy, age(clock(d) - x.since), String(x.sent.bytes), String(x.received.bytes)]),
         keys: list.map((x) => x.user),
       };
     },
@@ -178,7 +194,7 @@ const COUNTERS = ['in', 'inBytes', 'out', 'outBytes'] as const;
 
 /** `show` commands offered as text, by device kind. */
 export const SHOW_COMMANDS: Record<'router' | 'switch' | 'firewall', string[]> = {
-  firewall: ['show running-config', 'show startup-config', 'show interface ip brief', 'show nameif', 'show route', 'show access-list', 'show nat', 'show xlate', 'show conn', 'show service-policy', 'show url-filter', 'show asp drop', 'show failover', 'show vpn-sessiondb anyconnect', 'show vpdn session pppoe state', 'show ip local pool', 'show sla monitor operational-state', 'show track', 'show ips', 'show threat-detection scanning-threat', 'show time-range', 'show crypto ikev2 sa', 'show crypto ipsec sa', 'show timeout', 'show arp', 'show ip ospf neighbor', 'show logging', 'show version'],
+  firewall: ['show running-config', 'show startup-config', 'show interface ip brief', 'show nameif', 'show route', 'show ipv6 interface brief', 'show ipv6 route', 'show ipv6 neighbors', 'show port-channel summary', 'show lacp neighbor', 'show access-list', 'show nat', 'show xlate', 'show conn', 'show service-policy', 'show url-filter', 'show asp drop', 'show failover', 'show vpn-sessiondb anyconnect', 'show vpn-sessiondb ra-ikev2-ipsec', 'show ssl-policy', 'show crypto ca certificates', 'show vpdn session pppoe state', 'show ip local pool', 'show sla monitor operational-state', 'show track', 'show ips', 'show threat-detection scanning-threat', 'show time-range', 'show crypto ikev2 sa', 'show crypto ipsec sa', 'show timeout', 'show arp', 'show ip ospf neighbor', 'show logging', 'show version'],
   router: ['show running-config', 'show startup-config', 'show ip interface brief', 'show interfaces', 'show ip protocols', 'show ip ospf neighbor', 'show ip ospf interface brief', 'show ip ospf database', 'show ip eigrp topology', 'show ip rip database', 'show ip bgp', 'show ip bgp summary', 'show ip dhcp binding', 'show ip nat translations', 'show pppoe session', 'show ppp all', 'show ip local pool', 'show ip sla statistics', 'show track', 'show time-range', 'show access-lists', 'show standby brief', 'show policy-map interface', 'show ipv6 route', 'show ntp status', 'show version'],
   switch: ['show running-config', 'show startup-config', 'show interfaces status', 'show vlan brief', 'show interfaces trunk', 'show spanning-tree', 'show etherchannel summary', 'show port-security', 'show ip dhcp snooping', 'show ip arp inspection', 'show storm-control', 'show power inline', 'show ip route', 'show ip ospf neighbor', 'show standby brief', 'show access-lists', 'show cdp neighbors', 'show vtp status', 'show ip interface brief', 'show version'],
 };

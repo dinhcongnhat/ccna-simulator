@@ -62,8 +62,8 @@ CNETLAB có ${count} lệnh cho router, switch và tường lửa. Lệnh trong 
 | RIP | IPv4. Xác thực chỉ với phiên bản 2 |
 | Switch | \`ip routing\` bật định tuyến trên SVI và cổng \`no switchport\`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. Không có NAT và chính sách QoS theo lớp |
 | ACL trên cổng switch | Chỉ chiều vào (\`in\`), và chỉ lọc IPv4 |
-| Tường lửa | Trạng thái kết nối, NAT, chính sách, kiểm tra ứng dụng, lọc web theo tên miền, cặp active/standby. IPv6 không đi qua. Không có IPS, sandbox, giải mã TLS |
-| VPN | IKEv2 site-to-site giữa hai tường lửa, khóa chia sẻ trước. Mỗi mục crypto map có một child SA. Không có NAT-T, VPN cho người dùng từ xa, chứng chỉ |
+| Tường lửa | Trạng thái kết nối, NAT, chính sách, kiểm tra ứng dụng, lọc web theo tên miền, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. Không có NAT cho IPv6, OSPFv3, sandbox. Lọc web theo tên miền, không theo đường dẫn |
+| VPN | IKEv2 site-to-site với khóa chia sẻ trước, địa chỉ dự phòng và NAT-T. Người dùng từ xa vào bằng TLS hoặc IKEv2/IPsec. Mỗi mục crypto map có một child SA. Chỉ chạy trên IPv4, không xác thực bằng chứng chỉ. Không mã hóa thật |
 | \`duplex\` | Lệch duplex làm mất gói theo một mô hình: 10% khung khi đường dây rảnh, nhiều hơn khi bận |
 | \`show processes cpu\` | Tính từ số khung thiết bị đã xử lý so với 20.000 gói mỗi giây |
 | \`show environment\` | Nhiệt độ theo mô hình: phòng 23 °C cộng tải CPU và số cổng đang hoạt động |

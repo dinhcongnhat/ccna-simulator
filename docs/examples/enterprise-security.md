@@ -56,6 +56,6 @@ Gói ping đầu tiên có thể mất vì thiết bị còn hỏi ARP hoặc đ
 
 ## Giới hạn
 
-- Firewall chỉ chuyển tiếp IPv4.
-- VPN mô phỏng việc thương lượng và đóng gói, không mã hóa thật. Chưa có NAT-T.
+- Mẫu này chỉ dùng IPv4. Firewall cũng chuyển tiếp và lọc được IPv6, nhưng NAT và VPN thì chỉ có IPv4.
+- VPN mô phỏng việc thương lượng và đóng gói, không mã hóa thật.
 - Lệnh theo kiểu firewall doanh nghiệp phổ biến. Danh sách đầy đủ ở [COMMANDS.md](../COMMANDS.md), cột F.

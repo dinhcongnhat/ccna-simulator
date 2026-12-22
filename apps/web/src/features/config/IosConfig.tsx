@@ -533,7 +533,7 @@ function firewallFacts(d: Firewall, isVi: boolean): [string, string][] {
     [isVi ? 'Quy tắc truy cập' : 'Access rules', String([...e.policy.acls.values()].reduce((n, a) => n + a.entries.filter((x) => x.action !== 'remark').length, 0))],
     [isVi ? 'Kết nối đang mở' : 'Connections', `${e.conns.size} (${isVi ? 'cao nhất' : 'peak'} ${e.peak})`],
     [isVi ? 'Gói bị chặn' : 'Packets dropped', String([...e.drops.values()].reduce((a, b) => a + b, 0))],
-    ['VPN', `${[...d.vpn.tunnels.values()].filter((t) => t.state === 'up').length}/${d.vpn.groups.size}`],
+    ['VPN', `${[...d.vpn.tunnels.values()].filter((t) => t.state === 'up').length}/${d.vpn.maps.filter((m) => m.peers.length).length}`],
     [isVi ? 'Dự phòng' : 'Failover', d.failover.enabled ? role[d.failover.role] ?? d.failover.role : isVi ? 'tắt' : 'off'],
   ];
 }

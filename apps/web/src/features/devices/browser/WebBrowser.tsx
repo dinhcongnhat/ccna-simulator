@@ -29,6 +29,9 @@ export function WebBrowser({ pc, isVi, notify }: HostProps) {
   }
   const move = (i: number) => open(history.current[i]!, i);
   const redirect = result?.response?.location && localUrl(result.response.location, result.url);
+  const signer = result?.certificate?.signedBy;
+  const unknownCa = signer && !pc.web.trusted.has(signer) && pc.web.met.has(signer) ? signer : undefined;
+  const trusted = [...pc.web.trusted];
   return (
     <section className="devcfg-section web-browser">
       <form
@@ -103,7 +106,7 @@ export function WebBrowser({ pc, isVi, notify }: HostProps) {
       {result && (
         <details>
           <summary>
-            {isVi ? 'Chi tiết kết nối' : 'Connection details'} · {result.response?.status} · {result.elapsedMs} ms
+            {isVi ? 'Chi tiết kết nối' : 'Connection details'} · {result.response?.status} · {Math.round(result.elapsedMs * 10) / 10} ms
           </summary>
           <p>
             {result.ip} · {result.url}
@@ -114,13 +117,42 @@ export function WebBrowser({ pc, isVi, notify }: HostProps) {
               {new Date(result.certificate.expires).toISOString()}
             </p>
           )}
+          {result.certificate?.signedBy && (
+            <p data-testid="web-signed-by">
+              {isVi ? 'Chứng chỉ này do tường lửa trên đường đi ký lại, nên tường lửa đọc được nội dung trang.' : 'A firewall on the way signed this certificate again, so it can read the page.'}
+            </p>
+          )}
+          {trusted.length > 0 && (
+            <ul>
+              {trusted.map(([id, name]) => (
+                <li key={id}>
+                  {isVi ? 'CA máy này tin cậy' : 'Trusted CA'}: {name}{' '}
+                  <button type="button" data-testid="web-distrust" onClick={() => { pc.web.distrust(id); notify(isVi ? `Không còn tin cậy ${name}` : `${name} is no longer trusted`, `certutil -delstore Root "${name}"`); open(result.url, index.current); }}>{isVi ? 'Bỏ tin cậy' : 'Remove'}</button>
+                </li>
+              ))}
+            </ul>
+          )}
         </details>
       )}
       {result?.error && !result.warning && <div role="alert">{result.error}</div>}
       {result?.warning && (
         <div role="alert">
-          {result.warning}{' '}
+          {isVi ? result.warning.replace(/^Certificate signed by an authority this computer does not trust: /, 'Máy này không tin cậy nơi ký chứng chỉ: ').replace(/^Certificate expired$/, 'Chứng chỉ đã hết hạn').replace(/^Certificate name mismatch$/, 'Tên trên chứng chỉ không khớp địa chỉ') : result.warning}{' '}
           {result.error && <button onClick={() => open(result.url, index.current, true)}>{isVi ? 'Tiếp tục một lần' : 'Proceed once'}</button>}
+          {unknownCa && (
+            <button
+              type="button"
+              data-testid="web-trust-ca"
+              title={isVi ? 'Chỉ làm khi đây là CA của chính công ty bạn' : 'Only do this for the CA of your own company'}
+              onClick={() => {
+                const name = pc.web.trust(unknownCa);
+                notify(name ? (isVi ? `Đã tin cậy ${name}` : `${name} is trusted now`) : isVi ? 'Không thêm được CA' : 'The CA could not be added', name && `certutil -addstore Root "${name}"`);
+                open(result.url, index.current);
+              }}
+            >
+              {isVi ? 'Tin cậy CA này' : 'Trust this CA'}
+            </button>
+          )}
         </div>
       )}
       {redirect && <button onClick={() => open(redirect)}>{redirect}</button>}

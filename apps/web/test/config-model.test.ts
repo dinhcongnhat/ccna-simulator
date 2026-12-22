@@ -35,6 +35,7 @@ const PREPARE: Record<string, string> = {
   'ports/port/ip': 'interface g0/1\nno switchport', 'ports/port/aclIn': 'interface g0/1\nno switchport',
   ...Object.fromEntries(['hsrp', 'vrrp', 'glbp'].map((i) => [`svi/svi/${i}`, 'interface vlan 10\nip address 10.99.0.1 255.255.255.0'])),
   'policy/map/matchCommunity': 'ip community-list standard CUSTOMERS permit 65001:100',
+  ...Object.fromEntries(['v6on', 'v6', 'v6ll'].map((i) => [`fw-subs/sub/${i}`, 'interface g0/2.20\nvlan 20'])), 'fw-channel/if/level': 'interface port-channel1\nnameif inside',
   'fw-zones/if/level': 'interface g0/1\nnameif inside', 'fw-subs/sub/level': 'interface g0/2.20\nvlan 20\nnameif inside', 'fw-subs/sub/ip': 'interface g0/2.20\nvlan 20',
   'fw-policy/bind/zones': `${ZONES}access-list INSIDE-IN extended permit ip any any`, 'fw-policy/bind/global': 'access-list INSIDE-IN extended permit ip any any',
   'fw-objects/net/nat': `${ZONES}object network WEB-SERVER\nhost 10.99.0.10`, 'fw-objects/netGroup/groups': 'object-group network OTHERS', 'fw-objects/svcGroup/groups': 'object-group service OTHERS',
@@ -50,6 +51,11 @@ const PREPARE: Record<string, string> = {
   'fw-access/general/pool': 'ip local pool VPN-POOL 10.97.0.10-10.97.0.50 mask 255.255.255.0\ntunnel-group STAFF-VPN type remote-access',
   'fw-access/general/policy': 'group-policy STAFF internal\ntunnel-group STAFF-VPN type remote-access',
   'fw-access/general/servers': 'tunnel-group STAFF-VPN type remote-access', 'fw-access/portal/aliases': 'tunnel-group STAFF-VPN type remote-access',
+  'fw-access/policy/protocols': 'group-policy STAFF internal',
+  'fw-access/base/dynamic': 'crypto ipsec ikev2 ipsec-proposal AES256', 'fw-access/base/dynamicUse': 'crypto ipsec ikev2 ipsec-proposal AES256\ncrypto dynamic-map USERS 10 set ikev2 ipsec-proposal AES256',
+  'fw-access/ike/eap': 'tunnel-group STAFF-VPN type remote-access', 'fw-access/ike/key': 'tunnel-group STAFF-VPN type remote-access',
+  'fw-tls/policy/resign': 'crypto ca trustpoint CONG-TY\nenrollment self',
+  'fw-static/static/routes6': `${ZONES}interface g0/0\nipv6 address 2001:db8:99::1/64`, 'fw-mgmt/mgmt/hosts6': ZONES, 'fw-mgmt/mgmt/icmp6': ZONES,
   'aaa/aaa/ppp': 'aaa new-model',
   'fw-track/probe/target': ZONES, 'fw-track/use/run': `${ZONES}sla monitor 1\ntype echo protocol ipIcmpEcho 8.8.8.8 interface outside`, 'track/use/run': 'ip sla 1\nicmp-echo 8.8.8.8',
   'access/ssh/version': 'hostname R9\nip domain-name lab.test\ncrypto key generate rsa modulus 1024',
@@ -104,13 +110,15 @@ describe('configuration forms', () => {
 
     if (NO_CLEAR.has(name)) return;
     expect(said(applyCommands(d, draftCommands(section.blocks, after, before)))).toBe('');
+    // Leaving a port-channel keeps the port-channel itself, as on a real device.
+    if (name === 'fw-zones/if/channel') type(d, 'no interface port-channel1');
     const [was, is] = [config, body(d)].map((c) => c.split('\n').filter((l) => !SIDE_EFFECT.test(l)));
     expect(is).toEqual(was);
   });
 
   it('changes the inspection policy of a firewall in place', () => {
     const d = make('firewall');
-    type(d, 'url-filter STAFF');
+    type(d, 'url-filter STAFF\nssl-policy TLS-OUT');
     const section = sectionsFor('firewall').find((s) => s.id === 'fw-inspect')!;
     const block = section.blocks[0]!.items[0]!;
     if (block.type !== 'nested') throw new Error('not nested');
@@ -171,19 +179,19 @@ access-group IN in interface inside`);
   });
 });
 
+const setUp = (id: WizardId, d: IosDevice, over: Values): void => {
+  const w = WIZARDS[id];
+  expect(w.needs?.(d)).toBeUndefined();
+  const v = { ...wizardValues(id, d), ...over };
+  expect(w.fields(d).filter((f) => !f.check(v[f.key] ?? '')).map((f) => f.key)).toEqual([]);
+  expect(Boolean(w.conflict?.(v))).toBe(false);
+  expect(said(applyCommands(d, w.commands(d, v).map((text) => ({ text }))))).toBe('');
+};
+const settle = (net: Topology, seconds = 30) => { net.converge(); net.run(); for (let k = 0; k < seconds; k++) net.advance(1000); };
+const answers = (net: Topology, pc: Pc, ip: string) => { pc.ping(ip, 2); settle(net, 5); const r = pc.ping(ip, 2); settle(net, 5); return r.filter((x) => x.success).length; };
+
 describe('setup helpers', () => {
   /** Fills a helper in and lets it type; every field has to be acceptable to the form itself. */
-  const setUp = (id: WizardId, d: IosDevice, over: Values): void => {
-    const w = WIZARDS[id];
-    expect(w.needs?.(d)).toBeUndefined();
-    const v = { ...wizardValues(id, d), ...over };
-    expect(w.fields(d).filter((f) => !f.check(v[f.key] ?? '')).map((f) => f.key)).toEqual([]);
-    expect(Boolean(w.conflict?.(v))).toBe(false);
-    expect(said(applyCommands(d, w.commands(d, v).map((text) => ({ text }))))).toBe('');
-  };
-  const settle = (net: Topology, seconds = 30) => { net.converge(); net.run(); for (let k = 0; k < seconds; k++) net.advance(1000); };
-  const answers = (net: Topology, pc: Pc, ip: string) => { pc.ping(ip, 2); settle(net, 5); const r = pc.ping(ip, 2); settle(net, 5); return r.filter((x) => x.success).length; };
-
   /** A provider with a web server behind it. */
   const internet = (net: Topology) => {
     const isp = net.add(new Router('ISP'));
@@ -311,6 +319,78 @@ inspect icmp`;
     const table = VIEWS.find((v) => v.id === 'tunnels')!.read(a);
     expect(table.rows[0]!.slice(0, 2)).toEqual(['203.0.113.2', 'up']);
     expect(VIEWS.find((v) => v.id === 'conns')!.read(b).rows.length).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('helpers for the newer firewall features', () => {
+  it('the VPN helper adds a second address of the other side and a second line here', () => {
+    const d = make('firewall') as Firewall;
+    type(d, 'interface g0/0\nnameif isp1\nip address 203.0.113.2 255.255.255.0\ninterface g0/2\nnameif isp2\nip address 198.51.100.2 255.255.255.0\ninterface g0/1\nnameif inside\nip address 10.1.0.1 255.255.255.0');
+    const v = { ...wizardValues('vpn', d), name: 'BR', zone: 'isp1', zone2: 'isp2', inside: 'inside', peer: '203.0.113.9', backup: '198.51.100.9', key: 'Sh4redKey', remote: '10.2.0.0', remoteMask: '255.255.255.0' };
+    expect(WIZARDS.vpn.fields(d).filter((f) => !f.check(v[f.key as keyof typeof v] ?? '')).map((f) => f.key)).toEqual([]);
+    expect(WIZARDS.vpn.conflict!(v)).toBe(false);
+    expect(WIZARDS.vpn.conflict!({ ...v, backup: v.peer })).toBe(true);
+    for (let k = 0; k < 2; k++) expect(said(applyCommands(d, WIZARDS.vpn.commands(d, v).map((text) => ({ text }))))).toBe('');
+    // Running it again changes the same entry instead of adding one.
+    expect(d.vpn.maps.map((m) => m.peers)).toEqual([['203.0.113.9', '198.51.100.9']]);
+    expect([...d.vpn.mapOn.keys()].sort()).toEqual(['isp1', 'isp2']);
+    expect([...d.vpn.groups.keys()].sort()).toEqual(['198.51.100.9', '203.0.113.9']);
+  });
+
+  it.each(['both', 'ikev2'])('people get in with IKEv2 after the user VPN helper (%s)', (kind) => {
+    const net = new Topology();
+    const fw = net.add(new Firewall('FW'));
+    const [home, files] = [net.add(new Pc('HOME')), net.add(new Server('FILES'))];
+    net.connect(home.nic, fw.iface('g0/0'));
+    net.connect(files.nic, fw.iface('g0/1'));
+    home.configure('203.0.113.10', 24, '203.0.113.2');
+    files.configure('10.0.0.53', 24, '10.0.0.1');
+    type(fw, 'interface g0/0\nnameif outside\nip address 203.0.113.2 255.255.255.0\nno shutdown\ninterface g0/1\nnameif inside\nip address 10.0.0.1 255.255.255.0\nno shutdown\npolicy-map global_policy\nclass inspection_default\ninspect icmp');
+    settle(net);
+    setUp('access', fw, { kind, psk: 'Gr0up-Key', user: 'an.nguyen', password: 'Lab-Pass2' });
+    const group = [...fw.users.profiles.keys()][0]!;
+    home.remote.saveProfile({ name: 'IKE', server: '203.0.113.2', type: 'ikev2', key: 'Gr0up-Key', group });
+    home.remote.connect('IKE', { username: 'an.nguyen', password: 'Lab-Pass2' });
+    settle(net);
+    expect(home.remote.state).toMatchObject({ status: 'connected' });
+    expect(answers(net, home, '10.0.0.53')).toBe(2);
+    expect(VIEWS.find((v) => v.id === 'vpn-users')!.read(fw).rows[0]).toContain('IKEv2/IPsec');
+    home.remote.disconnect();
+    settle(net, 2);
+    home.remote.saveProfile({ name: 'TLS', server: '203.0.113.2', group });
+    home.remote.connect('TLS', { username: 'an.nguyen', password: 'Lab-Pass2' });
+    settle(net);
+    expect(home.remote.state.status === 'connected').toBe(kind === 'both');
+  });
+
+  it('the HTTPS helper lets the firewall read pages, and the computer accepts them once it trusts the CA', () => {
+    const net = new Topology();
+    const fw = net.add(new Firewall('FW'));
+    const [pc, web] = [net.add(new Pc('PC')), net.add(new Server('WEB'))];
+    net.connect(web.nic, fw.iface('g0/0'));
+    net.connect(pc.nic, fw.iface('g0/1'));
+    web.configure('203.0.113.10', 24, '203.0.113.2');
+    pc.configure('10.0.0.10', 24, '10.0.0.1');
+    type(fw, 'interface g0/0\nnameif outside\nip address 203.0.113.2 255.255.255.0\nno shutdown\ninterface g0/1\nnameif inside\nip address 10.0.0.1 255.255.255.0\nno shutdown');
+    settle(net);
+    setUp('tls', fw, { ca: 'Cong ty CA', bypass: 'nganhang.vn benhvien.vn' });
+    const first = pc.web.fetch('https://203.0.113.10/');
+    expect(first.warning).toMatch(/does not trust: CN=Cong ty CA/);
+    pc.web.trust(first.certificate!.signedBy!);
+    expect(pc.web.fetch('https://203.0.113.10/')).toMatchObject({ response: { status: 200 } });
+    expect(pc.web.fetch("https://203.0.113.10/?id=1'%20or%20'1'='1").response).toBeUndefined();
+    expect(VIEWS.find((v) => v.id === 'tls')!.read(fw).rows[0]!.slice(0, 2)).toEqual(['TLS-POLICY', '✓']);
+    expect(fw.engine.sslPolicies.get('TLS-POLICY')!.bypass).toEqual(['nganhang.vn', 'benhvien.vn']);
+  });
+
+  it('shows the ports of a port-channel', () => {
+    const net = new Topology();
+    const [fw, sw] = [net.add(new Firewall('FW')), net.add(new Switch('SW'))];
+    for (const n of [2, 3]) net.connect(fw.iface(`g0/${n}`), sw.iface(`g0/${n}`));
+    type(fw, 'interface g0/2\nchannel-group 1 mode active\nno shutdown\ninterface g0/3\nchannel-group 1 mode active\nno shutdown\ninterface port-channel1\nnameif inside\nip address 10.0.0.1 255.255.255.0\nno shutdown');
+    type(sw, 'interface range g0/2 - 3\nchannel-group 1 mode active');
+    settle(net);
+    expect(VIEWS.find((v) => v.id === 'port-channels')!.read(fw).rows).toEqual([['Po1', 'up', 'LACP', 'Gi0/2', '✓'], ['Po1', 'up', 'LACP', 'Gi0/3', '✓']]);
   });
 });
 
