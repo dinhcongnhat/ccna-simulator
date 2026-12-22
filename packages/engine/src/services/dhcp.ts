@@ -33,6 +33,9 @@ export class DhcpServer {
   /** `ip dhcp excluded-address low [high]`, as integer ranges. */
   readonly excluded: [Ipv4Address, Ipv4Address][] = [];
   readonly bindings = new Map<Ipv4Address, DhcpBinding>();
+  /** Messages by type, for `show ip dhcp server statistics`. */
+  readonly received = new Map<string, number>();
+  readonly sent = new Map<string, number>();
   private readonly offers = new Map<MacAddress, Ipv4Address>();
 
   /** The pool serving a subnet, chosen by the relay address (giaddr) or the receiving interface. */
@@ -50,6 +53,13 @@ export class DhcpServer {
    * or our interface on that subnet) and `serverId` our address the client will talk to.
    */
   respond(msg: DhcpMessage, via: Ipv4Address, serverId: Ipv4Address, ownAddresses: Ipv4Address[], now: number): DhcpMessage | undefined {
+    const reply = this.answer(msg, via, serverId, ownAddresses, now);
+    this.received.set(msg.op, (this.received.get(msg.op) ?? 0) + 1);
+    if (reply) this.sent.set(reply.op, (this.sent.get(reply.op) ?? 0) + 1);
+    return reply;
+  }
+
+  private answer(msg: DhcpMessage, via: Ipv4Address, serverId: Ipv4Address, ownAddresses: Ipv4Address[], now: number): DhcpMessage | undefined {
     if (msg.op === 'release') {
       for (const [ip, b] of this.bindings) if (b.mac === msg.chaddr) this.bindings.delete(ip);
       return undefined;

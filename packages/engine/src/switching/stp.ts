@@ -89,6 +89,8 @@ export class SpanningTree {
   /** False until the first round has run, so a switch that never converged still forwards. */
   computed = false;
   private heard = new Map<number, Map<Interface, BpduPacket>>();
+  /** Ports that took part when the round began, per VLAN. */
+  private readonly opened = new Map<number, Set<Interface>>();
 
   constructor(private readonly host: StpHost) {}
 
@@ -157,10 +159,13 @@ export class SpanningTree {
   /** Start of a round: forget last round's BPDUs and send ours out of every designated port. */
   tick(): void {
     this.heard.clear();
+    this.opened.clear();
     for (const vlan of this.activeVlans()) {
       const st = this.vlans.get(vlan);
       const me = this.bridgeId(vlan);
-      for (const port of this.participating(vlan)) {
+      const ports = this.participating(vlan);
+      this.opened.set(vlan, new Set(ports));
+      for (const port of ports) {
         const role = st?.ports.get(port)?.role;
         if (role !== undefined && role !== 'designated') continue;
         this.host.sendBpdu(port, {
@@ -193,7 +198,11 @@ export class SpanningTree {
 
   private compute(vlan: number): boolean {
     const me = this.bridgeId(vlan);
-    const ports = this.participating(vlan);
+    // A port that appeared during this round (a bundle that just formed) had no chance to hear a BPDU. It stays
+    // discarding for one more round instead of becoming designated at both ends and closing a loop.
+    const up = this.participating(vlan);
+    const opened = this.opened.get(vlan);
+    const ports = opened ? up.filter((p) => opened.has(p)) : up;
     const heard = this.heard.get(vlan) ?? new Map<Interface, BpduPacket>();
     const usable = (p: Interface) => {
       const b = heard.get(p);
@@ -248,6 +257,7 @@ export class SpanningTree {
     this.vlans.set(vlan, next);
 
     const changed =
+      ports.length < up.length ||
       !prev ||
       compareBridge(prev.root, next.root) !== 0 ||
       prev.rootCost !== next.rootCost ||

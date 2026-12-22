@@ -1,5 +1,5 @@
 import { DriveCommands } from './pc-files';
-import { networkAddress, isValidIp, parsePrefix, prefixToMask } from '../core/addressing';
+import { isValidIp, networkAddress, parsePrefix, prefixToMask } from '../core/addressing';
 import { isLinkLocal, isValidIpv6, normaliseIpv6, parseIpv6Prefix } from '../core/ipv6';
 import type { Device } from '../devices/device';
 import { IpDevice, type ConnectResult } from '../devices/ip-device';
@@ -7,7 +7,7 @@ import { Pc } from '../devices/pc';
 import { CliSession } from './session';
 import { finished, runToEnd, type ShellJob } from './job';
 import { pathping, windowsPingJob, windowsTraceJob, type WindowsPing } from './ping';
-import { windowsNetstat } from './commands-tcp';
+import { arpCommand, dashed, getMac, hostShow, netstatCommand, routeCommand, routePrint, systemInfo, taskList, windowsVersion } from './host-commands';
 import { Interaction, SessionLink, beginLogin, parseSsh, type Shell } from './remote';
 import { SECURITY_LABEL } from '../wireless/wifi';
 import type { DnsMessage, DnsRecord, DnsType } from '../core/frames';
@@ -26,7 +26,9 @@ Options:
     -w timeout     Timeout in milliseconds to wait for each reply.`;
 
 const PC_HELP = `Available commands:
-  hostname | getmac | route print | cls
+  show ?                                 CNETLAB utility: show arp, ip, ip route, interfaces, dns, dhcp ...
+  hostname | ver | systeminfo | tasklist | getmac [/v] | cls
+  route print | route add <net> mask <mask> <gateway> | route delete <net>
   dir | cd | md | rd | type | echo text > file | copy | move | ren | del
   net share | net view \\\\host | net use Z: \\\\host\\share | net use Z: /delete
   ipconfig [/all]                        Show the IP configuration
@@ -44,12 +46,12 @@ const PC_HELP = `Available commands:
   ping [-t] [-n count] [-l size] [-i ttl] [-f] [-w ms] [-v tos] <host>   Send ICMP echo requests
   tracert [-d] [-h hops] <host>          Trace the route to a host
   pathping <host>                        Loss and delay to every hop on the way
-  arp -a                                 Show the ARP cache
-  arp -d                                 Clear the ARP cache
+  arp -a [ip]                            Show the ARP cache
+  arp -d [ip] | arp -s <ip> <mac>        Remove entries, or add a static one
   telnet <host> [port]                   Open a telnet session (or a TCP connection to a port)
   ssh -l <user> <host>                   Open an SSH session
   curl [-Ivk] <url> | wget <url>              Fetch a web page (tests TCP 80 or 443)
-  netstat -an                            TCP connections and their states
+  netstat -an | -r | -s | -e             Connections, routes, protocol or interface statistics
   (<host> is an IPv4 or IPv6 address, or a name the DNS server resolves)
   arpspoof <ip> [-n count]               Lab attack tool: gratuitous ARP claiming <ip> (ARP poisoning)
   fake_router6 <prefix>/64               Lab attack tool: rogue IPv6 router advertisement
@@ -96,7 +98,14 @@ export class PcShell implements Shell {
     return this.io.drain();
   }
 
+  /** Commands typed in this window, for `show history`. */
+  readonly history: string[] = [];
+
   execute(line: string): string {
+    if (!this.io.active && !this.lookup && line.trim()) {
+      this.history.push(line.trim());
+      if (this.history.length > 256) this.history.shift();
+    }
     const out = this.io.active ? this.io.execute(line) : this.lookup ? this.lookupCommand(line.trim()) : this.run(line);
     this.pc.network?.converge();
     return out;
@@ -115,18 +124,18 @@ export class PcShell implements Shell {
       case 'cls':
         return '\x1b[2J\x1b[H\x1b[3J';
       case 'getmac':
-        return 'Physical Address    Adapter\n'+this.pc.nic.mac.replaceAll('.','').toUpperCase().match(/../g)?.join('-')+'   '+this.pc.nic.name;
-      case 'route': {
-        if (args[0]?.toLowerCase()!=='print') return 'Usage: route print';
-        const ip=this.pc.nic.ip;
-        const rows=['IPv4 Route Table','Network Destination   Netmask           Gateway           Interface'];
-        if(ip){
-          if(this.pc.defaultGateway)rows.push('0.0.0.0'.padEnd(22)+'0.0.0.0'.padEnd(18)+this.pc.defaultGateway.padEnd(18)+ip.address);
-          rows.push(networkAddress(ip.address,ip.prefix).padEnd(22)+prefixToMask(ip.prefix).padEnd(18)+'On-link'.padEnd(18)+ip.address);
-          rows.push(ip.address.padEnd(22)+'255.255.255.255'.padEnd(18)+'On-link'.padEnd(18)+ip.address);
-        }
-        return rows.join('\n');
-      }
+        return getMac(this.pc, args.some((a) => /^[-/]v$/i.test(a)));
+      case 'route':
+        return routeCommand(this.pc, args);
+      case 'ver':
+        return windowsVersion();
+      case 'systeminfo':
+        return systemInfo(this.pc);
+      case 'tasklist':
+        return taskList(this.pc);
+      case 'show':
+      case 'sh':
+        return hostShow(this.pc, args, this.history);
       case 'netsh':
         return this.netsh(args);
       case 'ipconfig':
@@ -143,7 +152,7 @@ export class PcShell implements Shell {
       case 'pathping':
         return this.pathping(args);
       case 'arp':
-        return this.arp(args);
+        return arpCommand(this.pc, args);
       case 'telnet':
         return this.telnet(args);
       case 'ssh':
@@ -162,7 +171,7 @@ export class PcShell implements Shell {
       case 'traffic':
         return trafficCommand(this.pc, args);
       default:
-        return (this.pc.hasDesktop ? this.drive.run(line) : undefined) ?? 'Invalid Command.';
+        return (this.pc.hasDesktop ? this.drive.run(line) : undefined) ?? `'${line.trim().split(/\s+/)[0]}' is not recognized as an internal or external command,\noperable program or batch file.`;
     }
   }
 
@@ -206,7 +215,10 @@ export class PcShell implements Shell {
     const [ctx, verb, ...rest] = args.map((a, i) => (i < 2 ? a.toLowerCase() : a));
     if (ctx === 'interface' && (verb === 'ip' || verb === 'ipv4') && rest[0]?.toLowerCase() === 'show') {
       const option = rest[1]?.toLowerCase();
-      if (option === 'config' || option === 'address') return this.ipconfig(true);
+      if (option === 'config' || option === 'address' || option === 'addresses') return this.netshConfig();
+      if (option === 'route') return routePrint(this.pc);
+      if (option === 'neighbors') return arpCommand(this.pc, ['-a']);
+      if (option === 'interfaces') return hostShow(this.pc, ['interfaces'], []);
       if (option === 'dns' || option === 'dnsservers') return 'DNS Servers: ' + (this.pc.dnsServer ?? 'None');
     }
     if (ctx === 'interface') return this.netshDns(args);
@@ -270,27 +282,42 @@ export class PcShell implements Shell {
     return lines.join('\n');
   }
 
+  /** Laid out like Windows: one block per adapter, labels dotted out to a fixed column. */
   private ipconfig(all: boolean): string {
     const pc = this.pc;
-    const ip = pc.nic.ip;
-    const lines = ['', 'Windows IP Configuration', ...(all?['   Host Name.......................: '+pc.hostname]:[]), '', `${this.pc.nic.name} Connection:(default port)`, '', `   Connection-specific DNS Suffix..: ${pc.lease?.domain ?? ''}`];
-    lines.push(`   Physical Address................: ${pc.nic.mac.toUpperCase()}`);
-    lines.push(`   Link-local IPv6 Address.........: ${pc.ipv6.linkLocal(pc.nic).toUpperCase()}`);
-    for (const a of pc.ipv6.globals(pc.nic)) lines.push(`   IPv6 Address....................: ${a.address.toUpperCase()}/${a.prefix}`);
-    lines.push(
-      `   ${pc.apipa ? 'Autoconfiguration IPv4 Address..' : 'IPv4 Address....................'}: ${ip?.address ?? '0.0.0.0'}`,
-      `   Subnet Mask.....................: ${ip ? prefixToMask(ip.prefix) : '0.0.0.0'}`,
-    );
+    const { nic } = pc;
+    const row = (label: string, value: string) => {
+      let out = label;
+      while (out.length < 34) out += out.length % 2 === 0 && out.length !== label.length + (label.endsWith('Suffix') ? 0 : -1) ? '.' : ' ';
+      return `   ${out}: ${value}`;
+    };
+    const suffix = pc.dnsSuffix ?? pc.lease?.domain ?? '';
+    const out = ['', 'Windows IP Configuration', ''];
+    if (all) out.push(row('Host Name', pc.hostname), row('Primary Dns Suffix', suffix), row('IP Routing Enabled', 'No'), '');
+    out.push(`${pc.wifi ? 'Wireless LAN' : 'Ethernet'} adapter ${nic.name}:`, '');
+    if (!nic.isUp) out.push(row('Media State', 'Media disconnected'));
+    out.push(row('Connection-specific DNS Suffix', suffix));
+    if (all) out.push(row('Physical Address', dashed(nic.mac)), row('DHCP Enabled', pc.dhcp ? 'Yes' : 'No'), row('Autoconfiguration Enabled', 'Yes'));
+    const preferred = all ? '(Preferred)' : '';
+    for (const a of pc.ipv6.globals(nic)) out.push(row('IPv6 Address', `${a.address.toLowerCase()}${preferred}`));
+    out.push(row('Link-local IPv6 Address', `${pc.ipv6.linkLocal(nic).toLowerCase()}${preferred}`));
+    if (nic.ip) out.push(row(pc.apipa ? 'Autoconfiguration IPv4 Address' : 'IPv4 Address', `${nic.ip.address}${preferred}`), row('Subnet Mask', prefixToMask(nic.ip.prefix)));
     // Windows lists the IPv6 gateway first, with the IPv4 one underneath.
-    const gateways = [pc.gateway6?.toUpperCase(), pc.defaultGateway ?? (pc.gateway6 ? undefined : '0.0.0.0')].filter((g): g is string => !!g);
-    lines.push(`   Default Gateway.................: ${gateways[0]}`, ...gateways.slice(1).map((g) => `${' '.repeat(37)}${g}`));
+    const gateways = [pc.gateway6?.toLowerCase(), pc.defaultGateway].filter((g): g is string => !!g);
+    out.push(row('Default Gateway', gateways[0] ?? ''), ...gateways.slice(1).map((g) => `${' '.repeat(39)}${g}`));
     if (all) {
-      lines.push(`   DHCP Enabled....................: ${pc.dhcp ? 'Yes' : 'No'}`);
-      if (pc.lease?.serverId) lines.push(`   DHCP Server.....................: ${pc.lease.serverId}`);
-      lines.push(`   DNS Servers.....................: ${pc.dnsServer ?? '0.0.0.0'}`);
+      if (pc.lease?.serverId) out.push(row('DHCP Server', pc.lease.serverId));
+      if (pc.dnsServer) out.push(row('DNS Servers', pc.dnsServer));
     }
-    lines.push('');
-    return lines.join('\n');
+    return [...out, ''].join('\n');
+  }
+
+  /** `netsh interface ip show config`. */
+  private netshConfig(): string {
+    const { pc } = this;
+    const { ip } = pc.nic;
+    const row = (label: string, value: string) => `    ${label.padEnd(38)}${value}`;
+    return ['', `Configuration for interface "${pc.nic.name}"`, row('DHCP enabled:', pc.dhcp ? 'Yes' : 'No'), ...(ip ? [row('IP Address:', ip.address), row('Subnet Prefix:', `${networkAddress(ip.address, ip.prefix)}/${ip.prefix} (mask ${prefixToMask(ip.prefix)})`)] : []), ...(pc.defaultGateway ? [row('Default Gateway:', pc.defaultGateway)] : []), row(pc.dhcp ? 'DNS servers configured through DHCP:' : 'Statically Configured DNS Servers:', pc.dnsServer ?? 'None')].join('\n');
   }
 
   private setIp(args: string[]): string {
@@ -532,8 +559,8 @@ export class PcShell implements Shell {
   }
 
   /** `netstat -an`: TCP connections and listening ports (Windows layout). */
-  protected netstat(_args: string[]): string {
-    return windowsNetstat(this.pc);
+  protected netstat(args: string[]): string {
+    return netstatCommand(this.pc, args);
   }
 
   /** An address typed as is, or a name looked up through the PC's DNS server. */
@@ -695,18 +722,6 @@ export class PcShell implements Shell {
     this.pc.flood(kind, count);
     this.pc.network?.run();
     return `Sent ${this.pc.nic.counters.out - before} ${kind} frames in 1 second (${count} pps).`;
-  }
-
-  private arp(args: string[]): string {
-    const flag = args[0]?.toLowerCase();
-    if (flag === '-d') {
-      this.pc.arpTable.clear();
-      return '';
-    }
-    if (flag !== '-a') return PC_HELP;
-    if (!this.pc.arpTable.size) return 'No ARP Entries Found';
-    const rows = [...this.pc.arpTable].map(([ip, e]) => `  ${ip.padEnd(22)}${e.mac.padEnd(22)}dynamic`);
-    return [`  Internet Address      Physical Address      Type`, ...rows].join('\n');
   }
 }
 

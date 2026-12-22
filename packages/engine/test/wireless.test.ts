@@ -153,7 +153,7 @@ describe('WLANs and clients', () => {
     expect(t.w.execute('show client summary')).toMatch(/RUN .*192\.168\.20\./);
     expect(t.pc.execute('netsh wlan show interfaces')).toContain('Channel                : 36');
     expect(t.pc.execute('ping 192.168.20.1')).toContain('Received = 4');
-    expect(t.pc.execute('ipconfig')).toContain('Wireless0 Connection');
+    expect(t.pc.execute('ipconfig')).toContain('Wireless LAN adapter Wireless0:');
     expect(t.w.execute('show client summary')).toMatch(/RUN .*192\.168\.20\./);
     expect(t.aps.execute('show dot11 associations')).toContain('LAPTOP1');
     // Client to client stays on the controller; broadcasts reach the other client too.

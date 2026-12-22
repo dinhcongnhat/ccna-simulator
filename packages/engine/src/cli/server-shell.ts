@@ -1,4 +1,5 @@
 import type { ShellJob } from './job';
+import { linuxIp, netstatCommand } from './host-commands';
 import { linuxPingJob, linuxTraceJob, type WindowsPing } from './ping';
 import { isValidIp, ipToInt, networkAddress, parsePrefix } from '../core/addressing';
 import { showDhcpBinding, showDhcpPool } from '../services/dhcp';
@@ -19,6 +20,9 @@ import { runningConfig } from './show';
 import { canonicalName, checkZoneReport, parseZone } from '../services/dns';
 
 const SERVER_HELP = `Server commands (the PC commands work too: ping, traceroute, ipconfig, ssh, telnet):
+  ip addr | ip route | ip neigh | ip link              Addresses, routes and neighbours
+  journalctl                                           Syslog messages received and file transfers
+  show ?                                               CNETLAB utility: show arp, ip, connections, version ...
   snmpget -v 2c -c <community> <ip> <oid>...            Read objects (v1, v2c)
   snmpget -v 3 -l authPriv -u <user> -a SHA -A <pw> -x AES -X <pw> <ip> <oid>
   snmpwalk -v 2c -c <community> <ip> [oid]              Walk a subtree (default: mib-2)
@@ -169,8 +173,17 @@ export class ServerShell extends PcShell {
       case 'curl':
         return this.curl(rest);
       case 'ss':
-      case 'netstat':
         return linuxSs(this.server);
+      case 'netstat':
+        return rest.some((a) => /^-\w*[rse]/.test(a)) ? netstatCommand(this.server, rest) : linuxSs(this.server);
+      case 'ip':
+        return linuxIp(this.server, rest);
+      case 'ifconfig':
+        return linuxIp(this.server, ['addr']);
+      case 'uname':
+        return `Linux ${this.server.hostname} CNETLAB host simulator`;
+      case 'journalctl':
+        return [...this.server.syslogLog, ...this.server.transferLog].slice(-200).join('\n') || '-- No entries --';
       case 'netconf-console':
       case 'netconf-console2':
         return this.netconfConsole(rest);
@@ -277,6 +290,7 @@ export class ServerShell extends PcShell {
 
   private cat(path: string | undefined): string {
     if (!path) return 'cat: missing operand';
+    if (path === '/var/log/syslog') return this.server.syslogLog.join('\n');
     if (path === '/var/log/snmptrapd.log') return this.server.trapLog.join('\n');
     if (path === '/var/log/aaa.log') return this.server.aaa.log.join('\n');
     if (path === '/var/log/xferlog') return this.server.transferLog.join('\n');

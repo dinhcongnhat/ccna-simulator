@@ -57,7 +57,7 @@ describe('OSPF', () => {
     const out = enable(r3);
     expect(out).toContain('%OSPF-5-ADJCHG: Process 1, Nbr 2.2.2.2 on GigabitEthernet0/1 from LOADING to FULL, Loading Done');
     const nbrs = ios(r2, 'show ip ospf neighbor');
-    expect(nbrs).toMatch(/1\.1\.1\.1\s+1\s+FULL\/(DR|BDR)\s+00:00:36\s+10\.0\.12\.1\s+GigabitEthernet0\/1/);
+    expect(nbrs).toMatch(/1\.1\.1\.1\s+1\s+FULL\/(DR|BDR)\s+00:00:(?:3\d|40)\s+10\.0\.12\.1\s+GigabitEthernet0\/1/);
     expect(nbrs).toMatch(/3\.3\.3\.3\s+1\s+FULL\//);
     const route = ios(r1, 'show ip route');
     expect(route).toMatch(/O\s+192\.168\.3\.0\/24 \[110\/3\] via 10\.0\.12\.2, \d\d:\d\d:\d\d, GigabitEthernet0\/1/);

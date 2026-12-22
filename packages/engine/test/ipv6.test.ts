@@ -150,8 +150,8 @@ describe('IPv6 routing', () => {
     expect(t.pc2.gateway6IsLinkLocal).toBe(true);
     const shell = new PcShell(t.pc2);
     const cfg = shell.execute('ipconfig');
-    expect(cfg).toContain(`IPv6 Address....................: ${a.address.toUpperCase()}/64`);
-    expect(cfg).toContain(`Default Gateway.................: ${t.pc2.gateway6!.toUpperCase()}`);
+    expect(cfg).toContain(`   IPv6 Address. . . . . . . . . . . : ${a.address}`);
+    expect(cfg).toContain(`   Default Gateway . . . . . . . . . : ${t.pc2.gateway6!}`);
     expect(shell.execute('ipv6config')).toContain('Automatic (SLAAC)');
   });
 

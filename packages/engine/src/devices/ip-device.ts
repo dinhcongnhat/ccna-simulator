@@ -135,7 +135,28 @@ export interface ArpEntry {
   mac: MacAddress;
   iface: Interface;
   learnedAt: number;
+  /** Typed in with `arp -s`: never replaced by what the network says. */
+  static?: boolean;
 }
+
+/** Packet counts behind `show ip traffic` and `netstat -s`. */
+export interface IpStats {
+  received: number;
+  delivered: number;
+  sent: number;
+  forwarded: number;
+  noRoute: number;
+  ttlExpired: number;
+  denied: number;
+  cantFragment: number;
+  arpFailed: number;
+  icmpIn: Record<IcmpPacket['type'], number>;
+  icmpOut: Record<IcmpPacket['type'], number>;
+  arpIn: { request: number; reply: number };
+  arpOut: { request: number; reply: number };
+}
+
+const noIcmp = (): Record<IcmpPacket['type'], number> => ({ 'echo-request': 0, 'echo-reply': 0, 'time-exceeded': 0, unreachable: 0 });
 
 export interface StaticRoute {
   network: Ipv4Address;
@@ -185,6 +206,9 @@ interface Waiter {
 export abstract class IpDevice extends Device {
   readonly arpTable = new Map<Ipv4Address, ArpEntry>();
   readonly staticRoutes: StaticRoute[] = [];
+  /** Routes added on a host (`route add`), used next to its default gateway. */
+  readonly hostRoutes: StaticRoute[] = [];
+  readonly ipStats: IpStats = { received: 0, delivered: 0, sent: 0, forwarded: 0, noRoute: 0, ttlExpired: 0, denied: 0, cantFragment: 0, arpFailed: 0, icmpIn: noIcmp(), icmpOut: noIcmp(), arpIn: { request: 0, reply: 0 }, arpOut: { request: 0, reply: 0 } };
   /** `ip default-gateway` on a switch, or the gateway field on a PC. Ignored while routing. */
   defaultGateway?: Ipv4Address;
   /** Answer ARP for remote addresses we have a route to (IOS default on routed interfaces). */
@@ -394,9 +418,7 @@ export abstract class IpDevice extends Device {
 
     const statics = this.forwarding
       ? [...this.staticRoutes, ...this.extraStatics()]
-      : this.defaultGateway
-        ? [{ network: '0.0.0.0', prefix: 0, nextHop: this.defaultGateway, ad: 1 }]
-        : [];
+      : [...this.hostRoutes, ...(this.defaultGateway ? [{ network: '0.0.0.0', prefix: 0, nextHop: this.defaultGateway, ad: 1 }] : [])];
     const candidates: Route[] = [];
     for (const s of statics) {
       const iface = s.exitInterface ? this.findIface(s.exitInterface) : undefined;
@@ -727,13 +749,15 @@ export abstract class IpDevice extends Device {
     if (frame.dst !== iface.mac && frame.dst !== BROADCAST_MAC && !multicast && !this.acceptsMac(frame.dst, iface)) return;
     if (p.kind === 'arp') return this.handleArp(iface, p);
     const dhcp = p.kind === 'udp' && p.dhcp !== undefined;
+    this.ipStats.received++;
     // A DHCP client has no address yet, so DHCP is the one thing an unaddressed interface takes.
     if (!iface.ip) {
-      if (dhcp) this.handleDhcp(iface, p);
+      if (dhcp && this.handleDhcp(iface, p)) this.ipStats.delivered++;
       return;
     }
     if (!this.permits(iface, 'in', p)) return this.icmpError('unreachable', p, iface, 'admin');
-    if (dhcp && this.handleDhcp(iface, p)) return;
+    if (dhcp && this.handleDhcp(iface, p)) return void this.ipStats.delivered++;
+    if (p.kind === 'ospf' || p.kind === 'vrrp' || multicast) this.ipStats.delivered++;
     if (p.kind === 'ospf') return this.handleOspf(iface, p, frame);
     if (p.kind === 'vrrp') return this.handleVrrp(iface, p);
     if (p.kind === 'udp' && this.handleUdpControl(iface, p, frame)) return;
@@ -748,6 +772,8 @@ export abstract class IpDevice extends Device {
   }
 
   private deliverLocal(p: IpPacket): void {
+    this.ipStats.delivered++;
+    if (p.kind === 'icmp') this.ipStats.icmpIn[p.type]++;
     if (p.flow !== undefined) return flowTrace.arrive(this, p);
     if (p.kind === 'icmp') {
       if (p.type === 'echo-request') return this.sendIp({ ...p, type: 'echo-reply', src: p.dst, dst: p.src, ttl: this.initialTtl });
@@ -776,20 +802,31 @@ export abstract class IpDevice extends Device {
 
   private forward(p: IpPacket, ingress: Interface): void {
     const ttl = p.ttl - 1;
-    if (ttl <= 0) return this.icmpError('time-exceeded', p, ingress);
+    if (ttl <= 0) {
+      this.ipStats.ttlExpired++;
+      return this.icmpError('time-exceeded', p, ingress);
+    }
     const path = this.lookup(p.dst);
-    if (!path) return this.icmpError('unreachable', p, ingress, 'net');
+    if (!path) {
+      this.ipStats.noRoute++;
+      return this.icmpError('unreachable', p, ingress, 'net');
+    }
     if (p.kind === 'icmp' && p.df && (p.bytes ?? 0) + 28 > ipMtu(path.iface)) return this.icmpError('unreachable', p, ingress, 'frag');
     const out = this.natOutbound(ingress, path.iface, { ...p, ttl });
     if (!out) return;
     if (!this.permits(path.iface, 'out', out)) return this.icmpError('unreachable', p, ingress, 'admin');
     if (out.flow !== undefined) flowTrace.hop(path.iface, 'output', out);
     const queued = this.qosOut(path.iface, out);
-    if (queued) this.output(queued, path);
+    if (queued) {
+      this.ipStats.forwarded++;
+      this.output(queued, path, false);
+    }
   }
 
   /** Errors are sourced from the interface the offending packet arrived on. Never error about an error. */
   private icmpError(type: 'time-exceeded' | 'unreachable', p: IpPacket, ingress: Interface, code?: IcmpPacket['code']): void {
+    if (code === 'admin') this.ipStats.denied++;
+    if (code === 'frag') this.ipStats.cantFragment++;
     if (p.kind === 'ospf' || p.kind === 'eigrp' || p.kind === 'vrrp' || p.kind === 'udp') return;
     if (p.kind === 'icmp' && p.type !== 'echo-request' && p.type !== 'echo-reply') return;
     // `no ip unreachables`: drop silently, so the sender has to time out.
@@ -803,8 +840,13 @@ export abstract class IpDevice extends Device {
 
   // ---------------------------------------------------------------- ARP and transmit
 
-  private output(p: IpPacket, path: Resolved): void {
+  /** `ours`: we built this packet (rather than forwarding it, or releasing it after ARP). */
+  private output(p: IpPacket, path: Resolved, ours = true): void {
     const { iface, arpTarget } = path;
+    if (ours) {
+      this.ipStats.sent++;
+      if (p.kind === 'icmp') this.ipStats.icmpOut[p.type]++;
+    }
     const entry = this.arpTable.get(arpTarget);
     if (entry && entry.iface === iface) return this.transmitL3(iface, entry.mac, p);
 
@@ -830,6 +872,7 @@ export abstract class IpDevice extends Device {
     this.arpTimers.set(
       arpTarget,
       this.schedule(ARP_TIMEOUT_MS, `arp timeout ${arpTarget}`, () => {
+        this.ipStats.arpFailed++;
         this.pendingArp.delete(arpTarget);
         this.arpTimers.delete(arpTarget);
       }),
@@ -839,6 +882,7 @@ export abstract class IpDevice extends Device {
   private handleArp(iface: Interface, p: ArpPacket): void {
     const ip = iface.ip;
     if (!ip) return;
+    this.ipStats.arpIn[p.op]++;
     if (p.senderIp === ip.address && p.senderMac !== iface.mac) {
       // Someone else claims our address: a misconfigured host, or ARP poisoning.
       this.log.push(`%IP-4-DUPADDR: Duplicate address ${ip.address} on ${iface.name}, sourced by ${p.senderMac}`);
@@ -848,7 +892,7 @@ export abstract class IpDevice extends Device {
     const forMe = p.targetIp === ip.address || virtual !== undefined;
     // RFC 826: always refresh an existing entry; only create one when we are the target.
     // Replies to proxy ARP carry an off-subnet sender IP, so no subnet check here.
-    if (forMe || this.arpTable.has(p.senderIp)) {
+    if ((forMe || this.arpTable.has(p.senderIp)) && !this.arpTable.get(p.senderIp)?.static) {
       this.arpTable.set(p.senderIp, { mac: p.senderMac, iface, learnedAt: this.now });
       this.flushPending(p.senderIp);
     }
@@ -882,12 +926,19 @@ export abstract class IpDevice extends Device {
     this.arpTimers.delete(ip);
     for (const p of queue) {
       const path = this.lookup(p.dst);
-      if (path) this.output(p, path);
+      if (path) this.output(p, path, false);
     }
+  }
+
+  /** Counts what `output` does not see: ARP, and what goes straight to a group address or an OSPF neighbor. */
+  protected countSent(dstMac: MacAddress, p: Packet): void {
+    if (p.kind === 'arp') this.ipStats.arpOut[p.op]++;
+    else if ((p.kind === 'udp' || p.kind === 'ospf' || p.kind === 'vrrp') && (p.kind === 'ospf' || (parseInt(dstMac.slice(0, 2), 16) & 1) === 1)) this.ipStats.sent++;
   }
 
   /** Puts a packet on the wire from a Layer 3 interface. Sub-interfaces tag; switches override for SVIs. */
   protected transmitL3(iface: Interface, dstMac: MacAddress, payload: Packet, srcMac: MacAddress = iface.mac): void {
+    this.countSent(dstMac, payload);
     if (iface.kind === 'subinterface') {
       const parent = iface.parent!;
       const frame: Frame = { src: srcMac, dst: dstMac, payload };

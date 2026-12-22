@@ -87,7 +87,7 @@ test('a PC gets an IPv6 address with SLAAC', async ({ page }) => {
   await typeLines(page, 'enable', 'conf t', 'ipv6 unicast-routing', 'int g0/1', 'ipv6 address 2001:db8:acad:2::/64 eui-64', 'no shutdown', 'end');
   await openDevice(page, 'PC2');
   await typeLines(page, 'ipv6config autoconfig');
-  await expect(terminal(page)).toContainText('IPv6 Address....................: 2001:DB8:ACAD:2:');
+  await expect(terminal(page)).toContainText('IPv6 Address. . . . . . . . . . . : 2001:db8:acad:2:');
   await expect(objective(page, 'PC2 built its own address with SLAAC')).toHaveClass(/pass/);
 });
 

@@ -1,5 +1,6 @@
 import { isValidIp, parsePrefix, prefixToMask } from '../core/addressing';
 import { parseOption43, type LightweightAp } from '../devices/ap';
+import { hostShow } from './host-commands';
 import { Interaction, type Shell } from './remote';
 
 const AP_HELP = `Lightweight AP commands:
@@ -8,6 +9,7 @@ const AP_HELP = `Lightweight AP commands:
   show ip interface brief                      Interfaces and addresses
   show dot11 associations                      Wireless clients on this AP
   show controllers dot11Radio <0|1>            Radio channel (0 = 2.4 GHz, 1 = 5 GHz)
+  show version | wlans | arp | ip route | interfaces | dhcp | logging
   capwap ap ip address <ip> <mask>             Static address instead of DHCP
   capwap ap ip default-gateway <ip>            Gateway for the static address
   capwap ap primary-base <wlc-name> <wlc-ip>   Prime the controller to join
@@ -43,6 +45,10 @@ export class ApShell implements Shell {
     if (lower === 'show capwap client rcb') return this.rcb();
     if (lower === 'show capwap ip config') return this.ipConfig();
     if (lower === 'show ip interface brief') return this.brief();
+    if (/^sh(ow)? (ver(sion)?)$/.test(lower)) return [`AP Software: 8.10.185.0`, `${ap.hostname} uptime is ${Math.floor((ap.network?.scheduler.now ?? 0) / 60_000)} minutes`, `Controller: ${ap.controller ? `${ap.controller.name} (${ap.controller.address})` : 'not joined'}`].join('\n');
+    if (/^sh(ow)? (arp|ip arp|interfaces|ip route|dhcp)$/.test(lower)) return hostShow(ap, lower.replace(/^sh(ow)? /, '').replace('ip arp', 'arp').split(' '), []);
+    if (/^sh(ow)? wlans?$/.test(lower)) return ap.joined ? ['SSID', ...ap.wlans.map((x) => x.ssid)].join('\n') : 'No WLANs: the AP is not joined to a controller.';
+    if (/^sh(ow)? log(ging)?$/.test(lower)) return ap.log.join('\n') || 'No messages.';
     if (lower === 'show dot11 associations') return this.associations();
     const radio = /^show controllers dot11radio ?([01])$/.exec(lower);
     if (radio) {

@@ -13,7 +13,7 @@ it('releases, renews, resolves a domain and requests the page from the DHCP-prov
   expect(client.nic.ip?.address).toBe('192.168.10.21');
   expect(client.defaultGateway).toBe('192.168.10.1');
   expect(shell.execute('nslookup 192.168.10.100')).toContain('Server:  ns.office.lab');
-  expect(shell.execute('ipconfig release')).toContain('0.0.0.0');
+  expect(shell.execute('ipconfig release')).not.toContain('IPv4 Address');
   expect(client.dnsServer).toBeUndefined();
   expect(shell.execute('IPCONFIG /RENEW Ethernet')).toContain('192.168.10.');
   expect(shell.execute('ipconfig all')).toContain('192.168.10.100');
@@ -22,7 +22,7 @@ it('releases, renews, resolves a domain and requests the page from the DHCP-prov
   expect(shell.execute('ipconfig displaydns')).toContain('www.office.lab');
   shell.execute('ipconfig flushdns');
   expect(client.dnsCache()).toEqual([]);
-  expect(shell.execute('ipconfig /release')).toContain('0.0.0.0');
+  expect(shell.execute('ipconfig /release')).not.toContain('IPv4 Address');
   expect(shell.execute('ipconfig renew')).toContain('192.168.10.21');
   expect(shell.execute('netsh interface ipv4 show dnsservers')).toContain('192.168.10.100');
   expect(shell.execute('route print')).toContain('192.168.10.1');

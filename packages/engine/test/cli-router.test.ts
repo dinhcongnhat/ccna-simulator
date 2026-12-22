@@ -105,8 +105,8 @@ describe('PC command prompt', () => {
     const sh = new PcShell(pc1);
     expect(sh.execute('ipconfig 192.168.1.10 255.255.255.0 192.168.1.1')).toBe('');
     const out = sh.execute('ipconfig');
-    expect(out).toContain('IPv4 Address....................: 192.168.1.10');
-    expect(out).toContain('Default Gateway.................: 192.168.1.1');
+    expect(out).toContain('   IPv4 Address. . . . . . . . . . . : 192.168.1.10');
+    expect(out).toContain('   Default Gateway . . . . . . . . . : 192.168.1.1');
     sh.execute('ipconfig 10.0.0.5/8');
     expect(pc1.nic.ip).toEqual({ address: '10.0.0.5', prefix: 8 });
   });

@@ -2,6 +2,7 @@ import { isValidIp, parsePrefix, prefixToMask } from '../core/addressing';
 import { WirelessController, wlanSecurity, type Wlan } from '../devices/wlc';
 import { completeLine } from './completion';
 import { Interaction, type Shell } from './remote';
+import { showArp } from './show';
 
 const SECURITY_NAMES = { open: 'None', 'wpa2-psk': '[WPA2][Auth(PSK)]', 'wpa3-sae': '[WPA3][Auth(SAE)]', 'wpa2-enterprise': '[WPA2][Auth(802.1X)]' } as const;
 
@@ -47,6 +48,8 @@ const COMMANDS: WlcCommand[] = [
   { syntax: 'show radius summary', help: 'RADIUS authentication servers', run: (sh) => sh.radiusSummary() },
   { syntax: 'show advanced 802.11b summary', help: '2.4 GHz channels per AP', run: (sh) => sh.channelSummary('b') },
   { syntax: 'show advanced 802.11a summary', help: '5 GHz channels per AP', run: (sh) => sh.channelSummary('a') },
+  { syntax: 'show arp switch', help: 'ARP table of the controller', run: (sh) => showArp(sh.wlc) },
+  { syntax: 'show port summary', help: 'Physical ports', run: (sh) => ['Port  Admin    Physical  Link', ...sh.wlc.interfaces.filter((i) => i.kind === 'physical').map((i, k) => `${String(k + 1).padEnd(6)}${(i.adminUp ? 'Enable' : 'Disable').padEnd(9)}${i.isUp ? 'Auto      Up' : 'Auto      Down'}`)].join('\n') },
   { syntax: 'show msglog', help: 'Controller event log', run: (sh) => sh.wlc.msglog.join('\n') || 'No messages.' },
   { syntax: 'show run-config commands', help: 'The configuration as commands', run: (sh) => sh.config().join('\n') },
   // ---- system and interfaces

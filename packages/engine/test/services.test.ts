@@ -60,9 +60,9 @@ describe('DHCP', () => {
       domain-name ccna.lab`);
     const shell = new PcShell(pc1);
     const out = shell.execute('ipconfig /renew');
-    expect(out).toContain('IPv4 Address....................: 192.168.1.11');
-    expect(out).toContain('Default Gateway.................: 192.168.1.1');
-    expect(shell.execute('ipconfig /all')).toMatch(/DHCP Enabled\.+: Yes[\s\S]*DHCP Server\.+: 192\.168\.1\.1[\s\S]*DNS Servers\.+: 8\.8\.8\.8/);
+    expect(out).toContain('   IPv4 Address. . . . . . . . . . . : 192.168.1.11');
+    expect(out).toContain('   Default Gateway . . . . . . . . . : 192.168.1.1');
+    expect(shell.execute('ipconfig /all')).toMatch(/DHCP Enabled[. ]+: Yes[\s\S]*DHCP Server[. ]+: 192\.168\.1\.1[\s\S]*DNS Servers[. ]+: 8\.8\.8\.8/);
     new PcShell(pc2).execute('ipconfig /renew');
     expect(pc2.nic.ip?.address).toBe('192.168.1.12');
     const binding = ios(r1, 'show ip dhcp binding');
@@ -82,7 +82,7 @@ describe('DHCP', () => {
     const { pc1 } = office();
     const out = new PcShell(pc1).execute('ipconfig /renew');
     expect(out).toContain('unable to contact your DHCP server');
-    expect(out).toMatch(/Autoconfiguration IPv4 Address\.\.: 169\.254\.\d+\.\d+/);
+    expect(out).toMatch(/Autoconfiguration IPv4 Address\. \. : 169\.254\.\d+\.\d+/);
     expect(pc1.apipa).toBe(true);
     expect(pc1.nic.ip?.prefix).toBe(16);
   });
@@ -97,8 +97,8 @@ describe('DHCP', () => {
     const shell = new PcShell(pc1);
     expect(shell.execute('ipconfig /renew')).toContain('unable to contact');
     ios(r1, 'conf t\nint g0/0\nip helper-address 10.0.12.2');
-    expect(ios(r1, 'show ip interface g0/0')).toContain('Helper addresses are 10.0.12.2');
-    expect(shell.execute('ipconfig /renew')).toContain('IPv4 Address....................: 192.168.1.2');
+    expect(ios(r1, 'show ip interface g0/0')).toContain('Helper address is 10.0.12.2');
+    expect(shell.execute('ipconfig /renew')).toContain('   IPv4 Address. . . . . . . . . . . : 192.168.1.2');
     expect(pc1.lease?.serverId).toBe('10.0.12.2');
     expect(ios(r2, 'show ip dhcp binding')).toContain('192.168.1.2');
     ios(r1, 'conf t\nint g0/0\nno ip helper-address 10.0.12.2');
@@ -187,7 +187,7 @@ describe('NAT', () => {
     expect(isp.arpTable.has('192.168.1.10')).toBe(false);
     expect(ios(r1, 'show ip nat statistics')).toMatch(/Outside interfaces:\n  GigabitEthernet0\/1\nInside interfaces:\n  GigabitEthernet0\/0\nHits: \d+/);
     expect(ios(r1, 'show running-config')).toContain('ip nat inside source list 1 interface GigabitEthernet0/1 overload');
-    expect(ios(r1, 'show ip interface g0/0')).toContain('IP NAT Inside interface');
+    expect(ios(r1, 'show ip interface g0/0')).toContain('Network address translation is enabled, interface in domain inside');
     ios(r1, 'clear ip nat translation *');
     expect(ios(r1, 'show ip nat translations')).toContain('Total number of translations: 0');
   });

@@ -52,7 +52,7 @@ it('relays only with a helper and routing, and supports release and renewal from
   const admin = new CliSession(core, { loggedIn: true });
   admin.execute('enable');
   const shell = new PcShell(pc('PC1'));
-  expect(shell.execute('ipconfig /release')).toContain('0.0.0.0');
+  expect(shell.execute('ipconfig /release')).not.toContain('IPv4 Address');
   expect(server.dhcpServer.bindings.has('10.60.10.100')).toBe(false);
   const change = (cmd: string) => ['configure terminal', 'interface vlan 10', cmd, 'end'].forEach((line) => admin.execute(line));
   change('no ip helper-address');

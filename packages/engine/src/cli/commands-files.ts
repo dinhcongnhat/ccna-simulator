@@ -24,7 +24,7 @@ interface Question {
 }
 
 /** The IOS image every device boots, as `dir flash:` lists it: name, size, and flash size. */
-function image(d: IosDevice): { name: string; size: number; total: number } {
+export function flashImage(d: IosDevice): { name: string; size: number; total: number } {
   return d.kind === 'switch' ? { name: d.imageName, size: 4670455, total: 64016384 } : { name: d.imageName, size: 33591768, total: 255744000 };
 }
 
@@ -117,7 +117,7 @@ export function readLocal(d: IosDevice, src: Location): { data: string; name?: s
   if (src.kind === 'running') return { data: configFile(d) };
   if (src.kind === 'startup') return d.startupConfig === undefined ? '%Error opening nvram:/startup-config (No such file or directory)' : { data: d.startupConfig };
   if (src.kind !== 'flash' || !src.file) return `%Error opening flash:/ (Is a directory)`;
-  if (src.file === image(d).name) return { data: `<IOS image ${src.file}>`, name: src.file };
+  if (src.file === flashImage(d).name) return { data: `<IOS image ${src.file}>`, name: src.file };
   const data = d.flash.get(src.file);
   return data === undefined ? `%Error opening flash:/${src.file} (No such file or directory)` : { data, name: src.file };
 }
@@ -230,7 +230,7 @@ function vlanDat(d: IosDevice): [string, number][] {
 }
 
 function dir(d: IosDevice): string {
-  const img = image(d);
+  const img = flashImage(d);
   const files = [[img.name, img.size] as const, ...vlanDat(d), ...[...d.flash].map(([n, data]) => [n, data.length] as const)];
   const used = files.reduce((sum, [, size]) => sum + size, 0);
   return [
@@ -278,7 +278,7 @@ export const FILE_COMMANDS: Command[] = [
   { syntax: 'delete <file>', modes: ['privileged'], help: 'flash:<file>: delete a file', run: (s, [file]) => {
     const d = requireIos(s);
     const name = flashFile(file);
-    if (name === image(d).name) return `%Error deleting flash:${name} (Permission denied)`;
+    if (name === flashImage(d).name) return `%Error deleting flash:${name} (Permission denied)`;
     if (d instanceof Switch && name === 'vlan.dat' && d.hasVlanDat) {
       // The VLANs stay in memory until the next reload; only the file goes.
       d.vlanDatDeleted = d.vlanDatabase();

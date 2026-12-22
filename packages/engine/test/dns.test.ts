@@ -157,7 +157,7 @@ describe('DNS clients and servers', () => {
   it('gives PCs a DNS server and suffix by DHCP', () => {
     expect(t.pc1.dnsServer).toBe('192.168.1.100');
     expect(t.pc1.searchSuffix).toBe('ccna.lab');
-    expect(new PcShell(t.pc1).execute('ipconfig /all')).toContain('DNS Servers.....................: 192.168.1.100');
+    expect(new PcShell(t.pc1).execute('ipconfig /all')).toContain('   DNS Servers . . . . . . . . . . . : 192.168.1.100');
   });
 
   it('nslookup names the server, then answers A, AAAA, CNAME aliases and reverse lookups', () => {

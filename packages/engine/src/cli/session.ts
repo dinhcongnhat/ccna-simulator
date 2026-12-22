@@ -40,6 +40,7 @@ import { SWITCHING_COMMANDS } from './commands-switching';
 import { L2_SECURITY_COMMANDS } from './commands-l2security';
 import { INVALID_INPUT, applyFilter, caret, diagnose, faultyArgument, helpRows, isCliError } from './parser';
 import { finished, runToEnd, type ShellJob } from './job';
+import { EXTRA_COMMANDS, routeEntry, showIpInterfaceFull } from './commands-extra';
 import { LOGGING_COMMANDS } from './commands-logging';
 import { iosPingJob, iosTraceJob, type IosPing } from './ping';
 import {
@@ -912,14 +913,16 @@ const COMMANDS: Command[] = [
   { syntax: 'show running-config', modes: ['privileged'], help: 'Current operating configuration', run: (s) => runningConfig(requireIp(s)) },
   { syntax: 'show ip interface <name...>', modes: EXEC, help: 'brief | <interface>: IP settings, ACLs and NAT', choices: ['brief'], run: (s, [name]) => {
     if (name && 'brief'.startsWith(name.toLowerCase())) return showIpIntBrief(s.device);
-    return showIpInterface(s.device.iface(name!));
+    return showIpInterfaceFull(s.device.iface(name!));
   } },
-  { syntax: 'show ip route <filter>', modes: EXEC, help: 'connected | static | ospf', choices: ['connected', 'static', 'ospf'], run: (s, [f]) => {
+  { syntax: 'show ip route <filter>', modes: EXEC, help: 'connected | static | ospf | <address>', choices: ['connected', 'static', 'ospf'], run: (s, [f]) => {
+    if (isValidIp(f!)) return routeEntry(requireIp(s), f!);
     const codes: Record<string, string[]> = { connected: ['C', 'L'], static: ['S'], ospf: ['O'] };
     const key = Object.keys(codes).find((k) => k.startsWith(f!.toLowerCase()));
     if (!key) throw new Error(`Invalid input detected at '^' marker.`);
     return showIpRoute(requireIp(s), codes[key]);
   } },
+  ...EXTRA_COMMANDS,
   { syntax: 'show ip route', modes: EXEC, help: 'IP routing table', run: (s) => showIpRoute(requireIp(s)) },
   { syntax: 'show ip arp', modes: EXEC, help: 'ARP table', run: (s) => showArp(requireIp(s)) },
   { syntax: 'show arp', modes: EXEC, help: 'ARP table', run: (s) => showArp(requireIp(s)) },

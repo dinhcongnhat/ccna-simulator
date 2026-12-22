@@ -25,15 +25,15 @@ describe('PC command prompt', () => {
     expect(l.shell.execute('')).toBe('');
     expect(l.shell.execute('?')).toMatch(/ipconfig <ip>/);
     expect(l.shell.execute('help')).toMatch(/tracert .*<host>/);
-    expect(l.shell.execute('format c:')).toBe('Invalid Command.');
+    expect(l.shell.execute('format c:')).toBe("'format' is not recognized as an internal or external command,\noperable program or batch file.");
   });
 
   it('sets an address with a dotted mask and a gateway', () => {
     expect(l.shell.execute('ipconfig 192.168.10.11 255.255.255.0 192.168.10.1')).toBe('');
     const out = l.shell.execute('ipconfig');
-    expect(out).toMatch(/IPv4 Address\.+: 192\.168\.10\.11/);
-    expect(out).toMatch(/Subnet Mask\.+: 255\.255\.255\.0/);
-    expect(out).toMatch(/Default Gateway\.+: 192\.168\.10\.1/);
+    expect(out).toMatch(/IPv4 Address[. ]+: 192\.168\.10\.11/);
+    expect(out).toMatch(/Subnet Mask[. ]+: 255\.255\.255\.0/);
+    expect(out).toMatch(/Default Gateway[. ]+: 192\.168\.10\.1/);
   });
 
   it('sets an address in CIDR form', () => {
@@ -42,8 +42,10 @@ describe('PC command prompt', () => {
     expect(l.pc1.gateway).toBe('192.168.10.1');
   });
 
-  it('shows 0.0.0.0 before an address is set', () => {
-    expect(l.shell.execute('ipconfig')).toMatch(/IPv4 Address\.+: 0\.0\.0\.0/);
+  it('lists no IPv4 address before one is set, like Windows', () => {
+    const out = l.shell.execute('ipconfig');
+    expect(out).toContain('   Link-local IPv6 Address . . . . . : fe80::');
+    expect(out).not.toContain('IPv4 Address');
   });
 
   it('rejects bad addresses', () => {
@@ -107,12 +109,12 @@ describe('PC command prompt', () => {
   it('shows and clears the ARP cache', () => {
     l.pc1.configure('192.168.10.11', 24);
     l.pc2.configure('192.168.10.12', 24);
-    expect(l.shell.execute('arp -a')).toBe('No ARP Entries Found');
+    expect(l.shell.execute('arp -a')).toBe('No ARP Entries Found.');
     l.shell.execute('ping -n 1 192.168.10.12');
-    expect(l.shell.execute('arp -a')).toMatch(new RegExp(`192\\.168\\.10\\.12\\s+${l.pc2.nic.mac}\\s+dynamic`));
+    expect(l.shell.execute('arp -a')).toMatch(new RegExp(`192\\.168\\.10\\.12\\s+${l.pc2.nic.mac.replaceAll('.', '').match(/../g)!.join('-')}\\s+dynamic`));
     expect(l.shell.execute('arp -d')).toBe('');
-    expect(l.shell.execute('arp -a')).toBe('No ARP Entries Found');
-    expect(l.shell.execute('arp')).toMatch(/Available commands/);
+    expect(l.shell.execute('arp -a')).toBe('No ARP Entries Found.');
+    expect(l.shell.execute('arp')).toContain('ARP -s inet_addr eth_addr');
   });
 
   it('picks the right shell for each device', () => {

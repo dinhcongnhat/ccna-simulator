@@ -451,6 +451,7 @@ export class Switch extends IosDevice {
 
   protected override transmitL3(iface: Interface, dstMac: MacAddress, payload: Packet, srcMac: MacAddress = iface.mac): void {
     if (iface.kind !== 'svi') return super.transmitL3(iface, dstMac, payload, srcMac);
+    this.countSent(dstMac, payload);
     this.switchFrame(iface.vlan!, { src: srcMac, dst: dstMac, payload }, undefined);
   }
 

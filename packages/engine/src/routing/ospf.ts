@@ -22,6 +22,8 @@ export interface OspfNeighbor {
   /** The convergence round this neighbor's last valid hello arrived in. */
   heardInRound: number;
   sentDbd: boolean;
+  /** How often its state changed. */
+  stateChanges: number;
 }
 
 export interface OspfInterface {
@@ -267,6 +269,7 @@ export class OspfProcess {
       if (!n.sentDbd || n.state !== 'FULL') this.sendDbd(oi, n);
       if (n.state !== 'FULL') {
         n.state = 'FULL';
+        n.stateChanges++;
         this.logAdj(n, oi, 'LOADING', 'FULL', 'Loading Done');
         this.dirty = true;
       }
@@ -282,7 +285,7 @@ export class OspfProcess {
     if (this.networkType(i) !== 'point-to-point' && hello.prefix !== i.ip!.prefix) return;
     let n = oi.neighbors.get(hello.routerId);
     if (!n) {
-      n = { routerId: hello.routerId, address: p.src, mac: srcMac, priority: hello.priority, dr: hello.dr, bdr: hello.bdr, state: 'INIT', heardInRound: this.round, sentDbd: false };
+      n = { routerId: hello.routerId, address: p.src, mac: srcMac, priority: hello.priority, dr: hello.dr, bdr: hello.bdr, state: 'INIT', heardInRound: this.round, sentDbd: false, stateChanges: 1 };
       oi.neighbors.set(n.routerId, n);
       this.dirty = true;
     }
@@ -291,10 +294,11 @@ export class OspfProcess {
     const twoWay = hello.neighbors.includes(this.routerId!);
     if (twoWay && n.state === 'INIT') {
       n.state = '2WAY';
+      n.stateChanges++;
       this.dirty = true;
     } else if (!twoWay && n.state !== 'INIT') {
       // 1-Way: the neighbor restarted or lost us. Start over.
-      Object.assign(n, { state: 'INIT', sentDbd: false });
+      Object.assign(n, { state: 'INIT', sentDbd: false, stateChanges: n.stateChanges + 1 });
       this.dirty = true;
     }
   }
@@ -358,6 +362,7 @@ export class OspfProcess {
         const adjacent = this.adjacent(oi, n);
         if (adjacent && n.state === '2WAY') {
           n.state = 'EXSTART';
+          n.stateChanges++;
           this.sendDbd(oi, n);
           this.dirty = true;
         } else if (!adjacent && (n.state === 'FULL' || n.state === 'EXSTART')) {
@@ -605,6 +610,14 @@ export class OspfProcess {
     return oi.dr === me ? 'DR' : oi.bdr === me ? 'BDR' : 'DROTHER';
   }
 
+  /**
+   * Seconds until a neighbor on this interface would be declared dead. A live neighbor's hello restarts the
+   * timer every hello interval, so it only ever runs down that far.
+   */
+  deadIn(oi: OspfInterface): number {
+    return this.deadInterval(oi.iface) - (Math.floor(this.host.clock / 1000) % this.helloInterval(oi.iface));
+  }
+
   /** The neighbor state as `show ip ospf neighbor` prints it: FULL/DR, 2WAY/DROTHER, FULL/  -. */
   neighborState(oi: OspfInterface, n: OspfNeighbor): string {
     if (this.networkType(oi.iface) === 'point-to-point') return `${n.state}/  -`;
@@ -623,7 +636,8 @@ function routerIdOf(oi: OspfInterface, address: Ipv4Address, self: OspfProcess):
 export function showOspfNeighbor(processes: OspfProcess[]): string {
   const rows = processes.flatMap((p) =>
     p.neighbors().map(({ oi, n }) => {
-      const dead = `00:00:${String(p.deadInterval(oi.iface) - 4).padStart(2, '0')}`;
+      const left = p.deadIn(oi);
+      const dead = `00:${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`;
       const pri = p.networkType(oi.iface) === 'point-to-point' ? 0 : n.priority;
       return `${n.routerId.padEnd(16)}${String(pri).padStart(3)}   ${p.neighborState(oi, n).padEnd(16)}${dead.padEnd(12)}${n.address.padEnd(16)}${oi.iface.name}`;
     }),

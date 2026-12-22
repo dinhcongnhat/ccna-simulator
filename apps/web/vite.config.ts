@@ -18,6 +18,8 @@ export default defineConfig({
             { name: 'tutor', test: /packages[\\/]ai-gateway[\\/]src[\\/]/ },
             { name: 'terminal', test: /node_modules[\\/]@xterm[\\/]/ },
             { name: 'ui-runtime', test: /node_modules[\\/](react|react-dom|scheduler|zustand|use-sync-external-store)[\\/]/, priority: 3 },
+            // The engine uses yaml: left to itself it lands in the studio chunk, which imports the engine (a cycle that crashes on load).
+            { name: 'yaml', test: /node_modules[\\/]yaml[\\/]/, priority: 3 },
             { name: 'validation', test: /node_modules[\\/]zod[\\/]/ },
             { name: 'topology', includeDependenciesRecursively: true, test: /node_modules[\\/](@xyflow|d3-[^/\\]+)[\\/]/ },
           ],
