@@ -150,7 +150,7 @@ test.describe('Data Center Studio 3D + Rack 2D + Logical 2D + CLI vertical slice
     await page.getByTestId('open-rack-generator').click();
     await expect(page.getByTestId('rack-gen-preview')).toBeVisible();
     await page.locator('.rack-gen-dialog button[type="submit"]').click();
-    await expect(page.locator('.r2d-rack-tabs button')).toHaveCount(2);
+    await expect(page.locator('.r2d-cabinet')).toHaveCount(2);
   });
 });
 

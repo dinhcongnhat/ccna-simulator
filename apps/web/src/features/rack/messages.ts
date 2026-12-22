@@ -1,4 +1,5 @@
-import type { CableMedia, DomainError } from '@ccna-sim/contracts';
+import type { BasicCommand, CableMedia, DomainError, SessionProjection } from '@ccna-sim/contracts';
+import { opticsFor, type Cage } from '@ccna-sim/engine';
 
 const CABLES: Record<CableMedia, [vi: string, en: string]> = {
   'copper-straight': ['Cáp thẳng RJ45', 'Straight-through RJ45'],
@@ -25,19 +26,21 @@ const VI: Partial<Record<DomainError['code'], string | ((m: string) => string)>>
   DEVICE_NOT_RACK_MOUNTABLE: 'Đây là thiết bị để bàn, không lắp vào tủ được.',
   DEVICE_LOCKED: 'Vị trí đang khóa. Mở khóa rồi mới di chuyển được.',
   PORT_OCCUPIED: (m) => {
+    const slot = /Unplug the cables in module (\d+) of (.+) first/.exec(m);
+    if (slot) return `Module ${slot[1]} của ${slot[2]} còn cáp. Rút cáp trước rồi tháo module.`;
     const hit = /Port (.+?) is already occupied by cable "(.+)"/.exec(m);
     return hit
       ? `Cổng ${hit[1]} đã có cáp ${hit[2]}. Rút cáp đó trước, hoặc kéo đầu cáp sang cổng khác.`
       : 'Cổng đã có cáp.';
   },
   SAME_PORT: 'Không cắm một cổng vào chính nó.',
-  SAME_DEVICE: 'Hai cổng nằm trên cùng một thiết bị.',
-  WRONG_MEDIA: 'Loại cáp đang chọn không vừa hai cổng này. Chọn "Tự chọn cáp" để máy chọn giúp.',
-  ROLE_MISMATCH: 'Hai cổng khác loại (mạng, quang, console, nguồn) nên không có cáp nào nối được.',
+  SAME_DEVICE: 'Hai cổng nằm trên cùng một thiết bị, nối vậy là tạo vòng lặp. Chọn cổng trên thiết bị khác.',
+  WRONG_MEDIA: 'Loại cáp đang chọn không vừa hai cổng này. Chọn "Tự chọn cáp" để hệ thống tự chọn dây và lắp module giúp.',
+  ROLE_MISMATCH: 'Cổng mạng, cổng console và ổ nguồn không nối lẫn nhau được. Mạng nối với mạng, console nối với console của PC, nguồn nối với PDU.',
   PORT_UNSUPPORTED: 'Cổng này chưa được mô phỏng.',
   PATH_LOOP: 'Nối như vậy tạo thành vòng kín qua patch panel.',
   MIXED_MEDIA_PATH: 'Đường cáp qua patch panel đang trộn hai loại cáp khác nhau.',
-  LIMIT_EXCEEDED: 'Đã chạm giới hạn số lượng của một bài lab.',
+  LIMIT_EXCEEDED: (m) => (m.includes('no room for the module') ? 'Thiết bị đã hết chỗ cho module này.' : 'Đã chạm giới hạn số lượng của một bài lab.'),
   ENDPOINT_NOT_FOUND: 'Cổng này không còn nữa.',
   DUPLICATE_HOSTNAME: 'Tên này đã có thiết bị khác dùng.',
   NOTHING_TO_UNDO: 'Không còn gì để hoàn tác.',
@@ -48,4 +51,27 @@ const VI: Partial<Record<DomainError['code'], string | ((m: string) => string)>>
 export function explain(error: DomainError, vi: boolean): string {
   const text = vi ? VI[error.code] : undefined;
   return typeof text === 'function' ? text(error.message) : (text ?? error.message);
+}
+
+const CAGE_NAMES: Record<string, string> = { ge: 'RJ45 1G', sfp: 'SFP 1G', 'sfp+': 'SFP+ 10G', sfp28: 'SFP28 25G', qsfp28: 'QSFP28 100G' };
+/** An expansion module in words: `4 cổng SFP+ 10G`. */
+export function moduleName(module: string, vi: boolean): string {
+  const [, count, type] = /^(\d+)(.+)$/.exec(module) ?? [];
+  return `${count} ${vi ? 'cổng' : count === '1' ? 'port' : 'ports'} ${CAGE_NAMES[type ?? ''] ?? type}`;
+}
+
+/** What a cable needed besides itself: `Đã lắp 1000BASE-T vào SW1 Gi0/25.` */
+export function fittedNote(commands: BasicCommand[], projection: SessionProjection, vi: boolean): string {
+  const parts = commands.flatMap((c) => {
+    if (c.type !== 'device.optic') return [];
+    const device = projection.devices.find((d) => d.id === c.deviceId);
+    const port = device?.ports.find((p) => p.id === c.portId);
+    const where = `${device?.hostname ?? c.deviceId} ${port?.nativeName ?? port?.label ?? c.portId}`;
+    const type = c.fiber && opticsFor((port?.cage ?? 'sfp') as Cage).find((o) => o.optic === c.fiber)?.module.type;
+    if (!c.fiber) return [vi ? `tháo module khỏi ${where}` : `took the module out of ${where}`];
+    return [vi ? `lắp module ${type ?? c.fiber} vào ${where}` : `fitted ${type ?? c.fiber} in ${where}`];
+  });
+  if (!parts.length) return '';
+  const text = `${vi ? 'Đã ' : ''}${parts.join(', ')}.`;
+  return text[0]!.toUpperCase() + text.slice(1);
 }

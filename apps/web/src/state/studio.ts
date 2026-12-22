@@ -1,8 +1,9 @@
 import { create } from 'zustand';
 import { LabRun } from '@ccna-sim/engine';
-import { cableTargets, suggestCable } from '@ccna-sim/lab-domain';
+import { cableTargets, mediaEver, planCable, planReplug, resolveDevicePortSpec, withoutCable } from '@ccna-sim/lab-domain';
 import { useUiPrefs } from '../i18n/locale';
 import { findAnyLab } from './customContent';
+import { fittedNote } from '../features/rack/messages';
 import type {
   AcademyObjective,
   CableMedia,
@@ -37,7 +38,12 @@ export interface CableToolState {
   active: boolean;
   media: CableChoice;
   repeat: boolean;
+  /** The end that is plugged in, or will be: the other one follows the pointer. */
   source?: PortRef;
+  /** Set when the cable in hand was pulled out of a port. It goes back there on Esc. */
+  moving?: { cableId: Id; from: PortRef };
+  /** Picked up in the rack itself, so no side panel opens and nothing on the page moves. */
+  held?: boolean;
 }
 
 /** A notice in the language of the page. */
@@ -172,6 +178,8 @@ interface StudioState {
   // Cabling workflow state machine: idle -> choose media -> pick A -> pick B -> validate/commit
   startCableTool: (media: CableChoice, repeat?: boolean, source?: PortRef) => void;
   stopCableTool: () => void;
+  /** Pulls the plug out of a port and holds it, or takes a new cable to a free port. */
+  holdCable: (ref: PortRef) => void;
   clickPortInCableMode: (ref: PortRef) => ResultEnvelope | undefined;
 
   // Runtime commands (always go through single LabSessionRuntime!)
@@ -212,11 +220,16 @@ export function openPorts(s: Pick<StudioState, 'cableTool' | 'runtime' | 'projec
   const { cableTool, runtime, projection } = s;
   if (!cableTool.active) return new Set();
   const media = cableTool.media === 'auto' ? undefined : cableTool.media;
-  if (cableTool.source) return new Set(cableTargets(runtime.currentPhysical, cableTool.source, media).keys());
+  const { source, moving } = cableTool;
+  if (source) return new Set(cableTargets(withoutCable(runtime.currentPhysical, moving?.cableId), source, media).keys());
+  const devices = new Map(runtime.currentPhysical.devices.map((d) => [d.id, d]));
   return new Set(
     projection.devices.flatMap((d) =>
       d.ports
-        .filter((p) => p.supported && !p.cabled && (!media || (p.media.includes(media) && !(p.optic && media === 'sfp-dac'))))
+        .filter((p) => {
+          const spec = media && resolveDevicePortSpec(devices.get(d.id)!, p.id);
+          return p.supported && !p.cabled && (!media || (spec && mediaEver(spec).includes(media)));
+        })
         .map((p) => `${d.id}::${p.id}`),
     ),
   );
@@ -285,10 +298,10 @@ export const useStudio = create<StudioState>((set, get) => {
     selectPort: (ref) =>
       set({
         selectedPortRef: ref,
+        selectedRackId: get().projection.devices.find((d) => d.id === ref?.deviceId)?.placement?.rackId ?? get().selectedRackId,
         selectedDeviceId: ref?.deviceId ?? get().selectedDeviceId,
         selectedIds: ref ? [ref.deviceId] : get().selectedIds,
         selectedCableId: undefined,
-        inspectorOpen: true,
       }),
     selectCable: (cableId) =>
       set({
@@ -321,9 +334,29 @@ export const useStudio = create<StudioState>((set, get) => {
 
     stopCableTool: () =>
       set((s) => ({
-        cableTool: { ...s.cableTool, active: false, source: undefined },
+        cableTool: { ...s.cableTool, active: false, source: undefined, moving: undefined, held: undefined },
         statusNotice: undefined,
+        lastError: undefined,
       })),
+
+    holdCable: (ref) => {
+      const cable = get().projection.cables.find((c) => [c.a, c.b].some((e) => e.deviceId === ref.deviceId && e.portId === ref.portId));
+      const fixed = cable && (cable.a.deviceId === ref.deviceId && cable.a.portId === ref.portId ? cable.b : cable.a);
+      set({
+        cableTool: { active: true, media: 'auto', repeat: false, held: true, source: fixed ?? ref, moving: cable && { cableId: cable.id, from: ref } },
+        selectedPortRef: ref,
+        selectedDeviceId: ref.deviceId,
+        selectedIds: [ref.deviceId],
+        selectedRackId: get().projection.devices.find((d) => d.id === ref.deviceId)?.placement?.rackId ?? get().selectedRackId,
+        selectedCableId: undefined,
+        lastError: undefined,
+        // A banner that is up stays up, or the rack would jump under the pointer.
+        statusNotice:
+          get().statusNotice || get().lastError
+            ? say('Đang cầm dây. Bấm cổng muốn cắm, Esc để cắm lại chỗ cũ.', 'Cable in hand. Click a port to plug it in, Esc puts it back.')
+            : undefined,
+      });
+    },
 
     clickPortInCableMode: (ref) => {
       const { cableTool, dispatch } = get();
@@ -345,40 +378,35 @@ export const useStudio = create<StudioState>((set, get) => {
         });
         return undefined;
       }
-      const physical = get().runtime.currentPhysical;
-      const fit = cableTool.media === 'auto' ? suggestCable(physical, cableTool.source, ref) : undefined;
-      if (fit && !fit.ok) {
-        set({ lastError: fit.error, statusNotice: undefined, cableTool: { ...cableTool, source: undefined } });
+      const { source, moving, media } = cableTool;
+      const same = (a: PortRef, b: PortRef) => a.deviceId === b.deviceId && a.portId === b.portId;
+      // Back where it came from: the cable was never really out.
+      if (same(ref, moving?.from ?? source)) {
+        get().stopCableTool();
         return undefined;
       }
-      const cableId = `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
-      const res = dispatch({
-        type: 'cable.connect',
-        cableId,
-        a: cableTool.source,
-        b: ref,
-        media: fit?.ok ? fit.media : (cableTool.media as CableMedia),
-        label: `${cableTool.source.deviceId}-${ref.deviceId}`,
-      });
+      const physical = get().runtime.currentPhysical;
+      const cableId = moving?.cableId ?? `c-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+      const nameOf = (id: Id) => get().projection.devices.find((d) => d.id === id)?.hostname ?? id;
+      const plan = moving
+        ? planReplug(physical, moving.cableId, moving.from, ref)
+        : planCable(physical, source, ref, cableId, media === 'auto' ? undefined : media, `${nameOf(source.deviceId)}-${nameOf(ref.deviceId)}`.slice(0, 64));
+      if (!plan.ok) {
+        // The cable stays in the hand: the next port may take it.
+        set((s) => ({ lastError: plan.error, statusNotice: s.cableTool.held ? s.statusNotice : undefined }));
+        return undefined;
+      }
+      const res = dispatch(plan.commands.length === 1 ? plan.commands[0]! : { type: 'batch', commands: plan.commands });
       if (res.ok) {
         const endpoint = (p: PortRef) => {
-          const device = get().projection.devices.find(d=>d.id===p.deviceId);
-          const socket = device?.ports.find(x=>x.id===p.portId);
-          return (device?.hostname ?? p.deviceId) + ' · ' + (socket?.nativeName ?? socket?.label ?? p.portId);
+          const socket = get().projection.devices.find((d) => d.id === p.deviceId)?.ports.find((x) => x.id === p.portId);
+          return nameOf(p.deviceId) + ' · ' + (socket?.nativeName ?? socket?.label ?? p.portId);
         };
+        const fitted = fittedNote(plan.commands, get().projection, useUiPrefs.getState().locale === 'vi');
         set({
-          cableTool: {
-            ...cableTool,
-            active: cableTool.repeat,
-            source: undefined,
-          },
+          cableTool: { ...cableTool, active: cableTool.repeat, source: undefined, moving: undefined, held: undefined },
           selectedCableId: cableId,
-          statusNotice: `${endpoint(cableTool.source)} ↔ ${endpoint(ref)}`,
-        });
-      } else {
-        // Keep source selected or reset cleanly while displaying exact actionable error
-        set({
-          cableTool: { ...cableTool, source: undefined },
+          statusNotice: `${endpoint(source)} ↔ ${endpoint(ref)}${fitted ? `. ${fitted}` : ''}`,
         });
       }
       return res;

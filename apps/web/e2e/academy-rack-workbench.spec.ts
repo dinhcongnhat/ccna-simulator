@@ -178,14 +178,16 @@ test('drops a ready-made core rack in one step', async ({ page }) => {
   const id = await open(page);
   await id('open-rack-generator').click();
   await id('rack-kit-core').click();
-  await expect(page.locator('.r2d-rack-tabs button.active')).toContainText('CORE 1');
+  // It stands beside the first rack; its tab shows it alone.
+  await expect(page.locator('.r2d-cabinet')).toHaveCount(2);
+  await page.locator('.r2d-rack-tabs button', { hasText: 'CORE 1' }).click();
   await expect(page.locator('.r2d-row.occupied')).toHaveCount(12);
   const small = await page.locator('.r2d-port-btn').evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().width < 24 || e.getBoundingClientRect().height < 24).length);
   expect(small).toBe(0);
   await id('rack2d-color').selectOption('state');
   await expect(page.locator('.r2d-legend')).toContainText('STP chặn');
   await id('studio-undo').click();
-  await expect(page.locator('.r2d-rack-tabs button')).toHaveCount(1);
+  await expect(page.locator('.r2d-cabinet')).toHaveCount(1);
 });
 
 test('duplicates a device with its configuration, under a new name and without its cables', async ({ page }) => {

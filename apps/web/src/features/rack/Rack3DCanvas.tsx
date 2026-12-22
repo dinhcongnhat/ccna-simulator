@@ -574,6 +574,7 @@ function DeviceChassisMesh({
   onSelectDevice,
   onOpenCli,
   onClickPort,
+  onHoldPort,
   onHoverPort,
   quality,
 }: {
@@ -588,6 +589,7 @@ function DeviceChassisMesh({
   onSelectDevice: () => void;
   onOpenCli: () => void;
   onClickPort: (port: ProjectedPort) => void;
+  onHoldPort: (port: ProjectedPort) => void;
   onHoverPort: (info: { device: ProjectedDevice; port: ProjectedPort } | null) => void;
 }) {
   const placement = device.placement;
@@ -863,7 +865,11 @@ function DeviceChassisMesh({
             <mesh visible={!placement || overlayOpacity>0}
               onClick={(e) => {
                 e.stopPropagation();
-                onClickPort(port);
+                if (e.nativeEvent.detail < 2) onClickPort(port);
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                onHoldPort(port);
               }}
               onPointerOver={(e) => {
                 e.stopPropagation();
@@ -972,7 +978,10 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
     setViewMode,
     setTerminalOpen,
     clickPortInCableMode,
+    holdCable,
   } = useStudio();
+  /** The first click of a double click found no cable in the hand. */
+  const emptyHanded = useRef(true);
 
   // A device picked in this view is already under the pointer: the camera stays put.
   const fromHere = useRef(false);
@@ -1021,10 +1030,12 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
     if (hideCables) return [];
     const looks = cableLooks(projection, cableColorBy, true);
     const painted = projection.cables.map((c) => ({ ...c, color: looks.get(c.id)?.color ?? c.color }));
+    // The one in somebody's hand is not in its old place.
+    if (cableTool.moving) painted.splice(0, painted.length, ...painted.filter((c) => c.id !== cableTool.moving!.cableId));
     if (!selectedCablesOnly) return painted;
     const wanted = relatedCables(projection, { cableId: selectedCableId, deviceIds: selectedIds });
     return painted.filter((c) => wanted?.has(c.id));
-  }, [hideCables, selectedCablesOnly, selectedCableId, selectedIds, cableColorBy, projection]);
+  }, [hideCables, selectedCablesOnly, selectedCableId, selectedIds, cableColorBy, projection, cableTool.moving]);
 
   if (!webglAvailable || webglLost) {
     return (
@@ -1287,11 +1298,16 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
             }}
             onClickPort={(port) => {
               fromHere.current = true;
-              if (cableTool.active && !compatiblePortKeys.has(device.id + '::' + port.id)) {
+              emptyHanded.current = !cableTool.active;
+              if (cableTool.active && !cableTool.held && !compatiblePortKeys.has(device.id + '::' + port.id)) {
                 selectDevice(device.id);
                 return;
               }
               clickPortInCableMode({ deviceId: device.id, portId: port.id });
+            }}
+            onHoldPort={(port) => {
+              fromHere.current = true;
+              if (emptyHanded.current && !useStudio.getState().cableTool.active && port.supported) holdCable({ deviceId: device.id, portId: port.id });
             }}
             onHoverPort={setHovered}
           />

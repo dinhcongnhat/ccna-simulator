@@ -3,10 +3,13 @@ import { OpticSelect } from '../../components/OpticSelect';
 import { CAGE } from './PortButton';
 import { useState,useEffect } from 'react';
 import type { MountFace } from '@ccna-sim/contracts';
+import { modulesFor } from '@ccna-sim/device-catalog';
 import { estimateCableLengthMeters } from '@ccna-sim/lab-domain';
 import { useStudio } from '../../state/studio';
 import { LinkConditionsForm } from '../../components/LinkConditionsForm';
 import { t, useUiPrefs } from '../../i18n/locale';
+import { addModule, removeModule } from './actions';
+import { moduleName } from './messages';
 
 type InspectorTab = 'overview' | 'ports' | 'wiring' | 'power';
 
@@ -35,6 +38,8 @@ export function StudioInspector() {
 
   const device = projection.devices.find((d) => d.id === selectedDeviceId);
   useEffect(()=>{setPlaceRackId(device?.placement?.rackId??"");setPlaceU(device?.placement?.startU??10);setPlaceFace(device?.placement?.mountFace??"front");setRenameDraft(null)},[device?.id,device?.placement?.rackId,device?.placement?.startU,device?.placement?.mountFace]);
+  const moduleRoom = device ? modulesFor(device) : [];
+  const fittedModules = device?.modules ?? [];
   const selectedCable = projection.cables.find((c) => c.id === selectedCableId);
   const tracedPath = selectedCableId
     ? projection.resolvedPaths.find((p) => p.segmentIds.includes(selectedCableId))
@@ -342,6 +347,21 @@ export function StudioInspector() {
                     onChange={(e) => setPortQuery(e.target.value)}
                   />
                 </div>
+                {(moduleRoom.length > 0 || fittedModules.length > 0) && (
+                  <div className="insp-modules" data-testid="insp-modules">
+                    <strong>{locale === 'vi' ? 'Lắp thêm cổng' : 'Add ports'}</strong>
+                    {moduleRoom.map((m) => (
+                      <button key={m} type="button" className="btn-xs" data-testid={`insp-module-${m}`} onClick={() => addModule(device.id, m)}>
+                        + {moduleName(m, locale === 'vi')}
+                      </button>
+                    ))}
+                    {fittedModules.length > 0 && (
+                      <button type="button" className="btn-xs" data-testid="insp-module-out" onClick={() => removeModule(device.id)}>
+                        {locale === 'vi' ? 'Tháo' : 'Take out'} {moduleName(fittedModules.at(-1)!, locale === 'vi')}
+                      </button>
+                    )}
+                  </div>
+                )}
                 <div className="insp-port-list">
                   {filteredPorts.map((port) => (
                     <div key={port.id} className={`insp-port-item${!port.supported ? ' unsupported' : ''}`}>
@@ -388,10 +408,8 @@ export function StudioInspector() {
                             className="btn-xs"
                             onClick={() => {
                               if (!cableTool.active) {
-                                const defaultMedia = port.media[0] ?? 'copper-straight';
-                                startCableTool(defaultMedia, false);
-                              }
-                              clickPortInCableMode({ deviceId: device.id, portId: port.id });
+                                startCableTool('auto', false, { deviceId: device.id, portId: port.id });
+                              } else clickPortInCableMode({ deviceId: device.id, portId: port.id });
                             }}
                           >
                             {cableTool.active && cableTool.source

@@ -100,7 +100,7 @@ function HostConfigView({
   const isCamera = device instanceof Pc && device.isCamera;
   const isPrinter = device instanceof Pc && device.isPrinter;
   const isVoip = device instanceof Pc && device.isVoip;
-  const isLaptop = device instanceof Pc && Boolean(device.wifi);
+  const isLaptop = device instanceof Pc && device.isLaptop;
   const isServer = device instanceof Server;
   const isAp = device instanceof LightweightAp;
   const isWlc = device instanceof WirelessController;

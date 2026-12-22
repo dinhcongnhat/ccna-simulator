@@ -16,7 +16,7 @@ const moduleLabel = ([count, type]: [number, PortType]) => `${count} × ${PORT_T
 type Cable = 'auto' | CableType;
 const needsCage = (cable: Cable) => cable === 'sfp-dac' || cable.startsWith('fiber-');
 
-/** The free ports to join: plain copper when it will do, otherwise the fastest pair of cages that match. */
+/** The free ports to join: plain copper when it will do, otherwise the fastest pair that a cable and modules can make. */
 function pickPair(a: Device, b: Device, cable: Cable): [string | undefined, string | undefined] {
   const [fa, fb] = [a, b].map((d) => cablePorts(d).map((p) => p.iface).filter((i) => !i.link)) as [Interface[], Interface[]];
   const copper = [fa, fb].map((list) => list.find((i) => !cageOf(i)));
@@ -26,8 +26,9 @@ function pickPair(a: Device, b: Device, cable: Cable): [string | undefined, stri
     for (const x of fa)
       for (const y of fb) {
         const [cx, cy] = [cageOf(x), cageOf(y)];
-        if (!cx || !cy || !sameFormFactor(cx, cy)) continue;
-        const rate = commonRate(cx, cy) ?? 0;
+        if (!cx || !cy || (cable === 'sfp-dac' && !sameFormFactor(cx, cy))) continue;
+        // At one rate a pair of the same size is simpler: it needs no modules.
+        const rate = (commonRate(cx, cy) ?? 0) + (sameFormFactor(cx, cy) ? 1 : 0);
         if (rate > (best?.[2] ?? 0)) best = [x, y, rate];
       }
   return best ? [best[0].name, best[1].name] : [(copper[0] ?? fa[0])?.name, (copper[1] ?? fb[0])?.name];
@@ -47,7 +48,7 @@ function PortColumn({
   const isVi = useUiPrefs((s) => s.locale) === 'vi';
   const ports = cablePorts(device);
   const free = ports.filter((p) => !p.iface.link).length;
-  const wifiOnly = device instanceof Pc && Boolean(device.wifi);
+  const laptop = device instanceof Pc && device.isLaptop;
   const expandable = device instanceof Switch || device instanceof Router;
   const modules = modulesFor(device);
   const [module, setModule] = useState(0);
@@ -65,13 +66,6 @@ function PortColumn({
         <strong>{device.hostname}</strong>
         <span className="muted small">{isVi ? `${free}/${ports.length} cổng trống` : `${free}/${ports.length} free`}</span>
       </legend>
-      {wifiOnly ? (
-        <p className="muted small">
-          {isVi
-            ? 'Laptop chỉ có Wi-Fi: mở console và dùng "netsh wlan connect" để kết nối AP.'
-            : 'This laptop has Wi-Fi only: open its console and use "netsh wlan connect".'}
-        </p>
-      ) : (
         <div className="port-pick-groups" role="radiogroup" aria-label={`${device.hostname} ports`}>
           {groups.map(({ type, list }) => (
             <div key={type}>
@@ -91,7 +85,7 @@ function PortColumn({
                       className={`port-chip${selected ? ' selected' : ''}${taken ? ' taken' : ''}${iface.adminUp ? '' : ' shut'}`}
                       onClick={() => onChange(iface.name)}
                     >
-                      {shortName(iface.name)}
+                      {laptop ? 'Eth0' : shortName(iface.name)}
                       {type === 'sfp' ? ' SFP' : ''}
                     </button>
                   );
@@ -100,6 +94,10 @@ function PortColumn({
             </div>
           ))}
         </div>
+      {laptop && (
+        <p className="muted small">
+          {isVi ? 'Cắm dây thì laptop dùng dây và ngắt Wi-Fi. Rút dây ra Wi-Fi tự kết nối lại.' : 'With a cable in, the laptop uses it and leaves the Wi-Fi. Unplugged, it goes back to Wi-Fi.'}
+        </p>
       )}
       {chosen && cage && (
         <label className="port-pick-optic">

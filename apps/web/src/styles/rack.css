@@ -170,6 +170,71 @@
   border: 4px solid #263140;
   border-radius: 7px;
 }
+.r2d-cabinets.many {
+  display: flex;
+  align-items: flex-start;
+  gap: 0 22px;
+  width: max-content;
+  min-width: 100%;
+}
+/* The overhead tray that carries cables between cabinets. It stays in sight while the racks scroll. */
+.r2d-tray {
+  position: sticky;
+  z-index: 3;
+  top: -8px;
+  left: 0;
+  width: 0;
+  height: 26px;
+}
+.r2d-tray::before {
+  content: '';
+  position: absolute;
+  width: 6000px;
+  height: 24px;
+  left: -40px;
+  background: repeating-linear-gradient(90deg, #2c3a4b 0 3px, transparent 3px 26px) #111923;
+  border-block: 2px solid #3a4b60;
+}
+.r2d-cabinets.many .r2d-cabinet {
+  container: r2d / inline-size;
+  flex: 1 0 470px;
+  width: 470px;
+  margin: 30px 0 0;
+}
+/* The ducts run on up to the tray, so the name stands between them. */
+.r2d-cabinets.many .r2d-cabinet-head {
+  padding-inline: 68px 46px;
+}
+.r2d-cabinet.current {
+  border-color: #4b8fc4;
+}
+.r2d-cabinet-name {
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.r2d-cabinet-head > .r2d-more {
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0 8px;
+  min-height: 24px;
+  cursor: pointer;
+}
+.r2d-cabinet-head > .r2d-more {
+  margin-left: auto;
+}
+.r2d-cabinet-head > .r2d-legend + .r2d-more {
+  margin-left: 0;
+}
+.r2d-controls > .r2d-legend {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
 .r2d-cabinet-head {
   display: flex;
   flex-wrap: wrap;
@@ -580,6 +645,15 @@
   border: 0;
   min-width: 32px;
 }
+.r2d-zoom header .r2d-add-ports {
+  border: 1px solid #51657c;
+  border-radius: 7px;
+  min-height: 28px;
+  padding: 2px 10px;
+}
+.r2d-zoom header .r2d-add-ports + button {
+  margin-left: 0;
+}
 .r2d-zoom > div {
   overflow: auto;
   display: grid;
@@ -742,4 +816,95 @@
 .xterm .xterm-viewport,
 .xterm .xterm-scrollable-element {
   background-color: #081529 !important;
+}
+
+/* A cable in the hand. */
+.held-cable {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  pointer-events: none;
+  color: #fbbf24;
+}
+.held-cable.ok {
+  color: #34d399;
+}
+.held-cable.no {
+  color: #fb7185;
+}
+.held-cable svg {
+  width: 100%;
+  height: 100%;
+}
+.held-cable path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  filter: drop-shadow(0 1px 1px #0009);
+}
+.held-cable circle {
+  fill: currentColor;
+  stroke: #0a1420;
+  stroke-width: 1.5;
+}
+.held-cable span {
+  position: absolute;
+  max-width: 290px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: #fff;
+  background: #047857;
+  box-shadow: var(--shadow-lg);
+}
+.held-cable.no span {
+  background: #be123c;
+}
+.dc-dock {
+  position: relative;
+}
+.held-bar {
+  position: absolute;
+  z-index: 8;
+  inset: 0 0 auto;
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 12px;
+  font-size: var(--fs-sm);
+  color: #1c1300;
+  background: #fbbf24;
+}
+.held-bar > span {
+  flex: 1;
+  min-width: 0;
+}
+.held-bar.no {
+  color: #fff;
+  background: #be123c;
+}
+.held-bar button {
+  min-height: 28px;
+  padding: 2px 10px;
+  white-space: nowrap;
+  color: #0f172a;
+  background: #fff;
+}
+.rack-menu [aria-current] {
+  font-weight: 700;
+}
+.rack-menu-note {
+  margin: 0;
+  padding: 4px 10px;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.insp-modules {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 10px;
 }

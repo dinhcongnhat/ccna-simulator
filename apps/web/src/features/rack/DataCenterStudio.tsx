@@ -1,4 +1,5 @@
 import {CablePicker, useRackCandidates} from './CablePicker';
+import { HeldBar, HeldCable } from './HeldCable';
 import {hardwareDrag} from './hardwareDrop';
 import {CallOverlay} from '../devices/phone/CallOverlay';
 import { DeviceIcon, type IconKind } from '../../components/DeviceIcon';
@@ -74,7 +75,7 @@ export function DataCenterStudio() {
     activeCcnaLabId,
   } = useStudio();
 
-  const guided = (viewMode === 'rack-3d' || viewMode === 'rack-split') && cableTool.active;
+  const guided = (viewMode === 'rack-3d' || viewMode === 'rack-split') && cableTool.active && !cableTool.held;
   const candidates = useRackCandidates();
   const [catalogOpen, setCatalogOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 1100 : true));
   const [catalogQuery, setCatalogQuery] = useState('');
@@ -476,7 +477,7 @@ export function DataCenterStudio() {
       </div>
 
       {/* Live status & error banners */}
-      {lastError && (
+      {lastError && !cableTool.held && (
         <div className="dc-alert dc-alert-error" role="alert" data-testid="studio-error-banner">
           <span>
             <strong>[{lastError.code}]</strong> {explain(lastError, isVi)}
@@ -486,7 +487,7 @@ export function DataCenterStudio() {
           </button>
         </div>
       )}
-      {statusNotice && !guided && !lastError && (
+      {statusNotice && !guided && (!lastError || cableTool.held) && (
         <div className="dc-alert dc-alert-info" role="status" aria-live="polite" data-testid="studio-status-banner">
           <span>{statusNotice}</span>
           <button type="button" className="btn-xs" aria-label="Dismiss notice" onClick={clearError}>
@@ -573,6 +574,7 @@ export function DataCenterStudio() {
         className={`dc-dock${terminalOpen ? ' open' : ' collapsed'}${dockTab === 'gui' ? ' gui-mode' : ''}`}
         aria-label="Console and Objectives Dock"
       >
+        <HeldBar />
         <div className="dc-dock-bar">
           <div className="dc-dock-tabs" role="tablist">
             <button
@@ -838,6 +840,7 @@ export function DataCenterStudio() {
         />
       )}
 
+      <HeldCable />
       <RackGeneratorModal open={rackGenOpen} onClose={() => setRackGenOpen(false)} />
     </div>
   );

@@ -23,12 +23,15 @@ interface Props {
   /** Enlarged, with name, state and VLAN written out. */
   big?: boolean;
   exit?: 'up' | 'down';
-  onClick: (ref: { deviceId: string; portId: string }) => void;
+  /** `count` is 2 for the second click of a double click. */
+  onClick: (ref: { deviceId: string; portId: string }, count: number) => void;
+  /** Double click: takes the plug, or a new cable, in the hand. */
+  onHold: (ref: { deviceId: string; portId: string }) => void;
   onPlug: StartPlug;
 }
 
-/** One socket. Click or Enter picks it, dragging it pulls a cable, C starts a cable from the keyboard. */
-export const PortButton = memo(function PortButton({ device, port, mark, selected, dense, big, exit, onClick, onPlug }: Props) {
+/** One socket. Click or Enter picks it, a double click takes its plug in the hand, dragging pulls a cable, C does it from the keyboard. */
+export const PortButton = memo(function PortButton({ device, port, mark, selected, dense, big, exit, onClick, onHold, onPlug }: Props) {
   const name = short(port);
   const ref = { deviceId: device.id, portId: port.id };
   const sfp = port.connector === 'sfp' ? `${CAGE[port.cage ?? 'sfp']}${port.optic ? ` ${port.optic.slice(0, 2).toUpperCase()}` : ''}` : undefined;
@@ -58,7 +61,8 @@ export const PortButton = memo(function PortButton({ device, port, mark, selecte
       title={[port.nativeName ?? port.label, sfp, port.statusLabel, port.vlanSummary, port.ipSummary, port.peerSummary && `→ ${port.peerSummary}`, port.unsupportedReason]
         .filter(Boolean)
         .join(' · ')}
-      onClick={() => onClick(ref)}
+      onClick={(e) => onClick(ref, e.detail)}
+      onDoubleClick={() => onHold(ref)}
       onPointerDown={(e) => onPlug(e, ref)}
     >
       <span className={`led-dot led-${port.led}`} aria-hidden="true" />

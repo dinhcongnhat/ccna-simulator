@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { Id, PortRef } from '@ccna-sim/contracts';
-import { cableTargets, planReplug, suggestCable, withoutCable } from '@ccna-sim/lab-domain';
+import { cableTargets, withoutCable } from '@ccna-sim/lab-domain';
 import { useStudio } from '../../state/studio';
 import { useUiPrefs } from '../../i18n/locale';
 import { cableAt, connect, replug } from './actions';
-import { cableName, explain } from './messages';
+import { plugHint, portKeyOf as keyOf, portUnder, type PlugHint } from './plugHint';
 
 export type StartPlug = (e: ReactPointerEvent, ref: PortRef) => void;
 
@@ -18,15 +18,8 @@ export interface PlugDrag {
   /** Screen position the cable is drawn from, and the pointer. */
   start: { x: number; y: number };
   at: { x: number; y: number };
-  over?: { ref: PortRef; ok: boolean; text: string };
+  over?: PlugHint;
 }
-
-const keyOf = (ref: PortRef) => `${ref.deviceId}::${ref.portId}`;
-const portUnder = (x: number, y: number): PortRef | undefined => {
-  const key = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-port-key]')?.dataset.portKey;
-  const [deviceId, portId] = key?.split('::') ?? [];
-  return deviceId && portId ? { deviceId, portId } : undefined;
-};
 
 /** Pulling a cable from port to port with mouse, pen or finger. A port that is in use gives up its plug. */
 export function usePlugDrag(scroller: React.RefObject<HTMLElement | null>) {
@@ -46,6 +39,7 @@ export function usePlugDrag(scroller: React.RefObject<HTMLElement | null>) {
       // Scrolling waits until the pointer has been away from the edges, or a pull that starts near one would run off.
       let armed = false;
       let scrolled = scroller.current?.scrollTop ?? 0;
+      let across = scroller.current?.scrollLeft ?? 0;
       dragged.current = false;
 
       let inRack = true;
@@ -77,23 +71,12 @@ export function usePlugDrag(scroller: React.RefObject<HTMLElement | null>) {
         const vi = useUiPrefs.getState().locale === 'vi';
         const state = useStudio.getState().runtime.currentPhysical;
         const ref2 = portUnder(ev.clientX, ev.clientY);
-        let over: PlugDrag['over'];
-        if (ref2 && keyOf(ref2) !== keyOf(d.moving?.from ?? d.fixed)) {
-          const plan = d.moving && planReplug(state, d.moving.cableId, d.moving.from, ref2);
-          const fit = plan ? undefined : suggestCable(state, d.fixed, ref2);
-          const wire = plan?.ok ? plan.commands.find((c) => c.type === 'cable.connect') : undefined;
-          if (fit?.ok) over = { ref: ref2, ok: true, text: cableName(fit.media, vi) };
-          else if (wire?.type === 'cable.connect') over = { ref: ref2, ok: true, text: cableName(wire.media, vi) };
-          else {
-            const error = plan && !plan.ok ? plan.error : fit && !fit.ok ? fit.error : undefined;
-            over = { ref: ref2, ok: false, text: error ? explain(error, vi) : '' };
-          }
-        }
+        const over = ref2 && keyOf(ref2) !== keyOf(d.moving?.from ?? d.fixed) ? plugHint(state, d.fixed, d.moving, ref2, vi) : undefined;
         live.current = { ...d, at: { x: ev.clientX, y: ev.clientY }, over };
         setDrag(live.current);
         autoScroll();
       };
-      // Near the top or bottom edge the rack scrolls, so far ports can be reached in one pull.
+      // Near an edge the racks scroll, so far ports can be reached in one pull.
       const autoScroll = () => {
         cancelAnimationFrame(frame);
         const el = scroller.current;
@@ -101,14 +84,19 @@ export function usePlugDrag(scroller: React.RefObject<HTMLElement | null>) {
         if (!el || !d) return;
         const r = el.getBoundingClientRect();
         const step = d.at.y < r.top + 22 && d.at.y > r.top - 60 ? -7 : d.at.y > r.bottom - 22 && d.at.y < r.bottom ? 7 : 0;
-        if (!step) armed = true;
-        if (!step || !armed) return;
+        const inside = d.at.y > r.top && d.at.y < r.bottom;
+        const aside = inside && d.at.x < r.left + 26 && d.at.x > r.left - 40 ? -9 : inside && d.at.x > r.right - 26 && d.at.x < r.right + 40 ? 9 : 0;
+        if (!step && !aside) armed = true;
+        if ((!step && !aside) || !armed) return;
         el.scrollTop += step;
+        el.scrollLeft += aside;
         // The end that is plugged in moves with the rack.
         const by = scrolled - el.scrollTop;
+        const byX = across - el.scrollLeft;
         scrolled = el.scrollTop;
+        across = el.scrollLeft;
         // What was under the pointer has moved away too.
-        if (by) setDrag((live.current = { ...d, over: undefined, start: { x: d.start.x, y: d.start.y + (inRack ? by : 0) } }));
+        if (by || byX) setDrag((live.current = { ...d, over: undefined, start: { x: d.start.x + (inRack ? byX : 0), y: d.start.y + (inRack ? by : 0) } }));
         frame = requestAnimationFrame(autoScroll);
       };
       const end = (commit: boolean) => {

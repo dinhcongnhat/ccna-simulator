@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { cageOf, compatibleMedia, fitOptic, fitPair, handyCable, linkConditions, mediaFault, opticsFor, CliSession, Pc, Router, Switch, Topology, createDevice, createShell, type Annotation, type CableType, type Cage, type Optic, type PortPlan, type PortType, type Device, type Interface, type LinkConditions, type Shell } from '@ccna-sim/engine';
+import { cageOf, compatibleMedia, fitCopper, fitOptic, fitPair, handyCable, sameFormFactor, linkConditions, mediaFault, opticsFor, CliSession, Pc, Router, Switch, Topology, createDevice, createShell, type Annotation, type CableType, type Cage, type Optic, type PortPlan, type PortType, type Device, type Interface, type LinkConditions, type Shell } from '@ccna-sim/engine';
 
 export type DeviceKind = Device['kind'];
 /** What the toolbar can add: every device kind, plus a laptop (a PC with Wi-Fi). */
@@ -113,21 +113,31 @@ function nextHostname(topology: Topology, kind: PaletteKind): string {
 }
 
 /**
- * Someone who picks a fiber has the modules for it at hand: empty cages at both ends get a pair,
- * and one empty cage gets a match for the module across from it. Modules already in stay put.
+ * Someone who runs a cable has the modules for it at hand: an RJ45 one where a cage meets a socket, a
+ * pair for a fiber, a match for the module across, none for a direct attach cable. Modules that fit stay in.
  */
 function fitModules(a: Interface, b: Interface, cable: 'auto' | CableType): void {
-  if (cable !== 'auto' && !cable.startsWith('fiber-')) return;
   const [ca, cb] = [cageOf(a), cageOf(b)];
-  if (!ca || !cb) return;
-  if (!a.transceiver && !b.transceiver) {
-    if (cable !== 'auto') fitPair(a, b, cable === 'fiber-sm' ? 'sm' : 'mm');
+  const [ma, mb] = [a.transceiver, b.transceiver];
+  if (cable === 'straight' || cable === 'crossover' || (cable === 'auto' && (!ca || !cb || ma?.fiber === 't' || mb?.fiber === 't'))) {
+    for (const i of [a, b]) if (cageOf(i)) fitCopper(i);
     return;
   }
-  if (a.transceiver && b.transceiver) return;
-  const [full, empty] = a.transceiver ? [a, b] : [b, a];
-  const twin = opticsFor(cageOf(empty)!).find((o) => o.module.type === full.transceiver!.type);
-  if (twin && (cable === 'auto' || cable === `fiber-${twin.module.fiber}`)) fitOptic(empty, twin.optic);
+  if (!ca || !cb) return;
+  if (cable === 'sfp-dac') {
+    if (sameFormFactor(ca, cb)) for (const i of [a, b]) fitOptic(i);
+    return;
+  }
+  const first = ma?.fiber ?? mb?.fiber;
+  const fiber = cable === 'auto' ? (first === 'sm' ? 'sm' : 'mm') : cable === 'fiber-sm' ? 'sm' : 'mm';
+  if (cable === 'auto' && !first && sameFormFactor(ca, cb)) return;
+  if (ma && mb && ma.fiber === fiber && mb.fiber === fiber && ma.mbps === mb.mbps) return;
+  // A module that is in already asks for its twin across; when there is none, both ends get a new pair.
+  const lead = [a, b].find((i) => i.transceiver?.fiber === fiber);
+  const other = lead === a ? b : a;
+  const twin = lead && opticsFor(cageOf(other)!).find((o) => o.module.fiber === fiber && o.module.mbps === lead.transceiver!.mbps);
+  if (twin) fitOptic(other, twin.optic);
+  else fitPair(a, b, fiber);
 }
 
 /** Below what is drawn so far, the first place in reading order that covers no other device. */
@@ -321,18 +331,11 @@ export const useNetwork = create<NetworkState>((set, get) => ({
   cable: 'auto',
   setCable: (cable) => set({ cable }),
   connect: (aId, bId) => {
-    const { topology, cable } = get();
-    const a = topology.devices.get(aId);
-    const b = topology.devices.get(bId);
+    const [a, b] = [aId, bId].map((id) => get().topology.devices.get(id));
     if (!a || !b || a === b) return;
-    const [pa] = a.freePorts();
-    const [pb] = b.freePorts();
-    const wireless = [a, b].find((d) => d instanceof Pc && d.wifi);
-    if (wireless) return set({ error: `${wireless.hostname} has no cable port: open its console and join a WLAN with netsh wlan connect` });
+    const [pa, pb] = [a, b].map((d) => cablePorts(d).find((p) => !p.iface.link)?.iface);
     if (!pa || !pb) return set({ error: `${!pa ? a.hostname : b.hostname} has no free ports` });
-    topology.connect(pa, pb, cable === 'auto' ? undefined : cable);
-    topology.converge();
-    set((s) => ({ version: s.version + 1, configVersion: s.configVersion + 1, error: undefined }));
+    get().connectPorts(aId, pa.name, bId, pb.name);
   },
   disconnect: (linkId) => {
     const { topology } = get();
@@ -354,9 +357,8 @@ export const useNetwork = create<NetworkState>((set, get) => ({
 
 /** The cable-able ports of a device, in display order, with what each is plugged into. */
 export function cablePorts(device: Device): { iface: Interface; peer?: string }[] {
-  if (device instanceof Pc && device.wifi) return [];
   return device.interfaces
-    .filter((i) => i.kind === 'physical')
+    .filter((i) => device.takesCable(i))
     .map((i) => {
       const link = i.link;
       const far = link ? (link.a === i ? link.b : link.a) : undefined;

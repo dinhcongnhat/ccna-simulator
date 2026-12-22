@@ -35,6 +35,11 @@ export const BasicCommandSchema = z.discriminatedUnion('type', [
     reservedU: z.array(z.number().int().min(1).max(52)).default([]),
   }),
   z.object({
+    type: z.literal('rack.rename'),
+    rackId: IdSchema,
+    label: z.string().trim().min(1).max(64),
+  }),
+  z.object({
     type: z.literal('rack.delete'),
     rackId: IdSchema,
   }),

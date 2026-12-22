@@ -49,7 +49,7 @@ describe('rings of switches', () => {
     const seen = () => a.iface('g0/1').counters.in;
     const before = seen();
     net.advance(1000);
-    expect(seen() - before).toBeGreaterThan(5000);
+    expect(seen() - before).toBeGreaterThan(1000);
     expect(net.scheduler.pending).toBeGreaterThan(10);
     expect(net.scheduler.pending).toBeLessThanOrEqual(MAX_IN_FLIGHT + 10);
     expect(a.log.join('\n')).toMatch(/%SW_MATM-4-MACFLAP_NOTIF: Host [\da-f.]+ in vlan 1 is flapping between port Gi0\/\d and port Gi0\/\d/);

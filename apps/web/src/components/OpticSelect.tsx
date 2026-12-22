@@ -9,7 +9,7 @@ export function OpticSelect({ cage, value, name, onChange }: { cage: Cage; value
       <option value="">{isVi ? 'Khe trống' : 'Empty cage'}</option>
       {opticsFor(cage).map(({ optic, module }) => (
         <option key={optic} value={optic}>
-          {module.type} · {module.fiber.toUpperCase()}
+          {module.type} · {module.fiber === 't' ? 'RJ45' : module.fiber.toUpperCase()}
         </option>
       ))}
     </select>

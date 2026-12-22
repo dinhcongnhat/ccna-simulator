@@ -1,19 +1,22 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Id, PortRef } from '@ccna-sim/contracts';
+import { modulesFor } from '@ccna-sim/device-catalog';
+import { opticsFor, type Cage, type Optic } from '@ccna-sim/engine';
 import { useStudio } from '../../state/studio';
 import { useUiPrefs } from '../../i18n/locale';
-import { cableAt, cablesOf, duplicate, nudge, openConsole, remove, setLock, setPower, unmount, unplug } from './actions';
+import { addModule, addRack, cableAt, cablesOf, duplicate, farEnd, goToPort, nudge, openConsole, remove, removeModule, setLock, setPower, unmount, unplug } from './actions';
+import { moduleName } from './messages';
 
-export type MenuTarget = { x: number; y: number } & ({ deviceId: Id } | { port: PortRef } | { cableId: Id });
+export type MenuTarget = { x: number; y: number; ask?: 'module' } & ({ deviceId: Id } | { port: PortRef } | { cableId: Id } | { rackId: Id });
 type Item = { id: string; text: string; run: () => void; keep?: boolean; danger?: boolean; hint?: string } | '-';
 
-/** The menu of a device, a port or a cable. Right click, long press, or the ⋯ button open it. */
+/** The menu of a device, a port, a cable or a cabinet. Right click, long press, or the ⋯ button open it. */
 export function RackMenu({ target, onClose }: { target: MenuTarget; onClose: () => void }) {
   const vi = useUiPrefs((s) => s.locale) === 'vi';
-  const { projection, selectedIds, openGuiConfig, setPortZoom, startCableTool, selectCable, dispatch } = useStudio();
+  const { projection, runtime, selectedIds, openGuiConfig, setPortZoom, startCableTool, holdCable, selectCable, dispatch } = useStudio();
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: target.x, top: target.y });
-  const [ask, setAsk] = useState<'name' | 'label' | 'remove'>();
+  const [ask, setAsk] = useState<'name' | 'label' | 'remove' | 'rack' | 'optic' | 'module' | undefined>(target.ask);
   const [text, setText] = useState('');
 
   useLayoutEffect(() => {
@@ -37,6 +40,11 @@ export function RackMenu({ target, onClose }: { target: MenuTarget; onClose: () 
   const cableId = 'cableId' in target ? target.cableId : port && cableAt(port);
   const cable = projection.cables.find((c) => c.id === cableId);
   const socket = port && device?.ports.find((p) => p.id === port.portId);
+  const rack = 'rackId' in target ? projection.racks.find((r) => r.id === target.rackId) : undefined;
+  const far = port && farEnd(port);
+  const physical = runtime.currentPhysical.devices.find((d) => d.id === deviceId);
+  const room = physical ? modulesFor(physical) : [];
+  const fitted = physical?.modules ?? [];
   const nameOf = (ref: PortRef) => {
     const d = projection.devices.find((x) => x.id === ref.deviceId);
     const p = d?.ports.find((x) => x.id === ref.portId);
@@ -61,10 +69,19 @@ export function RackMenu({ target, onClose }: { target: MenuTarget; onClose: () 
     : port && socket && device
       ? [
           ...(cable
-            ? [unplugItem, labelItem, { id: 'trace', text: vi ? 'Chọn cáp này' : 'Select this cable', run: () => selectCable(cable.id) }]
+            ? [
+                { id: 'hold', text: vi ? 'Rút và cầm đầu dây này' : 'Pull this plug and hold it', hint: vi ? 'bấm đúp' : 'double-click', run: () => holdCable(port) },
+                ...(far ? [{ id: 'far', text: vi ? `Tới đầu kia: ${nameOf(far)}` : `Go to the other end: ${nameOf(far)}`, run: () => goToPort(far) }] : []),
+                unplugItem, labelItem, { id: 'trace', text: vi ? 'Chọn cáp này' : 'Select this cable', run: () => selectCable(cable.id) }]
             : socket.supported
-              ? [{ id: 'plug', text: vi ? 'Đấu cáp từ cổng này' : 'Run a cable from here', hint: 'C', run: () => startCableTool('auto', false, port) }]
+              ? [
+                  { id: 'hold', text: vi ? 'Kéo dây từ cổng này' : 'Pull a cable from here', hint: vi ? 'bấm đúp' : 'double-click', run: () => holdCable(port) },
+                  { id: 'plug', text: vi ? 'Đấu cáp, chọn từ danh sách' : 'Run a cable, choose from a list', hint: 'C', run: () => startCableTool('auto', false, port) },
+                ]
               : []),
+          ...(socket.connector === 'sfp' && cable?.media !== 'sfp-dac'
+            ? [{ id: 'optic', text: vi ? 'Đổi module SFP…' : 'Change the SFP module…', keep: true, run: () => setAsk('optic') }]
+            : []),
           '-' as const,
           { id: 'zoom', text: vi ? 'Phóng to các cổng' : 'Enlarge all ports', run: () => setPortZoom(device.id) },
           ...(device.engineKind ? [{ id: 'gui', text: vi ? `Cấu hình ${device.hostname}` : `Configure ${device.hostname}`, run: () => openGuiConfig(device.id) }] : []),
@@ -78,6 +95,7 @@ export function RackMenu({ target, onClose }: { target: MenuTarget; onClose: () 
                 ]
               : []),
             { id: 'zoom', text: vi ? 'Phóng to các cổng' : 'Enlarge all ports', run: () => setPortZoom(device.id) },
+            ...(room.length || fitted.length ? [{ id: 'module', text: vi ? 'Lắp thêm cổng (SFP, 10G, 100G)…' : 'Add ports (SFP, 10G, 100G)…', keep: true, run: () => setAsk('module') }] : []),
             '-' as const,
             { id: 'power', text: (device.powerSwitchOn ? (vi ? 'Tắt nguồn' : 'Power off') : vi ? 'Bật nguồn' : 'Power on') + many, run: () => setPower(ids, !device.powerSwitchOn) },
             ...(device.placement
@@ -95,6 +113,25 @@ export function RackMenu({ target, onClose }: { target: MenuTarget; onClose: () 
             ...(device.engineKind ? [{ id: 'duplicate-config', text: vi ? 'Nhân bản kèm cấu hình' : 'Duplicate with configuration', run: () => duplicate(device.id, true) }] : []),
             { id: 'remove', text: (vi ? 'Xóa…' : 'Delete…') + many, keep: true, danger: true, run: () => setAsk('remove') },
           ]
+        : rack
+          ? [
+              { id: 'rack-rename', text: vi ? 'Đổi tên tủ…' : 'Rename the rack…', keep: true, run: () => { setText(rack.label); setAsk('rack'); } },
+              { id: 'rack-add', text: vi ? 'Thêm tủ bên cạnh' : 'Add a rack beside it', run: () => addRack(rack.units) },
+              { id: 'rack-remove', text: vi ? 'Bỏ tủ này…' : 'Remove this rack…', keep: true, danger: true, run: () => setAsk('remove') },
+            ]
+          : [];
+  const inRack = rack ? projection.devices.filter((d) => d.placement?.rackId === rack.id).length : 0;
+  const choices: { id: string; text: string; on?: boolean; run: () => boolean }[] =
+    ask === 'optic' && socket && port
+      ? [
+          { id: 'none', text: vi ? 'Khe trống' : 'Empty cage', optic: undefined as Optic | undefined },
+          ...opticsFor((socket.cage ?? 'sfp') as Cage).map(({ optic, module }) => ({ id: optic as string, text: `${module.type} · ${module.fiber === 't' ? 'RJ45' : vi ? `quang ${module.fiber.toUpperCase()}` : `${module.fiber.toUpperCase()} fiber`}`, optic })),
+        ].map(({ id, text: label, optic }) => ({ id, text: label, on: socket.optic === optic, run: () => dispatch({ type: 'device.optic', ...port, fiber: optic ?? null }).ok }))
+      : ask === 'module' && device
+        ? [
+            ...room.map((m) => ({ id: m, text: `+ ${moduleName(m, vi)}`, run: () => addModule(device.id, m) })),
+            ...(fitted.length ? [{ id: 'out', text: vi ? `Tháo module cuối (${moduleName(fitted.at(-1)!, vi)})` : `Take out the last module (${moduleName(fitted.at(-1)!, vi)})`, run: () => removeModule(device.id) }] : []),
+          ]
         : [];
 
   const move = (e: React.KeyboardEvent) => {
@@ -103,7 +140,7 @@ export function RackMenu({ target, onClose }: { target: MenuTarget; onClose: () 
       e.stopPropagation();
       return onClose();
     }
-    if (ask || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+    if ((ask && ask !== 'optic' && ask !== 'module') || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
     e.preventDefault();
     e.stopPropagation();
     const all = [...box.current!.querySelectorAll<HTMLElement>('[role=menuitem]')];
@@ -115,15 +152,46 @@ export function RackMenu({ target, onClose }: { target: MenuTarget; onClose: () 
     <div
       ref={box}
       className="rack-menu"
-      role={ask ? 'dialog' : 'menu'}
-      aria-label={device?.hostname ?? cable?.label}
+      role={ask && ask !== 'optic' && ask !== 'module' ? 'dialog' : 'menu'}
+      aria-label={rack?.label ?? device?.hostname ?? cable?.label}
       data-testid="rack-menu"
       style={pos}
       onKeyDown={move}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <header>{cable && !port ? `${nameOf(cable.a)} ↔ ${nameOf(cable.b)}` : port ? nameOf(port) : ids.length > 1 ? `${ids.length} ${vi ? 'thiết bị' : 'devices'}` : device?.hostname}</header>
-      {ask === 'remove' ? (
+      <header>{rack ? rack.label : cable && !port ? `${nameOf(cable.a)} ↔ ${nameOf(cable.b)}` : port ? nameOf(port) : ids.length > 1 ? `${ids.length} ${vi ? 'thiết bị' : 'devices'}` : device?.hostname}</header>
+      {ask === 'optic' || ask === 'module' ? (
+        <>
+          {ask === 'module' && fitted.length > 0 && (
+            <p className="rack-menu-note">
+              {vi ? 'Đã lắp: ' : 'Fitted: '}
+              {fitted.map((m) => moduleName(m, vi)).join(', ')}
+            </p>
+          )}
+          {choices.map((c) => (
+            <button key={c.id} type="button" role="menuitem" data-testid={`rack-menu-${ask}-${c.id}`} aria-current={c.on || undefined} onClick={() => { c.run(); onClose(); }}>
+              {c.text}
+              {c.on && <kbd>✓</kbd>}
+            </button>
+          ))}
+        </>
+      ) : ask === 'remove' && rack ? (
+        <div className="rack-menu-form">
+          <p>
+            {inRack
+              ? vi
+                ? `Bỏ tủ này? ${inRack} thiết bị sẽ chuyển ra ngoài tủ, dây và cấu hình giữ nguyên. Có thể hoàn tác.`
+                : `Remove this rack? Its ${inRack} devices go to the bench with their cables and configuration. This can be undone.`
+              : vi
+                ? 'Bỏ tủ trống này?'
+                : 'Remove this empty rack?'}
+          </p>
+          <button type="button" className="btn-danger" data-testid="rack-menu-confirm" onClick={() => { dispatch({ type: 'rack.delete', rackId: rack.id }); onClose(); }}>
+            {vi ? 'Bỏ tủ' : 'Remove'}
+          </button>
+          <button type="button" onClick={onClose}>{vi ? 'Hủy' : 'Cancel'}</button>
+        </div>
+      ) : ask === 'remove' ? (
         <div className="rack-menu-form">
           <p>{vi ? 'Xóa thiết bị cùng các dây đang cắm? Có thể hoàn tác.' : 'Delete it with its cables? This can be undone.'}</p>
           <button type="button" className="btn-danger" data-testid="rack-menu-confirm" onClick={() => { remove(ids); onClose(); }}>
@@ -137,16 +205,18 @@ export function RackMenu({ target, onClose }: { target: MenuTarget; onClose: () 
           onSubmit={(e) => {
             e.preventDefault();
             const value = text.trim();
-            if (ask === 'name' ? !value || value === device?.hostname : value === cable?.label) return onClose();
+            if (ask === 'label' ? value === cable?.label : !value || value === (rack ? rack.label : device?.hostname)) return onClose();
             const res = dispatch(
-              ask === 'name'
+              rack
+                ? { type: 'rack.rename', rackId: rack.id, label: value }
+                : ask === 'name'
                 ? { type: 'device.rename', deviceId: device!.id, hostname: value }
                 : { type: 'cable.update', cableId: cable!.id, label: value },
             );
             if (res.ok) onClose();
           }}
         >
-          <input aria-label={ask === 'name' ? 'Hostname' : vi ? 'Nhãn cáp' : 'Cable label'} maxLength={64} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
+          <input aria-label={rack ? (vi ? 'Tên tủ' : 'Rack name') : ask === 'name' ? 'Hostname' : vi ? 'Nhãn cáp' : 'Cable label'} maxLength={64} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
           <button type="submit" className="btn-primary">{vi ? 'Lưu' : 'Save'}</button>
         </form>
       ) : (

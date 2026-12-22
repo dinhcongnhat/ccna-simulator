@@ -1,6 +1,8 @@
 import type { BasicCommand, DomainError, Id, PortRef } from '@ccna-sim/contracts';
-import { planDuplicate, planNudge, planReplug, planShift, suggestCable } from '@ccna-sim/lab-domain';
+import { planCable, planDuplicate, planNudge, planReplug, planShift } from '@ccna-sim/lab-domain';
 import { useStudio } from '../../state/studio';
+import { useUiPrefs } from '../../i18n/locale';
+import { fittedNote } from './messages';
 
 /** What the rack screen can do, shared by drag, keyboard, menus and the group bar. */
 
@@ -59,28 +61,89 @@ export function unplug(cableIds: Id[]): boolean {
 
 /** The Delete key: unplugs the picked cable, or the cable in the picked port. Never deletes a device. */
 export function unplugSelection(): boolean {
-  const { selectedCableId, selectedPortRef } = studio();
+  const { selectedCableId, selectedPortRef, cableTool } = studio();
+  if (cableTool.active && cableTool.held) {
+    dropHeld();
+    return true;
+  }
   const cableId = selectedCableId ?? (selectedPortRef && cableAt(selectedPortRef));
   return cableId ? unplug([cableId]) : false;
 }
 
+/** Says which modules went in or came out for a cable. */
+function tellFitted(commands: BasicCommand[]) {
+  const text = fittedNote(commands, studio().projection, useUiPrefs.getState().locale === 'vi');
+  if (text) useStudio.setState({ statusNotice: text });
+}
+
+/** The port at the other end of the cable in a port. */
+export function farEnd(ref: PortRef): PortRef | undefined {
+  const cable = studio().projection.cables.find((c) => c.id === cableAt(ref));
+  return cable && (cable.a.deviceId === ref.deviceId && cable.a.portId === ref.portId ? cable.b : cable.a);
+}
+/** Turns the rack to a port and picks it. */
+export function goToPort(ref: PortRef) {
+  const at = device(ref.deviceId);
+  const face = at?.ports.find((p) => p.id === ref.portId)?.face;
+  if (at?.placement && (face === 'front' || face === 'rear')) studio().setRackFace(face);
+  studio().selectDevice(ref.deviceId);
+  studio().selectPort(ref);
+}
+
+/** Pulls the cable in hand out for good, or drops a new one. */
+export function dropHeld() {
+  const { cableTool, stopCableTool } = studio();
+  stopCableTool();
+  if (cableTool.moving) unplug([cableTool.moving.cableId]);
+}
+
+/** Puts an empty cabinet at the end of the row and shows it. */
+export function addRack(units = 42) {
+  const { racks } = studio().projection;
+  const rackId = newId('rack');
+  const names = new Set(racks.map((r) => r.label));
+  let n = racks.length + 1;
+  while (names.has(`RACK A${String(n).padStart(2, '0')}`)) n++;
+  const right = Math.max(-380, ...racks.map((r) => r.positionMm[0] + r.widthMm / 2));
+  const done = send([
+    {
+      type: 'rack.create',
+      rackId,
+      label: `RACK A${String(n).padStart(2, '0')}`,
+      units,
+      widthMm: 600,
+      depthMm: 1000,
+      positionMm: [right + 380, 0, racks[0]?.positionMm[2] ?? 0],
+      rotationDeg: 0,
+      frameType: 'closed-cabinet',
+      row: 0,
+      column: Math.min(20, racks.length),
+      reservedU: [],
+    },
+  ]);
+  if (done) studio().selectRack(rackId);
+  return done;
+}
+
+export const addModule = (deviceId: Id, module: string) => send([{ type: 'device.addModule', deviceId, module }]);
+export const removeModule = (deviceId: Id) => send([{ type: 'device.removeModule', deviceId }]);
+
 /** Plugs the cable that fits between two ports. */
 export function connect(a: PortRef, b: PortRef): boolean {
   const { runtime, projection, selectCable } = studio();
-  const fit = suggestCable(runtime.currentPhysical, a, b);
-  if (!fit.ok) {
-    refuse(fit.error);
-    return false;
-  }
   const cableId = newId('c');
   const name = (ref: PortRef) => projection.devices.find((d) => d.id === ref.deviceId)?.hostname ?? ref.deviceId;
-  const done = send([{ type: 'cable.connect', cableId, a, b, media: fit.media, label: `${name(a)}-${name(b)}`.slice(0, 64) }]);
+  const plan = planCable(runtime.currentPhysical, a, b, cableId, undefined, `${name(a)}-${name(b)}`.slice(0, 64));
+  const done = follow(plan);
   if (done) selectCable(cableId);
+  if (done && plan.ok) tellFitted(plan.commands);
   return done;
 }
 export function replug(cableId: Id, from: PortRef, to: PortRef): boolean {
-  const done = follow(planReplug(studio().runtime.currentPhysical, cableId, from, to));
+  const plan = planReplug(studio().runtime.currentPhysical, cableId, from, to);
+  const done = follow(plan);
   if (done) studio().selectCable(cableId);
+  if (done && plan.ok) tellFitted(plan.commands);
   return done;
 }
 

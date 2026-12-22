@@ -119,6 +119,13 @@ export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCo
       };
     }
 
+    case 'rack.rename': {
+      if (!state.racks.some((r) => r.id === command.rackId))
+        return { ok: false, error: { code: 'RACK_NOT_FOUND', message: `Rack "${command.rackId}" not found.` } };
+      const racks = state.racks.map((r) => (r.id === command.rackId ? { ...r, label: command.label } : r));
+      return { ok: true, state: { ...state, racks }, mutatesEngine: false, undoable: true };
+    }
+
     case 'rack.delete': {
       if (!state.racks.some((r) => r.id === command.rackId)) {
         return { ok: false, error: { code: 'RACK_NOT_FOUND', message: `Rack "${command.rackId}" not found.` } };

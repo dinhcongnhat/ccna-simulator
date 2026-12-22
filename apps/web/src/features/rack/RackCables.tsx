@@ -11,7 +11,10 @@ interface End {
   /** On the other side of the chassis: the cable goes round the edge. */
   behind?: boolean;
   bench?: boolean;
+  /** Which of the cabinets on screen. */
+  cab?: number;
 }
+type Side = 'left' | 'right';
 interface Wire {
   id: Id;
   d: string;
@@ -39,8 +42,9 @@ const rounded = (pts: [number, number][]) => {
 };
 
 /**
- * The cables over the 2D rack. Each one leaves its port into the gap beside the row, then runs down
- * the duct at the left or right of the rack, so it never lies across a label or another port.
+ * The cables over the 2D racks. Each one leaves its port into the gap beside the row, then runs down
+ * the duct at the left or right of the rack, so it never lies across a label or another port. A cable
+ * to another cabinet goes over the tray above them.
  */
 export function RackCables({
   stage,
@@ -50,8 +54,10 @@ export function RackCables({
   looks,
   related,
   selectedId,
+  lifted,
   drag,
   layoutKey,
+  scale = 1,
   onSelect,
 }: {
   stage: RefObject<HTMLElement | null>;
@@ -61,8 +67,12 @@ export function RackCables({
   looks: Map<Id, CableLook>;
   related?: Set<Id>;
   selectedId?: Id;
+  /** The cable in somebody's hand: not drawn in its old place. */
+  lifted?: Id;
   drag?: PlugDrag;
   layoutKey: string;
+  /** How far the cabinets are zoomed. */
+  scale?: number;
   onSelect: (id: Id) => void;
 }) {
   const [wires, setWires] = useState<Wire[]>([]);
@@ -72,29 +82,39 @@ export function RackCables({
   const measure = useCallback(() => {
     const root = stage.current;
     const view = scroller.current;
-    const slots = view?.querySelector<HTMLElement>('.r2d-slots');
-    if (!root || !view || !slots) return setWires([]);
+    const slots = [...(view?.querySelectorAll<HTMLElement>('.r2d-slots') ?? [])];
+    if (!root || !view || !slots.length) return setWires([]);
     const o = root.getBoundingClientRect();
     const v = view.getBoundingClientRect();
     const b = bench.current?.getBoundingClientRect();
-    const s = slots.getBoundingClientRect();
-    const num = parseFloat(getComputedStyle(slots).getPropertyValue('--u-num')) || 34;
-    const rail = parseFloat(getComputedStyle(slots).getPropertyValue('--u-rail')) || 12;
-    const inner = { left: s.left - o.left + num, right: s.right - o.left - rail };
+    /** The ducts of each cabinet, left and right of its devices. */
+    const cabinets = slots.map((el) => {
+      const s = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      const num = parseFloat(style.getPropertyValue('--u-num')) * scale || 34;
+      const rail = parseFloat(style.getPropertyValue('--u-rail')) * scale || 12;
+      return { left: s.left - o.left + num, right: s.right - o.left - rail };
+    });
     const [top, bottom] = [v.top - o.top, v.bottom - o.top];
+    const tray = (view.querySelector('.r2d-tray')?.getBoundingClientRect().top ?? v.top) - o.top + 5 * scale;
+    const centre = (v.left + v.right) / 2 - o.left;
+    const nearest = cabinets.reduce((best, c, i) => (Math.abs((c.left + c.right) / 2 - centre) < Math.abs((cabinets[best]!.left + cabinets[best]!.right) / 2 - centre) ? i : best), 0);
 
     const ports = new Map<string, HTMLElement>();
     root.querySelectorAll<HTMLElement>('.r2d-port-btn[data-cable]:not(.big)').forEach((el) => ports.set(el.dataset.portKey!, el));
-    const boxes = new Map<string, DOMRect>();
-    root.querySelectorAll<HTMLElement>('[data-chassis]').forEach((el) => boxes.set(el.dataset.chassis!, el.getBoundingClientRect()));
+    const boxes = new Map<string, HTMLElement>();
+    root.querySelectorAll<HTMLElement>('[data-chassis]').forEach((el) => boxes.set(el.dataset.chassis!, el));
 
     const endOf = (ref: PortRef, n: number): End | undefined => {
       const el = ports.get(`${ref.deviceId}::${ref.portId}`);
       const box = boxes.get(ref.deviceId);
+      const home = (el ?? box)?.closest<HTMLElement>('.r2d-slots');
+      const cab = home ? slots.indexOf(home) : undefined;
       if (!el) {
         if (!box) return undefined;
-        const y = (box.top + box.bottom) / 2 - o.top;
-        return y < top || y > bottom ? { y: Math.min(bottom, Math.max(top, y)) } : { y, behind: true };
+        const at = box.getBoundingClientRect();
+        const y = (at.top + at.bottom) / 2 - o.top;
+        return y < top || y > bottom ? { cab, y: Math.min(bottom, Math.max(top, y)) } : { cab, y, behind: true };
       }
       const r = el.getBoundingClientRect();
       const up = el.dataset.exit === 'up';
@@ -109,47 +129,69 @@ export function RackCables({
       }
       const x = r.left + r.width / 2 - o.left;
       const mid = (r.top + r.bottom) / 2 - o.top;
-      return mid < top || mid > bottom ? { y: mid < top ? top : bottom, x: undefined } : { x, portY, y };
+      return mid < top || mid > bottom ? { cab, y: mid < top ? top : bottom } : { cab, x, portY, y };
     };
 
     const drawn = latest.current.flatMap((c, n) => {
+      if (c.id === lifted) return [];
       const a = endOf(c.a, n);
       const z = endOf(c.b, n);
       if (!a && !z) return [];
       const ends = [a ?? { y: top }, z ?? { y: top }] as const;
-      if (ends.every((e) => e.x === undefined && !e.behind) && ends[0].y === ends[1].y) return [];
+      const cabs = [ends[0].cab ?? ends[1].cab ?? nearest, ends[1].cab ?? ends[0].cab ?? nearest] as const;
+      const cross = cabs[0] !== cabs[1];
+      if (!cross && ends.every((e) => e.x === undefined && !e.behind) && ends[0].y === ends[1].y) return [];
       const xs = ends.flatMap((e) => (e.x !== undefined && !e.bench ? [e.x] : []));
-      const middle = (inner.left + inner.right) / 2;
-      const side = (xs.length ? xs.reduce((m, x) => m + x, 0) / xs.length : (ends[0].x ?? ends[1].x ?? 0)) <= middle ? 'left' : 'right';
-      return [{ id: c.id, ends, side, y1: Math.min(ends[0].y, ends[1].y), y2: Math.max(ends[0].y, ends[1].y) }];
+      const home = cabinets[cabs[0]]!;
+      const near = (xs.length ? xs.reduce((m, x) => m + x, 0) / xs.length : (ends[0].x ?? ends[1].x ?? 0)) <= (home.left + home.right) / 2 ? 'left' : 'right';
+      // To another cabinet: up the duct on its side, over the tray, and down the facing duct.
+      const sides: [Side, Side] = !cross ? [near, near] : cabs[0] < cabs[1] ? ['right', 'left'] : ['left', 'right'];
+      const span = (cross ? Math.abs(cabs[0] - cabs[1]) * 10_000 : 0) + Math.abs(ends[0].y - ends[1].y);
+      return [{ id: c.id, ends, cabs, sides, cross, span }];
     });
     // Longest runs take the outermost lanes; runs that do not overlap share one.
-    const used: Record<string, { y1: number; y2: number; lane: number }[]> = { left: [], right: [] };
+    const used = new Map<string, { from: number; to: number; lane: number }[]>();
+    const laneIn = (duct: string, p: number, q: number, i: number) => {
+      const [from, to] = [Math.min(p, q), Math.max(p, q)];
+      const taken = used.get(duct) ?? [];
+      used.set(duct, taken);
+      let lane = 0;
+      while (lane < LANES && taken.some((t) => t.lane === lane && t.from < to + 4 && t.to > from - 4)) lane++;
+      if (lane === LANES) lane = i % LANES;
+      taken.push({ from, to, lane });
+      return lane;
+    };
     setWires(
       drawn
-        .sort((p, q) => q.y2 - q.y1 - (p.y2 - p.y1))
+        .sort((p, q) => q.span - p.span)
         .map((w, i) => {
-          const taken = used[w.side]!;
-          let lane = 0;
-          while (lane < LANES && taken.some((t) => t.lane === lane && t.y1 < w.y2 + 4 && t.y2 > w.y1 - 4)) lane++;
-          if (lane === LANES) lane = i % LANES;
-          taken.push({ y1: w.y1, y2: w.y2, lane });
-          const x = Math.round(w.side === 'left' ? inner.left + 4 + lane * LANE_PX : inner.right - 4 - lane * LANE_PX);
-          const edge = w.side === 'left' ? inner.left + 28 : inner.right - 28;
+          const ductX = (k: 0 | 1, to: number) => {
+            const cab = cabinets[w.cabs[k]]!;
+            const lane = laneIn(`${w.cabs[k]}${w.sides[k]}`, w.ends[k].y, to, i);
+            const x = Math.round(w.sides[k] === 'left' ? cab.left + (4 + lane * LANE_PX) * scale : cab.right - (4 + lane * LANE_PX) * scale);
+            // A cable to the bench stays in sight when its cabinet is scrolled aside.
+            return w.ends.some((e) => e.bench) ? Math.min(v.right - o.left - 5, Math.max(v.left - o.left + 5, x)) : x;
+          };
+          const xa = ductX(0, w.cross ? tray : w.ends[1].y);
+          const xb = w.cross ? ductX(1, tray) : xa;
+          const over = w.cross ? tray + laneIn('tray', xa, xb, i) * 3 * scale : 0;
           const dots: Wire['dots'] = [];
-          const leg = (e: End): [number, number][] => {
+          const leg = (e: End, k: 0 | 1, x: number): [number, number][] => {
             if (e.x !== undefined) {
               dots.push({ x: e.x, y: e.portY! });
               return [[e.x, e.portY!], [e.x, e.y], [x, e.y]];
             }
-            if (e.behind) return [[edge, e.y], [x, e.y]];
+            const cab = cabinets[w.cabs[k]]!;
+            if (e.behind) return [[w.sides[k] === 'left' ? cab.left + 28 * scale : cab.right - 28 * scale, e.y], [x, e.y]];
             return [[x, e.y]];
           };
-          const pts = [...leg(w.ends[0]), ...leg(w.ends[1]).reverse()];
-          return { id: w.id, d: rounded(pts), lane: `M${x} ${w.y1}V${w.y2}`, dots };
+          const bridge: [number, number][] = w.cross ? [[xa, over], [xb, over]] : [];
+          const pts = [...leg(w.ends[0], 0, xa), ...bridge, ...leg(w.ends[1], 1, xb).reverse()];
+          const lane = w.cross ? `M${xa} ${w.ends[0].y}V${over}H${xb}V${w.ends[1].y}` : `M${xa} ${w.ends[0].y}V${w.ends[1].y}`;
+          return { id: w.id, d: rounded(pts), lane, dots };
         }),
     );
-  }, [stage, scroller, bench]);
+  }, [stage, scroller, bench, lifted, scale]);
 
   useLayoutEffect(measure, [measure, layoutKey, cables]);
   useEffect(() => {
@@ -159,7 +201,7 @@ export function RackCables({
       frame = requestAnimationFrame(measure);
     };
     const watch = new ResizeObserver(soon);
-    const els = [stage.current, scroller.current, scroller.current?.querySelector('.r2d-slots'), bench.current];
+    const els = [stage.current, scroller.current, ...(scroller.current?.querySelectorAll('.r2d-slots') ?? []), bench.current];
     for (const el of els) if (el) watch.observe(el);
     scroller.current?.addEventListener('scroll', soon, { passive: true });
     const strip = bench.current;

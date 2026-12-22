@@ -70,7 +70,7 @@ export function baseIcon(d: Device): IconKind {
   if (d instanceof Pc && d.scannerOnly) return "scanner";
   if (d instanceof Pc && d.isPrinter) return "printer";
   if (d instanceof Pc && d.isVoip) return "voip";
-  if (d instanceof Pc && d.wifi) return "laptop";
+  if (d instanceof Pc && d.isLaptop) return "laptop";
   if (d instanceof Switch && d.ipRouting) return "l3switch";
   return d.kind;
 }
