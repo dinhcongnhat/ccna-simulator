@@ -335,6 +335,9 @@ export interface Interface {
   };
   /** `ip pim ...`: multicast routing on this interface. */
   pim?: { mode: 'sparse' | 'dense' | 'sparse-dense'; priority?: number; passive?: boolean; boundary?: string };
+  /** The same for IPv6: MLD, with version 3 standing for MLDv2, and `ipv6 pim`, which is on unless `off`. */
+  mld?: Interface['igmp'];
+  pim6?: { off?: boolean; priority?: number; passive?: boolean; boundary?: string };
   /** `zone-member security <zone>`. */
   zone?: string;
   /** `switchport voice vlan <id>`: the auxiliary VLAN for an IP phone on an access port. */

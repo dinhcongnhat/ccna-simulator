@@ -26,6 +26,8 @@ export const DEBUG_FLAGS = {
   'crypto isakmp': 'Crypto ISAKMP debugging is on',
   'crypto ikev2': 'IKEv2 default debugging is on',
   'crypto ipsec': 'Crypto IPSEC debugging is on',
+  'ipv6 pim': 'IPv6 PIM debugging is on',
+  'ipv6 mld': 'IPv6 MLD debugging is on',
   'ip msdp': 'MSDP debugging is on',
   'ppp negotiation': 'PPP protocol negotiation debugging is on',
   'ppp authentication': 'PPP authentication debugging is on',

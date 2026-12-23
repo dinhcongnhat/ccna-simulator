@@ -27,7 +27,7 @@ import { Ipv6Packet,
   type EigrpMessage,
   type IsisPdu,
   type EigrpPacket,
-  isIpPacket,
+  isIpPacket, isIpv6Packet,
   type Frame,
   type IpPacket,
   type TcpPacket,
@@ -50,9 +50,10 @@ import { Msdp, MSDP_PORT } from '../services/msdp';
 import { Qos } from '../services/qos';
 import { aclLogLine, evaluateAcl, evaluateAcl6, type Acl, type AclEntry, type IosObjectGroup } from '../services/acl';
 import type { Ipv6StaticRoute } from '../ipv6/stack';
-import { ipv6View } from '../ipv6/view';
+import { ipv6View, realOf } from '../ipv6/view';
 import { ipv6MulticastMac } from '../core/ipv6';
-import { toIpv6 } from '../ipv6/convert';
+import { toIp, toIpv6 } from '../ipv6/convert';
+import { ipv6InPrefix } from '../core/ipv6';
 import { DhcpClient, DhcpServer } from '../services/dhcp';
 import { Nat } from '../services/nat';
 import { inTimeRange, type TimeRange } from '../services/time-range';
@@ -82,6 +83,14 @@ export abstract class L3Device extends IosDevice {
   private readonly ownView: Interface[] = new Proxy([] as Interface[], {
     get: (_t, key) => {
       const list = this.ownInterfaces;
+      const v = Reflect.get(list, key, list) as unknown;
+      return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(list) : v;
+    },
+  });
+  /** The same, as IPv6 sees them. */
+  private readonly sixView: Interface[] = new Proxy([] as Interface[], {
+    get: (_t, key) => {
+      const list = this.ownInterfaces.map((i) => this.side6(i));
       const v = Reflect.get(list, key, list) as unknown;
       return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(list) : v;
     },
@@ -290,6 +299,7 @@ export abstract class L3Device extends IosDevice {
     log: (line) => void this.log.push(line),
     debug: (what, line) => this.debug.event(what, line),
     lookup: (ip) => this.lookup(ip),
+    speak: (_to, i) => i.ip!.address,
     owns: (ip) => this.ownsIp(ip),
     findIface: (name) => this.findIface(name),
     aclGroup: (name, group, source) => {
@@ -313,6 +323,51 @@ export abstract class L3Device extends IosDevice {
     tell: () => this.msdp?.announce(),
     msdpOn: () => this.msdp?.active ?? false,
   });
+
+  /** Multicast routing for IPv6: `ipv6 multicast-routing`, MLD and PIM. */
+  readonly multicast6: Multicast = new Multicast({
+    interfaces: this.sixView,
+    now: () => this.now,
+    log: (line) => void this.log.push(line),
+    debug: (what, line) => this.debug.event(what === 'ip pim' ? 'ipv6 pim' : 'ipv6 mld', line.replace(/^IGMP/, 'MLD')),
+    lookup: (ip) => {
+      const path = this.ipv6.lookup(ip);
+      if (!path) return undefined;
+      const route = this.ipv6.routingTable().filter((x) => ipv6InPrefix(ip, x.network, x.prefix)).sort((a, b) => b.prefix - a.prefix || a.ad - b.ad)[0]!;
+      return { iface: this.side6(path.iface), arpTarget: path.nextHop, route };
+    },
+    speak: (to, i) => this.ipv6.sourceFor(realOf(i), to),
+    owns: (ip) => this.ipv6.owns(ip),
+    findIface: (name) => {
+      const i = this.findIface(name);
+      return i && this.side6(i);
+    },
+    aclGroup: (name, group, source) => {
+      const acl = this.acls6.get(name);
+      return acl && evaluateAcl6(acl, { kind: 'ipv6', src: source ?? '::', dst: group, hopLimit: 1, inner: { kind: 'udp', src: source ?? '::', dst: group, ttl: 1, srcPort: 0, dstPort: 0 } }) === 'permit';
+    },
+    aclPrefixes: (name) => (this.acls6.get(name)?.entries ?? []).flatMap((e) => (e.action === 'permit' && e.dst?.prefix !== undefined ? [{ network: e.dst.address, prefix: e.dst.prefix }] : [])),
+    emit: (i, p) => this.toGroup(i, p),
+    route: (p) => this.sendIp(p),
+    forward: (i, p) => {
+      if (!this.permits6(realOf(i), 'out', toIpv6(p)!)) return;
+      const q = this.qosOut(realOf(i), p);
+      if (q) this.toGroup(i, q);
+    },
+    deliver: (i, p) => this.deliverGroup(i, p),
+    schedule: (ms, label, run) => void this.schedule(ms, label, run),
+    told: () => [],
+    tell: () => undefined,
+    msdpOn: () => false,
+  }, true);
+
+  /** `ipv6 multicast-routing`: PIM starts on every interface with IPv6. */
+  setMulticast6(on: boolean): void {
+    this.multicast6.enabled = on;
+    this.ipv6.multicastRouting = on;
+    if (!on) this.multicast6.clear();
+    this.multicast6.update();
+  }
 
   readonly msdp: Msdp = new Msdp({
     now: () => this.now,
@@ -539,8 +594,32 @@ export abstract class L3Device extends IosDevice {
     if (q) this.multicast.data(iface, q);
   }
 
+  protected override handleGroup6(iface: Interface, p: IpPacket): boolean {
+    const i = this.side6(iface);
+    if (p.kind === 'pim') {
+      this.multicast6.receive(i, p.src, p.pim);
+      return true;
+    }
+    if (p.kind === 'igmp') this.multicast6.igmp(i, p.src, p.igmp);
+    if (p.kind === 'igmp' || isLinkGroup(p.dst)) return super.handleGroup6(iface, p);
+    const q = this.qosIn(iface, p);
+    if (q) this.multicast6.data(i, q);
+    return true;
+  }
+
+  protected override originateGroup6(build: (src: string) => IpPacket): boolean {
+    const links = this.multicast6.links;
+    if (!links.length) return super.originateGroup6(build);
+    for (const i of links) {
+      const p = build(this.ipv6.sourceFor(realOf(i), '2000::'));
+      if (i.kind !== 'loopback') this.toGroup(i, p);
+      this.multicast6.data(i, p);
+    }
+    return true;
+  }
+
   protected override handlePim(p: PimPacket): void {
-    this.multicast.unicast(p.src, p.dst, p.pim);
+    (p.dst.includes(':') ? this.multicast6 : this.multicast).unicast(p.src, p.dst, p.pim);
   }
 
   /** A router sends to a group out of every interface that runs PIM, and forwards it like a stream from there. */
@@ -583,14 +662,14 @@ export abstract class L3Device extends IosDevice {
     super.transmitIp(iface, mac, p, path);
   }
 
-  private sendLabelled(iface: Interface, mac: MacAddress, p: IpPacket, mpls: MplsLabel[]): void {
+  private sendLabelled(iface: Interface, mac: MacAddress, p: IpPacket | Ipv6Packet, mpls: MplsLabel[]): void {
     const vlan = iface.kind === 'subinterface' && !iface.encapNative ? { vlan: iface.encapVlan } : {};
     this.send(iface.kind === 'subinterface' ? iface.parent! : iface, { src: iface.mac, dst: mac, ...vlan, mpls, payload: p });
   }
 
   /** Sends a packet along a path with these labels under the one the next hop wants; without that label it is lost. */
-  private sendOn(path: Resolved, p: IpPacket, below: MplsLabel[]): void {
-    const stack = this.mpls.impose(path, below[0]?.ttl ?? p.ttl, below);
+  private sendOn(path: Resolved, p: IpPacket | Ipv6Packet, below: MplsLabel[]): void {
+    const stack = this.mpls.impose(path, below[0]?.ttl ?? ('ttl' in p ? p.ttl : p.hopLimit), below);
     if (!stack) return;
     const go = (mac: MacAddress) => (stack.length ? this.sendLabelled(path.iface, mac, p, stack) : this.transmitL3(path.iface, mac, p));
     const known = this.arpTable.get(path.arpTarget);
@@ -599,15 +678,17 @@ export abstract class L3Device extends IosDevice {
   }
 
   /** A packet from a VRF for a site behind another provider edge router. */
-  sendVpn(p: IpPacket, { pe, label }: { pe: Ipv4Address; label: number }): void {
+  sendVpn(p: IpPacket | Ipv6Packet, { pe, label }: { pe: Ipv4Address; label: number }): void {
     const path = this.lookup(pe);
-    if (path) this.sendOn(path, p, [{ label, ttl: p.ttl }]);
+    if (path) this.sendOn(path, p, [{ label, ttl: 'ttl' in p ? p.ttl : p.hopLimit }]);
   }
 
   private receiveMpls(iface: Interface, frame: Frame): void {
     const [top, ...rest] = frame.mpls!;
     const p = frame.payload;
-    if (!top || !this.mpls.enabled || !iface.mpls || frame.dst !== iface.mac || !isIpPacket(p)) return;
+    if (!top || !this.mpls.enabled || !iface.mpls || frame.dst !== iface.mac) return;
+    if (isIpv6Packet(p)) return this.receiveMpls6(iface, p, top, rest);
+    if (!isIpPacket(p)) return;
     this.mpls.count(top.label, packetBytes(p));
     const ttl = top.ttl - 1;
     const vrf = this.vpnLabel(top.label);
@@ -627,6 +708,26 @@ export abstract class L3Device extends IosDevice {
     if (!path) return;
     if (rest.length) return this.sendOn(path, p, [{ ...rest[0]!, ttl: Math.min(ttl, rest[0]!.ttl) }, ...rest.slice(1)]);
     this.output({ ...p, ttl }, path, false);
+  }
+
+  /** IPv6 of a VPN: the provider's own routers only see the labels, and need no IPv6 themselves (6VPE). */
+  private receiveMpls6(iface: Interface, p: Ipv6Packet, top: MplsLabel, rest: MplsLabel[]): void {
+    this.mpls.count(top.label, packetBytes(toIp(p)));
+    const ttl = top.ttl - 1;
+    const vrf = this.vpnLabel(top.label);
+    const path = this.mpls.routeOf(top.label);
+    if (vrf && ttl > 0) return vrf.ipv6.fromCore({ ...p, hopLimit: ttl + 1 });
+    if (ttl <= 0) {
+      if (p.kind !== 'icmpv6' || p.type !== 'echo-request') return;
+      // A router in the middle has only an IPv4 address to answer from.
+      const own = vrf ? vrf.ipv6.activeInterfaces().flatMap((i) => vrf.ipv6.globals(i))[0]?.address : iface.ip && `::ffff:${iface.ip.address}`;
+      if (!own) return;
+      const err: Ipv6Packet = { kind: 'icmpv6', type: 'time-exceeded', src: own, dst: p.src, hopLimit: 255, id: p.id, seq: p.seq, original: p };
+      if (vrf) return vrf.ipv6.fromCore(err);
+      if (path && rest.length) this.sendOn(path, err, rest.map((l) => ({ ...l, ttl: 255 })));
+      return;
+    }
+    if (path && rest.length) this.sendOn(path, p, [{ ...rest[0]!, ttl: Math.min(ttl, rest[0]!.ttl) }, ...rest.slice(1)]);
   }
 
   protected timeExceeded(p: IpPacket, src: Ipv4Address): IpPacket | undefined {
@@ -682,6 +783,7 @@ export abstract class L3Device extends IosDevice {
     this.mpls.tick();
     this.bgp?.tick();
     this.multicast.tick();
+    if (this.multicast6.enabled) this.multicast6.tick();
     if (this.msdp.active) this.msdp.tick();
     for (const i of this.ownInterfaces) if (i.igmp?.joins) this.igmp.announce(i);
   }
@@ -702,6 +804,7 @@ export abstract class L3Device extends IosDevice {
     changed = this.mpls.settle() || changed;
     changed = this.bgp?.settle() || changed;
     changed = this.multicast.settle() || changed;
+    if (this.multicast6.enabled || this.multicast6.neighbors.size) changed = this.multicast6.settle() || changed;
     return changed;
   }
 
@@ -836,6 +939,7 @@ export abstract class L3Device extends IosDevice {
   protected override ipv6Groups(iface: Interface): string[] {
     const v = ipv6View(this.ipv6, iface);
     return [
+      ...super.ipv6Groups(iface),
       ...([...this.ospf6.values()].some((p) => p.ifaces.get(v)?.passive === false) ? [OSPF6_GROUP] : []),
       ...([...this.rip6.values()].some((p) => p.enabled(v)) ? [RIP6_GROUP] : []),
       ...([...this.eigrp6.values()].some((p) => p.enabled(v)) ? [EIGRP6_GROUP] : []),
@@ -896,8 +1000,8 @@ export abstract class L3Device extends IosDevice {
     return (this.bgp ??= new BgpProcess(as, this.routingHost({
       findIface: (name: string) => this.findIface(name),
       six: { table: () => this.ipv6.routingTable(), offered: (sources: Iterable<Redistribution>) => this.offered(sources, true) },
-      exports: () => this.vpnRoutes(),
-      imports: () => this.importedRoutes(),
+      exports: (v6: boolean) => this.vpnRoutes(v6),
+      imports: (v6: boolean) => this.importedRoutes(v6),
       addressOn: (i: Interface, peer: string) => (peer.includes(':') ? this.ipv6.globals(i)[0]?.address : i.ip?.address),
       pathTo: (ip: Ipv4Address) => {
         if (ip.includes(':')) {
@@ -929,20 +1033,20 @@ export abstract class L3Device extends IosDevice {
   }
 
   /** Routes of this router's VRFs that BGP carries to other provider edge routers. */
-  protected vpnRoutes(): ReturnType<BgpHost['exports']> {
-    return [...this.vrfs.values()].flatMap((v) => (v.rd === undefined || !v.exportTargets.size ? [] : v.exported().map((p) => ({ network: p.network, prefix: p.prefix, rd: v.rd, label: this.mpls.labelFor(`vrf ${v.vrfName} ${p.network}/${p.prefix}`), routeTargets: [...v.exportTargets], med: p.med, asPath: p.asPath, origin: p.origin }))));
+  protected vpnRoutes(v6 = false): ReturnType<BgpHost['exports']> {
+    return [...this.vrfs.values()].flatMap((v) => (v.rd === undefined || !v.exportTargets.size ? [] : v.exported(v6).map((p) => ({ network: p.network, prefix: p.prefix, rd: v.rd, label: this.mpls.labelFor(`vrf ${v.vrfName} ${p.network}/${p.prefix}`), routeTargets: [...v.exportTargets], med: p.med, asPath: p.asPath, origin: p.origin }))));
   }
 
   /** The routes a VRF takes in: from the other VRFs here, and from VPNv4, by route target. */
-  vpnImports(v: Vrf): ReturnType<NonNullable<BgpHost['imports']>> {
+  vpnImports(v: Vrf, v6 = false): ReturnType<NonNullable<BgpHost['imports']>> {
     if (!v.importTargets.size) return [];
     const wanted = (targets: Iterable<string>) => [...targets].some((t) => v.importTargets.has(t));
-    const near = [...this.vrfs.values()].filter((o) => o !== v && wanted(o.exportTargets)).flatMap((o) => o.exported().flatMap((p) => {
-      const r = o.routingTable().find((x) => x.network === p.network && x.prefix === p.prefix && x.code !== 'L');
-      const at = r && (r.iface ? { iface: r.iface, nextHop: r.nextHop } : r.nextHop ? { iface: o.lookup(r.nextHop)?.iface, nextHop: r.nextHop } : undefined);
-      return at?.iface ? [{ network: p.network, prefix: p.prefix, nextHop: at.nextHop ?? '0.0.0.0', asPath: p.asPath, origin: p.origin, med: p.med, ebgp: true, way: { iface: at.iface, nextHop: at.nextHop } }] : [];
+    const near = [...this.vrfs.values()].filter((o) => o !== v && wanted(o.exportTargets)).flatMap((o) => o.exported(v6).flatMap((p) => {
+      const r = (v6 ? o.ipv6.routingTable() : o.routingTable()).find((x) => x.network === p.network && x.prefix === p.prefix && x.code !== 'L');
+      const at = r && (r.iface ? { iface: r.iface, nextHop: r.nextHop } : r.nextHop ? { iface: (v6 ? o.ipv6 : o).lookup(r.nextHop)?.iface, nextHop: r.nextHop } : undefined);
+      return at?.iface ? [{ network: p.network, prefix: p.prefix, nextHop: at.nextHop ?? (v6 ? '::' : '0.0.0.0'), asPath: p.asPath, origin: p.origin, med: p.med, ebgp: true, way: { iface: at.iface, nextHop: at.nextHop } }] : [];
     }));
-    const vpn = this.bgp?.family('vpnv4');
+    const vpn = this.bgp?.family(v6 ? 'vpnv6' : 'vpnv4');
     const far = [...(vpn?.table.values() ?? [])].flatMap((ps): (BgpPath | undefined)[] => [ps[0]]).flatMap((p) => {
       if (!p || !p.rd || !wanted(p.routeTargets ?? []) || !vpn!.best(`${p.rd}:${p.network}/${p.prefix}`)?.from || p.label === undefined) return [];
       const iface = this.lookup(p.nextHop)?.iface;
@@ -952,7 +1056,7 @@ export abstract class L3Device extends IosDevice {
   }
 
   /** In a VRF: what `vpnImports` found for it. */
-  protected importedRoutes(): ReturnType<NonNullable<BgpHost['imports']>> {
+  protected importedRoutes(_v6: boolean): ReturnType<NonNullable<BgpHost['imports']>> {
     return [];
   }
 

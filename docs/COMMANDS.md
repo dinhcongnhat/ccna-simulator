@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 3562 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 423 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 3656 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 427 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -372,6 +372,12 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show ip mroute vrf <vrf>` | R, S |  | Multicast routing table, in a VRF |
 | `show ip mroute vrf <vrf> <group>` | R, S |  | One group, in a VRF |
 | `show ip mroute vrf <vrf> count` | R, S |  | Packets per source and group, in a VRF |
+| `show ip msdp count` | R, S |  | Sources by peer |
+| `show ip msdp peer` | R, S |  | MSDP peers in full |
+| `show ip msdp peer <peer>` | R, S |  | One peer |
+| `show ip msdp sa-cache` | R, S |  | Sources other rendezvous points told us of |
+| `show ip msdp sa-cache <address>` | R, S |  | One group or source |
+| `show ip msdp summary` | R, S |  | MSDP peers |
 | `show ip nat statistics` | R, S |  | NAT counters and pools |
 | `show ip nat translations` | R, S |  | NAT translation table |
 | `show ip nat translations <proto>` | R, S |  | Translations of one protocol: icmp, tcp, udp, verbose |
@@ -465,6 +471,16 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show ipv6 general-prefix` | R, S |  | Prefixes delegated to this router |
 | `show ipv6 interface <name...>` | R, S, F |  | brief \| <interface>: IPv6 addresses and groups: brief |
 | `show ipv6 local pool` | F |  | IPv6 address pools and who has which address |
+| `show ipv6 mld groups` | R, S, F |  | Groups the hosts joined |
+| `show ipv6 mld groups <group>` | R, S, F |  | One group |
+| `show ipv6 mld groups detail` | R, S, F |  | With the sources they asked for |
+| `show ipv6 mld interface` | R, S, F |  | MLD settings and querier |
+| `show ipv6 mld interface <name...>` | R, S, F |  | One interface |
+| `show ipv6 mld snooping` | S |  | MLD snooping settings |
+| `show ipv6 mld snooping address` | S |  | IPv6 groups and their ports |
+| `show ipv6 mld snooping mrouter` | S |  | Ports with an IPv6 multicast router |
+| `show ipv6 mroute` | R, S, F |  | IPv6 multicast routing table |
+| `show ipv6 mroute <group>` | R, S, F |  | One group |
 | `show ipv6 nd raguard policy` | S |  | RA guard policies and where they are attached |
 | `show ipv6 nd raguard policy <name>` | S |  | One RA guard policy |
 | `show ipv6 neighbors` | R, S, F |  | IPv6 neighbor cache (the ARP of IPv6) |
@@ -474,6 +490,12 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show ipv6 ospf interface` | R, S, F |  | OSPFv3 settings per interface |
 | `show ipv6 ospf interface <name...>` | R, S, F |  | brief \| <interface>: brief |
 | `show ipv6 ospf neighbor` | R, S, F |  | OSPFv3 neighbors and adjacency state |
+| `show ipv6 pim bsr election` | R, S, F |  | The bootstrap router |
+| `show ipv6 pim group-map` | R, S, F |  | Which rendezvous point serves which groups |
+| `show ipv6 pim group-map <group>` | R, S, F |  | The rendezvous point of one group |
+| `show ipv6 pim interface` | R, S, F |  | Interfaces that run PIM |
+| `show ipv6 pim neighbor` | R, S, F |  | PIM neighbors |
+| `show ipv6 pim range-list` | R, S, F |  | Group ranges and their mode |
 | `show ipv6 prefix-list` | R, S, F |  | List ipv6 prefix lists |
 | `show ipv6 protocols` | R, S, F |  | IPv6 routing protocols |
 | `show ipv6 rip` | R, S |  | RIPng processes |
@@ -484,6 +506,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show ipv6 route vrf <vrf>` | R, S |  | IPv6 routing table, in a VRF |
 | `show ipv6 route vrf <vrf> <filter>` | R, S |  | connected \| static \| local \| ospf \| eigrp \| rip \| isis \| bgp, or an address, in a VRF: connected, static, local, ospf, eigrp, rip, isis, bgp |
 | `show ipv6 route vrf <vrf> summary` | R, S |  | Number of IPv6 routes by source, in a VRF |
+| `show ipv6 rpf <ipv6>` | R, S, F |  | Where packets from an address should come in |
 | `show isis database` | R, S |  | Link state database |
 | `show isis database <lsp-id>` | R, S |  | One link state packet, as R1.00-00 |
 | `show isis database detail` | R, S |  | With what is in every link state packet |
@@ -813,6 +836,9 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `clear ip igmp group` | R, S |  | Forget the memberships until hosts report again |
 | `clear ip mroute <group>` | R, S |  | * or one group |
 | `clear ip mroute vrf <vrf> <group>` | R, S |  | * or one group, in a VRF |
+| `clear ip msdp peer <peer>` | R, S |  | Close the session; it opens again |
+| `clear ip msdp sa-cache` | R, S |  | Forget the sources until they are told again |
+| `clear ip msdp statistics` | R, S |  | Counters of the peers |
 | `clear ip nat statistics` | R, S |  | Reset the NAT counters |
 | `clear ip nat translation <which...>` | R, S |  | * \| inside <global> <local> \| tcp\|udp <global> <port> <local> <port>: *, inside, tcp, udp, icmp |
 | `clear ip nhrp` | R, S |  | Forget what NHRP learned |
@@ -825,6 +851,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `clear ipv6 access-list` | R, S |  | Reset the match counters of IPv6 access lists |
 | `clear ipv6 dhcp binding <which>` | R, S |  | *: forget every client |
 | `clear ipv6 eigrp neighbors` | R, S |  | Reset all EIGRP adjacencies |
+| `clear ipv6 mld groups` | R, S, F |  | Forget the memberships until hosts report again |
+| `clear ipv6 mroute <group>` | R, S, F |  | * or one group |
 | `clear ipv6 ospf process` | R, S, F |  | Restart OSPFv3 |
 | `clear isis *` | R, S |  | Start IS-IS again |
 | `clear lacp counters` | S |  | Zero the LACP counters |
@@ -878,6 +906,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `debug ip pim` | R, S | có | PIM joins, prunes and registers |
 | `debug ip policy` | R, S | có | Policy routing |
 | `debug ip rip` | R, S, F | có | RIP protocol transactions |
+| `debug ipv6 mld` | R, S, F | có | MLD reports and leaves |
+| `debug ipv6 pim` | R, S, F | có | PIM for IPv6 |
 | `debug isis adj-packets` | R, S | có | IS-IS adjacency related packets |
 | `debug isis update-packets` | R, S | có | IS-IS update related packets |
 | `debug ppp authentication` | R | có | CHAP and PAP |
@@ -903,6 +933,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `undebug ip pim` | R, S |  | PIM joins, prunes and registers |
 | `undebug ip policy` | R, S |  | Policy routing |
 | `undebug ip rip` | R, S, F |  | RIP protocol transactions |
+| `undebug ipv6 mld` | R, S, F |  | MLD reports and leaves |
+| `undebug ipv6 pim` | R, S, F |  | PIM for IPv6 |
 | `undebug isis adj-packets` | R, S |  | IS-IS adjacency related packets |
 | `undebug isis update-packets` | R, S |  | IS-IS update related packets |
 | `undebug ppp authentication` | R |  | CHAP and PAP |
@@ -2214,6 +2246,15 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ipv6 hello-interval eigrp <as> <seconds>` | R, S |  | EIGRP hello interval |
 | `ipv6 hold-time eigrp <as>` | R, S | có | Default EIGRP hold time |
 | `ipv6 hold-time eigrp <as> <seconds>` | R, S |  | EIGRP hold time |
+| `ipv6 mld access-group` | R, S, F | có | Any group |
+| `ipv6 mld access-group <acl>` | R, S, F | có | Groups hosts here may join (IPv6 access list) |
+| `ipv6 mld join-group <group>` | R, S, F | có | The device itself joins, and answers pings to the group |
+| `ipv6 mld join-group <group> <source>` | R, S, F | có | Join for one sender only |
+| `ipv6 mld limit` | R, S, F | có | No limit |
+| `ipv6 mld limit <1-64000>` | R, S, F | có | Most groups on the interface |
+| `ipv6 mld static-group <group>` | R, S, F | có | Always send the group here, asked or not |
+| `ipv6 mld version` | R, S, F | có | MLD version 2 |
+| `ipv6 mld version <1-2>` | R, S, F | có | MLD version: 2 (default) knows source-specific joins: 1, 2 |
 | `ipv6 nd managed-config-flag` | R, S, F | có | Hosts should use DHCPv6 for addresses |
 | `ipv6 nd other-config-flag` | R, S, F | có | Hosts should use DHCPv6 for DNS and the domain |
 | `ipv6 nd prefix <prefix> no-autoconfig` | R, S, F | có | Hosts build no address from this prefix (or "default": from any) |
@@ -2234,6 +2275,10 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ipv6 ospf network <type>` | R, S, F |  | broadcast \| point-to-point: broadcast, point-to-point |
 | `ipv6 ospf priority` | R, S, F | có | Default priority |
 | `ipv6 ospf priority <0-255>` | R, S, F |  | DR election priority (0 = never DR) |
+| `ipv6 pim` | R, S, F | có | PIM for IPv6 here (on with ipv6 multicast-routing) |
+| `ipv6 pim dr-priority` | R, S, F | có | Priority 1 |
+| `ipv6 pim dr-priority <0-4294967295>` | R, S, F | có | Highest becomes the designated router (default 1) |
+| `ipv6 pim passive` | R, S, F | có | Hosts only: no PIM neighbors here |
 | `ipv6 rip <name> enable` | R, S | có | Run RIPng on this interface |
 | `ipv6 summary-address eigrp <as> <prefix>` | R, S | có | Perform address summarization |
 | `ipv6 traffic-filter <acl> <direction>` | R, S | có | Filter IPv6 packets in \| out with an access list: in, out |
@@ -2725,6 +2770,37 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ip mroute <network> <mask> <next-hop> <distance>` | R, S | có | Where packets from these sources should come in (RPF) |
 | `ip mroute vrf <vrf> <network> <mask> <next-hop>` | R, S | có | Where packets from these sources should come in (RPF), in a VRF |
 | `ip mroute vrf <vrf> <network> <mask> <next-hop> <distance>` | R, S | có | Where packets from these sources should come in (RPF), in a VRF |
+| `ip msdp cache-rejected-sa` | R, S | có | Remove: remember refused sources |
+| `ip msdp cache-rejected-sa <1-32766>` | R, S | có | Remember refused sources (stored in the configuration; no effect in the simulation) |
+| `ip msdp cache-sa-state` | R, S |  | Remember sources (always on) |
+| `ip msdp default-peer <peer>` | R, S | có | Take everything from this peer, without looking where it comes from |
+| `ip msdp description <peer>` | R, S | có | Remove the note |
+| `ip msdp description <peer> <text...>` | R, S |  | A note |
+| `ip msdp keepalive <peer>` | R, S | có | Remove: keepalive and hold time |
+| `ip msdp keepalive <peer> <1-60> <1-75>` | R, S | có | Keepalive and hold time (stored in the configuration; no effect in the simulation) |
+| `ip msdp mesh-group <name> <peer>` | R, S | có | Peers that all speak with each other: news from one is not passed on to the others |
+| `ip msdp originator-id` | R, S | có | The address of the rendezvous point |
+| `ip msdp originator-id <interface...>` | R, S | có | The address our sources are told with (needed with Anycast RP) |
+| `ip msdp password peer <peer>` | R, S | có | No signature |
+| `ip msdp password peer <peer> <password>` | R, S |  | MD5 signature; both ends need the same |
+| `ip msdp peer <peer>` | R, S | có | Another rendezvous point to exchange sources with |
+| `ip msdp peer <peer> <rest...>` | R, S | có | Remove the peer |
+| `ip msdp peer <peer> connect-source <interface>` | R, S |  | Speak from the address of this interface |
+| `ip msdp peer <peer> connect-source <interface> remote-as <as>` | R, S |  | Our address, and the AS of the peer |
+| `ip msdp peer <peer> remote-as <as>` | R, S |  | The AS the peer is in |
+| `ip msdp redistribute` | R, S | có | Tell none of our own sources |
+| `ip msdp redistribute list <acl>` | R, S | có | Tell only the sources an extended access list permits |
+| `ip msdp sa-filter in <peer>` | R, S | có | Take no sources from this peer |
+| `ip msdp sa-filter in <peer> list <acl>` | R, S | có | Only the (source, group) pairs an extended access list permits |
+| `ip msdp sa-filter out <peer>` | R, S | có | Tell no sources to this peer |
+| `ip msdp sa-filter out <peer> list <acl>` | R, S | có | Only the (source, group) pairs an extended access list permits |
+| `ip msdp sa-limit <peer>` | R, S | có | No limit |
+| `ip msdp sa-limit <peer> <1-2147483646>` | R, S | có | Most sources to take from a peer |
+| `ip msdp shutdown <peer>` | R, S | có | Close the session and keep the settings |
+| `ip msdp timer` | R, S | có | Remove: seconds between attempts to connect |
+| `ip msdp timer <1-60>` | R, S | có | Seconds between attempts to connect (stored in the configuration; no effect in the simulation) |
+| `ip msdp ttl-threshold <peer>` | R, S | có | Remove: least ttl of data inside sa messages |
+| `ip msdp ttl-threshold <peer> <0-255>` | R, S | có | Least TTL of data inside SA messages (stored in the configuration; no effect in the simulation) |
 | `ip multicast-routing` | R, S | có | Forward multicast |
 | `ip multicast-routing distributed` | R, S |  | Forward multicast (Layer 3 switches) |
 | `ip multicast-routing vrf <vrf>` | R, S | có | Forward multicast, in a VRF |
@@ -2842,7 +2918,25 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ipv6 dhcp pool <name>` | R, S | có | Delete a DHCPv6 pool |
 | `ipv6 local pool <name>` | R, S, F | có | Remove the pool |
 | `ipv6 local pool <name> <prefix> <length>` | R, S | có | Prefixes to give away: from this one, each of this length |
+| `ipv6 mld snooping` | S | có | Send IPv6 groups only to the ports that asked (off by default) |
+| `ipv6 mld snooping querier` | S | có | Ask the hosts where there is no multicast router |
+| `ipv6 mld snooping vlan <1-4094>` | S | có | MLD snooping in one VLAN |
+| `ipv6 mld snooping vlan <1-4094> mrouter interface <name...>` | S | có | A port with a multicast router behind it |
+| `ipv6 mld snooping vlan <1-4094> static <group> interface <name...>` | S | có | A port that always gets the group |
+| `ipv6 multicast-routing` | R, S, F | có | Forward IPv6 multicast: PIM and MLD start on every interface with IPv6 |
 | `ipv6 nd raguard policy <name>` | S | có | Create or edit an RA guard policy |
+| `ipv6 pim bsr candidate bsr` | R, S, F | có | Do not offer to be the bootstrap router |
+| `ipv6 pim bsr candidate bsr <ipv6>` | R, S, F |  | Offer to be the bootstrap router, with this address of ours |
+| `ipv6 pim bsr candidate bsr <ipv6> <hash>` | R, S, F |  | Offer to be the bootstrap router, with this address of ours |
+| `ipv6 pim bsr candidate bsr <ipv6> <hash> priority <0-255>` | R, S, F |  | Offer to be the bootstrap router, with this address of ours |
+| `ipv6 pim bsr candidate bsr <rest...>` | R, S, F | có | Do not offer to be the bootstrap router |
+| `ipv6 pim bsr candidate rp <ipv6>` | R, S, F | có | Offer to be a rendezvous point: [group-list <acl>] [priority <0-255>] |
+| `ipv6 pim bsr candidate rp <ipv6> <options...>` | R, S, F |  | Offer to be a rendezvous point: [group-list <acl>] [priority <0-255>] |
+| `ipv6 pim bsr candidate rp <ipv6> <rest...>` | R, S, F | có | Do not offer to be a rendezvous point |
+| `ipv6 pim rp embedded` | R, S, F | có | Read the rendezvous point out of FF7x: groups (on by default) |
+| `ipv6 pim rp-address <ipv6>` | R, S, F | có | The rendezvous point for all groups |
+| `ipv6 pim rp-address <ipv6> <acl>` | R, S, F | có | The rendezvous point for the groups an IPv6 access list permits as destination |
+| `ipv6 pim spt-threshold infinity` | R, S, F | có | Stay on the shared tree |
 | `ipv6 prefix-list <name>` | R, S, F | có | Remove a prefix list |
 | `ipv6 prefix-list <name> <rule...>` | R, S, F |  | [seq n] permit\|deny <network/length> [ge n] [le n] |
 | `ipv6 unicast-routing` | R, S | có | Forward IPv6 and send router advertisements |

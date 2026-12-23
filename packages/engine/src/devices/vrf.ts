@@ -1,9 +1,9 @@
 import type { MacAddress } from '../core/addressing';
-import type { Frame, IpPacket, Packet } from '../core/frames';
+import type { Frame, IpPacket, Ipv6Packet, Packet } from '../core/frames';
 import type { Interface } from './device';
 import type { L3Device } from './l3-device';
 import type { HeldPath } from '../routing/bgp';
-import type { Resolved, StaticRoute } from './ip-device';
+import type { Resolved, Route, StaticRoute } from './ip-device';
 import { Router } from './router';
 
 /**
@@ -45,15 +45,16 @@ export class Vrf extends Router {
   }
 
   /** What BGP in this VRF knows of its own sites, for the other routers of the VPN. */
-  exported(): HeldPath[] {
-    return [...(this.bgp?.table.keys() ?? [])].flatMap((k) => {
-      const p = this.bgp!.best(k);
+  exported(v6 = false): HeldPath[] {
+    const t = v6 ? this.bgp?.family('ipv6') : this.bgp;
+    return [...(t?.table.keys() ?? [])].flatMap((k) => {
+      const p = t!.best(k);
       return p && !p.way && !p.aggregate ? [p] : [];
     });
   }
 
-  protected override importedRoutes(): ReturnType<L3Device['vpnImports']> {
-    return this.box.vpnImports(this);
+  protected override importedRoutes(v6: boolean): ReturnType<L3Device['vpnImports']> {
+    return this.box.vpnImports(this, v6);
   }
 
   /** A packet whose VPN label was ours: from here on this VRF routes it. */
@@ -67,6 +68,10 @@ export class Vrf extends Router {
     const { vpn } = path.route;
     if (!vpn) return super.output(p, path, ours);
     if (ours) this.ipStats.sent++;
+    this.box.sendVpn(p, vpn);
+  }
+
+  protected override sendVpn6(p: Ipv6Packet, vpn: NonNullable<Route['vpn']>): void {
     this.box.sendVpn(p, vpn);
   }
 

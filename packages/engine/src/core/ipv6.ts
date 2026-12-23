@@ -7,8 +7,12 @@ export type Ipv6Address = string; // "2001:db8:1::1"
 const MAX = (1n << 128n) - 1n;
 
 export function parseIpv6(text: string): bigint {
-  const s = text.trim().toLowerCase();
   const bad = () => new Error(`Invalid IPv6 address: ${text}`);
+  // The last 32 bits may be written as an IPv4 address: ::ffff:192.0.2.1.
+  const s = text.trim().toLowerCase().replace(/(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/, (whole, ...four: string[]) => {
+    const [a, b, c, d] = four.slice(0, 4).map(Number) as [number, number, number, number];
+    return [a, b, c, d].some((n) => n > 255) ? whole : `${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  });
   if (!/^[0-9a-f:]+$/.test(s) || s.includes(':::') || s.split('::').length > 2) throw bad();
   const [head = '', tail] = s.split('::');
   const groups = (part: string) => (part === '' ? [] : part.split(':'));
@@ -26,6 +30,8 @@ export function parseIpv6(text: string): bigint {
 }
 
 export function formatIpv6(n: bigint): Ipv6Address {
+  // An IPv4-mapped address is written with the IPv4 address in it.
+  if (n >> 32n === 0xffffn) return `::ffff:${[24n, 16n, 8n, 0n].map((by) => (n >> by) & 0xffn).join('.')}`;
   const groups = Array.from({ length: 8 }, (_, k) => Number((n >> BigInt(112 - k * 16)) & 0xffffn));
   // Find the longest run of two or more zero groups; the first one wins a tie.
   let best = { at: -1, len: 1 };

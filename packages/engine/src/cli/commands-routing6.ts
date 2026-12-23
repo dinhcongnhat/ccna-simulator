@@ -252,6 +252,11 @@ export const ROUTING6_COMMANDS: Command[] = [
     leaveVrf(s);
     enterFamily(s, 'vpnv4');
   } })),
+  ...['address-family vpnv6', 'address-family vpnv6 unicast'].map((syntax): Command => ({ syntax, modes: ['config-router-bgp', 'config-router-af'], help: 'IPv6 routes of the VRFs, to the other provider edge routers', run: (s) => {
+    leaveVrf(s);
+    enterFamily(s, 'vpnv6');
+  } })),
+  { syntax: 'no address-family vpnv6', modes: ['config-router-bgp'], help: 'Remove the VPNv6 address family', run: (s) => s.currentBgp!.removeFamily('vpnv6') },
   { syntax: 'no address-family vpnv4', modes: ['config-router-bgp'], help: 'Remove the VPNv4 address family', run: (s) => s.currentBgp!.removeFamily('vpnv4') },
   { syntax: 'no address-family ipv6', modes: ['config-router-bgp'], help: 'Remove the IPv6 address family', run: (s) => s.currentBgp!.removeFamily('ipv6') },
   { syntax: 'exit-address-family', modes: ['config-router-af', 'config-router-eigrp-af', 'config-router-af-if', 'config-router-af-topo'], help: 'Exit from address family configuration mode', run: (s) => leaveFamily(s) },

@@ -18,6 +18,9 @@ export function ipv6View(stack: Ipv6Stack, i: Interface): Interface {
       ospf: { get: () => i.ospf6 },
       eigrp: { get: () => i.eigrp6 },
       rip: { value: undefined },
+      igmp: { get: () => i.mld, set: (x: Interface['mld']) => void (i.mld = x) },
+      // `ipv6 multicast-routing` starts PIM everywhere IPv6 runs, except where `no ipv6 pim` says otherwise.
+      pim: { get: () => (stack.multicastRouting && !i.pim6?.off && stack.enabled(i) ? { mode: 'sparse', ...i.pim6 } : undefined) },
     }) as Interface;
     views.set(i, v);
   }

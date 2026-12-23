@@ -18,9 +18,10 @@ import type { ArpPacket, DnsMessage, DnsType, Frame, EigrpPacket, IcmpPacket, Ip
 import { micro } from '../core/latency';
 import type { ScheduledEvent } from '../core/scheduler';
 import { DEFAULT_MSS, TcpStack, tcpPacketSize, type Tcb, type TcpEvent } from '../core/tcp';
+import { ipv6View, realOf } from '../ipv6/view';
 import { Ipv6Stack, type Ipv6StaticRoute } from '../ipv6/stack';
 import { Device, isPointToPoint, type Interface } from './device';
-import { IgmpHost, echoFrom, groupMac, isGroup, isGroupMac } from '../services/igmp';
+import { IgmpHost, echoFrom, groupMac, isGroup, isGroupMac, isLinkGroup } from '../services/igmp';
 
 /** How long a ping or traceroute probe waits for an answer (IOS and Windows both use 2 seconds). */
 export const ICMP_TIMEOUT_MS = 2_000;
@@ -337,6 +338,9 @@ export abstract class IpDevice extends Device {
       extra: () => this.extraIpv6Statics(),
       dynamic: () => this.dynamicIpv6Routes(),
       listens: (iface) => (iface.dhcp6?.server || iface.dhcp6?.relay ? [...this.ipv6Groups(iface), DHCP6_SERVERS] : this.ipv6Groups(iface)),
+      toVpn: (p, vpn) => this.sendVpn6(p, vpn),
+      group: (iface, p) => this.handleGroup6(iface, p),
+      toGroup: (build) => this.originateGroup6((src) => toIp(build(src))),
       control: (iface, p, frame) => (isDhcp6(p) ? this.dhcp6.receive(iface, p, frame) : this.handleIpv6Control(iface, p, frame)),
       log: (line) => this.pkiLog(line),
       schedule: (ms, label, run) => this.schedule(ms, label, run),
@@ -532,8 +536,8 @@ export abstract class IpDevice extends Device {
     return [];
   }
 
-  protected ipv6Groups(_iface: Interface): string[] {
-    return [];
+  protected ipv6Groups(iface: Interface): string[] {
+    return (iface.mld?.joins ?? []).map((j) => j.group);
   }
 
   protected handleIpv6Control(_iface: Interface, _p: IpPacket, _frame: Frame): boolean {
@@ -1122,9 +1126,42 @@ export abstract class IpDevice extends Device {
     schedule: (ms, label, run) => void this.schedule(ms, label, run),
   });
 
+  /** The same for IPv6 groups (MLD). It works on the IPv6 side of an interface. */
+  readonly mld: IgmpHost = new IgmpHost({
+    now: () => this.now,
+    emit: (i, p) => this.toGroup(i, p),
+    schedule: (ms, label, run) => void this.schedule(ms, label, run),
+  }, true);
+
+  /** The IPv6 side of an interface. */
+  side6(i: Interface): Interface {
+    return ipv6View(this.ipv6, i);
+  }
+
+  /** Only the VRFs of a provider edge router have routes like this. */
+  protected sendVpn6(_p: Ipv6Packet, _vpn: NonNullable<Route['vpn']>): void {}
+
+  protected handleGroup6(iface: Interface, p: IpPacket): boolean {
+    const i = this.side6(iface);
+    if (p.kind === 'igmp') {
+      if (p.igmp.type === 'query') this.mld.query(i, p.igmp);
+      return true;
+    }
+    if (isLinkGroup(p.dst)) return false;
+    this.deliverGroup(i, p);
+    return true;
+  }
+
+  protected originateGroup6(build: (src: string) => IpPacket): boolean {
+    const i = this.ipv6.activeInterfaces().find((x) => x.kind !== 'loopback');
+    if (!i) return false;
+    this.toGroup(this.side6(i), build(this.ipv6.sourceFor(i, '2000::')));
+    return true;
+  }
+
   /** Puts a packet to a group on the wire. */
   protected toGroup(i: Interface, p: IpPacket): void {
-    this.transmitL3(i, isPointToPoint(i) ? BROADCAST_MAC : groupMac(p.dst), p);
+    this.transmitL3(realOf(i), isPointToPoint(i) ? BROADCAST_MAC : groupMac(p.dst), isV6(p.dst) ? toIpv6(p)! : p);
   }
 
   /** A packet to a group that is not for a routing protocol. */
@@ -1138,10 +1175,11 @@ export abstract class IpDevice extends Device {
   protected answersGroupPing = false;
 
   protected deliverGroup(iface: Interface, p: IpPacket): void {
-    if (!this.igmp.wants(iface, p.dst, p.src)) return;
+    const groups = isV6(p.dst) ? this.mld : this.igmp;
+    if (!groups.wants(iface, p.dst, p.src)) return;
     this.ipStats.delivered++;
-    if (p.kind === 'udp') this.igmp.take(p);
-    if (p.kind === 'icmp' && p.type === 'echo-request' && this.answersGroupPing && !this.ownsIp(p.src)) this.sendIp(echoFrom(iface.ip!.address, p, this.initialTtl));
+    if (p.kind === 'udp') groups.take(p);
+    if (p.kind === 'icmp' && p.type === 'echo-request' && this.answersGroupPing && !this.ownsIp(p.src)) this.sendIp(echoFrom(isV6(p.dst) ? this.ipv6.sourceFor(realOf(iface), p.src) : iface.ip!.address, p, this.initialTtl));
   }
 
   /** Sends to a group: out of the first interface with an address. False when there is none. */
@@ -1156,10 +1194,11 @@ export abstract class IpDevice extends Device {
 
   /** Sends a test stream to a group: `count` UDP packets, `interval` milliseconds apart. */
   stream(group: Ipv4Address, { count = 10, interval = 100, ttl = 32, bytes = 200, port = 5004 } = {}): boolean {
-    if (!this.ipInterfaces().length) return false;
+    const six = isV6(group);
+    if (six ? !this.ipv6.activeInterfaces().length : !this.ipInterfaces().length) return false;
     const id = ++this.streams;
     for (let seq = 0; seq < count; seq++) {
-      this.schedule(seq * interval, `stream ${group}`, () => void this.originateGroup((src) => ({ kind: 'udp', src, dst: group, ttl, srcPort: port, dstPort: port, stream: { id, seq, bytes }, ...(this.marking ? { dscp: this.marking } : {}) })));
+      this.schedule(seq * interval, `stream ${group}`, () => void (six ? this.originateGroup6 : this.originateGroup).call(this, (src: string) => ({ kind: 'udp', src, dst: group, ttl, srcPort: port, dstPort: port, stream: { id, seq, bytes }, ...(this.marking ? { dscp: this.marking } : {}) })));
     }
     return true;
   }

@@ -672,7 +672,7 @@ export interface BgpPath {
 }
 
 /** The kinds of routes one BGP session can carry. */
-export type BgpFamily = 'ipv4' | 'ipv6' | 'vpnv4';
+export type BgpFamily = 'ipv4' | 'ipv6' | 'vpnv4' | 'vpnv6';
 
 export type BgpMessage =
   | { type: 'open'; as: number; routerId: Ipv4Address; hold: number; md5?: string; families?: BgpFamily[] }
@@ -895,7 +895,7 @@ export type AutoRpMessage =
   | { type: 'discovery'; agent: Ipv4Address; rps: PimRp[] };
 
 export type PimMessage =
-  | { type: 'hello'; holdtime: number; priority: number }
+  | { type: 'hello'; holdtime: number; priority: number; addresses?: Ipv4Address[] }
   | { type: 'join-prune'; upstream: Ipv4Address; joins: PimEntry[]; prunes: PimEntry[] }
   | { type: 'graft'; upstream: Ipv4Address; joins: PimEntry[] }
   | { type: 'register'; source: Ipv4Address; group: Ipv4Address; inner?: IpPacket }
@@ -1111,7 +1111,7 @@ export interface Ipv6DataPacket {
   src: string;
   dst: string;
   hopLimit: number;
-  inner: TcpPacket | UdpPacket | EspPacket | OspfPacket | EigrpPacket;
+  inner: TcpPacket | UdpPacket | EspPacket | OspfPacket | EigrpPacket | IgmpPacket | PimPacket;
 }
 
 export type Ipv6Packet = Icmpv6Packet | Ipv6DataPacket;
@@ -1190,10 +1190,10 @@ export interface MplsLabel {
   ttl: number;
 }
 
-/** LDP: hellos to all routers on a link (UDP 646), then a session (TCP 646) that hands out labels. */
 /** Between rendezvous points: which sources are sending (`sa`), or just that we are here. */
 export type MsdpMessage = { type: 'keepalive' } | { type: 'sa'; rp: Ipv4Address; sources: { source: Ipv4Address; group: Ipv4Address }[] };
 
+/** LDP: hellos to all routers on a link (UDP 646), then a session (TCP 646) that hands out labels. */
 export type LdpMessage =
   | { type: 'hello'; id: Ipv4Address; transport: Ipv4Address }
   | { type: 'init'; id: Ipv4Address }

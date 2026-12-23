@@ -125,4 +125,57 @@ describe('MPLS', () => {
     expect(show(pe1, 'show ip route vrf A')).toContain('192.168.9.0');
     expect(pings(net, pa1, '192.168.9.10')).toBe(true);
   });
+
+  it('carries IPv6 of the customers over a core that has none (6VPE)', () => {
+    const { net, pe1, p, pe2, a1, a2, pa1, pa2 } = vpn();
+    const pe = (other: number, site: number) => `ipv6 unicast-routing
+      vrf definition A
+      address-family ipv6
+      interface g0/1
+      ipv6 address 2001:db8:${site}::1/64
+      router bgp 65000
+      address-family vpnv6
+      neighbor ${other}.${other}.${other}.${other} activate
+      neighbor ${other}.${other}.${other}.${other} send-community extended
+      exit-address-family
+      address-family ipv6 vrf A
+      redistribute connected
+      neighbor 2001:db8:${site}::2 remote-as 65100
+      neighbor 2001:db8:${site}::2 activate
+      neighbor 2001:db8:${site}::2 as-override`;
+    expect(type(pe1, pe(2, 1))).toEqual([]);
+    expect(type(pe2, pe(1, 2))).toEqual([]);
+    const ce = (site: number) => `ipv6 unicast-routing
+      interface g0/0
+      ipv6 address 2001:db8:${site}::2/64
+      interface g0/1
+      ipv6 address 2001:db8:10${site}::1/64
+      router bgp 65100
+      neighbor 2001:db8:${site}::1 remote-as 65000
+      address-family ipv6
+      neighbor 2001:db8:${site}::1 activate
+      network 2001:db8:10${site}::/64`;
+    expect(type(a1, ce(1))).toEqual([]);
+    expect(type(a2, ce(2))).toEqual([]);
+    for (const pc of [pa1, pa2]) pc.nic.ipv6 = { enabled: true, addresses: [], autoconfig: true };
+    settle(net, 60);
+    expect(show(pe1, 'show bgp vpnv6 unicast all')).toMatch(/Route Distinguisher: 65000:1 \(default for vrf A\)[^]*2001:DB8:102::\/64 *::FFFF:2\.2\.2\.2/);
+    expect(show(pe1, 'show ipv6 route vrf A')).toMatch(/B +2001:DB8:102::\/64 \[200\/0\]\n +via 2\.2\.2\.2/);
+    expect(show(p, 'show ipv6 route')).not.toContain('2001:DB8:102');
+    const far = pa2.ipv6.globals(pa2.nic)[0]!.address;
+    const ping = pa1.ipv6.ping(far, 3);
+    net.run();
+    expect(ping.at(-1)!.success).toBe(true);
+    const trace = pa1.ipv6.traceroute(far);
+    net.run();
+    expect(trace.reached).toBe(true);
+    expect(trace.hops.map((h) => h.probes[0]?.from)).toContain('::ffff:172.16.0.2');
+    expect(show(pe1, 'show mpls forwarding-table vrf A')).toContain('2001:db8:1::/64');
+    for (const r of [pe1, a1]) roundTrip(r, new Router(r.hostname, '4ge'));
+    // Without the family, only IPv4 crosses.
+    type(pe2, 'router bgp 65000\nno address-family vpnv6');
+    settle(net, 20);
+    expect(show(pe1, 'show ipv6 route vrf A')).not.toContain('2001:DB8:102');
+    expect(pings(net, pa1, '10.1.2.10')).toBe(true);
+  });
 });

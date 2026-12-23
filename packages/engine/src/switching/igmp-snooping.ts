@@ -26,7 +26,7 @@ export interface SnoopingEnv {
 }
 
 export class IgmpSnooping {
-  enabled = true;
+  enabled: boolean;
   readonly off = new Set<number>();
   /** `ip igmp snooping querier`. */
   querier = false;
@@ -37,7 +37,10 @@ export class IgmpSnooping {
   /** The querier heard in each VLAN. */
   readonly heard = new Map<number, { ip: Ipv4Address; port?: Interface; last: number; version: number }>();
 
-  constructor(private readonly env: SnoopingEnv) {}
+  /** With `six`, MLD snooping: the same for IPv6, and off until it is asked for. */
+  constructor(private readonly env: SnoopingEnv, private readonly six = false) {
+    this.enabled = !six;
+  }
 
   on(vlan: number): boolean {
     return this.enabled && !this.off.has(vlan);
@@ -131,18 +134,19 @@ export class IgmpSnooping {
       const [own, other] = [this.env.address(vlan), this.heard.get(vlan)];
       if (!own || !this.on(vlan) || (other?.port && this.env.now() - other.last < SNOOP_AGE_MS)) continue;
       this.heard.set(vlan, { ip: own, last: this.env.now(), version: 2 });
-      this.env.query(vlan, { kind: 'igmp', src: own, dst: ALL_HOSTS, ttl: 1, igmp: { type: 'query', version: 2, maxResp: 10 } });
+      this.env.query(vlan, { kind: 'igmp', src: own, dst: this.six ? 'ff02::1' : ALL_HOSTS, ttl: 1, igmp: { type: 'query', version: 2, maxResp: 10 } });
     }
   }
 
   /** Running-config lines. */
   config(): string[] {
+    const word = this.six ? 'ipv6 mld snooping' : 'ip igmp snooping';
     return [
-      ...(this.enabled ? [] : ['no ip igmp snooping']),
-      ...[...this.off].sort((a, b) => a - b).map((v) => `no ip igmp snooping vlan ${v}`),
-      ...(this.querier ? ['ip igmp snooping querier'] : []),
-      ...[...this.routers].flatMap(([v, ports]) => [...ports].filter(([, r]) => r.how === 'static').map(([i]) => `ip igmp snooping vlan ${v} mrouter interface ${i.name}`)),
-      ...[...this.groups].flatMap(([k, g]) => [...g.statics].map((i) => `ip igmp snooping vlan ${k.split('|')[0]} static ${k.split('|')[1]} interface ${i.name}`)),
+      ...(this.enabled === !this.six ? [] : [this.six ? word : `no ${word}`]),
+      ...[...this.off].sort((a, b) => a - b).map((v) => `no ${word} vlan ${v}`),
+      ...(this.querier ? [`${word} querier`] : []),
+      ...[...this.routers].flatMap(([v, ports]) => [...ports].filter(([, r]) => r.how === 'static').map(([i]) => `${word} vlan ${v} mrouter interface ${i.name}`)),
+      ...[...this.groups].flatMap(([k, g]) => [...g.statics].map((i) => `${word} vlan ${k.split('|')[0]} static ${this.six ? k.split('|')[1]!.toUpperCase() : k.split('|')[1]} interface ${i.name}`)),
     ];
   }
 }

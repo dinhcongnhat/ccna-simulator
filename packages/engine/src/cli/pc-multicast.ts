@@ -1,6 +1,13 @@
 import { isValidIp } from '../core/addressing';
 import type { Pc } from '../devices/pc';
-import { checkGroup } from '../services/igmp';
+import { isValidIpv6, normaliseIpv6 } from '../core/ipv6';
+import { checkGroup, checkGroup6 } from '../services/igmp';
+
+/** The group, and which side of the computer it is for: IGMP for IPv4, MLD for IPv6. */
+function target(pc: Pc, text: string | undefined) {
+  const six = text?.includes(':') ?? false;
+  return { six, g: six ? checkGroup6(text) : checkGroup(text), of: six ? pc.mld : pc.igmp, nic: six ? pc.side6(pc.nic) : pc.nic };
+}
 
 /** `mcast`: a receiver and a sender for multicast test streams, on a PC or a server. */
 const USAGE = `Usage:
@@ -21,16 +28,16 @@ export function mcastCommand(pc: Pc, args: string[]): string {
   switch (verb.toLowerCase()) {
     case 'join':
       return run(() => {
-        const g = checkGroup(group);
-        if (rest.length > 1 || (rest[0] !== undefined && !isValidIp(rest[0]))) return USAGE;
-        pc.igmp.join(pc.nic, g, rest[0]);
+        const { g, of, nic, six } = target(pc, group);
+        if (rest.length > 1 || (rest[0] !== undefined && !(six ? isValidIpv6 : isValidIp)(rest[0]))) return USAGE;
+        of.join(nic, g, rest[0] === undefined ? undefined : six ? normaliseIpv6(rest[0]) : rest[0]);
         return `Listening to ${g}${rest[0] ? ` from ${rest[0]}` : ''}.`;
       });
     case 'leave':
-      return run(() => (pc.igmp.leave(pc.nic, checkGroup(group)) ? `Stopped listening to ${group}.` : `Not listening to ${group}.`));
+      return run(() => (target(pc, group).of.leave(target(pc, group).nic, target(pc, group).g) ? `Stopped listening to ${group}.` : `Not listening to ${group}.`));
     case 'send':
       return run(() => {
-        const g = checkGroup(group);
+        const { g } = target(pc, group);
         const [count, ttl] = [option(rest, '-n', 10, 1000), option(rest, '-i', 32, 255)];
         if (!pc.nic.isUp) return 'Ethernet0 is not connected.';
         if (!pc.stream(g, { count, ttl })) return 'This computer has no IP address.';
@@ -53,13 +60,14 @@ function option(args: string[], name: string, fallback: number, max: number): nu
 }
 
 function show(pc: Pc): string {
-  const joins = pc.igmp.joins(pc.nic);
-  const got = [...pc.igmp.received.values()];
+  const joins = [...pc.igmp.joins(pc.nic), ...pc.mld.joins(pc.side6(pc.nic))];
+  const got = [...pc.igmp.received.values(), ...pc.mld.received.values()];
+  const wide = Math.max(18, ...got.map((x) => Math.max(x.group.length, x.source.length) + 2));
   return [
     'Groups joined:',
     ...(joins.length ? joins.map((j) => `  ${j.group.padEnd(18)}${j.source ? `from ${j.source}` : 'from anybody'}`) : ['  none']),
     '',
     'Streams received:',
-    ...(got.length ? ['  Group             Source            Packets   Lost      Duplicates', ...got.map((r) => `  ${r.group.padEnd(18)}${r.source.padEnd(18)}${String(r.packets).padEnd(10)}${String(r.expected - r.packets).padEnd(10)}${r.duplicates}`)] : ['  none']),
+    ...(got.length ? [`  ${'Group'.padEnd(wide)}${'Source'.padEnd(wide)}Packets   Lost      Duplicates`, ...got.map((r) => `  ${r.group.padEnd(wide)}${r.source.padEnd(wide)}${String(r.packets).padEnd(10)}${String(r.expected - r.packets).padEnd(10)}${r.duplicates}`)] : ['  none']),
   ].join('\n');
 }

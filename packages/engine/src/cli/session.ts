@@ -73,6 +73,7 @@ import { ISIS_COMMANDS } from './commands-isis';
 import { STACK_COMMANDS } from './commands-stack';
 import { configurePortLike } from '../devices/stack';
 import { MULTICAST_COMMANDS } from './commands-multicast';
+import { MULTICAST6_COMMANDS } from './commands-multicast6';
 import { MSDP_COMMANDS } from './commands-msdp';
 import { ZONE_COMMANDS } from './commands-zone';
 import { TUNNEL_COMMANDS } from './commands-tunnel';
@@ -882,8 +883,8 @@ let onFirewalls: Command[] | undefined;
 const LAYER3 = /^(no )?(ip (nat|policy|verify unicast|proxy-arp|local-proxy-arp|ospf|summary-address|hello-interval|hold-time|authentication|rip|helper-address|dhcp relay|address dhcp)|ipv6 (address|enable|ospf|nd (?!raguard))|standby|vrrp|glbp)/;
 const layer2 = (d: Device, i: Interface): boolean => d instanceof Switch && !i.routed && (i.kind === 'physical' || i.kind === 'port-channel');
 
-const SWITCH_ONLY = /^(show |clear |debug |undebug )?(ip igmp snooping|ip arp inspection|arp access-list|ip verify source|ip source binding|ip dhcp snooping|errdisable|storm-control|ipv6 nd raguard|device-role|mls qos|switchport|port-security|vlan|vtp|mac address-table|interfaces (<\S+ )?(status|trunk|switchport)|spanning-tree|etherchannel|channel-group|lacp|pagp|interfaces? port-channel|monitor|power inline|ip routing|ip default-gateway|authentication (?:port-control|host-mode|order|priority|violation|open|periodic|timer|event|sessions|mac-move|critical|control-direction)|mab|dot1x|private-vlan|mac access-list|mac access-group|vlan access-map|link state|sdm|udld|device-tracking|ip device tracking|define interface-range|l2protocol-tunnel|remote-span|ipv6 dhcp guard|access-map|auto qos)/;
-const ROUTER_ONLY = /^(show |clear |debug |undebug )?(zone|zone-pair|zone-member|parameter-map|policy-firewall|ip inspect|mpls|ip bgp vpnv4 all|tunnel|keepalive|crypto (?:isakmp|ipsec|map|ikev2|session|sa)|(?:class-map|policy-map|service-policy) type|encapsulation|ephone|telephony-service|ppp|pppoe|pppoe-client|bba-group|dialer|dialer-group|peer default|ip unnumbered|ip address negotiated|ip local pool|aaa authentication ppp)/;
+const SWITCH_ONLY = /^(show |clear |debug |undebug )?(ip igmp snooping|ipv6 mld snooping|ip arp inspection|arp access-list|ip verify source|ip source binding|ip dhcp snooping|errdisable|storm-control|ipv6 nd raguard|device-role|mls qos|switchport|port-security|vlan|vtp|mac address-table|interfaces (<\S+ )?(status|trunk|switchport)|spanning-tree|etherchannel|channel-group|lacp|pagp|interfaces? port-channel|monitor|power inline|ip routing|ip default-gateway|authentication (?:port-control|host-mode|order|priority|violation|open|periodic|timer|event|sessions|mac-move|critical|control-direction)|mab|dot1x|private-vlan|mac access-list|mac access-group|vlan access-map|link state|sdm|udld|device-tracking|ip device tracking|define interface-range|l2protocol-tunnel|remote-span|ipv6 dhcp guard|access-map|auto qos)/;
+const ROUTER_ONLY = /^(show |clear |debug |undebug )?(zone|zone-pair|zone-member|parameter-map|policy-firewall|ip inspect|mpls|ip bgp vpnv4 all|bgp vpnv6|tunnel|keepalive|crypto (?:isakmp|ipsec|map|ikev2|session|sa)|(?:class-map|policy-map|service-policy) type|encapsulation|ephone|telephony-service|ppp|pppoe|pppoe-client|bba-group|dialer|dialer-group|peer default|ip unnumbered|ip address negotiated|ip local pool|aaa authentication ppp)/;
 const ROUTER_MODES: Mode[] = ['config-cmap-inspect', 'config-pmap-inspect', 'config-pmap-c-inspect', 'config-sec-zone', 'config-sec-zone-pair', 'config-profile', 'config-subif', 'config-ephone', 'config-ephone-dn', 'config-telephony', 'config-bba-group', 'config-isakmp', 'config-crypto-map', 'ipsec-profile', 'cfg-crypto-trans', 'config-ikev2-proposal', 'config-ikev2-keyring', 'config-ikev2-keyring-peer', 'config-ikev2-profile'];
 /** Whether help and completion offer a command on a switch or on a router. */
 function supports(c: Command, isSwitch: boolean): boolean {
@@ -1329,7 +1330,7 @@ export const COMMANDS: Command[] = [
   ...OSPF_COMMANDS,
   ...ROUTING_COMMANDS,
   ...POLICY_COMMANDS,
-  ...VRF_COMMANDS, ...MPLS_COMMANDS, ...TUNNEL_COMMANDS, ...ZONE_COMMANDS, ...MULTICAST_COMMANDS, ...MSDP_COMMANDS, ...ISIS_COMMANDS, ...STACK_COMMANDS, ...DHCP6_COMMANDS, ...ROUTING6_COMMANDS,
+  ...VRF_COMMANDS, ...MPLS_COMMANDS, ...TUNNEL_COMMANDS, ...ZONE_COMMANDS, ...MULTICAST_COMMANDS, ...MSDP_COMMANDS, ...MULTICAST6_COMMANDS, ...ISIS_COMMANDS, ...STACK_COMMANDS, ...DHCP6_COMMANDS, ...ROUTING6_COMMANDS,
   ...NO_COMMANDS,
   ...PPP_COMMANDS,
   ...TRACKING_COMMANDS,

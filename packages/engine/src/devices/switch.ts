@@ -1,6 +1,7 @@
 import { Dot1x } from '../switching/dot1x';
 import { BROADCAST_MAC, type MacAddress } from '../core/addressing';
 import { isIpPacket, isIpv6Packet, STP_MAC, type BpduPacket, type Frame, type IpPacket, type Packet, type UdpPacket } from '../core/frames';
+import { toIp, toIpv6 } from '../ipv6/convert';
 import { ArpInspection } from '../switching/arp-inspection';
 import { sourceGuardAllows, type SourceBinding } from '../switching/source-guard';
 import { Bundles, copyL2, sameL2, type ChannelView } from '../switching/etherchannel';
@@ -214,6 +215,15 @@ export class Switch extends L3Device {
     },
     query: (vlan, p) => this.switchFrame(vlan, { src: this.svi(vlan)!.mac, dst: groupMac(p.dst), payload: p }, undefined),
   });
+  readonly mldSnooping: IgmpSnooping = new IgmpSnooping({
+    now: () => this.now,
+    vlans: () => this.vlans.keys(),
+    address: (vlan) => {
+      const svi = this.svi(vlan);
+      return svi?.isUp && this.ipv6.enabled(svi) ? this.ipv6.linkLocal(svi) : undefined;
+    },
+    query: (vlan, p) => this.switchFrame(vlan, { src: this.svi(vlan)!.mac, dst: groupMac(p.dst), payload: toIpv6(p)! }, undefined),
+  }, true);
   /** Set when this is a stack of switches rather than one. */
   readonly stack?: Stack;
   readonly bundles: Bundles = new Bundles({
@@ -799,7 +809,7 @@ export class Switch extends L3Device {
       if (ours) return;
     }
 
-    const steered = isGroupMac(frame.dst) && isIpPacket(frame.payload) ? this.igmpSnooping.steer(vlan, ingress, frame.payload) : undefined;
+    const steered = isGroupMac(frame.dst) && isIpPacket(frame.payload) ? this.igmpSnooping.steer(vlan, ingress, frame.payload) : frame.dst.startsWith('3333.') && this.mldSnooping.enabled && isIpv6Packet(frame.payload) ? this.mldSnooping.steer(vlan, ingress, toIp(frame.payload)) : undefined;
     if (steered) {
       for (const port of steered) if (this.reaches(ingress, port, vlan)) this.egress(port, vlan, frame);
       return;
@@ -954,6 +964,7 @@ export class Switch extends L3Device {
     this.dot1x.tick();
     this.stp.tick();
     this.igmpSnooping.tick();
+    this.mldSnooping.tick();
   }
 
   override settle(): boolean {

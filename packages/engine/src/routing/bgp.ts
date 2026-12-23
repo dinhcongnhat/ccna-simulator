@@ -17,10 +17,10 @@ export interface BgpHost extends RoutingHost {
   pathTo(ip: Ipv4Address): { iface: Interface; connected: boolean; metric: number; code: Route['code'] } | undefined;
   /** The IPv6 table, and what it offers for redistribution. */
   readonly six: Pick<RoutingHost, 'table' | 'offered'>;
-  /** Routes of the VRFs, for the VPNv4 family. */
-  exports(): (Pick<BgpPath, 'network' | 'prefix' | 'rd' | 'label' | 'routeTargets' | 'med'> & Partial<Pick<BgpPath, 'asPath' | 'origin'>>)[];
+  /** Routes of the VRFs, for the VPNv4 and VPNv6 families. */
+  exports(six: boolean): (Pick<BgpPath, 'network' | 'prefix' | 'rd' | 'label' | 'routeTargets' | 'med'> & Partial<Pick<BgpPath, 'asPath' | 'origin'>>)[];
   /** In a VRF: routes of other sites, from VPNv4 or from another VRF of this router. */
-  imports?(): (Pick<BgpPath, 'network' | 'prefix' | 'nextHop' | 'asPath' | 'origin' | 'med' | 'localPref'> & { way: Partial<Route>; ebgp: boolean })[];
+  imports?(six: boolean): (Pick<BgpPath, 'network' | 'prefix' | 'nextHop' | 'asPath' | 'origin' | 'med' | 'localPref'> & { way: Partial<Route>; ebgp: boolean })[];
   findIface(name: string): Interface | undefined;
   /** The address of an interface to speak to `peer` from. */
   addressOn(i: Interface, peer: string): string | undefined;
@@ -145,7 +145,7 @@ const PLAIN = { nextHopSelf: false, shutdown: false, defaultOriginate: false };
 
 export type BestpathOption = 'as-path ignore' | 'as-path multipath-relax' | 'compare-routerid' | 'med missing-as-worst' | 'med confed';
 
-export const FAMILY_NAMES: Record<BgpFamily, string> = { ipv4: 'IPv4 Unicast', ipv6: 'IPv6 Unicast', vpnv4: 'VPNv4 Unicast' };
+export const FAMILY_NAMES: Record<BgpFamily, string> = { ipv4: 'IPv4 Unicast', ipv6: 'IPv6 Unicast', vpnv4: 'VPNv4 Unicast', vpnv6: 'VPNv6 Unicast' };
 const RANK = { i: 0, e: 1, '?': 2 } as const;
 
 /** The routes of one address family: best path selection and what the neighbors are told. */
@@ -168,8 +168,13 @@ export abstract class BgpTable {
   routes: Route[] = [];
   private readonly since = new Map<string, { text: string; at: number }>();
 
+  /** Routes of VRFs, with their route distinguisher. */
+  private get vpn(): boolean {
+    return this.family_ === 'vpnv4' || this.family_ === 'vpnv6';
+  }
+
   private get anywhere(): string {
-    return this.family_ === 'ipv6' ? '::' : '0.0.0.0';
+    return this.family_ === 'ipv6' || this.family_ === 'vpnv6' ? '::' : '0.0.0.0';
   }
 
   /** A neighbor's settings in this family. */
@@ -220,7 +225,7 @@ export abstract class BgpTable {
   }
 
   private ownPaths(): HeldPath[] {
-    if (this.family_ === 'vpnv4') return this.proc.host.exports().map((x) => ({ asPath: [], origin: '?', ...x, nextHop: this.anywhere, localPref: this.proc.defaultLocalPref, weight: 32768, ebgp: false, at: this.proc.host.clock }));
+    if (this.vpn) return this.proc.host.exports(this.family_ === 'vpnv6').map((x) => ({ asPath: [], origin: '?', ...x, nextHop: this.anywhere, localPref: this.proc.defaultLocalPref, weight: 32768, ebgp: false, at: this.proc.host.clock }));
     const rib = this.rib();
     const own = (network: Ipv4Address, prefix: number, origin: 'i' | '?', med: number | undefined): HeldPath => ({ network, prefix, nextHop: this.anywhere, asPath: [], origin, med, localPref: this.proc.defaultLocalPref, weight: 32768, ebgp: false, at: this.proc.host.clock });
     const out: HeldPath[] = [];
@@ -283,7 +288,7 @@ export abstract class BgpTable {
     const all = new Map<string, HeldPath[]>();
     const add = (p: HeldPath) => all.set(prefixKey(p), [...(all.get(prefixKey(p)) ?? []), p]);
     for (const p of this.ownPaths()) add(p);
-    if (this.family_ === 'ipv4') for (const p of this.proc.host.imports?.() ?? []) add({ ...p, localPref: p.localPref ?? 100, weight: 0, at: this.proc.host.clock });
+    if (!this.vpn) for (const p of this.proc.host.imports?.(this.family_ === 'ipv6') ?? []) add({ ...p, localPref: p.localPref ?? 100, weight: 0, at: this.proc.host.clock });
     for (const n of this.peers()) {
       const f = this.of(n);
       for (const raw of f.adjIn.values()) {
@@ -397,7 +402,7 @@ export abstract class BgpTable {
 
   private learned(): Route[] {
     const out: Route[] = [];
-    if (this.family_ === 'vpnv4') return out;
+    if (this.vpn) return out;
     for (const key of this.table.keys()) {
       const learnedAt = this.since.get(key)?.at;
       const best = this.best(key);
@@ -425,16 +430,18 @@ export abstract class BgpTable {
     const rib = this.rib();
     const out: string[] = [];
     for (const { p, best, first } of paths) {
-      const failed = best && p.from && this.family_ !== 'vpnv4' && !rib.some((r) => r.code === 'B' && r.network === p.network && r.prefix === p.prefix);
+      const failed = best && p.from && !this.vpn && !rib.some((r) => r.code === 'B' && r.network === p.network && r.prefix === p.prefix);
       const multi = !best && this.multipaths(prefixKey(p)).includes(p);
       const status = `${this.suppressed.has(prefixKey(p)) ? 's' : ' '}${this.valid(p) ? (failed ? 'r' : '*') : ' '}${best ? '>' : multi ? 'm' : ' '}${p.from && !p.ebgp ? 'i' : ' '}`;
-      const net = first ? (p.prefix === classfulPrefix(p.network) || p.prefix === 0 ? p.network : prefixKey(p)) : '';
+      const net = first ? (p.prefix === classfulPrefix(p.network) || p.prefix === 0 ? p.network : `${p.network}/${p.prefix}`) : '';
       // The metric is blank when none was sent, and local preference only shows inside the AS.
       const pref = p.from && !p.ebgp ? String(p.localPref) : p.localPref !== this.proc.defaultLocalPref ? String(p.localPref) : '';
       const numbers = `${String(p.med ?? '').padStart(10)}${pref.padStart(7)}${String(p.weight).padStart(7)} ${[...(p.confed?.length ? [`(${p.confed.join(' ')})`] : []), ...p.asPath, p.origin].join(' ')}`;
       const tail = `${p.nextHop.padEnd(16)}${numbers}`;
-      if (this.family_ === 'ipv6') {
-        out.push(`${status} ${net.toUpperCase().padEnd(17)}${p.nextHop.toUpperCase()}`, `${' '.repeat(36)}${numbers}`);
+      if (this.family_ === 'ipv6' || this.family_ === 'vpnv6') {
+        // Another provider edge router is named by its IPv4 address, written as an IPv6 one.
+        const hop = p.nextHop.includes(':') ? p.nextHop.toUpperCase() : `::FFFF:${p.nextHop}`;
+        out.push(`${status} ${net.toUpperCase().padEnd(17)}${hop}`, `${' '.repeat(36)}${numbers}`);
         continue;
       }
       if (net.length > 16) out.push(`${status} ${net}`, `${' '.repeat(22)}${tail}`);
@@ -1123,7 +1130,7 @@ export class BgpProcess extends BgpTable {
       ...(own('nextHopSelf') ? ['next-hop-self'] : []),
       ...(own('asOverride') ? ['as-override'] : []),
       ...(own('allowAsIn') ? [`allowas-in${f.allowAsIn === 3 ? '' : ` ${f.allowAsIn}`}`] : []),
-      ...(own('sendCommunity') ? [family === 'vpnv4' ? 'send-community extended' : 'send-community'] : []),
+      ...(own('sendCommunity') ? [family.startsWith('vpn') ? 'send-community extended' : 'send-community'] : []),
       ...(own('defaultOriginate') ? [`default-originate${f.defaultMap !== undefined ? ` route-map ${f.defaultMap}` : ''}`] : []),
       ...(own('nextHopUnchanged') ? ['next-hop-unchanged'] : []),
       ...(own('removePrivate') ? [`remove-private-as${f.removePrivate === 'plain' ? '' : f.removePrivate === 'all' ? ' all' : ' all replace-as'}`] : []),

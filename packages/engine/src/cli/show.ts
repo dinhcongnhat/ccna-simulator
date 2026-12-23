@@ -25,6 +25,7 @@ import { DEFAULT_CONFIG_REGISTER, IosDevice } from '../devices/ios-device';
 import type { Vrf } from '../devices/vrf';
 import { mplsConfig } from './commands-mpls';
 import { isisConfig, isisInterfaceConfig } from './commands-isis';
+import { multicast6Config, multicast6InterfaceConfig } from './commands-multicast6';
 import { msdpConfig } from './commands-msdp';
 import { multicastConfig, multicastInterfaceConfig } from './commands-multicast';
 import { zoneConfig } from './commands-zone';
@@ -297,7 +298,7 @@ export function runningConfig(d: Device & IpDevice): string {
   if (d instanceof L3Device && d.ipv6Routing) out.push('ipv6 unicast-routing', '!');
   if (d instanceof L3Device) out.push(...dhcp6Config(d));
   if (d instanceof Switch) {
-    const snooping = d.igmpSnooping.config();
+    const snooping = [...d.igmpSnooping.config(), ...d.mldSnooping.config()];
     if (snooping.length) out.push(...snooping, '!');
     const vtp = vtpConfig(d);
     if (vtp.length) out.push(...vtp, '!');
@@ -410,7 +411,7 @@ export function runningConfig(d: Device & IpDevice): string {
     for (const dir of ['in', 'out'] as const) if (i.trafficFilter?.[dir]) out.push(` ipv6 traffic-filter ${i.trafficFilter[dir]} ${dir}`);
     if (i.nat) out.push(` ip nat ${i.nat}`);
     out.push(...policyInterfaceConfig(i));
-    out.push(...multicastInterfaceConfig(i));
+    out.push(...multicastInterfaceConfig(i), ...multicast6InterfaceConfig(i));
     if (i.zone !== undefined) out.push(` zone-member security ${i.zone}`);
     if (i.mpls) out.push(' mpls ip');
     out.push(...tunnelConfig(i), ...observeInterfaceConfig(i));
@@ -512,7 +513,7 @@ export function runningConfig(d: Device & IpDevice): string {
     out.push(...natConfig(x.nat, vrf, prefixToMask, x === d));
   }
   if (!(d instanceof Firewall)) for (const [x] of routers) if (x instanceof L3Device) out.push(...multicastConfig(x, x === d ? undefined : (x as Vrf).vrfName));
-  if (d instanceof L3Device && !(d instanceof Firewall)) out.push(...msdpConfig(d.msdp));
+  if (d instanceof L3Device && !(d instanceof Firewall)) out.push(...msdpConfig(d.msdp), ...multicast6Config(d));
   for (const [x, vrf] of routers) for (const r of x.staticRoutes) {
     const via = [r.exitInterface, r.nextHop].filter(Boolean).join(' ');
     const zoneName = d instanceof Firewall && r.nextHop && r.exitInterface ? d.findIface(r.exitInterface)?.nameif : undefined;

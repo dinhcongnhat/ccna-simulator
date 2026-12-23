@@ -32,6 +32,7 @@ export function protocolOf(p: Packet): string {
     case 'udp':
       return p.syslog ? 'Syslog' : p.rip ? 'RIPv2' : p.autorp ? 'Auto-RP' : p.rtp ? 'RTP' : p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.dhcp6 ? 'DHCPv6' : p.ldp ? 'LDP' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.ike ? (/^(MM|QM)/.test(p.ike.exchange) ? 'ISAKMP' : 'IKEv2') : p.esp ? 'ESP' : p.dtls ? 'DTLSv1.2' : p.failover ? 'Failover' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
     case 'igmp':
+      if (p.dst.includes(':')) return p.igmp.version === 3 ? 'MLDv2' : 'MLDv1';
       return p.igmp.version === 3 ? 'IGMPv3' : 'IGMPv2';
     case 'pim':
       return 'PIMv2';
@@ -609,11 +610,12 @@ function transport(p: IpPacket): Layer[] {
     }
     case 'igmp': {
       const m = p.igmp;
-      const own: [string, string][] = [['IGMP Version', String(m.version)], ['Type', info(p)]];
-      if (m.type === 'query') own.push(['Max Resp Time', `${m.maxResp} sec`], ['Multicast Address', m.group ?? '0.0.0.0']);
+      const six = p.dst.includes(':');
+      const own: [string, string][] = [[six ? 'MLD Version' : 'IGMP Version', String(six ? m.version - 1 : m.version)], ['Type', info(p)]];
+      if (m.type === 'query') own.push(['Max Resp Time', `${m.maxResp} sec`], ['Multicast Address', m.group ?? (six ? '::' : '0.0.0.0')]);
       else if (m.type === 'leave') own.push(['Multicast Address', m.group]);
       else for (const r of m.records) own.push([m.version < 3 ? 'Multicast Address' : 'Group Record', m.version < 3 ? r.group : `${r.group}, ${r.mode === 'include' ? 'Mode Is Include' : 'Mode Is Exclude'}${r.sources.length ? `, ${r.sources.join(', ')}` : ''}`]);
-      return [{ title: 'Internet Group Management Protocol', fields: own }];
+      return [{ title: six ? 'Internet Control Message Protocol v6 (Multicast Listener Discovery)' : 'Internet Group Management Protocol', fields: own }];
     }
     case 'pim': {
       const m = p.pim;

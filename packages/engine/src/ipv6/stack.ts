@@ -51,6 +51,8 @@ interface Path {
   iface: Interface;
   /** The neighbor to resolve: the next hop, or the destination itself when it is on-link. */
   nextHop: Ipv6Address;
+  /** Behind another provider edge router: its address and the label it wants. */
+  vpn?: Route['vpn'];
 }
 
 /** What the stack needs from the device it runs on. */
@@ -81,6 +83,12 @@ export interface Ipv6Host {
   listens(iface: Interface): Ipv6Address[];
   /** A packet of a routing protocol. Returns true when it was one. */
   control(iface: Interface, p: IpPacket, frame: Frame): boolean;
+  /** A packet to a group that is neither Neighbor Discovery nor a routing protocol's. Returns true when it was dealt with. */
+  group(iface: Interface, p: IpPacket): boolean;
+  /** Sends to a group: out of every interface that carries multicast. False when there is none. */
+  toGroup(build: (src: Ipv6Address) => Ipv6Packet): boolean;
+  /** Over the provider's network, for a site behind another provider edge router. */
+  toVpn(p: Ipv6Packet, vpn: NonNullable<Route['vpn']>): void;
   /** Something for the device's log. */
   log(line: string): void;
   schedule(delayMs: number, label: string, run: () => void): ScheduledEvent | undefined;
@@ -101,6 +109,8 @@ export class Ipv6Stack {
   readonly neighbors: NeighborEntry[] = [];
   /** A host's default router: learned from an RA (link-local) or configured. */
   gateway?: Ipv6Address;
+  /** `ipv6 multicast-routing`. */
+  multicastRouting = false;
   private pending = new Map<string, Ipv6Packet[]>();
   private waiters = new Map<string, { resolve: (p: Icmpv6Packet | undefined) => void; timer?: ScheduledEvent }>();
   private echoId = 1;
@@ -211,9 +221,9 @@ export class Ipv6Stack {
     }
     if (!best || best.discard) return undefined;
     if (best.code === 'C' || best.code === 'L') return { iface: best.iface!, nextHop: dst };
-    if (best.iface) return { iface: best.iface, nextHop: best.nextHop ?? dst };
+    if (best.iface) return { iface: best.iface, nextHop: best.nextHop ?? dst, ...(best.vpn ? { vpn: best.vpn } : {}) };
     const via = this.resolve(table, best.nextHop!, depth + 1);
-    return via && { iface: via.iface, nextHop: via.nextHop };
+    return via && { ...via };
   }
 
   addStatic(route: Ipv6StaticRoute): void {
@@ -326,7 +336,7 @@ export class Ipv6Stack {
   }
 
   /** Source address selection: link-local for link-local destinations, else a global address, preferring the exit interface's. */
-  private sourceFor(iface: Interface, dst: Ipv6Address): Ipv6Address {
+  sourceFor(iface: Interface, dst: Ipv6Address): Ipv6Address {
     if (isLinkLocal(dst)) return this.linkLocal(iface);
     const own = this.globals(iface)[0]?.address;
     if (own) return own;
@@ -341,6 +351,7 @@ export class Ipv6Stack {
       this.host.schedule(0, `local ${dst}`, () => this.deliverLocal(p, undefined));
       return true;
     }
+    if (isIpv6Multicast(dst)) return this.host.toGroup(build);
     if (isLinkLocal(dst)) return false; // needs an output interface, which this simulator does not ask for
     const path = this.lookup(dst);
     if (!path) return false;
@@ -367,7 +378,7 @@ export class Ipv6Stack {
 
   /** Does this frame's destination MAC belong to us on `iface`? */
   accepts(i: Interface, dstMac: MacAddress): boolean {
-    return dstMac === i.mac || this.groups(i).some((g) => ipv6MulticastMac(g) === dstMac);
+    return dstMac === i.mac || (this.multicastRouting && dstMac.startsWith('3333.')) || this.groups(i).some((g) => ipv6MulticastMac(g) === dstMac);
   }
 
   receive(iface: Interface, p: Ipv6Packet, frame: Frame): void {
@@ -376,9 +387,10 @@ export class Ipv6Stack {
     if (!this.host.permits(iface, 'in', p)) return this.error('unreachable', p, iface, 'admin');
     if (p.kind === 'icmpv6' && (p.type === 'ns' || p.type === 'na' || p.type === 'rs' || p.type === 'ra')) return this.neighborDiscovery(iface, p, frame);
     if (p.kind === 'ipv6' && (isIpv6Multicast(p.dst) || this.ownsOn(iface, p.dst) || this.owns(p.dst)) && this.host.control(iface, toIp(p), frame)) return;
+    if (isIpv6Multicast(p.dst) && this.host.group(iface, toIp(p))) return;
     if (!isLinkLocal(p.dst) && !isLinkLocal(p.src) && !isIpv6Multicast(p.dst) && this.host.intercept(iface, p)) return;
     if (this.ownsOn(iface, p.dst) || this.owns(p.dst) || (isIpv6Multicast(p.dst) && this.groups(iface).includes(p.dst))) return this.deliverLocal(p, iface);
-    if (!this.host.routing() || isLinkLocal(p.dst) || isLinkLocal(p.src)) return;
+    if (!this.host.routing() || isLinkLocal(p.dst) || isLinkLocal(p.src) || isIpv6Multicast(p.dst)) return;
     this.forward(p, iface);
   }
 
@@ -491,6 +503,13 @@ export class Ipv6Stack {
     if (p.type === 'time-exceeded' || p.type === 'unreachable') return this.resolveWaiter(`${p.id}:${p.seq}`, p);
   }
 
+  /** A packet of a VPN whose labels ended here: from here on this router routes it. */
+  fromCore(p: Ipv6Packet): void {
+    if (this.owns(p.dst)) return this.deliverLocal(p, undefined);
+    const ingress = this.activeInterfaces()[0];
+    if (ingress) this.forward(p, ingress);
+  }
+
   private forward(p: Ipv6Packet, ingress: Interface): void {
     const hopLimit = p.hopLimit - 1;
     if (hopLimit <= 0) return this.error('time-exceeded', p, ingress);
@@ -536,6 +555,7 @@ export class Ipv6Stack {
   /** Sends to a neighbor, resolving its MAC with a Neighbor Solicitation first. Packets wait in a queue meanwhile. */
   output(p: Ipv6Packet, path: Path): void {
     const { iface, nextHop } = path;
+    if (path.vpn) return this.host.toVpn(p, path.vpn);
     // At the other end of a tunnel there is only one neighbor.
     if (isPointToPoint(iface)) return this.host.transmit(iface, iface.mac, p);
     const entry = this.neighbor(nextHop, iface);

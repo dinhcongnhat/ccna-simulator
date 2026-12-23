@@ -200,6 +200,7 @@ export const VRF_COMMANDS: Command[] = [
       v.eigrp.clear();
     }
   } },
+  { syntax: 'no address-family ipv6 vrf <vrf>', modes: ['config-router-bgp'], help: 'Remove BGP for IPv6 from a VRF', run: (s, [name]) => void vrfNamed(s, name).bgp?.removeFamily('ipv6') },
   { syntax: 'exit-address-family', modes: ['config-router-rip', 'config-router-eigrp'], help: 'From a VRF back to the process', run: leaveVrf },
   { syntax: 'vrf <name>', modes: ['dhcp-config'], help: 'The pool serves clients in this VRF', run: (s, [name]) => {
     const d = requireL3(s);

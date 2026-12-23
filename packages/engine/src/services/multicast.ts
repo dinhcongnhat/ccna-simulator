@@ -1,9 +1,11 @@
 import { compareIp, ipToInt, sameSubnet, type Ipv4Address } from '../core/addressing';
+import { formatIpv6, ipv6InPrefix, ipv6Network, parseIpv6 } from '../core/ipv6';
+import { netsOf } from '../ipv6/view';
 import type { AutoRpMessage, IgmpMessage, IpPacket, PimEntry, PimMessage, PimRp, UdpPacket } from '../core/frames';
 import { isPointToPoint, type Interface } from '../devices/device';
 import type { Resolved } from '../devices/ip-device';
 import { packetBytes } from './qos';
-import { ALL_HOSTS, ALL_PIM, isLinkGroup } from './igmp';
+import { ALL_HOSTS, ALL_PIM, ALL_PIM6, isLinkGroup } from './igmp';
 
 /**
  * Multicast routing: IGMP towards the hosts and PIM between routers, in sparse mode (with a
@@ -28,6 +30,8 @@ export interface PimNeighbor {
   round: number;
   since: number;
   last: number;
+  /** Its other addresses: routes may name one of them (IPv6, where PIM speaks from the link-local one). */
+  addresses?: Ipv4Address[];
 }
 
 export interface Member {
@@ -89,7 +93,9 @@ export interface MulticastHost {
   now(): number;
   log(line: string): void;
   debug(what: 'ip pim' | 'ip igmp', line: string): void;
-  lookup(ip: Ipv4Address): Resolved | undefined;
+  lookup(ip: Ipv4Address): Pick<Resolved, 'iface' | 'arpTarget'> & { route: { ad?: number; metric?: number } } | undefined;
+  /** The address we speak from towards another router. */
+  speak(to: Ipv4Address, i: Interface): Ipv4Address;
   owns(ip: Ipv4Address): boolean;
   findIface(name: string): Interface | undefined;
   /** Whether a standard access list permits a group; undefined when there is no such list. */
@@ -118,9 +124,26 @@ const keyOf = (group: Ipv4Address, source?: Ipv4Address) => `${source ?? '*'}|${
 
 /** RFC 5059: which of several equal rendezvous points serves a group. */
 function rpHash(group: Ipv4Address, length: number, rp: Ipv4Address): bigint {
+  if (group.includes(':')) {
+    // An IPv6 address counts as its four words folded into one.
+    const fold = (n: bigint) => [0n, 32n, 64n, 96n].reduce((x, by) => x ^ ((n >> by) & 0xffffffffn), 0n);
+    const [g, c] = [fold(parseIpv6(ipv6Network(group, length))), fold(parseIpv6(rp))];
+    return (1103515245n * ((1103515245n * g + 12345n) ^ c) + 12345n) % 2n ** 31n;
+  }
   const mask = length === 0 ? 0n : (0xffffffffn << BigInt(32 - length)) & 0xffffffffn;
   const [g, c] = [BigInt(ipToInt(group)) & mask, BigInt(ipToInt(rp))];
   return (1103515245n * ((1103515245n * g + 12345n) ^ c) + 12345n) % 2n ** 31n;
+}
+
+/** RFC 3956: a group FF7x: carries the address of its rendezvous point inside itself. */
+export function embeddedRp(group: Ipv4Address): Ipv4Address | undefined {
+  if (!/^ff7/.test(group)) return undefined;
+  const n = parseIpv6(group);
+  const length = (n >> 96n) & 0xffn;
+  const id = (n >> 104n) & 0xfn;
+  if (!id || length < 1n || length > 64n) return undefined;
+  const prefix = (n >> 32n) & 0xffffffffffffffffn;
+  return formatIpv6((((prefix >> (64n - length)) << (64n - length)) << 64n) | id);
 }
 
 export class Multicast {
@@ -158,7 +181,34 @@ export class Multicast {
   private round = 0;
   private updating = false;
 
-  constructor(private readonly host: MulticastHost) {}
+  /** `no ipv6 pim rp embedded`. */
+  embedded = true;
+
+  /** With `six`, all of this for IPv6: MLD in place of IGMP, and PIM between link-local addresses. */
+  constructor(private readonly host: MulticastHost, readonly six = false) {}
+
+  private get allPim(): Ipv4Address {
+    return this.six ? ALL_PIM6 : ALL_PIM;
+  }
+
+  private get allHosts(): Ipv4Address {
+    return this.six ? 'ff02::1' : ALL_HOSTS;
+  }
+
+  private get allGroups(): { network: Ipv4Address; prefix: number } {
+    return this.six ? { network: 'ff00::', prefix: 8 } : { network: '224.0.0.0', prefix: 4 };
+  }
+
+  private within6(ip: Ipv4Address, network: Ipv4Address, prefix: number): boolean {
+    return this.six ? ipv6InPrefix(ip, network, prefix) : sameSubnet(ip, network, prefix);
+  }
+
+  /** The address a candidate offers: of an interface, or (IPv6) one written out. */
+  private candidate(name: string): Ipv4Address | undefined {
+    if (name.includes(':')) return this.links.some((i) => netsOf(i).some((n) => n.address === name)) ? name : undefined;
+    const i = this.host.findIface(name);
+    return i?.isUp && i.pim ? i.ip?.address : undefined;
+  }
 
   // ---------------------------------------------------------------- who is on the links
 
@@ -187,28 +237,31 @@ export class Multicast {
   }
 
   igmpVersion(i: Interface): number {
-    return i.igmp?.version ?? 2;
+    return i.igmp?.version ?? (this.six ? 3 : 2);
   }
 
   // ---------------------------------------------------------------- groups and their rendezvous points
 
   isSsm(group: Ipv4Address): boolean {
+    if (this.six && this.ssm?.acl === undefined) return /^ff3.:0{0,4}:/.test(group);
     if (!this.ssm) return false;
     return this.ssm.acl === undefined ? group.startsWith('232.') : (this.host.aclGroup(this.ssm.acl, group) ?? false);
   }
 
   /** Every mapping that covers a group, best first. */
-  rpMappings(group: Ipv4Address): { rp: Ipv4Address; how: 'static' | 'autorp' | 'bsr' }[] {
+  rpMappings(group: Ipv4Address): { rp: Ipv4Address; how: 'static' | 'autorp' | 'bsr' | 'embedded' }[] {
     if (this.isSsm(group)) return [];
     const statics = this.staticRps.filter((r) => r.acl === undefined || (this.host.aclGroup(r.acl, group) ?? false));
     const { bsr } = this;
     const learned = (bsr?.rps ?? [])
-      .flatMap((rp) => rp.groups.filter((g) => sameSubnet(group, g.network, g.prefix)).map((g) => ({ rp, prefix: g.prefix })))
+      .flatMap((rp) => rp.groups.filter((g) => this.within6(group, g.network, g.prefix)).map((g) => ({ rp, prefix: g.prefix })))
       .sort((a, b) => b.prefix - a.prefix || a.rp.priority - b.rp.priority || Number(rpHash(group, bsr!.hash, b.rp.address) - rpHash(group, bsr!.hash, a.rp.address)) || compareIp(b.rp.address, a.rp.address));
     const told = (this.autorp?.rps ?? [])
-      .flatMap((rp) => rp.groups.filter((g) => sameSubnet(group, g.network, g.prefix)).map((g) => ({ rp, prefix: g.prefix })))
+      .flatMap((rp) => rp.groups.filter((g) => this.within6(group, g.network, g.prefix)).map((g) => ({ rp, prefix: g.prefix })))
       .sort((a, b) => b.prefix - a.prefix || compareIp(b.rp.address, a.rp.address));
+    const inside = this.six && this.embedded ? embeddedRp(group) : undefined;
     return [
+      ...(inside === undefined ? [] : [{ rp: inside, how: 'embedded' as const }]),
       ...statics.filter((r) => r.override).map((r) => ({ rp: r.rp, how: 'static' as const })),
       ...told.map((r) => ({ rp: r.rp.address, how: 'autorp' as const })),
       ...learned.map((r) => ({ rp: r.rp.address, how: 'bsr' as const })),
@@ -233,7 +286,7 @@ export class Multicast {
 
   /** Where packets from an address should come in: a static mroute, or the unicast route. */
   rpf(ip: Ipv4Address): Rpf | undefined {
-    const fixed = this.mroutes.filter((m) => sameSubnet(ip, m.network, m.prefix)).sort((a, b) => b.prefix - a.prefix || a.distance - b.distance)[0];
+    const fixed = this.mroutes.filter((m) => this.within6(ip, m.network, m.prefix)).sort((a, b) => b.prefix - a.prefix || a.distance - b.distance)[0];
     if (fixed) {
       const iface = fixed.iface ? this.host.findIface(fixed.iface) : this.host.lookup(fixed.neighbor!)?.iface;
       if (iface?.isUp) return { iface, neighbor: fixed.neighbor ?? this.neighborsOn(iface)[0]?.address, connected: false, ad: fixed.distance, metric: 0, via: 'static mroute' };
@@ -241,7 +294,7 @@ export class Multicast {
     const path = this.host.lookup(ip);
     if (!path) return undefined;
     const { iface, route } = path;
-    const connected = Boolean(iface.ip && sameSubnet(ip, iface.ip.address, iface.ip.prefix));
+    const connected = this.six ? netsOf(iface).some((n) => ipv6InPrefix(ip, n.address, n.prefix)) : Boolean(iface.ip && sameSubnet(ip, iface.ip.address, iface.ip.prefix));
     return { iface, neighbor: connected ? ip : isPointToPoint(iface) ? (this.neighborsOn(iface)[0]?.address ?? path.arpTarget) : path.arpTarget, connected, ad: route.ad ?? 0, metric: route.metric ?? 0, via: 'unicast' };
   }
 
@@ -251,7 +304,8 @@ export class Multicast {
     if (!r?.neighbor || !r.iface.pim) return undefined;
     const won = e?.asserts.get(r.iface);
     const to = won && !won.mine && won.until > this.host.now() ? won.winner : r.neighbor;
-    return this.neighbors.get(r.iface)?.has(to) ? { i: r.iface, to } : undefined;
+    const near = this.neighborsOn(r.iface).find((n) => n.address === to || n.addresses?.includes(to));
+    return near && { i: r.iface, to: near.address };
   }
 
   // ---------------------------------------------------------------- who wants what
@@ -401,7 +455,7 @@ export class Multicast {
   }
 
   private pim(i: Interface, pim: PimMessage): void {
-    this.host.emit(i, { kind: 'pim', src: i.ip!.address, dst: ALL_PIM, ttl: 1, pim });
+    this.host.emit(i, { kind: 'pim', src: i.ip!.address, dst: this.allPim, ttl: 1, pim });
   }
 
   /** Brings the trees in line with who wants what, and tells the routers upstream what changed. */
@@ -456,8 +510,8 @@ export class Multicast {
     this.round++;
     const links = this.links;
     for (const i of links) {
-      if (!i.pim!.passive) this.pim(i, { type: 'hello', holdtime: HELLO_HOLD_MS / 1000, priority: i.pim!.priority ?? 1 });
-      if (this.querier(i) === i.ip!.address && i.kind !== 'loopback') this.host.emit(i, { kind: 'igmp', src: i.ip!.address, dst: ALL_HOSTS, ttl: 1, igmp: { type: 'query', version: this.igmpVersion(i), maxResp: 10 } });
+      if (!i.pim!.passive) this.pim(i, { type: 'hello', holdtime: HELLO_HOLD_MS / 1000, priority: i.pim!.priority ?? 1, ...(this.six ? { addresses: netsOf(i).map((n) => n.address) } : {}) });
+      if (this.querier(i) === i.ip!.address && i.kind !== 'loopback') this.host.emit(i, { kind: 'igmp', src: i.ip!.address, dst: this.allHosts, ttl: 1, igmp: { type: 'query', version: this.igmpVersion(i), maxResp: 10 } });
     }
     if (!links.length) return;
     for (const a of this.asked.values()) this.joinPrune(a.i, a.to, [...a.joins.values()], [...a.prunes.values()]);
@@ -474,7 +528,7 @@ export class Multicast {
         if (live.has(i) && !stale(n.round)) continue;
         all.delete(n.address);
         changed = true;
-        this.host.log(`%PIM-5-NBRCHG: neighbor ${n.address} DOWN on interface ${i.name} ${live.has(i) ? 'neighbor timed out' : 'interface down'}`);
+        this.host.log(`%PIM-5-NBRCHG: ${this.six ? 'IPv6 ' : ''}neighbor ${n.address} DOWN on interface ${i.name} ${live.has(i) ? 'neighbor timed out' : 'interface down'}`);
       }
       if (!all.size) this.neighbors.delete(i);
     }
@@ -483,7 +537,7 @@ export class Multicast {
       const was = this.drs.get(i);
       if (was === dr) continue;
       this.drs.set(i, dr);
-      if (i.kind !== 'loopback') this.host.log(`%PIM-5-DRCHG: DR change from neighbor ${was ?? '0.0.0.0'} to ${dr} on interface ${i.name}`);
+      if (i.kind !== 'loopback') this.host.log(`%PIM-5-DRCHG: DR change from neighbor ${was ?? (this.six ? '::' : '0.0.0.0')} to ${dr} on interface ${i.name}`);
       changed = true;
     }
     for (const i of this.drs.keys()) if (!live.has(i)) this.drs.delete(i);
@@ -528,17 +582,17 @@ export class Multicast {
 
   private tickBsr(): void {
     const c = this.bsrCandidate;
-    const from = c && this.host.findIface(c.iface);
-    if (c && from?.ip && from.isUp && from.pim) {
-      const me = { address: from.ip.address, priority: c.priority };
+    const from = c && this.candidate(c.iface);
+    if (c && from) {
+      const me = { address: from, priority: c.priority };
       if (!this.bsr || (this.bsr.mine && this.bsr.address === me.address) || this.better(me, this.bsr)) this.bsr = { ...me, hash: c.hash, round: this.round, since: this.bsr?.mine ? this.bsr.since : this.host.now(), rps: this.bsr?.mine ? this.bsr.rps : [], mine: true };
     } else if (this.bsr?.mine) this.bsr = undefined;
     const { bsr } = this;
     if (!bsr) return;
     for (const x of this.rpCandidates) {
-      const i = this.host.findIface(x.iface);
-      if (!i?.ip || !i.isUp || !i.pim) continue;
-      const rp: PimRp = { address: i.ip.address, priority: x.priority, groups: x.acl === undefined ? [{ network: '224.0.0.0', prefix: 4 }] : this.host.aclPrefixes(x.acl) };
+      const address = this.candidate(x.iface);
+      if (!address) continue;
+      const rp: PimRp = { address, priority: x.priority, groups: x.acl === undefined ? [this.allGroups] : this.host.aclPrefixes(x.acl) };
       if (bsr.mine) this.offers.set(rp.address, { rp, round: this.round });
       else this.host.route({ kind: 'pim', src: rp.address, dst: bsr.address, ttl: 255, pim: { type: 'rp-advertise', rp } });
     }
@@ -569,6 +623,7 @@ export class Multicast {
   }
 
   private tickAutoRp(): void {
+    if (this.six) return;
     for (const x of this.announces) {
       const i = this.host.findIface(x.iface);
       if (!i?.ip || !i.isUp || !i.pim) continue;
@@ -659,11 +714,11 @@ export class Multicast {
       if (i.pim.passive) return;
       const all = this.neighbors.get(i) ?? new Map<Ipv4Address, PimNeighbor>();
       const known = all.get(from);
-      if (known) Object.assign(known, { round: this.round, last: this.host.now(), priority: m.priority });
+      if (known) Object.assign(known, { round: this.round, last: this.host.now(), priority: m.priority, addresses: m.addresses });
       else {
-        all.set(from, { address: from, priority: m.priority, round: this.round, since: this.host.now(), last: this.host.now() });
+        all.set(from, { address: from, priority: m.priority, round: this.round, since: this.host.now(), last: this.host.now(), ...(m.addresses ? { addresses: m.addresses } : {}) });
         this.neighbors.set(i, all);
-        this.host.log(`%PIM-5-NBRCHG: neighbor ${from} UP on interface ${i.name}`);
+        this.host.log(`%PIM-5-NBRCHG: ${this.six ? 'IPv6 ' : ''}neighbor ${from} UP on interface ${i.name}`);
       }
       return;
     }
@@ -830,7 +885,7 @@ export class Multicast {
     const out = this.rpf(rp)?.iface;
     if (!out?.ip) return;
     e.registering = true;
-    this.host.route({ kind: 'pim', src: out.ip.address, dst: rp, ttl: 255, pim: { type: 'register', source: e.source!, group: e.group, inner: p } });
+    this.host.route({ kind: 'pim', src: this.host.speak(rp, out), dst: rp, ttl: 255, pim: { type: 'register', source: e.source!, group: e.group, inner: p } });
   }
 
   private flood(i: Interface, p: IpPacket, back: Rpf | undefined): void {

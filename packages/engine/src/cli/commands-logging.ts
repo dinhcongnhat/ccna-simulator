@@ -50,6 +50,8 @@ const DEBUG_HELP: Record<DebugFlag, string> = {
   'ip igmp': 'IGMP reports and leaves',
   'crypto isakmp': 'IKEv1 negotiation',
   'crypto ipsec': 'IPsec security associations',
+  'ipv6 pim': 'PIM for IPv6',
+  'ipv6 mld': 'MLD reports and leaves',
   'ip msdp': 'MSDP peers and the sources they tell of',
   'crypto ikev2': 'IKEv2 negotiation',
   'ppp negotiation': 'PPP link setup (LCP, IPCP)',

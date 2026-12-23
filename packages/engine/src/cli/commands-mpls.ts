@@ -13,12 +13,14 @@ function lsr(s: Session): L3Device {
   return d;
 }
 
-const vpnRows = (d: L3Device, only?: string) =>
+const vpnRows = (d: L3Device, only?: string) => [...rowsOf(d, false, only), ...rowsOf(d, true, only)];
+
+const rowsOf = (d: L3Device, v6: boolean, only?: string) =>
   ([...d.vrfs.values()] as Vrf[]).filter((v) => (only === undefined ? true : v.vrfName === only) && v.rd !== undefined && v.exportTargets.size > 0).flatMap((v) => {
-    const table = v.routingTable();
-    return v.exported().sort(byPrefix).map((p) => {
+    const table = v6 ? v.ipv6.routingTable() : v.routingTable();
+    return v.exported(v6).sort(byPrefix).map((p) => {
       const r = table.find((x) => x.network === p.network && x.prefix === p.prefix && x.code !== 'L');
-      return { label: d.mpls.labelFor(`vrf ${v.vrfName} ${p.network}/${p.prefix}`), name: `${p.network}/${p.prefix}`, iface: r?.iface ?? (r?.nextHop ? v.lookup(r.nextHop)?.iface : undefined), nextHop: r?.nextHop };
+      return { label: d.mpls.labelFor(`vrf ${v.vrfName} ${p.network}/${p.prefix}`), name: `${p.network}/${p.prefix}`, iface: r?.iface ?? (r?.nextHop ? (v6 ? v.ipv6 : v).lookup(r.nextHop)?.iface : undefined), nextHop: r?.nextHop };
     });
   });
 
@@ -51,18 +53,27 @@ export const MPLS_COMMANDS: Command[] = [
   { syntax: 'show ip bgp vpnv4 all', modes: EXEC, help: 'VPN routes, by route distinguisher', run: (s) => all(lsr(s)) },
   { syntax: 'show ip bgp vpnv4 all summary', modes: EXEC, help: 'Summary of VPNv4 neighbors', run: (s) => lsr(s).bgp?.family('vpnv4')?.showSummary() ?? '% BGP not active' },
   { syntax: 'show ip bgp vpnv4 all labels', modes: EXEC, help: 'Labels of the VPN routes', run: (s) => labels(lsr(s)) },
+
+  // ---- VPNv6
+  { syntax: 'show bgp vpnv6 unicast all', modes: EXEC, help: 'IPv6 VPN routes, by route distinguisher', run: (s) => all(lsr(s), 'vpnv6') },
+  { syntax: 'show bgp vpnv6 unicast all summary', modes: EXEC, help: 'Summary of VPNv6 neighbors', run: (s) => lsr(s).bgp?.family('vpnv6')?.showSummary() ?? '% BGP not active' },
+  { syntax: 'show bgp vpnv6 unicast all labels', modes: EXEC, help: 'Labels of the IPv6 VPN routes', run: (s) => labels(lsr(s), 'vpnv6') },
+  { syntax: 'show bgp vpnv6 unicast vrf <vrf>', modes: EXEC, help: 'IPv6 BGP table of one VRF', run: (s, [name]) => vrfNamed(s, name).bgp?.family('ipv6')?.showTable() ?? '% BGP not active' },
+  { syntax: 'show bgp vpnv6 unicast vrf <vrf> summary', modes: EXEC, help: 'IPv6 BGP neighbors of one VRF', run: (s, [name]) => vrfNamed(s, name).bgp?.family('ipv6')?.showSummary() ?? '% BGP not active' },
 ];
 
-function groups(d: L3Device) {
-  const t = d.bgp?.family('vpnv4');
+type VpnFamily = 'vpnv4' | 'vpnv6';
+
+function groups(d: L3Device, family: VpnFamily) {
+  const t = d.bgp?.family(family);
   const by = new Map<string, NonNullable<ReturnType<NonNullable<typeof t>['best']>>[][]>();
   for (const paths of t?.table.values() ?? []) by.set(paths[0]!.rd!, [...(by.get(paths[0]!.rd!) ?? []), paths]);
   const vrf = (rd: string) => ([...d.vrfs.values()] as Vrf[]).find((v) => v.rd === rd)?.vrfName;
   return { t, by, title: (rd: string) => `Route Distinguisher: ${rd}${vrf(rd) ? ` (default for vrf ${vrf(rd)})` : ''}` };
 }
 
-function all(d: L3Device): string {
-  const { t, by, title } = groups(d);
+function all(d: L3Device, family: VpnFamily = 'vpnv4'): string {
+  const { t, by, title } = groups(d, family);
   if (!t) return '% BGP not active';
   const text = t.showTable().split('\n');
   const head = text.findIndex((l) => l.startsWith('     Network'));
@@ -70,8 +81,8 @@ function all(d: L3Device): string {
   return [...text.slice(0, head + 1), ...[...by.keys()].sort().flatMap((rd) => [title(rd), ...rowsOf(rd)])].join('\n');
 }
 
-function labels(d: L3Device): string {
-  const { by, title } = groups(d);
+function labels(d: L3Device, family: VpnFamily = 'vpnv4'): string {
+  const { by, title } = groups(d, family);
   return ['   Network          Next Hop      In label/Out label', ...[...by.keys()].sort().flatMap((rd) => [title(rd), ...by.get(rd)!.map(([p]) => `   ${`${p!.network}/${p!.prefix}`.padEnd(17)}${p!.nextHop.padEnd(16)}${p!.from ? `nolabel/${p!.label}` : `${p!.label}/nolabel`}`)])].join('\n');
 }
 
