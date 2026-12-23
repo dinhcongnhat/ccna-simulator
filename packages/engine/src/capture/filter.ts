@@ -4,7 +4,7 @@ import { protocolOf } from './dissect';
 export type FramePredicate = (frame: Frame) => boolean;
 
 /** Words a filter accepts on their own, like Wireshark's protocol filters. */
-const PROTOCOLS = ['arp', 'icmp', 'tcp', 'udp', 'dhcp', 'hsrp', 'vrrp', 'glbp', 'tftp', 'ftp', 'ssh', 'ntp', 'ospf', 'icmpv6', 'stp', 'lacp', 'pagp', 'vtp', 'cdp', 'lldp', 'radius', 'tacacs', 'snmp', 'dns', 'capwap', 'eapol', 'wlan', 'telnet', 'http', 'tls', 'syslog', 'rip', 'eigrp', 'bgp', 'pppoe', 'pppoed', 'ppp', 'lcp', 'pap', 'chap', 'ipcp', 'esp', 'ike', 'gre', 'ipip', 'mpls', 'ldp', 'isakmp', 'igmp', 'pim', 'autorp', 'isis'];
+const PROTOCOLS = ['arp', 'icmp', 'tcp', 'udp', 'dhcp', 'hsrp', 'vrrp', 'glbp', 'tftp', 'ftp', 'ssh', 'ntp', 'ospf', 'icmpv6', 'stp', 'lacp', 'pagp', 'vtp', 'cdp', 'lldp', 'radius', 'tacacs', 'snmp', 'dns', 'capwap', 'eapol', 'wlan', 'telnet', 'http', 'tls', 'syslog', 'rip', 'eigrp', 'bgp', 'pppoe', 'pppoed', 'ppp', 'lcp', 'pap', 'chap', 'ipcp', 'esp', 'ike', 'gre', 'ipip', 'mpls', 'ldp', 'msdp', 'isakmp', 'igmp', 'pim', 'autorp', 'isis'];
 
 const FIELDS = ['ip.dsfield.dscp', 'ip.addr', 'ip.src', 'ip.dst', 'eth.addr', 'eth.src', 'eth.dst', 'vlan', 'vlan.id', 'tcp.port', 'udp.port', 'tcp.flags.syn', 'tcp.flags.ack', 'tcp.flags.fin', 'tcp.flags.reset', 'tcp.flags.push'];
 
@@ -44,6 +44,7 @@ function plainMatch(word: string): FramePredicate {
   if (word === 'tacacs') return (f) => f.payload.kind === 'tcp' && f.payload.tacacs !== undefined;
   if (word === 'igmp' || word === 'pim' || word === 'isis') return (f) => f.payload.kind === word;
   if (word === 'rip') return (f) => f.payload.kind === 'udp' && f.payload.rip !== undefined;
+  if (word === 'msdp') return (f) => f.payload.kind === 'tcp' && f.payload.msdp !== undefined;
   if (word === 'autorp') return (f) => f.payload.kind === 'udp' && f.payload.autorp !== undefined;
   if (word === 'capwap') return (f) => f.payload.kind === 'udp' && f.payload.capwap !== undefined;
   if (word === 'wlan') return (f) => f.payload.kind === 'dot11';

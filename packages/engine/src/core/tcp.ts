@@ -75,7 +75,7 @@ function key(local: Ipv4Address, localPort: number, remote: Ipv4Address, remoteP
 }
 
 /** Bytes a segment carries, for sequence numbers: data, plus one each for SYN and FIN. */
-export function segmentLength(p: Pick<TcpPacket, 'flags' | 'data' | 'transfer' | 'tacacs' | 'bgp'>): number {
+export function segmentLength(p: Pick<TcpPacket, 'flags' | 'data' | 'transfer' | 'tacacs' | 'bgp' | 'msdp'>): number {
   const control = p.flags === 'syn' || p.flags === 'syn-ack' || p.flags === 'fin' ? 1 : 0;
   return control + payloadLength(p);
 }
@@ -90,16 +90,17 @@ export function bgpBytes(m: BgpMessage): number {
 }
 
 /** Application bytes in a segment. */
-export function payloadLength(p: Pick<TcpPacket, 'data' | 'transfer' | 'tacacs' | 'bgp'>): number {
+export function payloadLength(p: Pick<TcpPacket, 'data' | 'transfer' | 'tacacs' | 'bgp' | 'msdp'>): number {
   if (p.data) return p.data.record ? 5 + p.data.record.sealed.length / 2 : p.data.text.length;
   if (p.transfer) return 32 + p.transfer.file.length + (p.transfer.data?.length ?? 0);
   if (p.tacacs) return 40;
   if (p.bgp) return bgpBytes(p.bgp);
+  if (p.msdp) return p.msdp.type === 'sa' ? 8 + 12 * p.msdp.sources.length : 3;
   return 0;
 }
 
 /** Everything a data segment has to carry, a web page included. */
-export const tcpBytes = (p: Pick<TcpPacket, 'data' | 'transfer' | 'tacacs' | 'bgp'>): number => payloadLength(p) + (p.data && !p.data.record ? (p.data.web?.body.length ?? 0) : 0);
+export const tcpBytes = (p: Pick<TcpPacket, 'data' | 'transfer' | 'tacacs' | 'bgp' | 'msdp'>): number => payloadLength(p) + (p.data && !p.data.record ? (p.data.web?.body.length ?? 0) : 0);
 
 /** The size of the IP packet with the largest segment of this data. */
 export function tcpPacketSize(p: TcpPacket): number {

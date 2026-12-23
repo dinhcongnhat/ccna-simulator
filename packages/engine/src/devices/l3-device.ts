@@ -46,6 +46,7 @@ import { Vrrp } from '../routing/vrrp';
 import { OspfProcess } from '../routing/ospf';
 import { isGroupMac, isLinkGroup } from '../services/igmp';
 import { Multicast } from '../services/multicast';
+import { Msdp, MSDP_PORT } from '../services/msdp';
 import { Qos } from '../services/qos';
 import { aclLogLine, evaluateAcl, evaluateAcl6, type Acl, type AclEntry, type IosObjectGroup } from '../services/acl';
 import type { Ipv6StaticRoute } from '../ipv6/stack';
@@ -204,6 +205,7 @@ export abstract class L3Device extends IosDevice {
   protected override acceptsConnection(p: TcpPacket): boolean {
     if (p.dstPort === BGP_PORT) return this.bgp?.accepts(p.src, p.ttl) ?? false;
     if (p.dstPort === LDP_PORT) return this.mpls.accepts(p.src);
+    if (p.dstPort === MSDP_PORT) return this.msdp.accepts(p.src);
     if (!super.acceptsConnection(p)) return false;
     // An IPv4 access-class says nothing about IPv6 (`ipv6 access-class` does): a gap real networks forget about too.
     const six = p.src.includes(':');
@@ -307,6 +309,39 @@ export abstract class L3Device extends IosDevice {
     },
     deliver: (i, p) => this.deliverGroup(i, p),
     schedule: (ms, label, run) => void this.schedule(ms, label, run),
+    told: (group) => (this.msdp?.active ? this.msdp.sourcesOf(group) : []),
+    tell: () => this.msdp?.announce(),
+    msdpOn: () => this.msdp?.active ?? false,
+  });
+
+  readonly msdp: Msdp = new Msdp({
+    now: () => this.now,
+    log: (line) => void this.log.push(line),
+    debug: (line) => this.debug.event('ip msdp', line),
+    findIface: (name) => this.findIface(name),
+    sourceFor: (peer) => this.lookup(peer)?.iface.ip?.address,
+    owns: (ip) => this.ownsIp(ip),
+    towards: (ip) => {
+      const path = this.lookup(ip);
+      if (!path) return undefined;
+      const best = path.route.code === 'B' ? this.bgp?.best(`${path.route.network}/${path.route.prefix}`) : undefined;
+      return { nextHop: path.route.code === 'C' ? undefined : path.arpTarget, advertiser: best?.from?.address, origin: best?.asPath[0] };
+    },
+    permits: (list, src, dst) => {
+      const acl = this.acls.get(list);
+      return acl === undefined || evaluateAcl(acl, { kind: 'udp', src, dst, ttl: 1, srcPort: 0, dstPort: 0 }) === 'permit';
+    },
+    local: () => this.multicast.ownSources,
+    rp: (group) => this.multicast.rp(group),
+    changed: () => void this.multicast.update(),
+    open: (local, remote) => {
+      const port = this.newPort();
+      this.sendIp({ kind: 'tcp', ttl: 255, ...this.tcp.open(local, port, remote, MSDP_PORT) });
+      return this.tcp.find(local, port, remote, MSDP_PORT)!;
+    },
+    retry: (t) => this.sendIp({ kind: 'tcp', ttl: 255, ...this.tcp.open(t.local, t.localPort, t.remote, MSDP_PORT) }),
+    send: (t, msdp) => this.sendIp({ kind: 'tcp', ttl: 255, src: t.local, dst: t.remote, srcPort: t.localPort, dstPort: t.remotePort, flags: 'psh', msdp }),
+    close: (t) => this.tcp.close(t),
   });
 
   // ---------------------------------------------------------------- policy routing, uRPF
@@ -647,6 +682,7 @@ export abstract class L3Device extends IosDevice {
     this.mpls.tick();
     this.bgp?.tick();
     this.multicast.tick();
+    if (this.msdp.active) this.msdp.tick();
     for (const i of this.ownInterfaces) if (i.igmp?.joins) this.igmp.announce(i);
   }
 
@@ -1014,6 +1050,12 @@ export abstract class L3Device extends IosDevice {
       if (ev.type === 'open' || ev.type === 'accepted') this.mpls.connected(ev.tcb);
       else if (ev.type === 'data' && p.ldp) this.mpls.receive(ev.tcb, p.ldp);
       else if (ev.type !== 'data') this.mpls.disconnected(ev.tcb);
+      return;
+    }
+    if (ev.type !== 'none' && (ev.tcb.localPort === MSDP_PORT || ev.tcb.remotePort === MSDP_PORT)) {
+      if (ev.type === 'open' || ev.type === 'accepted') this.msdp.connected(ev.tcb);
+      else if (ev.type === 'data' && p.msdp) this.msdp.receive(ev.tcb, p.msdp);
+      else if (ev.type !== 'data') this.msdp.disconnected(ev.tcb);
       return;
     }
     if (ev.type === 'none' || !this.bgp || (ev.tcb.localPort !== BGP_PORT && ev.tcb.remotePort !== BGP_PORT) || !this.bgp.ttlAccepted(p.src, p.ttl)) return;

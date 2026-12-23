@@ -85,6 +85,7 @@ export interface TcpPacket extends IpHeader {
   tacacs?: TacacsMessage;
   bgp?: BgpMessage;
   ldp?: LdpMessage;
+  msdp?: MsdpMessage;
   /** A data segment carrying a whole FTP, SCP or SFTP file transfer (or its reply). */
   transfer?: TransferMessage;
 }
@@ -1190,6 +1191,9 @@ export interface MplsLabel {
 }
 
 /** LDP: hellos to all routers on a link (UDP 646), then a session (TCP 646) that hands out labels. */
+/** Between rendezvous points: which sources are sending (`sa`), or just that we are here. */
+export type MsdpMessage = { type: 'keepalive' } | { type: 'sa'; rp: Ipv4Address; sources: { source: Ipv4Address; group: Ipv4Address }[] };
+
 export type LdpMessage =
   | { type: 'hello'; id: Ipv4Address; transport: Ipv4Address }
   | { type: 'init'; id: Ipv4Address }

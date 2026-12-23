@@ -60,6 +60,8 @@ export interface MrouteEntry {
   /** Neighbors that do not want this source from the shared tree (sparse), or at all (dense), and until when. */
   prunes: Map<Interface, Map<Ipv4Address, { round: number; until: number }>>;
   lastData?: number;
+  /** We are the rendezvous point, and the source told us itself, by registering or as a neighbor. */
+  registered?: number;
   /** Data comes by the shortest path from the source. */
   spt: boolean;
   dense: boolean;
@@ -103,6 +105,11 @@ export interface MulticastHost {
   /** For the router itself, which joined the group. */
   deliver(i: Interface, p: IpPacket): void;
   schedule(ms: number, label: string, run: () => void): void;
+  /** MSDP: the sources other rendezvous points tell of, and that one of ours is new. */
+  told(group: Ipv4Address): Ipv4Address[];
+  tell(): void;
+  /** Whether there are MSDP peers at all. */
+  msdpOn(): boolean;
 }
 
 const AUTORP_ANNOUNCE = '224.0.1.39';
@@ -323,7 +330,24 @@ export class Multicast {
   }
 
   private active(e: MrouteEntry): boolean {
-    return e.lastData !== undefined && this.host.now() - e.lastData < ENTRY_MS;
+    return (e.lastData !== undefined && this.host.now() - e.lastData < ENTRY_MS) || this.foreign(e);
+  }
+
+  /** A source another rendezvous point told us of (MSDP), while somebody here wants its group. */
+  foreign(e: MrouteEntry): boolean {
+    return e.source !== undefined && this.isRp(e.group) && this.host.told(e.group).includes(e.source) && this.find(e.group) !== undefined;
+  }
+
+  /** Sources we answer for as the rendezvous point: what MSDP tells the others. */
+  get ownSources(): MrouteEntry[] {
+    const now = this.host.now();
+    return [...this.entries.values()].filter((e) => e.source !== undefined && !e.dense && e.registered !== undefined && now - e.registered < ENTRY_MS && this.isRp(e.group));
+  }
+
+  private heardFrom(e: MrouteEntry): void {
+    const fresh = e.registered === undefined || this.host.now() - e.registered >= ENTRY_MS;
+    e.registered = this.host.now();
+    if (fresh) this.host.tell();
   }
 
   /** Whether hosts of ours listen to a group from anybody. */
@@ -394,6 +418,7 @@ export class Multicast {
           }
         }
       }
+      if (this.enabled) for (const e of [...this.entries.values()]) if (e.source === undefined && this.isRp(e.group) && this.outgoing(e).size) for (const s of this.host.told(e.group)) this.entry(e.group, s);
       const next = this.wishes();
       let changed = false;
       for (const [key, was] of this.asked) {
@@ -693,6 +718,7 @@ export class Multicast {
     const e = this.entry(group, source);
     e.lastData = this.host.now();
     this.host.debug('ip pim', `PIM(0): Received v2 Register on ${this.rpf(from)?.iface.name ?? 'unknown'} from ${from} for ${source}, group ${group}`);
+    this.heardFrom(e);
     const out = this.outgoing(e);
     if (inner && !e.spt) this.copy(e, out, inner);
     if (e.spt || !out.size) stop();
@@ -762,6 +788,7 @@ export class Multicast {
       this.copy(s, this.outgoing(s), p);
       const rp = this.rp(group);
       if (rp !== undefined && !this.host.owns(rp) && this.isDr(i)) this.register(s, rp, p);
+      else if (rp !== undefined && this.host.owns(rp)) this.heardFrom(s);
       this.update();
       return;
     }
@@ -841,7 +868,7 @@ export class Multicast {
     const local = this.links.some((i) => this.wanted(i, e.group) || (e.source !== undefined && this.wanted(i, e.group, e.source)));
     const own = this.links.some((i) => i.igmp?.joins?.some((j) => j.group === e.group));
     const ssm = this.isSsm(e.group);
-    return [e.dense ? 'D' : ssm ? 's' : e.source === undefined ? 'S' : '', local ? 'C' : '', own ? 'L' : '', !out.size ? 'P' : '', e.source !== undefined && !e.dense && this.rpf(e.source)?.connected && !ssm ? 'F' : '', e.source !== undefined && e.spt ? 'T' : '', e.source === undefined && local && !this.sptInfinity ? 'J' : ''].join('');
+    return [e.dense ? 'D' : ssm ? 's' : e.source === undefined ? 'S' : '', local ? 'C' : '', own ? 'L' : '', !out.size ? 'P' : '', e.source !== undefined && !e.dense && this.rpf(e.source)?.connected && !ssm ? 'F' : '', e.source !== undefined && e.spt ? 'T' : '', e.source === undefined && local && !this.sptInfinity ? 'J' : '', this.foreign(e) ? 'M' : '', this.ownSources.includes(e) && this.host.msdpOn() ? 'A' : ''].join('');
   }
 
 }

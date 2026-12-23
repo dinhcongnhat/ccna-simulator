@@ -25,6 +25,7 @@ import { DEFAULT_CONFIG_REGISTER, IosDevice } from '../devices/ios-device';
 import type { Vrf } from '../devices/vrf';
 import { mplsConfig } from './commands-mpls';
 import { isisConfig, isisInterfaceConfig } from './commands-isis';
+import { msdpConfig } from './commands-msdp';
 import { multicastConfig, multicastInterfaceConfig } from './commands-multicast';
 import { zoneConfig } from './commands-zone';
 import { tunnelConfig } from './commands-tunnel';
@@ -511,6 +512,7 @@ export function runningConfig(d: Device & IpDevice): string {
     out.push(...natConfig(x.nat, vrf, prefixToMask, x === d));
   }
   if (!(d instanceof Firewall)) for (const [x] of routers) if (x instanceof L3Device) out.push(...multicastConfig(x, x === d ? undefined : (x as Vrf).vrfName));
+  if (d instanceof L3Device && !(d instanceof Firewall)) out.push(...msdpConfig(d.msdp));
   for (const [x, vrf] of routers) for (const r of x.staticRoutes) {
     const via = [r.exitInterface, r.nextHop].filter(Boolean).join(' ');
     const zoneName = d instanceof Firewall && r.nextHop && r.exitInterface ? d.findIface(r.exitInterface)?.nameif : undefined;

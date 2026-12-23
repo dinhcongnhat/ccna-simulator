@@ -28,7 +28,7 @@ export function protocolOf(p: Packet): string {
       return 'ICMP';
     case 'tcp':
       if (p.data) return APP_PROTOCOL[p.data.app];
-      return p.bgp ? 'BGP' : p.ldp ? 'LDP' : p.tacacs ? 'TACACS+' : p.transfer ? (p.transfer.protocol === 'ftp' ? 'FTP' : 'SSHv2') : 'TCP';
+      return p.bgp ? 'BGP' : p.ldp ? 'LDP' : p.msdp ? 'MSDP' : p.tacacs ? 'TACACS+' : p.transfer ? (p.transfer.protocol === 'ftp' ? 'FTP' : 'SSHv2') : 'TCP';
     case 'udp':
       return p.syslog ? 'Syslog' : p.rip ? 'RIPv2' : p.autorp ? 'Auto-RP' : p.rtp ? 'RTP' : p.dns ? 'DNS' : p.dhcp ? 'DHCP' : p.dhcp6 ? 'DHCPv6' : p.ldp ? 'LDP' : p.hsrp ? 'HSRP' : p.glbp ? 'GLBP' : p.tftp ? 'TFTP' : p.ntp ? 'NTP' : p.radius ? 'RADIUS' : p.snmp ? 'SNMP' : p.ike ? (/^(MM|QM)/.test(p.ike.exchange) ? 'ISAKMP' : 'IKEv2') : p.esp ? 'ESP' : p.dtls ? 'DTLSv1.2' : p.failover ? 'Failover' : p.capwap ? (p.capwap.type === 'data' ? 'CAPWAP-Data' : 'CAPWAP') : 'UDP';
     case 'igmp':
@@ -352,6 +352,7 @@ function info(p: Packet): string {
       if (p.transfer) return transferInfo(p);
       if (p.bgp) return bgpInfo(p.bgp);
       if (p.ldp) return ldpInfo(p.ldp);
+      if (p.msdp) return p.msdp.type === 'keepalive' ? 'KeepAlive' : `IPv4 Source-Active, RP ${p.msdp.rp}, ${p.msdp.sources.map((x) => `(${x.source}, ${x.group})`).join(' ')}`;
       if (p.tacacs) return `TACACS+ ${p.tacacs.type === 'authen' ? 'Authentication' : p.tacacs.type === 'author' ? 'Authorization' : 'Accounting'} ${p.dstPort === 49 ? 'Request' : 'Reply'} (body encrypted)`;
       if (p.data) return appInfo(p, p.data);
       return tcpInfo(p);
@@ -594,6 +595,7 @@ function transport(p: IpPacket): Layer[] {
       if (p.transfer?.protocol === 'ftp') layers.push({ title: 'File Transfer Protocol (FTP)', fields: [['Request/Response', transferInfo(p)], ...(p.transfer.data !== undefined ? [['Data', `${p.transfer.data.length} bytes (clear text)`] as [string, string]] : [])] });
       else if (p.transfer) layers.push({ title: 'SSH Protocol', fields: [['Protocol', 'SSH-2.0'], ['Encrypted Packet', `(${p.transfer.protocol.toUpperCase()} session hidden by encryption)`]] });
       if (p.ldp) layers.push({ title: `Label Distribution Protocol (${p.ldp.type})`, fields: ldpFields(p.ldp) });
+      if (p.msdp) layers.push({ title: 'Multicast Source Discovery Protocol', fields: p.msdp.type === 'keepalive' ? [['Type', 'KeepAlive (4)']] : [['Type', 'IPv4 Source-Active (1)'], ['Entry Count', String(p.msdp.sources.length)], ['RP Address', p.msdp.rp], ...p.msdp.sources.map((x): [string, string] => ['(S,G) block', `(${x.source}, ${x.group})`])] });
       if (p.bgp) layers.push({ title: `Border Gateway Protocol - ${p.bgp.type.toUpperCase()} Message`, fields: bgpFields(p.bgp) });
       if (p.tacacs) layers.push({ title: 'TACACS+', fields: [['Packet type', p.tacacs.type === 'authen' ? 'Authentication (1)' : p.tacacs.type === 'author' ? 'Authorization (2)' : 'Accounting (3)'], ['Session ID', String(p.tacacs.session)], ['Flags', 'Encrypted payload'], ['Encrypted Reply/Request', '(entire body hidden by the shared key)']] });
       return layers;

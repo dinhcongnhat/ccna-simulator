@@ -73,6 +73,7 @@ import { ISIS_COMMANDS } from './commands-isis';
 import { STACK_COMMANDS } from './commands-stack';
 import { configurePortLike } from '../devices/stack';
 import { MULTICAST_COMMANDS } from './commands-multicast';
+import { MSDP_COMMANDS } from './commands-msdp';
 import { ZONE_COMMANDS } from './commands-zone';
 import { TUNNEL_COMMANDS } from './commands-tunnel';
 import { VRF_COMMANDS, commandContext, leaveVrf, on, processVrf, vrfForms } from './commands-vrf';
@@ -1328,7 +1329,7 @@ export const COMMANDS: Command[] = [
   ...OSPF_COMMANDS,
   ...ROUTING_COMMANDS,
   ...POLICY_COMMANDS,
-  ...VRF_COMMANDS, ...MPLS_COMMANDS, ...TUNNEL_COMMANDS, ...ZONE_COMMANDS, ...MULTICAST_COMMANDS, ...ISIS_COMMANDS, ...STACK_COMMANDS, ...DHCP6_COMMANDS, ...ROUTING6_COMMANDS,
+  ...VRF_COMMANDS, ...MPLS_COMMANDS, ...TUNNEL_COMMANDS, ...ZONE_COMMANDS, ...MULTICAST_COMMANDS, ...MSDP_COMMANDS, ...ISIS_COMMANDS, ...STACK_COMMANDS, ...DHCP6_COMMANDS, ...ROUTING6_COMMANDS,
   ...NO_COMMANDS,
   ...PPP_COMMANDS,
   ...TRACKING_COMMANDS,
