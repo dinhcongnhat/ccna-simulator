@@ -57,3 +57,24 @@ test('an imported Enterprise WLAN still carries web traffic after saving and rel
   await page.getByTestId('web-url').press('Enter');
   await expect(page.getByTestId('web-page')).toContainText('Welcome to CNETLAB Server');
 });
+
+test('a file that is no lab is refused with the reason, and nothing is created', async ({ page }) => {
+  await page.goto('./#/my-labs');
+  await page.getByTestId('mylab-new').click();
+  await page.getByText('Import JSON file', { exact: true }).click();
+  const bad = { title: 'Bad', topology: { devices: [{ kind: 'router', hostname: 'R1', at: [0, 0] }, { kind: 'router', hostname: 'R2', at: [200, 0] }], links: [{ from: 'R1', to: 'R2' }] } };
+  await page.locator('input[type=file]').setInputFiles({ name: 'bad.cnetlab.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(bad)) });
+  await page.getByTestId('mylab-create-submit').click();
+  await expect(page.getByRole('dialog')).toContainText('cable 1 has to look like');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.mylab-card')).toHaveCount(0);
+});
+
+test('the lab library fits a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('./#/labs');
+  await expect(page.getByTestId('lab-track-personal')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  const box = (await page.getByTestId('lab-track-personal').boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(375);
+});

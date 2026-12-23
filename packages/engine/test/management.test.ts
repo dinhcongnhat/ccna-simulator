@@ -91,7 +91,16 @@ describe('SSH and VTY lines', () => {
     const pc = new PcShell(t.pc);
     expect(pc.execute('telnet 192.168.1.2')).toContain('% Connection refused by remote host');
     pc.execute('ssh -l admin 192.168.1.2');
+    // SSH asks three times: an empty line (Enter pressed twice) does not end the session.
+    expect(pc.execute('')).toBe('% Authentication failed.');
+    expect(pc.prompt).toBe('Password: ');
+    expect(pc.execute('wrong')).toBe('% Authentication failed.');
     expect(pc.execute('wrong')).toBe('% Authentication failed.\n\n[Connection to 192.168.1.2 closed by foreign host]');
+    pc.execute('ssh -l admin 192.168.1.2');
+    pc.execute('');
+    pc.execute('Cisco123');
+    expect(pc.prompt).toBe('SW1#');
+    pc.execute('exit');
     expect(pc.execute('ssh 192.168.1.2')).toBe('Usage: ssh -l <username> <host>');
     expect(pc.execute('ssh -l admin 192.168.1.99')).toContain('timed out');
     expect(new PcShell(t.pc).execute('ssh -l admin 192.168.1.1')).toBe('% Connection refused by remote host');

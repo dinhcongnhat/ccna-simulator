@@ -4,6 +4,7 @@ import { DOMAINS, LABS, summarise, type DomainId, type LabDefinition, type LabPr
 import { useStudy } from '../state/study';
 import { useCustomContent, type StoredCustomLab } from '../state/customContent';
 import { useAuth } from '../state/auth';
+import { labFileName, readLabFile } from '../state/myLabs';
 import { useUiPrefs } from '../i18n/locale';
 import { CORE_50_SET, getLabVi } from '../features/academy/ccnaLabsVi';
 
@@ -111,15 +112,16 @@ export function LabCatalog({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${lab.id}.cnetlab.json`;
+    a.download = labFileName(lab.title);
     a.click();
     URL.revokeObjectURL(url);
   };
 
   const handleImportLabFile = async (file: File) => {
     try {
-      const parsed = JSON.parse(await file.text()) as LabDefinition;
-      if (!parsed.title || !parsed.topology?.devices) return;
+      const read = readLabFile(await file.text(), isVi);
+      if ('error' in read) return window.alert(read.error);
+      const parsed = { ...read.lab, title: read.lab.title || file.name.replace(/\.(cnetlab\.)?json$/i, '') };
       const id = `my-imp-${Date.now().toString(36).slice(-5)}`;
       const entry: StoredCustomLab = {
         id,

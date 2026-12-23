@@ -4,6 +4,8 @@ import type { ScheduledEvent } from '../core/scheduler';
 
 /** How long a client waits for an offer and an ack before giving up. */
 export const DHCP_TIMEOUT_MS = 4_000;
+/** With a self-assigned address a PC keeps looking for a server. Windows waits five minutes; here it is half a minute. */
+export const DHCP_ASK_AGAIN_MS = 30_000;
 /** Messages sent per attempt before giving up. */
 const DHCP_RETRIES = 4;
 

@@ -299,3 +299,13 @@ MSDP, IPv6 multicast, IPv6 over the MPLS VPN, two stacks after a split, NAT on L
 - Before: pg_dump with a readable table of contents, previous images tagged `before-20261223T030405Z`, new images checked apart from the live ones: a lab saved by the old release passed 27 of 27, a submission was graded, the full-system answer passed 43 of 43.
 - After: health is good inside and through the public address, 27 of 27 and 43 of 43 in a browser there. The page still refuses the Cloudflare analytics script, as before. No real account was signed in.
 - Rollback: `/root/.local/state/cnetlab/releases/20261223T030405Z/rollback.sh`.
+
+## Fixes after the manual test (2026-12-23, branch `feature/realism-v2`, not pushed, not deployed)
+
+- **SSH from a PC or router** asks for the password three times. A second Enter (or CR LF) used to answer the prompt with an empty password and end the session.
+- **Grading in My Lab** lets the copy of the network settle before judging it. It used to judge 802.1X before the first second had passed. A ping over many hops gets more packets to fill the ARP tables.
+- **DHCP clients** with a self-assigned address ask again every 30 seconds. Windows waits five minutes.
+- **Imported lab files** are checked and built once before they are saved, with the reason when they are refused. Exported files have one naming rule, and `đ` becomes `d`.
+- **Interface**: the lab library fits 375 px; long `?` help lines break between words.
+- **Left as it is**: the browser refuses the Cloudflare analytics script, because the page allows scripts from its own address only.
+- **Checks**: engine 1,644, web 1,719 and the small packages, `dotnet test` 21, Playwright 102 of 102, typecheck of 9 workspaces. The tester's steps were replayed in a browser on the test instance.

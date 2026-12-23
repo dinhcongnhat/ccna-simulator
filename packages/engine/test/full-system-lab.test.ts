@@ -115,10 +115,18 @@ describe('the full system lab', { timeout: 40_000 }, () => {
       }
     });
     wait(60);
-    for (const p of ['PC-NV1', 'PC-KT1', 'PC-IT', 'PC-NV2', 'PC-DN1', 'PC-DN2', 'PC-CT']) pc(p, 'ipconfig /renew');
     (run.device('PC-NHA') as Pc).remote.connect('Công ty');
     wait(60);
     expect(failed()).toEqual([]);
+  });
+
+  it('grades 802.1X on a copy of the lab that has just started, with only the first part done', () => {
+    const first = ['SW-BIEN', 'CORE1', 'CORE2', 'ACC1', 'ACC2'];
+    const lab = JSON.parse(JSON.stringify(task));
+    lab.topology.devices = lab.topology.devices.map((d: { hostname: string }) => (first.includes(d.hostname) ? answer.topology.devices.find((x) => x.hostname === d.hostname) : d));
+    run = new LabRun(lab);
+    run.settle(15);
+    expect(failed().filter((f) => f.includes('PC-NV2'))).toEqual([]);
   });
 
   it('still works after it was saved, SSH keys included', () => {

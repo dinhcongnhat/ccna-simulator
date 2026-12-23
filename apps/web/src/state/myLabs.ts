@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { LabDefinition } from '@ccna-sim/engine';
+import { LabRun, type LabDefinition } from '@ccna-sim/engine';
 import {
   apiClient,
   type ApiResult,
@@ -70,6 +70,72 @@ const fail = <T>(message: string, status = 400): ApiResult<T> => ({
 });
 
 /** Parses and sanity-checks a stored definition before the engine rebuilds it. */
+/** "Đề bài 1" becomes "de-bai-1.cnetlab.json". */
+export function labFileName(title: string): string {
+  const name = title
+    .replace(/[đĐ]/g, 'd')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\w-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toLowerCase();
+  return `${name || 'my-lab'}.cnetlab.json`;
+}
+
+const KINDS: string[] = ['pc', 'server', 'switch', 'router', 'firewall', 'wlc', 'ap'] satisfies LabDefinition['topology']['devices'][number]['kind'][];
+
+/** A lab from a file somebody chose: checked part by part, then built once, so that what is saved also opens. */
+export function readLabFile(json: string, isVi: boolean): { lab: LabDefinition } | { error: string } {
+  const bad = (vi: string, en: string) => ({ error: isVi ? `File không phải lab CNETLAB hợp lệ: ${vi}` : `This file is not a valid CNETLAB lab: ${en}` });
+  let data: unknown;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    return bad('nội dung không phải JSON.', 'it is not JSON.');
+  }
+  const topology = (data as LabDefinition | null)?.topology;
+  if (!topology || !Array.isArray(topology.devices) || !Array.isArray(topology.links))
+    return bad('thiếu danh sách thiết bị (topology.devices) hoặc dây nối (topology.links).', 'the devices (topology.devices) or cables (topology.links) are missing.');
+  const names = new Set<string>();
+  for (const [k, d] of topology.devices.entries()) {
+    if (!d || typeof d !== 'object' || typeof d.hostname !== 'string' || !d.hostname || typeof d.kind !== 'string')
+      return bad(`thiết bị thứ ${k + 1} thiếu tên (hostname) hoặc loại (kind).`, `device ${k + 1} has no hostname or kind.`);
+    if (!KINDS.includes(d.kind)) return bad(`thiết bị ${d.hostname} có loại lạ: ${String(d.kind)}.`, `device ${d.hostname} has an unknown kind: ${String(d.kind)}.`);
+    if (!Array.isArray(d.at) || !d.at.slice(0, 2).every(Number.isFinite) || d.at.length < 2)
+      return bad(`thiết bị ${d.hostname} thiếu vị trí (at).`, `device ${d.hostname} has no position (at).`);
+    if (names.has(d.hostname.toLowerCase())) return bad(`có hai thiết bị tên ${d.hostname}.`, `two devices are called ${d.hostname}.`);
+    names.add(d.hostname.toLowerCase());
+  }
+  for (const [k, link] of topology.links.entries()) {
+    const ends: unknown[] = Array.isArray(link) ? link.slice(0, 2) : [];
+    if (ends.length < 2 || !ends.every((e) => typeof e === 'string' && /^\S+ \S/.test(e)))
+      return bad(`dây nối thứ ${k + 1} phải có dạng ["R1 Gi0/0", "SW1 Gi0/1"].`, `cable ${k + 1} has to look like ["R1 Gi0/0", "SW1 Gi0/1"].`);
+    const missing = (ends as string[]).map((e) => e.slice(0, e.indexOf(' '))).find((n) => !names.has(n.toLowerCase()));
+    if (missing) return bad(`dây nối thứ ${k + 1} nối tới thiết bị ${missing} không có trong lab.`, `cable ${k + 1} goes to ${missing}, which is not in the lab.`);
+  }
+  const given = data as LabDefinition;
+  // What the lists and the grader read without asking.
+  const lab: LabDefinition = {
+    ...given,
+    title: typeof given.title === 'string' ? given.title : '',
+    summary: typeof given.summary === 'string' ? given.summary : '',
+    briefing: typeof given.briefing === 'string' ? given.briefing : '',
+    domain: given.domain ?? '2.0',
+    difficulty: given.difficulty ?? 1,
+    kind: given.kind ?? 'guided',
+    blueprint: Array.isArray(given.blueprint) ? given.blueprint : [],
+    solution: given.solution ?? {},
+    objectives: given.objectives ?? [],
+  };
+  if (!Array.isArray(lab.objectives)) return bad('mục tiêu (objectives) phải là một danh sách.', 'objectives has to be a list.');
+  try {
+    new LabRun(lab);
+  } catch (err) {
+    return bad(`không dựng được mạng (${(err as Error).message}).`, `the network cannot be built (${(err as Error).message}).`);
+  }
+  return { lab };
+}
+
 export function parseDefinition(json: string): LabDefinition | null {
   try {
     const def = JSON.parse(json) as LabDefinition;

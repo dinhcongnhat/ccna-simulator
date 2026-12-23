@@ -226,7 +226,19 @@ export function beginLogin(io: Interaction, from: IpDevice, host: string, protoc
   const steps = target.loginPrompts('vty', protocol);
   const lineOnly = !target.aaa.newModel && mgmt.vty.login === 'line';
   if (protocol === 'telnet' && lineOnly && mgmt.vty.password === undefined) return refuse(`${lead}Password required, but none set\n${closed}`);
-  const askPassword = (user: string | undefined) => io.ask('Password: ', (pw) => finish(user, pw), true);
+  /** SSH asks again after a wrong or empty password, three times in all. */
+  const askPassword = (user: string | undefined, left = protocol === 'ssh' ? 3 : 1): void =>
+    io.ask(
+      'Password: ',
+      (pw) => {
+        const out = finish(user, pw);
+        const blocked = () => target.loginGuard.blocks(target.network?.scheduler.now ?? 0, (acl) => target.lets(acl, conn?.conn?.local ?? '0.0.0.0'));
+        if (left <= 1 || !out.endsWith(closed) || !out.startsWith('% Authentication failed') || blocked()) return out;
+        askPassword(user, left - 1);
+        return out.slice(0, -closed.length).trimEnd();
+      },
+      true,
+    );
   if (!steps.length) {
     const out = finish(username, undefined);
     if (!io.remote) return refuse(`${lead}${out}`);

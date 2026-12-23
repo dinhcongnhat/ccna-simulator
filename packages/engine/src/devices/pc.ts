@@ -13,7 +13,7 @@ import type { TrafficFlow } from '../services/traffic';
 import { BROADCAST_MAC, ipToInt, isValidIp, type Ipv4Address } from '../core/addressing';
 import { ALL_NODES, ipv6MulticastMac, ipv6Network, isLinkLocal, isValidIpv6, normaliseIpv6, type Ipv6Address } from '../core/ipv6';
 import type { DhcpMessage, Dot11Frame, Frame, PppoePacket, UdpPacket } from '../core/frames';
-import { DhcpClient } from '../services/dhcp';
+import { DHCP_ASK_AGAIN_MS, DhcpClient } from '../services/dhcp';
 import { canonicalName } from '../services/dns';
 import { WifiClient, isBeaconing } from '../wireless/wifi';
 import { peerUp, type Interface } from './device';
@@ -428,6 +428,7 @@ export class Pc extends IpDevice {
     this.nic.ip = { address: `169.254.${(tail >> 8) % 254 + 1}.${(tail & 0xff) % 254 + 1}`, prefix: 16 };
     this.defaultGateway = undefined;
     this.apipa = true;
+    this.askAgainAt = (this.network?.scheduler.now ?? 0) + DHCP_ASK_AGAIN_MS;
   }
 
   /**
@@ -495,6 +496,9 @@ export class Pc extends IpDevice {
   }
 
   /** A wireless client reconnects on its own while it still has a profile, like Windows does. */
+  /** When a PC that no DHCP server answered asks again. */
+  private askAgainAt = 0;
+
   override tick(): void {
     super.tick();
     this.remote.tick();
@@ -519,7 +523,9 @@ export class Pc extends IpDevice {
     if (!this.nic.isUp) this.wiredState = 'none';
     this.phone?.advance(this.now);
     const remote = this.remote.runTimers();
-    return super.runTimers() || remote;
+    const again = this.dhcp && this.apipa && this.client.state === 'idle' && this.nic.isUp && this.now >= this.askAgainAt;
+    if (again) this.client.start();
+    return super.runTimers() || remote || again;
   }
   /** The account for a wired port that asks for 802.1X (the "Wired AutoConfig" service of Windows). */
   private account?: { username: string; password: string };

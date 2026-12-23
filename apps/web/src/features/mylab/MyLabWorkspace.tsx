@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { LabRun, Pc, type LabDefinition, type Objective, type ObjectiveResult } from '@ccna-sim/engine';
+import { isComplete, LabRun, Pc, type LabDefinition, type Objective, type ObjectiveResult } from '@ccna-sim/engine';
 import { SandboxToolbar } from '../../components/SandboxToolbar';
 import { useNetwork } from '../../state/network';
 import { snapshotTopologyToLabDefinition } from '../../state/customContent';
-import { myLabsRepo, parseDefinition } from '../../state/myLabs';
+import { labFileName, myLabsRepo, parseDefinition } from '../../state/myLabs';
 import { useUiPrefs } from '../../i18n/locale';
 import { ObjectiveBuilder } from '../objectives/ObjectiveBuilder';
 import type { UserLabActivity, UserLabDetail, UserLabVersion } from '../../services/apiClient';
@@ -392,7 +392,14 @@ export function MyLabWorkspace({ labId, onBack }: { labId: string; onBack: () =>
     try {
       const def = parseDefinition(snapshot(current, objectivesRef.current))!;
       const run = new LabRun(def);
-      const res = run.grade({ probes: true });
+      // The copy has only just started. Judge it once it has settled, and give slow protocols more time.
+      let res: ObjectiveResult[] = [];
+      for (const seconds of [15, 30, 45]) {
+        await new Promise((r) => setTimeout(r));
+        run.settle(seconds);
+        res = run.grade({ probes: true });
+        if (isComplete(res)) break;
+      }
       setResults(res);
       const passed = res.filter((r) => r.status === 'pass').length;
       await myLabsRepo.log(current.id, 'graded', `${passed}/${res.length} ${isVi ? 'mục tiêu đạt' : 'objectives passed'}.`);
@@ -491,7 +498,7 @@ export function MyLabWorkspace({ labId, onBack }: { labId: string; onBack: () =>
           type="button"
           className="btn-xs"
           disabled={!lab}
-          onClick={() => lab && downloadJson(`${lab.title.replace(/[^\w-]+/g, '-') || 'my-lab'}.cnetlab.json`, snapshot(lab, objectives))}
+          onClick={() => lab && downloadJson(labFileName(lab.title), snapshot(lab, objectives))}
         >
           {isVi ? 'Xuất' : 'Export'}
         </button>

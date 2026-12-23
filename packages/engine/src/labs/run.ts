@@ -118,6 +118,11 @@ export class LabRun {
     });
   }
 
+  /** Lets the clock run, a second at a time: 802.1X, tunnels and routing need a moment on a network just built. */
+  settle(seconds: number): void {
+    for (let k = 0; k < seconds; k++) this.topology.advance(1000);
+  }
+
   /** Types the model answer into each device's shell, as a learner would. Quizzes get the right answer. */
   applySolution(): void {
     for (const [name, commands] of Object.entries(this.lab.solution)) {

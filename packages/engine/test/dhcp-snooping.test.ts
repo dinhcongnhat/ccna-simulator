@@ -38,6 +38,16 @@ describe('DHCP snooping', () => {
     expect(renew(t.pc)).toEqual({ address: '192.168.10.1', gateway: '192.168.10.66', bound: true });
   });
 
+  it('keeps asking from a self-assigned address until a server answers', () => {
+    ios(t.rogue, 'conf t\nint g0/0\nshutdown');
+    ios(t.r2, 'conf t\nint g0/0\nshutdown');
+    expect(renew(t.pc).address).toMatch(/^169\.254\./);
+    ios(t.r2, 'conf t\nint g0/0\nno shutdown');
+    for (let k = 0; k < 45; k++) t.net.advance(1000);
+    expect(t.pc.nic.ip?.address).toBe('192.168.10.100');
+    expect(t.pc.dhcpState).toBe('bound');
+  });
+
   it('drops server messages on untrusted ports, and the relay then drops option 82', () => {
     // A rogue that is not an IOS router does not care about option 82.
     ios(t.rogue, 'conf t\nip dhcp relay information trust-all');

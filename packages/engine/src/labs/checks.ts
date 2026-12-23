@@ -178,6 +178,11 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       // Routers drop the packet that triggers ARP, so warm the path before judging it.
       const warm = from.pingAny(check.to, 4, 1_000);
       net?.run();
+      // Each hop of a long path may lose one packet to ARP, in either direction.
+      for (let k = 0; k < 12 && check.expect === 'success' && !warm.at(-1)?.success; k++) {
+        warm.push(...from.pingAny(check.to, 1, 1_000));
+        net?.run();
+      }
       const final = from.pingAny(check.to, 3, 1_000);
       net?.run();
       const reached = final.every((r) => r.success);

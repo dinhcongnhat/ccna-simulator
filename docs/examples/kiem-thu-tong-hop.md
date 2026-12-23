@@ -118,7 +118,7 @@ Yêu cầu:
 | Mã | Thiết bị | Lệnh | Kết quả mong đợi | Kết quả |
 | --- | --- | --- | --- | --- |
 | P1.1 | CORE1 | `show etherchannel summary` | `Po1(SU)`, Gi0/23 và Gi0/24 đều `(P)` | |
-| P1.2 | CORE1 | `show standby brief` | Vl10, Vl40, Vl99 là Active; Vl20, Vl50 là Standby | |
+| P1.2 | CORE1 | `show standby brief` | Vl40, Vl99 là Active; Vl20, Vl50 là Standby. Vl10 là Active sau khi làm phần 2 (trước đó đường tới R-HCM còn tắt nên CORE1 nhường) | |
 | P1.3 | ACC1 | `show spanning-tree vlan 10` | Gi0/23 là Root FWD, Gi0/24 bị chặn | |
 | P1.4 | PC-NV1 | `ipconfig` | 10.10.10.x, gateway 10.10.10.1, có cả địa chỉ IPv6 | |
 | P1.5 | ACC1 | `show ip dhcp snooping binding` | Có PC-NV1 ở Gi0/1 và PC-KT1 ở Gi0/2 | |

@@ -26,6 +26,19 @@ const crlf = (text: string) => text.replace(/\r?\n/g, '\r\n');
 /** One key press, or one character of pasted text. */
 const KEYS = /\u001b\[[0-9;]*[A-Za-z~]|\u001bO[A-Z]|\u001b.|[\s\S]/gu;
 
+/** Help lines longer than the window break between words, under the description. */
+export function wrapHelp(text: string, cols: number): string {
+  const wrap = (line: string): string => {
+    if (line.length < cols) return line;
+    const column = /^\s*\S+\s{2,}/.exec(line)?.[0].length ?? 0;
+    const indent = column && column < cols / 2 ? column : 2;
+    const at = line.lastIndexOf(' ', cols - 1);
+    if (at <= indent) return line;
+    return `${line.slice(0, at)}\n${wrap(' '.repeat(indent) + line.slice(at + 1))}`;
+  };
+  return text.split('\n').map(wrap).join('\n');
+}
+
 export class ConsoleSession {
   private term?: Terminal;
   private log = '';
@@ -51,6 +64,7 @@ export class ConsoleSession {
   /** Keys typed or pasted while a command was running. */
   private queue: string[] = [];
   private pumping = false;
+  private lastKey = '';
   /** Called after a command finishes: it may have changed the network. */
   changed: () => void = () => {};
   /** Called for each piece of a running command, so captures and counters follow along. */
@@ -261,6 +275,10 @@ export class ConsoleSession {
           return;
         }
         const key = this.queue.shift()!;
+        // CR LF is one Enter: the second half must not answer the next question, such as a password.
+        const pair = key === '\n' && this.lastKey === '\r';
+        this.lastKey = key;
+        if (pair) continue;
         if (this.paged) this.more(key);
         else this.key(key);
       }
@@ -371,7 +389,7 @@ export class ConsoleSession {
     this.erase();
     this.print(`${this.shell.prompt}${typed}?\n`);
     const out = this.shell.execute(`${typed}?`);
-    if (out) this.print(`${out}\n\n`);
+    if (out) this.print(`${wrapHelp(out, this.term?.cols ?? 80)}\n\n`);
     this.paint();
   }
 

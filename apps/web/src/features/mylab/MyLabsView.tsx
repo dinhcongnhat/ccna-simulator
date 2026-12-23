@@ -9,7 +9,7 @@ import officeLab from '../../../../../docs/examples/office-network.cnetlab.json'
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LABS, type LabDefinition } from '@ccna-sim/engine';
 import { useAuth } from '../../state/auth';
-import { myLabsRepo, parseDefinition, useMyLabs } from '../../state/myLabs';
+import { labFileName, myLabsRepo, readLabFile, useMyLabs } from '../../state/myLabs';
 import { useNetwork } from '../../state/network';
 import { snapshotTopologyToLabDefinition } from '../../state/customContent';
 import { useUiPrefs } from '../../i18n/locale';
@@ -55,17 +55,6 @@ export function downloadJson(filename: string, json: string) {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
-}
-
-function safeFileName(title: string) {
-  return (
-    (title
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^\w-]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .toLowerCase() || 'my-lab') + '.cnetlab.json'
-  );
 }
 
 function CreateLabDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
@@ -123,11 +112,9 @@ function CreateLabDialog({ onClose, onCreated }: { onClose: () => void; onCreate
           title: name,
         };
     } else if (fileJson) {
-      def = parseDefinition(fileJson);
-      if (!def) {
-        setError(isVi ? 'File không đúng định dạng lab CNETLAB.' : 'This file is not a CNETLAB lab.');
-        return;
-      }
+      const read = readLabFile(fileJson, isVi);
+      if ('error' in read) return setError(read.error);
+      def = read.lab;
       def = { ...def, title: name };
     }
     if (!def) {
@@ -352,7 +339,7 @@ function LabCard({ lab, onOpen, onChanged }: { lab: UserLabSummary; onOpen: () =
           disabled={busy}
           onClick={async () => {
             const res = await myLabsRepo.get(lab.id);
-            if (res.ok) downloadJson(safeFileName(lab.title), res.data.definitionJson);
+            if (res.ok) downloadJson(labFileName(lab.title), res.data.definitionJson);
           }}
         >
           {isVi ? 'Xuất JSON' : 'Export'}
