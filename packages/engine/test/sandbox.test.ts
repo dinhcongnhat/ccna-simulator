@@ -31,6 +31,7 @@ describe('file sandbox', () => {
     expect(show(f, 'show sandbox')).toMatch(/hoadon\.exe[\s\S]*analysing/);
     settle(net, 2, 40_000);
     expect(show(f, 'show sandbox')).toMatch(/Verdict: malicious, score 100[\s\S]*Deletes the backups[\s\S]*Received by: 10\.0\.1\.10/);
+    expect(show(f, 'show sandbox report hoadon.exe')).toMatch(/Deletes the backups/);
     expect(show(f, 'show logging')).toMatch(/hoadon\.exe was let through before the verdict\. Check 10\.0\.1\.10/);
     expect(get(b, 'hoadon.exe').error).toMatch(/reset/);
     expect(show(f, 'show asp drop')).toMatch(/file-drop|File blocked by the sandbox/);

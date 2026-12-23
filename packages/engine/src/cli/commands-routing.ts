@@ -517,6 +517,8 @@ export const ROUTING_COMMANDS: Command[] = [
   ...neighborOption('as-override', 'Put our AS in place of the neighbor\'s own in paths (sites with the same AS)', 'asOverride'),
   ...neighborOption('allowas-in <1-10>', 'Accept paths with our own AS in them', 'allowAsIn', (v) => int(v, 1, 10)),
   { syntax: 'neighbor <ip> allowas-in', modes: FAMILY, help: 'Accept paths with our own AS in them, up to three times', run: (s, [a]) => void (inFamily(s, peer(s, a)).allowAsIn = 3) },
+  { syntax: 'default-information originate', modes: BGP, help: 'Redistribute the default route too', run: (s) => void (running(s).defaultInformation = true) },
+  { syntax: 'no default-information originate', modes: BGP, help: 'Keep the default route out', run: (s) => void (running(s).defaultInformation = false) },
   ...neighborOption('default-originate', 'Originate default route to this neighbor', 'defaultOriginate'),
   ...neighborOption('weight <0-65535>', 'Default weight for routes from this neighbor', 'weight', (v) => int(v, 0, 65535)),
   { syntax: 'neighbor <ip> route-map <map> <direction>', modes: FAMILY, help: 'Apply route map to neighbor: in or out', choices: ['in', 'out'], run: (s, [a, m, d]) => {
@@ -664,15 +666,17 @@ export const ROUTING_COMMANDS: Command[] = [
   } },
   { syntax: 'ip community-list <name> <action> <values...>', modes: ['config'], help: '<1-99> or a name, permit | deny, and the communities', run: (s, [n, a, v]) => communityList(s, n, a, v) },
   { syntax: 'ip community-list standard <name> <action> <values...>', modes: ['config'], help: 'Named community list: permit | deny, and the communities', run: (s, [n, a, v]) => communityList(s, n, a, v) },
-  ...['no ip community-list <name> <action> <values...>', 'no ip community-list standard <name> <action> <values...>'].map((syntax): Command => ({ syntax, modes: ['config'], help: 'Remove one line of a community list', run: (s, [n, a, v]) => {
+  { syntax: 'ip community-list expanded <name> <action> <pattern...>', modes: ['config'], help: 'Match the communities of a route with a regular expression', run: (s, [n, a, v]) => expandedList(s, n!, a, v!) },
+  ...['no ip community-list <name> <action> <values...>', 'no ip community-list standard <name> <action> <values...>', 'no ip community-list expanded <name> <action> <values...>'].map((syntax): Command => ({ syntax, modes: ['config'], help: 'Remove one line of a community list', run: (s, [n, a, v]) => {
     const lists = requireL3(s).communityLists;
     const values = v!.split(/\s+/).join(' ');
     const left = (lists.get(n!) ?? []).filter((e) => !(e.action === a && e.values.join(' ') === values));
     if (left.length) lists.set(n!, left);
     else lists.delete(n!);
   } })),
+  ...['no ip community-list standard <name>', 'no ip community-list expanded <name>'].map((syntax): Command => ({ syntax, modes: ['config'], help: 'Remove a community list', run: (s, [n]) => void requireL3(s).communityLists.delete(n!) })),
   { syntax: 'no ip community-list <name>', modes: ['config'], help: 'Remove a community list', run: (s, [n]) => void requireL3(s).communityLists.delete(n!) },
-  { syntax: 'show ip community-list', modes: EXEC, help: 'Community lists', run: (s) => [...requireL3(s).communityLists].flatMap(([n, es]) => [`${/^\d+$/.test(n) ? 'Community standard list' : 'Named Community standard list'} ${n}`, ...es.map((e) => `    ${e.action} ${e.values.join(' ')}`)]).join('\n') },
+  { syntax: 'show ip community-list', modes: EXEC, help: 'Community lists', run: (s) => [...requireL3(s).communityLists].flatMap(([n, es]) => [`${/^\d+$/.test(n) ? 'Community' : 'Named Community'} ${es[0]?.expanded ? 'expanded' : 'standard'} list ${n}`, ...es.map((e) => `    ${e.action} ${e.values.join(' ')}`)]).join('\n') },
   { syntax: 'show route-map', modes: EXEC, help: 'Route map information', run: (s) => showRouteMap(s) },
   { syntax: 'show route-map <name>', modes: EXEC, help: 'One route map', run: (s, [n]) => showRouteMap(s, n) },
   ...['ip', 'ipv6'].flatMap((v): Command[] => [
@@ -739,9 +743,24 @@ function community(text: string): string {
   return `${n >>> 16}:${n & 65535}`;
 }
 
+function expandedList(s: Session, name: string, act: string | undefined, pattern: string): void {
+  const action = abbrev(act, 'permit') ? 'permit' : abbrev(act, 'deny') ? 'deny' : undefined;
+  if (!action) throw new Error(INVALID);
+  try {
+    new RegExp(pattern);
+  } catch {
+    throw new Error('Expression error in regular expression');
+  }
+  const lists = requireL3(s).communityLists;
+  if (/^\d+$/.test(name) && Number(name) < 100) throw new Error('A standard community list has the numbers 1-99; expanded ones have 100-500 or a name');
+  lists.set(name, [...(lists.get(name) ?? []), { action, values: [pattern], expanded: true }]);
+}
+
 function communityList(s: Session, name: string | undefined, act: string | undefined, values: string | undefined): void {
   const action = abbrev(act, 'permit') ? 'permit' : abbrev(act, 'deny') ? 'deny' : undefined;
   if (!action) throw new Error(INVALID);
+  // Numbers from 100 are expanded lists.
+  if (/^\d+$/.test(name ?? '') && Number(name) >= 100) return expandedList(s, name!, act, values ?? '');
   const lists = requireL3(s).communityLists;
   lists.set(name!, [...(lists.get(name!) ?? []), { action, values: words(values).map(community) }]);
 }

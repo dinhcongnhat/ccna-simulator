@@ -174,18 +174,24 @@ export class Router extends L3Device {
     },
     pki: this.pki,
     seed: () => this.secretSeed,
-    local: (iface) => iface.ip?.address,
+    local: (iface) => this.cryptoAddress(iface),
     interfaceNamed: (n) => this.findIface(n),
     send: (iface, peer, ike, ports) => {
       const t = this.ipsec.entries.find((e) => e.peers.includes(peer) && e.tunnel !== undefined);
       const i = t && this.ipsec.tunnelOf(t);
-      const src = i ? this.tunnels.addressOf(i) : iface.ip?.address;
+      const src = i ? this.tunnels.addressOf(i) : this.cryptoAddress(iface);
       if (src) this.side(i ? i.tunnel!.vrf : iface.vrf)?.launch({ kind: 'udp', src, dst: peer, ttl: 255, srcPort: ports.local, dstPort: ports.remote, ike });
     },
     moved: () => {},
     schedule: (ms, label, run) => this.schedule(ms, label, run),
     cancel: (e) => this.cancel(e),
   });
+
+  /** Where the tunnels of the crypto map on an interface start: its own address, or the one `local-address` names. */
+  cryptoAddress(iface: Interface): Ipv4Address | undefined {
+    const own = this.ipsec.localInterfaces.get(iface.cryptoMap ?? '');
+    return own === undefined ? iface.ip?.address : this.findIface(own)?.ip?.address;
+  }
 
   /** What the negotiation has to say, in the words of a router. */
   private cryptoEvent(line: string): void {

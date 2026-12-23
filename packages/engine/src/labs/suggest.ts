@@ -44,7 +44,7 @@ export function suggestObjectives(topology: Topology): ObjectiveSuggestion[] {
     }
     if (d instanceof IosDevice && d.ntp.sync) add('services', `${device} · NTP ${d.ntp.sync.server}`, { type: 'ntpSynced', device, server: d.ntp.sync.server });
     if (d instanceof Firewall) firewall(d, device, add);
-    else if (d instanceof Router) {
+    else if (d instanceof L3Device) {
       for (const m of d.nat.statics) add('services', `${device} · NAT ${m.local} → ${m.global}`, { type: 'natStatic', device, local: m.local, global: m.global });
       if (d.nat.rules.some((r) => r.overload)) add('services', `${device} · NAT overload`, { type: 'natOverload', device });
     }

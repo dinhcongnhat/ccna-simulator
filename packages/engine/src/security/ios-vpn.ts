@@ -151,6 +151,9 @@ export class IosVpn extends Vpn {
     return (i && this.ios.sourceOf(i)?.name) ?? name;
   }
 
+  /** `crypto map <map> local-address <interface>`: the address of the tunnel ends, such as a loopback both lines lead to. */
+  readonly localInterfaces = new Map<string, string>();
+
   /** The interface to start from: the tunnel's source, or the one the crypto map is on. */
   start(e: CryptoEntry, egress: Interface): void {
     this.initiate(e, this.home(e, egress.name));
@@ -290,6 +293,7 @@ export class IosVpn extends Vpn {
     if (this.saLifetime !== 3600) out.push(`crypto ipsec security-association lifetime seconds ${this.saLifetime}`);
     for (const [n, t] of this.transforms) block([`crypto ipsec transform-set ${n} ${transformText(t)}`, ` mode ${t.mode}`]);
     for (const [n, p] of this.profiles) block([`crypto ipsec profile ${n}`, ...(p.transforms.length ? [` set transform-set ${p.transforms.join(' ')}`] : []), ...(p.pfs !== undefined ? [` set pfs group${p.pfs}`] : []), ...(p.ikev2 !== undefined ? [` set ikev2-profile ${p.ikev2}`] : [])]);
+    for (const [m, i] of this.localInterfaces) out.push(`crypto map ${m} local-address ${i}`);
     for (const e of this.maps) block([`crypto map ${e.map} ${e.seq} ipsec-isakmp`, ...e.peers.map((p) => ` set peer ${p}`), ...(e.proposals.length ? [` set transform-set ${e.proposals.join(' ')}`] : []), ...(e.pfs !== undefined ? [` set pfs group${e.pfs}`] : []), ...(e.ikev2 !== undefined ? [` set ikev2-profile ${e.ikev2}`] : []), ...(e.acl !== undefined ? [` match address ${e.acl}`] : [])]);
     return out;
   }

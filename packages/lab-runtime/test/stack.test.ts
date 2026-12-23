@@ -54,4 +54,23 @@ describe('a switch stack in the rack', () => {
     expect(sw2.stack!.save()).toEqual(sw().stack!.save());
     expect(sw2.iface('g6/0/4').accessVlan).toBe(30);
   });
+
+  it('is saved in two parts when it is broken in two, each with its own settings', () => {
+    const { rt, sw, pass } = lab();
+    const stack = sw().stack!;
+    stack.plug(stack.members[1]!, 2, false);
+    stack.plug(stack.members[2]!, 2, false);
+    rt.engineAdapter.topology.converge();
+    expect(sw().unitOf(2)).not.toBe(sw());
+    const cli = new CliSession(sw().unitOf(2), { loggedIn: true, privilege: 15 });
+    for (const l of ['configure terminal', 'vlan 30', 'interface g3/0/4', 'switchport access vlan 30', 'end']) cli.execute(l);
+    const saved = JSON.parse(JSON.stringify(rt.exportSnapshot()));
+    const again = new LabSessionRuntime({ sessionId: 's-stack-3' });
+    again.loadSnapshot(saved);
+    again.engineAdapter.topology.converge();
+    const sw2 = again.engineAdapter.getEngineDevice('sw') as Switch;
+    expect(sw2.unitOf(2)).not.toBe(sw2);
+    expect(sw2.unitOf(2).iface('g3/0/4').accessVlan).toBe(30);
+    expect(sw2.vlans.has(30)).toBe(false);
+  });
 });

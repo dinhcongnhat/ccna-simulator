@@ -215,6 +215,7 @@ export const TUNNEL_COMMANDS: Command[] = [
   ...['no crypto map <map> <1-65535>', 'no crypto map <map> <1-65535> ipsec-isakmp', 'no crypto map <map>'].map((syntax): Command => ({ syntax, modes: ['config'], help: 'Remove an entry, or the whole map', run: (s, [m, n]) => {
     const { maps } = vpn(s);
     for (let k = maps.length - 1; k >= 0; k--) if (maps[k]!.map === m && (n === undefined || maps[k]!.seq === Number(n))) maps.splice(k, 1);
+    if (n === undefined) vpn(s).localInterfaces.delete(m!);
   } })),
   { syntax: 'set peer <ip>', modes: MAP, help: 'The far end; another one is a backup', run: (s, [a]) => {
     const e = entry(s);
@@ -243,6 +244,8 @@ export const TUNNEL_COMMANDS: Command[] = [
     settings(s).target.ikev2 = n;
   } },
   { syntax: 'no set ikev2-profile', modes: [...MAP, ...PROFILE], help: 'Use IKEv1', run: (s) => void delete settings(s).target.ikev2 },
+  { syntax: 'crypto map <map> local-address <interface>', modes: ['config'], help: 'The address the tunnels of this map start from', run: (s, [m, n]) => void vpn(s).localInterfaces.set(m!, s.device.iface(n!).name) },
+  ...['no crypto map <map> local-address', 'no crypto map <map> local-address <interface>'].map((syntax): Command => ({ syntax, modes: ['config'], help: 'The address of the interface', run: (s, [m]) => void vpn(s).localInterfaces.delete(m!) })),
   { syntax: 'crypto map <map>', modes: IF_MODES, help: 'Encrypt what leaves by this interface as the map says', run: (s, [m]) => {
     const d = box(s);
     const i = iface(s);
@@ -425,7 +428,7 @@ function showIpsec(d: Router, peer?: string): string {
   const out: string[] = [];
   for (const { i, e, flows } of places(d)) {
     const at = v.peerOf(e);
-    const own = v.tunnelOf(e) ? d.tunnels.addressOf(i) : i.ip?.address;
+    const own = v.tunnelOf(e) ? d.tunnels.addressOf(i) : d.cryptoAddress(i);
     if (!at || (peer !== undefined && at !== peer)) continue;
     const t = v.tunnels.get(at);
     const up = t?.state === 'up' && v.entryAt(t) === e;
@@ -485,7 +488,7 @@ function showSessions(d: Router): string {
     if (!peer) return [];
     const t = v.tunnels.get(peer);
     const up = t?.state === 'up' && v.entryAt(t) === e;
-    const own = v.tunnelOf(e) ? d.tunnels.addressOf(i) : i.ip?.address;
+    const own = v.tunnelOf(e) ? d.tunnels.addressOf(i) : d.cryptoAddress(i);
     const port = t?.natt === undefined ? 500 : 4500;
     return ['', `Interface: ${i.name}`, `Session status: ${up ? 'UP-ACTIVE' : t && t.state !== 'down' ? 'DOWN-NEGOTIATING' : 'DOWN'}`, `Peer: ${peer} port ${port}`, ...(up ? [`  Session ID: ${t!.session}`, `  IKEv${v.version(e)} SA: local ${own}/${port} remote ${peer}/${port} Active`] : []), ...flows.flatMap(([a, b]) => [`  IPSEC FLOW: permit ${v.tunnelOf(e) && i.tunnel!.mode !== 'ipsec' ? '47' : 'ip'} ${a.replace(/\/255\.255\.255\.255$/, '').replace(/^(\d+\.\d+\.\d+\.\d+)$/, 'host $1')} ${b.replace(/\/255\.255\.255\.255$/, '').replace(/^(\d+\.\d+\.\d+\.\d+)$/, 'host $1')}`, `        Active SAs: ${up ? 2 : 0}, origin: crypto map`])];
   });

@@ -255,7 +255,8 @@ export class SpanningTree {
 
   private activeVlans(): number[] {
     if (this.mst) return [0, ...[...this.region.instances].filter(([, v]) => v.size).map(([k]) => k).sort((a, b) => a - b)];
-    return this.host.vlanIds().filter((v) => this.enabled(v) && this.participating(v).length > 0);
+    const up = this.host.logicalPorts().filter((p) => p.isUp);
+    return this.host.vlanIds().filter((v) => this.enabled(v) && up.some((p) => this.host.carriesVlan(p, v)));
   }
 
   private sameRegion(m: NonNullable<BpduPacket['mst']>): boolean {

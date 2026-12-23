@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 3684 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 427 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 3705 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 429 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -532,6 +532,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show lacp neighbor` | S, F |  | The device at the other end of each member |
 | `show lacp sys-id` | S |  | Our LACP system identifier |
 | `show license` | R, S, F |  | Show license information |
+| `show license summary` | R, S, F |  | License information |
 | `show line` | R, S, F |  | TTY line information |
 | `show link state group` | S |  | Link-state groups |
 | `show lldp` | R, S, F |  | LLDP timers and state |
@@ -561,6 +562,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show memory` | R, S, F |  | Free and used memory |
 | `show memory detail` | F |  | Free and used memory |
 | `show memory statistics` | R, S, F |  | Memory pool statistics |
+| `show memory summary` | R, S, F |  | Memory statistics |
 | `show mls qos` | S |  | Whether QoS is enabled |
 | `show mls qos interface` | S |  | Trust state of every port |
 | `show mls qos interface <name...>` | S |  | Trust state of one port |
@@ -652,12 +654,20 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show route-map <name>` | R, S, F |  | One route map |
 | `show running-config` | R, S, F |  | Current operating configuration |
 | `show running-config <section...>` | F |  | Part of the configuration: access-list, object, nat, crypto, failover ... |
+| `show running-config aaa` | R, S |  | The aaa part of the running configuration |
+| `show running-config access-list` | R, S |  | The ip access-list part of the running configuration |
 | `show running-config all` | R, S, F |  | The configuration |
 | `show running-config all <section...>` | F |  | Part of the configuration |
+| `show running-config class-map` | R, S |  | The class-map part of the running configuration |
 | `show running-config http` | F |  | Who may use the graphical manager |
 | `show running-config interface <name...>` | R, S, F |  | Show running-config for one interface |
 | `show running-config names` | F |  | Names of addresses |
+| `show running-config policy-map` | R, S |  | The policy-map part of the running configuration |
+| `show running-config route-map` | R, S |  | The route-map part of the running configuration |
+| `show running-config router` | R, S |  | The router part of the running configuration |
 | `show running-config timeout` | F |  | Timeouts |
+| `show running-config vlan` | R, S |  | The vlan part of the running configuration |
+| `show running-config vrf` | R, S |  | The vrf part of the running configuration |
 | `show sandbox` | F |  | Files the sandbox has seen and what it thinks of them |
 | `show sandbox report <file>` | F |  | What a file did on the computer of the sandbox, step by step |
 | `show sdm prefer` | S |  | The template in use |
@@ -1630,6 +1640,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `traceroute <host> source <nameif>` | F |  | The way to a host from a named interface |
 | `traceroute vrf <vrf> <host>` | R, S |  | Trace route to destination, in a VRF |
 | `traceroute vrf <vrf> <host> <options...>` | R, S |  | [source <address\|interface>] [probe <n>] [timeout <s>] [ttl <min> <max>] [numeric], in a VRF: source, numeric, probe, timeout, ttl |
+| `verify /md5 <file>` | R, S, F |  | MD5 of a file in flash, to compare with the one published |
+| `verify /md5 <file> <expected>` | R, S, F |  | MD5 of a file in flash, to compare with the one published |
 | `vpn-sessiondb logoff all` | F |  | Disconnect every user |
 | `vpn-sessiondb logoff ipaddress <ip>` | F |  | Take the tunnel of one site down |
 | `vpn-sessiondb logoff l2l` | F |  | Take every site-to-site tunnel down |
@@ -2647,6 +2659,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `crypto map <map>` | R | có | Remove an entry, or the whole map |
 | `crypto map <map> <1-65535>` | R | có | Remove an entry, or the whole map |
 | `crypto map <map> <1-65535> ipsec-isakmp` | R | có | Remove an entry, or the whole map |
+| `crypto map <map> local-address` | R | có | The address of the interface |
+| `crypto map <map> local-address <interface>` | R | có | The address the tunnels of this map start from |
 | `crypto pki authenticate <trustpoint>` | R, S |  | Fetch the certificate of the authority |
 | `crypto pki certificate chain <trustpoint>` | R, S | có | Remove the certificates |
 | `crypto pki crl request <trustpoint>` | R, S |  | Fetch the revocation list now |
@@ -2701,6 +2715,10 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ip cef load-sharing algorithm <original\|tunnel\|universal\|include-ports>` | R, S, F | có | How flows are spread over equal paths (stored in the configuration; no effect in the simulation): original, tunnel, universal, include-ports |
 | `ip community-list <name>` | R, S, F | có | Remove a community list |
 | `ip community-list <name> <action> <values...>` | R, S, F | có | <1-99> or a name, permit \| deny, and the communities |
+| `ip community-list expanded <name>` | R, S, F | có | Remove a community list |
+| `ip community-list expanded <name> <action> <pattern...>` | R, S, F |  | Match the communities of a route with a regular expression |
+| `ip community-list expanded <name> <action> <values...>` | R, S, F | có | Remove one line of a community list |
+| `ip community-list standard <name>` | R, S, F | có | Remove a community list |
 | `ip community-list standard <name> <action> <values...>` | R, S, F | có | Named community list: permit \| deny, and the communities |
 | `ip default-gateway` | S | có | Remove the default gateway |
 | `ip default-gateway <ip>` | S |  | Default gateway when not routing |
@@ -3384,6 +3402,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `esp` | R, S | có | Protocol esp |
 | `event` | R, S | có | No event |
 | `event <what...>` | R, S | có | syslog pattern "..." \| track <n> state down \| timer watchdog time <s> \| timer cron cron-entry "..." \| cli pattern "..." sync yes \| none: syslog, track, timer, cli, none |
+| `exec` | R, S, F | có | A command line on this line (stored in the configuration; no effect in the simulation) |
 | `exec-character-bits` | R, S, F | có | Remove: character size |
 | `exec-character-bits <7\|8>` | R, S, F | có | Character size (stored in the configuration; no effect in the simulation): 7, 8 |
 | `exec-timeout` | R, S, F | có | Back to 10 minutes |
@@ -3508,7 +3527,6 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `network <ip> <mask>` | R, S, F |  | Subnet this pool leases from |
 | `next-server` | R, S, F | có | No boot server |
 | `next-server <ip>` | R, S, F |  | Boot server for clients that start from the network |
-| `no-exec` | R, S, F | có | No command line here (stored in the configuration; no effect in the simulation) |
 | `notify syslog` | R, S, F | có | Also send each command to syslog |
 | `notify syslog contenttype plaintext` | R, S, F |  | Also send each command to syslog |
 | `num-packets` | F | có | Remove: packets for each probe |
@@ -3592,6 +3610,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `responder-only` | F | có | Wait for the other side to start |
 | `retransmit` | R, S, F | có | Remove: tries for this server |
 | `retransmit <0-100>` | R, S, F | có | Tries for this server (stored in the configuration; no effect in the simulation) |
+| `retry-interval` | F | có | The default |
+| `retry-interval <1-10>` | F |  | Seconds to wait for this server (stored in the configuration; no effect in the simulation) |
 | `revision` | R, S, F | có | Revision 0 |
 | `revision <0-65535>` | R, S, F |  | Revision of the region |
 | `revocation-check` | R, S, F | có | Do not check |
@@ -3698,6 +3718,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `time-period <minutes>` | R, S, F |  | Archive every so many minutes (1-525600) |
 | `timeout` | R, S, F | có | Remove: seconds to wait for this server |
 | `timeout <1-1000>` | R, S, F | có | Seconds to wait for this server (stored in the configuration; no effect in the simulation) |
+| `timeout <1-300>` | F |  | Seconds to wait for this server (stored in the configuration; no effect in the simulation) |
 | `timeout <1-604800000>` | R, S, F |  | Milliseconds to wait for the answer |
 | `top <1-200>` | R, S |  | How many |
 | `tos <0-255>` | R, S, F |  | Type of service of the packets |

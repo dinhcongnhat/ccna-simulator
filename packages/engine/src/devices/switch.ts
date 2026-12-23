@@ -290,7 +290,7 @@ export class Switch extends L3Device {
       },
       log: this.log,
       vlanIds: () => [...this.vlans.keys()],
-      logicalPorts: () => this.logicalPorts().filter((p) => !this.flexPair(p)),
+      logicalPorts: () => (this.interfaces.some((i) => i.flexBackup) ? this.logicalPorts().filter((p) => !this.flexPair(p)) : this.logicalPorts()),
       carriesVlan: (p, v) => this.carriesVlan(p, v),
       sendBpdu: (port, bpdu, vlan) => this.egress(port, vlan, { src: port.mac, dst: STP_MAC, payload: bpdu }),
       defaultCost: (p, long) => (long ? longCost : stpCost)(p, p.kind === 'port-channel' ? this.bundledMembers(p) : [p]),
@@ -861,7 +861,7 @@ export class Switch extends L3Device {
       const second = this.findIface(port.flexBackup.name);
       return second && { first: port, second };
     }
-    const first = this.ports.concat(this.portChannels).find((p) => p.flexBackup?.name === port.name);
+    const first = this.interfaces.find((p) => p.flexBackup?.name === port.name);
     return first && { first, second: port };
   }
 

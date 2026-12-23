@@ -53,11 +53,6 @@ function l3Of(d: Device): L3Device {
   return d;
 }
 
-function routerOf(d: Device): Router {
-  if (!(d instanceof Router)) throw new Error(`${d.hostname} is not a router`);
-  return d;
-}
-
 function firewallOf(d: Device): Firewall {
   if (!(d instanceof Firewall)) throw new Error(`${d.hostname} is not a firewall`);
   return d;
@@ -295,13 +290,13 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       return i.nat === check.side ? ok : fail(i.nat ? `${i.name} is a NAT ${i.nat} interface` : `${i.name} has no NAT role`);
     }
     case 'natStatic': {
-      const r = routerOf(device(check.device));
+      const r = l3Of(device(check.device));
       const m = r.nat.statics.find((x) => x.local === check.local);
       if (!m) return fail(`${check.local} has no static translation`);
       return m.global === check.global ? ok : fail(`${check.local} is mapped to ${m.global}`);
     }
     case 'natOverload': {
-      const r = routerOf(device(check.device));
+      const r = l3Of(device(check.device));
       return r.nat.rules.some((x) => x.overload) ? ok : fail(`${r.hostname} has no NAT overload rule`);
     }
     case 'accessGroup': {

@@ -68,7 +68,7 @@ The command list with its limits is generated from the source: [docs/COMMANDS.md
 | Port speeds from 1G to 100G | simulated | SFP, SFP+, SFP28, QSFP+ and QSFP28 cages on switches and firewalls. A module must match its cage and the far end. |
 | Firewall pair | simulated | enterprise-security.test.ts. Active/standby. Configuration, connections and tunnels carry over. Works with PPPoE (firewall-lines.test.ts). |
 | Enterprise with firewalls | verified simulation | docs/examples/enterprise-security.cnetlab.json, enterprise-security.test.ts, firewall.spec.ts. Loss of a firewall, an ISP or a core switch is tested. |
-| VRF, MPLS | simulated | COMMANDS.md lists the scope. LDP, Layer 3 VPN with BGP VPNv4. The MPLS VPN carries IPv4 only. |
+| VRF, MPLS | simulated | COMMANDS.md lists the scope. LDP, Layer 3 VPN with BGP VPNv4 and VPNv6 (6VPE), mpls.test.ts. |
 | Tunnels and IPsec on routers | simulated | GRE, IPIP, VTI, IKEv1 and IKEv2, crypto map and tunnel protection, also against the firewall. |
 | Zone-based firewall on routers | simulated | Zones, zone pairs, class and policy maps, IPv4 and IPv6. Inspects up to layer 4. |
 | IS-IS | simulated | Two levels, DIS, wide metrics, IPv6, leaking, authentication, VRF. One LSP fragment per router. |

@@ -194,7 +194,7 @@ export const MANAGE_COMMANDS: Command[] = [
     { syntax: 'exec-character-bits <7|8>', modes: LINE, help: 'Character size' },
     { syntax: 'speed <300-115200>', modes: LINE, help: 'Console speed' },
     { syntax: 'stopbits <1|1.5|2>', modes: LINE, help: 'Console stop bits' },
-    { syntax: 'no-exec', modes: LINE, help: 'No command line here' },
+    { syntax: 'exec', modes: LINE, help: 'A command line on this line', on: true },
   ]),
 
   // AAA beyond logins

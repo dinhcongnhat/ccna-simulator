@@ -8,6 +8,7 @@ import { showSessionsDetail } from './commands-tunnel';
 import { showCef } from './commands-extra';
 import { EXEC, INVALID, ip, requireIos, requireIp, requireL3, type Command, type Session } from './common';
 import { knobs } from './kept';
+import { md5Hex } from '../security/crypto';
 
 /** The everyday `show` commands an engineer runs beside the big ones, and settings that are only stored. */
 
@@ -97,6 +98,17 @@ export const OPS_COMMANDS: Command[] = [
     const h = requireIos(s).http;
     return [`HTTP server status: ${h.server ? 'Enabled' : 'Disabled'}`, 'HTTP server port: 80', `HTTP server authentication method: ${h.authLocal ? 'local' : 'enable'}`, `HTTP secure server status: ${h.secure ? 'Enabled' : 'Disabled'}`, 'HTTP secure server port: 443'].join('\n');
   } },
+  { syntax: 'show memory summary', modes: ['privileged'], help: 'Memory statistics', run: (s) => s.execute('show memory') },
+  { syntax: 'show license summary', modes: EXEC, help: 'License information', run: (s) => s.execute('show license') },
+  ...['vlan', 'aaa', 'class-map', 'policy-map', 'route-map', 'ip access-list', 'router', 'vrf'].map((part): Command => ({ syntax: `show running-config ${part === 'ip access-list' ? 'access-list' : part}`, modes: ['privileged'], help: `The ${part} part of the running configuration`, run: (s) => s.execute(`show running-config | section ^${part}`) })),
+  ...['verify /md5 <file>', 'verify /md5 <file> <expected>'].map((syntax): Command => ({ syntax, modes: ['privileged'], help: 'MD5 of a file in flash, to compare with the one published', run: (s, [f, want]) => {
+    const name = f!.replace(/^(flash|disk0|bootflash):\/?/, '');
+    const body = requireIos(s).flash.get(name);
+    if (body === undefined) throw new Error(`Error opening flash:${name} (No such file or directory)`);
+    const sum = md5Hex(body);
+    if (want === undefined) return `.Done!\nverify /md5 (flash:${name}) = ${sum}`;
+    return want.toLowerCase() === sum ? `.Done!\nVerified (flash:${name}) = ${sum}` : `.Done!\n%Error verifying flash:${name}\nComputed signature  = ${sum}\nSubmitted signature = ${want}`;
+  } })),
   { syntax: 'show running-config all', modes: ['privileged'], help: 'The running configuration', run: (s) => s.execute('show running-config') },
   { syntax: 'dir nvram:', modes: EXEC, help: 'Files in NVRAM', run: (s) => {
     const text = requireIos(s).startupConfig;

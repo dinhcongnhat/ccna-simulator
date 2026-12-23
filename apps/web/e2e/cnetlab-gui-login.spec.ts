@@ -92,9 +92,11 @@ test.describe('CNETLAB Login Page, Uniform Theme, Centered Navbar & Real-Time Sy
     // Switch back to CLI and verify live IOS spanning-tree commands reflect EVERY GUI action!
     await page.getByTestId('panel-mode-cli').click();
     await page.locator('.console .xterm-screen').click();
-    await page.keyboard.type('en\rshow spanning-tree summary\rshow spanning-tree vlan 20\r');
+    // One command at a time: together they are longer than the screen.
+    await page.keyboard.type('en\rshow spanning-tree summary | include mode|VLAN0010\r');
     await expect(page.locator('.console .xterm-rows')).toContainText('rapid-pvst');
     await expect(page.locator('.console .xterm-rows')).toContainText('VLAN0010');
+    await page.keyboard.type('show spanning-tree vlan 20\r');
     await expect(page.locator('.console .xterm-rows')).toContainText('28672');
 
     // 3. CLI -> GUI sync on Sandbox PC1 and Router R1

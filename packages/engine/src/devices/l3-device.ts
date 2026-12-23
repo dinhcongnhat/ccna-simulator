@@ -113,7 +113,7 @@ export abstract class L3Device extends IosDevice {
   /** `ip prefix-list <name> description`. */
   readonly prefixNotes = new Map<string, string>();
   /** `ip community-list`. */
-  readonly communityLists = new Map<string, { action: 'permit' | 'deny'; values: string[] }[]>();
+  readonly communityLists = new Map<string, { action: 'permit' | 'deny'; values: string[]; expanded?: boolean }[]>();
   /** `key chain <name>`: passwords by key number, for RIP and EIGRP. */
   readonly keyChains = new Map<string, Map<number, string>>();
   private readonly reportedOnce = new Set<string>();
@@ -1074,7 +1074,7 @@ export abstract class L3Device extends IosDevice {
 
   /** A community list line matches a route that carries every community on it. */
   private communityMatch(list: string, communities: string[]): boolean {
-    const hit = this.communityLists.get(list)?.find((l) => l.values.every((v) => v === 'internet' || communities.includes(v)));
+    const hit = this.communityLists.get(list)?.find((l) => l.expanded ? new RegExp(l.values.join(' ').replace(/_/g, '(?:^|[ ,]|$)')).test(communities.join(' ')) : l.values.every((v) => v === 'internet' || communities.includes(v)));
     return hit?.action === 'permit';
   }
 

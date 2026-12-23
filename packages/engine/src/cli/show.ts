@@ -536,7 +536,7 @@ export function runningConfig(d: Device & IpDevice): string {
       if (e.continue !== undefined) out.push(` continue${e.continue === true ? '' : ` ${e.continue}`}`);
       for (const c of setClauses(e)) out.push(` set ${c}`);
     }
-    for (const [name, es] of d.communityLists) for (const e of es) out.push(`ip community-list ${/^\d+$/.test(name) ? '' : 'standard '}${name} ${e.action} ${e.values.join(' ')}`);
+    for (const [name, es] of d.communityLists) for (const e of es) out.push(`ip community-list ${/^\d+$/.test(name) ? '' : e.expanded ? 'expanded ' : 'standard '}${name} ${e.action} ${e.values.join(' ')}`);
     for (const [name, keys] of d.keyChains) {
       out.push('!', `key chain ${name}`);
       for (const [id, text] of keys) out.push(` key ${id}`, ...(text ? [`  key-string ${text}`] : []));

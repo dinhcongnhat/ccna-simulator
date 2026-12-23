@@ -9,7 +9,7 @@ import { CONFIG_MODES, EXEC, IF_MODES, abbrev, iface, int, ip, wrong, type Comma
 import { snmpHost } from './commands-snmp';
 import { replaceConfig } from './commands-archive';
 import { configFile } from './commands-files';
-import { also, knobs } from './kept';
+import { KEPT_MARK, also, knobs } from './kept';
 import { runningConfig } from './show';
 import { firewallTunnelLine } from './commands-firewall-vpn';
 import { clock, runningSection } from './show-firewall';
@@ -234,6 +234,10 @@ export const FIREWALL_ADMIN_COMMANDS: Command[] = [
   { syntax: 'no key', modes: SERVER, help: 'Remove the key', run: (s) => void (server(s).key = undefined) },
   { syntax: 'authentication-port <1-65535>', modes: SERVER, help: 'RADIUS port for logins (1645)', run: (s, [n]) => void (server(s).authPort = int(n, 1, 65535)) },
   { syntax: 'accounting-port <1-65535>', modes: SERVER, help: 'RADIUS port for accounting (1646)', run: (s, [n]) => void (server(s).acctPort = int(n, 1, 65535)) },
+  ...([['timeout', 'timeout', 1, 300], ['retry-interval', 'retry', 1, 10]] as const).flatMap(([word, key, low, high]): Command[] => [
+    { syntax: `${word} <${low}-${high}>`, modes: SERVER, help: `Seconds to wait for this server ${KEPT_MARK}`, run: (s, [n]) => void (server(s).waits = { ...server(s).waits, [key]: int(n, low, high) }) },
+    { syntax: `no ${word}`, modes: SERVER, help: 'The default', run: (s) => void delete server(s).waits?.[key] },
+  ]),
   { syntax: 'show aaa-server', modes: EXEC, help: 'Servers and their counters', run: (s) => showServers(fw(s)) },
   { syntax: 'show aaa-server <group>', modes: EXEC, help: 'Servers of one group', run: (s, [g]) => showServers(fw(s), groupOf(s, g!).name) },
   { syntax: 'clear aaa-server statistics', modes: PRIV, help: 'Reset the counters', run: (s) => {
@@ -696,7 +700,7 @@ export function firewallAaaConfig(d: Firewall): string[] {
   const { behind } = d.admin;
   return ownGroups(d).flatMap((g) => [`aaa-server ${g.name} protocol ${g.protocol}`, ...g.servers.flatMap((n) => {
     const x = d.aaa.servers.get(n)!;
-    return [`aaa-server ${g.name} ${behind.has(n) ? `(${behind.get(n)}) ` : ''}host ${x.address}`, ...(x.key ? [` key ${x.key}`] : []), ...(x.authPort !== 1645 ? [` authentication-port ${x.authPort}`] : []), ...(x.acctPort !== 1646 ? [` accounting-port ${x.acctPort}`] : [])];
+    return [`aaa-server ${g.name} ${behind.has(n) ? `(${behind.get(n)}) ` : ''}host ${x.address}`, ...(x.waits?.timeout ? [` timeout ${x.waits.timeout}`] : []), ...(x.waits?.retry ? [` retry-interval ${x.waits.retry}`] : []), ...(x.key ? [` key ${x.key}`] : []), ...(x.authPort !== 1645 ? [` authentication-port ${x.authPort}`] : []), ...(x.acctPort !== 1646 ? [` accounting-port ${x.acctPort}`] : [])];
   })]);
 }
 

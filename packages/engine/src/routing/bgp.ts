@@ -154,6 +154,8 @@ export abstract class BgpTable {
   abstract readonly family_: BgpFamily;
   readonly networks: { network: Ipv4Address; prefix: number; map?: string; backdoor?: boolean }[] = [];
   readonly redistribute = new Map<string, Redistribution>();
+  /** `default-information originate`: a default route is only redistributed when asked for. */
+  defaultInformation = false;
   /** `maximum-paths` and `maximum-paths ibgp`. */
   maximumPaths = 1;
   maximumPathsIbgp = 1;
@@ -236,6 +238,7 @@ export abstract class BgpTable {
       if (p) out.push(p);
     }
     for (const o of (this.family_ === 'ipv6' ? this.proc.host.six : this.proc.host).offered(this.redistribute.values())) {
+      if (o.route.prefix === 0 && !this.defaultInformation) continue;
       if (out.some((p) => prefixKey(p) === prefixKey(o.route))) continue;
       out.push({ ...own(o.route.network, o.route.prefix, '?', o.metric ?? o.route.metric), nextHop: o.route.nextHop ?? this.anywhere });
     }
@@ -327,7 +330,7 @@ export abstract class BgpTable {
   }
 
   private signature(): string {
-    return [...this.table].map(([k, ps]) => `${k}=${ps.map((p) => [p.from?.address, p.nextHop, p.label, p.routeTargets, p.way?.vpn?.label, p.way?.iface?.name, p.med, p.localPref, p.weight, p.asPath, p.origin, p.communities, p.originatorId, this.valid(p)].join('|')).join(';')}`).join('\n');
+    return [...this.table].map(([k, ps]) => `${k}=${ps.map((p) => [p.from?.address, p.nextHop, p.label, p.routeTargets, p.way?.vpn?.label, p.way?.iface?.name, p.med, p.localPref, p.weight, p.asPath, p.confed, p.origin, p.communities, p.originatorId, this.valid(p)].join('|')).join(';')}`).join('\n');
   }
 
   best(key: string): HeldPath | undefined {
@@ -1090,6 +1093,7 @@ export class BgpProcess extends BgpTable {
       ...t.networks.map((n) => ` network ${net(n) ?? `${n.network}${n.prefix === classfulPrefix(n.network) ? '' : ` mask ${maskOf(n.prefix)}`}`}${n.map !== undefined ? ` route-map ${n.map}` : ''}${n.backdoor ? ' backdoor' : ''}`),
       ...t.aggregates.map((a) => ` aggregate-address ${net(a) ?? `${a.network} ${maskOf(a.prefix)}`}${a.asSet ? ' as-set' : ''}${a.summaryOnly ? ' summary-only' : ''}${a.suppressMap !== undefined ? ` suppress-map ${a.suppressMap}` : ''}${a.attributeMap !== undefined ? ` attribute-map ${a.attributeMap}` : ''}`),
       ...[...t.redistribute.values()].map(redistributionConfig),
+      ...(t.defaultInformation ? [' default-information originate'] : []),
     ];
   }
 

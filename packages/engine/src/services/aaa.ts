@@ -30,6 +30,8 @@ export interface AaaServer {
   /** Configured with `radius-server host` or `tacacs-server host`. */
   legacy?: boolean;
   stats: AaaServerStats;
+  /** `timeout` and `retry-interval` of a firewall: kept, as a server answers at once or not at all here. */
+  waits?: { timeout?: number; retry?: number };
 }
 
 /** `aaa group server radius|tacacs+ <name>`: a named, ordered list of servers. */

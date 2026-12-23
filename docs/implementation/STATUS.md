@@ -260,3 +260,18 @@ MSDP, IPv6 multicast, IPv6 over the MPLS VPN, two stacks after a split, NAT on L
 - Before: pg_dump with a readable table of contents, previous images tagged `before-20261222T182500Z`, the new images started apart from the live ones. A lab saved by the old release opened in the new one with 27 of 27 objectives. The first grader image did not start (a library was missing from its single file); this was found here and fixed, and a real submission was graded before going live.
 - After: health is good inside and through the public address, 27 of 27 objectives twice in a browser, stack window and 3D rack checked. The page still refuses the Cloudflare analytics script, as in the release before; no function depends on it. No real account was signed in.
 - Rollback: `/root/.local/state/cnetlab/releases/20261222T182500Z/rollback.sh`.
+
+## Enterprise breadth (2026-12-23, branch `feature/realism-v2`, not pushed, not deployed)
+
+- **New**: MSDP, IPv6 multicast, 6VPE, two stacks after a split, a sandbox that runs the scripts in a file, NAT on Layer 3 switches, and a wide set of firewall, switch and router commands with forms. [COMMANDS.md](../COMMANDS.md) lists all of them; settings that are only stored are marked there.
+- **Last additions**: `crypto map … local-address`, BGP `default-information originate` (without it a default route is not redistributed), expanded community lists, `verify /md5`.
+- **Fixed on the way**: spanning tree searched all ports once per port, which made networks with many switches about four times slower than the released version.
+- **Left out**: firewall contexts, transparent mode, clustering and TrustSec; VXLAN, EVPN, MACsec and segment routing.
+
+| Gate | Result on 2026-12-23 |
+|---|---|
+| Typecheck, 9 workspaces | PASS |
+| Unit tests | PASS, 3,411: engine 1,632, web 1,714, lab-runtime 21, lab-domain 18, engine-adapter 15, ai-gateway 6, contracts 2, device-catalog 2, grader 1 |
+| `dotnet test` | PASS, 21 tests |
+| Playwright, `chromium` and `upstream-en`, 3 workers | PASS, 99 of 99 |
+| Grader image | builds, starts, `/health` answers; no submission was graded with it |
