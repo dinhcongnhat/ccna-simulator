@@ -9,7 +9,7 @@ import type { Lsa } from '../core/frames';
 import { Switch } from '../devices/switch';
 import { showOspfInterfaceBrief, type OspfNeighbor, type OspfProcess } from '../routing/ospf';
 import { showSpanningTreeOf } from '../switching/stp';
-import { EXEC, INVALID, requireIos, requireIp, requireL3, requireRouter, requireSwitch, type Command, type Session } from './common';
+import { EXEC, INVALID, requireIos, requireIp, requireL3, requireRouter, requireSwitch, wrong, type Command, type Session } from './common';
 import { runningConfig, showArp, showIpIntBrief, showIpRoute } from './show';
 import { flashImage } from './commands-files';
 import { showInterfaceDetail } from './commands-qos';
@@ -347,6 +347,19 @@ export const EXTRA_COMMANDS: Command[] = [
   { syntax: 'show ip cef', modes: EXEC, help: 'Cisco Express Forwarding table', run: (s) => showCef(requireIp(s)) },
   { syntax: 'show adjacency', modes: EXEC, help: 'Resolved next hops', run: (s) => showAdjacency(requireIp(s)) },
   { syntax: 'show ip traffic', modes: EXEC, help: 'IP protocol statistics', run: (s) => showIpTraffic(requireIp(s)) },
+  { syntax: 'arp <ip> <mac> arpa', modes: ['config'], help: 'An address that never has to be asked for', run: (s, [a, m]) => {
+    if (!isValidIp(a!)) throw wrong(a!);
+    const hex = m!.toLowerCase().replace(/[.:-]/g, '');
+    if (!/^[\da-f]{12}$/.test(hex)) throw wrong(m!);
+    const d = requireL3(s);
+    d.extras.staticArps.set(a!, `${hex.slice(0, 4)}.${hex.slice(4, 8)}.${hex.slice(8)}`);
+    d.syncStaticArps();
+  } },
+  ...['no arp <ip>', 'no arp <ip> <mac> arpa'].map((syntax): Command => ({ syntax, modes: ['config'], help: 'Ask for it again', run: (s, [a]) => {
+    const d = requireL3(s);
+    d.extras.staticArps.delete(a!);
+    d.syncStaticArps();
+  } })),
   { syntax: 'clear arp-cache', modes: ['privileged'], help: 'Clear the entire ARP cache', run: (s) => void requireIp(s).arpTable.clear() },
   { syntax: 'clear arp-cache <ip>', modes: ['privileged'], help: 'Clear one ARP entry', run: (s, [ip]) => {
     if (!isValidIp(ip!)) throw new Error(INVALID);

@@ -328,7 +328,7 @@ const portCommands: Command[] = [
     const { sw, i } = port(s);
     i.flexBackup = { ...i.flexBackup, name: named(sw, n).name, delay: int(d, 1, 300) };
   } },
-  { syntax: 'no switchport backup interface <name>', modes: PORT, help: 'No backup port', run: (s) => void delete port(s).i.flexBackup },
+  ...['no switchport backup interface', 'no switchport backup interface <name>'].map((syntax): Command => ({ syntax, modes: PORT, help: 'No backup port', run: (s) => void delete port(s).i.flexBackup })),
   { syntax: 'show interfaces switchport backup', modes: EXEC, help: 'FlexLink pairs', run: (s) => {
     const sw = requireSwitch(s);
     const pairs = [...sw.ports, ...sw.portChannels].filter((p) => p.flexBackup);
@@ -344,7 +344,7 @@ const portCommands: Command[] = [
   ...['link state track <1-10>', 'link state track'].map((syntax): Command => ({ syntax, modes: CONFIG, help: 'Turn on a link-state group', run: (s, [n]) => void requireSwitch(s).linkStateGroups.add(n === undefined ? 1 : int(n, 1, 10)) })),
   { syntax: 'no link state track <1-10>', modes: CONFIG, help: 'Turn off a link-state group', run: (s, [n]) => void requireSwitch(s).linkStateGroups.delete(int(n, 1, 10)) },
   { syntax: 'link state group <1-10> <side>', modes: PORT, help: 'upstream | downstream: downstream ports go down with the last upstream one', choices: ['upstream', 'downstream'], run: (s, [n, side]) => void (port(s).i.linkState = { group: int(n, 1, 10), side: one(side, ['upstream', 'downstream']) }) },
-  { syntax: 'no link state group <1-10>', modes: PORT, help: 'Leave the group', run: (s) => void delete port(s).i.linkState },
+  ...['no link state group', 'no link state group <1-10>'].map((syntax): Command => ({ syntax, modes: PORT, help: 'Leave the group', run: (s) => void delete port(s).i.linkState })),
   { syntax: 'show link state group', modes: EXEC, help: 'Link-state groups', run: (s) => {
     const sw = requireSwitch(s);
     const all = [...sw.ports, ...sw.portChannels].filter((p) => p.linkState);
@@ -619,6 +619,8 @@ const spanCommands: Command[] = [
   } },
   { syntax: 'monitor session <id> source remote vlan <vlan>', modes: CONFIG, help: 'Take copies another switch sent (RSPAN)', run: (s, [id, v]) => void (session(s, id).sourceRemote = rspan(s, v)) },
   { syntax: 'monitor session <id> destination remote vlan <vlan>', modes: CONFIG, help: 'Send the copies into a remote SPAN VLAN', run: (s, [id, v]) => void (session(s, id).remote = rspan(s, v)) },
+  ...['no monitor session <id> destination remote', 'no monitor session <id> destination remote vlan <vlan>'].map((syntax): Command => ({ syntax, modes: CONFIG, help: 'Do not send copies there', run: (s, [id]) => void delete session(s, id).remote })),
+  ...['no monitor session <id> source remote', 'no monitor session <id> source remote vlan <vlan>'].map((syntax): Command => ({ syntax, modes: CONFIG, help: 'Take no copies from there', run: (s, [id]) => void delete session(s, id).sourceRemote })),
   { syntax: 'monitor session <id> filter vlan <list>', modes: CONFIG, help: 'Only these VLANs of a trunk', run: (s, [id, l]) => void (session(s, id).filter = [...parseVlanList(l!)]) },
   { syntax: 'no monitor session <id> filter vlan', modes: CONFIG, help: 'Every VLAN', run: (s, [id]) => void delete session(s, id).filter },
   ...[' encapsulation replicate', ' ingress', ' encapsulation replicate ingress'].map((tail): Command => ({ syntax: `monitor session <id> destination interface <name>${tail}`, modes: CONFIG, help: tail.includes('replicate') ? 'Keep the VLAN tags in the copies' : 'The analyzer may send too', run: (s, [id, n]) => {
@@ -860,14 +862,19 @@ export function campusPortConfig(i: Interface): string[] {
   if (i.dhcp6Guard) out.push(` ipv6 dhcp guard attach-policy ${i.dhcp6Guard}`);
   out.push(...authPortConfig(i));
   if (i.powerMax) out.push(` power inline ${i.powerMax.mode} max ${i.powerMax.milliwatts}`);
+  if (i.device instanceof Switch && physicalBackup(i.device, i)) out.push(...backupLines(i));
   return out;
 }
 
 /** Lines that name other ports, printed once all of them exist. */
 export function flexConfig(sw: Switch): string[] {
   return [...sw.ports, ...sw.portChannels].flatMap((p) => {
-    const b = p.flexBackup;
-    return b ? [`interface ${p.name}`, ` switchport backup interface ${b.name}${b.preempt ? ' preemption mode forced' : ''}`, ...(b.delay ? [` switchport backup interface ${b.name} preemption delay ${b.delay}`] : []), '!'] : [];
+    const lines = physicalBackup(sw, p) ? [] : backupLines(p);
+    return lines.length ? [`interface ${p.name}`, ...lines, '!'] : [];
   });
 }
+
+const backupLines = ({ flexBackup: b }: Interface): string[] => (b ? [` switchport backup interface ${b.name}${b.preempt ? ' preemption mode forced' : ''}`, ...(b.delay ? [` switchport backup interface ${b.name} preemption delay ${b.delay}`] : [])] : []);
+/** A physical port is always there, so its line can stand with the others of the interface. */
+const physicalBackup = (sw: Switch, p: Interface): boolean => sw.ports.some((x) => x.name === p.flexBackup?.name);
 

@@ -1,6 +1,7 @@
 /** A stack of switches: who is active, the stack cables, and the power, number and priority of each member. */
 import { useState } from 'react';
-import { CliSession, MAX_MEMBER_NUMBER, modelOf, STACK_MODELS, type Stack, type StackMember, type Switch } from '@ccna-sim/engine';
+import { CliSession, createShell, MAX_MEMBER_NUMBER, modelOf, STACK_MODELS, type Shell, type Stack, type StackMember, type Switch } from '@ccna-sim/engine';
+import { DeviceTerminal } from '../../components/DeviceTerminal';
 
 interface Props {
   device: Switch;
@@ -16,6 +17,14 @@ const MAC_TIMES: [string, [string, string]][] = [
   ['30', ['Sau 30 phút', 'After 30 minutes']],
   ['60', ['Sau 60 phút', 'After 60 minutes']],
 ];
+
+/** The console of each part that lost touch. */
+const consoles = new WeakMap<Switch, Shell>();
+const consoleOf = (unit: Switch): Shell => {
+  let shell = consoles.get(unit);
+  if (!shell) consoles.set(unit, (shell = createShell(unit)));
+  return shell;
+};
 
 export function StackPanel({ device, stack, isVi, onDone }: Props) {
   const L = (vi: string, en: string) => (isVi ? vi : en);
@@ -40,7 +49,18 @@ export function StackPanel({ device, stack, isVi, onDone }: Props) {
       setError((err as Error).message);
     }
   };
-  const role = (m: StackMember) => (m.role ? { Active: L('Đang điều khiển', 'Active'), Standby: L('Dự phòng', 'Standby'), Member: L('Thành viên', 'Member') }[m.role]
+  const cable = (m: StackMember) => {
+    stack.plug(m, 2, !m.cable);
+    device.network?.converge();
+    setError('');
+    onDone(m.cable ? L('Đã nối lại cáp stack.', 'Stack cable joined.') : L('Đã rút cáp stack.', 'Stack cable pulled.'));
+  };
+  const [open, setOpen] = useState<number>();
+  /** The part a member runs in when the stack broke. */
+  const part = (m: StackMember) => device.halfAt(m.place);
+  const seen = (m: StackMember) => part(m)?.stack?.members[m.place]?.role ?? m.role;
+  const half = open === undefined ? undefined : device.halfAt(open);
+  const role = (m: StackMember) => (part(m) ? `${{ Active: L('Đang điều khiển', 'Active'), Standby: L('Dự phòng', 'Standby'), Member: L('Thành viên', 'Member') }[seen(m) ?? 'Member']} (${L('cụm tách ra', 'split-off stack')})` : m.role ? { Active: L('Đang điều khiển', 'Active'), Standby: L('Dự phòng', 'Standby'), Member: L('Thành viên', 'Member') }[m.role]
     : !m.on ? L('Đã tắt', 'Off') : !m.fed ? L('Mất nguồn', 'No power') : m.bootsAt !== undefined ? L('Đang khởi động', 'Booting') : L('Mất liên lạc', 'Unreachable'));
   const mac = stack.macTimer === undefined ? 'off' : String(stack.macTimer);
   const last = stack.members.length - 1;
@@ -56,7 +76,7 @@ export function StackPanel({ device, stack, isVi, onDone }: Props) {
         <strong>{stack.fullRing ? L('Vòng kín, 480G', 'Full ring, 480G') : L('Vòng hở, 240G: đứt thêm một chỗ là tách cụm', 'Half ring, 240G: one more break splits the stack')}</strong>
         {stack.members.map((m) => (
           <div key={m.place}>
-            <div className="stack-member" data-role={m.role ?? 'gone'} data-testid={`stack-member-${m.place + 1}`}>
+            <div className="stack-member" data-role={seen(m) ?? 'gone'} data-apart={part(m) ? '' : undefined} data-testid={`stack-member-${m.place + 1}`}>
               <b>{m.number}</b>
               <span>
                 <strong>{role(m)}</strong>
@@ -77,6 +97,7 @@ export function StackPanel({ device, stack, isVi, onDone }: Props) {
               <div className="stack-buttons">
               <button type="button" className="btn-sm" data-testid={`stack-power-${m.place + 1}`} disabled={m.on && !stack.canLose(m)} aria-pressed={m.on} onClick={() => power(m)}>{m.on ? L('Tắt nguồn', 'Power off') : L('Bật nguồn', 'Power on')}</button>
               <button type="button" className="btn-sm" data-testid={`stack-reload-${m.place + 1}`} disabled={!m.role || !stack.canLose(m)} onClick={() => send(L(`Switch ${m.number} đang khởi động lại.`, `Switch ${m.number} is reloading.`), false, `reload slot ${m.number}`)}>{L('Khởi động lại', 'Reload')}</button>
+              {part(m) && <button type="button" className="btn-sm" data-testid={`stack-console-${m.place + 1}`} aria-pressed={open === m.place} onClick={() => setOpen(open === m.place ? undefined : m.place)}>{L('Mở console', 'Console')}</button>}
               </div>
             </div>
             <button
@@ -84,14 +105,19 @@ export function StackPanel({ device, stack, isVi, onDone }: Props) {
               className="stack-cable"
               data-up={Boolean(stack.neighbor(m, 2)) || undefined}
               data-testid={`stack-cable-${m.place + 1}`}
-              disabled={!m.role || (m.cable && !stack.fullRing)}
-              onClick={() => send(m.cable ? L('Đã ngắt cáp stack.', 'Stack cable cut.') : L('Đã nối lại cáp stack.', 'Stack cable joined.'), false, `switch ${m.number} stack port 2 ${m.cable ? 'disable' : 'enable'}`)}
+              onClick={() => cable(m)}
             >
-              {m.place === last ? L('Cáp vòng về switch trên cùng', 'Cable back to the top switch') : L('Cáp stack', 'Stack cable')}: {m.cable ? (stack.neighbor(m, 2) ? L('thông', 'up') : L('không có tín hiệu', 'no signal')) : L('đã ngắt', 'cut')} · {m.cable ? L('bấm để ngắt', 'click to cut') : L('bấm để nối', 'click to join')}
+              {m.place === last ? L('Cáp vòng về switch trên cùng', 'Cable back to the top switch') : L('Cáp stack', 'Stack cable')}: {m.cable ? (stack.neighbor(m, 2) ? L('thông', 'up') : L('không có tín hiệu', 'no signal')) : L('đã rút', 'pulled')} · {m.cable ? L('bấm để rút', 'click to pull') : L('bấm để nối', 'click to join')}
             </button>
           </div>
         ))}
       </div>
+      {device.halves.length > 0 && (
+        <p className="ioscfg-note" role="status" data-testid="stack-split">
+          {L('Cụm đã đứt đôi. Mỗi nửa chạy riêng với cùng địa chỉ IP và MAC, nên mạng sẽ chập chờn nếu hai nửa còn nối với nhau qua switch khác. Form và CLI của thiết bị này điều khiển nửa đầu; nửa kia dùng nút Mở console. Nối lại cáp thì nửa thua bầu cử khởi động lại.', 'The stack is in two parts. Each runs on its own with the same IP and MAC addresses, so the network will flap if another switch still joins them. The forms and the CLI of this device control the first part; use Console for the other. Join the cable and the part that loses the election starts again.')}
+        </p>
+      )}
+      {half && <div className="stack-console" data-testid="stack-console"><DeviceTerminal key={half.id} device={half} shell={consoleOf(half)} onCommand={() => onDone('')} /></div>}
       {error && <p className="ioscfg-note" role="alert" data-testid="stack-error">{error}</p>}
       <div className="ioscfg-actions">
         <button type="button" className="btn-sm" data-testid="stack-switchover" disabled={!stack.standby} onClick={() => send(L('Switch dự phòng đã lên điều khiển.', 'The standby took over.'), false, 'redundancy force-switchover')}>{L('Chuyển quyền sang máy dự phòng', 'Hand over to the standby')}</button>

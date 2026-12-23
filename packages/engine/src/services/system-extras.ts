@@ -70,6 +70,8 @@ export class IosExtras {
   passwordMinLength?: number;
   readonly vtp: import('../switching/vtp').VtpSettings = { mode: 'server', domain: '', password: '', version: 1, revision: 0 };
   readonly staticMacs: StaticMacEntry[] = [];
+  /** `arp <ip> <mac> arpa`: addresses that never have to be asked for. */
+  readonly staticArps = new Map<string, string>();
   readonly span = new Map<number, SpanSession>();
   udld = false;
   udldAggressive = false;
@@ -105,6 +107,7 @@ export class IosExtras {
       const o = this.logging.hostOptions.get(h);
       out.push(`logging host ${h}${o?.vrf ? ` vrf ${o.vrf}` : ''}${o?.protocol ? ` transport ${o.protocol}${o.port !== undefined ? ` port ${o.port}` : ''}` : ''}`);
     }
+    for (const [ip, mac] of this.staticArps) out.push(`arp ${ip} ${mac} ARPA`);
     for (const m of this.staticMacs) out.push(`mac address-table static ${m.mac} vlan ${m.vlan} ${m.port === undefined ? 'drop' : `interface ${m.port}`}`);
     for (const [id, s] of [...this.span].sort(([a], [b]) => a - b)) {
       for (const src of s.sources) out.push(`monitor session ${id} source interface ${src.name}${src.direction === 'both' ? '' : ` ${src.direction}`}`);

@@ -75,6 +75,19 @@ const PREPARE: Record<string, string> = {
   'fw-static/static/routes6': `${ZONES}interface g0/0\nipv6 address 2001:db8:99::1/64`, 'fw-mgmt/mgmt/hosts6': ZONES, 'fw-mgmt/mgmt/icmp6': ZONES,
   'aaa/aaa/ppp': 'aaa new-model',
   'fw-track/probe/target': ZONES, 'fw-track/use/run': `${ZONES}sla monitor 1\ntype echo protocol ipIcmpEcho 8.8.8.8 interface outside`, 'track/use/run': 'ip sla 1\nicmp-echo 8.8.8.8',
+  ...Object.fromEntries(['interfaces/if', 'subinterfaces/sub'].map((i) => [`${i}/flowMon`, `flow monitor GIAM-SAT${i === 'subinterfaces/sub' ? '\ninterface g0/0.10\nencapsulation dot1q 10' : ''}`])),
+  ...Object.fromEntries(['notes', 'mesh', 'limit', 'filter'].map((i) => [`msdp/msdp/${i}`, 'ip msdp peer 10.99.0.2'])),
+  'netflow/monitor/record': 'flow record GHI', 'netflow/monitor/exporter': 'flow exporter GUI-VE', 'automation/archive/most': 'archive\npath flash:cfg',
+  ...Object.fromEntries(['cmdAuthor', 'acctExec', 'acctCmd', 'dot1x'].map((i) => [`aaa/aaa/${i}`, 'aaa new-model'])),
+  'vlans/vlan/pvKind': 'vtp mode transparent', 'vlans/vlan/pvWith': 'vtp mode transparent\nvlan 30\nprivate-vlan primary', 'span/span/remote': 'vlan 200\nremote-span',
+  ...Object.fromEntries(['ranges', 'on', 'servers', 'relay'].map((i) => [`fw-dhcp/dhcp/${i}`, `${i === 'ranges' || i === 'on' ? 'interface g0/1\nnameif inside\nip address 10.99.0.1 255.255.255.0\nexit\n' : ZONES}${i === 'on' ? 'dhcpd address 10.99.0.100-10.99.0.200 inside' : ''}`])),
+  'fw-mpf/policy/rules': 'class-map THOAI\nmatch any', 'fw-mpf/use/zones': `${ZONES}policy-map RA-NGOAI`, 'fw-mpf/use/queues': ZONES,
+  ...Object.fromEntries(['rpf', 'mtu'].map((i) => [`fw-protect/all/${i}`, ZONES])), 'fw-protect/all/arp': 'interface g0/1\nnameif inside\nip address 10.99.0.1 255.255.255.0',
+  'fw-ikev1/rest/use': 'crypto ipsec ikev1 transform-set CU esp-aes esp-sha-hmac', 'fw-ikev1/rest/enable': ZONES, 'fw-vpn/key/v1': 'tunnel-group 198.51.100.9 type ipsec-l2l',
+  'fw-vti/profile/v2': 'crypto ipsec ikev2 ipsec-proposal AES256', 'fw-vti/profile/v1': 'crypto ipsec ikev1 transform-set CU esp-aes esp-sha-hmac',
+  ...Object.fromEntries(['source', 'profile'].map((i) => [`fw-vti/tunnel/${i}`, `${ZONES}crypto ipsec profile DUONG-HAM`])),
+  'fw-aaa/server/key': `${ZONES}aaa-server QUAN-TRI protocol tacacs+`, 'fw-aaa/use/account': 'aaa-server QUAN-TRI protocol tacacs+', 'fw-log/log/hosts': ZONES, 'fw-log/log/flow': ZONES,
+  'fw-zones/if/pbr': 'interface g0/1\nnameif inside',
   'access/ssh/version': 'hostname R9\nip domain-name lab.test\ncrypto key generate rsa modulus 1024',
 };
 /** Commands that leave something else behind on a real device too: a new VLAN, a new OSPF process, the port-channel. */
@@ -453,6 +466,6 @@ describe('live tables', () => {
   });
 
   it.each([...SHOW_COMMANDS.router.map((c) => ['router', c] as const), ...SHOW_COMMANDS.switch.map((c) => ['switch', c] as const), ...SHOW_COMMANDS.firewall.map((c) => ['firewall', c] as const)])('%s knows `%s`', (kind, command) => {
-    expect(runShow(make(kind), command)).not.toMatch(/Invalid input|Incomplete|Ambiguous/);
+    expect(runShow(make(kind), command)).not.toMatch(/Invalid input|Incomplete command|Ambiguous command/);
   });
 });

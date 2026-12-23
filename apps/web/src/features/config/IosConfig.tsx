@@ -546,5 +546,11 @@ function firewallFacts(d: Firewall, isVi: boolean): [string, string][] {
 }
 
 function LiveView({ device, isVi, view }: { device: IosNode; isVi: boolean; view: (typeof VIEWS)[number] }) {
-  return <LiveTable id={view.id} title={view.label} empty={view.empty} isVi={isVi} read={() => view.read(device)} action={view.action && { label: view.action.label, run: (key) => view.action!.run(device, key) }} />;
+  const more = view.details?.commands(device) ?? [];
+  return (
+    <>
+      <LiveTable id={view.id} title={view.label} empty={view.empty} isVi={isVi} read={() => view.read(device)} action={view.action && { label: view.action.label, run: (key) => view.action!.run(device, key) }} />
+      {more.length > 0 && <ShowOutput key={more[0]} isVi={isVi} title={isVi ? view.details!.label[0] : view.details!.label[1]} commands={more} read={(c) => runShow(device, c)} />}
+    </>
+  );
 }

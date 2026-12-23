@@ -88,6 +88,7 @@ const PHASE: Record<TracePhase['type'], Label> = {
   SHUN: ['Danh sách chặn khẩn cấp', 'Shunned hosts'],
   'UN-NAT': ['Đổi địa chỉ đích', 'Destination translation'],
   'ROUTE-LOOKUP': ['Tra bảng định tuyến', 'Route lookup'],
+  'PBR-LOOKUP': ['Định tuyến theo chính sách', 'Policy routing'],
   'ACCESS-LIST': ['Chính sách truy cập', 'Access policy'],
   'SECURITY-LEVEL': ['Mức tin cậy', 'Trust levels'],
   NAT: ['Đổi địa chỉ nguồn', 'Source translation'],

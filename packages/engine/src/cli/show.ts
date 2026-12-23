@@ -134,7 +134,7 @@ export function showArp(d: IpDevice): string {
   const now = d.network?.scheduler.now ?? 0;
   const rows: [ip: string, age: string, mac: string, iface: string][] = [];
   for (const i of d.ipInterfaces()) if (i.kind !== 'loopback') rows.push([i.ip!.address, '-', i.mac, i.name]);
-  for (const [ip, e] of d.arpTable) rows.push([ip, String(Math.floor((now - e.learnedAt) / 60_000)), e.mac, e.iface.name]);
+  for (const [ip, e] of d.arpTable) rows.push([ip, e.static ? '-' : String(Math.floor((now - e.learnedAt) / 60_000)), e.mac, e.iface.name]);
   const ipNum = (ip: string) => ip.split('.').reduce((a, p) => a * 256 + Number(p), 0);
   rows.sort((a, b) => ipNum(a[0]) - ipNum(b[0]));
   return [

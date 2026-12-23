@@ -74,6 +74,7 @@ export const MANAGE_COMMANDS: Command[] = [
   // Privilege levels and views
   { syntax: 'privilege <mode> <rule...>', modes: ['config'], help: 'exec|configure|interface|line|router [all] level <n> <command>: who may use a command', choices: ['level', 'all'], run: (s, [m, rest]) => access(s).set({ mode: modeName(m), ...rule(rest!, false) }) },
   { syntax: 'no privilege <mode> <rule...>', modes: ['config'], help: 'Back to the level the command came with', run: (s, [m, rest]) => access(s).unset(modeName(m), rule(rest!, true).command) },
+  { syntax: 'privilege <mode> reset <command...>', modes: ['config'], help: 'Back to the level the command came with', run: (s, [m, rest]) => access(s).unset(modeName(m), rule(rest!, true).command) },
   { syntax: 'enable <1-15>', modes: EXEC, help: 'Go to a privilege level', run: (s, [n]) => {
     const level = int(n, 1, 15);
     const d = requireIos(s);

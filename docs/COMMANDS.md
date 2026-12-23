@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 3665 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 427 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 3684 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 427 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -1467,16 +1467,22 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `threat-detection statistics` | F | có | Count traffic of rules and hosts (stored in the configuration; no effect in the simulation) |
 | `threat-detection statistics <access-list\|host\|port\|protocol\|tcp-intercept>` | F | có | Count traffic of one kind (stored in the configuration; no effect in the simulation): access-list, host, port, protocol, tcp-intercept |
 | `time-range <name>` | R, S, F | có | When access list entries apply |
-| `timeout <what>` | F | có | Back to the default |
-| `timeout <what> <time>` | F | có | conn \| half-closed \| embryonic \| udp \| icmp, as hh:mm:ss |
+| `timeout conn` | F | có | Back to the default |
+| `timeout conn <hh:mm:ss>` | F | có | How long an idle connection is kept |
 | `timeout conn-holddown` | F | có | Remove: when the route of a connection is gone |
 | `timeout conn-holddown <hh:mm:ss>` | F | có | When the route of a connection is gone (stored in the configuration; no effect in the simulation) |
+| `timeout embryonic` | F | có | Back to the default |
+| `timeout embryonic <hh:mm:ss>` | F | có | How long an idle connection is kept |
 | `timeout floating-conn` | F | có | Remove: when a better route appears |
 | `timeout floating-conn <hh:mm:ss>` | F | có | When a better route appears (stored in the configuration; no effect in the simulation) |
 | `timeout h225` | F | có | Remove: h.225 signalling |
 | `timeout h225 <hh:mm:ss>` | F | có | H.225 signalling (stored in the configuration; no effect in the simulation) |
 | `timeout h323` | F | có | Remove: h.323 calls |
 | `timeout h323 <hh:mm:ss>` | F | có | H.323 calls (stored in the configuration; no effect in the simulation) |
+| `timeout half-closed` | F | có | Back to the default |
+| `timeout half-closed <hh:mm:ss>` | F | có | How long an idle connection is kept |
+| `timeout icmp` | F | có | Back to the default |
+| `timeout icmp <hh:mm:ss>` | F | có | How long an idle connection is kept |
 | `timeout mgcp` | F | có | Remove: mgcp |
 | `timeout mgcp <hh:mm:ss>` | F | có | MGCP (stored in the configuration; no effect in the simulation) |
 | `timeout pat-xlate` | F | có | The default |
@@ -1493,6 +1499,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `timeout tcp-proxy-reassembly <hh:mm:ss>` | F | có | Segments waiting to be put in order (stored in the configuration; no effect in the simulation) |
 | `timeout uauth` | F | có | Remove: how long a login lasts |
 | `timeout uauth <hh:mm:ss> <absolute\|inactivity>` | F | có | How long a login lasts (stored in the configuration; no effect in the simulation): absolute, inactivity |
+| `timeout udp` | F | có | Back to the default |
+| `timeout udp <hh:mm:ss>` | F | có | How long an idle connection is kept |
 | `timeout xlate` | F | có | The default |
 | `timeout xlate <hh:mm:ss>` | F | có | How long an unused address translation is kept (3:00:00) |
 | `track <1-1000>` | R, S, F | có | Open a track object |
@@ -2006,13 +2014,17 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `arp timeout <0-2147483>` | R, S, F | có | Seconds an ARP entry is kept (stored in the configuration; no effect in the simulation) |
 | `authentication control-direction` | S | có | Remove: both\|in: which way an unauthorized port is shut |
 | `authentication control-direction <direction>` | S | có | both\|in: which way an unauthorized port is shut (stored in the configuration; no effect in the simulation) |
+| `authentication event fail` | S | có | Back to the default |
 | `authentication event fail action authorize vlan` | S | có | Back to the default |
 | `authentication event fail action authorize vlan <1-4094>` | S |  | Where a device with a wrong password goes |
 | `authentication event fail action next-method` | S | có | Go on with the next method (always done) (stored in the configuration; no effect in the simulation) |
 | `authentication event fail retry <0-5> action authorize vlan <1-4094>` | S |  | The same, after so many tries |
+| `authentication event no-response` | S | có | Back to the default |
 | `authentication event no-response action authorize vlan` | S | có | Back to the default |
 | `authentication event no-response action authorize vlan <1-4094>` | S |  | Where a device without 802.1X goes (guest VLAN) |
+| `authentication event server alive` | S | có | Back to the default |
 | `authentication event server alive action reinitialize` | S | có | Check them once a server is back |
+| `authentication event server dead` | S | có | Back to the default |
 | `authentication event server dead action authorize vlan` | S | có | Back to the default |
 | `authentication event server dead action authorize vlan <1-4094>` | S |  | Where devices go while no server answers (critical VLAN) |
 | `authentication host-mode` | S | có | Back to the default |
@@ -2064,7 +2076,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `dot1x max-reauth-req` | S | có | Back to the default |
 | `dot1x max-reauth-req <1-10>` | S |  | How often to ask again before giving up |
 | `dot1x pae` | S | có | Do not ask |
-| `dot1x pae authenticator` | S |  | Ask for 802.1X on this port |
+| `dot1x pae authenticator` | S | có | Ask for 802.1X on this port |
 | `dot1x timeout quiet-period` | S | có | Back to the default |
 | `dot1x timeout quiet-period <1-65535>` | S |  | Seconds before a failed device may try again |
 | `dot1x timeout tx-period` | S | có | Back to the default |
@@ -2321,6 +2333,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `lacp port-priority <0-65535>` | S |  | Lower ports carry traffic first |
 | `lacp rate` | S | có | Every 30 seconds |
 | `lacp rate <rate>` | S |  | normal (30 seconds) \| fast (1 second): normal, fast |
+| `link state group` | S | có | Leave the group |
 | `link state group <1-10>` | S | có | Leave the group |
 | `link state group <1-10> <side>` | S |  | upstream \| downstream: downstream ports go down with the last upstream one: upstream, downstream |
 | `lldp med-tlv-select <tlv>` | R, S, F | có | What LLDP-MED says (stored in the configuration; no effect in the simulation) |
@@ -2437,6 +2450,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `switchport` | S | có | Make this a switchport again |
 | `switchport access vlan` | S | có | Back to VLAN 1 |
 | `switchport access vlan <id>` | S | có | Set the access VLAN |
+| `switchport backup interface` | S | có | No backup port |
 | `switchport backup interface <name>` | S | có | Another port that takes over when this one fails (FlexLinks) |
 | `switchport backup interface <name> preemption delay <1-300>` | S |  | Seconds to wait before coming back |
 | `switchport backup interface <name> preemption mode forced` | S |  | Come back as soon as this port is up again |
@@ -2553,6 +2567,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `alias <mode> <name>` | R, S | có | Remove an alias |
 | `alias <mode> <name> <command...>` | R, S |  | A short word for a command |
 | `archive` | R, S, F | có | Archive the configuration (path, maximum, write-memory, time-period, log config) |
+| `arp <ip>` | R, S, F | có | Ask for it again |
+| `arp <ip> <mac> arpa` | R, S, F | có | An address that never has to be asked for |
 | `arp access-list <name>` | S | có | Define an ARP ACL (IP-to-MAC pairs for static hosts) |
 | `authentication critical recovery delay` | S | có | Remove: milliseconds between devices once a server is back |
 | `authentication critical recovery delay <1-10000>` | S | có | Milliseconds between devices once a server is back (stored in the configuration; no effect in the simulation) |
@@ -3033,12 +3049,14 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `monitor session <id> destination interface <name> encapsulation replicate` | S |  | Keep the VLAN tags in the copies |
 | `monitor session <id> destination interface <name> encapsulation replicate ingress` | S |  | Keep the VLAN tags in the copies |
 | `monitor session <id> destination interface <name> ingress` | S |  | The analyzer may send too |
-| `monitor session <id> destination remote vlan <vlan>` | S |  | Send the copies into a remote SPAN VLAN |
+| `monitor session <id> destination remote` | S | có | Do not send copies there |
+| `monitor session <id> destination remote vlan <vlan>` | S | có | Send the copies into a remote SPAN VLAN |
 | `monitor session <id> filter vlan` | S | có | Every VLAN |
 | `monitor session <id> filter vlan <list>` | S |  | Only these VLANs of a trunk |
 | `monitor session <id> source interface <name>` | S | có | SPAN source interface |
 | `monitor session <id> source interface <name> <direction>` | S | có | SPAN source interface and direction |
-| `monitor session <id> source remote vlan <vlan>` | S |  | Take copies another switch sent (RSPAN) |
+| `monitor session <id> source remote` | S | có | Take no copies from there |
+| `monitor session <id> source remote vlan <vlan>` | S | có | Take copies another switch sent (RSPAN) |
 | `monitor session <id> source vlan <list>` | S | có | Copy what passes these VLANs |
 | `monitor session <id> source vlan <list> <direction>` | S |  | Copy what passes these VLANs |
 | `mpls ip` | R | có | Label switching on this router (the default) |
@@ -3077,6 +3095,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `power inline consumption default` | S | có | Remove: power planned for a device |
 | `power inline consumption default <4000-30000>` | S | có | Power planned for a device (stored in the configuration; no effect in the simulation) |
 | `privilege <mode> <rule...>` | R, S | có | exec\|configure\|interface\|line\|router [all] level <n> <command>: who may use a command: level, all |
+| `privilege <mode> reset <command...>` | R, S |  | Back to the level the command came with |
 | `process cpu statistics limit entry-percentage` | R, S | có | Remove: processes kept in the statistics |
 | `process cpu statistics limit entry-percentage <1-100>` | R, S | có | Processes kept in the statistics (stored in the configuration; no effect in the simulation) |
 | `process cpu threshold type total rising` | R, S | có | Remove: warn when the processor is busy |

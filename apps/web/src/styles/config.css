@@ -119,6 +119,8 @@
 .stack-member > b { font: 600 20px var(--font-mono); min-width: 20px; }
 .stack-member > span { flex: 1 1 190px; display: grid; font-size: 13px; }
 .stack-member small { color: var(--muted); font-family: var(--font-mono); }
+.stack-member[data-apart] { border-style: dashed; border-left-color: #d97706; background: color-mix(in srgb, #d97706 8%, var(--panel)); }
+.stack-console { height: 300px; margin: 12px 0; max-width: 760px; }
 .stack-buttons { display: grid; gap: 6px; }
 .stack-member .ioscfg-param select { width: 90px; }
 .stack-cable { margin: 0 0 0 26px; padding: 5px 12px; text-align: left; font-size: 12px; color: var(--muted); background: none; border: 0; border-left: 4px dashed #dc2626; border-radius: 0; cursor: pointer; }

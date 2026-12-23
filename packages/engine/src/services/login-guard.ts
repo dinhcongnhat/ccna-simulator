@@ -64,6 +64,6 @@ export class LoginGuard {
   }
 
   config(): string[] {
-    return [...(this.delay !== undefined ? [`login delay ${this.delay}`] : []), ...(this.quietAcl ? [`login quiet-mode access-class ${this.quietAcl}`] : [])];
+    return [...(this.maxFail !== undefined ? [`aaa local authentication attempts max-fail ${this.maxFail}`] : []), ...(this.delay !== undefined ? [`login delay ${this.delay}`] : []), ...(this.quietAcl ? [`login quiet-mode access-class ${this.quietAcl}`] : [])];
   }
 }

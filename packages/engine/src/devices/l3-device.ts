@@ -759,8 +759,20 @@ export abstract class L3Device extends IosDevice {
     return false;
   }
 
+  /** Puts the typed-in ARP entries in the table, each on the interface whose subnet it is in. */
+  syncStaticArps(): void {
+    const { staticArps } = this.extras;
+    for (const [ip, e] of this.arpTable) if (e.static && !staticArps.has(ip)) this.arpTable.delete(ip);
+    for (const [ip, mac] of staticArps) {
+      const iface = this.ipInterfaces().find((i) => i.isUp && sameSubnet(ip, i.ip!.address, i.ip!.prefix));
+      if (iface) this.arpTable.set(ip, { mac, iface, learnedAt: this.now, static: true });
+      else this.arpTable.delete(ip);
+    }
+  }
+
   override tick(): void {
     super.tick();
+    this.syncStaticArps();
     this.tickServices();
     this.tracking.tick();
     this.bfd.tick();

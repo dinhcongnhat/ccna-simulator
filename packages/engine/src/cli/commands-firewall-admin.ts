@@ -1,4 +1,4 @@
-import { isValidIp, prefixToMask } from '../core/addressing';
+import { isValidIp, prefixToMask, sameSubnet } from '../core/addressing';
 import { NoSuchCommand } from '../core/input-error';
 import type { Interface } from '../devices/device';
 import { Firewall } from '../devices/firewall';
@@ -444,7 +444,11 @@ export const FIREWALL_ADMIN_COMMANDS: Command[] = [
   { syntax: 'no mtu <nameif>', modes: ['config'], help: '1500 bytes', run: (s, [n]) => void (zone(s, n).ipMtu = undefined) },
   { syntax: 'sysopt noproxyarp <nameif>', modes: ['config'], help: 'Do not answer ARP for translated addresses', run: (s, [n]) => void admin(s).noProxyArp.add(zone(s, n).nameif!) },
   { syntax: 'no sysopt noproxyarp <nameif>', modes: ['config'], help: 'Answer ARP for translated addresses', run: (s, [n]) => void admin(s).noProxyArp.delete(n!) },
-  { syntax: 'arp <nameif> <ip> <mac>', modes: ['config'], help: 'An address that never has to be asked for', run: (s, [n, a, m]) => (zone(s, n), as(s, `arp ${ip(a)} ${m} arpa`)) },
+  { syntax: 'arp <nameif> <ip> <mac>', modes: ['config'], help: 'An address that never has to be asked for', run: (s, [n, a, m]) => {
+    const z = zone(s, n);
+    if (!z.ip || !sameSubnet(ip(a), z.ip.address, z.ip.prefix)) throw new Error(`${a} is not on the subnet of interface ${n}`);
+    return as(s, `arp ${a} ${m} arpa`);
+  } },
   { syntax: 'no arp <nameif> <ip> <mac>', modes: ['config'], help: 'Remove it', run: (s, [, a]) => as(s, `no arp ${a}`) },
   alias('route null0 <network> <mask>', ['config'], 'Drop what goes there', ([a, m]) => `ip route ${a} ${m} null0`),
   alias('no route null0 <network> <mask>', ['config'], 'Do not drop it', ([a, m]) => `no ip route ${a} ${m} null0`),
@@ -734,12 +738,24 @@ export function firewallDialect(d: Firewall, lines: string[]): string[] {
       out.push(`snmp-server host ${behind.get(`snmp ${trap[1]}`)} ${trap[1]} ${trap[2] === '3' ? `version 3 ${trap[3]}` : `community ${trap[3]} version ${trap[2]}`}`);
       continue;
     }
+    const arp = /^arp (\S+) (\S+) ARPA$/.exec(line);
+    if (arp) {
+      const z = d.interfaces.find((i) => i.nameif && i.ip && sameSubnet(arp[1]!, i.ip.address, i.ip.prefix));
+      if (z) out.push(`arp ${z.nameif} ${arp[1]} ${arp[2]}`);
+      continue;
+    }
+    if (/^(no )?service timestamps debug/.test(line)) continue;
+    if (/^(no )?service timestamps log/.test(line)) {
+      out.push(d.extras.logging.enabled ? 'logging enable' : 'no logging enable', d.logTimestamps ? 'logging timestamp' : 'no logging timestamp');
+      continue;
+    }
+    if (line === 'no logging on') continue;
     const relayed = /^ ip helper-address (\S+)$/.exec(line);
     if (relayed && d.admin.relay.servers.some((x) => x.ip === relayed[1])) continue;
     out.push(firewallTunnelLine(d, line)
       .replace(/^ip domain-name /, 'domain-name ')
       .replace(/^ip http secure-server$/, 'http server enable')
-      .replace(/^ip prefix-list /, 'prefix-list ')
+      .replace(/^ip (prefix-list|community-list|as-path access-list) /, '$1 ')
       .replace(/^ ip policy route-map /, ' policy-route route-map ')
       .replace(/^ ip ospf /, ' ospf ').replace(/^ no ip ospf /, ' no ospf ')
       .replace(/^ ip (hello-interval|hold-time|summary-address) eigrp /, ' $1 eigrp '));

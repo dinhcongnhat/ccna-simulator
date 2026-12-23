@@ -33,7 +33,9 @@ function pick<T extends string>(word: string | undefined, list: readonly T[]): T
 function setting<K extends keyof PortAuth>(syntax: string, help: string, key: K, value: (s: Session, args: string[]) => PortAuth[K], choices?: string[]): Command[] {
   const bare = syntax.replace(/ <[^>]+>/g, '');
   const no: Command = { syntax: `no ${bare}`, modes: PORT, help: 'Back to the default', run: (s) => void (auth(s)[key] = newPortAuth()[key]) };
-  return [{ syntax, modes: PORT, help, ...(choices ? { choices } : {}), run: (s, a) => void (auth(s)[key] = value(s, a as string[])) }, no];
+  // `no authentication event fail` is enough: the action need not be named.
+  const short: Command[] = bare.includes(' action ') ? [{ ...no, syntax: `no ${bare.replace(/ action .*/, '')}` }] : [];
+  return [{ syntax, modes: PORT, help, ...(choices ? { choices } : {}), run: (s, a) => void (auth(s)[key] = value(s, a as string[])) }, no, ...short];
 }
 
 const methods = (text: string | undefined): AuthMethod[] => [...new Set((text ?? '').trim().split(/\s+/).map((w) => pick<AuthMethod>(w, ['dot1x', 'mab'])))];
@@ -72,6 +74,7 @@ const settings: Command[] = [
   { syntax: 'mab', modes: PORT, help: 'Take the MAC address as the name of a device without 802.1X', run: (s) => void (auth(s).mab = true) },
   { syntax: 'mab eap', modes: PORT, help: 'The same, carried in EAP', run: (s) => void (auth(s).mab = true) },
   { syntax: 'no mab', modes: PORT, help: 'No address checks', run: (s) => void (auth(s).mab = false) },
+  { syntax: 'no dot1x pae authenticator', modes: PORT, help: 'Do not ask on this port', run: (s) => void (auth(s).pae = false) },
   { syntax: 'dot1x pae authenticator', modes: PORT, help: 'Ask for 802.1X on this port', run: (s) => void (auth(s).pae = true) },
   { syntax: 'no dot1x pae', modes: PORT, help: 'Do not ask', run: (s) => void (auth(s).pae = false) },
   ...knobs([

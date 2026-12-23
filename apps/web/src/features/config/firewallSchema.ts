@@ -3,6 +3,7 @@ import { SIGNATURES, type Firewall, type IosDevice } from '@ccna-sim/engine';
 import { ROUTING6_IF } from './routing6Schema';
 import { ACL_NAME, AUTO6_IF, DESCRIPTION, IPV6_IF, DUPLEX, ENABLED, IFACE, IFACE_PATTERN, IP, MASK, METRICS, NAME, NAME_IF, NET, OSPF_IF, SECRET, SPEED, flag, isSub, timeRanges, list, p, pick, value } from './fields';
 import type { Item, Label, Param } from './model';
+import { FIREWALL_OPS_SECTIONS, inFirewallWords, ZONE_EXTRAS } from './firewallOpsSchema';
 import type { Section } from './schema';
 import { pkiSection } from './pkiSchema';
 import { trackSection } from './wanSchema';
@@ -51,7 +52,8 @@ const ADDRESS_ITEMS: Item[] = [
   ...IPV6_IF, ...AUTO6_IF,
   flag('mgmtOnly', ['Chỉ dùng để quản trị', 'Management only'], 'management-only'),
   ...METRICS,
-  ...OSPF_IF,
+  ...inFirewallWords(OSPF_IF),
+  ...ZONE_EXTRAS,
   ...ROUTING6_IF.slice(0, 7),
 ];
 
@@ -255,6 +257,7 @@ export const FIREWALL_SECTIONS: Section[] = [
           value('psk', ['Khóa chung (giống nhau ở hai bên)', 'Shared key (the same on both sides)'], 'ikev2 pre-shared-key {key}', [p('key', SECRET, 'secret', 'Branch-Key-1')], { clear: 'no ikev2 pre-shared-key' }),
           value('mine', ['Khóa riêng của bên này', 'Key of this side'], 'ikev2 local-authentication pre-shared-key {key}', [p('key', SECRET, 'secret', 'Branch-Key-A')], { clear: 'no ikev2 local-authentication pre-shared-key', hint: ['Dùng khi mỗi bên có khóa khác nhau.', 'For when each side has its own key.'] }),
           value('theirs', ['Khóa riêng của bên kia', 'Key of the other side'], 'ikev2 remote-authentication pre-shared-key {key}', [p('key', SECRET, 'secret', 'Branch-Key-B')], { clear: 'no ikev2 remote-authentication pre-shared-key' }),
+          value('v1', ['Khóa IKEv1 (bên kia chưa có IKEv2)', 'IKEv1 key (peers without IKEv2)'], 'ikev1 pre-shared-key {key}', [p('key', SECRET, 'secret', 'Branch-Key-1')], { clear: 'no ikev1 pre-shared-key' }),
           value('cert', ['Chứng chỉ của bên này', 'Certificate of this side'], 'ikev2 local-authentication certificate {name}', [p('name', NAME, 'text', 'CONG-TY', { suggest: trustpoints })], { clear: 'no ikev2 local-authentication certificate' }),
           flag('certs', ['Bên kia phải đưa ra chứng chỉ do CA của mình ký', 'The other side must show a certificate signed by our authority'], 'ikev2 remote-authentication certificate'),
         ],
@@ -359,11 +362,12 @@ export const FIREWALL_SECTIONS: Section[] = [
       ],
     }],
   },
+  ...FIREWALL_OPS_SECTIONS,
 ];
 
 /** Forms a firewall shares with routers, and the fields it does not have. */
 export const SHARED_WITH_FIREWALL: Record<string, string[]> = {
   hours: [],
-  ospf: ['networks'], eigrp: [], rip: [], bgp: ['vpnv4', 'vrfs'], policy: ['matchAcl'], dhcp: [], dns: [], ntp: [], logging: [], snmp: [], users: [], access: ['acl', 'acl6'], aaa: ['ppp'], system: ['restconf', 'netconf'],
+  ospf: ['networks'], eigrp: [], rip: [], bgp: ['vpnv4', 'vrfs'], policy: ['matchAcl'], dhcp: [], dns: [], ntp: [], logging: [], snmp: [], users: [], access: ['acl', 'acl6'], aaa: ['ppp'], system: ['restconf', 'netconf', 'http', 'https'],
 };
 

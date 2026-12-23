@@ -1,5 +1,7 @@
 /** Every configuration form for routers and switches. See `model.ts` for what the templates mean. */
 import { ACL6_IF, ACL_IF, AUTO6_IF, DHCP6_IF, CDP, DESC, DESCRIPTION, DUPLEX, ENABLED, FHRP, IFACE, IFACE_PATTERN, IP, IPV6_IF, L3_BASIC, LLDP_RX, LLDP_TX, MASK, METRICS, MSS, MTU, NAME, NAME_IF, QOS_IF, NET, OSPF_IF, PRIO, REDIST, REDIST_IGP, ROUTER_L3, SECRET, SPEED, V6, VLANS, WILD, flag, isSub, list, p, pick, value } from './fields';
+import { ENTERPRISE_SECTIONS, withExtras } from './enterpriseSchema';
+import { inFirewallWords } from './firewallOpsSchema';
 import { FIREWALL_SECTIONS, SHARED_WITH_FIREWALL } from './firewallSchema';
 import type { BlockSpec, Item, Label, ListItem } from './model';
 import { pkiSection } from './pkiSchema';
@@ -271,6 +273,7 @@ export const SECTIONS: Section[] = [
     }],
   },
   ...VRF_SECTIONS,
+  ...ENTERPRISE_SECTIONS,
   {
     id: 'policy', group: 'routing', label: ['Route map, prefix list', 'Route maps, prefix lists'],
     blocks: [
@@ -529,12 +532,12 @@ function extendedEntries(named: boolean): ListItem {
 }
 
 /** Forms of routers and switches that a firewall has too, without the settings it refuses. */
-const forFirewall = (s: Section): Section => ({ ...s, blocks: s.blocks.map((b) => ({ ...b, items: b.items.filter((i) => !SHARED_WITH_FIREWALL[s.id]!.includes(i.id)) })).filter((b) => !ROUTER_BLOCKS.includes(b.id)) });
+const forFirewall = (s: Section): Section => ({ ...s, blocks: s.blocks.map((b) => ({ ...b, items: inFirewallWords(b.items.filter((i) => !SHARED_WITH_FIREWALL[s.id]!.includes(i.id))) })).filter((b) => !ROUTER_BLOCKS.includes(b.id)) });
 
 export const sectionsFor = (kind: DeviceClass): Section[] =>
   kind === 'firewall'
     ? [...FIREWALL_SECTIONS, ...SECTIONS.filter((s) => s.id in SHARED_WITH_FIREWALL).map(forFirewall)].sort((a, b) => ORDER.indexOf(a.group) - ORDER.indexOf(b.group))
-    : SECTIONS.filter((s) => !s.only || s.only === kind).map((s) => (kind === 'switch' && s.id === 'system' ? { ...s, blocks: s.blocks.map((b) => ({ ...b, items: b.items.filter((i) => !ROUTER_APIS.includes(i.id)) })) } : s));
+    : withExtras(SECTIONS, kind).filter((s) => !s.only || s.only === kind).map((s) => (kind === 'switch' && s.id === 'system' ? { ...s, blocks: s.blocks.map((b) => ({ ...b, items: b.items.filter((i) => !ROUTER_APIS.includes(i.id)) })) } : s));
 /** Programmable interfaces only the routers here have. */
 /** Routing blocks only routers and switches have. */
 const ROUTER_BLOCKS = ['named', 'eigrp6', 'rip6'];

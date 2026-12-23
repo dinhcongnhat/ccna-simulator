@@ -104,7 +104,8 @@ function natStatic(s: Session, nat: Nat, w: string[], remove: boolean): void {
 }
 
 function natCommand(s: Session, rest: string, remove: boolean): string | void {
-  const w = words(rest);
+  // `interface vlan 10` and `interface vlan10` are the same.
+  const w = words(rest.replace(/ (int\w*) ([a-z-]+) (\d[\d/.]*)(?= |$)/i, ' $1 $2$3'));
   if (abbrev(w[0], 'translation')) return natTimeout(requireL3(s).nat, w.slice(1), remove);
   const nat = natOf(s, w);
   if (abbrev(w[0], 'pool')) return natPool(nat, w, remove);

@@ -599,11 +599,14 @@ export const FIREWALL_COMMANDS: Command[] = [
   { syntax: 'no route <nameif> <network> <mask> <gateway> <distance>', modes: ['config'], help: 'Remove a static route', run: (s, args) => fw(s).removeStaticRoute(staticRoute(s, args)) },
 
   // ---- inspection, limits, timeouts, web filter
-  { syntax: 'timeout <what> <time>', modes: ['config'], help: 'conn | half-closed | embryonic | udp | icmp, as hh:mm:ss', run: (s, [w, t]) => void (fw(s).engine.timeouts[timeoutKey(w)] = duration(t)) },
-  ...['no timeout <what>', 'no timeout <what> <time>'].map((syntax): Command => ({ syntax, modes: ['config'], help: 'Back to the default', run: (s, [w]) => {
-    const k = timeoutKey(w);
-    fw(s).engine.timeouts[k] = DEFAULT_TIMEOUTS[k];
-  } })),
+  // Spelled out, so that `timeout conn` is not taken for the start of `timeout conn-holddown`.
+  ...['conn', 'half-closed', 'embryonic', 'udp', 'icmp'].flatMap((w): Command[] => [
+    { syntax: `timeout ${w} <hh:mm:ss>`, modes: ['config'], help: 'How long an idle connection is kept', run: (s, [t]) => void (fw(s).engine.timeouts[timeoutKey(w)] = duration(t)) },
+    ...[`no timeout ${w}`, `no timeout ${w} <hh:mm:ss>`].map((syntax): Command => ({ syntax, modes: ['config'], help: 'Back to the default', run: (s) => {
+      const k = timeoutKey(w);
+      fw(s).engine.timeouts[k] = DEFAULT_TIMEOUTS[k];
+    } })),
+  ]),
   { syntax: 'url-filter <name>', modes: CONFIG_MODES, help: 'A list of web sites to allow or block', run: (s, [name]) => {
     const { filters } = fw(s).engine;
     if (!filters.has(name!)) filters.set(name!, new WebFilter(name!));
@@ -776,7 +779,7 @@ export const FIREWALL_COMMANDS: Command[] = [
       return;
     }
     const g = fw(s).vpn.groups.get(p!);
-    if (part?.toLowerCase().startsWith('ipsec')) { if (g) Object.assign(g, { key: undefined, remoteKey: undefined, trustpoint: undefined, certificate: undefined }); } else fw(s).vpn.groups.delete(p!);
+    if (part?.toLowerCase().startsWith('ipsec')) { if (g) Object.assign(g, { key: undefined, remoteKey: undefined, trustpoint: undefined, certificate: undefined, v1key: undefined, v1trustpoint: undefined, keepalive: undefined, extras: g.extras && new Map([...g.extras].filter(([k]) => !k.startsWith('ipsec '))) }); } else fw(s).vpn.groups.delete(p!);
   } },
   { syntax: 'ikev2 pre-shared-key <key>', modes: TUNNEL, help: 'The same key on both sides; for users, the key their computers know the firewall by', run: (s, [k]) => {
     const g = keyed(s);
