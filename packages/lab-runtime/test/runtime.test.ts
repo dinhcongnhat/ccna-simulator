@@ -341,4 +341,25 @@ describe('configured rack kits', () => {
     expect([fw('a-fw1', again).failover.role, fw('a-fw2', again).failover.role].sort()).toEqual(['active', 'standby']);
     expect(again.engineAdapter.exportDeviceRunningConfig('a-fw2')).toContain('access-group OUTSIDE-IN in interface outside');
   });
+
+  it('hands out the same object for every device, port and cable that a command did not touch', () => {
+    const rt = LabSessionRuntime.createVerticalSliceDemo('s-same');
+    const cli = (deviceId: string, line: string) => rt.execute({ type: 'cli.execute', deviceId, sessionId: 'console', line }).projection!;
+    cli('r1', 'enable');
+    const before = rt.getProjection();
+    const read = cli('r1', 'show ip interface brief');
+    expect(read.revision).toBeGreaterThan(before.revision);
+    expect(read.devices).toBe(before.devices);
+    expect(read.cables).toBe(before.cables);
+    expect(read.racks).toBe(before.racks);
+
+    cli('r1', 'conf t');
+    const renamed = cli('r1', 'hostname EDGE');
+    const changed = renamed.devices.filter((d) => d !== before.devices.find((x) => x.id === d.id)).map((d) => d.id);
+    expect(changed).toContain('r1');
+    // Only the router, and the devices whose ports name it as their neighbour.
+    const neighbours = before.devices.filter((d) => d.ports.some((p) => p.peerSummary?.startsWith('R1:'))).map((d) => d.id);
+    expect([...changed].sort()).toEqual(['r1', ...neighbours].sort());
+    expect(renamed.cables).toBe(before.cables);
+  });
 });

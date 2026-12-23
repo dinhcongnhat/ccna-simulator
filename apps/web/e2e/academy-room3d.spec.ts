@@ -1,40 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { room, unit } from './room';
 import { openCatalog, openDetails, openDock } from './studio';
-
-type Vec = { clone(): Vec; set(x: number, y: number, z: number): Vec; project(c: unknown): Vec; x: number; y: number; z: number };
-type Stage = HTMLCanvasElement & { studioRenderer: () => { camera: { position: Vec; quaternion: { toArray(): number[] } } } };
-
-/** Opens the 3D room, or skips where there is no WebGL. */
-async function room(page: Page) {
-  await page.goto('./#/datacenter');
-  const id = (x: string) => page.getByTestId(x);
-  await expect(page.locator('.r3d-container canvas').or(id('webgl-fallback')).first()).toBeVisible({ timeout: 30000 });
-  test.skip(await id('webgl-fallback').isVisible(), 'WebGL unavailable');
-  await expect.poll(() => page.evaluate(() => Boolean((document.querySelector('.r3d-container canvas') as Stage | null)?.studioRenderer)), { timeout: 30000 }).toBe(true);
-  // The view may load once more after it first shows.
-  await expect.poll(async () => (await page.locator('.r3d-container canvas').boundingBox())?.width ?? 0).toBeGreaterThan(200);
-  const still = () => expect(id('rack-3d-viewport')).toHaveAttribute('aria-busy', 'false');
-  /** Where a point of the room (metres) is on the screen. */
-  const at = (x: number, y: number, z: number) =>
-    page.evaluate(
-      ([px, py, pz]) => {
-        const c = document.querySelector('.r3d-container canvas') as Stage;
-        const { camera } = c.studioRenderer();
-        const r = c.getBoundingClientRect();
-        const v = camera.position.clone().set(px!, py!, pz!).project(camera);
-        return { x: r.left + ((v.x + 1) * r.width) / 2, y: r.top + ((1 - v.y) * r.height) / 2 };
-      },
-      [x, y, z],
-    );
-  const camera = () =>
-    page.evaluate(() => {
-      const { camera: c } = (document.querySelector('.r3d-container canvas') as Stage).studioRenderer();
-      return { angle: c.quaternion.toArray().map((n) => n.toFixed(4)).join(), x: c.position.x, y: c.position.y, z: c.position.z };
-    });
-  return { id, at, camera, still };
-}
-/** Height of the middle of a rack unit, in metres. */
-const unit = (u: number) => 0.09 + (u - 0.5) * 0.04445;
 
 test('the 3D view moves and zooms but never turns', async ({ page }) => {
   const { id, camera, still } = await room(page);
@@ -153,7 +119,7 @@ test('the room has most of the screen, and every panel waits to be asked for', a
 
 test('a double click goes close to the ports, Esc steps back, and a cable is run in the room itself', async ({ page }) => {
   test.slow(); // drawn by the processor when there is no graphics card
-  const { id, at, camera, still } = await room(page);
+  const { id, at, camera, still, port } = await room(page);
   // R1 stands in U38 of the first rack; its Gi0/1 and the free Gi0/4 of SW1 in U40.
   const x = (await page.getByTestId('r3d-actions').boundingBox())!;
   expect(x.width).toBeGreaterThan(80);
@@ -169,8 +135,6 @@ test('a double click goes close to the ports, Esc steps back, and a cable is run
   await id('r3d-rack-rack1').click();
   await still();
 
-  const port = (device: string, name: string) =>
-    page.locator('.r3d-container canvas').evaluate((c, ref) => (c as unknown as { portOnScreen: (r: typeof ref) => { x: number; y: number } }).portOnScreen(ref), { deviceId: device, portId: name });
   await id('cable-tool-start').click();
   const a = await port('r1', 'eth1');
   await page.mouse.click(a.x, a.y);

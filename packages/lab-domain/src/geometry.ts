@@ -148,95 +148,192 @@ export function portWorldAnchorMm(
   };
 }
 
-/**
- * Generates clean, deterministic 3D routing waypoints (in mm) for a cable so it exits perpendicular
- * to the port connector, routes via side cable management channels when vertical span is non-trivial,
- * and avoids slicing straight through rack equipment chassis.
- */
-export function computeCableWaypointsMm(
-  state: PhysicalTopology,
-  cable: Pick<CableSegment, 'id' | 'a' | 'b'>,
-  laneIndex = 0,
-): Vec3Mm[] {
-  const anchorA = portWorldAnchorMm(state, cable.a);
-  const anchorB = portWorldAnchorMm(state, cable.b);
-  if (!anchorA || !anchorB) return [];
+/** The lit sign that stands on the roof of every cabinet. */
+export const RACK_SIGN_MM = 96;
+/** The channel between the mounting rails and the front posts, on both sides: every cable has a lane in it. */
+const CHANNEL = { insetMm: 40, across: 3, acrossMm: 6.5, deep: 5, deepMm: 6.5, fromRailMm: 12 } as const;
+const LANES = CHANNEL.across * CHANNEL.deep;
+/** The basket under the front edge of the desk, which reaches to the cabinet beside it. */
+export const DESK_TRAY = { belowMm: 24, fromEdgeMm: 40 } as const;
+/** Height of the ladder that joins the cabinets of a row: clear of the sign of the tallest. */
+export function ladderHeightMm(racks: readonly Rack[]): number {
+  return Math.max(0, ...racks.map((r) => rackTotalHeightMm(r.units))) + RACK_SIGN_MM + 40;
+}
 
-  const [ax, ay, az] = anchorA.positionMm;
-  const [bx, by, bz] = anchorB.positionMm;
-  const [anx, any, anz] = anchorA.normal;
-  const [bnx, bny, bnz] = anchorB.normal;
-
-  const stubMm = 48 + (laneIndex % 5) * 9;
-  const exitA: Vec3Mm = [ax + anx * stubMm, ay + any * stubMm, az + anz * stubMm];
-  const exitB: Vec3Mm = [bx + bnx * stubMm, by + bny * stubMm, bz + bnz * stubMm];
-
-  // Same rack: route neatly via side rail vertical cable channel (left or right depending on x average)
-  if (anchorA.rack && anchorB.rack && anchorA.rack.id === anchorB.rack.id) {
-    const rack = anchorA.rack;
-    const sameFace = Math.sign(anz || 1) === Math.sign(bnz || 1);
-    const dy = Math.abs(ay - by);
-    if (sameFace && dy < 75 && Math.abs(ax - bx) < 260) {
-      // Short adjacent patch cord: gentle forward bow
-      const midZ = (exitA[2] + exitB[2]) / 2 + Math.sign(anz || 1) * (25 + (laneIndex % 4) * 8);
-      const midY = (ay + by) / 2 - 12;
-      return [anchorA.positionMm, exitA, [(ax + bx) / 2, midY, midZ], exitB, anchorB.positionMm];
-    }
-
-    const sideSign = (ax + bx) / 2 >= rack.positionMm[0] ? 1 : -1;
-    const sideX = rack.positionMm[0] + sideSign * (rack.widthMm / 2 - 22 - (laneIndex % 4) * 7);
-    const midA: Vec3Mm = [sideX, exitA[1], exitA[2]];
-    const midB: Vec3Mm = [sideX, exitB[1], exitB[2]];
-    return [anchorA.positionMm, exitA, midA, midB, exitB, anchorB.positionMm];
-  }
-
-  // Different racks or external workbench: route up/over cable tray or cleanly around rack side
-  const rackA = anchorA.rack;
-  const rackB = anchorB.rack;
-  if (rackA && rackB) {
-    const trayY = Math.max(rackTotalHeightMm(rackA.units), rackTotalHeightMm(rackB.units)) + 45 + (laneIndex % 4) * 10;
-    const sideA: Vec3Mm = [rackA.positionMm[0] + rackA.widthMm / 2 - 24, exitA[1], exitA[2]];
-    const topA: Vec3Mm = [sideA[0], trayY, rackA.positionMm[2]];
-    const sideB: Vec3Mm = [rackB.positionMm[0] - rackB.widthMm / 2 + 24, exitB[1], exitB[2]];
-    const topB: Vec3Mm = [sideB[0], trayY, rackB.positionMm[2]];
-    return [anchorA.positionMm, exitA, sideA, topA, topB, sideB, exitB, anchorB.positionMm];
-  }
-
-  const lane = (laneIndex % 6) * 8;
-  /** From a device on the desk: down past the edge of the board it stands on. */
-  const overEdge = (ref: PortRef, exit: Vec3Mm, normal: Vec3Mm): Vec3Mm => {
-    const { zMm, slots } = benchLayout(state);
-    const board = BENCH.surfaceMm + (slots.get(ref.deviceId)?.tier ?? 0) * BENCH.tierMm;
-    return [exit[0], board - 14 - lane, normal[2] >= 0 ? zMm + BENCH.frontMm + 16 + lane : zMm - BENCH.backMm - 16 - lane];
+interface Lane {
+  /** Across and into the channel. */
+  x: number;
+  z: number;
+  /** How far in front of the sockets it crosses the device. */
+  out: number;
+  /** Below the edge of the device it follows. */
+  edge: number;
+}
+function laneOf(n: number): Lane {
+  // More cables than lanes: the next ones lie almost on top, never exactly, or the surfaces would flicker.
+  const again = Math.floor(n / LANES) % 16;
+  return {
+    x: (n % CHANNEL.across) * CHANNEL.acrossMm + (again % 4) * 0.8,
+    z: CHANNEL.fromRailMm + (Math.floor(n / CHANNEL.across) % CHANNEL.deep) * CHANNEL.deepMm + Math.floor(again / 4) * 0.8,
+    out: 28 + (n % 4) * 4,
+    edge: (n % 3) * 2 + again * 0.1,
   };
+}
 
-  // Between a cabinet and the desk: down the outside of the frame, then along the edge of the desk.
-  const cabinet = rackA ?? rackB;
-  if (cabinet) {
-    const inside = rackA ? exitA : exitB;
-    const outside = rackA ? exitB : exitA;
-    const normal = (rackA ? anchorA : anchorB).normal;
-    const drop = overEdge(rackA ? cable.b : cable.a, outside, (rackA ? anchorB : anchorA).normal);
-    const angle = (cabinet.rotationDeg * Math.PI) / 180;
-    const sin = Math.sin(angle);
-    const cos = Math.cos(angle);
-    const [x, , z] = cabinet.positionMm;
-    const sign = (outside[0] - x) * cos - (outside[2] - z) * sin >= 0 ? 1 : -1;
-    const side = sign * (cabinet.widthMm / 2 + 35 + lane);
-    const face = (normal[0] * sin + normal[2] * cos > 0 ? 1 : -1) * (cabinet.depthMm / 2 + 45 + lane);
-    const point = (lx: number, y: number, lz: number): Vec3Mm => [x + cos * lx + sin * lz, y, z - sin * lx + cos * lz];
-    const corner = point(side, drop[1], face);
-    const toward = Math.sign(drop[0] - corner[0]);
-    const route: Vec3Mm[] = [
-      inside, point(side * 0.72, inside[1] - 12, face), point(side, inside[1] - 30, face), corner,
-      [corner[0] + toward * 90, drop[1], drop[2]], [drop[0] - toward * 30, drop[1], drop[2]],
-      [drop[0], drop[1] + 14, drop[2]], outside,
-    ];
-    return [anchorA.positionMm, ...(rackA ? route : route.reverse()), anchorB.positionMm];
+/** A lane for every cable. It hardly depends on the others, so plugging one does not move the rest. */
+export function cableLanes(cables: readonly { id: string }[]): Map<string, number> {
+  const lanes = new Map<string, number>();
+  const taken = new Set<number>();
+  for (const { id } of cables) {
+    let hash = 7;
+    for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+    let lane = hash % LANES;
+    while (taken.has(lane)) lane = (lane + 1) % LANES;
+    taken.add(lane);
+    lanes.set(id, lane + LANES * Math.floor(lanes.size / LANES));
+    if (taken.size === LANES) taken.clear();
+  }
+  return lanes;
+}
+
+type Anchor = NonNullable<ReturnType<typeof portWorldAnchorMm>>;
+
+/** Turns a point of a cabinet (from the middle of its floor) into one of the room, and back. */
+function frameOf(rack: Rack) {
+  const angle = (rack.rotationDeg * Math.PI) / 180;
+  const [sin, cos] = [Math.sin(angle), Math.cos(angle)];
+  const [x, y, z] = rack.positionMm;
+  return {
+    out: ([lx, ly, lz]: Vec3Mm): Vec3Mm => [x + lx * cos + lz * sin, y + ly, z - lx * sin + lz * cos],
+    in: ([wx, wy, wz]: Vec3Mm): Vec3Mm => [(wx - x) * cos - (wz - z) * sin, wy - y, (wx - x) * sin + (wz - z) * cos],
+  };
+}
+
+/** From a socket along the edge of its device to the channel at the side, in the cabinet's own measures. */
+function toChannel(end: Anchor, side: 1 | -1, goesUp: boolean, lane: Lane): Vec3Mm[] {
+  const rack = end.rack!;
+  const { startU, heightU } = end.placement!;
+  const frame = frameOf(rack);
+  const at = frame.in(end.positionMm);
+  const middle = frame.in([end.positionMm[0] + end.normal[0], end.positionMm[1], end.positionMm[2] + end.normal[2]]);
+  const outward = middle[2] >= at[2] ? 1 : -1;
+  const center = placementCenterYMm(startU, heightU);
+  const above = at[1] - center;
+  // Out over the top for an upper row of ports, under it for a lower one: the ports stay in sight.
+  const up = Math.abs(above) > 3 ? above > 0 : goesUp;
+  const run = center + (up ? 1 : -1) * ((heightU * UNIT_HEIGHT_MM) / 2 - 3.5 - lane.edge);
+  const z = at[2] + outward * lane.out;
+  const x = side * (rack.widthMm / 2 - CHANNEL.insetMm + lane.x);
+  return [at, [at[0], at[1], z], [at[0] + side * 14, run, z], [x - side * 12, run, z], [x, run, at[2] + outward * lane.z]];
+}
+
+/** From a socket on the desk over the edge of the board into the basket under it. */
+function toTray(state: PhysicalTopology, ref: PortRef, end: Anchor, lane: Lane): { path: Vec3Mm[]; trayY: number; trayZ: number } {
+  const layout = benchLayout(state);
+  const tier = layout.slots.get(ref.deviceId)?.tier ?? 0;
+  const surface = BENCH.surfaceMm + tier * BENCH.tierMm;
+  const [x, y, z] = end.positionMm;
+  const front = end.normal[2] >= 0;
+  const s = front ? 1 : -1;
+  const edge = front ? layout.zMm + BENCH.frontMm : layout.zMm - BENCH.backMm;
+  const drop = edge + s * (11 + lane.edge * 2);
+  const path: Vec3Mm[] = [[x, y, z], [x, y, z + s * 26]];
+  // Lies on the desk from the device to the edge, when there is any desk between them.
+  if (s * (edge - z) > 70) path.push([x, surface + 5, z + s * 50], [x, surface + 5, edge - s * 6]);
+  const y0 = trayY(tier, lane);
+  const z0 = edge - s * (DESK_TRAY.fromEdgeMm + lane.z);
+  path.push([x, Math.min(y, surface - 4), drop], [x, y0, drop], [x - 24, y0, z0]);
+  return { path, trayY: y0, trayZ: z0 };
+}
+const trayY = (tier: number, lane: Lane) => BENCH.surfaceMm + tier * BENCH.tierMm - BENCH.boardMm - DESK_TRAY.belowMm + lane.x * 0.8;
+
+/** Leaves out points that lie on top of the one before. */
+const tidy = (path: Vec3Mm[]): Vec3Mm[] =>
+  path
+    .filter((p, i) => i === 0 || Math.hypot(...p.map((v, k) => v - path[i - 1]![k]!)) > 0.5)
+    .map((p) => p.map((v) => Number(v.toFixed(2))) as Vec3Mm);
+
+/**
+ * The way of a cable through the room (mm), corner by corner, the same every time. In a cabinet it
+ * follows the edge of the device to the channel at the side and never leaves the frame; to the desk
+ * it goes through the basket under the board; to another cabinet over the ladder above the roofs.
+ */
+export function computeCableWaypointsMm(state: PhysicalTopology, cable: Pick<CableSegment, 'id' | 'a' | 'b'>, laneIndex = 0): Vec3Mm[] {
+  const a = portWorldAnchorMm(state, cable.a);
+  const b = portWorldAnchorMm(state, cable.b);
+  if (!a || !b) return [];
+  const lane = laneOf(laneIndex);
+
+  if (a.rack && a.rack.id === b.rack?.id) {
+    const frame = frameOf(a.rack);
+    const [from, to] = [frame.in(a.positionMm), frame.in(b.positionMm)];
+    const sameFace = a.normal[0] * b.normal[0] + a.normal[2] * b.normal[2] > 0 && Math.abs(from[2] - to[2]) < 40;
+    if (sameFace && Math.abs(from[1] - to[1]) < 75 && Math.abs(from[0] - to[0]) < 260) {
+      // Neighbours: the cord hangs between them.
+      const outward = frame.in([a.positionMm[0] + a.normal[0], 0, a.positionMm[2] + a.normal[2]])[2] >= from[2] ? 1 : -1;
+      const z = from[2] + outward * lane.out;
+      const quarter = (to[0] - from[0]) / 4;
+      const low = Math.min(from[1], to[1]) - 13 - lane.edge;
+      // One above the other there is nothing to hang: it goes straight from the one to the other.
+      const slack: Vec3Mm[] = Math.abs(from[1] - to[1]) < 20 ? [[from[0] + quarter, low, z + outward * 4], [to[0] - quarter, low, z + outward * 4]] : [];
+      return tidy([from, [from[0], from[1], z] as Vec3Mm, ...slack, [to[0], to[1], z] as Vec3Mm, to].map(frame.out));
+    }
+    const side = from[0] + to[0] >= 0 ? 1 : -1;
+    const start = toChannel(a, side, to[1] > from[1], lane);
+    const end = toChannel(b, side, from[1] > to[1], lane);
+    const [p, q] = [start.at(-1)!, end.at(-1)!];
+    return tidy([...start, [p[0], q[1], p[2]] as Vec3Mm, ...end.reverse()].map(frame.out));
   }
 
-  // Two devices on the desk: over the edge, along it, and up again.
-  return [anchorA.positionMm, exitA, overEdge(cable.a, exitA, anchorA.normal), overEdge(cable.b, exitB, anchorB.normal), exitB, anchorB.positionMm];
+  const top = ladderHeightMm(state.racks) + lane.x;
+  if (a.rack && b.rack) {
+    const right = b.rack.positionMm[0] >= a.rack.positionMm[0];
+    const up = (end: Anchor, side: 1 | -1): Vec3Mm[] => {
+      const path = toChannel(end, side, true, lane);
+      const last = path.at(-1)!;
+      return [...path, [last[0], top, last[2]] as Vec3Mm].map(frameOf(end.rack!).out);
+    };
+    const [start, end] = [up(a, right ? 1 : -1), up(b, right ? -1 : 1)];
+    return tidy([...start, [end.at(-1)![0], top, start.at(-1)![2]], ...end.reverse()]);
+  }
+
+  const layout = benchLayout(state);
+  // Along the leg of the desk to the basket of another shelf, or to the one at the back.
+  const leg = layout.leftMm - 22 - lane.x;
+  if (!a.rack && !b.rack) {
+    const [start, end] = [toTray(state, cable.a, a, lane), toTray(state, cable.b, b, lane)];
+    const same = start.trayY === end.trayY && start.trayZ === end.trayZ;
+    const between: Vec3Mm[] = same ? [] : [[leg, start.trayY, start.trayZ], [leg, end.trayY, end.trayZ]];
+    return tidy([...start.path, ...between, ...end.path.reverse()]);
+  }
+
+  // A cabinet and the desk.
+  const mounted = a.rack ? a : b;
+  const loose = a.rack ? b : a;
+  const rack = mounted.rack!;
+  const desk = toTray(state, a.rack ? cable.b : cable.a, loose, lane);
+  const frame = frameOf(rack);
+  const middle = layout.leftMm + (layout.columns * BENCH.pitchMm) / 2;
+  const side = (middle - rack.positionMm[0]) * Math.cos((rack.rotationDeg * Math.PI) / 180) >= 0 ? 1 : -1;
+  const start = toChannel(mounted, side, mounted.positionMm[1] < BENCH.surfaceMm, lane);
+  const last = start.at(-1)!;
+  const trayZ = layout.zMm + BENCH.frontMm - DESK_TRAY.fromEdgeMm - lane.z;
+  const nextToDesk = !state.racks.some(
+    (r) => r.id !== rack.id && Math.abs(r.positionMm[2] - rack.positionMm[2]) < r.depthMm && r.positionMm[0] > rack.positionMm[0] && r.positionMm[0] < layout.leftMm,
+  );
+  const between: Vec3Mm[] = [];
+  if (nextToDesk) {
+    const low = trayY(0, lane);
+    const [x, , z] = frame.out([side * (rack.widthMm / 2 + 30), low, last[2]]);
+    between.push(frame.out([last[0], low, last[2]]), [x, low, z], [leg, low, trayZ]);
+  } else {
+    // Other cabinets stand in between: over them, and down beside the desk.
+    const over = frame.out([last[0], top, last[2]]);
+    between.push(over, [leg, top, over[2]], [leg, top, trayZ]);
+  }
+  between.push([leg, desk.trayY, desk.trayZ]);
+  const path = [...start.map(frame.out), ...between, ...desk.path.reverse()];
+  return tidy(a.rack ? path : path.reverse());
 }
 
 /** Estimates cable path length in meters from waypoint polyline (informative only). */

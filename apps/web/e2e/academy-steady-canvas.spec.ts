@@ -101,3 +101,55 @@ test('commands typed in a lab do not make the diagram blink', async ({ page }) =
   await expect(page.locator('.device-node .name', { hasText: 'EDGE' })).toBeVisible();
   expect((await seen(page)).hidden).toBe(0);
 });
+
+test('the flat rack is drawn again only when another slot is pointed at', async ({ page }) => {
+  await page.goto('./#/datacenter');
+  const id = (x: string) => page.getByTestId(x);
+  await id('view-tab-rack2d').click();
+  const [name, below] = [page.locator('[data-chassis="r1"] .r2d-dev-select'), id('rack2d-u-37')];
+  await expect(name).toBeVisible();
+  await below.scrollIntoViewIfNeeded();
+  await page.evaluate(() => {
+    const seen = { changes: 0 };
+    Object.assign(window, { rackSeen: seen });
+    new MutationObserver((list) => (seen.changes += list.length)).observe(document.querySelector('.r2d-cabinets')!, { subtree: true, childList: true, attributes: true, characterData: true });
+  });
+  /** What changed in the cabinets since the last time this was asked. */
+  const changes = () =>
+    page.evaluate(async () => {
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const seen = (window as unknown as { rackSeen: { changes: number } }).rackSeen;
+      const n = seen.changes;
+      seen.changes = 0;
+      return n;
+    });
+  const slot = (await below.boundingBox())!;
+  const y = slot.y + slot.height / 2;
+  const across = (from: number, to: number) => page.mouse.move(slot.x + slot.width * from, y).then(() => page.mouse.move(slot.x + slot.width * to, y, { steps: 15 }));
+
+  // A device in the hand.
+  const at = (await name.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(slot.x + slot.width * 0.4, y, { steps: 6 });
+  await expect(below).toHaveAttribute('data-drop', 'free');
+  expect(await changes()).toBeGreaterThan(0);
+  await across(0.35, 0.65);
+  expect(await changes()).toBe(0);
+  await page.mouse.up();
+  await expect(below.locator('[data-chassis="r1"]')).toBeVisible();
+
+  // A cable in the hand: only its own line follows the pointer.
+  const [port, free] = [(await id('rack2d-port-sw1-eth4').boundingBox())!, (await id('rack2d-u-38').boundingBox())!];
+  await page.mouse.move(port.x + port.width / 2, port.y + port.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(free.x + free.width * 0.4, free.y + free.height / 2, { steps: 6 });
+  await expect(page.locator('.r2d-wires .pull')).toBeVisible();
+  await changes();
+  const before = await page.locator('.r2d-wires .pull path').getAttribute('d');
+  await page.mouse.move(free.x + free.width * 0.6, free.y + free.height / 2, { steps: 15 });
+  expect(await page.locator('.r2d-wires .pull path').getAttribute('d')).not.toBe(before);
+  expect(await changes()).toBe(0);
+  await page.mouse.up();
+  await expect(page.locator('.r2d-wires .pull')).toHaveCount(0);
+});

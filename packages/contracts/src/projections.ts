@@ -45,7 +45,6 @@ export interface ProjectedPort {
   forwarding: boolean;
   stpBlockedVlans: number[];
   errDisabled?: string;
-  activityCount: number;
   led: PortLedState;
   optic?: OpticSpec;
   cage?: CageType;

@@ -3,6 +3,7 @@ import { useStudio } from '../../state/studio';
 import { t, useUiPrefs } from '../../i18n/locale';
 import { Glyph } from '../../components/Glyph';
 import { openConsole } from './actions';
+import { useHand } from './room3d/state';
 
 /** Where the camera can stand. `rack` shows the equipment of the picked rack, `cabinet` all of it. */
 export interface RoomView {
@@ -32,6 +33,7 @@ export function RoomBar({
   const locale = useUiPrefs((s) => s.locale);
   const vi = locale === 'vi';
   const { rackFace, setRackFace, selectRack, hideCables, setHideCables, selectedCablesOnly, setSelectedCablesOnly, lowQuality, setLowQuality } = useStudio();
+  const pace = useHand((s) => s.pace);
   const atRack = view.kind === 'rack' || view.kind === 'cabinet';
   const toRack = (id: string) => {
     selectRack(id);
@@ -99,8 +101,19 @@ export function RoomBar({
             {t(locale, 'selectedCablesOnly')}
           </label>
           <label className="r3d-toggle">
-            <input type="checkbox" checked={lowQuality} onChange={(e) => setLowQuality(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={lowQuality}
+              onChange={(e) => {
+                useHand.setState({ chosen: true });
+                setLowQuality(e.target.checked);
+              }}
+            />
             {t(locale, 'lowQuality')}
+          </label>
+          <label className="r3d-toggle">
+            <input type="checkbox" data-testid="r3d-show-pace" checked={pace} onChange={(e) => useHand.setState({ pace: e.target.checked })} />
+            {vi ? 'Hiện FPS' : 'Show FPS'}
           </label>
         </div>
       </details>

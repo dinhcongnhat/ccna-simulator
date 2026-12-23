@@ -9,7 +9,7 @@ import {
   type Rack,
 } from '@ccna-sim/contracts';
 import { getDeviceProfile, modulesFor, portsOf, resolveProfileId } from '@ccna-sim/device-catalog';
-import { computeCableWaypointsMm } from './geometry';
+import { cableLanes, computeCableWaypointsMm } from './geometry';
 import { planAutoArrange, planRackGeneration } from './rack-generator';
 import { validateCableConnect, validateRackPlacement } from './validation';
 
@@ -37,9 +37,10 @@ export function createEmptyPhysicalTopology(): PhysicalTopology {
 
 /** Recomputes deterministic routing waypoints for all cables after rack/placement mutations. */
 export function recomputeAllCableWaypoints(state: PhysicalTopology): PhysicalTopology {
-  const cables = state.cables.map((c, idx) => ({
+  const lanes = cableLanes(state.cables);
+  const cables = state.cables.map((c) => ({
     ...c,
-    routeWaypoints: computeCableWaypointsMm(state, c, idx),
+    routeWaypoints: computeCableWaypointsMm(state, c, lanes.get(c.id)),
   }));
   return { ...state, cables };
 }
@@ -518,7 +519,7 @@ export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCo
       };
       const check = validateCableConnect(state, cable);
       if (!check.ok) return check;
-      const waypoints = computeCableWaypointsMm(state, cable, state.cables.length);
+      const waypoints = computeCableWaypointsMm(state, cable, cableLanes([...state.cables, cable]).get(cable.id));
       const committed: CableSegment = { ...cable, routeWaypoints: waypoints };
       return {
         ok: true,

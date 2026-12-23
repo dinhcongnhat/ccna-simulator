@@ -6,6 +6,7 @@ import { Glyph } from '../../components/Glyph';
 import { dropHeld } from './actions';
 import { explain } from './messages';
 import { plugHint, portKeyOf, portUnder, room3d, type PlugHint } from './plugHint';
+import { useHand } from './room3d/state';
 
 /** Where a port is on the screen, if any view shows it. */
 function socketAt(ref: PortRef) {
@@ -63,7 +64,8 @@ export function HeldCable() {
   }, [source, cableTool.moving, runtime, projection.revision, vi]);
 
   if (!source || !pointer.current.mouse) return null;
-  const { x, y } = pointer.current;
+  // Over a socket the end jumps in, as the plug would.
+  const { x, y } = (over && room3d.over && room3d.where?.(over.ref)) ?? pointer.current;
   const from = socketAt(source);
   const tone = over ? (over.ok ? ' ok' : ' no') : '';
   return (
@@ -84,7 +86,9 @@ export function HeldBar() {
   const { cableTool, projection, lastError, stopCableTool } = useStudio();
   const vi = useUiPrefs((s) => s.locale) === 'vi';
   const { source, moving } = cableTool;
-  if (!cableTool.active || !cableTool.held || !source) return null;
+  // While the button is down the cable itself says it all, and nothing may cover the ports.
+  const pulling = useHand((s) => s.pulling);
+  if (!cableTool.active || !cableTool.held || !source || pulling) return null;
   const name = (ref: PortRef) => {
     const d = projection.devices.find((x) => x.id === ref.deviceId);
     const p = d?.ports.find((x) => x.id === ref.portId);

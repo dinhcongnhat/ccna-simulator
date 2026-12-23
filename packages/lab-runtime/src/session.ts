@@ -6,6 +6,7 @@ import {
   RequestEnvelopeSchema,
   SNAPSHOT_SCHEMA_VERSION,
   parseSnapshotJson,
+  share,
   type AcademyObjective,
   type DeviceReplayConfig,
   type DomainCommand,
@@ -66,6 +67,7 @@ export class LabSessionRuntime {
   private readonly redoStack: PhysicalTopology[] = [];
   private readonly cliLogByDevice = new Map<Id, string[]>();
   private readonly recentResults = new Map<Id, ResultEnvelope>();
+  private projected?: SessionProjection;
 
   constructor(options: LabRuntimeOptions = {}) {
     this.sessionId = options.sessionId ?? 'session-main';
@@ -113,13 +115,15 @@ export class LabSessionRuntime {
     return this.adapter;
   }
 
+  /** What the views draw. A device, port or cable that looks the same as last time is the same object as last time. */
   getProjection(): SessionProjection {
-    return this.adapter.buildProjection(this.physical, {
+    const now = this.adapter.buildProjection(this.physical, {
       sessionId: this.sessionId,
       revision: this.revision,
       undoDepth: this.undoStack.length,
       redoDepth: this.redoStack.length,
     });
+    return (this.projected = share(this.projected, now));
   }
 
   setObjectives(objectives: AcademyObjective[]): void {

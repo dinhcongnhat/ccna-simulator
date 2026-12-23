@@ -920,50 +920,6 @@ header.academy-header {
   font-size: var(--fs-sm);
 }
 
-.r3d-rack-tag {
-  background: var(--navy);
-  color: #ffffff;
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 4px;
-  white-space: nowrap;
-}
-.r3d-rack-tag.selected {
-  background: var(--accent);
-}
-.r3d-u-tick {
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  line-height: 1.1;
-  color: var(--text);
-  background: var(--panel);
-  border: 1px solid var(--border);
-  padding: 1px 5px;
-  border-radius: 4px;
-  white-space: nowrap;
-  box-shadow: var(--shadow-xs);
-}
-.r3d-dev-tag {
-  background: var(--panel);
-  color: var(--text);
-  border: 1px solid var(--border);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 999px;
-  white-space: nowrap;
-  box-shadow: var(--shadow-xs);
-}
-.r3d-dev-tag.selected {
-  background: var(--accent);
-  color: #ffffff;
-  border-color: var(--accent);
-}
-.r3d-dev-tag.off {
-  opacity: 0.65;
-}
-
 .r3d-loading,
 .r3d-fallback {
   flex: 1;

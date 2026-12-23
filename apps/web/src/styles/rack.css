@@ -870,11 +870,33 @@
   cursor: grab;
   touch-action: none;
 }
-.r3d-container canvas:active {
+.r3d-container canvas:active,
+.r3d-container[data-over='pull'] canvas {
   cursor: grabbing;
 }
-.r3d-container.moving canvas {
+.r3d-container:is([data-over='device'], [data-over='screen'], [data-over='port'], [data-over='cable']) canvas:not(:active) {
+  cursor: pointer;
+}
+.r3d-container[data-over='mine'] canvas:not(:active) {
+  cursor: move;
+}
+.r3d-container[data-over='unfit'] canvas {
+  cursor: not-allowed;
+}
+.r3d-container[data-over='place'] canvas {
   cursor: copy;
+}
+.r3d-pace {
+  position: absolute;
+  z-index: 17;
+  left: 12px;
+  bottom: 12px;
+  padding: 3px 8px;
+  font: 12px/1.4 var(--font-mono);
+  color: #d8f3ff;
+  background: rgb(6 14 27 / 78%);
+  border-radius: 6px;
+  pointer-events: none;
 }
 .r3d-bar-sep {
   width: 1px;

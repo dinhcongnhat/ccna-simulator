@@ -595,7 +595,6 @@ export class EngineAdapter {
         let forwarding = false;
         let stpBlockedVlans: number[] = [];
         let errDisabled: string | undefined;
-        let activityCount = 0;
         let led: PortLedState = 'off';
         let statusLabel = 'Disconnected';
         let vlanSummary: string | undefined;
@@ -636,7 +635,6 @@ export class EngineAdapter {
           adminUp = iface.adminUp;
           operUp = iface.isUp;
           errDisabled = iface.errDisabled;
-          activityCount = iface.counters.in + iface.counters.out;
           const sw = iface.device;
           if (sw instanceof Switch) {
             stpBlockedVlans = operUp ? sw.stp.blockedVlans(sw.logicalOf(iface)) : [];
@@ -695,7 +693,6 @@ export class EngineAdapter {
           forwarding,
           stpBlockedVlans,
           errDisabled,
-          activityCount,
           led,
           optic:iface && opticOf(iface),
           cage:spec.connector==='sfp' ? (spec.cage ?? 'sfp') : undefined,

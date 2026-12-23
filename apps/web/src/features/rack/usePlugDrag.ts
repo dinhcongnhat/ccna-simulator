@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { create } from 'zustand';
 import type { Id, PortRef } from '@ccna-sim/contracts';
 import { cableTargets, withoutCable } from '@ccna-sim/lab-domain';
 import { useStudio } from '../../state/studio';
@@ -15,19 +16,29 @@ export interface PlugDrag {
   moving?: { cableId: Id; from: PortRef };
   /** Free ports it fits, keyed `device::port`. */
   targets: Set<string>;
-  /** Screen position the cable is drawn from, and the pointer. */
+}
+/** The cable in the hand: where on the screen it is drawn from, the pointer, and what would come of letting go there. */
+export interface PlugTip {
   start: { x: number; y: number };
   at: { x: number; y: number };
   over?: PlugHint;
 }
+/** Kept apart from the rest: it changes with every movement, and then only the cable is drawn again, not the racks. */
+export const usePlugTip = create<{ tip?: PlugTip }>(() => ({}));
 
 /** Pulling a cable from port to port with mouse, pen or finger. A port that is in use gives up its plug. */
 export function usePlugDrag(scroller: React.RefObject<HTMLElement | null>) {
   const [drag, setDrag] = useState<PlugDrag>();
-  const live = useRef<PlugDrag>(undefined);
+  const live = useRef<PlugDrag & PlugTip>(undefined);
   const stop = useRef<() => void>(undefined);
   const dragged = useRef(false);
-  useEffect(() => () => stop.current?.(), []);
+  useEffect(
+    () => () => {
+      stop.current?.();
+      usePlugTip.setState({ tip: undefined });
+    },
+    [],
+  );
 
   const start: StartPlug = useCallback(
     (e, ref) => {
@@ -60,6 +71,11 @@ export function usePlugDrag(scroller: React.RefObject<HTMLElement | null>) {
           start: { x: p.left + p.width / 2, y: p.top + p.height / 2 },
           at: from,
         };
+        setDrag(live.current);
+      };
+      const show = (tip: PlugDrag & PlugTip) => {
+        live.current = tip;
+        usePlugTip.setState({ tip });
       };
       const move = (ev: PointerEvent) => {
         if (ev.pointerId !== id) return;
@@ -72,8 +88,7 @@ export function usePlugDrag(scroller: React.RefObject<HTMLElement | null>) {
         const state = useStudio.getState().runtime.currentPhysical;
         const ref2 = portUnder(ev.clientX, ev.clientY);
         const over = ref2 && keyOf(ref2) !== keyOf(d.moving?.from ?? d.fixed) ? plugHint(state, d.fixed, d.moving, ref2, vi) : undefined;
-        live.current = { ...d, at: { x: ev.clientX, y: ev.clientY }, over };
-        setDrag(live.current);
+        show({ ...d, at: { x: ev.clientX, y: ev.clientY }, over });
         autoScroll();
       };
       // Near an edge the racks scroll, so far ports can be reached in one pull.
@@ -96,7 +111,7 @@ export function usePlugDrag(scroller: React.RefObject<HTMLElement | null>) {
         scrolled = el.scrollTop;
         across = el.scrollLeft;
         // What was under the pointer has moved away too.
-        if (by || byX) setDrag((live.current = { ...d, over: undefined, start: { x: d.start.x + (inRack ? byX : 0), y: d.start.y + (inRack ? by : 0) } }));
+        if (by || byX) show({ ...d, over: undefined, start: { x: d.start.x + (inRack ? byX : 0), y: d.start.y + (inRack ? by : 0) } });
         frame = requestAnimationFrame(autoScroll);
       };
       const end = (commit: boolean) => {
@@ -104,6 +119,7 @@ export function usePlugDrag(scroller: React.RefObject<HTMLElement | null>) {
         const d = live.current;
         live.current = undefined;
         setDrag(undefined);
+        usePlugTip.setState({ tip: undefined });
         if (!commit || !d?.over) return;
         if (d.moving) replug(d.moving.cableId, d.moving.from, d.over.ref);
         else connect(d.fixed, d.over.ref);

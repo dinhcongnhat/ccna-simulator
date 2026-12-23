@@ -1,6 +1,6 @@
 import {hardwareOver,dropHardware} from './hardwareDrop';
 import { MonitorButton } from '../devices/pc/Desktop';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { Annotation } from '@ccna-sim/engine';
 import {
@@ -61,7 +61,7 @@ type CanvasNode = StudioNode | AnnotationNode;
  * Logical 2D Topology View backed by the exact same `LabSessionRuntime` as Rack 3D and Rack 2D.
  * Displays `via PP1` for passive patch-panel paths and enforces explicit segment choice when deleting multi-segment paths (A19).
  */
-export function StudioLogical2DCanvas({media}:{media:CableChoice}) {
+export const StudioLogical2DCanvas = memo(function StudioLogical2DCanvas({media}:{media:CableChoice}) {
   const project=useRef<((p:{x:number;y:number})=>{x:number;y:number})|null>(null);
   const locale = useUiPrefs((s) => s.locale);
   const {
@@ -335,4 +335,4 @@ export function StudioLogical2DCanvas({media}:{media:CableChoice}) {
       </dialog>
     </div>
   );
-}
+});

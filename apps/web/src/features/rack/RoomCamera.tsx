@@ -25,6 +25,10 @@ export interface Shot {
 export interface CameraHandle {
   zoom: (factor: number) => void;
   pan: (right: number, up: number) => void;
+  /** While something is in the hand, pulling does not move the picture. */
+  hold: (on: boolean) => void;
+  /** Asks for one new picture. */
+  draw: () => void;
 }
 
 /** Where the camera stands and what it aims at: the shot fills the space above the bar. */
@@ -41,31 +45,31 @@ function eyeOf(shot: Shot, aspect: number, screenHeight: number) {
 export function RoomCamera({
   shot,
   room,
-  revision,
   slow,
   handle,
+  near,
   onBusy,
+  onPace,
 }: {
   shot: Shot;
   /** What there is to see: the camera cannot be dragged away from it. */
   room: { box: THREE.Box3; reach: number };
-  revision: number;
   /** Drawn by the processor: the camera jumps instead of flying. */
   slow: boolean;
   handle: React.RefObject<CameraHandle | null>;
+  /** Told at every picture: how far the camera is from what it looks at. */
+  near: React.RefObject<number>;
   onBusy: (busy: boolean) => void;
+  /** Pictures per second on the flight that just ended. */
+  onPace: (fps: number) => void;
 }) {
   const { camera, invalidate, size } = useThree();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const controls = useRef<any>(null);
-  const flight = useRef<{ from: THREE.Vector3; to: THREE.Vector3; aimFrom: THREE.Vector3; aimTo: THREE.Vector3; t: number }>(null);
+  const flight = useRef<{ from: THREE.Vector3; to: THREE.Vector3; aimFrom: THREE.Vector3; aimTo: THREE.Vector3; t: number; pictures: number; spent: number }>(null);
   const shown = useRef<string>(undefined);
   /** Moved by hand since the last flight: resizing the window must not take that away. */
   const byHand = useRef(false);
-
-  useEffect(() => {
-    invalidate();
-  }, [revision, invalidate]);
 
   useEffect(() => {
     const c = controls.current;
@@ -84,7 +88,7 @@ export function RoomCamera({
       camera.updateMatrixWorld();
       onBusy(false);
     } else {
-      flight.current = { from: camera.position.clone(), to, aimFrom: c.target.clone(), aimTo: aim, t: 0 };
+      flight.current = { from: camera.position.clone(), to, aimFrom: c.target.clone(), aimTo: aim, t: 0, pictures: 0, spent: 0 };
       onBusy(true);
     }
     invalidate();
@@ -94,7 +98,14 @@ export function RoomCamera({
 
   useFrame((_, dt) => {
     const f = flight.current;
-    if (!f || !controls.current) return;
+    if (!controls.current) return;
+    near.current = camera.position.distanceTo(controls.current.target);
+    if (!f) return;
+    // Before the first picture there was a rest, which says nothing about how fast they come.
+    if (f.t > 0) {
+      f.pictures++;
+      f.spent += dt;
+    }
     f.t = Math.min(1, f.t + Math.min(dt, 0.05) / 0.4);
     const k = 1 - (1 - f.t) ** 3;
     camera.position.lerpVectors(f.from, f.to, k);
@@ -103,9 +114,11 @@ export function RoomCamera({
     if (f.t === 1) {
       flight.current = null;
       onBusy(false);
+      if (f.pictures > 2) onPace(f.pictures / f.spent);
     }
+    near.current = camera.position.distanceTo(controls.current.target);
     invalidate();
-  });
+  }, -2);
 
   /** Keeps the point looked at inside the room; the eye moves along, so the angle stays. */
   const keepInside = () => {
@@ -145,6 +158,10 @@ export function RoomCamera({
         camera.position.add(by);
         moved();
       },
+      hold: (on) => {
+        if (controls.current) controls.current.enabled = !on;
+      },
+      draw: invalidate,
     };
     return () => {
       handle.current = null;

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import type { ProjectedDevice, ProjectedPort } from '@ccna-sim/contracts';
 import { modulesFor } from '@ccna-sim/device-catalog';
 import { useStudio, type CableColorBy } from '../../state/studio';
@@ -13,7 +14,7 @@ import { explain } from './messages';
 import { PortButton, portBlocks, stackMembers, type PortMark } from './PortButton';
 import { RackCables } from './RackCables';
 import { RackMenu, type MenuTarget } from './RackMenu';
-import { usePlugDrag } from './usePlugDrag';
+import { usePlugDrag, usePlugTip } from './usePlugDrag';
 
 /** Least width of a cabinet that shows 24 ports in two rows. */
 const CABINET_PX = 470;
@@ -52,12 +53,26 @@ function rackRows(rack: { id: string; units: number; reservedU: number[] }, devi
  * Every drag here also has a keyboard way and a menu entry, and each action is one runtime command,
  * so the 3D scene, the logical map and the CLI see the same lab.
  */
-export function Rack2DElevation({ openPorts }: { openPorts: Set<string> }) {
+export const Rack2DElevation = memo(function Rack2DElevation({ openPorts }: { openPorts: Set<string> }) {
   const locale = useUiPrefs((s) => s.locale);
   const vi = locale === 'vi';
-  const s = useStudio();
+  const s = useStudio(
+    useShallow((s) => ({
+      projection: s.projection,
+      selectedDeviceId: s.selectedDeviceId,
+      selectedIds: s.selectedIds,
+      selectedPortRef: s.selectedPortRef,
+      selectedCableId: s.selectedCableId,
+      selectedRackId: s.selectedRackId,
+      cableTool: s.cableTool,
+      cableColorBy: s.cableColorBy,
+      portZoomId: s.portZoomId,
+      rackFace: s.rackFace,
+    })),
+  );
   const { projection, selectedDeviceId, selectedIds, selectedPortRef, selectedCableId, cableTool, rackFace: face } = s;
-  const { selectDevice, toggleDevice, openGuiConfig, setPortZoom, clickPortInCableMode, holdCable, startCableTool, selectCable } = s;
+  // What the store does never changes, so it is not listened to.
+  const { selectDevice, selectRack, toggleDevice, openGuiConfig, setPortZoom, setRackFace, setCableColorBy, clickPortInCableMode, holdCable, startCableTool, selectCable, dispatch } = useStudio.getState();
 
   const [showAll, setShowAll] = useState(false);
   const [openGaps, setOpenGaps] = useState<Set<string>>(new Set());
@@ -141,11 +156,20 @@ export function Rack2DElevation({ openPorts }: { openPorts: Set<string> }) {
     stage.current?.querySelector<HTMLElement>(`[data-chassis="${CSS.escape(refocus.current)}"] .r2d-dev-select`)?.focus();
     refocus.current = undefined;
   }, [projection.revision]);
+  /** The slot that is pointed at. The browser reports it many times a second; only another one is worth a new picture. */
+  const aimed = useRef<string>(undefined);
+  const aim = useCallback((at?: { rackId: string; u: number; face: 'front' | 'rear' }) => {
+    const spot = at && `${at.rackId}:${at.u}`;
+    if (aimed.current === spot) return;
+    aimed.current = spot;
+    const land = at && landing(at.rackId, at.u, at.face);
+    setGhost(land && { ...land, rackId: at!.rackId });
+  }, []);
   useEffect(() => {
-    const clear = () => setGhost(undefined);
+    const clear = () => aim();
     window.addEventListener('dragend', clear);
     return () => window.removeEventListener('dragend', clear);
-  }, []);
+  }, [aim]);
 
   // A double click that began with a cable in the hand has just plugged it in: that is not a wish to pull it out again.
   const emptyHanded = useRef(true);
@@ -300,11 +324,6 @@ export function Rack2DElevation({ openPorts }: { openPorts: Set<string> }) {
     e.preventDefault();
   };
 
-  const over = (e: React.DragEvent, rackId: string, u: number) => {
-    if (!hardwareOver(e)) return;
-    const land = landing(rackId, u, face);
-    setGhost(land && { ...land, rackId });
-  };
   const dropState = (rackId: string, row: { u: number; device?: ProjectedDevice }) => {
     if (ghost?.rackId !== rackId) return undefined;
     const low = row.device?.placement?.startU ?? row.u;
@@ -351,11 +370,11 @@ export function Rack2DElevation({ openPorts }: { openPorts: Set<string> }) {
               aria-selected={!all && rack?.id === r.id}
               className={!all && rack?.id === r.id ? 'active' : ''}
               onClick={() => {
-                s.selectRack(r.id);
+                selectRack(r.id);
                 setTogether(false);
               }}
               // A device held over a tab is taken to that cabinet.
-              onDragOver={(e) => hardwareOver(e) && rack?.id !== r.id && s.selectRack(r.id)}
+              onDragOver={(e) => hardwareOver(e) && rack?.id !== r.id && selectRack(r.id)}
             >
               {r.label}
             </button>
@@ -381,7 +400,7 @@ export function Rack2DElevation({ openPorts }: { openPorts: Set<string> }) {
         </button>
         <div className="r2d-face-switch" role="group" aria-label={vi ? 'Mặt tủ' : 'Rack face'}>
           {(['front', 'rear'] as const).map((f) => (
-            <button key={f} type="button" className={face === f ? 'active' : ''} aria-pressed={face === f} onClick={() => s.setRackFace(f)}>
+            <button key={f} type="button" className={face === f ? 'active' : ''} aria-pressed={face === f} onClick={() => setRackFace(f)}>
               {t(locale, f === 'front' ? 'frontView' : 'rearView')}
             </button>
           ))}
@@ -398,7 +417,7 @@ export function Rack2DElevation({ openPorts }: { openPorts: Set<string> }) {
         </button>
         <label className="r2d-color">
           <span>{vi ? 'Màu cáp' : 'Cable colour'}</span>
-          <select data-testid="rack2d-color" value={s.cableColorBy} onChange={(e) => s.setCableColorBy(e.target.value as CableColorBy)}>
+          <select data-testid="rack2d-color" value={s.cableColorBy} onChange={(e) => setCableColorBy(e.target.value as CableColorBy)}>
             <option value="type">{vi ? 'Theo loại' : 'By type'}</option>
             <option value="vlan">{vi ? 'Theo VLAN' : 'By VLAN'}</option>
             <option value="state">{vi ? 'Theo trạng thái' : 'By state'}</option>
@@ -486,7 +505,7 @@ export function Rack2DElevation({ openPorts }: { openPorts: Set<string> }) {
                     <span className="r2d-cabinet-id">
                       <strong>
                         {all ? (
-                          <button type="button" className="r2d-cabinet-name" onClick={() => s.selectRack(r.id)}>
+                          <button type="button" className="r2d-cabinet-name" onClick={() => selectRack(r.id)}>
                             {r.label}
                           </button>
                         ) : (
@@ -516,7 +535,7 @@ export function Rack2DElevation({ openPorts }: { openPorts: Set<string> }) {
                       ⋯
                     </button>
                   </div>
-                  <div className="r2d-slots" onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setGhost(undefined)}>
+                  <div className="r2d-slots" onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && aim()}>
                     {rows.map((row) => {
                       if ('gap' in row)
                         return (
@@ -537,9 +556,9 @@ export function Rack2DElevation({ openPorts }: { openPorts: Set<string> }) {
                         <div
                           key={d?.id ?? row.u}
                           data-drop={state}
-                          onDragOver={(e) => over(e, r.id, row.u)}
+                          onDragOver={(e) => hardwareOver(e) && aim({ rackId: r.id, u: row.u, face })}
                           onDrop={(e) => {
-                            setGhost(undefined);
+                            aim();
                             dropHardware(e, { rackId: r.id, startU: row.u, mountFace: face });
                           }}
                           className={`r2d-row${d ? ' occupied' : ' empty'}${d && selectedIds.includes(d.id) ? ' selected' : ''}${row.reserved ? ' reserved' : ''}`}
@@ -570,7 +589,7 @@ export function Rack2DElevation({ openPorts }: { openPorts: Set<string> }) {
                                 !selected.placement?.locked && (
                                   <button
                                     type="button"
-                                    onClick={() => s.dispatch({ type: 'device.place', deviceId: selected.id, rackId: r.id, startU: row.u, mountFace: face })}
+                                    onClick={() => dispatch({ type: 'device.place', deviceId: selected.id, rackId: r.id, startU: row.u, mountFace: face })}
                                   >
                                     {selected.placement ? (vi ? 'Dời' : 'Move') : vi ? 'Lắp' : 'Mount'} {selected.hostname} {vi ? 'vào' : 'to'} U{row.u}
                                   </button>
@@ -625,7 +644,6 @@ export function Rack2DElevation({ openPorts }: { openPorts: Set<string> }) {
           related={related}
           selectedId={selectedCableId}
           lifted={drag?.moving?.cableId ?? cableTool.moving?.cableId}
-          drag={drag}
           scale={scale}
           layoutKey={`${all ? projection.racks.length : rack?.id}|${face}|${showAll}|${openGaps.size}|${projection.revision}|${picked.length > 1}`}
           onSelect={selectCable}
@@ -660,13 +678,21 @@ export function Rack2DElevation({ openPorts }: { openPorts: Set<string> }) {
             <div>{zoomed.ports.map((p) => portButton(zoomed, p, { big: true }))}</div>
           </section>
         )}
-        {(ghostText || drag?.over?.text) && (
-          <div className={`r2d-hint${ghost?.error || drag?.over?.ok === false ? ' no' : ''}`} role="status" data-testid="rack2d-hint">
-            {ghostText ?? drag!.over!.text}
-          </div>
-        )}
+        <Hint land={ghostText} blocked={Boolean(ghost?.error)} />
       </div>
       {menu && <RackMenu key={`${menu.x},${menu.y}`} target={menu} onClose={closeMenu} />}
+    </div>
+  );
+});
+
+/** What letting go would do: of the device in the hand, or of the cable. */
+function Hint({ land, blocked }: { land?: string; blocked: boolean }) {
+  const over = usePlugTip((s) => s.tip?.over);
+  const text = land ?? over?.text;
+  if (!text) return null;
+  return (
+    <div className={`r2d-hint${blocked || over?.ok === false ? ' no' : ''}`} role="status" data-testid="rack2d-hint">
+      {text}
     </div>
   );
 }

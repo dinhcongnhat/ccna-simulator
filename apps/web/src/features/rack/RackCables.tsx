@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { CableSegment, Id, PortRef } from '@ccna-sim/contracts';
 import type { CableLook } from './cableLook';
-import type { PlugDrag } from './usePlugDrag';
+import { usePlugTip } from './usePlugDrag';
 
 interface End {
   x?: number;
@@ -46,7 +46,7 @@ const rounded = (pts: [number, number][]) => {
  * the duct at the left or right of the rack, so it never lies across a label or another port. A cable
  * to another cabinet goes over the tray above them.
  */
-export function RackCables({
+export const RackCables = memo(function RackCables({
   stage,
   scroller,
   bench,
@@ -55,7 +55,6 @@ export function RackCables({
   related,
   selectedId,
   lifted,
-  drag,
   layoutKey,
   scale = 1,
   onSelect,
@@ -69,7 +68,6 @@ export function RackCables({
   selectedId?: Id;
   /** The cable in somebody's hand: not drawn in its old place. */
   lifted?: Id;
-  drag?: PlugDrag;
   layoutKey: string;
   /** How far the cabinets are zoomed. */
   scale?: number;
@@ -215,7 +213,6 @@ export function RackCables({
     };
   }, [measure, stage, scroller, bench, layoutKey]);
 
-  const o = drag && stage.current?.getBoundingClientRect();
   const sorted = related || selectedId ? [...wires].sort((a, b) => Number(related?.has(a.id) ?? 0) - Number(related?.has(b.id) ?? 0)) : wires;
   return (
     <svg className="r2d-wires" aria-hidden="true">
@@ -236,14 +233,23 @@ export function RackCables({
           </path>
         </g>
       ))}
-      {drag && o && (
-        <g className={`pull${drag.over ? (drag.over.ok ? ' ok' : ' no') : ''}`}>
-          <path
-            d={`M${drag.start.x - o.left} ${drag.start.y - o.top}Q${(drag.start.x + drag.at.x) / 2 - o.left} ${Math.max(drag.start.y, drag.at.y) - o.top + 40} ${drag.at.x - o.left} ${drag.at.y - o.top}`}
-          />
-          <circle cx={drag.at.x - o.left} cy={drag.at.y - o.top} r={5} />
-        </g>
-      )}
+      <Pulled stage={stage} />
     </svg>
+  );
+});
+
+/** The cable between a port and the pointer. */
+function Pulled({ stage }: { stage: RefObject<HTMLElement | null> }) {
+  const tip = usePlugTip((s) => s.tip);
+  const o = tip && stage.current?.getBoundingClientRect();
+  if (!tip || !o) return null;
+  const { start, at, over } = tip;
+  return (
+    <g className={`pull${over ? (over.ok ? ' ok' : ' no') : ''}`}>
+      <path
+        d={`M${start.x - o.left} ${start.y - o.top}Q${(start.x + at.x) / 2 - o.left} ${Math.max(start.y, at.y) - o.top + 40} ${at.x - o.left} ${at.y - o.top}`}
+      />
+      <circle cx={at.x - o.left} cy={at.y - o.top} r={5} />
+    </g>
   );
 }

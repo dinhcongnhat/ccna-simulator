@@ -417,3 +417,26 @@ MSDP, IPv6 multicast, IPv6 over the MPLS VPN, two stacks after a split, NAT on L
 - Before: two readable database dumps, previous images tagged `before-production-20261223t161128z-yua8`, and `check-release.sh` passed on a restored copy. Playwright against the final web image: 142/144. `academy-datacenter.spec.ts:17` waited more than 5 s for the first 3D page with three software-rendered workers; alone it passed 3/3 on the first image, and a cold load took 0.53 s against 0.72 s for the version it replaced. `virtual-desktop.spec.ts:7` timed out; the owner asked to go ahead without looking further, and the same steps then worked 16 of 16 times on the live site.
 - After: counts unchanged, API healthy, grading online, public pages and the 404 checked, eight screens opened in Chromium with no console errors. No real account was signed in.
 - Rollback: `bash /var/backups/onenetlab/production-20261223T161128Z-YuA8/switch.sh --rollback`.
+
+## Production v3 · in progress · started 2026-12-23
+
+Branch `feature/production-v3`, local commits only. The owner approved the plan and **one** release at the end, on condition that every final check passes.
+
+**Baseline** (`4407d1d`, the source of the running release): typecheck passed; engine 1,648, web 1,815, small packages 73 tests passed.
+
+- **Diagrams no longer blink (`d7400c1`).** Both diagrams rebuilt every device on every drag step without its measured size, so React Flow hid them all to measure them again: 60 of 60 steps, in the Sandbox and in the Data Center. `useCanvas.ts` now keeps unchanged nodes and always passes `measured`. `academy-steady-canvas.spec.ts` drags 60 steps at normal and 4× slower CPU and expects 0 hidden devices; the released build fails it 3 of 3 times.
+- **Navbar (`5801e35`).** No AI and no sign-up button; the theme button stands beside the language. The AI opens from lessons, questions, labs, the Sandbox CLI bar and the Data Center menu. Measured at 16 widths from 320 to 1920, four views, both languages: no overflow.
+- **Logo (`b213680` and the 3D room).** Lit sign on top of every rack, front and rear; plate on the 2D cabinet; wallpaper of PCs, their thumbnails and the monitors in the room. One source: `scripts/build-brand.mjs`.
+- **3D room rewritten (`features/rack/room3d/`).** Open rack with a lit sign and light lines, U numbers on the rails, cables in the side channels (`computeCableWaypointsMm`, never outside the frame), selection as a thin outline. The camera keeps its fixed angle. A picked device is dragged to another unit, rack or the desk; a cable is pulled from port to port; Esc cancels, ↑/↓ and Del work, everything can be undone. *Hiện FPS* in the display menu.
+
+| One rack, as the site opens | Released | Now |
+|---|---|---|
+| Draw calls | 174 | 25 low, 29–33 high |
+| Geometries / textures on the card | 120 / 30 | 15 / 15 |
+| A CLI command that changes nothing to see | 2 redraws, textures loaded again | ≤ 1 redraw, 0 textures |
+| First picture, drawn by the processor | 1.56–1.63 s | 1.60–1.65 s |
+
+- **Blinking in 3D was never reproduced here** (no graphics card). `academy-room3d-hands.spec.ts` compares every picture drawn while selecting, hovering, moving, cabling, typing, opening panels and zooming, and proves on a deliberate blink that it would notice one. Thin lines are never drawn thinner than 1.5 px, because they broke up and sparkled while panning.
+- **2D rack.** Redrawn only when another slot or port is pointed at. A pulled cable has its own small store.
+- **Checks for this part.** Typecheck passed. Web 1,837, lab-domain 28, lab-runtime 22, engine-adapter 15, contracts 7 tests passed. Playwright: 3D and Data Center 14/14, rack 13/13, steady canvas 7/7. Pictures checked at 1280×560 (DPR 1.5), 1440×900 and 390 px, dark and light, high and low quality.
+- **Next.** CLI gaps, then production hardening, full verification, one release.
