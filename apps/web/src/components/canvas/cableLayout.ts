@@ -65,7 +65,11 @@ const clash = (a: Rect, b: Rect): number => Math.max(0, Math.min(a.x + a.w, b.x 
 
 const STEPS = 60;
 
-export function layoutCables(rects: ReadonlyMap<string, Rect>, cables: readonly CableInput[]): Map<string, CableShape> {
+/**
+ * `before` is the layout to stay close to, given while something is being dragged: a cable that runs
+ * as it did keeps its names where they are, so they do not jump about on the rest of the diagram.
+ */
+export function layoutCables(rects: ReadonlyMap<string, Rect>, cables: readonly CableInput[], before?: ReadonlyMap<string, CableShape>): Map<string, CableShape> {
   interface End {
     cable: CableInput;
     side: Side;
@@ -125,6 +129,15 @@ export function layoutCables(rects: ReadonlyMap<string, Rect>, cables: readonly 
   // Names keep clear of the link lights as well.
   for (const { lights } of out.values()) for (const [x, y] of lights) taken.push({ x: x - 5, y: y - 5, w: 10, h: 10 });
 
+  const kept = new Set<string>();
+  for (const [id, shape] of out) {
+    const was = before?.get(id);
+    if (!was || was.path !== shape.path || was.ends.some((e, k) => e.text !== shape.ends[k]!.text) || (was.mid?.text ?? '') !== (ends.get(id)![0].cable.mid ?? '')) continue;
+    kept.add(id);
+    out.set(id, was);
+    for (const l of [...was.ends, was.mid]) if (l?.text) taken.push({ x: l.x - labelWidth(l.text) / 2, y: l.y - LABEL_H / 2, w: labelWidth(l.text), h: LABEL_H });
+  }
+
   /** Puts a label at the first of these points where it covers nothing, or where it covers least. */
   const place = (label: Label, points: Iterable<Pt>): Label => {
     const w = labelWidth(label.text);
@@ -150,10 +163,10 @@ export function layoutCables(rects: ReadonlyMap<string, Rect>, cables: readonly 
     }
   }
   for (const side of [0, 1] as const)
-    for (const [id, shape] of out) if (shape.ends[side].text) shape.ends[side] = place(shape.ends[side], along(curves.get(id)!, side === 1));
+    for (const [id, shape] of out) if (shape.ends[side].text && !kept.has(id)) shape.ends[side] = place(shape.ends[side], along(curves.get(id)!, side === 1));
   for (const [id, shape] of out) {
     const mid = ends.get(id)![0].cable.mid;
-    if (!mid) continue;
+    if (!mid || kept.has(id)) continue;
     const c = curves.get(id)!;
     shape.mid = place({ text: mid, x: 0, y: 0 }, [0, 3, -3, 6, -6, 9, -9, 12, -12].map((n) => c[STEPS / 2 + n]!));
   }

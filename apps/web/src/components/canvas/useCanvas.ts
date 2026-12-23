@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Node, NodeChange } from '@xyflow/react';
+import { share } from '@ccna-sim/contracts';
 import type { Annotation } from '@ccna-sim/engine';
 import type { Rect } from './cableLayout';
 
@@ -19,12 +20,26 @@ interface Input {
   onAnnotations: (next: Annotation[]) => void;
 }
 
+interface Size {
+  width: number;
+  height: number;
+}
+
 /** Until a node has been drawn once, it is taken to be this big. */
-const TYPICAL = { w: 110, h: 104 };
+const TYPICAL: Size = { width: 110, height: 104 };
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every((x) => b.has(x));
 
 export const isInside = (r: Rect, zone: Rect): boolean => r.x + r.w / 2 > zone.x && r.x + r.w / 2 < zone.x + zone.w && r.y + r.h / 2 > zone.y && r.y + r.h / 2 < zone.y + zone.h;
 export const rectOf = (a: Annotation): Rect => ({ x: a.at[0], y: a.at[1], w: a.size[0], h: a.size[1] });
+
+/**
+ * Nodes or edges for the canvas, with last time's object wherever nothing changed. The canvas draws
+ * again only what is a new object, so a drag touches the device in the hand and nothing else.
+ */
+export function useShared<T>(items: T): T {
+  const last = useRef(items);
+  return (last.current = share(last.current, items));
+}
 
 /**
  * What a canvas of devices, zones and notes needs besides drawing them: how big things are, what
@@ -32,7 +47,7 @@ export const rectOf = (a: Annotation): Rect => ({ x: a.at[0], y: a.at[1], w: a.s
  * a drag ends, so a drag is one step to save (and to undo).
  */
 export function useCanvas({ devices, annotations, selectedId, onMove, onAnnotations }: Input) {
-  const [sizes, setSizes] = useState<ReadonlyMap<string, { w: number; h: number }>>(new Map());
+  const [sizes, setSizes] = useState<ReadonlyMap<string, Size>>(new Map());
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   /** Changes not saved yet: positions of devices, and whole annotations. */
   const [live, setLive] = useState<{ at: ReadonlyMap<string, XY>; notes: ReadonlyMap<string, Annotation> }>({ at: new Map(), notes: new Map() });
@@ -44,7 +59,14 @@ export function useCanvas({ devices, annotations, selectedId, onMove, onAnnotati
   }, [selectedId]);
 
   const rects = useMemo(
-    () => new Map(devices.map((d): [string, Rect] => [d.id, { ...(live.at.get(d.id) ?? d.at), ...(sizes.get(d.id) ?? TYPICAL) }])),
+    () =>
+      new Map(
+        devices.map((d): [string, Rect] => {
+          const { x, y } = live.at.get(d.id) ?? d.at;
+          const { width, height } = sizes.get(d.id) ?? TYPICAL;
+          return [d.id, { x, y, w: Math.round(width), h: Math.round(height) }];
+        }),
+      ),
     [devices, live.at, sizes],
   );
   const drawn = useMemo(() => annotations.map((a) => live.notes.get(a.id) ?? a), [annotations, live.notes]);
@@ -57,14 +79,14 @@ export function useCanvas({ devices, annotations, selectedId, onMove, onAnnotati
     const note = new Map(drawn.map((a) => [a.id, a]));
     const at = new Map(live.at);
     const notes = new Map(live.notes);
-    const measured = new Map<string, { w: number; h: number }>();
+    const measured = new Map<string, Size>();
     let moved = false;
     let done = true;
     const direct = new Set(changes.flatMap((c) => (c.type === 'position' ? [c.id] : [])));
     for (const c of changes) {
       if (c.type === 'dimensions' && c.dimensions) {
         const a = note.get(c.id);
-        if (!a) measured.set(c.id, { w: Math.round(c.dimensions.width), h: Math.round(c.dimensions.height) });
+        if (!a) measured.set(c.id, { width: c.dimensions.width, height: c.dimensions.height });
         else if (c.resizing !== undefined) {
           notes.set(a.id, { ...(notes.get(a.id) ?? a), size: [Math.round(c.dimensions.width), Math.round(c.dimensions.height)] });
           moved = true;
@@ -104,7 +126,7 @@ export function useCanvas({ devices, annotations, selectedId, onMove, onAnnotati
         if (n && !direct.has(id)) notes.set(id, { ...n, at: [n.at[0] + dx, n.at[1] + dy] });
       }
     }
-    if (measured.size) setSizes((s) => ([...measured].every(([id, m]) => s.get(id)?.w === m.w && s.get(id)?.h === m.h) ? s : new Map([...s, ...measured])));
+    if (measured.size) setSizes((s) => ([...measured].every(([id, m]) => s.get(id)?.width === m.width && s.get(id)?.height === m.height) ? s : new Map([...s, ...measured])));
     if (moved) {
       // Several of these can arrive before the next drawing, so the next one has to see this one.
       if (done) {
@@ -127,5 +149,18 @@ export function useCanvas({ devices, annotations, selectedId, onMove, onAnnotati
       });
   }, []);
 
-  return { rects, annotations: drawn, picked, pick: (ids: string[]) => setPicked(new Set(ids)), onNodesChange };
+  return {
+    rects,
+    /**
+     * Sizes as the canvas measured them. Every node has to carry its own: the canvas hides a node
+     * without one until it has measured it again, and then a drag makes all devices blink.
+     */
+    measured: sizes,
+    /** Whether something is being dragged or resized right now. */
+    moving: live.at.size > 0 || live.notes.size > 0,
+    annotations: drawn,
+    picked,
+    pick: (ids: string[]) => setPicked(new Set(ids)),
+    onNodesChange,
+  };
 }

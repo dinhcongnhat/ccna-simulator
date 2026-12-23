@@ -1,7 +1,8 @@
 import {useUiPrefs} from '../i18n/locale';
 import { MonitorButton } from "../features/devices/pc/Desktop";
 import {deviceMime,readDeviceDrop} from "./SandboxToolbar";
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useShallow } from "zustand/react/shallow";
 import {
   Background,
   ConnectionMode,
@@ -26,11 +27,11 @@ import {
 } from "@ccna-sim/engine";
 import { useNetwork } from "../state/network";
 import { conditionsLabel } from "./LinkConditionsForm";
-import { DeviceIcon, ICON_LABEL, iconChoices, iconKindOf, badgeOf } from "./DeviceIcon";
+import { DeviceIcon, ICON_LABEL, iconChoices, iconKindOf, badgeOf, type IconKind } from "./DeviceIcon";
 import { AnnotationPanel, annotationNodes, annotationTypes, zoneAt, type AnnotationNode } from "./canvas/Annotations";
 import { edgeTypes, type CableEdge, type PortLight } from "./canvas/CableEdge";
-import { facing, layoutCables, type CableInput } from "./canvas/cableLayout";
-import { useCanvas } from "./canvas/useCanvas";
+import { facing, layoutCables, type CableInput, type CableShape } from "./canvas/cableLayout";
+import { useCanvas, useShared } from "./canvas/useCanvas";
 
 /** The small grey line under a node's name. */
 function subtitle(d: Device): string | undefined {
@@ -58,26 +59,30 @@ function subtitle(d: Device): string | undefined {
 }
 
 type CanvasNode = DeviceNode | AnnotationNode;
-type DeviceNode = Node<{ device: Device; open?: (id:string)=>void }, "device">;
+/** What is drawn of a device, as plain values: the engine changes a device in place, so the object itself never looks different. */
+type DeviceLook = { kind: Device["kind"]; icon: IconKind; badge: ReturnType<typeof badgeOf>; name: string; sub?: string; open?: (id: string) => void };
+type DeviceNode = Node<DeviceLook, "device">;
 
-function DeviceNodeView({ data, selected }: NodeProps<DeviceNode>) {
-  const d = data.device;
-  const sub = subtitle(d);
-  const kind = iconKindOf(d);
+function look(d: Device, open?: (id: string) => void): DeviceLook {
+  const icon = iconKindOf(d);
+  return { kind: d.kind, icon, badge: badgeOf(d), name: d.hostname, sub: subtitle(d), open: d.powered && (icon === "pc" || icon === "laptop") ? open : undefined };
+}
+
+function DeviceNodeView({ id, data: { kind, icon, badge, name, sub, open }, selected }: NodeProps<DeviceNode>) {
   return (
     <div
-      className={`device-node ${d.kind}${selected ? " selected" : ""}`}
-      title={ICON_LABEL[kind]}
+      className={`device-node ${kind}${selected ? " selected" : ""}`}
+      title={ICON_LABEL[icon]}
     >
       <Handle type="source" position={Position.Top} id="t" />
       <Handle type="source" position={Position.Bottom} id="b" />
       <Handle type="source" position={Position.Left} id="l" />
       <Handle type="source" position={Position.Right} id="r" />
       <span className="pc-monitor">
-        <DeviceIcon kind={kind} badge={badgeOf(d)} size={52} className="icon" />
-        {data.open && d.powered && (kind==="pc"||kind==="laptop") && <MonitorButton name={d.hostname} open={()=>data.open?.(d.id)}/>}
+        <DeviceIcon kind={icon} badge={badge} size={52} className="icon" />
+        {open && <MonitorButton name={name} open={()=>open(id)}/>}
       </span>
-      <span className="name">{d.hostname}</span>
+      <span className="name">{name}</span>
       {sub && <span className="addr">{sub}</span>}
     </div>
   );
@@ -125,7 +130,24 @@ export function TopologyCanvas({ onOpenGui, readOnly=false, visible=true }: { vi
     removeDevice,
     move,
     openCapture,
-  } = useNetwork();
+  } = useNetwork(
+    useShallow((s) => ({
+      topology: s.topology,
+      positions: s.positions,
+      annotations: s.annotations,
+      setAnnotations: s.setAnnotations,
+      setIcon: s.setIcon,
+      version: s.version,
+      selectedId: s.selectedId,
+      capture: s.capture,
+      select: s.select,
+      requestConnect: s.requestConnect,
+      disconnect: s.disconnect,
+      removeDevice: s.removeDevice,
+      move: s.move,
+      openCapture: s.openCapture,
+    })),
+  );
 
   const vi = useUiPrefs(s=>s.locale==='vi');
   const canvas = useRef<ReactFlowInstance<CanvasNode, CableEdge> | null>(null);
@@ -190,11 +212,14 @@ export function TopologyCanvas({ onOpenGui, readOnly=false, visible=true }: { vi
     },
     onAnnotations: setAnnotations,
   });
-  const { rects, picked } = view;
+  const { rects, measured, moving, picked } = view;
+  const change = useCallback(
+    (id: string, patch: object) => setAnnotations(useNetwork.getState().annotations.map((a) => (a.id === id ? { ...a, ...patch } : a))),
+    [setAnnotations],
+  );
+  const shapes = useRef<ReadonlyMap<string, CableShape>>(new Map());
 
-  const { nodes, edges } = useMemo(() => {
-    const change = (id: string, patch: object) =>
-      setAnnotations(useNetwork.getState().annotations.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+  const fresh = useMemo(() => {
     const nodes: CanvasNode[] = [
       ...annotationNodes(view.annotations, picked, change),
       ...[...topology.devices.values()].map((d): DeviceNode => {
@@ -203,7 +228,8 @@ export function TopologyCanvas({ onOpenGui, readOnly=false, visible=true }: { vi
           id: d.id,
           type: "device",
           position: { x: r?.x ?? 0, y: r?.y ?? 0 },
-          data: { device: d, open: onOpenGui },
+          measured: measured.get(d.id),
+          data: look(d, onOpenGui),
           selected: picked.has(d.id),
         };
       }),
@@ -280,9 +306,9 @@ export function TopologyCanvas({ onOpenGui, readOnly=false, visible=true }: { vi
         deletable: false,
       });
     }
-    const shapes = layoutCables(rects, cables);
+    shapes.current = layoutCables(rects, cables, moving ? shapes.current : undefined);
     for (const e of edges) {
-      e.data!.shape = shapes.get(e.id);
+      e.data!.shape = shapes.current.get(e.id);
       // The cable is drawn from its own spot; the handles only tell the canvas which sides it joins.
       const [ra, rb] = [rects.get(e.source), rects.get(e.target)];
       if (ra && rb) [e.sourceHandle, e.targetHandle] = facing(ra, rb);
@@ -290,7 +316,9 @@ export function TopologyCanvas({ onOpenGui, readOnly=false, visible=true }: { vi
     return { nodes, edges };
     // `version` is the signal that engine state changed underneath the same topology object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [topology, version, rects, view.annotations, picked, capture, onOpenGui, setAnnotations]);
+  }, [topology, version, rects, measured, moving, view.annotations, picked, capture, onOpenGui, change]);
+  const nodes = useShared(fresh.nodes);
+  const edges = useShared(fresh.edges);
 
   const alone = picked.size === 1 ? topology.devices.get([...picked][0]!) : undefined;
   return (

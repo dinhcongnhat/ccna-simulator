@@ -81,6 +81,7 @@ export function annotationNodes(items: Annotation[], picked: ReadonlySet<string>
     position: { x: item.at[0], y: item.at[1] },
     width: item.size[0],
     height: item.size[1],
+    measured: { width: item.size[0], height: item.size[1] },
     zIndex: (item.type === 'zone' ? -5000 : -3000) + n,
     data: { item, change },
     selected: picked.has(item.id),

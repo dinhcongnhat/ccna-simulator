@@ -30,4 +30,25 @@ describe('cables on the canvas', () => {
       expect(gap(s.ends[1], rects.get(c.b)!), `${c.b} ${c.lb}`).toBeLessThan(70);
     }
   });
+
+  it('leaves cables that run as before alone while a device is dragged', () => {
+    const rects = new Map(operations.topology.devices.map((d) => [d.hostname, box(d.at[0]!, d.at[1]!)]));
+    const cables = (operations.topology.links as unknown as [string, string][]).map(([a, b], k): CableInput => ({ id: String(k), a: a.split(' ')[0]!, b: b.split(' ')[0]!, la: a.split(' ')[1]!, lb: b.split(' ')[1]! }));
+    const before = layoutCables(rects, cables);
+    const held = cables[0]!.a;
+    const r = rects.get(held)!;
+    const after = layoutCables(new Map(rects).set(held, { ...r, x: r.x + 30, y: r.y + 12 }), cables, before);
+    const far = cables.filter((c) => before.get(c.id)!.path === after.get(c.id)!.path);
+    expect(far.length).toBeGreaterThan(cables.length / 3);
+    for (const c of far) expect(after.get(c.id)).toBe(before.get(c.id));
+    for (const c of cables.filter((x) => x.a === held || x.b === held)) expect(after.get(c.id)!.path).not.toBe(before.get(c.id)!.path);
+  });
+
+  it('writes a new name even when the cable itself runs as before', () => {
+    const rects = new Map([['a', box(0, 0)], ['b', box(400, 0)]]);
+    const cable = { id: 'c', a: 'a', b: 'b', la: 'Gi0/1', lb: 'Gi0/2' };
+    const before = layoutCables(rects, [cable]);
+    expect(layoutCables(rects, [{ ...cable, mid: 'Po1' }], before).get('c')!.mid?.text).toBe('Po1');
+    expect(layoutCables(rects, [{ ...cable, lb: 'Gi0/9' }], before).get('c')!.ends[1].text).toBe('Gi0/9');
+  });
 });

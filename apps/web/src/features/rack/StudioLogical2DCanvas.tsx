@@ -1,6 +1,7 @@
 import {hardwareOver,dropHardware} from './hardwareDrop';
 import { MonitorButton } from '../devices/pc/Desktop';
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import type { Annotation } from '@ccna-sim/engine';
 import {
   Background,
@@ -18,8 +19,8 @@ import type { CableMedia, ProjectedDevice, ProjectedLogicalLink } from '@ccna-si
 import { ProjectedIcon, projectedChoices, projectedIcon } from '../../components/DeviceIcon';
 import { AnnotationPanel, annotationNodes, annotationTypes, zoneAt, type AnnotationNode } from '../../components/canvas/Annotations';
 import { edgeTypes, type CableEdge } from '../../components/canvas/CableEdge';
-import { facing, layoutCables, type CableInput } from '../../components/canvas/cableLayout';
-import { useCanvas } from '../../components/canvas/useCanvas';
+import { facing, layoutCables, type CableInput, type CableShape } from '../../components/canvas/cableLayout';
+import { useCanvas, useShared } from '../../components/canvas/useCanvas';
 import { cableTargets } from '@ccna-sim/lab-domain';
 import { useStudio, type CableChoice } from '../../state/studio';
 import { connect } from './actions';
@@ -70,7 +71,17 @@ export function StudioLogical2DCanvas({media}:{media:CableChoice}) {
     selectCable,
     openGuiConfig,
     dispatch,
-  } = useStudio();
+  } = useStudio(
+    useShallow((s) => ({
+      runtime: s.runtime,
+      projection: s.projection,
+      selectedDeviceId: s.selectedDeviceId,
+      selectDevice: s.selectDevice,
+      selectCable: s.selectCable,
+      openGuiConfig: s.openGuiConfig,
+      dispatch: s.dispatch,
+    })),
+  );
 
   const [pendingMultiDelete, setPendingMultiDelete] = useState<ProjectedLogicalLink | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -93,17 +104,20 @@ export function StudioLogical2DCanvas({media}:{media:CableChoice}) {
     },
     onAnnotations: setAnnotations,
   });
-  const { rects, picked } = view;
+  const { rects, measured, moving, picked } = view;
+  const change = useCallback(
+    (id: string, patch: object) => setAnnotations((useStudio.getState().projection.annotations as Annotation[]).map((a) => (a.id === id ? { ...a, ...patch } : a))),
+    [setAnnotations],
+  );
+  const shapes = useRef<ReadonlyMap<string, CableShape>>(new Map());
 
-  const { nodes, edges } = useMemo(() => {
+  const fresh = useMemo(() => {
     const devName = new Map(projection.devices.map((d) => [d.id, d.hostname]));
-    const change = (id: string, patch: object) =>
-      setAnnotations((useStudio.getState().projection.annotations as Annotation[]).map((a) => (a.id === id ? { ...a, ...patch } : a)));
     const nodes: CanvasNode[] = [
       ...annotationNodes(view.annotations, picked, change),
       ...activeDevices.map((d): StudioNode => {
         const r = rects.get(d.id);
-        return { id: d.id, type: 'studioDevice', position: { x: r?.x ?? 0, y: r?.y ?? 0 }, data: { device: d }, selected: picked.has(d.id) };
+        return { id: d.id, type: 'studioDevice', position: { x: r?.x ?? 0, y: r?.y ?? 0 }, measured: measured.get(d.id), data: { device: d }, selected: picked.has(d.id) };
       }),
     ];
     const cables: CableInput[] = projection.logicalLinks.map((l) => ({
@@ -123,7 +137,7 @@ export function StudioLogical2DCanvas({media}:{media:CableChoice}) {
             .filter(Boolean)
             .join(' · '),
     }));
-    const shapes = layoutCables(rects, cables);
+    shapes.current = layoutCables(rects, cables, moving ? shapes.current : undefined);
     const edges: StudioEdge[] = projection.logicalLinks.map((l) => {
       const [ra, rb] = [rects.get(l.sourceDeviceId), rects.get(l.targetDeviceId)];
       const [sourceHandle, targetHandle] = ra && rb ? facing(ra, rb) : (['b', 't'] as const);
@@ -136,7 +150,7 @@ export function StudioLogical2DCanvas({media}:{media:CableChoice}) {
         targetHandle,
         data: {
           link: l,
-          shape: shapes.get(l.pathId),
+          shape: shapes.current.get(l.pathId),
           lights: [l.sourceLight, l.targetLight],
           title: `${l.sourceNativeName} ↔ ${l.targetNativeName}`,
         },
@@ -150,7 +164,9 @@ export function StudioLogical2DCanvas({media}:{media:CableChoice}) {
     });
 
     return { nodes, edges };
-  }, [activeDevices, projection.devices, projection.logicalLinks, rects, view.annotations, picked, setAnnotations]);
+  }, [activeDevices, projection.devices, projection.logicalLinks, rects, measured, moving, view.annotations, picked, change]);
+  const nodes = useShared(fresh.nodes);
+  const edges = useShared(fresh.edges);
   const alone = picked.size === 1 ? activeDevices.find((d) => picked.has(d.id)) : undefined;
 
   const handleEdgeDeleteRequest = (link: ProjectedLogicalLink) => {
