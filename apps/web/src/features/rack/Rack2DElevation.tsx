@@ -3,6 +3,7 @@ import type { ProjectedDevice, ProjectedPort } from '@ccna-sim/contracts';
 import { modulesFor } from '@ccna-sim/device-catalog';
 import { useStudio, type CableColorBy } from '../../state/studio';
 import { t, useUiPrefs } from '../../i18n/locale';
+import { BrandMark, BrandName } from '../../components/BrandLogo';
 import { ProjectedIcon } from '../../components/DeviceIcon';
 import { Glyph } from '../../components/Glyph';
 import { addRack, cableAt, nudge, openConsole, setLock, setPower, unmount, unplugSelection } from './actions';
@@ -482,17 +483,23 @@ export function Rack2DElevation({ openPorts }: { openPorts: Set<string> }) {
               {cabinets.map(({ rack: r, used, rows }) => (
                 <div key={r.id} data-rack={r.id} className={`r2d-cabinet${all && r.id === rack.id ? ' current' : ''}`}>
                   <div className="r2d-cabinet-head">
-                    <strong>
-                      {all ? (
-                        <button type="button" className="r2d-cabinet-name" onClick={() => s.selectRack(r.id)}>
-                          {r.label}
-                        </button>
-                      ) : (
-                        r.label
-                      )}
-                    </strong>
-                    <span>
-                      {used} / {r.units}U
+                    <span className="r2d-cabinet-id">
+                      <strong>
+                        {all ? (
+                          <button type="button" className="r2d-cabinet-name" onClick={() => s.selectRack(r.id)}>
+                            {r.label}
+                          </button>
+                        ) : (
+                          r.label
+                        )}
+                      </strong>
+                      <span>
+                        {used} / {r.units}U
+                      </span>
+                    </span>
+                    <span className="r2d-plate" aria-hidden="true">
+                      <BrandMark size={62} />
+                      <BrandName />
                     </span>
                     {!all && legendRow}
                     <button

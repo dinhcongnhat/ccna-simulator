@@ -180,7 +180,7 @@ button:focus-visible {
   padding: 0;
   border: none;
   border-radius: 1px;
-  background: #16317d url('./ribbon.svg') center/cover;
+  background: #0a2a66 url('../assets/brand/screen.webp') center/cover;
   cursor: pointer;
   box-shadow: inset 0 0 0 1px #123885;
 }
@@ -314,8 +314,16 @@ dialog.devcfg-backdrop::backdrop {
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  background: #0b214d url('./ribbon.svg') center/cover;
+  background: #071a45 url('../assets/brand/wallpaper.webp') right center/cover;
   container: screen / inline-size;
+}
+/* The logo on the desktop: in the middle of what the shortcuts leave free, above the taskbar. */
+.pc-surface:not(:has(> .pc-off))::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 47px;
+  background: url('../assets/brand/lockup.webp') calc(50% + 115px) 45% / min(48%, 520px) no-repeat;
 }
 .pc-preview .pc-surface {
   flex: 1 0 350px;
@@ -793,4 +801,10 @@ dialog.devcfg-backdrop::backdrop {
   margin: 18px 0 0;
   font-family: var(--font-sans, inherit);
   color: #9fb4cd;
+}
+@container screen (max-width: 620px) {
+  .pc-surface:not(:has(> .pc-off))::before {
+    background-position: right 12px bottom 10px;
+    background-size: min(42%, 210px);
+  }
 }

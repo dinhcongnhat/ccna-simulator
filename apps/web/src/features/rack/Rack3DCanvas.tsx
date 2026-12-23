@@ -10,7 +10,7 @@ import { Hardware, Tag } from './models/Hardware';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import wallpaper from '../../styles/ribbon.svg';
+import wallpaper from '../../assets/brand/screen.webp';
 import { ContactShadows, Environment, Lightformer, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import type {

@@ -178,25 +178,48 @@
   min-height: 24px;
   cursor: pointer;
 }
-.r2d-cabinet-head > .r2d-more {
-  margin-left: auto;
-}
-.r2d-cabinet-head > .r2d-legend + .r2d-more {
-  margin-left: 0;
-}
 .r2d-controls > .r2d-legend {
   margin: 0;
   color: var(--muted);
   font-size: var(--fs-sm);
 }
+/* The lit nameplate every cabinet carries on top, as in the 3D room. */
 .r2d-cabinet-head {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 4px 12px;
-  padding: 6px 10px;
+  min-height: 38px;
+  padding: 5px 10px;
   font-size: 12px;
-  background: #1f2a38;
+  background: radial-gradient(40% 170% at 50% 115%, #0d56b899, transparent), linear-gradient(#18202a, #070b11);
+  border-bottom: 2px solid #1ea7ff;
+  box-shadow: 0 0 10px #1ea7ff59;
+}
+.r2d-cabinet-id,
+.r2d-plate {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+}
+.r2d-plate {
+  gap: 8px;
+  color: #fff;
+}
+.r2d-plate .onl-mark {
+  height: auto;
+}
+.r2d-plate .onl-wordmark {
+  width: 112px;
+}
+.r2d-cabinet-head > .r2d-more {
+  grid-column: 4;
+}
+@container r2d (max-width: 760px) {
+  .r2d-cabinet-head > .r2d-legend {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
 }
 .r2d-legend {
   margin-left: auto;
