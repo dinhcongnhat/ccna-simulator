@@ -223,7 +223,7 @@ export class Pc extends IpDevice {
     }
     if (this.isPrinter) {
       this.printerConfig = {
-        model: this.scannerOnly ? 'CNET Scan 300' : 'CNET MFP 400',
+        model: this.scannerOnly ? 'OneNetLab Scan 300' : 'OneNetLab MFP 400',
         location: 'Floor 2 Office',
         ippPort: 631,
         jetDirectPort: 9100,

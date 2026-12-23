@@ -69,7 +69,7 @@ export function SaveCustomLabModal({ open, defaultScope = 'personal', onClose, o
     saveCustomLab({
       id,
       scope: isAdmin ? scope : 'personal',
-      ownerEmail: user?.email ?? 'guest@cnetlab.local',
+      ownerEmail: user?.email ?? 'guest@onenetlab.local',
       createdAt: now,
       updatedAt: now,
       published: true,

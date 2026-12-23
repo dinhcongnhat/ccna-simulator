@@ -1,12 +1,17 @@
-import {hardwareOver,dropHardware,landing,type Landing} from './hardwareDrop';
+import {hardwareOver,dropHardware,landing,lift,settle,type Landing} from './hardwareDrop';
+import { Bench3D } from './Bench3D';
+import { RackMenu, type MenuTarget } from './RackMenu';
+import { CAMERA_FOV, RoomCamera, type CameraHandle, type Shot } from './RoomCamera';
+import { DeviceLine, FloorMap, RoomActions, RoomBar, type RoomView } from './RoomBar';
+import { room3d } from './plugHint';
 import { cableLooks, relatedCables } from './cableLook';
 import { explain } from './messages';
 import { Hardware, Tag } from './models/Hardware';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import wallpaper from '../../styles/ribbon.svg';
-import { ContactShadows, Environment, Lightformer, OrbitControls, useTexture } from '@react-three/drei';
+import { ContactShadows, Environment, Lightformer, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import type {
   CableSegment,
@@ -18,16 +23,21 @@ import type {
   Vec3Mm,
 } from '@ccna-sim/contracts';
 import {
+  BENCH,
   RAIL_FRONT_INSET_MM,
   RACK_BASE_HEIGHT_MM,
   UNIT_HEIGHT_MM,
+  benchLayout,
+  benchPose,
   externalDeviceWorldPositionMm,
   mmToMeters,
   placementCenterYMm,
+  portWorldAnchorMm,
   rackTotalHeightMm,
 } from '@ccna-sim/lab-domain';
 import { useStudio } from '../../state/studio';
 import { t, useUiPrefs } from '../../i18n/locale';
+import { openConsole } from './actions';
 import {
   faceplateKey,
   makeBlankingTexture,
@@ -64,161 +74,13 @@ function useDisposable<T extends { dispose(): void }>(factory: () => T, deps: un
   return value;
 }
 
-const CAMERA_FOV = 40;
-
-/**
- * Frames the occupied part of the selected rack (not the whole 42U), so devices fill the view.
- * Re-frames only when the preset or the rack changes, never on simulation updates.
- */
-function CameraController({
-  full,
-  onFramed,
-  preset,
-  racks,
-  devices,
-  selectedRackId,
-  revision,
-  focus,
-  slow,
-}: {
-  full: boolean;
-  /** Drawn by the processor: the camera jumps instead of flying. */
-  slow: boolean;
-  /** Device to fly to: it changes when something outside this view selects or moves a device. */
-  focus?: { key: string; at: THREE.Vector3; angle: number; reach: number; mounted: boolean };
-  onFramed: (full: boolean) => void;
-  preset: 'front' | 'rear' | 'iso';
-  racks: Rack[];
-  devices: ProjectedDevice[];
-  selectedRackId?: string;
-  revision: number;
-}) {
-  const { camera, invalidate, size } = useThree();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const controlsRef = useRef<any>(null);
-  const latest = useRef({ racks, devices });
-  latest.current = { racks, devices };
-  const rack = racks.find((r) => r.id === selectedRackId) ?? racks[0];
-  // Re-frame when the rack or what is mounted in it changes (not on LED/state updates).
-  const occupancy = rack && !focus?.mounted
-    ? devices
-        .filter((d) => d.placement?.rackId === rack.id)
-        .map((d) => `${d.placement!.startU}+${d.placement!.heightU}`)
-        .sort()
-        .join(',')
-    : '';
-  const rackKey = rack ? `${rack.rotationDeg}:${rack.id}:${rack.units}:${rack.positionMm.join(',')}:${rack.depthMm}|${occupancy}` : 'none';
-
-  useEffect(() => {
-    invalidate();
-  }, [revision, invalidate]);
-
-  useEffect(() => {
-    const { racks: rs, devices: ds } = latest.current;
-    const r = rs.find((x) => x.id === selectedRackId) ?? rs[0];
-    const tan = Math.tan(((CAMERA_FOV / 2) * Math.PI) / 180);
-    const aspect = Math.max(0.5, size.width / Math.max(1, size.height));
-    let target: THREE.Vector3;
-    let span: number;
-    let depth = 1;
-    if (r) {
-      const mounted=ds.filter(d=>d.placement?.rackId===r.id).map(d=>d.placement!);
-      const equipment=mounted.filter(p=>p.mountFace==='front');
-      const placed=full?[]:equipment.length?equipment:mounted;
-      const lo = placed.length ? Math.min(...placed.map((p) => p.startU)) : 1;
-      const hi = placed.length ? Math.max(...placed.map((p) => p.startU + p.heightU - 1)) : r.units;
-      const yLo = mmToMeters(placementCenterYMm(lo, 1) - UNIT_HEIGHT_MM / 2);
-      const yHi = mmToMeters(placementCenterYMm(hi, 1) + UNIT_HEIGHT_MM / 2);
-      span = Math.min(mmToMeters(rackTotalHeightMm(r.units)), Math.max(0.6, yHi - yLo + 0.4));
-      target = new THREE.Vector3(mmToMeters(r.positionMm[0]), mmToMeters(r.positionMm[1]) + (yLo + yHi) / 2, mmToMeters(r.positionMm[2]));
-      depth = mmToMeters(r.depthMm);
-    } else {
-      span = 1.4;
-      target = new THREE.Vector3(0.2, 1.1, 0);
-    }
-    const width = r ? mmToMeters(r.widthMm) * 1.35 : 1;
-    // Leave room for the floating camera toolbar over the top of the canvas: frame a little more
-    // than the content and aim slightly above its centre so it sits in the unobstructed area.
-    const viewSpan = span * (full?1.23:1.12);
-    const dist = Math.max(viewSpan / 2 / tan, width / 2 / (tan * aspect), 0.9);
-    target.y += viewSpan * 0.05;
-
-    if (preset === 'front') {
-      camera.position.set(target.x, target.y + span * 0.06, target.z + depth / 2 + dist);
-    } else if (preset === 'rear') {
-      camera.position.set(target.x, target.y + span * 0.06, target.z - depth / 2 - dist);
-    } else {
-      const dir = new THREE.Vector3(0.62, 0.34, 0.71).normalize().multiplyScalar(dist * 1.3 + depth / 2);
-      camera.position.copy(target).add(dir);
-    }
-    if(r) camera.position.sub(target).applyAxisAngle(new THREE.Vector3(0,1,0),THREE.MathUtils.degToRad(r.rotationDeg)).add(target);
-    if (controlsRef.current) {
-      controlsRef.current.target.copy(target);
-      controlsRef.current.update();
-    } else {
-      camera.lookAt(target);
-    }
-    // Drops can arrive before the demand renderer has updated the camera matrix.
-    camera.updateMatrixWorld();
-    invalidate();
-    onFramed(full);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [full, preset, rackKey, selectedRackId, camera, invalidate, size.width, size.height, onFramed]);
-
-  const flight = useRef<{ from: THREE.Vector3; to: THREE.Vector3; aimFrom: THREE.Vector3; aimTo: THREE.Vector3; t: number }>(null);
-  const lastFocus = useRef(focus?.key);
-  useEffect(() => {
-    if (!focus || focus.key === lastFocus.current || !controlsRef.current) return;
-    lastFocus.current = focus.key;
-    if (full) return;
-    const dist = Math.max(0.62, focus.reach) / 2 / Math.tan((CAMERA_FOV * Math.PI) / 360) / Math.min(1, size.width / size.height);
-    const dir = preset === 'iso' ? new THREE.Vector3(0.62, 0.34, 0.71) : new THREE.Vector3(0, 0.1, preset === 'rear' && focus.mounted ? -1 : 1);
-    dir.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), focus.angle);
-    const to = focus.at.clone().addScaledVector(dir, dist);
-    // Already in clear view from this side: the picture stays still.
-    const seen = focus.at.clone().project(camera);
-    const eye = camera.position.clone().sub(focus.at);
-    const facing = eye.clone().normalize().dot(dir) > 0.45;
-    if (facing && eye.length() < dist * 2.4 && Math.abs(seen.x) < 0.75 && Math.abs(seen.y) < 0.7) return;
-    if (slow || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      camera.position.copy(to);
-      controlsRef.current.target.copy(focus.at);
-      controlsRef.current.update();
-    } else flight.current = { from: camera.position.clone(), to, aimFrom: controlsRef.current.target.clone(), aimTo: focus.at, t: 0 };
-    invalidate();
-  }, [focus, full, preset, slow, camera, invalidate, size.width, size.height]);
-  useFrame((_, dt) => {
-    const f = flight.current;
-    if (!f || !controlsRef.current) return;
-    f.t = Math.min(1, f.t + Math.min(dt, 0.05) / 0.45);
-    const k = 1 - (1 - f.t) ** 3;
-    camera.position.lerpVectors(f.from, f.to, k);
-    controlsRef.current.target.lerpVectors(f.aimFrom, f.aimTo, k);
-    controlsRef.current.update();
-    if (f.t === 1) flight.current = null;
-    invalidate();
-  });
-
-  return (
-    <OrbitControls
-      ref={controlsRef}
-      onStart={() => {
-        flight.current = null;
-      }}
-      makeDefault
-      zoomToCursor
-      enableDamping={!slow}
-      dampingFactor={0.08}
-      minDistance={0.3}
-      maxDistance={14}
-      maxPolarAngle={Math.PI * 0.495}
-      onChange={() => invalidate()}
-    />
-  );
-}
+/** A click, not the end of dragging the picture. */
+const tapped = (e: { delta: number }) => e.delta <= 5;
+/** Closer than this a socket is big enough on the screen to be aimed at; farther away a click on it means the device. */
+const AIM_M = 1.7;
 
 /** Powder-coated cabinet steel shared by every rack. */
-const CABINET_STEEL = { color: '#1b1e23', roughness: 0.62, metalness: 0.35 } as const;
+const CABINET_STEEL = { color: '#2b323c', roughness: 0.62, metalness: 0.35 } as const;
 
 /**
  * One 19-inch cabinet: plinth with casters, roof, side panels (closed cabinets), front frame,
@@ -229,11 +91,13 @@ function RackCabinetMesh({
   devices,
   selected,
   onSelect,
+  onMenu,
 }: {
   rack: Rack;
   devices: ProjectedDevice[];
   selected: boolean;
   onSelect: () => void;
+  onMenu: (e: ThreeEvent<MouseEvent>) => void;
 }) {
   const w = mmToMeters(rack.widthMm);
   const d = mmToMeters(rack.depthMm);
@@ -298,7 +162,8 @@ function RackCabinetMesh({
     return out;
   }, [rack.units]);
 
-  const select = (e: { stopPropagation: () => void }) => {
+  const select = (e: ThreeEvent<MouseEvent>) => {
+    if (!tapped(e)) return;
     e.stopPropagation();
     onSelect();
   };
@@ -308,6 +173,7 @@ function RackCabinetMesh({
     <group
       position={[mmToMeters(rack.positionMm[0]), mmToMeters(rack.positionMm[1]), mmToMeters(rack.positionMm[2])]}
       rotation={[0, rotY, 0]}
+      onContextMenu={onMenu}
     >
       {/* Casters and levelling feet */}
       {[
@@ -466,7 +332,7 @@ function RackMountedChassis({
   d: number;
   selected: boolean;
   quality: 'low' | 'high';
-  selectHandlers: { onClick: (e: { stopPropagation: () => void }) => void; onDoubleClick: (e: { stopPropagation: () => void }) => void };
+  selectHandlers: { onClick: (e: ThreeEvent<MouseEvent>) => void; onDoubleClick: (e: ThreeEvent<MouseEvent>) => void };
 }) {
   const chassis = useDisposable(()=>new RoundedBoxGeometry(w,h,d,1,.002),[w,h,d]);
   const heightMm = h * 1000;
@@ -513,6 +379,22 @@ function RackMountedChassis({
         />
       </mesh>
 
+      {/* A frame around the picked device, easy to see from across the room */}
+      {selected &&
+        [1, -1].map((face) =>
+          [
+            [0, h / 2, w + 0.03, 0.004],
+            [0, -h / 2, w + 0.03, 0.004],
+            [w / 2 + 0.017, 0, 0.004, h],
+            [-w / 2 - 0.017, 0, 0.004, h],
+          ].map(([x, y, bw, bh], i) => (
+            <mesh key={`${face}-${i}`} position={[x!, y!, face * (d / 2 + 0.004)]} raycast={() => {}}>
+              <boxGeometry args={[bw!, bh!, 0.004]} />
+              <meshBasicMaterial color="#22d3ee" toneMapped={false} />
+            </mesh>
+          )),
+        )}
+
       {/* Rack ears with captive screws */}
       {[-1, 1].map((sx) => (
         <group key={`ear-${sx}`} position={[sx * (w / 2 + 0.0085), 0, d / 2 - 0.0015]}>
@@ -556,13 +438,17 @@ function RackMountedChassis({
   );
 }
 
-/** Renders one physical device chassis (rack-mounted OR workbench external) with clickable ports & live LEDs. */
+function ScreenOff() {
+  return <meshStandardMaterial color="#1e293b" />;
+}
+
 function MonitorMaterial() {
   const texture = useTexture(wallpaper);
   texture.colorSpace = THREE.SRGBColorSpace;
   return <meshBasicMaterial map={texture} toneMapped={false} />;
 }
 
+/** Renders one physical device chassis (rack-mounted OR workbench external) with clickable ports & live LEDs. */
 function DeviceChassisMesh({
   device,
   projection,
@@ -572,10 +458,13 @@ function DeviceChassisMesh({
   cableSource,
   compatiblePortKeys,
   onSelectDevice,
-  onOpenCli,
+  onApproach,
   onClickPort,
   onHoldPort,
+  onOpenScreen,
   onHoverPort,
+  onMenu,
+  onHover,
   quality,
 }: {
   device: ProjectedDevice;
@@ -587,10 +476,14 @@ function DeviceChassisMesh({
   cableSource?: PortRef;
   compatiblePortKeys: Set<string>;
   onSelectDevice: () => void;
-  onOpenCli: () => void;
+  onApproach: () => void;
   onClickPort: (port: ProjectedPort) => void;
   onHoldPort: (port: ProjectedPort) => void;
+  /** The screen of a computer was clicked. */
+  onOpenScreen: () => void;
   onHoverPort: (info: { device: ProjectedDevice; port: ProjectedPort } | null) => void;
+  onMenu: (e: ThreeEvent<MouseEvent>, port?: ProjectedPort) => void;
+  onHover: (over: boolean) => void;
 }) {
   const placement = device.placement;
   const rack = placement ? projection.racks.find((r) => r.id === placement.rackId) : undefined;
@@ -620,34 +513,81 @@ function DeviceChassisMesh({
       position: [mmToMeters(extPos[0]), mmToMeters(extPos[1]), mmToMeters(extPos[2])] as [number, number, number],
       rotationY: 0,
     };
-  }, [placement, rack, device.depthMm, device.id]);
+    // The place on the desk depends on what else stands there.
+  }, [placement, rack, device.depthMm, device.id, projection.revision]);
+  const pose = placement ? undefined : benchPose(device);
 
   const w = mmToMeters(device.widthMm);
-  const h = placement ? mmToMeters(device.heightU * UNIT_HEIGHT_MM - 2.5) : 0.085;
+  const chassis = Boolean(placement) || device.rackMountable;
+  const h = chassis ? mmToMeters(device.heightU * UNIT_HEIGHT_MM - 2.5) : 0.085;
   const d = mmToMeters(device.depthMm);
 
-  const monitorHandlers = device.powered ? {
-    onClick: (e: {stopPropagation:()=>void; delta:number}) => {
+  const cabling = compatiblePortKeys.size > 0;
+  const fits = cabling && device.ports.some((p) => compatiblePortKeys.has(`${device.id}::${p.id}`));
+  // While a cable is being run a click on a screen picks the computer instead of opening it.
+  const monitorHandlers = device.powered && !cabling ? {
+    onClick: (e: ThreeEvent<MouseEvent>) => {
+      if (!tapped(e)) return;
       e.stopPropagation();
-      if (e.delta <= 4) useStudio.getState().openGuiConfig(device.id,true);
+      onOpenScreen();
     },
     onDoubleClick: (e: {stopPropagation:()=>void})=>e.stopPropagation(),
   } : {};
   const selectHandlers = {
-    onClick: (e: { stopPropagation: () => void }) => {
+    onClick: (e: ThreeEvent<MouseEvent>) => {
+      if (!tapped(e)) return;
       e.stopPropagation();
       onSelectDevice();
     },
-    onDoubleClick: (e: { stopPropagation: () => void }) => {
+    onDoubleClick: (e: ThreeEvent<MouseEvent>) => {
       e.stopPropagation();
-      onOpenCli();
+      onApproach();
+    },
+    onContextMenu: (e: ThreeEvent<MouseEvent>) => onMenu(e),
+    onPointerOver: (e: ThreeEvent<PointerEvent>) => {
+      e.stopPropagation();
+      document.body.style.cursor = 'pointer';
+      onHover(true);
+    },
+    onPointerOut: () => {
+      document.body.style.cursor = 'auto';
+      onHover(false);
     },
   };
 
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
+      {/* Name over everything on the desk, the same size at any distance */}
+      {!placement && <Tag screen position={[0, chassis ? pose!.offsetMm[1] / 1000 + h / 2 + 0.05 : 0.36, 0.1]} height={0.034} text={device.hostname} />}
+      <group position={pose ? (pose.offsetMm.map(mmToMeters) as [number, number, number]) : undefined} scale={pose?.scale ?? 1}>
+      {/* On the desk the whole place of a device answers to the pointer, not just its thin parts */}
+      {!chassis && (
+        <mesh {...selectHandlers} visible={false} position={[-0.01, 0.07, -0.115]}>
+          <planeGeometry args={[0.36, 0.25]} />
+          <meshBasicMaterial />
+        </mesh>
+      )}
+      {/* While a cable is being run, every device with a socket for it is marked, readable from across the room */}
+      {fits && chassis && [-1, 1].map((side) => (
+        <mesh key={side} position={[side * (w / 2 + 0.006), 0, d / 2 + 0.004]} raycast={() => {}}>
+          <boxGeometry args={[0.012, h, 0.006]} />
+          <meshBasicMaterial color="#22c55e" toneMapped={false} />
+        </mesh>
+      ))}
+      {!chassis && fits && (
+        <mesh position={[-0.01, -0.0425, 0.005]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => {}}>
+          <planeGeometry args={[0.36, 0.28]} />
+          <meshBasicMaterial color="#22c55e" transparent opacity={0.55} toneMapped={false} />
+        </mesh>
+      )}
+      {!chassis && selected && !fits && (
+        <mesh position={[-0.01, -0.0425, 0.005]} rotation={[-Math.PI / 2, 0, 0]} raycast={() => {}}>
+          <planeGeometry args={[0.36, 0.28]} />
+          <meshBasicMaterial color="#22d3ee" transparent opacity={0.45} toneMapped={false} />
+        </mesh>
+      )}
       {/* Main metallic chassis or recognizable external hardware silhouette */}
-      {placement ? (
+      {chassis ? (
         <RackMountedChassis device={device} w={w} h={h} d={d} selected={selected} quality={quality} selectHandlers={selectHandlers} />
       ) : device.category === 'laptop' ? (
         <group {...selectHandlers}>
@@ -670,7 +610,8 @@ function DeviceChassisMesh({
             </mesh>
             <mesh {...monitorHandlers} position={[0, 0, 0.006]}>
               <boxGeometry args={[0.255, 0.15, 0.002]} />
-              {device.powered ? <MonitorMaterial /> : <meshStandardMaterial color="#1e293b" />}
+              {/* Waits for its picture here: any higher and the whole room would vanish while it loads. */}
+              <Suspense fallback={<ScreenOff />}>{device.powered ? <MonitorMaterial /> : <ScreenOff />}</Suspense>
             </mesh>
           </group>
         </group>
@@ -806,29 +747,33 @@ function DeviceChassisMesh({
             />
           </mesh>
           {/* Monitor stand */}
-          <mesh position={[-0.03, -0.025, -0.02]}>
+          <mesh position={[-0.06, -0.037, -0.02]}>
             <boxGeometry args={[0.1, 0.012, 0.08]} />
             <meshStandardMaterial color="#334155" roughness={0.4} metalness={0.6} />
           </mesh>
-          <mesh position={[-0.03, 0.02, -0.04]}>
-            <boxGeometry args={[0.024, 0.08, 0.02]} />
+          <mesh position={[-0.06, 0.01, -0.04]}>
+            <boxGeometry args={[0.024, 0.09, 0.02]} />
             <meshStandardMaterial color="#475569" roughness={0.4} metalness={0.6} />
           </mesh>
           {/* Monitor panel */}
-          <mesh position={[-0.03, 0.1, -0.02]}>
+          <mesh position={[-0.06, 0.1, -0.02]}>
             <boxGeometry args={[0.24, 0.15, 0.016]} />
             <meshStandardMaterial color="#0f1e36" roughness={0.4} metalness={0.5} />
           </mesh>
-          <mesh {...monitorHandlers} position={[-0.03, 0.1, -0.01]}>
+          <mesh position={[-0.065, -0.038, 0.095]}>
+            <boxGeometry args={[0.16, 0.007, 0.055]} />
+            <meshStandardMaterial color="#334155" roughness={0.6} />
+          </mesh>
+          <mesh position={[0.045, -0.038, 0.1]}>
+            <boxGeometry args={[0.024, 0.009, 0.038]} />
+            <meshStandardMaterial color="#334155" roughness={0.6} />
+          </mesh>
+          <mesh {...monitorHandlers} position={[-0.06, 0.1, -0.01]}>
             <boxGeometry args={[0.22, 0.13, 0.002]} />
-            {device.powered ? <MonitorMaterial /> : <meshStandardMaterial color="#1e293b" />}
+            {/* Waits for its picture here: any higher and the whole room would vanish while it loads. */}
+              <Suspense fallback={<ScreenOff />}>{device.powered ? <MonitorMaterial /> : <ScreenOff />}</Suspense>
           </mesh>
         </group>
-      )}
-
-      {/* Hostname badge on selected or external devices (fixed crisp size, zero overlap) */}
-      {(selected || !placement) && (
-        <Tag position={placement ? [0, h / 2 + 0.04, d / 2 + 0.02] : [0, 0.23, 0]} text={device.hostname+(placement?' · U'+placement.startU:'')}/>
       )}
 
       <Hardware device={device} cables={visibleCables} low={quality==='low'}/>
@@ -842,8 +787,10 @@ function DeviceChassisMesh({
         const isSelectedPort = selectedPortRef?.deviceId === device.id && selectedPortRef?.portId === port.id;
         const isCandidate = compatiblePortKeys.has(`${device.id}::${port.id}`);
 
-        const portW = port.role === 'power' ? 0.022 : port.cage === 'qsfp28' ? 0.019 : 0.0135;
-        const portH = port.role === 'power' ? 0.015 : port.connector === 'sfp' ? 0.009 : 0.012;
+        // On the desk the sockets are few: they can be larger than life.
+        const desk = !chassis;
+        const portW = desk ? (port.role === 'power' ? 0.022 : 0.021) : port.role === 'power' ? 0.022 : port.cage === 'qsfp28' ? 0.019 : 0.0135;
+        const portH = desk ? 0.018 : port.role === 'power' ? 0.015 : port.connector === 'sfp' ? 0.009 : 0.012;
         // The socket itself is painted on the faceplate; this flush overlay is the hit target and
         // shows tool state (cable source, compatible target, selected, unsupported) on top of it.
         const overlay = !port.supported
@@ -856,21 +803,27 @@ function DeviceChassisMesh({
                 ? '#3b82f6'
                 : port.role === 'console'
                   ? '#0284c7'
-                  : null;
-        const overlayOpacity = overlay ? (port.role === 'console' && !isSource && !isCandidate && !isSelectedPort ? 0.35 : 0.85) : 0;
-        const flush = placement ? 0.006 : 0.004;
+                  : desk
+                    ? '#7c8ea6'
+                    : null;
+        const overlayOpacity = overlay ? (!isSource && !isCandidate && !isSelectedPort && port.supported ? (desk ? 0.7 : 0.35) : 0.85) : 0;
+        const flush = chassis ? 0.006 : 0.004;
 
         return (
           <group key={port.id} position={[px, py, pz + nz * flush]}>
-            <mesh visible={!placement || overlayOpacity>0}
+            <mesh visible={overlayOpacity>0}
               onClick={(e) => {
+                if (!tapped(e)) return;
                 e.stopPropagation();
-                if (e.nativeEvent.detail < 2) onClickPort(port);
+                if (e.distance > (desk ? 2.4 : 1) * AIM_M) onSelectDevice();
+                else if (e.nativeEvent.detail < 2) onClickPort(port);
               }}
               onDoubleClick={(e) => {
                 e.stopPropagation();
-                onHoldPort(port);
+                if (e.distance > (desk ? 2.4 : 1) * AIM_M) onApproach();
+                else onHoldPort(port);
               }}
+              onContextMenu={(e) => onMenu(e, port)}
               onPointerOver={(e) => {
                 e.stopPropagation();
                 document.body.style.cursor = port.supported ? 'pointer' : 'not-allowed';
@@ -882,12 +835,12 @@ function DeviceChassisMesh({
                 onHoverPort(null);
               }}
             >
-              <boxGeometry args={[portW, portH, placement ? 0.002 : 0.01]} />
+              <boxGeometry args={[portW, portH, 0.002]} />
               <meshStandardMaterial
-                color={overlay ?? (placement ? '#000000' : '#111827')}
-                transparent={Boolean(placement)}
-                opacity={placement ? overlayOpacity : 1}
-                depthWrite={!placement || overlayOpacity > 0}
+                color={overlay ?? '#000000'}
+                transparent
+                opacity={overlayOpacity}
+                depthWrite={overlayOpacity > 0}
                 roughness={0.4}
                 emissive={isCandidate ? '#16a34a' : isSource ? '#d97706' : '#000000'}
                 emissiveIntensity={isCandidate || isSource ? 0.8 : 0}
@@ -897,12 +850,13 @@ function DeviceChassisMesh({
           </group>
         );
       })}
+      </group>
     </group>
   );
 }
 
 /** Renders a 3D Catmull-Rom cable tube with end connector plugs along planned rack/tray waypoints. */
-function CableTubeMesh({ cable, selected, onSelect }: { cable: CableSegment; selected: boolean; onSelect: () => void }) {
+function CableTubeMesh({ cable, selected, inert, onSelect, onMenu }: { cable: CableSegment; selected: boolean; /** The pointer goes through to the port behind. */ inert: boolean; onSelect: () => void; onMenu: (e: ThreeEvent<MouseEvent>) => void }) {
   const { geometry, startPos, endPos } = useMemo(() => {
     const pts = cable.routeWaypoints.map(mmVecToThree);
     if (pts.length < 2) return { geometry: null, startPos: null, endPos: null };
@@ -925,10 +879,13 @@ function CableTubeMesh({ cable, selected, onSelect }: { cable: CableSegment; sel
       {selected&&[startPos,endPos].map((pos,i)=><Tag key={i} position={[pos.x,pos.y+.028,pos.z+.02]} height={.018} text={(i?'B':'A')+' · '+cable.media}/>)}
       <mesh
         geometry={geometry}
+        raycast={inert ? () => {} : THREE.Mesh.prototype.raycast}
         onClick={(e) => {
+          if (!tapped(e)) return;
           e.stopPropagation();
           onSelect();
         }}
+        onContextMenu={onMenu}
         onPointerOver={() => {
           document.body.style.cursor = 'pointer';
         }}
@@ -948,7 +905,37 @@ function CableTubeMesh({ cable, selected, onSelect }: { cable: CableSegment; sel
   );
 }
 
-/** Lazy-loaded 3D Data Center Rack viewport with demand rendering, WebGL fallback, and real physical cabling. */
+/** Keeps the card of the picked device next to it on the screen while the picture moves. */
+function BesideDevice({ card, left, right, stamp }: { card: React.RefObject<HTMLDivElement | null>; left: THREE.Vector3; right: THREE.Vector3; stamp: string }) {
+  const { invalidate } = useThree();
+  useEffect(() => invalidate(), [invalidate, stamp]);
+  useFrame(({ camera, size }) => {
+    const el = card.current;
+    if (!el) return;
+    const at = (v: THREE.Vector3) => {
+      const p = v.clone().project(camera);
+      return { x: ((p.x + 1) * size.width) / 2, y: ((1 - p.y) * size.height) / 2 };
+    };
+    const a = at(left);
+    const b = at(right);
+    // Out of the picture, the card would point at nothing.
+    const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    el.style.visibility = middle.x < 0 || middle.x > size.width || middle.y < 0 || middle.y > size.height ? 'hidden' : 'visible';
+    const [w, h] = [el.offsetWidth, el.offsetHeight];
+    const gap = 14;
+    // Right of the rack; left of it when there is no room; else in the corner, clear of the device.
+    const x = b.x + gap + w < size.width - 8 ? b.x + gap : a.x - gap - w > 8 ? a.x - gap - w : size.width - w - 8;
+    const y = b.y - h / 2;
+    el.style.transform = `translate(${Math.round(Math.max(8, x))}px, ${Math.round(Math.max(8, Math.min(size.height - h - 62, y)))}px)`;
+  });
+  return null;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+const flat = (angle: number) => new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle));
+const turned = (r: Rack) => THREE.MathUtils.degToRad(r.rotationDeg);
+
+/** Lazy-loaded 3D data center: racks in a row and a desk, seen straight on. The picture moves and zooms, it never turns. */
 export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: Set<string>}) {
   const locale = useUiPrefs((s) => s.locale);
   const theme = useUiPrefs((s) => s.theme);
@@ -962,66 +949,304 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
     selectedCableId,
     selectedRackId,
     cableTool,
-    cameraPreset,
+    rackFace,
     hideCables,
     selectedCablesOnly,
     lowQuality,
     webglLost,
+    terminalOpen,
+    movingId,
     selectDevice,
     selectCable,
     selectRack,
-    setCameraPreset,
-    setHideCables,
-    setSelectedCablesOnly,
+    startMove,
     setLowQuality,
     setWebglLost,
     setViewMode,
-    setTerminalOpen,
     clickPortInCableMode,
     holdCable,
+    openGuiConfig,
   } = useStudio();
+  const vi = locale === 'vi';
   /** The first click of a double click found no cable in the hand. */
   const emptyHanded = useRef(true);
+  const camera = useRef<THREE.Camera | null>(null);
+  const handle = useRef<CameraHandle>(null);
+  const [slot, setSlot] = useState<ReturnType<typeof hitRack>>();
+  const [hovered, setHovered] = useState<{ device: ProjectedDevice; port?: ProjectedPort } | null>(null);
+  const [menu, setMenu] = useState<MenuTarget>();
+  const [busy, setBusy] = useState(false);
+  const webglAvailable = useMemo(() => detectWebGL(), []);
+  const [software, setSoftware] = useState(false);
 
-  // A device picked in this view is already under the pointer: the camera stays put.
-  const fromHere = useRef(false);
-  const heldKey = useRef<string>(undefined);
+  // ---- where the camera is
+  const [view, setView] = useState<RoomView & { n: number }>({ kind: 'room', n: 0 });
+  /** Where to step back to from a device. */
+  const wider = useRef<RoomView>({ kind: 'room' });
+  const go = useCallback(
+    (next: RoomView) =>
+      setView((v) => {
+        if (v.kind !== 'device' && v.kind !== 'screen') wider.current = { kind: v.kind === 'cabinet' ? 'rack' : v.kind };
+        return { ...next, n: v.n + 1 };
+      }),
+    [],
+  );
+  const viewNow = useRef(view);
+  viewNow.current = view;
+  const stepBack = useCallback(() => {
+    const { kind } = viewNow.current;
+    go(kind === 'device' || kind === 'screen' ? wider.current : { kind: 'room' });
+  }, [go]);
+  const later = useRef(0);
+  useEffect(() => () => window.clearTimeout(later.current), []);
+  const card = useRef<HTMLDivElement>(null);
+
+  /** The camera goes to the screen of a computer, which then opens as the real one. */
+  const openScreen = (id: string) => {
+    window.clearTimeout(later.current);
+    fromHere.current = selectedDeviceId !== id;
+    selectDevice(id);
+    go({ kind: 'screen', id });
+    later.current = window.setTimeout(() => openGuiConfig(id, true), software ? 0 : 380);
+  };
+  const openId = useStudio((s) => s.guiConfigDeviceId);
+  const wasOpen = useRef(openId);
   useEffect(() => {
+    if (wasOpen.current && !openId && viewNow.current.kind === 'screen') stepBack();
+    wasOpen.current = openId;
+  }, [openId, stepBack]);
+
+  const layout = benchLayout(runtime.currentPhysical);
+  const hasBench = layout.slots.size > 0;
+  const active = projection.racks.find((r) => r.id === selectedRackId) ?? projection.racks[0];
+  const yaw = (active ? turned(active) : 0) + (rackFace === 'rear' ? Math.PI : 0);
+  const toEye = flat(yaw);
+  /** A rack standing between the viewer and the row looked at is left out of the picture. */
+  const inTheWay = (zMm: number) => Boolean(active) && (zMm - active!.positionMm[2]) * toEye.z > 300;
+  const racks = projection.racks.filter((r) => !inTheWay(r.positionMm[2]));
+  const rowRacks = racks.filter((r) => active && Math.abs(r.positionMm[2] - active.positionMm[2]) < 300);
+  const shown = new Set(racks.map((r) => r.id));
+  const benchRow = projection.racks[0]?.positionMm[2] ?? 0;
+  const benchShown = hasBench && !inTheWay(benchRow);
+  const devices = projection.devices.filter((d) => (d.placement ? shown.has(d.placement.rackId) : benchShown));
+  const visibleIds = new Set(devices.map((d) => d.id));
+
+  const benchBox = {
+    left: mmToMeters(layout.leftMm),
+    right: mmToMeters(layout.leftMm + layout.columns * BENCH.pitchMm),
+    top: mmToMeters(BENCH.surfaceMm + layout.tiers * BENCH.tierMm),
+    bottom: 0.6,
+    front: mmToMeters(layout.zMm + BENCH.frontMm),
+  };
+  const rackLeft = (r: Rack) => mmToMeters(r.positionMm[0] - r.widthMm / 2);
+  const rackRight = (r: Rack) => mmToMeters(r.positionMm[0] + r.widthMm / 2);
+  const faceOf = (r: Rack) => mmVecToThree(r.positionMm).addScaledVector(toEye, mmToMeters(r.depthMm / 2));
+
+  /** The front of a device: where it is and how much of the view it wants. */
+  function spotOf(device: ProjectedDevice): Omit<Shot, 'key'> | undefined {
+    const home = projection.racks.find((r) => r.id === device.placement?.rackId);
+    if (home) {
+      const center = faceOf(home);
+      center.y += mmToMeters(placementCenterYMm(device.placement!.startU, device.heightU));
+      return { center, width: 0.72, height: Math.max(0.22, mmToMeters(device.heightU * UNIT_HEIGHT_MM) * 1.6), yaw };
+    }
+    if (!device.engineKind && !device.rackMountable) return undefined;
+    const at = mmVecToThree(externalDeviceWorldPositionMm(runtime.currentPhysical, device.id));
+    at.y += device.rackMountable ? 0.03 : 0.16;
+    return { center: at.addScaledVector(toEye, 0.15), width: 0.72, height: device.rackMountable ? 0.3 : 0.52, yaw };
+  }
+
+  /** The edge of the desk that is nearest from behind. */
+  const benchBack = benchBox.front - mmToMeters(BENCH.backMm + BENCH.frontMm);
+
+  const room = (() => {
+    const box = new THREE.Box3();
+    for (const r of rowRacks) {
+      const at = faceOf(r);
+      box.expandByPoint(new THREE.Vector3(rackLeft(r), 0, at.z));
+      box.expandByPoint(new THREE.Vector3(rackRight(r), mmToMeters(rackTotalHeightMm(r.units)), at.z));
+    }
+    if (benchShown && (rowRacks.length === 0 || Math.abs((active?.positionMm[2] ?? benchRow) - benchRow) < 300)) {
+      box.expandByPoint(new THREE.Vector3(benchBox.left, 0, benchBox.front));
+      box.expandByPoint(new THREE.Vector3(benchBox.right, benchBox.top, benchBox.front));
+    }
+    if (box.isEmpty()) box.set(new THREE.Vector3(-1, 0, -0.5), new THREE.Vector3(1, 2, 0.5));
+    return box;
+  })();
+
+  function shotOf(v: RoomView): Omit<Shot, 'key'> {
+    if (v.kind === 'device') {
+      const device = projection.devices.find((d) => d.id === v.id);
+      const spot = device && spotOf(device);
+      if (spot) return spot;
+    }
+    if (v.kind === 'screen') {
+      const device = projection.devices.find((d) => d.id === v.id);
+      const spot = device && spotOf(device);
+      if (spot) return device.rackMountable ? spot : { ...spot, width: 0.34, height: 0.24 };
+    }
+    if (v.kind === 'bench' && hasBench)
+      return {
+        center: new THREE.Vector3((benchBox.left + benchBox.right) / 2, (benchBox.top + benchBox.bottom) / 2, rackFace === 'rear' ? benchBack : benchBox.front),
+        width: benchBox.right - benchBox.left + 0.1,
+        height: benchBox.top - benchBox.bottom,
+        yaw,
+      };
+    if ((v.kind === 'rack' || v.kind === 'cabinet') && active) {
+      const mounted = projection.devices.filter((d) => d.placement?.rackId === active.id).map((d) => d.placement!);
+      // What is fitted from the side looked at; a power strip at the back does not count from the front.
+      const facing = mounted.filter((p) => p.mountFace === rackFace);
+      const inside = facing.length ? facing : mounted;
+      const whole = v.kind === 'cabinet' || !inside.length;
+      // Around the equipment, with a few free units above and below to put more in.
+      const lo = whole ? 1 : Math.max(1, Math.min(...inside.map((p) => p.startU)) - 2);
+      const hi = whole ? active.units : Math.min(active.units, Math.max(...inside.map((p) => p.startU + p.heightU - 1)) + 2);
+      const center = faceOf(active);
+      const height = whole ? mmToMeters(rackTotalHeightMm(active.units)) : mmToMeters((hi - lo + 1) * UNIT_HEIGHT_MM);
+      center.y = whole ? height / 2 : mmToMeters(placementCenterYMm(lo, hi - lo + 1));
+      return { center, width: mmToMeters(active.widthMm) + 0.2, height, yaw };
+    }
+    const size = room.getSize(new THREE.Vector3());
+    return { center: room.getCenter(new THREE.Vector3()), width: size.x + 0.3, height: size.y, yaw };
+  }
+
+  // The room as it is drawn: the camera follows when it changes while everything is in view.
+  const outline = [...room.min.toArray(), ...room.max.toArray()].map((v) => v.toFixed(2)).join();
+  const shot: Shot = {
+    ...shotOf(view),
+    key: [view.kind, view.id ?? '', view.n, rackFace, active?.id ?? '', view.kind === 'room' || view.kind === 'bench' ? outline : ''].join('|'),
+  };
+  const roomSize = room.getSize(new THREE.Vector3());
+  const reach = Math.max(roomSize.x / 2 / 0.36 / 1.1, roomSize.y / 2 / 0.36) * 1.5;
+  const bounds = room.clone().expandByVector(new THREE.Vector3(0.2, 0.1, 6));
+
+  // A device picked somewhere else (terminal tabs, inspector, catalog): the camera goes to it.
+  const fromHere = useRef(false);
+  const lastPicked = useRef(selectedDeviceId);
+  const place = projection.devices.find((d) => d.id === selectedDeviceId)?.placement;
+  const spotKey = `${selectedDeviceId}@${place?.rackId ?? ''}:${place?.startU ?? ''}`;
+  const lastSpot = useRef(spotKey);
+  useEffect(() => {
+    const here = fromHere.current;
+    const changed = lastPicked.current !== selectedDeviceId || lastSpot.current !== spotKey;
     fromHere.current = false;
-  });
-  const [full, setFull] = useState(false);
-  const [framed, setFramed] = useState<boolean>();
-  const camera=useRef<THREE.Camera|null>(null);
-  const [slot,setSlot]=useState<ReturnType<typeof hitRack>>();
-  function hitRack(e:React.DragEvent){
-    if (!camera.current || framed !== full) return;
+    lastPicked.current = selectedDeviceId;
+    lastSpot.current = spotKey;
+    if (changed && !here && selectedDeviceId && !useStudio.getState().movingId) go({ kind: 'device', id: selectedDeviceId });
+  }, [selectedDeviceId, spotKey, go]);
+
+  // A new rack: step back and show where it stands.
+  const rackCount = useRef(projection.racks.length);
+  useEffect(() => {
+    if (projection.racks.length > rackCount.current) {
+      if (!terminalOpen) selectDevice(undefined);
+      go({ kind: 'room' });
+    }
+    rackCount.current = projection.racks.length;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projection.racks.length, go]);
+
+  // ---- running a cable
+  const holding = cableTool.held;
+  const firstEnd = cableTool.active && !holding && cableTool.source ? `${cableTool.source.deviceId}::${cableTool.source.portId}` : undefined;
+  // The first end is in: the camera steps back to where the sockets for the other end are.
+  useEffect(() => {
+    if (!firstEnd) return;
+    const owner = firstEnd.split('::')[0];
+    const others = projection.devices.filter((d) => d.id !== owner && d.ports.some((p) => compatiblePortKeys.has(`${d.id}::${p.id}`)));
+    const here = others.filter((d) => d.placement?.rackId === active?.id && d.placement);
+    if (here.length) go({ kind: 'rack' });
+    else if (others.length && others.every((d) => !d.placement)) go({ kind: 'bench' });
+    else go({ kind: 'room' });
+    // Only when another first end is picked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firstEnd]);
+  useEffect(() => {
+    room3d.where = (ref) => {
+      const eye = camera.current;
+      const box = document.querySelector('.r3d-container canvas')?.getBoundingClientRect();
+      const at = portWorldAnchorMm(useStudio.getState().runtime.currentPhysical, ref);
+      if (!eye || !box || !at) return undefined;
+      const p = mmVecToThree(at.positionMm).project(eye);
+      return p.z > 1 ? undefined : { x: box.left + ((p.x + 1) * box.width) / 2, y: box.top + ((1 - p.y) * box.height) / 2 };
+    };
+    return () => {
+      room3d.where = undefined;
+      room3d.over = undefined;
+    };
+  }, []);
+  room3d.over = hovered?.port && { deviceId: hovered.device.id, portId: hovered.port.id };
+
+  // ---- putting a device somewhere else
+  const moving = projection.devices.find((d) => d.id === movingId && d.rackMountable);
+  useEffect(() => {
+    lift(moving?.id);
+    setSlot(undefined);
+    if (moving) go({ kind: 'cabinet' });
+    return () => lift(undefined);
+  }, [moving?.id, go]);
+  useEffect(() => () => useStudio.getState().startMove(undefined), []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (!el || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.closest('.xterm, dialog, .rack-menu, .dc-dock, .studio-inspector, .plug-panel, [role=tablist]')) return;
+      const s = useStudio.getState();
+      if (e.key === 'Escape') {
+        if (s.cableTool.active) return;
+        if (s.movingId) s.startMove(undefined);
+        else stepBack();
+        return;
+      }
+      const act: Record<string, () => void> = {
+        ArrowLeft: () => handle.current?.pan(-0.15, 0),
+        ArrowRight: () => handle.current?.pan(0.15, 0),
+        ArrowUp: () => handle.current?.pan(0, 0.15),
+        ArrowDown: () => handle.current?.pan(0, -0.15),
+        '+': () => handle.current?.zoom(0.75),
+        '=': () => handle.current?.zoom(0.75),
+        '-': () => handle.current?.zoom(1.33),
+        '0': () => go({ kind: 'room' }),
+      };
+      const run = act[e.key];
+      if (!run) return;
+      e.preventDefault();
+      run();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [go, stepBack]);
+
+  /** The unit under the pointer, in whichever rack is nearest. */
+  function hitRack(e: { clientX: number; clientY: number; currentTarget: Element }) {
+    if (!camera.current) return;
     const box=e.currentTarget.getBoundingClientRect();
     const ray=new THREE.Raycaster();
+    camera.current.updateMatrixWorld();
     ray.setFromCamera(new THREE.Vector2((e.clientX-box.left)*2/box.width-1,1-(e.clientY-box.top)*2/box.height),camera.current);
     let nearest: {rack:Rack;startU:number;mountFace:'front'|'rear';distance:number;land?:Landing}|undefined;
-    for(const rack of projection.racks){
+    for(const rack of racks){
       const center=mmVecToThree(rack.positionMm);
-      const angle=THREE.MathUtils.degToRad(rack.rotationDeg);
-      const normal=new THREE.Vector3(Math.sin(angle),0,Math.cos(angle));
+      const angle=turned(rack);
+      const normal=flat(angle);
       const front=ray.ray.direction.dot(normal)<0;
       if(!front)normal.negate();
       const plane=new THREE.Plane().setFromNormalAndCoplanarPoint(normal,center.clone().addScaledVector(normal,mmToMeters(rack.depthMm/2-RAIL_FRONT_INSET_MM)));
       const point=ray.ray.intersectPlane(plane,new THREE.Vector3());
       if(!point)continue;
       const distance=point.distanceTo(ray.ray.origin);
-      const local=point.sub(center).applyAxisAngle(new THREE.Vector3(0,1,0),-angle);
+      const local=point.sub(center).applyAxisAngle(UP,-angle);
       const startU=1+Math.floor((local.y*1000-RACK_BASE_HEIGHT_MM)/UNIT_HEIGHT_MM);
-      if(Math.abs(local.x)>.25||startU<1||startU>rack.units||(nearest&&distance>=nearest.distance))continue;
+      if(Math.abs(local.x)>.3||startU<1||startU>rack.units||(nearest&&distance>=nearest.distance))continue;
       nearest={rack,startU,mountFace:front?'front':'rear',distance};
     }
     return nearest&&{...nearest,land:landing(nearest.rack.id,nearest.startU,nearest.mountFace)};
   }
-  const [hovered, setHovered] = useState<{ device: ProjectedDevice; port: ProjectedPort } | null>(null);
-  const webglAvailable = useMemo(() => detectWebGL(), []);
-  const [software, setSoftware] = useState(false);
+
   const floorTex = useDisposable(() => {
     const tex = makeFloorTileTexture(theme === 'dark');
-    tex.repeat.set(40, 40);
+    tex.repeat.set(120, 120);
     return tex;
   }, [theme]);
   const perfFloorTex = useDisposable(() => makeFloorTileTexture(theme === 'dark', true), [theme]);
@@ -1037,6 +1262,8 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
     return painted.filter((c) => wanted?.has(c.id));
   }, [hideCables, selectedCablesOnly, selectedCableId, selectedIds, cableColorBy, projection, cableTool.moving]);
 
+  const down = useRef({ x: 0, y: 0 });
+
   if (!webglAvailable || webglLost) {
     return (
       <div className="r3d-fallback" role="alert" data-testid="webgl-fallback">
@@ -1051,114 +1278,114 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
     );
   }
 
+  const openMenu = (e: ThreeEvent<MouseEvent>, target: { deviceId: string } | { port: PortRef } | { cableId: string } | { rackId: string }) => {
+    e.stopPropagation();
+    e.nativeEvent.preventDefault();
+    setMenu({ x: e.nativeEvent.clientX, y: e.nativeEvent.clientY, ...target });
+  };
   const chosen = projection.devices.find((d) => d.id === selectedDeviceId);
-  const home = projection.racks.find((r) => r.id === chosen?.placement?.rackId);
-  const focusKey = chosen && !fromHere.current ? `${chosen.id}@${home?.id ?? ''}:${chosen.placement?.startU ?? ''}` : heldKey.current;
-  heldKey.current = focusKey;
-  const focus = chosen &&
-    focusKey && {
-      key: focusKey,
-      mounted: Boolean(home),
-      angle: THREE.MathUtils.degToRad(home?.rotationDeg ?? 0),
-      reach: home ? mmToMeters(chosen.heightU * UNIT_HEIGHT_MM) + 0.45 : 0.9,
-      at: home
-        ? mmVecToThree([home.positionMm[0], home.positionMm[1] + placementCenterYMm(chosen.placement!.startU, chosen.heightU), home.positionMm[2]]).add(
-            new THREE.Vector3(0, 0, (cameraPreset === 'rear' ? -1 : 1) * mmToMeters(home.depthMm / 2)).applyAxisAngle(
-              new THREE.Vector3(0, 1, 0),
-              THREE.MathUtils.degToRad(home.rotationDeg),
-            ),
-          )
-        : mmVecToThree(externalDeviceWorldPositionMm(runtime.currentPhysical, chosen.id)),
-    };
-
-  // Workbench under the unplaced devices; mirrors externalDeviceWorldPositionMm's 3-column grid.
-  const externalCount = projection.devices.filter((d) => !d.placement).length;
-  const maxRackX = projection.racks.reduce((acc, r) => Math.max(acc, r.positionMm[0] + r.widthMm / 2), 300);
-  const bench = externalCount
-    ? (() => {
-        const cols = Math.min(3, externalCount);
-        const rows = Math.ceil(externalCount / 3);
-        return {
-          x: mmToMeters(maxRackX + 680 + ((cols - 1) * 520) / 2),
-          z: mmToMeters(-260 + ((rows - 1) * 520) / 2),
-          w: mmToMeters((cols - 1) * 520 + 560),
-          d: mmToMeters((rows - 1) * 520 + 480),
-        };
-      })()
-    : null;
+  const roomX = (room.min.x + room.max.x) / 2;
+  const spot = chosen && spotOf(chosen);
+  const home = chosen?.placement && projection.racks.find((r) => r.id === chosen.placement!.rackId);
+  const half = home ? mmToMeters(home.widthMm / 2) : 0.25;
+  const side = spot && new THREE.Vector3(Math.cos(spot.yaw), 0, -Math.sin(spot.yaw)).multiplyScalar(half);
+  const showCard = Boolean(chosen && spot && (home ? shown.has(home.id) : benchShown)) && !cableTool.active && !moving && view.kind !== 'screen';
 
   return (
-    <div className="r3d-container" data-testid="rack-3d-viewport"
-        aria-busy={framed !== full}
+    <div className={`r3d-container${moving ? ' moving' : ''}`} data-testid="rack-3d-viewport"
+        aria-busy={busy}
+        onPointerDownCapture={(e) => {
+          down.current = { x: e.clientX, y: e.clientY };
+        }}
+        onPointerMove={(e) => {
+          if (moving && e.target instanceof HTMLCanvasElement) setSlot(hitRack(e));
+        }}
+        onClickCapture={(e) => {
+          if (!moving || !(e.target instanceof HTMLCanvasElement)) return;
+          e.stopPropagation();
+          if (Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) > 5) return;
+          const hit = hitRack(e);
+          if (!hit) return;
+          const startU = hit.land && !hit.land.error ? hit.land.startU : hit.startU;
+          if (!settle(moving.id, { rackId: hit.rack.id, startU, mountFace: hit.mountFace }, hit.land)) return;
+          fromHere.current = true;
+          startMove(undefined);
+          selectRack(hit.rack.id);
+          go({ kind: 'device', id: moving.id });
+        }}
         onDragOver={e => {
-          if (framed === full && hardwareOver(e)) setSlot(hitRack(e));
+          if (hardwareOver(e)) setSlot(hitRack(e));
         }}
         onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget as Node|null))setSlot(undefined)}}
         onDrop={e=>{
           setSlot(undefined);
-          if (framed !== full) {
-            e.preventDefault();
-            return;
-          }
           const hit = hitRack(e);
+          fromHere.current = true;
           dropHardware(e,hit?{rackId:hit.rack.id,startU:hit.startU,mountFace:hit.mountFace}:undefined);
         }}>
-      {slot&&<div className="rack-slot-hint" role="status">{slot.rack.label} · {slot.land?.units??'U'+slot.startU}{slot.land?.error?' · '+explain(slot.land.error,locale==='vi'):slot.land?.swapWith?' ⇄ '+slot.land.swapWith:''}</div>}
-      {/* Compact camera & filter bar */}
-      <div className="r3d-overlay-bar" role="toolbar" aria-label="3D Camera Controls">
-        <button type="button" data-testid="rack-framing" disabled={framed !== full} aria-pressed={full} onClick={()=>setFull(!full)}>{full?(locale==='vi'?'Cận cảnh':'Equipment'):(locale==='vi'?'Toàn tủ':'Full rack')}</button>
-        <button type="button" className={cameraPreset === 'front' ? 'active' : ''} onClick={() => setCameraPreset('front')}>
-          {t(locale, 'frontView')}
-        </button>
-        <button type="button" className={cameraPreset === 'rear' ? 'active' : ''} onClick={() => setCameraPreset('rear')}>
-          {t(locale, 'rearView')}
-        </button>
-        <button type="button" className={cameraPreset === 'iso' ? 'active' : ''} onClick={() => setCameraPreset('iso')}>
-          {t(locale, 'isoView')}
-        </button>
-        <details className="rack-filters"><summary>{locale==='vi'?'Hiển thị':'Display'}</summary><div>
-        <label className="r3d-toggle">
-          <input type="checkbox" checked={hideCables} onChange={(e) => setHideCables(e.target.checked)} />
-          {t(locale, 'hideCables')}
-        </label>
-        <label className="r3d-toggle">
-          <input type="checkbox" checked={selectedCablesOnly} onChange={(e) => setSelectedCablesOnly(e.target.checked)} />
-          {t(locale, 'selectedCablesOnly')}
-        </label>
-        <label className="r3d-toggle">
-          <input type="checkbox" checked={lowQuality} onChange={(e) => setLowQuality(e.target.checked)} />
-          {t(locale, 'lowQuality')}
-        </label>
-        </div></details>
-      </div>
+      {slot&&<div className="rack-slot-hint" role="status">{slot.rack.label} · {slot.land?.units??'U'+slot.startU}{slot.land?.error?' · '+explain(slot.land.error,vi):slot.land?.swapWith?' ⇄ '+slot.land.swapWith:''}</div>}
+      <RoomBar view={view} racks={projection.racks} activeRackId={active?.id} hasBench={hasBench} go={go} onZoom={(f) => handle.current?.zoom(f)} />
+      <FloorMap
+        racks={projection.racks}
+        activeRackId={active?.id}
+        view={view}
+        bench={hasBench ? { left: layout.leftMm, right: layout.leftMm + layout.columns * BENCH.pitchMm, back: layout.zMm - BENCH.backMm, front: layout.zMm + BENCH.frontMm } : undefined}
+        onRack={(id) => {
+          selectRack(id);
+          go({ kind: 'rack' });
+        }}
+        onBench={() => go({ kind: 'bench' })}
+      />
 
-      {/* Hover port telemetry pill (accessible text + LED badge, never color-only) */}
-      {hovered && (
+      {/* What is under the pointer, in words (never colour only) */}
+      {hovered && !moving && (
         <div className="r3d-hover-tooltip" role="status">
           <strong>
-            {hovered.device.hostname} · {hovered.port.nativeName ?? hovered.port.label}
+            {hovered.device.hostname}
+            {hovered.port ? ` · ${hovered.port.nativeName ?? hovered.port.label}` : ''}
           </strong>
-          <span className={`led-pill led-${hovered.port.led}`}>{hovered.port.statusLabel}</span>
-          {hovered.port.vlanSummary && <span className="muted">{hovered.port.vlanSummary}</span>}
-          {hovered.port.ipSummary && <span className="muted">{hovered.port.ipSummary}</span>}
-          {hovered.port.peerSummary && <span className="muted">→ {hovered.port.peerSummary}</span>}
-          {!hovered.port.supported && hovered.port.unsupportedReason && <span className="warn-text">{hovered.port.unsupportedReason}</span>}
+          {!hovered.port && <DeviceLine device={hovered.device} vi={vi} />}
+          {hovered.port && <span className={`led-pill led-${hovered.port.led}`}>{hovered.port.statusLabel}</span>}
+          {hovered.port?.vlanSummary && <span className="muted">{hovered.port.vlanSummary}</span>}
+          {hovered.port?.ipSummary && <span className="muted">{hovered.port.ipSummary}</span>}
+          {hovered.port?.peerSummary && <span className="muted">→ {hovered.port.peerSummary}</span>}
+          {hovered.port && !hovered.port.supported && hovered.port.unsupportedReason && <span className="warn-text">{hovered.port.unsupportedReason}</span>}
         </div>
+      )}
+
+      {(moving || showCard) && (
+        <RoomActions
+          device={moving ?? chosen}
+          moving={Boolean(moving)}
+          card={card}
+          near={view.kind === 'device' && view.id === chosen?.id}
+          onNear={() => chosen && go({ kind: 'device', id: chosen.id })}
+          onScreen={() => chosen && openScreen(chosen.id)}
+          onMenu={(x, y) => chosen && setMenu({ x, y, deviceId: chosen.id })}
+          onUnplace={() => {
+            if (moving && settle(moving.id)) go({ kind: 'bench' });
+            startMove(undefined);
+          }}
+        />
       )}
 
       <Canvas
         frameloop="demand"
         dpr={lowQuality ? 1 : [1, 1.75]}
         shadows={false}
-        camera={{ fov: CAMERA_FOV, near: 0.02, far: 60, position: [0.35, 1.35, 2.85] }}
+        camera={{ fov: CAMERA_FOV, near: 0.02, far: 120, position: [0.35, 1.35, 4] }}
         gl={{ antialias: !lowQuality, powerPreference: 'high-performance' }}
-        onPointerMissed={() => {
-          selectCable(undefined);
+        onPointerMissed={(e) => {
+          if (e.type === 'click' && Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) <= 5) {
+            selectCable(undefined);
+            // The card goes too, unless the panel below is showing this device.
+            if (!terminalOpen && !cableTool.active) selectDevice(undefined);
+          }
         }}
         onCreated={(state) => {
           camera.current=state.camera;
           const { gl } = state;
-          if (import.meta.env.DEV) Object.assign(gl.domElement, { studioRenderer: state.get });
+          Object.assign(gl.domElement, { studioRenderer: state.get, portOnScreen: (ref: PortRef) => room3d.where?.(ref) });
           const dom = gl.domElement;
           const ctx = gl.getContext();
           const info = ctx.getExtension('WEBGL_debug_renderer_info');
@@ -1177,15 +1404,16 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
           dom.addEventListener('webglcontextlost', onLost, false);
         }}
       >
-        <color attach="background" args={[theme === 'dark' ? '#06101f' : '#e6ecf3']} />
-        <fog attach="fog" args={[theme === 'dark' ? '#06101f' : '#e6ecf3', 7, 22]} />
-        <ambientLight intensity={theme === 'dark' ? 0.35 : 0.45} />
+        <color attach="background" args={[theme === 'dark' ? '#13233c' : '#e6ecf3']} />
+        <fog attach="fog" args={[theme === 'dark' ? '#13233c' : '#e6ecf3', reach + 4, reach * 2 + 24]} />
+        <ambientLight intensity={theme === 'dark' ? 1.1 : 0.45} />
         <hemisphereLight
-          args={[theme === 'dark' ? '#9fd8ff' : '#ffffff', theme === 'dark' ? '#0b1b34' : '#94a3b8', theme === 'dark' ? 0.55 : 0.7]}
+          args={[theme === 'dark' ? '#c5e6ff' : '#ffffff', theme === 'dark' ? '#4a6080' : '#94a3b8', theme === 'dark' ? 1.5 : 0.7]}
         />
-        <directionalLight position={[2.5, 6, 4.5]} intensity={theme === 'dark' ? 1.25 : 1.6} />
-        <directionalLight position={[4, 1, 1.5]} intensity={0.95} color="#eaf3ff" />
-        <directionalLight position={[-3.5, 3.5, -4]} intensity={0.55} color="#bfe3ff" />
+        {/* The lamps stand on the viewer's side, so the face looked at is never in shadow */}
+        <directionalLight position={[roomX + 2.5, 6, 4.5 * toEye.z]} intensity={theme === 'dark' ? 2.4 : 1.6} />
+        <directionalLight position={[roomX - 3, 1.5, 5 * toEye.z]} intensity={theme === 'dark' ? 1.6 : 0.95} color="#eaf3ff" />
+        <directionalLight position={[roomX - 3.5, 3.5, -4 * toEye.z]} intensity={0.55} color="#bfe3ff" />
 
         {/* Studio reflections for the metalwork, generated locally (no HDR download) */}
         {!lowQuality && (
@@ -1201,23 +1429,22 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
 
         {/* Raised floor: 600 mm tiles, perforated cold-aisle tiles in front of each rack */}
         <mesh position={[0, 0, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[24, 24]} />
+          <planeGeometry args={[72, 72]} />
           <meshStandardMaterial map={floorTex} roughness={0.85} metalness={0.05} />
         </mesh>
-        {projection.racks.map((rack) => (
-          <mesh
-            key={`perf-${rack.id}`}
-            position={[mmToMeters(rack.positionMm[0]), 0.0006, mmToMeters(rack.positionMm[2] + rack.depthMm / 2) + 0.3]}
-            rotation={[-Math.PI / 2, 0, 0]}
-          >
-            <planeGeometry args={[0.6, 0.6]} />
-            <meshStandardMaterial map={perfFloorTex} roughness={0.8} metalness={0.1} />
-          </mesh>
-        ))}
+        {racks.map((rack) => {
+          const front = mmVecToThree(rack.positionMm).addScaledVector(flat(turned(rack)), mmToMeters(rack.depthMm / 2) + 0.3);
+          return (
+            <mesh key={`perf-${rack.id}`} position={[front.x, 0.0006, front.z]} rotation={[-Math.PI / 2, 0, 0]}>
+              <planeGeometry args={[0.6, 0.6]} />
+              <meshStandardMaterial map={perfFloorTex} roughness={0.8} metalness={0.1} />
+            </mesh>
+          );
+        })}
         {!lowQuality && (
-          <ContactShadows frames={1} key={projection.racks.map(r=>r.id).join()}
-            position={[0, 0.0012, 0]}
-            scale={16}
+          <ContactShadows frames={1} key={racks.map((r) => r.id).join() + outline}
+            position={[roomX, 0.0012, 0]}
+            scale={Math.max(8, roomSize.x + 4)}
             resolution={512}
             far={2.6}
             blur={2.4}
@@ -1226,59 +1453,31 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
           />
         )}
 
-        {/* Lab workbench for PCs, laptops, phones, printers and cameras, sized to what sits on it */}
-        {bench && (
-          <group position={[bench.x, 0, bench.z]}>
-            <mesh position={[0, 0.72, 0]}>
-              <boxGeometry args={[bench.w, 0.032, bench.d]} />
-              <meshStandardMaterial color={theme === 'dark' ? '#1d3458' : '#d7dde5'} roughness={0.6} metalness={0.1} />
-            </mesh>
-            {/* Anti-static mat */}
-            <mesh position={[0, 0.7375, 0]}>
-              <boxGeometry args={[bench.w - 0.1, 0.003, bench.d - 0.1]} />
-              <meshStandardMaterial color={theme === 'dark' ? '#0f2442' : '#3b5372'} roughness={0.9} />
-            </mesh>
-            <mesh position={[0, 0.72, bench.d / 2 + 0.003]}>
-              <boxGeometry args={[bench.w, 0.032, 0.006]} />
-              <meshStandardMaterial color="#0ea5e9" roughness={0.4} />
-            </mesh>
-            {[
-              [-1, -1],
-              [1, -1],
-              [-1, 1],
-              [1, 1],
-            ].map(([sx, sz], idx) => (
-              <mesh key={`leg-${idx}`} position={[sx! * (bench.w / 2 - 0.05), 0.352, sz! * (bench.d / 2 - 0.05)]}>
-                <boxGeometry args={[0.04, 0.704, 0.04]} />
-                <meshStandardMaterial color="#5b6675" roughness={0.35} metalness={0.8} />
-              </mesh>
-            ))}
-            {/* Rear modesty panel */}
-            <mesh position={[0, 0.45, -bench.d / 2 + 0.05]}>
-              <boxGeometry args={[bench.w - 0.12, 0.35, 0.012]} />
-              <meshStandardMaterial color="#5b6675" roughness={0.5} metalness={0.5} />
-            </mesh>
-          </group>
-        )}
+        {benchShown && <Bench3D layout={layout} dark={theme === 'dark'} />}
 
-        {slot&&<group position={mmVecToThree(slot.rack.positionMm)} rotation={[0,THREE.MathUtils.degToRad(slot.rack.rotationDeg),0]}>
-          <mesh position={[0,mmToMeters(placementCenterYMm(slot.land?.startU??slot.startU,slot.land?.heightU??1)),(slot.mountFace==='front'?1:-1)*mmToMeters(slot.rack.depthMm/2)]}>
-            <boxGeometry args={[.49,.0435*(slot.land?.heightU??1),.006]}/><meshBasicMaterial color={slot.land?.error?'#f43f5e':'#2dd4bf'} transparent opacity={.72}/>
+        {slot&&<group position={mmVecToThree(slot.rack.positionMm)} rotation={[0,turned(slot.rack),0]}>
+          <mesh position={[0,mmToMeters(placementCenterYMm(slot.land?.startU??slot.startU,slot.land?.heightU??1)),(slot.mountFace==='front'?1:-1)*mmToMeters(slot.rack.depthMm/2)]} raycast={() => {}}>
+            <boxGeometry args={[.5,.0435*(slot.land?.heightU??1),.006]}/><meshBasicMaterial color={slot.land?.error?'#f43f5e':'#2dd4bf'} transparent opacity={.72} toneMapped={false}/>
           </mesh>
         </group>}
         {/* 19-inch racks */}
-        {projection.racks.map((rack) => (
+        {racks.map((rack) => (
           <RackCabinetMesh
             key={rack.id}
             rack={rack}
             devices={projection.devices}
-            selected={rack.id === selectedRackId}
-            onSelect={() => selectRack(rack.id)}
+            selected={rack.id === active?.id}
+            onSelect={() => {
+              const again = rack.id === active?.id;
+              selectRack(rack.id);
+              if (!again || view.kind === 'room') go({ kind: 'rack' });
+            }}
+            onMenu={(e) => openMenu(e, { rackId: rack.id })}
           />
         ))}
 
-        {/* Rack-mounted and workbench devices */}
-        {projection.devices.map((device) => (
+        {/* Rack-mounted devices and those on the desk */}
+        {devices.map((device) => (
           <DeviceChassisMesh
             key={device.id}
             device={device}
@@ -1290,16 +1489,23 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
             compatiblePortKeys={compatiblePortKeys}
             quality={lowQuality ? 'low' : 'high'}
             onSelectDevice={() => {
-              fromHere.current = true;
+              fromHere.current = selectedDeviceId !== device.id;
               selectDevice(device.id);
+              // With a cable in hand it is the ports that are wanted.
+              if (cableTool.active) go({ kind: 'device', id: device.id });
             }}
-            onOpenCli={() => {
-              fromHere.current = true;
+            onOpenScreen={() => openScreen(device.id)}
+            onApproach={() => {
+              const there = view.kind === 'device' && view.id === device.id;
+              fromHere.current = selectedDeviceId !== device.id;
               selectDevice(device.id);
-              setTerminalOpen(true);
+              if (!there) go({ kind: 'device', id: device.id });
+              else if (cableTool.active) return;
+              else if (!device.placement && !device.rackMountable) openGuiConfig(device.id, true);
+              else if (device.engineKind) openConsole(device.id);
             }}
             onClickPort={(port) => {
-              fromHere.current = true;
+              fromHere.current = selectedDeviceId !== device.id;
               emptyHanded.current = !cableTool.active;
               if (cableTool.active && !cableTool.held && !compatiblePortKeys.has(device.id + '::' + port.id)) {
                 selectDevice(device.id);
@@ -1308,30 +1514,40 @@ export default function Rack3DCanvas({compatiblePortKeys}: {compatiblePortKeys: 
               clickPortInCableMode({ deviceId: device.id, portId: port.id });
             }}
             onHoldPort={(port) => {
-              fromHere.current = true;
+              fromHere.current = selectedDeviceId !== device.id;
               if (emptyHanded.current && !useStudio.getState().cableTool.active && port.supported) holdCable({ deviceId: device.id, portId: port.id });
             }}
             onHoverPort={setHovered}
+            onHover={(over) => setHovered(over ? { device } : null)}
+            onMenu={(e, port) => openMenu(e, port ? { port: { deviceId: device.id, portId: port.id } } : { deviceId: device.id })}
           />
         ))}
 
         {/* Physical cables (direct, patch segments, console, power) */}
-        {visibleCables.map((cable) => (
-          <CableTubeMesh key={cable.id} cable={cable} selected={cable.id === selectedCableId} onSelect={() => selectCable(cable.id)} />
-        ))}
+        {visibleCables
+          .filter((c) => visibleIds.has(c.a.deviceId) && visibleIds.has(c.b.deviceId))
+          .map((cable) => (
+            <CableTubeMesh
+              key={cable.id}
+              cable={cable}
+              selected={cable.id === selectedCableId}
+              inert={cableTool.active || Boolean(moving)}
+              onSelect={() => selectCable(cable.id)}
+              onMenu={(e) => openMenu(e, { cableId: cable.id })}
+            />
+          ))}
 
-        <CameraController
-          full={full}
-          onFramed={setFramed}
-          preset={cameraPreset}
-          racks={projection.racks}
-          devices={projection.devices}
-          selectedRackId={selectedRackId}
-          revision={projection.revision}
-          focus={focus || undefined}
-          slow={software}
-        />
+        {showCard && spot && side && <BesideDevice card={card} left={spot.center.clone().sub(side)} right={spot.center.clone().add(side)} stamp={`${spotKey}|${projection.revision}`} />}
+        <RoomCamera shot={shot} room={{ box: bounds, reach }} revision={projection.revision} slow={software} handle={handle} onBusy={setBusy} />
       </Canvas>
+      {menu && (
+        <RackMenu
+          key={`${menu.x},${menu.y}`}
+          target={menu}
+          onClose={() => setMenu(undefined)}
+          onZoom={(id) => go({ kind: 'device', id })}
+        />
+      )}
     </div>
   );
 }

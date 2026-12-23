@@ -16,6 +16,7 @@ import { LiveTable, ShowOutput } from './Tables';
 import { SHOW_COMMANDS, viewsFor, runShow, type VIEWS } from './views';
 
 type IosNode = Router | Switch;
+const lastSection = new WeakMap<IosNode,string>();
 
 interface Props {
   device: IosNode;
@@ -35,7 +36,7 @@ export function IosConfig({ device, isVi, onChanged, onRename }: Props) {
   const t = (l: Label) => (isVi ? l[0] : l[1]);
   const kind = classOf(device);
   const sections = useMemo(() => sectionsFor(kind), [kind]);
-  const [sectionId, setSectionId] = useState<string>(sections[0]!.id);
+  const [sectionId, setSectionId] = useState<string>(()=>lastSection.get(device)??sections[0]!.id);
   const [filter, setFilter] = useState('');
   const section = sections.find((s) => s.id === sectionId);
   // Any change on the device, from the CLI or from another window, arrives through these two stores.
@@ -63,6 +64,7 @@ export function IosConfig({ device, isVi, onChanged, onRename }: Props) {
     if (commands.length && !window.confirm(isVi ? 'Bỏ các thay đổi chưa áp dụng ở mục này?' : 'Discard the changes you have not applied here?')) return;
     drop();
     setMessage('');
+    lastSection.set(device,id);
     setSectionId(id);
   };
   const refresh = () => {

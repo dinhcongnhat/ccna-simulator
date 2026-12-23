@@ -1,0 +1,806 @@
+@L5-01
+p: Bảo vệ SERVICE bằng một extended ACL IPv4 áp dụng chiều vào trên R1 GigabitEthernet0/0. Lưu cấu hình R1.
+
+PC-A bị hạn chế; PC-B được tin cậy. Áp dụng chính sách theo đúng thứ tự dưới đây và vẫn giữ khả năng liên lạc với gateway. SERVICE trả lời ICMP echo; "liên lạc được với gateway" nghĩa là ping được, không phải đăng nhập quản trị.
+
+{{grade}}
+
+Yêu cầu
+Chỉ áp dụng một extended ACL IPv4 có nội dung trên R1 GigabitEthernet0/0, chiều vào. Chính sách khớp dòng đầu tiên phải theo thứ tự:
+Thứ nhất: cho phép ICMP từ PC-B tin cậy (192.168.10.20) đến SERVICE (192.168.20.30).
+Tiếp theo: chặn mọi IPv4 từ 192.168.10.0/24 đến SERVICE (192.168.20.30).
+Cuối cùng: cho phép mọi lưu lượng IPv4 còn lại.
+Giữ ngoại lệ tin cậy chỉ trong đúng host, đích và giao thức đó. Chấp nhận ACL đặt tên hoặc đánh số và các cách viết địa chỉ tương đương; phần chặn có thể dùng các khối CIDR liền biên, không chồng lấn.
+Không gắn ACL trống hoặc không tồn tại, không xóa mục cuối khi ACL đang được gắn. Giữ nguyên ACL 99 và không gắn nó vào đâu. Không thêm ACL hay liên kết ACL nào khác.
+Giữ nguyên mọi thiết lập, thiết bị, liên kết và máy đầu cuối khác, gồm hostname, VLAN, interface, định tuyến, cổng không dùng và địa chỉ/mask/gateway/MAC của PC. Không cấu hình S1, không thêm route, NAT, giao thức hay interface.
+Lưu running configuration vào startup configuration trên R1. Để nguyên cấu hình đã hoàn thành để kiểm tra trạng thái đã lưu; không cần khởi động lại.
+x: ICMP của PC-B khớp ngoại lệ trước dòng chặn rộng hơn cho cả LAN. PC-A không đến được SERVICE; phép thử theo chiều ngược lại cũng thất bại vì gói trả lời có nguồn là PC-A và đi vào g0/0. Các lưu lượng IPv4 khác, kể cả kiểm tra gateway, vẫn được cho phép. Vị trí gắn ACL và phạm vi địa chỉ, giao thức được chấm riêng, nên ping mẫu thành công không bù được cho quy tắc quá rộng hoặc gắn sai chỗ.
+@L2-01
+p: Khôi phục liên lạc hai chiều giữa PC-A và PC-B trên VLAN 10. Lưu cấu hình đã sửa trên SW1 và SW2.
+
+Dùng console của cả hai switch. Bảng dưới đây nêu trạng thái cuối cần đạt; bạn tự chọn lệnh kiểm tra và lệnh sửa.
+
+{{grade}}
+
+Trạng thái cuối cần đạt trên cả hai switch
+Thiết bị/cổng	Trạng thái yêu cầu
+SW1 và SW2, cơ sở dữ liệu VLAN	VLAN 10, 20 và 999 tồn tại và đang active
+SW1 g0/1 và SW2 g0/1	Access port tĩnh, đang bật, VLAN 10
+SW1 g0/8 và SW2 g0/8	Trunk 802.1Q tĩnh, đang bật; danh sách VLAN cho phép đúng bằng 10 và 20; native VLAN 999
+Cả hai trunk và mọi máy đầu cuối	Tắt gắn thẻ native VLAN; không máy đầu cuối nào dùng VLAN 999
+Yêu cầu
+Đạt mọi kết quả trong bảng yêu cầu trên cả hai switch. Tên VLAN không được chấm.
+Giữ PC-A ở 192.168.10.10/24 và PC-B ở 192.168.10.20/24. Gateway trên cả hai PC phải giữ là 192.168.10.1; không có router nào ở địa chỉ dành sẵn đó.
+Giữ nguyên định danh hai PC, mọi thiết lập PC khác và mọi kết nối cáp.
+Lưu running configuration vào startup configuration trên cả hai switch.
+Để nguyên lời giải đã hoàn thành. Không reset hay khởi động lại các switch.
+x: Kiểm tra access VLAN trên SW2 và danh sách VLAN cho phép trên SW1. Lưu cả hai switch sau khi khôi phục liên lạc hai chiều.
+@L3-03
+p: Bật các đường IPv6 theo yêu cầu và lưu cấu hình cả hai router.
+
+Địa chỉ IPv6 đã được cấu hình, nhưng các router chưa chuyển tiếp IPv6. Làm theo yêu cầu về mạng và tuyến quay về dưới đây.
+
+{{grade}}
+
+Các static route IPv6 cần có
+Router	Đích	Next hop liền kề	Distance
+R1	2001:db8:32::/64	Link-local fe80::2 của R2, kèm đúng interface đầu ra	1
+R2	PC-A 2001:db8:31::10/128	Địa chỉ global 2001:db8:312::1 của R1	1
+Mỗi router phải có đúng một tuyến đã liệt kê cho nó; không thêm tuyến IPv4 hay IPv6 nào khác.
+Yêu cầu
+Bật chuyển tiếp IPv6 trên cả hai router và cài đúng các tuyến trong bảng. R1 phải dùng địa chỉ next hop link-local đã nêu và đúng interface đầu ra, không dùng next hop global unicast.
+R2 phải dùng host route quay về PC-A, không dùng tuyến mạng hay default route. Interface đầu ra có thể ghi rõ hoặc được phân giải qua next hop global unicast kết nối trực tiếp.
+Không thêm tuyến IPv4/IPv6, interface, host, VLAN, định tuyến động, ACL hay NAT nào khác. Giữ nguyên cấu hình còn lại, topology, địa chỉ/prefix của interface, địa chỉ link-local và các routed interface đang hoạt động. Được phép đổi hostname.
+Giữ nguyên mọi thiết lập PC, gồm IPv4, MAC, DHCP/SLAAC đang tắt và gateway IPv6. PC-A giữ 2001:db8:31::10/64; PC-B giữ 2001:db8:32::20/64. Dùng default gateway IPv6 đã cấu hình trên chúng.
+Lưu running configuration vào startup configuration trên cả hai router. Để nguyên lời giải; không reset hay khởi động lại.
+x: Chỉ đặt địa chỉ IPv6 trên interface thì router chưa chuyển tiếp IPv6. R1 cần tuyến đến mạng /64 ở xa qua fe80::2 của R2 kèm interface trung chuyển; R2 chỉ cần tuyến /128 đến PC-A qua địa chỉ global liền kề 2001:db8:312::1. Next hop chiều về có thể phân giải từ prefix trung chuyển kết nối trực tiếp hoặc ghi rõ interface. Bài này không dùng default route hay floating route.
+@D3-004
+p: “via 192.0.2.2” xác định điều gì trong tuyến IOS này?
+
+Một tuyến IOS đến mạng ở xa hiển thị via 192.0.2.2, là địa chỉ trên một subnet trung chuyển kết nối trực tiếp.
+x: Địa chỉ sau via, đến được trực tiếp, là router next hop kế tiếp. Một dòng tuyến không phải danh sách đầy đủ và có thứ tự của các router còn lại trên đường đi.
+@D1-022
+p: Thao tác nào là nhiệm vụ của AP không dây?
+
+Một gateway kết hợp chuyển mạch, định tuyến, DHCP và Wi-Fi. Một máy tính bảng dùng Wi-Fi để đến máy in trong cùng LAN.
+x: Vai trò AP là cung cấp truy cập vô tuyến vào LAN. Hộp thiết bị còn chứa chức năng định tuyến, DHCP và chuyển mạch có dây, nhưng đặt chung một vỏ không biến chúng thành chức năng của AP. Trao đổi trong cùng LAN như đề bài không cần vai trò AP định tuyến giữa các subnet.
+@D3-016
+p: Một gói IPv4 gửi đến 10.68.14.190 tới một router. Mọi tuyến liệt kê đều đã được cài, mọi next hop đều đến được, và áp dụng chuyển tiếp theo đích thông thường. Next hop nào được chọn?
+
+Các tuyến đã cài liên quan đến lần tra cứu này
+Prefix	AD	Next hop
+<<0.0.0.0/0>>10.68.14.192/27
+x: 10.68.14.190 nằm trong 10.68.14.128/26, có octet cuối từ 128 đến 191. Tuyến /26 này cụ thể hơn các tuyến cũng khớp là /16 và /0. Tuyến /27 phủ 192–223 nên không khớp. Vì vậy gói đi đến 192.0.2.3; đây không phải cuộc so sánh để cài các tuyến cạnh tranh cho cùng một prefix.
+@D1-003
+p: Một interface IPv6 có thể mang cả ba địa chỉ này không?
+
+Một interface trong lab được gán fe80::44, fd36:18b2:7a90:4::44 và 2001:db8:44::44.
+x: Mô hình địa chỉ IPv6 cho phép các địa chỉ này cùng tồn tại. Prefix khác nhau phân biệt chúng dù phần đuôi giống nhau. Kết luận này không chứng minh địa chỉ là duy nhất khi triển khai, cũng không chứng minh định tuyến hay dịch vụ hoạt động.
+@D6-007
+p: Một API kiểm kê trả về JSON như hình. Phát biểu nào mô tả đúng cấu trúc và kiểu giá trị của nó?
+
+Phản hồi của API
+<<{>>}
+x: Dấu ngoặc vuông cho biết interfaces là một mảng; cặp ngoặc nhọn quanh mỗi phần tử cho biết đó là hai object. Trong mỗi object interface, accessVlan có giá trị số 42 không nằm trong dấu nháy. Muốn biểu diễn giá trị đó thành chuỗi JSON thì phải có dấu nháy.
+@D5-010
+p: Kiểm tra bổ sung nào đáp ứng yêu cầu này?
+
+Một cổng thông tin yêu cầu mật khẩu cộng với bằng chứng đang giữ một thiết bị xác thực riêng.
+x: Khóa phần cứng đã đăng ký chứng minh việc sở hữu qua một thử thách mật mã, còn mật khẩu là yếu tố hiểu biết. Thêm một giá trị phải nhớ khác thì cả hai lần kiểm tra vẫn thuộc nhóm hiểu biết. Câu này đánh giá cách kết hợp các yếu tố, không đánh giá mức đảm bảo xác thực cụ thể nào.
+@D2-031
+p: Điều gì xảy ra với downlink có root guard sau khi STP hội tụ?
+
+Root guard đã chặn một downlink của Catalyst cho VLAN 35 sau khi superior BPDU đến. Priority phía dưới nay đã được sửa: BPDU vẫn đến nhưng không còn superior. Không có lỗi hay cơ chế guard nào khác.
+x: Root guard bảo vệ ranh giới designated khỏi thông tin superior. Khi điều kiện đó hết, trạng thái inconsistent có thể tự phục hồi; BPDU thông thường tiếp tục đến không phải là vi phạm.
+@D1-049
+p: Thiết lập nào cho mỗi cổng switch giúp cả hai liên kết chạy 100 Mb/s full duplex?
+
+Hai cáp nối đến máy đầu cuối đã bị tráo. Giữ nguyên cáp và thiết lập của máy đầu cuối.
+Kiểm tra interface
+Một switch Cisco IOS Catalyst có hai cổng 10/100BASE-TX. Mỗi cổng nối trực tiếp đến một trong hai máy dưới đây, mỗi máy dùng đúng một lần. Không có thông tin cổng nào nối với máy nào.
+Máy K: cấu hình tay 100 Mb/s, full duplex; tắt autonegotiation.
+Máy S: bật autonegotiation, quảng bá 10 và 100 Mb/s ở cả half và full duplex.
+Cấu hình switch:
+Fa0/7: speed và duplex tự động, cùng các khả năng quảng bá như S.
+Fa0/8: cố định 100 Mb/s, full duplex; tắt autonegotiation.
+Quan sát hiện tại: cả hai liên kết đều up. Fa0/7 chạy ở 100 Mb/s, half duplex. Không có báo cáo từ máy đầu cuối hay từ phía đối diện của Fa0/8.
+Mọi interface tuân theo cách thương lượng Ethernet 10/100 chuẩn, không có lỗi triển khai. Cả hai đường cáp đồng đạt yêu cầu 100BASE-TX. Trên đường đi không có hub, media converter hay thiết bị khác. Hãy đánh giá chế độ liên kết cuối cùng, không phải thông lượng ứng dụng.
+x: Fa0/7 không thể nối với S: hai interface thương lượng đúng với các khả năng này sẽ chọn 100/full. Kết quả 100/half cho thấy đó là K, vì cấu hình cố định của K không cung cấp thông tin thương lượng duplex. Do nối cáp một-một, S nằm ở Fa0/8. Hãy đặt Fa0/7 cố định 100/full để khớp K và đặt Fa0/8 về tự động để thương lượng 100/full với S. Thiết lập full cố định hiện tại trên Fa0/8 khiến phía đối diện tự động rơi về half duplex.
+@D3-057
+p: R1 đến mạng ở xa 172.26.8.0/24 qua R2 trên liên kết PPP điểm-điểm đang up như hình. Không có đường nào khác. Hai lệnh route Cisco IOS nào có thể độc lập đưa mạng đó đến R2? Chọn hai.
+
+Dữ kiện định tuyến
+<<R1 Serial0/0 10.5.0.1/30
+R2 có LAN 172.26.8.0/24 kết nối trực tiếp.
+x: Interface đầu ra kiểu điểm-điểm xác định duy nhất một láng giềng; next hop láng giềng đến được trực tiếp cũng xác định R2. Cả hai lệnh đúng đều phủ đủ mạng /24 cần thiết.
+@D4-016
+p: Một thiết bị IOS 15M&T gửi hai thông báo sự kiện SNMPv2c tự phát. Phát biểu nào giải thích đúng các trao đổi giữa manager và agent dưới đây?
+
+Tóm tắt trao đổi manager - agent
+Giao thức cho cả hai trao đổi: SNMPv2c. Trước đó manager không gửi GET hay SET.
+A: thiết bị gửi thông báo sự kiện tự phát với request-id 811; manager nhận được và trả về một SNMP Response với request-id 811, thiết bị nhận được phản hồi này.
+B: thiết bị gửi thông báo sự kiện tự phát; manager ghi nhận đã nhận nhưng không gửi SNMP Response.
+x: Response khớp request-id của manager cho một thông báo tự phát chính là xác nhận của inform. Trap không có xác nhận ở mức giao thức như vậy, kể cả khi đến nơi thành công. Bằng chứng đã nhận không chứng minh có mã hóa, và dữ kiện nói rõ đang dùng v2c.
+@D1-017
+p: Interface identifier modified EUI-64 nào được tạo từ địa chỉ MAC 0a:7c:21:93:b6:40?
+x: Cách tạo là đảo bit U/L, kể cả khi bit đó ban đầu đang bằng 1. Không phải chỉ đơn giản đặt bit đó lên 1. IID kết quả là 087c:21ff:fe93:b640.
+@D3-017
+p: Thay đổi nào giữ nguyên địa chỉ và tạo adjacency FULL mà không bầu DR/BDR?
+
+Hai router IOS XE 17.9 dùng OSPF kiểu BROADCAST trên liên kết Ethernet trực tiếp /30.
+x: Đổi rõ ràng network type của cả hai interface OSPF sang point-to-point sẽ tạo adjacency không cần bầu chọn. Độ dài prefix và priority bầu chọn là những thiết lập khác, không liên quan.
+@D2-046
+p: Hai phát biểu nào giải thích cấu hình này?
+
+Hai switch Catalyst 9300 (IOS XE 17.12) có hai liên kết trực tiếp. Mọi cổng đều up ở 1 Gb/s full duplex với thiết lập trunk tương thích và không có hạn chế gộp nào khác. LACP không hình thành.
+Liên kết vật lý và cấu hình liên quan của các cổng thành viên
+Liên kết: SW-A Gi1/0/5 -- SW-B Gi1/0/9; SW-A Gi1/0/6 -- SW-B Gi1/0/10
+SW-A, áp dụng cho Gi1/0/5 và Gi1/0/6:
+ switchport mode trunk
+ switchport trunk native vlan 99
+ switchport trunk allowed vlan 30,99
+ channel-group 7 mode passive
+SW-B, áp dụng cho Gi1/0/9 và Gi1/0/10:
+ switchport mode trunk
+ switchport trunk native vlan 99
+ switchport trunk allowed vlan 30,99
+ channel-group 12 mode passive
+x: Cả hai đầu đều passive nên không bên nào khởi động LACP. Đổi SW-A sang active thì có thể thương lượng với SW-B đang passive. Số channel-group chỉ có ý nghĩa cục bộ, không cần giống nhau giữa hai đầu. Các kết luận này gỡ một trở ngại cấu hình; sau đó vẫn cần kiểm tra bó liên kết và việc chuyển tiếp.
+@D6-030
+p: Ghép mỗi bản ghi với quy tắc mà nó vi phạm. Mỗi đáp án dùng một lần.
+
+Mỗi bản ghi có cú pháp JSON hợp lệ nhưng vi phạm đúng một quy tắc trong hợp đồng dữ liệu dưới đây. Xét từng bản ghi độc lập.
+Dữ kiện
+Hợp đồng dữ liệu: gốc chứa device. Bên trong device, id là số, vlan là số và site là chuỗi khác null. Cả ba phải là thành phần trực tiếp của device. Bốn bản ghi mỗi bản ghi vi phạm đúng một yêu cầu; object bọc thêm không thay thế cho thành phần trực tiếp.
+x: Cú pháp hợp lệ khác với việc tuân thủ hợp đồng dữ liệu. Lần lượt các bản ghi có: chuỗi thay vì số, null ở chỗ bắt buộc là chuỗi, thiếu một trường bắt buộc, và một trường nằm lồng bên ngoài object cha theo yêu cầu.
+@D1-052
+p: Cả hai server cùng chủ ý sở hữu địa chỉ dịch vụ anycast IPv6 2001:db8:90::9. HAI kết quả đọc cuối nào đúng theo toàn bộ chuỗi định tuyến và bản ghi?
+
+Chuỗi định tuyến anycast và bản ghi
+Cost bình thường đến dịch vụ: West đến A = 10, West đến B = 30; East đến A = 40, East đến B = 5. Mọi đường có cùng mức ưu tiên định tuyến; cost thấp hơn thắng, không có trường hợp bằng nhau.
+Mỗi yêu cầu dùng cùng địa chỉ dịch vụ và một quyết định định tuyến mới. Mỗi lần ghi chỉ thay Q trên server nhận được. Ban đầu cả hai server chưa có Q. Không có sao chép dữ liệu, chuyển tiếp giữa server, duy trì phiên hay lần ghi nào khác. Rút tuyến không xóa bản ghi đã lưu.
+1. Với tuyến bình thường, West ghi Q = red.
+2. Với tuyến bình thường, East ghi Q = blue.
+3. A rút tuyến dịch vụ của mình. Sau khi hội tụ, West ghi Q = green.
+4. A khôi phục tuyến với cost ban đầu. Sau khi hội tụ, West đọc Q.
+5. Giữ nguyên các tuyến đó, East đọc Q.
+Mọi thao tác đến nơi đều thành công; cả hai server giữ bản ghi cục bộ của mình trong suốt quá trình.
+x: Các lần ghi lần lượt đến A, B rồi B. Vì vậy A giữ red còn B đổi từ blue sang green. Khôi phục A làm đổi đường tốt nhất của West nhưng không chép bản ghi mới hơn sang A. Lần đọc cuối của West và East đến hai server khác nhau, trả về lần lượt red và green.
+@D2-024
+p: Chính sách trên interface như hình phản ứng thế nào?
+
+Một Catalyst 9300 (IOS XE 17.12.x) nhận BPDU hợp lệ từ một switch mới nối vào, quảng bá thông tin root bridge kém hơn (inferior).
+Chính sách trên interface
+<<interface GigabitEthernet1/0/11>> spanning-tree bpduguard enable
+PortFast: tắt. BPDU filtering, root guard và loop guard: tắt.
+Không bật tự động phục hồi error-disable.
+Tùy chọn chỉ shutdown theo VLAN của BPDU guard: tắt (tác động lên cả cổng).
+x: BPDU guard cấu hình ở mức interface có tác dụng cả khi không có PortFast. Thông tin root kém hơn vẫn nằm trong một BPDU, nên BPDU guard đưa cổng vào error-disabled.
+@D2-006
+p: VLAN Ethernet nào trong danh sách không thể xóa?
+
+Một Catalyst 9300 (IOS XE 17.12.x) dùng VTP transparent mode. Quản trị dùng VLAN 99; không máy đầu cuối nào dùng VLAN 1.
+x: VLAN 1 vẫn là VLAN Ethernet mặc định được bảo vệ, kể cả khi máy đầu cuối và quản trị đã chuyển sang VLAN khác.
+@D5-009
+p: ACL chiều vào này làm gì với một gói UDP IPv4 không phân mảnh đi vào Gi0/0?
+
+Dữ kiện
+IOS 15S, toàn bộ cấu hình liên quan:
+<<ip access-list extended DIAGNOSTICS>> ip access-group DIAGNOSTICS in
+Không có mục, NAT hay bộ lọc nào khác.
+x: Dòng permit duy nhất dành cho ICMP. Gói UDP không khớp sẽ rơi xuống implicit deny của ACL đã có nội dung.
+@D6-023
+p: Hai kết luận nào đúng theo ngữ nghĩa HTTP?
+
+Hai yêu cầu DELETE /devices/73 được cấp quyền lần lượt trả về 204 rồi 404. Không ai khác ghi dữ liệu. Các bản sao lưu cũ theo chính sách lưu trữ riêng.
+x: Tính idempotent không đòi hỏi mã trạng thái giống nhau. DELETE tác động lên liên kết giữa tài nguyên đích và chức năng hiện tại của nó; hoàn thành thành công không có nghĩa là dữ liệu lưu trữ đã bị hủy vật lý.
+@D4-005
+p: Lệnh ntp source Loopback0 trong cấu hình này dùng để làm gì?
+
+Dữ kiện
+Ngữ nghĩa NTP quản trị hệ thống trên Cisco IOS XE. Loopback0 đang up với địa chỉ 192.0.2.41/32.
+<<ntp server 198.51.100.15>>ntp source Loopback0
+Không cấu hình nguồn riêng cho từng association. Định tuyến đến server dùng GigabitEthernet0/1. Không có thông tin về kết quả đồng bộ.
+x: Lệnh source chọn địa chỉ IP cục bộ dùng trong gói NTP. Nó không chỉ định nguồn thời gian cấp trên và cũng không thay đổi interface đầu ra do bảng định tuyến chọn.
+@D3-005
+p: Router nào chuyển tiếp các frame của host gửi đến MAC ảo?
+
+Hai router IOS XE 16.10.x hoạt động tốt, cùng một nhóm HSRP IPv4 với MAC ảo chuẩn. A là active; B là standby.
+x: Với một nhóm HSRP thông thường, active router xử lý các frame gửi đến MAC ảo; standby chỉ sẵn sàng thay thế. Hai thành viên cùng khỏe không tạo ra chia tải theo từng gói trong nhóm đó.
+@D1-031
+p: Việc đổi nhà cung cấp ảnh hưởng thế nào đến truy cập dịch vụ nội bộ?
+
+Đổi nhà cung cấp làm thay các global prefix. Các tuyến nội bộ và fd6a:3c21:8b40::/48 giữ nguyên. Client đến địa chỉ ULA của dịch vụ qua hai subnet.
+x: Khối ULA nội bộ và các tuyến không đổi nên địa chỉ dịch vụ vẫn dùng được khi đổi địa chỉ của nhà cung cấp. Điều này không có nghĩa ULA đến được từ Internet hay tự thân nó an toàn.
+@D1-060
+p: Ghép mỗi thao tác bảo trì với những tiến trình ứng dụng mà nó buộc phải dừng.
+
+Với mỗi hàng, bắt đầu lại từ trạng thái đang chạy ban đầu.
+Dữ kiện
+Máy vật lý H chạy các máy ảo G1 và G2 trên hypervisor.
+G1: kernel Linux riêng, container runtime thông thường, hai container ứng dụng độc lập A và B.
+G2: kernel Linux riêng, container runtime thông thường, container ứng dụng độc lập C.
+Mọi ứng dụng đang chạy, không phụ thuộc lẫn nhau, không có bản sao, failover bên ngoài hay tự khởi động lại. Không có di chuyển máy ảo. Hãy tính tiến trình ứng dụng bị dừng, không tính mức sẵn sàng với người dùng hay việc phục hồi về sau.
+x: Máy ảo G1 sở hữu kernel và runtime chạy A và B; chỉ dừng A thì B và C độc lập vẫn chạy. Việc cắt điện vật lý mà không lưu trạng thái sẽ dừng cả hai máy ảo và cả ba tiến trình ứng dụng; kết luận này không áp dụng cho quy trình tắt máy có lưu trạng thái máy ảo.
+@D2-023
+p: Cấu hình này cho biết gì về địa chỉ và chế độ Layer 2 hay Layer 3 của LACP EtherChannel?
+
+Catalyst 9300 (IOS XE 17.12.x) đã bật IP routing. Chỉ hiển thị cấu hình phía thiết bị này.
+Trích running configuration
+<<interface Port-channel12>> channel-group 12 mode active#2
+x: Địa chỉ IP thuộc về interface logic đã được định tuyến. Các cổng vật lý no switchport, không có địa chỉ, là thành viên của nó.
+@D1-028
+p: Controller nào quản lý cấu hình vận hành của các AP?
+
+Dùng mô tả bằng chữ này; không có hình riêng. Cisco DNA Center có liên kết quản lý đến các switch và một WLC. WLC có liên kết điều khiển đến các AP lightweight. Không nêu đường đi của dữ liệu người dùng.
+x: WLC điều khiển vận hành tập trung cho các AP lightweight của nó. DNA Center cung cấp tự động hóa triển khai và giám sát ở phạm vi rộng hơn. Quan hệ quản lý/điều khiển tự nó không cho biết dữ liệu client được chuyển tiếp ở đâu.
+@D2-051
+p: Hai kết luận nào đúng sau khi hội tụ?
+
+P dùng root primary và Q dùng root secondary cho VLAN 26. Sau đó X nối vào qua Q. Mọi switch chạy Rapid-PVST+; VLAN 26 đi qua mọi liên kết, không có guard hay lọc.
+Topology đầy đủ sau khi nối X
+Chỉ có các liên kết (STP cost ở CẢ HAI đầu): P--Q:4; P--A:4; Q--A:19; Q--X:4.
+Base priority hiện cấu hình cho VLAN 26: P=24576, Q=28672, A=32768, X=16384. Tất cả cộng system ID 26.
+MAC của bridge: P=0200.0000.0001; Q=0200.0000.0002; A=0200.0000.0003; X=0200.0000.0004.
+Mọi liên kết là điểm-điểm riêng biệt. Khi nhập macro trên P/Q thì chưa có X. Không áp dụng lại thiết lập nào sau khi X tham gia.
+x: X thắng với base priority 16384; các macro nhập trước đó không giữ chỗ cho vai trò. Q đến X với cost 4. P đến X qua Q với cost 8. A so sánh 4+8=12 qua P với 19+4=23 qua Q và chọn P. Trên A-Q, Q quảng bá cost 4, tốt hơn 12 của A, nên Q là designated còn A là alternate/discarding.
+@D1-024
+p: Vấn đề địa chỉ nào xuất hiện khi hai liên kết này được bắc cầu với nhau?
+
+Hai link riêng biệt mỗi link có một host dùng fe80::70 làm địa chỉ unicast thông thường. Một bridge nối chúng thành một link mà không đổi địa chỉ nào.
+x: Thay đổi topology xóa sự tách biệt vốn cho phép dùng lại địa chỉ. Phải xử lý trùng địa chỉ trước khi tin vào liên lạc unicast thông thường; không giả định có tự đổi địa chỉ hay thời điểm chạy DAD.
+@D2-052
+p: Ghép mỗi trường hợp với hành vi BPDU filter sau khi liên kết up.
+
+Mỗi trường hợp dùng một Catalyst 9300 riêng (IOS XE 17.12.x), chỉ có chính sách BPDU filter như hình và không có guard.
+x: BPDU filtering PortFast ở mức toàn cục phụ thuộc trạng thái edge đang hoạt động và tự gỡ khi nhận BPDU. BPDU filtering cấu hình rõ trên interface không có cơ chế quay lui có điều kiện đó. Hãy xét đồng thời phạm vi cấu hình và trạng thái hiện tại.
+@D3-014
+p: Tuyến Cisco IOS đã cài này được học qua OSPFv2. Cặp số trong ngoặc cho biết metric của tuyến là bao nhiêu?
+
+Trích tuyến đã cài
+<<O 172.27.6.0/24
+x: Cặp số là [administrative distance/metric], nên tuyến OSPF này có cost 65. Interface và prefix cung cấp thông tin khác.
+@D5-016
+p: Có thể gắn cùng một ACL đã chuẩn bị sẵn MỘT LẦN ở đâu để kiểm tra cả hai luồng yêu cầu, trong khi hai luồng trả lời không đi qua điểm gắn đó?
+
+Dữ kiện
+Router R chạy IOS 15S; mọi lưu lượng là IPv4 trung chuyển và đi theo các đường cố định:
+Yêu cầu A: client LAN A -> R Gi0/0 -> R Gi0/2 -> server LAN.
+Yêu cầu B: client LAN B -> R Gi0/1 -> R Gi0/2 -> server LAN.
+Gói trả lời đi ngược lại đường tương ứng. Nội dung extended ACL đã đúng. Chỉ được gắn vào một interface/chiều; không có NAT, đường thay thế hay bộ lọc khác.
+x: Điểm có hướng chung của cả hai luồng yêu cầu là chiều ra khỏi R ở Gi0/2. Gắn chiều vào ở một phía client sẽ bỏ sót luồng kia, còn chiều vào phía server lại thấy lưu lượng ngược.
+@D2-045
+p: Frame của mỗi VLAN đi theo đường nào?
+
+Host ở A gửi known unicast đến host ở B trong VLAN 110 và 120. Mọi liên kết cho phép cả hai VLAN, không pruning hay lọc. STP đã hội tụ.
+Tóm tắt chuyển tiếp của ba switch
+Chỉ có các liên kết: A--B, A--C, B--C; tất cả là điểm-điểm.
+VLAN 110 có root: C. A-C và B-C forwarding ở cả hai đầu. A-B: A là designated/forwarding; B là alternate/discarding.
+VLAN 120 có root: A. A-B và A-C forwarding ở cả hai đầu. B-C: B là designated/forwarding; C là alternate/discarding.
+Các access port của máy đầu cuối ở A và B đang forwarding trong VLAN tương ứng. Vị trí MAC đích đã được học dọc theo từng cây đang hoạt động.
+x: Với VLAN 110, A-B không mang được frame vì đầu B là alternate/discarding, nên còn đường A-C-B. Với VLAN 120, cả hai đầu A-B đều forwarding, nên đích đã biết ở B dùng A-B. Việc C là root của VLAN 110 không quyết định chuyển tiếp của VLAN 120.
+@D5-018
+p: DHCP snooping xử lý bản tin broadcast DHCPRELEASE được mô tả như thế nào?
+
+Dữ kiện
+Catalyst 9300, IOS XE 17.12.x. Snooping đang hoạt động toàn cục và trong VLAN 72. Một binding động hiện tại ghi MAC 0200.0000.7208, IP 192.0.2.8, VLAN 72, Gi1/0/8. Sau đó host được chuyển sang Gi1/0/9 thuộc VLAN 72 và broadcast một DHCPRELEASE trước khi có trao đổi lease mới. Cả hai access port đều untrusted. Binding ban đầu vẫn còn. Địa chỉ nguồn Ethernet và địa chỉ phần cứng DHCP client đều là 0200.0000.7208; không có relay, option 82, sự kiện giới hạn tốc độ hay lỗi nào khác.
+x: Với bản tin broadcast DHCPRELEASE này, binding hiện có của MAC trỏ đến một interface khác. Các trường MAC và VLAN khớp nhau không làm mất bước kiểm tra riêng về cổng sở hữu.
+@D2-016
+p: Thay đổi nào trên interface khôi phục chiều LLDP bị mất?
+
+RECORD và DISTRIBUTE là hai switch Catalyst 9300 (IOS XE 17.12.x) nối trực tiếp. LLDP đã bật toàn cục; liên kết hoạt động và không có lọc. Quan sát hiện tại cho thấy RECORD học được DISTRIBUTE, nhưng chiều ngược lại thì không.
+Thiết lập LLDP ở hai đầu
+<<RECORD Gi1/0/48:>> no lldp receive
+x: Chiều bị lỗi là RECORD gửi đến DISTRIBUTE nhận. Chỉ phần nhận của DISTRIBUTE đang bị tắt.
+@D3-026
+p: Sau khi đổi địa chỉ mạng trung chuyển như mô tả, đánh giá nào về static route của R1 là đúng?
+
+Dữ kiện
+Cisco IOS 15M&T. R1 đã bật chuyển tiếp IPv6 và có tuyến đã cài này:
+<<ipv6 route 2001:db8:26::/64
+R1 Gi0/1 và R2 liền kề dùng chung một liên kết Ethernet hoạt động tốt. Địa chỉ global của chúng đổi từ 2001:db8:10::1/64 và ::2/64 sang 2001:db8:20::1/64 và ::2/64; các địa chỉ global cũ bị xóa. R2 giữ fe80::b, R1 giữ địa chỉ link-local của mình, và phân giải láng giềng vẫn thành công. Gi0/1 vẫn up và bật IPv6. R2 vẫn đến được LAN ở xa không đổi 2001:db8:26::/64. Không có thay đổi trạng thái hay tuyến nào khác. Hãy đánh giá next hop được chỉ định, không phải việc phân phối ứng dụng đầu cuối.
+x: Tuyến này ghi LAN ở xa và một láng giềng link-local gắn với interface, cả hai đều không đổi. Chỉ đổi địa chỉ global trung chuyển thì không ảnh hưởng trường nào mà tuyến fully specified này dùng. Điều kiện về next hop và interface vẫn thỏa mãn.
+@D4-026
+p: HAI chuyển đổi nào của gói tin là đúng khi CẢ HAI sửa đổi chính sách đề xuất có hiệu lực? Mỗi lựa chọn ghi hàng đợi hiện tại ở router phía sau, rồi đến hàng đợi theo đề xuất. Chọn hai.
+
+Dữ kiện
+Mô hình xử lý DiffServ IPv4 khái niệm; quy tắc nêu rõ, không phải mặc định phần cứng. Không có phân mảnh hay hành động QoS nào khác.
+Phân loại đầu vào: cổng managed -> lớp Managed; cổng guest -> lớp Guest.
+Hành động đầu vào: Managed giữ DSCP nhận được; Guest ghi lại DSCP thành 0. Tên lớp là thông tin cục bộ và không được mang sang router kế tiếp.
+Router phía sau: DSCP 46 -> hàng đợi P; mọi DSCP khác -> hàng đợi B.
+Gói tin:
+V: cổng managed, DSCP nhận được 46
+U: cổng guest, DSCP nhận được 46
+M: cổng managed, DSCP nhận được 0
+Hai sửa đổi đề xuất cùng lúc: bỏ việc ghi lại DSCP của Guest, giữ DSCP nhận được; đổi bộ phân loại phía sau thành DSCP 0 -> P và mọi DSCP khác -> B. Phân loại đầu vào không đổi. Không có thông tin về lập lịch hay kết quả phân phối.
+x: Hiện tại các dấu V46/U0/M0 chọn P/B/B. Sau cả hai sửa đổi, các dấu V46/U46/M0 chọn B/B/P. V đổi cách xử lý dù dấu không đổi. U vẫn ở B dù dấu đã đổi, vì bộ phân loại phía sau cũng đổi.
+@D6-025
+p: Dữ kiện định nghĩa một API kiểm kê để luyện tập. Tài nguyên VLAN đã tồn tại, ủy quyền thành công và không ai khác ghi đồng thời. Hai kết luận nào được hành vi đã mô tả và ngữ nghĩa HTTP ủng hộ? Chọn hai.
+
+Hợp đồng API luyện tập và tài nguyên hiện có
+Body phản hồi hiện tại của GET /vlans/42:
+<<{"id":42,"name":"Voice","enabled":true}
+PUT /vlans/42 thay thế biểu diễn này; id, name và enabled là bắt buộc.
+Ví dụ body yêu cầu hợp lệ: {"id":42,"name":"Staff","enabled":false}
+PATCH /vlans/42 nhận tài liệu cập nhật trường của API này. Các trường thay đổi được có trong yêu cầu sẽ đổi; các trường không nêu giữ nguyên.
+Ví dụ body yêu cầu hợp lệ: {"enabled":false}
+POST /vlans tạo một tài nguyên mới với ID do server gán ở mỗi lần gọi thành công; không có cơ chế chặn yêu cầu trùng.
+Các yêu cầu mẫu này mang Content-Type: application/json. Mô tả trên định nghĩa riêng API này; đó không phải lược đồ chung của JSON hay PATCH.
+x: PUT có tác động mong muốn là idempotent; các lần thay thế giống hệt nhau thành công đều yêu cầu cùng một trạng thái tài nguyên. API này nêu rõ PATCH cập nhật một phần. POST tạo một tài nguyên mới ở mỗi lần gọi thành công. Content-Type mô tả dữ liệu gửi đi; muốn chọn định dạng phản hồi thì dùng Accept.
+@D5-002
+p: Vì sao ACL này không phân biệt được các gói đó?
+
+Một standard ACL IPv4 phải cho một nguồn đến server A nhưng chặn nguồn đó đến server B.
+x: Standard ACL IPv4 không phân biệt được các gói này theo đích vì nó chỉ so khớp địa chỉ nguồn.
+@D6-005
+p: Mô hình agentless của Ansible cần chuẩn bị gì?
+
+Một switch hỗ trợ network collection của Ansible đã chọn và cách kết nối SSH.
+x: Collection được hỗ trợ có thể dùng SSH từ máy điều khiển tự động hóa; không cần cài sẵn một Ansible agent trên thiết bị.
+@D3-030
+p: Một router IOS 12.2 khởi động OSPF lần đầu mà không có lệnh router-id. Nó chọn router ID nào khi khởi động? Dùng đầy đủ danh sách interface hợp lệ và thứ tự sự kiện như hình.
+
+Dữ kiện
+Khi OSPF khởi tạo lần đầu, mọi interface liệt kê đều up/up:
+<<Loopback8: 10.6.8.1/32>>Ethernet0/0: 192.0.2.200/24
+Không có interface nào khác có địa chỉ.
+Sau khi OSPF đã chọn định danh và thiết lập láng giềng, Loopback90 được tạo với 10.6.90.1/32. Không khởi động lại tiến trình hay thiết bị.
+x: Lúc khởi tạo, các loopback có sẵn là 10.6.8.1 và 10.6.12.1, trong đó địa chỉ sau lớn hơn. Địa chỉ vật lý cao hơn không thắng được loopback, và Loopback90 được tạo sau khi đã chọn xong.
+@D6-008
+p: Trong overlay khái quát dưới đây, kết nối tenant nét đứt vẫn được cấu hình sau khi X-B hỏng. Vì sao chỉ riêng kết nối logic đó không khôi phục được lưu lượng từ A đến B?
+
+Chú giải overlay và underlay
+A - - - B = kết nối tenant logic đã cấu hình, không phải cáp.
+A--X--B và A--Y--B = các liên kết underlay vật lý có định tuyến.
+A và B là hai đầu đường hầm overlay; X và Y là router trung chuyển.
+X--B đang down. A--Y và Y--B đang up, nhưng chưa có tuyến IP underlay dùng được từ A đến địa chỉ đường hầm của B qua Y.
+Đường X bị hỏng là đường vận chuyển duy nhất đã được cài. Chính sách tenant không đổi; không có controller nào nằm trên đường đi của gói.
+x: Kết nối tenant logic không cung cấp đường vận chuyển vật lý độc lập. Các cáp còn lại có thể giúp phục hồi, nhưng khi underlay chưa định tuyến được đến đầu đường hầm của B thì chúng chưa mang luồng overlay này.
+@D3-050
+p: Cách sửa nào khiến tuyến chính phụ thuộc vào Serial0/0 mà vẫn giữ các tuyến khác và thứ tự ưu tiên chính/dự phòng mong muốn?
+
+Serial0/0 đã hỏng. R1 vẫn cài tuyến đến 172.22.40.0/24 với administrative distance 1; tuyến dự phòng có administrative distance 200 chưa thay thế. Dữ kiện dưới đây là đầy đủ.
+Dữ kiện định tuyến
+Mọi liên kết là serial điểm-điểm.
+Serial0/0: down, trước đây là 10.80.1.1/30 hướng đến 10.80.1.2
+Serial0/1: up, 192.0.2.1/30 hướng đến router dự phòng 192.0.2.2
+Serial0/2: up, 198.51.100.1/30 hướng đến 198.51.100.2
+Các static route đã cấu hình:
+<<ip route 172.22.40.0 255.255.255.0 10.80.1.2>>ip route 10.80.0.0 255.255.0.0 198.51.100.2
+Các tuyến connected trên hai liên kết đang up đã được cài. Tuyến /16 phải giữ lại cho các đích khác.
+x: Next hop chính vẫn phân giải được qua tuyến /16 bằng Serial0/2, nên ứng viên có distance 1 vẫn hợp lệ và thắng tuyến dự phòng. Gắn tuyến chính với Serial0/0 điểm-điểm sẽ gỡ nó khi interface đó down, mà không phải xóa tuyến /16 cần thiết hay đổi distance.
+@D2-036
+p: Bỏ qua phần overhead, tốc độ một chiều tối đa của lần truyền này là bao nhiêu?
+
+Một EtherChannel có hai liên kết 1 Gb/s. Thuật toán hash cố định gửi mỗi cặp IP qua một liên kết. Một lần truyền TCP là lưu lượng duy nhất; mọi thiết bị và liên kết khác hỗ trợ trên 2 Gb/s.
+x: Cặp địa chỉ cố định được hash vào một liên kết, nên liên kết đó giới hạn lần truyền này. Các cặp khác có thể dùng thành viên còn lại.
+@D4-008
+p: Trên router IOS 15M&T này, SSHv2 đến được dấu nhắc mật khẩu nhưng thông tin đăng nhập đã thử bị từ chối. Thay đổi nào trong lần đăng nhập khớp với nguồn xác thực đã cấu hình?
+
+Tóm tắt cấu hình quản trị
+Image Cisco IOS 15M&T có hỗ trợ SSHv2. IP quản trị đến được, đã có khóa RSA và thương lượng SSHv2 thành công.
+AAA đang tắt (không có aaa new-model). Mọi line VTY nhận kết nối dùng login local và transport input ssh.
+Username cục bộ duy nhất: netops, với secret đã biết.
+Ngoài ra còn cấu hình một mật khẩu line VTY khác và một enable secret khác.
+Lần thử thất bại: username netops với mật khẩu của line VTY.
+x: Khi AAA tắt và line VTY dùng login local, xác thực mật khẩu dựa vào cơ sở dữ liệu username cục bộ. User cục bộ duy nhất là netops. Mật khẩu line và enable có mục đích khác.
+@D1-004
+p: Vì sao 2001:db8::7::4 là địa chỉ IPv6 không hợp lệ?
+x: Cú pháp chỉ cho phép một dấu nén :: trong mỗi địa chỉ. Lỗi nằm ở chỗ không xác định được vị trí các hextet bị lược, không phải do hextet ngắn, ký tự thập lục phân hay việc nén ở giữa.
+@D3-031
+p: Những interface nào vẫn tham gia OSPF?
+
+Chỉ xóa dòng network 10.31.0.0 0.0.255.255 area 0 khỏi tiến trình OSPF 31 trên router IOS XE này.
+Dữ kiện
+<<interface GigabitEthernet0/0>> network 10.31.0.0 0.0.255.255 area 0
+Đây là toàn bộ thiết lập đưa interface vào OSPF; không có tiến trình hay lệnh network nào khác.
+x: GigabitEthernet0/0 được bật OSPF trực tiếp trên interface nên vẫn còn khi xóa lệnh network. GigabitEthernet0/1 chỉ dựa vào lệnh vừa xóa nên không còn tham gia.
+@D5-042
+p: Ghép mỗi thao tác với chức năng AAA chính của nó.
+x: Kiểm tra danh tính là authentication; quyết định quyền cho người dùng đã xác định là authorization; lưu bản ghi sử dụng để kiểm toán là accounting. Việc từ chối có thể xảy ra ở một trong hai bước đầu, nên lý do từ chối rất quan trọng.
+@D5-037
+p: Hai kết quả ACL nào là đúng?
+
+CLIENT-IN lọc lưu lượng đi vào Gi0/0 trên một router Cisco IOS. Cả hai gói đều sẽ ra ở Gi0/1. Xét riêng từng gói TCP SYN IPv4 không phân mảnh; không có bộ lọc hay NAT nào khác.
+ACL và thông tin gói
+<<ip access-list extended CLIENT-IN>> ip access-group CLIENT-IN in
+Gói A: TCP 10.44.8.20:51000 -> 10.90.1.8:443
+Gói B: TCP 10.44.8.61:51001 -> 10.90.1.8:22
+x: Gói A khớp dòng permit cụ thể TCP/443 ở sequence 10, nên dừng xét trước dòng deny rộng hơn. Gói B không khớp dòng permit đó và khớp dòng deny theo subnet nguồn ở sequence 20. Lọc chiều vào áp dụng tại nơi gói đi vào, bất kể sau đó ra interface nào.
+@D6-009
+p: Trong kiến trúc controller khái quát này, một switch gửi phản hồi trên kết nối Q. P và Q nên được phân loại thế nào so với controller?
+
+Quan hệ giữa ứng dụng, controller và switch
+<<P · HTTPS API>>Q · HTTPS API
+Ứng dụng đến Controller: P · HTTPS API
+Controller đến Switch: Q · HTTPS API
+x: Tên interface tính theo hai đầu trong kiến trúc: ứng dụng/controller là northbound, controller/thiết bị là southbound. Thiết bị trả dữ liệu về không tạo ra một loại interface khác.
+@D5-003
+p: Người gọi vẫn chưa chứng minh được điều gì?
+
+Một cổng thông tin kiểm tra chứng chỉ công khai được tải lên, gồm CA, thời hạn và trạng thái thu hồi.
+x: Chứng chỉ công khai đã kiểm tra hợp lệ cho biết mối liên kết đáng tin giữa chủ thể và khóa công khai. Tải lên một tệp ai cũng có thể sao chép không chứng minh người gọi này nắm giữ khóa riêng.
+@D1-006
+p: Điều này cho biết gì về các địa chỉ đó?
+
+Một switch học được bốn địa chỉ MAC unicast động trên Gi1/0/6 trong VLAN 18.
+x: Bốn dòng động ghi lại rằng frame từ các nguồn đó đã đến qua Gi1/0/6 trong VLAN 18. Chúng có thể đại diện cho các nguồn phía sau một bridge hoặc máy ảo; chỉ riêng bảng này không cho biết có những thiết bị vật lý nào được gắn vào.
+@D5-029
+p: Một dòng permit nào biểu diễn đúng chính xác tập yêu cầu được phép? Đó sẽ là dòng permit duy nhất trong ACL.
+
+Dữ kiện
+Extended ACL IPv4 trên IOS 15S; router này hỗ trợ wildcard không liền kề. ACL lọc các yêu cầu tại một vị trí gắn cố định và đúng.
+Nguồn được phép: mọi địa chỉ trong 10.64.40.0/24, 10.64.41.0/24, 10.64.44.0/24 và 10.64.45.0/24.
+Đích được phép: chỉ 10.88.0.16 đến 10.88.0.19.
+Giao thức được phép: TCP với port đích 8443, port nguồn TCP bất kỳ. Chặn mọi yêu cầu khác. Gói không phân mảnh; không có NAT hay bộ lọc khác.
+x: Tập yêu cầu là giao của hai tập địa chỉ chính xác và port đích TCP 8443. Chỉ C giữ đủ cả ba ràng buộc mà không cho thêm địa chỉ thừa hay sai giao thức.
+@D2-010
+p: Vì sao bật PortFast trên cổng nối máy trạm này?
+
+Một cổng Catalyst nối với một máy trạm không bao giờ bắc cầu lưu lượng hay gửi BPDU.
+x: PortFast giúp cổng nối với thiết bị đầu cuối thật chuyển sang forwarding nhanh lúc đầu. Tự nó không tắt spanning tree và không thực hiện BPDU guard.
+@D1-046
+p: Sau khi thay thiết bị, hai phát biểu nào mô tả đúng truy cập Ethernet trên các liên kết của host? Chọn hai.
+
+Dữ kiện
+Trước: bốn host nối vào một repeater hub đơn giản, tất cả ở 100 Mb/s half duplex.
+Sau: thay hub đó bằng một switch Layer 2. Mỗi host có một liên kết trực tiếp riêng; cả hai đầu mỗi liên kết chạy 100 Mb/s full duplex. Mọi cổng vẫn ở VLAN 12.
+Không có thay đổi topology nào khác. Câu hỏi về truy cập môi trường truyền, không phải năng lực chuyển mạch, mất gói hay hiệu năng đo được.
+x: Việc thay thế tạo ra bốn liên kết điểm-điểm full duplex. Phạm vi broadcast vẫn là một VLAN, nhưng điều đó không tạo lại collision domain của hub. Mỗi liên kết full duplex cho phép gửi và nhận cùng lúc.
+@D3-071
+p: Ghép mỗi sự cố Cisco IOS với nguyên nhân của nó.
+
+Các interface không được nhắc đến đều up và chuyển tiếp đang bật.
+x: Mỗi sự cố tách riêng một điều kiện khác nhau: next hop đệ quy không phân giải được, phủ sai mạng đích, distance 255, hoặc interface đầu ra bị hỏng. Đây là nguyên nhân, không phải tên gọi mục đích của tuyến.
+@D3-042
+p: Một bản xuất bảng định tuyến IPv4 có đích 172.22.160.0 với network mask 255.255.224.0. Cách hiểu nào nêu đúng độ dài prefix và toàn bộ dải địa chỉ được phủ?
+x: Mask có 8 + 8 + 3 = 19 bit 1 đứng đầu. Kích thước khối ở octet thứ ba là 32; khối bắt đầu ở 160 kết thúc ở 191, gồm mọi giá trị của octet thứ tư.
+@D3-023
+p: Thay thế nào giữ nguyên subnet đích nhưng khiến R1 phân giải R2?
+
+Tuyến Ethernet chỉ ghi interface của R1 gây ra các ARP request không được trả lời cho host ở xa 172.19.20.77. R2 đến được tại 192.0.2.2 và định tuyến được đến LAN đó; proxy ARP đang tắt.
+Tuyến IOS và dữ kiện liên kết
+<<R1 GigabitEthernet0/0: 192.0.2.1/30, up
+R2 liền kề: 192.0.2.2/30, có trả lời ARP
+LAN ở xa phía sau R2: 172.19.20.0/24
+Tuyến hiện tại của R1:
+<<ip route 172.19.20.0 255.255.255.0 GigabitEthernet0/0
+x: Tuyến chỉ ghi interface trên Ethernet coi đích như đến được trực tiếp ở đó. Ghi next hop là R2 liền kề khiến router phân giải 192.0.2.2 thay vì từng địa chỉ trong LAN ở xa, mà vẫn giữ đích /24.
+@D4-021
+p: Một client mới phía sau Vlan72 không nhận được DHCP offer. Chỉ thay đổi một phạm vi loại trừ nào sẽ có địa chỉ hợp lệ cho client này mà vẫn giữ các địa chỉ interface của relay và mọi lease đang hoạt động?
+
+Bản ghi khoanh vùng lỗi DHCPv4 trên IOS XE 16.12
+Relay: Cisco IOS XE 16.12; server chỉ chọn subnet theo giaddr thông thường.
+Vlan72: 10.72.0.129, mask 255.255.255.192; helper 192.0.2.50.
+Uplink: 192.0.2.1/24; server ở xa: 192.0.2.50/24.
+Server nhận được DISCOVER mới của client với giaddr 10.72.0.129. UDP 67/68 được cho phép, và lưu lượng từ server đến relay 10.72.0.129 đến nơi thành công qua 192.0.2.1.
+Các pool đang bật trên server (dải địa chỉ tính cả hai đầu):
+Pool A: network 10.72.0.0, mask 255.255.255.128; loại trừ .1 đến .126; không có lease.
+Pool B: network 10.72.0.128, mask 255.255.255.192; loại trừ .129 đến .180; lease đang hoạt động .181 đến .190.
+Pool C: network 10.72.0.192, mask 255.255.255.192; loại trừ .193 đến .220; không có lease.
+Mọi địa chỉ viết tắt bắt đầu bằng 10.72.0. Các địa chỉ loại trừ .126, .180 và .200 là phần đặt chỗ đã lỗi thời, không còn ai dùng. Địa chỉ .129 thuộc về relay. Không có giữ chỗ hay cấp phát nào khác. Server chỉ cấp địa chỉ host dùng được từ pool chứa giaddr; không có chính sách dùng subnet khác, Option 82, địa chỉ phụ hay VRF.
+x: giaddr 10.72.0.129 chọn Pool B, có subnet /26 là 10.72.0.128–191 và host dùng được .129–190. Phần loại trừ chiếm .129–180 và lease chiếm .181–190, nên không còn host nào. Bỏ mục loại trừ lỗi thời .180 giải phóng một host trong đúng subnet mà không đụng đến relay hay lease nào. Chỗ trống ở pool khác không đáp ứng được chính sách chỉ dùng giaddr của server.
+@D2-035
+p: Frame được gắn thẻ thế nào trên trunk?
+
+Một frame không gắn thẻ đi vào access port của SW-A trong VLAN 44, rồi qua trunk đang hoạt động đến SW-B. Cả hai đầu cho phép VLAN 44 và 900; native VLAN 900 không gắn thẻ. VLAN 44 đang active và forwarding.
+x: Khi vào access port, frame được gán VLAN 44. Khi ra trunk, 44 khác native 900, nên frame mang thẻ 44.
+@D5-036
+p: HAI chuỗi chứng chỉ nào vượt qua các kiểm tra về độ tin cậy và thời hạn đã nêu?
+
+Dữ kiện
+Ngày kiểm tra: 13 tháng 9 năm 2026. Chỉ root R và T được cấu hình làm trust anchor. Mỗi hàng là một chuỗi riêng: root -> intermediate -> chứng chỉ thiết bị. Không có chuỗi thay thế. Mọi chữ ký, kiểm tra thu hồi và kiểm tra khác đều đạt. Ngày tính cả hai đầu; không có mốc nào trùng ngày kiểm tra.
+Chuỗi	Root	Hiệu lực của intermediate	Hiệu lực của chứng chỉ thiết bị
+A	R	01/2025-12/2027	08/2026-08/2027
+B	R	01/2025-08/2026	08/2026-08/2027
+C	U	01/2025-12/2027	08/2026-08/2027
+D	T	08/2026-12/2027	01/2026-12/2026
+E	T	01/2025-12/2027	10/2026-10/2027
+x: A và D kết thúc ở trust anchor đã cấu hình và cả hai chứng chỉ được xét đều bao gồm ngày kiểm tra. B có intermediate đã hết hạn, C không có anchor tin cậy, và E có chứng chỉ thiết bị chưa đến ngày hiệu lực.
+@D3-063
+p: Bảng định tuyến và phép thử ủng hộ hai kết luận nào?
+
+R1 dùng toàn bộ bảng định tuyến như hình. Liên kết và ARP hoạt động; không có policy routing hay NAT. Đến được next hop không chứng minh gói tới được đích cuối.
+Dữ kiện định tuyến và quan sát có kiểm soát
+Toàn bộ bảng đã cài của R1:
+<<Gateway of last resort is 10.0.0.2>>S 203.0.113.64/26
+R2 là láng giềng tại 10.0.0.6. Quan sát thấy ICMP echo request từ 10.10.10.10 đến 203.0.113.70 tới được host đó qua R2. Echo reply được thấy quay về đến R2. Lúc đó R2 không có tuyến nào khớp 10.10.10.10, kể cả default route. R2 định tuyến theo đích thông thường, không NAT hay policy routing. Không có dữ kiện về đường đi tiếp hay đường về cho 198.51.100.8.
+x: 198.51.100.8 chỉ khớp default route của R1 và được gửi đến 10.0.0.2; việc phân phối tiếp theo chưa được kiểm chứng. Đích của phép thử, 203.0.113.70, khớp tuyến /26 nên dùng R2. Gói trả lời đến được R2, nhưng bảng của R2 không có tuyến khớp hay default route đến 10.10.10.10, nên R2 loại bỏ.
+@D4-002
+p: Giao thức truyền tệp đơn giản nào phù hợp?
+
+Một boot loader cần đọc tệp image qua UDP, không đăng nhập và không duyệt thư mục.
+x: TFTP cơ bản cung cấp đúng kiểu truyền tệp đơn giản qua UDP này. Nó không có phiên đăng nhập cũng không mã hóa; việc triển khai trong môi trường cô lập không làm thay đổi các đặc tính đó.
+@D3-006
+p: Trong dòng tuyến IOS như hình, dấu sao bổ sung điều gì cho mã tuyến S?
+
+Dữ kiện
+Cisco IOS 15M, tuyến IPv4 đã cài:
+<<S* 0.0.0.0/0
+x: S cho biết nguồn là static; dấu sao riêng biệt đánh dấu candidate default. Dấu này không nói gì về phân giải láng giềng hay tuyến dự phòng không hoạt động.
+@D5-031
+p: Hai frame nào vượt qua kiểm tra địa chỉ nguồn của port security? Chọn hai; không suy ra frame có đến đích hay không.
+
+Dữ kiện
+Catalyst 9300, IOS XE 17.12.x, một access port vật lý trong VLAN 70. Port security dùng chế độ restrict, maximum 2, và có đúng hai địa chỉ MAC secure tĩnh A và B. A, B và C là các MAC unicast hợp lệ khác nhau. Một segment dùng chung nối các máy gửi vào cổng này. Không có quyền sở hữu cổng secure khác, việc học địa chỉ, hết hạn hay thay đổi chính sách.
+Nhãn của frame là địa chỉ Ethernet nguồn và đích thật. Một máy thử thay thế có thể gửi với nguồn là B, dù nó không phải thiết bị ban đầu sở hữu B. Chỉ xét kiểm tra của port security; không xét xác thực người dùng và việc chuyển tiếp phía sau.
+x: Danh sách secure áp dụng cho địa chỉ Ethernet nguồn, không áp dụng cho địa chỉ đích hay danh tính thiết bị vật lý. A và B đạt kiểm tra nguồn, kể cả khi B do máy thử thay thế dùng. C không đạt vì danh sách đã đủ số lượng tối đa, bất kể đích là gì.
+@D3-028
+p: Sau đó nguồn nào cung cấp tuyến được cài?
+
+Chỉ administrative distance của static route thay đổi, từ 1 thành 130. Mọi ứng viên liệt kê cho 172.30.8.0/23 đều có next hop đến được.
+Danh sách ứng viên sau thay đổi
+Đích	Nguồn	Administrative distance	Metric	Next hop
+<<172.30.8.0/23	Static>>172.30.8.0/23	OSPF
+x: Sau thay đổi, với cùng prefix, so sánh OSPF distance 110 với static distance 130. OSPF cung cấp tuyến được cài; static route vẫn là ứng viên nhưng thua lần so sánh này.
+@D6-020
+p: Sau sự kiện 3, hàng nào nêu đúng dịch vụ mà gói mới của người dùng ở E1/E2/E3 được chọn và cập nhật kế tiếp cần có để hội tụ về yêu cầu hiện tại?
+
+Tình huống
+Mô hình controller khái quát, không nói về sản phẩm Cisco cụ thể. Một ứng dụng yêu cầu chính sách dịch vụ thông qua controller; controller lưu phiên bản mong muốn và gửi riêng chúng đến thiết bị. Mỗi thiết bị giữ phiên bản đã cài gần nhất cho đến khi được thay thành công. Không có hết hạn, nguồn ghi khác hay tự thử lại.
+Ánh xạ chính sách đã cài: phiên bản 4 chọn BLUE, 5 chọn GREEN, 6 chọn RED. Thiết bị tự chuyển tiếp đến dịch vụ đã chọn; mọi đường đến dịch vụ đều hoạt động.
+Ban đầu E1, E2 và E3 đã cài phiên bản 4.
+1. Ứng dụng yêu cầu phiên bản 5 cho E1 và E2. Controller lưu lại. Gửi đến E1 thành công; gửi đến E2 thất bại.
+2. Ứng dụng yêu cầu phiên bản 6 cho E2 và E3. Controller lưu lại, chỉ thay phiên bản mong muốn của hai thiết bị đó.
+3. Gửi đến E3 thành công. Kết nối controller đến E2 vẫn không dùng được; không phiên bản nào đến E2.
+x: E1 cài 5, E2 giữ 4 và E3 cài 6, cho kết quả GREEN/BLUE/RED. Phiên bản mong muốn hiện tại của E2 là 6, thay cho lần gửi phiên bản 5 đã thất bại. Muốn hội tụ cần cập nhật southbound đến thiết bị; yêu cầu northbound đã được lưu rồi.
+@D1-010
+p: Vì sao nhận định về địa chỉ broadcast IPv6 này là sai?
+
+Một ghi chú gọi 2001:db8:9:2:ffff:ffff:ffff:ffff là địa chỉ broadcast của 2001:db8:9:2::/64.
+x: Ghi chú áp dụng nhầm quy ước của IPv4. IPv6 có unicast, anycast và multicast, không có loại địa chỉ broadcast.
+@D3-070
+p: Ghép mỗi thiết kế static route với mục đích chính của nó.
+
+Các tuyến IOS 15M&T này chuyển tiếp tốt và có next hop đến được. Tuyến chủ ý để dự phòng thì xếp theo vai trò dự phòng; nếu không thì xếp theo phạm vi đích.
+x: Tuyến /128 chỉ một đích IPv6, ::/0 là đường mặc định IPv6, static route IPv4 có distance 180 dự phòng cho tuyến OSPF cùng prefix ở distance 110, và static route /23 thông thường là tuyến chính đến một subnet IPv4. Bài này cố ý tách phạm vi đích với vai trò dự phòng.
+@D4-007
+p: Một router IOS XE dùng ánh xạ static inside-source dưới đây. Bản ghi gói cho thấy cùng một gói trả lời đi vào interface outside và đi ra interface inside. Cách hiểu nào về đích của gói trả lời là đúng?
+
+Dữ kiện static NAT
+Nền tảng: Cisco IOS XE, NAT inside/outside thông thường (ngữ nghĩa theo hướng dẫn Release 2).
+Ánh xạ đã cấu hình: ip nat inside source static 10.44.8.20 198.51.100.44
+Gói trả lời khi vào phía outside: nguồn 203.0.113.80, đích 198.51.100.44
+Cùng gói đó khi ra phía inside: nguồn 203.0.113.80, đích 10.44.8.20
+Không dùng dịch địa chỉ outside source hay PAT. Các địa chỉ là ví dụ dùng cho tài liệu.
+x: Hai giá trị đích đại diện cho cùng một host bên trong. Bản ghi phía outside dùng địa chỉ inside global của nó; bản ghi phía inside dùng địa chỉ inside local đã gán. Chiều của gói trả lời không làm đổi host sở hữu địa chỉ.
+@D2-037
+v: Switch nào trở thành root trong miền Rapid-PVST+ VLAN 72 đã hội tụ?
+p: Cả bốn switch cùng tham gia một instance Rapid-PVST+ VLAN 72 đã hội tụ. Không có tính năng guard nào hạn chế việc bầu chọn. Switch nào trở thành root?
+
+Danh sách bridge
+Switch	Base priority đã cấu hình	MAC của bridge
+<<A	40960>>D	49152
+Tất cả dùng extended system ID 72; bảng ghi base priority trước khi cộng thêm.
+x: Extended system ID giống nhau trong VLAN này. B và C bằng nhau ở base priority 32768, thấp hơn A và D. Sau đó C thắng B khi so MAC. MAC nhỏ nhất của A không bù được giá trị priority cao hơn.
+@D1-035
+p: Một người dùng cần báo cáo từ http://reports.example.test/daily. Toàn bộ bản ghi kiểm tra ủng hộ kết luận nào?
+
+Bản ghi kiểm tra dịch vụ
+DNS: reports.example.test phân giải đúng về server gốc mong muốn, 192.0.2.40.
+ICMP: 192.0.2.40 trả lời echo reply.
+HTTP: kết nối trực tiếp đến server gốc đó; không có proxy hay cache. Log của server ghi GET /daily và phản hồi 503 Service Unavailable.
+Nội dung phản hồi: Report temporarily unavailable; không có dữ liệu báo cáo nào được trả về.
+503 nghĩa là server hiện không xử lý được yêu cầu.
+x: Server gốc đã nhận yêu cầu HTTP và trả về phản hồi lỗi. Khả năng đến được host và việc ứng dụng có phản hồi đều đã được chứng minh, nhưng không điều nào thay thế cho việc nhận được báo cáo. Dữ kiện không chỉ ra lỗi backend cụ thể nào.
+@D3-061
+p: Hai kết luận nào đúng sau khi phát hiện mất R-A?
+
+Trên một LAN broadcast area 0, R-A là DR và R-B là BDR. R-C và R-D tham gia bình thường. Sau khi OSPF hội tụ, R-A hỏng. Không router nào khác hỏng, khởi động lại hay đổi priority.
+Priority trên interface LAN và router ID
+Router	Router ID	Priority của interface	Lịch sử ban đầu
+R-A	1.1.1.1	10	Đang là DR
+R-B	2.2.2.2	20	Đang là BDR
+R-C	3.3.3.3	200	Tham gia sau
+R-D	9.9.9.9	0	Tham gia sau
+x: Router có priority cao hơn đến sau không giành quyền của DR/BDR đang hoạt động tốt. Khi mất R-A, BDR hiện tại R-B lên làm DR. R-C đủ điều kiện trở thành BDR mới; priority 0 của R-D loại nó khỏi cả hai vai trò dù router ID cao hơn.
+@D6-006
+p: Cảnh báo về một bản sao lưu được phép cho thấy gì về phát hiện bất thường?
+
+Một bộ giám sát ML đánh dấu lần sao lưu đổi lịch là bất thường. Kiểm tra xác nhận nó được phép và đã thành công.
+x: Lệch khỏi hành vi đã học và lỗi được xác nhận là hai kết luận khác nhau. Lịch thay đổi có thể giải thích cho một lần truyền lạ nhưng hợp lệ; việc thành công không chứng minh mô hình đã được huấn luyện lại.
+@D1-029
+p: Cảm biến nhiệt độ thực hiện vai trò mạng nào?
+
+Một cảm biến nhiệt độ gửi yêu cầu của chính nó và nhận phản hồi. Nó không chuyển tiếp gói của thiết bị khác.
+x: Cảm biến là một điểm cuối ứng dụng: nó tạo ra số đo và nhận phản hồi gửi cho mình. Vỏ nhỏ và bộ xử lý nhúng không ngăn nó là một host. Gửi lưu lượng của chính mình khác với chuyển tiếp lưu lượng của thiết bị khác.
+@D1-059
+p: Ghép mỗi gói với các interface đủ điều kiện nhận nó.
+
+Xét theo tư cách thành viên của địa chỉ đích IPv6. Không tính máy tạo gói thử.
+Dữ kiện
+Link đỏ: host H-red và interface R-red của router.
+Link xanh: host H-blue và interface R-blue của router.
+R-red và R-blue thuộc cùng một router; hai link vẫn tách biệt. Mọi interface đều bật IPv6.
+Nhóm tùy chỉnh ff12::1234: H-red đã tham gia trên link đỏ; H-blue đã tham gia trên link xanh; không interface nào của router tham gia.
+Giả sử gói đến được mọi interface đủ điều kiện trên link phát ra nó, không mất gói.
+x: Bên nhận được xác định bởi cả tư cách thành viên multicast lẫn link mà gói multicast phạm vi link-local xuất hiện. Router thuộc nhóm all-nodes không có nghĩa là thuộc mọi nhóm tùy chỉnh.
+@D3-002
+p: Địa chỉ đích và mask IPv4 nào chỉ định tuyến đến đúng server 192.0.2.77?
+x: Mask toàn bit 1 cố định cả 32 bit địa chỉ, nên chỉ xác định đúng 192.0.2.77.
+@D3-036
+p: Administrative distance nào của static route khiến nó dự phòng cho OSPF nhưng được ưu tiên hơn RIP?
+
+Với cùng một prefix, OSPF có administrative distance 95 và RIP có administrative distance 120. Mọi next hop đều đến được.
+x: Distance của static phải lớn hơn 95 và nhỏ hơn 120. Giá trị 100 thỏa cả hai điều kiện; quyết định dựa trên các giá trị distance cục bộ đã cho.
+@D2-002
+p: Nên dùng giao thức Layer 2 chuẩn nào?
+
+Các switch Cisco và hãng khác nối trực tiếp phải trao đổi thông tin thiết bị và cổng mà không cần kết nối IP. Cả hai đều hỗ trợ chuẩn cần dùng.
+x: LLDP là giao thức phát hiện láng giềng IEEE 802.1AB, trao đổi được thông tin định danh trên liên kết giữa các hãng khác nhau.
+@D2-003
+p: Cổng có thể làm gì với frame này?
+
+Một cổng Rapid-PVST+ có vai trò alternate và ở trạng thái discarding cho VLAN 16. Một frame dữ liệu VLAN 16 đến với MAC nguồn chưa biết.
+x: Trạng thái discarding không học địa chỉ nguồn của frame dữ liệu và cũng không chuyển tiếp dữ liệu người dùng. Alternate là vai trò của cổng; discarding mới quyết định hành vi được hỏi.
+@D5-023
+p: Phương án thay thế nào đáp ứng yêu cầu lưu trữ với đầu vào hiện có?
+
+Dữ kiện
+Catalyst 9300, IOS XE 17.11. Một bản lưu trữ chứa mật khẩu Type 7 đảo ngược được của user cục bộ audit. Quản trị viên sẽ thay thông tin đăng nhập đó; mật khẩu mới dạng văn bản rõ là Cedar!Paper94 và đạt chính sách mật khẩu cục bộ. Không có sẵn giá trị băm nào.
+Yêu cầu: lưu mật khẩu mới dưới dạng secret không đảo ngược được mà thiết bị hỗ trợ. Mục user audit cũ được xóa trước khi nhập lệnh đã chọn; đăng nhập cục bộ và quyền đã đúng. Hãy đánh giá đầu vào và cách lưu, không đánh giá bảo mật đường truyền.
+x: Dùng lệnh băm với đầu vào là văn bản rõ. Tham số ghi rõ kiểu mã hóa làm thay đổi cách hiểu giá trị được nhập; nó không yêu cầu thiết bị chuyển văn bản rõ sang kiểu đó.
+@D2-014
+p: Cấu hình gán data VLAN và voice VLAN nào?
+
+Một PC nối qua điện thoại Cisco trên Gi1/0/12 của Catalyst 9300 (IOS XE 17.12.x). Lưu lượng PC không gắn thẻ; VLAN 24 và 124 đang active.
+Trích cấu hình cổng nối điện thoại
+<<interface GigabitEthernet1/0/12>> switchport voice vlan 124
+x: Thiết lập access chọn VLAN 24 cho dữ liệu của PC. Thiết lập voice riêng xác định VLAN 124 cho điện thoại Cisco. Các thiết lập này thể hiện chủ ý; chúng không chứng minh điện thoại đã nhận quảng bá hay dịch vụ thoại đã hoạt động.
+@D4-030
+p: Ghép mỗi truy vấn DNS với dữ liệu tài nguyên mà các bản ghi này trả về.
+
+Dữ kiện
+Mọi tên dưới đây là tên tuyệt đối. Các bản ghi hợp lệ, đầy đủ cho các truy vấn này và thuộc class IN. Không có ghi đè hay lỗi. Resolver đi theo CNAME khi loại truy vấn yêu cầu.
+Tên	Loại	Dữ liệu tài nguyên
+<<download.example.test.>>api.example.test.
+x: Truy vấn A đi theo các bí danh cho đến khi gặp bản ghi địa chỉ IPv4. Truy vấn CNAME hỏi chính bản ghi bí danh và trả về đích trực tiếp của nó, không đi hết chuỗi để tìm bản ghi A. Hai tên có thể phân giải về cùng một địa chỉ.
+@D1-025
+p: Hai bản ghi của client chứng minh thay đổi gì?
+
+Dữ kiện
+Wi-Fi hạ tầng thông thường, BSSID được gán ổn định, không giả mạo hay đổi địa chỉ trong khoảng thời gian này.
+Bản ghi 1: SSID đã kết nối là Workshop; BSSID 02:31:00:00:00:10.
+Bản ghi 2: SSID đã kết nối là Workshop; BSSID 02:31:00:00:00:20.
+Không có danh sách AP vật lý hay trường IP/MAC của client.
+x: SSID giữ nguyên trong khi BSSID thay đổi. Các bản ghi này chứng minh client đã đổi BSS, nhưng không chứng minh đổi AP vật lý, subnet IP hay MAC của client.
+@D3-038
+p: Sau đó còn những tuyến connected và local nào?
+
+Trên IOS 15.0(1)S, Ethernet0/0 vẫn up/up. Địa chỉ duy nhất của nó đổi từ 10.38.6.1/24 sang 10.38.6.9/24.
+Dữ kiện
+Không có interface có địa chỉ, địa chỉ phụ hay tuyến cấu hình tay nào khác. C là mạng kết nối trực tiếp; L là host route cục bộ. Hãy đánh giá trạng thái hoàn tất, không phải bước trung gian của lệnh.
+x: Subnet không đổi nên prefix C vẫn là 10.38.6.0/24. Tuyến local theo địa chỉ duy nhất đang gán, nên L /32 cũ được thay bằng 10.38.6.9/32.
+@D4-015
+p: Một kỹ thuật viên xem mục trong bộ đệm và cấu hình ghi log dưới đây. Ghi chú kiểm toán nào xác định đúng các trường của thông điệp IOS và bằng chứng về việc gửi đến collector?
+
+Dữ kiện xem log cục bộ
+Log cục bộ của Cisco ME3400E IOS 12.2(60)EZ.
+Mục trong bộ đệm: %LINK-3-UPDOWN: Interface GigabitEthernet0/1, changed state to down
+Collector đã cấu hình: 192.0.2.90
+Transport facility đã cấu hình: local6
+Dữ kiện có được: bộ đệm cục bộ và running configuration của switch.
+x: Nội dung IOS cho biết subsystem/facility LINK, severity 3 (error) và mnemonic UPDOWN. local6 là transport facility kiểu UNIX được cấu hình riêng. Có trong bộ đệm cục bộ và có cấu hình đích đều không chứng minh collector đã nhận hay việc gửi đã thành công.
+@D5-019
+p: Đánh giá nào về biện pháp tạm thời đúng theo mô hình sự cố?
+
+Dữ kiện
+Một gateway có lỗi phần mềm khiến một thông điệp được tạo đặc biệt làm sập dịch vụ. Chưa có bản vá. Đề xuất dùng một máy dự phòng cô lập để khởi động lại dịch vụ từ image sạch đã kiểm chứng sau khi sập. Trong tình huống giả định này, máy dự phòng giảm thời gian gián đoạn từ hàng giờ xuống vài phút, nhưng cùng thông điệp đó vẫn làm sập được bản thay thế. Không mất dữ liệu và bên gửi không được cấp quyền. Chỉ đánh giá các tác động được mô tả rõ.
+x: Khôi phục dịch vụ làm giảm hậu quả gián đoạn, không sửa lỗi xử lý thông điệp. Vì vẫn có thể làm sập bản thay thế nên không thể kết luận lỗ hổng đã được loại bỏ hay việc khai thác đã bị ngăn chặn.
+@D6-018
+p: Hai quy trình Ansible quản lý một danh sách resolver ban đầu chưa có mục cho resolver R. Mỗi quy trình chạy hai lần trên bản sao ban đầu giống hệt của riêng nó. Kết quả cuối nào đúng theo hành vi đã nêu của các task?
+
+Tình huống
+Ansible Core 2.19; mô tả hành vi, không phải cú pháp module.
+X: chạy một thao tác shell nối thêm một mục R ở mỗi lần gọi, không kiểm tra hay loại trùng.
+Y: dùng một task kiểm tra R và chỉ thêm một mục khi chưa có R.
+Mọi thao tác thành công; không tiến trình nào khác sửa hai danh sách.
+x: X lặp lại việc nối thêm nên để lại hai mục. Y thêm mục còn thiếu ở lần đầu và thấy đã có ở lần hai. Chạy qua Ansible không tự động khiến mọi task trở thành idempotent.
+@D1-044
+p: Router từ chối interface VLAN 220 được đề xuất vì subnet của nó chồng lấn VLAN 210. Subnet thay thế nào cho VLAN 220 đáp ứng mọi ràng buộc mà vẫn giữ nguyên VLAN 210?
+
+Dữ kiện
+Pool được phép: 172.24.4.0/22.
+Interface VLAN 210: 172.24.4.1/23; không được đổi subnet của nó.
+Interface VLAN 220 bị từ chối: 172.24.5.129/25.
+Các khoảng khác đã dùng (tính cả hai đầu): 172.24.6.0-172.24.6.127 và 172.24.7.0-172.24.7.63.
+VLAN 220 cần 90 máy đầu cuối cộng một gateway riêng. Không được dời cấp phát hiện có. Dùng subnet thông thường, dành riêng địa chỉ mạng và broadcast. Các lựa chọn ghi mạng/prefix thay thế, không phải địa chỉ gateway.
+x: VLAN 210 là 172.24.4.0/23, trải trên octet thứ ba 4 và 5, nên VLAN 220 đề xuất ở 172.24.5.128/25 bị chồng lấn. Cần tổng cộng 91 địa chỉ dùng được, tức ít nhất /25. Khối 172.24.6.128/25 còn trống, đúng biên, nằm trong /22 được phép và không đụng các khoảng đã dùng.
+@D2-028
+p: Lệnh interface nào thêm VLAN 30 và giữ đúng các VLAN hiện có?
+
+Gi1/0/48 trên Catalyst 9300 (IOS XE 17.12.x) là trunk đang hoạt động, chỉ cho phép VLAN 10,20,99. Đầu đối diện và cơ sở dữ liệu VLAN đã sẵn sàng.
+x: Từ khóa add mở rộng danh sách hiện có thành 10,20,30,99.
+@D2-042
+p: Lỗi nào giải thích được cả hai kết quả ping?
+
+CLIENT-X nhận được phản hồi từ SERVER. CLIENT-Y không nhận được phản hồi. Xét từng lỗi đề xuất với phần cấu hình còn lại hoạt động đúng như mô tả.
+Tình huống xử lý sự cố
+Chỉ có các liên kết giữa switch: WEST -- TRANSIT -- EAST.
+WEST: Catalyst 3850, IOS XE 16.12.7; thiết bị duy nhất có thể định tuyến. SVI đã cấu hình: Vlan50 192.168.50.1/24 và Vlan60 192.168.60.1/24. Chưa kiểm tra trạng thái hoạt động của chúng và thiết lập IP routing toàn cục.
+TRANSIT và EAST: switch Catalyst 9300 Layer 2, IOS XE 17.12.x.
+Cả hai liên kết là trunk 802.1Q tĩnh đang hoạt động. Mọi cổng trunk cho phép 50,60,999; native VLAN 999 không dùng và không gắn thẻ. Chưa kiểm tra cơ sở dữ liệu VLAN. VTP tắt; không có pruning, STP chặn, lọc, proxy ARP, VLAN translation hay đường thay thế.
+Host	Switch/access VLAN	Địa chỉ	Default gateway
+<<SERVER	WEST/60>>CLIENT-Y	EAST/60
+Kiểm tra lặp lại, không đổi cấu hình:
+CLIENT-X ping SERVER: có phản hồi.
+CLIENT-Y ping SERVER: không có phản hồi.
+Các host chỉ có kết nối Ethernet đã nêu và các tuyến connected/default của chúng. Địa chỉ và access VLAN đúng như bảng; không có tường lửa trên host hay lỗi nào khác ảnh hưởng hai phép thử. Xét từng lỗi đề xuất với phần cấu hình còn lại đúng.
+x: CLIENT-X đến gateway của nó ở WEST qua cả hai trunk trong VLAN 50. WEST định tuyến yêu cầu vào VLAN 60 gắn tại chỗ để đến SERVER; SERVER trả lời qua WEST, và WEST định tuyến ngược về VLAN 50 để đi qua trunk. Vì vậy kết quả thành công này cần VLAN 50 trên TRANSIT, VLAN 60 và IP routing trên WEST, nhưng không cần VLAN 60 trên TRANSIT. CLIENT-Y và SERVER cùng thuộc 192.168.60.0/24, nên trao đổi của chúng cần VLAN 60 xuyên suốt EAST--TRANSIT--WEST. Thiếu VLAN 60 trên TRANSIT sẽ chặn trao đổi đó dù 60 có trong cả hai danh sách cho phép. Lựa chọn a khớp với cả hai kết quả. Đây là tập lỗi đề xuất có giới hạn, không có nghĩa chỉ hai kết quả ping này đủ để chẩn đoán mọi sự cố thực tế.
+@D1-021
+p: Chức năng bảo mật nào chặn cuộc tấn công?
+
+Một thiết bị bảo mật cho phép kết nối HTTP, sau đó phát hiện một kiểu tấn công đã biết trong phần payload đọc được và chặn lưu lượng.
+x: Hệ thống ngăn chặn xâm nhập (IPS) kiểm tra được nội dung bên trong lưu lượng vốn được cho phép và chặn mẫu tấn công phát hiện được. Một quy tắc cho phép ở tầng transport hay nhãn ứng dụng không chứng minh nội dung vô hại. Sự kiện này là quan sát trong bài kiểm tra, không đảm bảo IPS bắt được mọi cuộc tấn công.
+@D4-022
+p: Hai gói IPv4 đi qua một router có chính sách dưới đây. HAI kết luận nào đúng theo các quan sát và chính sách ở chiều ra đang nghẽn?
+
+Quan sát QoS mang tính khái niệm; không chạy trên thiết bị
+Mô hình DiffServ IPv4, chính sách nêu rõ chứ không phải mặc định của hãng. Tốc độ chiều ra: 10 Mb/s; tổng lưu lượng đưa vào vượt tốc độ đó.
+Phân loại DSCP 46 vào hàng đợi P và DSCP 0 vào hàng đợi B. Không cấu hình hành động đánh dấu nào.
+Gói A: DSCP 46 trước và sau khi xử lý. Gói B: DSCP 0 trước và sau khi xử lý.
+Ở lượt phục vụ kế tiếp, không có gói nào đang truyền, chỉ A chờ trong P và chỉ B chờ trong B. Cả hai hàng đợi hữu hạn đều đã nhận gói của mình.
+Bộ lập lịch phục vụ P trước B mỗi khi P không trống. Không có shaper hay policer giới hạn lượt phục vụ kế tiếp đó.
+x: Bộ phân loại có thể dùng dấu có sẵn mà không ghi lại. Với mỗi hàng đợi có một gói và quy tắc ưu tiên đã nêu, A được gửi trước. Đây là kết luận về chính sách cục bộ; chúng không chứng minh liên kết có thêm dung lượng hay cách phục vụ ở các chặng sau.
+@D1-043
+p: Cấp phát đề xuất nào là subnet thông thường nhỏ nhất thỏa mọi yêu cầu?
+
+Dữ kiện
+Pool cha: 10.44.6.0/24. Các khoảng đã dùng (tính cả hai đầu): 10.44.6.0-10.44.6.31 và 10.44.6.128-10.44.6.255. Không được dời cấp phát hiện có. Một VLAN Ethernet mới cần 45 địa chỉ máy đầu cuối cộng một địa chỉ gateway riêng. Dành riêng địa chỉ mạng và broadcast; không dành riêng gì khác. Mỗi lựa chọn ghi địa chỉ mạng/prefix của subnet, không phải địa chỉ host.
+x: Yêu cầu là 46 địa chỉ dùng được, nên /27 với 30 là quá nhỏ còn /26 với 62 là đủ. Khối /26 đúng biên ở .64 chiếm .64-.127 và tránh cả hai khoảng đã dùng. Đề xuất bắt đầu ở .32 không phải biên mạng /26.
+@D5-024
+p: Bản ghi này đủ cơ sở cho kết luận kiểm toán nào?
+
+Dữ kiện
+Câu hỏi kiểm toán: tài khoản lee có thực hiện shutdown interface trong phiên 84 không?
+Collector có một bản ghi accounting đã xác thực: user lee, phiên 84, bắt đầu 09:10, kết thúc 09:16, nhận 720 byte, gửi 6400 byte.
+Hệ thống này chỉ ghi lúc bắt đầu/kết thúc phiên và tổng số byte; không thu thập command accounting. Không có bản ghi lệnh, quyết định authorization hay bản ghi thay đổi cấu hình thiết bị. Bản ghi của collector còn nguyên vẹn.
+x: Session accounting không dựng lại được hoạt động lệnh không được ghi. Một phiên chỉ có lệnh hiển thị và một phiên có thay đổi cấu hình đều có thể khớp với các trường này.
+@D3-053
+p: Sau khi cả bốn sự kiện hoàn tất, router nào là DR và BDR trên LAN OSPFv2 này?
+
+Tình huống
+Một LAN Ethernet broadcast area 0. Router ID là duy nhất; mọi interface dùng thiết lập OSPF tương thích. Ban đầu A, B và C tham gia; D đang tắt.
+Router	Priority của interface	Vai trò ban đầu
+A	100	DR
+B	90	BDR
+C	80	DROTHER
+D	200	Đang tắt
+Các sự kiện xảy ra theo thứ tự, mạng ổn định xong mới đến sự kiện kế tiếp:
+1. D tham gia LAN với priority 200.
+2. B mất điện; mọi router khác phát hiện ra.
+3. B quay lại với priority của interface đổi thành 250.
+4. A mất điện; mọi router còn lại phát hiện ra.
+Bản thân LAN vẫn hoạt động. Các router tham gia trao đổi Hello hợp lệ; không có hỏng hóc, khởi động lại, đổi priority hay đổi cấu hình nào khác. Hãy đánh giá trạng thái ổn định cuối cùng, không phải thời gian hội tụ đo được.
+x: D tham gia không thay thế A hay B. Khi B hỏng, D có priority cao nhất trong các router đủ điều kiện không phải DR nên thành BDR. B quay lại với 250 không giành được vai trò BDR đang có chủ. Khi A hỏng, BDR hiện tại là D lên làm DR; sau đó B hơn C cho vai trò BDR vừa trống. Kết quả cuối: D là DR và B là BDR.
+@D3-035
+p: OSPF chọn đường nào, và vì sao?
+
+Cả hai đường OSPFv2 đến 10.62.0.0/16 đều là đường intra-area trong một tiến trình. Cộng các cost chiều ra, gồm cả mạng đích.
+Báo cáo đường đi của các giao thức
+Đường	Giao thức	Báo cáo
+A	OSPFv2	Cost chiều ra 8 + 20
+B	OSPFv2	Cost chiều ra 15 + 8
+C	RIP	Metric báo cáo 2 hop
+x: Đường A có tổng 28 và đường B có tổng 23. Khi loại đường và tiến trình như nhau, OSPF chọn B. Metric riêng của RIP không tham gia vào việc so sánh đường trong nội bộ OSPF.
+@D2-057
+p: Phân loại mỗi nhận định là được ủng hộ, bị mâu thuẫn hay chưa đủ cơ sở.
+
+ARCHIVE và UPLINK là láng giềng trực tiếp. Chỉ dùng các quảng bá LLDP mới nhất của chúng.
+Dữ kiện
+Mã capability: B = Bridge; R = Router. System Capabilities liệt kê các chức năng được hỗ trợ; Enabled Capabilities liệt kê phần được quảng bá là đang bật.
+Bản ghi đọc trên ARCHIVE:
+ Neighbor system name: UPLINK
+ System Capabilities: B,R
+ Enabled Capabilities: B
+ Management address: 192.0.2.44
+Bản ghi đọc trên UPLINK:
+ Neighbor system name: ARCHIVE
+ System Capabilities: B,R
+ Enabled Capabilities: R
+ Management address: 192.0.2.55
+Không có kết quả ping, bảng định tuyến, chuyển tiếp hay kiểm tra SNMP.
+x: ARCHIVE nhận quảng bá của UPLINK với bridge đang bật; UPLINK nhận quảng bá của ARCHIVE với router đang bật. Cả hai đều quảng bá có hỗ trợ định tuyến. Địa chỉ quản trị được quảng bá không chứng minh đã có trao đổi SNMP.
+@D3-056
+p: Một tuyến IPv4 đã cài có prefix đích 10.64.144.0/20. Hai địa chỉ đích nào khớp prefix này? Chọn hai.
+x: /20 cố định hai octet đầu và bốn bit cao của octet thứ ba. Khối này phủ octet thứ ba từ 144 đến 159, nên các địa chỉ kết thúc bằng 144.1 và 159.254 khớp.

@@ -1,0 +1,476 @@
+@subnet-table
+1: Chia subnet cho bốn địa chỉ host
+2: Với mỗi địa chỉ host, hãy xác định subnet của nó. Nhập địa chỉ **mạng**, host dùng được **đầu tiên** và **cuối cùng**, và địa chỉ **broadcast**.
+3: Địa chỉ host
+4: Địa chỉ mạng
+5: Host đầu
+6: Host cuối
+8: /27 là khối 32 ở octet cuối: 128 đến 159.
+9: /21 là khối 8 ở octet thứ ba: 72 đến 79.
+10: /30 là khối 4: 92 đến 95, có hai host dùng được.
+11: /18 là khối 64 ở octet thứ ba: 128 đến 191.
+12: Tìm octet "đáng chú ý" (nơi mask khác 255 và khác 0), kích thước khối (256 trừ giá trị mask ở octet đó), và bội số của kích thước khối nhỏ hơn hoặc bằng host. Broadcast là số ngay trước khối kế tiếp; các host dùng được nằm ở giữa.
+@vlsm-plan
+1: Lập kế hoạch địa chỉ VLSM
+2: Chia **192.168.50.0/24** cho bốn mạng sao cho lãng phí ít nhất. Cấp cho **mạng lớn nhất trước**, mỗi mạng bắt đầu ngay sau mạng trước. Ghi địa chỉ mạng, mask (dạng thập phân hoặc `/n`) và gateway là địa chỉ dùng được **đầu tiên**.
+3: Mạng (số host cần)
+4: Địa chỉ mạng
+8: 100 host cần 7 bit host: 2^7 - 2 = 126.
+10: Khối /25 dùng .0 đến .127, nên khối kế tiếp bắt đầu ở .128.
+11: 50 host cần 6 bit host: 62 địa chỉ dùng được.
+13: 20 host cần 5 bit host: 30 địa chỉ dùng được. /28 chỉ chứa 14.
+14: Liên kết WAN (2 host)
+15: Liên kết điểm-điểm cần hai địa chỉ: /30 (hoặc /31 trên router hỗ trợ).
+16: Cấp mạng lớn nhất trước giúp mỗi khối nằm đúng biên tự nhiên nên không chồng lấn. 192.168.50.228 đến .255 vẫn còn trống để mở rộng.
+@prefix-sizing
+1: Chọn kích thước subnet theo số host
+2: Với mỗi yêu cầu, ghi **prefix dài nhất** (subnet nhỏ nhất) vừa đủ, và số địa chỉ host **dùng được** của subnet đó.
+3: Yêu cầu
+4: Độ dài prefix
+5: Số host dùng được
+6: Một VLAN trong campus có 500 host
+7: Một tầng có 1,000 host
+8: Một VLAN máy in có 60 thiết bị
+9: Một chi nhánh có 14 host
+10: 2^4 - 2 = 14: vừa khít.
+11: Liên kết giữa hai router (không dùng /31)
+12: Số host dùng được = 2^(số bit host) - 2: không gán được địa chỉ mạng và broadcast. Chọn số bit host ít nhất mà số địa chỉ dùng được vẫn đạt yêu cầu.
+@ipv6-types
+1: Phân loại địa chỉ IPv6
+2: Kéo mỗi địa chỉ IPv6 vào đúng loại của nó.
+7: Đặc biệt
+9: 2000::/3. 2001:db8::/32 dành cho tài liệu nhưng vẫn thuộc không gian global unicast.
+10: fc00::/7, dùng với bit L bật: fd00::/8.
+12: fe80::/10, không bao giờ được định tuyến ra khỏi link.
+13: Mọi node trên link.
+14: Mọi router trên link: nơi router solicitation được gửi đến.
+15: Địa chỉ solicited-node, được neighbor discovery dùng thay cho ARP.
+17: Chưa xác định: nguồn của gói gửi đi trước khi host có địa chỉ.
+18: Nhớ hextet đầu: 2xxx hoặc 3xxx là global unicast, fc/fd là unique local, fe80 là link-local, ff là multicast. IPv6 không có broadcast; multicast làm việc đó.
+@ipv6-forms
+1: Rút gọn và tạo địa chỉ IPv6
+2: Xác định từng địa chỉ. Mọi cách viết hợp lệ đều được chấp nhận. MAC của interface là **001A.2B3C.4D5E** và prefix của LAN là **2001:db8:acad:1::/64**.
+3: Việc cần làm
+4: Địa chỉ IPv6
+5: Dạng ngắn nhất của 2001:0db8:0000:0000:0000:ff00:0042:8329
+6: Bỏ số 0 đứng đầu trong mỗi hextet, rồi thay dãy hextet 0 dài nhất bằng ::.
+7: Prefix /64 chứa 2001:db8:cafe:12:abcd::5
+8: Giữ bốn hextet đầu, phần còn lại bằng 0.
+9: Địa chỉ global tạo bằng EUI-64
+10: Chia đôi MAC, chèn FFFE và đảo bit thứ bảy: 00 thành 02.
+11: Địa chỉ link-local EUI-64
+12: fe80::/64 cộng với cùng interface ID đó.
+13: EUI-64: 001A.2B3C.4D5E thành 001A:2BFF:FE3C:4D5E, rồi đảo bit universal/local: 021A:2BFF:FE3C:4D5E. Trên IOS dùng `ipv6 address 2001:db8:acad:1::/64 eui-64`.
+@wireless-principles
+1: Băng tần, kênh và bảo mật không dây
+2: Ghép mỗi mô tả với thuật ngữ tương ứng. (Không dùng hết mọi thuật ngữ.)
+3: Thuật ngữ
+4: 1, 6 và 11
+5: 1, 5, 9 và 13
+11: Absorption (hấp thụ)
+12: Reflection (phản xạ)
+14: Các kênh 2.4 GHz không chồng lấn dùng ở Bắc Mỹ
+15: Các kênh 2.4 GHz cách nhau 5 MHz nhưng rộng khoảng 22 MHz.
+16: Băng tần bị lò vi sóng và Bluetooth gây nhiễu nhiều
+17: Băng tần chỉ client Wi-Fi 6E và Wi-Fi 7 dùng được
+18: Cách bắt tay WPA3-Personal dùng thay cho trao đổi pre-shared key
+19: Simultaneous Authentication of Equals chống được tấn công từ điển ngoại tuyến.
+20: Xác thực từng người dùng với RADIUS server (chế độ Enterprise)
+21: Tín hiệu mất đi khi sóng xuyên qua tường bê tông hoặc người
+22: Tín hiệu dội lại từ tủ hồ sơ kim loại
+23: 5 GHz có nhiều kênh 20 MHz không chồng lấn và ít nhiễu hơn nhưng tầm ngắn hơn. Chế độ Personal dùng chung một passphrase (PSK trên WPA2, SAE trên WPA3); Enterprise xác thực từng người dùng bằng 802.1X.
+@client-connectivity
+1: Tìm lý do ba PC không vào được mạng
+2: Bốn PC dùng chung một LAN. PC1 đến được server SRV ở 172.16.1.100, nhưng các PC khác thì không. Kiểm tra từ các PC (`ipconfig`, `ipconfig /all`, `ping`) và từ R1 (`show ip interface brief`), rồi trả lời câu hỏi. Bạn không cần sửa gì.
+3: PC2 sai ở đâu?
+4: Sai subnet mask
+5: Default gateway của nó không tồn tại trên LAN
+6: Địa chỉ IP của nó bị trùng
+7: Không sai gì: server đang hỏng
+8: PC2 trỏ đến 192.168.10.254, trong khi router là 192.168.10.1. Lưu lượng nội bộ vẫn chạy; mọi thứ ra ngoài subnet đều không đi được.
+9: PC2 đến được đâu?
+10: Không đến được đâu cả
+11: PC1, nhưng không đến được SRV
+12: SRV, nhưng không đến được PC1
+13: Cả PC1 và SRV
+14: Host cùng subnet nói chuyện trực tiếp bằng ARP; chỉ lưu lượng đi xa mới cần gateway.
+15: PC3 sai ở đâu?
+16: Địa chỉ của nó nằm khác subnet với LAN và gateway
+17: Sai gateway
+18: Nó không có DNS server
+19: Cổng switch của nó bị shutdown
+20: 192.168.11.13/24 không thuộc 192.168.10.0/24, nên PC coi cả gateway của chính nó là không đến được.
+21: PC4 hiển thị địa chỉ 169.254.x.x. Vì sao?
+22: Nó được đặt địa chỉ link-local tĩnh
+23: Nó xin địa chỉ qua DHCP và không server nào trả lời
+24: Nó nhận một địa chỉ bị trùng
+25: IPv6 bị tắt
+26: Windows dùng APIPA (169.254.0.0/16) khi DHCP thất bại. Không có gì trên LAN này chạy DHCP server.
+28: các server
+29: Kiểm tra từ host đi ra: `ipconfig` để xem địa chỉ, mask và gateway; ping gateway; rồi ping ra xa hơn. Triệu chứng cho biết nên xem tầng nào: địa chỉ 169.254 là do DHCP, gateway không trả lời là do địa chỉ hoặc VLAN.
+@dhcp-pool
+1: Biến router thành DHCP server
+2: PC1 và PC2 là DHCP client nhưng không server nào trả lời, nên chúng dùng APIPA. Cấu hình **R1** làm DHCP server cho 192.168.40.0/24:\n\n- Không bao giờ cấp 192.168.40.1 đến 192.168.40.30 (router, máy in và access point dùng dải này)\n- Một pool tên `LAB` cấp mạng, gateway 192.168.40.1 và DNS server 192.168.40.5\n- Xin lại địa chỉ trên cả hai PC bằng `ipconfig /renew`
+3: Địa chỉ máy in không bao giờ được cấp
+4: `ip dhcp excluded-address 192.168.40.1 192.168.40.30` ở global config.
+5: Địa chỉ giữ lại cuối cùng (.30) không bao giờ được cấp
+6: Một pool phục vụ 192.168.40.0/24 với gateway 192.168.40.1
+8: PC1 có lease với đúng gateway
+9: `ipconfig /renew` trên PC1.
+10: PC2 có lease với đúng gateway
+11: PC đầu tiên xin lại sẽ nhận địa chỉ nào?
+12: DHCP server của IOS cấp địa chỉ trống thấp nhất không bị loại trừ.
+13: Client broadcast thông điệp DHCP nào đầu tiên?
+19: tĩnh
+20: Lệnh loại trừ ở mức global (`ip dhcp excluded-address`), không thuộc pool. `show ip dhcp binding` liệt kê mọi lease theo địa chỉ MAC của client. Nếu client ở subnet khác, router phía client cần `ip helper-address` để chuyển tiếp broadcast.
+@vlan-trunk
+1: Tách nhân viên và camera bằng VLAN
+2: Hai switch mới đã nối cáp nhưng chưa cấu hình. Đặt PC và camera IP vào VLAN riêng, trên cả hai switch:\n\n- VLAN **10** tên `STAFF` và VLAN **20** tên `CAMERAS` trên cả hai switch\n- Gi0/1 trên mỗi switch là access port thuộc VLAN 10 (PC); Gi0/2 là access port thuộc VLAN 20 (camera)\n- Gi0/8 nối hai switch: đặt thành trunk 802.1Q **chỉ** mang VLAN 10 và 20
+3: SW1 có VLAN 10 STAFF
+4: `vlan 10`, rồi `name STAFF`.
+5: SW1 có VLAN 20 CAMERAS
+6: SW2 có VLAN 10 STAFF
+7: SW2 có VLAN 20 CAMERAS
+8: SW1 Gi0/1 thuộc VLAN 10
+10: SW1 Gi0/2 thuộc VLAN 20
+11: SW2 Gi0/1 thuộc VLAN 10
+12: SW2 Gi0/2 thuộc VLAN 20
+13: SW1 Gi0/8 trunk chỉ mang VLAN 10 và 20
+14: `switchport mode trunk`, rồi `switchport trunk allowed vlan 10,20`.
+15: SW2 Gi0/8 trunk chỉ mang VLAN 10 và 20
+16: PC1 đến được PC2
+17: CAM1 đến được CAM2
+18: Nếu không cấu hình thêm, VLAN nào là native trên trunk?
+22: Không có: mọi frame đều gắn thẻ
+23: Native VLAN mặc định là 1. Frame của nó đi qua không gắn thẻ, kể cả khi VLAN 1 không có trong danh sách cho phép.
+24: Kiểm tra bằng `show vlan brief` (access port theo từng VLAN) và `show interfaces trunk` (chế độ, native VLAN, VLAN được phép và đang forwarding). Trunk chỉ mang những VLAN tồn tại trên switch, được cho phép và không bị prune.
+@lacp-three-links
+1: Gộp ba uplink bằng LACP
+2: SW1 và SW2 nối với nhau bằng ba liên kết (Gi0/1 đến Gi0/3). Spanning tree chặn hai trong số đó. Gộp cả ba thành **Port-channel 1** bằng **LACP**, **cả hai** switch đều chủ động thương lượng, và đặt port-channel thành trunk 802.1Q để VLAN không dây (30) đi qua.
+3: SW1 gộp cả ba liên kết vào Po1 bằng LACP
+4: `interface range g0/1 - 3`, rồi `channel-group 1 mode active`.
+5: SW2 gộp cả ba liên kết vào Po1 bằng LACP
+6: SW1 chủ động thương lượng
+7: SW2 chủ động thương lượng
+8: Po1 là trunk trên SW1
+10: Po1 là trunk trên SW2
+11: AP1 đến được AP2 trong VLAN 30
+12: Trong `show etherchannel summary`, cờ nào đánh dấu cổng đã được gộp vào port-channel?
+13: P = đã gộp vào port-channel; s = suspended; I = đứng riêng; D = down. Po1 khỏe mạnh hiển thị (SU): layer 2, đang dùng.
+14: Chế độ nào tạo được LACP channel với láng giềng đặt passive?
+19: Passive chỉ trả lời; phải có ít nhất một bên active. Desirable và auto là chế độ của PAgP.
+22: Mọi thành viên phải khớp: speed, duplex, chế độ (access hoặc trunk) và VLAN. Spanning tree coi cả bó là một cổng, nên không thành viên nào bị chặn và lưu lượng được phân ra các liên kết theo hash của địa chỉ.
+@stp-election-order
+1: Spanning tree xây dựng cây như thế nào
+2: Sắp xếp đúng thứ tự các bước spanning tree dùng để tạo topology không vòng lặp, bước đầu tiên ở trên cùng.
+3: Bầu root bridge: bridge ID thấp nhất (priority, rồi địa chỉ MAC)
+4: Mọi thứ khác đều tính so với root.
+5: Mỗi switch không phải root chọn cổng có cost thấp nhất đến root làm root port
+6: Nếu cost bằng nhau: ưu tiên cổng có láng giềng mang bridge ID thấp nhất
+7: Nếu vẫn bằng nhau: ưu tiên port priority của láng giềng thấp nhất, rồi số cổng của láng giềng thấp nhất
+8: Trên mỗi segment, cổng thuộc switch có cost đến root thấp nhất trở thành designated
+9: Mọi cổng còn lại trở thành alternate port và discarding
+10: Root bridge, rồi root port, rồi designated port, phần còn lại bị chặn. Các tiêu chí phân định root port luôn so sánh những gì láng giềng quảng bá: bridge ID, rồi port priority và số cổng của nó.
+@rstp-roles
+1: Vai trò, trạng thái và guard của Rapid PVST+
+2: Ghép mỗi mô tả với thuật ngữ Rapid PVST+. (Có hai thuật ngữ không dùng.)
+3: Thuật ngữ
+15: Cổng forwarding duy nhất có đường tốt nhất đến root trên switch không phải root
+16: Cổng forwarding trên một segment, thuộc switch có cost đến root thấp nhất
+17: Cổng discarding cung cấp đường dự phòng đến root qua switch khác
+18: Cổng discarding dự phòng cho designated port của cùng switch trên segment dùng chung
+19: Cho cổng nối với host đầu cuối forwarding ngay lập tức
+20: Đưa cổng biên vào err-disabled ngay khi nhận BPDU
+21: Đưa cổng vào trạng thái root-inconsistent nếu có root bridge tốt hơn xuất hiện qua đó
+22: Ngăn cổng không phải designated chuyển sang forwarding khi BPDU ngừng đến
+23: Trạng thái cổng RSTP thay cho blocking và listening
+24: RSTP có ba trạng thái (discarding, learning, forwarding). Blocking và listening là trạng thái của 802.1D. Các guard bảo vệ thiết kế: BPDU guard trên cổng biên, root guard ở nơi root không được phép xuất hiện, loop guard trên alternate port và root port.
+@cdp-vs-lldp
+1: CDP, LLDP hay cả hai?
+2: Xếp mỗi đặc điểm theo giao thức phát hiện láng giềng mà nó đúng.
+3: Chỉ CDP
+4: Chỉ LLDP
+5: Cả hai
+6: Độc quyền của Cisco
+7: Chuẩn IEEE 802.1AB
+8: Mặc định chạy trên thiết bị Cisco IOS
+9: Phải bật toàn cục bằng lệnh `run` trên hầu hết thiết bị Cisco IOS
+11: Mặc định gửi mỗi 60 giây với holdtime 180 giây
+12: Mặc định gửi mỗi 30 giây với holdtime 120 giây
+13: Có thể tắt riêng chiều gửi và chiều nhận trên từng interface
+14: `no lldp transmit` và `no lldp receive`.
+15: Quảng bá địa chỉ IP quản trị của láng giềng, xem bằng `neighbors detail`
+16: Giao thức Layer 2 hoạt động mà không cần cấu hình địa chỉ IP
+17: Dùng chúng để đối chiếu tài liệu với thực tế: `show cdp neighbors` và `show lldp neighbors` liệt kê device ID, cổng tại chỗ, platform và cổng phía xa.
+@route-lookup
+1: Đọc bảng định tuyến
+2: R1 có nhiều static route chồng lấn. Mở R1, chạy `show ip route` (và `show running-config | include ip route` để xem mọi tuyến đã cấu hình), rồi chọn next hop R1 dùng cho từng đích.
+3: Gói tin đến 172.16.5.77
+4: 172.16.5.0/24 là prefix khớp dài nhất.
+5: Gói tin đến 172.16.6.10
+6: 172.16.4.0/22 phủ 172.16.4.0 đến 172.16.7.255; tuyến /24 không khớp.
+7: Gói tin đến 172.16.9.1
+8: Chỉ tuyến /16 (và default) khớp.
+9: Gói tin đến 172.17.0.1
+10: Không có gì cụ thể hơn khớp, nên dùng default route (gateway of last resort).
+11: Gói tin đến 192.168.100.9
+12: Hai tuyến đến cùng một /24: AD 1 thắng floating static có AD 200, tuyến này không vào bảng.
+13: [1/0] trên static route nghĩa là gì?
+14: Administrative distance 1, metric 0
+15: Metric 1, số hop 0
+17: Priority 1, weight 0
+18: [AD/metric]. Tuyến OSPF hiển thị dạng như [110/3].
+19: Router chọn prefix khớp dài nhất trước. Administrative distance chỉ quyết định giữa các tuyến đến cùng một prefix và độ dài, còn metric chỉ quyết định giữa các tuyến từ cùng một nguồn.
+@dual-isp-statics
+1: Default route chính và dự phòng
+2: Router chi nhánh R1 có hai đường Internet. Cấu hình các static route cho nó:\n\n- Một **default route** qua ISP1 (203.0.113.2)\n- Một **floating** default route qua ISP2 (198.51.100.2) với administrative distance **5**, chỉ dùng khi tuyến ISP1 hỏng\n- Một **host route** đến server giám sát 192.0.2.10 qua ISP2, nhà cung cấp duy nhất đến được nó
+3: Default route qua ISP1 đã được cài
+5: Đã cấu hình floating default qua ISP2 với AD 5
+7: Host route đến 192.0.2.10 trỏ về ISP2
+9: PC1 đến được Internet (8.8.8.8)
+10: PC1 đến được server giám sát
+11: Floating default route có nằm trong bảng định tuyến khi ISP1 còn hoạt động không?
+12: Có, cả hai default route cân bằng tải
+13: Không: AD 5 thua AD 1, nên nó chờ đến khi tuyến chính bị gỡ
+14: Có, nhưng chỉ cho lưu lượng đến ISP2
+15: Không: floating route không bao giờ xuất hiện trong bảng
+16: Floating static nằm trong cấu hình với AD kém hơn và chỉ được cài khi tuyến tốt hơn biến mất.
+18: đến ISP1
+19: đến ISP2
+21: server giám sát
+22: Default route: 0.0.0.0/0. Network route: cả một subnet. Host route: một /32. Floating static: cùng prefix nhưng AD cao hơn tuyến mà nó dự phòng.
+@ospf-new-branch
+1: Thêm router chi nhánh vào OSPF
+2: Router trụ sở R1 đã chạy OSPF process 1 trong area 0. Router chi nhánh mới, R3, đã nối cáp và đặt địa chỉ. Chỉ cấu hình OSPF trên **R3**:\n\n- Process **1**, router ID **3.3.3.3**\n- Quảng bá liên kết đến R1 (10.0.13.0/30) và LAN chi nhánh (192.168.3.0/24) trong area 0\n- Không gửi hello ra cổng LAN, vì ở đó chỉ có PC
+3: R3 dùng router ID 3.3.3.3
+4: `router ospf 1`, rồi `router-id 3.3.3.3` trước mọi lệnh network.
+5: R3 FULL với R1
+7: Cổng LAN của R3 là passive
+9: R1 học được 192.168.3.0/24 từ OSPF
+11: PC3 đến được PC1
+12: Tuyến của R3 đến 192.168.1.0/24 hiển thị [110/2]. Số 2 là gì?
+13: Số hop
+14: OSPF cost: tổng cost của các interface đầu ra
+15: Số đường có cost bằng nhau
+16: Số area
+17: Mỗi liên kết gigabit có cost 1 với băng thông tham chiếu mặc định: R3 Gi0/1 cộng R1 Gi0/0.
+18: Vì sao R1 và R3 bầu DR trên liên kết của chúng?
+19: OSPF luôn bầu DR
+20: Interface Ethernet mặc định có network type là broadcast
+21: Vì R1 có router ID thấp hơn
+22: Vì liên kết là /30
+23: `ip ospf network point-to-point` ở cả hai đầu sẽ bỏ qua bầu chọn và thiết lập adjacency nhanh hơn.
+24: LAN trụ sở
+25: LAN chi nhánh
+26: Lệnh network dùng wildcard mask và so khớp interface, không phải tuyến. Láng giềng phải khớp area, subnet, hello và dead timer, và MTU. Interface passive vẫn được quảng bá nhưng không gửi hello.
+@hsrp-status
+1: Đọc trạng thái HSRP
+2: R1 và R2 cùng làm gateway của LAN bằng HSRP. Chạy `show standby` và `show standby brief` trên cả hai router, rồi trả lời câu hỏi.
+3: Router nào chuyển tiếp lưu lượng của các PC?
+4: Cả hai, cân bằng tải
+5: Không router nào
+6: R2 là Active: priority 120 thắng 90.
+7: PC1 nên dùng default gateway nào?
+8: Host trỏ đến IP ảo, không bao giờ trỏ đến địa chỉ thật của router.
+9: Địa chỉ MAC ảo nào trả lời ARP cho gateway (HSRP version 1)?
+10: 0000.0c07.acXX, trong đó XX là số nhóm ở dạng hex: 10 là 0a.
+11: R2 khởi động lại rồi hoạt động trở lại. Điều gì xảy ra?
+12: R1 vẫn active: preempt trên R1 đang tắt
+13: R2 giành lại vai trò active, vì nó có preempt và priority cao hơn
+14: Cả hai trở thành active
+15: Nhóm ngừng hoạt động cho đến khi được xóa trạng thái
+16: Preempt trên router có priority cao hơn cho phép nó giành lại vai trò Active. Nếu không có, router Active hiện tại giữ nguyên vai trò.
+17: `show standby brief` liệt kê từng nhóm: interface, nhóm, priority, P (preempt), trạng thái, router active và standby, và IP ảo. Priority mặc định là 100; nếu bằng nhau thì IP interface cao hơn thắng.
+@packet-life
+1: Hành trình của gói tin qua một router
+2: PC1 (192.168.1.10) ping một server ở subnet khác lần đầu tiên. Mọi ARP cache đều trống. Sắp xếp các sự kiện theo đúng thứ tự.
+3: PC1 so địa chỉ server với subnet của mình và thấy server ở xa
+4: Đích ở xa thì đi qua default gateway.
+5: PC1 broadcast ARP request để tìm default gateway
+6: PC1 gửi frame đến MAC của gateway, với IP đích là server
+7: Switch chuyển tiếp frame dựa vào bảng địa chỉ MAC
+8: Router gỡ frame và tìm prefix khớp dài nhất cho server
+9: Router ARP để tìm server trên interface đầu ra
+10: Router tạo frame mới với MAC nguồn là của mình và chuyển tiếp gói tin
+11: Địa chỉ IP giữ nguyên từ đầu đến cuối (khi không có NAT); địa chỉ MAC thay đổi ở mỗi chặng định tuyến. TTL giảm một ở mỗi router.
+@admin-distance
+2: Nhập administrative distance mặc định của mỗi nguồn tuyến trên router Cisco.
+3: Nguồn tuyến
+4: AD mặc định
+5: Interface kết nối trực tiếp
+13: Càng thấp càng được tin cậy. 255 nghĩa là tuyến không bao giờ được dùng. Floating static route dựa trên thang này: đặt AD cao hơn tuyến mà nó dự phòng.
+@hsrp-vs-vrrp
+1: HSRP, VRRP hay cả hai?
+2: Xếp mỗi phát biểu theo giao thức dự phòng gateway mà nó đúng.
+5: Cả hai
+6: Độc quyền của Cisco
+7: Chuẩn mở của IETF
+8: Router ở vai trò Active hoặc Standby
+9: Router ở vai trò Master hoặc Backup
+10: MAC ảo 0000.0c07.acXX ở version 1
+11: MAC ảo 0000.5e00.01XX
+12: Preempt tắt trừ khi được cấu hình
+13: VRRP mặc định bật preempt.
+14: IP ảo có thể là địa chỉ interface thật của một router
+15: Router đó là chủ sở hữu địa chỉ, với priority 255.
+16: Priority mặc định 100; priority cao nhất thắng
+17: Host dùng IP ảo làm default gateway
+18: Cả hai cho host một địa chỉ gateway vẫn dùng được khi một router hỏng. GLBP (Cisco) bổ sung cân bằng tải qua nhiều router.
+@nat-static-pat
+1: Công bố web server và dùng chung một địa chỉ
+2: Văn phòng dùng 192.168.1.0/24 phía sau R1. Cấu hình NAT trên **R1**:\n\n- Gi0/0 là inside, Gi0/1 là outside\n- **Static NAT**: web server WEB (192.168.1.80) luôn truy cập được từ Internet qua **203.0.113.3**\n- **PAT**: mọi host nội bộ khác (dùng standard ACL 1 cho 192.168.1.0/24) dùng chung địa chỉ của Gi0/1\n\nKiểm tra từ PC1 bằng `ping 8.8.8.8`, và từ REMOTE bằng `ping 203.0.113.3`.
+3: Gi0/0 là NAT inside
+5: Gi0/1 là NAT outside
+6: WEB được dịch tĩnh sang 203.0.113.3
+8: LAN được overload ra Gi0/1
+9: `access-list 1 permit 192.168.1.0 0.0.0.255`, rồi `ip nat inside source list 1 interface g0/1 overload`.
+10: PC1 đến được 8.8.8.8
+11: REMOTE đến được WEB qua 203.0.113.3
+12: Trong mục static, 203.0.113.3 được gọi là gì?
+17: Inside global: địa chỉ public đại diện cho host nội bộ. 192.168.1.80 là địa chỉ inside local của nó.
+21: Static NAT là một-một và hoạt động cả hai chiều, nên host bên ngoài có thể mở kết nối. PAT là nhiều-một và phân biệt các luồng bằng port; host bên ngoài không tự khởi tạo kết nối đến host nội bộ qua PAT được. `show ip nat translations` hiển thị cả hai.
+@acl-guest-https
+1: Chỉ cho khách truy cập HTTPS
+2: Chính sách bảo mật cho LAN khách (192.168.20.0/24): khách được mở **HTTPS** đến server 192.168.30.100 và **không gì khác** trong mạng nội bộ. Nhân viên không bị hạn chế.\n\nViết một **named extended ACL** tên `GUEST-IN` trên R1 và áp dụng ở nơi lọc lưu lượng khách gần nguồn nhất có thể. Kiểm tra từ GUEST bằng `curl https://192.168.30.100` và `curl http://192.168.30.100`.
+3: GUEST-IN lọc lưu lượng đi vào Gi0/1
+4: `ip access-list extended GUEST-IN`, các mục, rồi `ip access-group GUEST-IN in` trên Gi0/1.
+5: GUEST mở được HTTPS trên SRV
+7: GUEST không mở được HTTP trên SRV
+8: GUEST không ping được SRV
+9: GUEST không đến được STAFF
+10: STAFF vẫn mở được HTTP trên SRV
+11: Vì sao một dòng permit lại chặn mọi thứ khác?
+12: Extended ACL chặn theo giao thức
+13: Mọi ACL đều kết thúc bằng một implicit deny any
+14: Named ACL mặc định chỉ chặn chiều ra
+15: Vì ACL được áp dụng chiều vào
+16: Những gì không được cho phép sẽ rơi xuống dòng ẩn `deny ip any any` ở cuối.
+17: nhân viên
+18: khách
+19: các server
+21: Extended ACL đặt gần nguồn vì chúng so khớp chính xác nguồn, đích và port. Mỗi interface, mỗi chiều, mỗi giao thức chỉ một ACL. `show access-lists` đếm số lần khớp trên từng dòng.
+@ssh-router
+1: Bảo mật truy cập từ xa vào router
+2: R1 chỉ quản lý được từ console. Thiết lập quản lý từ xa an toàn từ NOC:\n\n- Enable secret **Str0ngEnable**\n- User cục bộ **netops**, privilege **15**, secret **N3tOps!**\n- Tên miền **branch.lab**, khóa RSA **2048** bit, SSH **version 2**\n- Line VTY 0 đến 4: đăng nhập cục bộ và **chỉ SSH**\n\nSau đó từ NOC: `ssh -l netops 10.99.0.1`.
+3: R1 có enable secret
+5: User cục bộ netops ở privilege 15 với secret
+7: SSH version 2 với khóa 2048 bit
+9: Line VTY dùng đăng nhập cục bộ và chỉ SSH
+11: NOC đăng nhập qua SSH bằng netops
+12: Telnet bị từ chối
+13: Vì sao `crypto key generate rsa` cần tên miền trước?
+14: Khóa được đặt tên theo hostname và tên miền
+15: SSH phân giải client bằng DNS
+16: Tên miền là mật khẩu SSH
+17: Không cần; đó là tùy chọn
+18: Cặp khóa được gắn nhãn hostname.domain, nên IOS từ chối tạo khóa khi hostname còn mặc định hoặc chưa đặt tên miền.
+19: quản trị
+20: Telnet gửi mọi thứ, kể cả mật khẩu, dưới dạng văn bản rõ. `secret` lưu giá trị băm một chiều; `password` với `service password-encryption` chỉ là type 7 đảo ngược được.
+@l2-attacks
+1: Ghép tấn công Layer 2 với cách phòng chống
+2: Ghép mỗi kiểu tấn công hoặc sự cố với tính năng của switch ngăn chặn tốt nhất. (Một tính năng có thể dùng nhiều lần, và có tính năng không dùng.)
+3: Tính năng của switch
+12: Kẻ tấn công làm tràn switch bằng frame từ hàng nghìn địa chỉ MAC giả
+13: Giới hạn số MAC tối đa trên mỗi cổng ngăn tràn bảng CAM.
+14: Người dùng cắm một router gia đình và nó bắt đầu cấp địa chỉ
+15: Cổng untrusted không được gửi DHCP offer.
+16: Một host gửi gratuitous ARP tự nhận là default gateway
+17: DAI đối chiếu ARP với bảng snooping binding.
+18: Một sợi cáp cắm vòng ở bàn làm việc gây tràn broadcast
+19: Loại bỏ lưu lượng broadcast vượt ngưỡng (hoặc shutdown cổng).
+20: Một laptop tự quảng bá là router IPv6 của VLAN
+21: Ai đó nối một switch vào access port và cố trở thành root bridge
+22: Thiết bị ở cổng phòng họp bị thay bằng một laptop lạ
+23: MAC secure dạng sticky hoặc tĩnh chỉ cho phép thiết bị đã biết.
+24: DHCP snooping xây dựng bảng binding mà DAI và IP Source Guard dựa vào. Chỉ đánh dấu trusted cho cổng hướng về DHCP server thật và các switch khác.
+@dns-records
+1: Các loại bản ghi DNS
+2: Ghép mỗi nhu cầu với loại bản ghi DNS đáp ứng nó. (Không dùng hết mọi loại.)
+3: Loại bản ghi
+10: Ánh xạ www.branch.lab sang 192.0.2.80
+11: Ánh xạ www.branch.lab sang 2001:db8::80
+12: Đặt intranet.branch.lab làm bí danh của www.branch.lab
+13: Cho các tên miền khác biết nơi gửi email của branch.lab
+14: Ủy quyền zone cho các name server có thẩm quyền
+15: Tìm tên của 192.0.2.80 (tra cứu ngược)
+16: Trong 80.2.0.192.in-addr.arpa.
+17: CNAME không thể dùng chung tên với bản ghi khác, nên đỉnh zone không thể là CNAME. Bản ghi MX chỉ đến tên host (tên đó cần có A hoặc AAAA riêng), không bao giờ là địa chỉ IP.
+@acl-wildcards
+1: Viết wildcard mask
+2: Ghi địa chỉ và wildcard mask mà một mục ACL cần để khớp với từng tập địa chỉ.
+3: Cần khớp
+4: Địa chỉ
+6: Mọi host trong 192.168.10.0/24
+7: Chỉ host 10.1.1.5
+8: Hoặc dùng từ khóa `host 10.1.1.5`.
+9: Toàn bộ 172.16.32.0/20
+10: Đảo mask 255.255.240.0.
+11: Các host 192.168.1.64 đến 192.168.1.127
+12: Đó là 192.168.1.64/26.
+13: Mọi địa chỉ
+14: Hoặc dùng từ khóa `any`.
+15: Wildcard mask là phần đảo của subnet mask: 255.255.255.255 trừ mask. Bit 0 phải khớp, bit 1 được bỏ qua. Lệnh network của OSPF dùng cùng cách viết này.
+@syslog-levels
+1: Sắp xếp các mức severity của syslog
+2: Sắp xếp các mức severity của syslog theo thứ tự, từ mức **0** ở trên cùng đến mức **7** ở dưới cùng.
+3: Emergencies: hệ thống không dùng được
+4: Alerts: cần xử lý ngay
+5: Critical: tình trạng nghiêm trọng
+6: Errors: có lỗi
+7: Warnings: cảnh báo
+8: Notifications: bình thường nhưng đáng chú ý
+9: Informational: thông tin
+10: Debugging: đầu ra debug
+11: Câu tiếng Anh giúp nhớ: "Every Awesome Cisco Engineer Will Need Ice cream Daily". `logging trap 4` gửi mức 0 đến 4: mỗi mức bao gồm mọi mức nghiêm trọng hơn.
+@syslog-parse
+1: Đọc thông điệp syslog
+2: Đọc từng thông điệp và điền facility, mức severity, tên mức và mnemonic.
+3: Thông điệp
+5: Mức
+6: Tên mức
+8: Thông điệp 1
+17: Thông điệp 2
+18: Thông điệp 3
+19: Thông điệp 4
+20: Định dạng là %FACILITY-SEVERITY-MNEMONIC: mô tả. Dấu thời gian do lệnh `service timestamps log datetime` tạo ra; dấu sao nghĩa là đồng hồ chưa đáng tin (chưa đồng bộ NTP).
+@snmp-terms
+1: Các thành phần của SNMP
+2: Ghép mỗi mô tả với thuật ngữ SNMP. (Có hai thuật ngữ không dùng.)
+3: Thuật ngữ SNMP
+15: Trạm quản lý mạng, nơi truy vấn các thiết bị
+16: Phần mềm trên thiết bị được quản lý, trả lời các yêu cầu
+17: Tập hợp có cấu trúc các biến mà thiết bị cung cấp
+18: Tên dạng số có dấu chấm của một biến, ví dụ 1.3.6.1.2.1.1.5.0
+19: Manager đọc một giá trị từ thiết bị
+20: Manager thay đổi một giá trị trên thiết bị
+21: Cảnh báo agent tự gửi và không ai xác nhận
+22: Cảnh báo tự phát được manager xác nhận
+23: Chuỗi dùng chung mà SNMPv1 và v2c dùng thay mật khẩu
+24: Agent lắng nghe ở UDP 161; manager nhận trap và inform ở UDP 162. SNMPv3 thay community bằng người dùng có thể xác thực (auth) và mã hóa (priv).
+@ansible-terms
+1: Các thành phần của Ansible
+2: Ghép mỗi mô tả với thuật ngữ Ansible. (Có thuật ngữ không dùng.)
+3: Thuật ngữ Ansible
+14: Tệp liệt kê các host được quản lý và nhóm của chúng
+15: Tệp YAML chứa một hoặc nhiều play
+16: Gắn một nhóm host với danh sách task có thứ tự
+17: Một hành động có tên, gọi một module với tham số
+18: Đoạn mã thực hiện công việc, ví dụ cisco.ios.ios_command
+19: Cách Ansible thường kết nối đến thiết bị IOS, không cài gì trên thiết bị
+20: Lệnh chạy playbook từ máy điều khiển
+21: Ansible không cần agent và hoạt động theo kiểu push: máy điều khiển chủ động kết nối (SSH, hoặc API NETCONF/HTTPS) và chạy các task theo thứ tự. Puppet và Chef dùng agent cùng manifest hoặc recipe.
+@management-approaches
+1: Quản lý theo thiết bị, controller hay đám mây?
+2: Xếp mỗi phát biểu theo cách quản lý mạng mà nó mô tả.
+3: Theo từng thiết bị
+4: Dựa trên controller
+5: Qua đám mây
+6: Kỹ sư cấu hình từng switch một qua SSH hoặc console
+7: Mọi thay đổi phải lặp lại trên từng thiết bị, nên cấu hình dần sai khác nhau
+8: Không có góc nhìn tập trung; phải đọc trạng thái từng thiết bị bằng lệnh show
+9: Một server tại chỗ lập trình các thiết bị qua southbound API như NETCONF
+10: Ứng dụng điều khiển mạng qua northbound REST API trên controller
+11: Chính sách theo ý định được định nghĩa một lần trên campus controller và đẩy đến nhiều thiết bị
+12: Thiết bị kết nối qua Internet về dashboard do hãng vận hành
+13: Nâng cấp firmware được đặt lịch từ cổng web do hãng vận hành
+14: Controller tách các quyết định quản lý và điều khiển khỏi thiết bị: southbound interface nói chuyện với thiết bị, northbound interface với ứng dụng và con người. Quản lý qua đám mây chuyển controller vào dịch vụ của hãng.

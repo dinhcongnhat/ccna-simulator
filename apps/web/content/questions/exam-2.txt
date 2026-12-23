@@ -1,0 +1,408 @@
+@ccna-acl-implicit-deny
+q: Một ACL chỉ có "deny 10.1.1.0 0.0.0.255" và được áp dụng chiều inbound. Lưu lượng từ 10.2.2.5 sẽ ra sao?
+a: Bị loại bỏ bởi implicit deny ở cuối danh sách
+b: Được cho phép vì không dòng nào khớp
+c: Được cho phép vì ACL chỉ nêu 10.1.1.0
+d: Được ghi log nhưng vẫn chuyển tiếp
+x: Mọi ACL đều kết thúc bằng một dòng deny any ẩn. Danh sách chỉ có mục deny sẽ chặn tất cả; hãy thêm permit any nếu đó là chủ ý của bạn.
+@ccna-acl-wildcard
+q: Wildcard mask nào khớp với mọi địa chỉ trong 172.16.32.0/20?
+x: Wildcard là phần đảo của mask: 255.255.255.255 trừ 255.255.240.0 = 0.0.15.255.
+@ccna-acl-extended-http
+q: Mục nào chặn lưu lượng web đến server 10.0.0.10 nhưng không chặn lưu lượng khác đến server đó?
+x: Mục extended đọc theo thứ tự: giao thức, nguồn, đích, rồi port. HTTP là TCP 80 đến server.
+@ccna-acl-delete-entry
+q: Làm thế nào để chỉ xóa mục có sequence number 30 khỏi ACL 101?
+a: Vào chế độ ip access-list extended 101, nhập no 30
+b: no access-list 101 deny tcp any any eq 80 trong global configuration
+d: Phải xóa và tạo lại toàn bộ danh sách
+x: Chế độ cấu hình named ACL cũng dùng được cho danh sách đánh số và sửa theo sequence number. no access-list 101 ... trong global configuration sẽ xóa cả ACL.
+@ccna-acl-per-interface
+q: Có thể áp dụng bao nhiêu ACL IPv4 lên một interface?
+a: Mỗi chiều một ACL: một inbound và một outbound
+b: Tổng cộng một
+c: Không giới hạn, xử lý theo thứ tự
+d: Mỗi chiều hai ACL
+x: Áp dụng ACL thứ hai cùng chiều sẽ thay thế ACL đầu tiên.
+@ccna-acl-numbered-ranges
+q: access-list 150 permit ip any any tạo ra loại ACL nào?
+a: Extended ACL
+b: Standard ACL
+c: IPv6 ACL
+d: ARP ACL
+x: Số 1 đến 99 và 1300 đến 1999 là standard; 100 đến 199 và 2000 đến 2699 là extended.
+@ccna-dhcp-snooping-untrusted
+q: DHCP snooping đã bật. Thông điệp nào đến trên cổng untrusted sẽ bị loại bỏ?
+d: DHCPRELEASE từ client đang giữ lease
+x: Thông điệp của server (OFFER, ACK, NAK) chỉ được chấp nhận trên cổng trusted, nhờ vậy chặn được DHCP server giả mạo. Hãy trust uplink hướng về server thật.
+@ccna-dhcp-snooping-option82
+q: Sau khi bật DHCP snooping trên access switch, client phía sau nó không còn nhận được lease từ IOS DHCP server đi qua relay. Nguyên nhân thường gặp là gì?
+a: Switch chèn option 82 và server từ chối; dùng no ip dhcp snooping information option
+b: DHCP snooping chặn mọi thông điệp DISCOVER
+c: Relay phải được cấu hình là cổng untrusted
+d: Snooping cần một static binding cho mọi client
+x: Mặc định switch thêm option 82 với giaddr bằng 0, và nhiều server loại bỏ gói như vậy.
+@ccna-dai-binding
+q: Dynamic ARP Inspection đối chiếu gói ARP trên cổng untrusted với gì?
+a: Bảng DHCP snooping binding (và các ARP ACL nếu có)
+b: Bảng địa chỉ MAC
+c: Bảng định tuyến
+d: Bảng láng giềng CDP
+x: DAI loại bỏ thông điệp ARP có cặp IP-MAC không nằm trong snooping binding, nhờ đó ngăn ARP poisoning.
+@ccna-dai-static-host
+q: Sau khi bật DAI, một server có địa chỉ IP tĩnh mất kết nối trong khi các DHCP client vẫn bình thường. Bạn nên thêm gì?
+a: Một ARP ACL cho phép IP và MAC của server, áp dụng bằng ip arp inspection filter
+b: Chỉ ip dhcp snooping trust trên cổng của server
+c: Một mục tĩnh trong bảng địa chỉ MAC
+x: Host dùng IP tĩnh không bao giờ có trong bảng snooping, nên DAI không có binding cho nó. ARP ACL (hoặc trust cổng đó cho DAI) sẽ cho nó đi qua.
+@ccna-port-security-defaults
+q: Bạn nhập switchport port-security trên access port và không gì khác. Giá trị mặc định là gì?
+a: Cho phép một địa chỉ MAC, violation mode là shutdown
+b: Không giới hạn địa chỉ MAC, violation mode là protect
+c: Cho phép một địa chỉ MAC, violation mode là restrict
+d: Cho phép hai địa chỉ MAC, violation mode là shutdown
+x: MAC thứ hai trên cổng sẽ khiến cổng bị err-disabled. Tăng giới hạn bằng switchport port-security maximum.
+@ccna-port-security-restrict
+q: Violation mode restrict và protect khác nhau thế nào?
+a: Cả hai đều loại frame vi phạm, nhưng restrict còn ghi log và đếm số lần vi phạm
+b: Restrict khiến cổng err-disabled; protect thì không
+c: Protect ghi log vi phạm; restrict âm thầm loại bỏ
+d: Restrict cho frame đi qua nhưng ghi log
+x: Shutdown khiến cổng err-disabled; restrict loại bỏ và ghi nhận; protect loại bỏ mà không báo.
+@ccna-port-security-dynamic
+q: switchport port-security bị từ chối trên cổng còn để chế độ DTP dynamic mặc định. Vì sao?
+a: Port security cần cổng được đặt cố định là access (hoặc trunk)
+b: Port security chỉ hoạt động trên routed port
+c: Cổng phải được shutdown trước
+d: Port security cần DHCP snooping
+x: Hãy đặt switchport mode access trước. Cổng còn có thể thương lượng thành trunk thì không dùng được port security.
+@ccna-errdisable-recover
+q: Một cổng bị err-disabled sau khi vi phạm port security. Bạn đã gỡ thiết bị lạ. Làm sao đưa cổng hoạt động lại bằng tay?
+a: shutdown, rồi no shutdown trên interface
+b: Chỉ cần clear port-security trên interface
+d: Khởi động lại switch; không cách nào khác
+x: Tắt rồi bật lại cổng sẽ xóa trạng thái err-disabled. errdisable recovery cause psecure-violation có thể tự làm việc này sau một khoảng thời gian.
+@ccna-storm-control
+q: storm-control broadcast level 20 làm gì trên interface?
+a: Loại bỏ lưu lượng broadcast vượt quá 20% băng thông của cổng
+b: Khiến cổng err-disabled sau 20 broadcast
+c: Giới hạn cổng ở 20 địa chỉ MAC
+d: Giới hạn mọi lưu lượng ở 20 Mbps
+x: Storm control chặn bớt broadcast, multicast hoặc unknown unicast khi vượt ngưỡng; storm-control action shutdown hoặc trap thay đổi cách phản ứng.
+@ccna-ra-guard
+q: Laptop của một người dùng bắt đầu gửi IPv6 Router Advertisement và các host chọn nó làm gateway. Tính năng nào của switch ngăn việc này?
+a: RA guard trên các cổng nối với host
+x: RA guard loại bỏ Router Advertisement đến trên các cổng mà policy quy định thiết bị gắn vào là host.
+@ccna-qos-ef
+q: Giá trị DSCP nào đánh dấu lưu lượng thoại là Expedited Forwarding?
+x: EF là 46. AF41 là 34, AF31 là 26, và 0 là best effort (mặc định).
+@ccna-qos-llq
+q: Phương pháp xếp hàng nào cho lưu lượng thoại một hàng đợi ưu tiên tuyệt đối trong khi các lớp khác chia nhau băng thông còn lại?
+x: LLQ là CBWFQ cộng thêm một priority queue, cấu hình bằng lệnh priority trong policy map. Priority queue bị giới hạn tốc độ (policed) để không lấn át các lớp còn lại.
+@ccna-qos-shape-police
+q: Policing và shaping khác nhau thế nào?
+a: Policing loại bỏ hoặc đánh dấu lại lưu lượng vượt tốc độ; shaping đưa vào bộ đệm và gửi sau
+b: Shaping loại bỏ lưu lượng vượt mức; policing đưa vào bộ đệm
+c: Cả hai đều đệm lưu lượng, nhưng policing dùng nhiều bộ nhớ hơn
+d: Trên mọi nền tảng, policing chỉ dùng được chiều vào và shaping chỉ dùng được chiều ra
+x: ISP thường police theo tốc độ trong hợp đồng, nên khách hàng shape chiều ra để không vượt mức đó.
+@ccna-qos-trust-boundary
+q: Gói thoại rời IP phone với dấu EF nhưng đến router với dấu 0. Nguyên nhân khả dĩ là gì?
+a: Cổng access switch không tin (trust) dấu của điện thoại và ghi đè lại
+b: Policy map của router thiếu priority queue
+c: Điện thoại nằm trong data VLAN
+d: EF không phải giá trị DSCP hợp lệ
+x: Khi bật mls qos, các cổng mặc định là untrusted và xóa dấu về 0. Hãy mở rộng trust boundary đến điện thoại bằng mls qos trust (và trust device cisco-phone).
+@ccna-qos-congestion-point
+q: Một policy xếp hàng như LLQ thực sự thay đổi cách xử lý lưu lượng ở đâu?
+a: Trên interface có lưu lượng đến nhanh hơn khả năng gửi của liên kết, nên hàng đợi dồn lại
+b: Trên mọi interface, mọi lúc, dù liên kết có bận hay không
+c: Chỉ trên các interface nối với host đầu cuối
+d: Chỉ ở chiều vào, trước quyết định định tuyến
+x: Công cụ xếp hàng chỉ có tác dụng khi có hàng đợi, tức là khi nghẽn. Đó thường là biên WAN chậm hơn; interface LAN nhanh không bị dồn sẽ gửi mọi thứ đi ngay.
+@ccna-qos-cbwfq-bandwidth
+q: Trong policy CBWFQ, `bandwidth 3000` trong một class đảm bảo điều gì?
+a: Tối thiểu 3000 kbps cho class khi nghẽn, và được dùng nhiều hơn khi các class khác để trống băng thông
+b: Tối đa 3000 kbps cho class tại mọi thời điểm
+c: Ưu tiên tuyệt đối cho 3000 kbps đầu tiên của class
+d: Interface chạy ở 3 Mbps
+x: CBWFQ dành cho mỗi class một phần tối thiểu. Băng thông chưa dùng được chia cho các class đang có hàng chờ, nên bandwidth là mức sàn chứ không phải mức trần. Muốn có mức trần thì dùng policer hoặc shaper.
+@ccna-qos-llq-policed
+q: Vì sao priority queue của LLQ bị giới hạn ở tốc độ đã cấu hình khi nghẽn?
+a: Để lưu lượng ưu tiên không làm các class khác bị bỏ đói
+b: Để tăng jitter cho lưu lượng thoại
+c: Vì lưu lượng ưu tiên luôn bị hạ dấu
+d: Để chỉ dành chỗ cho lưu lượng của giao thức định tuyến
+x: Priority queue luôn được phục vụ trước. Nếu không giới hạn, một lượng lớn lưu lượng EF sẽ chiếm hết liên kết, nên IOS loại bỏ phần ưu tiên vượt tốc độ khi liên kết bị nghẽn.
+@ccna-qos-tail-drop
+q: Tail drop là gì?
+a: Loại bỏ mọi gói mới đến khi hàng đợi đã đầy
+b: Loại bỏ gói cũ nhất ở đầu một hàng đợi đầy
+c: Loại bỏ gói ngẫu nhiên trước khi hàng đợi đầy
+d: Loại bỏ gói có TTL về 0
+x: Với tail drop, hàng đợi đầy sẽ bỏ bất cứ gói nào đến sau, không xét mức quan trọng. Khi đó nhiều luồng TCP cùng giảm tốc một lúc (global synchronization), điều mà WRED được thiết kế để tránh.
+@ccna-qos-wred
+q: Với `random-detect dscp-based`, gói nào bị loại trước khi hàng đợi đầy dần? (Chọn hai.)
+a: AF13 trước AF11, vì AFx3 có drop precedence cao nhất
+b: Các gói ít quan trọng hơn, trước khi hàng đợi đầy hẳn
+c: EF trước mọi lớp AF
+d: Chỉ các gói của luồng lớn nhất
+x: WRED bắt đầu loại một tỷ lệ nhỏ gói tin khi độ dài hàng đợi trung bình vượt ngưỡng tối thiểu, và loại sớm hơn với drop precedence cao hơn (AFx3 trước AFx2 trước AFx1). Bỏ sớm vài gói TCP giúp bên gửi giảm tốc trước khi tail drop ảnh hưởng đến tất cả.
+@ccna-qos-shape-hierarchical
+q: Một chi nhánh có đường bàn giao Ethernet 1 Gbps nhưng hợp đồng 50 Mbps và nhà cung cấp police theo mức đó. Router chi nhánh nên bảo vệ lưu lượng thoại thế nào?
+a: Shape chiều ra ở 50 Mbps trong parent policy, kèm child policy cho lưu lượng thoại một priority queue
+b: Chỉ cho lưu lượng thoại một priority queue trên interface 1 Gbps
+c: Police chiều ra ở 50 Mbps
+d: Đặt bandwidth 50000 trên interface
+x: Ở 1 Gbps router không bao giờ nghẽn, nên hàng đợi không hoạt động và nhà cung cấp loại phần vượt mức mà không phân biệt. Shaper tạo điểm nghẽn ngay trên router ở đúng tốc độ hợp đồng, và child policy quyết định gói nào đi trước.
+@ccna-reload-unsaved
+q: Một kỹ sư thay đổi cấu hình router, không lưu, rồi router khởi động lại. Sau đó nó chạy cấu hình nào?
+a: Startup-config từ NVRAM, không có các thay đổi chưa lưu
+b: Running-config trước khi khởi động lại
+c: Cấu hình trống
+d: Cấu hình được sao lưu lên TFTP gần nhất
+x: Running-config nằm trong RAM và mất khi khởi động lại. IOS khởi động với startup-config, nên chỉ những gì đã lưu bằng copy running-config startup-config mới còn.
+@ccna-confreg-2142
+q: Khi khôi phục mật khẩu, vì sao configuration register được đặt là 0x2142?
+a: Để router bỏ qua startup-config ở lần khởi động tới và khởi động không có mật khẩu
+b: Để router xóa NVRAM
+c: Để router luôn khởi động vào ROMMON
+d: Để router tải IOS image từ TFTP
+x: Bit 6 (0x0040) báo router bỏ qua NVRAM. Cấu hình đã lưu vẫn còn đó để chép lại bằng copy startup-config running-config, sau đó đặt register về 0x2102.
+@ccna-confreg-forgotten
+q: Sau khi khôi phục mật khẩu, router lần nào cũng khởi động với cấu hình trống, dù show startup-config hiển thị đầy đủ cấu hình. Đã bỏ sót điều gì?
+a: Configuration register vẫn để ở 0x2142 thay vì đặt lại 0x2102
+b: Chưa lưu startup-config
+c: vlan.dat đã bị xóa
+d: Chưa đổi enable secret
+x: Với 0x2142 router tiếp tục bỏ qua NVRAM. config-register 0x2102 (và lưu lại) đưa việc khởi động về bình thường; show version cho biết register sẽ dùng ở lần khởi động tới.
+@ccna-switch-factory-reset
+q: Những bước nào đưa switch Catalyst về mặc định xuất xưởng, bao gồm cả VLAN? (Chọn hai.)
+x: Cơ sở dữ liệu VLAN nằm ở flash:vlan.dat, tách biệt với startup-config. Hãy xóa cả hai rồi khởi động lại mà không lưu.
+@ccna-reload-in
+q: Vì sao kỹ sư gõ reload in 10 trước khi sửa ACL trên một router ở xa?
+a: Nếu thay đổi làm mất truy cập, router sẽ khởi động lại với cấu hình đã lưu và truy cập trở lại
+b: Để áp dụng ACL sau 10 phút
+c: Để lưu cấu hình mỗi 10 phút
+d: Để báo trước cho người dùng 10 phút trước khi ACL có hiệu lực
+x: Hẹn giờ khởi động lại là một cách rollback tự động: kiểm tra thay đổi, rồi reload cancel và lưu. Lưu trước khi kiểm tra sẽ khiến sai sót trở thành vĩnh viễn.
+@ccna-vty-access-class
+q: Lệnh nào giới hạn truy cập Telnet và SSH vào router chỉ cho các host được ACL 10 cho phép?
+a: access-class 10 in, trong line vty 0 4
+b: ip access-group 10 in, trong line vty 0 4
+c: ip access-group 10 in, trên mọi interface
+d: access-class 10 in, trong line con 0
+x: access-class lọc kết nối đến các line VTY theo địa chỉ nguồn, bất kể chúng đến qua interface nào. ip access-group lọc gói tin đi qua một interface.
+@ccna-tcp-global-sync
+q: Nhiều luồng TCP dùng chung một liên kết WAN nghẽn với hàng đợi FIFO tail-drop. Liên kết cứ vài giây lại dao động giữa đầy và trống một nửa. Chuyện gì đang xảy ra?
+a: TCP global synchronization: tail drop ảnh hưởng mọi luồng cùng lúc và chúng cùng giảm một nửa cửa sổ
+b: Không khớp duplex
+c: Spanning tree đang hội tụ lại
+d: Policer đang đặt lại token bucket
+x: Khi hàng đợi tràn, mọi luồng mất gói trong cùng một vòng khứ hồi và cùng giảm tốc, khiến liên kết trống cho đến khi chúng lại cùng tăng lên. WRED loại sớm vài gói một cách ngẫu nhiên nên các luồng giảm tốc lần lượt.
+@ccna-wred-tcp-only
+q: Vì sao WRED không phù hợp cho một class chỉ mang video UDP?
+a: WRED dựa vào việc bên gửi giảm tốc sau khi mất gói, còn ứng dụng UDP không giảm tốc
+b: WRED không phân loại được gói UDP
+c: WRED chỉ hoạt động trên interface nhanh hơn 1 Gbps
+d: WRED chỉ loại bỏ gói TCP
+x: Loại gói sớm là tín hiệu cho cơ chế điều khiển nghẽn của TCP. Luồng UDP chỉ đơn giản là mất gói, nên WRED làm tăng mất gói mà không giảm tải. Lưu lượng UDP thời gian thực nên ở priority queue hoặc một class riêng.
+@ccna-acl-established-keyword
+q: Một ACL chiều vào trên interface hướng Internet có dòng `permit tcp any 192.168.1.0 0.0.0.255 established`. Dòng đó cho phép lưu lượng nào?
+a: Segment TCP có bật ACK hoặc RST, tức là phản hồi cho kết nối mở từ bên trong, nhưng không cho SYN mở kết nối mới từ bên ngoài
+b: Mọi lưu lượng TCP đến mạng nội bộ
+c: Chỉ các kết nối TCP do chính router mở
+d: Lưu lượng trả về của cả UDP và ICMP lẫn TCP
+x: established chỉ kiểm tra các cờ TCP. Mọi segment trừ SYN mở đầu đều bật ACK, nên SYN mở đầu từ bên ngoài sẽ rơi xuống implicit deny.
+@ccna-archive-write-memory
+q: R1 có `archive`, `path flash:$h-config`, `maximum 3` và `write-memory`. Điều gì xảy ra sau khi lưu cấu hình lần thứ tư?
+a: Bản sao thứ tư, R1-config-4, được ghi vào flash và bản cũ nhất, R1-config-1, bị xóa
+b: Lần lưu thứ tư thất bại cho đến khi xóa bớt một bản lưu trữ
+c: R1-config-3 bị ghi đè
+d: Không có gì: write-memory chỉ lưu trữ mỗi ngày một lần
+x: write-memory tạo bản lưu trữ ở mỗi lần lưu cấu hình, đánh số tệp từ 1. Với đường dẫn flash, maximum quy định số bản được giữ, nên bản cũ nhất bị xóa khi đạt giới hạn.
+@ccna-configure-replace-vs-copy
+q: Bạn đã thêm nhầm một static route và một ACL vào R1. Lệnh nào khiến running-config khớp chính xác với flash:good.cfg mà không cần khởi động lại?
+x: Chép tệp vào running-config là gộp (merge): các dòng đã thêm vẫn còn. configure replace so sánh hai cấu hình và áp dụng cả các lệnh `no`, nên kết quả khớp với tệp.
+@ccna-revert-timer-confirm
+q: Một kỹ sư nhập `configure terminal revert timer 10`, sửa ACL và mất truy cập. Điều gì xảy ra sau 10 phút?
+a: Router đưa running-config về bản lưu trữ được tạo khi bộ đếm bắt đầu, không khởi động lại
+b: Router khởi động lại từ startup-config
+c: Thay đổi được lưu vào startup-config
+d: Router chỉ xóa ACL
+x: Nếu không nhập `configure confirm` kịp lúc, IOS chạy configure replace để quay về bản sao lưu đã đưa vào archive. Tính năng này cần có archive path, và `configure revert now` sẽ rollback ngay.
+@ccna-archive-log-config
+q: Tính năng nào ghi lại từng lệnh cấu hình kèm người dùng và line đã nhập, xem được bằng `show archive log config all`?
+a: Configuration change logger: `archive`, `log config`, `logging enable`
+d: `archive` với `write-memory`
+x: log config giữ các lệnh trong bộ nhớ (logging size quy định số lượng). hidekeys che mật khẩu, và notify syslog còn gửi từng lệnh đến syslog dưới dạng %PARSER-5-CFGLOG_LOGGEDCMD.
+@ccna-agentic-ai
+q: Trong vận hành mạng, điều gì phân biệt hệ thống agentic AI với chatbot generative AI?
+a: Nó có thể lập kế hoạch nhiều bước và hành động bằng công cụ, như chạy lệnh show, để đạt mục tiêu
+b: Nó chỉ trả lời câu hỏi bằng ngôn ngữ tự nhiên
+c: Nó thay các giao thức định tuyến bằng machine learning
+d: Nó không cần quyền nào vì chỉ đọc dữ liệu
+x: Agent theo đuổi mục tiêu bằng cách chọn và gọi công cụ trong một vòng lặp. Vì có thể hành động nên nó cần quyền được giới hạn phạm vi và sự giám sát của con người.
+@ccna-agentic-ai-oversight
+q: Một AI agent chẩn đoán sự cố và đề xuất thay đổi cấu hình trên core switch đang vận hành. Cách làm đúng là gì?
+a: Xem xét và phê duyệt thay đổi cùng phương án rollback trước khi áp dụng
+b: Để agent áp dụng ngay, vì nó đã tìm ra lỗi
+c: Áp dụng rồi yêu cầu agent tự kiểm tra công việc của nó
+d: Bỏ qua đề xuất; kết quả của AI không bao giờ hữu ích
+x: Agent giúp chẩn đoán nhanh hơn, nhưng thay đổi trên hệ thống đang chạy cần con người tham gia, đối chiếu với bằng chứng và có đường quay lui.
+@ccna-prompt-data-classification
+q: Bạn muốn một dịch vụ generative AI công cộng giải thích running-config của router. Nên làm gì trước?
+a: Gỡ bỏ mật khẩu và chi tiết nội bộ mà chính sách phân loại dữ liệu không cho phép đưa ra khỏi công ty
+b: Dán nguyên trạng để câu trả lời chính xác
+c: Thêm enable secret để AI đăng nhập được
+d: Chuyển nó sang JSON
+x: Prompt gửi đến dịch vụ bên ngoài nằm ngoài tầm kiểm soát của bạn. Mật khẩu, khóa, SNMP community và địa chỉ nội bộ thường là dữ liệu bị hạn chế.
+@ccna-prompt-persona
+q: Một prompt bắt đầu bằng "Bạn là kỹ sư mạng cấp cao đang xem xét các thay đổi cho một ngân hàng." Đó là thành phần nào của prompt?
+a: Persona (vai trò)
+b: Định dạng đầu ra (output format)
+c: Phân loại dữ liệu (data classification)
+d: Cửa sổ ngữ cảnh (context window)
+x: Persona đặt vai trò và chuyên môn mà mô hình nên dựa vào để trả lời. Chỉ dẫn (instruction) nói phải làm gì; output format nói cách trình bày.
+@ccna-prompt-output-format
+q: Dòng prompt nào là chỉ dẫn về định dạng đầu ra?
+a: "Trả lời bằng bảng có các cột: interface, trạng thái, vấn đề."
+b: "Bạn là kỹ sư Cisco TAC."
+c: "Đây là kết quả của show ip ospf neighbor."
+d: "Hãy tìm vì sao R2 không có láng giềng OSPF."
+x: Các dòng còn lại là persona, dữ liệu cung cấp và chỉ dẫn công việc. Yêu cầu một định dạng cố định giúp câu trả lời dễ kiểm tra hoặc đưa vào công cụ khác.
+@ccna-sdn-northbound
+q: Trong mạng dựa trên controller, northbound interface kết nối gì?
+a: Controller với ứng dụng và script, thường qua REST API
+b: Controller với các thiết bị mạng nó quản lý
+c: Access switch với distribution switch
+d: Hai controller trong một cluster
+x: Southbound interface (NETCONF, OpenFlow, CLI qua SSH) đi đến thiết bị; northbound API cho phép ứng dụng và công cụ tự động hóa giao tiếp với controller.
+@ccna-mgmt-approaches
+q: Một nhóm lưu mọi cấu hình thiết bị dưới dạng template trong Git và chỉ áp dụng thay đổi qua pipeline sau khi được duyệt. Đây là cách quản lý nào?
+a: Infrastructure as code
+b: Quản lý theo từng thiết bị (device-based)
+c: Quản lý qua đám mây (cloud-based)
+d: Quản lý out-of-band
+x: IaC coi cấu hình như mã có phiên bản, được xem xét và áp dụng bằng tự động hóa, nên thay đổi lặp lại được và kiểm toán được. Device-based nghĩa là đăng nhập vào từng thiết bị.
+@ccna-mgmt-cloud
+q: AP và switch ở năm mươi chi nhánh được cấu hình và giám sát từ một dashboard web do hãng vận hành. Đó là cách quản lý nào?
+a: Quản lý qua đám mây (cloud-based)
+b: Quản lý theo từng thiết bị (device-based)
+c: Infrastructure as code
+d: Quản lý autonomous không có controller
+x: Thiết bị quản lý qua đám mây (ví dụ Meraki) tự kết nối về controller được lưu trữ trên cloud, nên không cần controller tại chỗ.
+@ccna-ansible-agentless
+q: Phát biểu nào về Ansible là đúng?
+a: Nó không cần agent và đẩy thay đổi qua SSH bằng playbook YAML
+b: Nó cần cài agent trên mọi router
+c: Thiết bị định kỳ kéo cấu hình từ nó
+d: Playbook của nó viết bằng Ruby
+x: Ansible chỉ cần SSH (hoặc API) trên thiết bị được quản lý. Puppet và Chef theo truyền thống dùng agent và mô hình pull.
+@ccna-ansible-inventory
+q: Trong Ansible, tệp inventory định nghĩa gì?
+a: Các host được quản lý và nhóm mà chúng thuộc về
+b: Các task cần chạy, theo thứ tự
+c: Các module Python cần cài
+d: Lịch sử commit của cấu hình
+x: Inventory liệt kê host và nhóm (kèm biến); playbook gắn các task với host trong đó.
+@ccna-rest-verbs
+q: RESTCONF client dùng phương thức HTTP nào để đọc cấu hình interface của thiết bị?
+x: GET để đọc, POST để tạo, PUT để thay thế, PATCH để cập nhật một phần tài nguyên và DELETE để xóa.
+@ccna-restconf-transport
+q: RESTCONF cần bật gì trên router IOS XE?
+a: HTTPS server và lệnh restconf
+b: SNMPv3 và một trap host
+c: Telnet trên các line VTY
+d: Một Ansible inventory trên router
+x: RESTCONF chạy trên HTTPS và cung cấp dữ liệu theo mô hình YANG dưới dạng JSON hoặc XML.
+@ccna-netconf-transport
+q: Mặc định NETCONF dùng giao thức vận chuyển và cổng nào trên router IOS XE?
+a: SSH trên TCP 830
+b: HTTPS trên TCP 443
+c: SSH trên TCP 22, dùng chung phiên CLI
+x: NETCONF chạy như một SSH subsystem trên cổng 830 (`netconf-yang`). RESTCONF dùng HTTPS trên 443, còn SNMP agent lắng nghe ở UDP 161.
+@ccna-netconf-encoding
+q: NETCONF mã hóa (encode) dữ liệu cấu hình và trạng thái mà nó mang theo như thế nào?
+a: Dưới dạng XML, có cấu trúc theo mô hình YANG
+b: Chỉ dưới dạng JSON
+c: Dưới dạng playbook YAML
+d: Dưới dạng văn bản CLI thuần
+x: Các thông điệp NETCONF (hello, rpc, rpc-reply) là XML. YANG định nghĩa cấu trúc; RESTCONF có thể mang cùng dữ liệu YANG đó dưới dạng JSON hoặc XML.
+@ccna-netconf-operations
+q: Thao tác NETCONF nào thay đổi running configuration của thiết bị?
+x: <get-config> đọc cấu hình, <get> đọc cấu hình cùng trạng thái vận hành, <hello> trao đổi capability khi mở phiên, và <edit-config> ghi vào một datastore.
+@ccna-netconf-vs-restconf
+q: NETCONF và RESTCONF có điểm chung gì?
+a: Cả hai đọc và thay đổi dữ liệu được mô hình hóa bằng YANG
+b: Cả hai chạy trên HTTPS
+c: Cả hai chỉ mã hóa dữ liệu dưới dạng JSON
+d: Cả hai cần cài agent trên thiết bị
+x: Đó là hai cách vận chuyển cho cùng các mô hình YANG: NETCONF là XML trên SSH (830); RESTCONF là các phương thức HTTP trên HTTPS với JSON hoặc XML.
+@ccna-netconf-aaa
+q: R1 có netconf-yang, aaa new-model và aaa authentication login default local. User admin (privilege 15) đăng nhập qua NETCONF, nhưng mọi RPC đều trả về access-denied. Thiếu gì?
+c: transport input ssh trên các line VTY
+x: Khi bật AAA mà không có danh sách EXEC authorization, mọi phiên đăng nhập bắt đầu ở privilege 1, trong khi NETCONF cần 15. HTTPS server và restconf là dành cho RESTCONF.
+@ccna-snmp-ports
+q: SNMP dùng những cổng nào?
+a: Agent lắng nghe ở UDP 161; manager nhận trap ở UDP 162
+b: Agent lắng nghe ở TCP 161; trap gửi đến TCP 162
+c: UDP 514 cho mọi thứ
+d: UDP 162 trên agent; UDP 161 trên manager
+x: NMS truy vấn agent ở cổng 161 (Get, Set), còn agent chủ động gửi Trap và Inform đến NMS ở cổng 162.
+@ccna-snmp-v3
+q: Phiên bản và mức bảo mật SNMP nào có cả xác thực lẫn mã hóa?
+a: SNMPv3 với authPriv
+b: SNMPv2c với community chỉ đọc
+c: SNMPv3 với authNoPriv
+d: SNMPv1 với community đọc-ghi
+x: v1 và v2c gửi community string dạng văn bản rõ. v3 bổ sung người dùng: noAuthNoPriv, authNoPriv (toàn vẹn) và authPriv (toàn vẹn và mã hóa).
+@ccna-snmp-inform
+q: SNMP Trap và Inform khác nhau thế nào?
+a: Manager xác nhận Inform nên agent có thể gửi lại; Trap không được xác nhận
+b: Inform do manager gửi đến agent
+c: Trap được mã hóa còn Inform thì không
+d: Inform đọc giá trị còn Trap ghi giá trị
+x: Cả hai là thông điệp agent chủ động gửi. Get đọc giá trị, Set ghi giá trị.
+@ccna-snmp-mib
+q: Cái gì định danh một biến riêng lẻ mà SNMP đọc được, chẳng hạn sysName?
+a: Một OID trong MIB
+b: Một community string
+c: Một syslog facility
+d: Tên một YANG module
+x: Management Information Base sắp xếp các biến theo dạng cây; mỗi biến có một object identifier, ví dụ 1.3.6.1.2.1.1.5.0 cho sysName.
+@ccna-syslog-levels
+q: Mức severity nào của syslog là "warning"?
+x: 0 emergency, 1 alert, 2 critical, 3 error, 4 warning, 5 notification, 6 informational, 7 debugging. Số càng nhỏ càng nghiêm trọng.
+@ccna-syslog-buffered
+q: Bạn cấu hình logging buffered 5. Những thông điệp nào được giữ trong bộ đệm?
+a: Severity 0 đến 5
+b: Chỉ severity 5
+c: Severity 5 đến 7
+d: Severity 0 đến 4
+x: Mức logging bao gồm chính mức đó và mọi mức nghiêm trọng hơn (số nhỏ hơn).
+@ccna-syslog-format
+q: Trong thông điệp dưới đây, LINEPROTO và 5 là gì?
+a: Facility và severity (notification)
+b: Severity và facility
+c: Mnemonic và sequence number
+d: Tên tiến trình và mức dùng CPU
+x: Định dạng là %FACILITY-SEVERITY-MNEMONIC: mô tả. UPDOWN là mnemonic. Dấu thời gian cần lệnh service timestamps log datetime.
+@ccna-syslog-server
+q: Hai phát biểu nào về syslog trên Cisco IOS là đúng? (Chọn hai.)
+a: Thông điệp gửi đến syslog server ở xa dùng UDP port 514
+b: Console logging bật mặc định nên thông điệp xuất hiện trên line console
+c: Syslog cho phép NMS thay đổi thiết lập thiết bị
+d: Thông điệp chỉ được giữ nếu đã cấu hình logging buffered
+e: Syslog server hỏi thiết bị lấy thông điệp mỗi 60 giây
+x: Thiết bị chủ động đẩy syslog đến server qua UDP 514 và mặc định ghi ra console. Syslog dùng để báo sự kiện; SNMP Set mới là thứ thay đổi thiết lập.
+@ccna-ntp-stratum
+q: R1 đồng bộ với một NTP server ở stratum 2. R1 báo stratum bao nhiêu?
+x: Mỗi chặng cách xa đồng hồ tham chiếu cộng thêm một. Stratum 16 nghĩa là chưa đồng bộ; ntp master mặc định là stratum 8.
+@ccna-ntp-why
+q: Vì sao mọi thiết bị trong mạng nên đồng bộ đồng hồ bằng NTP?
+a: Để dấu thời gian trong log khớp nhau khi đối chiếu sự kiện giữa các thiết bị
+b: Để các giao thức định tuyến hội tụ được
+c: Vì SSH từ chối kết nối khi không có NTP
+d: Để DHCP lease không bao giờ hết hạn
+x: Thời gian chính xác và nhất quán giúp syslog hữu ích khi xử lý sự cố và kiểm toán, và cần cho việc kiểm tra chứng chỉ.

@@ -82,8 +82,8 @@ interface SharedState {
 export class Firewall extends Router {
   override readonly kind = 'firewall' as const;
   override readonly defaultHostname = 'Firewall';
-  override readonly platform = 'CNETLAB FW-1000';
-  override readonly software = 'CNETLAB Firewall Software, Version 9.16(4), RELEASE SOFTWARE';
+  override readonly platform = 'OneNetLab FW-1000';
+  override readonly software = 'OneNetLab Firewall Software, Version 9.16(4), RELEASE SOFTWARE';
   /** The running-config as the other unit of a pair may copy it, and how a copy is applied. Set by the CLI module. */
   static sharedConfig?: (d: Firewall) => string;
   static applyShared?: (d: Firewall, text: string) => void;
@@ -268,7 +268,7 @@ export class Firewall extends Router {
   }
 
   override get imageName(): string {
-    return 'cnetlab-fw-9.16.4.bin';
+    return 'onenetlab-fw-9.16.4.bin';
   }
 
   // ---------------------------------------------------------------- port-channels

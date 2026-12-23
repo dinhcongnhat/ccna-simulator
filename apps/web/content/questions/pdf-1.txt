@@ -1,0 +1,609 @@
+@001
+q: Tập hợp hành động nào đáp ứng yêu cầu của xác thực đa yếu tố (multifactor authentication)?
+a: Người dùng quẹt key fob, sau đó bấm vào một liên kết trong email
+b: Người dùng nhập username và password, sau đó bấm vào thông báo trong ứng dụng xác thực trên thiết bị di động
+c: Người dùng nhập mã PIN vào RSA token, sau đó nhập khóa RSA hiển thị trên màn hình đăng nhập
+d: Người dùng nhập username và password, sau đó nhập lại chính thông tin đó ở màn hình thứ hai
+x: The correct answer is **B**. Multifactor authentication (MFA) needs at least two factors from different groups: something you **know** (password, PIN), something you **have** (phone, smart card, hardware token) and something you **are** (fingerprint, iris). A username and password is something you know; approving a push notification in an app such as Cisco Duo on a registered phone proves something you have.
+
+Why the other options are wrong:
+- **A:** A key fob is a possession factor, but a link in an email is not treated as a separate, independent factor.
+- **C:** The PIN only unlocks the token. The login screen itself receives a single value, the displayed RSA key, with no account password beside it.
+- **D:** Entering the same credentials twice repeats one factor (something you know). Two steps are not two factors.
+@002
+q: Kết quả nào xảy ra khi PortFast được bật trên một interface kết nối với một switch khác?
+a: Spanning tree có thể không phát hiện được vòng lặp chuyển mạch trong mạng, gây ra bão broadcast (broadcast storm)
+b: VTP được phép tự động lan truyền thông tin cấu hình VLAN từ switch này sang switch khác.
+c: Việc chọn root port và tính toán lại spanning tree được tăng tốc khi một liên kết giữa các switch bị down
+d: Sau khi spanning tree hội tụ, PortFast sẽ tắt mọi cổng nhận được BPDU.
+x: The correct answer is **A**. **PortFast** moves a port straight to **forwarding** and skips the listening (15 s) and learning (15 s) states. It is meant for access ports that lead to end devices. On a link to another switch the port starts forwarding before STP has worked out whether the link closes a loop, so a temporary loop and a broadcast storm are possible.
+
+Why the other options are wrong:
+- **B:** VTP carries VLAN information over trunks. It has nothing to do with PortFast.
+- **C:** Faster root port recovery is the job of UplinkFast or Rapid PVST+, not PortFast.
+- **D:** Shutting down a port that receives a BPDU is what **BPDU Guard** does. PortFast alone only loses its edge status when a BPDU arrives.
+@003
+q: Quan sát đầu ra CLI. Địa chỉ next hop cho lưu lượng gửi đến host 10.0.1.5 là gì?
+x: The correct answer is **B (`10.0.1.50`)**. Two routes in the table cover the destination `10.0.1.5`:
+1. `C 10.0.1.0/24 is directly connected, Serial0`, prefix length /24.
+2. `O 10.0.1.5/32 [110/5] via 10.0.1.50, Serial0`, prefix length /32.
+
+A router always uses the **longest prefix match** first. Administrative distance only decides between routes to the *same* prefix, so the /32 OSPF route wins even though the connected route has AD 0. The next hop is therefore `10.0.1.50`.
+
+Why the other options are wrong:
+- **A (`10.0.1.3`) and C (`10.0.1.4`):** these are the next hops of other host routes in the table.
+- **D (`Loopback 0`):** this interface belongs to the network 1.0.0.0/8.
+@004
+q: Kéo thả các đặc điểm mạng ở bên trái vào đúng loại mạng tương ứng ở bên phải.
+m: tập trung vào toàn mạng (focused on network) || Mạng dựa trên controller (Controller-Based Networking)
+m: tập trung vào từng thiết bị (focused on devices) || Mạng truyền thống (Traditional Networking)
+m: người dùng nhập vào là cấu hình (configuration) || Mạng truyền thống (Traditional Networking)
+m: người dùng nhập vào là chính sách (policy) || Mạng dựa trên controller (Controller-Based Networking)
+m: dùng mô hình bảo mật danh sách trắng (white list) || Mạng dựa trên controller (Controller-Based Networking)
+m: dùng mô hình bảo mật danh sách đen (black list) || Mạng truyền thống (Traditional Networking)
+x: **Controller-based networking** (SDN and intent-based networking, such as Cisco DNA Center, SD-Access and ACI):
+- `focused on network`: the whole network is managed as one system.
+- `user input is a policy`: the administrator states the intent, and the controller translates it into device configuration and pushes it out.
+- `uses white list security model`: everything is denied unless a policy allows it, in the spirit of zero trust.
+
+**Traditional networking:**
+- `focused on devices`: each device is managed on its own, box by box.
+- `user input is a configuration`: the administrator types the CLI commands on every router and switch.
+- `uses black list security model`: traffic is allowed by default, and ACLs or firewalls block what is known to be bad.
+@005
+q: Tính năng nào trên Cisco Wireless LAN Controller khi được bật sẽ giới hạn truy cập quản trị từ các mạng cụ thể?
+x: The correct answer is **A (`CPU ACL`)**. A CPU ACL on a Cisco WLC filters traffic that is addressed to the controller's own CPU, including management protocols such as SSH, Telnet, HTTP/HTTPS and SNMP. It is how you allow management only from chosen networks.
+
+Why the other options are wrong:
+- **B (`TACACS`) and D (`RADIUS`):** these are AAA protocols. They check *who* logs in, not *which network* the connection comes from.
+- **C (`Flex ACL`):** a FlexConnect ACL filters client traffic that a FlexConnect AP switches locally. It does not protect the controller's management plane.
+@006
+q: CAPWAP giao tiếp giữa một access point ở local mode và WLC như thế nào?
+a: Access point phải kết nối trực tiếp với WLC bằng cáp đồng
+b: Access point không được kết nối vào mạng có dây vì sẽ tạo ra vòng lặp
+c: Access point phải kết nối vào cùng switch với WLC
+d: Access point có thể kết nối vào bất kỳ switch nào trong mạng, miễn là có kết nối tới WLC
+x: The correct answer is **D**. **CAPWAP** carries its control traffic (UDP 5246) and data traffic (UDP 5247) inside ordinary IP packets. Because it works over Layer 3, a lightweight AP can sit on any switch, in the same VLAN and subnet as the WLC or in another one, as long as it has IP reachability to the controller.
+
+Why the other options are wrong:
+- **A and C:** neither a direct cable nor a shared switch is needed. The CAPWAP tunnel crosses the routed network.
+- **B:** a local-mode AP needs its wired uplink to reach the WLC, and it creates no Layer 2 loop because client frames are tunnelled to the controller.
+@007
+q: Quan sát đầu ra CLI. Hành động nào giúp thiết lập quan hệ láng giềng OSPF mà không hình thành adjacency?
+a: thay đổi hello interval
+b: thay đổi process ID
+c: thay đổi priority
+d: thay đổi network type
+x: The correct answer is **A (`modify hello interval`)**. Compare `show ip ospf interface gig0/0` on both routers:
+- Subnet and mask: both are in `10.201.24.0/28`, so they match.
+- Area: both are in area 1, so they match.
+- Router IDs: they are different, as they must be.
+- Network type: both are BROADCAST, so they match.
+- **Hello and dead timers:** R1 uses Hello 10 / Dead 40, while R2 uses different values. This is the mismatch.
+
+OSPF routers ignore each other's hellos until the hello and dead intervals are equal, so correcting the hello interval is what lets the neighbor relationship come up.
+
+Why the other options are wrong:
+- **B:** the process ID is locally significant and does not have to match.
+- **C:** the priority only affects the DR/BDR election.
+- **D:** the network types already match.
+@008
+q: Quản trị viên mạng đã bật port security trên một interface của switch nối với máy in. Bước cấu hình tiếp theo là gì để cổng tự động học địa chỉ MAC của máy in và đưa địa chỉ đó vào bảng?
+a: bật chế độ học địa chỉ MAC động (dynamic MAC address learning)
+b: triển khai địa chỉ MAC tĩnh.
+c: bật sticky MAC addressing
+d: triển khai chế độ tự động học địa chỉ MAC (auto MAC address learning)
+x: The correct answer is **C (`enable sticky MAC addressing`)**. After `switchport port-security`, the command `switchport port-security mac-address sticky` makes the port learn the printer's MAC address by itself and write it as a secure address into the running configuration. Saving the configuration keeps it across a reload.
+
+Why the other options are wrong:
+- **A:** dynamic learning is already the switch's default. Dynamic secure addresses are not written to the configuration and are lost when the port goes down.
+- **B:** static addressing means typing the MAC address by hand, which is not automatic.
+- **D:** there is no Cisco IOS feature called "auto MAC address learning".
+@009
+q: Khi sử dụng site-to-site VPN, giao thức nào chịu trách nhiệm truyền tải dữ liệu người dùng?
+x: The correct answer is **C (`IPsec`)**. In a site-to-site VPN, IPsec encapsulates, encrypts and protects the **user data** through its data protocols, ESP (Encapsulating Security Payload) or AH (Authentication Header).
+
+Why the other options are wrong:
+- **A (`IKEv2`) and B (`IKEv1`):** Internet Key Exchange works in the control plane. It authenticates the peers and negotiates keys and security associations before any user data moves.
+- **D (`MD5`):** this is a hash algorithm for integrity checks, not a transport protocol.
+@010
+q: Điều gì khiến Cisco DNA Center khác với các ứng dụng quản trị mạng truyền thống trong cách quản lý mạng?
+a: Nó chỉ hỗ trợ tự động phát hiện các phần tử mạng trong triển khai mới hoàn toàn (greenfield).
+b: Thiết kế dạng mô-đun cho phép triển khai nhiều phiên bản khác nhau theo nhu cầu riêng của tổ chức
+c: Nó trừu tượng hóa chính sách khỏi cấu hình thực tế trên thiết bị
+d: Nó không hỗ trợ tính sẵn sàng cao cho các chức năng quản trị khi hoạt động ở chế độ cluster
+x: The correct answer is **C**. The central idea of Cisco DNA Center as an intent-based controller is that it **abstracts policy from device configuration**. The administrator describes the business intent, and the controller translates it into the right configuration for each device and pushes it out.
+
+Why the other options are wrong:
+- **A:** it discovers devices in existing (brownfield) networks as well as new (greenfield) ones.
+- **B:** being modular is not what sets it apart. Many traditional management tools are modular too.
+- **D:** it does support high availability, normally as a three-node cluster.
+@011
+q: Hai nguyên nhân nào làm bộ đếm late collision tăng trên một interface Ethernet? (Chọn hai)
+a: khi thiết bị gửi chờ 15 giây trước khi gửi lại frame
+b: khi chiều dài cáp vượt quá giới hạn cho phép
+c: khi một đầu của kết nối được cấu hình half-duplex
+d: khi sử dụng Carrier Sense Multiple Access/Collision Detection
+e: khi xảy ra collision sau khi đã truyền byte thứ 32 của frame
+x: The correct answers are **B and C**. A **late collision** is a collision detected **after the first 64 bytes (512 bits)** of a frame have been sent. The two classic causes are:
+1. **B, a cable that is too long** (for example more than 100 m of UTP): the signal takes longer than the slot time to travel, so the sender has already sent 64 bytes when the collision comes back.
+2. **C, a duplex mismatch:** the full-duplex side sends whenever it likes, while the half-duplex side still listens for collisions and sees them late.
+
+Why the other options are wrong:
+- **A:** the back-off time after a collision is measured in microseconds, not 15 seconds.
+- **D:** CSMA/CD on its own is normal half-duplex operation and produces ordinary collisions.
+- **E:** the limit is the 64th byte, not the 32nd.
+@012
+q: Lợi ích của việc sử dụng Cisco Wireless LAN Controller là gì?
+a: Quản lý AP tập trung đòi hỏi cấu hình phức tạp hơn
+b: Các SSID khác nhau không thể dùng cùng một phương thức xác thực
+c: Nó hỗ trợ cả AP autonomous và AP lightweight
+d: Nó loại bỏ nhu cầu phải cấu hình riêng lẻ từng access point
+x: The correct answer is **D**. A WLC gives **central management** of all lightweight APs. SSIDs, security policy, radio settings (RRM), roaming and firmware are handled in one place, so nobody has to configure each AP by hand.
+
+Why the other options are wrong:
+- **A:** central management makes configuration simpler, not more complex.
+- **B:** several SSIDs can use the same authentication method.
+- **C:** a WLC controls lightweight APs only. Autonomous APs work on their own and must be converted first.
+@013
+q: Northbound API phục vụ mục đích nào trong kiến trúc mạng dựa trên controller?
+a: giao tiếp giữa controller và phần cứng mạng vật lý
+b: báo cáo lỗi thiết bị về controller
+c: tạo số liệu thống kê về phần cứng mạng và lưu lượng
+d: tạo điều kiện giao tiếp giữa controller và các ứng dụng
+x: The correct answer is **D**. In a controller-based (SDN) architecture:
+- The **northbound API**, usually REST over HTTPS, sits above the controller and connects it to **applications**, automation tools and orchestration systems.
+- The **southbound API** (NETCONF, RESTCONF, OpenFlow, SNMP, CLI) sits below it and connects the controller to the network devices.
+
+Why the other options are wrong:
+- **A:** that is the southbound side.
+- **B and C:** device errors and traffic statistics are collected from the devices, again through southbound protocols such as SNMP, syslog and telemetry.
+@014
+q: Quan sát sơ đồ. Interface loopback1 của router Atlanta phải liên lạc được với interface loopback3 của router Washington. Hai host route tĩnh nào phải được cấu hình trên router New York? (Chọn hai)
+t: Định tuyến host tĩnh IPv6: Atlanta, New-York, Washington || Atlanta và Washington đều có default route ::/0 qua S0/0/0 trỏ về New-York.
+x: The correct answers are **A and B**. Atlanta and Washington already have a default route towards New York, so only New York is missing the two loopbacks. It needs one /128 host route for each direction:
+1. To Atlanta's Loopback1: `ipv6 route 2000::1/128 2012::1`, where `2012::1` is Atlanta's Serial0/0/0 address.
+2. To Washington's Loopback3: `ipv6 route 2000::3/128 2023::3`, where `2023::3` is Washington's Serial0/0/0 address.
+
+Why the other options are wrong:
+- **C:** on New York, S0/0/0 leads to Atlanta, not to Washington.
+- **D:** `2012::2` is New York's own address and cannot be its next hop.
+- **E:** S0/0/1 leads to Washington, not to Atlanta.
+@015
+q: Cần thêm nhiều vùng phủ sóng (coverage cell) mới để cải thiện mạng Wi-Fi của một tổ chức. Hai thiết kế chuẩn nào được khuyến nghị? (Chọn hai)
+a: Băng tần 5GHz tăng dung lượng mạng với tối đa 23 kênh không chồng lấn.
+b: Để đạt thông lượng tối đa, WLC được cấu hình tự động đặt các access point liền kề vào cùng một kênh.
+c: Việc chọn kênh 5GHz yêu cầu access point autonomous.
+d: Các cell liền kề có kênh chồng lấn sử dụng access point repeater.
+e: Các cell chồng lấn nhau được cấu hình dùng các kênh không chồng lấn.
+x: The correct answers are **A and E**.
+1. **A:** the **5 GHz** band has up to about 23 nonoverlapping 20 MHz channels, against only three (1, 6 and 11) in 2.4 GHz, so it offers much more capacity.
+2. **E:** neighbouring cells should overlap a little in coverage so that clients can roam, but they must use **nonoverlapping channels** to avoid interference.
+
+Why the other options are wrong:
+- **B:** adjacent APs on the same channel cause co-channel interference. RRM on the WLC spreads the channels instead.
+- **C:** both lightweight and autonomous APs support 5 GHz.
+- **D:** a repeater extends coverage and halves throughput. It does not solve channel overlap.
+@016
+q: Cổng switch chuyển sang trạng thái nào khi PortFast được bật?
+x: The correct answer is **B (`forwarding`)**. With PortFast on an access port, the port skips the listening (15 s) and learning (15 s) states and goes straight to **forwarding** as soon as the link comes up. An end device can then use the network at once, for example to get an address from DHCP.
+
+Why the other options are wrong:
+- **A (`learning`) and D (`listening`):** these are exactly the two transitional states that PortFast skips.
+- **C (`blocking`):** a blocking port does not forward user traffic, which is the opposite of what PortFast does.
+@017
+q: Khi cấu hình WLAN WPA2-PSK trên wireless LAN Controller, số ký tự tối thiểu ở định dạng ASCII là bao nhiêu?
+x: The correct answer is **B (`8`)**. A WPA2 pre-shared key entered in **ASCII** must be **8 to 63 characters** long. In hexadecimal it must be exactly 64 digits.
+
+Why the other options are wrong:
+- **A (`6`):** this is shorter than the allowed minimum, and the WLC rejects it.
+- **C (`12`) and D (`18`):** these are valid lengths and safer choices, but they are not the minimum.
+@018
+q: Kéo thả các chức năng AAA ở bên trái vào đúng dịch vụ AAA tương ứng ở bên phải
+m: ghi lại hoạt động của người dùng ||
+m: giới hạn các dịch vụ mà người dùng được dùng ||
+m: nhận dạng người dùng ||
+m: kiểm soát các hành động mà người dùng được thực hiện ||
+m: cung cấp thông tin phân tích cho quản trị viên mạng ||
+m: xác minh mật khẩu gắn với người dùng ||
+x: AAA has three parts, and each answers a different question:
+1. **Authentication, "Who are you?"**
+   - `identifies the user`
+   - `verifies the password associated with a user`
+2. **Authorization, "What are you allowed to do?"**
+   - `restricts the services that are available to a user`
+   - `controls the actions that a user can perform`
+3. **Accounting, "What did you do?"**
+   - `records user activities`
+   - `provides analytical information for the network administrator`, taken from the logs that accounting collects.
+@019
+q: Hai vai trò của DNS (Domain Name Services) là gì? (Chọn hai)
+a: xây dựng cấu trúc tên DNS phẳng để hoạt động IP hiệu quả hơn
+b: mặc định mã hóa lưu lượng mạng khi đi qua WAN
+c: cải thiện bảo mật bằng cách bảo vệ địa chỉ IP dưới tên miền đầy đủ (FQDN)
+d: cho phép ứng dụng nhận dạng tài nguyên bằng tên thay vì địa chỉ IP
+e: cho phép một host name dùng chung cho nhiều địa chỉ IP
+x: The correct answers are **D and E**.
+1. **D:** DNS lets people and applications reach a resource by **name**, such as `www.cisco.com`, instead of by its IPv4 or IPv6 address.
+2. **E:** **one host name can map to several IP addresses** through several A or AAAA records, which is often used for load sharing and redundancy.
+
+Why the other options are wrong:
+- **A:** the DNS name space is a hierarchy (root, top-level domain, domain, host), not a flat structure.
+- **B:** classic DNS runs on port 53 in clear text and encrypts nothing.
+- **C:** DNS exists to publish the address behind a name, not to hide it.
+@020
+q: Quan sát đầu ra CLI. Một gói tin được gửi qua router R1 đến host 172.16.3.14. Router gửi gói tin đến đích nào?
+x: The correct answer is **B (`207.165.200.254 via Serial0/0/1`)**. *(The original PDF misprints the destination as `172.163.3.14`. The address meant is `172.16.3.14`.)*
+
+R1 compares the destination with each route:
+1. Static route `172.16.3.0/24` covers .0 to .255. It matches, with prefix length /24.
+2. OSPF route `172.16.3.0/28` covers .0 to .15. It also matches, with prefix length /28.
+3. The default route `0.0.0.0/0` matches everything.
+
+The **longest prefix** wins, so R1 uses the /28 OSPF route: next hop `207.165.200.254`, out Serial0/0/1. The lower administrative distance of the static route does not matter, because the two prefixes are different.
+
+Why the other options are wrong:
+- **A:** this is used only when no more specific route exists.
+- **C:** the next hop is right but the exit interface is wrong.
+- **D:** this is the less specific /24 static route.
+@021
+q: Phải nhập lệnh nào khi một thiết bị được cấu hình làm NTP server?
+x: The correct answer is **D (`ntp master`)**. On Cisco IOS, `ntp master [stratum]` makes the device an **authoritative NTP server** that serves time from its own clock. The default stratum is 8.
+
+Why the other options are wrong:
+- **A (`ntp authenticate`):** this turns on NTP authentication and does not make the device a server.
+- **B (`ntp server`):** the name is misleading. `ntp server <ip>` makes the device a **client** of the server at that address.
+- **C (`ntp peer`):** this sets up a symmetric relationship in which two devices can synchronise with each other.
+@022
+q: Sự khác biệt giữa local AP mode và FlexConnect AP mode là gì?
+a: Local AP mode tạo hai đường hầm CAPWAP cho mỗi AP về WLC
+b: FlexConnect AP mode ngừng hoạt động nếu AP mất kết nối với WLC
+c: FlexConnect AP mode bắc cầu lưu lượng từ AP về WLC khi cấu hình local switching
+d: Local AP mode khiến AP hoạt động như một AP autonomous
+x: The correct answer is **A**. In **local mode**, the default, each AP builds **two CAPWAP tunnels** to the WLC: control (UDP 5246) and data (UDP 5247). All client traffic goes through the data tunnel to the controller. **FlexConnect**, made for branch offices, can switch client traffic locally instead.
+
+Why the other options are wrong:
+- **B:** the opposite is true. A FlexConnect AP that loses the WLC goes into standalone mode and keeps serving locally switched WLANs.
+- **C:** with local switching the traffic goes straight to the local wired network, not to the WLC.
+- **D:** a local-mode AP depends completely on the controller. It does not behave like an autonomous AP.
+@023
+q: Công nghệ nào được dùng để cải thiện hiệu năng lưu lượng web bằng proxy caching?
+x: The correct answer is **A (`WSA`)**. The **Cisco Web Security Appliance** is a web proxy. It filters URLs, checks reputation and scans for malware, and it also **caches** frequently used web content, which saves Internet bandwidth and makes pages load faster.
+
+Why the other options are wrong:
+- **B (`Firepower`):** a next-generation firewall and IPS platform.
+- **C (`ASA`):** a stateful firewall and VPN gateway.
+- **D (`FireSIGHT`):** the former name of the management centre for Firepower devices.
+@024
+q: Hai vai trò của DHCP (Dynamic Host Configuration Protocol) là gì? (Chọn hai)
+a: DHCP server cho phép loại trừ các địa chỉ IP cụ thể khỏi pool địa chỉ IP
+b: DHCP client có thể yêu cầu tối đa bốn địa chỉ DNS server
+c: DHCP server cấp địa chỉ IP mà không yêu cầu client gia hạn
+d: DHCP server cho client thuê (lease) địa chỉ IP một cách động.
+e: DHCP client duy trì một pool địa chỉ IP mà nó có thể cấp phát.
+x: The correct answers are **A and D**.
+1. **A:** a DHCP server can **exclude** addresses from its pool, for example with `ip dhcp excluded-address` on Cisco IOS, so that gateways, servers and printers can keep fixed addresses.
+2. **D:** the main job of a DHCP server is to **lease** IP addresses to clients dynamically for a limited time.
+
+Why the other options are wrong:
+- **B:** the client asks for the DNS option. The number of DNS servers it gets is set by the server, not by the client's request.
+- **C:** a lease expires, so the client has to renew it, normally at half of the lease time.
+- **E:** the pool is kept by the server, not by the client.
+@025
+q: Một điện thoại Cisco IP phone nhận lưu lượng dữ liệu không gắn thẻ (untagged) từ PC nối vào nó. Điện thoại thực hiện hành động nào?
+a: Cho lưu lượng đi qua mà không thay đổi
+b: Loại bỏ lưu lượng
+c: Gắn thẻ lưu lượng với default VLAN
+d: Gắn thẻ lưu lượng với native VLAN
+x: The correct answer is **A**. A Cisco IP phone contains a small three-port switch: one port to the network switch, one to the phone itself and one to the PC.
+- The phone tags its **own** voice traffic with the 802.1Q voice VLAN and a CoS marking.
+- **Untagged** frames from the PC pass through **unchanged**. The network switch then places them in the access (data) VLAN of the port.
+
+Why the other options are wrong:
+- **B:** the phone is designed to carry the PC's traffic, so it does not drop it.
+- **C and D:** the phone adds no tag to the PC's untagged frames, neither for the default VLAN nor for the native VLAN.
+@026
+q: What is the primary difference between AAA authentication and authorization?
+a: Authentication verifies a username and password, and authorization handles the communication between the authentication agent and the user database.
+b: Authentication identifies a user who is attempting to access a system, and authorization validates the user's password.
+c: Authentication identifies and verifies a user who is attempting to access a system, and authorization controls the tasks that the user can perform.
+d: Authentication controls the system processes a user can access, and authorization logs the activities that the user initiates.
+x: The correct answer is **C**.
+- **Authentication** answers *"Who are you?"*. It identifies and verifies the user or device, with a password, certificate or token.
+- **Authorization** answers *"What are you allowed to do?"*. It controls the resources, commands and tasks available after login.
+- **Accounting** answers *"What did you do?"*. It records activity.
+
+Why the other options are wrong:
+- **A:** authorization does not carry messages between the agent and the user database.
+- **B:** checking the password is part of authentication, not authorization.
+- **D:** controlling access is authorization, and logging activity is accounting.
+@027
+q: Drag and drop the Cisco Wireless LAN Controller security settings from the left onto the correct security mechanism categories on the right.
+m: || Layer 3 Security Mechanisms (for WLAN)
+m: || Layer 3 Security Mechanisms (for WLAN)
+m: || Layer 2 Security Mechanisms (for WLAN)
+m: || Layer 2 Security Mechanisms (for WLAN)
+x: On the WLC, under **WLANs > Security**, the settings are split between two tabs.
+
+**Layer 2 security mechanisms** act before the client gets an IP address:
+- `WPA+WPA2`: authenticates the client and encrypts the 802.11 frames (TKIP or AES-CCMP, with PSK or 802.1X).
+- `802.1X`: port-based access control with EAP and a RADIUS server.
+
+**Layer 3 security mechanisms** act after the client has joined and has an IP address:
+- `web policy`: sends the client's browser to a login page (web authentication).
+- `Passthrough`: shows a page where the user only accepts the terms, with no username or password.
+@028
+q: A device detects two stations transmitting frames at the same time. This condition occurs after the first 64 bytes of the frame is received. Which interface counter increments?
+x: The correct answer is **D (`late collision`)**. On half-duplex Ethernet with CSMA/CD, the slot time equals the **first 64 bytes (512 bits)** of a frame.
+- A collision **within** those 64 bytes is a normal `collision`.
+- A collision **after** them is a `late collision`. It usually points to a duplex mismatch or a cable that is too long.
+
+Why the other options are wrong:
+- **A (`collision`):** this counts ordinary collisions inside the slot time.
+- **B (`CRC`):** this counts frames whose FCS check fails.
+- **C (`runt`):** this counts frames shorter than 64 bytes.
+@029
+q: Which statement about JSON is true?
+a: It uses predefined tags or angle brackets (<>) to delimit markup text.
+b: It is used to describe structured data that includes arrays.
+c: It is used as a system for storing information.
+d: Similar to HTML, JSON is more verbose than XML.
+x: The correct answer is **B**. **JSON (JavaScript Object Notation)** is a light, readable format for exchanging data, widely used in REST APIs and network automation. It describes **structured data** as objects of key/value pairs (`{ "key": "value" }`) and supports ordered lists called **arrays** (`[ ... ]`).
+
+Why the other options are wrong:
+- **A:** tags in angle brackets belong to markup languages such as XML and HTML.
+- **C:** JSON is a data format, not a storage system or database.
+- **D:** JSON is less verbose than XML, because it has no closing tags.
+@030
+q: A frame that enters a switch fails the Frame Check Sequence. Which two interface counters are incremented? (Choose two)
+x: The correct answers are **D (`CRC`)** and **E (`input errors`)**.
+1. **`CRC`** goes up because the checksum that the switch calculates over the received frame does not match the value in the FCS field.
+2. **`input errors`** goes up as well, because it is the total of all receive errors: runts, giants, no buffer, CRC, frame, overrun and ignored.
+
+Why the other options are wrong:
+- **A (`runts`):** frames smaller than 64 bytes.
+- **B (`giants`):** frames larger than the maximum size.
+- **C (`frame`):** frames with a CRC error *and* a number of bits that is not a whole number of bytes.
+@031
+q: What is the primary purpose of a First Hop Redundancy Protocol?
+a: It allows directly connected neighbors to share configuration information.
+b: It allows a router to use bridge priorities to create multiple loop-free paths to a single destination.
+c: It reduces routing failures by allowing Layer 3 load balancing between OSPF neighbors that have the same link metric.
+d: It reduces routing failures by allowing more than one router to represent itself as the default gateway of a network.
+x: The correct answer is **D**. A **First Hop Redundancy Protocol** (HSRP, VRRP or GLBP) removes the single point of failure at the default gateway. Several routers form a group and share a **virtual IP** and a **virtual MAC address**. If the active router fails, another one takes over, and the hosts keep the same gateway address.
+
+Why the other options are wrong:
+- **A:** sharing information with direct neighbors is what CDP and LLDP do.
+- **B:** bridge priorities belong to Spanning Tree at Layer 2.
+- **C:** equal-cost load balancing is a feature of the routing protocol, not of an FHRP.
+@032
+q: Refer to the exhibit. Which configuration on RTR-1 denies SSH access from PC-1 to any RTR-1 interface and allows all other traffic?
+t: PC-1 to SW-1 to RTR-1 topology || RTR-1 has Loopback1 (192.168.1.1/24), Loopback2 (192.168.2.1/24), Loopback3 (192.168.3.1/24) and G0/0 (172.16.1.62/27).
+n: Switch Layer 2 => Layer 2 switch
+x: The correct answer is **A**.
+1. **Port:** SSH uses **TCP port 22**. Port 23 is Telnet, which rules out C and D.
+2. **Rule order:** `access-list 100 deny tcp host 172.16.1.33 any eq 22` blocks SSH from PC-1 to every RTR-1 address, because the destination is `any`. `access-list 100 permit ip any any` then allows everything else and overrides the implicit deny at the end.
+3. **Placement:** `ip access-group 100 in` is an **interface** command, so it goes on GigabitEthernet0/0, inbound, where PC-1's packets arrive.
+
+Why the other options are wrong:
+- **B:** `ip access-group` is not valid under `line vty`. The VTY lines use `access-class`.
+- **C:** it blocks Telnet, not SSH.
+- **D:** it uses the wrong port and the wrong command for the VTY lines.
+@033
+q: The service password-encryption command is entered on a router. What is the effect of this configuration?
+a: It prevents unauthorized users from viewing clear-text passwords in the running configuration.
+b: It encrypts the password exchange when a VPN tunnel is established.
+c: It prevents network administrators from configuring clear-text passwords.
+d: It protects the VLAN database from unauthorized PC connections on the switch.
+x: The correct answer is **A**. The global command **`service password-encryption`** applies type 7 encoding (a Vigenère cipher) to every clear-text password in the configuration, both existing and new ones: `enable password`, console and VTY line passwords, and `username ... password`. Somebody who looks at the running configuration can no longer read them directly.
+
+Type 7 is weak and easy to reverse. It only stops casual viewing, so use `enable secret` and `username ... secret` for real protection.
+
+Why the other options are wrong:
+- **B:** VPN key exchange is protected by IKE and IPsec.
+- **C:** administrators can still type clear-text passwords. The router encodes them afterwards.
+- **D:** the command has nothing to do with VLANs or port access.
+@034
+q: Which characteristic does a spine-and-leaf architecture have?
+a: Each device is separated by the same number of hops.
+b: It provides variable latency.
+c: It provides greater predictability for STP blocked ports.
+d: Each link between leaf switches allows for higher bandwidth.
+x: The correct answer is **A**. In a **spine-and-leaf (Clos)** data centre design:
+- Every **leaf** switch connects to every **spine** switch.
+- Leaf switches do not connect to each other, and neither do spine switches.
+- Traffic between two servers on different leaves therefore always crosses leaf, spine, leaf: the **same number of hops**, with predictable, low latency.
+
+Why the other options are wrong:
+- **B:** latency is consistent, not variable.
+- **C:** the links are usually Layer 3 with equal-cost multipath, so STP does not block any of them.
+- **D:** there are no links between leaf switches.
+@035
+q: Which two descriptions of a three-tier network architecture are true? (Choose two)
+a: The core and distribution layers perform the same functions.
+b: The access layer manages routing between devices in different domains.
+c: The network core is designed to maintain continuous connectivity when devices fail.
+d: The core layer maintains wired connections for each host.
+e: The distribution layer runs both Layer 2 and Layer 3 technologies.
+x: The correct answers are **C and E**. In the **core, distribution, access** campus model:
+- **Core:** a fast, highly redundant backbone that keeps the network **connected even when a device fails**.
+- **Distribution:** the boundary between switching and routing. It runs **Layer 2** towards the access switches and **Layer 3** towards the core, and it applies policies, ACLs and inter-VLAN routing.
+- **Access:** connects the end devices.
+
+Why the other options are wrong:
+- **A:** the two layers have different jobs. They merge only in a two-tier (collapsed core) design.
+- **B:** routing between domains is done in the distribution or core layer.
+- **D:** hosts are wired to the access layer.
+@036
+q: Which type of IPv6 address enables communication between subnets inside an organization and is not routable on the Internet?
+x: The correct answer is **B (`unique local`)**. Unique local addresses (ULA) come from **`FC00::/7`**, in practice `FD00::/8` (RFC 4193). They play the role that private RFC 1918 addresses play in IPv4: they can be **routed between internal subnets** of an organization but **not on the public Internet**.
+
+Why the other options are wrong:
+- **A (`global unicast`):** `2000::/3`, routable on the Internet.
+- **C (`link-local`):** `FE80::/10`, valid on a single link only and never routed, not even between internal subnets.
+- **D (`multicast`):** `FF00::/8`, for one-to-many delivery.
+@037
+q: Refer to the exhibit. Which outcome is expected when PC_A sends data to PC_B?
+a: The switch rewrites both the source and destination MAC addresses with its own.
+b: The source MAC address is changed.
+c: The source and destination MAC addresses remain the same.
+d: The destination MAC address is replaced with ffff.ffff.ffff.
+t: Layer 2 switching within VLAN 200 || PC_A and PC_B both connect to Switch1 (a multilayer switch) in VLAN 200.
+x: The correct answer is **C**. Switch1 is a multilayer switch, but PC_A and PC_B are in the **same VLAN (200)** and the same subnet. The switch therefore only performs Layer 2 switching: it looks up the destination MAC address and forwards the frame **without changing it**.
+
+Why the other options are wrong:
+- **A and B:** MAC addresses are rewritten only when a packet is **routed** between subnets or VLANs.
+- **D:** `ffff.ffff.ffff` is the broadcast address, used for example in PC_A's ARP request. It never replaces the destination of a unicast frame.
+@038
+q: Refer to the exhibit. An engineer deploys a topology in which R1 obtains its IP configuration from DHCP. If the switch and DHCP server configurations are complete and correct, which two sets of commands must be configured on R1 and R2 to complete the task? (Choose two)
+t: DHCP client and DHCP relay (ip helper-address) || R1 (fa0/0) connects through the switch to R2 (gi0/0: 192.0.2.2). R2 (gi0/1: 198.51.100.1) connects to the DHCP server (198.51.100.100).
+x: The correct answers are **A and E**.
+1. **R1 is the DHCP client (A):** `ip address dhcp` on `fa0/0` makes the interface ask for an address, and `no shutdown` brings it up. (The original scan misprints this as `no shutsown`.)
+2. **R2 is the DHCP relay (E):** R1's DHCPDISCOVER is a broadcast, and routers do not forward broadcasts. `ip helper-address 198.51.100.100` on `gi0/0`, the interface that receives the broadcast, turns it into a unicast to the DHCP server.
+
+Why the other options are wrong:
+- **B and D:** the helper address belongs on the router next to the client's broadcast, not on the client itself. `192.0.2.2` is not the server either.
+- **C:** R2's `gi0/0` has a fixed address and is not a client.
+@039
+q: Which of the following shows data in valid JSON format?
+x: The correct answer is **D (`Option D`)**. The JSON rules (RFC 8259) that decide this question are:
+- An object is written between braces `{ }`.
+- A key is a string in double quotes, and a **colon `:`** separates it from its value.
+- Pairs are separated by a **comma `,`**, with no comma after the last one.
+
+Why the other options are wrong:
+- **Option A:** it uses commas instead of colons between keys and values, and a semicolon between pairs.
+- **Option B:** it uses semicolons `;` where commas are required.
+- **Option C:** it uses hyphens `-` instead of colons.
+@040
+q: What occurs to frames during the process of frame flooding?
+a: Frames are sent to all ports on the switch in the same VLAN except for the originating port.
+b: Frames are sent to every port on the switch that has a matching entry in the MAC address table.
+c: Frames are sent to all ports, including those that are assigned to other VLANs.
+d: Frames are sent to every port on the switch in the same VLAN.
+x: The correct answer is **A**. A switch floods a frame when it is a broadcast (`ffff.ffff.ffff`), an **unknown unicast** (the destination is not in the MAC table) or a multicast. It sends a copy out of **every active port in the same VLAN except the port on which the frame arrived**.
+
+Why the other options are wrong:
+- **B:** with a matching entry the switch forwards to that single port. It does not flood.
+- **C:** flooding never leaves the VLAN, because a VLAN is one broadcast domain.
+- **D:** the frame is not sent back out of the port that received it.
+@041
+q: How does HSRP provide first hop redundancy?
+a: It load-balances traffic by assigning the same metric value to more than one route to the same destination in the IP routing table.
+b: It load-balances Layer 2 traffic along the path by flooding traffic out all interfaces configured with the same VLAN.
+c: It forwards multiple packets to the same destination over different routed links in the data path.
+d: It uses a shared virtual MAC address and a virtual IP address for a group of routers that serve as the default gateway for hosts on a LAN.
+x: The correct answer is **D**. **HSRP** is Cisco's own First Hop Redundancy Protocol. Routers in a standby group share **one virtual IP address** and **one virtual MAC address** (`0000.0c07.acXX` in version 1, `0000.0c9f.fXXX` in version 2). Hosts use the virtual IP as their default gateway. The **active** router forwards the traffic, and the **standby** router takes over when the active one fails.
+
+Why the other options are wrong:
+- **A and C:** these describe equal-cost load balancing by a routing protocol.
+- **B:** flooding inside a VLAN is ordinary Layer 2 switching and gives no gateway redundancy.
+@042
+q: Router A learns the same route from two different neighbors: one neighbor is an OSPF neighbor and the other is an EIGRP neighbor. What is the administrative distance of the route that will be installed in the routing table?
+x: The correct answer is **B (`90`)**. When a router learns the **same prefix with the same length** from different routing protocols, it installs the one with the **lowest administrative distance**:
+- **Internal EIGRP: 90**
+- **OSPF: 110**
+
+90 is lower than 110, so the EIGRP route goes into the table. The metrics are not compared, because they belong to different protocols.
+
+Why the other options are wrong:
+- **A (`20`):** external BGP.
+- **C (`110`):** OSPF, which loses here.
+- **D (`115`):** IS-IS.
+@043
+q: Drag and drop the IPv4 network subnets from the left onto the correct usable host ranges on the right.
+x: Find the block size in the octet that is split (`256 - mask octet`), then the block that contains `172.28.228.144`:
+1. **/18 → `172.28.192.1 - 172.28.255.254`.** Mask 255.255.192.0, block size 64 in the third octet. 228 is in the block 192 to 255.
+2. **/21 → `172.28.224.1 - 172.28.231.254`.** Mask 255.255.248.0, block size 8. 228 is in the block 224 to 231.
+3. **/23 → `172.28.228.1 - 172.28.229.254`.** Mask 255.255.254.0, block size 2. 228 is in the block 228 to 229.
+4. **/25 → `172.28.228.129 - 172.28.228.254`.** Mask 255.255.255.128, block size 128 in the fourth octet. 144 is in the block 128 to 255.
+5. **/29 → `172.28.228.145 - 172.28.228.150`.** Mask 255.255.255.248, block size 8. 144 is in the block 144 to 151.
+
+In every block the first address is the network and the last one is the broadcast, so neither is usable.
+@044
+q: How does Cisco DNA Center gather data from the network?
+a: Network devices use different services like SNMP, syslog, and streaming telemetry to send data to the controller.
+b: Devices establish an IPsec tunnel to exchange data with the controller.
+c: Devices use the call-home protocol to periodically send data to the controller.
+d: The Cisco CU Analyzer tool gathers data from each licensed network device and streams it to the controller.
+x: The correct answer is **A**. Cisco DNA Center, now called Cisco Catalyst Center, uses its **Assurance** component to collect operational data from routers, switches, WLCs and APs. The data arrives through standard services such as **SNMP**, **syslog**, **NetFlow** and **streaming telemetry**.
+
+Why the other options are wrong:
+- **B:** devices do not need an IPsec tunnel to report to the controller.
+- **C:** Call Home sends reports from a device to Cisco support. It is not how Assurance gathers data.
+- **D:** the CLI Analyzer is a troubleshooting tool for engineers. It does not stream data from devices to the controller.
+@045
+q: Refer to the exhibit. An engineer must add a subnet for a new office that will add 20 users to the network. Which IPv4 network and subnet mask combination does the engineer assign to minimize wasting addresses?
+t: IPv4 VLSM subnetting (new office with 20 hosts) || The existing subnets are 10.10.225.0/28, 10.10.225.16/28 and 10.10.225.64/26. The new office on the right-hand router needs addresses for 20 hosts.
+x: The correct answer is **D (`10.10.225.32 255.255.255.224`, or /27)**.
+1. **Mask:** 20 users plus a gateway need 21 addresses. A /28 offers 14 usable addresses, which is too few. A **/27 offers 30**, the smallest block that fits.
+2. **Network:** /27 networks start at multiples of 32: .0, .32, .64 and so on. .0 to .31 is taken by the two /28 subnets, and .64 to .127 by the /26. **.32 to .63 is free.**
+
+Why the other options are wrong:
+- **A and B:** a /28 has room for only 14 hosts.
+- **C:** `10.10.225.48` is not a valid /27 network address. It is a host inside `10.10.225.32/27`.
+@046
+q: Drag and drop the descriptions of file-transfer protocols from the left onto the correct protocols on the right.
+m: Provides reliability when loading an IOS image upon boot up ||
+m: Does not require user authentication ||
+m: Uses port 69 ||
+m: Uses ports 20 and 21 ||
+m: Uses TCP ||
+m: Uses UDP ||
+x: **FTP (File Transfer Protocol)**
+- **Uses TCP**, so it is connection-oriented, with acknowledgements and retransmission.
+- **Uses ports 20 and 21:** 21 for control and 20 for data.
+- **Provides reliability when loading an IOS image upon boot up**, a result of running over TCP.
+
+**TFTP (Trivial File Transfer Protocol)**
+- **Uses UDP**, with only a very simple acknowledgement scheme of its own.
+- **Uses port 69.**
+- **Does not require user authentication:** there is no username or password, so use it only on a trusted network.
+@047
+q: Quan sát đầu ra CLI. Nếu OSPF đang chạy trên mạng này, Router 2 xử lý lưu lượng từ Site B đến 10.10.13.128/25 tại Site A như thế nào?
+a: Chỉ gửi gói tin ra interface Fa0/2.
+b: Chỉ gửi gói tin ra interface Fa0/1.
+c: Không thể gửi gói tin đến 10.10.13.128/25
+d: Cân bằng tải lưu lượng ra Fa0/1 và Fa0/2
+t: Định tuyến OSPF giữa Site A và Site B || Router1 và Router2 nối với nhau qua hai liên kết FastEthernet song song (10.10.10.12/30 trên Fa0/1 và 10.10.10.8/30 trên Fa0/2).
+x: The correct answer is **C**. Read Router2's routing table step by step:
+1. The destination `10.10.13.128/25` covers 10.10.13.128 to 10.10.13.255.
+2. The only OSPF route is `10.10.13.0/25`, which covers 10.10.13.0 to 10.10.13.127. It does not contain the destination.
+3. `Gateway of last resort is not set`, so there is no default route either.
+
+With no matching route Router2 drops the packets and returns an ICMP "destination unreachable".
+
+Why the other options are wrong:
+- **A and B:** no route points to this network through either interface.
+- **D:** load balancing over Fa0/1 and Fa0/2 applies only to `10.10.13.0/25`, which has two equal-cost paths.
+@048
+q: Sự kiện nào đã xảy ra nếu router gửi thông điệp mức notice đến syslog server?
+a: Một kết nối TCP đã bị hủy
+b: Một kết nối ICMP đã được tạo
+c: Một interface (line) đã thay đổi trạng thái
+d: Một chứng chỉ (certificate) đã hết hạn.
+x: The correct answer is **C**. Cisco IOS syslog has eight severity levels: 0 emergencies, 1 alerts, 2 critical, 3 errors, 4 warnings, **5 notifications (notice)**, 6 informational and 7 debugging. Level 5 reports events that are normal but significant. The classic example is `%LINEPROTO-5-UPDOWN: Line protocol on Interface ..., changed state to up`.
+
+Why the other options are wrong:
+- **A and B:** setting up and tearing down connections is logged at level 6 (informational), typically by a firewall.
+- **D:** an expired certificate is reported at a more severe level, because it needs action.
+@049
+q: Một tổ chức quyết định bắt đầu sử dụng dịch vụ do đám mây cung cấp. Dịch vụ đám mây nào cho phép tổ chức tự cài hệ điều hành của mình trên máy ảo?
+x: The correct answer is **D (`infrastructure-as-a-service`)**. With **IaaS** the provider runs only the physical servers, storage, network and hypervisor. The customer gets virtual machines and **installs and manages the operating system**, middleware and applications.
+
+Why the other options are wrong:
+- **A (PaaS):** the provider also manages the operating system and runtime. The customer brings only code and data.
+- **B (SaaS):** the customer just uses a finished application.
+- **C (NaaS):** the provider delivers network services such as connectivity, not virtual machines.
+@050
+q: Tác dụng chính của lệnh spanning-tree portfast là gì?
+a: Bật các thông điệp BPDU
+b: Giảm thiểu thời gian hội tụ của spanning-tree
+c: Đưa cổng ngay vào trạng thái forwarding khi switch được khởi động lại
+d: Bật ngay cổng ở trạng thái listening
+x: The correct answer is **B**. `spanning-tree portfast` is used on edge ports that lead to end devices. The port skips listening (15 s) and learning (15 s) and goes to forwarding as soon as the link comes up, which **minimizes the spanning-tree convergence time** for that port. It also stops the port from causing topology change notifications.
+
+Why the other options are wrong:
+- **A:** the port sends BPDUs with or without PortFast.
+- **C:** the effect is tied to the link coming up, at any time. It is not limited to a reload of the switch.
+- **D:** listening is one of the states that PortFast skips.

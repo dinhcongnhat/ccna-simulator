@@ -1,0 +1,602 @@
+{
+ "subnet-table": {
+  "h": "1tciovq",
+  "t": {
+   "Subnet four host addresses": "Chia subnet cho bốn địa chỉ host",
+   "For each host address, work out its subnet. Type the **network** address, the **first** and **last** usable host, and the **broadcast** address.": "Với mỗi địa chỉ host, hãy xác định subnet của nó. Nhập địa chỉ **mạng**, host dùng được **đầu tiên** và **cuối cùng**, và địa chỉ **broadcast**.",
+   "Host address": "Địa chỉ host",
+   "Network": "Địa chỉ mạng",
+   "First host": "Host đầu",
+   "Last host": "Host cuối",
+   "/27 is a block of 32 in the last octet: 128 to 159.": "/27 là khối 32 ở octet cuối: 128 đến 159.",
+   "/21 is a block of 8 in the third octet: 72 to 79.": "/21 là khối 8 ở octet thứ ba: 72 đến 79.",
+   "/30 is a block of 4: 92 to 95, with two usable hosts.": "/30 là khối 4: 92 đến 95, có hai host dùng được.",
+   "/18 is a block of 64 in the third octet: 128 to 191.": "/18 là khối 64 ở octet thứ ba: 128 đến 191.",
+   "Find the \"interesting\" octet (where the mask is neither 255 nor 0), the block size (256 minus the mask value in that octet), and the multiple of the block size at or below the host. The broadcast is one less than the next block; the usable hosts sit between.": "Tìm octet \"đáng chú ý\" (nơi mask khác 255 và khác 0), kích thước khối (256 trừ giá trị mask ở octet đó), và bội số của kích thước khối nhỏ hơn hoặc bằng host. Broadcast là số ngay trước khối kế tiếp; các host dùng được nằm ở giữa."
+  }
+ },
+ "vlsm-plan": {
+  "h": "hjbrba",
+  "t": {
+   "Plan a VLSM addressing scheme": "Lập kế hoạch địa chỉ VLSM",
+   "Split **192.168.50.0/24** between four networks with as little waste as possible. Allocate the **largest network first**, each starting straight after the previous one. Give each network address, its mask (dotted or `/n`) and the gateway, which is the **first** usable address.": "Chia **192.168.50.0/24** cho bốn mạng sao cho lãng phí ít nhất. Cấp cho **mạng lớn nhất trước**, mỗi mạng bắt đầu ngay sau mạng trước. Ghi địa chỉ mạng, mask (dạng thập phân hoặc `/n`) và gateway là địa chỉ dùng được **đầu tiên**.",
+   "Network (hosts needed)": "Mạng (số host cần)",
+   "Network address": "Địa chỉ mạng",
+   "100 hosts need 7 host bits: 2^7 - 2 = 126.": "100 host cần 7 bit host: 2^7 - 2 = 126.",
+   "The /25 used .0 to .127, so the next block starts at .128.": "Khối /25 dùng .0 đến .127, nên khối kế tiếp bắt đầu ở .128.",
+   "50 hosts need 6 host bits: 62 usable.": "50 host cần 6 bit host: 62 địa chỉ dùng được.",
+   "20 hosts need 5 host bits: 30 usable. A /28 only holds 14.": "20 host cần 5 bit host: 30 địa chỉ dùng được. /28 chỉ chứa 14.",
+   "WAN link (2 hosts)": "Liên kết WAN (2 host)",
+   "A point-to-point link needs two addresses: /30 (or /31 on routers that support it).": "Liên kết điểm-điểm cần hai địa chỉ: /30 (hoặc /31 trên router hỗ trợ).",
+   "Allocating largest first keeps every block on its natural boundary, so nothing overlaps. 192.168.50.228 to .255 is still free for growth.": "Cấp mạng lớn nhất trước giúp mỗi khối nằm đúng biên tự nhiên nên không chồng lấn. 192.168.50.228 đến .255 vẫn còn trống để mở rộng."
+  }
+ },
+ "prefix-sizing": {
+  "h": "1gzp3q3",
+  "t": {
+   "Size subnets for host counts": "Chọn kích thước subnet theo số host",
+   "For each requirement, give the **longest prefix** (smallest subnet) that fits, and how many **usable** host addresses that subnet has.": "Với mỗi yêu cầu, ghi **prefix dài nhất** (subnet nhỏ nhất) vừa đủ, và số địa chỉ host **dùng được** của subnet đó.",
+   "Requirement": "Yêu cầu",
+   "Prefix length": "Độ dài prefix",
+   "Usable hosts": "Số host dùng được",
+   "A campus VLAN with 500 hosts": "Một VLAN trong campus có 500 host",
+   "A floor with 1,000 hosts": "Một tầng có 1,000 host",
+   "A printer VLAN with 60 devices": "Một VLAN máy in có 60 thiết bị",
+   "A branch office with 14 hosts": "Một chi nhánh có 14 host",
+   "2^4 - 2 = 14: an exact fit.": "2^4 - 2 = 14: vừa khít.",
+   "A router-to-router link (no /31)": "Liên kết giữa hai router (không dùng /31)",
+   "Usable hosts = 2^(host bits) - 2: the network and broadcast addresses cannot be assigned. Pick the fewest host bits whose usable count is at least the requirement.": "Số host dùng được = 2^(số bit host) - 2: không gán được địa chỉ mạng và broadcast. Chọn số bit host ít nhất mà số địa chỉ dùng được vẫn đạt yêu cầu."
+  }
+ },
+ "ipv6-types": {
+  "h": "1otufci",
+  "t": {
+   "Classify IPv6 addresses": "Phân loại địa chỉ IPv6",
+   "Drag each IPv6 address into the type it belongs to.": "Kéo mỗi địa chỉ IPv6 vào đúng loại của nó.",
+   "Special": "Đặc biệt",
+   "2000::/3. 2001:db8::/32 is reserved for documentation but is still global unicast space.": "2000::/3. 2001:db8::/32 dành cho tài liệu nhưng vẫn thuộc không gian global unicast.",
+   "fc00::/7, used with the L bit set: fd00::/8.": "fc00::/7, dùng với bit L bật: fd00::/8.",
+   "fe80::/10, never routed off the link.": "fe80::/10, không bao giờ được định tuyến ra khỏi link.",
+   "All nodes on the link.": "Mọi node trên link.",
+   "All routers on the link: where router solicitations go.": "Mọi router trên link: nơi router solicitation được gửi đến.",
+   "A solicited-node address, used by neighbor discovery in place of ARP.": "Địa chỉ solicited-node, được neighbor discovery dùng thay cho ARP.",
+   "Unspecified: the source of a packet sent before the host has an address.": "Chưa xác định: nguồn của gói gửi đi trước khi host có địa chỉ.",
+   "Learn the first hextet: 2xxx or 3xxx global unicast, fc/fd unique local, fe80 link-local, ff multicast. IPv6 has no broadcast; multicast does that job.": "Nhớ hextet đầu: 2xxx hoặc 3xxx là global unicast, fc/fd là unique local, fe80 là link-local, ff là multicast. IPv6 không có broadcast; multicast làm việc đó."
+  }
+ },
+ "ipv6-forms": {
+  "h": "1bp3bmz",
+  "t": {
+   "Compress and build IPv6 addresses": "Rút gọn và tạo địa chỉ IPv6",
+   "Work out each address. Any valid way of writing it is accepted. The interface MAC address is **001A.2B3C.4D5E** and the LAN prefix is **2001:db8:acad:1::/64**.": "Xác định từng địa chỉ. Mọi cách viết hợp lệ đều được chấp nhận. MAC của interface là **001A.2B3C.4D5E** và prefix của LAN là **2001:db8:acad:1::/64**.",
+   "Task": "Việc cần làm",
+   "IPv6 address": "Địa chỉ IPv6",
+   "Shortest form of 2001:0db8:0000:0000:0000:ff00:0042:8329": "Dạng ngắn nhất của 2001:0db8:0000:0000:0000:ff00:0042:8329",
+   "Drop leading zeros in each hextet, then replace the one longest run of zero hextets with ::.": "Bỏ số 0 đứng đầu trong mỗi hextet, rồi thay dãy hextet 0 dài nhất bằng ::.",
+   "The /64 prefix that 2001:db8:cafe:12:abcd::5 belongs to": "Prefix /64 chứa 2001:db8:cafe:12:abcd::5",
+   "Keep the first four hextets, zero the rest.": "Giữ bốn hextet đầu, phần còn lại bằng 0.",
+   "The global address built with EUI-64": "Địa chỉ global tạo bằng EUI-64",
+   "Split the MAC in half, insert FFFE, and flip the seventh bit: 00 becomes 02.": "Chia đôi MAC, chèn FFFE và đảo bit thứ bảy: 00 thành 02.",
+   "The EUI-64 link-local address": "Địa chỉ link-local EUI-64",
+   "fe80::/64 plus the same interface ID.": "fe80::/64 cộng với cùng interface ID đó.",
+   "EUI-64: 001A.2B3C.4D5E becomes 001A:2BFF:FE3C:4D5E, then the universal/local bit flips: 021A:2BFF:FE3C:4D5E. `ipv6 address 2001:db8:acad:1::/64 eui-64` does this on IOS.": "EUI-64: 001A.2B3C.4D5E thành 001A:2BFF:FE3C:4D5E, rồi đảo bit universal/local: 021A:2BFF:FE3C:4D5E. Trên IOS dùng `ipv6 address 2001:db8:acad:1::/64 eui-64`."
+  }
+ },
+ "wireless-principles": {
+  "h": "ud1e5i",
+  "t": {
+   "Wireless bands, channels and security": "Băng tần, kênh và bảo mật không dây",
+   "Match each description to the term it describes. (Not every term is used.)": "Ghép mỗi mô tả với thuật ngữ tương ứng. (Không dùng hết mọi thuật ngữ.)",
+   "Terms": "Thuật ngữ",
+   "1, 6 and 11": "1, 6 và 11",
+   "1, 5, 9 and 13": "1, 5, 9 và 13",
+   "Absorption": "Absorption (hấp thụ)",
+   "Reflection": "Reflection (phản xạ)",
+   "The non-overlapping 2.4 GHz channels used in North America": "Các kênh 2.4 GHz không chồng lấn dùng ở Bắc Mỹ",
+   "2.4 GHz channels are 5 MHz apart but about 22 MHz wide.": "Các kênh 2.4 GHz cách nhau 5 MHz nhưng rộng khoảng 22 MHz.",
+   "The band crowded by microwave ovens and Bluetooth": "Băng tần bị lò vi sóng và Bluetooth gây nhiễu nhiều",
+   "The band only Wi-Fi 6E and Wi-Fi 7 clients can use": "Băng tần chỉ client Wi-Fi 6E và Wi-Fi 7 dùng được",
+   "The handshake WPA3-Personal uses in place of a pre-shared key exchange": "Cách bắt tay WPA3-Personal dùng thay cho trao đổi pre-shared key",
+   "Simultaneous Authentication of Equals resists offline dictionary attacks.": "Simultaneous Authentication of Equals chống được tấn công từ điển ngoại tuyến.",
+   "Authenticates each user against a RADIUS server (Enterprise mode)": "Xác thực từng người dùng với RADIUS server (chế độ Enterprise)",
+   "Signal lost as RF passes through a concrete wall or a person": "Tín hiệu mất đi khi sóng xuyên qua tường bê tông hoặc người",
+   "Signal bouncing off a metal filing cabinet": "Tín hiệu dội lại từ tủ hồ sơ kim loại",
+   "5 GHz has many non-overlapping 20 MHz channels and less interference but shorter range. Personal modes share one passphrase (PSK on WPA2, SAE on WPA3); Enterprise authenticates each user with 802.1X.": "5 GHz có nhiều kênh 20 MHz không chồng lấn và ít nhiễu hơn nhưng tầm ngắn hơn. Chế độ Personal dùng chung một passphrase (PSK trên WPA2, SAE trên WPA3); Enterprise xác thực từng người dùng bằng 802.1X."
+  }
+ },
+ "client-connectivity": {
+  "h": "t633rg",
+  "t": {
+   "Find out why three PCs are offline": "Tìm lý do ba PC không vào được mạng",
+   "Four PCs share one LAN. PC1 reaches the server SRV at 172.16.1.100, but the others do not. Investigate from the PCs (`ipconfig`, `ipconfig /all`, `ping`) and from R1 (`show ip interface brief`), then answer the questions. You do not need to fix anything.": "Bốn PC dùng chung một LAN. PC1 đến được server SRV ở 172.16.1.100, nhưng các PC khác thì không. Kiểm tra từ các PC (`ipconfig`, `ipconfig /all`, `ping`) và từ R1 (`show ip interface brief`), rồi trả lời câu hỏi. Bạn không cần sửa gì.",
+   "What is wrong on PC2?": "PC2 sai ở đâu?",
+   "Its subnet mask is wrong": "Sai subnet mask",
+   "Its default gateway does not exist on the LAN": "Default gateway của nó không tồn tại trên LAN",
+   "Its IP address is a duplicate": "Địa chỉ IP của nó bị trùng",
+   "Nothing: the server is down": "Không sai gì: server đang hỏng",
+   "PC2 points at 192.168.10.254, but the router is 192.168.10.1. Local traffic works; anything off the subnet goes nowhere.": "PC2 trỏ đến 192.168.10.254, trong khi router là 192.168.10.1. Lưu lượng nội bộ vẫn chạy; mọi thứ ra ngoài subnet đều không đi được.",
+   "What can PC2 reach?": "PC2 đến được đâu?",
+   "Nothing at all": "Không đến được đâu cả",
+   "PC1, but not SRV": "PC1, nhưng không đến được SRV",
+   "SRV, but not PC1": "SRV, nhưng không đến được PC1",
+   "Both PC1 and SRV": "Cả PC1 và SRV",
+   "Hosts on the same subnet talk directly with ARP; only remote traffic needs the gateway.": "Host cùng subnet nói chuyện trực tiếp bằng ARP; chỉ lưu lượng đi xa mới cần gateway.",
+   "What is wrong on PC3?": "PC3 sai ở đâu?",
+   "Its address is in a different subnet from the LAN and its gateway": "Địa chỉ của nó nằm khác subnet với LAN và gateway",
+   "Its gateway is wrong": "Sai gateway",
+   "It has no DNS server": "Nó không có DNS server",
+   "Its switch port is shut down": "Cổng switch của nó bị shutdown",
+   "192.168.11.13/24 is not in 192.168.10.0/24, so the PC treats even its own gateway as unreachable.": "192.168.11.13/24 không thuộc 192.168.10.0/24, nên PC coi cả gateway của chính nó là không đến được.",
+   "PC4 shows a 169.254.x.x address. Why?": "PC4 hiển thị địa chỉ 169.254.x.x. Vì sao?",
+   "It is set to a static link-local address": "Nó được đặt địa chỉ link-local tĩnh",
+   "It asked for an address by DHCP and no server answered": "Nó xin địa chỉ qua DHCP và không server nào trả lời",
+   "It received a duplicate address": "Nó nhận một địa chỉ bị trùng",
+   "IPv6 is disabled": "IPv6 bị tắt",
+   "Windows falls back to APIPA (169.254.0.0/16) when DHCP fails. Nothing on this LAN runs a DHCP server.": "Windows dùng APIPA (169.254.0.0/16) khi DHCP thất bại. Không có gì trên LAN này chạy DHCP server.",
+   "servers": "các server",
+   "Work from the host outward: `ipconfig` for the address, mask and gateway; ping the gateway; then ping beyond it. The symptom tells you which layer to look at: a 169.254 address means DHCP, a gateway that does not answer means addressing or VLANs.": "Kiểm tra từ host đi ra: `ipconfig` để xem địa chỉ, mask và gateway; ping gateway; rồi ping ra xa hơn. Triệu chứng cho biết nên xem tầng nào: địa chỉ 169.254 là do DHCP, gateway không trả lời là do địa chỉ hoặc VLAN."
+  }
+ },
+ "dhcp-pool": {
+  "h": "1lunbeq",
+  "t": {
+   "Turn the router into a DHCP server": "Biến router thành DHCP server",
+   "PC1 and PC2 are DHCP clients but no server answers, so they fell back to APIPA. Configure **R1** as the DHCP server for 192.168.40.0/24:\n\n- Never lease 192.168.40.1 to 192.168.40.30 (the router, printers and access points live there)\n- A pool named `LAB` that hands out the network, gateway 192.168.40.1 and DNS server 192.168.40.5\n- Renew both PCs with `ipconfig /renew`": "PC1 và PC2 là DHCP client nhưng không server nào trả lời, nên chúng dùng APIPA. Cấu hình **R1** làm DHCP server cho 192.168.40.0/24:\n\n- Không bao giờ cấp 192.168.40.1 đến 192.168.40.30 (router, máy in và access point dùng dải này)\n- Một pool tên `LAB` cấp mạng, gateway 192.168.40.1 và DNS server 192.168.40.5\n- Xin lại địa chỉ trên cả hai PC bằng `ipconfig /renew`",
+   "The printer address is never leased": "Địa chỉ máy in không bao giờ được cấp",
+   "`ip dhcp excluded-address 192.168.40.1 192.168.40.30` in global config.": "`ip dhcp excluded-address 192.168.40.1 192.168.40.30` ở global config.",
+   "The last reserved address (.30) is never leased": "Địa chỉ giữ lại cuối cùng (.30) không bao giờ được cấp",
+   "A pool serves 192.168.40.0/24 with gateway 192.168.40.1": "Một pool phục vụ 192.168.40.0/24 với gateway 192.168.40.1",
+   "PC1 holds a lease with the right gateway": "PC1 có lease với đúng gateway",
+   "`ipconfig /renew` on PC1.": "`ipconfig /renew` trên PC1.",
+   "PC2 holds a lease with the right gateway": "PC2 có lease với đúng gateway",
+   "Which address does the first PC to renew receive?": "PC đầu tiên xin lại sẽ nhận địa chỉ nào?",
+   "The IOS DHCP server leases the lowest free address that is not excluded.": "DHCP server của IOS cấp địa chỉ trống thấp nhất không bị loại trừ.",
+   "Which DHCP message does the client broadcast first?": "Client broadcast thông điệp DHCP nào đầu tiên?",
+   "static": "tĩnh",
+   "Exclusions are global (`ip dhcp excluded-address`), not part of the pool. `show ip dhcp binding` lists every lease by client MAC address. If the clients were on another subnet, the router facing them would need `ip helper-address` to relay the broadcasts.": "Lệnh loại trừ ở mức global (`ip dhcp excluded-address`), không thuộc pool. `show ip dhcp binding` liệt kê mọi lease theo địa chỉ MAC của client. Nếu client ở subnet khác, router phía client cần `ip helper-address` để chuyển tiếp broadcast."
+  }
+ },
+ "vlan-trunk": {
+  "h": "12hts1v",
+  "t": {
+   "Separate staff and cameras with VLANs": "Tách nhân viên và camera bằng VLAN",
+   "Two new switches are cabled but unconfigured. Put the PCs and IP cameras in their own VLANs, across both switches:\n\n- VLAN **10** named `STAFF` and VLAN **20** named `CAMERAS` on both switches\n- Gi0/1 on each switch is an access port in VLAN 10 (PCs); Gi0/2 is an access port in VLAN 20 (cameras)\n- Gi0/8 joins the switches: make it an 802.1Q trunk carrying **only** VLANs 10 and 20": "Hai switch mới đã nối cáp nhưng chưa cấu hình. Đặt PC và camera IP vào VLAN riêng, trên cả hai switch:\n\n- VLAN **10** tên `STAFF` và VLAN **20** tên `CAMERAS` trên cả hai switch\n- Gi0/1 trên mỗi switch là access port thuộc VLAN 10 (PC); Gi0/2 là access port thuộc VLAN 20 (camera)\n- Gi0/8 nối hai switch: đặt thành trunk 802.1Q **chỉ** mang VLAN 10 và 20",
+   "SW1 has VLAN 10 STAFF": "SW1 có VLAN 10 STAFF",
+   "`vlan 10`, then `name STAFF`.": "`vlan 10`, rồi `name STAFF`.",
+   "SW1 has VLAN 20 CAMERAS": "SW1 có VLAN 20 CAMERAS",
+   "SW2 has VLAN 10 STAFF": "SW2 có VLAN 10 STAFF",
+   "SW2 has VLAN 20 CAMERAS": "SW2 có VLAN 20 CAMERAS",
+   "SW1 Gi0/1 is in VLAN 10": "SW1 Gi0/1 thuộc VLAN 10",
+   "SW1 Gi0/2 is in VLAN 20": "SW1 Gi0/2 thuộc VLAN 20",
+   "SW2 Gi0/1 is in VLAN 10": "SW2 Gi0/1 thuộc VLAN 10",
+   "SW2 Gi0/2 is in VLAN 20": "SW2 Gi0/2 thuộc VLAN 20",
+   "SW1 Gi0/8 trunks only VLANs 10 and 20": "SW1 Gi0/8 trunk chỉ mang VLAN 10 và 20",
+   "`switchport mode trunk`, then `switchport trunk allowed vlan 10,20`.": "`switchport mode trunk`, rồi `switchport trunk allowed vlan 10,20`.",
+   "SW2 Gi0/8 trunks only VLANs 10 and 20": "SW2 Gi0/8 trunk chỉ mang VLAN 10 và 20",
+   "PC1 reaches PC2": "PC1 đến được PC2",
+   "CAM1 reaches CAM2": "CAM1 đến được CAM2",
+   "With no further settings, which VLAN is native on the trunk?": "Nếu không cấu hình thêm, VLAN nào là native trên trunk?",
+   "None: every frame is tagged": "Không có: mọi frame đều gắn thẻ",
+   "The native VLAN defaults to 1. Its frames cross untagged, even when VLAN 1 is not in the allowed list.": "Native VLAN mặc định là 1. Frame của nó đi qua không gắn thẻ, kể cả khi VLAN 1 không có trong danh sách cho phép.",
+   "Verify with `show vlan brief` (access ports per VLAN) and `show interfaces trunk` (mode, native VLAN, allowed and forwarding VLANs). A trunk only carries VLANs that exist on the switch, are allowed, and are not pruned.": "Kiểm tra bằng `show vlan brief` (access port theo từng VLAN) và `show interfaces trunk` (chế độ, native VLAN, VLAN được phép và đang forwarding). Trunk chỉ mang những VLAN tồn tại trên switch, được cho phép và không bị prune."
+  }
+ },
+ "lacp-three-links": {
+  "h": "7l5057",
+  "t": {
+   "Bundle three uplinks with LACP": "Gộp ba uplink bằng LACP",
+   "SW1 and SW2 are joined by three links (Gi0/1 to Gi0/3). Spanning tree blocks two of them. Bundle all three into **Port-channel 1** using **LACP**, with **both** switches actively negotiating, and make the port-channel an 802.1Q trunk so the wireless VLAN (30) crosses it.": "SW1 và SW2 nối với nhau bằng ba liên kết (Gi0/1 đến Gi0/3). Spanning tree chặn hai trong số đó. Gộp cả ba thành **Port-channel 1** bằng **LACP**, **cả hai** switch đều chủ động thương lượng, và đặt port-channel thành trunk 802.1Q để VLAN không dây (30) đi qua.",
+   "SW1 bundles all three links into Po1 with LACP": "SW1 gộp cả ba liên kết vào Po1 bằng LACP",
+   "`interface range g0/1 - 3`, then `channel-group 1 mode active`.": "`interface range g0/1 - 3`, rồi `channel-group 1 mode active`.",
+   "SW2 bundles all three links into Po1 with LACP": "SW2 gộp cả ba liên kết vào Po1 bằng LACP",
+   "SW1 negotiates actively": "SW1 chủ động thương lượng",
+   "SW2 negotiates actively": "SW2 chủ động thương lượng",
+   "Po1 is a trunk on SW1": "Po1 là trunk trên SW1",
+   "Po1 is a trunk on SW2": "Po1 là trunk trên SW2",
+   "AP1 reaches AP2 in VLAN 30": "AP1 đến được AP2 trong VLAN 30",
+   "In `show etherchannel summary`, which flag marks a port that is bundled in the port-channel?": "Trong `show etherchannel summary`, cờ nào đánh dấu cổng đã được gộp vào port-channel?",
+   "P = bundled in port-channel; s = suspended; I = stand-alone; D = down. A healthy Po1 shows (SU): layer 2, in use.": "P = đã gộp vào port-channel; s = suspended; I = đứng riêng; D = down. Po1 khỏe mạnh hiển thị (SU): layer 2, đang dùng.",
+   "Which mode would form an LACP channel with a neighbor set to passive?": "Chế độ nào tạo được LACP channel với láng giềng đặt passive?",
+   "Passive only answers; at least one side must be active. Desirable and auto are PAgP modes.": "Passive chỉ trả lời; phải có ít nhất một bên active. Desirable và auto là chế độ của PAgP.",
+   "All members must match: speed, duplex, mode (access or trunk), and VLANs. Spanning tree sees the bundle as one port, so no member is blocked and traffic is spread across links by a hash of addresses.": "Mọi thành viên phải khớp: speed, duplex, chế độ (access hoặc trunk) và VLAN. Spanning tree coi cả bó là một cổng, nên không thành viên nào bị chặn và lưu lượng được phân ra các liên kết theo hash của địa chỉ."
+  }
+ },
+ "stp-election-order": {
+  "h": "1lyn3ax",
+  "t": {
+   "How spanning tree builds the tree": "Spanning tree xây dựng cây như thế nào",
+   "Put the steps spanning tree uses to build a loop-free topology in order, first step at the top.": "Sắp xếp đúng thứ tự các bước spanning tree dùng để tạo topology không vòng lặp, bước đầu tiên ở trên cùng.",
+   "Elect the root bridge: the lowest bridge ID (priority, then MAC address)": "Bầu root bridge: bridge ID thấp nhất (priority, rồi địa chỉ MAC)",
+   "Everything else is measured relative to the root.": "Mọi thứ khác đều tính so với root.",
+   "Each non-root switch picks the port with the lowest cost to the root as its root port": "Mỗi switch không phải root chọn cổng có cost thấp nhất đến root làm root port",
+   "If costs tie: prefer the port whose neighbor has the lowest bridge ID": "Nếu cost bằng nhau: ưu tiên cổng có láng giềng mang bridge ID thấp nhất",
+   "If still tied: prefer the lowest neighbor port priority, then the lowest neighbor port number": "Nếu vẫn bằng nhau: ưu tiên port priority của láng giềng thấp nhất, rồi số cổng của láng giềng thấp nhất",
+   "On every segment, the port on the switch with the lowest cost to the root becomes designated": "Trên mỗi segment, cổng thuộc switch có cost đến root thấp nhất trở thành designated",
+   "Every port left over becomes an alternate port and discards": "Mọi cổng còn lại trở thành alternate port và discarding",
+   "Root bridge, then root ports, then designated ports, then the rest block. The tie-breakers for the root port always compare what the neighbor advertises: its bridge ID, then its port priority and number.": "Root bridge, rồi root port, rồi designated port, phần còn lại bị chặn. Các tiêu chí phân định root port luôn so sánh những gì láng giềng quảng bá: bridge ID, rồi port priority và số cổng của nó."
+  }
+ },
+ "rstp-roles": {
+  "h": "o90inm",
+  "t": {
+   "Rapid PVST+ roles, states and guards": "Vai trò, trạng thái và guard của Rapid PVST+",
+   "Match each description to the Rapid PVST+ term. (Two terms are not used.)": "Ghép mỗi mô tả với thuật ngữ Rapid PVST+. (Có hai thuật ngữ không dùng.)",
+   "Terms": "Thuật ngữ",
+   "A non-root switch's one forwarding port with the best path to the root": "Cổng forwarding duy nhất có đường tốt nhất đến root trên switch không phải root",
+   "The forwarding port on a segment, on the switch with the lowest cost to the root": "Cổng forwarding trên một segment, thuộc switch có cost đến root thấp nhất",
+   "A discarding port that offers a backup path to the root through another switch": "Cổng discarding cung cấp đường dự phòng đến root qua switch khác",
+   "A discarding port backing up a designated port of the same switch on a shared segment": "Cổng discarding dự phòng cho designated port của cùng switch trên segment dùng chung",
+   "Lets a port facing an end host forward immediately": "Cho cổng nối với host đầu cuối forwarding ngay lập tức",
+   "Err-disables an edge port as soon as it receives a BPDU": "Đưa cổng biên vào err-disabled ngay khi nhận BPDU",
+   "Puts a port in root-inconsistent state if a better root bridge appears through it": "Đưa cổng vào trạng thái root-inconsistent nếu có root bridge tốt hơn xuất hiện qua đó",
+   "Stops a non-designated port from forwarding when its BPDUs stop arriving": "Ngăn cổng không phải designated chuyển sang forwarding khi BPDU ngừng đến",
+   "The RSTP port state that replaces blocking and listening": "Trạng thái cổng RSTP thay cho blocking và listening",
+   "RSTP has three states (discarding, learning, forwarding). Blocking and listening are 802.1D states. Guards protect the design: BPDU guard on edge ports, root guard where the root must never appear, loop guard on alternate and root ports.": "RSTP có ba trạng thái (discarding, learning, forwarding). Blocking và listening là trạng thái của 802.1D. Các guard bảo vệ thiết kế: BPDU guard trên cổng biên, root guard ở nơi root không được phép xuất hiện, loop guard trên alternate port và root port."
+  }
+ },
+ "cdp-vs-lldp": {
+  "h": "k2j5ni",
+  "t": {
+   "CDP, LLDP or both?": "CDP, LLDP hay cả hai?",
+   "Sort each fact by the discovery protocol it is true for.": "Xếp mỗi đặc điểm theo giao thức phát hiện láng giềng mà nó đúng.",
+   "CDP only": "Chỉ CDP",
+   "LLDP only": "Chỉ LLDP",
+   "Both": "Cả hai",
+   "Cisco proprietary": "Độc quyền của Cisco",
+   "IEEE 802.1AB standard": "Chuẩn IEEE 802.1AB",
+   "Runs by default on Cisco IOS devices": "Mặc định chạy trên thiết bị Cisco IOS",
+   "Must be turned on globally with a `run` command on most Cisco IOS devices": "Phải bật toàn cục bằng lệnh `run` trên hầu hết thiết bị Cisco IOS",
+   "Sends every 60 seconds with a 180-second holdtime by default": "Mặc định gửi mỗi 60 giây với holdtime 180 giây",
+   "Sends every 30 seconds with a 120-second holdtime by default": "Mặc định gửi mỗi 30 giây với holdtime 120 giây",
+   "Transmit and receive can be turned off separately per interface": "Có thể tắt riêng chiều gửi và chiều nhận trên từng interface",
+   "`no lldp transmit` and `no lldp receive`.": "`no lldp transmit` và `no lldp receive`.",
+   "Advertises the neighbor management IP address, shown with `neighbors detail`": "Quảng bá địa chỉ IP quản trị của láng giềng, xem bằng `neighbors detail`",
+   "A Layer 2 protocol that works without IP addresses configured": "Giao thức Layer 2 hoạt động mà không cần cấu hình địa chỉ IP",
+   "Use them to check documentation against reality: `show cdp neighbors` and `show lldp neighbors` list the device ID, local port, platform and remote port.": "Dùng chúng để đối chiếu tài liệu với thực tế: `show cdp neighbors` và `show lldp neighbors` liệt kê device ID, cổng tại chỗ, platform và cổng phía xa."
+  }
+ },
+ "route-lookup": {
+  "h": "1wff04l",
+  "t": {
+   "Read the routing table": "Đọc bảng định tuyến",
+   "R1 has several overlapping static routes. Open R1, run `show ip route` (and `show running-config | include ip route` to see every configured route), then pick the next hop R1 uses for each destination.": "R1 có nhiều static route chồng lấn. Mở R1, chạy `show ip route` (và `show running-config | include ip route` để xem mọi tuyến đã cấu hình), rồi chọn next hop R1 dùng cho từng đích.",
+   "A packet to 172.16.5.77": "Gói tin đến 172.16.5.77",
+   "172.16.5.0/24 is the longest prefix that matches.": "172.16.5.0/24 là prefix khớp dài nhất.",
+   "A packet to 172.16.6.10": "Gói tin đến 172.16.6.10",
+   "172.16.4.0/22 covers 172.16.4.0 to 172.16.7.255; the /24 does not match.": "172.16.4.0/22 phủ 172.16.4.0 đến 172.16.7.255; tuyến /24 không khớp.",
+   "A packet to 172.16.9.1": "Gói tin đến 172.16.9.1",
+   "Only the /16 (and the default) match.": "Chỉ tuyến /16 (và default) khớp.",
+   "A packet to 172.17.0.1": "Gói tin đến 172.17.0.1",
+   "Nothing more specific matches, so the default route (gateway of last resort) is used.": "Không có gì cụ thể hơn khớp, nên dùng default route (gateway of last resort).",
+   "A packet to 192.168.100.9": "Gói tin đến 192.168.100.9",
+   "Two routes to the same /24: AD 1 beats the floating static at AD 200, which stays out of the table.": "Hai tuyến đến cùng một /24: AD 1 thắng floating static có AD 200, tuyến này không vào bảng.",
+   "What does [1/0] mean on a static route?": "[1/0] trên static route nghĩa là gì?",
+   "Administrative distance 1, metric 0": "Administrative distance 1, metric 0",
+   "Metric 1, hop count 0": "Metric 1, số hop 0",
+   "Priority 1, weight 0": "Priority 1, weight 0",
+   "[AD/metric]. An OSPF route shows something like [110/3].": "[AD/metric]. Tuyến OSPF hiển thị dạng như [110/3].",
+   "The router picks the longest matching prefix first. Administrative distance only decides between routes to the exact same prefix and length, and the metric only between routes from the same source.": "Router chọn prefix khớp dài nhất trước. Administrative distance chỉ quyết định giữa các tuyến đến cùng một prefix và độ dài, còn metric chỉ quyết định giữa các tuyến từ cùng một nguồn."
+  }
+ },
+ "dual-isp-statics": {
+  "h": "7oz1ki",
+  "t": {
+   "Primary and backup default routes": "Default route chính và dự phòng",
+   "The branch router R1 has two internet links. Configure its static routes:\n\n- A **default route** through ISP1 (203.0.113.2)\n- A **floating** default route through ISP2 (198.51.100.2) with administrative distance **5**, used only if the ISP1 route fails\n- A **host route** to the monitoring server 192.0.2.10 through ISP2, which is the only provider that can reach it": "Router chi nhánh R1 có hai đường Internet. Cấu hình các static route cho nó:\n\n- Một **default route** qua ISP1 (203.0.113.2)\n- Một **floating** default route qua ISP2 (198.51.100.2) với administrative distance **5**, chỉ dùng khi tuyến ISP1 hỏng\n- Một **host route** đến server giám sát 192.0.2.10 qua ISP2, nhà cung cấp duy nhất đến được nó",
+   "The default route through ISP1 is installed": "Default route qua ISP1 đã được cài",
+   "A floating default through ISP2 with AD 5 is configured": "Đã cấu hình floating default qua ISP2 với AD 5",
+   "A host route to 192.0.2.10 points at ISP2": "Host route đến 192.0.2.10 trỏ về ISP2",
+   "PC1 reaches the internet (8.8.8.8)": "PC1 đến được Internet (8.8.8.8)",
+   "PC1 reaches the monitoring server": "PC1 đến được server giám sát",
+   "Is the floating default route in the routing table while ISP1 is up?": "Floating default route có nằm trong bảng định tuyến khi ISP1 còn hoạt động không?",
+   "Yes, both defaults load-balance": "Có, cả hai default route cân bằng tải",
+   "No: AD 5 loses to AD 1, so it waits until the primary route is removed": "Không: AD 5 thua AD 1, nên nó chờ đến khi tuyến chính bị gỡ",
+   "Yes, but only for traffic to ISP2": "Có, nhưng chỉ cho lưu lượng đến ISP2",
+   "No: floating routes never appear in the table": "Không: floating route không bao giờ xuất hiện trong bảng",
+   "A floating static sits in the configuration with a worse AD and is installed only when the better route disappears.": "Floating static nằm trong cấu hình với AD kém hơn và chỉ được cài khi tuyến tốt hơn biến mất.",
+   "to ISP1": "đến ISP1",
+   "to ISP2": "đến ISP2",
+   "monitoring server": "server giám sát",
+   "Default route: 0.0.0.0/0. Network route: a whole subnet. Host route: a /32. Floating static: the same prefix with a higher AD than the route it backs up.": "Default route: 0.0.0.0/0. Network route: cả một subnet. Host route: một /32. Floating static: cùng prefix nhưng AD cao hơn tuyến mà nó dự phòng."
+  }
+ },
+ "ospf-new-branch": {
+  "h": "lcwei2",
+  "t": {
+   "Add a branch router to OSPF": "Thêm router chi nhánh vào OSPF",
+   "HQ router R1 already runs OSPF process 1 in area 0. A new branch router, R3, is cabled and addressed. Configure OSPF on **R3** only:\n\n- Process **1**, router ID **3.3.3.3**\n- Advertise the link to R1 (10.0.13.0/30) and the branch LAN (192.168.3.0/24) in area 0\n- No hellos out of the LAN port, which has only PCs on it": "Router trụ sở R1 đã chạy OSPF process 1 trong area 0. Router chi nhánh mới, R3, đã nối cáp và đặt địa chỉ. Chỉ cấu hình OSPF trên **R3**:\n\n- Process **1**, router ID **3.3.3.3**\n- Quảng bá liên kết đến R1 (10.0.13.0/30) và LAN chi nhánh (192.168.3.0/24) trong area 0\n- Không gửi hello ra cổng LAN, vì ở đó chỉ có PC",
+   "R3 uses router ID 3.3.3.3": "R3 dùng router ID 3.3.3.3",
+   "`router ospf 1`, then `router-id 3.3.3.3` before any network statement.": "`router ospf 1`, rồi `router-id 3.3.3.3` trước mọi lệnh network.",
+   "R3 is FULL with R1": "R3 FULL với R1",
+   "R3's LAN port is passive": "Cổng LAN của R3 là passive",
+   "R1 learns 192.168.3.0/24 from OSPF": "R1 học được 192.168.3.0/24 từ OSPF",
+   "PC3 reaches PC1": "PC3 đến được PC1",
+   "R3's route to 192.168.1.0/24 shows [110/2]. What is the 2?": "Tuyến của R3 đến 192.168.1.0/24 hiển thị [110/2]. Số 2 là gì?",
+   "The hop count": "Số hop",
+   "The OSPF cost: the sum of the outgoing interface costs": "OSPF cost: tổng cost của các interface đầu ra",
+   "The number of equal-cost paths": "Số đường có cost bằng nhau",
+   "The area number": "Số area",
+   "Gigabit links cost 1 each with the default reference bandwidth: R3 Gi0/1 plus R1 Gi0/0.": "Mỗi liên kết gigabit có cost 1 với băng thông tham chiếu mặc định: R3 Gi0/1 cộng R1 Gi0/0.",
+   "Why do R1 and R3 elect a DR on their link?": "Vì sao R1 và R3 bầu DR trên liên kết của chúng?",
+   "OSPF always elects a DR": "OSPF luôn bầu DR",
+   "Ethernet interfaces default to the broadcast network type": "Interface Ethernet mặc định có network type là broadcast",
+   "Because R1 has the lower router ID": "Vì R1 có router ID thấp hơn",
+   "Because the link is a /30": "Vì liên kết là /30",
+   "`ip ospf network point-to-point` on both ends would skip the election and speed up adjacency.": "`ip ospf network point-to-point` ở cả hai đầu sẽ bỏ qua bầu chọn và thiết lập adjacency nhanh hơn.",
+   "HQ LAN": "LAN trụ sở",
+   "branch LAN": "LAN chi nhánh",
+   "Network statements use wildcard masks and match interfaces, not routes. Neighbors must agree on area, subnet, hello and dead timers, and MTU. Passive interfaces are still advertised but send no hellos.": "Lệnh network dùng wildcard mask và so khớp interface, không phải tuyến. Láng giềng phải khớp area, subnet, hello và dead timer, và MTU. Interface passive vẫn được quảng bá nhưng không gửi hello."
+  }
+ },
+ "hsrp-status": {
+  "h": "heg8py",
+  "t": {
+   "Interpret HSRP status": "Đọc trạng thái HSRP",
+   "R1 and R2 share the LAN gateway with HSRP. Run `show standby` and `show standby brief` on both routers, then answer the questions.": "R1 và R2 cùng làm gateway của LAN bằng HSRP. Chạy `show standby` và `show standby brief` trên cả hai router, rồi trả lời câu hỏi.",
+   "Which router forwards the PCs’ traffic?": "Router nào chuyển tiếp lưu lượng của các PC?",
+   "Both, load-balanced": "Cả hai, cân bằng tải",
+   "Neither": "Không router nào",
+   "R2 is Active: priority 120 beats 90.": "R2 là Active: priority 120 thắng 90.",
+   "What default gateway should PC1 use?": "PC1 nên dùng default gateway nào?",
+   "Hosts point at the virtual IP, never at a real router address.": "Host trỏ đến IP ảo, không bao giờ trỏ đến địa chỉ thật của router.",
+   "Which virtual MAC address answers ARP for the gateway (HSRP version 1)?": "Địa chỉ MAC ảo nào trả lời ARP cho gateway (HSRP version 1)?",
+   "0000.0c07.acXX, where XX is the group number in hex: 10 is 0a.": "0000.0c07.acXX, trong đó XX là số nhóm ở dạng hex: 10 là 0a.",
+   "R2 reloads and comes back. What happens?": "R2 khởi động lại rồi hoạt động trở lại. Điều gì xảy ra?",
+   "R1 stays active: preemption is off on R1": "R1 vẫn active: preempt trên R1 đang tắt",
+   "R2 takes the active role back, because it has preempt and the higher priority": "R2 giành lại vai trò active, vì nó có preempt và priority cao hơn",
+   "Both become active": "Cả hai trở thành active",
+   "The group stays down until cleared": "Nhóm ngừng hoạt động cho đến khi được xóa trạng thái",
+   "Preempt on the higher-priority router lets it reclaim Active. Without it, the current Active keeps the role.": "Preempt trên router có priority cao hơn cho phép nó giành lại vai trò Active. Nếu không có, router Active hiện tại giữ nguyên vai trò.",
+   "`show standby brief` lists each group: interface, group, priority, P (preempt), state, the active and standby routers and the virtual IP. Default priority is 100; ties go to the higher interface IP.": "`show standby brief` liệt kê từng nhóm: interface, nhóm, priority, P (preempt), trạng thái, router active và standby, và IP ảo. Priority mặc định là 100; nếu bằng nhau thì IP interface cao hơn thắng."
+  }
+ },
+ "packet-life": {
+  "h": "13lf5r2",
+  "t": {
+   "The life of a packet across a router": "Hành trình của gói tin qua một router",
+   "PC1 (192.168.1.10) pings a server on another subnet for the first time. Every ARP cache is empty. Put the events in order.": "PC1 (192.168.1.10) ping một server ở subnet khác lần đầu tiên. Mọi ARP cache đều trống. Sắp xếp các sự kiện theo đúng thứ tự.",
+   "PC1 compares the server address with its own subnet and sees it is remote": "PC1 so địa chỉ server với subnet của mình và thấy server ở xa",
+   "Remote destinations go to the default gateway.": "Đích ở xa thì đi qua default gateway.",
+   "PC1 broadcasts an ARP request for its default gateway": "PC1 broadcast ARP request để tìm default gateway",
+   "PC1 sends the frame to the gateway MAC, with the server IP as the destination": "PC1 gửi frame đến MAC của gateway, với IP đích là server",
+   "The switch forwards the frame using its MAC address table": "Switch chuyển tiếp frame dựa vào bảng địa chỉ MAC",
+   "The router strips the frame and finds the longest-prefix match for the server": "Router gỡ frame và tìm prefix khớp dài nhất cho server",
+   "The router ARPs for the server on the exit interface": "Router ARP để tìm server trên interface đầu ra",
+   "The router builds a new frame with its own MAC as the source and forwards the packet": "Router tạo frame mới với MAC nguồn là của mình và chuyển tiếp gói tin",
+   "The IP addresses stay the same end to end (without NAT); the MAC addresses change at every routed hop. The TTL drops by one at each router.": "Địa chỉ IP giữ nguyên từ đầu đến cuối (khi không có NAT); địa chỉ MAC thay đổi ở mỗi chặng định tuyến. TTL giảm một ở mỗi router."
+  }
+ },
+ "admin-distance": {
+  "h": "b3p681",
+  "t": {
+   "Type the default administrative distance for each route source on a Cisco router.": "Nhập administrative distance mặc định của mỗi nguồn tuyến trên router Cisco.",
+   "Route source": "Nguồn tuyến",
+   "Default AD": "AD mặc định",
+   "Connected interface": "Interface kết nối trực tiếp",
+   "Lower is more trusted. 255 means the route is never used. A floating static route borrows this scale: give it an AD above the route it backs up.": "Càng thấp càng được tin cậy. 255 nghĩa là tuyến không bao giờ được dùng. Floating static route dựa trên thang này: đặt AD cao hơn tuyến mà nó dự phòng."
+  }
+ },
+ "hsrp-vs-vrrp": {
+  "h": "1366tx9",
+  "t": {
+   "HSRP, VRRP or both?": "HSRP, VRRP hay cả hai?",
+   "Sort each statement by the first hop redundancy protocol it is true for.": "Xếp mỗi phát biểu theo giao thức dự phòng gateway mà nó đúng.",
+   "Both": "Cả hai",
+   "Cisco proprietary": "Độc quyền của Cisco",
+   "An IETF open standard": "Chuẩn mở của IETF",
+   "Routers are Active or Standby": "Router ở vai trò Active hoặc Standby",
+   "Routers are Master or Backup": "Router ở vai trò Master hoặc Backup",
+   "Virtual MAC 0000.0c07.acXX in version 1": "MAC ảo 0000.0c07.acXX ở version 1",
+   "Virtual MAC 0000.5e00.01XX": "MAC ảo 0000.5e00.01XX",
+   "Preemption is off unless configured": "Preempt tắt trừ khi được cấu hình",
+   "VRRP preempts by default.": "VRRP mặc định bật preempt.",
+   "The virtual IP may be a real interface address of one router": "IP ảo có thể là địa chỉ interface thật của một router",
+   "That router is the address owner, with priority 255.": "Router đó là chủ sở hữu địa chỉ, với priority 255.",
+   "Default priority 100; the highest priority wins": "Priority mặc định 100; priority cao nhất thắng",
+   "Hosts use the virtual IP as their default gateway": "Host dùng IP ảo làm default gateway",
+   "Both give hosts one gateway address that survives a router failure. GLBP (Cisco) adds load balancing across several routers.": "Cả hai cho host một địa chỉ gateway vẫn dùng được khi một router hỏng. GLBP (Cisco) bổ sung cân bằng tải qua nhiều router."
+  }
+ },
+ "nat-static-pat": {
+  "h": "1fdjwcx",
+  "t": {
+   "Publish a web server and share one address": "Công bố web server và dùng chung một địa chỉ",
+   "The office uses 192.168.1.0/24 behind R1. Configure NAT on **R1**:\n\n- Gi0/0 is inside, Gi0/1 is outside\n- **Static NAT**: the web server WEB (192.168.1.80) is always reachable from the internet as **203.0.113.3**\n- **PAT**: every other inside host (use standard ACL 1 for 192.168.1.0/24) shares the address of Gi0/1\n\nTest from PC1 with `ping 8.8.8.8`, and from REMOTE with `ping 203.0.113.3`.": "Văn phòng dùng 192.168.1.0/24 phía sau R1. Cấu hình NAT trên **R1**:\n\n- Gi0/0 là inside, Gi0/1 là outside\n- **Static NAT**: web server WEB (192.168.1.80) luôn truy cập được từ Internet qua **203.0.113.3**\n- **PAT**: mọi host nội bộ khác (dùng standard ACL 1 cho 192.168.1.0/24) dùng chung địa chỉ của Gi0/1\n\nKiểm tra từ PC1 bằng `ping 8.8.8.8`, và từ REMOTE bằng `ping 203.0.113.3`.",
+   "Gi0/0 is NAT inside": "Gi0/0 là NAT inside",
+   "Gi0/1 is NAT outside": "Gi0/1 là NAT outside",
+   "WEB is statically translated to 203.0.113.3": "WEB được dịch tĩnh sang 203.0.113.3",
+   "The LAN is overloaded onto Gi0/1": "LAN được overload ra Gi0/1",
+   "`access-list 1 permit 192.168.1.0 0.0.0.255`, then `ip nat inside source list 1 interface g0/1 overload`.": "`access-list 1 permit 192.168.1.0 0.0.0.255`, rồi `ip nat inside source list 1 interface g0/1 overload`.",
+   "PC1 reaches 8.8.8.8": "PC1 đến được 8.8.8.8",
+   "REMOTE reaches WEB at 203.0.113.3": "REMOTE đến được WEB qua 203.0.113.3",
+   "In the static entry, what is 203.0.113.3 called?": "Trong mục static, 203.0.113.3 được gọi là gì?",
+   "Inside global: the public address that represents an inside host. 192.168.1.80 is its inside local address.": "Inside global: địa chỉ public đại diện cho host nội bộ. 192.168.1.80 là địa chỉ inside local của nó.",
+   "Static NAT is one-to-one and works in both directions, so outside hosts can start connections. PAT is many-to-one and tells flows apart by port; outside hosts cannot reach inside hosts through it unsolicited. `show ip nat translations` shows both.": "Static NAT là một-một và hoạt động cả hai chiều, nên host bên ngoài có thể mở kết nối. PAT là nhiều-một và phân biệt các luồng bằng port; host bên ngoài không tự khởi tạo kết nối đến host nội bộ qua PAT được. `show ip nat translations` hiển thị cả hai."
+  }
+ },
+ "acl-guest-https": {
+  "h": "mmfvck",
+  "t": {
+   "Let guests reach only HTTPS": "Chỉ cho khách truy cập HTTPS",
+   "Security policy for the guest LAN (192.168.20.0/24): guests may open **HTTPS** to the server 192.168.30.100 and **nothing else** inside the network. Staff are not restricted.\n\nWrite a **named extended ACL** called `GUEST-IN` on R1 and apply it where it filters guest traffic as close to the source as possible. Test from GUEST with `curl https://192.168.30.100` and `curl http://192.168.30.100`.": "Chính sách bảo mật cho LAN khách (192.168.20.0/24): khách được mở **HTTPS** đến server 192.168.30.100 và **không gì khác** trong mạng nội bộ. Nhân viên không bị hạn chế.\n\nViết một **named extended ACL** tên `GUEST-IN` trên R1 và áp dụng ở nơi lọc lưu lượng khách gần nguồn nhất có thể. Kiểm tra từ GUEST bằng `curl https://192.168.30.100` và `curl http://192.168.30.100`.",
+   "GUEST-IN filters traffic entering Gi0/1": "GUEST-IN lọc lưu lượng đi vào Gi0/1",
+   "`ip access-list extended GUEST-IN`, the entries, then `ip access-group GUEST-IN in` on Gi0/1.": "`ip access-list extended GUEST-IN`, các mục, rồi `ip access-group GUEST-IN in` trên Gi0/1.",
+   "GUEST can open HTTPS on SRV": "GUEST mở được HTTPS trên SRV",
+   "GUEST cannot open HTTP on SRV": "GUEST không mở được HTTP trên SRV",
+   "GUEST cannot ping SRV": "GUEST không ping được SRV",
+   "GUEST cannot reach STAFF": "GUEST không đến được STAFF",
+   "STAFF can still open HTTP on SRV": "STAFF vẫn mở được HTTP trên SRV",
+   "Why does one permit line block everything else?": "Vì sao một dòng permit lại chặn mọi thứ khác?",
+   "Extended ACLs deny by protocol": "Extended ACL chặn theo giao thức",
+   "Every ACL ends with an implicit deny any": "Mọi ACL đều kết thúc bằng một implicit deny any",
+   "Named ACLs block by default only outbound": "Named ACL mặc định chỉ chặn chiều ra",
+   "Because the ACL is applied inbound": "Vì ACL được áp dụng chiều vào",
+   "Anything not permitted falls through to the invisible `deny ip any any` at the end.": "Những gì không được cho phép sẽ rơi xuống dòng ẩn `deny ip any any` ở cuối.",
+   "staff": "nhân viên",
+   "guests": "khách",
+   "servers": "các server",
+   "Extended ACLs go close to the source because they match source, destination and port precisely. One ACL per interface, per direction, per protocol. `show access-lists` counts the matches on each line.": "Extended ACL đặt gần nguồn vì chúng so khớp chính xác nguồn, đích và port. Mỗi interface, mỗi chiều, mỗi giao thức chỉ một ACL. `show access-lists` đếm số lần khớp trên từng dòng."
+  }
+ },
+ "ssh-router": {
+  "h": "el03mo",
+  "t": {
+   "Harden remote access to a router": "Bảo mật truy cập từ xa vào router",
+   "R1 can only be managed from the console. Set it up for secure remote management from NOC:\n\n- Enable secret **Str0ngEnable**\n- Local user **netops**, privilege **15**, secret **N3tOps!**\n- Domain name **branch.lab**, a **2048**-bit RSA key, SSH **version 2**\n- VTY lines 0 to 4: local logins and **SSH only**\n\nThen from NOC: `ssh -l netops 10.99.0.1`.": "R1 chỉ quản lý được từ console. Thiết lập quản lý từ xa an toàn từ NOC:\n\n- Enable secret **Str0ngEnable**\n- User cục bộ **netops**, privilege **15**, secret **N3tOps!**\n- Tên miền **branch.lab**, khóa RSA **2048** bit, SSH **version 2**\n- Line VTY 0 đến 4: đăng nhập cục bộ và **chỉ SSH**\n\nSau đó từ NOC: `ssh -l netops 10.99.0.1`.",
+   "R1 has an enable secret": "R1 có enable secret",
+   "Local user netops at privilege 15 with a secret": "User cục bộ netops ở privilege 15 với secret",
+   "SSH version 2 with a 2048-bit key": "SSH version 2 với khóa 2048 bit",
+   "VTY lines use local logins and SSH only": "Line VTY dùng đăng nhập cục bộ và chỉ SSH",
+   "NOC logs in over SSH as netops": "NOC đăng nhập qua SSH bằng netops",
+   "Telnet is refused": "Telnet bị từ chối",
+   "Why does `crypto key generate rsa` need a domain name first?": "Vì sao `crypto key generate rsa` cần tên miền trước?",
+   "The key is named after the hostname and domain name": "Khóa được đặt tên theo hostname và tên miền",
+   "SSH resolves the client by DNS": "SSH phân giải client bằng DNS",
+   "The domain name is the SSH password": "Tên miền là mật khẩu SSH",
+   "It does not; it is optional": "Không cần; đó là tùy chọn",
+   "The key pair is labelled hostname.domain, so IOS refuses to generate it while the hostname is the default or no domain is set.": "Cặp khóa được gắn nhãn hostname.domain, nên IOS từ chối tạo khóa khi hostname còn mặc định hoặc chưa đặt tên miền.",
+   "management": "quản trị",
+   "Telnet sends everything, passwords included, in clear text. `secret` stores a one-way hash; `password` with `service password-encryption` is only the reversible type 7.": "Telnet gửi mọi thứ, kể cả mật khẩu, dưới dạng văn bản rõ. `secret` lưu giá trị băm một chiều; `password` với `service password-encryption` chỉ là type 7 đảo ngược được."
+  }
+ },
+ "l2-attacks": {
+  "h": "oien2",
+  "t": {
+   "Match Layer 2 attacks to defenses": "Ghép tấn công Layer 2 với cách phòng chống",
+   "Match each attack or problem to the switch feature that best stops it. (A feature can be used more than once, and some are not used.)": "Ghép mỗi kiểu tấn công hoặc sự cố với tính năng của switch ngăn chặn tốt nhất. (Một tính năng có thể dùng nhiều lần, và có tính năng không dùng.)",
+   "Switch features": "Tính năng của switch",
+   "An attacker floods the switch with frames from thousands of fake MAC addresses": "Kẻ tấn công làm tràn switch bằng frame từ hàng nghìn địa chỉ MAC giả",
+   "A maximum MAC count per port stops CAM table overflow.": "Giới hạn số MAC tối đa trên mỗi cổng ngăn tràn bảng CAM.",
+   "A user plugs in a home router that starts handing out addresses": "Người dùng cắm một router gia đình và nó bắt đầu cấp địa chỉ",
+   "Untrusted ports may not send DHCP offers.": "Cổng untrusted không được gửi DHCP offer.",
+   "A host sends gratuitous ARPs claiming to be the default gateway": "Một host gửi gratuitous ARP tự nhận là default gateway",
+   "DAI checks ARP against the snooping binding table.": "DAI đối chiếu ARP với bảng snooping binding.",
+   "A looped cable at a desk causes a broadcast flood": "Một sợi cáp cắm vòng ở bàn làm việc gây tràn broadcast",
+   "Drops (or shuts the port on) broadcast traffic above a threshold.": "Loại bỏ lưu lượng broadcast vượt ngưỡng (hoặc shutdown cổng).",
+   "A laptop advertises itself as the IPv6 router for the VLAN": "Một laptop tự quảng bá là router IPv6 của VLAN",
+   "Someone connects a switch to an access port and tries to become root bridge": "Ai đó nối một switch vào access port và cố trở thành root bridge",
+   "A device on a conference-room port is swapped for an unknown laptop": "Thiết bị ở cổng phòng họp bị thay bằng một laptop lạ",
+   "Sticky or static secure MACs only allow the known device.": "MAC secure dạng sticky hoặc tĩnh chỉ cho phép thiết bị đã biết.",
+   "DHCP snooping builds the binding table that DAI and IP Source Guard rely on. Mark only ports toward real DHCP servers and other switches as trusted.": "DHCP snooping xây dựng bảng binding mà DAI và IP Source Guard dựa vào. Chỉ đánh dấu trusted cho cổng hướng về DHCP server thật và các switch khác."
+  }
+ },
+ "dns-records": {
+  "h": "r4lq4q",
+  "t": {
+   "DNS record types": "Các loại bản ghi DNS",
+   "Match each need to the DNS record type that meets it. (Not every type is used.)": "Ghép mỗi nhu cầu với loại bản ghi DNS đáp ứng nó. (Không dùng hết mọi loại.)",
+   "Record types": "Loại bản ghi",
+   "Map www.branch.lab to 192.0.2.80": "Ánh xạ www.branch.lab sang 192.0.2.80",
+   "Map www.branch.lab to 2001:db8::80": "Ánh xạ www.branch.lab sang 2001:db8::80",
+   "Make intranet.branch.lab an alias of www.branch.lab": "Đặt intranet.branch.lab làm bí danh của www.branch.lab",
+   "Tell other domains where to deliver email for branch.lab": "Cho các tên miền khác biết nơi gửi email của branch.lab",
+   "Delegate the zone to its authoritative name servers": "Ủy quyền zone cho các name server có thẩm quyền",
+   "Find the name for 192.0.2.80 (reverse lookup)": "Tìm tên của 192.0.2.80 (tra cứu ngược)",
+   "In 80.2.0.192.in-addr.arpa.": "Trong 80.2.0.192.in-addr.arpa.",
+   "A CNAME cannot share its name with other records, so the zone apex cannot be a CNAME. MX records name a host (which needs its own A or AAAA), never an IP address.": "CNAME không thể dùng chung tên với bản ghi khác, nên đỉnh zone không thể là CNAME. Bản ghi MX chỉ đến tên host (tên đó cần có A hoặc AAAA riêng), không bao giờ là địa chỉ IP."
+  }
+ },
+ "acl-wildcards": {
+  "h": "fk75uk",
+  "t": {
+   "Write the wildcard masks": "Viết wildcard mask",
+   "Give the address and wildcard mask an ACL entry needs to match each set of addresses.": "Ghi địa chỉ và wildcard mask mà một mục ACL cần để khớp với từng tập địa chỉ.",
+   "Match": "Cần khớp",
+   "Address": "Địa chỉ",
+   "Every host in 192.168.10.0/24": "Mọi host trong 192.168.10.0/24",
+   "Only the host 10.1.1.5": "Chỉ host 10.1.1.5",
+   "Or the keyword `host 10.1.1.5`.": "Hoặc dùng từ khóa `host 10.1.1.5`.",
+   "All of 172.16.32.0/20": "Toàn bộ 172.16.32.0/20",
+   "Invert the mask 255.255.240.0.": "Đảo mask 255.255.240.0.",
+   "The hosts 192.168.1.64 to 192.168.1.127": "Các host 192.168.1.64 đến 192.168.1.127",
+   "That is 192.168.1.64/26.": "Đó là 192.168.1.64/26.",
+   "Every address at all": "Mọi địa chỉ",
+   "Or the keyword `any`.": "Hoặc dùng từ khóa `any`.",
+   "A wildcard mask is the subnet mask inverted: 255.255.255.255 minus the mask. A 0 bit must match, a 1 bit is ignored. OSPF network statements use the same notation.": "Wildcard mask là phần đảo của subnet mask: 255.255.255.255 trừ mask. Bit 0 phải khớp, bit 1 được bỏ qua. Lệnh network của OSPF dùng cùng cách viết này."
+  }
+ },
+ "syslog-levels": {
+  "h": "i7v33x",
+  "t": {
+   "Order the syslog severity levels": "Sắp xếp các mức severity của syslog",
+   "Put the syslog severity levels in order, from level **0** at the top to level **7** at the bottom.": "Sắp xếp các mức severity của syslog theo thứ tự, từ mức **0** ở trên cùng đến mức **7** ở dưới cùng.",
+   "Emergencies: the system is unusable": "Emergencies: hệ thống không dùng được",
+   "Alerts: immediate action needed": "Alerts: cần xử lý ngay",
+   "Critical: critical conditions": "Critical: tình trạng nghiêm trọng",
+   "Errors: error conditions": "Errors: có lỗi",
+   "Warnings: warning conditions": "Warnings: cảnh báo",
+   "Notifications: normal but significant": "Notifications: bình thường nhưng đáng chú ý",
+   "Informational: informational messages": "Informational: thông tin",
+   "Debugging: debug output": "Debugging: đầu ra debug",
+   "A mnemonic: \"Every Awesome Cisco Engineer Will Need Ice cream Daily\". `logging trap 4` sends levels 0 to 4: a level includes everything more severe.": "Câu tiếng Anh giúp nhớ: \"Every Awesome Cisco Engineer Will Need Ice cream Daily\". `logging trap 4` gửi mức 0 đến 4: mỗi mức bao gồm mọi mức nghiêm trọng hơn."
+  }
+ },
+ "syslog-parse": {
+  "h": "1mnjbh1",
+  "t": {
+   "Read syslog messages": "Đọc thông điệp syslog",
+   "Read each message in the exhibit and fill in its facility, severity level, level name and mnemonic.": "Đọc từng thông điệp và điền facility, mức severity, tên mức và mnemonic.",
+   "Message": "Thông điệp",
+   "Level": "Mức",
+   "Level name": "Tên mức",
+   "Message 1": "Thông điệp 1",
+   "Message 2": "Thông điệp 2",
+   "Message 3": "Thông điệp 3",
+   "Message 4": "Thông điệp 4",
+   "The format is %FACILITY-SEVERITY-MNEMONIC: description. The timestamp comes from `service timestamps log datetime`; the asterisk means the clock is not authoritative (not synced by NTP).": "Định dạng là %FACILITY-SEVERITY-MNEMONIC: mô tả. Dấu thời gian do lệnh `service timestamps log datetime` tạo ra; dấu sao nghĩa là đồng hồ chưa đáng tin (chưa đồng bộ NTP)."
+  }
+ },
+ "snmp-terms": {
+  "h": "zopl04",
+  "t": {
+   "SNMP building blocks": "Các thành phần của SNMP",
+   "Match each description to the SNMP term. (Two terms are not used.)": "Ghép mỗi mô tả với thuật ngữ SNMP. (Có hai thuật ngữ không dùng.)",
+   "SNMP terms": "Thuật ngữ SNMP",
+   "The network management station that polls devices": "Trạm quản lý mạng, nơi truy vấn các thiết bị",
+   "Software on the managed device that answers requests": "Phần mềm trên thiết bị được quản lý, trả lời các yêu cầu",
+   "The structured collection of variables a device exposes": "Tập hợp có cấu trúc các biến mà thiết bị cung cấp",
+   "The dotted numeric name of one variable, such as 1.3.6.1.2.1.1.5.0": "Tên dạng số có dấu chấm của một biến, ví dụ 1.3.6.1.2.1.1.5.0",
+   "The manager reads a value from the device": "Manager đọc một giá trị từ thiết bị",
+   "The manager changes a value on the device": "Manager thay đổi một giá trị trên thiết bị",
+   "An unsolicited alert the agent sends and nobody acknowledges": "Cảnh báo agent tự gửi và không ai xác nhận",
+   "An unsolicited alert that the manager acknowledges": "Cảnh báo tự phát được manager xác nhận",
+   "The shared string SNMPv1 and v2c use in place of a password": "Chuỗi dùng chung mà SNMPv1 và v2c dùng thay mật khẩu",
+   "Agents listen on UDP 161; managers receive traps and informs on UDP 162. SNMPv3 replaces communities with users that can authenticate (auth) and encrypt (priv).": "Agent lắng nghe ở UDP 161; manager nhận trap và inform ở UDP 162. SNMPv3 thay community bằng người dùng có thể xác thực (auth) và mã hóa (priv)."
+  }
+ },
+ "ansible-terms": {
+  "h": "1su3eqv",
+  "t": {
+   "Ansible building blocks": "Các thành phần của Ansible",
+   "Match each description to the Ansible term. (Some terms are not used.)": "Ghép mỗi mô tả với thuật ngữ Ansible. (Có thuật ngữ không dùng.)",
+   "Ansible terms": "Thuật ngữ Ansible",
+   "The file that lists the managed hosts and their groups": "Tệp liệt kê các host được quản lý và nhóm của chúng",
+   "A YAML file containing one or more plays": "Tệp YAML chứa một hoặc nhiều play",
+   "Maps a group of hosts to an ordered list of tasks": "Gắn một nhóm host với danh sách task có thứ tự",
+   "One named action that calls a module with arguments": "Một hành động có tên, gọi một module với tham số",
+   "The code that does the work, such as cisco.ios.ios_command": "Đoạn mã thực hiện công việc, ví dụ cisco.ios.ios_command",
+   "How Ansible usually reaches IOS devices, with nothing installed on them": "Cách Ansible thường kết nối đến thiết bị IOS, không cài gì trên thiết bị",
+   "The command that runs a playbook from the control node": "Lệnh chạy playbook từ máy điều khiển",
+   "Ansible is agentless and push-based: the control node connects out (SSH, or NETCONF/HTTPS APIs) and runs tasks in order. Puppet and Chef use agents and manifests or recipes.": "Ansible không cần agent và hoạt động theo kiểu push: máy điều khiển chủ động kết nối (SSH, hoặc API NETCONF/HTTPS) và chạy các task theo thứ tự. Puppet và Chef dùng agent cùng manifest hoặc recipe."
+  }
+ },
+ "management-approaches": {
+  "h": "1s3yy7b",
+  "t": {
+   "Device, controller or cloud management?": "Quản lý theo thiết bị, controller hay đám mây?",
+   "Sort each statement by the network management approach it describes.": "Xếp mỗi phát biểu theo cách quản lý mạng mà nó mô tả.",
+   "Device-based": "Theo từng thiết bị",
+   "Controller-based": "Dựa trên controller",
+   "Cloud-based": "Qua đám mây",
+   "An engineer configures each switch one at a time over SSH or the console": "Kỹ sư cấu hình từng switch một qua SSH hoặc console",
+   "Every change is repeated per device, so configurations drift apart": "Mọi thay đổi phải lặp lại trên từng thiết bị, nên cấu hình dần sai khác nhau",
+   "There is no central view; state is read device by device with show commands": "Không có góc nhìn tập trung; phải đọc trạng thái từng thiết bị bằng lệnh show",
+   "An on-premises server programs devices through southbound APIs such as NETCONF": "Một server tại chỗ lập trình các thiết bị qua southbound API như NETCONF",
+   "Applications drive the network through a northbound REST API on the controller": "Ứng dụng điều khiển mạng qua northbound REST API trên controller",
+   "Intent-based policy is defined once in a campus controller and pushed to many devices": "Chính sách theo ý định được định nghĩa một lần trên campus controller và đẩy đến nhiều thiết bị",
+   "Devices call home to a vendor-hosted dashboard over the internet": "Thiết bị kết nối qua Internet về dashboard do hãng vận hành",
+   "Firmware upgrades are scheduled from a web portal that the vendor runs": "Nâng cấp firmware được đặt lịch từ cổng web do hãng vận hành",
+   "Controllers separate the management and control decisions from the devices: southbound interfaces talk to devices, northbound interfaces to applications and people. Cloud management moves the controller into a vendor service.": "Controller tách các quyết định quản lý và điều khiển khỏi thiết bị: southbound interface nói chuyện với thiết bị, northbound interface với ứng dụng và con người. Quản lý qua đám mây chuyển controller vào dịch vụ của hãng."
+  }
+ }
+}

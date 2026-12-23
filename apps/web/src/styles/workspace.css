@@ -1,5 +1,5 @@
 /* ============================================================================
- * CNETLAB — Workspace additions: grouped device toolbar, port picker, user menu
+ * OneNetLab — Workspace additions: grouped device toolbar, port picker, user menu
  * Uses the core palette tokens from styles.css (navy / white / sky blue).
  * ============================================================================ */
 
@@ -188,7 +188,6 @@
 }
 
 .route-progress { display: grid; place-items: center; min-height: 50vh; }
-.lab-icons { display: inline-flex; align-items: center; gap: 3px; }
 .insp-title .device-icon, strong .device-icon { vertical-align: middle; }
 @container device-tools (max-width: 1620px) {
   .sandbox-bar .tb-group-label, .sandbox-bar .tb-caption { display: none; }

@@ -58,7 +58,7 @@
                 "certificate": {
                   "cn": "www.internet.lab",
                   "san": [],
-                  "issuer": "CNETLAB",
+                  "issuer": "OneNetLab",
                   "expires": 2082758400000
                 },
                 "files": [
@@ -113,7 +113,7 @@
                 "certificate": {
                   "cn": "www.congty.lab",
                   "san": [],
-                  "issuer": "CNETLAB",
+                  "issuer": "OneNetLab",
                   "expires": 2082758400000
                 },
                 "files": [
@@ -212,7 +212,7 @@
                 "certificate": {
                   "cn": "file.congty.lab",
                   "san": [],
-                  "issuer": "CNETLAB",
+                  "issuer": "OneNetLab",
                   "expires": 2082758400000
                 },
                 "files": [
@@ -258,7 +258,7 @@
                 "certificate": {
                   "cn": "log.congty.lab",
                   "san": [],
-                  "issuer": "CNETLAB",
+                  "issuer": "OneNetLab",
                   "expires": 2082758400000
                 },
                 "files": []

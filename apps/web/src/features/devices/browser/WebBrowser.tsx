@@ -61,7 +61,7 @@ export function WebBrowser({ pc, isVi, notify }: HostProps) {
           aria-label="URL"
           data-testid="web-url"
           maxLength={2048}
-          placeholder="http://www.cnetlab.local"
+          placeholder="http://www.onenetlab.local"
           value={address}
           onChange={(e) => setAddress(e.target.value)}
         />

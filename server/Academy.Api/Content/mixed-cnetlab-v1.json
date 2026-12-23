@@ -1,0 +1,390 @@
+[
+  {
+    "id": "cn1-vlans-basic",
+    "domain": "2.0",
+    "practice": "vlans-basic",
+    "vi": "Tạo VLAN 30 tên SALES trên SW1. Đặt Gi0/1 và Gi0/2 ở chế độ access thuộc VLAN 30. Kiểm tra PC-A liên lạc với PC-B rồi lưu cấu hình.",
+    "prompt": "Create VLAN 30 named SALES on SW1. Set Gi0/1 and Gi0/2 to static access VLAN 30. Verify PC-A can reach PC-B. Save the configuration.",
+    "lab": "exam-office",
+    "choices": [],
+    "rows": [],
+    "answers": [],
+    "explanation": "VLAN 30, switchport mode access, switchport access vlan 30, write memory.",
+    "promptVi": "Tạo VLAN 30 tên SALES trên SW1. Đặt Gi0/1 và Gi0/2 ở chế độ access thuộc VLAN 30. Kiểm tra PC-A liên lạc với PC-B rồi lưu cấu hình."
+  },
+  {
+    "id": "cn1-subnetting-hosts",
+    "domain": "1.0",
+    "practice": "subnetting-hosts",
+    "vi": "Mạng /27 thông thường có bao nhiêu IP dùng cho host?",
+    "prompt": "How many usable hosts are in a conventional /27?",
+    "lab": "",
+    "choices": [
+      "14",
+      "30",
+      "32",
+      "62"
+    ],
+    "rows": [],
+    "answers": [
+      "b"
+    ],
+    "explanation": "2⁵ − 2 = 30.",
+    "promptVi": "Mạng /27 thông thường có bao nhiêu IP dùng cho host?"
+  },
+  {
+    "id": "cn1-trunk-two-switches",
+    "domain": "2.0",
+    "practice": "trunk-two-switches",
+    "vi": "Chuẩn nào gắn thẻ VLAN vào khung Ethernet?",
+    "prompt": "Which standard tags Ethernet frames for VLANs?",
+    "lab": "",
+    "choices": [
+      "802.1X",
+      "802.11",
+      "802.1Q",
+      "802.3af"
+    ],
+    "rows": [],
+    "answers": [
+      "c"
+    ],
+    "explanation": "IEEE 802.1Q.",
+    "promptVi": "Chuẩn nào gắn thẻ VLAN vào khung Ethernet?"
+  },
+  {
+    "id": "cn1-static-routing",
+    "domain": "3.0",
+    "practice": "static-routing",
+    "vi": "Tuyến nào khớp cụ thể nhất với 10.0.1.7?",
+    "prompt": "Which route is the longest match for 10.0.1.7?",
+    "lab": "",
+    "choices": [
+      "10.0.1.0/28",
+      "10.0.0.0/8",
+      "0.0.0.0/0",
+      "10.0.1.8/29"
+    ],
+    "rows": [],
+    "answers": [
+      "a"
+    ],
+    "explanation": "10.0.1.0/28 → 10.0.1.0–10.0.1.15.",
+    "promptVi": "Tuyến nào khớp cụ thể nhất với 10.0.1.7?"
+  },
+  {
+    "id": "cn1-dhcp-relay",
+    "domain": "4.0",
+    "practice": "dhcp-relay",
+    "vi": "Lệnh IOS nào chuyển tiếp yêu cầu DHCP đến 10.1.1.1?",
+    "prompt": "Which command relays DHCP requests to 10.1.1.1?",
+    "lab": "",
+    "choices": [
+      "ip route 10.1.1.1",
+      "ip helper-address 10.1.1.1",
+      "ip address dhcp",
+      "ip name-server 10.1.1.1"
+    ],
+    "rows": [],
+    "answers": [
+      "b"
+    ],
+    "explanation": "ip helper-address 10.1.1.1",
+    "promptVi": "Lệnh IOS nào chuyển tiếp yêu cầu DHCP đến 10.1.1.1?"
+  },
+  {
+    "id": "cn1-etherchannel-lacp",
+    "domain": "2.0",
+    "practice": "etherchannel-lacp",
+    "vi": "Chọn hai chế độ thuộc LACP.",
+    "prompt": "Choose both LACP modes.",
+    "lab": "",
+    "choices": [
+      "desirable",
+      "active",
+      "auto",
+      "passive"
+    ],
+    "rows": [],
+    "answers": [
+      "b",
+      "d"
+    ],
+    "explanation": "LACP active/passive, PAgP desirable/auto.",
+    "promptVi": "Chọn hai chế độ thuộc LACP."
+  },
+  {
+    "id": "cn1-ospf-single-area",
+    "domain": "3.0",
+    "practice": "ospf-single-area",
+    "vi": "Giá trị AD mặc định của OSPF trên IOS?",
+    "prompt": "What is the default OSPF AD on IOS?",
+    "lab": "",
+    "choices": [
+      "90",
+      "100",
+      "110",
+      "120"
+    ],
+    "rows": [],
+    "answers": [
+      "c"
+    ],
+    "explanation": "OSPF 110.",
+    "promptVi": "Giá trị AD mặc định của OSPF trên IOS?"
+  },
+  {
+    "id": "cn1-acl-extended",
+    "domain": "4.0",
+    "practice": "acl-extended",
+    "vi": "Wildcard khớp một địa chỉ IPv4 duy nhất?",
+    "prompt": "Which wildcard matches a single IPv4 address?",
+    "lab": "",
+    "choices": [
+      "255.255.255.255",
+      "0.0.0.255",
+      "255.255.255.0",
+      "0.0.0.0"
+    ],
+    "rows": [],
+    "answers": [
+      "d"
+    ],
+    "explanation": "host = 0.0.0.0.",
+    "promptVi": "Wildcard khớp một địa chỉ IPv4 duy nhất?"
+  },
+  {
+    "id": "cn1-restconf-api",
+    "domain": "5.0",
+    "practice": "restconf-api",
+    "vi": "Phương thức HTTP nào đọc tài nguyên RESTCONF?",
+    "prompt": "Which HTTP method retrieves a RESTCONF resource?",
+    "lab": "",
+    "choices": [
+      "GET",
+      "PATCH",
+      "DELETE",
+      "PUT"
+    ],
+    "rows": [],
+    "answers": [
+      "a"
+    ],
+    "explanation": "GET.",
+    "promptVi": "Phương thức HTTP nào đọc tài nguyên RESTCONF?"
+  },
+  {
+    "id": "cn1-ipv6-addressing",
+    "domain": "1.0",
+    "practice": "ipv6-addressing",
+    "vi": "Tiền tố IPv6 link-local?",
+    "prompt": "Which is the IPv6 link-local prefix?",
+    "lab": "",
+    "choices": [
+      "ff00::/8",
+      "fe80::/10",
+      "fc00::/7",
+      "2000::/3"
+    ],
+    "rows": [],
+    "answers": [
+      "b"
+    ],
+    "explanation": "FE80::/10.",
+    "promptVi": "Tiền tố IPv6 link-local?"
+  },
+  {
+    "id": "cn1-router-basics",
+    "domain": "3.0",
+    "practice": "router-basics",
+    "vi": "Trên R1 đặt Gi0/0 là 192.168.10.1/24, Gi0/1 là 192.168.20.1/24. Bật hai cổng để PC-A và PC-B liên lạc hai chiều. Lưu cấu hình.",
+    "prompt": "Set R1 Gi0/0 to 192.168.10.1/24 and Gi0/1 to 192.168.20.1/24. Enable both interfaces for bidirectional PC connectivity and save.",
+    "lab": "exam-branch",
+    "choices": [],
+    "rows": [],
+    "answers": [],
+    "explanation": "ip address, no shutdown, write memory.",
+    "promptVi": "Trên R1 đặt Gi0/0 là 192.168.10.1/24, Gi0/1 là 192.168.20.1/24. Bật hai cổng để PC-A và PC-B liên lạc hai chiều. Lưu cấu hình."
+  },
+  {
+    "id": "cn1-stp-root-bridge",
+    "domain": "2.0",
+    "practice": "stp-root-bridge",
+    "vi": "Lệnh nào hiển thị root bridge của VLAN 20?",
+    "prompt": "Which command shows the VLAN 20 root bridge?",
+    "lab": "",
+    "choices": [
+      "show vlan brief",
+      "show interfaces trunk",
+      "show spanning-tree vlan 20",
+      "show arp"
+    ],
+    "rows": [],
+    "answers": [
+      "c"
+    ],
+    "explanation": "show spanning-tree vlan 20",
+    "promptVi": "Lệnh nào hiển thị root bridge của VLAN 20?"
+  },
+  {
+    "id": "cn1-dns-records",
+    "domain": "1.0",
+    "practice": "dns-records",
+    "vi": "Bản ghi DNS nào chứa địa chỉ IPv6?",
+    "prompt": "Which DNS record stores an IPv6 address?",
+    "lab": "",
+    "choices": [
+      "AAAA",
+      "A",
+      "MX",
+      "PTR"
+    ],
+    "rows": [],
+    "answers": [
+      "a"
+    ],
+    "explanation": "AAAA → IPv6.",
+    "promptVi": "Bản ghi DNS nào chứa địa chỉ IPv6?"
+  },
+  {
+    "id": "cn1-nat-pat",
+    "domain": "4.0",
+    "practice": "nat-pat",
+    "vi": "Từ khóa nào bật PAT cho NAT động trên IOS?",
+    "prompt": "Which keyword enables PAT for dynamic IOS NAT?",
+    "lab": "",
+    "choices": [
+      "pool",
+      "inside",
+      "outside",
+      "overload"
+    ],
+    "rows": [],
+    "answers": [
+      "d"
+    ],
+    "explanation": "ip nat inside source list … overload",
+    "promptVi": "Từ khóa nào bật PAT cho NAT động trên IOS?"
+  },
+  {
+    "id": "cn1-ntp-clock",
+    "domain": "5.0",
+    "practice": "ntp-clock",
+    "vi": "NTP thường sử dụng cổng nào?",
+    "prompt": "Which port does NTP normally use?",
+    "lab": "",
+    "choices": [
+      "TCP 22",
+      "UDP 123",
+      "UDP 161",
+      "TCP 443"
+    ],
+    "rows": [],
+    "answers": [
+      "b"
+    ],
+    "explanation": "NTP → UDP 123.",
+    "promptVi": "NTP thường sử dụng cổng nào?"
+  },
+  {
+    "id": "cn1-ssh-remote-access",
+    "domain": "2.0",
+    "practice": "ssh-remote-access",
+    "vi": "Lệnh chỉ cho phép SSH trên VTY?",
+    "prompt": "Which VTY command permits only SSH?",
+    "lab": "",
+    "choices": [
+      "login local",
+      "transport output ssh",
+      "transport input ssh",
+      "ip ssh version 2"
+    ],
+    "rows": [],
+    "answers": [
+      "c"
+    ],
+    "explanation": "transport input ssh",
+    "promptVi": "Lệnh chỉ cho phép SSH trên VTY?"
+  },
+  {
+    "id": "cn1-default-route",
+    "domain": "3.0",
+    "practice": "default-route",
+    "vi": "Tiền tố tuyến mặc định IPv4?",
+    "prompt": "Which prefix denotes the IPv4 default route?",
+    "lab": "",
+    "choices": [
+      "0.0.0.0/0",
+      "127.0.0.0/8",
+      "0.0.0.0/32",
+      "224.0.0.0/4"
+    ],
+    "rows": [],
+    "answers": [
+      "a"
+    ],
+    "explanation": "0.0.0.0/0.",
+    "promptVi": "Tiền tố tuyến mặc định IPv4?"
+  },
+  {
+    "id": "cn1-tcp-handshake",
+    "domain": "1.0",
+    "practice": "tcp-handshake",
+    "vi": "Cờ nào có trong gói TCP thứ hai của bắt tay ba bước? Chọn hai.",
+    "prompt": "Which two flags are set in the second packet of a TCP three-way handshake?",
+    "lab": "",
+    "choices": [
+      "SYN",
+      "FIN",
+      "ACK",
+      "RST"
+    ],
+    "rows": [],
+    "answers": [
+      "a",
+      "c"
+    ],
+    "explanation": "SYN → SYN + ACK → ACK.",
+    "promptVi": "Cờ nào có trong gói TCP thứ hai của bắt tay ba bước? Chọn hai."
+  },
+  {
+    "id": "cn1-port-security",
+    "domain": "4.0",
+    "practice": "port-security",
+    "vi": "Lệnh nào xem vi phạm port security trên Gi0/1?",
+    "prompt": "Which command shows port-security violations on Gi0/1?",
+    "lab": "",
+    "choices": [
+      "show ip route",
+      "show arp",
+      "show vlan",
+      "show port-security interface gi0/1"
+    ],
+    "rows": [],
+    "answers": [
+      "d"
+    ],
+    "explanation": "show port-security interface gi0/1",
+    "promptVi": "Lệnh nào xem vi phạm port security trên Gi0/1?"
+  },
+  {
+    "id": "cn1-cdp-lldp-map",
+    "domain": "2.0",
+    "practice": "cdp-lldp-map",
+    "vi": "Giao thức khám phá láng giềng theo IEEE 802.1AB?",
+    "prompt": "Which protocol discovers neighbors using IEEE 802.1AB?",
+    "lab": "",
+    "choices": [
+      "CDP",
+      "LLDP",
+      "LACP",
+      "VTP"
+    ],
+    "rows": [],
+    "answers": [
+      "b"
+    ],
+    "explanation": "IEEE 802.1AB = LLDP.",
+    "promptVi": "Giao thức khám phá láng giềng theo IEEE 802.1AB?"
+  }
+]

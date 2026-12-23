@@ -191,7 +191,7 @@ export function SandboxToolbar({
       </div>
       <div className="tb-group">
         <label className="cable-pick">
-          {isVi ? 'Cáp' : 'Cable'}
+          <span>{isVi ? 'Cáp' : 'Cable'}</span>
           <select value={cable} onChange={(e) => setCable(e.target.value as typeof cable)}>
             <option value="auto">Auto</option>
             <option value="sfp-dac">SFP · DAC</option>

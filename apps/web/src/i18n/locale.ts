@@ -1,19 +1,25 @@
 import { create } from 'zustand';
+import { readPath } from '../seo/pages';
 
 export type Locale = 'vi' | 'en';
 export type ThemeMode = 'light' | 'dark';
 
 const LOCALE_KEY = 'academy:locale';
-const THEME_KEY = 'academy:theme';
+// Not the old `academy:theme`: it can hold a `light` picked while light was the default, and dark is the default now.
+const THEME_KEY = 'academy:appearance';
 
 function readInitialLocale(): Locale {
+  const english = readPath(globalThis.location?.pathname ?? '/').locale === 'en';
   try {
     const saved = localStorage.getItem(LOCALE_KEY);
+    // A link to an English page opens in English, and stays so unless the visitor had chosen a language.
+    if (english && !saved) localStorage.setItem(LOCALE_KEY, 'en');
+    if (english) return 'en';
     if (saved === 'en' || saved === 'vi') return saved;
   } catch {
     // ignore
   }
-  return 'vi';
+  return english ? 'en' : 'vi';
 }
 
 function readInitialTheme(): ThemeMode {
@@ -23,22 +29,19 @@ function readInitialTheme(): ThemeMode {
   } catch {
     // ignore
   }
-  return 'light';
+  return 'dark';
 }
 
 interface UiPrefsState {
   locale: Locale;
   theme: ThemeMode;
-  sidebarOpen: boolean;
   setLocale: (locale: Locale) => void;
   setTheme: (theme: ThemeMode) => void;
-  toggleSidebar: () => void;
 }
 
 export const useUiPrefs = create<UiPrefsState>((set) => ({
   locale: readInitialLocale(),
   theme: readInitialTheme(),
-  sidebarOpen: false,
   setLocale: (locale) => {
     try {
       localStorage.setItem(LOCALE_KEY, locale);
@@ -62,12 +65,11 @@ export const useUiPrefs = create<UiPrefsState>((set) => ({
     }
     set({ theme });
   },
-  toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
 }));
 
 const MESSAGES = {
   vi: {
-    brand: 'CNETLAB',
+    brand: 'OneNetLab',
     brandSub: 'Virtual Network Lab',
     skipToContent: 'Chuyển tới nội dung chính',
     navOverview: 'Tổng quan',
@@ -81,7 +83,6 @@ const MESSAGES = {
     navAuthoring: 'Soạn Lab',
     navAdmin: 'Quản trị',
     viewLogical2d: 'Sơ đồ',
-    viewRackSplit: 'Rack 2D + 3D',
     viewRack3d: '3D',
     viewRack2d: '2D',
     saved: 'Đã lưu',
@@ -102,8 +103,6 @@ const MESSAGES = {
     cancelCable: 'Hủy cáp',
     frontView: 'Mặt trước',
     rearView: 'Mặt sau',
-    isoView: 'Góc 3D',
-    resetCam: 'Đặt lại góc nhìn',
     hideCables: 'Ẩn cáp',
     selectedCablesOnly: 'Chỉ cáp chọn',
     lowQuality: 'Đồ họa nhẹ',
@@ -124,10 +123,10 @@ const MESSAGES = {
     guiConfig: 'Cấu hình GUI',
     signIn: 'Đăng nhập',
     signOut: 'Đăng xuất',
-    disclaimer: 'CNETLAB — Nền tảng mô phỏng mạng giáo dục độc lập.',
+    disclaimer: 'OneNetLab — Nền tảng mô phỏng mạng giáo dục độc lập.',
   },
   en: {
-    brand: 'CNETLAB',
+    brand: 'OneNetLab',
     brandSub: 'Virtual Network Lab',
     skipToContent: 'Skip to main content',
     navOverview: 'Overview',
@@ -141,7 +140,6 @@ const MESSAGES = {
     navAuthoring: 'Authoring',
     navAdmin: 'Admin',
     viewLogical2d: 'Logical',
-    viewRackSplit: 'Rack 2D + 3D',
     viewRack3d: '3D',
     viewRack2d: '2D',
     saved: 'Saved',
@@ -162,8 +160,6 @@ const MESSAGES = {
     cancelCable: 'Cancel Cable',
     frontView: 'Front',
     rearView: 'Rear',
-    isoView: '3D Iso',
-    resetCam: 'Reset View',
     hideCables: 'Hide Cables',
     selectedCablesOnly: 'Selected Only',
     lowQuality: 'Low Quality',
@@ -184,7 +180,7 @@ const MESSAGES = {
     guiConfig: 'GUI Config',
     signIn: 'Sign In',
     signOut: 'Sign Out',
-    disclaimer: 'CNETLAB — Independent virtual network lab platform.',
+    disclaimer: 'OneNetLab — Independent virtual network lab platform.',
   },
 } as const;
 

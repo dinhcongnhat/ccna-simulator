@@ -8,7 +8,7 @@ import { estimateCableLengthMeters } from '@ccna-sim/lab-domain';
 import { useStudio } from '../../state/studio';
 import { LinkConditionsForm } from '../../components/LinkConditionsForm';
 import { t, useUiPrefs } from '../../i18n/locale';
-import { addModule, removeModule } from './actions';
+import { addModule, openConsole, removeModule } from './actions';
 import { moduleName } from './messages';
 
 type InspectorTab = 'overview' | 'ports' | 'wiring' | 'power';
@@ -23,7 +23,6 @@ export function StudioInspector() {
     selectDevice,
     selectCable,
     openGuiConfig,
-    setTerminalOpen,
     startCableTool,
     clickPortInCableMode,
     dispatch,
@@ -125,7 +124,7 @@ export function StudioInspector() {
                       <button
                         type="button"
                         className="btn-xs"
-                        onClick={() => setTerminalOpen(true)}
+                        onClick={() => openConsole(device.id)}
                       >
                         CLI
                       </button>

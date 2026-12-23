@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { openTools } from './studio';
 
 test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Prompt', () => {
   test('configures BYOK multi-provider key, explains Question Bank item via Harness Prompt, and diagnoses live Lab Context File', async ({ page }) => {
@@ -73,6 +74,7 @@ test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Pro
     await expect(page.getByTestId('qbank-session-counter')).toContainText('246');
 
     // Test custom session presets (30, 50, 100) and custom typed number (e.g. 15)
+    await page.getByTestId('session-btn').click();
     await page.getByTestId('session-size-30').click();
     await expect(page.getByTestId('qbank-session-counter')).toContainText('30');
     await page.getByTestId('session-custom-input').fill('15');
@@ -81,6 +83,7 @@ test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Pro
 
     // Switch to Topology-Only filter and verify recreated vector SVG diagram renders cleanly!
     await page.getByTestId('session-size-all').click();
+    await page.getByTestId('filter-btn').click();
     await page.getByTestId('qbank-source-select').selectOption('topology-only');
     await expect(page.getByTestId('question-topology-diagram')).toBeVisible();
 
@@ -92,6 +95,7 @@ test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Pro
     expect(explText).not.toContain('**');
 
     // Switch back to full PDF-246 bank for AI Gateway test
+    await page.getByTestId('filter-btn').click();
     await page.getByTestId('qbank-source-select').selectOption('pdf-246');
 
     await page.getByTestId('header-ai-tutor-btn').click();
@@ -136,6 +140,7 @@ test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Pro
 
     // 2. Navigate to Data Center 3D Studio -> inspect auto-generated live Network Context File
     await page.goto('/#/datacenter');
+    await openTools(page);
     await page.getByTestId('dc-ai-context-btn').click();
     await expect(page.getByTestId('ai-context-inspector')).toBeVisible();
     const preview = await page.getByTestId('ai-context-preview').textContent();
@@ -146,6 +151,7 @@ test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Pro
 
     // 3. Navigate to Guided Lab (#/labs/router-basics) -> click ✨ AI Diagnose -> verify engine running-config + CLI block!
     await page.goto('/#/labs/router-basics');
+    await page.getByTestId('lab-more-btn').click();
     await page.getByTestId('lab-panel-ai-diagnose').click();
     await expect(page.getByTestId('ai-msg-assistant').last()).toContainText('no shutdown');
     await expect(page.getByTestId('ai-tutor-drawer').locator('.ai-code-block')).toBeVisible();
@@ -164,13 +170,13 @@ test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Pro
     await expect(page.getByTestId('header-ai-tutor-btn')).toBeVisible();
 
     // Start timed practice exam -> AI button MUST disappear / be locked!
-    await page.getByRole('button', { name: 'Start exam' }).click();
+    await page.getByRole('button', { name: 'Bắt đầu thi' }).click();
     await expect(page.getByTestId('header-ai-tutor-btn')).toHaveCount(0);
     await expect(page.getByTestId('ai-tutor-drawer')).toHaveCount(0);
 
     // Finish exam -> post-exam Results Review unlocks AI Explain button on missed questions!
     page.on('dialog', (d) => d.accept());
-    await page.getByRole('button', { name: 'Finish exam' }).first().click();
+    await page.getByRole('button', { name: 'Nộp bài' }).first().click();
     await expect(page.getByTestId('header-ai-tutor-btn')).toBeVisible();
     await expect(page.getByTestId('exam-review-ai-0')).toBeVisible();
   });
@@ -178,14 +184,18 @@ test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Pro
   test('curates Core 50 CCNA Labs track and launches any lab live inside 3D Data Center Rack Studio', async ({ page }) => {
     await page.goto('/#/labs');
     await expect(page.getByTestId('lab-catalog')).toBeVisible();
-    await expect(page.locator('.lab-catalog .card')).toHaveCount(87);
+    await expect(page.getByTestId('lab-track-all')).toContainText('157');
 
     // Filter to Core 50 CCNA Exam Track
     await page.getByTestId('lab-track-core50').click();
-    await expect(page.locator('.lab-catalog .card')).toHaveCount(50);
+    await expect(page.getByTestId('lab-track-core50')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByTestId('lab-track-core50')).toContainText('50');
+    const totals = await page.locator('.rack-unit small').allTextContents();
+    expect(totals.reduce((n, t) => n + Number(/\/(\d+)/.exec(t)![1]), 0)).toBe(50);
 
     // Launch a CCNA lab directly inside Data Center 3D Rack Studio!
     await page.goto('/#/datacenter?lab=ospf-single-area');
+    await openTools(page);
     await expect(page.getByTestId('dc-lab-preset-select')).toHaveValue('ospf-single-area', { timeout: 20000 });
     await page.getByTestId('grade-rack-lab-btn').click();
     await expect(page.getByTestId('studio-objectives-panel')).toBeVisible();

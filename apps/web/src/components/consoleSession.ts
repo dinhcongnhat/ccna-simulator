@@ -39,6 +39,12 @@ export function wrapHelp(text: string, cols: number): string {
   return text.split('\n').map(wrap).join('\n');
 }
 
+export interface ModeHint {
+  line: string;
+  prompt: string;
+  where: NonNullable<ReturnType<NonNullable<Shell['elsewhere']>>>;
+}
+
 export class ConsoleSession {
   private term?: Terminal;
   private log = '';
@@ -67,6 +73,8 @@ export class ConsoleSession {
   private lastKey = '';
   /** Called after a command finishes: it may have changed the network. */
   changed: () => void = () => {};
+  /** Called after each line: what was typed at the wrong prompt and where it belongs, or nothing. */
+  hint: (hint?: ModeHint) => void = () => {};
   /** Called for each piece of a running command, so captures and counters follow along. */
   progress: () => void = () => {};
 
@@ -169,6 +177,12 @@ export class ConsoleSession {
     this.historyAt = this.history.length;
     this.line = '';
     this.at = 0;
+    const prompt = shell.prompt;
+    this.hint();
+    this.refused = (out) => {
+      const where = /Invalid input|Unknown command|Incomplete command/.test(out) ? shell.elsewhere?.(line) : undefined;
+      if (where) this.hint({ line: line.trim(), prompt, where });
+    };
     if (!shell.start) {
       this.output(shell.execute(line));
       return;
@@ -204,7 +218,18 @@ export class ConsoleSession {
     this.ready();
   }
 
+  private refused: (out: string) => void = () => {};
+
+  /** Types a line for the learner, as if at the keyboard. */
+  type(line: string): void {
+    if (this.busy || this.paged) return;
+    this.edit(line, line.length);
+    this.enter();
+  }
+
   private output(out: string): void {
+    this.refused(out);
+    this.refused = () => {};
     const slow = SLOW_OUTPUTS.map((s) => ({ m: s.pattern.exec(out), pauseMs: s.pauseMs })).find((s) => s.m);
     if (slow?.m) {
       const [, first, rest] = slow.m;

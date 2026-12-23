@@ -150,6 +150,6 @@ export function replug(cableId: Id, from: PortRef, to: PortRef): boolean {
 /** Opens the console of a device and puts the cursor in it. */
 export function openConsole(id: Id) {
   studio().selectDevice(id);
-  studio().setTerminalOpen(true);
+  studio().openDock('terminal');
   requestAnimationFrame(() => document.querySelector<HTMLElement>('.dc-terminal-wrap textarea')?.focus());
 }

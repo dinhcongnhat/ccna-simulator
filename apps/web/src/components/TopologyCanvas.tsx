@@ -1,3 +1,4 @@
+import {useUiPrefs} from '../i18n/locale';
 import { MonitorButton } from "../features/devices/pc/Desktop";
 import {deviceMime,readDeviceDrop} from "./SandboxToolbar";
 import { useEffect, useMemo, useRef } from "react";
@@ -108,7 +109,7 @@ function channel(i: Interface): string | undefined {
   return i.bundled && i.channelGroup ? `Po${i.channelGroup.id}` : undefined;
 }
 
-export function TopologyCanvas({ onOpenGui }: { onOpenGui?: (deviceId: string) => void } = {}) {
+export function TopologyCanvas({ onOpenGui, readOnly=false, visible=true }: { visible?:boolean; readOnly?:boolean; onOpenGui?: (deviceId: string) => void } = {}) {
   const {
     topology,
     positions,
@@ -126,7 +127,41 @@ export function TopologyCanvas({ onOpenGui }: { onOpenGui?: (deviceId: string) =
     openCapture,
   } = useNetwork();
 
+  const vi = useUiPrefs(s=>s.locale==='vi');
   const canvas = useRef<ReactFlowInstance<CanvasNode, CableEdge> | null>(null);
+  // React Flow measures a hidden mobile panel as zero. Fit only when it becomes visible.
+  useEffect(() => {
+    if (!visible || !window.matchMedia('(max-width:960px)').matches) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => { void canvas.current?.fitView({padding:0.2, minZoom:0.1}); });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [visible, topology]);
+  // The lab grid changes when a pane opens, closes or is resized. Reframe the
+  // viewport after layout settles without touching device coordinates or zooming on typing.
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = host.current;
+    if (!el?.closest('.layout.lab')) return;
+    let timer: number;
+    const observer = new ResizeObserver(([entry]) => {
+      clearTimeout(timer);
+      if (!entry?.contentRect.width || !entry.contentRect.height) return;
+      timer = window.setTimeout(() => void canvas.current?.fitView({padding:0.23,minZoom:0.08}),100);
+    });
+    observer.observe(el);
+    return () => {observer.disconnect(); clearTimeout(timer)};
+  }, [topology]);
+  // The capture list takes its room from the bottom of the diagram, where the computers usually are.
+  // Closing it moves nothing: the next click is often on a device.
+  const captureOpen = useRef(capture.open);
+  useEffect(() => {
+    const opened = capture.open && !captureOpen.current;
+    captureOpen.current = capture.open;
+    if (!opened) return;
+    const timer = window.setTimeout(() => void canvas.current?.fitView({ padding: 0.12, minZoom: 0.1 }), 120);
+    return () => clearTimeout(timer);
+  }, [capture.open]);
   const lastSize = useRef(topology.devices.size);
   const placedByDrop = useRef(false);
   const deviceCount = topology.devices.size;
@@ -260,11 +295,13 @@ export function TopologyCanvas({ onOpenGui }: { onOpenGui?: (deviceId: string) =
   const alone = picked.size === 1 ? topology.devices.get([...picked][0]!) : undefined;
   return (
     <ReactFlow
+      ref={host}
+      minZoom={0.08}
       onInit={(flow) => { canvas.current = flow; }}
       onDragOver={e=>{if(e.dataTransfer.types.includes(deviceMime)){e.preventDefault();e.dataTransfer.dropEffect='copy'}}}
       onDrop={e=>{
         const drop=readDeviceDrop(e.dataTransfer);
-        if (!drop || !canvas.current) return;
+        if (readOnly || !drop || !canvas.current) return;
         e.preventDefault();
         const p = canvas.current.screenToFlowPosition({ x: e.clientX, y: e.clientY });
         placedByDrop.current = true;
@@ -290,8 +327,11 @@ export function TopologyCanvas({ onOpenGui }: { onOpenGui?: (deviceId: string) =
         else select(undefined);
       }}
       onNodesChange={view.onNodesChange}
-      onConnect={(c) => requestConnect(c.source, c.target)}
+      nodesConnectable={!readOnly}
+      nodesDraggable={!readOnly}
+      onConnect={(c) => !readOnly && requestConnect(c.source, c.target)}
       onNodesDelete={(ns) => {
+        if (readOnly) return;
         const gone = new Set(ns.filter((n) => n.type !== "device").map((n) => n.id));
         if (gone.size) setAnnotations(annotations.filter((a) => !gone.has(a.id)));
         for (const n of ns) if (n.type === "device") removeDevice(n.id);
@@ -303,39 +343,41 @@ export function TopologyCanvas({ onOpenGui }: { onOpenGui?: (deviceId: string) =
             : e.id,
         )
       }
-      onEdgesDelete={(es) => es.forEach((e) => disconnect(e.id))}
-      deleteKeyCode="Delete"
+      onEdgesDelete={(es) => !readOnly && es.forEach((e) => disconnect(e.id))}
+      deleteKeyCode={readOnly?null:"Delete"}
       fitView
       fitViewOptions={{ padding: 0.25 }}
     >
       <Background />
-      <Controls />
-      <AnnotationPanel
+      <Controls showInteractive={!readOnly} />
+      {!readOnly && <AnnotationPanel
         items={annotations}
         picked={picked}
         rects={rects}
         device={alone && { id: alone.id, icon: iconKindOf(alone), icons: iconChoices(alone), choose: (icon) => setIcon(alone.id, icon) }}
         onChange={setAnnotations}
         pick={view.pick}
-      />
+      />}
       <Panel
         position="bottom-right"
         className="cable-legend"
-        aria-label="Legend"
       >
+        <details>
+        <summary>{vi?'Chú thích':'Legend'}</summary>
         <svg width="34" height="10" aria-hidden>
           <line x1="2" y1="5" x2="32" y2="5" className="lg-straight" />
         </svg>
-        RJ45 · Straight-through
+        RJ45 · {vi?'Cáp thẳng':'Straight-through'}
         <svg width="34" height="10" aria-hidden>
           <line x1="2" y1="5" x2="32" y2="5" className="lg-crossover" />
         </svg>
-        Crossover
+        {vi?'Cáp chéo':'Crossover'}
         <span className="wire-key sm">SM</span><span className="wire-key mm">MM</span><span className="wire-key dac">DAC</span>
         <span className="lg-lights">
           <i className="port-dot up" /> up <i className="port-dot blocked" />{" "}
           STP blocking <i className="port-dot down" /> down
         </span>
+        </details>
       </Panel>
     </ReactFlow>
   );

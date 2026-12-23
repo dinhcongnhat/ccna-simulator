@@ -1,0 +1,100 @@
+Cấu hình ACL IPv4 mở rộng theo chiều vào trên R1 Gi0/0. Cho phép ICMP từ PC-B đến SERVICE trước, chặn cả mạng 192.168.10.0/24 đến SERVICE rồi cho phép phần còn lại. Giữ ACL 99 và cấu hình khác, lưu R1.
+Khôi phục liên lạc hai chiều giữa hai PC thuộc VLAN 10. Tạo VLAN 10, 20, 999 trên hai switch. Gi0/1 là access VLAN 10, Gi0/8 là trunk chỉ cho VLAN 10 và 20 với native VLAN 999. Lưu cả hai switch.
+Bật định tuyến IPv6 trên hai router. Đặt tuyến R1 tới 2001:db8:32::/64 qua fe80::2 kèm cổng ra và tuyến R2 tới 2001:db8:31::10/128 qua 2001:db8:312::1. Giữ cấu hình khác và lưu cả hai.
+Trong bảng định tuyến IOS, “via 192.0.2.2” cho biết điều gì?
+Trong thiết bị tích hợp, nhiệm vụ nào thuộc về điểm truy cập Wi-Fi?
+Router sẽ chuyển tiếp gói có đích 10.68.14.190 theo tuyến nào?
+Một cổng IPv6 có thể mang đồng thời ba địa chỉ này không?
+Mô tả nào đúng về cấu trúc JSON do API trả về?
+Cần kiểm tra thêm gì để đáp ứng yêu cầu?
+Sau khi STP hội tụ, cổng xuống có Root Guard sẽ ở trạng thái nào?
+Chọn hai cấu hình để cả hai liên kết chạy 100 Mb/s song công toàn phần.
+Chọn hai tuyến tĩnh hợp lệ từ R1 qua R2 trên đường PPP.
+Phân biệt hai thông báo sự kiện SNMPv2c tự phát.
+Xác định mã định danh giao diện EUI-64 sửa đổi từ MAC 0a:7c:21:93:b6:40.
+Giữ nguyên địa chỉ, thay đổi gì để OSPF đạt FULL mà không bầu DR/BDR?
+Chọn hai nhận định giải thích cấu hình.
+Ghép từng bản ghi JSON với quy tắc bị vi phạm. Mỗi đáp án chỉ dùng một lần.
+Chọn hai nhận định đúng về địa chỉ anycast 2001:db8:90::9.
+Chính sách trên cổng phản ứng thế nào?
+VLAN Ethernet nào trong danh sách không thể xóa?
+ACL chiều vào xử lý gói UDP IPv4 chưa phân mảnh tại Gi0/0 thế nào?
+Chọn hai kết luận phù hợp với ngữ nghĩa HTTP.
+Lệnh ntp source Loopback0 có tác dụng gì?
+Router nào chuyển tiếp khung gửi tới MAC ảo?
+Việc thay nhà cung cấp ảnh hưởng thế nào đến truy cập dịch vụ nội bộ?
+Ghép thao tác bảo trì với những tiến trình ứng dụng buộc phải dừng.
+Xác định cách đánh địa chỉ và chế độ lớp 2 hoặc lớp 3 của EtherChannel LACP.
+Bộ điều khiển nào quản lý cấu hình hoạt động của AP?
+Chọn hai kết luận đúng sau hội tụ.
+Khi nối cầu hai liên kết, xung đột địa chỉ nào sẽ xuất hiện?
+Ghép từng trường hợp với hành vi lọc BPDU khi liên kết hoạt động.
+Đọc metric của tuyến OSPFv2 đã cài đặt.
+Gắn ACL một lần tại đâu để kiểm tra cả hai luồng yêu cầu theo mô tả?
+Khung của mỗi VLAN đi theo đường nào?
+DHCP snooping xử lý bản tin quảng bá DHCPRELEASE ra sao?
+Thay đổi gì trên cổng để khôi phục chiều LLDP bị mất?
+Đánh giá tuyến tĩnh trên R1 sau khi đổi địa chỉ mạng trung chuyển.
+Chọn hai thay đổi đúng của luồng gói khi cả hai sửa đổi chính sách có hiệu lực.
+Chọn thao tác đúng với tài nguyên VLAN hiện hữu trong API.
+Tại sao ACL không thể phân biệt các gói này?
+Mô hình không cần cài tác nhân của Ansible cần chuẩn bị những gì?
+OSPF sẽ chọn router ID nào khi khởi động lần đầu?
+Vì sao kết nối overlay còn cấu hình nhưng không khôi phục được lưu lượng từ A tới B?
+Cách sửa nào khiến tuyến chính phụ thuộc Serial0/0 và bảo toàn tuyến còn lại?
+Bỏ qua chi phí giao thức, tốc độ truyền một chiều tối đa là bao nhiêu?
+Tại sao SSHv2 tới được bước nhập mật khẩu nhưng xác thực chưa thành công?
+Vì sao địa chỉ 2001:db8::7::4 không hợp lệ?
+Những cổng nào vẫn tham gia OSPF?
+Ghép mỗi thao tác với chức năng AAA chính của nó.
+Chọn hai kết quả đúng khi áp dụng ACL.
+Phân tích chiều trả lời của switch trên kết nối Q trong kiến trúc bộ điều khiển.
+Người gọi vẫn chưa chứng minh được điều gì?
+Suy ra điều gì về các địa chỉ này?
+Chọn duy nhất một dòng permit thể hiện chính xác tập yêu cầu được phép.
+Vì sao nên bật PortFast cho cổng nối máy trạm?
+Chọn hai kết luận đúng về truy cập Ethernet sau khi thay thiết bị.
+Ghép từng sự cố IOS với nguyên nhân tương ứng.
+Xác định phạm vi tiền tố của tuyến IPv4 trong bản xuất.
+Thay tuyến nào để giữ mạng đích và buộc R1 phân giải R2?
+Điều chỉnh loại trừ địa chỉ nào để máy sau Vlan72 nhận được DHCP?
+Khung mang thẻ VLAN nào khi đi qua trunk?
+Chọn hai chuỗi chứng chỉ đáp ứng yêu cầu về độ tin cậy và hiệu lực.
+Chọn hai kết luận dựa trên bảng định tuyến và kết quả thăm dò.
+Giao thức truyền tệp đơn giản nào phù hợp?
+Dấu sao bổ sung ý nghĩa gì cho mã tuyến S trong IOS?
+Chọn hai khung vượt qua kiểm tra địa chỉ nguồn của port security.
+Nguồn nào cung cấp tuyến được cài sau thay đổi?
+Sau sự kiện thứ ba, gói mới ở E1/E2/E3 chọn dịch vụ nào?
+Vì sao nhận định về địa chỉ quảng bá IPv6 là sai?
+Ghép mỗi thiết kế tuyến tĩnh với mục đích chính.
+Phân tích cách NAT tĩnh thay đổi địa chỉ trong hai bản ghi gói.
+Xác định vai trò cổng trong miền Rapid-PVST+ VLAN 72 đã hội tụ.
+Kết luận nào được chứng minh khi truy cập báo cáo qua HTTP?
+Chọn hai kết luận đúng sau khi phát hiện mất R-A.
+Cảnh báo trên bản sao lưu được phép cho thấy gì về phát hiện bất thường?
+Cảm biến nhiệt độ thực hiện vai trò mạng nào?
+Ghép gói với các cổng có thể nhận gói đó.
+Địa chỉ đích và mặt nạ nào chỉ khớp máy chủ 192.0.2.77?
+Chọn khoảng cách quản trị cho tuyến dự phòng theo thứ tự ưu tiên đã nêu.
+Hai thiết bị nên dùng giao thức lớp 2 tiêu chuẩn nào?
+Cổng có thể làm gì với khung này?
+Phương án thay thế nào đáp ứng yêu cầu lưu trữ với đầu vào hiện có?
+Cấu hình gán VLAN nào cho dữ liệu và thoại?
+Ghép từng truy vấn DNS với dữ liệu tài nguyên trả về.
+Hai bản ghi máy khách xác nhận thay đổi gì?
+Sau sự kiện, các tuyến connected và local nào vẫn tồn tại?
+Đối chiếu bản ghi trong bộ đệm với cấu hình ghi nhật ký.
+Theo mô hình sự cố, biện pháp tạm thời có tác dụng gì?
+So sánh kết quả hai quy trình Ansible quản lý danh sách máy phân giải.
+Tính lại mạng con để VLAN 220 không chồng lấn VLAN hiện tại.
+Lệnh nào bổ sung VLAN 30 và giữ nguyên các VLAN đang có?
+Sự cố nào giải thích được cả hai kết quả ping?
+Chức năng bảo mật nào chặn cuộc tấn công?
+Chọn hai kết luận đúng về hai gói IPv4 qua router có chính sách QoS.
+Chọn mạng con thông thường nhỏ nhất thỏa mọi yêu cầu.
+Bản ghi này đủ để kết luận điều gì khi kiểm toán?
+Xác định DR và BDR trên LAN OSPFv2 sau bốn sự kiện.
+OSPF chọn đường nào và vì sao?
+Phân loại từng nhận định theo bằng chứng LLDP, mâu thuẫn với bằng chứng hoặc chưa thể kết luận.
+Chọn hai địa chỉ đích khớp tiền tố 10.64.144.0/20.

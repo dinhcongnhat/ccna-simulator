@@ -29,6 +29,8 @@ public sealed class AcademyDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<ExamAttempt>().Property(a => a.Status).IsConcurrencyToken();
+        modelBuilder.Entity<ExamAttempt>().Property(a => a.SavedAnswersJson).IsConcurrencyToken();
         modelBuilder.Entity<OAuthGrant>().HasIndex(g => g.ExpiresAtUtc);
         modelBuilder.Entity<PasswordResetToken>().Property(t => t.UsedAtUtc).IsConcurrencyToken();
         modelBuilder.Entity<AcademyUser>()

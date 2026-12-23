@@ -13,6 +13,8 @@ import { labFileName, myLabsRepo, readLabFile, useMyLabs } from '../../state/myL
 import { useNetwork } from '../../state/network';
 import { snapshotTopologyToLabDefinition } from '../../state/customContent';
 import { useUiPrefs } from '../../i18n/locale';
+import { Glyph } from '../../components/Glyph';
+import { PageBanner } from '../../components/PageBanner';
 import type { UserLabSummary } from '../../services/apiClient';
 
 const starters = { full: fullLab, 'full-answer': fullAnswerLab, operations: operationsLab, security: securityLab, enterprise: enterpriseLab, branches: branchesLab, hardware: hardwareLab, office: officeLab };
@@ -57,12 +59,12 @@ export function downloadJson(filename: string, json: string) {
   URL.revokeObjectURL(url);
 }
 
-function CreateLabDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
+function CreateLabDialog({ from, onClose, onCreated }: { from: Source; onClose: () => void; onCreated: (id: string) => void }) {
   const isVi = useUiPrefs((s) => s.locale) === 'vi';
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [tags, setTags] = useState('');
-  const [source, setSource] = useState<Source>('blank');
+  const [source, setSource] = useState<Source>(from);
   const starter = source in starters ? starters[source as keyof typeof starters] : undefined;
   const [templateId, setTemplateId] = useState(LABS[0]?.id ?? '');
   const [fileJson, setFileJson] = useState<string | null>(null);
@@ -220,7 +222,7 @@ function CreateLabDialog({ onClose, onCreated }: { onClose: () => void; onCreate
                 [
                   'file',
                   isVi ? 'Nhập file JSON' : 'Import JSON file',
-                  isVi ? 'File .cnetlab.json đã xuất trước đó' : 'A .cnetlab.json file you exported',
+                  isVi ? 'Tệp lab JSON đã xuất trước đó' : 'A previously exported JSON lab file',
                 ],
               ] as [Source, string, string][]
             ).map(([value, label, hint]) => (
@@ -257,7 +259,7 @@ function CreateLabDialog({ onClose, onCreated }: { onClose: () => void; onCreate
                   if (f.size > 2 * 1024 * 1024) return setError(isVi ? 'File vượt quá 2 MB.' : 'File is larger than 2 MB.');
                   setFileName(f.name);
                   setFileJson(await f.text());
-                  if (!title) setTitle(f.name.replace(/\.(cnetlab\.)?json$/i, ''));
+                  if (!title) setTitle(f.name.replace(/\.(?:(?:onenetlab|cnetlab)\.)?json$/i, ''));
                 }}
               />
             </label>
@@ -299,6 +301,10 @@ function LabCard({ lab, onOpen, onChanged }: { lab: UserLabSummary; onOpen: () =
   return (
     <article className="mylab-card" aria-labelledby={`mylab-${lab.id}`}>
       <button type="button" className="mylab-card-main" onClick={onOpen} data-testid="mylab-open">
+        <span className="card-top">
+          <Glyph name="site" size={19} />
+          {lab.deviceCount} {isVi ? 'thiết bị' : lab.deviceCount === 1 ? 'device' : 'devices'} · {lab.linkCount} {isVi ? 'kết nối' : lab.linkCount === 1 ? 'link' : 'links'}
+        </span>
         <h3 id={`mylab-${lab.id}`}>{lab.title}</h3>
         {lab.description && <p>{lab.description}</p>}
         {tags.length > 0 && (
@@ -308,22 +314,8 @@ function LabCard({ lab, onOpen, onChanged }: { lab: UserLabSummary; onOpen: () =
             ))}
           </div>
         )}
-        <dl className="mylab-meta">
-          <div>
-            <dt>{isVi ? 'Thiết bị' : 'Devices'}</dt>
-            <dd>{lab.deviceCount}</dd>
-          </div>
-          <div>
-            <dt>{isVi ? 'Kết nối' : 'Links'}</dt>
-            <dd>{lab.linkCount}</dd>
-          </div>
-          <div>
-            <dt>{isVi ? 'Phiên bản' : 'Version'}</dt>
-            <dd>v{lab.revision}</dd>
-          </div>
-        </dl>
         <span className="mylab-updated">
-          {isVi ? 'Cập nhật' : 'Updated'} {relativeTime(lab.updatedAtUtc, isVi)}
+          {isVi ? 'Cập nhật' : 'Updated'} {relativeTime(lab.updatedAtUtc, isVi)} · v{lab.revision}
         </span>
       </button>
       <div className="mylab-card-actions">
@@ -364,7 +356,7 @@ export function MyLabsView({ onOpen }: { onOpen: (id: string) => void }) {
   const isVi = useUiPrefs((s) => s.locale) === 'vi';
   const user = useAuth((s) => s.user);
   const { labs, loading, error, refresh } = useMyLabs();
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState<Source>();
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<'updated' | 'title' | 'opened'>('updated');
   const [localCount, setLocalCount] = useState(0);
@@ -390,26 +382,18 @@ export function MyLabsView({ onOpen }: { onOpen: (id: string) => void }) {
 
   return (
     <div className="mylab-page">
-      <header className="mylab-head">
-        <div>
-          <h1>My Lab</h1>
-          <p className="muted">
-            {isVi
-              ? 'Xem và khôi phục các phiên bản đã lưu.'
-              : 'Review and restore saved versions.'}
-          </p>
-        </div>
-        <button type="button" className="btn-primary" onClick={() => setCreating(true)} data-testid="mylab-new">
-          + {isVi ? 'Lab mới' : 'New lab'}
+      <PageBanner art="topology" title="My Lab" about={isVi ? 'Lab của riêng bạn, tự lưu và khôi phục được bản cũ' : 'Your own labs, saved as you work, with every version kept'}>
+        <button type="button" className="btn-primary" onClick={() => setCreating('blank')} data-testid="mylab-new">
+          <Glyph name="plus" /> {isVi ? 'Lab mới' : 'New lab'}
         </button>
-      </header>
+      </PageBanner>
 
       {!user && (
         <div className="mylab-banner" role="status">
           <span>
             {isVi
-              ? 'Bạn đang dùng chế độ khách: lab được lưu trong trình duyệt này. Đăng nhập để lưu trên máy chủ và mở trên mọi thiết bị.'
-              : 'Guest mode: labs are kept in this browser. Sign in to store them on the server and open them anywhere.'}
+              ? 'Lab đang lưu trong trình duyệt này. Đăng nhập để mở trên mọi thiết bị.'
+              : 'Labs are kept in this browser. Sign in to open them on any device.'}
           </span>
           <a className="btn-sm" href="#/login?next=%23%2Fmy-labs">
             {isVi ? 'Đăng nhập' : 'Sign in'}
@@ -455,7 +439,7 @@ export function MyLabsView({ onOpen }: { onOpen: (id: string) => void }) {
         </div>
       )}
 
-      <div className="mylab-filters">
+      {labs.length > 0 && <div className="mylab-filters">
         <input
           type="search"
           value={query}
@@ -471,8 +455,8 @@ export function MyLabsView({ onOpen }: { onOpen: (id: string) => void }) {
             <option value="title">{isVi ? 'Tên A–Z' : 'Title A–Z'}</option>
           </select>
         </label>
-        <span className="muted small">{labs.length} lab</span>
-      </div>
+        <span className="muted small">{labs.length} {isVi || labs.length === 1 ? 'lab' : 'labs'}</span>
+      </div>}
 
       {loading && labs.length === 0 ? (
         <div className="mylab-grid" aria-busy="true">
@@ -480,24 +464,29 @@ export function MyLabsView({ onOpen }: { onOpen: (id: string) => void }) {
             <div key={i} className="mylab-card skeleton" />
           ))}
         </div>
+      ) : labs.length === 0 ? (
+        <section className="mylab-start">
+          <h2>{isVi ? 'Tạo lab đầu tiên' : 'Create your first lab'}</h2>
+          <div>
+            {(
+              [
+                ['blank', 'plus', isVi ? 'Sơ đồ trống' : 'Empty canvas', isVi ? 'Tự thêm thiết bị và nối cáp' : 'Add devices and cables yourself'],
+                ['sandbox', 'copy', isVi ? 'Từ Sandbox' : 'From the Sandbox', isVi ? 'Lấy sơ đồ và cấu hình đang có' : 'Take its diagram and configuration'],
+                ['template', 'site', isVi ? 'Từ bài lab mẫu' : 'From a lab', isVi ? 'Dùng sơ đồ của một bài trong Kho Lab' : 'Use the diagram of a catalogue lab'],
+              ] as const
+            ).map(([source, icon, title, about]) => (
+              <button key={source} type="button" className="domain-card" onClick={() => setCreating(source)}>
+                <span className="card-top">
+                  <Glyph name={icon} size={20} />
+                </span>
+                <strong>{title}</strong>
+                <small>{about}</small>
+              </button>
+            ))}
+          </div>
+        </section>
       ) : shown.length === 0 ? (
-        <div className="mylab-empty">
-          <h2>{labs.length === 0 ? (isVi ? 'Chưa có lab nào' : 'No labs yet') : isVi ? 'Không có lab phù hợp' : 'No matching labs'}</h2>
-          <p className="muted">
-            {labs.length === 0
-              ? isVi
-                ? 'Tạo lab đầu tiên từ sơ đồ trống, từ Sandbox hiện tại hoặc từ một bài lab mẫu.'
-                : 'Create your first lab from an empty canvas, the current sandbox or a template.'
-              : isVi
-                ? 'Thử từ khóa khác.'
-                : 'Try another search.'}
-          </p>
-          {labs.length === 0 && (
-            <button type="button" className="btn-primary" onClick={() => setCreating(true)}>
-              + {isVi ? 'Tạo lab đầu tiên' : 'Create your first lab'}
-            </button>
-          )}
-        </div>
+        <p className="attempts-none">{isVi ? 'Không có lab phù hợp. Thử từ khóa khác.' : 'No matching labs. Try another search.'}</p>
       ) : (
         <div className="mylab-grid">
           {shown.map((lab) => (
@@ -508,9 +497,10 @@ export function MyLabsView({ onOpen }: { onOpen: (id: string) => void }) {
 
       {creating && (
         <CreateLabDialog
-          onClose={() => setCreating(false)}
+          from={creating}
+          onClose={() => setCreating(undefined)}
           onCreated={(id) => {
-            setCreating(false);
+            setCreating(undefined);
             onOpen(id);
           }}
         />

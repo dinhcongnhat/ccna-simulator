@@ -75,12 +75,14 @@ public sealed record StartExamRequest(
     string? DomainFilter,
     int QuestionCount = 5,
     int DurationMinutes = 15,
-    int? Seed = null
+    int? Seed = null,
+    string? TemplateId = null
 );
 
 public sealed record SaveExamAnswerRequest(
     [Required] string QuestionId,
-    [Required] List<string> SelectedIds
+    [Required] List<string> SelectedIds,
+    long Revision = -1, bool Flagged = false
 );
 
 public sealed record ExamAttemptClientResponse(

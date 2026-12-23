@@ -67,7 +67,9 @@ test('a worker at home connects with the VPN app, the firewall sees the user and
 test('a firewall fresh out of the box gets PPPoE and user VPN from the setup helpers', async ({ page }) => {
   await page.goto('./#/topology');
   await page.locator('.sandbox-bar [popovertarget]').last().click();
+  page.once('dialog', (d) => d.accept());
   await page.getByText(/^(Xóa trống|Clear)$/).click();
+  await expect(page.locator('.device-node')).toHaveCount(0);
   await id(page, 'model-menu-firewall').click();
   await id(page, 'add-firewall-8ge+8sfp++4qsfp28').click();
   await configure(page, 'FW1');
@@ -167,7 +169,9 @@ test('the firewall reads HTTPS once the computer trusts the company CA, and peop
 test('a port-channel and IPv6 are set up in the firewall window', async ({ page }) => {
   await page.goto('./#/topology');
   await page.locator('.sandbox-bar [popovertarget]').last().click();
+  page.once('dialog', (d) => d.accept());
   await page.getByText(/^(Xóa trống|Clear)$/).click();
+  await expect(page.locator('.device-node')).toHaveCount(0);
   await id(page, 'model-menu-firewall').click();
   await id(page, 'add-firewall-8ge+8sfp++4qsfp28').click();
   await configure(page, 'FW1');

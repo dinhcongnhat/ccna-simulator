@@ -108,6 +108,7 @@ export interface LabTopology {
  */
 export type Check =
   | { type: 'hostname'; device: string; name: string }
+  | { type: 'interfaceShutdown'; device: string; interface: string }
   | { type: 'interfaceUp'; device: string; interface: string }
   /** An exact `address`, or any usable host address inside `network`. */
   | { type: 'interfaceIp'; device: string; interface: string; prefix: number; address?: string; network?: string }

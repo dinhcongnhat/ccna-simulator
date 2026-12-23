@@ -1,17 +1,18 @@
-import {CablePicker, useRackCandidates} from './CablePicker';
+import { CableBar, CablePicker, useRackCandidates } from './CablePicker';
 import { HeldBar, HeldCable } from './HeldCable';
 import {hardwareDrag} from './hardwareDrop';
 import {CallOverlay} from '../devices/phone/CallOverlay';
 import { DeviceIcon, type IconKind } from '../../components/DeviceIcon';
 import { Glyph } from '../../components/Glyph';
-import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { LABS } from '@ccna-sim/engine';
-import type { CableMedia } from '@ccna-sim/contracts';
 import { DEVICE_PROFILES } from '@ccna-sim/device-catalog';
 import { DeviceTerminal } from '../../components/DeviceTerminal';
+import type { SerialLine } from '../devices/pc/Putty';
 import { DeviceConfigModal } from '../../components/DeviceConfigModal';
 import { DeviceConfigView } from '../../components/DeviceConfigView';
-import { useStudio, type CableChoice } from '../../state/studio';
+import { useStudio } from '../../state/studio';
 import { useAiGateway } from '../../state/aiGateway';
 import { t, useUiPrefs } from '../../i18n/locale';
 import { CORE_50_SET, getLabVi } from '../academy/ccnaLabsVi';
@@ -19,23 +20,11 @@ import { Rack2DElevation } from './Rack2DElevation';
 import { StudioLogical2DCanvas } from './StudioLogical2DCanvas';
 import { StudioInspector } from './StudioInspector';
 import { RackGeneratorModal } from './RackGeneratorModal';
-import { RackSplit } from './RackSplit';
-import { unplugSelection } from './actions';
+import { addRack, unplugSelection, connect } from './actions';
+import { DockHandle } from './DockHandle';
 import { explain } from './messages';
 
 const Rack3DCanvas = lazy(() => import('./Rack3DCanvas'));
-
-type DockTab = 'terminal' | 'gui' | 'capture' | 'objectives';
-
-const CABLE_MEDIA_OPTIONS: { value: CableMedia; labelVi: string; labelEn: string }[] = [
-  { value: 'copper-straight', labelVi: 'RJ45 · Thẳng', labelEn: 'RJ45 · Straight' },
-  { value: 'copper-crossover', labelVi: 'RJ45 · Chéo', labelEn: 'RJ45 · Crossover' },
-  { value: 'console', labelVi: 'Console', labelEn: 'Console' },
-  { value: 'power', labelVi: 'Dây nguồn', labelEn: 'Power' },
-  { value: 'sfp-dac', labelVi: 'SFP · DAC', labelEn: 'SFP · DAC' },
-  { value: 'fiber-sm', labelVi: 'Quang SM · LX', labelEn: 'Fiber SM · LX' },
-  { value: 'fiber-mm', labelVi: 'Quang MM · SX', labelEn: 'Fiber MM · SX' },
-];
 
 export function DataCenterStudio() {
   const locale = useUiPrefs((s) => s.locale);
@@ -53,13 +42,16 @@ export function DataCenterStudio() {
     saveStatus,
     inspectorOpen,
     terminalOpen,
-    guiConfigDeviceId, guiDesktop,
+    dockTab,
+    guiConfigDeviceId, guiDesktop, guiApp,
     setViewMode,
     selectDevice,
     openGuiConfig,
     setInspectorOpen,
     setTerminalOpen,
+    openDock,
     startCableTool,
+    startMove,
     stopCableTool,
     clearError,
     dispatch,
@@ -75,31 +67,51 @@ export function DataCenterStudio() {
     activeCcnaLabId,
   } = useStudio();
 
-  const guided = (viewMode === 'rack-3d' || viewMode === 'rack-split') && cableTool.active && !cableTool.held;
   const candidates = useRackCandidates();
-  const [catalogOpen, setCatalogOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth > 1100 : true));
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [catalogPinned, setCatalogPinned] = useState(false);
   const [catalogQuery, setCatalogQuery] = useState('');
+  const [dragging, setDragging] = useState(false);
   const [rackGenOpen, setRackGenOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [dockTab, setDockTab] = useState<DockTab>('terminal');
-  const [selectedMedia, setSelectedMedia] = useState<CableChoice>('auto');
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [portList, setPortList] = useState(false);
   const [repeatCable, setRepeatCable] = useState(false);
+  const [dockHeight, setDockHeight] = useState<number>();
   const importInputRef = useRef<HTMLInputElement>(null);
+  const more = useRef<HTMLDivElement>(null);
+
+  /** The list of ports is another way to cable in 3D, for the keyboard or a small screen. */
+  const picking = viewMode === 'rack-3d' && cableTool.active && !cableTool.held;
+  const listed = picking && portList;
+  useEffect(() => {
+    if (!cableTool.active) setPortList(false);
+  }, [cableTool.active]);
+
+  // The tools stand in the site header, next to the logo: one bar for everything.
+  const [slot, setSlot] = useState<Element | null>(null);
+  useLayoutEffect(() => setSlot(document.querySelector('[data-bar-slot]')), []);
+
+  /** Something came out of the catalog: it has done its job, unless it is pinned. */
+  const placed = () => !catalogPinned && setCatalogOpen(false);
 
   useEffect(() => {
-    const syncResponsiveDrawers = () => {
-      if (window.innerWidth <= 1024) {
-        setInspectorOpen(false);
-        setCatalogOpen(false);
-      }
-      if (window.innerWidth <= 640) {
-        setTerminalOpen(false);
-      }
+    if (!moreOpen && !helpOpen) return;
+    const away = (e: PointerEvent) => {
+      const at = e.target as Element;
+      if (!more.current?.contains(at)) setMoreOpen(false);
+      if (!at.closest('.dc-help, .dc-rail')) setHelpOpen(false);
     };
-    syncResponsiveDrawers();
-    window.addEventListener('resize', syncResponsiveDrawers);
-    return () => window.removeEventListener('resize', syncResponsiveDrawers);
-  }, [setInspectorOpen, setTerminalOpen]);
+    window.addEventListener('pointerdown', away, true);
+    return () => window.removeEventListener('pointerdown', away, true);
+  }, [moreOpen, helpOpen]);
+
+  // What was done is said for a moment; what went wrong stays until it is read.
+  useEffect(() => {
+    if (!statusNotice || cableTool.active) return;
+    const timer = window.setTimeout(() => useStudio.setState((now) => (now.statusNotice === statusNotice ? { statusNotice: undefined } : {})), 7000);
+    return () => window.clearTimeout(timer);
+  }, [statusNotice, cableTool.active]);
 
   const restoredOnce = useRef(false);
   useEffect(() => {
@@ -122,8 +134,11 @@ export function DataCenterStudio() {
       if (inInput) return;
 
       if (e.key === 'Escape') {
-        if (moreOpen) setMoreOpen(false);
-        else if (cableTool.active) stopCableTool();
+        if (moreOpen || helpOpen) {
+          setMoreOpen(false);
+          setHelpOpen(false);
+        } else if (cableTool.active) stopCableTool();
+        else if (catalogOpen) setCatalogOpen(false);
       } else if (e.key === 'Delete' && !e.defaultPrevented && !target.closest('.react-flow, dialog')) {
         if (unplugSelection()) e.preventDefault();
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
@@ -136,7 +151,7 @@ export function DataCenterStudio() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [cableTool.active, moreOpen, stopCableTool, dispatch]);
+  }, [cableTool.active, moreOpen, helpOpen, catalogOpen, stopCableTool, dispatch]);
 
   const cliDevices = projection.devices.filter((d) => d.engineKind !== undefined);
   const activeCliDevice = cliDevices.find((d) => d.id === selectedDeviceId) ?? cliDevices[0];
@@ -146,6 +161,25 @@ export function DataCenterStudio() {
   const guiProjected = guiConfigDeviceId ? projection.devices.find((d) => d.id === guiConfigDeviceId) : undefined;
   const guiEngineDevice = guiConfigDeviceId ? runtime.engineAdapter.getEngineDevice(guiConfigDeviceId) : undefined;
   const guiShell = guiConfigDeviceId ? runtime.engineAdapter.shellFor(guiConfigDeviceId, 'console') : undefined;
+
+  // The computer on screen reaches another device's console only over the cable in its serial port.
+  const comPort = guiProjected && ['pc', 'laptop'].includes(guiProjected.category) ? guiProjected.ports.find((p) => p.role === 'console') : undefined;
+  const wired = comPort && projection.devices.find((d) => d.id === guiProjected?.consolePeerId);
+  const wiredDevice = wired && runtime.engineAdapter.getEngineDevice(wired.id);
+  const wiredShell = wired && runtime.engineAdapter.shellFor(wired.id, 'console');
+  const serial: SerialLine | undefined = guiProjected && comPort && {
+    port: comPort.label,
+    peer: wired && wiredDevice && wiredShell && { hostname: wired.hostname, powered: wired.powered, device: wiredDevice, shell: wiredShell },
+    free: projection.devices.flatMap((d) =>
+      !['pc', 'laptop'].includes(d.category) && d.ports.some((p) => p.role === 'console' && !p.cabled) ? [{ id: d.id, hostname: d.hostname }] : [],
+    ),
+    plug: (id) => {
+      const con = projection.devices.find((d) => d.id === id)?.ports.find((p) => p.role === 'console' && !p.cabled);
+      if (con) connect({ deviceId: guiProjected.id, portId: comPort.id }, { deviceId: id, portId: con.id });
+    },
+    onCommand: touchFromExternalCli,
+    onProgress: redraw,
+  };
 
   const filteredCatalog = DEVICE_PROFILES.filter((p) => {
     const q = catalogQuery.trim().toLowerCase();
@@ -183,327 +217,212 @@ export function DataCenterStudio() {
     activeCliDevice.category !== 'voip' &&
     !activeCliDevice.consoleConnected;
 
-  return (
-    <div className="dc-studio" data-testid="datacenter-studio">
-      {/* Clean Single-Row Studio Toolbar */}
-      <div className="dc-toolbar" role="toolbar" aria-label="Lab Studio Controls">
-        <div className="dc-toolbar-group">
-          <button
-            type="button"
-            className={catalogOpen ? 'btn-active-soft' : ''}
-            aria-pressed={catalogOpen}
-            onClick={() => setCatalogOpen(!catalogOpen)}
-          >
-            {isVi ? 'Thiết bị' : 'Catalog'}
+  /** Runs a command of the ⋯ menu and closes it. */
+  const run = (act: () => void) => () => {
+    setMoreOpen(false);
+    act();
+  };
+  const views = [
+    ['logical-2d', 'view-tab-2d', 'viewLogical2d'],
+    ['rack-3d', 'view-tab-3d', 'viewRack3d'],
+    ['rack-2d', 'view-tab-rack2d', 'viewRack2d'],
+  ] as const;
+
+  const toolbar = (
+    <div className="dc-toolbar" role="toolbar" aria-label={isVi ? 'Công cụ phòng máy' : 'Studio tools'}>
+      <div className="segmented-control" role="tablist" aria-label={isVi ? 'Cách xem' : 'View'}>
+        {views.map(([mode, testId, label]) => (
+          <button key={mode} type="button" role="tab" data-testid={testId} aria-selected={viewMode === mode} className={viewMode === mode ? 'active' : ''} onClick={() => setViewMode(mode)}>
+            {t(locale, label)}
           </button>
-
-          <div className="segmented-control" role="tablist" aria-label="Canvas View">
-            <button
-              type="button"
-              role="tab"
-              data-testid="view-tab-2d"
-              aria-selected={viewMode === 'logical-2d'}
-              className={viewMode === 'logical-2d' ? 'active' : ''}
-              onClick={() => setViewMode('logical-2d')}
-            >
-              {t(locale, 'viewLogical2d')}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              data-testid="view-tab-split"
-              aria-selected={viewMode === 'rack-split'}
-              className={viewMode === 'rack-split' ? 'active' : ''}
-              onClick={() => setViewMode('rack-split')}
-            >
-              {t(locale, 'viewRackSplit')}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              data-testid="view-tab-3d"
-              aria-selected={viewMode === 'rack-3d'}
-              className={viewMode === 'rack-3d' ? 'active' : ''}
-              onClick={() => setViewMode('rack-3d')}
-            >
-              {t(locale, 'viewRack3d')}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              data-testid="view-tab-rack2d"
-              aria-selected={viewMode === 'rack-2d'}
-              className={viewMode === 'rack-2d' ? 'active' : ''}
-              onClick={() => setViewMode('rack-2d')}
-            >
-              {t(locale, 'viewRack2d')}
-            </button>
-          </div>
-        </div>
-
-        <span className="dc-toolbar-sep" aria-hidden="true" />
-
-        <div className="dc-toolbar-group">
-          {(['undo', 'redo'] as const).map((k) => {
-            const depth = k === 'undo' ? projection.undoDepth : projection.redoDepth;
-            const label = `${t(locale, k)} (${depth}) · Ctrl+${k === 'undo' ? 'Z' : 'Y'}`;
-            return (
-              <button key={k} type="button" className="btn-icon" data-testid={`studio-${k}`} title={label} aria-label={label} disabled={!depth} onClick={() => dispatch({ type: `history.${k}` })}>
-                {k === 'undo' ? '↶' : '↷'}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="dc-toolbar-group">
-          <label className="sr-only" htmlFor="cable-media-select">
-            Cable media
-          </label>
-          <select
-            id="cable-media-select"
-            style={{ maxWidth: 150 }}
-            value={cableTool.active ? cableTool.media : selectedMedia}
-            onChange={(e) => {
-              const next = e.target.value as CableChoice;
-              setSelectedMedia(next);
-              if (cableTool.active) startCableTool(next, repeatCable);
-            }}
-          >
-            <option value="auto">{isVi ? 'Tự chọn cáp' : 'Automatic cable'}</option>
-            {CABLE_MEDIA_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {isVi ? opt.labelVi : opt.labelEn}
-              </option>
-            ))}
-          </select>
-
-          {cableTool.active ? (
-            <button type="button" data-testid="cable-tool-cancel" className="btn-warning" onClick={stopCableTool}>
-              {t(locale, 'cancelCable')}
-            </button>
-          ) : (
-            <button
-              type="button"
-              data-testid="cable-tool-start"
-              className="btn-primary"
-              onClick={() => startCableTool(selectedMedia, repeatCable)}
-            >
-              <Glyph name="cable" size={16}/> {t(locale, 'cableTool')}
-            </button>
-          )}
-        </div>
-
-        <span className="dc-toolbar-sep" aria-hidden="true" />
-
-        <div className="dc-toolbar-group">
-          <label className="sr-only" htmlFor="dc-lab-preset-select">
-            Select Lab
-          </label>
-          <select
-            id="dc-lab-preset-select"
-            data-testid="dc-lab-preset-select"
-            className="dc-lab-select"
-            value={activeCcnaLabId ?? '__rack42u__'}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (v === '__rack42u__') loadVerticalSliceDemo();
-              else loadCcnaLabIn3D(v);
-            }}
-          >
-            <option value="__rack42u__">
-              {isVi ? 'Rack 42U: Inter-VLAN' : 'Rack 42U: Inter-VLAN'}
-            </option>
-            <optgroup label={isVi ? '50 Bài Lab CCNA' : 'Core 50 CCNA Labs'}>
-              {LABS.filter((l) => CORE_50_SET.has(l.id)).map((l) => (
-                <option key={l.id} value={l.id}>
-                  [{l.domain}] {isVi ? (getLabVi(l.id)?.titleVi ?? l.title) : l.title}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-
-          <button type="button" data-testid="open-rack-generator" onClick={() => setRackGenOpen(true)}>
-            {t(locale, 'rackGenerator')}
-          </button>
-
-          <button type="button" onClick={() => void saveDraftNow()}>
-            {saveStatus === 'saving' ? t(locale, 'saving') : t(locale, 'saveNow')}
-          </button>
-
-          <button
-            type="button"
-            data-testid="grade-rack-lab-btn"
-            className="btn-success"
-            disabled={gradingBusy}
-            onClick={() => {
-              setDockTab('objectives');
-              setTerminalOpen(true);
-              void gradeNow(false);
-            }}
-          >
-            {gradingBusy ? '…' : t(locale, 'checkObjectives')}
-          </button>
-
-          <button
-            type="button"
-            className="btn-ai-context"
-            data-testid="dc-ai-diagnose-btn"
-            onClick={() => {
-              const file = useAiGateway.getState().refreshDataCenterContextFile();
-              useAiGateway.getState().triggerContextAsk({ kind: 'lab', file }, 'diagnose-lab');
-            }}
-          >
-            <Glyph name="ai" size={15}/> AI
-          </button>
-
-          <button
-            type="button"
-            data-testid="dc-ai-context-btn"
-            aria-label={isVi ? 'Xem ngữ cảnh AI' : 'AI context'}
-            onClick={() => useAiGateway.getState().openContextInspector()}
-            title={isVi ? 'Xem tệp Context AI' : 'Inspect AI Context File'}
-          >
-            <Glyph name="file" size={15}/>
-          </button>
-
-          <button
-            type="button"
-            disabled={guided}
-            className={inspectorOpen ? 'btn-active-soft' : ''}
-            aria-pressed={inspectorOpen}
-            onClick={() => setInspectorOpen(!inspectorOpen)}
-          >
-            {t(locale, 'inspector')}
-          </button>
-
-          {/* Compact Overflow Menu keeps Toolbar strictly 1 clean row */}
-          <div className="dc-more-wrap">
-            <button
-              type="button"
-              aria-haspopup="menu"
-              aria-expanded={moreOpen}
-              aria-label={isVi ? 'Thêm công cụ' : 'More tools'}
-              onClick={() => setMoreOpen(!moreOpen)}
-            >
-              ⋯
-            </button>
-            {moreOpen && (
-              <div className="dc-more-popover" role="menu">
-                <label className="toolbar-check" style={{ padding: '6px 10px' }}>
-                  <input
-                    type="checkbox"
-                    checked={repeatCable}
-                    onChange={(e) => setRepeatCable(e.target.checked)}
-                  />
-                  {isVi ? 'Cắm cáp liên tiếp' : 'Repeat cabling'}
-                </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    dispatch({ type: 'layout.autoArrange', seed: 42, respectLocked: true });
-                    setMoreOpen(false);
-                  }}
-                >
-                  {t(locale, 'autoArrange')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    dispatch({ type: 'sim.converge', maxRounds: 8 });
-                    setMoreOpen(false);
-                  }}
-                >
-                  {t(locale, 'converge')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleExport();
-                    setMoreOpen(false);
-                  }}
-                >
-                  {t(locale, 'exportJson')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    importInputRef.current?.click();
-                    setMoreOpen(false);
-                  }}
-                >
-                  {t(locale, 'importJson')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    if (window.confirm(isVi ? 'Đặt lại Lab Rack 42U mặc định?' : 'Reset to default 42U Rack?')) {
-                      loadVerticalSliceDemo();
-                    }
-                  }}
-                >
-                  Reset
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <form style={{ display: 'contents' }}>
-          <input
-            ref={importInputRef}
-            type="file"
-            accept="application/json"
-            className="sr-only"
-            aria-label="Import Lab Snapshot JSON"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void handleImportFile(f);
-              e.target.value = '';
-            }}
-          />
-        </form>
-
-        <div className="dc-status-pills">
-          <span className={`pill-meta save-${saveStatus}`}>
-            r{projection.revision} ·{' '}
-            {saveStatus === 'saved'
-              ? t(locale, 'saved')
-              : saveStatus === 'saving'
-                ? t(locale, 'saving')
-                : t(locale, 'unsaved')}
-          </span>
-        </div>
+        ))}
       </div>
-
-      {/* Live status & error banners */}
-      {lastError && !cableTool.held && (
-        <div className="dc-alert dc-alert-error" role="alert" data-testid="studio-error-banner">
-          <span>
-            <strong>[{lastError.code}]</strong> {explain(lastError, isVi)}
-          </span>
-          <button type="button" className="btn-xs" aria-label="Dismiss error" onClick={clearError}>
-            ✕
+      {(['undo', 'redo'] as const).map((k) => {
+        const depth = k === 'undo' ? projection.undoDepth : projection.redoDepth;
+        const label = `${t(locale, k)} (${depth}) · Ctrl+${k === 'undo' ? 'Z' : 'Y'}`;
+        return (
+          <button key={k} type="button" className="btn-icon" data-testid={`studio-${k}`} title={label} aria-label={label} disabled={!depth} onClick={() => dispatch({ type: `history.${k}` })}>
+            {k === 'undo' ? '↶' : '↷'}
           </button>
-        </div>
-      )}
-      {statusNotice && !guided && (!lastError || cableTool.held) && (
-        <div className="dc-alert dc-alert-info" role="status" aria-live="polite" data-testid="studio-status-banner">
-          <span>{statusNotice}</span>
-          <button type="button" className="btn-xs" aria-label="Dismiss notice" onClick={clearError}>
-            ✕
-          </button>
-        </div>
-      )}
+        );
+      })}
+      <button
+        type="button"
+        data-testid="grade-rack-lab-btn"
+        className="btn-primary"
+        disabled={gradingBusy}
+        onClick={() => {
+          openDock('objectives');
+          void gradeNow(false);
+        }}
+      >
+        {gradingBusy ? '…' : t(locale, 'checkObjectives')}
+      </button>
 
-      {/* Main 3-column workbench */}
+      <div className="dc-more-wrap" ref={more}>
+        <button
+          type="button"
+          className="btn-icon"
+          data-testid="dc-more-btn"
+          aria-haspopup="true"
+          aria-expanded={moreOpen}
+          aria-label={isVi ? 'Thêm công cụ' : 'More tools'}
+          title={isVi ? 'Thêm công cụ' : 'More tools'}
+          onClick={() => setMoreOpen(!moreOpen)}
+        >
+          <Glyph name="more" size={20} />
+        </button>
+        {moreOpen && (
+          <div className="dc-more-popover" role="group" aria-label={isVi ? 'Thêm công cụ' : 'More tools'}>
+            <label className="dc-more-lab">
+              {isVi ? 'Mở bài mẫu' : 'Open a sample lab'}
+              <select
+                id="dc-lab-preset-select"
+                data-testid="dc-lab-preset-select"
+                value={activeCcnaLabId ?? '__rack42u__'}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setMoreOpen(false);
+                  if (v === '__rack42u__') loadVerticalSliceDemo();
+                  else loadCcnaLabIn3D(v);
+                }}
+              >
+                <option value="__rack42u__">Rack 42U: Inter-VLAN</option>
+                <optgroup label={isVi ? '50 Bài Lab CCNA' : 'Core 50 CCNA Labs'}>
+                  {LABS.filter((l) => CORE_50_SET.has(l.id)).map((l) => (
+                    <option key={l.id} value={l.id}>
+                      [{l.domain}] {isVi ? (getLabVi(l.id)?.titleVi ?? l.title) : l.title}
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            </label>
+            <button type="button" data-testid="open-rack-generator" onClick={run(() => setRackGenOpen(true))}>
+              {t(locale, 'rackGenerator')}
+            </button>
+            <button type="button" onClick={run(() => dispatch({ type: 'layout.autoArrange', seed: 42, respectLocked: true }))}>
+              {t(locale, 'autoArrange')}
+            </button>
+            <button type="button" onClick={run(() => dispatch({ type: 'sim.converge', maxRounds: 8 }))}>
+              {t(locale, 'converge')}
+            </button>
+            <hr />
+            <button
+              type="button"
+              data-testid="dc-ai-diagnose-btn"
+              onClick={run(() => {
+                const file = useAiGateway.getState().refreshDataCenterContextFile();
+                useAiGateway.getState().triggerContextAsk({ kind: 'lab', file }, 'diagnose-lab');
+              })}
+            >
+              {isVi ? 'Hỏi AI về bài này' : 'Ask AI about this lab'}
+            </button>
+            <button type="button" data-testid="dc-ai-context-btn" onClick={run(() => useAiGateway.getState().openContextInspector())}>
+              {isVi ? 'Xem ngữ cảnh AI' : 'AI context'}
+            </button>
+            <hr />
+            <button type="button" onClick={() => void saveDraftNow()}>
+              {saveStatus === 'saving' ? t(locale, 'saving') : t(locale, 'saveNow')}
+              <span className={`pill-meta save-${saveStatus}`}>
+                {saveStatus === 'saved' ? t(locale, 'saved') : saveStatus === 'saving' ? t(locale, 'saving') : t(locale, 'unsaved')}
+              </span>
+            </button>
+            <button type="button" onClick={run(handleExport)}>
+              {t(locale, 'exportJson')}
+            </button>
+            <button type="button" onClick={run(() => importInputRef.current?.click())}>
+              {t(locale, 'importJson')}
+            </button>
+            <button
+              type="button"
+              onClick={run(() => {
+                if (window.confirm(isVi ? 'Đặt lại Lab Rack 42U mặc định?' : 'Reset to default 42U Rack?')) loadVerticalSliceDemo();
+              })}
+            >
+              {isVi ? 'Đặt lại từ đầu' : 'Reset'}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  const railButton = (icon: Parameters<typeof Glyph>[0]['name'], testId: string, label: string, on: boolean, act: () => void) => (
+    <button type="button" data-testid={testId} aria-label={label} title={label} aria-pressed={on} className={on ? 'active' : ''} onClick={act}>
+      <Glyph name={icon} size={20} />
+    </button>
+  );
+
+  return (
+    <div className="dc-studio" data-testid="datacenter-studio" data-view={viewMode}>
+      <h1 className="sr-only">{isVi ? 'Data Center 3D: tủ rack, bàn máy tính và cáp console' : '3D data center: racks, a PC desk and console cables'}</h1>
+      {slot ? createPortal(toolbar, slot) : toolbar}
+      <input
+        ref={importInputRef}
+        type="file"
+        accept="application/json"
+        className="sr-only"
+        tabIndex={-1}
+        aria-label="Import Lab Snapshot JSON"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleImportFile(f);
+          e.target.value = '';
+        }}
+      />
+
       <div className="dc-workspace">
         {!guiEngineDevice&&<CallOverlay topology={runtime.engineAdapter.topology} change={touchFromExternalCli}/>}
+        <div className="dc-rail" role="toolbar" aria-label={isVi ? 'Dụng cụ' : 'Tools'}>
+          {railButton('plus', 'rail-devices', isVi ? 'Thêm thiết bị' : 'Add devices', catalogOpen, () => setCatalogOpen(!catalogOpen))}
+          {cableTool.active
+            ? railButton('cable', 'cable-tool-cancel', t(locale, 'cancelCable'), true, stopCableTool)
+            : railButton('cable', 'cable-tool-start', isVi ? 'Đấu cáp' : 'Run a cable', false, () => {
+                placed();
+                startCableTool('auto', repeatCable);
+              })}
+          <span aria-hidden="true" />
+          {railButton('cli', 'rail-cli', isVi ? 'Bảng CLI' : 'CLI panel', terminalOpen && dockTab !== 'objectives', () => (terminalOpen && dockTab !== 'objectives' ? setTerminalOpen(false) : openDock('terminal')))}
+          {railButton('target', 'rail-objectives', t(locale, 'objectives'), terminalOpen && dockTab === 'objectives', () => (terminalOpen && dockTab === 'objectives' ? setTerminalOpen(false) : openDock('objectives')))}
+          {railButton('sliders', 'rail-details', isVi ? 'Chi tiết' : 'Details', inspectorOpen, () => setInspectorOpen(!inspectorOpen))}
+          {railButton('help', 'rail-help', isVi ? 'Cách dùng' : 'How to use', helpOpen, () => setHelpOpen(!helpOpen))}
+        </div>
+        {helpOpen && (
+          <div className="dc-help" role="note" data-testid="dc-help">
+            <dl>
+              {(isVi
+                ? [
+                    ['Kéo', 'di chuyển góc nhìn'],
+                    ['Lăn chuột', 'phóng to, thu nhỏ'],
+                    ['Bấm đúp thiết bị', 'lại sát các cổng'],
+                    ['Esc', 'lùi ra một bước'],
+                    ['Bấm đúp cổng', 'cầm đầu dây'],
+                    ['Chuột phải', 'mọi thao tác'],
+                    ['Del', 'rút cáp đang chọn'],
+                  ]
+                : [
+                    ['Drag', 'move the view'],
+                    ['Scroll', 'zoom in and out'],
+                    ['Double-click a device', 'go close to its ports'],
+                    ['Esc', 'step back'],
+                    ['Double-click a port', 'take the plug in hand'],
+                    ['Right-click', 'everything else'],
+                    ['Del', 'unplug the picked cable'],
+                  ]
+              ).map(([key, what]) => (
+                <div key={key}>
+                  <dt>{key}</dt>
+                  <dd>{what}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
         {catalogOpen && (
-          <aside className="dc-catalog" aria-label="Hardware Catalog">
+          <aside className={`dc-catalog${catalogPinned ? ' pinned' : ''}${dragging ? ' dragging' : ''}`} aria-label={isVi ? 'Danh mục thiết bị' : 'Hardware catalog'}>
             <div className="dc-catalog-head">
               <label htmlFor="catalog-search" className="sr-only">
-                Search hardware catalog
+                {isVi ? 'Tìm thiết bị' : 'Search hardware catalog'}
               </label>
               <input
                 id="catalog-search"
@@ -512,13 +431,51 @@ export function DataCenterStudio() {
                 value={catalogQuery}
                 onChange={(e) => setCatalogQuery(e.target.value)}
               />
+              <button
+                type="button"
+                className={`btn-icon${catalogPinned ? ' active' : ''}`}
+                data-testid="catalog-pin"
+                aria-pressed={catalogPinned}
+                aria-label={isVi ? 'Ghim danh mục' : 'Pin the catalog'}
+                title={isVi ? 'Ghim để thêm nhiều thiết bị' : 'Pin to add several devices'}
+                onClick={() => setCatalogPinned(!catalogPinned)}
+              >
+                <Glyph name="pin" size={16} />
+              </button>
             </div>
             <div className="dc-catalog-list">
+              {!catalogQuery && (
+                <button
+                  type="button"
+                  className="dc-catalog-item"
+                  data-testid="r3d-add-rack"
+                  onClick={() => {
+                    if (addRack()) placed();
+                  }}
+                >
+                  <span className="device-icon dc-rack-icon">
+                    <Glyph name="rack" size={26} />
+                  </span>
+                  <span className="dc-cat-text">
+                    <strong>{isVi ? 'Tủ rack' : 'Rack'}</strong>
+                    <small>42U</small>
+                  </span>
+                </button>
+              )}
               {filteredCatalog.map((profile) => (
                 <button
                   key={profile.id}
                   type="button"
-                  draggable onDragStart={e=>hardwareDrag(e,profile.id)}
+                  draggable
+                  onDragStart={(e) => {
+                    hardwareDrag(e, profile.id);
+                    // The catalog stands aside once the drag is on its way, so the rack behind it can be reached.
+                    if (!catalogPinned) window.setTimeout(() => setDragging(true));
+                  }}
+                  onDragEnd={(e) => {
+                    setDragging(false);
+                    if (e.dataTransfer.dropEffect !== 'none') placed();
+                  }}
                   className="dc-catalog-item"
                   title={isVi ? profile.displayNameVi : profile.displayName}
                   data-testid={`catalog-add-${profile.id}`}
@@ -529,7 +486,11 @@ export function DataCenterStudio() {
                       deviceId: id,
                       profileId: profile.id,
                     });
-                    if (res.ok) selectDevice(id);
+                    if (!res.ok) return;
+                    placed();
+                    // In 3D the next click says which rack and unit it goes into.
+                    if (viewMode === 'rack-3d' && profile.rackMountable) startMove(id);
+                    selectDevice(id);
                   }}
                 >
                   <DeviceIcon kind={profile.icon ? (profile.icon as IconKind) : profile.id === 'generic-core-switch-24' ? 'l3switch' : profile.id === 'generic-network-scanner' ? 'scanner' : profile.category} size={32} />
@@ -546,87 +507,76 @@ export function DataCenterStudio() {
           </aside>
         )}
 
-        <section className="dc-canvas-area" aria-label="Simulation Canvas">
-          {viewMode === 'logical-2d' && <StudioLogical2DCanvas media={selectedMedia} />}
-          {viewMode !== 'logical-2d' && (
-            <RackSplit
-              flat={<Rack2DElevation openPorts={candidates} />}
-              solid={
-                <Suspense
-                  fallback={
-                    <div className="r3d-loading" role="status" aria-busy="true">
-                      {isVi ? 'Đang tải Rack 3D…' : 'Loading 3D Rack…'}
-                    </div>
-                  }
-                >
-                  <Rack3DCanvas compatiblePortKeys={candidates} />
-                </Suspense>
+        <section className="dc-canvas-area" aria-label={isVi ? 'Phòng máy' : 'Simulation canvas'}>
+          {viewMode === 'logical-2d' && <StudioLogical2DCanvas media={cableTool.active ? cableTool.media : 'auto'} />}
+          {viewMode === 'rack-2d' && <Rack2DElevation openPorts={candidates} />}
+          {viewMode === 'rack-3d' && (
+            <Suspense
+              fallback={
+                <div className="r3d-loading" role="status" aria-busy="true">
+                  {isVi ? 'Đang tải phòng máy 3D…' : 'Loading the 3D room…'}
+                </div>
               }
-            />
+            >
+              <Rack3DCanvas compatiblePortKeys={candidates} />
+            </Suspense>
           )}
+
+          {/* Everything the studio says floats over the picture, so nothing in it moves. */}
+          <div className="dc-float">
+            {lastError && !cableTool.held && (
+              <div className="dc-alert dc-alert-error" role="alert" data-testid="studio-error-banner">
+                <span>
+                  <strong>[{lastError.code}]</strong> {explain(lastError, isVi)}
+                </span>
+                <button type="button" className="btn-xs" aria-label={isVi ? 'Đóng' : 'Dismiss error'} onClick={clearError}>
+                  ✕
+                </button>
+              </div>
+            )}
+            {statusNotice && (!lastError || cableTool.held) && (!cableTool.active || cableTool.held || statusNotice.includes('↔')) && (
+              <div className="dc-alert dc-alert-info" role="status" aria-live="polite" data-testid="studio-status-banner">
+                <span>{statusNotice}</span>
+                <button type="button" className="btn-xs" aria-label={isVi ? 'Đóng' : 'Dismiss notice'} onClick={clearError}>
+                  ✕
+                </button>
+              </div>
+            )}
+            <CableBar
+              vi={isVi}
+              diagram={viewMode === 'logical-2d'}
+              list={viewMode === 'rack-3d' ? { open: portList, toggle: () => setPortList(!portList) } : undefined}
+              repeat={repeatCable}
+              onRepeat={setRepeatCable}
+            />
+            <HeldBar />
+          </div>
         </section>
 
-        {guided ? <CablePicker vi={isVi} candidates={candidates}/> : inspectorOpen && <StudioInspector />}
+        {listed ? <CablePicker vi={isVi} candidates={candidates} onClose={() => setPortList(false)} /> : inspectorOpen && <StudioInspector />}
       </div>
 
-      {/* Slim Collapsible Bottom Dock */}
-      <section
-        className={`dc-dock${terminalOpen ? ' open' : ' collapsed'}${dockTab === 'gui' ? ' gui-mode' : ''}`}
-        aria-label="Console and Objectives Dock"
+      {/* Closed until it is asked for, as high as it is dragged. */}
+      {terminalOpen && <section
+        className={`dc-dock open${dockTab === 'gui' ? ' gui-mode' : ''}`}
+        aria-label={isVi ? 'Bảng CLI và mục tiêu' : 'Console and objectives'}
+        style={dockHeight ? { height: dockHeight } : undefined}
       >
-        <HeldBar />
+        <DockHandle vi={isVi} onResize={setDockHeight} />
         <div className="dc-dock-bar">
           <div className="dc-dock-tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={dockTab === 'terminal'}
-              className={dockTab === 'terminal' ? 'active' : ''}
-              onClick={() => {
-                setDockTab('terminal');
-                setTerminalOpen(true);
-              }}
-            >
-              CLI
-            </button>
-            <button
-              type="button"
-              role="tab"
-              data-testid="dc-dock-tab-gui"
-              aria-selected={dockTab === 'gui'}
-              className={dockTab === 'gui' ? 'active' : ''}
-              onClick={() => {
-                setDockTab('gui');
-                setTerminalOpen(true);
-              }}
-            >
-              GUI
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={dockTab === 'capture'}
-              className={dockTab === 'capture' ? 'active' : ''}
-              onClick={() => {
-                setDockTab('capture');
-                setTerminalOpen(true);
-              }}
-            >
-              {t(locale, 'capture')} ({projection.totalTraceCount})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={dockTab === 'objectives'}
-              className={dockTab === 'objectives' ? 'active' : ''}
-              onClick={() => {
-                setDockTab('objectives');
-                setTerminalOpen(true);
-              }}
-            >
-              {t(locale, 'objectives')}
-              {gradeReport ? ` (${gradeReport.earnedPoints}/${gradeReport.maxPoints})` : ''}
-            </button>
+            {(
+              [
+                ['terminal', 'CLI'],
+                ['gui', 'GUI'],
+                ['capture', `${t(locale, 'capture')} (${projection.totalTraceCount})`],
+                ['objectives', `${t(locale, 'objectives')}${gradeReport ? ` (${gradeReport.earnedPoints}/${gradeReport.maxPoints})` : ''}`],
+              ] as const
+            ).map(([tab, label]) => (
+              <button key={tab} type="button" role="tab" data-testid={`dc-dock-tab-${tab}`} aria-selected={dockTab === tab} className={dockTab === tab ? 'active' : ''} onClick={() => openDock(tab)}>
+                {label}
+              </button>
+            ))}
           </div>
 
           {(dockTab === 'terminal' || dockTab === 'gui') && (
@@ -638,10 +588,7 @@ export function DataCenterStudio() {
                   role="tab"
                   aria-selected={activeCliDevice?.id === d.id}
                   className={activeCliDevice?.id === d.id ? 'active' : ''}
-                  onClick={() => {
-                    selectDevice(d.id);
-                    setTerminalOpen(true);
-                  }}
+                  onClick={() => selectDevice(d.id)}
                 >
                   <span className={`led-dot ${d.powered ? 'led-green' : 'led-off'}`} aria-hidden="true" />
                   {d.hostname}
@@ -662,21 +609,14 @@ export function DataCenterStudio() {
                 <Glyph name="expand" size={14}/> {activeCliDevice.hostname}
               </button>
             )}
-            <button
-              type="button"
-              className="btn-xs"
-              aria-expanded={terminalOpen}
-              aria-label={terminalOpen ? 'Collapse dock' : 'Expand dock'}
-              onClick={() => setTerminalOpen(!terminalOpen)}
-            >
-              {terminalOpen ? '▼' : '▲'}
+            <button type="button" className="btn-xs" data-testid="dc-dock-close" aria-label={isVi ? 'Đóng bảng' : 'Close panel'} title={isVi ? 'Đóng bảng' : 'Close panel'} onClick={() => setTerminalOpen(false)}>
+              <Glyph name="close" size={15} />
             </button>
           </div>
         </div>
 
-        {terminalOpen && (
           <div className="dc-dock-body">
-            {dockTab === 'terminal' && (!guiEngineDevice || guiEngineDevice !== activeEngineDevice) && (
+            {dockTab === 'terminal' && !guiEngineDevice && (
               <div className="dc-terminal-wrap">
                 {!activeCliDevice || !activeEngineDevice || !activeShell ? (
                   <p className="muted pad">{isVi ? 'Chọn thiết bị có CLI.' : 'Select a device with CLI.'}</p>
@@ -691,7 +631,7 @@ export function DataCenterStudio() {
                   <div className="dc-terminal-inner">
                     <div className="dc-terminal-blocked" role="alert">
                       <strong>{activeCliDevice.hostname} — CONSOLE CABLE REQUIRED</strong>
-                      <p>{isVi ? 'Cắm cáp Console vào cổng CON của thiết bị.' : 'Connect a physical Console cable to this device.'}</p>
+                      <p>{isVi ? 'Cắm cáp console từ PC vào cổng CON của thiết bị, rồi mở PuTTY trên PC đó.' : 'Run a console cable from a PC to the CON port of this device, then open PuTTY on that PC.'}</p>
                     </div>
                   </div>
                 ) : (
@@ -812,12 +752,14 @@ export function DataCenterStudio() {
               </div>
             )}
           </div>
-        )}
-      </section>
+      </section>}
 
       {guiProjected && guiEngineDevice && (
         <DeviceConfigModal
+          key={guiProjected.id}
           startDesktop={guiDesktop}
+          initialApp={guiApp}
+          serial={serial}
           device={guiEngineDevice}
           shell={guiShell}
           powered={guiProjected.powered}

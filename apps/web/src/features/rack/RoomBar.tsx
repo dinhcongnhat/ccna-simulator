@@ -1,0 +1,275 @@
+import type { ProjectedDevice, Rack } from '@ccna-sim/contracts';
+import { useStudio } from '../../state/studio';
+import { t, useUiPrefs } from '../../i18n/locale';
+import { Glyph } from '../../components/Glyph';
+import { openConsole } from './actions';
+
+/** Where the camera can stand. `rack` shows the equipment of the picked rack, `cabinet` all of it. */
+export interface RoomView {
+  kind: 'room' | 'rack' | 'cabinet' | 'bench' | 'device' | 'screen';
+  id?: string;
+}
+
+/** More racks than this go into a list instead of a button each. */
+const MAX_BUTTONS = 4;
+
+/** Getting around the room: one click to any rack or the desk, front or rear, and zoom. */
+export function RoomBar({
+  view,
+  racks,
+  activeRackId,
+  hasBench,
+  go,
+  onZoom,
+}: {
+  view: RoomView;
+  racks: Rack[];
+  activeRackId?: string;
+  hasBench: boolean;
+  go: (view: RoomView) => void;
+  onZoom: (factor: number) => void;
+}) {
+  const locale = useUiPrefs((s) => s.locale);
+  const vi = locale === 'vi';
+  const { rackFace, setRackFace, selectRack, hideCables, setHideCables, selectedCablesOnly, setSelectedCablesOnly, lowQuality, setLowQuality } = useStudio();
+  const atRack = view.kind === 'rack' || view.kind === 'cabinet';
+  const toRack = (id: string) => {
+    selectRack(id);
+    go({ kind: 'rack' });
+  };
+  return (
+    <div className="r3d-overlay-bar" role="toolbar" aria-label={vi ? 'Điều khiển góc nhìn 3D' : '3D view controls'}>
+      <button type="button" data-testid="r3d-room" className={view.kind === 'room' ? 'active' : ''} aria-pressed={view.kind === 'room'} title="Esc" onClick={() => go({ kind: 'room' })}>
+        {vi ? 'Toàn phòng' : 'Whole room'}
+      </button>
+      {racks.length <= MAX_BUTTONS ? (
+        racks.map((r) => {
+          const on = atRack && r.id === activeRackId;
+          return (
+            <button key={r.id} type="button" data-testid={`r3d-rack-${r.id}`} className={on ? 'active' : ''} aria-pressed={on} onClick={() => toRack(r.id)}>
+              {r.label}
+            </button>
+          );
+        })
+      ) : (
+        <select data-testid="r3d-rack-select" aria-label={vi ? 'Tới tủ' : 'Go to rack'} value={atRack ? activeRackId : ''} onChange={(e) => toRack(e.target.value)}>
+          <option value="" disabled>
+            {vi ? `Tới tủ… (${racks.length})` : `Go to rack… (${racks.length})`}
+          </option>
+          {racks.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.label}
+            </option>
+          ))}
+        </select>
+      )}
+      {hasBench && (
+        <button type="button" data-testid="r3d-bench" className={view.kind === 'bench' ? 'active' : ''} aria-pressed={view.kind === 'bench'} onClick={() => go({ kind: 'bench' })}>
+          {vi ? 'Bàn máy' : 'Desk'}
+        </button>
+      )}
+      <button
+        type="button"
+        data-testid="r3d-face"
+        aria-pressed={rackFace === 'rear'}
+        className={rackFace === 'rear' ? 'active' : ''}
+        title={vi ? 'Xem mặt kia của tủ' : 'See the other side of the racks'}
+        onClick={() => setRackFace(rackFace === 'front' ? 'rear' : 'front')}
+      >
+        <Glyph name="flip" size={15} /> {t(locale, rackFace === 'front' ? 'rearView' : 'frontView')}
+      </button>
+      <span className="r3d-bar-sep" aria-hidden="true" />
+      <button type="button" className="btn-icon" aria-label={vi ? 'Thu nhỏ' : 'Zoom out'} title="−" onClick={() => onZoom(1.4)}>
+        <Glyph name="minus" size={15} />
+      </button>
+      <button type="button" className="btn-icon" aria-label={vi ? 'Phóng to' : 'Zoom in'} title="+" onClick={() => onZoom(0.7)}>
+        <Glyph name="plus" size={15} />
+      </button>
+      <details className="rack-filters">
+        <summary aria-label={vi ? 'Hiển thị' : 'Display'} title={vi ? 'Hiển thị' : 'Display'}>
+          <Glyph name="sliders" size={16} />
+        </summary>
+        <div>
+          <label className="r3d-toggle">
+            <input type="checkbox" checked={hideCables} onChange={(e) => setHideCables(e.target.checked)} />
+            {t(locale, 'hideCables')}
+          </label>
+          <label className="r3d-toggle">
+            <input type="checkbox" checked={selectedCablesOnly} onChange={(e) => setSelectedCablesOnly(e.target.checked)} />
+            {t(locale, 'selectedCablesOnly')}
+          </label>
+          <label className="r3d-toggle">
+            <input type="checkbox" checked={lowQuality} onChange={(e) => setLowQuality(e.target.checked)} />
+            {t(locale, 'lowQuality')}
+          </label>
+        </div>
+      </details>
+    </div>
+  );
+}
+
+/** The room from above: one click to any rack. Shown when there is more than one. */
+export function FloorMap({ racks, activeRackId, view, bench, onRack, onBench }: { racks: Rack[]; activeRackId?: string; view: RoomView; bench?: { left: number; right: number; back: number; front: number }; onRack: (id: string) => void; onBench: () => void }) {
+  const vi = useUiPrefs((s) => s.locale) === 'vi';
+  const spots = [
+    ...racks.map((r) => ({
+      id: r.id,
+      name: r.label,
+      left: r.positionMm[0] - r.widthMm / 2,
+      right: r.positionMm[0] + r.widthMm / 2,
+      back: r.positionMm[2] - r.depthMm / 2,
+      front: r.positionMm[2] + r.depthMm / 2,
+      on: r.id === activeRackId && view.kind !== 'bench',
+      go: () => onRack(r.id),
+    })),
+    ...(bench ? [{ id: '-desk', name: vi ? 'Bàn máy' : 'Desk', ...bench, on: view.kind === 'bench', go: onBench }] : []),
+  ];
+  if (racks.length < 2) return null;
+  const x0 = Math.min(...spots.map((s) => s.left));
+  const z0 = Math.min(...spots.map((s) => s.back));
+  const wide = Math.max(...spots.map((s) => s.right)) - x0;
+  const deep = Math.max(...spots.map((s) => s.front)) - z0;
+  const scale = Math.min(168 / wide, 84 / deep);
+  return (
+    <div className="r3d-map" role="group" aria-label={vi ? 'Sơ đồ mặt sàn' : 'Floor plan'} data-testid="r3d-map" style={{ width: wide * scale, height: deep * scale }}>
+      {spots.map((s) => (
+        <button
+          key={s.id}
+          type="button"
+          data-testid={`r3d-map-${s.id}`}
+          className={s.on ? 'active' : ''}
+          aria-pressed={s.on}
+          aria-label={s.name}
+          title={s.name}
+          style={{ left: (s.left - x0) * scale, top: (s.back - z0) * scale, width: (s.right - s.left) * scale - 2, height: (s.front - s.back) * scale - 2 }}
+          onClick={s.go}
+        >
+          {(s.right - s.left) * scale > 22 && <span>{s.name.replace(/^RACK /, '')}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Its name, address and whether it runs, in one line. */
+export function DeviceLine({ device, vi }: { device: ProjectedDevice; vi: boolean }) {
+  return (
+    <small className="r3d-device-line">
+      <span className={`led-dot ${device.powered ? 'led-green' : 'led-off'}`} aria-hidden="true" />
+      {[device.powered ? (vi ? 'Đang chạy' : 'Running') : vi ? 'Tắt nguồn' : 'Powered off', device.placement && `U${device.placement.startU}`, device.subtitle?.replace(/^(\d+) up$/, vi ? '$1 cổng up' : '$1 ports up')].filter(Boolean).join(' · ')}
+    </small>
+  );
+}
+
+/** What can be done with the picked device: a card that stands next to it. */
+export function RoomActions({
+  device,
+  moving,
+  card,
+  near,
+  onNear,
+  onScreen,
+  onMenu,
+  onUnplace,
+}: {
+  device?: ProjectedDevice;
+  moving: boolean;
+  card: React.RefObject<HTMLDivElement | null>;
+  /** The camera is at its ports already. */
+  near: boolean;
+  onNear: () => void;
+  onScreen: () => void;
+  onMenu: (x: number, y: number) => void;
+  onUnplace: () => void;
+}) {
+  const vi = useUiPrefs((s) => s.locale) === 'vi';
+  const { projection, openGuiConfig, startCableTool, startMove, setInspectorOpen } = useStudio();
+  if (!device) return null;
+  if (moving)
+    return (
+      <div className="r3d-moving" role="status" data-testid="r3d-moving">
+        <span>{vi ? <>Bấm vào ô U trong tủ để đặt <b>{device.hostname}</b></> : <>Click a rack unit to put <b>{device.hostname}</b> there</>}</span>
+        {device.placement && (
+          <button type="button" onClick={onUnplace}>
+            {vi ? 'Đặt lên bàn' : 'Put on the desk'}
+          </button>
+        )}
+        <button type="button" onClick={() => startMove(undefined)}>
+          {vi ? 'Hủy' : 'Cancel'} <kbd>Esc</kbd>
+        </button>
+      </div>
+    );
+  const computer = device.category === 'pc' || device.category === 'laptop';
+  const con = device.ports.find((p) => p.role === 'console');
+  const peer = projection.devices.find((d) => d.id === device.consolePeerId);
+  return (
+    <div className="r3d-actions" role="toolbar" aria-label={device.hostname} data-testid="r3d-actions" ref={card}>
+      <strong>{device.hostname}</strong>
+      <DeviceLine device={device} vi={vi} />
+      <div>
+        {device.rackMountable ? (
+          <>
+            {device.engineKind && (
+              <button type="button" className="btn-primary" onClick={() => openConsole(device.id)}>
+                CLI
+              </button>
+            )}
+            {device.engineKind && (
+              <button type="button" onClick={() => openGuiConfig(device.id)}>
+                GUI
+              </button>
+            )}
+          </>
+        ) : (
+          <button type="button" className="btn-primary" data-testid="r3d-open" disabled={!device.powered} onClick={onScreen}>
+            {computer ? (vi ? 'Mở màn hình' : 'Open screen') : vi ? 'Mở thiết bị' : 'Open device'}
+          </button>
+        )}
+        {computer &&
+          con &&
+          (peer ? (
+            <button type="button" data-testid="r3d-putty" disabled={!device.powered} onClick={() => openGuiConfig(device.id, true, 'putty')}>
+              <Glyph name="putty" size={15} /> PuTTY · {peer.hostname}
+            </button>
+          ) : (
+            <button type="button" data-testid="r3d-console" onClick={() => startCableTool('console', false, { deviceId: device.id, portId: con.id })}>
+              <Glyph name="cable" size={15} /> {vi ? 'Cáp console' : 'Console cable'}
+            </button>
+          ))}
+        {!near && (
+          <button type="button" className="btn-icon" data-testid="r3d-near" aria-label={vi ? 'Lại sát các cổng' : 'Go close to its ports'} title={vi ? 'Lại sát các cổng (bấm đúp)' : 'Go close to its ports (double-click)'} onClick={onNear}>
+            <Glyph name="scan" size={15} />
+          </button>
+        )}
+        {device.rackMountable && (
+          <button
+            type="button"
+            className="btn-icon"
+            data-testid="r3d-move"
+            disabled={device.placement?.locked}
+            aria-label={device.placement ? (vi ? 'Chuyển chỗ' : 'Move') : vi ? 'Lắp vào tủ' : 'Mount in a rack'}
+            title={device.placement ? (vi ? 'Chuyển chỗ' : 'Move') : vi ? 'Lắp vào tủ' : 'Mount in a rack'}
+            onClick={() => startMove(device.id)}
+          >
+            <Glyph name="move" size={15} />
+          </button>
+        )}
+        <button type="button" className="btn-icon" data-testid="r3d-details" aria-label={vi ? 'Chi tiết' : 'Details'} title={vi ? 'Chi tiết' : 'Details'} onClick={() => setInspectorOpen(true)}>
+          <Glyph name="sliders" size={15} />
+        </button>
+        <button
+          type="button"
+          className="btn-icon"
+          aria-label={vi ? 'Thao tác khác' : 'More actions'}
+          title={vi ? 'Thao tác khác' : 'More actions'}
+          onClick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            onMenu(r.left, r.bottom + 6);
+          }}
+        >
+          <Glyph name="more" size={15} />
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -392,7 +392,7 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
         }
         if (spec.Id == "openrouter")
         {
-            openAiReq.Headers.Add("X-Title", "Network Academy CCNA Lab");
+            openAiReq.Headers.Add("X-Title", "OneNetLab CCNA Lab");
         }
         return openAiReq;
     }

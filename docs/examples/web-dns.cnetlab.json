@@ -1,8 +1,8 @@
 {
   "id": "web-dns",
   "title": "Web và DNS nội bộ",
-  "summary": "Trên PC1 mở https://www.cnetlab.local rồi thử https://alias.cnetlab.local để xem cảnh báo tên chứng chỉ.",
-  "briefing": "Trên PC1 mở https://www.cnetlab.local rồi thử https://alias.cnetlab.local để xem cảnh báo tên chứng chỉ.",
+  "summary": "Trên PC1 mở https://www.onenetlab.local rồi thử https://alias.onenetlab.local để xem cảnh báo tên chứng chỉ.",
+  "briefing": "Trên PC1 mở https://www.onenetlab.local rồi thử https://alias.onenetlab.local để xem cảnh báo tên chứng chỉ.",
   "domain": "4.0",
   "blueprint": [
     "4.0"
@@ -36,7 +36,7 @@
             [
               "*",
               {
-                "title": "Cổng thông tin CNETLAB",
+                "title": "Cổng thông tin OneNetLab",
                 "maintenance": false,
                 "certificate": {
                   "cn": "SRV",
@@ -49,7 +49,7 @@
                     "/index.html",
                     {
                       "contentType": "text/html",
-                      "body": "<h1>Chào mừng đến CNETLAB</h1><p>PC1 đã kết nối tới máy chủ nội bộ.</p><a href=\"/about.html\">Xem thông tin</a>"
+                      "body": "<h1>Chào mừng đến OneNetLab</h1><p>PC1 đã kết nối tới máy chủ nội bộ.</p><a href=\"/about.html\">Xem thông tin</a>"
                     }
                   ],
                   [
@@ -63,14 +63,14 @@
               }
             ],
             [
-              "www.cnetlab.local",
+              "www.onenetlab.local",
               {
-                "title": "Cổng thông tin CNETLAB",
+                "title": "Cổng thông tin OneNetLab",
                 "maintenance": false,
                 "certificate": {
-                  "cn": "www.cnetlab.local",
+                  "cn": "www.onenetlab.local",
                   "san": [],
-                  "issuer": "www.cnetlab.local",
+                  "issuer": "www.onenetlab.local",
                   "expires": 1893456000000
                 },
                 "files": [
@@ -78,7 +78,7 @@
                     "/index.html",
                     {
                       "contentType": "text/html",
-                      "body": "<h1>Chào mừng đến CNETLAB</h1><p>PC1 đã kết nối tới máy chủ nội bộ.</p><a href=\"/about.html\">Xem thông tin</a>"
+                      "body": "<h1>Chào mừng đến OneNetLab</h1><p>PC1 đã kết nối tới máy chủ nội bộ.</p><a href=\"/about.html\">Xem thông tin</a>"
                     }
                   ],
                   [
@@ -94,7 +94,7 @@
           ]
         },
         "files": {
-          "cnetlab.local.zone": "$TTL 30\n@ IN SOA ns.lab.invalid. admin.cnetlab.local. 1 3600 600 86400 60\n@ IN NS ns.lab.invalid.\nwww IN A 192.168.1.100\nalias IN CNAME www.cnetlab.local.\n"
+          "onenetlab.local.zone": "$TTL 30\n@ IN SOA ns.lab.invalid. admin.onenetlab.local. 1 3600 600 86400 60\n@ IN NS ns.lab.invalid.\nwww IN A 192.168.1.100\nalias IN CNAME www.onenetlab.local.\n"
         }
       }
     ],

@@ -32,8 +32,8 @@ public sealed class StubGraderClient : IGraderClient
                 mode = "authoritative-exam",
                 engineCommit = "f1bb32b50aff55925af42689b8ef7e0f84316c1b",
                 adapterRevision = "1.0.0",
-                earnedPoints = 100,
-                maxPoints = 100,
+                earnedPoints = payload.TemplateId.StartsWith("exam-") ? 0 : 100,
+                maxPoints = payload.TemplateId.StartsWith("exam-") ? 1 : 100,
                 passed = true,
                 results = Array.Empty<object>()
             }
@@ -180,9 +180,11 @@ public sealed class AcademyFactory : WebApplicationFactory<Program>
 public sealed class AcademyApiTests : IClassFixture<AcademyFactory>
 {
     private readonly HttpClient _client;
+    private readonly AcademyFactory _factory;
 
     public AcademyApiTests(AcademyFactory factory)
     {
+        _factory = factory;
         _client = factory.CreateClient();
     }
 
@@ -198,6 +200,68 @@ public sealed class AcademyApiTests : IClassFixture<AcademyFactory>
         var resp = await _client.PostAsJsonAsync("/api/v1/auth/login", new LoginRequest(email, password));
         resp.EnsureSuccessStatusCode();
         return (await resp.Content.ReadFromJsonAsync<AuthResponse>())!;
+    }
+
+    [Fact]
+    public async Task ForwardOnlyExam_Resumes_Owned_Revision_And_Locks_Old_Item()
+    {
+        const string path="/api/v1/exams/attempts";
+        var input=new {templateId="mixed-ccna-free-v1"};
+        Assert.Equal(HttpStatusCode.Unauthorized,(await _client.PostAsJsonAsync(path,input)).StatusCode);
+        var owner=await RegisterAndAuthAsync("forward@test.local","StrongPass123!","Candidate");
+        var other=await RegisterAndAuthAsync("other.mixed@test.local","StrongPass123!","Other");
+        _client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",owner.Token);
+        var res=await _client.PostAsJsonAsync(path,input);
+        res.EnsureSuccessStatusCode();
+        var json=await res.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("\"answers\"",json);
+        Assert.DoesNotContain("explanation",json,StringComparison.OrdinalIgnoreCase);
+        var view=JsonDocument.Parse(json).RootElement;
+        var uri=path+"/"+view.GetProperty("attempt").GetProperty("id").GetString();
+        var q=view.GetProperty("item").GetProperty("id").GetString();
+        Assert.Equal(100,view.GetProperty("attempt").GetProperty("maxScore").GetInt32());
+        var update=new{questionId=q,selectedIds=Array.Empty<string>(),commands=new[]{new{device="edge",line="show ip route"}},revision=0};
+        var save=uri+"/items/"+q+"/lab";
+        var invalid=update with {commands=new[]{new{device="missing",line="show ip route"}}};
+        Assert.Equal(HttpStatusCode.BadRequest,(await _client.PutAsJsonAsync(save,invalid)).StatusCode);
+        (await _client.PutAsJsonAsync(save,update)).EnsureSuccessStatusCode();
+        Assert.Contains("show ip route",await _client.GetStringAsync(uri));
+        Assert.Equal(HttpStatusCode.Conflict,(await _client.PutAsJsonAsync(save,update)).StatusCode);
+        (await _client.PostAsJsonAsync(uri+"/next",new{questionId=q,revision=1,target=1})).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict,(await _client.PostAsJsonAsync(uri+"/next",new{questionId="CCNA-L2-01",revision=2,target=0})).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await _client.PostAsJsonAsync("/api/v1/tutor/ask",new{})).StatusCode);
+        _client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",other.Token);
+        Assert.Equal(HttpStatusCode.Forbidden,(await _client.GetAsync(uri)).StatusCode);
+    }
+
+    [Fact]
+    public async Task Expiry_Locks_Answers_And_Allows_One_Result_Even_Before_Last_Item()
+    {
+        const string path = "/api/v1/exams/attempts";
+        var owner = await RegisterAndAuthAsync("deadline@test.local", "StrongPass123!", "Learner");
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", owner.Token);
+        var response = await _client.PostAsJsonAsync(path, new { templateId = "mixed-ccna-free-v1" });
+        response.EnsureSuccessStatusCode();
+        var view = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        var attempt = view.GetProperty("attempt");
+        var id = attempt.GetProperty("id").GetGuid();
+        var uri = path + "/" + id;
+        Assert.Equal(TimeSpan.FromMinutes(120), attempt.GetProperty("expiresAtUtc").GetDateTime() - attempt.GetProperty("startedAtUtc").GetDateTime());
+        Assert.Equal(HttpStatusCode.Conflict, (await _client.PostAsync(uri + "/submit", null)).StatusCode);
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Academy.Api.Data.AcademyDbContext>();
+            var record = await db.ExamAttempts.FindAsync(id);
+            record!.ExpiresAtUtc = DateTime.UtcNow.AddSeconds(-1);
+            await db.SaveChangesAsync();
+        }
+        var next = new { questionId = view.GetProperty("item").GetProperty("id").GetString(), target=1, revision=0 };
+        Assert.Equal(HttpStatusCode.Conflict, (await _client.PostAsJsonAsync(uri + "/next", next)).StatusCode);
+        var result = await _client.PostAsync(uri + "/submit", null);
+        result.EnsureSuccessStatusCode();
+        var json = await result.Content.ReadAsStringAsync();
+        Assert.Equal(100, JsonDocument.Parse(json).RootElement.GetProperty("marks").GetArrayLength());
+        Assert.Equal(json, await (await _client.PostAsync(uri + "/submit", null)).Content.ReadAsStringAsync());
     }
 
     [Fact]

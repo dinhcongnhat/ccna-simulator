@@ -70,7 +70,7 @@ export function CoursesView({ onNavigate }: { onNavigate: (hash: string) => void
     <div className="academy-page" data-testid="courses-view">
       <div className="page-header">
         <div>
-          <h1>{locale === 'vi' ? 'Giáo trình CCNA' : 'Learning Center'}</h1>
+          <h2>{locale === 'vi' ? 'Giáo trình CCNA' : 'Learning Center'}</h2>
           <p className="muted">
             {locale === 'vi' ? 'Bài giảng gắn trực tiếp phòng Lab thực hành.' : 'Structured modules linked to live network labs.'}
           </p>

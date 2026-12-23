@@ -233,7 +233,7 @@ export class RemoteClient {
     // The password goes only to a server that has shown who it is, unless the user said otherwise.
     if (doubts && !profile.trustAll) return refused(`the certificate of ${profile.server} is not trusted: ${doubts}`);
     const own = this.ownCertificate(profile);
-    pc.tcpSend(c.conn, tls.seal({ app: 'https', text: '', vpn: { op: 'login', username, password, group, client: `CNETLAB Secure Client (${pc.hostname})`, ...(own ? { cert: own.chain, proof: tls.prove(own.secret) } : {}) } }));
+    pc.tcpSend(c.conn, tls.seal({ app: 'https', text: '', vpn: { op: 'login', username, password, group, client: `OneNetLab Secure Client (${pc.hostname})`, ...(own ? { cert: own.chain, proof: tls.prove(own.secret) } : {}) } }));
     pc.network?.run();
     this.inbox = undefined;
     pc.tcpClose(c.conn);
@@ -268,7 +268,7 @@ export class RemoteClient {
   private start(server: Ipv4Address, r: Accepted, cipher: EspKeys, ike?: VpnState['ike']): void {
     const { pc } = this;
     this.silent = 0;
-    this.adapter ??= this.hooks.addAdapter('vpn', 'CNETLAB VPN');
+    this.adapter ??= this.hooks.addAdapter('vpn', 'OneNetLab VPN');
     this.adapter.ip = r.address ? { address: r.address, prefix: 32 } : undefined;
     this.adapter.ipv6 = r.address6 ? { enabled: true, addresses: [{ address: r.address6, prefix: 128 }] } : undefined;
     this.adapter.overlay = { mtu: r.mtu, send: (p) => this.carry(p) };
@@ -283,7 +283,7 @@ export class RemoteClient {
   private openIke(profile: VpnProfile, servers: Ipv4Address[], username: string, password: string, group: string | undefined, fail: (error: string) => boolean): boolean {
     const session = parseInt(digest(`${this.pc.nic.mac}|${this.hooks.now()}|${++this.counter}`).slice(0, 7), 16) || 1;
     const nonce = digest(`${session}|${this.pc.nic.mac}`);
-    const client = `CNETLAB Secure Client (${this.pc.hostname})`;
+    const client = `OneNetLab Secure Client (${this.pc.hostname})`;
     let server = servers[0]!;
     let keys: IkeKeys | undefined;
     const ask = (exchange: IkeMessage['exchange'], port: number, fields: Partial<IkeMessage>): IkeMessage | undefined => {

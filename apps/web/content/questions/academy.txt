@@ -1,0 +1,218 @@
+@original-vlan-001
+q: Two PCs are in the same IPv4 subnet but in two different VLANs, with no routing device between them. What happens when PC1 pings PC2?
+a: The ping succeeds just because they are in the same subnet.
+b: The ping fails because the two VLANs are separate broadcast domains.
+c: The switch automatically creates a router-on-a-stick.
+d: PC2 changes its VLAN by itself.
+x: The correct answer is **B**. PC1 thinks PC2 is local and sends an ARP broadcast, but a broadcast never leaves its VLAN. Being in the same subnet is not enough when the hosts are separated at Layer 2.
+@original-subnet-001
+q: How many assignable host addresses does a normal IPv4 /26 subnet have? (Enter a whole number)
+x: A /26 leaves 6 host bits: 2^6 = 64 addresses. Take away the network and broadcast addresses, and **62** usable host addresses are left.
+@original-multi-ospf-001
+q: Choose the TWO parameters that must match between two directly connected routers to form an OSPF neighbor adjacency:
+a: The OSPF area ID on the shared link
+b: The local process ID (router ospf <pid>)
+c: The hello and dead interval timers
+d: Identical OSPF router IDs
+x: The correct answers are **A and C**. The area ID and the hello/dead timers must match. The process ID is only locally significant, and router IDs must be **different**.
+@original-cli-001
+q: Look at the show spanning-tree output below. Why does port Gi0/2 not forward data traffic?
+a: Gi0/2 is configured with the shutdown command.
+b: Gi0/2 is an alternate port in the STP blocking state to prevent a Layer 2 loop.
+c: The cable in Gi0/2 has been unplugged.
+d: Gi0/2 is err-disabled by BPDU guard.
+x: The correct answer is **B**. The role `Altn` and the status `BLK` show that spanning tree is blocking a redundant port to prevent a broadcast storm. The physical link is still up, but the port does not forward frames.
+@original-order-roas-001
+q: Put the 4 steps for configuring router-on-a-stick on port Gi0/0 for VLAN 10 in the correct order:
+x: Bring up the physical parent port first, then create the subinterface. `encapsulation dot1Q` must come before the IP address, because IOS refuses an address on a subinterface that has no VLAN yet.
+@original-match-cables-001
+q: Match each physical cable type with its role in a data center:
+m: || Connects a PC/router (MDI) to a switch (MDI-X)
+m: || Out-of-band CLI access that needs no IP address
+m: || Carries power from the PDU outlet to the device's PSU
+x: Each cable has its own role and connector. A console cable and a power cord never form an Ethernet link.
+@vi-ccna-101
+q: Which network address (network ID) does the IPv4 address 172.16.45.200/22 belong to?
+x: The correct answer is **A**. A /22 mask is 255.255.252.0, so the block size in the third octet is 256 - 252 = 4. The nearest multiple of 4 that is not above 45 is 44, so the network is **172.16.44.0/22** (44.0 to 47.255).
+@vi-ccna-102
+q: A department needs at least 55 IPv4 addresses for its workstations. What is the smallest prefix (the one that wastes the fewest addresses) with VLSM?
+a: /27 (30 hosts)
+b: /26 (62 hosts)
+c: /25 (126 hosts)
+d: /28 (14 hosts)
+x: The correct answer is **B**. 2^6 - 2 = 62 hosts, which is enough for 55, so 6 host bits are needed: 32 - 6 = **/26** (255.255.255.192).
+@vi-ccna-103
+q: When the IPv6 address 2001:0db8:0000:0000:000a:0000:0000:0001 is shortened according to RFC 5952, which form is correct?
+x: The correct answer is **B**. RFC 5952 allows `::` only **once** (for the longest run of zero groups, or the first one when they are equally long) and drops leading zeros in every group: `2001:db8::a:0:0:1`.
+@vi-ccna-104
+q: Which IPv6 address is a link-local unicast address, valid only on a single link (routers do not forward it to other subnets)?
+x: The correct answer is **C**. IPv6 link-local addresses use the prefix `fe80::/10`. `2000::/3` is global unicast, `fc00::/7` is unique local (ULA) and `ff00::/8` is multicast.
+@vi-ccna-105
+q: In which order are the flags sent in the TCP three-way handshake?
+x: The correct answer is **B**. The client sends SYN, the server answers with SYN-ACK, and the client confirms with ACK. The connection is then ESTABLISHED.
+@vi-ccna-106
+q: Two switches are directly connected and Auto-MDIX is off on both ports (`no mdix auto`). Which type of copper Ethernet cable brings the link UP?
+a: Straight-through cable
+b: Crossover cable
+c: Console rollover cable
+d: C13-C14 power cord
+x: The correct answer is **B**. Two devices that send and receive on the same pins (MDI-X to MDI-X) need a **crossover** cable when Auto-MDIX is off at both ends.
+@vi-ccna-107
+q: In a modern spine-leaf data center, which statement about the connections between switches is true?
+a: Every leaf switch connects directly to every spine switch; leaf switches do not connect to each other.
+b: The spine switches are chained in a ring with STP.
+c: Servers plug directly into the spine layer to reduce latency.
+d: Only 2 leaf switches are supported in the whole data center.
+x: The correct answer is **A**. Spine-leaf (a Clos fabric) is a full mesh between all leaves and all spines. East-west traffic has even latency, because it always crosses one spine, and ECMP uses all links instead of STP blocking some of them.
+@vi-ccna-108
+q: For the MAC address 00:1a:2b:3c:4d:5e, what is the EUI-64 interface ID (invert the seventh bit, U/L, and insert FF:FE in the middle)?
+x: The correct answer is **A**. Insert FF:FE in the middle: 001a:2bff:fe3c:4d5e. In the first byte, 00 (0000 0000), invert the seventh bit: 0000 0010 = 02. The result is **021a:2bff:fe3c:4d5e**.
+@vi-ccna-201
+q: With IEEE 802.1Q on a trunk, traffic of which VLAN is sent UNTAGGED by default?
+b: The native VLAN (VLAN 1 by default)
+d: Every VLAN must carry a 4-byte tag
+x: The correct answer is **B**. IEEE 802.1Q adds no 4-byte tag to the native VLAN (VLAN 1 by default). Both ends of the trunk must use the same native VLAN, otherwise traffic can leak between VLANs and CDP reports a mismatch.
+@vi-ccna-202
+q: Which pair of EtherChannel LACP modes WILL form a port channel between SW1 and SW2?
+x: The correct answer is **B**. LACP uses active and passive, and at least one side must be **active** (active-active or active-passive). Desirable and auto belong to PAgP and do not negotiate with LACP.
+@vi-ccna-203
+q: In Rapid PVST+ (802.1w), an access port has both `spanning-tree portfast` and `spanning-tree bpduguard enable`. What happens when it receives a BPDU from an unknown switch?
+a: The port moves to the learning state for 15 seconds.
+b: The port goes to err-disabled at once to protect the STP topology.
+c: The switches elect a new root bridge and prefer the new switch.
+d: The BPDU is silently ignored and the port keeps forwarding.
+x: The correct answer is **B**. BPDU guard puts the port into **err-disabled** as soon as any BPDU arrives on a PortFast port, so an unauthorized switch cannot disturb STP.
+@vi-ccna-204
+q: Which switch wins the root bridge election in Spanning Tree Protocol (STP)?
+a: The switch with the highest bridge ID.
+b: The switch with the lowest bridge priority; if equal, the one with the lowest MAC address.
+c: The switch with the most GigabitEthernet ports.
+d: The switch with the highest SVI IP address.
+x: The correct answer is **B**. STP always chooses the **lowest bridge ID** (priority + extended system ID + base MAC address) as the root bridge.
+@vi-ccna-205
+q: Which statement comparing CDP and LLDP at Layer 2 is correct?
+a: CDP is the open standard IEEE 802.1AB and LLDP is Cisco proprietary.
+b: LLDP is the open standard IEEE 802.1AB and works across vendors, while CDP is a Cisco proprietary protocol.
+c: Both need working Layer 3 routing to exchange neighbor information.
+d: LLDP is on by default on all Cisco routers.
+x: The correct answer is **B**. LLDP (IEEE 802.1AB) works between vendors, and CDP is Cisco proprietary. Both run directly on Layer 2, so they need no IP addresses.
+@vi-ccna-206
+q: In a split-MAC wireless architecture with a Wireless LAN Controller (WLC), which protocol builds the control and data tunnels between a lightweight AP and the WLC?
+a: CAPWAP (UDP port 5246 control and UDP port 5247 data)
+x: The correct answer is **A**. CAPWAP uses UDP 5246 for the control channel, encrypted with DTLS, and UDP 5247 for the data channel between the AP and the WLC.
+@vi-ccna-207
+q: In the 2.4 GHz Wi-Fi band, which set of 3 channels does NOT overlap at all?
+a: Channels 1, 5, 9
+b: Channels 1, 6, 11
+c: Channels 2, 7, 12
+d: Channels 3, 6, 9
+x: The correct answer is **B**. A 2.4 GHz channel is about 22 MHz wide, but neighbouring channel numbers are only 5 MHz apart. **1, 6 and 11** are the standard set that is far enough apart to avoid adjacent-channel interference.
+@vi-ccna-301
+q: A router has 3 routes in its table: (1) OSPF 10.1.0.0/16, (2) static 10.1.2.0/24, (3) RIP 10.1.2.128/25. Which route does a packet for 10.1.2.150 take?
+a: Static 10.1.2.0/24, because static has the lowest AD, 1.
+b: RIP 10.1.2.128/25, because it has the longest prefix (/25, longest prefix match).
+c: OSPF 10.1.0.0/16, because OSPF is a link-state protocol.
+d: The router balances the load over all 3 routes.
+x: The correct answer is **B**. When it forwards a packet, a router ALWAYS applies the **longest prefix match** first (/25 before /24 before /16). Administrative distance only decides which route is installed when several sources offer exactly the same prefix and mask.
+@vi-ccna-302
+q: You want a floating static route as a backup that becomes active only when the OSPF route (AD = 110) is lost. How should the administrative distance of the static route be set?
+a: AD = 1 (default)
+b: AD = 90 (lower than OSPF)
+c: AD higher than 110 (for example: ip route 192.168.30.0 255.255.255.0 10.0.23.2 120)
+x: The correct answer is **C**. A floating static route needs a **higher** AD than the main protocol (OSPF = 110). It stays hidden while the main link is healthy and appears in the routing table when OSPF loses its route.
+@vi-ccna-303
+q: In a multiaccess Ethernet network running OSPFv2, how is the router ID chosen when the `router-id` command has not been configured?
+a: Highest IP on a physical port that is UP, then highest IP on a loopback that is UP.
+b: Highest IP on a loopback interface that is UP, then highest IP on a physical port that is UP.
+c: The lowest MAC address of the router.
+d: The lowest IP address on any port.
+x: The correct answer is **B**. The order is: (1) the `router-id` command, (2) the highest IPv4 address on a **loopback** interface that is up, (3) the highest IPv4 address on a physical port that is up.
+@vi-ccna-304
+q: What happens when `ip ospf priority 0` is configured on an Ethernet port of an OSPF router?
+a: The router is certain to become the DR.
+b: The router is excluded from the DR/BDR election (it is always a DROTHER).
+c: OSPF is turned off completely on that port.
+d: The hello timer drops to 0 seconds.
+x: The correct answer is **B**. With priority 0 a router never becomes DR or BDR, only DROTHER. It still forms a FULL adjacency with the DR and the BDR.
+@vi-ccna-305
+q: In HSRP (Hot Standby Router Protocol), R1 has priority 120 and R2 has priority 100 (and is currently active). What must be enabled on R1 so that it takes the active role back as soon as it has finished restarting?
+x: The correct answer is **A**. HSRP preemption is off by default. With `standby <group> preempt` the router with the higher priority takes the active role back automatically.
+@vi-ccna-306
+q: Which default gateway redundancy protocol (FHRP) is an open IETF standard that works between Cisco routers and routers of other vendors?
+x: The correct answer is **C**. VRRP (Virtual Router Redundancy Protocol, RFC 5798) is an open IETF standard. HSRP and GLBP are Cisco proprietary, and CDP is not an FHRP at all.
+@vi-ccna-401
+q: In which order are the 4 messages exchanged when a client gets an IPv4 address from DHCP?
+x: The correct answer is **A** (DORA). The client sends a DHCP **Discover** (broadcast), the server answers with an **Offer**, the client sends a **Request** for that lease, and the server confirms it with an **ACK**.
+@vi-ccna-402
+q: The DHCP server is in subnet 192.168.99.0/24 and the PCs are in VLAN 10 (192.168.10.0/24). Which command is needed, and where, so that the PCs get an IP address?
+a: Configure `ip helper-address <DHCP-server-IP>` on the gateway interface of VLAN 10.
+b: Configure `ip dhcp excluded-address` on the PC.
+c: Enable `ip directed-broadcast` on the access switch.
+d: Configure `ip helper-address` on the interface that faces the DHCP server.
+x: The correct answer is **A**. Routers do not forward the DHCP Discover broadcast. `ip helper-address` belongs on the interface that **receives the client's broadcast** (the VLAN 10 gateway) and sends it on as a unicast to the DHCP server.
+@vi-ccna-403
+q: Which keyword in the command `ip nat inside source list 1 interface Gi0/1 ...` turns on PAT (Port Address Translation), so that many LAN hosts share 1 public IP address?
+x: The correct answer is **B**. The keyword `overload` turns on PAT (NAT overload), which tells many internal sessions behind 1 public IP address apart by their TCP/UDP source port numbers.
+@vi-ccna-404
+q: According to Cisco best practice, where should standard ACLs and extended ACLs be placed?
+a: Standard ACLs close to the source; extended ACLs close to the destination.
+b: Standard ACLs close to the destination; extended ACLs close to the source.
+c: Both always outbound on the WAN port.
+d: Standard ACLs only on Layer 2 switches.
+x: The correct answer is **B**. A standard ACL filters by source IP only, so it goes **near the destination**; otherwise it would also block traffic to other places. An extended ACL filters by source, destination and port, so it goes **near the source** and drops forbidden packets early, which saves bandwidth.
+@vi-ccna-405
+q: An administrator applies the extended ACL below in the `in` direction on the router's LAN port. What happens to DNS traffic (UDP 53) from PC 192.168.10.10 to the Internet?
+a: DNS is allowed because there is no deny statement.
+b: DNS is blocked by the hidden `deny ip any any` at the end of every ACL.
+c: Only DNS over TCP 53 gets through.
+d: The ACL has no effect because the log keyword is missing.
+x: The correct answer is **B**. Every Cisco IOS ACL ends with a hidden rule, `deny ip any any`. DNS (UDP 53) matches neither the HTTP line nor the HTTPS line, so the packet is dropped.
+@vi-ccna-406
+q: Which port security violation mode drops frames from an unknown MAC address, does NOT increase the violation counter, does NOT send syslog and does NOT shut the port down (err-disabled)?
+a: Shutdown (default)
+x: The correct answer is **C**. Protect drops violating frames silently, with no log and no counter. Restrict drops them, logs, sends SNMP traps and increases the counter. Shutdown puts the port into err-disabled.
+@vi-ccna-407
+q: Dynamic ARP Inspection (DAI) stops ARP spoofing/poisoning by checking ARP packets on untrusted ports against which source of data?
+a: The OSPF LSDB routing table.
+b: The DHCP snooping binding database (and static ARP ACLs, if any).
+c: The CDP neighbor table.
+d: The DNS forward lookup zone.
+x: The correct answer is **B**. DAI compares the IP, MAC, VLAN and port of each ARP packet with the DHCP snooping binding table, or with an ARP ACL for servers that have static IP addresses.
+@vi-ccna-408
+q: What is the most important difference between TACACS+ and RADIUS for AAA in network device administration?
+a: TACACS+ runs on TCP 49, encrypts the whole packet body and separates authentication, authorization and accounting; RADIUS runs on UDP and encrypts only the password field.
+b: RADIUS runs on TCP 49 and TACACS+ runs on UDP 1812.
+c: TACACS+ does not support authorization for each CLI command.
+d: RADIUS encrypts the whole payload while TACACS+ sends clear text.
+x: The correct answer is **A**. TACACS+ uses TCP 49, encrypts the whole body and separates the three A's, so it can control each CLI command. RADIUS uses UDP 1812/1813, combines authentication and authorization and encrypts only the password.
+@vi-ccna-501
+q: In syslog (RFC 5424), how do severity level numbers relate to how serious an event is?
+a: Level 7 (Debugging) is the most severe and level 0 (Emergencies) the least severe.
+b: Level 0 (Emergencies) is the most severe and level 7 (Debugging) the most detailed.
+c: All levels have the same priority.
+d: Level 4 (Warnings) is more severe than level 1 (Alerts).
+x: The correct answer is **B**. From most to least severe: 0 Emergencies, 1 Alerts, 2 Critical, 3 Errors, 4 Warnings, 5 Notifications, 6 Informational, 7 Debugging.
+@vi-ccna-502
+q: In QoS (Differentiated Services), what is the recommended DSCP value for real-time voice traffic (VoIP bearer, Expedited Forwarding)?
+x: The correct answer is **B**. VoIP needs very low delay, jitter and packet loss, so it is marked **DSCP EF** (decimal 46) and placed in the priority queue of Low Latency Queuing (LLQ).
+@vi-ccna-503
+q: Which configuration management tool is agentless (no agent software on the network device) and uses SSH and playbooks written in YAML?
+x: The correct answer is **C**. Ansible is agentless and pushes configuration over SSH or NETCONF with YAML playbooks. Puppet and Chef normally use agents and a pull model.
+@vi-ccna-504
+q: In the RESTCONF API (over HTTPS with JSON/XML data), which HTTP methods correctly match reading a resource and creating or completely replacing one?
+a: GET (read) and PUT (replace) / POST (create)
+b: DELETE (read) and HEAD (create)
+c: OPTIONS (read) and TRACE (update)
+d: PATCH (delete) and GET (overwrite)
+x: The correct answer is **A**. RESTCONF maps CRUD to HTTP: GET = read, POST = create, PUT = create or replace, PATCH = partial update, DELETE = delete.
+@vi-ccna-505
+q: Which transport does NETCONF use by default, and which format carries its YANG-modelled data?
+a: SSH (TCP port 830) and XML
+b: Telnet (TCP port 23) and CSV
+c: UDP port 161 and binary MIB
+d: HTTP port 80 and INI
+x: The correct answer is **A**. NETCONF (RFC 6241) runs over SSH on TCP port 830 by default. It exchanges RPCs and configuration data in XML that follows YANG models.
+@vi-ccna-506
+q: Which SNMP version supports both strong authentication and encryption of the whole management payload (security level `authPriv`)?
+d: Both SNMPv2c and SNMPv3 encrypt with AES
+x: The correct answer is **C**. SNMPv1 and SNMPv2c use only a clear-text community string. Only SNMPv3 supports `noAuthNoPriv`, `authNoPriv` (SHA/MD5) and `authPriv` (authentication plus AES encryption).

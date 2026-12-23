@@ -1,51 +1,5 @@
-/* The rack screen: flat elevation, 3D view beside it, cables, menus. */
+/* The rack screens: flat elevation, 3D room, cables, menus. */
 
-.dc-toolbar .btn-icon {
-  min-width: 30px;
-  padding: 4px 6px;
-  font-size: 17px;
-  line-height: 1;
-}
-
-.rack-split {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-}
-.rack-pane {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 0;
-}
-.rack-split[data-mode='rack-split'] .rack-pane.flat {
-  flex: 0 0 var(--share);
-}
-.rack-bar {
-  flex: 0 0 12px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  gap: 4px;
-  background: var(--panel);
-  border-inline: 1px solid var(--border);
-  cursor: col-resize;
-  touch-action: none;
-  z-index: 3;
-}
-.rack-bar:is(:hover, :focus-visible) {
-  background: var(--accent-soft);
-}
-.rack-bar button {
-  width: 22px;
-  min-height: 30px;
-  padding: 0;
-  border-radius: 6px;
-  cursor: pointer;
-  background: var(--panel);
-}
 
 .r2d-wrap {
   --cut: #0a1420;
@@ -439,7 +393,7 @@
   background: radial-gradient(ellipse, #0d131c 1.4px, transparent 1.7px) 0 0 / 5px 5px, #232f3b;
   border: 1px solid #384657;
   color: #b1c8e0;
-  font-size: 11px;
+  font-size: 12px;
 }
 .r2d-empty-slot {
   padding: 0 8px;
@@ -447,7 +401,7 @@
 .r2d-empty-slot button {
   min-height: 24px;
   padding: 0 8px;
-  font-size: 11px;
+  font-size: 12px;
   color: #dbeafe;
   background: #1c2a3a;
   border-color: #51657c;
@@ -786,16 +740,6 @@
 .r2d-wires .dim {
   opacity: 0.4;
 }
-.rack-split[data-mode='rack-split'] .r3d-overlay-bar {
-  padding: 4px;
-  gap: 3px;
-  font-size: var(--fs-sm);
-}
-.rack-split[data-mode='rack-split'] .r3d-overlay-bar > button {
-  padding: 3px 7px;
-  min-height: 28px;
-}
-
 /* Beside the 3D view the bench keeps to one row: GUI and CLI stay in the ⋯ menu. */
 @container r2d (max-width: 640px) {
   .r2d-bench .r2d-dev-cat,
@@ -811,15 +755,6 @@
   .r2d-block.dense {
     flex-basis: 100%;
     overflow-x: auto;
-  }
-}
-@media (max-width: 760px) {
-  .rack-split {
-    flex-direction: column;
-  }
-  .rack-bar {
-    flex-direction: row;
-    cursor: row-resize;
   }
 }
 
@@ -875,19 +810,6 @@
 .dc-dock {
   position: relative;
 }
-.held-bar {
-  position: absolute;
-  z-index: 8;
-  inset: 0 0 auto;
-  min-height: 38px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 3px 12px;
-  font-size: var(--fs-sm);
-  color: #1c1300;
-  background: #fbbf24;
-}
 .held-bar > span {
   flex: 1;
   min-width: 0;
@@ -918,4 +840,21 @@
   align-items: center;
   gap: 5px;
   margin-bottom: 10px;
+}
+
+/* The 3D room: a bar to get around at the top, what can be done with the picked device at the bottom. */
+.r3d-container canvas {
+  cursor: grab;
+  touch-action: none;
+}
+.r3d-container canvas:active {
+  cursor: grabbing;
+}
+.r3d-container.moving canvas {
+  cursor: copy;
+}
+.r3d-bar-sep {
+  width: 1px;
+  height: 22px;
+  background: var(--border);
 }

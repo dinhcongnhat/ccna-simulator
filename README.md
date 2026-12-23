@@ -1,12 +1,12 @@
-# Network Academy — CCNA Network Academy & Data Center Lab 3D
+# OneNetLab — CCNA & Data Center Lab 3D
 
-Nền tảng học tập, thực hành mạng máy tính toàn diện (**Network Academy**) kết hợp **Data Center & 19-inch Rack Lab 3D** xây dựng trên nền tảng mô phỏng thuần TypeScript phía trình duyệt từ [`Onesayi/ccna-simulator`](https://github.com/Onesayi/ccna-simulator) (MIT).
+Nền tảng học tập, thực hành mạng máy tính toàn diện (**OneNetLab**) kết hợp **Data Center & 19-inch Rack Lab 3D** xây dựng trên nền tảng mô phỏng thuần TypeScript phía trình duyệt từ [`Onesayi/ccna-simulator`](https://github.com/Onesayi/ccna-simulator) (MIT).
 
 > **Tuyên bố miễn trừ / Disclaimer:** Dự án này là nền tảng mô phỏng và đào tạo độc lập phục vụ học tập theo khung nội dung CCNA 200-301 v2.0. Dự án **không liên kết, không được tài trợ và không được chứng nhận bởi Cisco Systems, Inc.** Toàn bộ vỏ thiết bị 3D được tạo mới bằng hình học procedural tổng quát, không sử dụng logo hay hình ảnh độc quyền.
 
 ---
 
-## Thực hành dịch vụ CNETLAB
+## Thực hành dịch vụ OneNetLab
 
 Để bắt đầu nhanh, mở **My Lab → Lab mới → Nhập file JSON** rồi chọn một tệp mẫu. Cả sáu tệp đều chứa cấu hình khởi đầu và dùng được khi chưa đăng nhập.
 
@@ -14,7 +14,7 @@ Nền tảng học tập, thực hành mạng máy tính toàn diện (**Network
 
 | Tệp | Thao tác kiểm tra |
 | --- | --- |
-| [Web và DNS](docs/examples/web-dns.cnetlab.json) | Trên PC1 mở `https://www.cnetlab.local`, sau đó thử `https://alias.cnetlab.local` để xem cảnh báo chứng chỉ. |
+| [Web và DNS](docs/examples/web-dns.cnetlab.json) | Trên PC1 mở `https://www.onenetlab.local`, sau đó thử `https://alias.onenetlab.local` để xem cảnh báo chứng chỉ. |
 | [Điện thoại CME](docs/examples/phone-cme.cnetlab.json) | Trên PHONE1 nhập 1002 rồi chọn Gọi. Mở PHONE2 và chọn Trả lời. |
 | [Wi-Fi Enterprise](docs/examples/wifi-enterprise.cnetlab.json) | Trên LAPTOP1 kiểm tra SSID Corp, IP VLAN 20 và mở `http://192.168.10.100`. Dùng tài khoản lab `alice` với mật khẩu `Wonder1` để kết nối lại. |
 | [Ba chi nhánh](docs/examples/three-branches.cnetlab.json) | Trên PC1 chạy `tracert 10.2.10.10`, tháo cáp HQ–BR1 rồi chạy lại để thấy đường vòng qua BR2 và thời gian tăng từ 6 ms lên 21 ms. Xem `show logging` trên HQ. |
@@ -31,7 +31,7 @@ HTTP và HTTPS chỉ chạy trên mạng IPv4 mô phỏng. TLS mô phỏng bản
 
 ## Kiến trúc & Nguyên lý cốt lõi
 
-1. **Pure Client-Side Simulation Engine (`@ccna-sim/engine`)**: Toàn bộ định tuyến, chuyển mạch, VLAN, STP, OSPF, DHCP, NAT, ACL, IPv6, Wireless, SSH/AAA, SNMP, RESTCONF/NETCONF cùng **84 bài lab CCNA** (trong đó tuyển chọn lộ trình **50 Bài Lab Trọng Tâm CCNA** Việt hóa đầy đủ, chạy mượt trên cả **Lab 2D** lẫn **Tủ Rack 3D**) chạy trực tiếp bằng TypeScript trong trình duyệt — **không cần GNS3, EVE-NG, Cisco IOS image hay VM/container cho từng thiết bị**.
+1. **Pure Client-Side Simulation Engine (`@ccna-sim/engine`)**: Toàn bộ định tuyến, chuyển mạch, VLAN, STP, OSPF, DHCP, NAT, ACL, IPv6, Wireless, SSH/AAA, SNMP, RESTCONF/NETCONF cùng **87 bài lab hệ thống** (trong đó tuyển chọn lộ trình **50 Bài Lab Trọng Tâm CCNA** Việt hóa đầy đủ, chạy mượt trên cả **Lab 2D** lẫn **Tủ Rack 3D**) chạy trực tiếp bằng TypeScript trong trình duyệt — **không cần GNS3, EVE-NG, Cisco IOS image hay VM/container cho từng thiết bị**.
 2. **Single Source of Truth (`@ccna-sim/lab-runtime`)**: Một phiên làm việc duy nhất đồng bộ thời gian thực giữa **Logical 2D (React Flow)**, **Rack 3D (React Three Fiber / Drei — lazy-loaded)**, **Rack 2D Elevation (fallback có hỗ trợ bàn phím)**, **IOS-style CLI (xterm.js)**, **Packet Capture**, **Passive Patch Panel Path Resolver**, **Power/PDU Graph** và **Grading**.
 3. **Zero-Trust Server Authoritative Platform (`server/Academy.Api` + `apps/grader`)**:
    - **ASP.NET Core 8 Web API + EF Core 8 + PostgreSQL 16**: Quản lý người dùng, RBAC (`student`, `instructor`, `admin`), khóa học/bài học, ngân hàng câu hỏi (hỗ trợ import JSON/CSV qua vùng staging), kỳ thi tính giờ server (không lộ đáp án trong payload), audit log và phân tích kết quả.
@@ -51,7 +51,7 @@ HTTP và HTTPS chỉ chạy trên mạng IPv4 mô phỏng. TLS mô phỏng bản
 | `packages/engine-adapter` | Cầu nối 1–1 giữa trạng thái vật lý và `@ccna-sim/engine` (reconcile nguyên tử có rollback, đèn LED thật từ engine, trace gói tin, chấm điểm vật lý + logic). |
 | `packages/lab-runtime` | Quản lý phiên làm việc (`LabSessionRuntime`), kiểm soát revision, dedup `requestId`, undo/redo có phạm vi, snapshot JSON + phục hồi cấu hình CLI/VLAN, và giao thức Web Worker. |
 | `packages/ai-gateway` | **BYOK Multi-Provider LLM API Gateway** (17 nhà cung cấp: ChatGPT, Gemini, Claude, OpenRouter, DeepInfra, Groq, Together AI, DeepSeek, Mistral, xAI Grok, Fireworks, Cerebras, Perplexity, Cohere, Moonshot/Kimi, Ollama Local, Custom OpenAI-compat), **Network Context File Compiler** tự sinh file ngữ cảnh mạng thời gian thực từ engine (không dùng xử lý ảnh), và **Harness Prompt Engine** chống prompt-injection. |
-| `apps/web` | Ứng dụng React 19 + Vite 8 + R3F v9 + Drei v10 + Dexie IndexedDB (Dashboard, Khóa học, Data Center 3D/2D Studio hỗ trợ nạp trực tiếp 50+ Lab CCNA vào Tủ Rack 3D, Kho Lab 84 bài + lộ trình 50 Lab Trọng Tâm, Thi thử, PBQ, Ngân hàng 495 câu hỏi gồm trọn bộ 246 câu PDF kèm 26 sơ đồ Topology vector SVG tái tạo + luyện tập theo 30/50/100/số câu tự nhập, Soạn Lab có Publish Gate, Quản trị, BYOK AI Tutor Drawer 3 tab). |
+| `apps/web` | Ứng dụng React 19 + Vite 8 + R3F v9 + Drei v10 + Dexie IndexedDB (Dashboard, Khóa học, Data Center 3D/2D Studio hỗ trợ nạp trực tiếp 50+ Lab CCNA vào Tủ Rack 3D, Kho Lab 157 bài gồm cả 50 Lab Trọng Tâm, Thi thử, PBQ, Ngân hàng 495 câu hỏi gồm trọn bộ 246 câu PDF kèm 26 sơ đồ Topology vector SVG tái tạo + luyện tập theo 30/50/100/số câu tự nhập, Soạn Lab có Publish Gate, Quản trị, BYOK AI Tutor Drawer 3 tab). |
 | `apps/grader` | Dịch vụ chấm bài Node 22 độc lập (bundle ESM tại `apps/grader/dist/server.mjs`) chạy ở mạng nội bộ. |
 | `server/Academy.Api` | Backend ASP.NET Core 8 + EF Core 8 + Npgsql (PostgreSQL 16) + xUnit tests (`server/Academy.Tests`). |
 | `deploy/` & `docker-compose.yml` | Cấu hình triển khai containerized cho PostgreSQL 16, Node Grader, ASP.NET Core API và Nginx Web. |
@@ -72,7 +72,9 @@ npm ci
 npm run dev
 ```
 
-Mở trình duyệt tại địa chỉ Vite hiển thị (mặc định `http://localhost:5173`). Toàn bộ 84 bài lab, Data Center 3D/2D Studio, Exam, PBQ và IndexedDB autosave hoạt động hoàn chỉnh ngay phía trình duyệt.
+Mở trang chủ OneNetLab tại địa chỉ Vite hiển thị (mặc định `http://localhost:5173`). Từ đây có thể vào lab CLI đầu tiên mà không cần tài khoản. Logo OneNetLab đưa bạn về `#/home`. Các liên kết `#/`, `#/dashboard` và `#/courses` lần lượt mở Sandbox, Tổng quan cá nhân và Lộ trình CCNA.
+
+Kho Lab gồm 87 bài hệ thống và 70 bài thực hành chuyển thể. Mô phỏng chạy trên trình duyệt. Đề thi trộn có console yêu cầu đăng nhập và máy chủ theo [hướng dẫn CCNA V3](docs/implementation/CCNA_V3.md).
 
 ### 2. Chạy Full-Stack (PostgreSQL 16 + Node Grader + ASP.NET Core API + Web)
 
@@ -120,15 +122,11 @@ Khi nâng cấp, API chạy `SchemaUpgrader` để bổ sung `Users.SecurityStam
 1. **Bí mật bắt buộc** trong `.env`: `ACADEMY_JWT_SECRET` (≥ 32 ký tự ngẫu nhiên — `openssl rand -base64 48`),
    `POSTGRES_PASSWORD`, `GRADER_SHARED_SECRET`. Thiếu `ACADEMY_JWT_SECRET` thì `docker compose` dừng ngay.
 2. **Địa chỉ công khai**: `ACADEMY_PUBLIC_URL=https://<tên-miền>` và `ACADEMY_CORS_ORIGINS` cùng giá trị.
+   Xem [cấu hình onenetlab.com, HTTPS và DDNS](docs/implementation/DOMAIN_DDNS.md) khi vận hành máy chủ hiện tại.
 3. **Quản trị viên đầu tiên**: đặt `ACADEMY_SEED_ADMIN_EMAIL` + `ACADEMY_SEED_ADMIN_PASSWORD` (≥ 12 ký tự).
    Chỉ được tạo/kích hoạt lại khi chưa có admin nào đang hoạt động.
-4. **Đăng nhập Google** (tùy chọn — nút chỉ hiện khi cấu hình đủ):
-   - Google Cloud Console → *APIs & Services* → *OAuth consent screen*: loại *External*, scope `openid email profile`.
-   - *Credentials* → *Create credentials* → *OAuth client ID* → *Web application*.
-   - *Authorized redirect URIs*: `https://<tên-miền>/api/v1/auth/google/callback` (đúng bằng `ACADEMY_PUBLIC_URL` + đường dẫn này).
-   - Điền `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` vào `.env`, rồi `docker compose up -d --build api`.
-   - Luồng: authorization code + PKCE ở máy chủ; secret không bao giờ xuống trình duyệt. Tài khoản Google
-     có email đã xác minh trùng với tài khoản email/mật khẩu sẽ được liên kết vào tài khoản đó.
+4. [**Đăng nhập Google**](docs/implementation/GOOGLE_OAUTH.md) là tùy chọn. Nút Google chỉ hiện khi API nhận đủ cấu hình hợp lệ.
+   Tài khoản Google có email đã xác minh trùng với tài khoản email/mật khẩu sẽ được liên kết vào tài khoản đó.
 5. **Quên mật khẩu** (tùy chọn): cấu hình `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`.
    Khi chưa có SMTP, liên kết "Quên mật khẩu?" được ẩn.
 6. **Điều khoản & quyền riêng tư**: trang `#/terms` và `#/privacy`. Đặt `VITE_LEGAL_ENTITY` (tên pháp nhân),
@@ -156,7 +154,7 @@ cd packages/engine && npx vitest run --coverage --testTimeout=15000 && cd ../..
 # 4. Build production (kiểm tra lazy chunk Rack3DCanvas và Web Worker)
 npm run build
 
-# 5. Chạy Playwright E2E (bao gồm toàn bộ 29 test gốc + bộ test Network Academy & Data Center 3D)
+# 5. Chạy Playwright E2E (bao gồm toàn bộ 29 test gốc + bộ test OneNetLab & Data Center 3D)
 npm run test:e2e
 
 # 6. Chạy bộ test tích hợp backend ASP.NET Core (Auth, RBAC, IDOR, Exam zero-leak, Concurrency, Authoritative Grading)

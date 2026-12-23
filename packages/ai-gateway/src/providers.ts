@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 /**
- * Wire protocol families supported by the Network Academy BYOK LLM API Gateway.
+ * Wire protocol families supported by the OneNetLab BYOK LLM API Gateway.
  * - openai-compatible: OpenAI, OpenRouter, DeepInfra, Groq, Together, DeepSeek, Mistral, xAI,
  *                      Fireworks, Cerebras, Perplexity, Cohere, Moonshot/Kimi, Ollama/LM Studio, Custom.
  * - google-gemini:     Google Gemini REST API (`:generateContent` + `systemInstruction`).
@@ -172,7 +172,7 @@ export const LLM_PROVIDERS: readonly LlmProviderDefinition[] = [
       { id: 'google/gemini-4-hydrogen', label: 'Google: Gemini 4 Hydrogen', badge: 'Fast' },
       { id: 'nvidia/nemotron-3.5-super-vl:free', label: 'NVIDIA Nemotron 3.5 Super (Free)', badge: 'Free' },
     ],
-    extraHeaders: { 'X-Title': 'Network Academy CCNA Lab' },
+    extraHeaders: { 'X-Title': 'OneNetLab CCNA Lab' },
     noteVi: '1 API Key gọi được mọi frontier model (GPT-6.3, Claude 5.5, Gemini 4, DeepSeek V4.1); tải danh sách model live từ API.',
     noteEn: 'Single key unlocks GPT-6.3, Claude 5.5, Gemini 4, DeepSeek V4.1, and live /models discovery.',
   },

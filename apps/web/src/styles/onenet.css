@@ -1,0 +1,640 @@
+/* Use Home's locally hosted Vietnamese typography on every route. */
+:root {
+  --font-sans: 'Cnet Home', system-ui, sans-serif;
+  --page-width: min(1240px, 86%);
+  --action: #2364ed;
+}
+:root[data-theme='dark'] {
+  --bg: #040d1c;
+  --panel: #0b192e;
+  --surface-subtle: #11233c;
+  --border: #233951;
+  --accent: #52caff;
+  --accent-hover: #8adfff;
+  --accent-soft: #102e4a;
+  --accent-border: #2a658b;
+  --text: #f3f7ff;
+  --muted: #afc2db;
+  --primary: var(--action);
+  --terminal: #040e20;
+}
+:root[data-theme='dark'] :is(.btn-primary, button.primary, .btn-success, .learn-page .btn-primary) {
+  background: var(--action);
+  border-color: var(--action);
+  color: #fff;
+}
+:root[data-theme='dark'] :is(.btn-primary, button.primary, .btn-success):hover:not(:disabled) {
+  background: #1856d6;
+  color: white;
+}
+.site-chrome {
+  grid-column: 1 / -1;
+  position: relative;
+  min-width: 0;
+  z-index: 50;
+}
+.site-chrome .cnet-home {
+  overflow: visible;
+}
+.home-header .home-wrap {
+  width: var(--page-width);
+}
+.home-header nav a[aria-current] {
+  color: var(--ice);
+  position: relative;
+}
+.home-header nav a[aria-current]::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 -12px;
+  height: 2px;
+  background: var(--ice);
+}
+.site-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.site-tools button {
+  height: 36px;
+  min-width: 32px;
+  border-radius: 7px;
+}
+.site-tools button[aria-pressed='true'] {
+  background: #163150;
+  color: #52caff;
+}
+.home-header .user-menu-trigger {
+  gap: 5px;
+}
+.home-header .user-menu-name,
+.site-tools button span {
+  display: none;
+}
+.home-header .user-menu-pop {
+  color: var(--text);
+  font-size: 14px;
+}
+.home-header .user-menu-pop button {
+  padding: 9px 12px;
+  justify-content: flex-start;
+  border-radius: 6px;
+  width: 100%;
+}
+.home-header .user-menu-pop button:hover {
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+.home-header nav {
+  gap: clamp(15px, 1.9vw, 32px);
+}
+.home-account {
+  gap: 16px;
+}
+.home-account .site-locale:after {
+  margin-left: 8px;
+}
+@media (max-width: 1250px) {
+  :root {
+    --page-width: 92%;
+  }
+  .home-header .home-wrap {
+    font-size: 13px;
+    gap: 10px;
+  }
+  .home-header nav,
+  .home-account {
+    gap: 12px;
+  }
+  .home-header .home-brand .onl-wordmark {
+    width: 116px;
+  }
+  .home-header .home-brand .onl-mark {
+    width: 60px;
+    height: auto;
+  }
+  .home-account .site-locale:after {
+    margin-left: 3px;
+  }
+}
+@media (max-width: 1100px) {
+  .home-account .site-locale:after {
+    display: none;
+  }
+  .site-tools button {
+    min-width: 27px;
+  }
+  :root .home-account .home-btn {
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 1020px) {
+  .home-header nav a[aria-current]::after {
+    display: none;
+  }
+  .site-tools {
+    border-top: 1px solid #233951;
+    margin-top: 8px;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding-top: 6px;
+  }
+  .site-tools button span {
+    display: inline;
+  }
+}
+@media (max-width: 610px) {
+  .home-header .home-brand .onl-wordmark {
+    width: 100px;
+  }
+  .home-header .home-brand .onl-mark {
+    width: 48px;
+  }
+  :root .home-account .site-overview {
+    display: none;
+  }
+  .home-header .home-wrap,
+  .home-account {
+    gap: 8px;
+  }
+}
+@media (max-width: 360px) {
+  .home-header .home-brand .onl-mark {
+    width: 36px;
+  }
+  .home-header .home-brand .onl-wordmark {
+    width: 82px;
+  }
+}
+/* Learning surfaces share the same left edge and artwork as Home. */
+.layout:has(.catalog-wrap) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.catalog-wrap > :is(.academy-page, .lab-catalog, .learn-page:not(.live-exam)) {
+  width: var(--page-width);
+  max-width: none;
+  margin: auto;
+  padding: 24px 0 60px;
+}
+.course-tabs {
+  padding-inline: calc((100% - var(--page-width)) / 2);
+  background: var(--bg);
+}
+.study-tools {
+  justify-content: flex-end;
+  gap: 20px;
+  border: 0;
+  margin-bottom: -12px;
+}
+.study-tools button {
+  padding: 12px 0 6px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.learning-banner {
+  background:
+    linear-gradient(90deg, #081932 5%, #0a2040ed 35%, #08204424 93%),
+    url('/home/configuration-small.webp') right 46% / cover;
+  padding: clamp(22px, 3vw, 40px);
+  border-radius: 18px;
+  border: 1px solid #243e5f;
+  color: white;
+  margin-bottom: 22px;
+}
+.lab-catalog .learning-banner {
+  background-image: linear-gradient(90deg, #081932 8%, #0a1d37b0 63%, #061226d9), url('/home/rack-small.webp');
+  min-height: 145px;
+}
+.learn-page .learning-banner h1,
+.lab-catalog .catalog-head.learning-banner h1 {
+  color: white;
+  font-size: clamp(26px, 2.7vw, 38px);
+  line-height: 1.26;
+  letter-spacing: -0.046em;
+  margin: 0 0 8px;
+}
+.learning-banner p,
+.learning-banner p.muted {
+  margin: 0;
+  color: #c9daef;
+  font-size: 15px;
+}
+.learn-page .learning-banner a:not(.btn-primary) {
+  color: #72daff;
+  display: inline-block;
+  margin-bottom: 10px;
+}
+.learn-page .learning-banner .btn-primary {
+  margin-top: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  color: white;
+  font-weight: 600;
+  line-height: 24px;
+  background: var(--action);
+  padding: 10px 18px;
+}
+.learn-page .learning-banner .btn-primary:hover {
+  text-decoration: none;
+  background: #1856d6;
+}
+.learn-page .stage-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  color: var(--text);
+  padding: 22px;
+  min-width: 0;
+}
+.stage-card[data-current='true'] {
+  border-color: var(--accent);
+  background: linear-gradient(135deg, var(--accent-soft), var(--panel) 78%);
+}
+.stage-card .stage-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 13px;
+}
+.stage-top svg:last-child {
+  margin-left: auto;
+}
+.stage-card strong {
+  font-size: 19px;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
+  margin: 10px 0 0;
+}
+.stage-card p {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.stage-count {
+  margin-top: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+.stage-card progress {
+  max-width: none;
+  height: 5px;
+  border: 0;
+  appearance: none;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.stage-card progress::-webkit-progress-bar {
+  background: var(--border);
+}
+.stage-card progress::-webkit-progress-value {
+  background: var(--accent);
+}
+.learn-page .learn-row {
+  color: var(--text);
+  padding: 17px 12px;
+}
+.learn-row strong {
+  font-size: 16px;
+}
+.learn-row .muted {
+  margin-top: 4px;
+}
+.activity-notes {
+  margin-block: 12px;
+  color: var(--muted);
+}
+.card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.lab-catalog .cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 16px;
+}
+.lab-catalog .card-actions {
+  margin-inline: 16px;
+  border-top: 1px solid var(--border);
+  padding: 9px 0;
+  gap: 6px;
+}
+.card-actions .btn-xs {
+  padding-inline: 8px;
+  min-height: 32px;
+}
+@media (max-width: 600px) {
+  .learn-page .stage-card {
+    gap: 4px;
+    padding: 16px;
+  }
+  .stage-card strong {
+    margin-top: 5px;
+  }
+  .stage-card p {
+    margin-bottom: 5px;
+  }
+  .learning-banner {
+    padding: 20px;
+    background-position: 64% center;
+  }
+  .learning-banner p,
+  .learning-banner p.muted {
+    font-size: 13px;
+  }
+}
+/* Keep the brief and the actions readable alongside the device canvas. */
+.layout:is(.lab, .sandbox, .mylab) {
+  height: 100dvh;
+}
+.lab-panel .lab-sheet {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.lab-sheet .lab-panel-head {
+  top: -16px;
+  padding-top: 16px;
+}
+.lab-sheet .work-back {
+  padding: 4px 0;
+  font-size: 13px;
+  color: var(--accent);
+}
+.lab-sheet .briefing ol,
+.lab-sheet .briefing ul {
+  padding-left: 21px;
+}
+.lab-sheet .briefing li {
+  margin-bottom: 8px;
+}
+.lab-sheet .briefing li::marker {
+  color: var(--accent);
+  font-weight: 600;
+}
+.lab-sheet .lab-collapsible {
+  overflow: auto;
+}
+.lab-sheet .lab-actions {
+  gap: 6px;
+  z-index: 4;
+}
+.lab-actions button {
+  padding: 6px 9px;
+  min-height: 35px;
+}
+.lab-actions .primary {
+  flex: auto;
+}
+.layout .console-bar,
+.console-targets {
+  background: var(--panel);
+}
+.layout .console .resize-console {
+  z-index: 10;
+  width: 9px;
+  background: transparent;
+}
+.layout .console .resize-console::after {
+  content: '';
+  display: block;
+  width: 3px;
+  height: 44px;
+  margin: auto;
+  background: var(--accent-border);
+  border-radius: 4px;
+}
+.layout .console .resize-console:hover::after {
+  background: var(--accent);
+}
+.layout.lab .canvas .cable-legend {
+  max-width: calc(100% - 78px);
+  font-size: 12px;
+  line-height: 1.4;
+}
+@media (max-width: 960px) {
+  .layout.lab .canvas .cable-legend {
+    display: none;
+  }
+  .mobile-panes button {
+    min-height: 46px;
+  }
+}
+:root[data-theme='dark'] .objective.fail .mark {
+  color: #ff9898;
+}
+:root[data-theme='dark'] :is(.dc-segmented, .segmented-control) button.active {
+  background: var(--action);
+  color: white;
+}
+:root[data-theme='dark'] .learn-page :is(.stage-card, .learn-row) {
+  color: var(--text);
+}
+:root[data-theme='dark'] .lab-catalog input::placeholder {
+  color: var(--muted);
+}
+:root[data-theme='dark'] .lab-sheet .objective.pass .mark {
+  color: #40edbc;
+}
+:root[data-theme='dark'] .lab-sheet .objective.pass {
+  border-color: #226259;
+  background: #0c2930;
+}
+.lab-panel .objective {
+  grid-template-columns: 16px minmax(0, 1fr);
+}
+.lab-sheet .objective .detail {
+  font-size: 13px;
+}
+
+/* Keep the workspace tools from shifting the primary links across routes. */
+@media (min-width: 1021px) {
+  .site-tools {
+    width: 100px;
+    justify-content: flex-end;
+  }
+  .home-header nav {
+    justify-content: center;
+  }
+}
+@media (min-width: 1021px) and (max-width: 1100px) {
+  .site-tools {
+    width: 85px;
+  }
+  .home-header nav {
+    gap: 10px;
+  }
+}
+@media (min-width: 1251px) and (max-width: 1320px) {
+  :root {
+    --page-width: 92%;
+  }
+}
+.catalog-wrap > :is(.exam-page, .pbq-page) {
+  max-width: var(--page-width);
+  padding: 24px 0 52px;
+}
+.exam-run,
+.exam-results {
+  max-width: 960px;
+  margin-inline: auto;
+}
+.exam-page .choice {
+  min-width: 0;
+}
+.exam-page .domain-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.exam-page .domain-pick select {
+  max-width: 100%;
+  margin: 0;
+}
+.exam-page .exam-history,
+.exam-page .exam-results {
+  overflow: auto;
+}
+.catalog-wrap .page-header h1,
+.exam-setup .exam-templates h2 {
+  font-size: clamp(24px, 2.1vw, 32px);
+  letter-spacing: -0.035em;
+}
+:root[data-theme='dark'] .pbq-page {
+  --mid: #f5bf65;
+  --poor: #ffa2a2;
+}
+.catalog-wrap .pbq-bank-head :is(select, input),
+.mark-review .inline-select,
+.mark-review .inline-select select {
+  max-width: 100%;
+  min-width: 0;
+}
+.mark-review .courses-layout > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mark-review .courses-layout {
+  max-width: 100%;
+}
+.mark-review .academy-page {
+  padding-inline: 0;
+}
+@media (max-width: 680px) {
+  .course-tabs:not(.study-tools) {
+    gap: 0;
+    justify-content: space-between;
+  }
+  .course-tabs:not(.study-tools) button {
+    font-size: clamp(10px, 3.1vw, 13px);
+    padding-inline: 2px;
+  }
+  .catalog-wrap .pbq-page :is(.pbq-card, .pbq-setup) {
+    padding: 14px;
+    min-width: 0;
+    overflow: auto;
+  }
+  .catalog-wrap .pbq-page .pbq-bank,
+  .catalog-wrap .pbq-bank tbody {
+    display: block;
+    width: 100%;
+  }
+  .catalog-wrap .pbq-bank thead {
+    position: absolute;
+    clip-path: inset(100%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .catalog-wrap .pbq-bank tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    border-top: 1px solid var(--border);
+    padding: 10px 0;
+  }
+  .catalog-wrap .pbq-bank tbody td {
+    padding: 4px;
+    border: none;
+    white-space: normal;
+  }
+  .catalog-wrap .pbq-bank tbody td:first-child {
+    width: 100%;
+  }
+  .catalog-wrap .pbq-bank .link {
+    text-align: left;
+  }
+  .exam-page .domain-pick {
+    flex-wrap: wrap;
+  }
+  .mark-review .inline-select {
+    flex-wrap: wrap;
+  }
+  .mark-review .courses-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mark-review .panel-card {
+    padding: 12px;
+  }
+  .mark-review .lesson-meta-bar {
+    flex-wrap: wrap;
+  }
+}
+.layout.pbq .tc {
+  color: var(--text);
+}
+.layout.pbq .tc-bar {
+  flex-wrap: wrap;
+}
+.site-chrome .home-header .user-menu-pop,
+.home-header .user-menu-pop {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  width: min(260px, 72vw);
+  min-width: 0;
+}
+@media (max-width: 600px) {
+  .home-header .user-menu-pop {
+    position: fixed;
+    top: 62px;
+    right: 4vw;
+  }
+}
+.cnet-home .page-load {
+  display: block;
+  width: 100%;
+  height: 3px;
+  border: none;
+  accent-color: var(--ice);
+}
+
+/* The page rendered at build time, until the app takes over. boot.js marks visits that open another view. */
+html[data-app] .prerendered {
+  display: none;
+}
+.static-page {
+  padding-block: 32px 64px;
+  font-size: 16px;
+  line-height: 1.65;
+}
+.static-page h1 {
+  margin: 12px 0;
+  font-size: clamp(26px, 2.7vw, 38px);
+  line-height: 1.25;
+}
+.static-page h2 {
+  margin: 32px 0 8px;
+  font-size: 22px;
+}
+.static-page li {
+  margin-block: 6px;
+}
+.static-page :is(td, th) {
+  padding: 6px 16px 6px 0;
+  text-align: left;
+}

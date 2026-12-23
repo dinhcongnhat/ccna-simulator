@@ -1,3 +1,5 @@
+import {pathLabs} from '../features/academy/pathLabs';
+import {useUiPrefs} from '../i18n/locale';
 import { create } from 'zustand';
 import {
   LABS,
@@ -214,7 +216,7 @@ export const useCustomContent = create<CustomContentState>((set, get) => ({
 
 /** Resolves ANY lab — built-in 84 CCNA labs OR Admin-published labs OR Personal Custom labs! */
 export function findAnyLab(labId: string): LabDefinition | undefined {
-  const builtin = findLab(labId);
+  const builtin = findLab(labId) ?? pathLabs[useUiPrefs.getState().locale].find(l=>l.id===labId);
   if (builtin) return builtin;
   return useCustomContent.getState().customLabs.find((l) => l.id === labId)?.definition;
 }

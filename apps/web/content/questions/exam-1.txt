@@ -1,0 +1,802 @@
+@ccna-ipv4-hosts-27
+q: Có thể gán bao nhiêu địa chỉ cho host trong một subnet /27?
+x: /27 còn 5 bit host: 2^5 = 32 địa chỉ, trừ địa chỉ mạng và broadcast còn 30 host dùng được.
+@ccna-ipv4-broadcast-26
+q: Địa chỉ broadcast của subnet chứa 172.16.45.70/26 là gì?
+x: /26 có bước nhảy 64 ở octet cuối: .0, .64, .128, .192. Host .70 nằm trong khối .64, địa chỉ cuối của khối là .127 chính là broadcast.
+@ccna-ipv4-smallest-prefix
+q: Một VLAN cần chỗ cho 50 host. Độ dài prefix nào lãng phí ít địa chỉ nhất?
+x: /27 chỉ có 30 host. /26 có 62 host, là khối nhỏ nhất chứa đủ 50.
+@ccna-ipv4-mask-22
+q: Mask dạng thập phân nào tương ứng với prefix /22?
+x: 22 bit gồm 16 bit của hai octet đầu cộng 6 bit ở octet thứ ba: 11111100 = 252.
+@ccna-ipv4-private
+q: Địa chỉ nào là địa chỉ private (RFC 1918)?
+x: Các dải private là 10.0.0.0/8, 172.16.0.0/12 (172.16.0.0 đến 172.31.255.255) và 192.168.0.0/16. 172.32.x.x nằm ngay ngoài dải /12.
+@ccna-ipv4-gateway-outside
+q: Một PC được đặt địa chỉ 10.1.1.200/25 với default gateway 10.1.1.1. PC liên lạc được với các host cùng subnet nhưng không đi xa hơn được. Sai ở đâu?
+a: Gateway không nằm trong subnet của PC
+b: Mask /25 không hợp lệ với địa chỉ 10.x
+c: PC cần một DNS server để ra khỏi subnet
+d: 10.1.1.200 là địa chỉ broadcast của subnet
+x: 10.1.1.200/25 thuộc 10.1.1.128/25 (host .129 đến .254). Gateway 10.1.1.1 nằm ở nửa còn lại, nên PC không thể ARP để tìm gateway.
+@ccna-ipv4-class-b
+q: Dải octet đầu nào thuộc địa chỉ classful lớp B?
+a: 128 đến 191
+b: 1 đến 126
+c: 192 đến 223
+d: 224 đến 239
+x: Lớp A là 1 đến 126, lớp B là 128 đến 191, lớp C là 192 đến 223, và lớp D (multicast) là 224 đến 239.
+@ccna-apipa
+q: Một PC Windows được đặt nhận địa chỉ tự động lại hiển thị 169.254.33.7. Điều đó cho biết gì?
+a: PC không nhận được phản hồi nào từ DHCP server
+b: DHCP server cố ý cấp cho nó một địa chỉ link-local
+c: PC bị trùng địa chỉ trên mạng LAN
+d: Không liên lạc được với DNS server của PC
+x: 169.254.0.0/16 là dải APIPA. Windows tự chọn một địa chỉ trong dải này khi DHCP discovery thất bại, vì vậy hãy kiểm tra đường đến DHCP server hoặc relay.
+@ccna-dhcp-dora
+q: Bốn thông điệp DHCP được trao đổi theo thứ tự nào khi client lần đầu nhận địa chỉ?
+x: DORA: client broadcast Discover, các server gửi Offer, client gửi Request cho một offer, và server đó xác nhận bằng Acknowledge.
+@ccna-dhcp-relay
+q: Các client trong VLAN 20 phải nhận địa chỉ từ DHCP server ở subnet khác. Bạn cấu hình gì trên interface của router đang làm gateway cho các client?
+a: ip helper-address kèm địa chỉ của server
+b: ip dhcp pool trên interface đó
+x: DHCP Discover là broadcast và router không chuyển tiếp broadcast. ip helper-address khiến interface chuyển tiếp chúng đến server dưới dạng unicast.
+@ccna-dhcp-exclude
+q: Lệnh nào ngăn Cisco DHCP server cấp phát các địa chỉ từ 192.168.1.1 đến 192.168.1.10?
+a: ip dhcp excluded-address 192.168.1.1 192.168.1.10 (global configuration)
+b: excluded-address 192.168.1.1 192.168.1.10 (bên trong pool)
+x: Lệnh loại trừ nằm ở global configuration, không thuộc pool, và nên nhập trước khi pool bắt đầu cấp phát.
+@ccna-dhcp-ports
+q: DHCP cho IPv4 dùng giao thức transport và cổng nào?
+a: UDP 67 trên server và UDP 68 trên client
+b: TCP 67 trên server và TCP 68 trên client
+c: UDP 68 trên server và UDP 67 trên client
+d: UDP 546 và 547
+x: DHCPv4 server lắng nghe ở UDP 67 và client ở UDP 68. UDP 546 và 547 là của DHCPv6.
+@ccna-dhcp-renew-windows
+q: Lệnh Windows nào khiến PC xin lại lease từ DHCP server?
+x: /release trả lại lease; /renew bắt đầu xin lại. /flushdns và arp -d chỉ xóa bộ nhớ đệm, không đụng đến địa chỉ.
+@ccna-client-linux-ip
+q: Trên host Linux, lệnh nào hiển thị các địa chỉ IP gán cho interface?
+x: ip address (hoặc ifconfig cũ hơn) là công cụ của Linux. ipconfig và netsh thuộc Windows; show ip interface brief thuộc Cisco IOS.
+@ccna-ipv6-compress
+q: Cách viết hợp lệ ngắn nhất của 2001:0db8:0000:0000:0000:ff00:0042:8329 là gì?
+x: Bỏ các số 0 đứng đầu mỗi nhóm (0db8 thành db8, 0042 thành 42) và thay một dãy nhóm toàn 0 bằng ::. Số 0 ở cuối (ff00) phải giữ lại, và :: chỉ được xuất hiện một lần.
+@ccna-ipv6-eui64
+q: Một interface của router có MAC 0011.2233.4455 và được cấu hình ipv6 address 2001:db8:1:1::/64 eui-64. Nó tạo ra địa chỉ nào?
+x: Chia đôi địa chỉ MAC, chèn FFFE vào giữa (0011.22FF.FE33.4455), rồi đảo bit thứ 7 của byte đầu: 00 thành 02.
+@ccna-ipv6-link-local
+q: Địa chỉ link-local IPv6 lấy từ prefix nào?
+x: Link-local là FE80::/10 và không bao giờ được định tuyến. FC00::/7 là unique local, FF02::/16 là multicast phạm vi link, và 2000::/3 là global unicast.
+@ccna-ipv6-ula
+q: Địa chỉ IPv6 nào đóng vai trò giống như địa chỉ private RFC 1918 trong IPv4?
+a: Địa chỉ unique local trong FC00::/7
+b: Địa chỉ link-local trong FE80::/10
+c: Địa chỉ global unicast trong 2000::/3
+d: Địa chỉ anycast trong FF00::/8
+x: Địa chỉ unique local (thực tế là FDxx::) định tuyến được trong nội bộ tổ chức nhưng bị ISP loại bỏ, giống IPv4 private.
+@ccna-ipv6-ndp
+q: IPv6 không có ARP. Host dùng thông điệp nào thay thế để biết địa chỉ MAC của láng giềng?
+a: ICMPv6 Neighbor Solicitation và Neighbor Advertisement
+b: ICMPv6 Router Solicitation và Router Advertisement
+c: DHCPv6 Solicit và Advertise
+d: Broadcast ARP trên IPv6
+x: NDP thay thế ARP: NS được gửi đến địa chỉ solicited-node multicast của đích, và đích trả lời bằng NA.
+@ccna-ipv6-slaac
+q: Một host dùng SLAAC chỉ có địa chỉ link-local. Đáng lẽ nó phải học global prefix từ đâu?
+a: Router Advertisement từ một router trên cùng link
+b: Lease của DHCPv6 server
+c: Địa chỉ MAC của chính nó
+d: Neighbor Advertisement từ gateway
+x: Host SLAAC lấy prefix /64 từ Router Advertisement. Không có RA (ví dụ router chưa bật ipv6 unicast-routing) thì không có địa chỉ global.
+@ccna-ipv6-multicast-all-nodes
+q: Địa chỉ IPv6 nào đến được mọi node trên link cục bộ, gần giống broadcast của IPv4?
+x: FF02::1 là tất cả node, FF02::2 là tất cả router. ::1 là loopback; IPv6 không có broadcast.
+@ccna-cable-late-collisions
+q: Lệnh show interfaces ở một đầu liên kết cho thấy late collision tăng dần. Nguyên nhân khả dĩ nhất là gì?
+a: Không khớp duplex
+b: Không khớp tốc độ (speed)
+c: Không khớp native VLAN
+d: Không khớp MTU
+x: Đầu half-duplex thấy late collision, còn đầu full-duplex ghi nhận lỗi CRC và runt. Nếu không khớp tốc độ thì liên kết sẽ down hẳn.
+@ccna-cable-copper-distance
+q: Chiều dài tối đa của một đoạn 1000BASE-T trên cáp đồng Cat 5e hoặc Cat 6 là bao nhiêu?
+a: 100 mét
+b: 55 mét
+c: 185 mét
+d: 500 mét
+x: Ethernet cáp xoắn đôi đến 1 Gbps được quy định tối đa 100 m. Đi xa hơn cần cáp quang hoặc một switch ở giữa.
+@ccna-cable-fiber
+q: Phát biểu nào về cáp quang là đúng?
+a: Cáp quang single-mode có lõi nhỏ hơn và đi xa hơn multimode
+b: Cáp quang multimode đi xa hơn vì mang nhiều mode hơn
+c: Cáp quang single-mode dùng bộ phát LED rẻ hơn
+d: Cáp quang bị giới hạn 100 mét như cáp đồng
+x: Single-mode dùng lõi nhỏ và laser để đi xa hàng kilômét; multimode có lõi rộng hơn, module quang rẻ hơn và tầm ngắn hơn.
+@ccna-cable-crossover
+q: Hai switch đời cũ không có Auto MDI-X được nối với nhau bằng cáp đồng. Loại cáp nào làm liên kết lên?
+a: Cáp chéo (crossover)
+b: Cáp thẳng (straight-through)
+c: Cáp rollover
+d: Cáp serial DCE
+x: Hai thiết bị cùng loại (switch với switch, PC với PC) cần cáp chéo; khác loại (PC với switch) dùng cáp thẳng. Auto MDI-X giúp thiết bị đời mới không còn vướng việc này.
+@ccna-interface-admin-down
+q: show ip interface brief hiển thị Gi0/1 là "administratively down / down". Cách nào khắc phục?
+a: Lệnh no shutdown trên interface
+b: Thay cáp
+c: Chỉnh duplex khớp ở hai đầu
+d: Thêm địa chỉ IP
+x: Administratively down nghĩa là interface đang bị shutdown trong cấu hình. Interface của router mặc định ở trạng thái này.
+@ccna-virt-type1
+q: Mô tả nào đúng về hypervisor Type 1 như VMware ESXi?
+a: Nó chạy trực tiếp trên phần cứng của máy chủ
+b: Nó chạy như một ứng dụng trên hệ điều hành máy để bàn
+c: Nó dùng chung một kernel cho mọi workload
+d: Nó chỉ chạy container
+x: Hypervisor Type 1 (bare-metal) nằm ngay trên phần cứng và phù hợp với trung tâm dữ liệu. Hypervisor Type 2, như VirtualBox, chạy trên một hệ điều hành chủ.
+@ccna-virt-containers
+q: Khác biệt chính giữa container và máy ảo là gì?
+a: Container dùng chung kernel của hệ điều hành chủ; mỗi VM chạy hệ điều hành khách riêng
+b: Container cần hypervisor Type 1; VM thì không
+c: VM khởi động nhanh hơn và dùng ít bộ nhớ hơn container
+d: Container không thể di chuyển giữa các host
+x: Vì dùng chung kernel của host nên container nhỏ và khởi động nhanh, nhưng khi hệ điều hành chủ hỏng thì mọi container đều dừng theo.
+@ccna-virt-saas
+q: Một công ty dùng Microsoft 365 trên trình duyệt và không quản lý gì ngoài thiết lập người dùng. Đó là mô hình dịch vụ đám mây nào?
+x: SaaS cung cấp ứng dụng hoàn chỉnh. PaaS chạy mã của chính bạn; IaaS cho thuê máy chủ ảo, lưu trữ và mạng. Private cloud là mô hình triển khai, không phải mô hình dịch vụ.
+@ccna-wifi-24-channels
+q: Các AP lân cận nên dùng những kênh 2.4 GHz nào để không kênh nào chồng lấn?
+a: 1, 6 và 11
+b: 1, 2 và 3
+c: 1, 5 và 9
+d: 36, 40 và 44
+x: Các kênh 2.4 GHz cách nhau 5 MHz nhưng rộng khoảng 20 MHz, nên ở hầu hết các khu vực chỉ có 1, 6 và 11 không chồng lấn. 36, 40 và 44 là kênh 5 GHz.
+@ccna-wifi-5ghz
+q: So với 2.4 GHz, điều gì đúng với băng tần 5 GHz?
+a: Nhiều kênh không chồng lấn hơn nhưng xuyên tường kém hơn
+b: Tầm xa hơn nhưng ít kênh hơn
+c: Không hỗ trợ 802.11ac hoặc 802.11ax
+d: Bị nhiễu nhiều hơn từ lò vi sóng
+x: Tần số cao bị vật cản hấp thụ nhiều hơn nên tầm phủ giảm, nhưng 5 GHz có nhiều kênh 20 MHz hơn hẳn. Lò vi sóng gây nhiễu ở 2.4 GHz.
+@ccna-wifi-wpa3
+q: Chế độ bảo mật nào thay quá trình bắt tay pre-shared key bằng SAE (Simultaneous Authentication of Equals)?
+x: WPA3-Personal dùng SAE, chống được tấn công từ điển ngoại tuyến vào passphrase. WPA2-Personal dùng bắt tay bốn bước với PSK.
+@ccna-wifi-enterprise
+q: WPA2-Enterprise dùng gì để xác thực từng người dùng?
+a: 802.1X với một server xác thực như RADIUS
+b: Một passphrase dùng chung cho mọi người dùng
+c: Địa chỉ MAC của client
+d: Một cổng web không mã hóa
+x: Chế độ Enterprise xác thực từng người dùng bằng EAP trên 802.1X, do RADIUS server kiểm tra, nên có thể thu hồi quyền của từng người riêng lẻ.
+@ccna-tcp-handshake
+q: Những thông điệp nào tạo nên quá trình bắt tay ba bước của TCP, theo đúng thứ tự?
+x: Client gửi SYN, server trả lời SYN-ACK, và client xác nhận bằng ACK.
+@ccna-udp-apps
+q: Giao thức ứng dụng nào chạy trên UDP?
+x: TFTP dùng UDP 69 và tự xử lý việc xác nhận. FTP, SSH và HTTPS đều dùng TCP.
+@ccna-ipv4-ttl
+q: Router làm gì với trường TTL của IPv4 khi chuyển tiếp gói tin?
+a: Giảm đi 1 và loại bỏ gói tin nếu TTL về 0
+b: Đặt lại thành 255
+c: Tăng thêm 1 để đếm số hop
+d: Giữ nguyên
+x: TTL ngăn vòng lặp định tuyến khiến gói tin chạy mãi. Traceroute dựa vào thông điệp ICMP Time Exceeded mà router gửi khi TTL về 0.
+@ccna-packet-dst-mac
+q: PC1 gửi gói tin đến một server ở subnet khác. Frame rời PC1 mang địa chỉ MAC đích nào?
+a: Địa chỉ MAC của default gateway của PC1
+b: Địa chỉ MAC của server
+c: Địa chỉ broadcast FFFF.FFFF.FFFF
+d: Địa chỉ MAC của switch mà PC1 kết nối vào
+x: Địa chỉ IP giữ nguyên từ đầu đến cuối, nhưng phần Layer 2 được viết lại ở mỗi chặng. Đích ở xa nghĩa là frame đầu tiên đi đến gateway.
+@ccna-spine-leaf
+q: Quy tắc nào mô tả thiết kế trung tâm dữ liệu spine-leaf?
+a: Mọi leaf switch nối với mọi spine switch, và máy chủ chỉ nối vào leaf
+b: Các spine switch nối với nhau theo kiểu full mesh
+c: Các leaf switch nối với nhau để dự phòng
+d: Máy chủ nối vào spine để có độ trễ thấp nhất
+x: Mọi máy chủ cách nhau cùng một số hop, phù hợp với lưu lượng east-west lớn giữa các máy ảo.
+@ccna-tcp-windowing
+q: Một bên gửi TCP bị mất một segment trên liên kết đang nghẽn. Nó phản ứng thế nào?
+a: Nó coi việc mất gói là dấu hiệu nghẽn, giảm một nửa congestion window rồi tăng lại từ từ
+b: Nó giữ nguyên tốc độ gửi và truyền lại segment sau
+c: Nó đóng kết nối và mở kết nối mới
+d: Nó chuyển sang UDP
+x: Điều khiển nghẽn của TCP tăng cộng dồn, giảm theo cấp số nhân: mỗi vòng thêm một segment khi mọi thứ ổn, giảm nửa cửa sổ khi mất gói. UDP không có cơ chế này, nên lưu lượng UDP có thể lấn át TCP trên liên kết bị nghẽn.
+@ccna-tcp-three-way-handshake
+q: Bản ghi gói tin cho thấy một host gửi segment TCP chỉ bật cờ SYN đến port 443. Server gửi lại gì nếu chấp nhận kết nối?
+a: Một segment bật SYN và ACK, xác nhận sequence number của client cộng một
+b: Một segment chỉ bật ACK
+c: Một segment bật FIN
+d: Một ICMP echo reply
+x: SYN, SYN-ACK, ACK. SYN chiếm một sequence number nên server xác nhận ISN+1, và byte dữ liệu đầu tiên của client là Seq=1 theo cách đánh số tương đối của Wireshark.
+@ccna-tcp-rst-refused
+q: Một lần Telnet thất bại ngay lập tức với thông báo “Connection refused”. Nhiều khả năng client đã nhận được gì?
+a: Một segment TCP bật RST: host đang hoạt động nhưng không có gì lắng nghe ở port đó
+b: Không nhận được gì, nên SYN bị hết thời gian chờ
+c: Một SYN-ACK rồi đến FIN
+d: Một ICMP redirect
+x: Port đóng trả lời SYN bằng RST, ACK. Nếu im lặng thì SYN được gửi lại rồi hết thời gian chờ, dấu hiệu của lỗi định tuyến hoặc bộ lọc loại gói mà không báo.
+@ccna-tcp-syn-timeout
+q: PC1 gửi lại SYN sau 3 giây và 6 giây rồi bỏ cuộc sau 21 giây. Bản ghi gói tin cạnh server cho thấy SYN đến nơi và SYN-ACK đi ra. Lỗi khả dĩ nhất là gì?
+a: SYN-ACK bị mất trên đường về, ví dụ thiếu route quay lại subnet của PC1
+b: Server không lắng nghe ở port đó
+c: PC1 dùng sai subnet mask cho server
+d: TCP window của server bằng 0
+x: SYN đã đến server nên đường đi hoạt động tốt, còn port đóng thì đã trả lời bằng RST. Phản hồi đang bị mất trên đường về.
+@ccna-switch-unknown-unicast
+q: Switch nhận frame có địa chỉ MAC đích không có trong bảng địa chỉ MAC. Nó làm gì?
+a: Flood ra mọi cổng cùng VLAN, trừ cổng nhận frame
+b: Loại bỏ frame
+c: Gửi ARP request để tìm đích
+d: Chỉ chuyển tiếp đến default gateway
+x: Unknown unicast được flood trong VLAN. Switch học MAC nguồn từ mọi frame, nên frame phản hồi sẽ giúp điền vào bảng.
+@ccna-switch-learns-source
+q: Switch dùng địa chỉ nào để xây dựng bảng địa chỉ MAC?
+a: Địa chỉ MAC nguồn của các frame nó nhận
+b: Địa chỉ MAC đích của các frame nó nhận
+c: Địa chỉ IP nguồn của gói tin
+d: Địa chỉ MAC do CDP quảng bá
+x: Switch học vị trí của MAC từ trường nguồn và cổng nhận, sau đó chuyển tiếp bằng cách tra địa chỉ đích.
+@ccna-vlan-default
+q: Khi mới xuất xưởng, tất cả access port trên switch Cisco thuộc VLAN nào?
+d: Không thuộc VLAN nào cho đến khi được gán
+x: Mọi cổng ban đầu nằm ở VLAN 1, và VLAN này không xóa được. Thực hành tốt là chuyển cổng người dùng và native VLAN ra khỏi VLAN 1.
+@ccna-dot1q-tag
+q: Trunk 802.1Q thêm gì vào frame, và trường VLAN ID dài bao nhiêu?
+a: Một tag 4 byte với VLAN ID 12 bit
+b: Một header 26 byte với VLAN ID 10 bit
+c: Một tag 4 byte với VLAN ID 16 bit
+d: Một tag 2 byte với VLAN ID 8 bit
+x: Tag 802.1Q dài 4 byte: TPID 0x8100, rồi 3 bit PCP, 1 bit DEI và VID 12 bit (0 đến 4095, trong đó 0 và 4095 được dành riêng). Header 26 byte là của ISL.
+@ccna-native-vlan-untagged
+q: Trunk 802.1Q gửi các frame thuộc native VLAN như thế nào?
+a: Không gắn thẻ (untagged)
+b: Gắn thẻ VLAN 0
+c: Gắn thẻ VLAN 1
+d: Đóng gói trong ISL
+x: Lưu lượng native VLAN đi qua trunk mà không có tag, và frame không gắn thẻ nhận được sẽ được đưa vào native VLAN. Hai đầu phải thống nhất native VLAN.
+@ccna-native-vlan-mismatch
+q: Switch ghi log "%CDP-4-NATIVE_VLAN_MISMATCH". Sai ở đâu?
+a: Hai đầu trunk dùng native VLAN khác nhau
+b: Một đầu liên kết là access port nằm sai VLAN
+c: CDP bị tắt trên láng giềng
+d: Trunk thiếu một VLAN trong danh sách cho phép
+x: CDP quảng bá native VLAN và cảnh báo khi láng giềng dùng giá trị khác. Nếu không sửa, lưu lượng không gắn thẻ sẽ rò rỉ giữa hai VLAN.
+@ccna-trunk-allowed
+q: Lệnh interface nào giới hạn trunk chỉ mang VLAN 10 và 20?
+x: Danh sách allowed lọc các VLAN được đi qua trunk. Dùng "allowed vlan add" để thêm vào danh sách thay vì thay thế cả danh sách.
+@ccna-roas-subinterface
+q: Trong router-on-a-stick, lệnh nào gắn subinterface G0/0.10 với VLAN 10?
+x: Mỗi subinterface cần encapsulation dot1q với VLAN ID trước khi nhận địa chỉ IP. Thêm "native" cho native VLAN.
+@ccna-svi-ip-routing
+q: Một multilayer switch có SVI cho VLAN 10 và 20, cả hai đều up, nhưng host ở hai VLAN không liên lạc được với nhau. Thiếu gì?
+b: Một trunk giữa các SVI
+c: encapsulation dot1q trên mỗi SVI
+x: SVI cho mỗi VLAN một địa chỉ gateway, nhưng switch Layer 3 chỉ định tuyến giữa chúng khi ip routing được bật toàn cục.
+@ccna-switch-default-gateway
+q: Một switch Layer 2 có SVI quản trị, trả lời ping từ cùng subnet nhưng không trả lời từ subnet khác. Bạn nên thêm gì?
+a: ip default-gateway trỏ đến router của subnet
+c: Một static route trên các PC
+x: Switch Layer 2 không định tuyến, nên cần ip default-gateway để gửi phản hồi ra ngoài subnet của nó.
+@ccna-voice-vlan
+q: Một IP phone có PC cắm vào nó được nối với access port cấu hình switchport access vlan 10 và switchport voice vlan 20. Lưu lượng đến switch như thế nào?
+a: Lưu lượng PC không gắn thẻ trong VLAN 10, lưu lượng điện thoại gắn thẻ VLAN 20
+b: Cả hai không gắn thẻ trong VLAN 10
+c: Cả hai đều gắn thẻ, vì cổng trở thành trunk
+d: Lưu lượng điện thoại không gắn thẻ trong VLAN 20, lưu lượng PC gắn thẻ VLAN 10
+x: Điện thoại có một switch nhỏ bên trong. Nó gắn thẻ voice VLAN cho frame thoại của mình và cho frame của PC đi qua mà không gắn thẻ.
+@ccna-dtp-auto-auto
+q: Cả hai đầu liên kết đều đặt switchport mode dynamic auto. Liên kết trở thành gì?
+a: Một liên kết access
+b: Một trunk
+d: Một trunk chỉ mang native VLAN
+x: Dynamic auto chỉ trả lời DTP chứ không bao giờ chủ động thương lượng, nên hai cổng auto vẫn ở access. Hãy cấu hình cứng trunk và dùng switchport nonegotiate.
+@ccna-vtp-transparent
+q: Switch ở chế độ VTP transparent làm gì với VTP advertisement?
+a: Chuyển tiếp chúng trên trunk nhưng không áp dụng vào cơ sở dữ liệu VLAN của mình
+b: Áp dụng và chuyển tiếp chúng
+c: Loại bỏ chúng
+d: Áp dụng nhưng không chuyển tiếp chúng
+x: Switch transparent giữ VLAN riêng và revision number 0, vì vậy nhiều mạng chạy mọi switch ở chế độ transparent hoặc tắt VTP.
+@ccna-lacp-modes
+q: Cặp chế độ channel-group nào tạo thành LACP EtherChannel?
+a: active và passive
+b: passive và passive
+c: desirable và auto
+d: on và active
+x: LACP cần ít nhất một đầu active. Passive với passive không bao giờ bắt đầu thương lượng; desirable và auto thuộc PAgP; "on" không thương lượng gì cả.
+@ccna-etherchannel-mismatch
+q: Một cổng trong channel-group hiển thị suspended (s) trong show etherchannel summary. Nguyên nhân thường gặp là gì?
+a: Thiết lập của nó, như speed, duplex hoặc cấu hình VLAN, khác với các cổng thành viên còn lại
+b: Interface port-channel đã bị shutdown
+c: Đó là liên kết dự phòng mà LACP để nhàn rỗi
+d: Spanning tree đã chặn port-channel
+x: Mọi thành viên phải khớp speed, duplex, chế độ (access hoặc trunk), access VLAN hoặc danh sách VLAN cho phép và native VLAN; cổng nào khác biệt sẽ bị suspended.
+@ccna-etherchannel-loadbalance
+q: Một lần truyền tệp lớn duy nhất giữa hai host đi qua EtherChannel bốn liên kết. Nó dùng bao nhiêu phần của bó liên kết?
+a: Một liên kết thành viên, vì cân bằng tải băm (hash) mỗi luồng vào một liên kết
+b: Cả bốn liên kết, gửi gói tin luân phiên
+c: Hai liên kết, mỗi chiều một liên kết
+d: Chỉ liên kết nhanh nhất, do STP chọn
+x: EtherChannel chọn liên kết cho từng luồng dựa trên hash của địa chỉ hoặc port, nhờ đó frame giữ đúng thứ tự. Nhiều luồng thì phân tán đều; một luồng thì không.
+@ccna-cdp-vs-lldp
+q: Bạn cần phát hiện láng giềng trong mạng có cả thiết bị Cisco và hãng khác. Nên dùng giao thức nào?
+a: LLDP, chuẩn IEEE 802.1AB
+b: CDP, vì hãng nào cũng hỗ trợ
+x: CDP là giao thức độc quyền của Cisco. LLDP là chuẩn mở; trên Cisco IOS nó tắt mặc định và được bật bằng lldp run.
+@ccna-lldp-default
+q: Trạng thái mặc định của CDP và LLDP trên hầu hết switch Cisco IOS là gì?
+a: CDP bật và LLDP tắt
+b: Cả hai đều bật
+c: Cả hai đều tắt
+d: LLDP bật và CDP tắt
+x: CDP mặc định chạy toàn cục. LLDP cần lldp run (và có thể chỉnh theo từng interface bằng lldp transmit và lldp receive).
+@ccna-cdp-timers
+q: Chu kỳ quảng bá và holdtime mặc định của CDP là bao nhiêu?
+a: 60 giây và 180 giây
+b: 30 giây và 120 giây
+c: 10 giây và 40 giây
+d: 2 giây và 6 giây
+x: CDP gửi mỗi 60 giây và quên láng giềng sau 180 giây im lặng. show cdp hiển thị cả hai bộ đếm. LLDP mặc định là 30 giây và 120 giây.
+@ccna-cdp-detail
+q: Lệnh nào hiển thị địa chỉ IP quản trị và phiên bản phần mềm của láng giềng CDP?
+x: Bảng tóm tắt liệt kê device ID, cổng, platform và capability. Chế độ detail bổ sung địa chỉ và phiên bản IOS.
+@ccna-stp-root-election
+q: Root bridge của spanning tree được bầu chọn như thế nào?
+a: Bridge ID thấp nhất: xét priority trước, rồi đến địa chỉ MAC thấp nhất
+b: Bridge ID cao nhất
+c: Tổng path cost thấp nhất
+d: Switch có nhiều cổng nhất
+x: Ban đầu mọi switch đều tự nhận là root; priority thấp nhất thắng, nếu bằng nhau thì MAC thấp nhất thắng. Hãy đặt priority để việc chọn root là có chủ đích.
+@ccna-stp-priority-sysid
+q: Một switch dùng bridge priority mặc định. show spanning-tree báo priority bao nhiêu cho VLAN 10?
+x: PVST+ cộng VLAN ID (extended system ID) vào priority đã cấu hình: 32768 + 10 = 32778.
+@ccna-stp-root-primary
+q: Lệnh spanning-tree vlan 10 root primary làm gì?
+a: Đặt priority của switch này cho VLAN 10 đủ thấp để trở thành root
+b: Biến cổng nối với root thành root port
+c: Tắt STP trên VLAN 10
+d: Khóa root hiện tại để switch khác không thể giành quyền
+x: Macro này đặt priority 24576, hoặc thấp hơn nếu đã có switch khác tốt hơn mức đó. Nó không ngăn một priority thấp hơn giành quyền về sau; việc đó là của root guard.
+@ccna-stp-cost-100
+q: Dùng phương pháp path cost short mặc định, STP cost của liên kết 100 Mbps là bao nhiêu?
+x: Cost dạng short: 10 Mbps = 100, 100 Mbps = 19, 1 Gbps = 4, 10 Gbps = 2.
+@ccna-rstp-states
+q: Rapid PVST+ dùng những trạng thái cổng nào?
+a: Discarding, learning và forwarding
+b: Blocking, listening, learning và forwarding
+c: Disabled, listening và forwarding
+d: Discarding, listening và forwarding
+x: RSTP gộp disabled, blocking và listening thành discarding. 802.1D cổ điển có blocking, listening, learning và forwarding.
+@ccna-rstp-alternate
+q: Trong Rapid PVST+, alternate port là gì?
+a: Một cổng discarding có đường dự phòng đến root, sẵn sàng thay thế root port
+b: Một cổng đang forwarding về phía segment không có switch khác
+c: Một cổng nối với thiết bị đầu cuối
+d: Một root port thứ hai để cân bằng tải
+x: Alternate port nhận superior BPDU từ một switch khác và thay thế ngay khi root port hỏng. Backup port dự phòng cho designated port trên segment dùng chung.
+@ccna-portfast
+q: PortFast làm gì trên access port?
+a: Chuyển cổng thẳng sang forwarding khi cổng lên
+b: Tắt STP trên toàn bộ VLAN
+c: Nâng tốc độ cổng lên tối đa
+d: Gộp cổng vào EtherChannel
+x: PortFast bỏ qua thời gian chờ listening và learning để host có kết nối nhanh. Chỉ dùng ở nơi nối với một thiết bị đầu cuối duy nhất.
+@ccna-bpdu-guard
+q: Ai đó cắm một switch vào cổng đã bật BPDU guard. Điều gì xảy ra?
+a: Cổng bị err-disabled ngay khi nhận BPDU
+b: Cổng tiếp tục forwarding nhưng bỏ qua BPDU
+c: Switch mới trở thành root chỉ cho cổng đó
+d: Cổng chuyển sang trạng thái root-inconsistent
+x: BPDU guard bảo vệ các cổng biên PortFast. Root-inconsistent là phản ứng của root guard.
+@ccna-root-guard
+q: Root guard bảo vệ khỏi điều gì?
+a: Một switch ở cổng đó trở thành root bridge
+b: Liên kết một chiều biến alternate port thành designated port
+c: Host gửi quá nhiều broadcast
+d: BPDU đến trên cổng PortFast
+x: Nếu superior BPDU đến trên cổng bật root guard, cổng chuyển sang root-inconsistent cho đến khi hết BPDU đó. Loop guard xử lý liên kết một chiều.
+@ccna-loop-guard
+q: Một liên kết cáp quang bị hỏng một chiều, và root port hoặc alternate port ngừng nhận BPDU. Tính năng nào ngăn cổng đó chuyển sang forwarding?
+x: Loop guard đưa cổng vào loop-inconsistent (blocking) thay vì để nó thành designated và tạo vòng lặp.
+@ccna-capwap
+q: AP lightweight dùng giao thức nào để giao tiếp với wireless LAN controller?
+a: CAPWAP, với đường hầm control và data riêng biệt
+b: LWAPP trên TCP
+c: GRE không có kênh điều khiển
+d: IPsec tunnel mode
+x: CAPWAP dùng UDP 5246 cho control (luôn mã hóa bằng DTLS) và UDP 5247 cho dữ liệu của client.
+@ccna-ap-option43
+q: Các AP lightweight nằm ở subnet khác với WLC và không tìm thấy nó. DHCP server có thể cấp gì cho chúng?
+a: Option 43 với địa chỉ quản trị của controller
+b: Option 66 với TFTP server
+c: Option 82 với cổng của switch
+d: Option 150 với call manager
+x: DHCP option 43 mang địa chỉ WLC đến AP. Cách phổ biến khác là bản ghi DNS CISCO-CAPWAP-CONTROLLER.
+@ccna-ap-flexconnect
+q: AP ở chi nhánh phải tiếp tục phục vụ client tại chỗ kể cả khi đường WAN đến WLC trung tâm bị đứt. Chế độ AP nào phù hợp?
+x: AP FlexConnect có thể chuyển mạch lưu lượng tại chỗ và vẫn hoạt động khi không liên lạc được với controller. Local mode đưa mọi thứ qua đường hầm về WLC.
+@ccna-ap-switchport
+q: Cổng switch cho AP lightweight ở local mode thường nên cấu hình thế nào?
+a: Là access port trong VLAN quản trị AP
+b: Là trunk mang VLAN của mọi WLAN
+c: Là routed port
+d: Là thành viên EtherChannel
+x: Ở local mode, mọi lưu lượng client đi qua đường hầm CAPWAP về WLC, nên AP chỉ cần một VLAN. AP autonomous và FlexConnect bắc cầu nhiều VLAN thì cần trunk.
+@ccna-extended-ping
+q: Bạn muốn kiểm tra xem một mạng ở xa có route quay về interface LAN của R1 không. Công cụ nào cho phép đặt nguồn của ping từ R1?
+a: Extended ping (ping với tùy chọn source)
+b: Ping thông thường
+x: Ping thông thường lấy nguồn từ interface đầu ra. Đặt nguồn là địa chỉ LAN sẽ chứng minh được cả đường về subnet đó.
+@ccna-traceroute-mechanism
+q: Traceroute phát hiện từng router trên đường đi như thế nào?
+a: Nó gửi các gói dò với TTL tăng dần và liệt kê ai trả về ICMP Time Exceeded
+b: Mỗi router thêm địa chỉ của mình vào gói tin khi đi qua
+c: Nó hỏi từng router bảng định tuyến
+d: Nó dùng CDP để tìm next hop
+x: Gói dò TTL 1 hết hạn ở router đầu tiên, TTL 2 ở router thứ hai, và cứ thế cho đến khi đích trả lời.
+@ccna-lpm-24
+q: R1 có bảng định tuyến như hình. Nó gửi gói tin đến 10.1.1.200 tới đâu?
+x: 10.1.1.200 nằm ngoài 10.1.1.0/25 (.0 đến .127), nên prefix khớp dài nhất là 10.1.1.0/24 qua 192.168.14.4.
+@ccna-lpm-25
+q: R1 có bảng định tuyến như hình. Nó gửi gói tin đến 10.1.1.20 tới đâu?
+x: Prefix dài nhất thắng trước khi xét administrative distance: tuyến EIGRP /25 cụ thể hơn tuyến OSPF /24.
+@ccna-lpm-default
+q: R1 có bảng định tuyến như hình. Nó gửi gói tin đến 172.16.5.5 tới đâu?
+a: 203.0.113.1, dùng default route
+b: 192.168.12.2, dùng tuyến 10.0.0.0/8
+c: Không đâu cả: nó loại bỏ gói tin
+d: Ra mọi interface
+x: Không có gì ngoài 0.0.0.0/0 khớp với 172.16.5.5, nên gateway of last resort được dùng.
+@ccna-route-metric-brackets
+q: Trong mục "O 10.1.0.0/16 [110/20] via 192.168.13.3", số 110 và 20 nghĩa là gì?
+a: 110 là administrative distance và 20 là OSPF cost
+b: 110 là cost và 20 là administrative distance
+c: 110 là process ID và 20 là area
+d: 110 là số hop và 20 là tuổi tính bằng giây
+x: Phần trong ngoặc là [AD/metric]. AD so sánh các nguồn; metric so sánh các đường trong cùng một giao thức.
+@ccna-ad-values
+q: R1 học 10.5.0.0/16 từ cả OSPF và EIGRP. Nó cài tuyến nào, và vì sao?
+a: Tuyến EIGRP, vì administrative distance (90) thấp hơn của OSPF (110)
+b: Tuyến OSPF, vì AD (110) cao hơn
+c: Tuyến nào có metric thấp hơn
+d: Cả hai, cân bằng tải giữa chúng
+x: Với cùng một prefix, AD thấp nhất thắng. Metric của các giao thức khác nhau không so sánh được. Giá trị mặc định: connected 0, static 1, eBGP 20, EIGRP 90, OSPF 110, RIP 120.
+@ccna-connected-local
+q: Bạn cấu hình ip address 192.168.1.1 255.255.255.0 trên G0/0 và bật interface lên. Những tuyến nào xuất hiện?
+a: C 192.168.1.0/24 và L 192.168.1.1/32
+b: Chỉ C 192.168.1.1/24
+c: S 192.168.1.0/24 và C 192.168.1.1/32
+d: Chỉ L 192.168.1.0/24
+x: Mỗi interface đang up và có địa chỉ sẽ thêm một tuyến connected cho subnet và một host route /32 local cho chính địa chỉ của nó.
+@ccna-static-default
+q: Lệnh nào cho router chi nhánh một default route đến ISP tại 203.0.113.1?
+x: Default route khớp với mọi thứ: mạng 0.0.0.0 với mask 0.0.0.0. ip default-gateway dành cho host và switch Layer 2 không định tuyến.
+@ccna-floating-static
+q: R1 học 10.2.0.0/16 bằng OSPF qua liên kết chính. Bạn muốn một static route qua liên kết dự phòng chỉ dùng khi OSPF mất tuyến. Điều gì biến nó thành floating static?
+a: Đặt administrative distance lớn hơn 110, ví dụ 115
+b: Đặt administrative distance bằng 1
+c: Đặt prefix dài hơn, ví dụ /24
+d: Dùng từ khóa permanent
+x: Với AD 115, static route thua OSPF (110) khi OSPF còn tuyến và chỉ được cài khi tuyến đó biến mất. Prefix dài hơn thì sẽ luôn thắng.
+@ccna-host-route
+q: Host route dùng độ dài prefix nào?
+a: /32 cho IPv4 và /128 cho IPv6
+b: /24 cho IPv4 và /64 cho IPv6
+c: /0 cho cả hai
+d: /30 cho IPv4 và /127 cho IPv6
+x: Host route khớp đúng một địa chỉ, nên mọi bit đều là bit mạng.
+@ccna-static-recursive
+q: Loại static route nào chỉ ghi địa chỉ next hop, khiến router phải tra địa chỉ đó để tìm interface đầu ra?
+a: Static route dạng recursive
+b: Static route dạng directly attached
+c: Static route dạng fully specified
+d: Floating static route
+x: Dạng recursive chỉ có next hop; directly attached chỉ có interface; fully specified có cả hai.
+@ccna-ipv6-static-link-local
+q: Bạn viết static route IPv6 có next hop là địa chỉ link-local FE80::2 của láng giềng. Lệnh còn phải có gì?
+a: Interface đầu ra
+b: Một administrative distance
+c: Từ khóa eui-64
+d: Không cần thêm gì
+x: Cùng một địa chỉ link-local có thể tồn tại trên mọi link, nên router cần interface để biết link nào: ipv6 route 2001:db8:3::/64 g0/0 fe80::2.
+@ccna-ipv6-unicast-routing
+q: Một router có địa chỉ IPv6 trên hai interface, nhưng host ở LAN này không đến được LAN kia và không nhận được Router Advertisement. Thiếu gì?
+b: ipv6 enable trên loopback
+d: Một default route ::/0
+x: Chuyển tiếp IPv6 (và gửi RA) bị tắt trên router IOS cho đến khi cấu hình ipv6 unicast-routing.
+@ccna-ospf-link-state
+q: OSPF xây dựng bảng định tuyến như thế nào?
+a: Mỗi router flood LSA, xây dựng cùng một link-state database và chạy SPF (Dijkstra) trên đó
+b: Mỗi router gửi toàn bộ bảng định tuyến cho láng giềng mỗi 30 giây
+c: Các router tin vào số hop mà láng giềng quảng bá
+d: Một controller trung tâm đẩy tuyến đến mọi router
+x: OSPF là giao thức link-state: mọi router trong area cùng có một bản đồ và tự tính đường ngắn nhất. Gửi định kỳ cả bảng là cách của giao thức distance-vector như RIP.
+@ccna-ospf-adjacency-mismatch
+q: Hai router trong cùng subnet không trở thành láng giềng OSPF. Khác biệt nào gây ra điều đó?
+a: Hello timer và dead timer khác nhau
+b: OSPF process ID khác nhau
+c: Interface priority khác nhau
+d: Router ID khác nhau
+x: Area, subnet, hello/dead timer, xác thực và cờ stub phải khớp. Process ID chỉ có ý nghĩa cục bộ, priority chỉ ảnh hưởng bầu chọn DR, còn router ID phải khác nhau.
+@ccna-ospf-router-id
+q: R1 không có lệnh router-id, có loopback 10.0.0.1 và hai interface vật lý 192.168.1.1 và 172.16.1.1, tất cả đều up. OSPF router ID của nó là gì?
+x: Thứ tự: lệnh router-id, rồi địa chỉ loopback cao nhất, rồi địa chỉ interface vật lý cao nhất. Loopback luôn được ưu tiên hơn interface vật lý.
+@ccna-ospf-rid-change
+q: Bạn đổi OSPF router-id của một router đang chạy. Khi nào ID mới có hiệu lực?
+a: Sau clear ip ospf process (hoặc khởi động lại)
+b: Ngay lập tức
+c: Sau hello tiếp theo
+d: Chỉ sau khi xóa mọi câu lệnh network
+x: IOS giữ router ID cũ cho đến khi tiến trình OSPF được khởi động lại, và có cảnh báo bạn về điều này.
+@ccna-ospf-dr-election
+q: Bốn router cùng nằm trên một segment Ethernet với thiết lập mặc định. DR được chọn thế nào?
+a: Interface priority cao nhất, rồi router ID cao nhất
+b: Router ID thấp nhất
+c: Địa chỉ IP của interface thấp nhất
+d: Luôn là router khởi động đầu tiên
+x: Priority (mặc định 1) quyết định trước, rồi đến router ID. Priority 0 nghĩa là không bao giờ làm DR hay BDR. Khi đã có DR thì không bầu lại để giành quyền.
+@ccna-ospf-priority-zero
+q: Lệnh ip ospf priority 0 trên interface có tác dụng gì?
+a: Ngăn router trở thành DR hoặc BDR trên segment đó
+b: Biến router thành DR
+c: Tắt OSPF trên interface
+d: Đặt cost của interface bằng 0
+x: Router có priority 0 vẫn thiết lập adjacency với DR và BDR, nhưng không bao giờ giữ một trong hai vai trò đó.
+@ccna-ospf-2way-normal
+q: Trên segment broadcast, show ip ospf neighbor ở một DROTHER hiển thị một DROTHER khác ở trạng thái 2WAY. Điều đó có nghĩa gì?
+a: Bình thường: DROTHER chỉ lên FULL với DR và BDR
+b: Hello timer của chúng không khớp
+c: MTU khác nhau trên hai interface
+d: Một router nằm sai area
+x: Giới hạn full adjacency với DR và BDR giúp giảm việc flood LSA. Trạng thái 2WAY giữa các DROTHER là đúng như mong đợi.
+@ccna-ospf-p2p
+q: Bạn đặt ip ospf network point-to-point ở cả hai đầu liên kết Ethernet nối hai router. Điều gì thay đổi?
+a: Không bầu DR hay BDR, nên adjacency hình thành nhanh hơn
+b: Liên kết ngừng gửi hello
+c: Cost của liên kết tăng gấp đôi
+d: Hai router phải ở hai area khác nhau
+x: Khi chỉ có hai router trên liên kết, DR không có ích gì. Point-to-point bỏ qua bầu chọn và wait timer.
+@ccna-ospf-timers
+q: Khoảng hello và dead mặc định của OSPF trên interface Ethernet (broadcast) là bao nhiêu?
+a: 10 giây và 40 giây
+b: 30 giây và 120 giây
+c: 5 giây và 15 giây
+d: 60 giây và 180 giây
+x: Mạng broadcast và point-to-point mặc định là 10/40. Dead interval bằng bốn lần hello.
+@ccna-ospf-reference-bw
+q: OSPF cho liên kết FastEthernet và GigabitEthernet cùng cost là 1. Vì sao, và khắc phục thế nào?
+a: Băng thông tham chiếu mặc định là 100 Mbps; tăng lên bằng auto-cost reference-bandwidth
+b: OSPF bỏ qua băng thông; hãy dùng EIGRP
+c: Hai liên kết có cùng delay; hãy đổi delay
+d: Cost tính theo hop; hãy thêm hop
+x: Cost = băng thông tham chiếu / băng thông interface, không bao giờ nhỏ hơn 1. Hãy đặt cùng băng thông tham chiếu trên mọi router.
+@ccna-ospf-passive
+q: Lệnh passive-interface g0/1 trong router ospf 1 làm gì?
+a: Ngừng gửi OSPF hello trên G0/1 nhưng vẫn quảng bá subnet của nó
+b: Loại subnet của G0/1 khỏi OSPF
+c: Tắt G0/1
+d: Khiến G0/1 nhận tuyến nhưng không gửi tuyến
+x: Dùng trên các interface LAN không có router để không ai thiết lập được adjacency ở đó, trong khi LAN vẫn đến được.
+@ccna-ospf-network-wildcard
+q: Lệnh nào bật OSPF area 0 trên đúng interface có địa chỉ 10.1.1.1/24 và không interface nào khác?
+x: Lệnh network dùng wildcard mask; 0.0.0.0 khớp đúng một địa chỉ interface. Lệnh ip ospf 1 area 0 trên interface cho kết quả tương tự.
+@ccna-ospf-multicast
+q: Router OSPF gửi hello đến địa chỉ nào trên mạng broadcast?
+x: 224.0.0.5 đến mọi router OSPF; 224.0.0.6 chỉ đến DR và BDR. 224.0.0.10 là của EIGRP.
+@ccna-ospfv3-enable
+q: OSPFv3 cho IPv6 được bật trên interface trong IOS như thế nào?
+a: ipv6 ospf 1 area 0 trong interface configuration
+b: network 2001:db8::/64 area 0 trong ipv6 router ospf 1
+c: ospfv3 enable trong global configuration
+x: OSPFv3 không có lệnh network; bạn bật nó trên từng interface. Nó cũng dùng địa chỉ link-local cho láng giềng.
+@ccna-hsrp-defaults
+q: Hai router chạy HSRP với thiết lập mặc định. R1 từng là active, bị lỗi rồi hoạt động lại. Bây giờ router nào là active?
+a: R2 vẫn là active, vì HSRP mặc định tắt preemption
+b: R1, vì nó là active đầu tiên
+c: R1, vì HSRP mặc định bật preemption
+d: Cả hai, chia sẻ tải
+x: Không có standby preempt, router có priority cao hơn sau khi hồi phục chỉ chờ ở standby. Ngược lại, VRRP mặc định bật preempt.
+@ccna-hsrp-show-standby
+q: Đầu ra này từ R2 cho biết điều gì?
+a: R2 là standby với priority 110 và có bật preempt; 10.1.1.2 là active
+b: R2 là active cho 10.1.1.254
+c: R2 có priority 100 và tắt preemption
+d: Active router là 10.1.1.254
+x: P nghĩa là preempt. R2 có preempt và priority 110 mà vẫn là standby, nên active router phải có priority cao hơn (hoặc bằng nhau nhưng IP cao hơn).
+@ccna-hsrp-track
+q: Liên kết WAN của active HSRP router bị hỏng nhưng nó vẫn là active, nên lưu lượng bị mất hút. Cặp thiết lập nào khắc phục được?
+a: Theo dõi (track) interface WAN để giảm priority trên active router, và bật preempt trên standby router
+b: Tăng hello timer trên cả hai router
+c: Tắt preempt trên cả hai router
+d: Dùng cùng priority trên cả hai router
+x: Tracking hạ priority của active router xuống dưới router kia, và preempt cho phép router kia giành quyền.
+@ccna-vrrp-standard
+q: Phát biểu nào so sánh đúng VRRP và HSRP?
+a: VRRP là chuẩn mở với vai trò master và backup; HSRP là độc quyền Cisco với active và standby
+b: VRRP là độc quyền Cisco; HSRP là chuẩn mở
+c: VRRP mặc định cân bằng tải; HSRP thì không
+d: VRRP không dùng địa chỉ IP ảo
+x: Cả hai cho host một gateway ảo. GLBP mới là giao thức phân tải host qua nhiều router.
+@ccna-fhrp-virtual-mac
+q: Địa chỉ MAC ảo nào thuộc HSRP version 1 group 10?
+x: HSRPv1 dùng 0000.0c07.acXX (số nhóm ở dạng hex), VRRP dùng 0000.5e00.01XX, HSRPv2 dùng 0000.0c9f.fXXX và GLBP dùng 0007.b400.XXYY.
+@ccna-glbp-avg
+q: GLBP phân bổ host qua nhiều gateway như thế nào?
+a: AVG trả lời ARP cho IP ảo bằng các MAC ảo khác nhau thuộc các AVF khác nhau
+b: Mỗi router sở hữu một IP ảo khác nhau
+c: Active router chuyển tiếp mọi gói tin và các router khác chờ
+d: DHCP cấp cho host nhiều default gateway
+x: Một active virtual gateway cấp tối đa bốn MAC ảo, nên host giữ một địa chỉ gateway nhưng được phân bổ qua nhiều router.
+@ccna-tacacs-vs-radius
+q: Phát biểu nào so sánh đúng TACACS+ và RADIUS?
+a: TACACS+ dùng TCP 49 và mã hóa toàn bộ payload; RADIUS dùng UDP và chỉ mã hóa mật khẩu
+b: RADIUS dùng TCP 49 và mã hóa mọi thứ; TACACS+ dùng UDP
+c: Cả hai đều là độc quyền Cisco
+d: TACACS+ gộp authentication và authorization; RADIUS tách riêng chúng
+x: TACACS+ (Cisco) tách authentication, authorization và accounting, phù hợp cho quản trị thiết bị. RADIUS (chuẩn mở, UDP 1812/1813) gộp authentication và authorization, phù hợp cho truy cập mạng.
+@ccna-aaa-new-model
+q: Lệnh nào phải nhập trước tiên thì mới định nghĩa được AAA method list trên IOS?
+x: aaa new-model chuyển thiết bị từ mật khẩu line sang AAA; nó cũng áp dụng ngay method list mặc định cho mọi line, nên hãy tạo user cục bộ trước.
+@ccna-aaa-local-fallback
+q: Đăng nhập VTY dùng aaa authentication login default group radius local. RADIUS server đang hoạt động nhưng từ chối người dùng. Điều gì xảy ra?
+a: Đăng nhập thất bại; cơ sở dữ liệu cục bộ chỉ được dùng khi server không trả lời
+b: Router thử tiếp cơ sở dữ liệu người dùng cục bộ
+c: Người dùng được truy cập với privilege 1
+d: Router thử lại RADIUS mãi mãi
+x: Các phương thức chỉ được thử lần lượt khi có lỗi (không phản hồi). Từ chối rõ ràng là kết quả cuối cùng.
+@ccna-local-user-secret
+q: Lệnh nào tạo user cục bộ có mật khẩu lưu dưới dạng băm mạnh?
+x: secret lưu giá trị băm (type 5, 8 hoặc 9). password lưu văn bản rõ, hoặc type 7 đảo ngược được khi có service password-encryption.
+@ccna-password-encryption
+q: Lệnh service password-encryption làm gì?
+a: Che mật khẩu văn bản rõ trong cấu hình bằng kiểu mã hóa type 7 yếu, có thể đảo ngược
+b: Băm mọi mật khẩu bằng SHA-256
+c: Mã hóa tệp startup-config
+d: Bắt buộc dùng SSH thay cho Telnet
+x: Nó chỉ ngăn người khác nhìn trộm; type 7 dễ dàng giải ngược. Hãy dùng secret để bảo vệ thật sự.
+@ccna-ssh-prereqs
+q: crypto key generate rsa thất bại trên một switch mới. Nó cần gì trước?
+a: Một hostname khác mặc định và một ip domain-name
+b: Một enable secret
+c: transport input ssh trên các line VTY
+d: Một SVI có địa chỉ IP
+x: Khóa RSA được đặt tên theo hostname.domain-name, nên phải cấu hình cả hai. Thiết lập VTY và địa chỉ chỉ cần về sau để đăng nhập.
+@ccna-ssh-only-vty
+q: Những lệnh VTY line nào chỉ cho phép đăng nhập SSH và kiểm tra bằng username cục bộ?
+a: login local và transport input ssh
+b: login và transport input all
+c: password cisco và transport input telnet ssh
+d: login local và transport output ssh
+x: transport input kiểm soát giao thức nào được kết nối vào; login local dùng cơ sở dữ liệu username. SSH dùng TCP 22, Telnet dùng TCP 23 và truyền văn bản rõ.
+@ccna-scp-needs-ssh
+q: Giao thức truyền tệp nào sao chép cấu hình đến hoặc từ thiết bị IOS một cách an toàn qua SSH?
+x: SCP (và SFTP) chạy bên trong SSH nên được mã hóa và xác thực. TFTP hoàn toàn không xác thực; FTP gửi thông tin đăng nhập dạng văn bản rõ.
+@ccna-tftp-facts
+q: Phát biểu nào về TFTP là đúng?
+a: Nó dùng UDP port 69 và không có xác thực
+b: Nó dùng TCP port 20 và 21
+c: Nó mã hóa việc truyền bằng SSH
+d: Nó cho phép liệt kê và duyệt thư mục trên server
+x: TFTP rất tối giản: đọc hoặc ghi một tệp có tên cho trước, tự xác nhận trên UDP. FTP mới là giao thức có TCP 20/21, đăng nhập và lệnh thư mục.
+@ccna-ftp-ports
+q: FTP dùng những cổng nào ở active mode?
+a: TCP 21 cho control và TCP 20 cho data
+b: UDP 69 cho cả hai
+c: TCP 22 cho cả hai
+d: TCP 20 cho control và TCP 21 cho data
+x: FTP giữ kết nối điều khiển trên TCP 21. Ở active mode, server mở kết nối dữ liệu từ TCP 20; ở passive mode, client mở kết nối đến port mà server chỉ định.
+@ccna-copy-running-startup
+q: Startup configuration được lưu ở đâu trên hầu hết router Cisco?
+d: Một TFTP server
+x: running-config nằm trong RAM và mất khi khởi động lại; copy running-config startup-config lưu nó vào NVRAM. IOS image nằm trong flash.
+@ccna-nat-inside-local
+q: Trong thuật ngữ NAT, địa chỉ inside local là gì?
+a: Địa chỉ private của một host trong mạng nội bộ
+b: Địa chỉ public đại diện cho host nội bộ
+c: Địa chỉ của một server trên Internet
+d: Địa chỉ interface bên ngoài của router
+x: Inside local là địa chỉ thật (thường là private) của host; inside global là địa chỉ public mà nó được dịch sang.
+@ccna-nat-static-cmd
+q: Lệnh nào công bố web server nội bộ 192.168.1.10 dưới địa chỉ 203.0.113.10?
+x: Static NAT ghi địa chỉ inside local trước, rồi đến inside global. Các interface vẫn cần ip nat inside và ip nat outside.
+@ccna-nat-pat
+q: Từ khóa nào cho phép nhiều host nội bộ dùng chung một địa chỉ public bằng cách theo dõi số port?
+x: ip nat inside source list 1 interface g0/1 overload là PAT, dạng NAT phổ biến nhất ở biên Internet.
+@ccna-nat-interfaces
+q: PAT đã được cấu hình với ACL và overload, nhưng show ip nat translations vẫn trống. Khả năng cao nhất là thiếu gì?
+a: ip nat inside và ip nat outside trên các interface
+c: Một static route cho mạng nội bộ
+x: NAT chỉ xét lưu lượng đi từ interface được đánh dấu inside sang interface được đánh dấu outside.
+@ccna-nat-pool-exhausted
+q: Dynamic NAT (không overload) có pool gồm 4 địa chỉ public, tất cả đang được dùng. Điều gì xảy ra với lưu lượng của host nội bộ thứ năm?
+a: Bị loại bỏ cho đến khi một bản dịch hết hạn
+b: Được gửi đi mà không dịch địa chỉ
+c: Dùng chung một địa chỉ nhờ số port
+d: Được dịch sang địa chỉ bên ngoài của router
+x: Dynamic NAT ánh xạ một địa chỉ nội bộ với một địa chỉ trong pool. Chỉ PAT mới dùng chung địa chỉ.
+@ccna-dns-aaaa
+q: Một người dùng truy cập được www.example.com qua IPv4 nhưng không qua IPv6. Bản ghi DNS nào chứa địa chỉ IPv6 của trang?
+x: Bản ghi A ánh xạ tên sang địa chỉ IPv4, AAAA sang IPv6. PTR ánh xạ địa chỉ ngược về tên; CNAME là bí danh của một tên khác.
+@ccna-dns-mx
+q: Các tổ chức khác không gửi được email đến @example.com. Nên kiểm tra bản ghi nào trước?
+a: Bản ghi MX của example.com
+b: Bản ghi NS của mail server
+c: Bản ghi PTR của web server
+d: Bản ghi AAAA của www.example.com
+x: Bên gửi tra bản ghi MX để tìm mail server của tên miền, rồi phân giải các tên đó bằng bản ghi A hoặc AAAA.
+@ccna-dns-cname
+q: Loại bản ghi DNS nào biến shop.example.com thành bí danh của host web1.example.com?
+x: CNAME trỏ một tên đến một tên chính tắc khác, và tên đó cần có bản ghi A hoặc AAAA riêng.
+@ccna-dns-ptr
+q: Server ghi lại địa chỉ của client nhưng bạn muốn biết hostname. Loại bản ghi nào trả lời tra cứu ngược?
+x: Bản ghi PTR nằm trong các zone in-addr.arpa (IPv4) và ip6.arpa (IPv6), ánh xạ địa chỉ sang tên.
+@ccna-dns-ns
+q: Bản ghi NS cho resolver biết điều gì?
+a: Những server nào có thẩm quyền (authoritative) cho một zone
+b: Server nào xử lý thư cho zone
+c: IPv6 prefix của zone
+d: Một bí danh cho đỉnh zone (zone apex)
+x: Bản ghi NS ủy quyền một zone cho các name server có thẩm quyền. Truy vấn DNS dùng UDP 53 (TCP 53 cho phản hồi lớn và zone transfer).
+@ccna-dns-no-domain-lookup
+q: Bạn gõ nhầm "shwo" ở dấu nhắc router và nó treo vài giây, in ra Translating "shwo"...domain server (255.255.255.255). Lệnh nào ngăn việc này?
+x: IOS coi một từ lạ đứng riêng là host để telnet và thử phân giải nó, broadcast đến 255.255.255.255 khi chưa đặt name server. no ip domain lookup tắt việc tra tên, nên chỉ các mục ip host được phân giải.
+@ccna-dns-ip-name-server
+q: R1 cần phân giải tên cho ping và telnet bằng DNS server tại 10.1.1.53. Lệnh nào cấu hình điều đó?
+x: ip name-server liệt kê các DNS server mà IOS hỏi (tối đa sáu). ip dns server khiến chính router trả lời truy vấn, còn ip helper-address chuyển tiếp broadcast như DHCP.
+@ccna-dns-trailing-dot
+q: Trong tệp zone BIND của example.com, dòng "shop IN CNAME www.example.com" khiến shop.example.com không phân giải được. Vì sao?
+a: Không có dấu chấm ở cuối nên đích trở thành www.example.com.example.com
+b: CNAME không thể trỏ đến tên trong cùng zone
+c: Bản ghi CNAME cần giá trị preference
+d: Bí danh phải viết dưới dạng địa chỉ IP
+x: Tên trong tệp zone không có dấu chấm cuối là tên tương đối và được nối thêm origin. Hãy viết www.example.com. (có dấu chấm) hoặc chỉ www.
+@ccna-dns-nslookup-timeout
+q: nslookup trên PC trả về "DNS request timed out" với mọi tên, nhưng PC ping được gateway và server bằng địa chỉ. Nên kiểm tra gì trước?
+a: Địa chỉ DNS server mà PC nhận từ DHCP
+b: Bản ghi A của tên đó
+c: Bản ghi PTR của PC
+d: TTL của zone
+x: Hết thời gian chờ nghĩa là không server nào trả lời. Thiếu bản ghi thì sẽ báo nhanh "Non-existent domain". ipconfig /all cho biết PC đang hỏi DNS server nào.
+@ccna-dns-mx-target
+q: Bản ghi MX của example.com có thể trỏ đến giá trị nào?
+a: Một host name có bản ghi A hoặc AAAA riêng
+b: Một địa chỉ IPv4
+c: Một bí danh CNAME
+d: Tên của một bản ghi PTR
+x: MX chỉ ra mail exchanger bằng host name, kèm giá trị preference. Tên đó phải phân giải được bằng bản ghi A hoặc AAAA; RFC cấm trỏ MX đến CNAME, và named-checkzone cảnh báo khi đích không có địa chỉ.
+@ccna-dns-dhcp-options
+q: Hai lệnh DHCP pool nào trên router IOS cung cấp cho client những gì cần để phân giải tên một nhãn như "www"? (Chọn hai.)
+x: dns-server gửi option 6 (DNS server) và domain-name gửi option 15 (hậu tố nối vào tên một nhãn). ip name-server là thiết lập resolver của chính router, không phải lệnh của pool.
+@ccna-ipsec-tunnel-mode
+q: Trong IPsec tunnel mode, phần nào được bảo vệ?
+a: Toàn bộ gói IP gốc, và gói được thêm IP header mới bên ngoài
+b: Chỉ payload, giữ nguyên IP header gốc
+c: Chỉ IP header bên ngoài
+d: Không gì cả; tunnel mode chỉ thêm định tuyến
+x: VPN site-to-site dùng tunnel mode giữa các gateway. Transport mode giữ header gốc và chỉ bảo vệ payload, thường dùng giữa hai host đầu cuối.
+@ccna-ipsec-esp-ah
+q: Giao thức IPsec nào cung cấp mã hóa?
+x: ESP cung cấp tính bí mật, toàn vẹn và xác thực. AH chỉ có toàn vẹn và xác thực. IKE thương lượng khóa; GRE là đường hầm không mã hóa.
+@ccna-vpn-remote-access
+q: Mô tả nào nói về remote-access VPN?
+a: Phần mềm client trên một thiết bị tạo đường hầm đến VPN gateway của công ty, thường dùng TLS hoặc IPsec
+b: Hai router giữ một đường hầm thường trực giữa hai văn phòng
+c: Nhà cung cấp MPLS tách khách hàng bằng nhãn (label)
+d: Người dùng chi nhánh ra Internet qua proxy
+x: Remote-access VPN kết nối một thiết bị đầu cuối khi cần; site-to-site VPN kết nối cả mạng qua các gateway, thường bằng IPsec.
+@ccna-acl-standard-match
+q: Standard ACL IPv4 có thể lọc theo tiêu chí nào?
+a: Chỉ địa chỉ IP nguồn
+b: Địa chỉ nguồn và đích
+c: Địa chỉ nguồn và port đích
+d: Giao thức và địa chỉ đích
+x: Standard ACL (1 đến 99, 1300 đến 1999, hoặc named standard) chỉ xét nguồn. Extended ACL thêm giao thức, đích và port.
+@ccna-acl-standard-placement
+q: Standard ACL thường nên áp dụng ở đâu?
+a: Càng gần đích càng tốt
+b: Càng gần nguồn càng tốt
+c: Trên mọi interface
+d: Chỉ trên các line VTY
+x: Vì chỉ kiểm tra nguồn, standard ACL đặt gần nguồn sẽ chặn host đó đến mọi nơi. Extended ACL đặt gần nguồn để loại lưu lượng sớm.

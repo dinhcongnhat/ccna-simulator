@@ -1,5 +1,7 @@
 import { create } from 'zustand';
-import { cageOf, compatibleMedia, fitCopper, fitOptic, fitPair, handyCable, sameFormFactor, linkConditions, mediaFault, opticsFor, CliSession, Pc, Router, Switch, Topology, createDevice, createShell, type Annotation, type CableType, type Cage, type Optic, type PortPlan, type PortType, type Device, type Interface, type LinkConditions, type Shell } from '@ccna-sim/engine';
+import { cageOf, compatibleMedia, fitCopper, fitOptic, fitPair, handyCable, sameFormFactor, linkConditions, mediaFault, opticsFor, CliSession, LabRun, Router, Switch, Topology, runToEnd, createDevice, createShell, type Annotation, type CableType, type Cage, type Optic, type PortPlan, type PortType, type Device, type Interface, type LinkConditions, type Shell } from '@ccna-sim/engine';
+import { useUiPrefs } from '../i18n/locale';
+import { OFFICE, officeZones, translateZones } from './officeNetwork';
 
 export type DeviceKind = Device['kind'];
 /** What the toolbar can add: every device kind, plus a laptop (a PC with Wi-Fi). */
@@ -9,87 +11,23 @@ export interface XY {
   y: number;
 }
 
-/** Runs IOS commands from privileged EXEC, used to script the demo topology. */
+/** Runs IOS commands from privileged EXEC. */
 function script(device: Device, commands: string): void {
   const cli = new CliSession(device, { loggedIn: true });
   cli.execute('enable');
   for (const line of commands.trim().split('\n')) cli.execute(line.trim());
 }
 
-/**
- * Demo: two sites joined by R1 and R2 with static routes. Site A uses router-on-a-stick for
- * VLAN 10 and 20; site B is a single LAN. Everything is configured through the CLI, so
- * `show running-config` on any device shows how it was built.
- */
-function demoTopology(): { topology: Topology; positions: Map<string, XY> } {
-  const net = new Topology();
-  const r1 = net.add(new Router('R1'));
-  const r2 = net.add(new Router('R2'));
-  const sw1 = net.add(new Switch('SW1'));
-  const sw2 = net.add(new Switch('SW2'));
-  const pc1 = net.add(new Pc('PC1'));
-  const pc2 = net.add(new Pc('PC2'));
-  const pc3 = net.add(new Pc('PC3'));
-  net.connect(r1.iface('g0/1'), r2.iface('g0/1'));
-  net.connect(r1.iface('g0/0'), sw1.iface('g0/8'));
-  net.connect(r2.iface('g0/0'), sw2.iface('g0/8'));
-  net.connect(pc1.nic, sw1.iface('g0/1'));
-  net.connect(pc2.nic, sw1.iface('g0/2'));
-  net.connect(pc3.nic, sw2.iface('g0/1'));
-
-  script(r1, `conf t
-    int g0/0
-    no shut
-    int g0/0.10
-    encapsulation dot1q 10
-    ip address 192.168.10.1 255.255.255.0
-    int g0/0.20
-    encapsulation dot1q 20
-    ip address 192.168.20.1 255.255.255.0
-    int g0/1
-    description Link to R2
-    ip address 10.0.12.1 255.255.255.252
-    no shut
-    exit
-    ip route 192.168.30.0 255.255.255.0 10.0.12.2`);
-  script(r2, `conf t
-    int g0/0
-    ip address 192.168.30.1 255.255.255.0
-    no shut
-    int g0/1
-    description Link to R1
-    ip address 10.0.12.2 255.255.255.252
-    no shut
-    exit
-    ip route 192.168.10.0 255.255.255.0 10.0.12.1
-    ip route 192.168.20.0 255.255.255.0 10.0.12.1`);
-  script(sw1, `conf t
-    vlan 10
-    name SALES
-    vlan 20
-    name ENG
-    int g0/1
-    switchport mode access
-    switchport access vlan 10
-    int g0/2
-    switchport mode access
-    switchport access vlan 20
-    int g0/8
-    switchport mode trunk`);
-  pc1.configure('192.168.10.10', 24, '192.168.10.1');
-  pc2.configure('192.168.20.10', 24, '192.168.20.1');
-  pc3.configure('192.168.30.10', 24, '192.168.30.1');
-
-  const positions = new Map<string, XY>([
-    [r1.id, { x: 0, y: 0 }],
-    [r2.id, { x: 420, y: 0 }],
-    [sw1.id, { x: 0, y: 160 }],
-    [sw2.id, { x: 420, y: 160 }],
-    [pc1.id, { x: -120, y: 320 }],
-    [pc2.id, { x: 120, y: 320 }],
-    [pc3.id, { x: 420, y: 320 }],
-  ]);
-  return { topology: net, positions };
+/** The office the Sandbox opens with, zones named in the language of the page. */
+function demoTopology(): { topology: Topology; positions: Map<string, XY>; annotations: Annotation[] } {
+  const { topology, positions } = new LabRun({ id: 'sandbox', title: 'Sandbox', domain: '1.0', blueprint: [], kind: 'guided', difficulty: 1, summary: '', briefing: '', topology: OFFICE, objectives: [], solution: {} });
+  // Neighbours along the way out know each other already, so that a first ping does not spend itself on ARP.
+  for (const [host, to] of [['WEB1', '203.0.113.2'], ['R1', '10.0.1.1'], ['R1', '10.0.12.2']] as const) {
+    const shell = createShell(topology.find(host)!);
+    if (host === 'R1') shell.execute('enable');
+    shell.execute(`ping ${to}`);
+  }
+  return { topology, positions, annotations: officeZones(useUiPrefs.getState().locale === 'vi') };
 }
 
 const PREFIX: Record<PaletteKind, string> = {
@@ -149,6 +87,8 @@ function freeSpot(positions: Map<string, XY>): XY {
 }
 
 interface NetworkState {
+  /** The Sandbox has been filled, with the office or with nothing at the learner's wish. */
+  ready: boolean;
   topology: Topology;
   positions: Map<string, XY>;
   /** Coloured zones and notes on the canvas. */
@@ -203,8 +143,11 @@ interface NetworkState {
 }
 
 export const useNetwork = create<NetworkState>((set, get) => ({
-  ...demoTopology(),
+  // Built when the Sandbox is first opened: no other page needs it.
+  topology: new Topology(),
+  positions: new Map(),
   annotations: [],
+  ready: false,
   setAnnotations: (annotations) => set((s) => ({ annotations, version: s.version + 1 })),
   setIcon: (id, icon) => {
     const device = get().topology.devices.get(id);
@@ -349,11 +292,22 @@ export const useNetwork = create<NetworkState>((set, get) => ({
     get().positions.set(id, at);
   },
   loadDemo: () => {
-    const { topology, positions } = demoTopology();
-    get().load(topology, positions);
+    const { topology, positions, annotations } = demoTopology();
+    get().load(topology, positions, annotations);
+    set({ ready: true });
   },
-  clear: () => get().load(new Topology(), new Map()),
+  clear: () => {
+    get().load(new Topology(), new Map());
+    set({ ready: true });
+  },
 }));
+
+// The zones of the office follow the language of the page.
+useUiPrefs.subscribe((now, before) => {
+  if (now.locale === before.locale) return;
+  const { annotations, setAnnotations } = useNetwork.getState();
+  if (annotations.some((a) => a.id.startsWith('office-'))) setAnnotations(translateZones(annotations, now.locale === 'vi'));
+});
 
 /** The cable-able ports of a device, in display order, with what each is plugged into. */
 export function cablePorts(device: Device): { iface: Interface; peer?: string }[] {

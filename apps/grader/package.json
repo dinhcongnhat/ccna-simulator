@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@ccna-sim/contracts": "0.1.0",
+    "@ccna-sim/engine": "0.1.0",
     "@ccna-sim/lab-runtime": "0.1.0"
   },
   "devDependencies": {

@@ -113,7 +113,8 @@ export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCo
       };
       return {
         ok: true,
-        state: { ...state, racks: [...state.racks, rack] },
+        // The desk stands to the right of the last rack.
+        state: recomputeAllCableWaypoints({ ...state, racks: [...state.racks, rack] }),
         mutatesEngine: false,
         undoable: true,
       };
@@ -249,7 +250,8 @@ export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCo
 
       return {
         ok: true,
-        state: { ...state, devices: nextDevices, placements: nextPlacements },
+        // One more device on the desk may move the others along.
+        state: recomputeAllCableWaypoints({ ...state, devices: nextDevices, placements: nextPlacements }),
         mutatesEngine: profile.engineFactoryKey !== null,
         undoable: true,
       };

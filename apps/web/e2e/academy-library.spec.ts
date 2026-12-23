@@ -1,0 +1,172 @@
+import { expect, test } from '@playwright/test';
+
+test('the lab library is a rack: a unit is a domain, and its labs are listed beside it', async ({ page }) => {
+  await page.goto('./#/labs');
+  const pressed = page.locator('.rack-unit[aria-pressed="true"]');
+  await expect(page.locator('.rack-unit')).toHaveCount(5);
+  await expect(pressed).toHaveCount(1);
+  await expect(page.getByTestId('domain-1.0')).toContainText('0/33');
+  // The whole library is a couple of screens, not twenty-five.
+  expect(await page.locator('.catalog-wrap').evaluate((e) => e.scrollHeight / e.clientHeight)).toBeLessThan(3);
+  await page.getByTestId('domain-2.0').click();
+  await expect(pressed).toHaveAttribute('data-testid', 'domain-2.0');
+  await expect(page.getByTestId('lab-total')).toContainText('55 bài');
+  await expect(page.locator('.lab-tile')).toHaveCount(12);
+  await page.getByTestId('lab-show-more').click();
+  await expect(page.locator('.lab-tile')).toHaveCount(55);
+
+  await page.getByTestId('filter-btn').click();
+  await page.getByLabel('Loại bài').selectOption('challenge');
+  await expect(page.getByTestId('filter-btn')).toContainText('1');
+  await page.getByRole('button', { name: 'Xóa bộ lọc' }).click();
+  await page.keyboard.press('Escape');
+  // A search looks in every domain, whichever unit was pulled out.
+  await page.getByTestId('lab-search-input').fill('OSPF');
+  await expect(pressed).toHaveCount(0);
+  await expect(page.getByTestId('lab-total')).toContainText('Kết quả');
+  await expect(page.locator('.lab-tile').first()).toContainText('OSPF');
+});
+
+test('the question is the page: filters and the session wait behind two buttons', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 560 });
+  await page.goto('./#/questions');
+  await expect(page.locator('.qbank-stem')).toBeInViewport();
+  await expect(page.locator('.quiz-opt-row').first()).toBeInViewport();
+  await expect(page.getByTestId('qbank-source-select')).toBeHidden();
+  await page.getByTestId('qbank-jump-btn').click();
+  await page.locator('.qbank-jump-btn', { hasText: '5' }).first().click();
+  await expect(page.getByTestId('qbank-jump-btn')).toContainText('5 / 246');
+  await expect(page.locator('.quiz-opt-row.selected')).toHaveCount(0);
+  await page.locator('.quiz-opt-row').first().click();
+  await expect(page.locator('.quiz-opt-row.selected .opt-key')).toHaveText('A');
+  await page.getByTestId('qbank-check-btn').click();
+  await expect(page.locator('.qbank-bar progress')).toHaveAttribute('value', '1');
+});
+
+test('the exam lobby is three cards, the overview one next step', async ({ page }) => {
+  await page.route('**/api/v1/exams/templates', (route) =>
+    route.fulfill({ json: [{ id: 'ccna-100', name: 'CCNA 100', count: 100, minutes: 120, labs: 4, forwardOnly: true }] }),
+  );
+  await page.goto('./#/exam');
+  const cards = page.getByTestId('exam-cards').locator('section');
+  await expect(cards).toHaveCount(3);
+  await expect(cards.nth(2)).toContainText('CCNA 100');
+  await expect(page.getByRole('button', { name: 'Thi theo tùy chọn' })).toBeHidden();
+  const tops = await cards.evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBe(1);
+
+  await page.goto('./#/dashboard');
+  await expect(page.getByTestId('study-next').getByRole('button')).toHaveCount(1);
+  // Nothing done yet: no row of zeros.
+  await expect(page.getByTestId('study-facts')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Học tiếp' }).click();
+  await expect(page.locator('.lab-sheet')).toBeVisible();
+  // Something begun is offered again.
+  await page.goto('./#/dashboard');
+  await expect(page.getByTestId('study-next')).toContainText('Lần đầu vào CLI');
+});
+
+test('a lab shows its brief, then one step at a time, and moves on when a step passes', async ({ page }) => {
+  await page.goto('./#/labs/router-basics');
+  await expect(page.locator('.home-header')).toHaveCSS('height', '49px');
+  await expect(page.locator('.briefing')).toBeVisible();
+  await expect(page.locator('.objective:visible')).toHaveCount(0);
+  await page.getByTestId('lab-step-next').click();
+  await expect(page.locator('.briefing')).toBeHidden();
+  await expect(page.locator('.objective:visible')).toHaveCount(1);
+  const first = await page.locator('.objective:visible').innerText();
+  await page.locator('.terminal textarea').focus();
+  for (const line of ['enable', 'conf t', 'hostname R1']) {
+    await page.keyboard.insertText(line);
+    await page.keyboard.press('Enter');
+  }
+  await expect(page.locator('.lab-steps .pass')).toHaveCount(1);
+  await expect.poll(() => page.locator('.objective:visible').innerText()).not.toBe(first);
+  await page.getByTestId('lab-step-brief').click();
+  await expect(page.locator('.briefing')).toBeVisible();
+});
+
+test('show at the configuration prompt is refused as on IOS, and the page says where it belongs', async ({ page }) => {
+  await page.goto('./#/labs/sl-dev-cli-006');
+  await expect(page.getByTestId('prompt-note')).toBeVisible();
+  await page.locator('.device-node').first().click();
+  const screen = page.locator('.terminal .xterm-rows');
+  await page.locator('.terminal textarea').focus();
+  const type = async (line: string) => {
+    await page.keyboard.insertText(line);
+    await page.keyboard.press('Enter');
+  };
+  for (const line of ['enable', 'configure terminal', 'show vlan brief']) await type(line);
+  await expect(screen).toContainText("% Invalid input detected at '^' marker.");
+  const tip = page.getByTestId('terminal-tip');
+  await expect(tip).toContainText('Switch#');
+  await tip.getByRole('button', { name: 'do show vlan brief' }).click();
+  await expect(screen).toContainText('SALES');
+  await expect(tip).toHaveCount(0);
+  await type('show vlan brief');
+  await tip.getByRole('button', { name: 'end', exact: true }).click();
+  await type('show vlan brief');
+  await expect(screen).toContainText('Switch#show vlan brief');
+  await expect(tip).toHaveCount(0);
+});
+
+test('the pages show real progress', async ({ page }) => {
+  await page.addInitScript(() => {
+    const at = 1766000000000;
+    localStorage.setItem('ccna-sim:progress:v1', JSON.stringify({ 'router-basics': { startedAt: at, completedAt: at, checks: 1, hintsUsed: 0, bestScore: 7 }, 'sl-dev-cli-001': { startedAt: at, completedAt: at, checks: 1, hintsUsed: 0, bestScore: 1 } }));
+  });
+  await page.goto('./#/dashboard');
+  await expect(page.locator('.study-path')).toContainText('1/70');
+  await expect(page.getByTestId('study-facts')).toContainText('2');
+  await page.goto('./#/labs');
+  const done = await page.locator('.rack-unit small').allTextContents();
+  expect(done.reduce((n, t) => n + parseInt(t, 10), 0)).toBe(2);
+});
+
+test('the study and the practice pages each share one row of tabs', async ({ page }) => {
+  await page.goto('./#/dashboard');
+  for (const [name, hash] of [['Lộ trình', 'courses'], ['Kho Lab', 'labs'], ['My Lab', 'my-labs'], ['Tổng quan', 'dashboard']]) {
+    await page.locator('.course-tabs').getByRole('button', { name, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`#/${hash}$`));
+    await expect(page.locator('.course-tabs [aria-current="page"]')).toHaveText(name!);
+  }
+  await page.goto('./#/history');
+  await expect(page.locator('.attempts-none')).toHaveText('Chưa có lượt thi nào');
+});
+
+test('path, exam, PBQ, history and My Lab open with the same banner in the same place', async ({ page }) => {
+  const tops: string[] = [];
+  for (const hash of ['courses', 'exam', 'pbq', 'history', 'my-labs']) {
+    await page.goto('./#/' + hash);
+    const banner = page.locator('.learning-banner');
+    await expect(banner.locator('h1')).toBeVisible();
+    await expect(page.locator('.course-tabs')).toBeVisible();
+    const box = (await banner.boundingBox())!;
+    tops.push([box.x, box.y, box.width].map(Math.round).join());
+  }
+  expect(new Set(tops).size, tops.join(' | ')).toBe(1);
+});
+
+test('history sets each attempt against the pass mark', async ({ page }) => {
+  await page.addInitScript(() => {
+    const at = Date.UTC(2026, 11, 20, 3);
+    localStorage.setItem('ccna-sim:exam-history:v1', JSON.stringify([871, 540].map((score, i) => ({ at: at - i * 1000, score, correct: 10, total: 20, domains: [] }))));
+    localStorage.setItem('ccna-sim:pbq-exams:v1', JSON.stringify([{ at: at - 5000, score: 825, questions: 10 }]));
+  });
+  await page.goto('./#/history');
+  const rows = page.getByTestId('attempts').locator('li');
+  await expect(rows).toHaveCount(3);
+  await expect(page.locator('.learning-banner')).toContainText('3 lượt thi · cao nhất 871');
+  await expect(rows.nth(0)).toContainText('Đạt');
+  await expect(rows.nth(1)).toContainText('Chưa đạt');
+  await expect(rows.nth(2)).toContainText('PBQ · 10 bài');
+  await expect(rows.nth(2)).toHaveAttribute('data-passed', 'true');
+});
+
+test('an empty My Lab offers three ways to begin', async ({ page }) => {
+  await page.goto('./#/my-labs');
+  await page.locator('.mylab-start').getByRole('button', { name: /Từ Sandbox/ }).click();
+  await expect(page.locator('.mylab-source.active input')).toHaveValue('sandbox');
+  await page.getByTestId('mylab-create-submit').click();
+  await expect(page.locator('.device-node')).toHaveCount(18);
+});

@@ -1,0 +1,77 @@
+4|Địa chỉ cổng của máy chủ đích|Router cuối trước LAN đích|Router liền kề nhận gói từ router này|Địa chỉ cục bộ dùng làm nguồn gói
+5|Chọn next hop IP cho lưu lượng ra khỏi mạng con|Kết nối máy tính bảng vào mạng cục bộ qua sóng vô tuyến|Cấp phát IP có thời hạn cho máy tính bảng|Học MAC trên các cổng Ethernet có dây
+7|Xóa fe80::44 khi đã có địa chỉ unicast toàn cục|Đặt ULA và unicast toàn cục trên hai cổng riêng|Giữ cả ba vì phạm vi khác nhau vẫn cho phép gán đồng thời|Đổi hậu tố để mỗi địa chỉ trên cổng có định danh giao diện khác nhau
+8|interfaces là đối tượng chứa hai đối tượng, accessVlan của Gi1/0/3 là số|interfaces là mảng chứa hai mảng, accessVlan của Gi1/0/3 là số|interfaces là mảng chứa hai đối tượng, accessVlan của Gi1/0/3 là chuỗi|interfaces là mảng chứa hai đối tượng, accessVlan của Gi1/0/3 là số
+9|Nhập thêm một cụm mật khẩu đã nhớ|Hoàn tất thử thách mật mã bằng khóa bảo mật phần cứng đã đăng ký|Nhập mã PIN đã nhớ vào trường thứ hai|Trả lời câu hỏi cá nhân đã chọn khi đăng ký
+10|Downlink có thể tự về designated/forwarding|Downlink bị chặn tới khi switch dưới ngừng gửi mọi BPDU|Cổng ở trạng thái error-disabled tới khi đặt lại thủ công|Downlink thành root port vì vẫn nhận BPDU
+11|Fa0/7 tự thương lượng tốc độ và duplex|Fa0/8 cố định 100 Mb/s, half duplex|Fa0/7 cố định 100 Mb/s, full duplex|Fa0/8 tự thương lượng tốc độ và duplex|Fa0/7 cố định 100 Mb/s, half duplex|Fa0/8 cố định 100 Mb/s, full duplex
+13|A là inform, Response tương ứng xác nhận đã nhận. B là trap, không yêu cầu phản hồi đó|A là trap, mọi trap đều cần Response. B là inform có phản hồi tùy chọn|A là trả lời truy vấn vì sau đó có Response. B là GET lỗi vì thiếu phản hồi|A là inform, Response chứng tỏ thông báo được mã hóa. B là trap không mã hóa
+15|Đặt ip ospf priority 0 hai đầu, giữ BROADCAST|Đặt ip ospf priority 255 hai đầu, giữ BROADCAST|Đặt ip ospf network point-to-point hai đầu|Đổi cả hai mặt nạ /30 sang /31, giữ BROADCAST
+16|Số channel-group khác nhau tự gây lỗi thương lượng LACP|Đổi cả hai cổng thành viên SW-A sang channel-group 7 mode active sẽ gỡ trở ngại về chế độ|Đổi SW-A thành mode on để chủ động khởi tạo LACP cho SW-B|Số channel-group có thể khác vì chỉ định danh kênh cục bộ|SW-B cũng phải dùng active mới có thể phản hồi thương lượng từ SW-A
+17|Thiếu hoàn toàn một trường bắt buộc|Giá trị khác null sai kiểu dữ liệu vô hướng|Trường bắt buộc nằm sai đối tượng cha|Trường đã có nhưng vi phạm yêu cầu khác null
+18|Bước 4 West tới A đọc Q = red|Bước 4 West tới A đọc Q = green|Bước 4 West tới B đọc Q = green|Bước 5 East tới B đọc Q = blue|Bước 5 East tới B đọc Q = green
+19|Tiếp tục chuyển tiếp vì chỉ BPDU tốt hơn mới kích hoạt chính sách|Đưa toàn bộ cổng vào trạng thái error-disabled|Vào root-inconsistent và phục hồi khi hết BPDU tốt hơn|Bỏ qua BPDU vì PortFast đang tắt
+21|Cho phép vì ACL không có deny tường minh|Cho phép vì từ khóa any cũng khớp UDP|Chặn bằng quy tắc ngầm cuối ACL|Chưa lọc tới khi gắn ACL chiều ra
+22|Phản hồi khác nhau vẫn phù hợp với tính lũy đẳng của DELETE|204 lần đầu chỉ xác nhận xếp hàng chờ xóa|404 lần sau chứng minh DELETE lặp lại đã hoàn tác lần xóa đầu|204 lần đầu chưa chứng minh các bản sao lưu cũ đã bị xóa vật lý|Lần thứ hai bắt buộc trả 204 để được coi là lũy đẳng
+23|Đặt Loopback0 làm đồng hồ tham chiếu tin cậy|Dùng 192.0.2.41 làm địa chỉ nguồn gói NTP gửi đi|Đổi máy chủ NTP đã cấu hình sang 192.0.2.41|Chọn đường vật lý bắt buộc cho mọi gói NTP gửi đi
+24|A và B luân phiên gửi các khung liên tiếp|A chuyển tiếp lưu lượng nhóm, B sẵn sàng tiếp quản|B chuyển tiếp lưu lượng nhóm, A chỉ gửi bản tin điều khiển|A gửi mọi khung nhận được đến B để quyết định chuyển tiếp lần nữa
+25|Dịch vụ ULA phải dừng vì gói ULA không thể qua router|Tiền tố ULA tự truy cập được công khai khi kết nối nhà cung cấp mới hoạt động|Dịch vụ ULA có thể giữ địa chỉ, truy cập công khai cần địa chỉ và định tuyến riêng phù hợp|Dịch vụ ULA phải dùng tiền tố nhà cung cấp mới để giữ tính duy nhất trong mạng con nội bộ
+26|Chỉ A|Chỉ A và B|A, B và C|Chỉ C
+27|Mỗi cổng vật lý cần 192.0.2.9 trước khi cổng logic sử dụng được|Port-channel12 sở hữu 192.0.2.9/30 và dùng chế độ định tuyến, không dùng danh sách VLAN trunk|Port-channel12 là SVI VLAN 12 vì số kênh chọn VLAN|Các dòng no switchport ngăn LACP, phải dùng trunk lớp 2 để gộp kênh
+28|WLC điều khiển AP, sơ đồ chưa xác định đường dữ liệu người dùng|Cisco DNA Center điều khiển AP, WLC chỉ lưu báo cáo vận hành campus|WLC điều khiển AP, mũi tên chứng minh dữ liệu đi qua DNA Center|Cisco DNA Center điều khiển AP, WLC là switch access Ethernet
+29|P vẫn là root vì root primary liên tục hạ priority khi có bridge tốt hơn|Q thành root vì root secondary ưu tiên hơn X mới nối|X thành root dù đã cấu hình primary và secondary|A chọn cổng hướng Q làm root port vì Q nối trực tiếp X|A chọn cổng hướng P làm root port, cổng hướng Q ở alternate/discarding
+30|Trước đây cùng tồn tại được, giờ trùng địa chỉ trên cùng liên kết|Từ đầu đã sai vì link-local phải duy nhất trong toàn tổ chức|Vẫn khác nhau do tên cổng vật lý khác nhau|Trở thành unicast toàn cục khi bridge nối hai liên kết
+31|Ban đầu áp dụng lọc toàn cục rồi ngừng khi nhận BPDU|Lọc vô điều kiện trên cổng, STP thông thường không dùng được BPDU nhận vào|Chính sách toàn cục đã nêu không lọc cổng ở trạng thái vận hành hiện tại
+32|110, chi phí đường OSPF|65, chi phí đường OSPF|27, chi phí đường OSPF|24, chi phí đường OSPF
+33|Gi0/0 chiều vào|Gi0/1 chiều vào|Gi0/2 chiều vào|Gi0/2 chiều ra
+34|VLAN 110 · A → B|VLAN 110 · A → C → B|VLAN 120 · A → B|VLAN 120 · A → C → B|Cả hai VLAN đi A → C → B vì C là root của một phiên bản
+35|Chuyển tiếp vì MAC máy khách khớp nguồn Ethernet|Chuyển tiếp vì bản ghi dùng cùng VLAN|Đổi cổng trong bản ghi sang Gi1/0/9 và chuyển tiếp|Loại do cổng đã ghi khác cổng nhận
+36|Bật lldp receive trên RECORD Gi1/0/48|Bật lldp transmit trên DISTRIBUTE Gi1/0/7|Tắt lldp receive trên RECORD Gi1/0/48|Bật lldp receive trên DISTRIBUTE Gi1/0/7
+37|Đích phải đổi thành tiền tố trung chuyển mới|Next hop phải đổi thành địa chỉ toàn cục mới của láng giềng|Phải tăng AD cho đến khi tiền tố cũ quay lại|Cổng và next hop link-local vẫn xác định cùng một láng giềng
+39|Lặp lại cùng PUT thành công có tác động dự kiến lên trạng thái tài nguyên giống gửi một lần|Tài liệu chỉ định dùng PUT với riêng {"enabled":false} để giữ tên cũ|Lặp POST /vlans với cùng nội dung bảo đảm chỉ tạo một tài nguyên|Content-Type: application/json chỉ định kiểu dữ liệu khách yêu cầu trong phản hồi|PATCH theo tài liệu có thể đổi enabled và giữ tên hiện tại
+40|ACL chuẩn kiểm tra đích nhưng không nhận diện nguồn|ACL chuẩn so khớp nguồn nên các đích này không giúp phân biệt gói|ACL chuẩn chỉ so cổng vận chuyển, giống nhau ở các gói này|ACL chuẩn phải có tên dạng số mới kiểm tra được địa chỉ
+41|Cài tác nhân Ansible chạy thường trực trên switch|Thay mặt phẳng điều khiển switch bằng bộ điều khiển Ansible|Cho phép máy tự động hóa kết nối SSH có cấp quyền|Cấu hình switch thăm dò hàng đợi tác nhân Ansible
+43|Phải đổi tên phân đoạn khách thuê mỗi khi đổi đường vật lý|Bộ điều khiển phải chuyển tiếp gói khi X-B không hoạt động|Overlay vẫn cần tuyến underlay dùng được tới đầu cuối từ xa|Các liên kết vật lý dự phòng tự mang lưu lượng bất kể tuyến IP
+44|Giảm AD dự phòng xuống 1, giữ tuyến chính|Xóa tuyến 10.80.0.0/16, giữ hai tuyến đến đích|Thay tuyến chính bằng ip route 172.22.40.0 255.255.255.0 Serial0/0|Tăng AD dự phòng lên 250, giữ tuyến chính
+45|2 Gb/s vì cộng tốc độ cả hai thành viên cho mọi lượt truyền|0,5 Gb/s vì mỗi lượt nhận nửa tốc độ một thành viên|2 Gb/s vì các gói TCP luân phiên giữa hai thành viên|1 Gb/s vì lượt truyền này ánh xạ vào một thành viên vật lý
+46|Dùng netops và secret cục bộ của tài khoản|Dùng netops và mật khẩu VTY|Dùng admin và enable secret|Bỏ tên người dùng, dùng mật khẩu VTY
+47|Có hai dấu :: nên không xác định duy nhất vị trí nhóm 0 bị lược bỏ|Mỗi hextet phải viết đủ bốn chữ số hex|Hextet db8 không hợp lệ vì trộn chữ và số|Chỉ được rút gọn số 0 ở đầu địa chỉ
+48|Cả hai cổng ngừng tham gia OSPF|Chỉ GigabitEthernet0/1 còn thuộc OSPF area 0|Cả hai cổng vẫn thuộc OSPF area 0|Chỉ GigabitEthernet0/0 còn thuộc OSPF area 0
+49|Xác thực|Phân quyền|Ghi nhận hoạt động
+50|Gói A bị chặn bởi dòng 20|Gói B được phép bởi dòng 30|Gói B bị chặn bởi dòng 20|Gói A được phép bởi dòng 10|Gói B bỏ qua CLIENT-IN vì sẽ ra GigabitEthernet0/1
+51|P hướng bắc, Q vẫn hướng nam|P hướng bắc, Q chuyển hướng bắc khi phản hồi|P hướng nam, Q vẫn hướng bắc|P hướng nam, Q chuyển hướng nam khi phản hồi
+52|Chứng thư liên kết chủ thể với khóa công khai dưới sự xác nhận của bên cấp|Chứng thư đạt các kiểm tra mà cổng dịch vụ vừa hoàn tất|Bên gọi hiện kiểm soát khóa riêng tương ứng với chứng thư|Có thể kiểm tra chữ ký bên cấp bằng thông tin khóa công khai
+53|Các khung có địa chỉ nguồn này đến qua cùng cổng switch|Chúng thuộc bốn thiết bị cắm trực tiếp vào cổng đó|Chúng thuộc bốn VLAN khác nhau đi qua cổng đó|Chúng là bốn bí danh IPv4 cấu hình trên cổng đó
+55|Cho cổng đầu cuối chuyển tiếp ngay, bỏ thời gian chờ listening và learning thông thường|Loại cổng vĩnh viễn khỏi xử lý STP|Ưu tiên máy trạm làm root STP|Tắt cổng nếu máy trạm bắt đầu gửi BPDU
+56|Bốn host vẫn tranh chấp môi trường half-duplex chung vì VLAN chưa đổi|Một host có thể vừa truyền vừa nhận trên liên kết mới của mình|Cần VLAN khác nhau mới loại bỏ được va chạm trên liên kết mới|Truyền đồng thời trên các liên kết host mới khác nhau không phải va chạm trên môi trường chung|Khung broadcast khiến các liên kết mới quay về half-duplex
+57|Đích cấu hình không chứa địa chỉ kiểm tra|Cổng ra đã chỉ định đang down|Không có tuyến phân giải next hop|AD ngăn cài đặt tuyến
+58|/19 từ 172.22.160.0 đến 172.22.191.255|/19 từ 172.22.160.0 đến 172.22.223.255|/21 từ 172.22.160.0 đến 172.22.167.255|/24 từ 172.22.160.0 đến 172.22.160.255
+60|Bỏ 10.72.0.126 khỏi tập loại trừ của máy chủ|Bỏ 10.72.0.129 khỏi tập loại trừ của máy chủ|Bỏ 10.72.0.180 khỏi tập loại trừ của máy chủ|Bỏ 10.72.0.200 khỏi tập loại trừ của máy chủ
+61|Không gắn thẻ 802.1Q vì máy trạm gửi khung không thẻ|Gắn thẻ 802.1Q VLAN 44 vì 44 không phải native VLAN trên trunk|Gắn thẻ 802.1Q VLAN 900 vì 900 là native VLAN của trunk|Không gắn thẻ 802.1Q vì 44 nằm trong danh sách VLAN cho phép
+62|Đường A|Đường B|Đường C|Đường D|Đường E
+63|R1 chuyển gói đích 198.51.100.8 tới 10.0.0.2|R1 chuyển gói kiểm tra đích 203.0.113.70 tới 10.0.0.2|Tuyến mặc định đã cài chứng minh gói tới 198.51.100.8 sẽ có trả lời|Ở trạng thái đã nêu, phản hồi quan sát được tới 10.10.10.10 không thể trở về qua R2|R1 không có tuyến tới 198.51.100.8 vì không có mạng này trong các tuyến cụ thể
+65|Tuyến dự phòng không hoạt động|Tuyến ứng viên mặc định|Tuyến do OSPF cài đặt|Tuyến có bản ghi ARP đã phân giải
+66|Khung từ thiết bị ban đầu, nguồn A đích C|Khung từ thiết bị mới, nguồn C đích A|Khung từ máy thử nghiệm thay thế, nguồn B đích A|Khung từ thiết bị mới, nguồn C đích B|Khung từ thiết bị mới, nguồn C đích quảng bá Ethernet
+67|Tĩnh vì metric bằng 0|Tĩnh vì tuyến thủ công được ưu tiên|OSPF vì AD bằng 110|Cả hai nguồn vì độ dài tiền tố bằng nhau
+68|GREEN / BLUE / RED, gửi phiên bản 5 tới E2 qua giao diện từ bộ điều khiển tới thiết bị|GREEN / RED / RED, thiết bị không cần cập nhật thêm|GREEN / BLUE / RED, gửi phiên bản 6 tới E2 qua giao diện từ bộ điều khiển tới thiết bị|GREEN / BLUE / RED, gửi lại phiên bản 6 qua giao diện từ ứng dụng tới bộ điều khiển vì chưa lưu
+69|Chỉ là địa chỉ quảng bá khi mạng con dùng /64|IPv6 không có địa chỉ quảng bá, hậu tố toàn bit 1 cũng không tạo ra nó|Địa chỉ quảng bá là 2001:db8:9:2:: với hậu tố toàn bit 0|Chỉ trở thành địa chỉ quảng bá sau khi router quảng bá tiền tố
+70|Tuyến tĩnh mặc định|Tuyến tĩnh đến mạng|Tuyến tĩnh đến host|Tuyến tĩnh dự phòng
+71|Từ inside local 198.51.100.44 sang inside global 10.44.8.20|Từ outside global 198.51.100.44 sang outside local 10.44.8.20|Từ inside global 198.51.100.44 sang inside local 10.44.8.20|Từ outside local 198.51.100.44 sang inside global 10.44.8.20
+73|Báo cáo đã được gửi thành công vì host phản hồi kiểm tra kết nối|Phân giải tên thất bại vì yêu cầu báo cáo trả về lỗi|Máy chủ đã phản hồi nhưng chưa gửi thành công báo cáo yêu cầu|Máy chủ không nhận yêu cầu ứng dụng vì phản hồi không thành công
+74|R-C thay R-A làm DR khi gia nhập do priority cao hơn|Khi R-A vẫn hoạt động tốt, R-C không thay DR và BDR hiện tại|Sau khi mất R-A, R-C thành DR còn R-B vẫn là BDR|Sau khi mất R-A, R-D thành BDR vì có router ID cao nhất|Sau khi mất R-A, R-B thành DR và R-C thành BDR
+75|Tự động loại lượt truyền đã cấp phép khỏi phát hiện bất thường|Cảnh báo bất thường chứng minh lỗi thiết bị dù truyền thành công|Thay đổi vận hành hợp lệ có thể lệch khỏi mức lưu lượng chuẩn đã học|Lượt truyền không lỗi chứng minh hệ thống đã cập nhật mức chuẩn
+76|Router trung gian vì gửi gói đến đích từ xa|Switch lớp 2 vì giao diện mạng dùng MAC|Thiết bị đầu cuối vì tạo và nhận lưu lượng ứng dụng của mình|Bộ điều khiển không dây vì giao tiếp với dịch vụ thu thập
+77|Chỉ R-red|H-red và R-red|Chỉ H-blue
+81|Học MAC nguồn và chuyển tiếp khung|Học MAC nguồn nhưng loại khung|Chuyển tiếp khung mà không học MAC nguồn|Loại khung mà không học MAC nguồn
+83|Dữ liệu PC VLAN 124, thoại VLAN 24|Dữ liệu PC VLAN 24, thoại VLAN 24|Dữ liệu PC VLAN 24, thoại VLAN 124|Dữ liệu PC VLAN 1, thoại VLAN 124
+85|Máy khách chọn tên WLAN khác|Máy khách đổi địa chỉ MAC cổng của mình|Máy khách đổi BSS nhưng giữ tên WLAN|Máy khách vẫn ở một BSS trong khi IP thay đổi
+86|C 10.38.6.0/24 và L 10.38.6.1/32|C 10.38.6.0/24 và L 10.38.6.9/32|C 10.38.6.9/24 và L 10.38.6.9/32|C 10.38.6.0/24, L 10.38.6.1/32 và L 10.38.6.9/32
+87|Phân hệ LINK, mức error, mã UPDOWN, chưa xác minh nơi thu đã nhận|Phân hệ LINK, mức warning, mã UPDOWN, chưa xác minh nơi thu đã nhận|Phân hệ local6, mức error, mã LINK, chưa xác minh nơi thu đã nhận|Phân hệ LINK, mức error, mã UPDOWN, đã xác nhận nơi thu nhận được
+88|Biện pháp loại bỏ lỗ hổng phần mềm vì giảm thời gian gián đoạn|Biện pháp giảm tác động tấn công nhưng cách khai thác vẫn còn hiệu lực|Biện pháp ngăn khai thác vì khôi phục dịch vụ sau đó|Biện pháp biến tấn công thành thao tác được phép vì giữ được dữ liệu
+89|X có một mục R, Y có một mục R|X có hai mục R, Y có một mục R|X có một mục R, Y có hai mục R|X có hai mục R, Y có hai mục R
+92|TRANSIT thiếu VLAN 60 trong cơ sở dữ liệu VLAN|WEST thiếu VLAN 60 trong cơ sở dữ liệu VLAN|TRANSIT thiếu VLAN 50 trong cơ sở dữ liệu VLAN|WEST tắt IP routing trong cấu hình toàn cục
+93|Theo dõi trạng thái kết nối TCP|Dịch địa chỉ nguồn kết nối|Nhận diện ứng dụng để báo cáo sử dụng|Ngăn xâm nhập bằng kiểm tra nội dung kết nối
+94|Gói A được phân loại theo DSCP hiện có mà không đổi giá trị|Đưa gói A vào hàng đợi ưu tiên làm tăng tốc độ vật lý cổng ra|Gói A được chọn trước B ở cơ hội phục vụ tiếp theo|Gói B được đánh dấu lại vì vào hàng đợi khác A|DSCP của A bảo đảm không mất gói trên các router phía sau
+96|Đã tắt cổng vì phiên truyền số byte khác 0|Không tắt cổng vì bản ghi không có lệnh|Tài khoản được phép tắt cổng vì phiên có bản ghi kết thúc|Phiên đã được ghi nhận nhưng chưa thể xác định có thực thi lệnh tắt cổng hay không
+98|Đường A vì chi phí liên kết đầu là 8|Đường B vì tổng chi phí OSPF là 23|Đường C vì metric báo cáo là 2|Đường A và B vì cả hai đều nội vùng
+99|Được bản tin quảng bá xác nhận|Mâu thuẫn với bản tin quảng bá|Chưa xác định được từ bản tin quảng bá

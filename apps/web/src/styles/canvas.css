@@ -105,7 +105,7 @@
 .tb-menu button:has(.device-icon) .device-icon { grid-row: 1 / 3; }
 
 /* Kinds of port, by speed */
-.port-type { display: inline-block; margin: 6px 0 4px; padding: 1px 8px; border-radius: 99px; background: var(--surface-subtle); color: var(--muted); font-size: 11px; font-weight: 700; }
+.port-type { display: inline-block; margin: 6px 0 4px; padding: 1px 8px; border-radius: 99px; background: var(--surface-subtle); color: var(--muted); font-size: 12px; font-weight: 700; }
 .port-type.sfpp { background: #dbeafe; color: #1e40af; }
 .port-type.sfp28 { background: #ede9fe; color: #5b21b6; }
 .port-type.qsfp28 { background: #fef3c7; color: #92400e; }

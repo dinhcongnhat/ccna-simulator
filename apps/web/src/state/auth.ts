@@ -141,7 +141,7 @@ export const useAuth = create<AuthState>((set, get) => ({
       set({ user: res.data.user, loading: false, ready: true });
       return true;
     }
-    set({ loading: false, error: res.message });
+    set({ ready: true, loading: false, error: res.message });
     return false;
   },
 

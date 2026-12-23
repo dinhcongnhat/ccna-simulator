@@ -4,6 +4,8 @@ import { DeviceIcon, type IconKind } from '../DeviceIcon';
 import { DeviceTerminal } from '../DeviceTerminal';
 import { Inline } from '../RichText';
 import { usePbq } from '../../state/pbq';
+import { useUiPrefs } from '../../i18n/locale';
+import { markText, usePbqText } from './pbqI18n';
 
 /** What every question body gets: the attempt, whether it is read-only, and the marks once checked. */
 export interface BodyProps {
@@ -12,6 +14,8 @@ export interface BodyProps {
   /** Exam mode: no hints. */
   exam: boolean;
 }
+
+const useVi = () => useUiPrefs((s) => s.locale === 'vi');
 
 const edit = (fn: (a: PbqAttempt) => void) => usePbq.getState().edit(fn);
 
@@ -34,12 +38,13 @@ function getDrag(e: DragEvent): Drag | undefined {
   }
 }
 
-function Feedback({ mark, exam }: { mark?: PbqMark; exam: boolean }) {
+function Feedback({ mark, exam, t }: { mark?: PbqMark; exam: boolean; t: (text: string) => string }) {
+  const vi = useVi();
   if (!mark || exam) return null;
   return (
     <div className="pbq-feedback">
-      {!mark.ok && <div className="fix">✓ Correct: {mark.expected}</div>}
-      {mark.why && <div className="why"><Inline text={mark.why} /></div>}
+      {!mark.ok && <div className="fix">✓ {vi ? 'Đáp án' : 'Correct'}: {markText(t, mark.expected, vi)}</div>}
+      {mark.why && <div className="why"><Inline text={t(mark.why)} /></div>}
     </div>
   );
 }
@@ -47,7 +52,7 @@ function Feedback({ mark, exam }: { mark?: PbqMark; exam: boolean }) {
 const markClass = (m?: PbqMark) => (m ? (m.ok ? 'ok' : 'bad') : '');
 
 /** A token that can be dragged, or clicked to pick up and then clicked into place. */
-function Token({ token, from, selected, onSelect, locked }: { token: string; from: string; selected: boolean; onSelect: () => void; locked: boolean }) {
+function Token({ token, text, from, selected, onSelect, locked }: { token: string; text: string; from: string; selected: boolean; onSelect: () => void; locked: boolean }) {
   return (
     <button
       type="button"
@@ -61,7 +66,7 @@ function Token({ token, from, selected, onSelect, locked }: { token: string; fro
         onSelect();
       }}
     >
-      {token}
+      {text}
     </button>
   );
 }
@@ -121,6 +126,8 @@ function DropZone({ label, children, onDrop, onClick, className, armed }: { labe
 
 export function MatchBody({ a, marks, exam }: BodyProps) {
   const q = a.q;
+  const t = usePbqText(q);
+  const vi = useVi();
   const [sel, setSel] = useState<Drag>();
   if (q.type !== 'match') return null;
   const locked = !!marks;
@@ -145,10 +152,10 @@ export function MatchBody({ a, marks, exam }: BodyProps) {
           return (
             <div key={i} className={`pbq-slot ${markClass(m)}`}>
               <div className="pbq-slot-label">
-                <Inline text={slot.label} />
+                <Inline text={t(slot.label)} />
               </div>
               <DropZone
-                label={`Answer for: ${slot.label}`}
+                label={`${vi ? 'Đáp án cho' : 'Answer for'}: ${t(slot.label)}`}
                 className={token ? 'filled' : ''}
                 armed={!!sel && !locked}
                 onDrop={(d) => !locked && put(d, i)}
@@ -160,20 +167,20 @@ export function MatchBody({ a, marks, exam }: BodyProps) {
               >
                 {token ? (
                   <span onClick={(e) => e.stopPropagation()}>
-                    <Token token={token} from={String(i)} locked={locked} selected={sel?.from === String(i)} onSelect={() => setSel(sel?.from === String(i) ? undefined : { token, from: String(i) })} />
+                    <Token token={token} text={t(token)} from={String(i)} locked={locked} selected={sel?.from === String(i)} onSelect={() => setSel(sel?.from === String(i) ? undefined : { token, from: String(i) })} />
                   </span>
                 ) : (
-                  <span className="pbq-placeholder">{q.poolLabel}</span>
+                  <span className="pbq-placeholder">{t(q.poolLabel)}</span>
                 )}
               </DropZone>
-              <Feedback mark={m} exam={exam} />
+              <Feedback mark={m} exam={exam} t={t} />
             </div>
           );
         })}
       </div>
-      <Pool label={q.poolLabel} onDrop={back} hasSel={!!sel?.from}>
-        {a.pool().map((t) => (
-          <Token key={t} token={t} from="" locked={locked} selected={sel?.token === t && !sel.from} onSelect={() => setSel(sel?.token === t && !sel.from ? undefined : { token: t, from: '' })} />
+      <Pool label={t(q.poolLabel)} onDrop={back} hasSel={!!sel?.from}>
+        {a.pool().map((k) => (
+          <Token key={k} token={k} text={t(k)} from="" locked={locked} selected={sel?.token === k && !sel.from} onSelect={() => setSel(sel?.token === k && !sel.from ? undefined : { token: k, from: '' })} />
         ))}
       </Pool>
     </div>
@@ -182,6 +189,8 @@ export function MatchBody({ a, marks, exam }: BodyProps) {
 
 export function CategorizeBody({ a, marks, exam }: BodyProps) {
   const q = a.q;
+  const t = usePbqText(q);
+  const vi = useVi();
   const [sel, setSel] = useState<Drag>();
   if (q.type !== 'categorize') return null;
   const locked = !!marks;
@@ -192,8 +201,8 @@ export function CategorizeBody({ a, marks, exam }: BodyProps) {
   };
   const tok = (item: string, from: string) => (
     <span key={item} className={`pbq-cat-item ${markClass(markFor(item))}`} onClick={(e) => e.stopPropagation()}>
-      <Token token={item} from={from} locked={locked} selected={sel?.token === item} onSelect={() => setSel(sel?.token === item ? undefined : { token: item, from })} />
-      {from && <Feedback mark={markFor(item)} exam={exam} />}
+      <Token token={item} text={t(item)} from={from} locked={locked} selected={sel?.token === item} onSelect={() => setSel(sel?.token === item ? undefined : { token: item, from })} />
+      {from && <Feedback mark={markFor(item)} exam={exam} t={t} />}
     </span>
   );
   const unsorted = a.items.filter((i) => !a.sorted.has(i));
@@ -201,15 +210,15 @@ export function CategorizeBody({ a, marks, exam }: BodyProps) {
     <div className="pbq-two" onClick={() => setSel(undefined)}>
       <div className="pbq-buckets">
         {q.buckets.map((b) => (
-          <DropZone key={b} label={`Category: ${b}`} className="pbq-bucket" armed={!!sel && !locked} onDrop={(d) => !locked && put(d, b)} onClick={() => sel && !locked && put(sel, b)}>
-            <h4>{b}</h4>
+          <DropZone key={b} label={`${vi ? 'Nhóm' : 'Category'}: ${t(b)}`} className="pbq-bucket" armed={!!sel && !locked} onDrop={(d) => !locked && put(d, b)} onClick={() => sel && !locked && put(sel, b)}>
+            <h4>{t(b)}</h4>
             <div className="pbq-tokens col">{a.items.filter((i) => a.sorted.get(i) === b).map((i) => tok(i, b))}</div>
           </DropZone>
         ))}
       </div>
-      <Pool label="Items" onDrop={(d) => !locked && put(d, undefined)} hasSel={!!sel?.from}>
+      <Pool label={vi ? 'Các mục' : 'Items'} onDrop={(d) => !locked && put(d, undefined)} hasSel={!!sel?.from}>
         {unsorted.map((i) => tok(i, ''))}
-        {!unsorted.length && <span className="muted small">All items sorted.</span>}
+        {!unsorted.length && <span className="muted small">{vi ? 'Đã xếp hết các mục.' : 'All items sorted.'}</span>}
       </Pool>
     </div>
   );
@@ -217,6 +226,8 @@ export function CategorizeBody({ a, marks, exam }: BodyProps) {
 
 export function OrderBody({ a, marks, exam }: BodyProps) {
   const [dragFrom, setDragFrom] = useState<number>();
+  const t = usePbqText(a.q);
+  const vi = useVi();
   if (a.q.type !== 'order') return null;
   const locked = !!marks;
   const n = a.order.length;
@@ -244,15 +255,15 @@ export function OrderBody({ a, marks, exam }: BodyProps) {
           >
             <span className="pbq-pos">{i + 1}</span>
             <span className="pbq-step">
-              <Inline text={step} />
-              <Feedback mark={m} exam={exam} />
+              <Inline text={t(step)} />
+              <Feedback mark={m} exam={exam} t={t} />
             </span>
             {!locked && (
               <span className="pbq-move">
-                <button type="button" aria-label={`Move "${step}" up`} disabled={i === 0} onClick={() => edit((x) => x.move(i, i - 1))}>
+                <button type="button" aria-label={vi ? `Chuyển "${t(step)}" lên` : `Move "${step}" up`} disabled={i === 0} onClick={() => edit((x) => x.move(i, i - 1))}>
                   ▲
                 </button>
-                <button type="button" aria-label={`Move "${step}" down`} disabled={i === n - 1} onClick={() => edit((x) => x.move(i, i + 1))}>
+                <button type="button" aria-label={vi ? `Chuyển "${t(step)}" xuống` : `Move "${step}" down`} disabled={i === n - 1} onClick={() => edit((x) => x.move(i, i + 1))}>
                   ▼
                 </button>
               </span>
@@ -266,6 +277,8 @@ export function OrderBody({ a, marks, exam }: BodyProps) {
 
 export function FillBody({ a, marks, exam }: BodyProps) {
   const q = a.q;
+  const t = usePbqText(q);
+  const vi = useVi();
   if (q.type !== 'fill') return null;
   const locked = !!marks;
   let k = 0;
@@ -274,9 +287,9 @@ export function FillBody({ a, marks, exam }: BodyProps) {
       <table className="pbq-fill">
         <thead>
           <tr>
-            <th>{q.rowHeading ?? ''}</th>
+            <th>{q.rowHeading ? t(q.rowHeading) : ''}</th>
             {q.columns.map((c) => (
-              <th key={c}>{c}</th>
+              <th key={c}>{t(c)}</th>
             ))}
           </tr>
         </thead>
@@ -284,19 +297,19 @@ export function FillBody({ a, marks, exam }: BodyProps) {
           {q.rows.map((r, ri) => (
             <tr key={r.label}>
               <th scope="row">
-                <Inline text={r.label} />
+                <Inline text={t(r.label)} />
               </th>
               {r.blanks.map((b, ci) => {
                 const m = marks?.[k++];
                 const value = a.values[ri]?.[ci] ?? '';
-                const label = `${r.label}: ${q.columns[ci]}`;
+                const label = `${t(r.label)}: ${t(q.columns[ci]!)}`;
                 return (
                   <td key={ci} className={markClass(m)}>
                     {b.kind === 'select' ? (
                       <select aria-label={label} value={value} disabled={locked} onChange={(e) => edit((x) => x.fill(ri, ci, e.target.value))}>
-                        <option value="">Choose…</option>
+                        <option value="">{vi ? 'Chọn…' : 'Choose…'}</option>
                         {b.options!.map((o) => (
-                          <option key={o}>{o}</option>
+                          <option key={o} value={o}>{t(o)}</option>
                         ))}
                       </select>
                     ) : (
@@ -310,8 +323,8 @@ export function FillBody({ a, marks, exam }: BodyProps) {
                         onChange={(e) => edit((x) => x.fill(ri, ci, e.target.value))}
                       />
                     )}
-                    {m && !exam && !m.ok && <div className="fix">{m.expected}</div>}
-                    {m && !exam && m.why && <div className="why"><Inline text={m.why} /></div>}
+                    {m && !exam && !m.ok && <div className="fix">{markText(t, m.expected, vi)}</div>}
+                    {m && !exam && m.why && <div className="why"><Inline text={t(m.why)} /></div>}
                   </td>
                 );
               })}
@@ -331,7 +344,7 @@ function specIcon(d: LabPbq['topology']['devices'][number]): IconKind {
 }
 
 /** The lab topology as a diagram: click a device to open its console. */
-function Diagram({ q, active, onPick }: { q: LabPbq; active: string; onPick: (hostname: string) => void }) {
+export function Diagram({ q, active, onPick, preview=false }: { preview?:boolean; q: Pick<LabPbq,'topology'>; active: string; onPick: (hostname: string) => void }) {
   const at = new Map(q.topology.devices.map((d) => [d.hostname, d.at]));
   const kinds = new Map(q.topology.devices.map((d) => [d.hostname, d.kind]));
   const xs = q.topology.devices.map((d) => d.at[0]);
@@ -385,7 +398,7 @@ function Diagram({ q, active, onPick }: { q: LabPbq; active: string; onPick: (ho
           transform={`translate(${d.at[0]} ${d.at[1]})`}
           role="button"
           tabIndex={0}
-          aria-label={`Open ${d.hostname} console`}
+          aria-label={preview?d.hostname:`Open ${d.hostname} console`}
           onClick={() => onPick(d.hostname)}
           onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onPick(d.hostname)}
         >
@@ -402,6 +415,8 @@ function Diagram({ q, active, onPick }: { q: LabPbq; active: string; onPick: (ho
 
 export function LabBody({ a, marks, exam }: BodyProps) {
   const q = a.q as LabPbq;
+  const t = usePbqText(q);
+  const vi = useVi();
   const run = a.run!;
   const first = q.topology.devices.find((d) => d.kind !== 'switch')?.hostname ?? q.topology.devices[0]!.hostname;
   const [active, setActive] = useState(first);
@@ -420,7 +435,7 @@ export function LabBody({ a, marks, exam }: BodyProps) {
         <Diagram q={q} active={active} onPick={setActive} />
         {q.addressing && (
           <details className="pbq-addressing" open={!exam}>
-            <summary>Addressing</summary>
+            <summary>{vi ? 'Bảng địa chỉ' : 'Addressing'}</summary>
             <table>
               <tbody>
                 {q.addressing.map((r) => (
@@ -428,7 +443,7 @@ export function LabBody({ a, marks, exam }: BodyProps) {
                     <td>{r.device}</td>
                     <td>{r.interface}</td>
                     <td className="mono">{r.address}</td>
-                    <td className="muted">{[r.gateway && `gw ${r.gateway}`, r.note].filter(Boolean).join(' · ')}</td>
+                    <td className="muted">{[r.gateway && `gw ${r.gateway}`, r.note && t(r.note)].filter(Boolean).join(' · ')}</td>
                   </tr>
                 ))}
               </tbody>
@@ -437,9 +452,9 @@ export function LabBody({ a, marks, exam }: BodyProps) {
         )}
         {q.tasks.length > 0 && (
           <section className="pbq-tasks">
-            <h4>Requirements</h4>
+            <h4>{vi ? 'Yêu cầu' : 'Requirements'}</h4>
             <ul>
-              {q.tasks.map((t, i) => {
+              {q.tasks.map((task, i) => {
                 const m = taskMarks?.[i];
                 return (
                   <li key={i} className={markClass(m)}>
@@ -447,10 +462,10 @@ export function LabBody({ a, marks, exam }: BodyProps) {
                       {m ? (m.ok ? '✓' : '✗') : '○'}
                     </span>
                     <span>
-                      <Inline text={t.text} />
-                      {m && !m.ok && !exam && t.hint && (
+                      <Inline text={t(task.text)} />
+                      {m && !m.ok && !exam && task.hint && (
                         <div className="why">
-                          <Inline text={t.hint} />
+                          <Inline text={t(task.hint)} />
                         </div>
                       )}
                     </span>
@@ -462,23 +477,23 @@ export function LabBody({ a, marks, exam }: BodyProps) {
         )}
         {q.questions.length > 0 && (
           <section className="pbq-questions">
-            <h4>Questions</h4>
+            <h4>{vi ? 'Câu hỏi' : 'Questions'}</h4>
             {q.questions.map((x, i) => {
               const m = questionMarks?.[i];
               return (
                 <label key={i} className={`pbq-question ${markClass(m)}`}>
                   <span>
-                    <Inline text={x.label} />
+                    <Inline text={t(x.label)} />
                   </span>
-                  <select aria-label={x.label} value={a.picks[i] ?? ''} disabled={locked} onChange={(e) => edit((y) => y.pick(i, e.target.value === '' ? undefined : Number(e.target.value)))}>
-                    <option value="">Choose…</option>
+                  <select aria-label={t(x.label)} value={a.picks[i] ?? ''} disabled={locked} onChange={(e) => edit((y) => y.pick(i, e.target.value === '' ? undefined : Number(e.target.value)))}>
+                    <option value="">{vi ? 'Chọn…' : 'Choose…'}</option>
                     {x.options.map((o, oi) => (
                       <option key={oi} value={oi}>
-                        {o}
+                        {t(o)}
                       </option>
                     ))}
                   </select>
-                  <Feedback mark={m} exam={exam} />
+                  <Feedback mark={m} exam={exam} t={t} />
                 </label>
               );
             })}

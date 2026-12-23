@@ -1,3 +1,4 @@
+import { brandText } from '../../components/BrandLogo';
 import { useEffect, useMemo, useState } from 'react';
 import { DOMAINS, LABS, type DomainId, type LabDefinition, type LabTopology } from '@ccna-sim/engine';
 import type { ImportQuestionItem } from '@ccna-sim/contracts';
@@ -469,7 +470,7 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'cnetlab-admin-report.csv';
+    a.download = 'onenetlab-admin-report.csv';
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -568,7 +569,7 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
       {/* Admin Left Module Sidebar */}
       <aside className="admin-sidebar" aria-label="Admin Modules">
         <div className="admin-sidebar-head">
-          <strong>{isVi ? 'Quản trị CNETLAB' : 'CNETLAB Admin'}</strong>
+          <strong>{brandText(isVi ? 'Quản trị OneNetLab' : 'OneNetLab Admin')}</strong>
           <span className="pill-meta save-saved">ADMIN</span>
         </div>
 
@@ -1154,7 +1155,7 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
                 <div className="devcfg-grid-2">
                   <label className="devcfg-field">
                     Email *
-                    <input type="email" required data-testid="admin-u-email" value={uEmail} onChange={(e) => setUEmail(e.target.value)} placeholder="student@cnetlab.local" />
+                    <input type="email" required data-testid="admin-u-email" value={uEmail} onChange={(e) => setUEmail(e.target.value)} placeholder="student@onenetlab.local" />
                   </label>
                   <label className="devcfg-field">
                     {isVi ? 'Họ tên *' : 'Display Name *'}

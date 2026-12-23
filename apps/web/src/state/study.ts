@@ -11,6 +11,7 @@ import {
   type Topology,
 } from '@ccna-sim/engine';
 import { useNetwork, type XY } from './network';
+import { useAuth } from './auth';
 import { findAnyLab } from './customContent';
 
 const STORAGE_KEY = 'ccna-sim:progress:v1';
@@ -33,6 +34,15 @@ function saveProgress(progress: ProgressStore): void {
 
 /** The sandbox network, parked while a lab borrows the canvas. */
 let parked: { topology: Topology; positions: Map<string, XY>; annotations: Annotation[] } | undefined;
+
+// Keep live simulated configurations in this tab only. Avoid storing CLI credentials on disk.
+const paused=new Map<string,LabRun>();
+function pause(run?:LabRun){
+  if(!run?.lab.id.startsWith('sl-dev-'))return;
+  paused.set(run.lab.id,run);
+  if(paused.size>3)paused.delete(paused.keys().next().value!);
+}
+useAuth.subscribe((state,prev)=>{if(state.user?.id!==prev.user?.id)paused.clear()});
 
 interface StudyState {
   run?: LabRun;
@@ -69,7 +79,9 @@ export const useStudy = create<StudyState>((set, get) => ({
     if (!lab) return;
     const net = useNetwork.getState();
     if (!get().run) parked = { topology: net.topology, positions: net.positions, annotations: net.annotations };
-    const run = new LabRun(lab);
+    pause(get().run);
+    const run = paused.get(lab.id)??new LabRun(lab);
+    paused.delete(lab.id);
     const progress = Progress.start(get().progress, lab.id);
     saveProgress(progress);
     set({ run, progress, probes: new Map(), probesAt: undefined, completed: false, hints: new Set(), showSolution: false });
@@ -79,6 +91,7 @@ export const useStudy = create<StudyState>((set, get) => ({
 
   exit: () => {
     if (!get().run) return;
+    pause(get().run);
     set({ run: undefined, results: [], probes: new Map(), probesAt: undefined, completed: false });
     if (parked) useNetwork.getState().load(parked.topology, parked.positions, parked.annotations);
     parked = undefined;
@@ -131,6 +144,7 @@ export const useStudy = create<StudyState>((set, get) => ({
   },
 
   forgetProgress: () => {
+    paused.clear();
     saveProgress({});
     set({ progress: {} });
   },

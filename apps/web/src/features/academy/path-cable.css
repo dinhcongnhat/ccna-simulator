@@ -1,0 +1,178 @@
+/* The numbers match WIDE and NARROW in PathCable.tsx. */
+.path-cable {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px minmax(0, 1fr);
+  grid-auto-rows: 56px;
+  row-gap: 20px;
+  padding-top: 48px;
+  margin-bottom: 32px;
+}
+.path-wires {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  translate: -50%;
+  overflow: visible;
+  pointer-events: none;
+}
+.learn-page .path-cable .stage-card {
+  grid-row: var(--row) / span 2;
+  grid-column: 1;
+  gap: 4px;
+  justify-content: center;
+  padding: 14px 104px 14px 24px;
+  transition:
+    border-color 0.2s,
+    background 0.2s,
+    box-shadow 0.2s;
+}
+.learn-page .path-cable .stage-card[data-side='right'] {
+  grid-column: 3;
+  padding: 14px 24px 14px 104px;
+}
+.learn-page .path-cable .stage-card[data-current='true'] {
+  background: var(--panel);
+  border-color: var(--border);
+}
+.learn-page .path-cable .stage-card[data-plugged='true'] {
+  border-color: var(--wire);
+  background: linear-gradient(to right, var(--panel) 40%, color-mix(in srgb, var(--wire) 14%, var(--panel)));
+}
+.learn-page .path-cable .stage-card[data-side='right'][data-plugged='true'] {
+  background: linear-gradient(to left, var(--panel) 40%, color-mix(in srgb, var(--wire) 14%, var(--panel)));
+}
+.learn-page .path-cable .stage-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.path-cable .stage-top {
+  gap: 8px;
+  white-space: nowrap;
+}
+.path-cable .stage-top .stage-count {
+  margin: 0 0 0 auto;
+  font-size: 13px;
+  font-weight: 400;
+}
+.path-cable .stage-card strong {
+  margin: 4px 0 0;
+}
+.path-cable .stage-card p {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.path-cable .stage-card progress {
+  width: 100%;
+  flex: none;
+}
+
+.path-wires .wire {
+  fill: none;
+  stroke-linecap: butt;
+}
+.path-wires .wire-edge {
+  stroke: rgb(3 10 22 / 75%);
+}
+.path-wires .wire-signal {
+  stroke: #fff;
+  stroke-linecap: round;
+  stroke-dasharray: 10 90;
+  animation: path-signal 1.3s linear infinite;
+}
+@keyframes path-signal {
+  from {
+    stroke-dashoffset: 100;
+  }
+}
+.plug-body {
+  fill: rgb(203 224 245 / 45%);
+  stroke: #dcebfa;
+  stroke-width: 1.2;
+}
+.plug-latch {
+  fill: rgb(240 248 255 / 16%);
+  stroke: #ffffff90;
+}
+.port-shell {
+  fill: #25364d;
+  stroke: #52708f;
+  stroke-width: 1.2;
+}
+.port-hole {
+  fill: #050b15;
+}
+.port-lip {
+  fill: rgb(37 54 77 / 72%);
+  stroke: #52708f;
+  stroke-width: 0.8;
+}
+.port-led {
+  fill: #14212f;
+  transition: fill 0.2s 0.12s;
+}
+.port-led[data-lit='true'] {
+  fill: #35e08f;
+  filter: drop-shadow(0 0 4px #35e08f);
+}
+.gland {
+  fill: #22344c;
+  stroke: #52708f;
+}
+.cable-tie {
+  fill: #0c1524;
+  stroke: #4a6482;
+}
+
+@media (max-width: 1240px) {
+  .learn-page .path-cable .stage-card {
+    padding: 10px 88px 10px 16px;
+  }
+  .learn-page .path-cable .stage-card[data-side='right'] {
+    padding: 10px 16px 10px 88px;
+  }
+  .path-cable .stage-card strong {
+    font-size: 17px;
+  }
+  .path-cable .stage-card p {
+    font-size: 13px;
+    line-height: 1.4;
+  }
+}
+@media (max-width: 979.98px) {
+  .path-cable {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: 132px;
+    row-gap: 14px;
+    padding-left: 84px;
+  }
+  .path-wires {
+    left: 0;
+    translate: none;
+  }
+  .learn-page .path-cable .stage-card,
+  .learn-page .path-cable .stage-card[data-side='right'] {
+    grid-row: auto;
+    grid-column: 1;
+    padding: 10px 14px 10px 48px;
+  }
+}
+@media (max-width: 360px) {
+  .learn-page .path-cable .stage-card,
+  .learn-page .path-cable .stage-card[data-side='right'] {
+    gap: 2px;
+    padding: 6px 10px 6px 44px;
+  }
+  .path-cable .stage-card p {
+    margin-bottom: 4px;
+    line-height: 1.3;
+  }
+  .path-cable .stage-top .stage-count {
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .path-wires .wire-signal {
+    display: none;
+  }
+}

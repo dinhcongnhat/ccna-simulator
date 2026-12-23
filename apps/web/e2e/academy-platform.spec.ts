@@ -1,10 +1,10 @@
 import { expect, test } from '@playwright/test';
 
 test.describe('Network Academy Platform Modules, Admin Gate & Multi-Module Admin Console', () => {
-  test('navigates Overview Dashboard, redirects removed Courses route, validates Question Bank Import, and enforces Admin RBAC Portal (Overview, Labs, Questions, Users, Authoring Gate)', async ({
+  test('navigates Overview Dashboard, opens CCNA path, validates Question Bank Import, and enforces Admin RBAC Portal (Overview, Labs, Questions, Users, Authoring Gate)', async ({
     page,
   }) => {
-    // 1. Default Vietnamese dashboard (Courses removed -> Personal Labs shown!)
+    // 1. Default Vietnamese dashboard
     await page.goto('./#/dashboard');
     await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
     await expect(page.getByTestId('dashboard-view')).toContainText('Tổng quan học tập');
@@ -16,14 +16,17 @@ test.describe('Network Academy Platform Modules, Admin Gate & Multi-Module Admin
     await page.getByTestId('locale-toggle').click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
 
-    // 2. Removed Courses route cleanly falls back to Lab Catalog (zero dead page)
+    // 2. CCNA path and lab catalog share the learning navigation
     await page.goto('./#/courses');
+    await expect(page.getByTestId('ccna-path')).toBeVisible();
+    await page.getByRole('link',{name:'Kho Lab',exact:true}).click();
     await expect(page.getByTestId('lab-catalog')).toBeVisible();
 
     // 3. Question Bank: staged JSON import with duplicate detection & copyright check
     await page.goto('./#/questions');
     await expect(page.getByTestId('question-bank-view')).toBeVisible();
-    await page.getByRole('button', { name: /Nhập JSON/ }).click();
+    await page.getByTestId('session-btn').click();
+    await page.getByRole('button', { name: /Nhập câu hỏi JSON/ }).click();
     const payload = JSON.stringify({
       schemaVersion: 1,
       source: 'Original Unit Test Import',
@@ -55,6 +58,7 @@ test.describe('Network Academy Platform Modules, Admin Gate & Multi-Module Admin
     const mockUsers = [
       { id: 'admin-1', email: 'admin@network-academy.local', displayName: 'Academy Admin', role: 'admin', createdAtUtc: '2026-01-01T00:00:00Z' },
     ];
+    await page.route('**/api/v1/exams/history', route => route.fulfill({json: []}));
     await page.route('**/api/v1/auth/login', async (route) => {
       await route.fulfill({
         status: 200,
@@ -145,10 +149,10 @@ test.describe('Network Academy Platform Modules, Admin Gate & Multi-Module Admin
     await page.getByTestId('admin-nav-users').click();
     await expect(page.getByTestId('admin-module-users')).toBeVisible();
     await page.getByTestId('admin-add-user-btn').click();
-    await page.getByTestId('admin-u-email').fill('hocvien01@cnetlab.local');
+    await page.getByTestId('admin-u-email').fill('hocvien01@onenetlab.local');
     await page.getByTestId('admin-u-name').fill('Học viên CCNA 01');
     await page.getByTestId('admin-u-pass').fill('Password123!');
     await page.getByTestId('admin-u-save-btn').click();
-    await expect(page.getByTestId('admin-module-users')).toContainText('hocvien01@cnetlab.local');
+    await expect(page.getByTestId('admin-module-users')).toContainText('hocvien01@onenetlab.local');
   });
 });

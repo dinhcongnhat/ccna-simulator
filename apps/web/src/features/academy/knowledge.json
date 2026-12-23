@@ -1,0 +1,2237 @@
+{
+  "/activity/nfb-language-check": [
+    {
+      "stem": "Which definition is most accurate?",
+      "context": "A network\n\nChoose the one answer that uses the beginner model accurately.\n\nEVERYDAY NETWORK\n\nRead the library scene\n\nInspect the everyday devices and links before choosing the most accurate statement.\n\nLibrary laptop\nWi-Fi interface\nPrinting service\nDevices + links\n\nWIRELESS LINK · ACCESS POINT · WIRED LINK\n\nSELECTED DETAIL\n\nWhole scene\n\nThese devices and links can exchange data.\n\nWhich definition is most accurate?",
+      "choices": [
+        "Devices in the same room, whether or not they can exchange data.",
+        "Connected devices and links that can exchange data.",
+        "Only devices that can connect directly to the public Internet."
+      ],
+      "answer": 1,
+      "note": "A network includes connected devices, interfaces, and wired or wireless links."
+    },
+    {
+      "stem": "Which pair uses both terms accurately?",
+      "context": "Host and interface\n\nChoose the one answer that uses the beginner model accurately.\n\nEVERYDAY NETWORK\n\nInspect one connected endpoint\n\nSelect the laptop and its Wi-Fi adapter, then distinguish the endpoint from its connection point.\n\nLibrary laptop\nWi-Fi interface\nPrinting service\nDevices + links\n\nWIRELESS LINK · ACCESS POINT · WIRED LINK\n\nSELECTED DETAIL\n\nWhole scene\n\nThese devices and links can exchange data.\n\nWhich pair uses both terms accurately?",
+      "choices": [
+        "The wireless link is a host; the laptop is only a cable endpoint.",
+        "The Wi-Fi adapter is a host; the laptop is a network interface.",
+        "The laptop is a host; its Wi-Fi adapter is a network interface."
+      ],
+      "answer": 2,
+      "note": "A host is an addressed endpoint; an interface is one of its network connection points."
+    },
+    {
+      "stem": "Which statement is accurate?",
+      "context": "Client and server\n\nChoose the one answer that uses the beginner model accurately.\n\nEVERYDAY NETWORK\n\nRead who asks and who answers\n\nSwitch between request and response, or change from the photo story to the local file-share story.\n\nPhoto request\nLocal file share\nPhone\n\nStarts the request\n\nRequest\nResponse\nPhoto service\n\nReceives the request\n\nChange the story, then follow who asks and who answers. The hardware shape does not assign the role.\n\nWhich statement is accurate?",
+      "choices": [
+        "Client software requests a service; server software provides that service.",
+        "Client and server are permanent device types that cannot change roles.",
+        "A service is the physical server, and a client is any device connected to it."
+      ],
+      "answer": 0,
+      "note": "Client and server are roles performed by software; the service is the network function being requested and provided."
+    },
+    {
+      "stem": "Which set of definitions is accurate?",
+      "context": "Network scope\n\nChoose the one answer that uses the beginner model accurately.\n\nEVERYDAY NETWORK\n\nCompare three real network scales\n\nMove between a classroom, two company offices, and networks around the world.\n\nHome / building / campus\nCities / regions\nWorldwide\n\nMANY INDEPENDENT NETWORKS\n\nGlobal interconnection\n\nThe world’s largest WAN interconnects networks operated by many organizations; no one company runs the whole Internet.\n\nWhich set of definitions is accurate?",
+      "choices": [
+        "A LAN is always one room; a WAN is any large LAN; the Internet is one provider’s network.",
+        "A LAN serves a limited local area; a WAN connects networks across separated locations; the Internet globally interconnects independently operated networks.",
+        "LAN and WAN describe wired networks, while Internet describes only wireless networks."
+      ],
+      "answer": 1,
+      "note": "LAN, WAN, and Internet describe related but distinct network scopes and relationships."
+    },
+    {
+      "stem": "Which statement correctly distinguishes an IP packet from an Ethernet frame?",
+      "context": "Packet and frame\n\nChoose the one answer that uses the beginner model accurately.\n\nEVERYDAY NETWORK\n\nInspect one local delivery step\n\nOpen the nested message and identify the frame used on the current local network.\n\n1. Start with Print message\n2. Add Source + destination IP\n3. Add Local-network wrapper\nSOURCE: LAPTOP MAC\nDESTINATION: PRINTER MAC\nSOURCE IP: 192.168.10.10\nDESTINATION IP: 192.168.10.25 (PRINTER)\nPrint the science worksheet\n\nLocal: the destination IP and destination MAC both identify the printer because it is on the same local network.\n\nWhich statement correctly distinguishes an IP packet from an Ethernet frame?",
+      "choices": [
+        "The frame identifies the final IP destination; the packet exists only inside one switch.",
+        "The packet identifies the IP destination; an Ethernet frame carries it across the current Layer 2 network.",
+        "Every switch replaces the frame and adds a new destination IP address."
+      ],
+      "answer": 1,
+      "note": "The packet carries IP addressing toward the destination; the frame carries that packet within the current Layer 2 network."
+    }
+  ],
+  "/activity/nfb-device-check": [
+    {
+      "stem": "Which pair describes both local roles accurately?",
+      "context": "Wireless access and LAN forwarding\n\nChoose the one answer that uses the beginner model accurately.\n\nWIRELESS ACCESS\n\nAccess point\nConnects Wi-Fi clients and bridges their traffic into a LAN\n\nLOCAL FORWARDING\n\nSwitch\nForwards Ethernet frames within a LAN using its MAC address table\n\nBETWEEN NETWORKS\n\nRouter\nForwards IP packets using the destination IP address and routing table\n\nTRAFFIC POLICY\n\nFirewall\nAllows, blocks, or inspects traffic according to policy\nWhich pair describes both local roles accurately?",
+      "choices": [
+        "An access point bridges Wi-Fi client traffic into the LAN; a switch forwards Ethernet frames using its MAC address table.",
+        "An access point provides application services; a switch terminates the provider connection.",
+        "An access point chooses routes between IP networks; a switch enforces every security policy."
+      ],
+      "answer": 0,
+      "note": "Access points provide wireless LAN access; switches forward Ethernet frames within the LAN."
+    },
+    {
+      "stem": "Which role forwards packets between IP networks?",
+      "context": "Between networks\n\nChoose the one answer that uses the beginner model accurately.\n\nWIRELESS ACCESS\n\nAccess point\nConnects Wi-Fi clients and bridges their traffic into a LAN\n\nLOCAL FORWARDING\n\nSwitch\nForwards Ethernet frames within a LAN using its MAC address table\n\nBETWEEN NETWORKS\n\nRouter\nForwards IP packets using the destination IP address and routing table\n\nTRAFFIC POLICY\n\nFirewall\nAllows, blocks, or inspects traffic according to policy\nWhich role forwards packets between IP networks?",
+      "choices": [
+        "Modem or ONT",
+        "Access point",
+        "Router"
+      ],
+      "answer": 2,
+      "note": "A router uses the destination IP address and routing table to forward between networks."
+    },
+    {
+      "stem": "What is a firewall responsible for?",
+      "context": "Traffic policy\n\nChoose the one answer that uses the beginner model accurately.\n\nWIRELESS ACCESS\n\nAccess point\nConnects Wi-Fi clients and bridges their traffic into a LAN\n\nLOCAL FORWARDING\n\nSwitch\nForwards Ethernet frames within a LAN using its MAC address table\n\nBETWEEN NETWORKS\n\nRouter\nForwards IP packets using the destination IP address and routing table\n\nTRAFFIC POLICY\n\nFirewall\nAllows, blocks, or inspects traffic according to policy\nWhat is a firewall responsible for?",
+      "choices": [
+        "Making every allowed packet harmless.",
+        "Providing every wireless connection to the LAN.",
+        "Allowing, blocking, or inspecting traffic according to policy."
+      ],
+      "answer": 2,
+      "note": "A firewall enforces policy; it does not guarantee that all allowed traffic is safe."
+    },
+    {
+      "stem": "Which pairing describes both roles accurately?",
+      "context": "Provider access and remote service\n\nChoose the one answer that uses the beginner model accurately.\n\nPROVIDER ACCESS\n\nModem or ONT\nA modem connects cable or DSL service\nAn ONT terminates a fiber connection\n\nPROVIDER NETWORK\n\nISP\nOperates a network that connects the site to other networks\n\nAPPLICATION ROLE\n\nServer software\nProvides a network service and responds to client requests\n\nCOMBINED DEVICE\n\nHome gateway\nMay combine access point, switch, router, and firewall roles\nWhich pairing describes both roles accurately?",
+      "choices": [
+        "The ISP is the client software; the firewall is always the provider handoff.",
+        "Server software terminates the provider medium; the modem or ONT processes application requests.",
+        "A modem connects cable or DSL service, or an ONT terminates fiber; server software provides the requested network service."
+      ],
+      "answer": 2,
+      "note": "Provider equipment connects the site to the access service; server software provides the requested application service."
+    },
+    {
+      "stem": "A home gateway includes Wi-Fi, Ethernet ports, routing, and firewall rules. What does that mean?",
+      "context": "One physical box\n\nChoose the one answer that uses the beginner model accurately.\n\nPROVIDER ACCESS\n\nModem or ONT\nA modem connects cable or DSL service\nAn ONT terminates a fiber connection\n\nPROVIDER NETWORK\n\nISP\nOperates a network that connects the site to other networks\n\nAPPLICATION ROLE\n\nServer software\nProvides a network service and responds to client requests\n\nCOMBINED DEVICE\n\nHome gateway\nMay combine access point, switch, router, and firewall roles\nA home gateway includes Wi-Fi, Ethernet ports, routing, and firewall rules. What does that mean?",
+      "choices": [
+        "Any Internet-connected box is a server.",
+        "One box is performing several distinct network roles.",
+        "All network device names describe exactly the same role."
+      ],
+      "answer": 1,
+      "note": "Products can combine roles without making those roles identical."
+    }
+  ],
+  "/activity/nfb-internet-check": [
+    {
+      "stem": "What is DNS doing before this request?",
+      "context": "Name resolution\n\nChoose the one answer that uses the beginner model accurately.\n\nFOR PEOPLE\n\nlearn.example\nA readable DNS name entered by the user\n\nNAME SERVICE\n\nDNS answer\nProvides address information for the requested name\n\nFOR IP DELIVERY\n\n203.0.113.50\nA documentation address used by the client as the destination\nWhat is DNS doing before this request?",
+      "choices": [
+        "Choosing every router used by the later packet.",
+        "Providing address information associated with the DNS name.",
+        "Returning the requested web content itself."
+      ],
+      "answer": 1,
+      "note": "DNS helps the client map a readable name to address information."
+    },
+    {
+      "stem": "Which Layer 3 next hop does a host use for a destination outside its local IP network?",
+      "context": "Leaving the LAN\n\nChoose the one answer that uses the beginner model accurately.\n\nA request crosses interconnected networks\n\nThe diagram follows the forward request from the LAN, through its default gateway and routed networks, to server software.\n\nHOP 1 OF 7\n\nLaptop\n\nUses address information learned for the DNS name\n\nAccess point\n\nWi-Fi access\n\nBack\nNext\nWhich Layer 3 next hop does a host use for a destination outside its local IP network?",
+      "choices": [
+        "Back to DNS so DNS can forward the packet.",
+        "Directly to the remote server over the local frame.",
+        "Its local default gateway."
+      ],
+      "answer": 2,
+      "note": "The packet keeps the remote destination IP, while the local frame is addressed toward the default gateway."
+    },
+    {
+      "stem": "What information does a router use for its basic forwarding decision?",
+      "context": "Router decision\n\nChoose the one answer that uses the beginner model accurately.\n\nACROSS ROUTED NETWORKS\n\nIP packet\nRouters examine the destination IP\nThe destination IP normally continues to identify the final destination\n\nCURRENT LAYER 2 NETWORK\n\nLocal frame\nCarries the packet within the local network\nA router replaces it for the outgoing network\n\nCOMMON EDGE EXCEPTION\n\nAddress translation\nAn edge router or firewall may translate private addressing for Internet access\nDetailed NAT behavior comes later\nWhat information does a router use for its basic forwarding decision?",
+      "choices": [
+        "The human-readable DNS name typed by the user.",
+        "The destination IP address and routing table.",
+        "A nested list of every previous router address."
+      ],
+      "answer": 1,
+      "note": "A router looks up the destination IP address in its routing table to select an outgoing path."
+    },
+    {
+      "stem": "What does a router replace when it forwards a packet onto another Layer 2 network?",
+      "context": "One routed hop\n\nChoose the one answer that uses the beginner model accurately.\n\nACROSS ROUTED NETWORKS\n\nIP packet\nRouters examine the destination IP\nThe destination IP normally continues to identify the final destination\n\nCURRENT LAYER 2 NETWORK\n\nLocal frame\nCarries the packet within the local network\nA router replaces it for the outgoing network\n\nCOMMON EDGE EXCEPTION\n\nAddress translation\nAn edge router or firewall may translate private addressing for Internet access\nDetailed NAT behavior comes later\nWhat does a router replace when it forwards a packet onto another Layer 2 network?",
+      "choices": [
+        "The DNS name becomes the next router address.",
+        "The complete application request.",
+        "The local Layer 2 frame."
+      ],
+      "answer": 2,
+      "note": "The router removes the incoming frame and builds a new frame for its outgoing network."
+    },
+    {
+      "stem": "Server software received the request. What else must happen for the client to complete the exchange?",
+      "context": "Complete exchange\n\nChoose the one answer that uses the beginner model accurately.\n\nA request crosses interconnected networks\n\nThe diagram follows the forward request from the LAN, through its default gateway and routed networks, to server software.\n\nHOP 1 OF 7\n\nLaptop\n\nUses address information learned for the DNS name\n\nAccess point\n\nWi-Fi access\n\nBack\nNext\nServer software received the request. What else must happen for the client to complete the exchange?",
+      "choices": [
+        "The server must be directly connected to the client LAN.",
+        "Server software must generate a response, and a valid path must deliver it to the client.",
+        "The response must use every exact same router in reverse order."
+      ],
+      "answer": 1,
+      "note": "Request delivery proves only the forward direction. Server software must send a response, and the network must deliver it to the client."
+    }
+  ],
+  "/activity/nfa-networked-devices-check": [
+    {
+      "stem": "Which statement best describes a network?",
+      "context": "The network idea\n\nChoose the one answer supported by the lessons.\n\nA different network exchange\n\nThe laptop requests a file, the Ethernet switch carries the traffic, and the file server provides the shared service.\n\nLaptop\nUses a shared service on the local network\nConnection\nEthernet switch\nProvides the wired path between the endpoint and server\nConnection\nFile server\nStores shared documents and answers approved requests\nConnected devices can exchange data when a path links them.\nWhich statement best describes a network?",
+      "choices": [
+        "Any electronic devices in the same room, whether or not they can communicate.",
+        "Devices made by the same company, even when no connection exists between them.",
+        "Connected devices with a path to exchange data or use shared services."
+      ],
+      "answer": 2,
+      "note": "A network needs connected devices and a path for a useful data exchange."
+    },
+    {
+      "stem": "Where does the wider network path begin in the LAN/WAN example?",
+      "context": "The network boundary\n\nChoose the one answer supported by the lessons.\n\nFollow a branch-office request beyond its LAN\n\nThe laptop and switch are inside the branch LAN. The edge router marks the boundary where traffic leaves for the wider provider path.\n\nHOP 1 OF 5\n\nBranch laptop\n\nRequests a document from a service outside the branch LAN\n\nOffice switch\n\nLocal wired path\n\nBack\nNext\nWhere does the wider network path begin in the LAN/WAN example?",
+      "choices": [
+        "At the office switch, because every wired connection is a WAN connection.",
+        "Only at the cloud service; the provider path is still part of the branch LAN.",
+        "At the edge router, where traffic leaves the branch LAN for the provider network."
+      ],
+      "answer": 2,
+      "note": "The edge router connects the branch LAN to the wider provider path."
+    },
+    {
+      "stem": "A camera sends video to a recorder. What is the camera’s role?",
+      "context": "The endpoint role\n\nChoose the one answer supported by the lessons.\n\n1\n2\n\nSELECTED DETAIL\n\nCamera · endpoint\n\nThe camera creates the video data and sends it into the network.\n\n1.Camera · endpoint\n2.Recorder · separate service\nFIG. 05 · The cameras create video; a separate recorder stores it.\nAsset: Tamasflex · CC BY-SA 3.0. Optimized for this lesson; role callouts added by SwitchLab.\nA camera sends video to a recorder. What is the camera’s role?",
+      "choices": [
+        "Endpoint, because it creates and sends the video data.",
+        "Network device, because it forwards the recorder’s traffic to other endpoints.",
+        "Server, because creating the video also makes it the shared storage service."
+      ],
+      "answer": 0,
+      "note": "The camera is an endpoint that creates and sends video data."
+    },
+    {
+      "stem": "Which sequence describes a valid IoT exchange?",
+      "context": "The IoT path\n\nChoose the one answer supported by the lessons.\n\n1\n2\n\nSELECTED DETAIL\n\n1 · Sensor measures\n\nThe thermostat turns a physical room temperature into data.\n\n1.1 · Sensor measures\n2.2 · Network carries it\nFIG. 06 · A thermostat measurement becomes useful after the network carries it to a service.\nAsset: Shixart1985 · CC BY 2.0. Cropped and optimized for this lesson; path callouts added by SwitchLab.\nWhich sequence describes a valid IoT exchange?",
+      "choices": [
+        "Service measures the room → switch senses temperature → sensor routes the reply.",
+        "Sensor measures → access point and switch carry data → service processes it.",
+        "Sensor measures → local server receives it directly while the access point and switch are bypassed."
+      ],
+      "answer": 1,
+      "note": "An IoT device measures or acts, the network carries data, and a service produces a useful result."
+    },
+    {
+      "stem": "A thermostat reports only to a local building server. What is true?",
+      "context": "Local still counts\n\nChoose the one answer supported by the lessons.\n\n1\n2\n\nSELECTED DETAIL\n\n1.Local device\n2.Internet not required\nFIG. 07 · A local building service is still a network destination.\nAsset: Shixart1985 · CC BY 2.0. Cropped and optimized for this lesson; network-boundary callouts added by SwitchLab.\nA thermostat reports only to a local building server. What is true?",
+      "choices": [
+        "It is networked even without a public Internet path.",
+        "Only a WAN exchange counts as networking, so a local server cannot receive the reading.",
+        "The local server must send the reading through the public Internet before it can reply."
+      ],
+      "answer": 0,
+      "note": "A local network can connect an IoT device to a useful service without public Internet access."
+    }
+  ],
+  "/activity/nfa-server-check": [
+    {
+      "stem": "Which device is the server?",
+      "context": "NETWORK ARCHITECTURE · SERVERS & CLIENTS · ACTIVITY 4\n\nCheck the Service\nSection complete\n4%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nQUESTION 1 OF 5\n\nIdentify the server role\n\nA phone requests a photo from file-sharing software on a laptop.\n\nRoles\nClient requests · server provides\nOrder\nName lookup → service request → response\nExecution and delivery\nHost · hypervisor · VM · container · cloud\nProof\nMatch evidence to the claim\nWhich device is the server?",
+      "choices": [
+        "The laptop, because it receives the request and sends the photo.",
+        "The photo resource.",
+        "The phone, because it requests the photo."
+      ],
+      "answer": 0,
+      "note": "The laptop is the server because its software receives the request and provides the file."
+    },
+    {
+      "stem": "Which order is correct?",
+      "context": "NETWORK ARCHITECTURE · SERVERS & CLIENTS · ACTIVITY 4\n\nCheck the Service\nSection complete\n4%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nQUESTION 2 OF 5\n\nPut the exchange in order\n\nA client opens a named web resource.\n\nRoles\nClient requests · server provides\nOrder\nName lookup → service request → response\nExecution and delivery\nHost · hypervisor · VM · container · cloud\nProof\nMatch evidence to the claim\nWhich order is correct?",
+      "choices": [
+        "DNS returns the full page → no web request is needed.",
+        "Web response → name lookup → web request.",
+        "Name lookup → web request → web response."
+      ],
+      "answer": 2,
+      "note": "Naming comes before the service request, and the response follows it."
+    },
+    {
+      "stem": "Which service should answer?",
+      "context": "NETWORK ARCHITECTURE · SERVERS & CLIENTS · ACTIVITY 4\n\nCheck the Service\nSection complete\n4%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nQUESTION 3 OF 5\n\nChoose the service job\n\nA user enters a name and needs address information for it.\n\nRoles\nClient requests · server provides\nOrder\nName lookup → service request → response\nExecution and delivery\nHost · hypervisor · VM · container · cloud\nProof\nMatch evidence to the claim\nWhich service should answer?",
+      "choices": [
+        "File service.",
+        "DNS service.",
+        "DHCP service."
+      ],
+      "answer": 1,
+      "note": "DNS answers naming questions."
+    },
+    {
+      "stem": "Which statement is accurate?",
+      "context": "NETWORK ARCHITECTURE · SERVERS & CLIENTS · ACTIVITY 4\n\nCheck the Service\nSection complete\n4%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nQUESTION 4 OF 5\n\nRead virtual placement\n\nA cloud-hosted service runs inside a virtual machine.\n\nRoles\nClient requests · server provides\nOrder\nName lookup → service request → response\nExecution and delivery\nHost · hypervisor · VM · container · cloud\nProof\nMatch evidence to the claim\nWhich statement is accurate?",
+      "choices": [
+        "Cloud services use no physical hardware.",
+        "A container always has its own guest kernel just like a VM.",
+        "The VM has a guest OS, while physical infrastructure still supplies its resources."
+      ],
+      "answer": 2,
+      "note": "Virtual execution and cloud delivery still depend on physical infrastructure."
+    },
+    {
+      "stem": "Which evidence best supports the claim?",
+      "context": "NETWORK ARCHITECTURE · SERVERS & CLIENTS · ACTIVITY 4\n\nCheck the Service\nSection complete\n4%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nQUESTION 5 OF 5\n\nMatch evidence to application success\n\nThe claim is: “The web service returned the requested team page.”\n\nRoles\nClient requests · server provides\nOrder\nName lookup → service request → response\nExecution and delivery\nHost · hypervisor · VM · container · cloud\nProof\nMatch evidence to the claim\nWhich evidence best supports the claim?",
+      "choices": [
+        "The name resolves to an address.",
+        "The destination replies to ping.",
+        "A fresh request renders the page and matches a new web response."
+      ],
+      "answer": 2,
+      "note": "Application output proves more than reachability or naming alone."
+    }
+  ],
+  "/activity/nfa-switch-check": [
+    {
+      "stem": "What is SW1’s role in the shown LAN?",
+      "context": "The local connector\n\nUse only the switch ideas and supplied evidence from this unit.\n\nOne local network\n\nThree nearby endpoints use one access switch to exchange local Ethernet traffic.\n\nTOPOLOGY\nFit\n\nDrag anywhere on the diagram to pan. Select devices and connections for details. Use Fit to restore the authored view.\n\nPC-A\nEndpoint\nPrinter\nEndpoint\nSW1\nLayer 2 switch\nLocal LAN\nFile server\nEndpoint\nDiagram details\nWhat is SW1’s role in the shown LAN?",
+      "choices": [
+        "Choose paths between separate IP networks using destination IP addresses.",
+        "Connect endpoints and forward traffic within the local LAN.",
+        "Repeat every incoming signal through all other active ports like a hub."
+      ],
+      "answer": 1,
+      "note": "A Layer 2 switch connects endpoints and forwards traffic within a LAN."
+    },
+    {
+      "stem": "Which information guides SW1 toward the local destination?",
+      "context": "The forwarding clue\n\nUse only the switch ideas and supplied evidence from this unit.\n\nOne local Ethernet frame\n\nDevice A\n\n00:11:22:33:44:10 · PC-A\n\nSwitch\n\nIngress g0/1\n\nDevice B\n\n00:11:22:33:44:30 · File server\n\nSource: 00:11:22:33:44:10 · PC-A\n\nDestination: 00:11:22:33:44:30 · File server\n\nThe destination MAC identifies the local receiver. Detailed MAC learning comes later.\n\nWhich information guides SW1 toward the local destination?",
+      "choices": [
+        "The destination IP information used for a routing decision.",
+        "The destination MAC information in the Ethernet frame.",
+        "Only the source MAC information that identifies the sender."
+      ],
+      "answer": 1,
+      "note": "Layer 2 forwarding uses destination MAC information."
+    },
+    {
+      "stem": "The supplied entry maps the server to g0/3. What should SW1 do?",
+      "context": "The outgoing interface\n\nUse only the switch ideas and supplied evidence from this unit.\n\nSupplied CAM (MAC address) table\n\nCurrent switch MAC address table\nMAC ADDRESS\tVLAN\tPORT\n00:11:22:33:44:10\tLocal LAN\tg0/1\n00:11:22:33:44:20\tLocal LAN\tg0/2\n00:11:22:33:44:30DESTINATION\tLocal LAN\tg0/3\n\nCAM is a common name for the switch’s MAC address table. Use the supplied destination entry; detailed MAC learning comes later.\n\nThe supplied entry maps the server to g0/3. What should SW1 do?",
+      "choices": [
+        "Send it to a router even though both hosts are local.",
+        "Send the known-destination frame toward g0/3.",
+        "Return the frame through its incoming port g0/1."
+      ],
+      "answer": 1,
+      "note": "The supplied destination entry points to g0/3."
+    },
+    {
+      "stem": "Why can PC-A reach the server without a router?",
+      "context": "The local path\n\nUse only the switch ideas and supplied evidence from this unit.\n\nSOURCE\n\nPC-A · 192.168.10.10/24\nLocal subnet: 192.168.10.0/24\n\nDESTINATION\n\nServer · 192.168.10.30/24\nSame local subnet\n\nREQUIRED PATH\n\nSW1\nForwards the local Ethernet frame\n\nNOT USED HERE\n\nDefault gateway\nNeeded when the destination is outside the local subnet\nWhy can PC-A reach the server without a router?",
+      "choices": [
+        "A known MAC entry removes the need for routing even when endpoints use different subnets.",
+        "Both endpoints share the supplied 192.168.10.0/24 subnet.",
+        "A Layer 2 switch uses the destination IP address to route between subnets."
+      ],
+      "answer": 1,
+      "note": "Same-subnet communication can stay on the local switched path."
+    },
+    {
+      "stem": "What can a Layer 3 switch do when routing is configured?",
+      "context": "The added role\n\nUse only the switch ideas and supplied evidence from this unit.\n\nLAYER 2 SWITCH\n\nWhere inside this LAN?\nForwards Ethernet frames using destination MAC information\n\nROUTER\n\nWhich IP network next?\nForwards packets between different IP networks\n\nLAYER 3 SWITCH\n\nBoth roles in one platform\nCan switch locally and route between IP networks\nWhat can a Layer 3 switch do when routing is configured?",
+      "choices": [
+        "Route between networks but no longer provide local Layer 2 switching.",
+        "Switch locally and route between different IP networks.",
+        "Route between networks without any Layer 3 interface or routing configuration."
+      ],
+      "answer": 1,
+      "note": "A Layer 3 switch can combine Layer 2 switching with Layer 3 routing."
+    }
+  ],
+  "/activity/nfa-router-check": [
+    {
+      "stem": "What is R1’s core job?",
+      "context": "The router’s role\n\nUse the lesson facts shown here. Choose the one answer the evidence supports.\n\nNETWORK A\n\nPC-A · 192.168.10.10/24\nGateway 192.168.10.1\n\nROUTER\n\nR1\ng0/0: 192.168.10.1\ng0/1: 192.168.20.1\n\nNETWORK B\n\nPC-B · 192.168.20.20/24\nGateway 192.168.20.1\n\nCONNECTED ROUTE\n\n192.168.10.0/24 → g0/0\nPath toward PC-A\n\nCONNECTED ROUTE\n\n192.168.20.0/24 → g0/1\nPath toward PC-B\nWhat is R1’s core job?",
+      "choices": [
+        "Forward local frames between endpoint ports using learned MAC addresses.",
+        "Allow or block application traffic according to security policy.",
+        "Forward packets between different IP networks."
+      ],
+      "answer": 2,
+      "note": "A router forwards packets between different IP networks."
+    },
+    {
+      "stem": "PC-A sends a packet to PC-B. Where does it send the packet first?",
+      "context": "The first step\n\nUse the lesson facts shown here. Choose the one answer the evidence supports.\n\nNETWORK A\n\nPC-A · 192.168.10.10/24\nGateway 192.168.10.1\n\nROUTER\n\nR1\ng0/0: 192.168.10.1\ng0/1: 192.168.20.1\n\nNETWORK B\n\nPC-B · 192.168.20.20/24\nGateway 192.168.20.1\n\nCONNECTED ROUTE\n\n192.168.10.0/24 → g0/0\nPath toward PC-A\n\nCONNECTED ROUTE\n\n192.168.20.0/24 → g0/1\nPath toward PC-B\nPC-A sends a packet to PC-B. Where does it send the packet first?",
+      "choices": [
+        "Directly to PC-B as though both hosts were local.",
+        "PC-B’s gateway at 192.168.20.1.",
+        "Its local default gateway at 192.168.10.1."
+      ],
+      "answer": 2,
+      "note": "A host sends remote traffic to the router interface in its own network."
+    },
+    {
+      "stem": "Which interface carries R1’s packet for 192.168.20.20?",
+      "context": "The router’s exit\n\nUse the lesson facts shown here. Choose the one answer the evidence supports.\n\nR1 · COMPLETE SHOW IP ROUTE OUTPUT FOR THIS TWO-NETWORK EXAMPLE\nR1#show ip route\nCodes: L - local, C - connected\n\nGateway of last resort is not set\n\n      192.168.10.0/24 is variably subnetted, 2 subnets, 2 masks\nC        192.168.10.0/24 is directly connected, GigabitEthernet0/0\nL        192.168.10.1/32 is directly connected, GigabitEthernet0/0\n      192.168.20.0/24 is variably subnetted, 2 subnets, 2 masks\nC        192.168.20.0/24 is directly connected, GigabitEthernet0/1\nL        192.168.20.1/32 is directly connected, GigabitEthernet0/1\nWhich interface carries R1’s packet for 192.168.20.20?",
+      "choices": [
+        "g0/0, because the packet arrived there.",
+        "g0/1, because the matching connected route points there.",
+        "Whichever interface has a route back to the source host."
+      ],
+      "answer": 1,
+      "note": "The connected route for 192.168.20.0/24 points to g0/1."
+    },
+    {
+      "stem": "What must be true for PC-B’s reply to reach PC-A?",
+      "context": "The reply\n\nUse the lesson facts shown here. Choose the one answer the evidence supports.\n\nNETWORK A\n\nPC-A · 192.168.10.10/24\nGateway 192.168.10.1\n\nROUTER\n\nR1\ng0/0: 192.168.10.1\ng0/1: 192.168.20.1\n\nNETWORK B\n\nPC-B · 192.168.20.20/24\nGateway 192.168.20.1\n\nCONNECTED ROUTE\n\n192.168.10.0/24 → g0/0\nPath toward PC-A\n\nCONNECTED ROUTE\n\n192.168.20.0/24 → g0/1\nPath toward PC-B\nWhat must be true for PC-B’s reply to reach PC-A?",
+      "choices": [
+        "R1 must reuse g0/1 because that interface carried the request toward PC-B.",
+        "A working path must exist back to 192.168.10.0/24.",
+        "PC-B can send directly to PC-A after learning its address from the request."
+      ],
+      "answer": 1,
+      "note": "Communication needs a usable path in both directions."
+    }
+  ],
+  "/activity/nfa-firewall-check": [
+    {
+      "stem": "What is FW1’s core job?",
+      "context": "The firewall role\n\nUse only the firewall ideas and supplied evidence from this unit.\n\nLAYER 2 SWITCH\n\nWhere inside this LAN?\nForwards local Ethernet frames\n\nROUTER\n\nWhich IP network next?\nForwards packets between networks\n\nFIREWALL\n\nShould this traffic pass?\nEnforces allow-or-block security policy\nWhat is FW1’s core job?",
+      "choices": [
+        "Choose every path only by destination IP.",
+        "Allow or block traffic according to security policy.",
+        "Forward every local frame only by destination MAC."
+      ],
+      "answer": 1,
+      "note": "A firewall enforces allow-or-block security policy."
+    },
+    {
+      "stem": "Why can a stateful firewall recognize the shown reply?",
+      "context": "The expected reply\n\nUse only the firewall ideas and supplied evidence from this unit.\n\n1 · REQUEST\n\nUser → approved web service\nPolicy permits the new HTTPS connection\n\n2 · REMEMBER\n\nConnection state\nFirewall records the permitted conversation\n\n3 · REPLY\n\nWeb service → user\nMatching return traffic belongs to that connection\n\nDIFFERENT TRAFFIC\n\nUnsolicited inbound packet\nDoes not match the remembered conversation\nWhy can a stateful firewall recognize the shown reply?",
+      "choices": [
+        "The reply matches a permitted connection recorded by the firewall.",
+        "The firewall keeps no state and treats the reply as an unrelated new connection.",
+        "One permitted request causes the firewall to trust unrelated inbound conversations."
+      ],
+      "answer": 0,
+      "note": "The reply matches remembered state for the permitted connection."
+    },
+    {
+      "stem": "What can next-generation firewall inspection add?",
+      "context": "The added context\n\nUse only the firewall ideas and supplied evidence from this unit.\n\nAPPLICATION\n\nWhat application is this?\nLooks beyond a simple port number\n\nIDENTITY\n\nWhich known user or group?\nAdds identity when the system can determine it\n\nCONTENT\n\nWhat is moving through the session?\nMay inspect permitted traffic more deeply\n\nSAME PURPOSE\n\nAllow or block\nUses added context to enforce policy\nWhat can next-generation firewall inspection add?",
+      "choices": [
+        "Application, user, and content context for policy decisions.",
+        "Only a TCP or UDP port number, with no application or identity context.",
+        "Certain identification and blocking of every unknown future threat."
+      ],
+      "answer": 0,
+      "note": "NGFW features can add application, identity, and content context."
+    },
+    {
+      "stem": "What does an IPS do in the shown security path?",
+      "context": "The prevention role\n\nUse only the firewall ideas and supplied evidence from this unit.\n\n1 · ALLOWED SESSION\n\nTraffic passes the firewall rule\nBasic policy permits the connection\n\n2 · INSPECT\n\nIPS examines traffic\nLooks for known exploit or attack evidence\n\n3 · PREVENT\n\nMalicious traffic is blocked\nAn IPS can stop a detected attack\nWhat does an IPS do in the shown security path?",
+      "choices": [
+        "Inspect for attack evidence and block detected malicious traffic.",
+        "Check only address-and-port policy without looking for attack evidence.",
+        "Observe and alert like a detection-only system, but never prevent traffic."
+      ],
+      "answer": 0,
+      "note": "IPS inspection can identify and prevent matching malicious activity."
+    },
+    {
+      "stem": "Which evidence best proves a narrow malicious-destination block?",
+      "context": "The targeted result\n\nUse only the firewall ideas and supplied evidence from this unit.\n\nRULE A · ALLOW\n\nUser LAN → approved web service\nHTTPS request is permitted\n\nRULE B · BLOCK\n\nUser LAN → known malicious server\nMatching traffic is denied\n\nUNRELATED TRAFFIC\n\nApproved business service\nA targeted block should not break this permitted service\nWhich evidence best proves a narrow malicious-destination block?",
+      "choices": [
+        "The malicious destination fails while unrelated permitted services still work.",
+        "The rule appears in configuration without any traffic test.",
+        "Every network service fails after the change."
+      ],
+      "answer": 0,
+      "note": "Strong evidence proves both the intended block and continued permitted service."
+    }
+  ],
+  "/activity/nfa-topology-check": [
+    {
+      "stem": "Which map is most useful?",
+      "context": "NETWORK ARCHITECTURE · NETWORK TOPOLOGIES · ACTIVITY 4\n\nCheck the Design\nSection complete\n21%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nQUESTION 1 OF 5\n\nChoose the correct map\n\nAn installer needs the closet, switch, port, and cable run for one laptop.\n\nPhysical vs logical\nPlacement and connections vs communication relationships\nStar vs mesh\nCentral impact vs alternate-path tradeoffs\nArchitecture\nSOHO · collapsed core · three tier · spine-leaf\nRead links\nDiagram proximity does not create a connection\nWhich map is most useful?",
+      "choices": [
+        "A WAN label with no site details.",
+        "Only the logical service-role map.",
+        "The physical topology map."
+      ],
+      "answer": 2,
+      "note": "Physical topology emphasizes equipment placement and real connections."
+    },
+    {
+      "stem": "What is the likely impact?",
+      "context": "NETWORK ARCHITECTURE · NETWORK TOPOLOGIES · ACTIVITY 4\n\nCheck the Design\nSection complete\n21%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nQUESTION 2 OF 5\n\nPredict star failure impact\n\nFour endpoints connect only through one central switch. The switch fails.\n\nPhysical vs logical\nPlacement and connections vs communication relationships\nStar vs mesh\nCentral impact vs alternate-path tradeoffs\nArchitecture\nSOHO · collapsed core · three tier · spine-leaf\nRead links\nDiagram proximity does not create a connection\nWhat is the likely impact?",
+      "choices": [
+        "Only one edge is affected, just like one edge-link failure.",
+        "All four shown endpoint paths through that center are interrupted.",
+        "The star automatically creates alternate center paths."
+      ],
+      "answer": 1,
+      "note": "The center is a shared failure point in this simple star."
+    },
+    {
+      "stem": "Which pattern best matches?",
+      "context": "NETWORK ARCHITECTURE · NETWORK TOPOLOGIES · ACTIVITY 4\n\nCheck the Design\nSection complete\n21%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nQUESTION 3 OF 5\n\nCompare partial and full mesh\n\nA designer wants alternate paths only between the most important nodes.\n\nPhysical vs logical\nPlacement and connections vs communication relationships\nStar vs mesh\nCentral impact vs alternate-path tradeoffs\nArchitecture\nSOHO · collapsed core · three tier · spine-leaf\nRead links\nDiagram proximity does not create a connection\nWhich pattern best matches?",
+      "choices": [
+        "Partial mesh.",
+        "Full mesh, because mesh always means every pair.",
+        "WAN, because WAN is a connection shape."
+      ],
+      "answer": 0,
+      "note": "Partial mesh selects redundancy without linking every possible pair."
+    },
+    {
+      "stem": "Which design fits?",
+      "context": "NETWORK ARCHITECTURE · NETWORK TOPOLOGIES · ACTIVITY 4\n\nCheck the Design\nSection complete\n21%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nQUESTION 4 OF 5\n\nChoose a campus architecture\n\nA moderate campus wants endpoint access plus one combined upper tier to reduce layers.\n\nPhysical vs logical\nPlacement and connections vs communication relationships\nStar vs mesh\nCentral impact vs alternate-path tradeoffs\nArchitecture\nSOHO · collapsed core · three tier · spine-leaf\nRead links\nDiagram proximity does not create a connection\nWhich design fits?",
+      "choices": [
+        "Two-tier collapsed core.",
+        "One small integrated SOHO gateway.",
+        "Three-tier campus with a separate core."
+      ],
+      "answer": 0,
+      "note": "Collapsed core combines distribution and core roles."
+    },
+    {
+      "stem": "Which path is valid?",
+      "context": "NETWORK ARCHITECTURE · NETWORK TOPOLOGIES · ACTIVITY 4\n\nCheck the Design\nSection complete\n21%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nQUESTION 5 OF 5\n\nFollow the fabric links\n\nServer A is attached to Leaf A. Server C is attached to Leaf C. Both leaves connect to every spine.\n\nPhysical vs logical\nPlacement and connections vs communication relationships\nStar vs mesh\nCentral impact vs alternate-path tradeoffs\nArchitecture\nSOHO · collapsed core · three tier · spine-leaf\nRead links\nDiagram proximity does not create a connection\nWhich path is valid?",
+      "choices": [
+        "Server A → Leaf A → Leaf C → Server C.",
+        "Whichever icons appear closest, even without a link.",
+        "Server A → Leaf A → Spine B → Leaf C → Server C."
+      ],
+      "answer": 2,
+      "note": "A basic leaf-to-leaf path crosses one spine."
+    }
+  ],
+  "/activity/nfp-signals-check": [
+    {
+      "stem": "What travels across the medium?",
+      "context": "PHYSICAL NETWORKING · SIGNALS & MEDIA BASICS · ACTIVITY 2\n\nCheck the Signal\nSection complete\n0%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nQUESTION 1 OF 5\n\nWhat represents bits on a link?\n\nChoose the physical description used in the lesson.\n\nPhysical link\nTransmitter → medium → receiver\nWhat travels across the medium?",
+      "choices": [
+        "Human meaning without a signal.",
+        "A physical signal representing bits.",
+        "Tiny file-shaped objects."
+      ],
+      "answer": 1,
+      "note": "Bits are represented by measurable electrical or optical changes."
+    },
+    {
+      "stem": "What is this loss called?",
+      "context": "PHYSICAL NETWORKING · SIGNALS & MEDIA BASICS · ACTIVITY 2\n\nCheck the Signal\nSection complete\n0%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nQUESTION 2 OF 5\n\nRead the fading signal\n\nThe receiver sees less signal strength after a long path.\n\nLong path\nStrong near the transmitter\nWeaker near the receiver\nWhat is this loss called?",
+      "choices": [
+        "Duplex.",
+        "Attenuation.",
+        "Throughput."
+      ],
+      "answer": 1,
+      "note": "Attenuation is signal-strength loss."
+    },
+    {
+      "stem": "Which term fits this problem?",
+      "context": "PHYSICAL NETWORKING · SIGNALS & MEDIA BASICS · ACTIVITY 2\n\nCheck the Signal\nSection complete\n0%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nQUESTION 3 OF 5\n\nFind the unwanted signal\n\nOne copper pair disturbs a nearby pair.\n\nTwo nearby pairs\nWanted signal plus leaked energy\nWhich term fits this problem?",
+      "choices": [
+        "Crosstalk.",
+        "Routing.",
+        "Cladding."
+      ],
+      "answer": 0,
+      "note": "Crosstalk is unwanted coupling between nearby pairs."
+    },
+    {
+      "stem": "What is the main signal benefit?",
+      "context": "PHYSICAL NETWORKING · SIGNALS & MEDIA BASICS · ACTIVITY 2\n\nCheck the Signal\nSection complete\n0%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nQUESTION 4 OF 5\n\nExplain the twist\n\nEthernet copper uses twisted wire pairs.\n\nTwisted pair\nBalanced wires repeatedly exchange position\nWhat is the main signal benefit?",
+      "choices": [
+        "It helps the receiver reject shared noise.",
+        "It gives copper unlimited reach.",
+        "It changes electricity into light."
+      ],
+      "answer": 0,
+      "note": "Twisting helps reduce interference and crosstalk."
+    },
+    {
+      "stem": "Which medium is the stronger starting choice?",
+      "context": "PHYSICAL NETWORKING · SIGNALS & MEDIA BASICS · ACTIVITY 2\n\nCheck the Signal\nSection complete\n0%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nQUESTION 5 OF 5\n\nChoose the medium\n\nA long path crosses an electrically noisy equipment area.\n\nSite requirement\nLong distance\nStrong EMI nearby\nWhich medium is the stronger starting choice?",
+      "choices": [
+        "Any copper cable, regardless of category or reach.",
+        "Compatible optical fiber and optics.",
+        "Connector shape alone decides."
+      ],
+      "answer": 1,
+      "note": "Fiber often fits long, electrically noisy paths when the full link is compatible."
+    }
+  ],
+  "/activity/nfp-cabling-check": [
+    {
+      "stem": "What does 1000 Mb/s mean?",
+      "context": "PHYSICAL NETWORKING · CABLING & INTERFACES · ACTIVITY 3\n\nCheck the Connection\nSection complete\n5%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nQUESTION 1 OF 5\n\nRead the interface\n\nA port label lists 10/100/1000 Mb/s.\n\n10 / 100 / 1000 Mb/s\nSupported link rates\nWhat does 1000 Mb/s mean?",
+      "choices": [
+        "1 Gb/s.",
+        "Guaranteed 1000 MB/s file throughput.",
+        "10 Gb/s."
+      ],
+      "answer": 0,
+      "note": "The label describes rates the interface can support."
+    },
+    {
+      "stem": "Which statement is correct?",
+      "context": "PHYSICAL NETWORKING · CABLING & INTERFACES · ACTIVITY 3\n\nCheck the Connection\nSection complete\n5%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nQUESTION 2 OF 5\n\nName the standard family\n\nOne link uses twisted-pair copper; another uses optical fiber.\n\nTwo Ethernet media\nElectrical copper\nOptical fiber\nWhich statement is correct?",
+      "choices": [
+        "Both links can be Ethernet.",
+        "Only the copper link can be Ethernet.",
+        "The connector shape alone defines Ethernet."
+      ],
+      "answer": 0,
+      "note": "Ethernet includes copper and optical physical standards."
+    },
+    {
+      "stem": "Which connector is described?",
+      "context": "PHYSICAL NETWORKING · CABLING & INTERFACES · ACTIVITY 3\n\nCheck the Connection\nSection complete\n5%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nQUESTION 3 OF 5\n\nRecognize the connector\n\nThe plug has eight electrical contacts and a plastic latch.\n\nEight contacts + latch\nTwisted-pair copper form\nWhich connector is described?",
+      "choices": [
+        "8P8C modular, commonly called RJ-45.",
+        "LC optical.",
+        "SC optical."
+      ],
+      "answer": 0,
+      "note": "That is an 8P8C modular plug, commonly called RJ-45."
+    },
+    {
+      "stem": "What should the engineer conclude?",
+      "context": "PHYSICAL NETWORKING · CABLING & INTERFACES · ACTIVITY 3\n\nCheck the Connection\nSection complete\n5%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nQUESTION 4 OF 5\n\nCheck the whole link\n\nTwo optical connectors physically fit, but the modules specify different fiber modes.\n\nConnector fits · signal path differs\nThe link is not yet proven\nWhat should the engineer conclude?",
+      "choices": [
+        "It works if application throughput is low.",
+        "The full path may be incompatible.",
+        "It must work because the plugs fit."
+      ],
+      "answer": 1,
+      "note": "Physical fit is not full-path compatibility."
+    },
+    {
+      "stem": "Is the slower copy alone proof that the link failed to negotiate 1 Gb/s?",
+      "context": "PHYSICAL NETWORKING · CABLING & INTERFACES · ACTIVITY 3\n\nCheck the Connection\nSection complete\n5%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nQUESTION 5 OF 5\n\nSeparate rate from throughput\n\nA laptop negotiates a 1 Gb/s link but copies a file more slowly.\n\nOne link, full path\n1 Gb/s negotiated rate\nLower useful file throughput\nIs the slower copy alone proof that the link failed to negotiate 1 Gb/s?",
+      "choices": [
+        "Yes, unless the cable is fiber.",
+        "No. Other overhead and bottlenecks affect useful throughput.",
+        "Yes. Every file must move at the exact link rate."
+      ],
+      "answer": 1,
+      "note": "Link rate is not guaranteed application throughput."
+    }
+  ],
+  "/activity/nfp-copper-check": [
+    {
+      "stem": "Which claim is correct?",
+      "context": "PHYSICAL NETWORKING · COPPER · ACTIVITY 4\n\nCheck the Copper Link\nSection complete\n10%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nQUESTION 1 OF 5\n\nChoose the cabling claim\n\nA designer compares UTP with shielded cable.\n\nUTP and shielded\nBoth still use twisted pairs\nWhich claim is correct?",
+      "choices": [
+        "Shielded cable is always better.",
+        "Shielding must be selected and installed as a complete system.",
+        "UTP has no noise protection."
+      ],
+      "answer": 1,
+      "note": "Shielding helps only as part of a suitable complete design."
+    },
+    {
+      "stem": "Which category matches?",
+      "context": "PHYSICAL NETWORKING · COPPER · ACTIVITY 4\n\nCheck the Copper Link\nSection complete\n10%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nQUESTION 2 OF 5\n\nChoose 10 Gb/s at 100 m\n\nThe requirement is a normal 100 m copper channel at 10 Gb/s.\n\nRequirement\n10 Gb/s\n100 m channel\nWhich category matches?",
+      "choices": [
+        "Cat6A.",
+        "Any category if the connector fits.",
+        "Cat5e."
+      ],
+      "answer": 0,
+      "note": "Cat6A is the straightforward category taught for this requirement."
+    },
+    {
+      "stem": "What does the 100 m figure describe here?",
+      "context": "PHYSICAL NETWORKING · COPPER · ACTIVITY 4\n\nCheck the Copper Link\nSection complete\n10%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nQUESTION 3 OF 5\n\nInterpret 100 m\n\nA drawing shows installed cable plus patch cords.\n\nAbout 90 m + patch cords\nAbout 100 m total channel\nWhat does the 100 m figure describe here?",
+      "choices": [
+        "Every copper technology without exception.",
+        "The full balanced-copper channel.",
+        "Only 100 m of permanent cable plus unlimited patch cords."
+      ],
+      "answer": 1,
+      "note": "The familiar limit applies to the full channel."
+    },
+    {
+      "stem": "What type is it?",
+      "context": "PHYSICAL NETWORKING · COPPER · ACTIVITY 4\n\nCheck the Copper Link\nSection complete\n10%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nQUESTION 4 OF 5\n\nCompare both ends\n\nOne cable is terminated T568B at both ends.\n\nT568B → T568B\nSame pair map at both ends\nWhat type is it?",
+      "choices": [
+        "Automatically broken.",
+        "Classic crossover.",
+        "Straight-through."
+      ],
+      "answer": 2,
+      "note": "Same-to-same is straight-through."
+    },
+    {
+      "stem": "What should the engineer inspect next?",
+      "context": "PHYSICAL NETWORKING · COPPER · ACTIVITY 4\n\nCheck the Copper Link\nSection complete\n10%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nQUESTION 5 OF 5\n\nDiagnose a mismatch\n\nA 100 Mb/s link stays up but performs poorly. Error counters grow during test traffic.\n\nLink up · poor traffic · errors growing\nCheck both ends\nWhat should the engineer inspect next?",
+      "choices": [
+        "The link light only.",
+        "Speed and duplex on both ends, then retest.",
+        "One old CRC total and nothing else."
+      ],
+      "answer": 1,
+      "note": "Current state plus changing evidence supports a diagnosis."
+    }
+  ],
+  "/activity/nfp-fiber-check": [
+    {
+      "stem": "Which fiber mode is the normal starting choice?",
+      "context": "PHYSICAL NETWORKING · FIBER · ACTIVITY 3\n\nCheck the Fiber Link\nSection complete\n15%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nQUESTION 1 OF 5\n\nChoose the long path\n\nA link must cross a much longer campus distance.\n\nLong campus path\nCompatible long-reach optics required\nWhich fiber mode is the normal starting choice?",
+      "choices": [
+        "Multimode solely because it has “multiple” in the name.",
+        "Single-mode fiber.",
+        "Any UTP cable regardless of reach."
+      ],
+      "answer": 1,
+      "note": "Single-mode supports much longer optical links with suitable optics."
+    },
+    {
+      "stem": "Which path matches?",
+      "context": "PHYSICAL NETWORKING · FIBER · ACTIVITY 3\n\nCheck the Fiber Link\nSection complete\n15%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nQUESTION 2 OF 5\n\nDecode the standard\n\nThe module label reads 10GBASE-SR.\n\n10GBASE-SR\n850 nm · multimode\nWhich path matches?",
+      "choices": [
+        "A plain unmarked copper patch cable.",
+        "Any single-mode LR path.",
+        "Compatible multimode fiber and matching SR optics."
+      ],
+      "answer": 2,
+      "note": "This concrete SR example commonly uses multimode fiber."
+    },
+    {
+      "stem": "What can you safely conclude?",
+      "context": "PHYSICAL NETWORKING · FIBER · ACTIVITY 3\n\nCheck the Fiber Link\nSection complete\n15%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nQUESTION 3 OF 5\n\nJudge the form factor\n\nTwo modules are both SFP+.\n\nSame outer form\nDifferent labels may still describe different signals\nWhat can you safely conclude?",
+      "choices": [
+        "They share a common form family, but the exact path still needs verification.",
+        "Both must be optical modules.",
+        "They must work together."
+      ],
+      "answer": 0,
+      "note": "SFP+ alone does not prove compatibility."
+    },
+    {
+      "stem": "Is the path fully verified?",
+      "context": "PHYSICAL NETWORKING · FIBER · ACTIVITY 3\n\nCheck the Fiber Link\nSection complete\n15%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nQUESTION 4 OF 5\n\nFind the missing check\n\nPort, form, standard, wavelength, and connector all match. The installed fiber mode is unknown.\n\nUnknown cable\nMMF or SMF not identified\nIs the path fully verified?",
+      "choices": [
+        "No. Verify fiber mode, grade, and reach.",
+        "Yes. Matching connectors are enough.",
+        "Yes. Link rate fixes any medium mismatch."
+      ],
+      "answer": 0,
+      "note": "Fiber mode and grade remain required checks."
+    },
+    {
+      "stem": "What is it?",
+      "context": "PHYSICAL NETWORKING · FIBER · ACTIVITY 3\n\nCheck the Fiber Link\nSection complete\n15%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nQUESTION 5 OF 5\n\nIdentify the short copper assembly\n\nThe cable has factory-attached transceiver ends and twinax conductors.\n\nShort twinax assembly\nFixed transceiver-shaped ends\nWhat is it?",
+      "choices": [
+        "A single-mode patch fiber.",
+        "A direct-attach copper cable.",
+        "An active optical cable."
+      ],
+      "answer": 1,
+      "note": "A DAC is copper, not fiber."
+    }
+  ],
+  "/activity/nfp-poe-check": [
+    {
+      "stem": "Which device is the PD?",
+      "context": "PHYSICAL NETWORKING · POWER OVER ETHERNET · ACTIVITY 2\n\nCheck the Power Budget\nSection complete\n20%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nQUESTION 1 OF 5\n\nName the source\n\nA PoE switch powers an IP phone.\n\nSwitch → phone\nPower and data over copper\nWhich device is the PD?",
+      "choices": [
+        "The PoE switch.",
+        "The copper cable.",
+        "The IP phone."
+      ],
+      "answer": 2,
+      "note": "The power source is the PSE; the receiver is the PD."
+    },
+    {
+      "stem": "Which source maximum belongs to Type 4?",
+      "context": "PHYSICAL NETWORKING · POWER OVER ETHERNET · ACTIVITY 2\n\nCheck the Power Budget\nSection complete\n20%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nQUESTION 2 OF 5\n\nRead Type 4\n\nThe design needs the highest tier taught in this unit.\n\n802.3bt Type 4\n90 W PSE\n71.3 W PD\nWhich source maximum belongs to Type 4?",
+      "choices": [
+        "90 W at the PSE.",
+        "15.4 W at the PSE.",
+        "30 W at the PSE."
+      ],
+      "answer": 0,
+      "note": "Type 4 is the 90 W PSE / 71.3 W PD tier."
+    },
+    {
+      "stem": "How much is available at the PD in this lesson?",
+      "context": "PHYSICAL NETWORKING · POWER OVER ETHERNET · ACTIVITY 2\n\nCheck the Power Budget\nSection complete\n20%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nQUESTION 3 OF 5\n\nSeparate source and delivery\n\nA Type 1 port sources as much as 15.4 W.\n\nType 1\n15.4 W PSE\n12.95 W PD\nHow much is available at the PD in this lesson?",
+      "choices": [
+        "15.4 W guaranteed after the cable.",
+        "12.95 W.",
+        "25.5 W."
+      ],
+      "answer": 1,
+      "note": "The PD is guaranteed less because the channel may consume some power."
+    },
+    {
+      "stem": "Can another device needing 18 W be added?",
+      "context": "PHYSICAL NETWORKING · POWER OVER ETHERNET · ACTIVITY 2\n\nCheck the Power Budget\nSection complete\n20%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nQUESTION 4 OF 5\n\nAdd the budget\n\nA 60 W budget already serves devices using 20 W and 25 W.\n\n60 − 20 − 25\n15 W remains\nCan another device needing 18 W be added?",
+      "choices": [
+        "No. Only 15 W remains.",
+        "Yes. Every port gets the full switch budget.",
+        "Yes, if the device uses fiber."
+      ],
+      "answer": 0,
+      "note": "The two devices leave 15 W of total budget."
+    },
+    {
+      "stem": "Which ordinary medium can carry both?",
+      "context": "PHYSICAL NETWORKING · POWER OVER ETHERNET · ACTIVITY 2\n\nCheck the Power Budget\nSection complete\n20%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nQUESTION 5 OF 5\n\nChoose the power path\n\nA camera needs standards-based PoE from the switch.\n\nPoE camera\nNeeds data + electrical power\nWhich ordinary medium can carry both?",
+      "choices": [
+        "Compatible balanced copper Ethernet.",
+        "A connector label without a conductor.",
+        "An all-glass optical patch cable by itself."
+      ],
+      "answer": 0,
+      "note": "Electrical PoE uses conductive copper pairs."
+    }
+  ],
+  "/activity/nfp-console-check": [
+    {
+      "stem": "Which path should the engineer try?",
+      "context": "PHYSICAL NETWORKING · CONSOLE & SERIAL · ACTIVITY 3\n\nCheck Console Access\nSection complete\n25%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nQUESTION 1 OF 5\n\nChoose the management path\n\nThe switch has no working production IP path.\n\nRemote management unavailable\nAdministrator is beside the switch\nWhich path should the engineer try?",
+      "choices": [
+        "A remote web session that needs the failed IP path.",
+        "A user-data Ethernet link between endpoints.",
+        "The local console connection."
+      ],
+      "answer": 2,
+      "note": "A local console can still reach the device CLI."
+    },
+    {
+      "stem": "What should the engineer conclude?",
+      "context": "PHYSICAL NETWORKING · CONSOLE & SERIAL · ACTIVITY 3\n\nCheck Console Access\nSection complete\n25%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nQUESTION 2 OF 5\n\nRead the label\n\nAn RJ-45-shaped port is labeled CONSOLE.\n\nCONSOLE\nRJ-45-shaped opening\nWhat should the engineer conclude?",
+      "choices": [
+        "It is a console management port, not automatically Ethernet.",
+        "It must provide PoE.",
+        "It must be an Ethernet data port."
+      ],
+      "answer": 0,
+      "note": "Connector shape does not change the console role."
+    },
+    {
+      "stem": "What does 8N1 mean?",
+      "context": "PHYSICAL NETWORKING · CONSOLE & SERIAL · ACTIVITY 3\n\nCheck Console Access\nSection complete\n25%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nQUESTION 3 OF 5\n\nDecode 8N1\n\nThe model guide says 115200 8N1, no flow control.\n\n115200 8N1 · no flow\nModel-specific documented settings\nWhat does 8N1 mean?",
+      "choices": [
+        "8 data bits, no parity, 1 stop bit.",
+        "8 Mb/s, normal Ethernet, 1 Gb/s.",
+        "Eight network ports, no VLAN, one switch."
+      ],
+      "answer": 0,
+      "note": "8N1 means eight data bits, no parity, one stop bit."
+    },
+    {
+      "stem": "Which baud rate should be configured?",
+      "context": "PHYSICAL NETWORKING · CONSOLE & SERIAL · ACTIVITY 3\n\nCheck Console Access\nSection complete\n25%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nQUESTION 4 OF 5\n\nChoose the authoritative setting\n\nA coworker remembers 9600, but the exact model guide specifies 115200.\n\nMemory: 9600 · Guide: 115200\nUse the exact model guide\nWhich baud rate should be configured?",
+      "choices": [
+        "Any value; serial settings never need to match.",
+        "9600 because it is universal.",
+        "115200 from the model guide."
+      ],
+      "answer": 2,
+      "note": "The model documentation wins."
+    },
+    {
+      "stem": "What was the DCE role?",
+      "context": "PHYSICAL NETWORKING · CONSOLE & SERIAL · ACTIVITY 3\n\nCheck Console Access\nSection complete\n25%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nQUESTION 5 OF 5\n\nPlace the historical role\n\nAn older synchronous serial lab has one DCE end.\n\nOlder serial link\nDCE ↔ DTE\nWhat was the DCE role?",
+      "choices": [
+        "Turn an RJ-45 console port into Ethernet.",
+        "Choose every IP route.",
+        "Supply serial timing."
+      ],
+      "answer": 2,
+      "note": "The DCE end supplies timing."
+    }
+  ],
+  "/activity/nfp-l1-troubleshooting-check": [
+    {
+      "stem": "What should happen first?",
+      "context": "Choose the first facts\n\nA user reports no link. No one has checked the switch or endpoint yet.\n\nEvidence\nA user reports no link. No one has checked the switch or endpoint yet.\nWhat should happen first?",
+      "choices": [
+        "Reinstall the application.",
+        "Replace the DNS server.",
+        "Check power, admin state, correct port, seating, and link state."
+      ],
+      "answer": 2,
+      "note": "Begin with the simplest physical facts nearest the link."
+    },
+    {
+      "stem": "What does link up prove?",
+      "context": "Limit the link-light claim\n\nBoth ports show link up, but the webpage still fails.\n\nEvidence\nBoth ports show link up, but the webpage still fails.\nWhat does link up prove?",
+      "choices": [
+        "DNS returned the correct address.",
+        "The interfaces detect a physical link.",
+        "The web service works."
+      ],
+      "answer": 1,
+      "note": "Link state proves the physical relationship, not higher-layer service."
+    },
+    {
+      "stem": "What is the counter delta?",
+      "context": "Read the interval\n\nCRC/FCS is 14 before traffic and 20 after the same controlled test.\n\nEvidence\nCRC/FCS is 14 before traffic and 20 after the same controlled test.\nWhat is the counter delta?",
+      "choices": [
+        "No change can be calculated.",
+        "+6 during the test.",
+        "+20 during the test."
+      ],
+      "answer": 1,
+      "note": "Subtract the baseline from the new value: 20 − 14 = 6."
+    },
+    {
+      "stem": "Which conclusion fits the evidence?",
+      "context": "Treat counters as clues\n\nCRC/FCS and late collisions grow while two 100 Mb/s endpoints report different duplex modes.\n\nEvidence\nCRC/FCS and late collisions grow while two 100 Mb/s endpoints report different duplex modes.\nWhich conclusion fits the evidence?",
+      "choices": [
+        "The changing counters provide no useful evidence.",
+        "A duplex mismatch is a strong suspect; verify both ends and retest.",
+        "The CRC counter alone proves the cable is broken."
+      ],
+      "answer": 1,
+      "note": "The combined endpoint state and changing counters support a mismatch suspicion without making one counter a verdict."
+    },
+    {
+      "stem": "What is the strongest follow-up proof?",
+      "context": "Prove the supported repair\n\nBoth ends now negotiate compatible settings after a prepared mismatch repair.\n\nEvidence\nBoth ends now negotiate compatible settings after a prepared mismatch repair.\nWhat is the strongest follow-up proof?",
+      "choices": [
+        "Repeat the traffic test, confirm delivery, and verify that relevant errors do not increase during the new interval.",
+        "Clear the counters and assume the problem is gone.",
+        "Look only at the link light."
+      ],
+      "answer": 0,
+      "note": "Use the same traffic and counter interval after the repair."
+    }
+  ],
+  "/activity/nfe-hex-check": [
+    {
+      "stem": "Hexadecimal continues with six letter-shaped digits after",
+      "context": "ETHERNET SWITCHING · HEX REFRESHER · ACTIVITY 2\n\nCheck the Hex\nSection complete\n0%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nQUESTION 1 OF 5\n\nContinue the symbol set\n\nHexadecimal continues with six letter-shaped digits after",
+      "choices": [
+        "9",
+        "D",
+        "E"
+      ],
+      "answer": 2,
+      "note": "E represents decimal fourteen in hexadecimal."
+    },
+    {
+      "stem": "One nibble",
+      "context": "ETHERNET SWITCHING · HEX REFRESHER · ACTIVITY 2\n\nCheck the Hex\nSection complete\n0%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nQUESTION 2 OF 5\n\nRead one nibble\n\nTranslate the four-bit group as one hexadecimal digit.\n\nFour bits map to one hexadecimal digit\n\nFour binary positions have sixteen possible patterns, matching the sixteen hexadecimal symbols.\n\nOne nibble",
+      "choices": [
+        "B",
+        "D",
+        "E"
+      ],
+      "answer": 1,
+      "note": "Binary 1101 maps to hexadecimal D."
+    },
+    {
+      "stem": "How is binary 0110 1110 written in hexadecimal?",
+      "context": "ETHERNET SWITCHING · HEX REFRESHER · ACTIVITY 2\n\nCheck the Hex\nSection complete\n0%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nQUESTION 3 OF 5\n\nRead one octet\n\nSplit the eight bits into two nibbles before choosing.\n\nTwo hexadecimal digits make one octet\n\nSplit eight bits into two four-bit nibbles, then translate each nibble. For example, 1111 1111 becomes FF.\n\nFirst nibble\n\nBinary\n\n0011\n\nHexadecimal 3\n\nSecond nibble\n\nBinary\n\n1010\n\nHexadecimal A\n\nOne octet\n\nHexadecimal\n\n3A\n\nThe same eight bits: 0011 1010\n\nHow is binary 0110 1110 written in hexadecimal?",
+      "choices": [
+        "E6",
+        "6E",
+        "6E6E"
+      ],
+      "answer": 1,
+      "note": "Two nibbles become two hexadecimal digits."
+    },
+    {
+      "stem": "Which dotted form shows the same address?",
+      "context": "ETHERNET SWITCHING · HEX REFRESHER · ACTIVITY 2\n\nCheck the Hex\nSection complete\n0%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nQUESTION 4 OF 5\n\nKeep the digits in order\n\nThe address is shown as 3C:52:82:1A:2B:3C.\n\nSeparators group the same twelve digits\n\nLetter case and punctuation can change without changing the MAC address value.\n\nColon format\n\nSix octets\n\n00:1A:2B:3C:4D:5E\n\nSix groups of two hex digits.\n\nHyphen format\n\nSix octets\n\n00-1A-2B-3C-4D-5E\n\nThe same six octets and digit order.\n\nDotted format\n\nThree groups\n\n001a.2b3c.4d5e\n\nThree groups of four hex digits.\n\nWhich dotted form shows the same address?",
+      "choices": [
+        "3c52.821a.2b3d",
+        "3c52.821a.2b3c",
+        "3c25.281a.2b3c"
+      ],
+      "answer": 1,
+      "note": "Changing separators does not change the MAC address value."
+    },
+    {
+      "stem": "Which count describes this common MAC address?",
+      "context": "ETHERNET SWITCHING · HEX REFRESHER · ACTIVITY 2\n\nCheck the Hex\nSection complete\n0%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nQUESTION 5 OF 5\n\nCount the complete address\n\nA common MAC address is shown as six groups of two hexadecimal digits.\n\nSeparators group the same twelve digits\n\nLetter case and punctuation can change without changing the MAC address value.\n\nColon format\n\nSix octets\n\n00:1A:2B:3C:4D:5E\n\nSix groups of two hex digits.\n\nHyphen format\n\nSix octets\n\n00-1A-2B-3C-4D-5E\n\nThe same six octets and digit order.\n\nDotted format\n\nThree groups\n\n001a.2b3c.4d5e\n\nThree groups of four hex digits.\n\nWhich count describes this common MAC address?",
+      "choices": [
+        "Six bits and twelve octets.",
+        "Six octets, twelve hex digits, and 48 bits.",
+        "Forty-eight hex digits and six bits."
+      ],
+      "answer": 1,
+      "note": "Six octets equal 48 bits and twelve hexadecimal digits."
+    }
+  ],
+  "/activity/nfe-mac-address-check": [
+    {
+      "stem": "What does the wired value identify most precisely?",
+      "context": "ETHERNET SWITCHING · MAC ADDRESSES · ACTIVITY 4\n\nCheck the Address\nSection complete\n6%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nETHERNET 01\n\nChoose the precise identity\n\nA laptop reports one MAC for Wi-Fi and a different MAC for its wired adapter.\n\nCHOOSE THE PRECISE IDENTITY\nA laptop reports one MAC for Wi-Fi and a different MAC for its wired adapter.\nEvidence boundary: A MAC observation belongs to the named interface, not permanently to the whole device or its user.\nWhat does the wired value identify most precisely?",
+      "choices": [
+        "Every interface installed in the laptop.",
+        "The laptop’s wired network interface in this evidence.",
+        "The permanent identity of the laptop and owner."
+      ],
+      "answer": 1,
+      "note": "A MAC observation belongs to the named interface, not permanently to the whole device or its user."
+    },
+    {
+      "stem": "Which Cisco dotted value is equivalent?",
+      "context": "ETHERNET SWITCHING · MAC ADDRESSES · ACTIVITY 4\n\nCheck the Address\nSection complete\n6%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nETHERNET 02\n\nNormalize a new value\n\nThe host displays 3C-52-82-1A-2B-3C. Preserve the twelve digits while changing only the grouping.\n\nNORMALIZE A NEW VALUE\nThe host displays 3C-52-82-1A-2B-3C. Preserve the twelve digits while changing only the grouping.\nEvidence boundary: Case and separators can change while the address value remains the same.\nWhich Cisco dotted value is equivalent?",
+      "choices": [
+        "3c52.821a.2b3d",
+        "3c25.281a.2b3c",
+        "3c52.821a.2b3c"
+      ],
+      "answer": 2,
+      "note": "Case and separators can change while the address value remains the same."
+    },
+    {
+      "stem": "Which receiver scope fits this destination?",
+      "context": "ETHERNET SWITCHING · MAC ADDRESSES · ACTIVITY 4\n\nCheck the Address\nSection complete\n6%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nETHERNET 03\n\nRecognize local broadcast\n\nA frame uses destination FF:FF:FF:FF:FF:FF on VLAN 30.\n\nRECOGNIZE LOCAL BROADCAST\nA frame uses destination FF:FF:FF:FF:FF:FF on VLAN 30.\nEvidence boundary: The all-ones destination is Ethernet broadcast within the local VLAN broadcast domain.\nWhich receiver scope fits this destination?",
+      "choices": [
+        "Every host across the Internet.",
+        "All eligible receivers in the local VLAN broadcast domain.",
+        "One individually addressed interface."
+      ],
+      "answer": 1,
+      "note": "The all-ones destination is Ethernet broadcast within the local VLAN broadcast domain."
+    },
+    {
+      "stem": "Which value can update the dynamic source mapping?",
+      "context": "ETHERNET SWITCHING · MAC ADDRESSES · ACTIVITY 4\n\nCheck the Address\nSection complete\n6%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nETHERNET 04\n\nSeparate learning from lookup\n\nA frame enters Gi0/7 with source 3c52.821a.2b3c and destination 0011.2233.4455.\n\nSEPARATE LEARNING FROM LOOKUP\nA frame enters Gi0/7 with source 3c52.821a.2b3c and destination 0011.2233.4455.\nEvidence boundary: The switch learns from the source field and looks up the destination field.\nWhich value can update the dynamic source mapping?",
+      "choices": [
+        "The frame’s FCS as a MAC-table key.",
+        "0011.2233.4455 on Gi0/7 solely because it is the destination.",
+        "3c52.821a.2b3c on the ingress VLAN and Gi0/7."
+      ],
+      "answer": 2,
+      "note": "The switch learns from the source field and looks up the destination field."
+    },
+    {
+      "stem": "Which conclusion is justified?",
+      "context": "ETHERNET SWITCHING · MAC ADDRESSES · ACTIVITY 4\n\nCheck the Address\nSection complete\n6%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nETHERNET 05\n\nLimit a prefix claim\n\nA public registry shows a globally administered prefix assigned to an organization, but the endpoint may use reassigned or virtual hardware.\n\nLIMIT A PREFIX CLAIM\nA public registry shows a globally administered prefix assigned to an organization, but the endpoint may use reassigned or virtual hardware.\nEvidence boundary: The lookup supports a prefix-registration statement, not complete endpoint identity or trust.\nWhich conclusion is justified?",
+      "choices": [
+        "The registration proves the endpoint’s current owner and exact product.",
+        "The registration proves the endpoint is authentic and safe.",
+        "The prefix is registered to the listed organization; the endpoint’s maker, owner, and trust still require other evidence."
+      ],
+      "answer": 2,
+      "note": "The lookup supports a prefix-registration statement, not complete endpoint identity or trust."
+    }
+  ],
+  "/activity/nfe-mac-learning-check": [
+    {
+      "stem": "Which entry can be learned?",
+      "context": "ETHERNET SWITCHING · MAC LEARNING & THE CAM TABLE · ACTIVITY 4\n\nCheck the Table\nSection complete\n12%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nETHERNET 01\n\nLearn a new source\n\nA frame sourced by 00aa.bbcc.0010 enters Gi0/6 as VLAN 20 traffic.\n\nLEARN A NEW SOURCE\nA frame sourced by 00aa.bbcc.0010 enters Gi0/6 as VLAN 20 traffic.\nEvidence boundary: Dynamic learning associates the source MAC with its ingress VLAN and port.\nWhich entry can be learned?",
+      "choices": [
+        "VLAN 20, the destination MAC, DYNAMIC, Gi0/6",
+        "VLAN 20, 00aa.bbcc.0010, DYNAMIC, Gi0/6",
+        "Every VLAN, 00aa.bbcc.0010, every port"
+      ],
+      "answer": 1,
+      "note": "Dynamic learning associates the source MAC with its ingress VLAN and port."
+    },
+    {
+      "stem": "Which evidence is complete enough to select an egress?",
+      "context": "ETHERNET SWITCHING · MAC LEARNING & THE CAM TABLE · ACTIVITY 4\n\nCheck the Table\nSection complete\n12%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nETHERNET 02\n\nKeep the VLAN column\n\nThe same MAC value appears in evidence for two different VLANs.\n\nKEEP THE VLAN COLUMN\nThe same MAC value appears in evidence for two different VLANs.\nEvidence boundary: A MAC address-table entry is VLAN-scoped, so the VLAN is part of the forwarding evidence.\nWhich evidence is complete enough to select an egress?",
+      "choices": [
+        "The frame VLAN plus the matching MAC address-table entry and port.",
+        "The host’s subnet mask alone.",
+        "The MAC value without knowing the VLAN."
+      ],
+      "answer": 0,
+      "note": "A MAC address-table entry is VLAN-scoped, so the VLAN is part of the forwarding evidence."
+    },
+    {
+      "stem": "What table change follows?",
+      "context": "ETHERNET SWITCHING · MAC LEARNING & THE CAM TABLE · ACTIVITY 4\n\nCheck the Table\nSection complete\n12%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nETHERNET 03\n\nInterpret a changed port\n\nVLAN 20 MAC 00aa.bbcc.0010 was learned on Gi0/6. A valid frame with that source now enters Gi0/8 in VLAN 20.\n\nINTERPRET A CHANGED PORT\nVLAN 20 MAC 00aa.bbcc.0010 was learned on Gi0/6. A valid frame with that source now enters Gi0/8 in VLAN 20.\nEvidence boundary: New valid source evidence in the same VLAN updates the dynamic port mapping.\nWhat table change follows?",
+      "choices": [
+        "The destination MAC changes to Gi0/8.",
+        "The host ARP cache becomes a switch-port table.",
+        "The VLAN 20 dynamic entry moves to Gi0/8."
+      ],
+      "answer": 2,
+      "note": "New valid source evidence in the same VLAN updates the dynamic port mapping."
+    },
+    {
+      "stem": "What happens when that destination is needed before it is relearned?",
+      "context": "ETHERNET SWITCHING · MAC LEARNING & THE CAM TABLE · ACTIVITY 4\n\nCheck the Table\nSection complete\n12%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nETHERNET 04\n\nRead an aged entry\n\nA configurable aging event removes an inactive dynamic entry. The endpoint has not changed its interface address.\n\nREAD AN AGED ENTRY\nA configurable aging event removes an inactive dynamic entry. The endpoint has not changed its interface address.\nEvidence boundary: Aging removes stale switch forwarding evidence, not the endpoint MAC itself.\nWhat happens when that destination is needed before it is relearned?",
+      "choices": [
+        "The endpoint permanently loses its MAC address.",
+        "It is unknown in that VLAN, so normal VLAN-scoped flooding may occur.",
+        "The old port remains known even though the entry is absent."
+      ],
+      "answer": 1,
+      "note": "Aging removes stale switch forwarding evidence, not the endpoint MAC itself."
+    },
+    {
+      "stem": "One row is VLAN 20, 00aa.bbcc.0010, Gi0/8. Another is",
+      "context": "ETHERNET SWITCHING · MAC LEARNING & THE CAM TABLE · ACTIVITY 4\n\nCheck the Table\nSection complete\n12%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nETHERNET 05\n\nChoose the correct store\n\nOne row is VLAN 20, 00aa.bbcc.0010, Gi0/8. Another is",
+      "choices": [
+        "192.0.2.20 to 00aa.bbcc.0010.",
+        "192.0.2.0/24 through a router next hop.",
+        "VLAN 20, 00aa.bbcc.0010, Gi0/8."
+      ],
+      "answer": 2,
+      "note": "The switch MAC address table maps VLAN plus MAC to port; ARP maps an on-link IPv4 address to a MAC."
+    }
+  ],
+  "/activity/nfe-forwarding-check": [
+    {
+      "stem": "Which field supplies the learned address?",
+      "context": "ETHERNET SWITCHING · FORWARDING · ACTIVITY 3\n\nCheck the Exit\nSection complete\n18%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nETHERNET 01\n\nStart with the source\n\nA VLAN 30 frame enters Gi0/3 with source 00de.ad00.0030.\n\nSTART WITH THE SOURCE\nA VLAN 30 frame enters Gi0/3 with source 00de.ad00.0030.\nEvidence boundary: The switch can learn the valid source on the ingress VLAN and port before using the destination lookup result.\nWhich field supplies the learned address?",
+      "choices": [
+        "The destination MAC.",
+        "The EtherType.",
+        "The source MAC."
+      ],
+      "answer": 2,
+      "note": "The switch can learn the valid source on the ingress VLAN and port before using the destination lookup result."
+    },
+    {
+      "stem": "What is the egress set?",
+      "context": "ETHERNET SWITCHING · FORWARDING · ACTIVITY 3\n\nCheck the Exit\nSection complete\n18%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nETHERNET 02\n\nUse one known exit\n\nA VLAN 30 frame enters Gi0/3. Its destination has a valid VLAN 30 entry on operational Gi0/7.\n\nUSE ONE KNOWN EXIT\nA VLAN 30 frame enters Gi0/3. Its destination has a valid VLAN 30 entry on operational Gi0/7.\nEvidence boundary: A known unicast on another eligible port forwards only to its mapped egress.\nWhat is the egress set?",
+      "choices": [
+        "Gi0/7 only.",
+        "Every operational port on the switch.",
+        "Gi0/3 and Gi0/7."
+      ],
+      "answer": 0,
+      "note": "A known unicast on another eligible port forwards only to its mapped egress."
+    },
+    {
+      "stem": "What is the egress set?",
+      "context": "ETHERNET SWITCHING · FORWARDING · ACTIVITY 3\n\nCheck the Exit\nSection complete\n18%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nETHERNET 03\n\nBound an unknown unicast\n\nA VLAN 30 frame enters Gi0/3. Its destination is absent. Gi0/5 and Gi0/7 are up in VLAN 30; Gi0/9 is up in VLAN 40.\n\nBOUND AN UNKNOWN UNICAST\nA VLAN 30 frame enters Gi0/3. Its destination is absent. Gi0/5 and Gi0/7 are up in VLAN 30; Gi0/9 is up in VLAN 40.\nEvidence boundary: Unknown-unicast flooding uses other eligible ports in the ingress VLAN.\nWhat is the egress set?",
+      "choices": [
+        "Gi0/3 only.",
+        "Gi0/3, Gi0/5, Gi0/7, and Gi0/9.",
+        "Gi0/5 and Gi0/7."
+      ],
+      "answer": 2,
+      "note": "Unknown-unicast flooding uses other eligible ports in the ingress VLAN."
+    },
+    {
+      "stem": "Does a VLAN 40 access port receive this frame by Layer 2 switching alone?",
+      "context": "ETHERNET SWITCHING · FORWARDING · ACTIVITY 3\n\nCheck the Exit\nSection complete\n18%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nETHERNET 04\n\nKeep broadcast local\n\nA frame for ffff.ffff.ffff enters Gi0/3 in VLAN 30. Other VLAN 30 ports are eligible.\n\nKEEP BROADCAST LOCAL\nA frame for ffff.ffff.ffff enters Gi0/3 in VLAN 30. Other VLAN 30 ports are eligible.\nEvidence boundary: Ethernet broadcast flooding stays within the VLAN and excludes ingress.\nDoes a VLAN 40 access port receive this frame by Layer 2 switching alone?",
+      "choices": [
+        "Yes, but only when the destination MAC is already known.",
+        "No. It is outside the VLAN 30 broadcast domain.",
+        "Yes. Ethernet broadcasts cross every VLAN."
+      ],
+      "answer": 1,
+      "note": "Ethernet broadcast flooding stays within the VLAN and excludes ingress."
+    },
+    {
+      "stem": "What is the egress set?",
+      "context": "ETHERNET SWITCHING · FORWARDING · ACTIVITY 3\n\nCheck the Exit\nSection complete\n18%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nETHERNET 05\n\nRecognize same-port filtering\n\nA VLAN 30 frame enters Gi0/3, and the destination entry also maps to Gi0/3.\n\nRECOGNIZE SAME-PORT FILTERING\nA VLAN 30 frame enters Gi0/3, and the destination entry also maps to Gi0/3.\nEvidence boundary: Returning the frame to its ingress segment adds no delivery path, so the switch filters it.\nWhat is the egress set?",
+      "choices": [
+        "No egress port.",
+        "The configured IPv4 default gateway.",
+        "Every VLAN 30 port."
+      ],
+      "answer": 0,
+      "note": "Returning the frame to its ingress segment adds no delivery path, so the switch filters it."
+    }
+  ],
+  "/activity/nfe-arp-check": [
+    {
+      "stem": "Which IPv4 address should PC-A resolve with ARP?",
+      "context": "ETHERNET SWITCHING · ARP · ACTIVITY 4\n\nCheck the Resolution\nSection complete\n24%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nETHERNET 01\n\nResolve the routed next hop\n\nPC-A is 10.20.30.10/24, its gateway is 10.20.30.1, and the destination is 198.51.100.40.\n\nRESOLVE THE ROUTED NEXT HOP\nPC-A is 10.20.30.10/24, its gateway is 10.20.30.1, and the destination is 198.51.100.40.\nEvidence boundary: The selected route sends this off-link packet to the on-link gateway, so PC-A needs the gateway MAC.\nWhich IPv4 address should PC-A resolve with ARP?",
+      "choices": [
+        "The switch management address",
+        "198.51.100.40",
+        "10.20.30.1"
+      ],
+      "answer": 2,
+      "note": "The selected route sends this off-link packet to the on-link gateway, so PC-A needs the gateway MAC."
+    },
+    {
+      "stem": "What does this row map?",
+      "context": "ETHERNET SWITCHING · ARP · ACTIVITY 4\n\nCheck the Resolution\nSection complete\n24%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nETHERNET 02\n\nRead the host record\n\nPC-A has a usable dynamic row mapping 10.20.30.25 to 00be.ef00.0025.\n\nREAD THE HOST RECORD\nPC-A has a usable dynamic row mapping 10.20.30.25 to 00be.ef00.0025.\nEvidence boundary: A usable ARP cache entry can supply the on-link destination MAC without another request.\nWhat does this row map?",
+      "choices": [
+        "A network prefix to a router interface.",
+        "A MAC address to a switch port.",
+        "An on-link IPv4 address to a MAC address."
+      ],
+      "answer": 2,
+      "note": "A usable ARP cache entry can supply the on-link destination MAC without another request."
+    },
+    {
+      "stem": "Which Ethernet destination carries the request?",
+      "context": "ETHERNET SWITCHING · ARP · ACTIVITY 4\n\nCheck the Resolution\nSection complete\n24%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nETHERNET 03\n\nSend the local question\n\nPC-A has no mapping for on-link peer 10.20.30.25.\n\nSEND THE LOCAL QUESTION\nPC-A has no mapping for on-link peer 10.20.30.25.\nEvidence boundary: An ARP request is carried in a local Ethernet broadcast frame.\nWhich Ethernet destination carries the request?",
+      "choices": [
+        "The MAC of a remote Internet server.",
+        "ffff.ffff.ffff",
+        "00be.ef00.0025, which is not known yet."
+      ],
+      "answer": 1,
+      "note": "An ARP request is carried in a local Ethernet broadcast frame."
+    },
+    {
+      "stem": "Which destination normally carries the reply?",
+      "context": "ETHERNET SWITCHING · ARP · ACTIVITY 4\n\nCheck the Resolution\nSection complete\n24%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nETHERNET 04\n\nReturn the answer\n\nThe target owns 10.20.30.25 and receives the request from PC-A.\n\nRETURN THE ANSWER\nThe target owns 10.20.30.25 and receives the request from PC-A.\nEvidence boundary: The normal target reply is unicast to the original requester and carries the target mapping.\nWhich destination normally carries the reply?",
+      "choices": [
+        "Every switch port regardless of its VLAN.",
+        "ffff.ffff.ffff in every case.",
+        "PC-A’s source MAC from the request."
+      ],
+      "answer": 2,
+      "note": "The normal target reply is unicast to the original requester and carries the target mapping."
+    },
+    {
+      "stem": "Which store maps VLAN plus MAC to a switch port?",
+      "context": "ETHERNET SWITCHING · ARP · ACTIVITY 4\n\nCheck the Resolution\nSection complete\n24%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nETHERNET 05\n\nSeparate three decisions\n\nPC-A has an ARP cache, the switch has a MAC address table, and PC-A also has routing information.\n\nSEPARATE THREE DECISIONS\nPC-A has an ARP cache, the switch has a MAC address table, and PC-A also has routing information.\nEvidence boundary: Routing selects the next hop, ARP supplies its MAC, and the switch MAC address table selects an egress port.\nWhich store maps VLAN plus MAC to a switch port?",
+      "choices": [
+        "PC-A’s routing table.",
+        "PC-A’s ARP cache.",
+        "The switch MAC address table or forwarding database."
+      ],
+      "answer": 2,
+      "note": "Routing selects the next hop, ARP supplies its MAC, and the switch MAC address table selects an egress port."
+    }
+  ],
+  "/activity/nf4-binary-check": [
+    {
+      "stem": "How many bits are in one IPv4 octet?",
+      "context": "IPV4 · BINARY FOR IPV4 · ACTIVITY 3\n\nCheck IPv4 Binary\nSection complete\n0%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nQUESTION 1 OF 5\n\nCount the positions\n\nAn IPv4 address is written in decimal octets.\n\nOne complete IPv4 octet\nRetrieve the taught octet model without a worked answer.\nHow many bits are in one IPv4 octet?",
+      "choices": [
+        "8 bits",
+        "4 bits",
+        "16 bits"
+      ],
+      "answer": 0,
+      "note": "One octet contains eight bits."
+    },
+    {
+      "stem": "What value does the leftmost bit represent?",
+      "context": "IPV4 · BINARY FOR IPV4 · ACTIVITY 3\n\nCheck IPv4 Binary\nSection complete\n0%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nQUESTION 2 OF 5\n\nName the leftmost weight\n\nRead the eight positions from left to right.\n\nLeftmost octet position\nRetrieve the taught octet model without a worked answer.\nWhat value does the leftmost bit represent?",
+      "choices": [
+        "8",
+        "1",
+        "128"
+      ],
+      "answer": 2,
+      "note": "The leftmost octet position represents 128."
+    },
+    {
+      "stem": "What is 01100000 in decimal?",
+      "context": "IPV4 · BINARY FOR IPV4 · ACTIVITY 3\n\nCheck IPv4 Binary\nSection complete\n0%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nQUESTION 3 OF 5\n\nAdd a new pair of active positions\n\nThe octet is 01100000.\n\nConvert 01100000\n\nAdd the two active values.\n\n0\n\nWEIGHT 128\n\n0\n\n1\n\nWEIGHT 64\n\n64\n\n1\n\nWEIGHT 32\n\n32\n\n0\n\nWEIGHT 16\n\n0\n\n0\n\nWEIGHT 8\n\n0\n\n0\n\nWEIGHT 4\n\n0\n\n0\n\nWEIGHT 2\n\n0\n\n0\n\nWEIGHT 1\n\n0\n\nWhat is 01100000 in decimal?",
+      "choices": [
+        "96",
+        "64",
+        "160"
+      ],
+      "answer": 0,
+      "note": "Only the 64 and 32 positions contribute."
+    },
+    {
+      "stem": "What is the largest decimal value one unsigned IPv4 octet can hold?",
+      "context": "IPV4 · BINARY FOR IPV4 · ACTIVITY 3\n\nCheck IPv4 Binary\nSection complete\n0%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nQUESTION 4 OF 5\n\nFind the largest octet\n\nEvery bit in 11111111 is active.\n\nUnsigned IPv4 octet maximum\nRetrieve the taught octet model without a worked answer.\nWhat is the largest decimal value one unsigned IPv4 octet can hold?",
+      "choices": [
+        "256",
+        "255",
+        "254"
+      ],
+      "answer": 1,
+      "note": "All eight place values total 255."
+    },
+    {
+      "stem": "Which eight-bit pattern equals decimal 129?",
+      "context": "IPV4 · BINARY FOR IPV4 · ACTIVITY 3\n\nCheck IPv4 Binary\nSection complete\n0%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nQUESTION 5 OF 5\n\nBuild a new decimal value\n\nWork backward using the largest place that fits.\n\nBuild decimal 129\n\nChoose the pattern without revealing it in the evidence.\n\nTarget value\n\nDecimal\n\n129\n\nSelect the eight-bit equivalent.\n\nWhich eight-bit pattern equals decimal 129?",
+      "choices": [
+        "10000010",
+        "10000001",
+        "11000000"
+      ],
+      "answer": 1,
+      "note": "Decimal 129 uses the 128 and 1 positions."
+    }
+  ],
+  "/activity/nf4-addressing-check": [
+    {
+      "stem": "How many bits are in an IPv4 address?",
+      "context": "Count the address\n\nChoose the one answer supported by the lesson evidence.\n\nRead a different dotted-decimal address\n\nUse the taught IPv4 structure to count its full size.\n\nDotted decimal\n\nIPv4\n\n10.42.7.200\n\nFour displayed groups.\n\nHow many bits are in an IPv4 address?",
+      "choices": [
+        "8 bits",
+        "32 bits",
+        "4 bits"
+      ],
+      "answer": 1,
+      "note": "Four eight-bit octets total 32 bits."
+    },
+    {
+      "stem": "What does a subnet mask identify in this lesson?",
+      "context": "Read the mask role\n\nChoose the one answer supported by the lesson evidence.\n\nIPv4 address\n10.20.30.44\nSubnet mask\n255.255.255.192\nDefault gateway\n10.20.30.1\nWhat does a subnet mask identify in this lesson?",
+      "choices": [
+        "The host interface’s identity.",
+        "The boundary between the network and host portions.",
+        "The local router used for remote destinations."
+      ],
+      "answer": 1,
+      "note": "The subnet mask separates the network portion from the host portion."
+    },
+    {
+      "stem": "Which workstation value names the router next hop for off-subnet destinations?",
+      "context": "Find the gateway evidence\n\nChoose the one answer supported by the lesson evidence.\n\nWORKSTATION · FRESH INSPECTION EVIDENCE\nIPv4 Address . . . . . . : 10.20.30.44\nSubnet Mask  . . . . . . : 255.255.255.192\nDefault Gateway  . . . . : 10.20.30.1\nWhich workstation value names the router next hop for off-subnet destinations?",
+      "choices": [
+        "Default Gateway · 10.20.30.1",
+        "Subnet Mask · 255.255.255.192",
+        "IPv4 Address · 10.20.30.44"
+      ],
+      "answer": 0,
+      "note": "The default-gateway line names a router interface on the local subnet that the host uses as its next hop for off-subnet destinations."
+    },
+    {
+      "stem": "What does /27 count?",
+      "context": "Read the slash prefix\n\nChoose the one answer supported by the lesson evidence.\n\nRead a fresh prefix\n\nUse the slash value as the boundary evidence.\n\nAddress with prefix\n\nClassless IPv4\n\n198.51.100.73/27\n\nCount the boundary from the taught edge.\n\nWhat does /27 count?",
+      "choices": [
+        "The final 27 host bits from the right.",
+        "The first 27 network bits from the left.",
+        "Twenty-seven decimal octets."
+      ],
+      "answer": 1,
+      "note": "A prefix counts network bits continuously from the left."
+    },
+    {
+      "stem": "What decides the boundary in 203.0.113.77/20?",
+      "context": "Use modern boundary evidence\n\nChoose the one answer supported by the lesson evidence.\n\nUse the explicit modern boundary\n\nDo not infer a historic class from the first octet.\n\nConfigured address\n\nClassless IPv4\n\n203.0.113.77/20\n\nChoose which visible fact controls the boundary.\n\nWhat decides the boundary in 203.0.113.77/20?",
+      "choices": [
+        "The locations of the three dots.",
+        "A historic class guessed from 203 alone.",
+        "The explicitly configured /20 prefix."
+      ],
+      "answer": 2,
+      "note": "The explicit classless prefix decides the boundary."
+    }
+  ],
+  "/activity/nf4-special-addresses-check": [
+    {
+      "stem": "Which address is RFC 1918 private?",
+      "context": "IPV4 · PRIVATE & RESERVED IPV4 · ACTIVITY 2\n\nCheck Special IPv4 Addresses\nSection complete\n11%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nQUESTION 1 OF 5\n\nFind the private address\n\nOnly one candidate falls inside an RFC 1918 block.\n\nRFC 1918 PRIVATE\n\n10.0.0.0/8\n10.0.0.0–10.255.255.255\n\nRFC 1918 PRIVATE\n\n172.16.0.0/12\n172.16.0.0–172.31.255.255\n\nRFC 1918 PRIVATE\n\n192.168.0.0/16\n192.168.0.0–192.168.255.255\n\nEXACT BOUNDARY MATTERS\n\nNot every 172 address\n172.15.255.255 · outside\n172.32.0.0 · outside\nWhich address is RFC 1918 private?",
+      "choices": [
+        "172.20.5.1",
+        "172.15.5.1",
+        "172.32.5.1"
+      ],
+      "answer": 0,
+      "note": "172.16.0.0 through 172.31.255.255 is private."
+    },
+    {
+      "stem": "Which address is outside RFC 1918 private space?",
+      "context": "IPV4 · PRIVATE & RESERVED IPV4 · ACTIVITY 2\n\nCheck Special IPv4 Addresses\nSection complete\n11%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nQUESTION 2 OF 5\n\nReject an overbroad 172 rule\n\nNot every address beginning with 172 is private.\n\nRFC 1918 PRIVATE\n\n10.0.0.0/8\n10.0.0.0–10.255.255.255\n\nRFC 1918 PRIVATE\n\n172.16.0.0/12\n172.16.0.0–172.31.255.255\n\nRFC 1918 PRIVATE\n\n192.168.0.0/16\n192.168.0.0–192.168.255.255\n\nEXACT BOUNDARY MATTERS\n\nNot every 172 address\n172.15.255.255 · outside\n172.32.0.0 · outside\nWhich address is outside RFC 1918 private space?",
+      "choices": [
+        "172.15.5.1",
+        "192.168.5.1",
+        "10.44.5.1"
+      ],
+      "answer": 0,
+      "note": "172.15.5.1 is outside 172.16.0.0/12."
+    },
+    {
+      "stem": "How should 169.254.20.8 be classified?",
+      "context": "IPV4 · PRIVATE & RESERVED IPV4 · ACTIVITY 2\n\nCheck Special IPv4 Addresses\nSection complete\n11%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nQUESTION 3 OF 5\n\nRecognize local-link scope\n\nThe address appeared after stable configuration was unavailable.\n\nIPV4 LINK-LOCAL PREFIX\n\n169.254.0.0/16\nLocal-link scope\nNot RFC 1918 private\n\nDYNAMIC HOST SELECTION\n\n169.254.1.0–169.254.254.255\nInclusive RFC 3927 selection range\n\nRESERVED BY RFC 3927\n\n169.254.0.0/24\nNot selected by the dynamic mechanism\n\nRESERVED BY RFC 3927\n\n169.254.255.0/24\nNot selected by the dynamic mechanism\n\nFORWARDING BOUNDARY\n\nStay on the local link\nRouters must not forward link-local packets\nHow should 169.254.20.8 be classified?",
+      "choices": [
+        "TEST-NET documentation",
+        "RFC 1918 private",
+        "IPv4 link-local"
+      ],
+      "answer": 2,
+      "note": "169.254.0.0/16 is IPv4 link-local space."
+    },
+    {
+      "stem": "Where does this address point?",
+      "context": "IPV4 · PRIVATE & RESERVED IPV4 · ACTIVITY 2\n\nCheck Special IPv4 Addresses\nSection complete\n11%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nQUESTION 4 OF 5\n\nUse the full loopback block\n\nThe address is 127.40.2.3.\n\nLOOPBACK BLOCK\n\n127.0.0.0/8\n127.0.0.0–127.255.255.255\n\nCOMMON EXAMPLE\n\n127.0.0.1\nTests the local host network stack\n\nSAME BLOCK\n\n127.40.2.3\nAlso loopback\nNot RFC 1918 private\nWhere does this address point?",
+      "choices": [
+        "To any private router",
+        "Back to the local host",
+        "To an ordinary public host"
+      ],
+      "answer": 1,
+      "note": "The entire 127.0.0.0/8 block is loopback."
+    },
+    {
+      "stem": "Which statement is accurate?",
+      "context": "IPV4 · PRIVATE & RESERVED IPV4 · ACTIVITY 2\n\nCheck Special IPv4 Addresses\nSection complete\n11%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nQUESTION 5 OF 5\n\nSeparate addressing from translation\n\nTwo private hosts exchange traffic inside one private network.\n\nADDRESS CATEGORY\n\nPrivate IPv4\nDefined by RFC 1918\nReusable inside separate private networks\n\nLOCAL COMMUNICATION\n\nNo NAT required\nPrivate hosts can communicate inside the private network\n\nSEPARATE PROCESS\n\nNAT\nMay translate addresses at a boundary\nDoes not make an address private\nWhich statement is accurate?",
+      "choices": [
+        "Private hosts cannot communicate with each other.",
+        "NAT is what makes an address belong to RFC 1918.",
+        "Local private communication does not inherently require NAT."
+      ],
+      "answer": 2,
+      "note": "Private addressing and NAT are separate concepts."
+    }
+  ],
+  "/activity/nf4-mask-cidr-check": [
+    {
+      "stem": "Candidate A",
+      "context": "IPV4 · SUBNET MASKS & CIDR · ACTIVITY 3\n\nCheck Masks and CIDR\nSection complete\n17%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nQUESTION 1 OF 5\n\nFind the valid contiguous mask\n\nA valid subnet mask has one left-aligned run of 1 bits followed by 0 bits.\n\nCandidate A",
+      "choices": [
+        "11111111.11111111.11100000.00000000",
+        "11111111.11111111.11100001.00000000",
+        "11111111.11111111.10100000.00000000",
+        "11111111.01111111.00000000.00000000"
+      ],
+      "answer": 0,
+      "note": "After a mask reaches 0, it cannot return to 1."
+    },
+    {
+      "stem": "What decimal mask-octet value equals 11111000?",
+      "context": "IPV4 · SUBNET MASKS & CIDR · ACTIVITY 3\n\nCheck Masks and CIDR\nSection complete\n17%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nQUESTION 2 OF 5\n\nConvert a different partial octet\n\nThe boundary octet is 11111000.\n\nBOUNDARY OCTET\n\n11111000\nWeights: 128 · 64 · 32 · 16 · 8 · 4 · 2 · 1\nAdd the five active positions\nWhat decimal mask-octet value equals 11111000?",
+      "choices": [
+        "248",
+        "240",
+        "252"
+      ],
+      "answer": 0,
+      "note": "Add the active values from 128 through 8."
+    },
+    {
+      "stem": "Which CIDR prefix matches 255.255.192.0?",
+      "context": "IPV4 · SUBNET MASKS & CIDR · ACTIVITY 3\n\nCheck Masks and CIDR\nSection complete\n17%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nQUESTION 3 OF 5\n\nMatch a dotted mask to its prefix\n\nThe dotted mask is 255.255.192.0.\n\nDOTTED MASK\n\n255.255.192.0\n11111111.11111111.11000000.00000000\nCount 1 bits from the left\nWhich CIDR prefix matches 255.255.192.0?",
+      "choices": [
+        "/16",
+        "/20",
+        "/18"
+      ],
+      "answer": 2,
+      "note": "Count full 255 octets and the active values in the partial octet together."
+    },
+    {
+      "stem": "How many host bits remain in an IPv4 /22 prefix?",
+      "context": "IPV4 · SUBNET MASKS & CIDR · ACTIVITY 3\n\nCheck Masks and CIDR\nSection complete\n17%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nQUESTION 4 OF 5\n\nCount the host side\n\nIPv4 has 32 bits and the explicit prefix is /22.\n\n32 TOTAL BITS\n\n/22\n22 network bits\n32 − 22 = ? host bits\nHow many host bits remain in an IPv4 /22 prefix?",
+      "choices": [
+        "10",
+        "8",
+        "22"
+      ],
+      "answer": 0,
+      "note": "Host bits equal 32 minus the prefix length."
+    },
+    {
+      "stem": "Which prefix leaves fewer host bits?",
+      "context": "IPV4 · SUBNET MASKS & CIDR · ACTIVITY 3\n\nCheck Masks and CIDR\nSection complete\n17%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nQUESTION 5 OF 5\n\nCompare two classless boundaries\n\nThe same IPv4 address is shown with explicit /19 and /28 prefixes.\n\nEXPLICIT PREFIX\n\n/19\n32 total IPv4 bits\n\nEXPLICIT PREFIX\n\n/28\n32 total IPv4 bits\nWhich prefix leaves fewer host bits?",
+      "choices": [
+        "They leave the same number",
+        "/28",
+        "/19"
+      ],
+      "answer": 1,
+      "note": "The larger explicit prefix leaves fewer host bits."
+    }
+  ],
+  "/activity/nf4-network-range-check": [
+    {
+      "stem": "Which network address contains this host?",
+      "context": "IPV4 · NETWORK, BROADCAST & HOST RANGE · ACTIVITY 3\n\nCheck Network and Host Ranges\nSection complete\n22%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nQUESTION 1 OF 5\n\nClear host bits for a new /27\n\nThe host is 192.0.2.77/27 and the mask is 255.255.255.224.\n\n01001101 AND 11100000\nChoose the full network address\nWhich network address contains this host?",
+      "choices": [
+        "192.0.2.0",
+        "192.0.2.96",
+        "192.0.2.64"
+      ],
+      "answer": 2,
+      "note": "Use aligned AND across all four octets."
+    },
+    {
+      "stem": "What is the subnet broadcast address?",
+      "context": "IPV4 · NETWORK, BROADCAST & HOST RANGE · ACTIVITY 3\n\nCheck Network and Host Ranges\nSection complete\n22%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nQUESTION 2 OF 5\n\nFill host bits for a new /28\n\nThe host is 198.51.100.140/28.\n\n10001100 with /28\nFour host bits remain\nWhat is the subnet broadcast address?",
+      "choices": [
+        "198.51.100.127",
+        "198.51.100.159",
+        "198.51.100.143"
+      ],
+      "answer": 2,
+      "note": "Keep the network bits and set the four host bits to 1."
+    },
+    {
+      "stem": "Which usable-host range belongs to this /29?",
+      "context": "IPV4 · NETWORK, BROADCAST & HOST RANGE · ACTIVITY 3\n\nCheck Network and Host Ranges\nSection complete\n22%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nQUESTION 3 OF 5\n\nExclude both ordinary endpoints\n\nThe ordinary subnet runs from 203.0.113.200 through 203.0.113.207.\n\n203.0.113.200–203.0.113.207\nExclude both endpoints\nWhich usable-host range belongs to this /29?",
+      "choices": [
+        "203.0.113.202–203.0.113.205",
+        "203.0.113.200–203.0.113.207",
+        "203.0.113.201–203.0.113.206"
+      ],
+      "answer": 2,
+      "note": "For this /29, usable hosts sit between the network and subnet broadcast addresses."
+    },
+    {
+      "stem": "Which network address does bitwise AND produce?",
+      "context": "IPV4 · NETWORK, BROADCAST & HOST RANGE · ACTIVITY 3\n\nCheck Network and Host Ranges\nSection complete\n22%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nQUESTION 4 OF 5\n\nCalculate beyond the last octet\n\nThe host is 10.33.77.9/19 and the mask is 255.255.224.0.\n\nThird-octet AND\n01001101 AND 11100000\nDo not calculate only the final octet\nWhich network address does bitwise AND produce?",
+      "choices": [
+        "10.33.96.0",
+        "10.33.64.0",
+        "10.33.77.0"
+      ],
+      "answer": 1,
+      "note": "The mask boundary is inside the third octet."
+    },
+    {
+      "stem": "Which network-address and subnet-broadcast pair is correct?",
+      "context": "IPV4 · NETWORK, BROADCAST & HOST RANGE · ACTIVITY 3\n\nCheck Network and Host Ranges\nSection complete\n22%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nQUESTION 5 OF 5\n\nChoose one internally consistent range\n\nThe host is 172.20.6.44/23.\n\n172.20.6.44/23\nMask 255.255.254.0\nChoose a consistent range\nWhich network-address and subnet-broadcast pair is correct?",
+      "choices": [
+        "Network 172.20.6.0 · broadcast 172.20.6.255",
+        "Network 172.20.6.0 · broadcast 172.20.7.255",
+        "Network 172.20.8.0 · broadcast 172.20.9.255"
+      ],
+      "answer": 1,
+      "note": "A proof must contain the host between its calculated network and broadcast."
+    }
+  ],
+  "/activity/nf4-subnetting-check": [
+    {
+      "stem": "How many host bits are required?",
+      "context": "IPV4 · SUBNET CALCULATIONS · ACTIVITY 4\n\nCheck Subnet Calculations\nSection complete\n28%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nQUESTION 1 OF 5\n\nRight-size a new requirement\n\nA conventional subnet needs 28 usable host addresses.\n\n28 hosts required\n2⁴ − 2 = 14\n2⁵ − 2 = 30\nHow many host bits are required?",
+      "choices": [
+        "6",
+        "4",
+        "5"
+      ],
+      "answer": 2,
+      "note": "Choose the smallest host-bit count whose 2^h − 2 capacity meets demand."
+    },
+    {
+      "stem": "Which prefix does the plan use?",
+      "context": "IPV4 · SUBNET CALCULATIONS · ACTIVITY 4\n\nCheck Subnet Calculations\nSection complete\n28%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nQUESTION 2 OF 5\n\nConvert a different host-bit count\n\nA plan reserves four host bits in IPv4.\n\n32 − 4\nChoose the prefix\nWhich prefix does the plan use?",
+      "choices": [
+        "/28",
+        "/30",
+        "/26"
+      ],
+      "answer": 0,
+      "note": "Prefix length is 32 minus host-bit count."
+    },
+    {
+      "stem": "10.10.5.160",
+      "context": "IPV4 · SUBNET CALCULATIONS · ACTIVITY 4\n\nCheck Subnet Calculations\nSection complete\n28%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nQUESTION 3 OF 5\n\nChoose an aligned boundary\n\nA /27 advances in blocks of 32 inside 10.10.5.0/24.\n\n/27 candidates\n10.10.5.150\n10.10.5.160",
+      "choices": [
+        "10.10.5.170",
+        "10.10.5.160",
+        "10.10.5.150"
+      ],
+      "answer": 1,
+      "note": "A proposed network must begin on a complete block boundary."
+    },
+    {
+      "stem": "Which address is a valid host assignment?",
+      "context": "IPV4 · SUBNET CALCULATIONS · ACTIVITY 4\n\nCheck Subnet Calculations\nSection complete\n28%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nQUESTION 4 OF 5\n\nKeep assignments off endpoints\n\nThe subnet is 192.0.2.64/27, with subnet broadcast address 192.0.2.95.\n\n192.0.2.64/27\nNetwork .64\nBroadcast .95\nWhich address is a valid host assignment?",
+      "choices": [
+        "192.0.2.94",
+        "192.0.2.64",
+        "192.0.2.95"
+      ],
+      "answer": 0,
+      "note": "Usable assignments sit strictly between the network and subnet broadcast addresses."
+    },
+    {
+      "stem": "Which evidence best proves the plan works?",
+      "context": "IPV4 · SUBNET CALCULATIONS · ACTIVITY 4\n\nCheck Subnet Calculations\nSection complete\n28%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nQUESTION 5 OF 5\n\nDemand state and traffic evidence\n\nA learner claims that a two-network plan works.\n\nChoose complete proof\nConfiguration?\nInterface state?\nReal ping result?\nWhich evidence best proves the plan works?",
+      "choices": [
+        "Only the intended address worksheet",
+        "Matching final interface/host state plus a successful end-to-end ping",
+        "Only the commands that were typed"
+      ],
+      "answer": 1,
+      "note": "Final state plus delivered traffic proves more than command entry."
+    }
+  ],
+  "/activity/nf6-structure-check": [
+    {
+      "stem": "How many bits does the supplied full IPv6 address represent?",
+      "context": "Count the complete address\n\nUse the supplied full-form evidence. Choose one answer.\n\nCount a fresh full address\n\nUse the notation to calculate the size; the result is intentionally not supplied.\n\nAddress to inspect\n\nCalculate the size\n\n3001:0abc:0044:0088:1111:2222:3333:4444\n\nUse the taught group × digit × bit method.\n\nHow many bits does the supplied full IPv6 address represent?",
+      "choices": [
+        "32 bits",
+        "128 bits",
+        "16 bits"
+      ],
+      "answer": 1,
+      "note": "Every IPv6 address represents 128 bits."
+    },
+    {
+      "stem": "How many hextets are in the supplied full address?",
+      "context": "Count the groups\n\nUse the supplied full-form evidence. Choose one answer.\n\nCount groups in another full address\n\nCount colon-separated groups, not separators.\n\nAddress to inspect\n\nCount groups, not colons\n\n2001:0db8:1111:2222:3333:4444:5555:6666\n\nChoose the count after inspecting the text.\n\nHow many hextets are in the supplied full address?",
+      "choices": [
+        "32 hextets",
+        "8 hextets",
+        "7 hextets"
+      ],
+      "answer": 1,
+      "note": "A fully written IPv6 address has eight hextets."
+    },
+    {
+      "stem": "How many bits does the hextet BEEF represent?",
+      "context": "Count one new hextet\n\nUse the supplied full-form evidence. Choose one answer.\n\nMeasure a new hextet\n\nUse the taught four bits per hexadecimal digit.\n\nHextet to inspect\n\nCalculate its bit size\n\nBEEF\n\nDo the digit-to-bit calculation before answering.\n\nHow many bits does the hextet BEEF represent?",
+      "choices": [
+        "4 bits",
+        "16 bits",
+        "32 bits"
+      ],
+      "answer": 1,
+      "note": "BEEF has four hexadecimal digits, each representing four bits: 4 × 4 = 16."
+    },
+    {
+      "stem": "Which option has exactly eight four-digit hexadecimal hextets?",
+      "context": "Recognize full structure\n\nUse the supplied full-form evidence. Choose one answer.\n\nApply the full-form rule\n\nInspect the candidate answers for group count and group width.\n\nCheck 1\n\nGroup count\n\nCount every candidate\n\nReject a missing or extra group.\n\nCheck 2\n\nGroup width\n\nInspect every hextet\n\nReject a group with invalid width.\n\nWhich option has exactly eight four-digit hexadecimal hextets?",
+      "choices": [
+        "2001:0db8:0005:0006:0007:0008:0009:0000a",
+        "2001:0db8:0005:0006:0007:0008:0009",
+        "2001:0db8:0005:0006:0007:0008:0009:000a"
+      ],
+      "answer": 2,
+      "note": "The correct option contains eight groups and exactly four hexadecimal digits in each group."
+    },
+    {
+      "stem": "Supplied /64 boundary",
+      "context": "Find the interface portion\n\nUse the supplied full-form evidence. Choose one answer.\n\nRead a different supplied /64\n\nThe boundary is supplied; no prefix calculation is required.\n\nAddress to inspect\n\nSupplied /64 boundary",
+      "choices": [
+        "2001:0db8:00ff:0002",
+        "00ff:0002:aaaa:bbbb",
+        "aaaa:bbbb:cccc:dddd"
+      ],
+      "answer": 2,
+      "note": "With a supplied /64, the final four hextets are the interface portion."
+    }
+  ],
+  "/activity/nf6-compression-check": [
+    {
+      "stem": "Suppress",
+      "context": "IPV6 · COMPRESSION & EXPANSION · ACTIVITY 3\n\nCheck IPv6 Compression\nSection complete\n5%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nQUESTION 1 OF 5\n\nSuppress",
+      "choices": [
+        "a",
+        "00ab",
+        "ab"
+      ],
+      "answer": 2,
+      "note": "Leading zeros disappear; hexadecimal digits remain."
+    },
+    {
+      "stem": "The hextet is",
+      "context": "IPV6 · COMPRESSION & EXPANSION · ACTIVITY 3\n\nCheck IPv6 Compression\nSection complete\n5%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nQUESTION 2 OF 5\n\nProtect trailing zeros\n\nThe hextet is",
+      "choices": [
+        "a000",
+        "a0",
+        "a"
+      ],
+      "answer": 0,
+      "note": "Trailing zeros carry hexadecimal place value."
+    },
+    {
+      "stem": "How should this text be classified?",
+      "context": "IPV6 · COMPRESSION & EXPANSION · ACTIVITY 3\n\nCheck IPv6 Compression\nSection complete\n5%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nQUESTION 3 OF 5\n\nCount double-colon marks\n\nThe candidate is 2001:db8::5::9.\n\nVALIDATE THIS TEXT\n\n2001:db8::5::9\nDetermine whether it expands unambiguously\nHow should this text be classified?",
+      "choices": [
+        "Valid but long",
+        "Invalid",
+        "Canonical"
+      ],
+      "answer": 1,
+      "note": "Double colon may appear only once."
+    },
+    {
+      "stem": "Which full form is correct?",
+      "context": "IPV6 · COMPRESSION & EXPANSION · ACTIVITY 3\n\nCheck IPv6 Compression\nSection complete\n5%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nQUESTION 4 OF 5\n\nExpand a new address\n\nThe address is 2001:db8:7::9.\n\nEXPAND THIS ADDRESS\n\n2001:db8:7::9\nCount the visible groups and restore eight total\nWhich full form is correct?",
+      "choices": [
+        "2001:0db8:0007:0000:0000:0000:0000:0000:0009",
+        "2001:0db8:0007:0000:0000:0000:0009",
+        "2001:0db8:0007:0000:0000:0000:0000:0009"
+      ],
+      "answer": 2,
+      "note": "Expansion restores enough 0000 groups to reach eight hextets."
+    },
+    {
+      "stem": "Which form is canonical?",
+      "context": "IPV6 · COMPRESSION & EXPANSION · ACTIVITY 3\n\nCheck IPv6 Compression\nSection complete\n5%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nQUESTION 5 OF 5\n\nChoose the leftmost tied run\n\nThe full address is 2001:0000:0000:0004:0000:0000:0006:0007.\n\nCANONICALIZE THIS ADDRESS\n\n2001:0000:0000:0004:0000:0000:0006:0007\nCompare every eligible zero run before choosing\nWhich form is canonical?",
+      "choices": [
+        "2001:0:0:4::6:7",
+        "2001::4:0:0:6:7",
+        "2001:0::4:0:0:6:7"
+      ],
+      "answer": 1,
+      "note": "Equal-length runs use the leftmost placement."
+    }
+  ],
+  "/activity/nf6-prefix-check": [
+    {
+      "stem": "Where does prefix counting begin?",
+      "context": "IPV6 · IPV6 PREFIX BOUNDARIES · ACTIVITY 4\n\nCheck IPv6 Prefixes\nSection complete\n10%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nQUESTION 1 OF 5\n\nStart at the correct edge\n\nA prefix length is attached to a 128-bit IPv6 address.\n\nUNWORKED PREFIX EVIDENCE\n\n2001:db8:beef:cafe::25/52\nDetermine the boundary before choosing\nWhere does prefix counting begin?",
+      "choices": [
+        "At the rightmost address bit",
+        "At the leftmost address bit",
+        "At the double-colon mark"
+      ],
+      "answer": 1,
+      "note": "Prefix bits are contiguous and counted from the left."
+    },
+    {
+      "stem": "Where does the /48 prefix end?",
+      "context": "IPV6 · IPV6 PREFIX BOUNDARIES · ACTIVITY 4\n\nCheck IPv6 Prefixes\nSection complete\n10%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nQUESTION 2 OF 5\n\nFind a whole-hextet boundary\n\nThe address is 2001:db8:beef:cafe::25/48.\n\nUNWORKED PREFIX EVIDENCE\n\n2001:db8:beef:cafe::25/48\nDetermine the boundary before choosing\nWhere does the /48 prefix end?",
+      "choices": [
+        "After the third hextet",
+        "After the fourth hextet",
+        "After the second hextet"
+      ],
+      "answer": 0,
+      "note": "Three complete hextets total 48 bits."
+    },
+    {
+      "stem": "Which split marks /56 inside cafe?",
+      "context": "IPV6 · IPV6 PREFIX BOUNDARIES · ACTIVITY 4\n\nCheck IPv6 Prefixes\nSection complete\n10%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nQUESTION 3 OF 5\n\nFind a new partial-hextet boundary\n\nThe fourth hextet is cafe and the prefix is /56.\n\nUNWORKED PREFIX EVIDENCE\n\n2001:0db8:beef:cafe::25/56\nDetermine the boundary before choosing\nWhich split marks /56 inside cafe?",
+      "choices": [
+        "c | afe",
+        "caf | e",
+        "ca | fe"
+      ],
+      "answer": 2,
+      "note": "/56 adds two hexadecimal digits after the first three hextets."
+    },
+    {
+      "stem": "Which statement is accurate?",
+      "context": "IPV6 · IPV6 PREFIX BOUNDARIES · ACTIVITY 4\n\nCheck IPv6 Prefixes\nSection complete\n10%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nQUESTION 4 OF 5\n\nState the /64 boundary accurately\n\nA design includes allocation prefixes and an ordinary IPv6 LAN subnet.\n\nDIFFERENT DECLARED USES\n\n/48 · /56 · /60 · /64 · /128\nChoose the statement that describes them accurately\nWhich statement is accurate?",
+      "choices": [
+        "/64 is common for IPv6 LANs, while /48, /56, /60, and /128 can serve other declared uses.",
+        "/64 means exactly four written hextets must remain visible.",
+        "Every valid IPv6 prefix must be /64."
+      ],
+      "answer": 0,
+      "note": "/64 is the normal LAN subnet boundary, not the only valid routing or allocation prefix."
+    },
+    {
+      "stem": "Which description assigns each notation its correct job?",
+      "context": "IPV6 · IPV6 PREFIX BOUNDARIES · ACTIVITY 4\n\nCheck IPv6 Prefixes\nSection complete\n10%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nQUESTION 5 OF 5\n\nSeparate text from bits\n\nThe address is 2001:db8:beef:cafe::25/64.\n\nUNWORKED PREFIX EVIDENCE\n\n2001:db8:beef:cafe::25/64\nDetermine the boundary before choosing\nWhich description assigns each notation its correct job?",
+      "choices": [
+        ":: shortens zero text; /64 marks the prefix boundary.",
+        "Both notations perform the same job.",
+        ":: marks the prefix; /64 counts omitted hextets."
+      ],
+      "answer": 0,
+      "note": "Double colon shortens zeros; slash 64 marks the bit boundary."
+    }
+  ],
+  "/activity/nf6-address-types-check": [
+    {
+      "stem": "How should 2600:1700::25 be classified from its leading bits?",
+      "context": "Global-unicast range\n\nChoose the one taught address type or role.\n\nCLASSIFY THIS ADDRESS\n\n2600:1700::25\nApply the taught prefix and scope rules\nHow should 2600:1700::25 be classified from its leading bits?",
+      "choices": [
+        "A multicast address for a selected group.",
+        "A global-unicast address within 2000::/3.",
+        "A link-local address that routers must not forward."
+      ],
+      "answer": 1,
+      "note": "2600:1700::25 begins within 2000::/3, the currently allocated global-unicast range."
+    },
+    {
+      "stem": "How should fe80::cafe be classified?",
+      "context": "Link-local scope\n\nChoose the one taught address type or role.\n\nCLASSIFY THIS ADDRESS\n\nfe80::cafe\nApply the taught prefix and scope rules\nHow should fe80::cafe be classified?",
+      "choices": [
+        "Global unicast.",
+        "Unspecified.",
+        "Link-local unicast."
+      ],
+      "answer": 2,
+      "note": "FE80::/10 is IPv6 link-local space."
+    },
+    {
+      "stem": "What is ff02::2?",
+      "context": "Selected group\n\nChoose the one taught address type or role.\n\nCLASSIFY THIS ADDRESS\n\nff02::2\nApply the taught prefix and scope rules\nWhat is ff02::2?",
+      "choices": [
+        "The all-routers multicast group on the local link.",
+        "The local loopback address.",
+        "The IPv6 broadcast address."
+      ],
+      "answer": 0,
+      "note": "FF02::2 is the link-local all-routers multicast group."
+    },
+    {
+      "stem": "What is ::1/128?",
+      "context": "This host\n\nChoose the one taught address type or role.\n\nCLASSIFY THIS ADDRESS\n\n::1/128\nApply the taught prefix and scope rules\nWhat is ::1/128?",
+      "choices": [
+        "Loopback to the local host.",
+        "Every node on the local link.",
+        "No supplied address."
+      ],
+      "answer": 0,
+      "note": "::1/128 is the IPv6 loopback address."
+    },
+    {
+      "stem": "How should fd27:70::10 be classified?",
+      "context": "Internal unicast scope\n\nChoose the one taught address type or role.\n\nCLASSIFY THIS ADDRESS\n\nfd27:70::10\nApply the taught prefix and scope rules\nHow should fd27:70::10 be classified?",
+      "choices": [
+        "A link-local address.",
+        "A locally assigned unique-local address.",
+        "A multicast group address."
+      ],
+      "answer": 1,
+      "note": "FD-prefixed addresses are within FC00::/7 unique-local space and are used for internal unicast."
+    },
+    {
+      "stem": "What does ::/128 represent?",
+      "context": "No supplied address\n\nChoose the one taught address type or role.\n\nCLASSIFY THIS ADDRESS\n\n::/128\nApply the taught prefix and scope rules\nWhat does ::/128 represent?",
+      "choices": [
+        "Every IPv6 node on the local link.",
+        "Loopback to the local host.",
+        "The unspecified address: no address is supplied."
+      ],
+      "answer": 2,
+      "note": "::/128 is the unspecified IPv6 address and is not assigned as a normal interface identity."
+    },
+    {
+      "stem": "Which evidence is required before calling a unicast address anycast?",
+      "context": "Assignment and routing behavior\n\nChoose the one taught address type or role.\n\nCLASSIFY THIS ADDRESS\n\n2001:db8:120::53\nApply the taught prefix and scope rules\nWhich evidence is required before calling a unicast address anycast?",
+      "choices": [
+        "The address begins with a prefix reserved only for anycast.",
+        "The same unicast address is assigned to multiple interfaces and routing selects one instance.",
+        "The address is delivered to every node as an IPv6 broadcast."
+      ],
+      "answer": 1,
+      "note": "Anycast uses ordinary unicast syntax; assignment and routing context establish its behavior."
+    }
+  ],
+  "/activity/nf6-ndp-check": [
+    {
+      "stem": "What must the sender resolve before building the Ethernet frame?",
+      "context": "IPV6 · NEIGHBOR DISCOVERY · ACTIVITY 4\n\nCheck Neighbor Discovery\nSection complete\n19%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nQUESTION 1 OF 5\n\nWhat value is missing?\n\nA host knows that 2001:db8:90::42 is its on-link IPv6 next hop but has no Neighbor Cache row.\n\n2001:db8:90::42 → ?\nIPv6 Neighbor Cache miss\nWhat must the sender resolve before building the Ethernet frame?",
+      "choices": [
+        "A new IPv6 prefix length.",
+        "The next hop’s link-layer MAC address.",
+        "A TCP destination port."
+      ],
+      "answer": 1,
+      "note": "Ethernet still needs the next-hop link-layer address."
+    },
+    {
+      "stem": "Which NDP message asks who owns the target IPv6 address?",
+      "context": "IPV6 · NEIGHBOR DISCOVERY · ACTIVITY 4\n\nCheck Neighbor Discovery\nSection complete\n19%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nQUESTION 2 OF 5\n\nWhich message asks?\n\nThe target mapping is absent.\n\nWho owns 2001:db8:90::42?\nChoose the NDP message\nWhich NDP message asks who owns the target IPv6 address?",
+      "choices": [
+        "ARP Reply.",
+        "Neighbor Advertisement.",
+        "Neighbor Solicitation."
+      ],
+      "answer": 2,
+      "note": "Neighbor Solicitation asks for the target’s link-layer address."
+    },
+    {
+      "stem": "Which message supplies the target link-layer address in this exchange?",
+      "context": "IPV6 · NEIGHBOR DISCOVERY · ACTIVITY 4\n\nCheck Neighbor Discovery\nSection complete\n19%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nQUESTION 3 OF 5\n\nWhich message answers?\n\nThe target recognizes its address in a Neighbor Solicitation.\n\nTarget owns 2001:db8:90::42\nReturn the target link-layer address\nWhich message supplies the target link-layer address in this exchange?",
+      "choices": [
+        "Neighbor Advertisement.",
+        "ICMPv6 Echo Request.",
+        "Router Solicitation."
+      ],
+      "answer": 0,
+      "note": "A solicited Neighbor Advertisement returns the target link-layer address."
+    },
+    {
+      "stem": "What is the normal destination for the initial resolution NS?",
+      "context": "IPV6 · NEIGHBOR DISCOVERY · ACTIVITY 4\n\nCheck Neighbor Discovery\nSection complete\n19%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nQUESTION 4 OF 5\n\nWhere does the resolution request go?\n\nThe target is 2001:db8:90::42 on a multicast-capable local link.\n\nTarget 2001:db8:90::42\nInitial address-resolution request\nWhat is the normal destination for the initial resolution NS?",
+      "choices": [
+        "An IPv6 broadcast address.",
+        "Every router on the Internet.",
+        "The target’s solicited-node multicast address."
+      ],
+      "answer": 2,
+      "note": "Resolution NS uses the target’s solicited-node multicast group, not broadcast."
+    },
+    {
+      "stem": "Where does the sender retain this IPv6-to-MAC mapping?",
+      "context": "IPV6 · NEIGHBOR DISCOVERY · ACTIVITY 4\n\nCheck Neighbor Discovery\nSection complete\n19%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nQUESTION 5 OF 5\n\nWhere is the mapping stored?\n\nThe target returned a valid link-layer address.\n\n2001:db8:90::42 → 00aa.bb90.0042\nLearned link-layer mapping\nWhere does the sender retain this IPv6-to-MAC mapping?",
+      "choices": [
+        "The DNS resolver cache.",
+        "Only the IPv4 ARP cache.",
+        "The IPv6 Neighbor Cache."
+      ],
+      "answer": 2,
+      "note": "The IPv6 Neighbor Cache retains the mapping used for normal frames."
+    }
+  ],
+  "/activity/nf6-comparison-check": [
+    {
+      "stem": "IPV4",
+      "context": "Identify the notation\n\nUse the fresh evidence and choose one taught comparison.\n\nIPV4",
+      "choices": [
+        "198.51.100.44/27",
+        "00aa.bb11.cc22",
+        "2001:db8:44::beef/60"
+      ],
+      "answer": 2,
+      "note": "Hexadecimal hextets and colons identify the IPv6 text form."
+    },
+    {
+      "stem": "What do /29 and /56 have in common here?",
+      "context": "Find the shared prefix idea\n\nUse the fresh evidence and choose one taught comparison.\n\nIPV4\n\n/29\nLeftmost prefix bits\n\nIPV6\n\n/56\nLeftmost prefix bits\nWhat do /29 and /56 have in common here?",
+      "choices": [
+        "Both make the complete address 56 bits.",
+        "Both select a neighbor-cache table.",
+        "Both count prefix bits continuously from the left."
+      ],
+      "answer": 2,
+      "note": "Both protocols use a slash length to count leftmost prefix bits."
+    },
+    {
+      "stem": "Why can the interface normally show two IPv6 rows?",
+      "context": "Interpret the interface rows\n\nUse the fresh evidence and choose one taught comparison.\n\nADDRESS A\n\n203.0.113.9\nInspect the notation\n\nADDRESS B\n\n2001:db8:99::9\nInspect the prefix\n\nADDRESS C\n\nfe80::99:9\nInspect the prefix\nWhy can the interface normally show two IPv6 rows?",
+      "choices": [
+        "One is an automatic translation of IPv4.",
+        "One is link-local and another has broader unicast scope.",
+        "One must be a duplicate-address fault."
+      ],
+      "answer": 1,
+      "note": "Global-unicast and link-local IPv6 rows can normally coexist."
+    },
+    {
+      "stem": "Which pairing is accurate?",
+      "context": "Match each neighbor store\n\nUse the fresh evidence and choose one taught comparison.\n\nFRESH PROTOCOL-SPECIFIC NEIGHBOR EVIDENCE\nARP: 198.51.100.20 → 00aa.bb11.cc22\nIPv6 neighbor: 2001:db8:51::20 → 00aa.bb11.cc22\nWhich pairing is accurate?",
+      "choices": [
+        "ARP stores IPv6; NDP stores IPv4.",
+        "ARP stores the IPv4 mapping; the IPv6 neighbor cache stores the NDP-learned IPv6 mapping.",
+        "Both protocols share one ARP-only table."
+      ],
+      "answer": 1,
+      "note": "IPv4 ARP and IPv6 NDP use separate protocol-specific stores."
+    },
+    {
+      "stem": "How should ff02::2 be described?",
+      "context": "Name IPv6 group delivery\n\nUse the fresh evidence and choose one taught comparison.\n\nDESTINATION\n\nff02::2\nInspect the leading hextet\nHow should ff02::2 be described?",
+      "choices": [
+        "An IPv4-to-IPv6 transition address.",
+        "An IPv6 multicast group.",
+        "The IPv6 broadcast address."
+      ],
+      "answer": 1,
+      "note": "IPv6 uses multicast groups and has no broadcast address."
+    }
+  ],
+  "/activity/nfc-transport-check": [
+    {
+      "stem": "A UDP datagram is addressed to 203.0.113.50:",
+      "context": "Find the destination endpoint\n\nA UDP datagram is addressed to 203.0.113.50:",
+      "choices": [
+        "161",
+        "UDP",
+        "203.0.113.50"
+      ],
+      "answer": 2,
+      "note": "The destination IP identifies the network-layer endpoint."
+    },
+    {
+      "stem": "Which evidence selects the shown DNS endpoint?",
+      "context": "Find the service endpoint\n\nThe same host runs several services.\n\nDNS\nUDP 53 in this exchange\nWeb\nTCP 443 in this example\nSSH\nTCP 22\nWhich evidence selects the shown DNS endpoint?",
+      "choices": [
+        "The destination IP alone.",
+        "UDP destination port 53.",
+        "The source MAC alone."
+      ],
+      "answer": 1,
+      "note": "UDP and destination port 53 identify the shown DNS transport endpoint."
+    },
+    {
+      "stem": "Which description is complete?",
+      "context": "Choose all five roles\n\nA flow identity must distinguish endpoints and transport.\n\nTRANSPORT WORKBENCH\n\nFive-tuple candidate\n\nRead each labeled field.\n\nSOURCE IP\n\n10.0.0.10\n\nSOURCE PORT\n\n50100\n\nDESTINATION IP\n\n10.0.0.20\n\nDESTINATION PORT\n\n22\n\nPROTOCOL\n\nTCP\n\nWhich description is complete?",
+      "choices": [
+        "Two MAC addresses and one port.",
+        "Two IP addresses, two port numbers, and the transport protocol.",
+        "Destination IP and destination port only."
+      ],
+      "answer": 1,
+      "note": "The five-tuple includes two IPs, two ports, and protocol."
+    },
+    {
+      "stem": "What is the reply destination?",
+      "context": "Reverse the reply\n\nTCP 10.0.0.10:50100 sends to 10.0.0.20:22.\n\nTRANSPORT WORKBENCH\n\nReply direction\n\nThe server answers the same client endpoint.\n\n1\n\n10.0.0.10:50100 → 10.0.0.20:22\n\nRequest.\n\n2\n\n10.0.0.20:22 → 10.0.0.10:50100\n\nReply.\n\nWhat is the reply destination?",
+      "choices": [
+        "10.0.0.10:22",
+        "10.0.0.20:22",
+        "10.0.0.10:50100"
+      ],
+      "answer": 2,
+      "note": "The reply reverses source and destination roles."
+    },
+    {
+      "stem": "Which field distinguishes these two flows?",
+      "context": "Keep flows separate\n\nTwo browser connections share the same client and server IPs and destination port.\n\nTRANSPORT WORKBENCH\n\nParallel browser flows\n\nOnly the temporary client port differs.\n\n1\n\nTCP 51001 → 443\n\nFirst conversation.\n\n2\n\nTCP 51002 → 443\n\nSecond conversation.\n\nWhich field distinguishes these two flows?",
+      "choices": [
+        "The shared destination port.",
+        "The client source port.",
+        "The shared server IP."
+      ],
+      "answer": 1,
+      "note": "Different client source ports keep the simultaneous flows distinct."
+    }
+  ],
+  "/activity/nfc-ports-check": [
+    {
+      "stem": "Which range contains port 49152?",
+      "context": "Classify a boundary\n\nPort 49152 begins one IANA range.\n\nTRANSPORT WORKBENCH\n\nThe 16-bit port field\n\nPort 0 is reserved. The three IANA ranges describe allocation policy, not trust.\n\nSYSTEM\n\n0–1023\n\nUSER\n\n1024–49151\n\nDYNAMIC / PRIVATE\n\n49152–65535\n\nWhich range contains port 49152?",
+      "choices": [
+        "System.",
+        "Dynamic/Private.",
+        "User."
+      ],
+      "answer": 1,
+      "note": "49152 begins the Dynamic/Private range."
+    },
+    {
+      "stem": "TCP 10.1.1.50:60444 connects to 10.1.1.10:",
+      "context": "Find the temporary endpoint\n\nTCP 10.1.1.50:60444 connects to 10.1.1.10:",
+      "choices": [
+        "22",
+        "60444",
+        "10.1.1.50"
+      ],
+      "answer": 1,
+      "note": "The client temporary port is 60444."
+    },
+    {
+      "stem": "Which statement is correct?",
+      "context": "Name both namespace and number\n\nOne DNS exchange uses UDP 53 while another uses TCP 53.\n\nUDP 53\nOne DNS exchange\nTCP 53\nAnother DNS exchange\nWhich statement is correct?",
+      "choices": [
+        "Both rows are one transport endpoint.",
+        "The same numeric port exists separately in TCP and UDP.",
+        "Port 53 inherently belongs to UDP."
+      ],
+      "answer": 1,
+      "note": "TCP 53 and UDP 53 are distinct transport endpoints."
+    },
+    {
+      "stem": "Which conclusion is justified?",
+      "context": "Use a convention carefully\n\nA capture row shows UDP destination port 443.\n\nTRANSPORT WORKBENCH\n\nFresh port clue\n\nUDP destination port 443 is visible.\n\nTRANSPORT AND PORT\n\nUDP 443\n\nWhich conclusion is justified?",
+      "choices": [
+        "HTTPS is impossible on UDP 443.",
+        "HTTP/3 is plausible, but more application evidence is required.",
+        "The row proves HTTP/3 content."
+      ],
+      "answer": 1,
+      "note": "UDP 443 can be consistent with HTTP/3 over QUIC, but the port alone is not proof."
+    },
+    {
+      "stem": "Which field separates these rows even though the client ports match?",
+      "context": "Deliver the reply\n\nTwo clients use the same server TCP port.\n\nTRANSPORT WORKBENCH\n\nTwo client endpoints\n\nServer 203.0.113.8:80 answers clients 10.0.0.8:50001 and 10.0.0.9:50001.\n\n1\n\n10.0.0.8:50001 ↔ 203.0.113.8:80\n\nFlow A.\n\n2\n\n10.0.0.9:50001 ↔ 203.0.113.8:80\n\nFlow B.\n\nWhich field separates these rows even though the client ports match?",
+      "choices": [
+        "The shared server port.",
+        "The client IP address.",
+        "The Ethernet type field."
+      ],
+      "answer": 1,
+      "note": "The full endpoint combination selects the correct client conversation."
+    }
+  ],
+  "/activity/nfc-handshake-check": [
+    {
+      "stem": "Which order is correct?",
+      "context": "Put the flags in order\n\nA client begins a normal active open.\n\nTRANSPORT WORKBENCH\n\nTCP three-way handshake\n\nThe flags establish transport state and synchronize initial sequence-number state; they do not reserve a route.\n\nCLIENT\n\n192.0.2.10:53124\n\nStarts closed.\n\nLISTENING SERVER\n\n198.51.100.20:22\n\nReady for TCP connections.\n\n1\n\nSYN · seq 1000\n\nClient proposes its initial sequence state.\n\n2\n\nSYN-ACK · seq 7000 · ack 1001\n\nServer acknowledges the client and proposes its own state.\n\n3\n\nACK · ack 7001\n\nClient acknowledges the server; both sides have connection state.\n\nWhich order is correct?",
+      "choices": [
+        "SYN → ACK → FIN",
+        "SYN → SYN-ACK → ACK",
+        "ACK → SYN → SYN-ACK"
+      ],
+      "answer": 1,
+      "note": "The normal three-way order is SYN, SYN-ACK, ACK."
+    },
+    {
+      "stem": "Why is TCP connection-oriented?",
+      "context": "Define connection-oriented\n\nTCP peers establish and maintain transport state.\n\nTCP endpoint state\nEstablished before normal data\nIP forwarding path\nCan change between packets\nWhy is TCP connection-oriented?",
+      "choices": [
+        "It requires one Ethernet cable end to end.",
+        "It reserves one physical route.",
+        "Its endpoints establish and maintain transport-layer state."
+      ],
+      "answer": 2,
+      "note": "Connection-oriented refers to endpoint transport state, not a physical circuit."
+    },
+    {
+      "stem": "What two jobs does this message perform?",
+      "context": "Read the middle step\n\nA server sends SYN-ACK with ack 4001.\n\nTRANSPORT WORKBENCH\n\nFresh middle step\n\nServer response: SYN-ACK, seq 9000, ack 4001.\n\n1\n\nSYN-ACK · seq 9000 · ack 4001\n\nServer to client.\n\nWhat two jobs does this message perform?",
+      "choices": [
+        "Authenticates the user and encrypts the application.",
+        "Reserves the routers and closes the flow.",
+        "Acknowledges the client SYN and proposes server sequence state."
+      ],
+      "answer": 2,
+      "note": "SYN-ACK acknowledges the client sequence state and supplies the server state."
+    },
+    {
+      "stem": "Which statement is accurate?",
+      "context": "Separate application state\n\nThe handshake completes, but the web server returns HTTP 403.\n\nTCP\nHandshake complete\nHTTP\n403 Forbidden\nWhich statement is accurate?",
+      "choices": [
+        "The handshake failed.",
+        "TCP guarantees application authorization.",
+        "The TCP connection succeeded; the application denied the request."
+      ],
+      "answer": 2,
+      "note": "TCP succeeded while the application rejected the request."
+    },
+    {
+      "stem": "What does closure remove?",
+      "context": "Close one connection\n\nA client and server finish an orderly close.\n\nTRANSPORT WORKBENCH\n\nFresh close result\n\nOne established row is removed.\n\n1\n\nConnection closed\n\nThe server remains reachable and listening.\n\nWhat does closure remove?",
+      "choices": [
+        "Every route to the server.",
+        "The state for that TCP connection.",
+        "The server IP address."
+      ],
+      "answer": 1,
+      "note": "The connection state ends while the network and listener can remain."
+    }
+  ],
+  "/activity/nfc-reliability-check": [
+    {
+      "stem": "What byte does the receiver expect next if all arrive?",
+      "context": "Read a sequence value\n\nA segment begins at seq 5000 and carries 200 bytes.\n\nTRANSPORT WORKBENCH\n\nFresh byte range\n\nA 200-byte segment begins at sequence 5000.\n\n1\n\nseq 5000 · 200 bytes\n\nPositions 5000–5199.\n\nWhat byte does the receiver expect next if all arrive?",
+      "choices": [
+        "5001",
+        "5200",
+        "5199"
+      ],
+      "answer": 1,
+      "note": "The bytes occupy positions 5000 through 5199."
+    },
+    {
+      "stem": "Which statement fits?",
+      "context": "Interpret a cumulative ACK\n\nThe receiver sends ACK 8000.\n\nTRANSPORT WORKBENCH\n\nFresh acknowledgment\n\nACK 8000 points to the next expected byte.\n\n1\n\nACK 8000\n\nCumulative progress.\n\nWhich statement fits?",
+      "choices": [
+        "Only byte 8000 arrived.",
+        "Contiguous data before byte 8000 has been acknowledged in this flow.",
+        "Exactly 8,000 packets arrived."
+      ],
+      "answer": 1,
+      "note": "The next contiguous byte expected is 8000."
+    },
+    {
+      "stem": "What TCP behavior can repair the stream?",
+      "context": "Predict recovery\n\nA required byte range is missing and ACK progress stalls.\n\nTRANSPORT WORKBENCH\n\nFresh gap\n\nACK progress remains at the first missing position.\n\n1\n\nMissing seq 9000 range\n\nGap blocks cumulative progress.\n\nWhat TCP behavior can repair the stream?",
+      "choices": [
+        "Retransmission of the missing range.",
+        "Creating a new IP route for every byte.",
+        "Changing the destination port."
+      ],
+      "answer": 0,
+      "note": "TCP can retransmit the missing byte range."
+    },
+    {
+      "stem": "What can TCP do with the later bytes?",
+      "context": "Separate arrival from delivery\n\nLater bytes arrive before an earlier range.\n\nNetwork arrival\nLater range arrives first\nApplication delivery\nContiguous byte order\nWhat can TCP do with the later bytes?",
+      "choices": [
+        "Deliver them as a separate UDP datagram.",
+        "Renumber the destination port.",
+        "Buffer them until the missing earlier range arrives."
+      ],
+      "answer": 2,
+      "note": "TCP can hold later bytes until it can present contiguous order."
+    },
+    {
+      "stem": "Which mechanism directly uses this signal?",
+      "context": "Classify receiver pressure\n\nA receiver advertises less available window space.\n\nReceive window decreases\nReceiver-side capacity\nWhich mechanism directly uses this signal?",
+      "choices": [
+        "IP routing.",
+        "TCP flow control.",
+        "Ethernet MAC learning."
+      ],
+      "answer": 1,
+      "note": "That is flow-control evidence about receiver capacity."
+    }
+  ],
+  "/activity/nfc-udp-check": [
+    {
+      "stem": "What can the receiver observe?",
+      "context": "Preserve two sends\n\nAn application sends messages A and B as two UDP datagrams.\n\nTRANSPORT WORKBENCH\n\nFresh messages\n\nA and B remain distinct datagrams.\n\n1\n\nA\n\nFirst datagram.\n\n2\n\nB\n\nSecond datagram.\n\nWhat can the receiver observe?",
+      "choices": [
+        "A mandatory three-way handshake first.",
+        "One boundary-free byte stream.",
+        "Two separate datagrams."
+      ],
+      "answer": 2,
+      "note": "UDP preserves the two message boundaries."
+    },
+    {
+      "stem": "Which event is unnecessary?",
+      "context": "Choose the first event\n\nA client sends a normal UDP request.\n\nTRANSPORT WORKBENCH\n\nFresh setup\n\nThe transport begins with the request datagram.\n\n1\n\nUDP request\n\nFirst transport event.\n\nWhich event is unnecessary?",
+      "choices": [
+        "A destination IP address.",
+        "SYN, SYN-ACK, and ACK connection establishment.",
+        "A destination UDP port."
+      ],
+      "answer": 1,
+      "note": "No TCP handshake is required before the UDP datagram."
+    },
+    {
+      "stem": "What happens next because of UDP alone?",
+      "context": "Lose one datagram\n\nA datagram is lost and the application has no retry logic.\n\nTRANSPORT WORKBENCH\n\nFresh loss\n\nNo higher-layer recovery is configured.\n\n1\n\nDatagram lost\n\nNo native recovery follows.\n\nWhat happens next because of UDP alone?",
+      "choices": [
+        "UDP retransmits after an ACK timeout.",
+        "UDP does not retransmit the lost datagram.",
+        "UDP converts to TCP."
+      ],
+      "answer": 1,
+      "note": "UDP itself does not retransmit the lost datagram."
+    },
+    {
+      "stem": "Which layer added reliability?",
+      "context": "Find the recovery layer\n\nA UDP-based protocol numbers messages and retries a missing one.\n\nUDP\nCarries datagrams\nHigher protocol\nNumbers and retries\nWhich layer added reliability?",
+      "choices": [
+        "The switch MAC table.",
+        "UDP automatically.",
+        "The protocol above UDP."
+      ],
+      "answer": 2,
+      "note": "The protocol above UDP supplied sequencing and retry behavior."
+    },
+    {
+      "stem": "Which transport fits the taught standard?",
+      "context": "Choose from a standard\n\nA DHCPv4 client needs its normal discovery exchange.\n\nClient discovery\nUDP 68 → UDP 67\nWhich transport fits the taught standard?",
+      "choices": [
+        "UDP.",
+        "No transport protocol.",
+        "TCP only."
+      ],
+      "answer": 0,
+      "note": "DHCPv4 uses UDP ports 68 and 67."
+    }
+  ],
+  "/activity/nfc-transport-capstone-check": [
+    {
+      "stem": "Server",
+      "context": "NETWORK COMMUNICATION · TCP VS UDP: TRANSPORT BEHAVIOR · ACTIVITY 2\n\nNetwork Communication Field Check\nSection complete\n36%\nUnit complete\n0%\n\nSCENE 1 OF 5\n\n0/5\n\nFIELD CHECK\n\nMatch the reply flow\n\nTwo TCP clients share one server listener.\n\nTRANSPORT WORKBENCH\n\nFresh parallel flows\n\nServer",
+      "choices": [
+        "203.0.113.10:443",
+        "10.0.0.10:50100",
+        "10.0.0.10:50101"
+      ],
+      "answer": 2,
+      "note": "The reply must reverse the complete endpoint pair for the intended five-tuple."
+    },
+    {
+      "stem": "Which claim is supported?",
+      "context": "NETWORK COMMUNICATION · TCP VS UDP: TRANSPORT BEHAVIOR · ACTIVITY 2\n\nNetwork Communication Field Check\nSection complete\n36%\nUnit complete\n0%\n\nSCENE 2 OF 5\n\n1/5\n\nFIELD CHECK\n\nLimit handshake proof\n\nA TCP handshake completes. The SSH password is then rejected.\n\nTCP\nEstablished\nSSH\nAuthentication rejected\nWhich claim is supported?",
+      "choices": [
+        "TCP failed because the password was wrong.",
+        "The handshake proved a successful shell.",
+        "Transport establishment succeeded, but the SSH session did not authenticate."
+      ],
+      "answer": 2,
+      "note": "The TCP connection succeeded; application authentication failed."
+    },
+    {
+      "stem": "Which TCP action fits?",
+      "context": "NETWORK COMMUNICATION · TCP VS UDP: TRANSPORT BEHAVIOR · ACTIVITY 2\n\nNetwork Communication Field Check\nSection complete\n36%\nUnit complete\n0%\n\nSCENE 3 OF 5\n\n2/5\n\nFIELD CHECK\n\nRepair the missing bytes\n\nACK progress stays at 3000 after a later segment arrives.\n\nTRANSPORT WORKBENCH\n\nFresh TCP gap\n\nA later range arrived while byte 3000 remains next expected.\n\n1\n\nACK 3000\n\nFirst missing contiguous byte.\n\nWhich TCP action fits?",
+      "choices": [
+        "Change the destination port.",
+        "Retransmit the missing range beginning at sequence 3000.",
+        "Convert the stream into UDP datagrams."
+      ],
+      "answer": 1,
+      "note": "The sender must repair the byte range beginning at 3000 before cumulative progress advances."
+    },
+    {
+      "stem": "Which component implemented the retry?",
+      "context": "NETWORK COMMUNICATION · TCP VS UDP: TRANSPORT BEHAVIOR · ACTIVITY 2\n\nNetwork Communication Field Check\nSection complete\n36%\nUnit complete\n0%\n\nSCENE 4 OF 5\n\n3/5\n\nFIELD CHECK\n\nAssign recovery correctly\n\nA UDP-based protocol retries a request after receiving no response.\n\nUDP\nCarries request datagrams\nHigher protocol\nDetects no response\nRetries\nWhich component implemented the retry?",
+      "choices": [
+        "UDP automatically.",
+        "The protocol above UDP.",
+        "The destination switch port."
+      ],
+      "answer": 1,
+      "note": "The higher protocol supplied the retry; UDP carried the datagrams."
+    },
+    {
+      "stem": "Which transport fits?",
+      "context": "NETWORK COMMUNICATION · TCP VS UDP: TRANSPORT BEHAVIOR · ACTIVITY 2\n\nNetwork Communication Field Check\nSection complete\n36%\nUnit complete\n0%\n\nSCENE 5 OF 5\n\n4/5\n\nFIELD CHECK\n\nChoose from requirements and standards\n\nA new remote administration session must follow the taught SSH standard and deliver an ordered interactive byte stream.\n\nTRANSPORT WORKBENCH\n\nFresh administration requirement\n\nRemote shell input must arrive reliably and in order.\n\nAPPLICATION\n\nSSH\n\nCONVENTIONAL ENDPOINT\n\nTCP 22\n\nREQUIRED BEHAVIOR\n\nOrdered interactive stream\n\nWhich transport fits?",
+      "choices": [
+        "UDP because it is always faster.",
+        "TCP.",
+        "Either transport because port 22 decides everything."
+      ],
+      "answer": 1,
+      "note": "SSH uses TCP and depends on connection-oriented ordered delivery."
+    }
+  ]
+}

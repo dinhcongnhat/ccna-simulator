@@ -3,15 +3,30 @@ import { openDevice, terminal, typeLines } from './helpers';
 
 const objective = (page: import('@playwright/test').Page, text: string) =>
   page.locator('.objectives li', { hasText: text });
+/** The sheet shows one step at a time. */
+const step = (page: import('@playwright/test').Page, text: string | RegExp) => page.locator('.lab-steps').getByRole('tab', { name: text }).click();
 
 test('the catalog lists every lab by blueprint domain', async ({ page }) => {
   await page.goto('./#/labs');
-  await expect(page.locator('.lab-catalog .card')).toHaveCount(87);
-  await expect(page.locator('.domain-head').first()).toContainText('1.0');
+  await expect(page.getByTestId('lab-track-all')).toContainText('157');
+  // Every lab can be reached through the five units of the rack.
+  const seen = new Set<string>();
+  const units = page.locator('.rack-unit');
+  await expect(units).toHaveCount(5);
+  for (const unit of await units.all()) {
+    await unit.click();
+    await expect(unit).toHaveAttribute('aria-pressed', 'true');
+    if (await page.getByTestId('lab-show-more').count()) await page.getByTestId('lab-show-more').click();
+    const names = await page.locator('.lab-tile .lab-name').allTextContents();
+    await expect(page.getByTestId('lab-total')).toContainText(`${names.length} lab`);
+    for (const [i, name] of names.entries()) seen.add(`${await unit.getAttribute('data-testid')} ${i} ${name}`);
+  }
+  expect(seen.size).toBe(157);
 });
 
 test('a lab grades objectives live and completes', async ({ page }) => {
   await page.goto('./#/labs');
+  await page.getByTestId('lab-search-input').fill('Bring a router online');
   await page.getByRole('button', { name: /Bring a router online/ }).click();
   await expect(page).toHaveURL(/#\/labs\/router-basics$/);
   await expect(page.locator('.lab-sheet h2')).toHaveText('Bring a router online');
@@ -33,6 +48,7 @@ test('a lab grades objectives live and completes', async ({ page }) => {
   );
   await expect(objective(page, 'Gi0/1 is up')).toHaveClass(/pass/);
 
+  await page.locator('.lab-steps [role=tab]').nth(1 + (await page.locator('.objectives li').evaluateAll((all) => all.findIndex((li) => li.classList.contains('quiz'))))).click();
   await page.locator('.objective.quiz label', { hasText: 'show ip interface brief' }).click();
   await page.getByRole('button', { name: 'Check my work' }).click();
   await expect(objective(page, 'PC1 can ping PC2')).toHaveClass(/pass/);
@@ -40,7 +56,8 @@ test('a lab grades objectives live and completes', async ({ page }) => {
 
   // Progress is saved in the browser and shows up in the catalog.
   await page.goto('./#/labs');
-  await expect(page.locator('.card', { hasText: 'Bring a router online' })).toHaveClass(/done|complete/);
+  await page.getByTestId('lab-search-input').fill('Bring a router online');
+  await expect(page.locator('.lab-tile', { hasText: 'Bring a router online' })).toHaveClass(/done|complete/);
 });
 
 test('a failed check explains what it saw', async ({ page }) => {
@@ -52,9 +69,11 @@ test('a failed check explains what it saw', async ({ page }) => {
 
 test('hints and the model answer are on demand', async ({ page }) => {
   await page.goto('./#/labs/router-basics');
+  await step(page, 'The router is named R1');
   await objective(page, 'The router is named R1').getByRole('button', { name: 'Show hint' }).click();
   await expect(objective(page, 'The router is named R1')).toContainText('hostname R1');
   page.on('dialog', (d) => d.accept());
+  await page.getByTestId('lab-more-btn').click();
   await page.getByRole('button', { name: 'Show solution' }).click();
   await expect(page.locator('.solution pre')).toContainText('ip address 192.168.1.1 255.255.255.0');
 });

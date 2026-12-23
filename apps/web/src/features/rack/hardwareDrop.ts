@@ -37,6 +37,11 @@ export interface Landing {
   commands?: BasicCommand[];
 }
 
+/** Takes a device in the hand (or lets go of it), for moving it by clicking instead of dragging. */
+export function lift(deviceId?: Id) {
+  dragged = deviceId ? { deviceId } : undefined;
+}
+
 /** Where the dragged hardware would land if dropped on this U, and whether it may. */
 export function landing(rackId: Id, u: number, mountFace: MountFace): Landing | undefined {
   if (!dragged) return undefined;
@@ -69,30 +74,35 @@ export function landing(rackId: Id, u: number, mountFace: MountFace): Landing | 
   return as(u, { error: first.ok ? undefined : first.error });
 }
 
+type Spot = { rackId: Id; startU: number; mountFace: MountFace };
+
+/** Puts a device that exists where it was dropped, or on the desk. False when it does not fit there. */
+export function settle(id: Id, at?: Spot, land?: Landing): boolean {
+  const { dispatch, selectDevice, projection, selectedIds } = useStudio.getState();
+  const device = projection.devices.find((d) => d.id === id && d.rackMountable);
+  if (!device) return false;
+  if (!at) return unmount(selectedIds.includes(id) ? selectedIds : [id]);
+  if (land?.group) return shift(selectedIds, land.startU - device.placement!.startU);
+  if (!land?.commands && at.startU === device.placement?.startU && at.rackId === device.placement.rackId && at.mountFace === device.placement.mountFace) return true;
+  const done = dispatch(land?.commands ? { type: 'batch', commands: land.commands } : { type: 'device.place', deviceId: id, ...at }).ok;
+  if (done) selectDevice(id);
+  return done;
+}
+
 export function dropHardware(
   e: DragEvent,
-  placement?: { rackId: string; startU: number; mountFace: MountFace },
+  placement?: Spot,
   logicalPosition?: { x: number; y: number },
 ) {
   e.preventDefault();
-  const { dispatch, selectDevice, projection, selectedIds } = useStudio.getState();
+  const { dispatch, selectDevice } = useStudio.getState();
   const id = e.dataTransfer.getData(deviceType);
   const profileId = e.dataTransfer.getData(profileType);
   const land = placement && landing(placement.rackId, placement.startU, placement.mountFace);
   dragged = undefined;
   const at = placement && { ...placement, startU: land && !land.error ? land.startU : placement.startU };
   if (id) {
-    const device = projection.devices.find((d) => d.id === id && d.rackMountable);
-    if (!device) return;
-    if (!at) {
-      unmount(selectedIds.includes(id) ? selectedIds : [id]);
-    } else if (land?.group) {
-      shift(selectedIds, land.startU - device.placement!.startU);
-    } else if (land?.commands) {
-      if (dispatch({ type: 'batch', commands: land.commands }).ok) selectDevice(id);
-    } else if (at.startU !== device.placement?.startU || at.rackId !== device.placement.rackId || at.mountFace !== device.placement.mountFace) {
-      if (dispatch({ type: 'device.place', deviceId: id, ...at }).ok) selectDevice(id);
-    }
+    settle(id, at, land);
     return;
   }
   const profile = getDeviceProfile(profileId);

@@ -1,10 +1,10 @@
 import { useEffect } from 'react';
 import { useUiPrefs } from '../../i18n/locale';
-import { CnetLogoMark, CnetWordmark } from '../../components/CnetBrandLogo';
+import { BrandMark, BrandName, brandText } from '../../components/BrandLogo';
 
 /** Version shown on the pages; keep in step with ACADEMY_TERMS_VERSION on the API. */
 export const TERMS_VERSION = (import.meta.env.VITE_TERMS_VERSION as string | undefined) ?? '2026-12-21';
-const ENTITY = (import.meta.env.VITE_LEGAL_ENTITY as string | undefined) ?? 'CNETLAB';
+const ENTITY = (import.meta.env.VITE_LEGAL_ENTITY as string | undefined) ?? 'OneNetLab';
 const CONTACT = import.meta.env.VITE_SUPPORT_EMAIL as string | undefined;
 
 interface Section {
@@ -321,40 +321,40 @@ export function LegalView({ doc }: { doc: 'terms' | 'privacy' }) {
   const title = doc === 'terms' ? (isVi ? 'Điều khoản sử dụng' : 'Terms of Use') : isVi ? 'Chính sách bảo mật' : 'Privacy Policy';
 
   useEffect(() => {
-    document.title = `${title} · CNETLAB`;
+    document.title = `${title} · OneNetLab`;
     return () => {
-      document.title = 'CNETLAB';
+      document.title = 'OneNetLab';
     };
   }, [title]);
 
   return (
     <div className="legal-screen">
       <header className="legal-topbar">
-        <a href="#/dashboard" className="auth-brand-link" aria-label="CNETLAB">
-          <CnetLogoMark size={28} />
-          <CnetWordmark />
+        <a href="./#/home" className="auth-brand-link" aria-label="OneNetLab">
+          <BrandMark size={60} />
+          <BrandName />
         </a>
         <span className="tb-spacer" />
         <button type="button" className="btn-sm" onClick={() => setLocale(isVi ? 'en' : 'vi')}>
           {isVi ? 'English' : 'Tiếng Việt'}
         </button>
-        <a href="#/dashboard" className="btn-sm">
+        <a href="./#/dashboard" className="btn-sm">
           ← {isVi ? 'Về ứng dụng' : 'Back to app'}
         </a>
       </header>
       <article className="legal-page" aria-labelledby="legal-title">
         <nav className="legal-tabs" aria-label={isVi ? 'Văn bản pháp lý' : 'Legal documents'}>
-          <a href="#/terms" aria-current={doc === 'terms' ? 'page' : undefined}>
+          <a href="./terms" aria-current={doc === 'terms' ? 'page' : undefined}>
             {isVi ? 'Điều khoản sử dụng' : 'Terms of Use'}
           </a>
-          <a href="#/privacy" aria-current={doc === 'privacy' ? 'page' : undefined}>
+          <a href="./privacy" aria-current={doc === 'privacy' ? 'page' : undefined}>
             {isVi ? 'Chính sách bảo mật' : 'Privacy Policy'}
           </a>
         </nav>
         <header>
           <h1 id="legal-title">{title}</h1>
           <p className="muted">
-            {isVi ? 'Phiên bản' : 'Version'} {TERMS_VERSION} · {ENTITY}
+            {isVi ? 'Phiên bản' : 'Version'} {TERMS_VERSION} · {brandText(ENTITY)}
           </p>
         </header>
         {sections.map((s) => (
@@ -364,11 +364,11 @@ export function LegalView({ doc }: { doc: 'terms' | 'privacy' }) {
               Array.isArray(b) ? (
                 <ul key={i}>
                   {b.map((li) => (
-                    <li key={li}>{li}</li>
+                    <li key={li}>{brandText(li)}</li>
                   ))}
                 </ul>
               ) : (
-                <p key={i}>{b}</p>
+                <p key={i}>{brandText(b)}</p>
               ),
             )}
           </section>
@@ -376,7 +376,7 @@ export function LegalView({ doc }: { doc: 'terms' | 'privacy' }) {
       </article>
       <footer className="auth-footer">
         <span>
-          © {new Date().getFullYear()} {ENTITY}
+          © {new Date().getFullYear()} {brandText(ENTITY)}
         </span>
       </footer>
     </div>

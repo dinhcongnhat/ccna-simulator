@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 3705 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 429 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+OneNetLab có 3711 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 429 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -107,6 +107,9 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show capture <name>` | F |  | The packets of a capture |
 | `show capture <name> <options...>` | F |  | detail \| count <n> \| packet-number <n>: detail, count, packet-number, dump |
 | `show cdp` | R, S, F |  | CDP timers and state |
+| `show cdp entry <name>` | R, S, F |  | * \| <device>: one neighbor in detail: * |
+| `show cdp interface` | R, S, F |  | Interfaces that send CDP |
+| `show cdp interface <name...>` | R, S, F |  | CDP on one interface |
 | `show cdp neighbors` | R, S, F |  | Directly connected Cisco devices |
 | `show cdp neighbors detail` | R, S, F |  | Neighbors with addresses, platform and version |
 | `show checksum` | F |  | Checksum of the configuration |
@@ -474,6 +477,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show ipv6 eigrp topology` | R, S |  | EIGRP for IPv6: topology |
 | `show ipv6 eigrp traffic` | R, S |  | EIGRP for IPv6: traffic |
 | `show ipv6 general-prefix` | R, S |  | Prefixes delegated to this router |
+| `show ipv6 interface` | R, S, F |  | IPv6 addresses and groups of every IPv6 interface |
 | `show ipv6 interface <name...>` | R, S, F |  | brief \| <interface>: IPv6 addresses and groups: brief |
 | `show ipv6 local pool` | F |  | IPv6 address pools and who has which address |
 | `show ipv6 mld groups` | R, S |  | Groups the hosts joined |
@@ -536,6 +540,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show line` | R, S, F |  | TTY line information |
 | `show link state group` | S |  | Link-state groups |
 | `show lldp` | R, S, F |  | LLDP timers and state |
+| `show lldp interface` | R, S, F |  | What each interface sends and receives |
+| `show lldp interface <name...>` | R, S, F |  | LLDP on one interface |
 | `show lldp neighbors` | R, S, F |  | Directly connected LLDP devices |
 | `show lldp neighbors detail` | R, S, F |  | LLDP neighbors with addresses and capabilities |
 | `show local-host` | F |  | Hosts with connections, by interface |

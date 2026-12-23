@@ -4,6 +4,7 @@ import { cableTargets, mediaEver, planCable, planReplug, resolveDevicePortSpec, 
 import { useUiPrefs } from '../i18n/locale';
 import { findAnyLab } from './customContent';
 import { fittedNote } from '../features/rack/messages';
+import type { DesktopApp } from '../features/devices/pc/Desktop';
 import type {
   AcademyObjective,
   CableMedia,
@@ -28,7 +29,7 @@ import {
 } from '@ccna-sim/lab-runtime';
 import { loadLabDraft, saveLabDraft } from '../storage/academyDb';
 
-export type StudioViewMode = 'logical-2d' | 'rack-split' | 'rack-3d' | 'rack-2d';
+export type StudioViewMode = 'logical-2d' | 'rack-3d' | 'rack-2d';
 /** `auto` picks the cable that fits the two ports. */
 export type CableChoice = CableMedia | 'auto';
 export type CableColorBy = 'type' | 'vlan' | 'state';
@@ -117,6 +118,8 @@ const bgWorker = new BackgroundWorkerClient();
 let autosaveTimer: number | undefined;
 let redrawTimer: number | undefined;
 
+export type DockTab = 'terminal' | 'gui' | 'capture' | 'objectives';
+
 interface StudioState {
   runtime: LabSessionRuntime;
   /** When a CCNA engine lab from the 84-lab catalog is opened in 3D Rack Mode, its live LabRun grades objectives directly. */
@@ -129,7 +132,7 @@ interface StudioState {
   selectedIds: Id[];
   /** The device whose ports are shown enlarged. */
   portZoomId?: Id;
-  /** Side of the rack the 2D elevation shows; the 3D camera turns with it. */
+  /** Side of the racks both views show. */
   rackFace: MountFace;
   cableColorBy: CableColorBy;
   selectedPortRef?: PortRef;
@@ -142,16 +145,21 @@ interface StudioState {
   gradingBusy: boolean;
   saveStatus: SaveStatus;
   lastSavedAt?: number;
-  cameraPreset: 'front' | 'rear' | 'iso';
-  hideCables: boolean;
+    hideCables: boolean;
   selectedCablesOnly: boolean;
   lowQuality: boolean;
   webglLost: boolean;
   inspectorOpen: boolean;
+  /** The panel under the picture: closed until a console, capture or the objectives are asked for. */
   terminalOpen: boolean;
+  dockTab: DockTab;
   objectivesOpen: boolean;
   guiConfigDeviceId?: Id;
   guiDesktop?: boolean;
+  /** The program the desktop opens with. */
+  guiApp?: DesktopApp;
+  /** 3D: the device being put somewhere else. */
+  movingId?: Id;
 
   // Actions
   setViewMode: (mode: StudioViewMode) => void;
@@ -161,17 +169,19 @@ interface StudioState {
   setPortZoom: (deviceId?: Id) => void;
   setRackFace: (face: MountFace) => void;
   setCableColorBy: (by: CableColorBy) => void;
-  openGuiConfig: (deviceId?: Id, desktop?: boolean) => void;
+  openGuiConfig: (deviceId?: Id, desktop?: boolean, app?: DesktopApp) => void;
   selectPort: (ref?: PortRef) => void;
   selectCable: (cableId?: Id) => void;
   selectRack: (rackId?: Id) => void;
-  setCameraPreset: (preset: 'front' | 'rear' | 'iso') => void;
+  /** 3D: picks a device up to put it in another place with a click. */
+  startMove: (deviceId?: Id) => void;
   setHideCables: (hide: boolean) => void;
   setSelectedCablesOnly: (only: boolean) => void;
   setLowQuality: (low: boolean) => void;
   setWebglLost: (lost: boolean) => void;
   setInspectorOpen: (open: boolean) => void;
   setTerminalOpen: (open: boolean) => void;
+  openDock: (tab: DockTab) => void;
   setObjectivesOpen: (open: boolean) => void;
   clearError: () => void;
 
@@ -248,7 +258,7 @@ export const useStudio = create<StudioState>((set, get) => {
   return {
     runtime: initialRuntime,
     projection: initialRuntime.getProjection(),
-    viewMode: typeof window !== 'undefined' && window.innerWidth <= 900 ? 'rack-2d' : 'rack-split',
+    viewMode: typeof window !== 'undefined' && window.innerWidth <= 900 ? 'rack-2d' : 'rack-3d',
     selectedDeviceId: 'r1',
     selectedIds: ['r1'],
     rackFace: 'front',
@@ -257,22 +267,23 @@ export const useStudio = create<StudioState>((set, get) => {
     cableTool: { active: false, media: 'auto', repeat: false },
     gradingBusy: false,
     saveStatus: 'saved',
-    cameraPreset: 'front',
     hideCables: false,
     selectedCablesOnly: false,
     lowQuality: false,
     webglLost: false,
-    inspectorOpen: true,
-    terminalOpen: true,
+    inspectorOpen: false,
+    terminalOpen: false,
+    dockTab: 'terminal',
     objectivesOpen: false,
     guiConfigDeviceId: undefined,
 
     // A graphics card that was reset works again: opening 3D once more tries it.
     setViewMode: (mode) => set({ viewMode: mode, webglLost: false }),
-    openGuiConfig: (deviceId, desktop=false) =>
+    openGuiConfig: (deviceId, desktop=false, guiApp) =>
       set((s) => ({
         guiConfigDeviceId: deviceId,
         guiDesktop: desktop,
+        guiApp,
         selectedDeviceId: deviceId ?? s.selectedDeviceId,
         selectedIds: deviceId ? [deviceId] : s.selectedIds,
       })),
@@ -284,7 +295,7 @@ export const useStudio = create<StudioState>((set, get) => {
         return { selectedIds, selectedDeviceId: selectedIds.at(-1), selectedPortRef: undefined, selectedCableId: undefined };
       }),
     setPortZoom: (portZoomId) => set({ portZoomId }),
-    setRackFace: (rackFace) => set({ rackFace, cameraPreset: rackFace }),
+    setRackFace: (rackFace) => set({ rackFace }),
     setCableColorBy: (cableColorBy) => set({ cableColorBy }),
     selectDevice: (deviceId) =>
       set((s) => ({
@@ -294,7 +305,6 @@ export const useStudio = create<StudioState>((set, get) => {
         selectedRackId: s.projection.devices.find((d) => d.id === deviceId)?.placement?.rackId ?? s.selectedRackId,
         selectedPortRef: undefined,
         selectedCableId: undefined,
-        inspectorOpen: deviceId ? true : s.inspectorOpen,
       })),
     selectPort: (ref) =>
       set({
@@ -307,25 +317,26 @@ export const useStudio = create<StudioState>((set, get) => {
     selectCable: (cableId) =>
       set({
         selectedCableId: cableId,
-        inspectorOpen: cableId ? true : get().inspectorOpen,
       }),
     selectRack: (rackId) => set({ selectedRackId: rackId }),
-    setCameraPreset: (cameraPreset) => set(cameraPreset === 'iso' ? { cameraPreset } : { cameraPreset, rackFace: cameraPreset }),
+    startMove: (movingId) => set({ movingId, lastError: undefined }),
     setHideCables: (hideCables) => set({ hideCables }),
     setSelectedCablesOnly: (selectedCablesOnly) => set({ selectedCablesOnly }),
     setLowQuality: (lowQuality) => set({ lowQuality }),
     setWebglLost: (webglLost) =>
       set((s) => ({
         webglLost,
-        viewMode: webglLost && (s.viewMode === 'rack-3d' || s.viewMode === 'rack-split') ? 'rack-2d' : s.viewMode,
+        viewMode: webglLost && s.viewMode === 'rack-3d' ? 'rack-2d' : s.viewMode,
       })),
     setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
     setTerminalOpen: (terminalOpen) => set({ terminalOpen }),
+    openDock: (dockTab) => set({ dockTab, terminalOpen: true }),
     setObjectivesOpen: (objectivesOpen) => set({ objectivesOpen }),
     clearError: () => set({ lastError: undefined, statusNotice: undefined }),
 
     startCableTool: (media, repeat = false, source) =>
       set({
+        movingId: undefined,
         cableTool: { active: true, media, repeat, source },
         lastError: undefined,
         statusNotice: source

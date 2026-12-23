@@ -1,0 +1,19 @@
+[Unit]
+Description=Synchronize the onenetlab.com IPv4 record with Cloudflare
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+EnvironmentFile=/etc/onenetlab-ddns/record.env
+LoadCredential=token:/etc/onenetlab-ddns/token
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/onenetlab/onenetlab_ddns.py
+TimeoutStartSec=75
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+LimitCORE=0

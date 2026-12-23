@@ -605,17 +605,8 @@ export class CliSession implements Shell, Session {
     const words = input.split(/\s+/);
     // "do show ip route" from any config mode runs the EXEC command without leaving config.
     if (words[0]?.toLowerCase() === 'do' && CONFIG_MODES.includes(this.mode) && words.length > 1) {
-      const saved = this.mode;
-      this.promptMode = saved;
-      this.mode = 'privileged';
-      try {
-        // Columns stay those of the whole line, for the error marker.
-        this.doColumns = line.length - line.trimStart().length + (/^\s*\S+\s+/.exec(line)?.[0].trimStart().length ?? 0);
-        return this.execute(words.slice(1).join(' '));
-      } finally {
-        this.mode = saved;
-        this.doColumns = 0;
-      }
+      // Columns stay those of the whole line, for the error marker.
+      return this.asExec(words.slice(1).join(' '), line.length - line.trimStart().length + (/^\s*\S+\s+/.exec(line)?.[0].trimStart().length ?? 0));
     }
 
     const negated = words[0]?.toLowerCase() === 'no';
@@ -642,6 +633,14 @@ export class CliSession implements Shell, Session {
       this.mode = 'user';
       this.level ??= 1;
       if (lent && lent !== 'ambiguous' && mayRun(this, this.device, lent.cmd, expandCommand(lent.cmd.syntax, words, negated).toLowerCase())) match = lent;
+    }
+    if (!match && this.execInConfig) {
+      // A firewall takes EXEC commands (show, ping, write) in configuration mode as they are, without `do`.
+      const saved = this.mode;
+      this.mode = 'privileged';
+      const exec = this.match(negated ? words.slice(1) : words, negated);
+      this.mode = saved;
+      if (exec) return this.asExec(line.trim(), 0);
     }
     if (match === 'ambiguous') return `% Ambiguous command:  "${input}"`;
     // A firewall does not take a mistyped word for a host name.
@@ -701,6 +700,51 @@ export class CliSession implements Shell, Session {
     return [out, ...this.messages(from)].filter(Boolean).join('\n');
   }
 
+  private get execInConfig(): boolean {
+    return this.device instanceof Firewall && CONFIG_MODES.includes(this.mode);
+  }
+
+  /** Runs an EXEC command without leaving configuration mode. */
+  private asExec(line: string, columns: number): string {
+    const saved = this.mode;
+    this.promptMode = saved;
+    this.mode = 'privileged';
+    try {
+      this.doColumns = columns;
+      return this.execute(line);
+    } finally {
+      this.mode = saved;
+      this.doColumns = 0;
+    }
+  }
+
+  /**
+   * Where a line this prompt refused would have been taken: `exec` (type `end`, or put `do` in front),
+   * `enable`, `config`, or a configuration sub-mode. The device itself says only "Invalid input".
+   */
+  elsewhere(line: string): 'exec' | 'enable' | 'no-do' | 'config' | 'config-if' | 'config-line' | 'config-router' | undefined {
+    if (this.io.active) return (this.io.remote as Shell | undefined)?.elsewhere?.(line);
+    const words = line.trim().split(/\s+/).filter(Boolean);
+    if (!words.length || this.device instanceof Firewall) return undefined;
+    const negated = words[0]!.toLowerCase() === 'no';
+    const saved = this.mode;
+    const takes = (mode: Mode, w = negated ? words.slice(1) : words) => {
+      this.mode = mode;
+      try {
+        const m = this.match(w, negated);
+        // `show` on its own, or a line a switch has and a router lacks, is no better there.
+        return m !== undefined && m !== 'ambiguous' && this.offers(m.cmd);
+      } finally {
+        this.mode = saved;
+      }
+    };
+    const configuring = CONFIG_MODES.includes(saved);
+    if (takes(saved)) return undefined;
+    if (!configuring && words[0]!.toLowerCase() === 'do' && words.length > 1) return takes('privileged', words.slice(1)) ? 'no-do' : undefined;
+    if (saved !== 'privileged' && takes('privileged')) return configuring ? 'exec' : 'enable';
+    return (['config', 'config-if', 'config-line', 'config-router'] as const).find((m) => m !== saved && takes(m));
+  }
+
   /** Runs a command; one about an interface or a routing process in a VRF runs on the router that the VRF is. */
   private runHere(cmd: Command, args: string[]): string | void {
     const vrf = commandContext(this, cmd);
@@ -734,6 +778,7 @@ export class CliSession implements Shell, Session {
     const modes: Mode[] = [this.mode];
     for (let parent = PARENT_MODE[this.mode]; parent; parent = PARENT_MODE[parent]) modes.push(parent);
     if (this.mode !== 'config' && CONFIG_MODES.includes(this.mode)) modes.push('config');
+    if (this.execInConfig) modes.push('privileged');
     // The mode that understands the most of the line explains it best.
     let best: { at: number; text: string } | undefined;
     for (const mode of modes) {
@@ -873,6 +918,10 @@ export class CliSession implements Shell, Session {
     const own = this.commands.filter((c) => c.modes.includes(mode) && this.offers(c)).flatMap(withChoices);
     if (!CONFIG_MODES.includes(mode)) return own;
     const exec = this.commands.filter((c) => c.modes.includes('privileged') && this.offers(c) && !c.syntax.startsWith('no ')).flatMap(withChoices);
+    if (this.device instanceof Firewall) {
+      const typed = new Set(own.map((c) => c.syntax));
+      own.push(...exec.filter((c) => /^(show|ping|write|copy|clear|debug|packet-tracer|capture)\b/.test(c.syntax) && !typed.has(c.syntax)));
+    }
     return [...own, ...exec.map((c) => ({ syntax: `do ${c.syntax}`, help: c.help }))];
   }
 }

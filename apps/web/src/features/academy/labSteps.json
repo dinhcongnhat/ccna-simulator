@@ -1,0 +1,982 @@
+{
+  "dev-cli-001": [
+    [
+      "Từ `Switch>`, dùng `enable` để vào EXEC đặc quyền. Kiểm tra dấu nhắc `Switch#`.",
+      "At `Switch>`, use `enable` to enter privileged EXEC. Check for `Switch#`."
+    ],
+    [
+      "Nhấn `?` để xem lệnh có thể dùng mà không cần nhấn Enter.",
+      "Press `?` to list available commands without pressing Enter."
+    ],
+    [
+      "Gõ `configure terminal`. Quan sát dấu nhắc mới và trả lời câu hỏi bên dưới. Giữ nguyên cấu hình.",
+      "Type `configure terminal`. Read the new prompt and answer the question below. Leave all settings unchanged."
+    ]
+  ],
+  "dev-cli-002": [
+    [
+      "Mở console của Switch. Vào EXEC đặc quyền rồi vào cấu hình toàn cục.",
+      "Open the Switch console. Enter privileged EXEC and then global configuration mode."
+    ],
+    [
+      "Đổi hostname thành `Branch-SW1`. Quan sát tên mới ở đầu dấu nhắc.",
+      "Set the hostname to `Branch-SW1`. Watch the name at the start of the prompt change."
+    ],
+    [
+      "Trở về EXEC đặc quyền và kiểm tra dòng hostname bằng `show running-config`.",
+      "Return to privileged EXEC and verify the hostname with `show running-config`."
+    ]
+  ],
+  "dev-cli-003": [
+    [
+      "Ở EXEC đặc quyền, thử `shwo running-config`. Đọc dấu `^` để xác định lỗi và gõ lại lệnh đúng.",
+      "In privileged EXEC, try `shwo running-config`. Locate the error using the `^` marker and retry with the correct spelling."
+    ],
+    [
+      "Trong cấu hình toàn cục, thử gõ riêng `hostname`. Đọc thông báo thiếu tham số rồi đặt tên `Sandbox-SW1`.",
+      "In global configuration mode, try `hostname` alone. Read the missing argument error, then set the name to `Sandbox-SW1`."
+    ],
+    [
+      "So sánh `show running-config` với `do show running-config` ngay trong chế độ này. Tìm tên mới.",
+      "Compare `show running-config` and `do show running-config` in this mode. Find the new name."
+    ]
+  ],
+  "dev-cli-004": [
+    [
+      "Bắt đầu từ `Switch>`. Vào EXEC đặc quyền rồi đến chế độ cấu hình toàn cục. Quan sát dấu nhắc ở mỗi bước.",
+      "Start at `Switch>`. Enter privileged EXEC and then global configuration. Watch the prompt at each step."
+    ],
+    [
+      "Vào cấu hình cổng `Gi0/1`. Giữ nguyên thông số cổng và dùng `exit` để lùi một cấp.",
+      "Enter configuration for `Gi0/1`. Leave the interface settings unchanged and use `exit` to go back one level."
+    ],
+    [
+      "Tạo `VLAN 10`, quan sát dấu nhắc cấu hình VLAN rồi dùng `end` để trở thẳng về `Switch#`.",
+      "Create `VLAN 10`, observe the VLAN configuration prompt, then use `end` to jump directly to `Switch#`."
+    ]
+  ],
+  "dev-cli-005": [
+    [
+      "Dùng `en` để vào EXEC đặc quyền. Quay lại bằng `disable`, gõ `en` rồi nhấn Tab để hoàn tất lệnh.",
+      "Use `en` for privileged EXEC. Return with `disable`, type `en` and press Tab to complete the command."
+    ],
+    [
+      "Lưu cấu hình bằng `wr`. So sánh kết quả của `sh st` và `sh start` để nhận biết viết tắt chưa rõ nghĩa.",
+      "Save with `wr`. Compare `sh st` and `sh start` to spot ambiguous abbreviations."
+    ],
+    [
+      "Vào cấu hình `Gi0/1`. Nhấn ↑ để gọi lại lệnh, sửa thành `int g0/2` và kiểm tra dấu nhắc.",
+      "Enter configuration for `Gi0/1`. Use ↑ to recall the command, change it to `int g0/2` and check the prompt."
+    ]
+  ],
+  "dev-cli-006": [
+    [
+      "Trên Switch, vào EXEC đặc quyền và chạy `show vlan brief`. Xác định các VLAN SALES và HR.",
+      "Enter privileged EXEC on Switch and run `show vlan brief`. Locate the SALES and HR VLANs."
+    ],
+    [
+      "Tìm cổng `Gi0/1` trong bảng rồi đối chiếu với cấu hình cổng trong `show running-config`.",
+      "Find `Gi0/1` in the table and compare it with the port settings in `show running-config`."
+    ],
+    [
+      "Chọn VLAN của cổng trong phần mục tiêu. Giữ nguyên cấu hình các cổng.",
+      "Select the port’s VLAN under Objectives. Keep the port configuration intact."
+    ]
+  ],
+  "dev-cli-014": [
+    [
+      "Tạo lần lượt VLAN 10 và 20 trên Switch. Dùng `exit` để thoát cấu hình VLAN.",
+      "Create VLANs 10 and 20 on Switch. Use `exit` to leave VLAN configuration."
+    ],
+    [
+      "Kiểm tra cả hai bằng `show vlan brief`. Quay lại cấu hình toàn cục và dùng tiền tố `no` để xóa riêng VLAN 20.",
+      "Check both with `show vlan brief`. Return to global configuration and use the `no` prefix to remove only VLAN 20."
+    ],
+    [
+      "Kiểm tra lại bảng. VLAN 10 phải còn và VLAN 20 đã được xóa.",
+      "Check the table again. VLAN 10 must remain and VLAN 20 must be absent."
+    ]
+  ],
+  "dev-cli-007": [
+    [
+      "Dùng `show interfaces status` và `show ip interface brief` để phân biệt cổng bị tắt với cổng chưa cắm cáp.",
+      "Use `show interfaces status` and `show ip interface brief` to distinguish disabled ports from unplugged ones."
+    ],
+    [
+      "Tìm cổng `Gi0/3` nối PC-C. Bật lại bằng `no shutdown`, giữ nguyên các cổng khác.",
+      "Locate `Gi0/3` connected to PC-C. Re-enable it with `no shutdown`, leaving other ports unchanged."
+    ],
+    [
+      "Kiểm tra trạng thái liên kết sau khi cổng hoạt động.",
+      "Check the link status after the port comes up."
+    ]
+  ],
+  "dev-cli-008": [
+    [
+      "Ở EXEC đặc quyền, xem `show startup-config` để xác định nội dung sẽ được nạp khi khởi động.",
+      "In privileged EXEC, inspect `show startup-config` to see what will load at boot."
+    ],
+    [
+      "Đối chiếu với `show running-config`. Lưu cấu hình đang chạy vào cấu hình khởi động.",
+      "Compare with `show running-config`. Save the running settings to the startup configuration."
+    ],
+    [
+      "Xem lại `show startup-config` và xác nhận các thiết lập đã được lưu.",
+      "Run `show startup-config` again and verify that the settings were saved."
+    ]
+  ],
+  "dev-cli-test-001": [
+    [
+      "Kiểm tra tên thiết bị, bảng VLAN và trạng thái cổng trước khi sửa switch bàn giao.",
+      "Inspect the device name, VLAN table and port status before repairing the switch."
+    ],
+    [
+      "Đặt tên `Branch-SW1`, tạo VLAN 10, 20, 30 và bật lại cổng `Gi0/3`.",
+      "Set the hostname to `Branch-SW1`, create VLANs 10, 20 and 30 and bring up `Gi0/3`."
+    ],
+    [
+      "Kiểm tra cấu hình đang chạy rồi lưu để các thay đổi còn sau khi khởi động.",
+      "Verify the running configuration and save the changes for the next boot."
+    ]
+  ],
+  "dev-cli-009": [
+    [
+      "Vào cấu hình toàn cục trên Switch để tạo thông báo khi người dùng kết nối.",
+      "Enter global configuration on Switch to set a connection message."
+    ],
+    [
+      "Đặt `banner motd` với nội dung chính xác `Authorized Access Only - Branch Office`. Chọn ký tự phân cách không có trong thông báo.",
+      "Set `banner motd` to exactly `Authorized Access Only - Branch Office`. Use a delimiter absent from the message."
+    ],
+    [
+      "Kiểm tra nguyên văn thông báo trong cấu hình đang chạy.",
+      "Check the exact message in the running configuration."
+    ]
+  ],
+  "dev-cli-010": [
+    [
+      "Trong lab này, bạn sẽ giới hạn quyền vào EXEC đặc quyền trên switch mô phỏng.",
+      "Restrict access to privileged EXEC on the simulated switch."
+    ],
+    [
+      "Vào cấu hình toàn cục và đặt `enable password` là `CCNA`.",
+      "Enter global configuration and set `enable password` to `CCNA`."
+    ],
+    [
+      "Kiểm tra cấu hình. Thoát về EXEC người dùng rồi thử vào lại bằng mật khẩu vừa đặt.",
+      "Verify the configuration. Return to user EXEC and try entering privileged EXEC with the new password."
+    ]
+  ],
+  "dev-cli-011": [
+    [
+      "Đặt `enable secret` thành `CCNA` để bảo vệ EXEC đặc quyền trong lab.",
+      "Set `enable secret` to `CCNA` to protect privileged EXEC in the lab."
+    ],
+    [
+      "Tại `line console 0`, đặt mật khẩu `Console123` và bật `login`.",
+      "Under `line console 0`, set the password to `Console123` and enable `login`."
+    ],
+    [
+      "Kiểm tra riêng phần console và phần đặc quyền trong cấu hình đang chạy.",
+      "Verify the console and privileged access settings separately in the running configuration."
+    ]
+  ],
+  "dev-cli-012": [
+    [
+      "Vào cấu hình toàn cục. Chọn nhóm đường truy cập từ xa `line vty 0 4`.",
+      "Enter global configuration. Select the remote access lines with `line vty 0 4`."
+    ],
+    [
+      "Đặt mật khẩu `Remote123` và bật `login` cho cả nhóm.",
+      "Set the password to `Remote123` and enable `login` across the group."
+    ],
+    [
+      "Kiểm tra phần VTY trong cấu hình. Giữ nguyên đường console.",
+      "Verify the VTY section in the configuration. Leave the console line unchanged."
+    ]
+  ],
+  "dev-cli-013": [
+    [
+      "Tạo tài khoản cục bộ `admin` với quyền 15 và mật khẩu `admin123` trên Switch.",
+      "Create a local user `admin` with privilege 15 and password `admin123` on Switch."
+    ],
+    [
+      "Đặt `login local` trên các đường VTY từ 0 đến 4.",
+      "Configure `login local` on VTY lines 0 through 4."
+    ],
+    [
+      "Kiểm tra tên tài khoản, mức quyền và phương thức xác thực VTY.",
+      "Check the username, privilege level and VTY authentication method."
+    ]
+  ],
+  "dev-cli-test-002": [
+    [
+      "Dùng mật khẩu `netadmin` để vào EXEC đặc quyền. Kiểm tra và giữ nguyên tài khoản cục bộ cùng `enable password` hiện có.",
+      "Use `netadmin` to enter privileged EXEC. Inspect and preserve the existing local account and `enable password`."
+    ],
+    [
+      "Đặt mật khẩu `lobbyconsole` và bật `login` trên `line console 0`.",
+      "Set password `lobbyconsole` and enable `login` on `line console 0`."
+    ],
+    [
+      "Cấu hình `login local` trên VTY 0–4. Đối chiếu hai cách đăng nhập trong cấu hình đang chạy.",
+      "Set `login local` on VTY 0–4. Compare the two login methods in the running configuration."
+    ]
+  ],
+  "dev-cli-exam-001": [
+    [
+      "Đặt hostname `Floor1-SW1` và `enable password` là `cisco`.",
+      "Set the hostname to `Floor1-SW1` and `enable password` to `cisco`."
+    ],
+    [
+      "Tạo tài khoản `tech` quyền 1 với mật khẩu `tech123`. Dùng tài khoản cục bộ trên VTY 0–4.",
+      "Create user `tech` with privilege 1 and password `tech123`. Use local authentication on VTY 0–4."
+    ],
+    [
+      "Yêu cầu mật khẩu `console123` khi truy cập console. Kiểm tra và lưu cấu hình khởi động.",
+      "Require password `console123` for console access. Verify and save the startup configuration."
+    ]
+  ],
+  "dev-cli-exam-002": [
+    [
+      "Đặt hostname `SW1`, tên miền `ccna.lab`, `enable secret` là `cisco`. Tạo `admin` quyền 15 với mật khẩu `sshadmin`.",
+      "Set hostname `SW1`, domain `ccna.lab` and `enable secret` to `cisco`. Create `admin` with privilege 15 and password `sshadmin`."
+    ],
+    [
+      "Tạo khóa RSA 2048 bit và bật SSH phiên bản 2. Cho VTY 0–4 chỉ nhận SSH và dùng `login local`.",
+      "Generate a 2048-bit RSA key and enable SSH version 2. Limit VTY 0–4 to SSH with `login local`."
+    ],
+    [
+      "Gán `192.168.1.1/24` cho SVI VLAN 1 và bật giao diện. Kiểm tra đăng nhập SSH từ PC-A trong mô phỏng.",
+      "Assign `192.168.1.1/24` to the VLAN 1 SVI and enable it. Verify simulated SSH login from PC-A."
+    ]
+  ],
+  "dev-sw-act-01": [
+    [
+      "Trên Branch-SW, dùng `show interfaces status` để xem bốn cổng đầu.",
+      "On Branch-SW, run `show interfaces status` and inspect the first four ports."
+    ],
+    [
+      "Đối chiếu từng cổng với dây nối PC-A, PC-B và PC-C trên sơ đồ.",
+      "Match each port to the PC-A, PC-B and PC-C cables on the diagram."
+    ],
+    [
+      "Chọn cổng còn trống trong phần mục tiêu. Giữ nguyên kết nối.",
+      "Select the unused port under Objectives. Leave the connections intact."
+    ]
+  ],
+  "dev-sw-act-02": [
+    [
+      "Đối chiếu hai cổng đầu của Branch-SW với sơ đồ trước khi thêm mô tả.",
+      "Check the first two Branch-SW ports against the diagram before labelling them."
+    ],
+    [
+      "Đặt `description` trên Gi0/1 là `Sales-PC` và Gi0/2 là `File-Server`.",
+      "Set the `description` on Gi0/1 to `Sales-PC` and on Gi0/2 to `File-Server`."
+    ],
+    [
+      "Xác nhận từng mô tả trong `show running-config`.",
+      "Verify each description in `show running-config`."
+    ]
+  ],
+  "dev-sw-act-03": [
+    [
+      "Chạy `show interfaces status` để xác định trạng thái ban đầu của Gi0/2 và Gi0/3.",
+      "Run `show interfaces status` to identify the initial states of Gi0/2 and Gi0/3."
+    ],
+    [
+      "Bật lại Gi0/2 bằng `no shutdown` và tắt Gi0/3 bằng `shutdown`.",
+      "Restore Gi0/2 with `no shutdown` and disable Gi0/3 with `shutdown`."
+    ],
+    [
+      "Kiểm tra cả hai cổng. Giữ nguyên trạng thái Gi0/1.",
+      "Verify both ports. Keep Gi0/1 in its initial state."
+    ]
+  ],
+  "dev-sw-act-04": [
+    [
+      "PC-A mất liên lạc với PC-B. So sánh VLAN và trạng thái của Gi0/1, Gi0/2.",
+      "PC-A cannot reach PC-B. Compare VLAN membership and status on Gi0/1 and Gi0/2."
+    ],
+    [
+      "Đảm bảo Gi0/2 thuộc VLAN 10 và bật lại cổng này.",
+      "Ensure Gi0/2 belongs to VLAN 10 and bring the port back up."
+    ],
+    [
+      "Trên PC-A, chạy `ping 192.168.10.20` để xác nhận PC-B phản hồi.",
+      "On PC-A, run `ping 192.168.10.20` and confirm replies from PC-B."
+    ]
+  ],
+  "dev-sw-act-05": [
+    [
+      "Xác định các cổng Gi0/4, Gi0/5 và Gi0/6 trên Branch-SW.",
+      "Locate ports Gi0/4, Gi0/5 and Gi0/6 on Branch-SW."
+    ],
+    [
+      "Dùng `interface range` để chọn đúng ba cổng rồi tắt cả nhóm bằng `shutdown`.",
+      "Use `interface range` to select exactly those three ports and apply `shutdown` to the group."
+    ],
+    [
+      "Xem lại trạng thái và xác nhận ba cổng đầu vẫn hoạt động.",
+      "Inspect the status and verify that the first three ports remain active."
+    ]
+  ],
+  "dev-sw-act-06": [
+    [
+      "Dùng `show interfaces status` trên Branch-SW để xem tốc độ và chế độ song công.",
+      "Run `show interfaces status` on Branch-SW to inspect speed and duplex."
+    ],
+    [
+      "Đọc hai cột Speed và Duplex của cổng nối với PC-A.",
+      "Read the Speed and Duplex columns for the port connected to PC-A."
+    ],
+    [
+      "Chọn chế độ cho phép truyền và nhận đồng thời trên cùng liên kết.",
+      "Select the mode that allows sending and receiving at the same time on a link."
+    ]
+  ],
+  "dev-sw-act-07": [
+    [
+      "Từ PC-A, ping PC-B. Mở phần gói tin trên liên kết với switch.",
+      "Ping PC-B from PC-A. Open packet capture on the switch link."
+    ],
+    [
+      "Quan sát khung Ethernet II và phân biệt hai địa chỉ MAC với trường xác định loại dữ liệu.",
+      "Inspect an Ethernet II frame and distinguish the MAC addresses from the payload type field."
+    ],
+    [
+      "Chọn trường giúp bên nhận nhận biết giao thức lớp trên.",
+      "Select the field that tells the receiver which higher-layer protocol to use."
+    ]
+  ],
+  "dev-sw-act-08": [
+    [
+      "Xem bảng MAC trên Branch-SW và các cổng cùng VLAN với PC-A.",
+      "Inspect the MAC table on Branch-SW and find the ports in PC-A’s VLAN."
+    ],
+    [
+      "Xét khung unicast đi vào Gi0/1 có MAC đích chưa được học.",
+      "Consider a unicast frame arriving on Gi0/1 whose destination MAC has not been learned."
+    ],
+    [
+      "Chọn cách switch chuyển tiếp khung, chú ý giới hạn VLAN và cổng nhận.",
+      "Choose the forwarding action, considering the VLAN boundary and ingress port."
+    ]
+  ],
+  "dev-sw-lesson-001": [
+    [
+      "Xem `show mac address-table` trên Branch-SW trước khi tạo lưu lượng.",
+      "Run `show mac address-table` on Branch-SW before generating traffic."
+    ],
+    [
+      "Từ PC-A chạy `ping 192.168.10.20`, sau đó xem lại bảng MAC.",
+      "Run `ping 192.168.10.20` from PC-A, then inspect the MAC table again."
+    ],
+    [
+      "So sánh các mục mới và xác định switch học địa chỉ nào từ khung đi vào.",
+      "Compare the new entries and identify which address the switch learns from an incoming frame."
+    ]
+  ],
+  "dev-sw-act-10": [
+    [
+      "Tìm địa chỉ MAC của PC-A rồi tạo lưu lượng từ PC-A đến PC-B.",
+      "Find PC-A’s MAC address and generate traffic from PC-A to PC-B."
+    ],
+    [
+      "Chạy `show mac address-table` trên Branch-SW và tìm dòng có địa chỉ vừa ghi.",
+      "Run `show mac address-table` on Branch-SW and locate the entry for that address."
+    ],
+    [
+      "Đối chiếu với sơ đồ và chọn cổng đã học MAC của PC-A.",
+      "Compare with the topology and select the port that learned PC-A’s MAC."
+    ]
+  ],
+  "dev-sw-act-11": [
+    [
+      "Trên PC-A, kiểm tra bảng địa chỉ bằng `arp -a` trước khi ping.",
+      "On PC-A, inspect the address cache with `arp -a` before pinging."
+    ],
+    [
+      "Chạy `ping 192.168.10.20` rồi xem lại bảng để tìm địa chỉ MAC của PC-B.",
+      "Run `ping 192.168.10.20`, then inspect the cache again for PC-B’s MAC address."
+    ],
+    [
+      "Xác định giao thức phân giải địa chỉ IPv4 thành địa chỉ MAC trong LAN.",
+      "Identify the protocol that resolves an IPv4 address to a MAC address on the LAN."
+    ]
+  ],
+  "dev-sw-act-12": [
+    [
+      "Dùng `show vlan brief` để kiểm tra vị trí của PC-A, PC-B và PC-C.",
+      "Use `show vlan brief` to check the VLANs of PC-A, PC-B and PC-C."
+    ],
+    [
+      "Từ PC-A ping `192.168.10.20` và `192.168.20.30`. PC-B phải trả lời, PC-C phải được cách ly.",
+      "From PC-A ping `192.168.10.20` and `192.168.20.30`. PC-B should reply and PC-C should remain isolated."
+    ],
+    [
+      "Giữ nguyên hai VLAN và xác định chức năng cần để chúng liên lạc.",
+      "Preserve both VLANs and identify the function needed for communication between them."
+    ]
+  ],
+  "dev-sw-act-13": [
+    [
+      "Trên Branch-SW, liệt kê các cổng access của VLAN 10 và VLAN 20.",
+      "On Branch-SW, list the access ports in VLAN 10 and VLAN 20."
+    ],
+    [
+      "Xét một khung quảng bá từ PC-A. Xác định máy nào nhận được trong cùng VLAN.",
+      "Consider a broadcast from PC-A and identify which hosts in that VLAN receive it."
+    ],
+    [
+      "Đếm số miền quảng bá của riêng hai VLAN đang xét.",
+      "Count the broadcast domains represented by just these two VLANs."
+    ]
+  ],
+  "dev-sw-act-14": [
+    [
+      "Kiểm tra danh sách VLAN hiện có trên Branch-SW.",
+      "Inspect the existing VLANs on Branch-SW."
+    ],
+    [
+      "Tạo VLAN 10 trong cấu hình toàn cục và đặt tên `SALES`.",
+      "Create VLAN 10 in global configuration and name it `SALES`."
+    ],
+    [
+      "Chạy `show vlan brief` để kiểm tra số hiệu và tên. Chưa cần gán cổng.",
+      "Run `show vlan brief` to verify its ID and name. No port assignment is needed yet."
+    ]
+  ],
+  "dev-sw-act-15": [
+    [
+      "Chuẩn bị ba VLAN phòng ban trên Branch-SW. Kiểm tra bảng trước khi tạo.",
+      "Prepare three departmental VLANs on Branch-SW. Check the current table first."
+    ],
+    [
+      "Tạo VLAN 10 `SALES`, VLAN 20 `HR` và VLAN 30 `IT`.",
+      "Create VLAN 10 `SALES`, VLAN 20 `HR` and VLAN 30 `IT`."
+    ],
+    [
+      "Kiểm tra cả ba tên bằng `show vlan brief` và giữ nguyên VLAN mặc định.",
+      "Check all three names with `show vlan brief` and preserve the default VLAN."
+    ]
+  ],
+  "dev-sw-act-16": [
+    [
+      "Dùng `show vlan brief` để tìm tên phòng ban bị gõ sai trên Branch-SW.",
+      "Use `show vlan brief` to locate a misspelled department on Branch-SW."
+    ],
+    [
+      "Sửa tên VLAN 10 thành `SALES`. Bổ sung VLAN 20 `HR` và VLAN 30 `IT`.",
+      "Correct VLAN 10 to `SALES`. Add VLAN 20 `HR` and VLAN 30 `IT`."
+    ],
+    [
+      "Kiểm tra từng cặp ID và tên sau khi sửa.",
+      "Verify each ID and name pair after the repair."
+    ]
+  ],
+  "dev-sw-act-17": [
+    [
+      "Kiểm tra cơ sở dữ liệu VLAN của switch trước khi bàn giao.",
+      "Inspect the switch VLAN database before handover."
+    ],
+    [
+      "Hoàn thiện VLAN 10 `SALES`, VLAN 20 `HR` và VLAN 30 `IT` theo đúng chữ hoa.",
+      "Complete VLAN 10 `SALES`, VLAN 20 `HR` and VLAN 30 `IT` using the exact capitalization."
+    ],
+    [
+      "Đối chiếu bảng VLAN với cấu hình đang chạy. Giữ nguyên các cổng.",
+      "Compare the VLAN table to the running configuration. Leave all ports unchanged."
+    ]
+  ],
+  "dev-sw-act-18": [
+    [
+      "Kiểm tra VLAN 10 đã có trên Branch-SW và xác định cổng của PC-A.",
+      "Check that VLAN 10 exists on Branch-SW and identify the PC-A port."
+    ],
+    [
+      "Đặt Gi0/1 ở chế độ access tĩnh và gán vào VLAN 10.",
+      "Set Gi0/1 to static access mode and assign it to VLAN 10."
+    ],
+    [
+      "Kiểm tra chế độ cổng và thành viên VLAN bằng lệnh `show`.",
+      "Use `show` commands to verify port mode and VLAN membership."
+    ]
+  ],
+  "dev-sw-act-19": [
+    [
+      "Xác định nhóm ba bàn làm việc nối với Gi0/2 đến Gi0/4.",
+      "Locate the three desks connected to Gi0/2 through Gi0/4."
+    ],
+    [
+      "Dùng `interface range` để đặt cả nhóm ở chế độ access trong VLAN 10.",
+      "Use `interface range` to put the entire group in access mode on VLAN 10."
+    ],
+    [
+      "Kiểm tra đủ ba cổng trong bảng VLAN. Giữ nguyên Gi0/1.",
+      "Verify all three ports in the VLAN table. Leave Gi0/1 unchanged."
+    ]
+  ],
+  "dev-sw-act-20": [
+    [
+      "Kiểm tra liên kết của PC-A và PC-B trên Branch-SW.",
+      "Check the PC-A and PC-B links on Branch-SW."
+    ],
+    [
+      "Cấu hình Gi0/1 và Gi0/2 làm cổng access trong VLAN 10.",
+      "Configure Gi0/1 and Gi0/2 as access ports in VLAN 10."
+    ],
+    [
+      "Kiểm tra bảng VLAN rồi từ PC-A chạy `ping 192.168.10.20` để xác nhận kết nối.",
+      "Check the VLAN table and run `ping 192.168.10.20` from PC-A to confirm connectivity."
+    ]
+  ],
+  "dev-sw-act-21": [
+    [
+      "PC-C cùng mạng IP với PC-A nhưng chưa liên lạc được. Kiểm tra VLAN trên Gi0/3.",
+      "PC-C shares PC-A’s IP network but cannot communicate. Inspect the VLAN on Gi0/3."
+    ],
+    [
+      "Chuyển Gi0/3 thành cổng access của VLAN 10. Giữ nguyên địa chỉ hai máy.",
+      "Move Gi0/3 to access VLAN 10. Preserve both host addresses."
+    ],
+    [
+      "Xác nhận từ PC-A bằng `ping 192.168.10.30`.",
+      "Verify from PC-A with `ping 192.168.10.30`."
+    ]
+  ],
+  "dev-sw-act-22": [
+    [
+      "Theo dây nối từ PC-C đến cổng Gi0/3 của Branch-SW.",
+      "Follow the link from PC-C to Gi0/3 on Branch-SW."
+    ],
+    [
+      "Dùng `show vlan brief` và tìm dòng chứa Gi0/3.",
+      "Run `show vlan brief` and locate the row containing Gi0/3."
+    ],
+    [
+      "Chọn VLAN hiện tại của PC-C. Giữ nguyên cấu hình switch.",
+      "Select PC-C’s current VLAN. Preserve the switch configuration."
+    ]
+  ],
+  "dev-sw-act-23": [
+    [
+      "Kiểm tra VLAN 10 `SALES` và VLAN 20 `HR` trên Branch-SW.",
+      "Check VLAN 10 `SALES` and VLAN 20 `HR` on Branch-SW."
+    ],
+    [
+      "Gán Gi0/1 và Gi0/2 làm access VLAN 10. Gán Gi0/3 làm access VLAN 20.",
+      "Assign Gi0/1 and Gi0/2 to access VLAN 10. Set Gi0/3 to access VLAN 20."
+    ],
+    [
+      "Đối chiếu bảng VLAN với các máy trạm trên sơ đồ.",
+      "Match the VLAN membership table to the hosts on the diagram."
+    ]
+  ],
+  "dev-sw-act-24": [
+    [
+      "Xét hai switch cần trao đổi lưu lượng VLAN 10 và 20 qua một đường nối.",
+      "Consider two switches that need to carry VLANs 10 and 20 over one link."
+    ],
+    [
+      "So sánh vai trò của một cổng nối máy trạm với cổng nối giữa hai switch.",
+      "Compare the role of a host-facing port with the link between switches."
+    ],
+    [
+      "Chọn kiểu cổng có thể mang đồng thời nhiều VLAN.",
+      "Select the port type that can carry several VLANs simultaneously."
+    ]
+  ],
+  "dev-sw-act-25": [
+    [
+      "Tìm liên kết Gi0/24 giữa SW1 và SW2. Xem cấu hình ở cả hai đầu.",
+      "Find the Gi0/24 link between SW1 and SW2. Inspect both ends."
+    ],
+    [
+      "Chuyển Gi0/24 trên mỗi switch sang trunk 802.1Q với native VLAN 1.",
+      "Set Gi0/24 on each switch to an 802.1Q trunk with native VLAN 1."
+    ],
+    [
+      "Xem `show interfaces trunk` rồi kiểm tra kết nối từ PC-A đến PC-C trong VLAN 10.",
+      "Inspect `show interfaces trunk` and test PC-A to PC-C connectivity in VLAN 10."
+    ]
+  ],
+  "dev-sw-ms-001": [
+    [
+      "Xác định cổng access của PC-A và PC-C trong VLAN 10 trên hai switch.",
+      "Identify the VLAN 10 access ports for PC-A and PC-C on the two switches."
+    ],
+    [
+      "Ping từ PC-A đến `192.168.10.20`. Xem bảng MAC ở hai đầu đường trunk Gi0/24.",
+      "Ping `192.168.10.20` from PC-A. Inspect the MAC tables on both ends of the Gi0/24 trunk."
+    ],
+    [
+      "Chọn cơ chế nhận diện VLAN khi khung đi qua đường trunk.",
+      "Select the mechanism that identifies the VLAN as a frame crosses the trunk."
+    ]
+  ],
+  "dev-sw-act-27": [
+    [
+      "Chạy `show interfaces trunk` trên SW1 và SW2. Kiểm tra danh sách VLAN được phép trên Gi0/24.",
+      "Run `show interfaces trunk` on SW1 and SW2. Inspect the allowed VLAN list on Gi0/24."
+    ],
+    [
+      "Giữ VLAN 10 và bổ sung VLAN 20 ở cả hai đầu. Native VLAN vẫn là 1.",
+      "Keep VLAN 10 and add VLAN 20 at both ends. Retain native VLAN 1."
+    ],
+    [
+      "Xác nhận danh sách chỉ còn 10,20 rồi thử liên lạc giữa các máy cùng VLAN.",
+      "Verify that the list contains only 10,20 and test communication between hosts in the same VLAN."
+    ]
+  ],
+  "dev-sw-act-28": [
+    [
+      "Kiểm tra native VLAN hiện tại của đường trunk Gi0/24 trên cả hai switch.",
+      "Check the current native VLAN of the Gi0/24 trunk on both switches."
+    ],
+    [
+      "Tạo VLAN 99 trên SW1 và SW2 rồi đặt VLAN này làm native cho Gi0/24 ở mỗi đầu.",
+      "Create VLAN 99 on SW1 and SW2 and set it as native on Gi0/24 at both ends."
+    ],
+    [
+      "Kiểm tra chế độ trunk và xác nhận hai đầu cùng dùng native VLAN 99.",
+      "Verify trunk mode and confirm both ends use native VLAN 99."
+    ]
+  ],
+  "dev-sw-act-29": [
+    [
+      "So sánh `show interfaces trunk` trên SW1 và SW2 để tìm native VLAN không khớp.",
+      "Compare `show interfaces trunk` on SW1 and SW2 to locate the native VLAN mismatch."
+    ],
+    [
+      "Đồng bộ native VLAN 1 ở hai đầu Gi0/24. Giữ nguyên chế độ trunk.",
+      "Set native VLAN 1 at both ends of Gi0/24. Retain trunk mode."
+    ],
+    [
+      "Kiểm tra lại native VLAN trên từng switch và giữ nguyên các cổng access.",
+      "Recheck the native VLAN on each switch and preserve the access ports."
+    ]
+  ],
+  "dev-sw-act-30": [
+    [
+      "Máy cùng VLAN 20 ở hai phía mất liên lạc. So sánh danh sách VLAN trên Gi0/24 của SW1 và SW2.",
+      "VLAN 20 hosts on opposite switches cannot communicate. Compare the Gi0/24 VLAN lists on SW1 and SW2."
+    ],
+    [
+      "Khôi phục danh sách cho phép đúng 10,20 ở cả hai đầu trunk. Giữ native VLAN 1.",
+      "Restore the allowed list to exactly 10,20 at both ends of the trunk. Keep native VLAN 1."
+    ],
+    [
+      "Kiểm tra kết nối từ PC-B đến PC-D và từ PC-A đến PC-C.",
+      "Verify connectivity from PC-B to PC-D and from PC-A to PC-C."
+    ]
+  ],
+  "dev-sw-act-31": [
+    [
+      "Trên SW1 và SW2, kiểm tra liên kết Gi0/24 và tạo VLAN 99.",
+      "On SW1 and SW2, inspect the Gi0/24 link and create VLAN 99."
+    ],
+    [
+      "Đặt Gi0/24 ở chế độ trunk, native VLAN 99 và chỉ cho phép VLAN 10,20.",
+      "Set Gi0/24 to trunk mode with native VLAN 99 and allow only VLANs 10,20."
+    ],
+    [
+      "Xác nhận chế độ, native VLAN và danh sách cho phép ở cả hai đầu.",
+      "Verify mode, native VLAN and allowed list on both ends."
+    ]
+  ],
+  "dev-sw-act-32": [
+    [
+      "Tìm hai đường Gi0/23 và Gi0/24 nối song song giữa SW1 và SW2.",
+      "Locate the parallel Gi0/23 and Gi0/24 links between SW1 and SW2."
+    ],
+    [
+      "Xét đường đi của một khung quảng bá nếu cả hai đường đều chuyển tiếp.",
+      "Trace a broadcast frame if both links were forwarding."
+    ],
+    [
+      "Chọn giao thức ngăn khung lặp vô hạn khi có đường dự phòng.",
+      "Choose the protocol that prevents endless looping over redundant links."
+    ]
+  ],
+  "dev-sw-act-33": [
+    [
+      "Trên cả hai switch, chạy `show spanning-tree` và tìm root bridge của VLAN 10.",
+      "Run `show spanning-tree` on both switches and locate the root bridge for VLAN 10."
+    ],
+    [
+      "Trên switch còn lại, so sánh vai trò hai cổng Gi0/23 và Gi0/24.",
+      "On the other switch, compare the roles of Gi0/23 and Gi0/24."
+    ],
+    [
+      "Chọn vai trò của cổng dự phòng trên switch không phải root.",
+      "Select the backup path’s port role on the non-root switch."
+    ]
+  ],
+  "dev-sw-act-34": [
+    [
+      "Xác định chế độ spanning tree hiện tại trên SW1 và SW2.",
+      "Identify the current spanning tree mode on SW1 and SW2."
+    ],
+    [
+      "Đổi chế độ toàn cục sang `rapid-pvst` trên cả hai switch.",
+      "Change the global mode to `rapid-pvst` on both switches."
+    ],
+    [
+      "Dùng `show spanning-tree` để kiểm tra chế độ và trạng thái của các đường dự phòng.",
+      "Use `show spanning-tree` to verify the mode and the redundant links’ states."
+    ]
+  ],
+  "dev-sw-act-35": [
+    [
+      "Đọc thông tin root bridge và độ ưu tiên hiện tại của VLAN 10 trên hai switch.",
+      "Inspect the current root bridge and VLAN 10 bridge priorities on both switches."
+    ],
+    [
+      "Đặt SW1 làm `root primary` và SW2 làm `root secondary` cho VLAN 10.",
+      "Set SW1 as `root primary` and SW2 as `root secondary` for VLAN 10."
+    ],
+    [
+      "Xác nhận SW1 là root. Đối chiếu độ ưu tiên 24576 trên SW1 và 28672 trên SW2.",
+      "Confirm SW1 is root. Verify configured priorities of 24576 on SW1 and 28672 on SW2."
+    ]
+  ],
+  "dev-sw-act-36": [
+    [
+      "Trên Branch-SW, xác nhận Gi0/1 đến Gi0/3 nối trực tiếp với máy trạm.",
+      "Confirm that Gi0/1 through Gi0/3 on Branch-SW connect directly to hosts."
+    ],
+    [
+      "Bật `spanning-tree portfast` trên ba cổng này để máy trạm vào mạng nhanh.",
+      "Enable `spanning-tree portfast` on these three ports for faster host connectivity."
+    ],
+    [
+      "Xem cấu hình từng cổng và giữ nguyên các đường nối switch.",
+      "Review each port configuration and leave switch uplinks unchanged."
+    ]
+  ],
+  "dev-sw-act-37": [
+    [
+      "Xác định hai cổng biên Gi0/1 và Gi0/2 của Branch-SW.",
+      "Identify the Gi0/1 and Gi0/2 edge ports on Branch-SW."
+    ],
+    [
+      "Bật PortFast và BPDU Guard trên cả hai cổng nối máy trạm.",
+      "Enable PortFast and BPDU Guard on both host-facing ports."
+    ],
+    [
+      "Kiểm tra đủ hai tính năng trên từng cổng trong cấu hình đang chạy.",
+      "Verify both features on each port in the running configuration."
+    ]
+  ],
+  "dev-sw-act-38": [
+    [
+      "Theo hai đường vật lý Gi0/1 và Gi0/2 nối SW1 với SW2.",
+      "Trace the Gi0/1 and Gi0/2 physical links between SW1 and SW2."
+    ],
+    [
+      "Xét cách hai switch có thể thương lượng để gộp hai đường thành một kênh logic.",
+      "Consider how the two switches could negotiate a single logical channel from these links."
+    ],
+    [
+      "Chọn giao thức thương lượng theo chuẩn mở. Giữ nguyên cấu hình.",
+      "Select the open standard negotiation protocol. Preserve the configuration."
+    ]
+  ],
+  "dev-sw-act-39": [
+    [
+      "Kiểm tra Gi0/1 và Gi0/2 ở hai đầu có cùng chế độ trunk.",
+      "Verify matching trunk mode on Gi0/1 and Gi0/2 at both ends."
+    ],
+    [
+      "Gộp hai cổng vào nhóm 1 bằng LACP ở chế độ `active` trên SW1 và SW2.",
+      "Bundle both ports in group 1 using LACP in `active` mode on SW1 and SW2."
+    ],
+    [
+      "Chạy `show etherchannel summary` và xác nhận hai thành viên đã tham gia nhóm.",
+      "Run `show etherchannel summary` and verify that both members are bundled."
+    ]
+  ],
+  "dev-sw-act-40": [
+    [
+      "Dùng hai cổng trunk Gi0/1 và Gi0/2 trên mỗi switch để tạo nhóm LACP 1.",
+      "Use trunk ports Gi0/1 and Gi0/2 on each switch to create LACP group 1."
+    ],
+    [
+      "Đặt SW1 ở chế độ `active` và SW2 ở chế độ `passive`.",
+      "Set SW1 to `active` mode and SW2 to `passive` mode."
+    ],
+    [
+      "Kiểm tra hai thành viên bằng `show etherchannel summary` sau khi thương lượng.",
+      "Check both members with `show etherchannel summary` after negotiation."
+    ]
+  ],
+  "dev-sw-act-41": [
+    [
+      "So sánh cấu hình nhóm kênh trên Gi0/1 và Gi0/2 của SW1 và SW2.",
+      "Compare the channel settings on Gi0/1 and Gi0/2 of SW1 and SW2."
+    ],
+    [
+      "Gỡ nhóm cũ ở đầu sai bằng `no channel-group`. Giữ trunk và cấu hình lại nhóm 1 với LACP `active` ở hai đầu.",
+      "Remove the old group on the mismatched side with `no channel-group`. Keep trunk mode and configure group 1 with LACP `active` at both ends."
+    ],
+    [
+      "Kiểm tra mỗi switch đều báo hai thành viên trong cùng nhóm.",
+      "Verify both switches report two members in the same bundle."
+    ]
+  ],
+  "dev-sw-act-42": [
+    [
+      "Trên SW1 và SW2, xem nhóm 1 bằng `show etherchannel summary`.",
+      "Inspect group 1 with `show etherchannel summary` on SW1 and SW2."
+    ],
+    [
+      "Xác định hai cổng thành viên và giả sử một liên kết vật lý bị ngắt.",
+      "Identify the two member ports and consider what happens if one physical link goes down."
+    ],
+    [
+      "Chọn số thành viên còn hoạt động. Giữ nguyên dây nối trong lab.",
+      "Choose the remaining number of active members. Leave the lab cables connected."
+    ]
+  ],
+  "dev-sw-act-43": [
+    [
+      "Kiểm tra hai đường trunk Gi0/1 và Gi0/2 giữa SW1 và SW2.",
+      "Check the Gi0/1 and Gi0/2 trunks between SW1 and SW2."
+    ],
+    [
+      "Tạo nhóm 1 LACP `active` trên cả hai switch. Đặt SW1 làm `root primary` cho VLAN 10.",
+      "Create LACP group 1 in `active` mode on both switches. Make SW1 `root primary` for VLAN 10."
+    ],
+    [
+      "Xác nhận hai thành viên hoạt động và SW1 được bầu làm root của VLAN 10.",
+      "Verify two bundled members and the election of SW1 as root for VLAN 10."
+    ]
+  ],
+  "dev-sw-act-44": [
+    [
+      "Trên SW1 và SW2, tạo VLAN 10 `SALES` và VLAN 20 `IT`. Đặt Gi0/3 và Gi0/4 làm access lần lượt cho VLAN 10 và 20, bật PortFast trên cả hai.",
+      "Create VLAN 10 `SALES` and VLAN 20 `IT` on SW1 and SW2. Set Gi0/3 and Gi0/4 to access VLANs 10 and 20 respectively, enabling PortFast on both."
+    ],
+    [
+      "Cấu hình trunk cho Gi0/1 và Gi0/2. Gộp vào nhóm 1 với LACP `active` ở hai đầu.",
+      "Configure Gi0/1 and Gi0/2 as trunks. Bundle them into group 1 with LACP `active` at both ends."
+    ],
+    [
+      "Đặt SW1 làm `root primary` cho VLAN 10. Kiểm tra bảng VLAN, nhóm kênh và root bridge.",
+      "Set SW1 as `root primary` for VLAN 10. Verify the VLAN table, channel group and root bridge."
+    ]
+  ],
+  "dev-rt-ipv4-001": [
+    [
+      "Mở CLI của PC-A và kiểm tra IPv4 bằng `ipconfig`. Đối chiếu với mạng của PC-B.",
+      "Open PC-A’s CLI and check IPv4 with `ipconfig`. Compare it to PC-B’s network."
+    ],
+    [
+      "Đặt địa chỉ `192.168.1.10/24` với gateway `192.168.1.1` trên PC-A.",
+      "Assign `192.168.1.10/24` and gateway `192.168.1.1` to PC-A."
+    ],
+    [
+      "Đọc lại cấu hình rồi chạy `ping 192.168.1.20` để kiểm tra PC-B.",
+      "Read the settings back and run `ping 192.168.1.20` to test PC-B."
+    ]
+  ],
+  "dev-rt-subnet-001": [
+    [
+      "Trên PC-A, kiểm tra vì sao mặt nạ /25 đặt máy ở mạng con khác PC-B.",
+      "On PC-A, examine why the /25 mask places it in a different subnet from PC-B."
+    ],
+    [
+      "Giữ IP `192.168.10.130`, sửa mặt nạ thành `255.255.255.0` và đặt gateway `192.168.10.1`.",
+      "Keep IP `192.168.10.130`, correct the mask to `255.255.255.0` and set gateway `192.168.10.1`."
+    ],
+    [
+      "Chạy `ping 192.168.10.20` trên PC-A để xác nhận PC-B đã phản hồi.",
+      "Run `ping 192.168.10.20` on PC-A to confirm that PC-B now responds."
+    ]
+  ],
+  "dev-rt-vlsm-001": [
+    [
+      "Tính dải địa chỉ dùng được của mạng `192.168.1.64/27`. Địa chỉ .65 và .66 đã được dành trước.",
+      "Calculate the usable range in `192.168.1.64/27`. Addresses .65 and .66 are reserved."
+    ],
+    [
+      "Đặt PC-A là `192.168.1.67`, mặt nạ `255.255.255.224`, gateway `192.168.1.65`.",
+      "Configure PC-A with `192.168.1.67`, mask `255.255.255.224` and gateway `192.168.1.65`."
+    ],
+    [
+      "Kiểm tra máy cùng mạng bằng `ping 192.168.1.66`.",
+      "Test the peer on the same subnet with `ping 192.168.1.66`."
+    ]
+  ],
+  "dev-rt-svi-001": [
+    [
+      "Kiểm tra đường trunk Gi0/8 từ ASW đến DSW mang VLAN 10 và 20.",
+      "Check that the Gi0/8 trunk from ASW to DSW carries VLANs 10 and 20."
+    ],
+    [
+      "Bật `ip routing` trên DSW. Tạo và bật hai SVI cho VLAN 10 tại `192.168.10.1/24` và VLAN 20 tại `192.168.20.1/24`.",
+      "Enable `ip routing` on DSW. Create and enable SVIs for VLAN 10 at `192.168.10.1/24` and VLAN 20 at `192.168.20.1/24`."
+    ],
+    [
+      "Kiểm tra bảng định tuyến rồi từ PC-A ping PC-B tại `192.168.20.20`.",
+      "Check the routing table and ping PC-B at `192.168.20.20` from PC-A."
+    ]
+  ],
+  "dev-rt-table-001": [
+    [
+      "Dùng `show ip route` trên R1 và R2. Xác định mạng đích chưa có đường đi từ R1.",
+      "Run `show ip route` on R1 and R2. Identify the destination network missing from R1."
+    ],
+    [
+      "Thêm tuyến mặc định `0.0.0.0/0` trên R1 qua `10.0.0.2`. Giữ nguyên đường về trên R2.",
+      "Add default route `0.0.0.0/0` on R1 via `10.0.0.2`. Keep the existing return route on R2."
+    ],
+    [
+      "Kiểm tra tuyến mặc định rồi từ PC-A ping `192.168.20.20`.",
+      "Verify the default route and ping `192.168.20.20` from PC-A."
+    ]
+  ],
+  "dev-rt-static-001": [
+    [
+      "Trên R1, thêm tuyến tĩnh đến `192.168.20.0/24` qua `10.0.0.2`.",
+      "On R1, add a static route to `192.168.20.0/24` via `10.0.0.2`."
+    ],
+    [
+      "Trên R2, thêm đường về `192.168.10.0/24` qua `10.0.0.1`.",
+      "On R2, add the return route to `192.168.10.0/24` via `10.0.0.1`."
+    ],
+    [
+      "Xem bảng định tuyến cả hai phía và từ PC-A ping `192.168.20.20`.",
+      "Inspect both routing tables and ping `192.168.20.20` from PC-A."
+    ]
+  ],
+  "dev-rt-static-3r-001": [
+    [
+      "Định tuyến đến `192.168.20.0/24` từ R1 qua `10.0.0.2` và từ R2 qua `10.0.1.2`.",
+      "Route to `192.168.20.0/24` from R1 via `10.0.0.2` and from R2 via `10.0.1.2`."
+    ],
+    [
+      "Đặt đường về `192.168.10.0/24` từ R3 qua `10.0.1.1` và từ R2 qua `10.0.0.1`.",
+      "Set return routes to `192.168.10.0/24` from R3 via `10.0.1.1` and from R2 via `10.0.0.1`."
+    ],
+    [
+      "Kiểm tra cả ba bảng định tuyến rồi ping `192.168.20.20` từ PC-A.",
+      "Verify all three routing tables and ping `192.168.20.20` from PC-A."
+    ]
+  ],
+  "dev-rt-connectivity-001": [
+    [
+      "Từ PC-A, thử ping `192.168.20.20`. Đọc bảng định tuyến của R1 và R2 để kiểm tra cả chiều đi và về.",
+      "From PC-A, try pinging `192.168.20.20`. Read the R1 and R2 routing tables to check both directions."
+    ],
+    [
+      "Giữ nguyên tuyến trên R1. Bổ sung đường về `192.168.10.0/24` trên R2 qua `10.0.0.1`.",
+      "Preserve R1’s route. Restore the return route to `192.168.10.0/24` on R2 via `10.0.0.1`."
+    ],
+    [
+      "Xem lại `show ip route` rồi thử ping lần nữa để xác nhận kết nối hai LAN.",
+      "Recheck `show ip route` and repeat the ping to verify connectivity between LANs."
+    ]
+  ]
+}

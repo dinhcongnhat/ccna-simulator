@@ -1,7 +1,10 @@
+@import '@xyflow/react/dist/style.css';
+@import '@xterm/xterm/css/xterm.css';
+
 /* ============================================================================
- * CNETLAB — Core Layout & Simulator Base Styles
+ * OneNetLab — Core Layout & Simulator Base Styles
  * Strictly 3 Colors: Navy (#0B1B34), White (#FFFFFF), Sky Blue (#0EA5E9)
- * Strictly 3 Font Sizes: --fs-sm (12px), --fs-base (14px), --fs-lg (20px)
+ * Strictly 3 Font Sizes: --fs-sm (13px), --fs-base (15px), --fs-lg (22px)
  * ============================================================================ */
 
 :root {
@@ -33,9 +36,9 @@
   --led-down: #94a3b8;
 
   /* Strict 3-tier typography scale */
-  --fs-sm: 12px;
-  --fs-base: 14px;
-  --fs-lg: 20px;
+  --fs-sm: 13px;
+  --fs-base: 15px;
+  --fs-lg: 22px;
 
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -43,7 +46,7 @@
   --shadow-xs: 0 1px 2px rgba(11, 27, 52, 0.06);
   --shadow-sm: 0 4px 16px rgba(11, 27, 52, 0.08);
   --shadow-lg: 0 20px 50px rgba(11, 27, 52, 0.24);
-  --font-sans: 'Inter', 'Be Vietnam Pro', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: 'Cnet Home', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -529,7 +532,7 @@ button.primary:hover:not(:disabled),
   margin: 0 auto;
   padding: 24px 20px 48px;
 }
-.lab-catalog h2 {
+.lab-catalog :is(h1, h2) {
   margin: 0 0 4px;
   font-size: var(--fs-lg);
 }
@@ -569,22 +572,6 @@ button.primary:hover:not(:disabled),
 .domain {
   margin-top: 24px;
 }
-.domain-head {
-  display: grid;
-  grid-template-columns: auto auto 1fr;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-.domain-head h3 {
-  margin: 0;
-  font-size: var(--fs-base);
-  font-weight: 700;
-}
-.domain-head .bar {
-  margin: 0;
-  max-width: 180px;
-}
 
 .cards {
   display: grid;
@@ -607,26 +594,6 @@ button.primary:hover:not(:disabled),
 }
 .card.done {
   border-color: var(--accent);
-}
-.card-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--fs-sm);
-}
-.card-title {
-  font-weight: 600;
-  font-size: var(--fs-base);
-  color: var(--text);
-}
-.card-summary {
-  color: var(--muted);
-  font-size: var(--fs-sm);
-  line-height: 1.45;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 .kind {
   font-weight: 600;

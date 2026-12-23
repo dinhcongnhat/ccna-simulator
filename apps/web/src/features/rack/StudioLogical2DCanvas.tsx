@@ -249,11 +249,14 @@ export function StudioLogical2DCanvas({media}:{media:CableChoice}) {
           pick={view.pick}
         />
         {nodes.length > 8 && <MiniMap pannable zoomable />}
-        <Panel position="bottom-right" className="cable-legend" aria-label="Legend">
+        <Panel position="bottom-right" className="cable-legend">
+          <details>
+          <summary>{locale === 'vi' ? 'Chú thích' : 'Legend'}</summary>
           <span className="lg-lights">
             <i className="port-dot up" /> up <i className="port-dot blocked" /> STP blocking{' '}
             <i className="port-dot down" /> down
           </span>
+          </details>
         </Panel>
       </ReactFlow>
 

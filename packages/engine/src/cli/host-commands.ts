@@ -6,7 +6,7 @@ import { linuxSs, windowsNetstat } from './commands-tcp';
 
 /**
  * Windows and Linux commands that read a host's live state, and `show ...` for hosts. Windows has no
- * `show`; it is a CNETLAB convenience so that a learner can check a PC the way they check a router.
+ * `show`; it is a OneNetLab convenience so that a learner can check a PC the way they check a router.
  */
 
 /** 00-1A-2B-3C-4D-5E, as Windows writes a MAC address. */
@@ -20,20 +20,20 @@ function duration(ms: number): string {
 
 /** What kind of host this is, for `systeminfo` and `show version`. */
 export function hostModel(pc: Pc): string {
-  if (pc.kind === 'server') return 'CNETLAB Server';
-  if (pc.isVoip) return 'CNETLAB IP Phone';
-  if (pc.isCamera) return 'CNETLAB IP Camera';
-  if (pc.scannerOnly) return 'CNETLAB Network Scanner';
-  if (pc.isPrinter) return 'CNETLAB Network Printer';
-  return pc.wifi ? 'CNETLAB Laptop' : 'CNETLAB Desktop PC';
+  if (pc.kind === 'server') return 'OneNetLab Server';
+  if (pc.isVoip) return 'OneNetLab IP Phone';
+  if (pc.isCamera) return 'OneNetLab IP Camera';
+  if (pc.scannerOnly) return 'OneNetLab Network Scanner';
+  if (pc.isPrinter) return 'OneNetLab Network Printer';
+  return pc.wifi ? 'OneNetLab Laptop' : 'OneNetLab Desktop PC';
 }
 
 export function systemInfo(pc: Pc): string {
   const ip = pc.nic.ip;
   const rows: [string, string][] = [
     ['Host Name', pc.hostname],
-    ['OS Name', 'Windows-style command environment (CNETLAB simulator)'],
-    ['System Manufacturer', 'CNETLAB'],
+    ['OS Name', 'Windows-style command environment (OneNetLab simulator)'],
+    ['System Manufacturer', 'OneNetLab'],
     ['System Model', hostModel(pc)],
     ['System Up Time', duration(now(pc))],
     ['Domain', pc.dnsSuffix ?? pc.lease?.domain ?? 'WORKGROUP'],
@@ -252,7 +252,7 @@ const TOPICS: ShowTopic[] = [
   },
   { name: 'ip route', help: 'Routing table of this host', run: (pc) => table(['Network', 'Next hop', 'Interface', 'Source'], pc.routingTable().filter((r) => r.code !== 'L').map((r) => [`${r.network}/${r.prefix}`, r.nextHop ?? 'on-link', pc.nic.name, r.code === 'C' ? 'connected' : r.prefix === 0 ? 'default gateway' : 'route add'])) },
   { name: 'ipv6', help: 'IPv6 addresses and gateway', run: (pc) => fields([['Link-local', pc.ipv6.linkLocal(pc.nic)], ...pc.ipv6.globals(pc.nic).map((a): [string, string] => ['Global', `${a.address}/${a.prefix}`]), ['Gateway', pc.gateway6 ?? 'not set']]) },
-  { name: 'version', help: 'Kind of host, name and uptime', run: (pc) => fields([['Host name', pc.hostname], ['Model', hostModel(pc)], ['Software', 'CNETLAB host simulator'], ['Uptime', duration(now(pc))]]) },
+  { name: 'version', help: 'Kind of host, name and uptime', run: (pc) => fields([['Host name', pc.hostname], ['Model', hostModel(pc)], ['Software', 'OneNetLab host simulator'], ['Uptime', duration(now(pc))]]) },
   {
     name: 'wifi',
     help: 'Wi-Fi association',
@@ -286,7 +286,7 @@ const TOPICS: ShowTopic[] = [
 export function hostShow(pc: Pc, args: string[], history: readonly string[]): string {
   const topics = TOPICS.filter((t) => t.when?.(pc) ?? true);
   const words = args.map((a) => a.toLowerCase());
-  const help = () => ['show is a CNETLAB utility for checking a host; Windows and Linux do not have it.', '', ...topics.map((t) => `  show ${t.name.padEnd(14)}${t.help}`)].join('\n');
+  const help = () => ['show is a OneNetLab utility for checking a host; Windows and Linux do not have it.', '', ...topics.map((t) => `  show ${t.name.padEnd(14)}${t.help}`)].join('\n');
   if (!words.length || words[0] === '?') return help();
   const hits = topics.filter((t) => {
     const w = t.name.split(' ');
@@ -299,4 +299,4 @@ export function hostShow(pc: Pc, args: string[], history: readonly string[]): st
 }
 
 /** `ver`. */
-export const windowsVersion = () => '\nWindows-style command prompt [CNETLAB host simulator]';
+export const windowsVersion = () => '\nWindows-style command prompt [OneNetLab host simulator]';

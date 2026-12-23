@@ -68,7 +68,7 @@ services:
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
-      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-CNETLAB}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-OneNetLab}
       SMTP_USE_SSL: ${SMTP_USE_SSL:-true}
     # Loopback only: the public entry point is the web container. Clients reaching the API port
     # directly could otherwise spoof X-Forwarded-For past the per-IP sign-in rate limit.
@@ -84,7 +84,7 @@ services:
       dockerfile: deploy/Dockerfile.web
       args:
         VITE_SUPPORT_EMAIL: ${VITE_SUPPORT_EMAIL:-}
-        VITE_LEGAL_ENTITY: ${VITE_LEGAL_ENTITY:-CNETLAB}
+        VITE_LEGAL_ENTITY: ${VITE_LEGAL_ENTITY:-OneNetLab}
         VITE_TERMS_VERSION: ${ACADEMY_TERMS_VERSION:-2026-12-21}
     restart: unless-stopped
     depends_on:

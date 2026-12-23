@@ -9,7 +9,7 @@ COPY docs/examples ./docs/examples
 COPY apps/web ./apps/web
 # Public, non-secret values baked into the bundle (legal pages / footer).
 ARG VITE_SUPPORT_EMAIL=""
-ARG VITE_LEGAL_ENTITY="CNETLAB"
+ARG VITE_LEGAL_ENTITY="OneNetLab"
 ARG VITE_TERMS_VERSION="2026-12-21"
 ENV VITE_SUPPORT_EMAIL=$VITE_SUPPORT_EMAIL VITE_LEGAL_ENTITY=$VITE_LEGAL_ENTITY VITE_TERMS_VERSION=$VITE_TERMS_VERSION
 RUN npm run build -w @ccna-sim/web

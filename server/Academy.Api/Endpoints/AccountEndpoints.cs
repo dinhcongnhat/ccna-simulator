@@ -52,8 +52,8 @@ public static class AccountEndpoints
         return r;
     }
 
-    private static IResult LoginRedirect(PlatformOptions opt, string error) =>
-        Results.Redirect($"{opt.PublicUrl}/#/login?error={Uri.EscapeDataString(error)}");
+    private static IResult LoginRedirect(PlatformOptions opt, string error, string? next = null) =>
+        Results.Redirect($"{opt.PublicUrl}/#/login?error={Uri.EscapeDataString(error)}&next={Uri.EscapeDataString(SafeReturn(next))}");
 
     public static void MapAccountEndpoints(this RouteGroupBuilder api)
     {
@@ -182,9 +182,9 @@ public static class AccountEndpoints
             await db.SaveChangesAsync(ct);
 
             var link = $"{opt.PublicUrl}/#/reset-password?token={Uri.EscapeDataString(raw)}";
-            var text = $"Xin chào {user.DisplayName},\n\nBạn (hoặc ai đó) vừa yêu cầu đặt lại mật khẩu CNETLAB. Mở liên kết sau trong 30 phút để đặt mật khẩu mới:\n{link}\n\nNếu không phải bạn, hãy bỏ qua email này.";
-            var html = $"<p>Xin chào {System.Net.WebUtility.HtmlEncode(user.DisplayName)},</p><p>Bạn (hoặc ai đó) vừa yêu cầu đặt lại mật khẩu CNETLAB. Liên kết có hiệu lực trong 30 phút:</p><p><a href=\"{System.Net.WebUtility.HtmlEncode(link)}\">Đặt lại mật khẩu</a></p><p>Nếu không phải bạn, hãy bỏ qua email này.</p>";
-            await mail.SendAsync(user.Email, "CNETLAB — Đặt lại mật khẩu", text, html, ct);
+            var text = $"Xin chào {user.DisplayName},\n\nBạn (hoặc ai đó) vừa yêu cầu đặt lại mật khẩu OneNetLab. Mở liên kết sau trong 30 phút để đặt mật khẩu mới:\n{link}\n\nNếu không phải bạn, hãy bỏ qua email này.";
+            var html = $"<p>Xin chào {System.Net.WebUtility.HtmlEncode(user.DisplayName)},</p><p>Bạn (hoặc ai đó) vừa yêu cầu đặt lại mật khẩu OneNetLab. Liên kết có hiệu lực trong 30 phút:</p><p><a href=\"{System.Net.WebUtility.HtmlEncode(link)}\">Đặt lại mật khẩu</a></p><p>Nếu không phải bạn, hãy bỏ qua email này.</p>";
+            await mail.SendAsync(user.Email, "OneNetLab — Đặt lại mật khẩu", text, html, ct);
             await AuditAsync(db, user.Email, "AUTH_RESET_REQUESTED", "User", user.Id.ToString(), "Password reset link issued.");
             return accepted;
         }).RequireRateLimiting("auth");
@@ -210,7 +210,8 @@ public static class AccountEndpoints
         // ------------------------------------------------------------------ Google OAuth
         api.MapGet("/auth/google/start", async (HttpContext http, string? returnTo, PlatformOptions opt, IGoogleOAuthClient google, AcademyDbContext db, CancellationToken ct) =>
         {
-            if (!opt.GoogleEnabled) return LoginRedirect(opt, "google_disabled");
+            http.Response.Headers.CacheControl = "no-store";
+            if (!opt.GoogleEnabled) return Results.Redirect("/#/login?error=google_disabled");
             var state = TokenUtil.Random(24);
             var verifier = TokenUtil.Random(48);
             var now = DateTime.UtcNow;
@@ -239,11 +240,11 @@ public static class AccountEndpoints
             HttpContext http, string? code, string? state, string? error,
             PlatformOptions opt, IGoogleOAuthClient google, AcademyDbContext db, CancellationToken ct) =>
         {
-            if (!opt.GoogleEnabled) return LoginRedirect(opt, "google_disabled");
-            if (!string.IsNullOrEmpty(error)) return LoginRedirect(opt, "google_cancelled");
+            http.Response.Headers.CacheControl = "no-store";
+            if (!opt.GoogleEnabled) return Results.Redirect("/#/login?error=google_disabled");
             var cookie = http.Request.Cookies[StateCookie];
             http.Response.Cookies.Delete(StateCookie, new CookieOptions { Path = StateCookiePath });
-            if (string.IsNullOrEmpty(code) || string.IsNullOrEmpty(state) || string.IsNullOrEmpty(cookie) ||
+            if (string.IsNullOrEmpty(state) || string.IsNullOrEmpty(cookie) ||
                 !TokenUtil.FixedTimeEquals(cookie, state))
             {
                 return LoginRedirect(opt, "google_state");
@@ -251,9 +252,17 @@ public static class AccountEndpoints
             var st = await ConsumeGrantAsync(db, $"state:{state}", ct);
             if (st is null) return LoginRedirect(opt, "google_state");
 
-            var info = await google.CompleteAsync(code, st.Verifier, ct);
-            if (info is null || string.IsNullOrEmpty(info.Sub)) return LoginRedirect(opt, "google_failed");
-            if (string.IsNullOrEmpty(info.Email) || !info.EmailVerified) return LoginRedirect(opt, "google_unverified");
+            if (error == "access_denied") return LoginRedirect(opt, "google_cancelled", st.ReturnTo);
+            if (!string.IsNullOrEmpty(error) || string.IsNullOrEmpty(code)) return LoginRedirect(opt, "google_failed", st.ReturnTo);
+            GoogleUserInfo? info;
+            try { info = await google.CompleteAsync(code, st.Verifier, ct); }
+            catch (Exception ex) when (!ct.IsCancellationRequested &&
+                ex is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException)
+            {
+                return LoginRedirect(opt, "google_failed", st.ReturnTo);
+            }
+            if (info is null || string.IsNullOrEmpty(info.Sub)) return LoginRedirect(opt, "google_failed", st.ReturnTo);
+            if (string.IsNullOrEmpty(info.Email) || !info.EmailVerified) return LoginRedirect(opt, "google_unverified", st.ReturnTo);
 
             var email = info.Email.Trim().ToLowerInvariant();
             var now = DateTime.UtcNow;
@@ -285,7 +294,7 @@ public static class AccountEndpoints
             {
                 if (!user.IsActive) return LoginRedirect(opt, "account_disabled");
                 if (user.GoogleSubject is null) user.GoogleSubject = info.Sub;
-                else if (user.GoogleSubject != info.Sub) return LoginRedirect(opt, "google_mismatch");
+                else if (user.GoogleSubject != info.Sub) return LoginRedirect(opt, "google_mismatch", st.ReturnTo);
                 user.EmailVerified = true;
                 user.AvatarUrl ??= avatar;
             }

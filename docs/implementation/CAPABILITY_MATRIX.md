@@ -19,7 +19,7 @@
 | Academy Runtime | Worker, Snapshots, Undo & Grader | `@ccna-sim/lab-runtime`, `@ccna-sim/grader` | Revisioned command envelopes, requestId dedup, scoped physical undo/redo, JSON export/import + schema migration, IndexedDB autosave, Web Worker RPC, isolated Node Grader bundle | `verified` | `packages/lab-runtime/test/runtime.test.ts`, `apps/grader/test/grader.test.ts`, `apps/web/e2e/academy-datacenter.spec.ts` | Snapshot restores configs/VLANs/topology/cables; transient ARP/OSPF/STP rebuilt via deterministic convergence | Academy `feature/network-academy` |
 | Academy Platform | Learning, Exams, Authoring, Admin | `server/Academy.Api` + PostgreSQL 16 + `apps/web` | VI default / EN toggle, Dashboard, Learning Center, Multi-type Question Bank + JSON/CSV staged import, Server-Authoritative Exams (zero answer-key leak, server clock, idempotent submit), Lab Authoring Publish Gate (A18), RBAC + IDOR protection (A17), Audit Log, Read-Only AI Tutor (blocked in exam) | `verified` | `server/Academy.Tests/AcademyApiTests.cs`, `apps/web/e2e/academy-platform.spec.ts`, live PostgreSQL 16 + Node Grader run | PDF/DOCX server OCR extraction & external LLM provider keys left configurable/opt-in behind provider interface | Academy `feature/network-academy` |
 
-## CNETLAB extensions
+## OneNetLab extensions
 | Area | Support | Evidence / limits |
 |---|---|---|
 | PC and Server HTTP | simulated | TCP data and FIN, remote configured page, RST, ACL. http.test.ts, tcp-connections.test.ts, services.test.ts |
@@ -51,7 +51,7 @@ The command list with its limits is generated from the source: [docs/COMMANDS.md
 | Delay per hop | simulated | realism.test.ts, three-branches.test.ts. Serialization, propagation (5 µs/km), switching, queueing and forwarding time add up on one virtual clock. Distance, extra delay, jitter and loss are set per cable. Not a radio or congestion model of a real carrier. |
 | Logging | simulated | Buffer, console, monitor, traps to a syslog server, timestamps from the device clock, NTP. The last 300 lines are saved with a lab. |
 | CLI errors, help, completion | simulated | cli-errors.test.ts checks the marker position of about 240 mistyped or cut-short lines. Help lists only what the device accepts. |
-| PC `show` commands | simulated | pc-shell.test.ts. An addition of CNETLAB, a real Windows PC has none. |
+| PC `show` commands | simulated | pc-shell.test.ts. An addition of OneNetLab, a real Windows PC has none. |
 | RIP, EIGRP, BGP | simulated / partial | routing-protocols.test.ts and three labs. IPv6 for all three, VRF, EIGRP named mode, BGP peer groups, multipath, route reflector and community. |
 | Configuration window | simulated | config-model.test.ts, config-gui.spec.ts. Forms read running-config and type IOS commands. |
 | Moving cables in the rack | implemented | academy-rack-holding.spec.ts, lab-domain.test.ts. Double-click a port to pull its cable, hold it, click another port to plug it in. SFP modules can be added. Several racks. |

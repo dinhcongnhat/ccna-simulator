@@ -7,11 +7,13 @@ import { useUiPrefs } from '../../../i18n/locale';
 import {OfficePanel} from '../printer/OfficePanel';
 import { SharedFolders } from './SharedFolders';
 import { remoteState } from './RemotePanels';
+import { Putty, type SerialLine } from './Putty';
 
 const titles = {
   computer: ['This PC','This PC'],
   ip: ['Cấu hình IP', 'IP Config'],
   cli: ['CMD', 'CMD'],
+  putty: ['PuTTY', 'PuTTY'],
   files: ['Chia sẻ tệp', 'Share Folder'],
   browser: ['Trình duyệt', 'Browser'],
   office:['In & quét','Print & Scan'],
@@ -48,7 +50,10 @@ function DesktopSurface({
   running = [],
   toggle,
   preview = false,
+  serial = false,
 }: {
+  /** There is a serial port with a cable to look at (Data Center only). */
+  serial?: boolean;
   preview?: boolean;
   pc: Pc;
   launch: (app: DesktopApp) => void;
@@ -57,7 +62,7 @@ function DesktopSurface({
   toggle: () => void;
 }) {
   const vi = useUiPrefs((s) => s.locale) === 'vi';
-  const apps = (Object.keys(titles) as DesktopApp[]).filter((a) => a !== 'wifi' || pc.wifi);
+  const apps = (Object.keys(titles) as DesktopApp[]).filter((a) => (a !== 'wifi' || pc.wifi) && (a !== 'putty' || serial));
   const remote = remoteState(pc);
   const address = pc.nic.ip?.address ?? pc.remote.dialSession?.local ?? (vi ? 'Chưa có IP' : 'No IP');
   return (
@@ -159,10 +164,12 @@ export function Desktop({
   pc,
   shell,
   initialApp,
+  serial,
   onChanged,
   onRename,
 }: {
   pc: Pc;
+  serial?: SerialLine;
   shell?: Shell;
   initialApp?: DesktopApp;
   onChanged: () => void;
@@ -192,7 +199,7 @@ export function Desktop({
   useEffect(() => {
     if (app) {
       root.current
-        ?.querySelector<HTMLElement>(app === 'cli' ? '.xterm-helper-textarea' : '.pc-window:not([hidden]) .pc-window-head button')
+        ?.querySelector<HTMLElement>(app === 'cli' ? '.pc-window:not([hidden]) .xterm-helper-textarea' : '.pc-window:not([hidden]) .pc-window-head button')
         ?.focus();
     } else if (previous.current) root.current?.querySelector<HTMLElement>('[data-testid="pc-app-' + previous.current + '"]')?.focus();
     previous.current = app;
@@ -211,6 +218,7 @@ export function Desktop({
       }}
     >
       <DesktopSurface
+        serial={Boolean(serial)}
         pc={pc}
         active={app}
         running={running}
@@ -238,7 +246,7 @@ export function Desktop({
               <Glyph name="close" />
             </button>
           </header>
-          {id==='office'? <OfficePanel key={printId} draft={printDraft} pc={pc} vi={vi} onChanged={onChanged}/>:id === 'files' || id === 'computer' ? (
+          {id === 'putty' ? serial && <Putty line={serial} vi={vi} /> : id==='office'? <OfficePanel key={printId} draft={printDraft} pc={pc} vi={vi} onChanged={onChanged}/>:id === 'files' || id === 'computer' ? (
             <SharedFolders print={print} startHome={id==='computer'} pc={pc} vi={vi} onChanged={onChanged} />
           ) : (
             (id !== 'cli' || app === id) && (

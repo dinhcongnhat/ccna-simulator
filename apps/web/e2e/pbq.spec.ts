@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
 
 test('practise a drag-and-drop PBQ with partial credit', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./#/dashboard');
+  await page.getByRole('link',{name:'Practice & exams',exact:true}).click();
   await page.getByRole('button', { name: 'PBQ', exact: true }).click();
   await expect(page).toHaveURL(/#\/pbq$/);
-  await expect(page.locator('.pbq-hero h2')).toContainText('Hands-on questions');
+  await expect(page.locator('.page-banner h1')).toContainText('Hands-on questions');
 
   await page.getByRole('button', { name: 'DNS record types' }).click();
   // Click to pick a token up, click a slot to drop it.
@@ -23,6 +24,14 @@ test('practise a drag-and-drop PBQ with partial credit', async ({ page }) => {
   await page.getByRole('button', { name: 'Back to trainer' }).click();
   await expect(page.locator('.pbq-stats')).toContainText('1/');
   await expect(page.locator('.pbq-bank tr', { hasText: 'DNS record types' })).toContainText('Weak');
+  // Its domain counts it, asks for it again, and opens a session of its own.
+  const domains = page.locator('.domain-card');
+  await expect(domains).toHaveCount(5);
+  const tried = domains.filter({ hasText: '1 to review' });
+  await expect(tried).toHaveCount(1);
+  await expect(tried.locator('.stage-count')).toHaveText(/^1\/\d+$/);
+  await domains.filter({ hasText: 'Services' }).click();
+  await expect(page.getByRole('button', { name: 'End session' })).toBeVisible();
 });
 
 test('a CLI simulation is graded by the live network', async ({ page }) => {

@@ -207,9 +207,9 @@ describe('two lines to the Internet', { timeout: 30_000 }, () => {
   it('keeps the web site open: a browser tries the second address of the name', () => {
     const { net, hq, home, breakLine } = twoLines();
     const sh = new PcShell(home);
-    expect(sh.execute('curl http://www.congty.vn')).toContain('CNETLAB Server');
+    expect(sh.execute('curl http://www.congty.vn')).toContain('OneNetLab Server');
     // Also straight to the backup address while the main line works: the answer leaves the way the question came.
-    expect(sh.execute('curl http://192.0.2.2')).toContain('CNETLAB Server');
+    expect(sh.execute('curl http://192.0.2.2')).toContain('OneNetLab Server');
     expect(show(hq, 'show route')).toMatch(/0\.0\.0\.0.*203\.0\.113\.1/);
     breakLine(true);
     sh.execute('ipconfig /flushdns');

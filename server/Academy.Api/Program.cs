@@ -36,6 +36,7 @@ builder.Services.AddSingleton(tokenService);
 // Read lazily from the final configuration (test hosts and secret stores add values after this point).
 builder.Services.AddSingleton(sp => PlatformOptions.From(sp.GetRequiredService<IConfiguration>()));
 builder.Services.AddMemoryCache();
+builder.Services.AddHostedService<ExamExpiry>();
 builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 builder.Services.AddHttpClient<IGoogleOAuthClient, GoogleOAuthClient>(c => c.Timeout = TimeSpan.FromSeconds(15));
@@ -126,7 +127,7 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {
-    c.SwaggerDoc("v1", new() { Title = "Network Academy API", Version = "v1" });
+    c.SwaggerDoc("v1", new() { Title = "OneNetLab API", Version = "v1" });
 });
 
 builder.Services.AddCors(options =>
@@ -140,6 +141,10 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+
+var accountOptions = app.Services.GetRequiredService<PlatformOptions>();
+if (accountOptions.GoogleConfigurationError is { } googleError)
+    app.Logger.LogWarning("Google sign-in disabled. {Reason}", googleError);
 
 // Ensure schema & original seed data exist on startup
 using (var scope = app.Services.CreateScope())
@@ -158,6 +163,18 @@ app.UseCors();
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+app.Use(async (ctx,next)=>{
+    if ((ctx.Request.Path.StartsWithSegments("/api/v1/llm") || ctx.Request.Path.StartsWithSegments("/api/v1/tutor")) &&
+        ctx.User.Identity?.IsAuthenticated==true) {
+        var db=ctx.RequestServices.GetRequiredService<AcademyDbContext>();
+        var uid=CurrentUserId(ctx.User);
+        if(await db.ExamAttempts.AnyAsync(a=>a.OwnerUserId==uid && MixedExams.Names.Contains(a.TemplateId) && a.Status=="in_progress")){
+            ctx.Response.StatusCode=403;
+            return;
+        }
+    }
+    await next();
+});
 
 if (app.Environment.IsDevelopment())
 {
@@ -375,9 +392,11 @@ api.MapPost("/questions/{id:guid}/publish", async (Guid id, ClaimsPrincipal prin
 // ============================================================================
 // Server-Authoritative Exam Attempts (Zero Answer Key Leakage, Server Clock, Idempotent Submit)
 // ============================================================================
+MixedExams.Map(api);
 api.MapPost("/exams/attempts", async (StartExamRequest req, ClaimsPrincipal principal, AcademyDbContext db) =>
 {
     var uid = CurrentUserId(principal);
+    if(req.TemplateId!=null)return await MixedExams.Start(req.TemplateId,uid,db);
     var poolQuery = db.Questions.Where(q => q.Status == "published").AsNoTracking();
     if (!string.IsNullOrWhiteSpace(req.DomainFilter))
     {
@@ -442,6 +461,9 @@ api.MapPut("/exams/attempts/{id:guid}/answers", async (Guid id, SaveExamAnswerRe
     var attempt = await db.ExamAttempts.FindAsync(id);
     if (attempt is null) return Results.NotFound();
     if (attempt.OwnerUserId != uid) return Results.Forbid();
+    if(req.SelectedIds is null)return Results.BadRequest();
+    if(MixedExams.IsMixed(attempt))
+        return await MixedExams.EditAnswer(attempt,new(req.QuestionId,req.SelectedIds.ToArray(),[],req.Revision,req.Flagged),db);
     if (attempt.Status != "in_progress")
     {
         return Results.Conflict(new { message = "Exam attempt has already been submitted." });
@@ -458,13 +480,14 @@ api.MapPut("/exams/attempts/{id:guid}/answers", async (Guid id, SaveExamAnswerRe
     return Results.Ok(new { saved = true });
 }).RequireAuthorization();
 
-api.MapPost("/exams/attempts/{id:guid}/submit", async (Guid id, ClaimsPrincipal principal, AcademyDbContext db) =>
+api.MapPost("/exams/attempts/{id:guid}/submit", async (Guid id, ClaimsPrincipal principal, AcademyDbContext db, IGraderClient grader, CancellationToken ct) =>
 {
     var uid = CurrentUserId(principal);
     var attempt = await db.ExamAttempts.FindAsync(id);
     if (attempt is null) return Results.NotFound();
     if (attempt.OwnerUserId != uid && !IsAdmin(principal)) return Results.Forbid();
 
+    if(MixedExams.IsMixed(attempt))return await MixedExams.Grade(attempt,db,grader,ct);
     // Idempotent submit: return already-computed authoritative result without double scoring
     if (attempt.Status == "submitted" && !string.IsNullOrEmpty(attempt.ResultBreakdownJson))
     {
@@ -542,6 +565,7 @@ api.MapGet("/exams/attempts/{id:guid}/result", async (Guid id, ClaimsPrincipal p
     {
         return Results.BadRequest(new { message = "Exam attempt has not been submitted yet." });
     }
+    if(MixedExams.IsMixed(attempt))return Results.Content(attempt.ResultBreakdownJson,"application/json");
     return Results.Ok(JsonSerializer.Deserialize<ExamResultResponse>(attempt.ResultBreakdownJson));
 }).RequireAuthorization();
 

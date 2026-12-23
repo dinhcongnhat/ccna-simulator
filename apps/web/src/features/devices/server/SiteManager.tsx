@@ -79,7 +79,7 @@ export function SiteManager({ pc, isVi, notify }: HostProps) {
         </select>
         <input
           aria-label="New host"
-          placeholder="www.cnetlab.local"
+          placeholder="www.onenetlab.local"
           value={newHost}
           maxLength={253}
           onChange={(e) => setNewHost(e.target.value)}

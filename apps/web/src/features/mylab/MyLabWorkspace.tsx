@@ -244,7 +244,7 @@ function HistoryPanel({ labId, onRestored, refreshKey }: { labId: string; onRest
  * The My Lab workspace chrome above the shared topology canvas: loads the lab into the canvas,
  * autosaves edits, records versions, shows history and runs the learner's own objectives.
  */
-export function MyLabWorkspace({ labId, onBack }: { labId: string; onBack: () => void }) {
+export function MyLabWorkspace({ contextBar, labId, onBack }: { contextBar: HTMLDivElement|null; labId: string; onBack: () => void }) {
   const isVi = useUiPrefs((s) => s.locale) === 'vi';
   const [lab, setLab] = useState<UserLabDetail | null>(null);
   const [objectives, setObjectives] = useState<Objective[]>([]);
@@ -449,7 +449,7 @@ export function MyLabWorkspace({ labId, onBack }: { labId: string; onBack: () =>
 
   return (
     <>
-      <div className="mylab-ws-head">
+      {contextBar && createPortal(<div className="mylab-ws-head">
         <button type="button" className="btn-xs" onClick={onBack}>
           ← My Lab
         </button>
@@ -502,7 +502,7 @@ export function MyLabWorkspace({ labId, onBack }: { labId: string; onBack: () =>
         >
           {isVi ? 'Xuất' : 'Export'}
         </button>
-      </div>
+      </div>,contextBar)}
       <SandboxToolbar
         saveLabel={isVi ? 'Lưu phiên bản' : 'Save version'}
         onSave={() => void saveVersion()}

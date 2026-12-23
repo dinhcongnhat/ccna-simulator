@@ -6,9 +6,14 @@ import { cableName, explain } from './messages';
 
 export const portKeyOf = (ref: PortRef) => `${ref.deviceId}::${ref.portId}`;
 
-/** The port under a point of the screen, in any view that draws ports as buttons. */
+/** What the 3D room knows: where a port is on the screen, and which one is under the pointer. */
+export const room3d: { where?: (ref: PortRef) => { x: number; y: number } | undefined; over?: PortRef } = {};
+
+/** The port under a point of the screen. */
 export function portUnder(x: number, y: number): PortRef | undefined {
-  const key = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-port-key]')?.dataset.portKey;
+  const at = document.elementFromPoint(x, y);
+  if (at instanceof HTMLCanvasElement && at.closest('.r3d-container')) return room3d.over;
+  const key = at?.closest<HTMLElement>('[data-port-key]')?.dataset.portKey;
   const [deviceId, portId] = key?.split('::') ?? [];
   return deviceId && portId ? { deviceId, portId } : undefined;
 }

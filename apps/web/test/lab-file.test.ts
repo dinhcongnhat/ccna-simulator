@@ -7,8 +7,8 @@ const device = (hostname: string, kind = 'router') => ({ kind, hostname, at: [0,
 
 describe('lab files', () => {
   it('keeps every Vietnamese letter of the title readable', () => {
-    expect(labFileName('Kiểm thử tổng hợp · Đề bài')).toBe('kiem-thu-tong-hop-de-bai.cnetlab.json');
-    expect(labFileName('···')).toBe('my-lab.cnetlab.json');
+    expect(labFileName('Kiểm thử tổng hợp · Đề bài')).toBe('kiem-thu-tong-hop-de-bai.onenetlab.json');
+    expect(labFileName('···')).toBe('my-lab.onenetlab.json');
   });
 
   it('takes a lab that was exported, and one without the optional parts', () => {

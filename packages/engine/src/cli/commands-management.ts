@@ -1,6 +1,8 @@
 import { mayOpen } from './commands-services';
+import type { Interface } from '../devices/device';
+import { interfaceStatus } from './show';
 import { isValidIp } from '../core/addressing';
-import { showCdp, showCdpNeighbors, showLldp, showLldpNeighbors } from '../services/discovery';
+import { CDP_HOLDTIME, showCdp, showCdpNeighbors, showLldp, showLldpNeighbors, type Discovery } from '../services/discovery';
 import { decodeType7, fromMd5Crypt, type Transport } from '../services/management';
 import { parseClockSet } from '../services/ntp';
 import { L3Device } from '../devices/l3-device';
@@ -130,6 +132,29 @@ function showIpSsh(s: Session): string {
   ].join('\n');
 }
 
+const wired = (ports: Interface[]) => ports.filter((i) => i.kind === 'physical');
+
+function showCdpInterface(d: Discovery, ports: Interface[]): string {
+  if (!d.cdpEnabled) return '% CDP is not enabled';
+  return wired(ports)
+    .filter((i) => i.cdp !== false)
+    .flatMap((i) => {
+      const { status, protocol } = interfaceStatus(i);
+      return [`${i.name} is ${status}, line protocol is ${protocol}`, '  Encapsulation ARPA', '  Sending CDP packets every 60 seconds', `  Holdtime is ${CDP_HOLDTIME} seconds`];
+    })
+    .join('\n');
+}
+
+function showLldpInterface(d: Discovery, ports: Interface[]): string {
+  if (!d.lldpEnabled) return '% LLDP is not enabled';
+  return wired(ports)
+    .flatMap((i) => {
+      const [tx, rx] = [i.lldp?.transmit !== false, i.lldp?.receive !== false];
+      return ['', `${i.name}:`, `    Tx: ${tx ? 'enabled' : 'disabled'}`, `    Rx: ${rx ? 'enabled' : 'disabled'}`, `    Tx state: ${tx && i.isUp ? 'IDLE' : 'INIT'}`, `    Rx state: ${rx && i.isUp ? 'WAIT FOR FRAME' : 'WAIT PORT OPER'}`];
+    })
+    .join('\n');
+}
+
 export const MANAGEMENT_COMMANDS: Command[] = [
   // CDP and LLDP
   { syntax: 'cdp run', modes: ['config'], help: 'Enable CDP (on by default)', run: (s) => void (requireIos(s).discovery.cdpEnabled = true) },
@@ -154,6 +179,11 @@ export const MANAGEMENT_COMMANDS: Command[] = [
   { syntax: 'show cdp', modes: EXEC, help: 'CDP timers and state', run: (s) => showCdp(requireIos(s).discovery) },
   { syntax: 'show cdp neighbors', modes: EXEC, help: 'Directly connected Cisco devices', run: (s) => showCdpNeighbors(requireIos(s).discovery, now(s)) },
   { syntax: 'show cdp neighbors detail', modes: EXEC, help: 'Neighbors with addresses, platform and version', run: (s) => showCdpNeighbors(requireIos(s).discovery, now(s), true) },
+  { syntax: 'show cdp entry <name>', modes: EXEC, help: '* | <device>: one neighbor in detail', choices: ['*'], run: (s, [name]) => showCdpNeighbors(requireIos(s).discovery, now(s), true, name) },
+  { syntax: 'show cdp interface', modes: EXEC, help: 'Interfaces that send CDP', run: (s) => showCdpInterface(requireIos(s).discovery, requireIos(s).interfaces) },
+  { syntax: 'show cdp interface <name...>', modes: EXEC, help: 'CDP on one interface', run: (s, [name]) => showCdpInterface(requireIos(s).discovery, [s.device.iface(name!)]) },
+  { syntax: 'show lldp interface', modes: EXEC, help: 'What each interface sends and receives', run: (s) => showLldpInterface(requireIos(s).discovery, requireIos(s).interfaces) },
+  { syntax: 'show lldp interface <name...>', modes: EXEC, help: 'LLDP on one interface', run: (s, [name]) => showLldpInterface(requireIos(s).discovery, [s.device.iface(name!)]) },
   { syntax: 'show lldp', modes: EXEC, help: 'LLDP timers and state', run: (s) => showLldp(requireIos(s).discovery) },
   { syntax: 'show lldp neighbors', modes: EXEC, help: 'Directly connected LLDP devices', run: (s) => showLldpNeighbors(requireIos(s).discovery, now(s)) },
   { syntax: 'show lldp neighbors detail', modes: EXEC, help: 'LLDP neighbors with addresses and capabilities', run: (s) => showLldpNeighbors(requireIos(s).discovery, now(s), true) },

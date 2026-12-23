@@ -8,7 +8,7 @@ import type { ProjectedDevice } from '@ccna-sim/contracts';
  * the interactive port meshes use, so the picture and the hit targets always line up.
  */
 
-const FONT = "'Inter', 'Be Vietnam Pro', system-ui, sans-serif";
+const FONT = "'Cnet Home', system-ui, sans-serif";
 const MONO = "'JetBrains Mono', ui-monospace, monospace";
 
 function canvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {

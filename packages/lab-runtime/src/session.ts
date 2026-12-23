@@ -69,7 +69,7 @@ export class LabSessionRuntime {
 
   constructor(options: LabRuntimeOptions = {}) {
     this.sessionId = options.sessionId ?? 'session-main';
-    this.title = options.title ?? 'Network Academy Lab';
+    this.title = options.title ?? 'OneNetLab Lab';
     this.seed = options.seed ?? 42;
     this.templateId = options.templateId;
     this.templateVersion = options.templateVersion;

@@ -98,6 +98,10 @@ export const IPV6_COMMANDS: Command[] = [
     );
   } },
 
+  { syntax: 'show ipv6 interface', modes: EXEC, help: 'IPv6 addresses and groups of every IPv6 interface', run: (s) => {
+    const d = requireIp(s);
+    return d.interfaces.filter((i) => d.ipv6.enabled(i)).map((i) => showIpv6Interface(d, i)).join('\n');
+  } },
   { syntax: 'show ipv6 interface <name...>', modes: EXEC, help: 'brief | <interface>: IPv6 addresses and groups', choices: ['brief'], run: (s, [name]) => {
     const d = requireIp(s);
     if (name && 'brief'.startsWith(name.toLowerCase())) return showIpv6IntBrief(d);

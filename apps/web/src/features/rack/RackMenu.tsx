@@ -11,9 +11,10 @@ export type MenuTarget = { x: number; y: number; ask?: 'module' } & ({ deviceId:
 type Item = { id: string; text: string; run: () => void; keep?: boolean; danger?: boolean; hint?: string } | '-';
 
 /** The menu of a device, a port, a cable or a cabinet. Right click, long press, or the ⋯ button open it. */
-export function RackMenu({ target, onClose }: { target: MenuTarget; onClose: () => void }) {
+export function RackMenu({ target, onClose, onZoom }: { target: MenuTarget; onClose: () => void; /** How this view enlarges the ports of a device. */ onZoom?: (id: Id) => void }) {
   const vi = useUiPrefs((s) => s.locale) === 'vi';
-  const { projection, runtime, selectedIds, openGuiConfig, setPortZoom, startCableTool, holdCable, selectCable, dispatch } = useStudio();
+  const { projection, runtime, selectedIds, openGuiConfig, setPortZoom: zoomPorts, startCableTool, holdCable, selectCable, dispatch } = useStudio();
+  const setPortZoom = onZoom ?? zoomPorts;
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: target.x, top: target.y });
   const [ask, setAsk] = useState<'name' | 'label' | 'remove' | 'rack' | 'optic' | 'module' | undefined>(target.ask);

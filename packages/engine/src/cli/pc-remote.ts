@@ -99,7 +99,7 @@ export function remoteAdapters(pc: Pc, row: (label: string, value: string) => st
       continue;
     }
     out.push(row('Connection-specific DNS Suffix', (vpn ? pc.remote.domain : undefined) ?? ''));
-    if (all) out.push(row('Description', vpn ? 'CNETLAB VPN Adapter' : 'WAN Miniport (PPPOE)'), row('DHCP Enabled', 'No'));
+    if (all) out.push(row('Description', vpn ? 'OneNetLab VPN Adapter' : 'WAN Miniport (PPPOE)'), row('DHCP Enabled', 'No'));
     const wide = vpn ? !pc.remote.state.settings?.routes : true;
     out.push(row('IPv4 Address', `${i.ip.address}${all ? '(Preferred)' : ''}`), row('Subnet Mask', prefixToMask(vpn ? (pc.remote.state.settings?.prefix ?? 32) : 32)), row('Default Gateway', wide ? '0.0.0.0' : ''));
     const dns = vpn ? pc.remote.state.settings?.dns : pc.remote.dialSession?.dns;

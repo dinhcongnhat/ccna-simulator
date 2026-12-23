@@ -1,0 +1,1912 @@
+{
+  "lessons": [
+    {
+      "key": 1,
+      "id": "dev-cli-001",
+      "titleVi": "Lần đầu vào CLI",
+      "summaryVi": "Dùng enable, mở trợ giúp bằng ? rồi vào chế độ cấu hình bằng configure terminal. Quan sát dấu nhắc.",
+      "url": "/lab/dev-cli-001?path=ccna&stage=meet-the-cli",
+      "title": "Lesson 1: First Contact",
+      "summary": "Take control of your first switch. Learn what its prompt means, ask it for help, and get ready to configure it.",
+      "briefing": "Before changing any settings, learn how the SWITCH prompt shows where you are and what you can do.\n\nAt the SWITCH terminal, move from Switch> into privileged EXEC mode. Confirm Switch# appears.\nAt Switch#, use ? to see available commands. Help opens without pressing Enter.\nEnter global configuration mode and confirm Switch(config)# appears. Do not change settings yet.\n\nNow that you can reach configuration mode, the next lab gives the switch a name."
+    },
+    {
+      "key": 2,
+      "id": "dev-cli-002",
+      "titleVi": "Đặt tên cho switch",
+      "summaryVi": "Đổi tên Switch thành Branch-SW1. Kiểm tra dấu nhắc mới.",
+      "url": "/lab/dev-cli-002?path=ccna&stage=meet-the-cli",
+      "title": "Lesson 2: Give It a Name",
+      "summary": "Set the switch hostname and verify it in the running configuration.",
+      "briefing": "This switch still has its generic name. Give it a clear identity so its prompt and active configuration are recognizable when you manage it.\n\nReach global configuration mode and set the hostname to Branch-SW1. Check that the prompt updates.\nReturn to privileged EXEC mode and inspect the running configuration to confirm the new hostname is active.\n\nNext, you’ll use CLI errors as clues when a command does not work the first time."
+    },
+    {
+      "key": 3,
+      "id": "dev-cli-003",
+      "titleVi": "Đọc lỗi cú pháp",
+      "summaryVi": "Thử gõ sai lệnh hostname, tìm vị trí dấu ^ rồi sửa tên thành Sandbox-SW1.",
+      "url": "/lab/dev-cli-003?path=ccna&stage=meet-the-cli",
+      "title": "Lesson 3: Learning From Errors",
+      "summary": "Break the CLI on purpose: trigger IOS's classic error messages, read the ^ marker, finish an incomplete command, and unlock show commands from config mode with 'do'.",
+      "briefing": "A practice switch gives you room to make mistakes on purpose. This time, use three rejected commands to learn what IOS is telling you, then correct each one.\n\nIn privileged EXEC mode, enter the misspelled command shwo running-config. Find the ^ marker under the word IOS cannot read, then run the corrected command.\nIn global configuration mode, enter hostname without a name. After the incomplete-command response, finish setting the hostname to Sandbox-SW1 and watch the prompt change.\nWhile still in configuration mode, try to display the running configuration. When the EXEC command is rejected there, use the new do prefix to run it from that mode and find the hostname you set.\n\nYou can now use an error to decide whether to fix a word, finish a command, or change how you run it. Next, you’ll navigate the command modes deliberately."
+    },
+    {
+      "key": 4,
+      "id": "dev-cli-004",
+      "titleVi": "Di chuyển giữa các chế độ",
+      "summaryVi": "Vào cấu hình Gi0/1, thoát bằng exit, tạo VLAN 10 rồi trở về EXEC bằng end.",
+      "url": "/lab/dev-cli-004?path=ccna&stage=meet-the-cli",
+      "title": "Lesson 4: Find Your Way Around",
+      "summary": "Practice moving between CLI modes without getting lost.",
+      "briefing": "You have reached global configuration mode before. Now trace the CLI hierarchy through its submodes without changing interface settings.\n\nMove from the initial user prompt through privileged EXEC into global configuration mode, watching each prompt change.\nEnter interface configuration for g0/1, then return one level to global configuration mode.\nEnter configuration for VLAN 10, then jump back to privileged EXEC mode.\n\nThis route gives you the mode changes you’ll need when you begin working faster at the prompt."
+    },
+    {
+      "key": 5,
+      "id": "dev-cli-005",
+      "titleVi": "Viết tắt lệnh",
+      "summaryVi": "Dùng en rồi wr để lưu cấu hình. Kiểm tra với show startup-config.",
+      "url": "/lab/dev-cli-005?path=ccna&stage=meet-the-cli",
+      "title": "Lesson 5: Type Smart, Not Hard",
+      "summary": "Abbreviations and Tab make you fast — learn where they bite before the exam does.",
+      "briefing": "Repeated commands take time to type. IOS accepts unique abbreviations, completes commands with Tab, and keeps a command history. Explore those shortcuts and the point where one becomes ambiguous.\n\nFrom the initial prompt, enter privileged EXEC mode using the abbreviation en. Return to user EXEC mode, then type en again and use Tab to complete it before submitting.\nSave the configuration so startup configuration has something to display. Try sh st and read the ambiguous-command response; add enough letters with sh start to display startup configuration.\nEnter global configuration and open interface g0/1. Recall that command with the Up arrow, shorten it to int g0/2, and move into g0/2 configuration.\n\nA shortcut works only when IOS can tell which command you mean. Next, you’ll use show output to make a targeted change."
+    },
+    {
+      "key": 6,
+      "id": "dev-cli-006",
+      "titleVi": "Đọc bảng VLAN",
+      "summaryVi": "Dùng show vlan brief để xác định VLAN của Gi0/1. Đối chiếu với show running-config.",
+      "url": "/lab/dev-cli-006?path=ccna&stage=meet-the-cli",
+      "title": "Lesson 6: Read the Switch - VLANs",
+      "summary": "Use show commands to inspect VLAN membership and practice shutting down an interface.",
+      "briefing": "This switch already has separate SALES and HR VLANs. Before touching a port, inspect the VLAN table to find the interface assigned to VLAN 20.\n\nEnter privileged EXEC mode and display the VLAN membership table. Identify the HR port in VLAN 20 from the output.\nEnter that interface’s configuration mode and administratively shut it down. Leave the SALES port alone.\n\nAfter reading existing VLANs, you’ll practice creating them and undoing the change."
+    },
+    {
+      "key": 7,
+      "id": "dev-cli-014",
+      "titleVi": "Tạo và xóa VLAN",
+      "summaryVi": "Tạo VLAN 10 và 20, sau đó xóa VLAN 20. Dùng show vlan brief để kiểm tra.",
+      "url": "/lab/dev-cli-014?path=ccna&stage=meet-the-cli",
+      "title": "Lesson 7: Make and Undo",
+      "summary": "Create two VLANs, confirm them with show vlan brief, then remove them with the no command and confirm they are gone.",
+      "briefing": "You have read a VLAN table; now change one and restore it. IOS uses the no prefix to undo configuration, and this lab makes the result visible.\n\nCreate VLAN 10 and VLAN 20. Leave VLAN configuration mode with exit to commit the entries, then display the VLAN table and confirm both appear.\nReturn to global configuration mode and remove both VLANs using no. Display the VLAN table again; only the default VLAN should remain.\n\nNext, you’ll read interface status and decide which down port actually needs attention."
+    },
+    {
+      "key": 8,
+      "id": "dev-cli-007",
+      "titleVi": "Đọc trạng thái cổng",
+      "summaryVi": "Tìm cổng Gi0/3 đang bị tắt và bật lại bằng no shutdown.",
+      "url": "/lab/dev-cli-007?path=ccna&stage=meet-the-cli",
+      "title": "Lesson 8: Read the Switch - Interfaces",
+      "summary": "Use show commands to inspect interface status and bring a port back up.",
+      "briefing": "This closet switch has several ports reported as down. Only g0/3 has a device attached: the Ops workstation. The other down ports, g0/2 and g0/4, lead to empty jacks.\n\nIn privileged EXEC mode, inspect the status of all interfaces and then the brief IP interface view. Compare administrative state with the presence of a connected device.\nEnter configuration for g0/3 and bring it administratively up. Leave the empty jacks shut; clearing their shutdown state cannot create a physical link.\n\nOnce you know how to read and correct live state, you’ll learn how to preserve a configuration across a reboot."
+    },
+    {
+      "key": 9,
+      "id": "dev-cli-008",
+      "titleVi": "Lưu cấu hình",
+      "summaryVi": "Lưu cấu hình đang chạy vào startup-config để giữ thay đổi khi khởi động lại.",
+      "url": "/lab/dev-cli-008?path=ccna&stage=meet-the-cli",
+      "title": "Lesson 9: Save Your Work",
+      "summary": "Learn the difference between running and startup configuration, then save your changes.",
+      "briefing": "This switch has an active configuration, but a coming power cycle will reload the startup configuration. Check what is saved before you make the two match.\n\nIn privileged EXEC mode, inspect the startup configuration and note what is currently stored.\nSave the running configuration to startup configuration.\nInspect startup configuration again and confirm the switch settings now appear there.\n\nThe next lab combines inspection, a few repairs, and saving in one assignment."
+    },
+    {
+      "key": 10,
+      "id": "dev-cli-test-001",
+      "titleVi": "Kiểm tra switch chi nhánh",
+      "summaryVi": "Đặt tên Branch-SW1, tạo VLAN 10, 20, 30, bật Gi0/3 và lưu cấu hình.",
+      "url": "/lab/dev-cli-test-001?path=ccna&stage=meet-the-cli",
+      "title": "Lesson 10: Test 1 — Investigate",
+      "summary": "Audit a misconfigured switch, fix the hostname, create the required VLANs, bring the disabled desk port back online, and save your work.",
+      "briefing": "A switch has been handed over with an incorrect name, missing VLANs, and a disabled desk port. Investigate its current state before making repairs.\n\nIn privileged EXEC mode, inspect the running configuration, VLAN table, and interface status to identify what is present and what needs work.\nChange the hostname to Branch-SW1 and create VLANs 10, 20, and 30.\nBring the disabled desk port g0/3 back online.\nReturn to privileged EXEC mode, verify the active configuration, and save it.\n\nNext, you’ll add a login message that is visible when someone connects to a switch."
+    },
+    {
+      "key": 11,
+      "id": "dev-cli-009",
+      "titleVi": "Thông báo đăng nhập",
+      "summaryVi": "Đặt banner motd với nội dung Authorized Access Only - Branch Office.",
+      "url": "/lab/dev-cli-009?path=ccna&stage=meet-the-cli",
+      "title": "Lesson 11: Leave a Note",
+      "summary": "Configure a message-of-the-day banner and verify it appears in the running configuration.",
+      "briefing": "A switch should identify its access rules to anyone connecting. Add a message-of-the-day banner, then see when it appears and confirm it is in the active configuration.\n\nIn global configuration mode, set the banner text to exactly Authorized Access Only - Branch Office. Preserve the capitalization and spaces.\nReturn from configuration mode to user EXEC mode to trigger the banner on the next login.\nReturn to privileged EXEC mode and inspect the running configuration for the banner.\n\nA banner warns users; the next lab starts controlling who can enter privileged mode."
+    },
+    {
+      "key": 12,
+      "id": "dev-cli-010",
+      "titleVi": "Bảo vệ chế độ đặc quyền",
+      "summaryVi": "Đặt enable password là CCNA trong mô phỏng.",
+      "url": "/lab/dev-cli-010?path=ccna&stage=meet-the-cli",
+      "title": "Lesson 12: Security First",
+      "summary": "Set an enable password and test logging in with it.",
+      "briefing": "The switch currently lets you enter privileged EXEC mode without a password. Protect that transition and test that the new prompt behaves as expected.\n\nEnter global configuration mode and set an unencrypted enable password of CCNA.\nReturn to user EXEC mode, then enter privileged EXEC mode again using CCNA when prompted.\n\nNext, you’ll replace this basic protection with an enable secret and secure local console access."
+    },
+    {
+      "key": 13,
+      "id": "dev-cli-011",
+      "titleVi": "Bảo vệ console",
+      "summaryVi": "Đặt enable secret là CCNA và yêu cầu đăng nhập tại line console 0 bằng Console123.",
+      "url": "/lab/dev-cli-011?path=ccna&stage=meet-the-cli",
+      "title": "Lesson 13: Lock the Door",
+      "summary": "Set an enable secret and configure the console line password.",
+      "briefing": "Privileged access and physical console access are separate. Configure both so an administrator must authenticate at the appropriate prompt.\n\nIn global configuration mode, set the enable secret to CCNA.\nProtect console line 0 with password Console123 and require login on that line. The login setting returns to the prompt without opening a new session.\nReturn to user EXEC mode and enter privileged EXEC mode again with the CCNA secret.\n\nNext, you’ll apply line authentication to remote terminal sessions."
+    },
+    {
+      "key": 14,
+      "id": "dev-cli-012",
+      "titleVi": "Truy cập từ xa",
+      "summaryVi": "Đặt mật khẩu Remote123 cho line vty 0 4 và bật login.",
+      "url": "/lab/dev-cli-012?path=ccna&stage=meet-the-cli",
+      "title": "Lesson 14: Where is the Remote",
+      "summary": "Configure VTY lines for remote access and set a shared password.",
+      "briefing": "The console serves someone at the switch; VTY lines serve remote terminal sessions. Configure the five VTY lines so each remote session requires the same password.\n\nIn global configuration mode, select VTY lines 0 through 4. That range is five lines; keep 0 and 4 separate when entering it.\nSet their shared password to Remote123 and require login on those lines.\n\nA shared line password works, but the next lab moves remote access to individual accounts."
+    },
+    {
+      "key": 15,
+      "id": "dev-cli-013",
+      "titleVi": "Tài khoản cục bộ",
+      "summaryVi": "Tạo admin quyền 15 với password admin123 và bật login local trên VTY 0–4.",
+      "url": "/lab/dev-cli-013?path=ccna&stage=meet-the-cli",
+      "title": "Lesson 15: Who Gets In",
+      "summary": "Create local user accounts and switch from shared line passwords to per-user authentication.",
+      "briefing": "A shared VTY password does not identify which administrator connected. Give the switch a local administrator account, then make remote logins use that account database.\n\nIn global configuration mode, create user admin with password admin123 and privilege level 15.\nChange VTY lines 0 through 4 to local username authentication rather than a shared line password.\nReturn to privileged EXEC mode and confirm the user and VTY login setting in the running configuration.\n\nNext, you’ll review a partly configured switch and finish its access controls."
+    },
+    {
+      "key": 16,
+      "id": "dev-cli-test-002",
+      "titleVi": "Kiểm tra chính sách truy cập",
+      "summaryVi": "Giữ enable password netadmin. Yêu cầu mật khẩu lobbyconsole trên console, dùng tài khoản cục bộ trên VTY 0–4.",
+      "url": "/lab/dev-cli-test-002?path=ccna&stage=meet-the-cli",
+      "title": "Lesson 16: Test 2 — Access Review Before Go-Live",
+      "summary": "Reinforce console security, VTY access, local authentication, verification, and saving.",
+      "briefing": "This lobby switch already has an enable password and a local administrator account. Its console and VTY access still need attention before handoff.\n\nEnter privileged EXEC mode with the existing enable password netadmin, then reach global configuration mode. The existing local account is already present.\nProtect console line 0 with password lobbyconsole and require login.\nConfigure VTY lines 0 through 4 to authenticate against local usernames.\nInspect the running configuration to confirm both access settings, then save the configuration.\n\nThe next exam asks you to assemble a complete baseline configuration on your own."
+    },
+    {
+      "key": 17,
+      "id": "dev-cli-exam-001",
+      "titleVi": "Cấu hình switch đầu tiên",
+      "summaryVi": "Đặt tên Floor1-SW1, enable password cisco, tài khoản tech với password tech123, console dùng console123, VTY 0–4 dùng login local. Lưu cấu hình.",
+      "url": "/lab/dev-cli-exam-001?path=ccna&stage=meet-the-cli",
+      "title": "Exam — Configure Your First Switch",
+      "summary": "Combine everything you learned in Meet the CLI into one complete baseline configuration.",
+      "briefing": "A new switch is ready for its baseline configuration. Apply the required identity and access settings, then verify and save them using the skills from this section.\n\nSet hostname Floor1-SW1 and an enable password of cisco.\nCreate local user tech with password tech123.\nProtect console line 0 with password console123 and require login. Set VTY lines 0 through 4 to use local login.\nCheck the running configuration, save it, then check the startup configuration to confirm the saved settings.\n\nWith local access configured and saved, the final lab adds encrypted management from a PC."
+    },
+    {
+      "key": 18,
+      "id": "dev-cli-exam-002",
+      "titleVi": "Chuẩn bị SSH",
+      "summaryVi": "Đặt SW1, domain ccna.lab, admin quyền 15 password sshadmin, enable secret cisco. Tạo khóa RSA 2048 bit, bật SSH v2, VTY 0–4 chỉ dùng SSH và login local. Đặt SVI VLAN 1 là 192.168.1.1/24.",
+      "url": "/lab/dev-cli-exam-002?path=ccna&stage=meet-the-cli",
+      "title": "Exam — SSH Into the Switch",
+      "summary": "Turn a console-only switch into one you can administer remotely: build the full SSH stack, then prove it by opening an SSH session from the PC.",
+      "briefing": "So far, you have configured switches through their local consoles. This switch needs an encrypted management path from the Admin PC. It starts without a management IP, and its VTY lines allow only Telnet.\n\nSet hostname SW1 and domain ccna.lab. Create user admin with password sshadmin and privilege level 15, then set the enable secret to cisco.\nGenerate 2048-bit RSA keys for SSH. IOS requires the hostname and domain before it can generate them.\nGive the VLAN 1 management interface address 192.168.1.1 with mask 255.255.255.0, and bring the interface up.\nChange VTY lines 0 through 4 to local login and allow SSH only in place of Telnet.\nInspect the running configuration and save it. Then open the Admin PC terminal from the topology and connect with ssh admin@192.168.1.1. Enter sshadmin when prompted; the privilege-15 session should open at SW1#.\n\nThis final connection proves the identity, keys, management address, and access settings work together."
+    },
+    {
+      "key": 19,
+      "id": "dev-sw-act-01",
+      "titleVi": "Đọc sơ đồ cổng",
+      "summaryVi": "Kiểm tra show interfaces status và tìm cổng chưa kết nối trong bốn cổng đầu.",
+      "url": "/lab/dev-sw-act-01?path=ccna&stage=learn-switching",
+      "title": "Lesson 1: Read the Switch Map",
+      "summary": "Read a switch’s port map with show interfaces status: which ports are live, which are empty, and which VLAN each endpoint sits in.",
+      "briefing": "Three desks are connected to this switch, and one wall port is empty. Read the port map before making any change.\n\nInspect interface status in privileged mode. Find the port marked notconnect and distinguish it from the three connected ports.\nRead the VLAN column. Confirm PC-A and PC-B are in VLAN 10, while PC-C is in VLAN 20.\n\nNext, you will select individual ports and label their purpose."
+    },
+    {
+      "key": 20,
+      "id": "dev-sw-act-02",
+      "titleVi": "Ghi chú cổng",
+      "summaryVi": "Đặt description cho Gi0/1 là Sales-PC và Gi0/2 là File-Server.",
+      "url": "/lab/dev-sw-act-02?path=ccna&stage=learn-switching",
+      "title": "Lesson 2: Select and Describe Ports",
+      "summary": "Select an exact interface, label its purpose with a description, and verify just that port with show running-config interface.",
+      "briefing": "Two live ports need clear labels so their connected devices are easy to identify.\n\nSelect g0/1, which reaches the Sales PC, and describe it as Sales-PC.\nSelect g0/2, which reaches the file server, and describe it as File-Server.\nReturn to privileged mode and inspect the running configuration for g0/1 only. Confirm its description appears.\n\nNext, you will control whether a port is administratively enabled."
+    },
+    {
+      "key": 21,
+      "id": "dev-sw-act-03",
+      "titleVi": "Điều khiển trạng thái cổng",
+      "summaryVi": "Tắt Gi0/3 và bật lại Gi0/2. Xác minh bằng show interfaces status.",
+      "url": "/lab/dev-sw-act-03?path=ccna&stage=learn-switching",
+      "title": "Lesson 3: Administrative State",
+      "summary": "Use shutdown and no shutdown to control a port administratively, and tell a disabled port from an empty notconnect one.",
+      "briefing": "One old workstation port must be disabled, while a desk port was disabled by mistake. The empty wall port provides a useful comparison.\n\nAdministratively shut g0/3, the old workstation port. Its status should become disabled.\nRestore g0/4, the active desk port. Its status should become connected.\nCompare them with empty g0/5, which should read notconnect. A disabled port and an empty port have different causes.\n\nNext, you will diagnose a single silent desk without changing its VLAN."
+    },
+    {
+      "key": 22,
+      "id": "dev-sw-act-04",
+      "titleVi": "Khôi phục cổng mất kết nối",
+      "summaryVi": "Bật lại Gi0/2, đưa vào VLAN 10 và kiểm tra PC-A đến PC-B.",
+      "url": "/lab/dev-sw-act-04?path=ccna&stage=learn-switching",
+      "title": "Lesson 4: Restore the Silent Port",
+      "summary": "Troubleshoot a desk that went silent: read the evidence, decide whether it is a config or cabling fault, and restore the port without disturbing its VLAN.",
+      "briefing": "A Sales desk on g0/2 is offline, while the other links work. Check the switch before assuming the cable is faulty.\n\nInspect interface status and confirm g0/2 is administratively disabled.\nRestore only g0/2. Keep its access VLAN unchanged.\nInspect the VLAN table and confirm g0/2 is still in VLAN 10.\n\nNext, you will make the same kind of change across a range of ports."
+    },
+    {
+      "key": 23,
+      "id": "dev-sw-act-05",
+      "titleVi": "Cấu hình hàng loạt",
+      "summaryVi": "Dùng interface range để tắt các cổng Gi0/4 đến Gi0/6.",
+      "url": "/lab/dev-sw-act-05?path=ccna&stage=learn-switching",
+      "title": "Lesson 5: Configure a Port Range",
+      "summary": "Apply one configuration to several ports at once with interface range, then verify every member — a security best practice: disable all unused ports.",
+      "briefing": "Three unused wall ports currently have temporary devices attached. Disable the group while leaving the active desks alone.\n\nSelect g0/4 through g0/6 together with interface range and administratively shut the selected ports.\nReturn to privileged mode and inspect the brief interface view. Confirm g0/4, g0/5, and g0/6 are down.\n\nNext, you will audit link speed and duplex as well as link state."
+    },
+    {
+      "key": 24,
+      "id": "dev-sw-act-06",
+      "titleVi": "Tốc độ và song công",
+      "summaryVi": "Kiểm tra tốc độ và chế độ song công bằng show interfaces status.",
+      "url": "/lab/dev-sw-act-06?path=ccna&stage=learn-switching",
+      "title": "Lesson 6: Link Settings Audit",
+      "summary": "Audit port link state, duplex, and speed with any show command that exposes those facts. Use show interfaces status for the summary or show interfaces for the detailed per-port view, then explain why auto is the normal default.",
+      "briefing": "The switch has three connected desks and one empty wall port. Audit the live links without changing the configuration.\n\nInspect the interface status or detailed interface view. Identify which ports are connected and which port is empty.\nRead the negotiated speed and duplex for the connected links. Confirm PC-A and PC-B are in VLAN 10, and PC-C is in VLAN 20.\n\nNext, you will look inside the Ethernet frames these links carry."
+    },
+    {
+      "key": 25,
+      "id": "dev-sw-act-07",
+      "titleVi": "Khung Ethernet",
+      "summaryVi": "Xem cấu trúc khung Ethernet II. Xác định trường cho biết giao thức lớp trên.",
+      "url": "/lab/dev-sw-act-07?path=ccna&stage=learn-switching",
+      "title": "Lesson 7: Build an Ethernet Frame",
+      "summary": "Learn the fields of an Ethernet frame, how MAC addresses and EtherType are written in hexadecimal, then generate a real frame walk with a ping.",
+      "briefing": "PC-A needs to send a frame to PC-B through one switch. Study the frame before watching it move across the wire.\n\nAssemble the Ethernet frame fields. Identify the destination MAC used for forwarding, the source MAC the switch learns, and the hexadecimal MAC and EtherType values.\nOpen PC-A and ping PC-B (192.168.10.20). Step through the ARP request, Ethernet frame, and ICMP payload in the packet view.\n\nNext, you will decide when a switch forwards, floods, or filters a frame."
+    },
+    {
+      "key": 26,
+      "id": "dev-sw-act-08",
+      "titleVi": "Chuyển tiếp hay phát tràn",
+      "summaryVi": "Xét một khung unicast có MAC đích chưa xuất hiện trong bảng MAC của VLAN.",
+      "url": "/lab/dev-sw-act-08?path=ccna&stage=learn-switching",
+      "title": "Lesson 8: Forward, Flood, or Filter",
+      "summary": "Decide what a switch does with each frame — forward, flood, or filter — based on its MAC address table, and learn that source learning happens before destination lookup.",
+      "briefing": "A switch has three connected ports in VLAN 10. Its forwarding choice depends on the destination MAC and what it has already learned.\n\nInspect the port map and confirm g0/1, g0/2, and g0/3 share VLAN 10.\nWork through an unknown destination, a learned destination, a destination on the incoming port, and a broadcast. Decide whether the switch floods, forwards, or filters each frame.\n\nNext, you will compare those predictions with real MAC-table evidence."
+    },
+    {
+      "key": 27,
+      "id": "dev-sw-lesson-001",
+      "titleVi": "Theo dõi switch học địa chỉ",
+      "summaryVi": "Ping từ PC-A tới 192.168.10.20. So sánh show mac address-table trước và sau khi ping.",
+      "url": "/lab/dev-sw-lesson-001?path=ccna&stage=learn-switching",
+      "title": "Lesson 9: Watch a Switch Learn",
+      "summary": "Predict, observe, and verify how an empty switch MAC table becomes a learned forwarding table after real traffic.",
+      "briefing": "Four Sales PCs share VLAN 10 on one switch. The MAC table starts empty, so the first exchange gives you a chance to watch the switch learn.\n\nInspect the switch MAC table before traffic and confirm it has no dynamic entries for the PCs.\nFrom PC-A, ping PC-B (192.168.10.20). Predict the first forwarding decision, then watch ARP, flooding, and source MAC learning in the packet view.\nPing PC-B again. Compare the learned path with the first exchange, then find PC-A on g0/1 and PC-B on g0/2 in the MAC table.\nPing PC-C (192.168.10.30) and PC-D (192.168.10.40) from PC-A. Inspect the MAC table again and map all four PCs to g0/1 through g0/4.\n\nThis learning pattern explains how the switch makes later forwarding decisions."
+    },
+    {
+      "key": 28,
+      "id": "dev-sw-act-10",
+      "titleVi": "Lọc bảng MAC",
+      "summaryVi": "Tạo lưu lượng từ PC-A tới PC-B rồi tìm MAC của PC-A trên switch.",
+      "url": "/lab/dev-sw-act-10?path=ccna&stage=learn-switching",
+      "title": "Lesson 10: Filter MAC Evidence",
+      "summary": "Generate traffic in two VLANs, then answer targeted questions with the filtered show mac address-table commands (dynamic, vlan, interface) instead of reading the whole table.",
+      "briefing": "Sales and IT share one switch but use separate VLANs. Sales uses g0/1 and g0/2; IT uses g0/3 and g0/4. Generate traffic first, then narrow the MAC table to the entries you need.\n\nFrom PC-A (192.168.10.10), reach PC-B (192.168.10.20) in VLAN 10. From PC-C (192.168.20.30), reach PC-D (192.168.20.40) in VLAN 20.\nInspect only dynamic MAC entries, then filter the table to VLAN 10.\nFilter by g0/3 to identify the address learned on that IT port.\n\nNext, you will compare a host's ARP cache with the switch's MAC table."
+    },
+    {
+      "key": 29,
+      "id": "dev-sw-act-11",
+      "titleVi": "ARP trước ICMP",
+      "summaryVi": "Từ PC-A ping PC-B lần đầu, xem arp -a trên PC-A và xác định giao thức phân giải địa chỉ.",
+      "url": "/lab/dev-sw-act-11?path=ccna&stage=learn-switching",
+      "title": "Lesson 11: ARP Before ICMP",
+      "summary": "See why a host must resolve a MAC address with ARP before it can ping, read the host ARP cache with arp -a, and tell it apart from the switch MAC table.",
+      "briefing": "PC-A (192.168.10.10) and PC-B (192.168.10.20) share VLAN 10, but PC-A does not yet know PC-B's MAC address.\n\nPing PC-B from PC-A. Follow the ARP request and reply before the ICMP exchange in the packet view.\nInspect PC-A's ARP cache with arp -a and find the IP-to-MAC mapping for PC-B.\nCompare that host mapping with the switch MAC table, which records MAC addresses and incoming ports.\n\nNext, you will use actual packets to find the boundary between VLANs."
+    },
+    {
+      "key": 30,
+      "id": "dev-sw-act-12",
+      "titleVi": "Kiểm tra kết nối VLAN",
+      "summaryVi": "PC-A và PC-B trong VLAN 10 phải liên lạc được. PC-C thuộc VLAN 20 phải cách ly. Xác định lý do.",
+      "url": "/lab/dev-sw-act-12?path=ccna&stage=learn-switching",
+      "title": "Lesson 12: Same VLAN, Different VLAN",
+      "summary": "Prove that two hosts in the same VLAN can reach each other, and that a host cannot reach a different VLAN at Layer 2 — the switch stops it without a router.",
+      "briefing": "PC-A (192.168.10.10) on g0/1 and PC-B on g0/2 share VLAN 10. PC-C on g0/3 is in VLAN 20. No router connects the two VLANs.\n\nFrom PC-A, ping PC-B (192.168.10.20) and confirm delivery inside VLAN 10.\nFrom PC-A, try PC-C (192.168.20.30). Confirm the attempt fails and inspect where the packet path stops.\n\nNext, you will use the port map to explain VLAN broadcast domains."
+    },
+    {
+      "key": 31,
+      "id": "dev-sw-act-13",
+      "titleVi": "Miền quảng bá",
+      "summaryVi": "So sánh các cổng thuộc VLAN 10 và VLAN 20. Xác định số miền quảng bá của hai VLAN này.",
+      "url": "/lab/dev-sw-act-13?path=ccna&stage=learn-switching",
+      "title": "Lesson 13: VLANs as Broadcast Domains",
+      "summary": "Understand a VLAN as a single broadcast domain: a broadcast floods to every port in the VLAN and stops at its boundary.",
+      "briefing": "One physical switch carries two broadcast domains. A broadcast should stay within the sender's VLAN.\n\nInspect the port map. Confirm g0/1 and g0/2 carry PC-A and PC-B in VLAN 10, while g0/3 carries PC-C in VLAN 20.\nPredict which ports can receive a broadcast from PC-A and why PC-C is outside that flood domain.\n\nNext, you will create a VLAN object yourself."
+    },
+    {
+      "key": 32,
+      "id": "dev-sw-act-14",
+      "titleVi": "Tạo VLAN có tên",
+      "summaryVi": "Tạo VLAN 10 và đặt tên SALES.",
+      "url": "/lab/dev-sw-act-14?path=ccna&stage=learn-switching",
+      "title": "Lesson 14: Create and Name a VLAN",
+      "summary": "Create a single VLAN, give it a meaningful name, and verify it with show vlan brief.",
+      "briefing": "The switch has only default VLAN 1. Add a named VLAN for Sales before assigning any desks to it.\n\nCreate VLAN 10 and name it SALES.\nInspect the brief VLAN table and confirm VLAN 10 SALES is active.\n\nNext, you will build several department VLANs in one session."
+    },
+    {
+      "key": 33,
+      "id": "dev-sw-act-15",
+      "titleVi": "Tạo VLAN phòng ban",
+      "summaryVi": "Tạo 10 SALES, 20 HR và 30 IT.",
+      "url": "/lab/dev-sw-act-15?path=ccna&stage=learn-switching",
+      "title": "Lesson 15: Build Department VLANs",
+      "summary": "Create and name several department VLANs in one sitting, then confirm the whole VLAN database.",
+      "briefing": "The switch needs separate VLANs for three departments. Only default VLAN 1 exists now.\n\nCreate and name VLAN 10 SALES.\nCreate and name VLAN 20 HR.\nCreate and name VLAN 30 IT. Inspect the VLAN table to confirm all three names and IDs.\n\nNext, you will repair a VLAN database with only part of this design in place."
+    },
+    {
+      "key": 34,
+      "id": "dev-sw-act-16",
+      "titleVi": "Sửa cơ sở dữ liệu VLAN",
+      "summaryVi": "Sửa tên sai và hoàn thiện 10 SALES, 20 HR, 30 IT.",
+      "url": "/lab/dev-sw-act-16?path=ccna&stage=learn-switching",
+      "title": "Lesson 16: Repair the VLAN Database",
+      "summary": "Diagnose and repair a VLAN database: one VLAN is misnamed and another is missing entirely.",
+      "briefing": "The intended VLAN design is 10 SALES, 20 HR, and 30 IT. The current table contains a wrong name and a missing VLAN.\n\nInspect the brief VLAN table. Find VLAN 10 SALESS and confirm VLAN 20 is missing.\nRename VLAN 10 to SALES.\nCreate VLAN 20 HR. Leave the correctly named VLAN 30 IT unchanged.\n\nNext, you will build the full VLAN set without guided commands."
+    },
+    {
+      "key": 35,
+      "id": "dev-sw-act-17",
+      "titleVi": "Kiểm tra kiến thức VLAN",
+      "summaryVi": "Cấu hình đủ ba VLAN 10 SALES, 20 HR và 30 IT.",
+      "url": "/lab/dev-sw-act-17?path=ccna&stage=learn-switching",
+      "title": "Exam 1: VLAN Foundations",
+      "summary": "Without hints: create and name the three department VLANs and verify the database.",
+      "briefing": "This is an independent VLAN database check. The switch starts with only default VLAN 1.\n\nCreate VLAN 10 SALES.\nCreate VLAN 20 HR.\nCreate VLAN 30 IT.\nInspect the brief VLAN table and confirm each ID has the required name.\n\nNext, you will place physical desk ports into these VLANs."
+    },
+    {
+      "key": 36,
+      "id": "dev-sw-act-18",
+      "titleVi": "Cổng access đầu tiên",
+      "summaryVi": "Đặt Gi0/1 ở chế độ access tĩnh thuộc VLAN 10.",
+      "url": "/lab/dev-sw-act-18?path=ccna&stage=learn-switching",
+      "title": "Lesson 17: Configure the First Access Port",
+      "summary": "Force a port into static access mode and assign it to a VLAN, then confirm the assignment.",
+      "briefing": "VLAN 10 SALES exists, but the Sales laptop on g0/1 is still in default VLAN 1.\n\nSet g0/1 to static access mode and place it in VLAN 10.\nCheck the switch's port and VLAN evidence to confirm the laptop now belongs to Sales.\n\nNext, you will assign several desk ports together."
+    },
+    {
+      "key": 37,
+      "id": "dev-sw-act-19",
+      "titleVi": "Gán VLAN cho nhóm máy",
+      "summaryVi": "Gán Gi0/2 đến Gi0/4 làm cổng access VLAN 10.",
+      "url": "/lab/dev-sw-act-19?path=ccna&stage=learn-switching",
+      "title": "Lesson 18: Assign a Desk Group",
+      "summary": "Use interface range to place a whole group of endpoint ports into one VLAN, then verify every member.",
+      "briefing": "Three Sales desks use g0/2, g0/3, and g0/4. They all need the same access policy.\n\nSelect g0/2 through g0/4 as one range.\nSet the range to static access mode in VLAN 10. Confirm each of the three ports has the correct VLAN.\n\nNext, you will prove that two desks in the same VLAN can communicate."
+    },
+    {
+      "key": 38,
+      "id": "dev-sw-act-20",
+      "titleVi": "Kết nối trong cùng VLAN",
+      "summaryVi": "Đưa Gi0/1 và Gi0/2 vào VLAN 10 rồi kiểm tra ping giữa hai máy.",
+      "url": "/lab/dev-sw-act-20?path=ccna&stage=learn-switching",
+      "title": "Lesson 19: Prove Same-VLAN Delivery",
+      "summary": "Place two desks in the same VLAN and prove they can reach each other — configuration and a real ping agree.",
+      "briefing": "Two Sales laptops connect to g0/1 and g0/2, but both ports are still in the default VLAN. VLAN 10 SALES already exists.\n\nSet g0/1 for PC-A and g0/2 for PC-B to static access mode in VLAN 10.\nOnce both ports are in Sales, ping PC-B (192.168.10.20) from PC-A (192.168.10.10) and confirm delivery.\n\nNext, you will repair one desk that was assigned to the wrong VLAN."
+    },
+    {
+      "key": 39,
+      "id": "dev-sw-act-21",
+      "titleVi": "Sửa VLAN tại bàn làm việc",
+      "summaryVi": "Chuyển Gi0/3 sang VLAN 10 để nối lại PC-C với PC-A.",
+      "url": "/lab/dev-sw-act-21?path=ccna&stage=learn-switching",
+      "title": "Lesson 20: Wrong Desk, Wrong VLAN",
+      "summary": "Find the one access port placed in the wrong VLAN, repair only it, and prove the fix with a ping.",
+      "briefing": "Three Sales desks should share VLAN 10. PC-A on g0/1 and PC-B on g0/2 work, but PC-C on g0/3 cannot reach them.\n\nInspect the port assignments. Find the wrong VLAN on g0/3 without changing the two working ports.\nMove only g0/3 into VLAN 10.\nPing PC-C (192.168.10.30) from PC-A and confirm the repaired path works.\n\nNext, you will audit port roles and VLANs without making changes."
+    },
+    {
+      "key": 40,
+      "id": "dev-sw-act-22",
+      "titleVi": "Kiểm tra bàn giao",
+      "summaryVi": "Đọc bảng VLAN để xác định VLAN của PC-C trên Gi0/3.",
+      "url": "/lab/dev-sw-act-22?path=ccna&stage=learn-switching",
+      "title": "Lesson 21: Access-Port Handoff Audit",
+      "summary": "Audit access ports with show interfaces switchport: read each port’s administrative mode, operational mode, and access VLAN.",
+      "briefing": "This switch is already configured. Review its access ports before accepting the handoff.\n\nInspect the switchport details for g0/1, g0/2, and g0/3. Read each port's administrative mode, operational mode, and access VLAN.\nConfirm g0/1 and g0/2 are Sales access ports in VLAN 10, while g0/3 is an HR access port in VLAN 20. Leave the correct configuration unchanged.\n\nNext, you will configure and verify these port assignments independently."
+    },
+    {
+      "key": 41,
+      "id": "dev-sw-act-23",
+      "titleVi": "Kiểm tra cổng access",
+      "summaryVi": "Gán Gi0/1 và Gi0/2 vào VLAN 10 SALES, Gi0/3 vào VLAN 20 HR.",
+      "url": "/lab/dev-sw-act-23?path=ccna&stage=learn-switching",
+      "title": "Exam 2: Access Ports",
+      "summary": "Without hints: assign access ports to the correct VLANs, repair one wrong assignment, and prove same-VLAN delivery.",
+      "briefing": "This access-port assessment starts with existing VLAN 10 SALES and VLAN 20 HR. Complete the desk assignments without guided commands.\n\nPlace the Sales laptop on g0/1 in static access mode in VLAN 10.\nPlace the HR laptop on g0/3 in static access mode in VLAN 20.\nRepair g0/2 so the second Sales desk also uses VLAN 10.\nFrom PC-A, ping PC-B (192.168.10.20) and confirm the two Sales desks can communicate.\n\nNext, you will study how VLANs cross links between switches."
+    },
+    {
+      "key": 42,
+      "id": "dev-sw-act-24",
+      "titleVi": "Phân biệt access và trunk",
+      "summaryVi": "Xác định kiểu cổng liên kết hai switch khi cần mang nhiều VLAN.",
+      "url": "/lab/dev-sw-act-24?path=ccna&stage=learn-switching",
+      "title": "Lesson 22: Access or Trunk?",
+      "summary": "Before configuring anything, learn to tell an access port (one endpoint, one VLAN) from a trunk port (switch-to-switch, many VLANs).",
+      "briefing": "An access port serves one endpoint. A trunk carries VLANs between switches. Read the current port roles before configuring a trunk yourself.\n\nInspect the switchport details on g0/1, which faces a PC, and g0/24, which faces SW2.\nConfirm g0/1 is an access port and g0/24 is a trunk. Explain why traffic on the trunk needs an 802.1Q VLAN tag.\n\nNext, you will build a trunk on both ends of a switch link."
+    },
+    {
+      "key": 43,
+      "id": "dev-sw-act-25",
+      "titleVi": "Dựng trunk 802.1Q",
+      "summaryVi": "Chuyển Gi0/24 ở cả hai đầu thành trunk.",
+      "url": "/lab/dev-sw-act-25?path=ccna&stage=learn-switching",
+      "title": "Lesson 23: Build the First 802.1Q Trunk",
+      "summary": "Configure an 802.1Q trunk on both switches so VLAN 10 can cross the link, then prove a Sales PC on SW1 reaches a Sales PC on SW2.",
+      "briefing": "PC-A on SW1 and PC-B on SW2 both belong to VLAN 10, but their link on g0/24 is still an access link.\n\nOn SW1, make g0/24 an 802.1Q trunk. Set dot1q encapsulation before trunk mode.\nMake g0/24 an 802.1Q trunk on SW2 as well.\nFrom PC-A, ping PC-B (192.168.10.20) and confirm Sales traffic crosses the link.\n\nNext, you will control which VLANs a trunk is allowed to carry."
+    },
+    {
+      "key": 44,
+      "id": "dev-sw-ms-001",
+      "titleVi": "Theo dấu khung qua hai switch",
+      "summaryVi": "Kiểm tra đường đi của khung VLAN 10 qua đường trunk Gi0/24.",
+      "url": "/lab/dev-sw-ms-001?path=ccna&stage=learn-switching",
+      "title": "Lesson 24: Trace a Frame Across Two Switches",
+      "summary": "Predict and prove how one VLAN crosses an 802.1Q trunk, then use each switch MAC table to explain the return path.",
+      "briefing": "Two Sales PCs share VLAN 10, but they connect to different switches. Their frames must cross the link on g0/24 without a router.\n\nOn SW1, identify the platform and IOS version. Use both CDP and LLDP neighbor information to confirm SW2 is connected on g0/24.\nOn SW1 and SW2, inspect the trunk and confirm g0/24 carries VLAN 10. Record each switch's MAC table before traffic.\nFrom PC-A, ping PC-B (192.168.10.20). Follow the frame as it enters an access port, crosses the tagged trunk, and leaves the other access port.\nInspect both MAC tables again. Each switch should learn its local PC on g0/1 and the remote PC toward g0/24.\n\nNext, you will use this same evidence to build and repair trunk links."
+    },
+    {
+      "key": 45,
+      "id": "dev-sw-act-27",
+      "titleVi": "Danh sách VLAN được phép",
+      "summaryVi": "Cho phép đúng VLAN 10 và 20 trên trunk Gi0/24 ở hai đầu.",
+      "url": "/lab/dev-sw-act-27?path=ccna&stage=learn-switching",
+      "title": "Lesson 25: Control the Allowed VLAN List",
+      "summary": "Control which VLANs a trunk carries with the allowed-VLAN list, and learn why add matters: VLAN 10 already crosses; add VLAN 20 without dropping VLAN 10.",
+      "briefing": "The trunk carries VLAN 10 SALES, but VLAN 20 IT is missing from its allowed list. Preserve the working Sales path while adding IT.\n\nOn SW1 g0/24, add VLAN 20 to the allowed list while keeping VLAN 10.\nMake the same additive change on SW2 g0/24. Use the add form so the existing list is not replaced.\nFrom PC-C, ping PC-D (192.168.20.40) and confirm IT traffic now crosses.\n\nNext, you will choose a native VLAN for the trunk."
+    },
+    {
+      "key": 46,
+      "id": "dev-sw-act-28",
+      "titleVi": "Thay đổi native VLAN",
+      "summaryVi": "Tạo VLAN 99 và đặt làm native VLAN cho Gi0/24 ở cả hai đầu.",
+      "url": "/lab/dev-sw-act-28?path=ccna&stage=learn-switching",
+      "title": "Lesson 26: Secure the Native VLAN",
+      "summary": "Set a matching, unused native VLAN on both ends of the trunk — a hardening step so no data VLAN rides untagged.",
+      "briefing": "The trunks on SW1 and SW2 carry tagged VLAN 10 traffic, but their native VLAN is still the default VLAN 1.\n\nCreate unused VLAN 99 on both switches.\nSet VLAN 99 as the native VLAN on g0/24 at both ends. Keep the existing user VLAN traffic on the trunk.\n\nNext, you will repair a trunk whose native VLANs do not match."
+    },
+    {
+      "key": 47,
+      "id": "dev-sw-act-29",
+      "titleVi": "Sửa lệch native VLAN",
+      "summaryVi": "Đồng bộ native VLAN 1 trên Gi0/24 ở cả hai đầu.",
+      "url": "/lab/dev-sw-act-29?path=ccna&stage=learn-switching",
+      "title": "Lesson 27: Repair a Native VLAN Mismatch",
+      "summary": "Diagnose and repair a native-VLAN mismatch: two legacy desks in the default VLAN cannot talk across the trunk because the two ends disagree on the native VLAN.",
+      "briefing": "Two legacy desks use default VLAN 1 across the trunk. SW1 uses native VLAN 1, while SW2 uses native VLAN 99, so the untagged traffic is placed in different VLANs.\n\nInspect the native VLAN on both g0/24 trunk ports and identify the mismatch.\nChange SW2 g0/24 to native VLAN 1, matching SW1.\nPing PC-B (192.168.1.20) from PC-A (192.168.1.10) and confirm delivery.\n\nNext, you will repair an allowed-VLAN mismatch without breaking healthy traffic."
+    },
+    {
+      "key": 48,
+      "id": "dev-sw-act-30",
+      "titleVi": "Khôi phục VLAN bị thiếu",
+      "summaryVi": "Khôi phục danh sách VLAN 10,20 trên trunk Gi0/24.",
+      "url": "/lab/dev-sw-act-30?path=ccna&stage=learn-switching",
+      "title": "Lesson 28: Missing VLAN on the Trunk",
+      "summary": "Troubleshoot a VLAN that vanished across the trunk: it was pruned off one end. Restore it additively without disturbing the VLANs that still work.",
+      "briefing": "Sales traffic in VLAN 10 still crosses the trunk, but IT traffic in VLAN 20 does not. One end is missing IT from its allowed list.\n\nInspect both g0/24 trunks. Confirm SW2 is missing VLAN 20 while SW1 allows it.\nAdd VLAN 20 back on SW2 without removing VLAN 10.\nPing PC-D (192.168.20.40) from PC-C and confirm IT traffic crosses again.\n\nNext, you will build and verify a complete two-VLAN trunk independently."
+    },
+    {
+      "key": 49,
+      "id": "dev-sw-act-31",
+      "titleVi": "Kiểm tra trunk",
+      "summaryVi": "Đặt Gi0/24 ở hai đầu làm trunk, native VLAN 99 và chỉ cho VLAN 10,20 đi qua.",
+      "url": "/lab/dev-sw-act-31?path=ccna&stage=learn-switching",
+      "title": "Exam 3: Trunks",
+      "summary": "Without hints: build an 802.1Q trunk on both switches, secure the native VLAN, and prove Sales and IT both cross.",
+      "briefing": "This trunk assessment starts with SW1 and SW2 joined by access ports on g0/24. Build the link and prove both departments can use it.\n\nMake g0/24 an 802.1Q trunk on both switches.\nSet matching native VLAN 99 on both ends. Keep VLAN 10 SALES and VLAN 20 IT available across the trunk.\nFrom PC-A, reach PC-B (192.168.10.20). From PC-C, reach PC-D (192.168.20.40).\n\nNext, you will examine how spanning tree handles more than one path between switches."
+    },
+    {
+      "key": 50,
+      "id": "dev-sw-act-32",
+      "titleVi": "Vòng lặp lớp 2",
+      "summaryVi": "Xem hai đường nối song song và xác định giao thức ngăn vòng lặp.",
+      "url": "/lab/dev-sw-act-32?path=ccna&stage=learn-switching",
+      "title": "Lesson 29: Why Loops Break LANs",
+      "summary": "Understand why a physical loop between switches is dangerous at Layer 2, and why Spanning Tree Protocol exists to prevent broadcast storms.",
+      "briefing": "Two links connect SW1 and SW2. That physical loop could repeat a Layer 2 broadcast unless spanning tree blocks one path.\n\nOn SW1, inspect the trunks and confirm g0/23 and g0/24 are both active links to SW2.\nPredict what would happen to a broadcast in the loop if both paths forwarded, then explain why one path must be blocked.\n\nNext, you will read the spanning-tree roles that keep this topology safe."
+    },
+    {
+      "key": 51,
+      "id": "dev-sw-act-33",
+      "titleVi": "Đọc cây bao trùm",
+      "summaryVi": "Dùng show spanning-tree để tìm vai trò của cổng dự phòng.",
+      "url": "/lab/dev-sw-act-33?path=ccna&stage=learn-switching",
+      "title": "Lesson 30: Read the Spanning Tree",
+      "summary": "Read show spanning-tree on both switches: identify the root bridge, each port’s role and state, and the one port STP blocked to break the loop.",
+      "briefing": "SW1 and SW2 have two links, g0/23 and g0/24. Spanning tree has already chosen one safe forwarding path.\n\nInspect spanning tree on SW1 and confirm it is the root bridge.\nInspect spanning tree on SW2. Identify the root and designated ports, then find the alternate port in BLK state.\n\nNext, you will change both switches to Rapid PVST+."
+    },
+    {
+      "key": 52,
+      "id": "dev-sw-act-34",
+      "titleVi": "Chọn Rapid PVST+",
+      "summaryVi": "Bật rapid-pvst trên cả hai switch.",
+      "url": "/lab/dev-sw-act-34?path=ccna&stage=learn-switching",
+      "title": "Lesson 31: Choose Rapid PVST+",
+      "summary": "Switch both switches from classic PVST+ to Rapid PVST+ — the course-standard mode that converges in seconds instead of ~30–50 seconds.",
+      "briefing": "Both switches currently use classic PVST+. The design calls for Rapid PVST+ so link changes can converge sooner.\n\nSet SW1 to rapid-pvst spanning-tree mode.\nSet SW2 to the same mode and verify that both switches report rapid-pvst.\n\nNext, you will choose which switch should be the root for a VLAN."
+    },
+    {
+      "key": 53,
+      "id": "dev-sw-act-35",
+      "titleVi": "Chọn root chính và dự phòng",
+      "summaryVi": "Đặt SW1 làm root primary và SW2 làm root secondary cho VLAN 10.",
+      "url": "/lab/dev-sw-act-35?path=ccna&stage=learn-switching",
+      "title": "Lesson 32: Select Primary and Backup Roots",
+      "summary": "Stop leaving the root to chance: make SW1 the primary root and SW2 the backup root for VLAN 10, then verify SW1 won the election.",
+      "briefing": "The root bridge was chosen automatically. Set a clear primary and backup for VLAN 10.\n\nMake SW1 the primary spanning-tree root for VLAN 10.\nMake SW2 the secondary root for VLAN 10.\nInspect spanning tree and confirm SW1 is the active root.\n\nNext, you will speed up edge ports that face end devices."
+    },
+    {
+      "key": 54,
+      "id": "dev-sw-act-36",
+      "titleVi": "Rút ngắn thời gian chờ",
+      "summaryVi": "Bật PortFast trên ba cổng nối máy trạm Gi0/1 đến Gi0/3.",
+      "url": "/lab/dev-sw-act-36?path=ccna&stage=learn-switching",
+      "title": "Lesson 33: Speed Up Endpoint Ports",
+      "summary": "Enable PortFast on the access ports that face endpoints so they skip the listening/learning delay — and learn why PortFast must never touch a switch-to-switch link.",
+      "briefing": "Three ports face PCs or a printer. These endpoint links should begin forwarding quickly when a device connects.\n\nSelect edge ports g0/1 through g0/3 together and enable PortFast on all three.\nConfirm each endpoint port has PortFast. Keep switch-to-switch uplinks out of this edge-port range.\n\nNext, you will add protection against a switch being connected to an edge port."
+    },
+    {
+      "key": 55,
+      "id": "dev-sw-act-37",
+      "titleVi": "Bảo vệ cổng biên",
+      "summaryVi": "Bật PortFast và BPDU Guard trên Gi0/1 và Gi0/2.",
+      "url": "/lab/dev-sw-act-37?path=ccna&stage=learn-switching",
+      "title": "Lesson 34: Protect the Edge",
+      "summary": "Enable BPDU Guard on edge ports so an unexpected switch trips err-disable instead of forming a loop, then practice the recovery sequence and verify that the cause must be removed.",
+      "briefing": "g0/1 serves a legitimate PC-A desk. A rogue switch is attached to g0/2, which is meant to be another edge port.\n\nEnable PortFast and BPDU Guard on both g0/1 and g0/2.\nInspect interface status. g0/1 should stay connected, while g0/2 enters err-disabled after receiving a BPDU.\nTry shutting and re-enabling g0/2, then inspect it again. The rogue switch is still attached, so BPDU Guard should disable the port again. The BPDU source must be removed before recovery can hold.\n\nNext, you will combine parallel links into one logical channel."
+    },
+    {
+      "key": 56,
+      "id": "dev-sw-act-38",
+      "titleVi": "Một liên kết logic",
+      "summaryVi": "Xác định giao thức tiêu chuẩn để gộp hai đường vật lý thành một kênh.",
+      "url": "/lab/dev-sw-act-38?path=ccna&stage=learn-switching",
+      "title": "Lesson 35: One Logical Link",
+      "summary": "Understand EtherChannel: bundling several physical links into one logical Port-channel that STP sees as a single link, with no blocked ports.",
+      "briefing": "SW1 and SW2 have two parallel links. Spanning tree treats them as separate paths and blocks one to prevent a loop. An EtherChannel can present them as one logical link.\n\nInspect the trunks on SW1 and confirm g0/1 and g0/2 are the two links to SW2.\nExplain how one Port-channel lets both physical members carry traffic while spanning tree sees one logical path.\n\nNext, you will build that channel with LACP."
+    },
+    {
+      "key": 57,
+      "id": "dev-sw-act-39",
+      "titleVi": "Tạo kênh LACP",
+      "summaryVi": "Gộp Gi0/1 và Gi0/2 vào nhóm 1, active tại hai đầu.",
+      "url": "/lab/dev-sw-act-39?path=ccna&stage=learn-switching",
+      "title": "Lesson 36: Build an LACP Channel",
+      "summary": "Bundle g0/1 and g0/2 into Port-channel 1 with LACP (mode active) on both switches, and confirm the channel comes up.",
+      "briefing": "Two links join SW1 and SW2. Bundle them into one Port-channel 1 using LACP on both ends.\n\nOn SW1, select g0/1 and g0/2 together and place both in channel-group 1 with active LACP mode.\nApply the same member configuration on SW2.\nInspect the channel summary and confirm Port-channel 1 has bundled members.\n\nNext, you will compare active and passive LACP negotiation."
+    },
+    {
+      "key": 58,
+      "id": "dev-sw-act-40",
+      "titleVi": "Chế độ LACP",
+      "summaryVi": "Dùng nhóm 1 trên Gi0/1–2, SW1 active, SW2 passive.",
+      "url": "/lab/dev-sw-act-40?path=ccna&stage=learn-switching",
+      "title": "Lesson 37: Predict LACP Modes",
+      "summary": "Learn which LACP mode combinations bundle: configure a valid active/passive pair, and understand why passive/passive never comes up.",
+      "briefing": "LACP can initiate negotiation in active mode or wait for a peer in passive mode. At least one side must initiate.\n\nPut SW1 g0/1 and g0/2 in channel-group 1 active.\nPut the matching ports on SW2 in channel-group 1 passive.\nConfirm Port-channel 1 bundles. Explain why two passive ends would wait without forming a channel.\n\nNext, you will repair a channel where the two ends use incompatible modes."
+    },
+    {
+      "key": 59,
+      "id": "dev-sw-act-41",
+      "titleVi": "Sửa kênh không khớp",
+      "summaryVi": "Đồng bộ nhóm 1 ở hai đầu Gi0/1–2 bằng LACP active. Gỡ nhóm cũ trước khi đổi chế độ.",
+      "url": "/lab/dev-sw-act-41?path=ccna&stage=learn-switching",
+      "title": "Lesson 38: Repair a Channel Mismatch",
+      "summary": "Diagnose a Port-channel that will not bundle: SW1 uses LACP active but SW2 was set to static on. Remove the wrong config and reconfigure SW2 to match.",
+      "briefing": "Port-channel 1 is down. SW1 uses active LACP, but SW2 uses static mode on, so the ends cannot negotiate together.\n\nInspect the channel summary and find Po1(SD).\nOn SW2, remove the existing channel-group assignment from g0/1 and g0/2, then add both ports to channel-group 1 active.\nInspect the summary again and confirm the channel is bundled as Po1(SU).\n\nNext, you will test whether a bundled channel survives one member failure."
+    },
+    {
+      "key": 60,
+      "id": "dev-sw-act-42",
+      "titleVi": "Dự phòng EtherChannel",
+      "summaryVi": "Xem show etherchannel summary. Dự đoán trạng thái kênh khi mất một thành viên.",
+      "url": "/lab/dev-sw-act-42?path=ccna&stage=learn-switching",
+      "title": "Lesson 39: Verify Resilience",
+      "summary": "Read the EtherChannel flags and prove resilience: shut one member and confirm the Port-channel stays up on the rest.",
+      "briefing": "Port-channel 1 is bundled across g0/1 and g0/2. Test what happens when one member fails.\n\nInspect the EtherChannel summary on SW1 and read the port-channel and member flags.\nShut SW1 g0/1 to simulate one link failure.\nInspect the summary again. Confirm Port-channel 1 stays up as SU using g0/2.\n\nNext, you will combine EtherChannel with a deliberate spanning-tree root."
+    },
+    {
+      "key": 61,
+      "id": "dev-sw-act-43",
+      "titleVi": "Kiểm tra STP và LACP",
+      "summaryVi": "Gộp Gi0/1–2 thành nhóm 1 LACP active hai đầu và đặt SW1 root primary VLAN 10.",
+      "url": "/lab/dev-sw-act-43?path=ccna&stage=learn-switching",
+      "title": "Exam 4: STP and EtherChannel",
+      "summary": "Without hints: bundle the two inter-switch links into an LACP channel on both switches, and make SW1 the spanning-tree root.",
+      "briefing": "This independent assessment uses two links between SW1 and SW2. Make them one logical path and choose the spanning-tree root.\n\nOn both switches, put g0/1 and g0/2 into channel-group 1 active so Port-channel 1 bundles.\nMake SW1 the spanning-tree root for VLAN 1 and VLAN 10.\nInspect the channel and spanning-tree state to confirm the bundle and root match the design.\n\nNext, you will use these skills in the final two-switch network."
+    },
+    {
+      "key": 62,
+      "id": "dev-sw-act-44",
+      "titleVi": "Hoàn thiện mạng văn phòng",
+      "summaryVi": "Tạo VLAN 10 SALES và 20 IT hai đầu. Gán Gi0/3,4 lần lượt vào VLAN 10,20 và bật PortFast. Gộp Gi0/1–2 nhóm 1 LACP active, trunk. Đặt SW1 root primary VLAN 10.",
+      "url": "/lab/dev-sw-act-44?path=ccna&stage=learn-switching",
+      "title": "Final: Build and Repair the Office Switch Network",
+      "summary": "The capstone: bring up a two-switch office network end to end — VLANs, access ports, an LACP EtherChannel trunk, the spanning-tree root, edge protection, security, and a proven cross-switch ping. No hints.",
+      "briefing": "SW1 and SW2 are already connected by two links, g0/1 and g0/2. Complete this network independently, then prove that Sales traffic crosses it.\n\nOn both switches, create VLAN 10 SALES and VLAN 20 IT.\nOn both switches, place the Sales desk on g0/3 in VLAN 10 and the IT desk on g0/4 in VLAN 20.\nBundle g0/1 and g0/2 into Port-channel 1 with active LACP on both switches.\nMake SW1 the spanning-tree root for VLAN 10. Enable PortFast on the access ports that face end devices, including SW1 g0/3.\nSet an enable secret on SW1 and save its running configuration to startup configuration.\nFrom PC-A, ping PC-B (192.168.10.20) and confirm Sales traffic crosses the two-switch network.\n\nThis final check brings VLANs, access ports, EtherChannel, spanning tree, edge protection, security, and saved state together."
+    },
+    {
+      "key": 63,
+      "id": "dev-rt-ipv4-001",
+      "titleVi": "Địa chỉ IPv4 cho máy trạm",
+      "summaryVi": "Đặt PC-A là 192.168.1.10/24, gateway 192.168.1.1 bằng ipconfig rồi ping PC-B.",
+      "url": "/lab/dev-rt-ipv4-001?path=ccna&stage=learn-routing",
+      "title": "Lesson 1: Assign an IPv4 Address to a Host",
+      "summary": "PC-A never received an address and fell back to a useless 169.254.x.x APIPA address, so it cannot talk to anyone. Give it a correct IPv4 address, mask, and gateway, then prove it can reach PC-B.",
+      "briefing": "PC-A has a temporary 169.254.1.10 address and cannot reach PC-B. Both hosts belong on the same 192.168.1.0/24 network, so they can communicate through the switches without a router.\n\nOn PC-A, set a static address of 192.168.1.10 with mask 255.255.255.0 and gateway 192.168.1.1.\nInspect PC-A's IPv4 settings and confirm all three values are present.\nPing PC-B at 192.168.1.20 from PC-A and confirm a reply.\n\nNext, you will use the subnet mask to diagnose an address that looks valid but cannot reach a peer."
+    },
+    {
+      "key": 64,
+      "id": "dev-rt-subnet-001",
+      "titleVi": "Sửa subnet mask",
+      "summaryVi": "Đặt PC-A là 192.168.10.130/24, gateway 192.168.10.1 để liên lạc với PC-B.",
+      "url": "/lab/dev-rt-subnet-001?path=ccna&stage=learn-routing",
+      "title": "Lesson 2: Find the Subnet Mask Mistake",
+      "summary": "PC-A has a valid-looking IP address but cannot reach PC-B on the same LAN. Its subnet mask is wrong, which puts it on a different network. Read the subnet, fix the mask, and restore connectivity.",
+      "briefing": "PC-A and PC-B share a switched LAN, but PC-A cannot reach PC-B. PC-A's address 192.168.10.130 is correct. Its 255.255.255.128 mask places it in a different subnet from PC-B at 192.168.10.50.\n\nInspect PC-A's IPv4 settings and identify the incorrect mask.\nKeep PC-A's address 192.168.10.130 and gateway 192.168.10.1, but change its mask to 255.255.255.0. This puts both hosts on 192.168.10.0/24.\nInspect PC-A's settings again, then ping PC-B at 192.168.10.50 and confirm a reply.\n\nNext, you will place a host in a smaller subnet chosen from a VLSM plan."
+    },
+    {
+      "key": 65,
+      "id": "dev-rt-vlsm-001",
+      "titleVi": "Chia mạng VLSM",
+      "summaryVi": "Đặt PC-A là 192.168.1.67/27, gateway 192.168.1.65. Kiểm tra PC-B tại .66.",
+      "url": "/lab/dev-rt-vlsm-001?path=ccna&stage=learn-routing",
+      "title": "Lesson 3: Place a Host with VLSM",
+      "summary": "A VLSM plan splits 192.168.1.0/24 into right-sized subnets. PC-A is unconfigured and must join the Engineering subnet (192.168.1.64/27). Compute the usable range, give PC-A a valid /27 address, and prove it can reach PC-B.",
+      "briefing": "The site divides 192.168.1.0/24 into differently sized subnets. Sales uses 192.168.1.0/26, Engineering uses 192.168.1.64/27, and Ops uses 192.168.1.96/28. Engineering's usable addresses run from 192.168.1.65 through 192.168.1.94. Both PCs belong there, but PC-A has no usable address yet.\n\nPlace PC-A at 192.168.1.67 in the Engineering subnet. Use the 255.255.255.224 mask and 192.168.1.65 gateway. PC-B already uses 192.168.1.66.\nInspect PC-A's settings and confirm the address, mask, and gateway.\nPing PC-B from PC-A and confirm the two Engineering hosts can communicate.\n\nNext, you will route between hosts that belong to different VLANs and subnets."
+    },
+    {
+      "key": 66,
+      "id": "dev-rt-svi-001",
+      "titleVi": "Định tuyến bằng SVI",
+      "summaryVi": "Bật ip routing trên DSW. Tạo và bật SVI VLAN 10,20 tại 192.168.10.1/24 và 192.168.20.1/24.",
+      "url": "/lab/dev-rt-svi-001?path=ccna&stage=learn-routing",
+      "title": "Lesson 4: Route Between VLANs with SVIs",
+      "summary": "PC-A (VLAN 10) and PC-B (VLAN 20) are on different subnets and cannot reach each other. Turn the distribution switch into a router: enable ip routing and give each VLAN an SVI gateway, then prove inter-VLAN connectivity.",
+      "briefing": "PC-A is in VLAN 10 and PC-B is in VLAN 20. ASW already carries both VLANs to the multilayer switch DSW, but traffic between the subnets needs routing. Each switch virtual interface (SVI) on DSW will serve as its VLAN's gateway.\n\nOn DSW, enable IP routing.\nConfigure Vlan10 with 192.168.10.1 255.255.255.0 and Vlan20 with 192.168.20.1 255.255.255.0. Enable both SVIs. The PCs already use these addresses as their gateways.\nInspect DSW's routing table for connected routes to both VLAN subnets. From PC-A at 192.168.10.10, ping PC-B at 192.168.20.20 and confirm the routed path works.\n\nNext, you will read a router's table to choose a path toward a remote network."
+    },
+    {
+      "key": 67,
+      "id": "dev-rt-table-001",
+      "titleVi": "Đọc bảng định tuyến",
+      "summaryVi": "Thêm tuyến mặc định trên R1 qua 10.0.0.2 để đến LAN của R2.",
+      "url": "/lab/dev-rt-table-001?path=ccna&stage=learn-routing",
+      "title": "Lesson 5: Read the Table, Add a Default Route",
+      "summary": "R1 only knows its directly connected networks, so PC-A cannot reach anything beyond the branch LAN. Read R1’s routing table, add a single default route toward R2, and prove connectivity to PC-B.",
+      "briefing": "R1 knows its connected 192.168.10.0/24 LAN and 10.0.0.0/30 link, but has no route to PC-B on 192.168.20.0/24. R2 already knows the return path. A default route gives R1 a path for destinations without a more specific match.\n\nInspect R1's routing table. Confirm it has connected routes but no gateway of last resort.\nAdd a default route for 0.0.0.0/0 on R1 toward R2's next hop 10.0.0.2.\nFrom PC-A, ping PC-B at 192.168.20.20 and confirm the packet reaches the remote LAN.\n\nNext, you will add specific routes in both directions between two LANs."
+    },
+    {
+      "key": 68,
+      "id": "dev-rt-static-001",
+      "titleVi": "Nối hai LAN",
+      "summaryVi": "Thêm tuyến tĩnh hai chiều giữa LAN 192.168.10.0/24 và 192.168.20.0/24 qua 10.0.0.1 (R1) và .2 (R2).",
+      "url": "/lab/dev-rt-static-001?path=ccna&stage=learn-routing",
+      "title": "Lesson 6: Connect Two LANs with Static Routes",
+      "summary": "Two routers already have their interfaces up. Add one static route on each router so the two LANs can reach each other, then prove it with a ping.",
+      "briefing": "R1 serves PC-A on 192.168.1.0/24, and R2 serves PC-B on 192.168.2.0/24. Their interfaces are up on the 10.0.0.0/30 link, but each router needs a route to the other LAN.\n\nOn R1, add a static route to 192.168.2.0/24 through R2 at 10.0.0.2. Inspect R1's routing table for the static route.\nOn R2, add the return route to 192.168.1.0/24 through R1 at 10.0.0.1. Inspect R2's table as well.\nFrom PC-A, ping PC-B at 192.168.2.20 and confirm the round trip works.\n\nNext, you will apply the same routing idea across a transit router."
+    },
+    {
+      "key": 69,
+      "id": "dev-rt-static-3r-001",
+      "titleVi": "Qua ba router",
+      "summaryVi": "Định tuyến tĩnh hai chiều giữa 192.168.10.0/24 và 192.168.20.0/24. R1–R2 dùng 10.0.0.1–2, R2–R3 dùng 10.0.1.1–2.",
+      "url": "/lab/dev-rt-static-3r-001?path=ccna&stage=learn-routing",
+      "title": "Lesson 7: Route Across Three Routers (Static)",
+      "summary": "Three routers in a line connect two LANs through a transit router. Give the two stub routers a default route and the transit router a route to each LAN, then prove PC-A can reach PC-B.",
+      "briefing": "R1, R2, and R3 form a line between PC-A on 192.168.1.0/24 and PC-B on 192.168.3.0/24. R2 is a transit router with links 10.0.0.0/30 toward R1 and 10.0.1.0/30 toward R3.\n\nOn R1, add a default route toward R2 at 10.0.0.2. Inspect R1's routing table for the default route.\nOn R2, add specific routes to 192.168.1.0/24 through 10.0.0.1 and 192.168.3.0/24 through 10.0.1.2.\nOn R3, add a default route toward R2 at 10.0.1.1.\nFrom PC-A, ping PC-B at 192.168.3.20 and confirm the full path works in both directions.\n\nNext, you will troubleshoot a path whose request succeeds but whose reply fails."
+    },
+    {
+      "key": 70,
+      "id": "dev-rt-connectivity-001",
+      "titleVi": "Sửa lỗi ping",
+      "summaryVi": "Khôi phục đường về 192.168.10.0/24 trên R2 qua 10.0.0.1.",
+      "url": "/lab/dev-rt-connectivity-001?path=ccna&stage=learn-routing",
+      "title": "Lesson 8: Troubleshoot a Broken Ping",
+      "summary": "PC-A cannot ping PC-B even though every interface is up and R1 has a route to PC-B’s LAN. Work the problem layer by layer, find the missing return route, fix it, and confirm end-to-end connectivity.",
+      "briefing": "A ping needs both a request path and a reply path. R1 already has a route to PC-B at 192.168.20.20, and every interface is up, but a ping from PC-A still fails. The reply needs a way back to PC-A's 192.168.10.0/24 LAN.\n\nConfirm the failed ping from PC-A. Inspect both routing tables and find the missing return path on R2.\nOn R2, add a static route to 192.168.10.0/24 through R1 at 10.0.0.1.\nPing PC-B again from PC-A and confirm the reply now completes the round trip.\n\nNext, you will identify a route that sends a packet back toward where it came from."
+    }
+  ],
+  "units": [
+    {
+      "title": "SPEAK THE LANGUAGE",
+      "summary": "Build a precise beginner vocabulary for devices, links, roles, data, and network scope.",
+      "url": "/network-foundations/networking-basics/network-language",
+      "activities": [
+        {
+          "title": "LEARN THE NETWORK LANGUAGE",
+          "summary": "Define networks, hosts, interfaces, client and server roles, services, network scope, packets, and frames.",
+          "url": "/activity/nfb-network-language",
+          "notes": [
+            "A network connects devices through wired or wireless interfaces so they can exchange data.",
+            "The host is the endpoint; an interface is one of its network connection points."
+          ]
+        },
+        {
+          "title": "USE THE NETWORK LANGUAGE",
+          "summary": "Match beginner terms to familiar home, school, and workplace examples.",
+          "url": "/activity/nfb-language-practice",
+          "notes": []
+        },
+        {
+          "title": "CHECK THE LANGUAGE",
+          "summary": "Answer five questions about networks, hosts and interfaces, client-server services, network scope, packets, and frames.",
+          "url": "/activity/nfb-language-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "MEET THE DEVICES",
+      "summary": "Separate the jobs performed by endpoints, access points, switches, routers, firewalls, provider equipment, and server software.",
+      "url": "/network-foundations/networking-basics/network-devices",
+      "activities": [
+        {
+          "title": "TOUR THE NETWORK DEVICES",
+          "summary": "Meet access, switching, routing, policy, provider, and service roles along one path.",
+          "url": "/activity/nfb-device-tour",
+          "notes": [
+            "Learn each role by its job, then identify which physical devices perform or combine those roles."
+          ]
+        },
+        {
+          "title": "MATCH THE DEVICE ROLES",
+          "summary": "Match local and remote network responsibilities to the device or software role that performs each one.",
+          "url": "/activity/nfb-device-jobs",
+          "notes": []
+        },
+        {
+          "title": "CHECK THE DEVICES",
+          "summary": "Answer five questions about local access, routing, firewalls, provider and service roles, and combined devices.",
+          "url": "/activity/nfb-device-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "FOLLOW AN INTERNET REQUEST",
+      "summary": "Trace an application request from a DNS name, through local and provider networks, to server software and back.",
+      "url": "/network-foundations/networking-basics/internet-journey",
+      "activities": [
+        {
+          "title": "TRACE THE INTERNET PATH",
+          "summary": "Follow a name, request, routed path, remote service, and response without cloud-shaped shortcuts.",
+          "url": "/activity/nfb-internet-path",
+          "notes": [
+            "Internet communication depends on physical and wireless links joined into networks."
+          ]
+        },
+        {
+          "title": "TRACE THE PACKET JOURNEY",
+          "summary": "Sequence the request and distinguish endpoint, DNS, switching, routing, and local frame handling.",
+          "url": "/activity/nfb-packet-journey",
+          "notes": []
+        },
+        {
+          "title": "CHECK THE JOURNEY",
+          "summary": "Answer five questions about DNS, gateways, router decisions, local frames, and response paths.",
+          "url": "/activity/nfb-internet-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "NETWORKED DEVICES",
+      "summary": "Define a network, compare LAN and WAN scope, and follow familiar devices to local and remote services.",
+      "url": "/network-foundations/network-architecture/networked-devices",
+      "activities": [
+        {
+          "title": "THE CONNECTED WORLD",
+          "summary": "Recognize everyday endpoints and distinguish the services they use.",
+          "url": "/activity/nfa-networked-devices-gallery",
+          "notes": []
+        },
+        {
+          "title": "EVERYTHING IS CONNECTED",
+          "summary": "Trace a physical device through a local or remote IoT service path.",
+          "url": "/activity/nfa-networked-devices-iot",
+          "notes": []
+        },
+        {
+          "title": "CHECK THE CONNECTED WORLD",
+          "summary": "Recall endpoint, server, and IoT path roles using only taught examples.",
+          "url": "/activity/nfa-networked-devices-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "SERVERS & CLIENTS",
+      "summary": "Follow requests from familiar client devices to the software and systems that provide useful services.",
+      "url": "/network-foundations/network-architecture/servers-and-clients",
+      "activities": [
+        {
+          "title": "SERVER IS A ROLE, NOT A BOX",
+          "summary": "Separate hosts from client and server roles, then compare physical and virtual execution layers.",
+          "url": "/activity/nfa-server-roles",
+          "notes": []
+        },
+        {
+          "title": "FOLLOW THE REQUEST",
+          "summary": "Trace a named web request and match DNS, network, and application evidence to the right claim.",
+          "url": "/activity/nfa-server-request",
+          "notes": []
+        },
+        {
+          "title": "OPEN THE INTENDED RESOURCE",
+          "summary": "Use real DNS, TCP, HTTP, content, and trace evidence to prove one prepared client-to-server request.",
+          "url": "/activity/nfa-server-resource-sandbox",
+          "notes": []
+        },
+        {
+          "title": "CHECK THE SERVICE",
+          "summary": "Answer five questions about roles, request order, service jobs, virtualization, and proof.",
+          "url": "/activity/nfa-server-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "SWITCHES",
+      "summary": "Learn how a switch connects nearby devices on the same local network.",
+      "url": "/network-foundations/network-architecture/switches",
+      "activities": [
+        {
+          "title": "SEE THE SWITCH",
+          "summary": "Meet a real access switch and identify how its ports connect nearby network devices.",
+          "url": "/activity/nfa-switch-device",
+          "notes": [
+            "A switch combines physical interfaces with software that forwards local traffic.",
+            "Use port count as a quick clue, then confirm the device and each port’s configured role.",
+            "One access switch can connect many endpoints inside the same LAN."
+          ]
+        },
+        {
+          "title": "CONNECT THE LOCAL NETWORK",
+          "summary": "Follow local frame delivery and distinguish switching, routing, and hub behavior.",
+          "url": "/activity/nfa-switch-role",
+          "notes": [
+            "A Layer 2 switch connects devices within the same LAN."
+          ]
+        },
+        {
+          "title": "PROVE LOCAL DELIVERY",
+          "summary": "Restore one switch port, prove same-network delivery, and inspect MAC-to-port evidence.",
+          "url": "/activity/nfa-switch-lab",
+          "notes": [
+            "PC-A and PC-B share VLAN 10 on SW1. One endpoint port is disabled, so the local path is closed."
+          ]
+        },
+        {
+          "title": "CHECK THE LOCAL NETWORK",
+          "summary": "Recall Layer 2 and Layer 3 switch roles and valid local-delivery evidence.",
+          "url": "/activity/nfa-switch-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "ROUTERS",
+      "summary": "Learn how a router gives traffic a path from one IP network to another.",
+      "url": "/network-foundations/network-architecture/routers",
+      "activities": [
+        {
+          "title": "SEE THE DEVICE",
+          "summary": "Find the parts that let a Cisco router connect, receive setup commands, and add interface modules.",
+          "url": "/activity/nfa-router-device",
+          "notes": [
+            "A router is a computer designed to move traffic between networks.",
+            "Network interfaces carry traffic. The console provides local management."
+          ]
+        },
+        {
+          "title": "FOLLOW THE PACKET",
+          "summary": "Trace one packet through its default gateway, the routing table, and the return path.",
+          "url": "/activity/nfa-router-packet",
+          "notes": [
+            "Traffic for PC-B must leave PC-A’s local network."
+          ]
+        },
+        {
+          "title": "OPEN THE PATH",
+          "summary": "Address and enable two router interfaces, inspect connected routes, and prove delivery between different networks.",
+          "url": "/activity/nfa-router-lab",
+          "notes": [
+            "Two PCs are on different IPv4 networks. Their addresses and gateways are ready, but R1 has not opened the path between them."
+          ]
+        },
+        {
+          "title": "CHECK YOUR ROUTE",
+          "summary": "Answer four questions about router purpose, gateways, route decisions, and the return path.",
+          "url": "/activity/nfa-router-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "FIREWALLS",
+      "summary": "Learn how firewalls allow useful traffic and block traffic that breaks policy.",
+      "url": "/network-foundations/network-architecture/firewalls",
+      "activities": [
+        {
+          "title": "SEE THE FIREWALL",
+          "summary": "Recognize firewall forms and separate policy enforcement from routing and switching.",
+          "url": "/activity/nfa-firewall-device",
+          "notes": [
+            "Firewall names a policy-enforcement role that can appear in several forms.",
+            "A dedicated appliance provides interfaces and management tools for firewall work.",
+            "A network firewall enforces policy on traffic that crosses its boundary."
+          ]
+        },
+        {
+          "title": "ALLOW, BLOCK, REMEMBER",
+          "summary": "Apply narrow policy and compare stateless checks with stateful connection tracking.",
+          "url": "/activity/nfa-firewall-policy",
+          "notes": [
+            "A firewall decides whether traffic may cross its policy boundary."
+          ]
+        },
+        {
+          "title": "STATEFUL FIREWALL, NGFW, AND IPS",
+          "summary": "Distinguish stateful firewalling, application-aware control, and intrusion prevention.",
+          "url": "/activity/nfa-firewall-ngfw",
+          "notes": [
+            "Classic filtering uses network, transport, and sometimes connection-state information."
+          ]
+        },
+        {
+          "title": "BLOCK THE THREAT, PRESERVE THE SERVICE",
+          "summary": "Replace one broad ASA rule with least-privilege policy and prove both the denied threat and preserved web service.",
+          "url": "/activity/nfa-firewall-lab",
+          "notes": [
+            "INSIDE-CLIENT needs HTTP access to DMZ-WEB. The current ASA1 policy also allows TCP port 23, so the rule is broader than the service needs."
+          ]
+        },
+        {
+          "title": "CHECK THE POLICY",
+          "summary": "Recall firewall policy, state, NGFW, IPS, and targeted proof.",
+          "url": "/activity/nfa-firewall-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "NETWORK TOPOLOGIES",
+      "summary": "Read physical and logical maps, then compare designs by scale, resilience, cost, and failure impact.",
+      "url": "/network-foundations/network-architecture/network-topologies",
+      "activities": [
+        {
+          "title": "READ TWO MAPS",
+          "summary": "Read physical and logical maps while separating topology shape from network scope.",
+          "url": "/activity/nfa-topology-maps",
+          "notes": []
+        },
+        {
+          "title": "PREDICT THE FAILURE BOUNDARY",
+          "summary": "Compare a star failure with a partial-mesh alternate path using live graph reachability evidence.",
+          "url": "/activity/nfa-topology-shapes",
+          "notes": []
+        },
+        {
+          "title": "CHOOSE THE DESIGN",
+          "summary": "Compare star, mesh, SOHO, campus, and spine-leaf designs through explicit tradeoffs.",
+          "url": "/activity/nfa-topology-designs",
+          "notes": []
+        },
+        {
+          "title": "CHECK THE DESIGN",
+          "summary": "Answer five questions about maps, failure impact, mesh, architecture, and valid paths.",
+          "url": "/activity/nfa-topology-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "SIGNALS & MEDIA BASICS",
+      "summary": "Understand why physical signals weaken, meet interference, and require the right medium.",
+      "url": "/network-foundations/physical-networking/signals-and-media",
+      "activities": [
+        {
+          "title": "WHY SIGNALS FADE",
+          "summary": "Follow bits as physical signals and compare attenuation, interference, copper, and fiber.",
+          "url": "/activity/nfp-signals-basics",
+          "notes": [
+            "Bits are represented by measurable signals; they are not tiny objects inside a cable.",
+            "Attenuation changes strength, not the negotiated link rate.",
+            "Attenuation weakens the wanted signal; interference adds unwanted energy.",
+            "Distance, noise, ports, and cost guide the medium choice."
+          ]
+        },
+        {
+          "title": "CHECK THE SIGNAL",
+          "summary": "Answer five questions about signals, attenuation, interference, twisting, and media choice.",
+          "url": "/activity/nfp-signals-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "CABLING & INTERFACES",
+      "summary": "Read interface speeds and recognize the connectors that complete copper and fiber links.",
+      "url": "/network-foundations/physical-networking/cabling-and-interfaces",
+      "activities": [
+        {
+          "title": "RECOGNIZE THE CONNECTOR",
+          "summary": "Recognize 8P8C, LC, and SC without treating physical fit as complete compatibility.",
+          "url": "/activity/nfp-cabling-connectors",
+          "notes": [
+            "Use structure and labels. Connector color alone is not reliable.",
+            "Physical fit proves seating—not a working network link."
+          ]
+        },
+        {
+          "title": "BUILD A COMPATIBLE LINK",
+          "summary": "Read interface rates and assemble the port, transceiver, connector, medium, and far end.",
+          "url": "/activity/nfp-cabling-connections",
+          "notes": [
+            "Read the port and its supported standard before choosing a cable.",
+            "A negotiated rate is the local link rate, not guaranteed application throughput.",
+            "Compare copper Ethernet with fiber Ethernet—not “Ethernet versus fiber.”",
+            "A working link is end-to-end agreement, not one matching plug."
+          ]
+        },
+        {
+          "title": "CHECK THE CONNECTION",
+          "summary": "Answer five questions about rates, media, connectors, compatibility, and throughput.",
+          "url": "/activity/nfp-cabling-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "COPPER",
+      "summary": "Read twisted-pair categories and terminations, then plan a real speed and duplex diagnosis.",
+      "url": "/network-foundations/physical-networking/copper",
+      "activities": [
+        {
+          "title": "READ THE COPPER END",
+          "summary": "Read T568A and T568B terminations, straight-through wiring, crossover history, and Auto-MDI/MDIX.",
+          "url": "/activity/nfp-copper-pinout",
+          "notes": [
+            "The eight contacts carry four paired circuits.",
+            "Pin numbers and pair relationships—not color alone—make the diagram exact.",
+            "T568A and T568B are both valid termination schemes.",
+            "Auto-MDI/MDIX made deliberate crossover cables uncommon, but valid ends still matter.",
+            "Automatic direction does not make bad conductors good."
+          ]
+        },
+        {
+          "title": "INSIDE THE COPPER PATH",
+          "summary": "Use twisted-pair construction, categories, distance, duplex, and changing evidence.",
+          "url": "/activity/nfp-copper-media",
+          "notes": [
+            "Shielding can help in harsh environments; it is not automatically better everywhere.",
+            "Choose category from the required rate, reach, and installed environment.",
+            "Count the full channel, not only the cable hidden in the wall.",
+            "Full duplex is like a phone call; half duplex is like a walkie-talkie. Ethernet carries signals and frames, not voices.",
+            "Check both ends, baseline counters, send traffic, and compare what changes."
+          ]
+        },
+        {
+          "title": "FIND THE DUPLEX MISMATCH",
+          "summary": "Baseline a live link, diagnose a duplex mismatch from changing counters, repair it, and prove clean delivery.",
+          "url": "/activity/nfp-copper-speed-duplex-lab",
+          "notes": [
+            "Reception PC can reach the local file server, but transfers are unreliable. Its VLAN and cabling are ready. A manual change to the switch port left the link at the wrong speed and duplex settings."
+          ]
+        },
+        {
+          "title": "CHECK THE COPPER LINK",
+          "summary": "Answer five questions about construction, category, channel distance, termination, and mismatch evidence.",
+          "url": "/activity/nfp-copper-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "FIBER",
+      "summary": "Compare single-mode and multimode paths and read the compatibility clues on common optics.",
+      "url": "/network-foundations/physical-networking/fiber",
+      "activities": [
+        {
+          "title": "READ THE OPTIC",
+          "summary": "Use transceiver forms, connector clues, a compatibility checklist, and safe handling.",
+          "url": "/activity/nfp-fiber-transceivers",
+          "notes": [
+            "Never infer an exact rate from the metal shell alone.",
+            "Read the exact module and port documentation before building the path.",
+            "No single shell, connector, or color proves a compatible optical link.",
+            "Cap, clean, and inspect correctly; your eye is never a fiber detector."
+          ]
+        },
+        {
+          "title": "CHOOSE THE FIBER PATH",
+          "summary": "Compare multimode, single-mode, SR, LR, DAC, AOC, polarity, and full-path reach.",
+          "url": "/activity/nfp-fiber-media",
+          "notes": [
+            "A complete fiber link needs a transmitter, optical path, and receiver.",
+            "Mode describes optical propagation—not the number of users or data streams.",
+            "The standard, wavelength, fiber, connectors, and reach must agree.",
+            "Compatibility includes polarity: TX at one end must reach RX at the other.",
+            "DAC is copper; AOC is optical; removable optics plus patch fiber is a third design."
+          ]
+        },
+        {
+          "title": "CHECK THE FIBER LINK",
+          "summary": "Answer five questions about fiber modes, reach families, form factors, path compatibility, and DAC.",
+          "url": "/activity/nfp-fiber-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "POWER OVER ETHERNET",
+      "summary": "Follow power from a switch port to a device and test whether the total budget is enough.",
+      "url": "/network-foundations/physical-networking/power-over-ethernet",
+      "activities": [
+        {
+          "title": "POWER THROUGH THE LINK",
+          "summary": "Follow standards-based PoE from PSE to PD and calculate one total switch power budget.",
+          "url": "/activity/nfp-poe-power",
+          "notes": [
+            "The switch is the PSE; the camera, phone, or access point is the PD.",
+            "Keep the source and delivered columns separate.",
+            "PoE pair use depends on type and class; gigabit data still uses all four pairs.",
+            "A valid plan must fit each port and the total switch budget.",
+            "Fiber can carry data beside power, but ordinary glass is not an electrical conductor."
+          ]
+        },
+        {
+          "title": "CHECK THE POWER BUDGET",
+          "summary": "Answer five questions about PoE roles, types, delivered power, total budget, and copper.",
+          "url": "/activity/nfp-poe-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "CONSOLE & SERIAL",
+      "summary": "Use a direct management path and place older serial terminology in its proper context.",
+      "url": "/network-foundations/physical-networking/console-and-serial",
+      "activities": [
+        {
+          "title": "REACH THE SWITCH DIRECTLY",
+          "summary": "Choose a console path, read serial settings, and recognize limited DCE and DTE history.",
+          "url": "/activity/nfp-console-access",
+          "notes": [
+            "Console is local out-of-band management; it is not an Ethernet user-data port.",
+            "An RJ-45-shaped CONSOLE port is not automatically Ethernet, and USB Type-A is usually not the console host connection.",
+            "Both ends need the documented settings.",
+            "Use the settings for the exact model and port.",
+            "Application, local serial device, cable, and switch port are four separate parts.",
+            "DCE/DTE is historical recognition, not part of the console workflow."
+          ]
+        },
+        {
+          "title": "CONNECT TO THE CONSOLE",
+          "summary": "Follow an original illustrated cable-to-prompt walkthrough with complete keyboard-accessible callouts.",
+          "url": "/activity/nfp-console-demo",
+          "notes": [
+            "The labeled port and exact model guide decide the physical console path.",
+            "Name the application, local serial device, cable, and console port as separate parts.",
+            "Use the selected local device and the exact model’s documented settings.",
+            "The physical-access walkthrough ends at the prompt; SwitchLab CLI practice begins there."
+          ]
+        },
+        {
+          "title": "CHECK CONSOLE ACCESS",
+          "summary": "Answer five questions about console purpose, ports, settings, documentation, and serial timing.",
+          "url": "/activity/nfp-console-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "LAYER 1 TROUBLESHOOTING",
+      "summary": "Use link state and changing interface counters to narrow physical-link faults.",
+      "url": "/network-foundations/physical-networking/layer-1-troubleshooting",
+      "activities": [
+        {
+          "title": "READ THE PHYSICAL EVIDENCE",
+          "summary": "Use link-state limits, compatibility checks, baselines, traffic, and counter deltas to narrow a physical problem.",
+          "url": "/activity/nfp-l1-evidence",
+          "notes": [
+            "A consistent order prevents guesses from erasing useful evidence.",
+            "Match every proof to the narrow layer it actually tests.",
+            "A connector can fit while another physical property is wrong.",
+            "Before-and-after counter deltas are stronger evidence than stale totals.",
+            "Use several facts together before naming a likely cause.",
+            "Prove the result with the same evidence that exposed the problem."
+          ]
+        },
+        {
+          "title": "NARROW THE FAULT",
+          "summary": "Classify three distinct symptoms, repair only the administrative fault, and stop at the correct troubleshooting boundary.",
+          "url": "/activity/nfp-l1-troubleshooting-lab",
+          "notes": [
+            "Three desk links report trouble. Link A is disabled, Link B has link-quality symptoms, and Link C is physically healthy but sits in the wrong VLAN."
+          ]
+        },
+        {
+          "title": "CHECK THE PHYSICAL PATH",
+          "summary": "Answer five questions about troubleshooting order, link-light limits, counter deltas, clue sets, and proof.",
+          "url": "/activity/nfp-l1-troubleshooting-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "HEX REFRESHER",
+      "summary": "Read the hexadecimal digits and bit groups used to write a MAC address.",
+      "url": "/network-foundations/ethernet-switching/hex-refresher",
+      "activities": [
+        {
+          "title": "READ HEX FOR ETHERNET",
+          "summary": "Build nibbles and octets, then normalize common MAC-address display formats.",
+          "url": "/activity/nfe-hex-refresher",
+          "notes": [
+            "Hexadecimal uses 0 through 9 and A through F.",
+            "One nibble maps to one hexadecimal digit.",
+            "Two nibbles make one octet, written as two hexadecimal digits.",
+            "MAC separators change the display, not the twelve-digit value."
+          ]
+        },
+        {
+          "title": "CHECK THE HEX",
+          "summary": "Recall hexadecimal symbols, nibble and octet grouping, and MAC formatting.",
+          "url": "/activity/nfe-hex-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "MAC ADDRESSES",
+      "summary": "Read MAC addresses, recognize their destination types, and inspect the Ethernet frame around them.",
+      "url": "/network-foundations/ethernet-switching/mac-addresses",
+      "activities": [
+        {
+          "title": "READ THE MAC ADDRESS",
+          "summary": "Carry the hex skill forward to interface identity, display formats, receiver scope, and careful OUI evidence.",
+          "url": "/activity/nfe-mac-addresses",
+          "notes": []
+        },
+        {
+          "title": "READ THE ETHERNET FRAME",
+          "summary": "Identify source and destination fields and interpret Type/Length, payload, FCS, and frame boundaries.",
+          "url": "/activity/nfe-mac-frame",
+          "notes": []
+        },
+        {
+          "title": "FIND AND READ THE ADDRESS",
+          "summary": "Find PC-A’s interface MAC, normalize it, and match host, frame, and switch evidence.",
+          "url": "/activity/nfe-mac-address-lab",
+          "notes": [
+            "PC-A and PC-B share VLAN 10. You can read the same interface address on the host and in the switch's learned table."
+          ]
+        },
+        {
+          "title": "CHECK THE ADDRESS",
+          "summary": "Apply interface, format, scope, frame-field, and OUI boundaries to new evidence.",
+          "url": "/activity/nfe-mac-address-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "MAC LEARNING & THE CAM TABLE",
+      "summary": "Watch a switch learn source addresses and maintain its MAC forwarding table.",
+      "url": "/network-foundations/ethernet-switching/mac-learning-and-cam",
+      "activities": [
+        {
+          "title": "LEARN FROM THE SOURCE",
+          "summary": "Use the frame fields from the previous unit to build, refresh, move, and age a VLAN-scoped MAC address-table entry.",
+          "url": "/activity/nfe-mac-learning",
+          "notes": []
+        },
+        {
+          "title": "WATCH THE TABLE LEARN",
+          "summary": "Predict each table change across receive, reply, refresh, move, clear, and relearn events.",
+          "url": "/activity/nfe-mac-learning-trace",
+          "notes": []
+        },
+        {
+          "title": "LEARN, FLOOD, FORWARD",
+          "summary": "Capture a cold table, predict forwarding, generate controlled traffic, and prove causal learning evidence.",
+          "url": "/activity/nfe-cam-table-lab",
+          "notes": [
+            "EvidenceSwitch starts with an empty dynamic MAC address table. You will predict its first forwarding choice, then compare the prediction with live traffic and a fixed follow-up example."
+          ]
+        },
+        {
+          "title": "CHECK THE TABLE",
+          "summary": "Apply source learning, VLAN scope, updates, aging, and MAC-table-versus-ARP boundaries to new evidence.",
+          "url": "/activity/nfe-mac-learning-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "FORWARDING",
+      "summary": "Predict whether a switch forwards, floods, or filters each Ethernet frame.",
+      "url": "/network-foundations/ethernet-switching/ethernet-forwarding",
+      "activities": [
+        {
+          "title": "CHOOSE THE EXIT",
+          "summary": "Use the learned MAC address table from the previous unit to predict four forwarding outcomes.",
+          "url": "/activity/nfe-forwarding-decisions",
+          "notes": []
+        },
+        {
+          "title": "FORWARD, FLOOD, OR FILTER",
+          "summary": "Predict exact egress sets, execute frames against live authored state, and explain every exclusion.",
+          "url": "/activity/nfe-forwarding-trace",
+          "notes": []
+        },
+        {
+          "title": "CHECK THE EXIT",
+          "summary": "Apply known, unknown, broadcast, filtering, and VLAN boundary decisions to a new topology.",
+          "url": "/activity/nfe-forwarding-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "ARP",
+      "summary": "Follow IPv4 address resolution from a cache check to a usable next-hop Ethernet frame.",
+      "url": "/network-foundations/ethernet-switching/arp",
+      "activities": [
+        {
+          "title": "RESOLVE THE NEXT HOP",
+          "summary": "Use the forwarding model from the previous unit while resolving the local next hop and keeping ARP evidence separate.",
+          "url": "/activity/nfe-arp-resolution",
+          "notes": []
+        },
+        {
+          "title": "TRACE THE RESOLUTION",
+          "summary": "Trace cache miss, broadcast request, unicast reply, caching, and delivery in causal order.",
+          "url": "/activity/nfe-arp-trace",
+          "notes": []
+        },
+        {
+          "title": "CLEAR AND REBUILD THE CACHE",
+          "summary": "Clear one peer mapping, prove its absence, and rebuild it from live request/reply evidence.",
+          "url": "/activity/nfe-arp-cache-lab",
+          "notes": [
+            "Operator PC and TableSwitch record different parts of one local exchange. Compare their tables before and after traffic to see what each device learns."
+          ]
+        },
+        {
+          "title": "CHECK THE RESOLUTION",
+          "summary": "Apply next-hop selection, ARP scope, cache ownership, and table separation to new evidence.",
+          "url": "/activity/nfe-arp-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "BINARY FOR IPV4",
+      "summary": "Build an eight-bit octet and connect each bit position to its decimal value.",
+      "url": "/network-foundations/ipv4/binary-for-ipv4",
+      "activities": [
+        {
+          "title": "BUILD AN IPV4 OCTET",
+          "summary": "Connect eight concrete bit positions to their place values and one decimal octet.",
+          "url": "/activity/nf4-octet-model",
+          "notes": [
+            "One octet is one group of eight bits.",
+            "Read an octet with the fixed weights 128, 64, 32, 16, 8, 4, 2, and 1.",
+            "Binary 11000000 is decimal 192 because 128 + 64 = 192.",
+            "The complete decimal range of one IPv4 octet is 0 through 255."
+          ]
+        },
+        {
+          "title": "WORK THE IPV4 BITS",
+          "summary": "Use a keyboard-operable bit workbench on near-transfer octet values.",
+          "url": "/activity/nf4-bit-workbench",
+          "notes": [
+            "Binary to decimal means add the active place values.",
+            "Decimal to binary builds the same sum in reverse."
+          ]
+        },
+        {
+          "title": "CHECK IPV4 BINARY",
+          "summary": "Recall octet size, place values, limits, and conversions with new values.",
+          "url": "/activity/nf4-binary-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "IPV4 ADDRESSING",
+      "summary": "Read an IPv4 address, subnet mask, and default gateway in host and router evidence.",
+      "url": "/network-foundations/ipv4/ipv4-addressing",
+      "activities": [
+        {
+          "title": "READ AN IPV4 IDENTITY",
+          "summary": "Separate an address, subnet mask, and default gateway in truthful host and router evidence.",
+          "url": "/activity/nf4-address-anatomy",
+          "notes": []
+        },
+        {
+          "title": "INSPECT IPV4 EVIDENCE",
+          "summary": "Inspect prepared PC and Cisco router output without changing the working state.",
+          "url": "/activity/nf4-address-inspection-lab",
+          "notes": [
+            "PC-A and R1 already have working IPv4 addresses. Your job is to read their current settings without changing them."
+          ]
+        },
+        {
+          "title": "CHECK IPV4 ADDRESSING",
+          "summary": "Recall address, mask, gateway, and evidence roles using different values.",
+          "url": "/activity/nf4-addressing-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "PRIVATE & RESERVED IPV4",
+      "summary": "Classify private, public, loopback, link-local, and documentation addresses.",
+      "url": "/network-foundations/ipv4/private-reserved-ipv4",
+      "activities": [
+        {
+          "title": "CLASSIFY IPV4 RANGES",
+          "summary": "Classify exact private, link-local, loopback, documentation, and public examples including boundaries.",
+          "url": "/activity/nf4-address-ranges",
+          "notes": [
+            "Accept 172.20.5.1, but reject 172.15.255.255 and 172.32.0.0 as RFC 1918 private.",
+            "Link-local describes scope on one link; it is not a fourth RFC 1918 private block.",
+            "Loopback addresses point back to the local host; they do not identify another device.",
+            "Use 192.0.2.0/24, 198.51.100.0/24, or 203.0.113.0/24 in examples.",
+            "NAT may translate a private address, but NAT does not make the address private."
+          ]
+        },
+        {
+          "title": "CHECK SPECIAL IPV4 ADDRESSES",
+          "summary": "Recall exact IPv4 range purposes without hints.",
+          "url": "/activity/nf4-special-addresses-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "SUBNET MASKS & CIDR",
+      "summary": "Connect dotted-decimal masks and CIDR prefixes to the same network boundary.",
+      "url": "/network-foundations/ipv4/subnet-masks-cidr",
+      "activities": [
+        {
+          "title": "CONNECT MASKS AND CIDR",
+          "summary": "Synchronize a 32-bit boundary, dotted-decimal mask, and classless prefix length.",
+          "url": "/activity/nf4-mask-cidr-model",
+          "notes": [
+            "Read the dotted mask and prefix together as one subnet boundary.",
+            "Contiguous 1 bits mark the network side; the remaining 0 bits mark the host side.",
+            "Convert a partial mask octet with the same binary place values used for any IPv4 octet.",
+            "Use the explicit prefix length, not a historical class guess, to locate the network/host boundary."
+          ]
+        },
+        {
+          "title": "MOVE THE IPV4 BOUNDARY",
+          "summary": "Explore octet and non-octet prefix boundaries with equivalent text results.",
+          "url": "/activity/nf4-mask-boundary-workbench",
+          "notes": [
+            "Changing the prefix changes the same boundary in every notation.",
+            "A larger prefix means more network bits and fewer host bits."
+          ]
+        },
+        {
+          "title": "CHECK MASKS AND CIDR",
+          "summary": "Recall mask, prefix, and classless-boundary relationships with new values.",
+          "url": "/activity/nf4-mask-cidr-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "NETWORK, BROADCAST & HOST RANGE",
+      "summary": "Derive a subnet network, broadcast address, and traditional usable host range.",
+      "url": "/network-foundations/ipv4/network-broadcast-host-range",
+      "activities": [
+        {
+          "title": "FIND THE IPV4 RANGE",
+          "summary": "Derive network, broadcast, and traditional usable host boundaries from a worked /26.",
+          "url": "/activity/nf4-network-broadcast-model",
+          "notes": [
+            "The host belongs to the block from 192.168.50.128 through 192.168.50.191.",
+            "Bitwise AND clears the host positions and preserves the network prefix.",
+            "For a conventional /30-or-shorter IPv4 subnet, all-1 host bits produce the subnet broadcast address.",
+            "For this /26, the usable host range sits strictly between the network and broadcast endpoints.",
+            "Apply this unit’s network, subnet-broadcast, and usable-range method only through /30."
+          ]
+        },
+        {
+          "title": "CALCULATE IPV4 BOUNDARIES",
+          "summary": "Perform bitwise boundary work beyond last-octet-only shortcuts.",
+          "url": "/activity/nf4-network-bitwise-workbench",
+          "notes": [
+            "Alignment makes the network calculation mechanical instead of a guess.",
+            "Apply the mask across all 32 positions; do not assume the boundary is in the final octet."
+          ]
+        },
+        {
+          "title": "CHECK NETWORK AND HOST RANGES",
+          "summary": "Recall network, broadcast, and host-range calculations using different values.",
+          "url": "/activity/nf4-network-range-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "SUBNET CALCULATIONS",
+      "summary": "Choose, calculate, and prove an IPv4 subnet that meets a host requirement.",
+      "url": "/network-foundations/ipv4/subnet-calculations",
+      "activities": [
+        {
+          "title": "PLAN IPV4 SUBNETS",
+          "summary": "Choose sufficiently sized non-overlapping subnets and explain each boundary.",
+          "url": "/activity/nf4-subnet-planning",
+          "notes": [
+            "Choose six host bits because 62 meets the 50-host requirement.",
+            "The smallest sufficient subnet is /26, mask 255.255.255.192.",
+            "Valid /26 boundaries advance by 64 and complete blocks must not overlap.",
+            "A complete plan names network, broadcast, usable range, gateway, and host addresses."
+          ]
+        },
+        {
+          "title": "PRACTICE A SUBNET PLAN",
+          "summary": "Build a deterministic non-overlapping allocation and prove its sizes and boundaries.",
+          "url": "/activity/nf4-subnet-practice",
+          "notes": []
+        },
+        {
+          "title": "PROVE SUBNET CONNECTIVITY",
+          "summary": "Address two VLAN-derived host networks, use directly connected routing, and prove real connectivity.",
+          "url": "/activity/nf4-subnet-connectivity-lab",
+          "notes": [
+            "The plan uses 192.168.50.0/26 for VLAN 50 and 192.168.60.0/27 for VLAN 60. PC-A has the right address but the wrong mask. PC-B is already correct."
+          ]
+        },
+        {
+          "title": "CHECK SUBNET CALCULATIONS",
+          "summary": "Recall host sizing, boundaries, and proof using new subnet values.",
+          "url": "/activity/nf4-subnetting-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "IPV6 STRUCTURE & FORMAT",
+      "summary": "Read eight hextets and connect hexadecimal digits to a 128-bit address.",
+      "url": "/network-foundations/ipv6/ipv6-structure-format",
+      "activities": [
+        {
+          "title": "READ IPV6 STRUCTURE",
+          "summary": "Connect 32 hexadecimal digits, eight hextets, and 128 bits.",
+          "url": "/activity/nf6-address-structure",
+          "notes": [
+            "Shorter writing does not make an IPv6 address contain fewer than 128 bits."
+          ]
+        },
+        {
+          "title": "CHECK IPV6 STRUCTURE",
+          "summary": "Recall IPv6 length, grouping, and representation with new values.",
+          "url": "/activity/nf6-structure-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "COMPRESSION & EXPANSION",
+      "summary": "Shorten and restore IPv6 notation without changing the address value.",
+      "url": "/network-foundations/ipv6/ipv6-compression-expansion",
+      "activities": [
+        {
+          "title": "EXPAND BEFORE COMPRESSING",
+          "summary": "Restore all eight hextets before applying RFC 5952 canonical notation.",
+          "url": "/activity/nf6-compression-model",
+          "notes": [
+            "Compressed and expanded text represent the same eight hextets and the same 128-bit value.",
+            "Suppress leading zeros; never remove a trailing digit that contributes to the value.",
+            "Use :: once, for a run of at least two zero hextets, and shorten that complete run.",
+            "Canonical output is predictable: longest eligible zero run, then leftmost tie."
+          ]
+        },
+        {
+          "title": "COMPRESS IPV6 CANONICALLY",
+          "summary": "Practice leading-zero suppression and longest-run double-colon rules.",
+          "url": "/activity/nf6-compression-workbench",
+          "notes": [
+            "A correct canonical answer must round-trip to the same eight full hextets."
+          ]
+        },
+        {
+          "title": "CHECK IPV6 COMPRESSION",
+          "summary": "Recall expansion and canonical compression rules with new addresses.",
+          "url": "/activity/nf6-compression-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "IPV6 PREFIX BOUNDARIES",
+      "summary": "Find network prefix and interface portions at whole- and partial-hextet boundaries.",
+      "url": "/network-foundations/ipv6/ipv6-prefix-boundaries",
+      "activities": [
+        {
+          "title": "READ IPV6 PREFIX BOUNDARIES",
+          "summary": "Connect allocation prefixes to full and partial hextet boundaries.",
+          "url": "/activity/nf6-prefix-model",
+          "notes": [
+            "Always count a prefix from the leftmost address bit.",
+            "/48 is 3 × 16 bits, /64 is 4 × 16 bits, and /128 is 8 × 16 bits.",
+            "/56 is 48 + 8 bits; /60 is 48 + 12 bits.",
+            "Treat /64 as an important LAN boundary, not as the only possible IPv6 prefix.",
+            "Use :: to read omitted zero hextets and /length to read the prefix boundary."
+          ]
+        },
+        {
+          "title": "MOVE THE IPV6 BOUNDARY",
+          "summary": "Explore /48, /56, /60, /64, and /128 with equivalent text results.",
+          "url": "/activity/nf6-prefix-workbench",
+          "notes": [
+            "A boundary can align with a hextet or with any hexadecimal digit inside it.",
+            "Configure on the correct interface, distinguish IOS from host-terminal syntax, then verify the state you created."
+          ]
+        },
+        {
+          "title": "CONFIGURE IPV6 ADDRESSING",
+          "summary": "Configure a global /64, an explicit link-local address, and a host address, then verify same-link delivery.",
+          "url": "/activity/nf6-address-config-lab",
+          "notes": [
+            "Field PC and Evidence PC share VLAN 60 across two switches. Their access ports and inter-switch link already work, so this is one local IPv6 link."
+          ]
+        },
+        {
+          "title": "CHECK IPV6 PREFIXES",
+          "summary": "Recall prefix and remaining-address-bit boundaries using new values.",
+          "url": "/activity/nf6-prefix-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "IPV6 ADDRESS TYPES",
+      "summary": "Classify common IPv6 address types, then build and verify modified EUI-64 interface identifiers.",
+      "url": "/network-foundations/ipv6/ipv6-address-types",
+      "activities": [
+        {
+          "title": "RECOGNIZE IPV6 ADDRESS TYPES",
+          "summary": "Distinguish global unicast, unique local, link-local, multicast, loopback, unspecified, and shallow anycast behavior.",
+          "url": "/activity/nf6-address-scopes",
+          "notes": [
+            "Link-local scope stops at the local-link boundary."
+          ]
+        },
+        {
+          "title": "BUILD MODIFIED EUI-64",
+          "summary": "Calculate a MAC-derived interface ID, join it to a /64 prefix, and choose the correct Cisco IOS command.",
+          "url": "/activity/nf6-eui64-workbench",
+          "notes": [
+            "Modified EUI-64: split the MAC, insert ff:fe, flip the first octet with XOR 02, then regroup.",
+            "The /64 prefix stays on the left; the calculated interface ID fills the low-order 64 bits.",
+            "Configure on the correct interface, then verify the address IOS actually derived.",
+            "Calculate EUI-64 when the method is stated; otherwise inspect the actual configuration evidence."
+          ]
+        },
+        {
+          "title": "CONFIGURE MODIFIED EUI-64",
+          "summary": "Configure Cisco IOS EUI-64 interface addresses and verify the derived results.",
+          "url": "/activity/nf6-eui64-config-lab",
+          "notes": [
+            "IPv6 routing and the link between R1 and R2 are ready. Each router still needs a LAN address on g0/0. EUI-64 lets the router derive the low half of that address from its interface MAC."
+          ]
+        },
+        {
+          "title": "INSPECT IPV6 INTERFACES",
+          "summary": "Read prepared host and Cisco interface evidence without mutating the working state.",
+          "url": "/activity/nf6-interface-inspection-lab",
+          "notes": [
+            "PC-A and R1 already have IPv6 addresses. Read their interface evidence while keeping the prepared state unchanged."
+          ]
+        },
+        {
+          "title": "CHECK IPV6 ADDRESS TYPES",
+          "summary": "Recall IPv6 type, scope, and evidence distinctions with new examples.",
+          "url": "/activity/nf6-address-types-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "NEIGHBOR DISCOVERY",
+      "summary": "Trace NS and NA messages that build a usable IPv6 neighbor-cache entry.",
+      "url": "/network-foundations/ipv6/neighbor-discovery",
+      "activities": [
+        {
+          "title": "FOLLOW NEIGHBOR DISCOVERY",
+          "summary": "Trace cache lookup, solicitation, advertisement, learning, and normal framing.",
+          "url": "/activity/nf6-ndp-model",
+          "notes": [
+            "IPv6 address resolution maps an on-link next-hop IPv6 address to a link-layer address.",
+            "A resolution NS asks the target’s solicited-node multicast group who owns the IPv6 address.",
+            "In this exchange, NS comes first and the target answers with NA.",
+            "A learned Neighbor Cache row provides the MAC needed for the next Ethernet frame.",
+            "Say “NDP neighbor resolution,” and keep it distinct from IPv4 ARP."
+          ]
+        },
+        {
+          "title": "BUILD THE NEIGHBOR FLOW",
+          "summary": "Sequence NDP evidence and explain the learned neighbor row.",
+          "url": "/activity/nf6-neighbor-flow",
+          "notes": [
+            "Look for a usable IPv6-to-MAC mapping before resolving again.",
+            "The NS is targeted multicast, not broadcast.",
+            "The solicited NA answers the preceding NS.",
+            "The final row is state proof of neighbor learning.",
+            "Learn once, then use the mapping for normal frames."
+          ]
+        },
+        {
+          "title": "PROVE NEIGHBOR LEARNING",
+          "summary": "Start from an empty cache, generate IPv6 traffic, and prove truthful neighbor learning.",
+          "url": "/activity/nf6-neighbor-cache-lab",
+          "notes": [
+            "Observer PC and Target PC already share VLAN 66 and one /64 IPv6 link. Their addresses are 2001:db8:66::10/64 and 2001:db8:66::20/64."
+          ]
+        },
+        {
+          "title": "CHECK NEIGHBOR DISCOVERY",
+          "summary": "Recall NDP roles, messages, cache evidence, and frame behavior with new values.",
+          "url": "/activity/nf6-ndp-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "IPV4 AND IPV6 COMPARED",
+      "summary": "Compare dual-stack addressing, local resolution, notation, and operational evidence.",
+      "url": "/network-foundations/ipv6/ipv4-ipv6-compared",
+      "activities": [
+        {
+          "title": "COMPARE IPV4 AND IPV6",
+          "summary": "Compare notation, prefixes, ARP and NDP stores, and protocol-specific traffic.",
+          "url": "/activity/nf6-dual-stack-model",
+          "notes": []
+        },
+        {
+          "title": "PROVE DUAL-STACK EVIDENCE",
+          "summary": "Build separate ordered IPv4/ARP and IPv6/NDP proof chains on one prepared segment.",
+          "url": "/activity/nf6-dual-stack-lab",
+          "notes": [
+            "PC-A and PC-B share VLAN 90 with working IPv4 and IPv6 addresses. The switch interface is available for inspection, and both peer tests stay on the same link."
+          ]
+        },
+        {
+          "title": "CHECK IPV4 AND IPV6",
+          "summary": "Recall protocol-specific notation, boundaries, stores, and evidence.",
+          "url": "/activity/nf6-comparison-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "TRANSPORT & END-TO-END COMMUNICATION",
+      "summary": "Connect IP delivery to the transport fields that identify an application conversation.",
+      "url": "/network-foundations/network-communication/transport-end-to-end",
+      "activities": [
+        {
+          "title": "ADDRESS THE CONVERSATION",
+          "summary": "Separate host delivery from application delivery, then read a complete transport flow.",
+          "url": "/activity/nfc-transport-flow",
+          "notes": []
+        },
+        {
+          "title": "CHECK THE CONVERSATION",
+          "summary": "Answer five questions about layered delivery, endpoint fields, direction, protocol, and multiplexing.",
+          "url": "/activity/nfc-transport-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "PORTS & APPLICATION MULTIPLEXING",
+      "summary": "Use port numbers to distinguish listeners, client endpoints, and simultaneous application conversations.",
+      "url": "/network-foundations/network-communication/ports-and-multiplexing",
+      "activities": [
+        {
+          "title": "SHARE THE HOST",
+          "summary": "Read port ranges, listeners, client endpoints, and service conventions without treating a port as proof.",
+          "url": "/activity/nfc-port-multiplexing",
+          "notes": []
+        },
+        {
+          "title": "INSPECT PREPARED ENDPOINTS",
+          "summary": "Use a prepared evidence workbench—no commands required—to interpret listener and connection-table rows.",
+          "url": "/activity/nfc-port-inspection-lab",
+          "notes": []
+        },
+        {
+          "title": "CHECK THE ENDPOINTS",
+          "summary": "Answer five questions about ranges, endpoint roles, namespaces, conventions, and simultaneous flows.",
+          "url": "/activity/nfc-ports-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "TCP CONNECTIONS & THE HANDSHAKE",
+      "summary": "Follow TCP from a listening service through connection establishment and closure.",
+      "url": "/network-foundations/network-communication/tcp-connections",
+      "activities": [
+        {
+          "title": "BUILD THE CONNECTION",
+          "summary": "Follow TCP from a listening endpoint through establishment and orderly closure.",
+          "url": "/activity/nfc-tcp-handshake",
+          "notes": []
+        },
+        {
+          "title": "OBSERVE PREPARED CONNECTION STATE",
+          "summary": "Use a prepared evidence workbench—no commands required—to compare one TCP session before, during, and after connection.",
+          "url": "/activity/nfc-tcp-state-lab",
+          "notes": []
+        },
+        {
+          "title": "CHECK THE HANDSHAKE",
+          "summary": "Answer five questions about handshake order, connection state, application state, and closure.",
+          "url": "/activity/nfc-handshake-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "TCP RELIABILITY",
+      "summary": "Use sequence, acknowledgment, retransmission, ordering, and receive-window evidence to explain TCP delivery.",
+      "url": "/network-foundations/network-communication/tcp-reliability",
+      "activities": [
+        {
+          "title": "REPAIR THE BYTE STREAM",
+          "summary": "Use sequence, acknowledgment, retransmission, ordering, and receive-window evidence.",
+          "url": "/activity/nfc-tcp-reliability",
+          "notes": []
+        },
+        {
+          "title": "CHECK TCP RELIABILITY",
+          "summary": "Answer five questions about byte positions, cumulative acknowledgments, gaps, ordering, and flow control.",
+          "url": "/activity/nfc-reliability-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "UDP & CONNECTIONLESS COMMUNICATION",
+      "summary": "Follow independent datagrams and decide which delivery behaviors the application must provide.",
+      "url": "/network-foundations/network-communication/udp-connectionless",
+      "activities": [
+        {
+          "title": "SEND THE DATAGRAM",
+          "summary": "Follow UDP messages through setup, delivery outcomes, and application-managed recovery.",
+          "url": "/activity/nfc-udp-datagrams",
+          "notes": []
+        },
+        {
+          "title": "CHECK UDP BEHAVIOR",
+          "summary": "Answer five questions about datagram boundaries, setup, loss, higher-layer recovery, and requirements.",
+          "url": "/activity/nfc-udp-check",
+          "notes": []
+        }
+      ]
+    },
+    {
+      "title": "TCP VS UDP: TRANSPORT BEHAVIOR",
+      "summary": "Choose a transport from application needs and defend the choice with end-to-end evidence.",
+      "url": "/network-foundations/network-communication/tcp-udp-behavior",
+      "activities": [
+        {
+          "title": "CHOOSE THE TRANSPORT",
+          "summary": "Compare actual TCP and UDP behavior, then defend choices from application requirements and standards.",
+          "url": "/activity/nfc-transport-choice",
+          "notes": []
+        },
+        {
+          "title": "NETWORK COMMUNICATION FIELD CHECK",
+          "summary": "Synthesize endpoint, port, connection, reliability, datagram, and transport-choice evidence.",
+          "url": "/activity/nfc-transport-capstone-check",
+          "notes": []
+        }
+      ]
+    }
+  ]
+}

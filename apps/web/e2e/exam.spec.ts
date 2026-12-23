@@ -3,7 +3,8 @@ import { expect, test } from '@playwright/test';
 const options = (page: import('@playwright/test').Page) => page.locator('.question-card .options label');
 
 test('a quick exam runs against the clock and scores by domain', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./#/dashboard');
+  await page.getByRole('link',{name:'Practice & exams',exact:true}).click();
   await page.getByRole('button', { name: 'Exam', exact: true }).click();
   await expect(page).toHaveURL(/#\/exam$/);
   await page.getByRole('button', { name: 'Start exam' }).click();
@@ -45,9 +46,10 @@ test('a quick exam runs against the clock and scores by domain', async ({ page }
 
 test('an exam can focus on one domain and survives a reload', async ({ page }) => {
   await page.goto('./#/exam');
+  await page.getByText('More options').click();
   await page.locator('.domain-pick select').selectOption('5.0');
   await page.getByText('Half exam').click();
-  await page.getByRole('button', { name: 'Start exam' }).click();
+  await page.getByRole('button', { name: 'Start custom exam' }).click();
   await expect(page.locator('.exam-bar')).toContainText(/Question 1 of \d+/);
   await options(page).first().click();
 

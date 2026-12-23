@@ -70,7 +70,7 @@ const fail = <T>(message: string, status = 400): ApiResult<T> => ({
 });
 
 /** Parses and sanity-checks a stored definition before the engine rebuilds it. */
-/** "Đề bài 1" becomes "de-bai-1.cnetlab.json". */
+/** "Đề bài 1" becomes "de-bai-1.onenetlab.json". */
 export function labFileName(title: string): string {
   const name = title
     .replace(/[đĐ]/g, 'd')
@@ -79,14 +79,14 @@ export function labFileName(title: string): string {
     .replace(/[^\w-]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .toLowerCase();
-  return `${name || 'my-lab'}.cnetlab.json`;
+  return `${name || 'my-lab'}.onenetlab.json`;
 }
 
 const KINDS: string[] = ['pc', 'server', 'switch', 'router', 'firewall', 'wlc', 'ap'] satisfies LabDefinition['topology']['devices'][number]['kind'][];
 
 /** A lab from a file somebody chose: checked part by part, then built once, so that what is saved also opens. */
 export function readLabFile(json: string, isVi: boolean): { lab: LabDefinition } | { error: string } {
-  const bad = (vi: string, en: string) => ({ error: isVi ? `File không phải lab CNETLAB hợp lệ: ${vi}` : `This file is not a valid CNETLAB lab: ${en}` });
+  const bad = (vi: string, en: string) => ({ error: isVi ? `File không phải lab OneNetLab hợp lệ: ${vi}` : `This file is not a valid OneNetLab lab: ${en}` });
   let data: unknown;
   try {
     data = JSON.parse(json);

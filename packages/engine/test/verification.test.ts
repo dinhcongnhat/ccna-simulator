@@ -168,7 +168,7 @@ describe('switch verification commands', () => {
 describe('host commands', () => {
   it('has a show group that reads the live host', () => {
     const { shell, pc1 } = l;
-    expect(shell.execute('show ?')).toContain('CNETLAB utility');
+    expect(shell.execute('show ?')).toContain('OneNetLab utility');
     expect(shell.execute('show arp')).toMatch(/192\.168\.1\.1\s+0\s+[0-9a-f.]{14}\s+ARPA\s+Ethernet0/);
     expect(shell.execute('show ip')).toContain(`${pc1.nic.ip!.address}/24 (255.255.255.0)`);
     expect(shell.execute('sh ip ro')).toMatch(/0\.0\.0\.0\/0\s+192\.168\.1\.1/);
@@ -227,7 +227,7 @@ describe('host commands', () => {
     expect(sh.execute('ip addr')).toContain('inet 10.1.1.10/24');
     expect(sh.execute('ip route')).toContain('default via 10.1.1.1 dev eth0');
     expect(sh.execute('ip neigh')).toMatch(/10\.1\.1\.1 dev eth0 lladdr ([0-9a-f]{2}:){5}[0-9a-f]{2} REACHABLE/);
-    expect(sh.execute('show version')).toContain('CNETLAB Server');
+    expect(sh.execute('show version')).toContain('OneNetLab Server');
     ios(r, 'conf t\nint loopback0\nend');
     net.converge();
     expect(sh.execute('journalctl')).toContain('%SYS-5-CONFIG_I');

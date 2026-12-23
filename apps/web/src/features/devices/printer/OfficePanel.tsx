@@ -69,7 +69,7 @@ export function OfficePanel({ pc, vi, onChanged, draft }: { pc: Pc; vi: boolean;
     files.push({
       file: {
         name: 'Test.txt',
-        content: 'CNETLAB    /    ' + pc.hostname + '\n\n' + t('Trang in thử', 'Test page') + '\n' + (pc.nic.ip?.address ?? '—'),
+        content: 'OneNetLab    /    ' + pc.hostname + '\n\n' + t('Trang in thử', 'Test page') + '\n' + (pc.nic.ip?.address ?? '—'),
       },
       path: 'Test.txt',
     });

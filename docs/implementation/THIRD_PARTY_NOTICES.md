@@ -35,3 +35,15 @@ All runtime dependencies are open-source packages resolved via `package-lock.jso
 - **Disclaimer:** Network Academy is an independent educational simulation platform and is not affiliated with, endorsed by, or an official product of Cisco Systems, Inc.
 
 - DOMPurify 3.5.2, Copyright Cure53 and other contributors. MPL-2.0 OR Apache-2.0. Used unmodified for simulated HTML in the web client. https://github.com/cure53/DOMPurify (see node_modules/dompurify/LICENSE).
+
+## SwitchLab CCNA guest material
+
+The [CCNA path](https://switchlab.dev/learning-paths/ccna) and [free practice exam](https://switchlab.dev/exams/ccna) are SwitchLab material. This integration uses the permission reported by the project owner for guest-accessible content. The written permission itself is held outside this repository. Check its scope before any further distribution. No transfer of the upstream simulator's MIT license to SwitchLab content is implied.
+
+The localized practice adaptations, simulation setups and scoring rules are maintained by OneNetLab. The project retains the existing simulator artwork. The original saved attempt, paid lessons, private accounts, sessions, source code, and SwitchLab artwork are excluded. See [the integration record](CCNA_V3.md) for source coverage and verification.
+
+## Public homepage
+
+- Be Vietnam Pro, copyright 2021 The Be Vietnam Pro Project Authors. The Latin and Vietnamese WOFF2 subsets for weights 400, 600 and 700 are distributed unmodified from @fontsource/be-vietnam-pro 5.3.1. The [SIL Open Font License 1.1 and copyright notice](../../apps/web/public/home/Be-Vietnam-Pro-OFL.txt) ship with the static site.
+- The server aisle, configuration workstation, cabled rack, topology and data center illustrations were generated for OneNetLab with OpenAI ImageGen and encoded as WebP. They illustrate the subject and do not represent simulator state. The four previews are captures of the local OneNetLab interface. The ONL artwork is the project owner’s supplied ONL_LOGO.png, resized for the header, authentication flows and tab icon. All simulator glyphs remain unchanged.
+- The sign-in network illustration in `apps/web/src/features/auth/art/network.webp` was generated for OneNetLab using OpenAI ImageGen. The router, light trails and homepage display lettering are original SVG drawings. The console-style navigation links open the existing learning routes.

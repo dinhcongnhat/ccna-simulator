@@ -21,7 +21,29 @@ public sealed class PlatformOptions
     public bool AllowRegistration { get; init; } = true;
     public SmtpSettings? Smtp { get; init; }
 
-    public bool GoogleEnabled => !string.IsNullOrWhiteSpace(GoogleClientId) && !string.IsNullOrWhiteSpace(GoogleClientSecret);
+    public bool GoogleEnabled => GoogleClientId is not null && GoogleClientSecret is not null && GoogleConfigurationError is null;
+    public string? GoogleConfigurationError
+    {
+        get
+        {
+            if (GoogleClientId is null && GoogleClientSecret is null) return null;
+            if (string.IsNullOrWhiteSpace(GoogleClientId) || string.IsNullOrWhiteSpace(GoogleClientSecret))
+                return "Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.";
+            if (!GoogleClientId.EndsWith(".apps.googleusercontent.com", StringComparison.Ordinal) || GoogleClientId.Any(char.IsWhiteSpace))
+                return "GOOGLE_CLIENT_ID must be a Google Web application client ID.";
+            if (!ValidWebUrl(PublicUrl, "/"))
+                return "ACADEMY_PUBLIC_URL must be an HTTPS origin or a local development origin.";
+            if (!ValidWebUrl(GoogleRedirectUri, "/api/v1/auth/google/callback"))
+                return "GOOGLE_REDIRECT_URI must point to the Google callback endpoint.";
+            return null;
+        }
+    }
+
+    private static bool ValidWebUrl(string value, string path) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var url) &&
+        (url.Scheme == Uri.UriSchemeHttps || (url.Scheme == Uri.UriSchemeHttp && url.IsLoopback)) &&
+        url.UserInfo.Length == 0 && url.AbsolutePath == path && url.Query.Length == 0 && url.Fragment.Length == 0;
+
     public bool PasswordResetEnabled => Smtp is not null;
 
     public static PlatformOptions From(IConfiguration c)
@@ -44,7 +66,7 @@ public sealed class PlatformOptions
                     Blank(c["SMTP_USERNAME"]),
                     Blank(c["SMTP_PASSWORD"]),
                     Blank(c["SMTP_FROM"]) ?? "no-reply@localhost",
-                    Blank(c["SMTP_FROM_NAME"]) ?? "CNETLAB",
+                    Blank(c["SMTP_FROM_NAME"]) ?? "OneNetLab",
                     !string.Equals(c["SMTP_USE_SSL"], "false", StringComparison.OrdinalIgnoreCase)),
         };
     }

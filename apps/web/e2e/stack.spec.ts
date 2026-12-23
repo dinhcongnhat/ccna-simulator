@@ -2,8 +2,9 @@ import { expect, test } from '@playwright/test';
 
 /** A switch stack in the browser: the window shows the members, power and cables act on the running stack. */
 test('a stack loses its active switch and keeps running', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./#/');
   const id = (x: string) => page.getByTestId(x);
+  await expect(page.locator('.device-node').first()).toBeVisible();
   const before = await page.locator('.device-node').count();
   await id('model-menu-l3switch').click();
   await page.getByRole('menuitem', { name: /StackWise × 3/ }).click();
@@ -20,7 +21,7 @@ test('a stack loses its active switch and keeps running', async ({ page }) => {
 });
 
 test('a stack breaks in two, each part keeps running, and joins again', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./#/');
   const id = (x: string) => page.getByTestId(x);
   await id('model-menu-l3switch').click();
   await page.getByRole('menuitem', { name: /StackWise × 3/ }).click();

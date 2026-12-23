@@ -21,7 +21,7 @@ async function seedProgress(page: Page) {
 }
 
 test('sandbox: ping and traceroute across the demo network', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./#/');
   await openDevice(page, 'PC1');
   await typeLines(page, 'ping 192.168.30.10');
   await expect(terminal(page)).toContainText('Ping statistics');
@@ -31,7 +31,7 @@ test('sandbox: ping and traceroute across the demo network', async ({ page }) =>
 });
 
 test('sandbox: VLANs and trunks on SW1', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./#/');
   await openDevice(page, 'SW1');
   await typeLines(page, 'enable', 'show vlan brief', 'show interfaces trunk');
   await expect(terminal(page)).toContainText('Port        Mode');
@@ -41,7 +41,7 @@ test('sandbox: VLANs and trunks on SW1', async ({ page }) => {
 test('labs: catalog with progress by blueprint domain', async ({ page }) => {
   await seedProgress(page);
   await page.goto('./#/labs');
-  await expect(page.locator('.lab-catalog .card')).toHaveCount(87);
+  await expect(page.getByTestId('lab-track-all')).toContainText('157');
   await page.screenshot({ path: out('catalog.png') });
 });
 
@@ -133,6 +133,7 @@ test('walkthrough.gif', async ({ browser }) => {
   await openDevice(page, 'Router');
   await type('enable', 'conf t', 'hostname R1', 'int g0/0', 'ip address 192.168.1.1 255.255.255.0', 'no shut');
   await type('int g0/1', 'ip address 192.168.2.1 255.255.255.0', 'no shut', 'end');
+  await page.locator('.lab-steps [role=tab]').last().click();
   await page.locator('.objective.quiz label', { hasText: 'show ip interface brief' }).click();
   await page.waitForTimeout(600);
   await page.getByRole('button', { name: 'Check my work' }).click();

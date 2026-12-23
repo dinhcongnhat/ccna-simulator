@@ -72,6 +72,7 @@ export function UserMenu({ onNavigate }: { onNavigate: (hash: string) => void })
             <strong>{user.displayName}</strong>
             <span>{user.email}</span>
           </div>
+          <button type="button" role="menuitem" onClick={() => pick('#/dashboard')}>{isVi?'Tổng quan':'Overview'}</button>
           <button type="button" role="menuitem" onClick={() => pick('#/my-labs')}>
             My Lab
           </button>
@@ -83,6 +84,7 @@ export function UserMenu({ onNavigate }: { onNavigate: (hash: string) => void })
               {isVi ? 'Quản trị hệ thống' : 'Admin portal'}
             </button>
           )}
+          {user.role === 'admin' && <button type="button" role="menuitem" onClick={()=>pick('#/authoring')}>{isVi?'Soạn Lab':'Authoring'}</button>}
           <hr />
           <button
             type="button"

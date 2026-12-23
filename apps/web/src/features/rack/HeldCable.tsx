@@ -5,7 +5,7 @@ import { useUiPrefs } from '../../i18n/locale';
 import { Glyph } from '../../components/Glyph';
 import { dropHeld } from './actions';
 import { explain } from './messages';
-import { plugHint, portKeyOf, portUnder, type PlugHint } from './plugHint';
+import { plugHint, portKeyOf, portUnder, room3d, type PlugHint } from './plugHint';
 
 /** Where a port is on the screen, if any view shows it. */
 function socketAt(ref: PortRef) {
@@ -16,7 +16,7 @@ function socketAt(ref: PortRef) {
     const seen = r.width > 0 && (!view || (r.bottom > view.top && r.top < view.bottom && r.right > view.left && r.left < view.right));
     return seen ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : undefined;
   });
-  return boxes.find(Boolean);
+  return boxes.find(Boolean) ?? room3d.where?.(ref);
 }
 
 /** The cable in the hand: drawn from its plugged end to the pointer, with what the port under it would take. */
@@ -79,7 +79,7 @@ export function HeldCable() {
   );
 }
 
-/** What is in the hand and the ways out, over the bar under the canvas so nothing moves. */
+/** What is in the hand and the ways out, floating over the picture so nothing moves. */
 export function HeldBar() {
   const { cableTool, projection, lastError, stopCableTool } = useStudio();
   const vi = useUiPrefs((s) => s.locale) === 'vi';

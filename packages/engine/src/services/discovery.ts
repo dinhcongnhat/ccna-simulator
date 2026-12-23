@@ -81,9 +81,9 @@ export function showCdp(d: Discovery): string {
   return ['Global CDP information:', '\tSending CDP packets every 60 seconds', `\tSending a holdtime value of ${CDP_HOLDTIME} seconds`, '\tSending CDPv2 advertisements is  enabled'].join('\n');
 }
 
-export function showCdpNeighbors(d: Discovery, now: number, detail = false): string {
+export function showCdpNeighbors(d: Discovery, now: number, detail = false, only = '*'): string {
   if (!d.cdpEnabled) return '% CDP is not enabled';
-  const all = d.neighbors('cdp');
+  const all = d.neighbors('cdp').filter((n) => only === '*' || n.pdu.deviceId.toLowerCase() === only.toLowerCase());
   if (detail) {
     return all
       .map((n) => {

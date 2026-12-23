@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openCatalog, openDock } from './studio';
 
 const open = async (page: Page) => {
   await page.goto('./#/datacenter');
-  await expect(page.getByTestId('rack-2d-elevation')).toBeVisible();
   await page.getByTestId('view-tab-rack2d').click();
+  await expect(page.getByTestId('rack-2d-elevation')).toBeVisible();
   return (x: string) => page.getByTestId(x);
 };
 
@@ -53,6 +54,7 @@ test('adds SFP ports to a switch and plugs copper into one', async ({ page }) =>
   await expect(id('studio-status-banner')).toContainText('1000BASE-T');
   await expect(id('rack2d-port-sw1-m1p2')).toHaveClass(/cabled/);
   // The console knows the new port, and the menu can swap the module of a free one.
+  await openDock(page);
   await page.locator('.dc-cli-device-tabs button', { hasText: 'SW1' }).click();
   await page.locator('.dc-terminal-wrap .xterm-screen').click();
   for (const line of ['enable', 'show interfaces status | include Te']) {
@@ -73,8 +75,10 @@ test('works across three cabinets side by side, front to rear', async ({ page })
   await expect(wires.first()).toBeAttached();
   const before = await wires.count();
   await id('rack2d-add').click();
+  await openCatalog(page);
   await id('catalog-add-generic-core-switch-fiber').dragTo(id('rack2d-u-42'));
   await id('rack2d-add').click();
+  await openCatalog(page);
   await id('catalog-add-generic-server-25g').dragTo(id('rack2d-u-42'));
   await expect(page.locator('.r2d-cabinet')).toHaveCount(3);
   await expect(id('rack2d-all')).toHaveAttribute('aria-selected', 'true');

@@ -50,8 +50,8 @@ export class Server extends Pc {
 
   constructor(hostname: string) {
     super(hostname);
-    this.httpTitle = 'CNETLAB Enterprise Web Server';
-    this.httpBody = '<h1>Welcome to CNETLAB Server</h1><p>HTTP/HTTPS service is running.</p>';
+    this.httpTitle = 'OneNetLab Enterprise Web Server';
+    this.httpBody = '<h1>Welcome to OneNetLab Server</h1><p>HTTP/HTTPS service is running.</p>';
     this.aaa = new AaaServerService(() => this.now);
   }
 

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openTools } from './studio';
 
 const id = (page: Page, x: string) => page.getByTestId(x);
 /** The locale of the project decides the words, so buttons are found by either. */
@@ -81,6 +82,7 @@ test('a controller window edits a WLAN and moves an AP to another channel', asyn
 
 test('a security rack comes cabled and configured, and its PC gets out through the firewalls', async ({ page }) => {
   await page.goto('./#/datacenter');
+  await openTools(page);
   await id(page, 'open-rack-generator').click();
   await expect(id(page, 'rack-kit-configured')).toBeChecked();
   await id(page, 'rack-kit-security').click();

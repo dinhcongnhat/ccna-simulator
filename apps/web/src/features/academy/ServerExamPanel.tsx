@@ -6,6 +6,8 @@ import {
 } from '../../services/apiClient';
 import { useUiPrefs } from '../../i18n/locale';
 import { useAiGateway } from '../../state/aiGateway';
+import { LanguageSwitch } from '../../components/LanguageSwitch';
+import { localizeServerQuestion } from './questionI18n';
 
 /**
  * Server-Authoritative Graded Exam mode backed by ASP.NET Core 8 `/api/v1/exams/attempts`.
@@ -50,8 +52,8 @@ export function ServerExamPanel() {
       setError(
         res.status === 401
           ? locale === 'vi'
-            ? 'Vui lòng đăng nhập tại mục Quản trị / Tài khoản trước khi bắt đầu đề thi có chấm điểm server.'
-            : 'Sign in via Admin / Account before starting a server-graded exam.'
+            ? 'Hãy đăng nhập để làm bài kiểm tra này.'
+            : 'Sign in to start this exam.'
           : res.message,
       );
       return;
@@ -86,18 +88,18 @@ export function ServerExamPanel() {
         <div>
           <h3>
             {locale === 'vi'
-              ? 'Chế độ Thi có giám sát Server (Server-Authoritative Mode)'
-              : 'Server-Authoritative Graded Exam Mode'}
+              ? 'Bài kiểm tra ngắn'
+              : 'Short graded exam'}
           </h3>
           <p className="muted small">
             {locale === 'vi'
-              ? 'Đáp án giữ kín trên server ASP.NET Core, đồng hồ tính giờ server-side và chấm điểm idempotent. Không phải kỳ thi chính thức của Cisco.'
-              : 'Answer keys remain strictly server-side in ASP.NET Core with server-enforced timer and idempotent grading. Not an official Cisco exam.'}
+              ? '5 câu trong 15 phút. Máy chủ tính giờ và chấm điểm sau khi bạn nộp bài.'
+              : '5 questions in 15 minutes. The server tracks time and grades your answers on submission.'}
           </p>
         </div>
         {!attempt && (
           <button type="button" className="btn-primary btn-sm" disabled={busy} onClick={() => void handleStart()}>
-            {busy ? '…' : locale === 'vi' ? 'Bắt đầu đề Server' : 'Start Server Exam'}
+            {busy ? '…' : locale === 'vi' ? 'Làm bài kiểm tra' : 'Start short exam'}
           </button>
         )}
       </div>
@@ -112,16 +114,19 @@ export function ServerExamPanel() {
         <div className="form-stack">
           <div className="panel-head-row">
             <span className="tag">
-              Attempt {attempt.attemptId.slice(0, 8)} · Seed {attempt.seed}
+              {locale === 'vi' ? 'Bài thi' : 'Attempt'} {attempt.attemptId.slice(0, 8)}
             </span>
+            <LanguageSwitch compact />
             <strong className="num">
               {Math.floor(remainingSec / 60)}:{String(remainingSec % 60).padStart(2, '0')}
             </strong>
           </div>
-          {attempt.questions.map((q, idx) => (
+          {attempt.questions.map((q, idx) => {
+            const local = localizeServerQuestion(q.stem, locale);
+            return (
             <div key={q.questionId} className="insp-card">
               <strong>
-                {idx + 1}. [{q.domainTag}] {q.stem}
+                {idx + 1}. [{q.domainTag}] {local.stem}
               </strong>
               <div className="quiz-options">
                 {q.choices.map((c) => (
@@ -133,16 +138,17 @@ export function ServerExamPanel() {
                       onChange={() => void handleChoose(q.questionId, c.id)}
                     />
                     <span>
-                      <strong>{c.id.toUpperCase()}.</strong> {c.text}
+                      <strong>{c.id.toUpperCase()}.</strong> {local.text(c.text)}
                     </span>
                   </label>
                 ))}
               </div>
             </div>
-          ))}
+            );
+          })}
           <div className="insp-btn-row">
             <button type="button" className="btn-primary" disabled={busy} onClick={() => void handleSubmit()}>
-              {locale === 'vi' ? 'Nộp bài lên Server' : 'Submit to Server'}
+              {locale === 'vi' ? 'Nộp bài' : 'Submit'}
             </button>
             <button type="button" onClick={() => setAttempt(null)}>
               {locale === 'vi' ? 'Đóng' : 'Close'}
@@ -154,18 +160,19 @@ export function ServerExamPanel() {
       {result && (
         <div className={`quiz-feedback ${result.passed ? 'pass' : 'fail'}`} role="status">
           <strong>
-            Server Result: {result.scaledScore} / 1000 ({result.earnedScore}/{result.maxScore}) ·{' '}
-            {result.passed ? 'PASS' : 'NEEDS PRACTICE'}
+            {locale === 'vi' ? 'Kết quả' : 'Result'}: {result.scaledScore} / 1000 ({result.earnedScore}/{result.maxScore}) ·{' '}
+            {result.passed ? (locale === 'vi' ? 'ĐẠT' : 'PASS') : locale === 'vi' ? 'CẦN LUYỆN THÊM' : 'NEEDS PRACTICE'}
           </strong>
           {result.items.length > 0 && attempt && (
             <div className="form-stack" style={{ marginTop: 10 }}>
               {result.items.map((item, idx) => {
                 const q = attempt.questions.find((x) => x.questionId === item.questionId);
+                const local = localizeServerQuestion(q?.stem ?? '', locale);
                 return (
                   <div key={item.questionId} className="insp-card">
                     <div className="panel-head-row">
                       <strong>
-                        {idx + 1}. {item.correct ? '✓' : '✗'} {q?.stem ?? item.questionId}
+                        {idx + 1}. {item.correct ? '✓' : '✗'} {q ? local.stem : item.questionId}
                       </strong>
                       {q && (
                         <button
@@ -180,14 +187,14 @@ export function ServerExamPanel() {
                                   questionId: q.questionId,
                                   type: q.type,
                                   domainTag: q.domainTag,
-                                  stem: q.stem,
+                                  stem: local.stem,
                                   cliExhibit: q.cliExhibit,
-                                  choices: q.choices,
+                                  choices: q.choices.map((c) => ({ ...c, text: local.text(c.text) })),
                                   userSelectionSummary: item.chosenIds.join(', ') || 'Unanswered',
                                   isChecked: true,
                                   isCorrect: item.correct,
                                   correctAnswerSummary: item.correctChoiceIds.join(', '),
-                                  officialExplanation: item.explanation,
+                                  officialExplanation: local.explanation(item.explanation),
                                 },
                               },
                               'explain-question',
@@ -198,7 +205,7 @@ export function ServerExamPanel() {
                         </button>
                       )}
                     </div>
-                    <p className="small muted">{item.explanation}</p>
+                    <p className="small muted">{local.explanation(item.explanation)}</p>
                   </div>
                 );
               })}
@@ -213,7 +220,7 @@ export function ServerExamPanel() {
                 setResult(null);
               }}
             >
-              {locale === 'vi' ? 'Làm đề mới' : 'New Server Attempt'}
+              {locale === 'vi' ? 'Làm đề mới' : 'New exam'}
             </button>
           </div>
         </div>

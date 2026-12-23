@@ -1,10 +1,77 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import type { Device, Shell } from '@ccna-sim/engine';
 import { useSimClock } from '../state/clock';
 import { useNetwork } from '../state/network';
-import { ConsoleSession } from './consoleSession';
+import { useUiPrefs } from '../i18n/locale';
+import { ConsoleSession, type ModeHint } from './consoleSession';
+
+/** `R1(config-if)#` to `R1(config)#`. */
+const promptAt = (prompt: string, suffix: string) => `${prompt.replace(/(\([^)]*\))?[>#]\s*$/, '')}${suffix}`;
+
+/**
+ * Shown under the console, never in it: the device answers as a real one does ("Invalid input"),
+ * and this says at which prompt the line belongs.
+ */
+function WrongPrompt({ hint, type, close }: { hint: ModeHint; type: (line: string) => void; close: () => void }) {
+  const vi = useUiPrefs((s) => s.locale) === 'vi';
+  const { line, prompt, where } = hint;
+  const at = (suffix: string) => <code>{promptAt(prompt, suffix)}</code>;
+  const go = (text: string) => (
+    <button type="button" onClick={() => type(text)}>
+      {text}
+    </button>
+  );
+  const first = line.split(/\s+/).slice(0, where === 'no-do' ? 2 : 1).join(' ');
+  const mode: Partial<Record<ModeHint['where'], [string, string]>> = {
+    'config-if': ['(config-if)#', 'interface g0/1'],
+    'config-line': ['(config-line)#', 'line vty 0 4'],
+    'config-router': ['(config-router)#', 'router ospf 1'],
+  };
+  return (
+    <div className="terminal-tip" role="status" data-testid="terminal-tip">
+      {where === 'exec' ? (
+        <>
+          <span>
+            <code>{first}</code> {vi ? 'chạy ở' : 'runs at'} {at('#')}. {vi ? 'Đang cấu hình thì dùng' : 'While configuring, use'}
+          </span>
+          {go(`do ${line}`)}
+          <span>{vi ? 'hoặc thoát bằng' : 'or leave with'}</span>
+          {go('end')}
+        </>
+      ) : where === 'enable' ? (
+        <>
+          <span>
+            <code>{first}</code> {vi ? 'cần' : 'needs'} {at('#')}
+          </span>
+          {go('enable')}
+        </>
+      ) : where === 'no-do' ? (
+        <>
+          <span>
+            {vi ? 'Ở' : 'At'} {at('#')} {vi ? 'không cần' : 'there is no need for'} <code>do</code>
+          </span>
+          {go(line.replace(/^\s*do\s+/i, ''))}
+        </>
+      ) : where === 'config' ? (
+        <>
+          <span>
+            <code>{first}</code> {vi ? 'cần' : 'needs'} {at('(config)#')}
+          </span>
+          {/>\s*$/.test(prompt) ? go('enable') : go('configure terminal')}
+        </>
+      ) : (
+        <span>
+          <code>{line}</code> {vi ? 'cần' : 'needs'} {at(mode[where]![0])}: {vi ? 'vào bằng' : 'enter it with'} <code>{mode[where]![1]}</code>
+        </span>
+      )}
+      <button type="button" className="terminal-tip-close" aria-label={vi ? 'Đóng gợi ý' : 'Close the tip'} onClick={close}>
+        ×
+      </button>
+    </div>
+  );
+}
 
 /** One session per shell: each device keeps its own screen, like separate console windows. */
 const sessions = new WeakMap<Shell, ConsoleSession>();
@@ -22,6 +89,8 @@ function greeting(device: Device): string[] {
  */
 export function DeviceTerminal({ device, shell: own, onCommand, onProgress }: { device: Device; shell?: Shell; onCommand?: () => void; /** After every step of a command that takes time, such as each ping. */ onProgress?: () => void }) {
   const host = useRef<HTMLDivElement>(null);
+  const open = useRef<ConsoleSession>(undefined);
+  const [hint, setHint] = useState<ModeHint>();
 
   useEffect(() => {
     const { shellFor, touch } = useNetwork.getState();
@@ -29,6 +98,9 @@ export function DeviceTerminal({ device, shell: own, onCommand, onProgress }: { 
     let session = sessions.get(shell);
     if (!session) sessions.set(shell, (session = new ConsoleSession(shell, greeting(device))));
     const live = session;
+    open.current = live;
+    setHint(undefined);
+    live.hint = setHint;
     live.changed = onCommand ?? touch;
     live.progress = own ? (onProgress ?? (() => {})) : () => touch(false);
 
@@ -98,5 +170,19 @@ export function DeviceTerminal({ device, shell: own, onCommand, onProgress }: { 
     };
   }, [device, own, onCommand, onProgress]);
 
-  return <div ref={host} className="terminal" />;
+  return (
+    <div className="terminal-wrap">
+      <div ref={host} className="terminal" />
+      {hint && (
+        <WrongPrompt
+          hint={hint}
+          type={(line) => {
+            open.current?.type(line);
+            host.current?.querySelector('textarea')?.focus();
+          }}
+          close={() => setHint(undefined)}
+        />
+      )}
+    </div>
+  );
 }

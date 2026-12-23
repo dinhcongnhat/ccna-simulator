@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
+import { openDetails, openDock, openTools } from './studio';
 
 async function runDockCli(page: import('@playwright/test').Page, deviceName: string, lines: string[]) {
+  await openDock(page);
   await page.locator('.dc-cli-device-tabs button', { hasText: deviceName }).click();
   const screen = page.locator('.dc-terminal-wrap .xterm-screen');
   await expect(screen).toBeVisible();
@@ -90,6 +92,7 @@ test.describe('Data Center Studio 3D + Rack 2D + Logical 2D + CLI vertical slice
     await expect(page.getByTestId('rack2d-port-r1-eth0')).toHaveClass(/led-green/);
 
     // Open Wiring tab in Inspector, trace cable PP1-R1 (c2), and disconnect it (Negative test A06/A08)
+    await openDetails(page);
     await page.getByRole('tab', { name: /Đấu dây/ }).click();
     await page.locator('.wiring-row', { hasText: 'PP1-R1' }).locator('.wiring-select').click();
     await expect(page.getByTestId('cable-trace-panel')).toContainText('Engine Link Active');
@@ -126,6 +129,7 @@ test.describe('Data Center Studio 3D + Rack 2D + Logical 2D + CLI vertical slice
     await expect(page.getByTestId('studio-error-banner')).toContainText('RACK_OVERLAP');
 
     // A12: Save to IndexedDB, reload page, and verify cables + configs + 100/100 grading persist!
+    await openTools(page);
     await page.getByRole('button', { name: 'Lưu ngay' }).click();
     await expect(page.locator('.pill-meta.save-saved')).toBeVisible();
     await page.reload();
@@ -148,6 +152,7 @@ test.describe('Data Center Studio 3D + Rack 2D + Logical 2D + CLI vertical slice
     await expect(page.getByTestId('rack-2d-elevation').locator('.ico-patch-panel title').first()).toHaveText('Patch panel');
 
     // Open Rack Generator Wizard, preview, and generate 2 new racks
+    await openTools(page);
     await page.getByTestId('open-rack-generator').click();
     await expect(page.getByTestId('rack-gen-preview')).toBeVisible();
     await page.locator('.rack-gen-dialog button[type="submit"]').click();

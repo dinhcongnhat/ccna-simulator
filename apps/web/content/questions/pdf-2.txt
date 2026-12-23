@@ -1,0 +1,633 @@
+@051
+q: Kéo thả các kỹ thuật giảm thiểu tấn công ở bên trái vào đúng loại tấn công mà chúng ngăn chặn ở bên phải.
+m: cấu hình xác thực 802.1x || tấn công làm tràn bảng MAC (MAC flooding)
+m: cấu hình DHCP snooping || tấn công giả mạo người đứng giữa (man-in-the-middle spoofing)
+m: cấu hình native VLAN dùng VLAN ID khác mặc định || tấn công VLAN hopping kiểu 802.1q double-tagging
+m: tắt DTP || tấn công VLAN hopping kiểu switch spoofing
+x: Each technique matches one Layer 2 attack:
+- **802.1X authentication → MAC flooding attack.** A device must authenticate through RADIUS before the port passes its traffic, so an unknown attacker cannot pour fake MAC addresses into the MAC table.
+- **DHCP snooping → man-in-the-middle spoofing attack.** DHCP offers are accepted only on trusted ports, so a rogue DHCP server cannot hand out itself as the gateway.
+- **Native VLAN with a nondefault ID → 802.1Q double-tagging VLAN hopping.** The attack works only when the attacker's access VLAN is the native VLAN of the trunk.
+- **Disabling DTP → switch-spoofing VLAN hopping.** With `switchport nonegotiate` or access mode, an attacker cannot negotiate a trunk by pretending to be a switch.
+@052
+q: Quan sát sơ đồ và bảng định tuyến. Router1 gửi các gói tin có đích là host 10.10.13.165 đến thiết bị nào?
+t: Sơ đồ định tuyến nhiều chi nhánh của Router1 ||
+x: The correct answer is **B (Router3)**. Check which 10.10.13.x route contains `10.10.13.165`:
+- `10.10.13.0/25` covers .0 to .127: no.
+- `10.10.13.128/28` covers .128 to .143: no.
+- `10.10.13.144/28` covers .144 to .159: no.
+- **`10.10.13.160/29` covers .160 to .167: yes.**
+- `10.10.13.208/29` covers .208 to .215: no.
+
+The matching route points to next hop `10.10.10.5` out of GigabitEthernet0/1, and in the diagram that is **Router3**.
+
+Why the other options are wrong: Router2, Router4 and Router5 are the next hops of routes that do not contain this address. The default route is not used either, because a more specific route exists.
+@053
+q: Khi kiểm tra lưu lượng quá mức trên mạng, người ta nhận thấy mọi gói tin đi vào một interface dường như đều được cho phép dù interface đó đã áp một IPv4 ACL.\n\nHai lỗi cấu hình nào gây ra hiện tượng này? (Chọn hai)
+a: Gói tin không khớp với bất kỳ câu lệnh permit nào
+b: Một câu lệnh permit khớp nằm quá cao trong access list
+c: Một câu lệnh permit khớp được định nghĩa quá rộng
+d: ACL bị trống
+e: Một câu lệnh deny khớp nằm quá cao trong access list
+x: The correct answers are **B and D**.
+1. **D, the ACL is empty:** when `ip access-group` refers to an ACL that does not exist or has no entries, Cisco IOS does **not** apply the implicit deny. All traffic is permitted.
+2. **B, a matching permit is too high in the list:** an ACL is read from top to bottom and stops at the first match. A permit such as `permit ip any any` near the top lets everything through before the deny lines are ever reached.
+
+Why the other options are wrong:
+- **A:** packets that match no permit are dropped by the implicit deny.
+- **C:** a broad permit is harmful only when it stands above the deny entries, and that is the order problem named in B.
+- **E:** a deny that is too high blocks too much, not too little.
+@054
+q: Quan sát đầu ra CLI. Dựa vào trạng thái LACP neighbor, port channel trên SW1 được cấu hình ở chế độ nào?
+x: The correct answer is **D (`active`)**. In `show lacp neighbor`, the section **Partner's information** describes the *other* switch, not SW1. The partner's flags are `SP`: **S** means slow LACPDUs and **P** means **passive** mode. The state `0x3C` shows that the bundle is up, collecting and distributing.
+
+LACP comes up only when at least one side is active. Since the partner is passive, SW1 must be **active**.
+
+Why the other options are wrong:
+- **A (`passive`):** passive with passive never forms a channel.
+- **B (`mode on`):** this is a static bundle that sends no LACPDUs, so there would be no LACP neighbor.
+- **C (`auto`):** this is a PAgP mode, not an LACP one.
+@055
+q: Quan sát đầu ra CLI. Router R1 đang chạy ba giao thức định tuyến khác nhau. Router dùng đặc điểm nào của tuyến để chuyển tiếp gói tin có IP đích 172.16.32.1?
+a: prefix dài nhất (longest prefix)
+b: metric
+c: cost
+d: administrative distance
+x: The correct answer is **A (longest prefix)**. All three routes are in the table, and all three contain `172.16.32.1`:
+- `172.16.32.0/27`, EIGRP, covers .0 to .31.
+- `172.16.32.0/24`, RIP, covers .0 to .255.
+- `172.16.32.0/19`, OSPF, covers 172.16.32.0 to 172.16.63.255.
+
+When it forwards a packet, a router always takes the most specific match, so it uses the **/27** route.
+
+Why the other options are wrong:
+- **B and C:** metric (called cost in OSPF) compares paths *inside one protocol* to the same prefix.
+- **D:** administrative distance chooses between protocols for the *same prefix and length*. These are three different prefixes, which is why all of them are installed.
+@056
+q: Một người dùng đã cấu hình OSPF và quảng bá interface Gigabit Ethernet vào OSPF. Theo mặc định, interface này thuộc loại mạng OSPF nào?
+x: The correct answer is **C (`broadcast`)**. On Cisco IOS every Ethernet-type interface (Ethernet, FastEthernet, GigabitEthernet, TenGigabitEthernet) uses the OSPF network type **broadcast** by default: hello 10 s, dead 40 s, with a DR/BDR election.
+
+Why the other options are wrong:
+- **A (point-to-multipoint):** never a default. It must be set by hand.
+- **B (point-to-point):** the default on serial links with HDLC or PPP.
+- **D (nonbroadcast):** the default on Frame Relay and similar NBMA interfaces.
+@057
+q: Cải tiến nào của WPA3 giúp chống lại việc hacker xem được lưu lượng trên mạng Wi-Fi?
+a: mã hóa TKIP
+b: mã hóa AES
+c: khóa mã hóa được xáo trộn
+d: mã hóa SAE
+x: The correct answer is **D (SAE)**. WPA3-Personal replaces the pre-shared key handshake of WPA2 with **SAE (Simultaneous Authentication of Equals)**, based on the Dragonfly key exchange. SAE stops offline dictionary attacks and gives **forward secrecy**: an attacker who records traffic today cannot decrypt it later, even after learning the password.
+
+Why the other options are wrong:
+- **A (TKIP):** an old, weak method from WPA. WPA3 does not allow it.
+- **B (AES):** WPA2 already used AES, so it is not the enhancement that WPA3 brings.
+- **C:** this is not the name of any WPA3 feature.
+@058
+q: Kết quả mong đợi khi tạo địa chỉ EUI-64 là gì?
+a: Bit thứ bảy của địa chỉ MAC gốc trên interface bị đảo
+b: Interface ID được cấu hình là một giá trị ngẫu nhiên 64 bit
+c: Các ký tự FE80 được chèn vào đầu địa chỉ MAC của interface
+d: Địa chỉ MAC của interface được dùng làm interface ID mà không thay đổi
+x: The correct answer is **A**. Modified EUI-64 (RFC 4291) builds a 64-bit interface ID from a 48-bit MAC address in three steps:
+1. Split the MAC address into two 24-bit halves.
+2. Insert `FFFE` between them.
+3. **Invert the seventh bit** (the U/L bit) of the first byte.
+
+Example: `0011.2233.4455` becomes `0211:22FF:FE33:4455`.
+
+Why the other options are wrong:
+- **B:** a random interface ID comes from privacy extensions (RFC 4941), not EUI-64.
+- **C:** `FE80::/10` is the link-local prefix. It is not inserted into the MAC address.
+- **D:** the MAC address is changed: `FFFE` is added and one bit is inverted.
+@059
+q: Mạng nào cho phép các thiết bị giao tiếp với nhau mà không cần truy cập Internet?
+x: The correct answer is **B (`172.28.0.0/16`)**. The question is about **private IPv4 addresses** (RFC 1918), which are used inside an organization and not routed on the Internet:
+- `10.0.0.0/8`
+- `172.16.0.0/12`, which covers 172.16.0.0 to 172.31.255.255
+- `192.168.0.0/16`
+
+`172.28.0.0/16` lies inside the second range.
+
+Why the other options are wrong:
+- **A (`172.9.0.0/16`):** 9 is below 16, so it is a public address.
+- **C (`192.0.0.0/8`):** only 192.168.0.0/16 is private.
+- **D (`209.165.201.0/24`):** a public range that Cisco uses in its documentation.
+@060
+q: Router R1 phải gửi mọi lưu lượng không có mục khớp trong bảng định tuyến đến 192.168.1.1. Cấu hình nào thực hiện được yêu cầu này?
+x: The correct answer is **C (`ip route 0.0.0.0 0.0.0.0 192.168.1.1`)**. Traffic with no matching route needs a **static default route**. The syntax is `ip route <network> <mask> <next hop>`, and a default route has network `0.0.0.0` with mask `0.0.0.0`.
+
+Why the other options are wrong:
+- **A:** `default-route` is not a valid keyword in this command.
+- **B:** the arguments are in the wrong order. The next hop stands where the network should be.
+- **D:** `ip default-gateway` works only on a device that does **not** route, such as a Layer 2 switch. With `ip routing` on it is ignored.
+@061
+q: Một gói tin có đích là 10.10.1.22. Router chọn static route nào để chuyển tiếp gói tin?
+x: The correct answer is **C (`ip route 10.10.1.20 255.255.255.252 10.10.255.1`)**. Work out the range of each route:
+- **A:** `10.10.1.0/28` covers .0 to .15, so it does not contain .22.
+- **B:** `10.10.1.16/30` covers .16 to .19, so it does not contain .22.
+- **C:** `10.10.1.20/30` covers **.20 to .23**, so it contains .22.
+- **D:** `10.10.1.20/31` covers .20 to .21, so it does not contain .22.
+
+Only C matches. D has a longer prefix, but a longer prefix matters only when the route contains the destination.
+@062
+q: Hai giá trị hoặc thiết lập nào phải nhập khi cấu hình một WLAN mới trong giao diện GUI của Cisco Wireless LAN Controller? (Chọn hai)
+a: thiết lập management interface
+b: thiết lập QoS
+c: địa chỉ IP của một hoặc nhiều access point
+d: SSID
+e: Profile name
+x: The correct answers are **D (SSID)** and **E (Profile name)**. In the WLC GUI, **WLANs > Create New > Go** opens a page with two fields that you must fill in:
+- **Profile Name:** the name of the WLAN configuration on the controller.
+- **SSID:** the network name that clients see.
+
+Why the other options are wrong:
+- **A:** a new WLAN is mapped to the management interface by default, and you can change that later.
+- **B:** QoS starts at the default, Silver (best effort), and is optional.
+- **C:** APs join the controller by themselves. Their addresses are not part of a WLAN.
+@063
+q: Các hoạt động AAA khác nhau thế nào về nhận dạng người dùng, dịch vụ người dùng và kiểm soát truy cập?
+a: Authorization cung cấp kiểm soát truy cập, còn authentication theo dõi các dịch vụ người dùng
+b: Authentication nhận dạng người dùng, còn accounting theo dõi các dịch vụ người dùng
+c: Accounting theo dõi các dịch vụ người dùng, còn authentication cung cấp kiểm soát truy cập
+d: Authorization nhận dạng người dùng, còn authentication cung cấp kiểm soát truy cập
+x: The correct answer is **B**.
+- **Authentication** identifies the user: who is this?
+- **Authorization** provides access control: what may they do?
+- **Accounting** tracks the services that the user consumed: what did they do, and for how long?
+
+Why the other options are wrong:
+- **A:** the first half is right, but tracking services is accounting, not authentication.
+- **C:** the first half is right, but access control is authorization, not authentication.
+- **D:** both halves are swapped.
+@064
+q: Một kỹ sư phải cấu hình quan hệ láng giềng OSPF giữa router R1 và R3. Phần xác thực đã được cấu hình và hai interface kết nối cùng nằm trong subnet 192.168.1.0/30. Hai bước tiếp theo để hoàn tất cấu hình là gì? (Chọn hai)
+a: cấu hình hello timer và dead timer khớp nhau ở cả hai đầu
+b: cấu hình cùng process ID cho tiến trình router OSPF
+c: cấu hình cùng router ID trên cả hai tiến trình định tuyến
+d: cấu hình interface ở chế độ OSPF active ở cả hai đầu
+e: cấu hình cả hai interface với cùng area ID
+x: The correct answers are **A and E**. For two routers to become OSPF neighbors, these must match on the link: subnet and mask, authentication, **area ID**, **hello and dead timers**, and the stub flag. The question says that subnet and authentication are already done, which leaves the timers and the area.
+
+Why the other options are wrong:
+- **B:** the process ID is locally significant and may be different.
+- **C:** router IDs must be **unique**. Duplicate IDs stop the neighbor relationship.
+- **D:** OSPF interfaces are active by default as soon as they are enabled. There is no "active" command to add.
+@065
+q: Kéo thả các kỹ thuật giảm thiểu mối đe dọa ở bên trái vào đúng loại mối đe dọa hoặc tấn công mà chúng ngăn chặn ở bên phải.
+m: Cấu hình BPDU guard. || BPDU không mong muốn trên interface bật PortFast
+m: Cấu hình dynamic ARP inspection. || Giả mạo ARP (ARP spoofing)
+m: Cấu hình root guard. || superior BPDU không mong muốn
+m: Cấu hình VACL. || 802.1q double tagging
+x: The correct matches are:
+- **BPDU guard → unwanted BPDUs on PortFast-enabled interfaces.** The port goes to `err-disabled` as soon as a BPDU arrives.
+- **Dynamic ARP inspection → ARP spoofing.** DAI checks the IP-to-MAC pair in every ARP message against the DHCP snooping binding table and drops false ones.
+- **Root guard → unwanted superior BPDUs.** A port that receives a better BPDU goes to `root-inconsistent`, so a foreign switch cannot become the root bridge.
+- **VACL → 802.1Q double tagging.** A VLAN access map filters traffic inside the VLAN and can drop the packets that a double-tagging attack delivers there.
+@066
+q: TCP và UDP khác nhau thế nào về độ tin cậy và kiểu giao tiếp?
+a: TCP đáng tin cậy và là giao thức hướng kết nối; UDP không đáng tin cậy và là giao thức phi kết nối
+b: TCP không đáng tin cậy và là giao thức hướng kết nối; UDP đáng tin cậy và là giao thức phi kết nối
+c: TCP không đáng tin cậy và là giao thức phi kết nối; UDP đáng tin cậy và là giao thức hướng kết nối
+d: TCP đáng tin cậy và là giao thức phi kết nối; UDP không đáng tin cậy và là giao thức hướng kết nối
+x: The correct answer is **A**.
+- **TCP** is **connection-oriented** (three-way handshake SYN, SYN-ACK, ACK) and **reliable** (sequence numbers, acknowledgements, retransmission and flow control). HTTP, SSH and FTP use it.
+- **UDP** is **connectionless** and **unreliable** in the technical sense: it sends datagrams without a handshake, acknowledgement or retransmission. That gives low overhead, which suits voice, video, DNS and DHCP.
+
+Options B, C and D each swap at least one of these properties.
+@067
+q: Association response thuộc loại frame 802.11 nào?
+x: The correct answer is **A (management)**. IEEE 802.11 has three frame types:
+- **Management:** discovering, authenticating and joining. This includes beacon, probe request/response, authentication, association request and **association response**, reassociation, disassociation and deauthentication.
+- **Control:** access to the medium, for example RTS, CTS and ACK.
+- **Data:** carries user data.
+
+Why the other options are wrong:
+- **B (protected frame):** this is a flag in the header, not a frame type.
+- **C (control):** these frames help to deliver other frames and do not join a client to an AP.
+- **D (action):** this is one *subtype* of management frame, not the type that names the association response.
+@068
+q: Quản lý thiết bị campus truyền thống và quản lý thiết bị bằng Cisco DNA Center khác nhau thế nào về triển khai?
+a: Quản lý bằng Cisco DNA Center có thể triển khai mạng nhanh hơn so với quản lý thiết bị campus truyền thống
+b: Quản lý thiết bị campus truyền thống cho phép mở rộng mạng nhanh hơn so với quản lý bằng Cisco DNA Center
+c: Quản lý bằng Cisco DNA Center có thể triển khai với chi phí thấp hơn hầu hết các lựa chọn quản lý thiết bị campus truyền thống
+d: Các mô hình quản lý thiết bị campus truyền thống thường triển khai bản vá và cập nhật nhanh hơn so với Cisco DNA Center
+x: The correct answer is **A**. Cisco DNA Center (Catalyst Center) is a central controller. Plug and Play onboarding, configuration templates and policies let it bring up many devices at once, so a network is **deployed more quickly** than by configuring each box through the CLI.
+
+Why the other options are wrong:
+- **B:** manual, per-device work scales more slowly, not faster.
+- **C:** the appliance and licences have a significant up-front cost. Speed and consistency are the benefit, not a lower purchase price.
+- **D:** DNA Center rolls out software images and patches centrally (SWIM), which is faster than doing it by hand.
+@069
+q: Quan sát đầu ra CLI. Hai kết luận nào đúng về cấu hình này? (Chọn hai)
+a: Designated port là FastEthernet 2/1
+b: Đây là root bridge
+c: Chế độ spanning-tree là Rapid PVST+
+d: Chế độ spanning-tree là PVST+
+e: Root port là FastEthernet 2/1
+x: The correct answers are **C and E**.
+- **C:** the output is shown per VLAN (`VLAN0030`) and says `Spanning tree enabled protocol rstp`. That is **Rapid PVST+**. Classic PVST+ would show `protocol ieee`.
+- **E:** under `Root ID`, the lines `Cost 19` and `Port 1 (FastEthernet 2/1)` say how this switch reaches the root bridge. The port that leads to the root is the **root port**.
+
+Why the other options are wrong:
+- **A:** Fa2/1 is the root port, so it cannot be the designated port.
+- **B:** a root bridge would show `This bridge is the root` and have no root cost or root port.
+- **D:** ruled out by `protocol rstp`.
+@070
+q: Một kỹ sư cần cấu hình LLDP để gửi TLV mô tả cổng (port description). Phải dùng chuỗi lệnh nào?
+x: The correct answer is **B (`switch(config)#lldp port-description`)**. LLDP (IEEE 802.1AB) describes a device in **TLV** fields. TLV stands for *type, length, value*; the question misprints it as "time length value". Which TLVs a device advertises is set for the whole device, so the command belongs in **global configuration mode**. On many IOS releases the full form is `lldp tlv-select port-description`.
+
+Why the other options are wrong:
+- **A (`config-line`):** this mode is for console and VTY lines.
+- **C (`config-if`):** the options here are `lldp transmit` and `lldp receive`, which turn LLDP on or off for one port.
+- **D (privileged EXEC):** configuration commands are not accepted here.
+@071
+q: Hành vi mặc định của switch Layer 2 khi nhận frame có địa chỉ MAC đích chưa biết là gì?
+a: Switch Layer 2 loại bỏ frame nhận được
+b: Switch Layer 2 flood gói tin ra tất cả các cổng trong VLAN đó, trừ cổng nhận.
+c: Switch Layer 2 gửi một bản sao gói tin đến CPU để học địa chỉ MAC đích.
+d: Switch Layer 2 chuyển tiếp gói tin và thêm địa chỉ MAC đích vào bảng địa chỉ MAC của nó
+x: The correct answer is **B**. For each frame a switch does the following:
+1. It **learns** the *source* MAC address and the port it came from.
+2. It **looks up** the *destination* MAC address in the MAC table of that VLAN.
+3. If the address is there, it forwards to that single port. If not (an **unknown unicast**), it **floods** the frame out of every port in the VLAN except the one it arrived on.
+
+Why the other options are wrong:
+- **A:** an unknown destination is flooded, not dropped.
+- **C:** learning is done in hardware from source addresses. No copy goes to the CPU for this.
+- **D:** a switch never learns from the destination address. It learns the address later, when that device sends a frame of its own.
+@072
+q: Hai switch kết nối với nhau và sử dụng Cisco Dynamic Trunking Protocol. SW1 được đặt ở Dynamic Desirable. Kết quả của cấu hình này là gì?
+a: Liên kết ở trạng thái down.
+b: Liên kết ở trạng thái error-disabled.
+c: Liên kết trở thành access port.
+d: Liên kết trở thành trunk port.
+x: The correct answer is **D**. A port in **dynamic desirable** actively sends DTP messages to ask for a trunk. A trunk forms with any partner that agrees:
+- desirable with **auto** (the default on current switches): trunk
+- desirable with **desirable**: trunk
+- desirable with **trunk**: trunk
+- desirable with **access**: access
+
+With both switches running DTP on their dynamic defaults, the link becomes a **trunk**.
+
+Why the other options are wrong:
+- **A and B:** DTP negotiation does not shut a link down or put it in err-disabled.
+- **C:** this happens only when the other side is fixed in access mode.
+@073
+q: Quan sát sơ đồ và bảng định tuyến. R1 dùng loại tuyến nào để đến host 10.10.13.10/32?
+a: floating static route
+b: host route
+c: default route
+d: network route
+t: Bảng định tuyến của R1 và sơ đồ campus || R1 học 10.10.13.0/25 và 10.10.13.144/28 qua OSPF từ MLS1 (10.10.10.1), và default route 0.0.0.0/0 qua eBGP từ Internet (10.10.10.18).
+x: The correct answer is **D (`network route`)**. Look for the route that contains `10.10.13.10`:
+- `10.10.13.0/25` covers .0 to .127: **match**.
+- `10.10.13.144/28` covers .144 to .159: no match.
+- `0.0.0.0/0` matches everything, but it is less specific.
+
+R1 uses `O 10.10.13.0/25`. It leads to a whole subnet, so it is a **network route**.
+
+Why the other options are wrong:
+- **A:** a floating static route has the code `S` and a raised administrative distance. There is none in the table.
+- **B:** a host route has a /32 mask. There is no /32 route for this host.
+- **C:** the default route is used only when nothing more specific matches.
+@074
+q: Phải cấu hình hai chuỗi lệnh nào trên switch để thiết lập Layer 3 EtherChannel với một giao thức chuẩn mở? (Chọn hai)
+x: The correct answers are **B and E**. The question sets two requirements:
+1. **An open-standard protocol** means **LACP** (IEEE 802.3ad / 802.1AX), with the modes `active` and `passive`. So the physical port needs `channel-group 10 mode active` (**B**).
+2. **Layer 3** means that the port channel is a routed port. So `interface port-channel 10` needs `no switchport` and an IP address (**E**).
+
+Why the other options are wrong:
+- **A (`mode on`):** a static bundle that uses no protocol at all.
+- **C (`mode auto`):** PAgP, which is Cisco proprietary.
+- **D:** this builds a Layer 2 trunk, not a Layer 3 channel.
+@075
+q: Một kỹ sư phải cấu hình subnet /30 giữa hai router. Tổ hợp địa chỉ IP khả dụng và subnet mask nào đáp ứng yêu cầu này?
+x: The correct answer is **A (`209.165.201.2 255.255.255.252`)**. A /30 has the mask `255.255.255.252` and blocks of 4 addresses: network, two hosts, broadcast.
+- **A:** in `209.165.201.0/30` the hosts are .1 and .2. **.2 is usable.**
+
+Why the other options are wrong:
+- **B:** the mask is right, but `10.2.1.3` is the **broadcast** address of `10.2.1.0/30`.
+- **C and D:** the mask `255.255.255.248` is a /29, not a /30.
+@076
+q: Quan sát đầu ra CLI. Mã D của giao thức định tuyến trong kết quả này đại diện cho loại tuyến nào?
+a: tuyến internal BGP
+b: tuyến /24 của một IP cấu hình cục bộ
+c: tuyến được gán tĩnh
+d: tuyến học được qua EIGRP
+x: The correct answer is **D**. The code **`D`** stands for **EIGRP**, from its algorithm **D**UAL; the letter E was already taken by the older EGP. The value `[90/30720]` confirms it: 90 is the default administrative distance of internal EIGRP, and 30720 is the metric.
+
+Why the other options are wrong:
+- **A:** BGP routes have the code `B`.
+- **B:** a locally configured address appears as `L` (local, /32), with its subnet as `C` (connected).
+- **C:** static routes have the code `S`.
+@077
+q: Quan sát đầu ra CLI. Phát biểu nào giải thích thông báo lỗi cấu hình nhận được?
+a: Đó là địa chỉ IP broadcast
+b: Router không hỗ trợ mask /28.
+c: Địa chỉ thuộc dải IP private.
+d: Đó là địa chỉ IP mạng (network).
+x: The correct answer is **A**. The mask `255.255.255.240` is a /28 with a block size of 16. The blocks in the last octet are 0, 16, 32 ... 128, 144. The address `192.168.16.143` lies in **`192.168.16.128/28`**:
+- network: `192.168.16.128`
+- usable hosts: .129 to .142
+- broadcast: **`192.168.16.143`**
+
+An interface cannot use the broadcast address, so IOS answers `Bad mask /28 for address`.
+
+Why the other options are wrong:
+- **B:** /28 is a perfectly valid mask.
+- **C:** private addresses are allowed on interfaces.
+- **D:** the network address is .128, not .143.
+@078
+q: Quan sát đầu ra CLI. Một gói tin được gửi qua router R1 đến host 172.16.0.14. Tuyến đích của gói tin là gì?
+x: The correct answer is **C (`209.165.200.246 via Serial0/1/0`)**. Watch the third octet: the destination is `172.16.**0**.14`.
+- `172.16.3.0/24` covers only 172.16.**3**.x: no match.
+- `172.16.3.0/28` covers only 172.16.3.0 to 172.16.3.15: no match.
+- The connected 209.165.200.x networks do not match either.
+
+Only the **default route** is left: `S* 0.0.0.0/0 via 209.165.200.246, Serial0/1/0`.
+
+Why the other options are wrong:
+- **A and B:** the next hop .254 belongs to the OSPF route for 172.16.3.0/28.
+- **D:** the next hop .250 belongs to the static route for 172.16.3.0/24.
+@079
+q: Phát biểu nào đúng về Link Aggregation khi triển khai trên Cisco Wireless LAN Controller?
+a: Để truyền lưu lượng client, phải cấu hình từ hai cổng trở lên.
+b: EtherChannel phải được cấu hình ở "mode active"
+c: Khi được bật, băng thông của WLC giảm xuống 500 Mbps
+d: Chỉ cần một cổng vật lý hoạt động để truyền lưu lượng client
+x: The correct answer is **D**. LAG on a WLC bundles all distribution system ports into one logical link, for bandwidth and redundancy. If ports fail, traffic moves to the ones that are left, so **one working physical port is enough** to pass client traffic.
+
+Why the other options are wrong:
+- **A:** one port is enough.
+- **B:** AireOS controllers support neither LACP nor PAgP. The switch side must use `channel-group <n> mode on`.
+- **C:** LAG adds up the bandwidth of the ports. It does not lower it.
+@080
+q: Quan sát cấu hình. Quản trị viên được giao cấu hình voice VLAN. Kết quả mong đợi khi một điện thoại Cisco được nối vào cổng GigabitEthernet3/1/4 trên switch là gì?
+a: Điện thoại và máy trạm nối vào điện thoại đều không có kết nối VLAN
+b: Điện thoại và máy trạm nối vào điện thoại gửi và nhận dữ liệu trong VLAN 50.
+c: Điện thoại gửi và nhận dữ liệu trong VLAN 50, nhưng máy trạm nối vào điện thoại không có kết nối VLAN
+d: Điện thoại gửi và nhận dữ liệu trong VLAN 50, nhưng máy trạm nối vào điện thoại gửi và nhận dữ liệu trong VLAN 1
+x: The correct answer is **D**. The port has only `switchport voice vlan 50`:
+- The phone learns the voice VLAN through CDP or LLDP-MED and tags its traffic with **VLAN 50**.
+- There is no `switchport access vlan`, so the access VLAN keeps its default, **VLAN 1**. Untagged frames from the workstation are placed there.
+
+Why the other options are wrong:
+- **A:** both have connectivity.
+- **B:** the voice VLAN applies to the phone only, not to the workstation behind it.
+- **C:** the workstation is in VLAN 1. It is not cut off.
+@081
+q: Router dùng thuộc tính nào để chọn đường tốt nhất khi có hai hay nhiều tuyến khác nhau đến cùng một đích từ hai giao thức định tuyến khác nhau?
+x: The correct answer is **C (administrative distance)**. Each routing protocol measures its metric in its own way, so metrics from two protocols cannot be compared. For the same prefix the router compares the **administrative distance**, the trust level of the source, and installs the lowest: connected 0, static 1, EIGRP 90, OSPF 110, RIP 120.
+
+Why the other options are wrong:
+- **A (dual algorithm):** DUAL selects paths inside EIGRP.
+- **B (metric):** this compares paths learned by the *same* protocol.
+- **D (hop count):** this is the metric of RIP.
+@082
+q: Hai tham số tối thiểu nào phải được cấu hình trên một interface đang hoạt động để OSPFv2 vận hành? (Chọn hai)
+a: OSPF area
+b: khóa xác thực MD5 của OSPF
+c: địa chỉ IPv6
+d: OSPF process ID
+e: cờ stub của OSPF
+x: The correct answers are **A and D**. On an active interface that already has an IPv4 address, one command enables OSPFv2: `ip ospf <process-id> area <area-id>`. The **process ID** and the **area** are the two values it needs.
+
+Why the other options are wrong:
+- **B:** authentication is optional.
+- **C:** OSPFv2 routes IPv4. IPv6 needs OSPFv3.
+- **E:** a stub area is an optional design. The flag matters only if you configure one.
+@083
+q: Khi active router trong một nhóm HSRP bị lỗi, router nào đảm nhận vai trò và chuyển tiếp gói tin?
+x: The correct answer is **B (standby)**. In an HSRP group one router is **active** and forwards traffic for the virtual IP. Another one is **standby** and listens to its hellos, sent every 3 seconds. When it hears none for the hold time (10 seconds), the standby router becomes active and takes over the virtual IP and MAC address.
+
+Why the other options are wrong:
+- **A (backup):** this is the name of the role in **VRRP**, not in HSRP.
+- **C (listening):** routers in the listen state know the virtual IP but are neither active nor standby.
+- **D (forwarding):** this is a spanning-tree port state, not an HSRP role.
+@084
+q: Một người dùng cấu hình OSPF trong một area duy nhất giữa hai router. Interface serial nối R1 và R2 dùng đóng gói PPP. Theo mặc định, loại mạng OSPF nào hiển thị trên interface này khi nhập show ip ospf interface trên R1 hoặc R2?
+x: The correct answer is **C (`point-to-point`)**. On a serial interface with **PPP** or **HDLC** encapsulation, OSPF uses the network type **POINT_TO_POINT** by default. Hello is 10 s and dead is 40 s, and there is **no DR/BDR election**, because only two routers can be on the link.
+
+Why the other options are wrong:
+- **A (point-to-multipoint):** it must be configured by hand.
+- **B (broadcast):** the default on Ethernet interfaces.
+- **D (nonbroadcast):** the default on Frame Relay physical interfaces.
+@085
+q: Kéo thả các mô tả ở bên trái vào đúng công nghệ quản lý cấu hình tương ứng ở bên phải.
+m: các phần tử cấu hình cơ bản được lưu trong một manifest ||
+m: dùng TCP port 10002 cho các tác vụ đẩy cấu hình ||
+m: dùng Ruby cho các phần tử cấu hình cơ bản ||
+m: dùng SSH để giao tiếp với thiết bị từ xa ||
+m: dùng TCP 8140 để giao tiếp ||
+m: dùng YAML cho các phần tử cấu hình cơ bản ||
+x: The three tools differ in architecture, language and port.
+
+**Ansible** (agentless, push):
+- `uses SSH for remote device communication`
+- `uses YAML for fundamental configuration elements` (playbooks)
+
+**Puppet** (agent, pull):
+- `fundamental configuration elements are stored in a manifest`
+- `uses TCP 8140 for communication`
+
+**Chef** (agent, pull, with push jobs as an add-on):
+- `uses Ruby for fundamental configuration elements` (recipes and cookbooks)
+- `uses TCP port 10002 for configuration push jobs`
+@086
+q: Hai điều kiện nào phải được đáp ứng trước khi SSH có thể hoạt động bình thường trên switch Cisco IOS? (Chọn hai)
+a: Switch phải chạy image IOS k9 (crypto)
+b: Lệnh ip domain-name phải được cấu hình trên switch
+c: IP routing phải được bật trên switch
+d: Phải cấu hình mật khẩu console trên switch
+e: Telnet phải bị tắt trên switch
+x: The correct answers are **A and B**.
+- **A:** SSH needs cryptography, which only a **k9** IOS image contains.
+- **B:** `crypto key generate rsa` names the key after `hostname.domain-name`, so a nondefault hostname and **`ip domain-name`** must be configured first.
+
+Why the other options are wrong:
+- **C:** a Layer 2 switch is managed through an SVI and `ip default-gateway`. Routing is not needed.
+- **D:** the console password protects the console line, not SSH.
+- **E:** turning Telnet off is good practice (`transport input ssh`), but SSH also works while Telnet is on.
+@087
+q: Quan sát cấu hình. SW2 tương tác với các switch khác trong VTP domain này như thế nào?
+a: Nó xử lý các bản cập nhật VTP từ mọi VTP client trên mạng qua các access port.
+b: Nó nhận cập nhật từ mọi VTP server và chuyển tiếp tất cả VLAN cấu hình cục bộ ra mọi trunk port
+c: Nó chỉ chuyển tiếp các VTP advertisement mà nó nhận được trên các trunk port.
+d: Nó truyền và xử lý các bản cập nhật VTP từ mọi VTP client trên mạng qua các trunk port
+x: The correct answer is **C**. SW2 is in **VTP transparent** mode. It keeps its own VLAN database, does not synchronise with the servers and does not advertise its own VLANs. It only **relays the VTP advertisements** that arrive on its trunk ports to its other trunk ports.
+
+Why the other options are wrong:
+- **A:** VTP runs on trunks only, and a transparent switch does not process updates.
+- **B:** it never advertises its local VLANs.
+- **D:** it passes updates on without applying them to itself.
+@088
+q: Một kỹ sư phải cấu hình WLAN dùng kiểu mã hóa mạnh nhất cho WPA2-PSK. Thuật toán mã hóa nào đáp ứng yêu cầu cấu hình?
+x: The correct answer is **C (AES)**. WPA2 (IEEE 802.11i) uses the block cipher **AES** in the CCMP protocol. It is the strongest cipher available for WPA2-PSK and the one that WPA2 requires.
+
+Why the other options are wrong:
+- **A (WEP):** the original Wi-Fi protection, broken for years.
+- **B (RC4):** the stream cipher inside WEP and TKIP, no longer considered secure.
+- **D (TKIP):** a temporary fix from WPA, based on RC4. It is weaker and limits the data rate.
+@089
+q: Quan sát sơ đồ và bảng định tuyến. Router R1 Fa0/0 không ping được router R3 Fa0/1. Phải thực hiện hành động nào trên router R1 để khắc phục vấn đề cấu hình?
+a: đặt default network là 20.20.20.0/24
+b: đặt default gateway là 20.20.20.2
+c: cấu hình static route với Fa0/1 là interface đầu ra để đến mạng 20.20.20.0/24
+d: cấu hình static route với next hop 10.10.10.2 để đến mạng 20.20.20.0/24
+t: Sơ đồ định tuyến tĩnh R1 - R2 - R3 || R1 nối R2 qua 10.10.10.0/24; R2 nối R3 qua 20.20.20.0/24.
+x: The correct answer is **D**. Compare the three routing tables:
+- **R3** has a static route back to `10.10.10.0/24` through R2, so the return path works.
+- **R2** is directly connected to both networks.
+- **R1** knows only `10.10.10.0/24` and has no gateway of last resort. It has **no route to `20.20.20.0/24`**.
+
+The fix on R1 is `ip route 20.20.20.0 255.255.255.0 10.10.10.2`, where `10.10.10.2` is R2's address on the shared link.
+
+Why the other options are wrong:
+- **A:** `ip default-network` does not create a route to a network that R1 cannot reach.
+- **B:** `ip default-gateway` is ignored while the router is routing, and `20.20.20.2` is not on a network connected to R1.
+- **C:** R1 reaches R2 through Fa0/0, not Fa0/1.
+@090
+q: Quan sát cấu hình. Quản trị viên cấu hình bốn switch xác thực cục bộ bằng mật khẩu lưu dưới dạng băm mật mã (cryptographic hash). Bốn switch cũng phải hỗ trợ truy cập SSH để quản trị viên quản lý hạ tầng mạng. Switch nào được cấu hình đúng để đáp ứng các yêu cầu này?
+x: The correct answer is **C (SW3)**. There are two requirements:
+1. **Passwords stored as a cryptographic hash:** this needs `username <name> secret <password>`. The keyword `password` stores clear text, or the reversible type 7.
+2. **SSH access with local authentication:** SSH uses the **VTY lines**, so `login local` must be set under `line vty 0 15`.
+
+SW3 does both.
+
+Why the other options are wrong:
+- **SW1:** it has no local users and removes `login local`.
+- **SW2:** it uses `password` instead of `secret`.
+- **SW4:** the users are right, but `login local` is on the console line, not on the VTY lines.
+@091
+q: Quan sát đầu ra lệnh. Một kỹ sư được giao kiểm tra các tham số cấu hình mạng trên máy trạm client để báo lại cho trưởng nhóm. Kéo thả các định danh node ở bên trái vào đúng tham số mạng ở bên phải.
+m: || default gateway
+m: || địa chỉ IP của host
+m: || địa chỉ IP cuối cùng có thể gán trong subnet
+m: || địa chỉ broadcast
+m: || địa chỉ MAC
+x: Read the active adapter, `Wireless LAN adapter Wi-Fi`. The virtual adapter above it shows `Media disconnected` and does not count.
+- **`192.168.1.20` → host IP address:** the IPv4 address of the workstation, marked `(Preferred)`.
+- **`192.168.1.1` → default gateway:** listed as Default Gateway.
+- **`B8-76-3F-7C-57-DF` → MAC address:** listed as Physical Address.
+
+The mask is `255.255.255.0` (/24), so the network is `192.168.1.0`:
+- **`192.168.1.254` → last assignable IP address in the subnet**
+- **`192.168.1.255` → broadcast address**
+@092
+q: Hai đặc điểm của mạng dựa trên controller là gì? (Chọn hai)
+a: Quản trị viên có thể cập nhật cấu hình từ CLI
+b: Nó dùng northbound API và southbound API để giao tiếp giữa các lớp kiến trúc
+c: Nó chuyển control plane về một điểm trung tâm.
+d: Nó phân tán control plane, cho phép mỗi thiết bị tự đưa ra quyết định chuyển tiếp
+e: Nó dùng Telnet để báo cáo sự cố hệ thống.
+x: The correct answers are **B and C**.
+- **B:** the controller talks to applications through **northbound** APIs (usually REST) and to the network devices through **southbound** APIs such as OpenFlow, NETCONF and RESTCONF.
+- **C:** the **control plane moves to a central controller**, while the devices keep the data plane and forward packets.
+
+Why the other options are wrong:
+- **A:** configuring through the CLI is typical of traditional networks.
+- **D:** a distributed control plane, with each device deciding for itself, is the traditional model.
+- **E:** system problems are reported through telemetry, SNMP or syslog, not Telnet.
+@093
+q: Hai điểm khác nhau giữa cáp quang và cáp đồng là gì? (Chọn hai)
+a: Ánh sáng được truyền qua lõi (core) của sợi quang
+b: Đầu nối BNC được dùng cho kết nối cáp quang
+c: Lõi thủy tinh được bao bọc trong lớp cladding
+d: Cáp quang kết nối với interface vật lý bằng đầu nối RJ-45
+e: Dữ liệu có thể đi qua lớp cladding
+x: The correct answers are **A and C**.
+- **A:** fiber carries data as **light** through its **core**. Copper carries electrical signals.
+- **C:** the glass core is surrounded by a **cladding** with a lower refractive index, which reflects the light back and keeps it in the core.
+
+Why the other options are wrong:
+- **B:** BNC connectors are for coaxial cable. Fiber uses LC, SC, ST or MPO.
+- **D:** RJ-45 is for twisted-pair copper.
+- **E:** the cladding keeps the light in the core. It does not carry data.
+@094
+q: Quan sát sơ đồ và cấu hình. Lệnh default-information originate đã được cấu hình trong phần OSPF của R1. Sau khi kiểm tra, các máy trạm trong VLAN 20 tại Site B không truy cập được DNS server trên Internet. Hành động nào khắc phục vấn đề cấu hình?
+a: Thêm lệnh default-information originate trên R2
+b: Cấu hình lệnh ip route 0.0.0.0 0.0.0.0 10.10.10.18 trên R1
+c: Cấu hình lệnh ip route 0.0.0.0 0.0.0.0 10.10.10.2 trên R2
+d: Thêm từ khóa always vào lệnh default-information originate trên R1
+t: Lan truyền default route qua OSPF (Site B - Site A - Internet) || R1 nối R2 qua 10.10.10.0/30 và nối Internet qua 10.10.10.16/30.
+x: The correct answer is **B**. Without the keyword `always`, `default-information originate` advertises a default route **only if the router has one in its own routing table**. R1's table says `Gateway of last resort is not set`, so R1 advertises nothing and cannot reach the Internet itself.
+
+`ip route 0.0.0.0 0.0.0.0 10.10.10.18` on R1 fixes both problems. R1 can reach the Internet, and OSPF then passes the default route to R2.
+
+Why the other options are wrong:
+- **A:** R2 has no default route to advertise, and it is not the router with the Internet link.
+- **C:** R2 would send the traffic to R1, but R1 still would not know the way to the Internet.
+- **D:** `always` makes R1 advertise a default route that it cannot follow. The packets would be dropped at R1.
+@095
+q: Cần cấu hình gì để tạo khóa RSA cho SSH trên router?
+a: Cấu hình phiên bản SSH
+b: Cấu hình truy cập VTY.
+c: Tạo một người dùng có mật khẩu.
+d: Gán một tên miền DNS
+x: The correct answer is **D**. `crypto key generate rsa` names the key pair `<hostname>.<domain-name>`. The router therefore needs a nondefault `hostname` and a **DNS domain name** (`ip domain-name`) before it can create the key.
+
+Why the other options are wrong:
+- **A:** `ip ssh version 2` is set after the key exists.
+- **B:** VTY settings (`transport input ssh`, `login local`) decide who can log in, not whether a key can be made.
+- **C:** a user account is needed to log in over SSH, but not to generate the key.
+@096
+q: Một tổ chức bảo vệ mạng bằng xác thực đa yếu tố với ứng dụng xác thực trên điện thoại thông minh của nhân viên. Ứng dụng được bảo vệ như thế nào nếu điện thoại của người dùng bị mất hoặc bị đánh cắp?
+a: Ứng dụng yêu cầu mật khẩu quản trị viên để kích hoạt lại sau một khoảng thời gian đã cấu hình.
+b: Ứng dụng yêu cầu người dùng nhập mã PIN trước khi cung cấp yếu tố thứ hai.
+c: Ứng dụng yêu cầu mật khẩu quản trị viên để kích hoạt lại khi điện thoại khởi động lại.
+d: Ứng dụng xác minh người dùng đang ở một vị trí cụ thể trước khi cung cấp yếu tố thứ hai.
+x: The correct answer is **B**. The phone is the factor *something you have*. Whoever steals it could open the app and read the one-time code or approve the push message. That is why the app asks for a **PIN** (or a fingerprint or face) before it gives out the second factor. A thief who has the phone but not the PIN gets nothing.
+
+Why the other options are wrong:
+- **A and C:** authenticator apps do not ask for an administrator's password, either after an interval or after a reboot.
+- **D:** location can be an extra policy on the server, but it is not how the app protects itself on a lost phone.
+@097
+q: Quan sát cấu hình. Một kỹ sư khởi động switch mới và áp dụng cấu hình này qua cổng console. Phải thêm cấu hình nào để quản trị viên xác thực thẳng vào enable privilege mode qua Telnet bằng username và mật khẩu cục bộ?
+x: The correct answer is **C**. There are two requirements:
+1. **Local username and password:** the VTY lines have only `login`, which checks a line password. They need **`login local`**, plus a user with a `secret`.
+2. **Straight into privileged mode:** the account needs **`privilege 15`**. The user then lands at the `R1#` prompt without typing `enable`.
+
+Why the other options are wrong:
+- **A and B:** the user has no password, and the line still uses `login` with a line password.
+- **D:** the login works, but without `privilege 15` the user arrives in user EXEC mode (`R1>`) and must still type `enable`.
+@098
+q: Quan sát cấu hình. SW1 dự kiến thực hiện hành động nào khi nhận frame không gắn thẻ (untagged) trên interface GigabitEthernet0/1?
+a: Frame được xử lý trong VLAN 5.
+b: Frame được xử lý trong VLAN 11
+c: Frame được xử lý trong VLAN 1
+d: Frame bị loại bỏ
+x: The correct answer is **A**. Read the configuration:
+1. `switchport mode trunk` makes the port an 802.1Q trunk, so `switchport access vlan 11` has no effect.
+2. `switchport trunk native vlan 5` says that **untagged** frames belong to **VLAN 5**.
+3. `switchport trunk allowed vlan 1-10` includes VLAN 5, so the frame is accepted.
+
+Why the other options are wrong:
+- **B:** VLAN 11 would apply only if the port were in access mode.
+- **C:** VLAN 1 is the default native VLAN, but here it has been changed to 5.
+- **D:** the frame would be dropped only if the native VLAN were not allowed on the trunk.
+@099
+q: Quan sát sơ đồ và bảng định tuyến. Router dùng đường nào cho lưu lượng Internet?
+t: Sơ đồ định tuyến Internet và MPLS của Router1 || Router1 nối với MPLS (10.10.12.0/30), Internet (10.10.11.0/30) và Switch1 (10.10.10.0/28).
+n: VLAN 20 (Users) 10.10.13.0/24 => VLAN 20 (Users) 10.10.13.0/24
+x: The correct answer is **C (`0.0.0.0/0`)**. Internet destinations are not listed one by one in the table, so they match the static default route `S* 0.0.0.0/0 [1/0] via 10.10.11.2`. In the diagram, `10.10.11.0/30` is the link to the **Internet**.
+
+Why the other options are wrong:
+- **A (`209.165.200.0/27`):** only the heading of a BGP route that leads through 10.10.12.2, the MPLS side.
+- **B (`10.10.10.0/28`):** the connected link to Switch1.
+- **D (`10.10.13.0/24`):** the internal user VLAN 20, learned through OSPF.
+@100
+q: Hai hành động nào ảnh hưởng đến quá trình chọn tuyến của EIGRP? (Chọn hai)
+a: Router tính reported distance bằng cách nhân delay trên interface đầu ra với 256.
+b: Router tính đường dự phòng tốt nhất đến tuyến đích và gán nó làm feasible successor.
+c: Router tính feasible distance của tất cả các đường đến tuyến đích
+d: Advertised distance do láng giềng downstream tính để báo cho router cục bộ về băng thông trên liên kết
+e: Router phải dùng advertised distance làm metric cho mọi tuyến
+x: The correct answers are **B and C**. EIGRP uses the **DUAL** algorithm:
+- **C:** for every path the router adds the neighbor's advertised distance to its own cost to that neighbor. The lowest total is the **feasible distance**, and that path becomes the **successor**.
+- **B:** the best backup path becomes the **feasible successor**, provided that its advertised distance is lower than the current feasible distance. It can take over at once, without a new calculation.
+
+Why the other options are wrong:
+- **A:** the reported distance is the neighbor's own total metric. It is not one delay value multiplied by 256.
+- **D:** the advertised distance tells the neighbor's full metric to the destination, not the bandwidth of the link.
+- **E:** the metric in the routing table is the feasible distance, not the advertised distance.

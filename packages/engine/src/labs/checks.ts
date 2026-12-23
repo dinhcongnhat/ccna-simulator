@@ -82,6 +82,10 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       const d = device(check.device);
       return d.hostname === check.name ? ok : fail(`The hostname is ${d.hostname}`);
     }
+    case 'interfaceShutdown': {
+      const iface = findIface(device(check.device), check.interface);
+      return iface && !iface.adminUp ? ok : fail(check.interface + ' must be administratively down');
+    }
     case 'interfaceUp': {
       const d = device(check.device);
       const i = findIface(d, check.interface);

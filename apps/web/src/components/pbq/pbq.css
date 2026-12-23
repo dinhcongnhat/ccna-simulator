@@ -51,174 +51,6 @@
   margin-top: 16px;
 }
 
-/* Hero — Navy + White + Sky Blue */
-.pbq-hero {
-  display: grid;
-  grid-template-columns: 1.2fr 1fr;
-  gap: 24px;
-  align-items: center;
-  padding: 24px 28px;
-  border-radius: var(--radius-lg);
-  color: #ffffff;
-  border: 1px solid var(--navy-3);
-  background:
-    radial-gradient(circle at 82% 20%, rgba(14, 165, 233, 0.28) 0, transparent 55%),
-    linear-gradient(135deg, #071326 0%, #0b1b34 60%, #12284a 100%);
-}
-.pbq-hero .eyebrow {
-  display: inline-block;
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  color: #38bdf8;
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  background: rgba(14, 165, 233, 0.14);
-  border-radius: 999px;
-  padding: 3px 12px;
-}
-.pbq-hero h2 {
-  font-size: var(--fs-lg);
-  line-height: 1.25;
-  margin: 12px 0 8px;
-  color: #ffffff;
-}
-.pbq-hero .grad {
-  color: #38bdf8;
-}
-.pbq-hero p {
-  color: #cbd5e1;
-  max-width: 520px;
-  margin: 0 0 16px;
-  font-size: var(--fs-base);
-}
-.pbq-hero button {
-  background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.28);
-}
-.pbq-hero button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #ffffff;
-}
-.pbq-hero button.primary:hover {
-  background: var(--accent-hover);
-}
-.pbq-stats {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
-  margin-top: 18px;
-  max-width: 540px;
-}
-.pbq-stats div {
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.06);
-  border-radius: var(--radius-md);
-  padding: 8px 12px;
-  display: flex;
-  flex-direction: column;
-}
-.pbq-stats strong {
-  font-size: var(--fs-lg);
-  color: #ffffff;
-}
-.pbq-stats span {
-  font-size: var(--fs-sm);
-  color: #9db4d3;
-}
-
-.pbq-hero-art {
-  width: 100%;
-  max-height: 250px;
-}
-.pbq-hero-art .traces path {
-  fill: none;
-  stroke: #38bdf8;
-  stroke-width: 2;
-  opacity: 0.75;
-}
-.pbq-hero-art .traces path.dim {
-  stroke: #7dd3fc;
-  opacity: 0.4;
-  stroke-dasharray: 4 5;
-}
-.pbq-hero-art .device-icon {
-  filter: drop-shadow(0 4px 10px rgba(14, 165, 233, 0.35));
-}
-.pbq-hero-art text {
-  fill: #ffffff;
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  text-anchor: middle;
-}
-.pbq-hero-art .dev text {
-  paint-order: stroke;
-  stroke: #0b1b34;
-  stroke-width: 6px;
-  stroke-linejoin: round;
-}
-.pbq-hero-art text.sub {
-  font-size: var(--fs-sm);
-  fill: #9db4d3;
-}
-.pbq-hero-art .term rect {
-  fill: #050e1c;
-  stroke: #1e3a63;
-}
-.pbq-hero-art .term text {
-  text-anchor: start;
-  font-size: var(--fs-sm);
-  fill: #38bdf8;
-  font-weight: 400;
-}
-.pbq-hero-art .pulse {
-  fill: #38bdf8;
-}
-.pbq-hero-art .pulse.b {
-  fill: #ffffff;
-}
-@media (prefers-reduced-motion: reduce) {
-  .pbq-hero-art .pulse {
-    display: none;
-  }
-}
-
-.pbq-grid {
-  display: grid;
-  grid-template-columns: 1.1fr 1fr;
-  gap: 16px;
-}
-.pbq-modes {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-.pbq-modes .mode {
-  text-align: left;
-  padding: 12px 14px;
-  border-radius: var(--radius-md);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  background: var(--bg);
-}
-.pbq-modes .mode strong {
-  font-size: var(--fs-base);
-}
-.pbq-modes .mode span {
-  color: var(--muted);
-  font-size: var(--fs-sm);
-}
-.pbq-modes .mode.hot {
-  background: var(--navy);
-  border-color: var(--navy);
-  color: #ffffff;
-}
-.pbq-modes .mode.hot span {
-  color: #cbd5e1;
-}
-
 .pbq-mastery {
   width: 100%;
   border-collapse: collapse;
@@ -304,6 +136,13 @@
 .pbq-bank-head input {
   flex: 1;
   min-width: 140px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
 }
 .pbq-bank {
   width: 100%;
@@ -911,15 +750,8 @@
 
 @media (max-width: 900px) {
   .pbq-hero,
-  .pbq-grid,
   .pbq-two,
   .pbq-lab {
-    grid-template-columns: 1fr;
-  }
-  .pbq-hero-art {
-    display: none;
-  }
-  .pbq-modes {
     grid-template-columns: 1fr;
   }
   .pbq-stats {

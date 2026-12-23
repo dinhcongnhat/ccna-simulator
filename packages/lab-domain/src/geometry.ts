@@ -36,15 +36,60 @@ export function resolveDevicePortSpec(device: PhysicalDevice, portId: string) {
   return ports.find((p) => p.id === aliased) ?? ports.find((p) => p.id === portId);
 }
 
-/** Computes a workbench position (mm) for an unplaced external device (PC, Laptop, AP, etc.). */
+/** The desk beside the racks: everything stands in one row facing the viewer, with shelves above it, so nothing hides anything. */
+export const BENCH = { surfaceMm: 737, pitchMm: 640, tierMm: 560, gapMm: 460, maxColumns: 10, backMm: 330, frontMm: 270, boardMm: 32 } as const;
+/** Desk devices are drawn and wired larger than their catalog size: they are what people click most. */
+const DESK_SCALE = 1.6;
+/** Height of a device's own origin above what it stands on. */
+const STAND_MM = 43;
+
+export interface BenchLayout {
+  /** Left edge, and the middle line the devices stand on. */
+  leftMm: number;
+  zMm: number;
+  columns: number;
+  tiers: number;
+  slots: Map<string, { column: number; tier: number }>;
+}
+
+const layouts = new WeakMap<PhysicalTopology, BenchLayout>();
+
+/** Who stands where: computers on the desk, the rest beside them while there is room, then on the shelves. */
+export function benchLayout(state: PhysicalTopology): BenchLayout {
+  const known = layouts.get(state);
+  if (known) return known;
+  const mounted = new Set(state.placements.map((p) => p.deviceId));
+  const loose = state.devices.filter((d) => !mounted.has(d.id));
+  const isComputer = (d: PhysicalDevice) => ['pc', 'laptop'].includes(getDeviceProfile(d.profileId)?.category ?? '');
+  const computers = loose.filter(isComputer);
+  const columns = Math.min(BENCH.maxColumns, Math.max(2, computers.length, Math.ceil(loose.length / 2)));
+  const slots: BenchLayout['slots'] = new Map();
+  [...computers, ...loose.filter((d) => !isComputer(d))].forEach((d, i) => slots.set(d.id, { column: i % columns, tier: Math.floor(i / columns) }));
+  const right = state.racks.length ? Math.max(...state.racks.map((r) => r.positionMm[0] + r.widthMm / 2)) : -BENCH.gapMm;
+  const first = state.racks[0];
+  const layout = {
+    leftMm: right + BENCH.gapMm,
+    // The front edge of the desk lines up with the front doors.
+    zMm: first ? first.positionMm[2] + first.depthMm / 2 - BENCH.frontMm : 0,
+    columns,
+    tiers: Math.max(1, Math.ceil(loose.length / columns)),
+    slots,
+  };
+  layouts.set(state, layout);
+  return layout;
+}
+
+/** How a device's own drawing (mm around its origin) sits at its place on the desk. */
+export function benchPose(profile: { rackMountable: boolean; heightU: number; depthMm: number } | undefined): { scale: number; offsetMm: Vec3Mm } {
+  if (profile?.rackMountable) return { scale: 1, offsetMm: [0, (profile.heightU * UNIT_HEIGHT_MM) / 2 - STAND_MM, BENCH.frontMm - 20 - profile.depthMm / 2] };
+  return { scale: DESK_SCALE, offsetMm: [0, STAND_MM * (DESK_SCALE - 1), 0] };
+}
+
+/** Where a device that is not in a rack (PC, printer, AP, a router still to be mounted) stands, in mm. */
 export function externalDeviceWorldPositionMm(state: PhysicalTopology, deviceId: string): Vec3Mm {
-  const unplaced = state.devices.filter((d) => !state.placements.some((p) => p.deviceId === d.id));
-  const idx = Math.max(0, unplaced.findIndex((d) => d.id === deviceId));
-  // Place external workbench neatly to the right of the rightmost rack
-  const maxRackX = state.racks.reduce((acc, r) => Math.max(acc, r.positionMm[0] + r.widthMm / 2), 300);
-  const col = idx % 3;
-  const row = Math.floor(idx / 3);
-  return [maxRackX + 680 + col * 520, 780, -260 + row * 520];
+  const layout = benchLayout(state);
+  const { column, tier } = layout.slots.get(deviceId) ?? { column: 0, tier: 0 };
+  return [layout.leftMm + BENCH.pitchMm * (column + 0.5), BENCH.surfaceMm + tier * BENCH.tierMm + STAND_MM, layout.zMm];
 }
 
 /** Computes world coordinates (mm) and outward unit normal for a physical port anchor. */
@@ -61,12 +106,9 @@ export function portWorldAnchorMm(
   const placement = state.placements.find((p) => p.deviceId === device.id);
   if (!placement) {
     const base = externalDeviceWorldPositionMm(state, device.id);
+    const { scale, offsetMm } = benchPose(profile);
     return {
-      positionMm: [
-        base[0] + port.anchorMm[0],
-        base[1] + port.anchorMm[1],
-        base[2] + port.anchorMm[2],
-      ],
+      positionMm: base.map((v, i) => Number((v + offsetMm[i]! + port.anchorMm[i]! * scale).toFixed(2))) as Vec3Mm,
       normal: [...port.outwardNormal] as Vec3Mm,
     };
   }
@@ -160,40 +202,41 @@ export function computeCableWaypointsMm(
     return [anchorA.positionMm, exitA, sideA, topA, topB, sideB, exitB, anchorB.positionMm];
   }
 
-  // A long diagonal between a high switch and the desk would cross the
-  // faceplates. Keep the bend and descent outside the frame in rack coordinates.
-  const cabinet=rackA??rackB;
-  if(cabinet){
-    const inside=rackA?exitA:exitB;
-    const outside=rackA?exitB:exitA;
-    const normal=rackA?anchorA.normal:anchorB.normal;
-    const angle=cabinet.rotationDeg*Math.PI/180;
-    const sin=Math.sin(angle),cos=Math.cos(angle);
-    const [x,,z]=cabinet.positionMm;
-    const sign=(outside[0]-x)*cos-(outside[2]-z)*sin>=0?1:-1;
-    const lane=(laneIndex%6)*8;
-    const side=sign*(cabinet.widthMm/2+35+lane);
-    const face=(normal[0]*sin+normal[2]*cos>0?1:-1)*(cabinet.depthMm/2+45+lane);
-    const point=(lx:number,y:number,lz:number):Vec3Mm=>[x+cos*lx+sin*lz,y,z-sin*lx+cos*lz];
-    const y=inside[1],desk=Math.max(150,outside[1]-38-lane);
-    const route=[
-      inside,point(side*.72,y-12,face),point(side,y-30,face),
-      point(side,desk,face),point(side,desk,face*.7),
-      [(outside[0]+x+cos*side)/2,desk,(outside[2]+z-sin*side)/2] as Vec3Mm,outside,
+  const lane = (laneIndex % 6) * 8;
+  /** From a device on the desk: down past the edge of the board it stands on. */
+  const overEdge = (ref: PortRef, exit: Vec3Mm, normal: Vec3Mm): Vec3Mm => {
+    const { zMm, slots } = benchLayout(state);
+    const board = BENCH.surfaceMm + (slots.get(ref.deviceId)?.tier ?? 0) * BENCH.tierMm;
+    return [exit[0], board - 14 - lane, normal[2] >= 0 ? zMm + BENCH.frontMm + 16 + lane : zMm - BENCH.backMm - 16 - lane];
+  };
+
+  // Between a cabinet and the desk: down the outside of the frame, then along the edge of the desk.
+  const cabinet = rackA ?? rackB;
+  if (cabinet) {
+    const inside = rackA ? exitA : exitB;
+    const outside = rackA ? exitB : exitA;
+    const normal = (rackA ? anchorA : anchorB).normal;
+    const drop = overEdge(rackA ? cable.b : cable.a, outside, (rackA ? anchorB : anchorA).normal);
+    const angle = (cabinet.rotationDeg * Math.PI) / 180;
+    const sin = Math.sin(angle);
+    const cos = Math.cos(angle);
+    const [x, , z] = cabinet.positionMm;
+    const sign = (outside[0] - x) * cos - (outside[2] - z) * sin >= 0 ? 1 : -1;
+    const side = sign * (cabinet.widthMm / 2 + 35 + lane);
+    const face = (normal[0] * sin + normal[2] * cos > 0 ? 1 : -1) * (cabinet.depthMm / 2 + 45 + lane);
+    const point = (lx: number, y: number, lz: number): Vec3Mm => [x + cos * lx + sin * lz, y, z - sin * lx + cos * lz];
+    const corner = point(side, drop[1], face);
+    const toward = Math.sign(drop[0] - corner[0]);
+    const route: Vec3Mm[] = [
+      inside, point(side * 0.72, inside[1] - 12, face), point(side, inside[1] - 30, face), corner,
+      [corner[0] + toward * 90, drop[1], drop[2]], [drop[0] - toward * 30, drop[1], drop[2]],
+      [drop[0], drop[1] + 14, drop[2]], outside,
     ];
-    return [anchorA.positionMm,...(rackA?route:route.reverse()),anchorB.positionMm];
+    return [anchorA.positionMm, ...(rackA ? route : route.reverse()), anchorB.positionMm];
   }
-  // Two workbench devices.
-  const midX = (exitA[0] + exitB[0]) / 2;
-  const floorOrDeskY = Math.min(exitA[1], exitB[1]) - 60;
-  const midZ = (exitA[2] + exitB[2]) / 2 + (laneIndex % 5) * 14;
-  return [
-    anchorA.positionMm,
-    exitA,
-    [midX, Math.max(120, floorOrDeskY), midZ],
-    exitB,
-    anchorB.positionMm,
-  ];
+
+  // Two devices on the desk: over the edge, along it, and up again.
+  return [anchorA.positionMm, exitA, overEdge(cable.a, exitA, anchorA.normal), overEdge(cable.b, exitB, anchorB.normal), exitB, anchorB.positionMm];
 }
 
 /** Estimates cable path length in meters from waypoint polyline (informative only). */

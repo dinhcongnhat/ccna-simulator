@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the public IPv4 of onenetlab.com every two minutes
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=2min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

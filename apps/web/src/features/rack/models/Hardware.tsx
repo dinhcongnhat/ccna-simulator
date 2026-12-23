@@ -171,7 +171,7 @@ export function Hardware({ device, cables, low }: { device: ProjectedDevice; cab
   );
 }
 
-export function Tag({ text, position, height = 0.032, fixed=false }: { fixed?:boolean; text: string; position: [number, number, number]; height?: number }) {
+export function Tag({ text, position, height = 0.032, fixed=false, screen=false }: { fixed?:boolean; /** Keeps its size on the screen; `height` is then a share of the view at 1 m. */ screen?:boolean; text: string; position: [number, number, number]; height?: number }) {
   const map = useMemo(() => {
     const canvas = document.createElement('canvas');
     canvas.width = Math.min(1024, 32 + text.length * 29);
@@ -195,7 +195,7 @@ export function Tag({ text, position, height = 0.032, fixed=false }: { fixed?:bo
   </mesh>;
   return (
     <sprite position={position} scale={[(height * map.image.width) / 64, height, 1]} raycast={() => {}}>
-      <spriteMaterial map={map} toneMapped={false} />
+      <spriteMaterial map={map} toneMapped={false} sizeAttenuation={!screen} />
     </sprite>
   );
 }

@@ -71,7 +71,7 @@
                 "certificate": {
                   "cn": "dns1.corp.lab",
                   "san": [],
-                  "issuer": "CNETLAB",
+                  "issuer": "OneNetLab",
                   "expires": 2082758400000
                 },
                 "files": []
@@ -109,7 +109,7 @@
                 "certificate": {
                   "cn": "dhcp1.corp.lab",
                   "san": [],
-                  "issuer": "CNETLAB",
+                  "issuer": "OneNetLab",
                   "expires": 2082758400000
                 },
                 "files": []
@@ -144,7 +144,7 @@
                   "san": [
                     "www.corp.lab"
                   ],
-                  "issuer": "CNETLAB",
+                  "issuer": "OneNetLab",
                   "expires": 2082758400000
                 },
                 "files": [
@@ -152,7 +152,7 @@
                     "/index.html",
                     {
                       "contentType": "text/html",
-                      "body": "<!doctype html><html lang=\"vi\"><head><title>Enterprise HQ</title><style>body{margin:0;color:#173751;background:#eef4fa;font-family:system-ui}header{background:linear-gradient(115deg,#0b2144,#085969);padding:22px;color:white}h2{margin:6px 0}main{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px}article{padding:14px;background:white;border:1px solid #daE4ed;border-radius:10px}b{display:block;margin-bottom:5px;color:#05558a}small{color:#82e3d9;letter-spacing:2px}code{font-size:13px}@media(max-width:450px){main{grid-template-columns:1fr}}</style></head><body><header><small>CNETLAB  /  HQ</small><h2>Cổng nội bộ</h2>Enterprise · 10.60.40.30</header><main><article><b>In tài liệu</b>print.corp.lab<br><code>10.60.30.10</code></article><article><b>Quét tài liệu</b>scan.corp.lab<br><code>10.60.30.20</code></article><article><b>Thư mục dùng chung</b><code>\\\\files.corp.lab\\Public</code></article><article><b>Wi-Fi nhân viên</b>Corp · VLAN 50</article></main></body></html>"
+                      "body": "<!doctype html><html lang=\"vi\"><head><title>Enterprise HQ</title><style>body{margin:0;color:#173751;background:#eef4fa;font-family:system-ui}header{background:linear-gradient(115deg,#0b2144,#085969);padding:22px;color:white}h2{margin:6px 0}main{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px}article{padding:14px;background:white;border:1px solid #daE4ed;border-radius:10px}b{display:block;margin-bottom:5px;color:#05558a}small{color:#82e3d9;letter-spacing:2px}code{font-size:13px}@media(max-width:450px){main{grid-template-columns:1fr}}</style></head><body><header><small>OneNetLab  /  HQ</small><h2>Cổng nội bộ</h2>Enterprise · 10.60.40.30</header><main><article><b>In tài liệu</b>print.corp.lab<br><code>10.60.30.10</code></article><article><b>Quét tài liệu</b>scan.corp.lab<br><code>10.60.30.20</code></article><article><b>Thư mục dùng chung</b><code>\\\\files.corp.lab\\Public</code></article><article><b>Wi-Fi nhân viên</b>Corp · VLAN 50</article></main></body></html>"
                     }
                   ]
                 ]
@@ -184,7 +184,7 @@
                 "certificate": {
                   "cn": "aaa1.corp.lab",
                   "san": [],
-                  "issuer": "CNETLAB",
+                  "issuer": "OneNetLab",
                   "expires": 2082758400000
                 },
                 "files": []
@@ -238,7 +238,7 @@
                 "certificate": {
                   "cn": "pc1.corp.lab",
                   "san": [],
-                  "issuer": "CNETLAB",
+                  "issuer": "OneNetLab",
                   "expires": 2082758400000
                 },
                 "files": []
@@ -257,11 +257,11 @@
             },
             {
               "name": "Start.html",
-              "content": "<!doctype html><html lang=\"vi\"><head><title>Enterprise HQ</title><style>body{margin:0;color:#173751;background:#eef4fa;font-family:system-ui}header{background:linear-gradient(115deg,#0b2144,#085969);padding:22px;color:white}h2{margin:6px 0}main{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px}article{padding:14px;background:white;border:1px solid #daE4ed;border-radius:10px}b{display:block;margin-bottom:5px;color:#05558a}small{color:#82e3d9;letter-spacing:2px}code{font-size:13px}@media(max-width:450px){main{grid-template-columns:1fr}}</style></head><body><header><small>CNETLAB  /  HQ</small><h2>Cổng nội bộ</h2>Enterprise · 10.60.40.30</header><main><article><b>In tài liệu</b>print.corp.lab<br><code>10.60.30.10</code></article><article><b>Quét tài liệu</b>scan.corp.lab<br><code>10.60.30.20</code></article><article><b>Thư mục dùng chung</b><code>\\\\files.corp.lab\\Public</code></article><article><b>Wi-Fi nhân viên</b>Corp · VLAN 50</article></main></body></html>"
+              "content": "<!doctype html><html lang=\"vi\"><head><title>Enterprise HQ</title><style>body{margin:0;color:#173751;background:#eef4fa;font-family:system-ui}header{background:linear-gradient(115deg,#0b2144,#085969);padding:22px;color:white}h2{margin:6px 0}main{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px}article{padding:14px;background:white;border:1px solid #daE4ed;border-radius:10px}b{display:block;margin-bottom:5px;color:#05558a}small{color:#82e3d9;letter-spacing:2px}code{font-size:13px}@media(max-width:450px){main{grid-template-columns:1fr}}</style></head><body><header><small>OneNetLab  /  HQ</small><h2>Cổng nội bộ</h2>Enterprise · 10.60.40.30</header><main><article><b>In tài liệu</b>print.corp.lab<br><code>10.60.30.10</code></article><article><b>Quét tài liệu</b>scan.corp.lab<br><code>10.60.30.20</code></article><article><b>Thư mục dùng chung</b><code>\\\\files.corp.lab\\Public</code></article><article><b>Wi-Fi nhân viên</b>Corp · VLAN 50</article></main></body></html>"
             },
             {
               "name": "HQ-Guide.txt",
-              "content": "ENTERPRISE HQ   /   CNETLAB\n\nVLAN   Tên VLAN        Gateway         Cấp IP\n10     OPERATIONS      10.60.10.1      DHCP 100–199\n20     FINANCE         10.60.20.1      DHCP 100–199\n30     PRINT           10.60.30.1      IP tĩnh\n40     SERVERS         10.60.40.1      IP tĩnh\n50     WIFI            10.60.50.1      DHCP 100–199\n99     MGMT            10.60.99.1      DHCP 100–199\n\nMặt nạ 255.255.255.0\nCORE1 định tuyến. ASW1 nối DAC. ASW2 nối quang SX.\n\nDNS1   10.60.40.10    corp.lab\nDHCP1  10.60.40.20    4 pool\nWEB1   10.60.40.30    https://portal.corp.lab\nFILE1  10.60.40.40    \\\\files.corp.lab\\Public\nAAA1   10.60.40.50    RADIUS\nWLC1   10.60.99.5     Corp\nMFP1   10.60.30.10    print.corp.lab\nSCAN1  10.60.30.20    scan.corp.lab\n\n1. CMD > ipconfig /all\n2. CMD > nslookup print.corp.lab\n3. Mở cổng nội bộ trong Trình duyệt.\n4. In Report.txt trên MFP1.\n5. Đặt tài liệu trên SCAN1. Mở In & quét, kết nối scan.corp.lab rồi quét vào Documents.\n6. Mở thư mục chung trên FILE1 để xem cấu hình mẫu.\n"
+              "content": "ENTERPRISE HQ   /   OneNetLab\n\nVLAN   Tên VLAN        Gateway         Cấp IP\n10     OPERATIONS      10.60.10.1      DHCP 100–199\n20     FINANCE         10.60.20.1      DHCP 100–199\n30     PRINT           10.60.30.1      IP tĩnh\n40     SERVERS         10.60.40.1      IP tĩnh\n50     WIFI            10.60.50.1      DHCP 100–199\n99     MGMT            10.60.99.1      DHCP 100–199\n\nMặt nạ 255.255.255.0\nCORE1 định tuyến. ASW1 nối DAC. ASW2 nối quang SX.\n\nDNS1   10.60.40.10    corp.lab\nDHCP1  10.60.40.20    4 pool\nWEB1   10.60.40.30    https://portal.corp.lab\nFILE1  10.60.40.40    \\\\files.corp.lab\\Public\nAAA1   10.60.40.50    RADIUS\nWLC1   10.60.99.5     Corp\nMFP1   10.60.30.10    print.corp.lab\nSCAN1  10.60.30.20    scan.corp.lab\n\n1. CMD > ipconfig /all\n2. CMD > nslookup print.corp.lab\n3. Mở cổng nội bộ trong Trình duyệt.\n4. In Report.txt trên MFP1.\n5. Đặt tài liệu trên SCAN1. Mở In & quét, kết nối scan.corp.lab rồi quét vào Documents.\n6. Mở thư mục chung trên FILE1 để xem cấu hình mẫu.\n"
             }
           ]
         }
@@ -287,7 +287,7 @@
                 "certificate": {
                   "cn": "pc2.corp.lab",
                   "san": [],
-                  "issuer": "CNETLAB",
+                  "issuer": "OneNetLab",
                   "expires": 2082758400000
                 },
                 "files": []
@@ -306,11 +306,11 @@
             },
             {
               "name": "Start.html",
-              "content": "<!doctype html><html lang=\"vi\"><head><title>Enterprise HQ</title><style>body{margin:0;color:#173751;background:#eef4fa;font-family:system-ui}header{background:linear-gradient(115deg,#0b2144,#085969);padding:22px;color:white}h2{margin:6px 0}main{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px}article{padding:14px;background:white;border:1px solid #daE4ed;border-radius:10px}b{display:block;margin-bottom:5px;color:#05558a}small{color:#82e3d9;letter-spacing:2px}code{font-size:13px}@media(max-width:450px){main{grid-template-columns:1fr}}</style></head><body><header><small>CNETLAB  /  HQ</small><h2>Cổng nội bộ</h2>Enterprise · 10.60.40.30</header><main><article><b>In tài liệu</b>print.corp.lab<br><code>10.60.30.10</code></article><article><b>Quét tài liệu</b>scan.corp.lab<br><code>10.60.30.20</code></article><article><b>Thư mục dùng chung</b><code>\\\\files.corp.lab\\Public</code></article><article><b>Wi-Fi nhân viên</b>Corp · VLAN 50</article></main></body></html>"
+              "content": "<!doctype html><html lang=\"vi\"><head><title>Enterprise HQ</title><style>body{margin:0;color:#173751;background:#eef4fa;font-family:system-ui}header{background:linear-gradient(115deg,#0b2144,#085969);padding:22px;color:white}h2{margin:6px 0}main{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px}article{padding:14px;background:white;border:1px solid #daE4ed;border-radius:10px}b{display:block;margin-bottom:5px;color:#05558a}small{color:#82e3d9;letter-spacing:2px}code{font-size:13px}@media(max-width:450px){main{grid-template-columns:1fr}}</style></head><body><header><small>OneNetLab  /  HQ</small><h2>Cổng nội bộ</h2>Enterprise · 10.60.40.30</header><main><article><b>In tài liệu</b>print.corp.lab<br><code>10.60.30.10</code></article><article><b>Quét tài liệu</b>scan.corp.lab<br><code>10.60.30.20</code></article><article><b>Thư mục dùng chung</b><code>\\\\files.corp.lab\\Public</code></article><article><b>Wi-Fi nhân viên</b>Corp · VLAN 50</article></main></body></html>"
             },
             {
               "name": "HQ-Guide.txt",
-              "content": "ENTERPRISE HQ   /   CNETLAB\n\nVLAN   Tên VLAN        Gateway         Cấp IP\n10     OPERATIONS      10.60.10.1      DHCP 100–199\n20     FINANCE         10.60.20.1      DHCP 100–199\n30     PRINT           10.60.30.1      IP tĩnh\n40     SERVERS         10.60.40.1      IP tĩnh\n50     WIFI            10.60.50.1      DHCP 100–199\n99     MGMT            10.60.99.1      DHCP 100–199\n\nMặt nạ 255.255.255.0\nCORE1 định tuyến. ASW1 nối DAC. ASW2 nối quang SX.\n\nDNS1   10.60.40.10    corp.lab\nDHCP1  10.60.40.20    4 pool\nWEB1   10.60.40.30    https://portal.corp.lab\nFILE1  10.60.40.40    \\\\files.corp.lab\\Public\nAAA1   10.60.40.50    RADIUS\nWLC1   10.60.99.5     Corp\nMFP1   10.60.30.10    print.corp.lab\nSCAN1  10.60.30.20    scan.corp.lab\n\n1. CMD > ipconfig /all\n2. CMD > nslookup print.corp.lab\n3. Mở cổng nội bộ trong Trình duyệt.\n4. In Report.txt trên MFP1.\n5. Đặt tài liệu trên SCAN1. Mở In & quét, kết nối scan.corp.lab rồi quét vào Documents.\n6. Mở thư mục chung trên FILE1 để xem cấu hình mẫu.\n"
+              "content": "ENTERPRISE HQ   /   OneNetLab\n\nVLAN   Tên VLAN        Gateway         Cấp IP\n10     OPERATIONS      10.60.10.1      DHCP 100–199\n20     FINANCE         10.60.20.1      DHCP 100–199\n30     PRINT           10.60.30.1      IP tĩnh\n40     SERVERS         10.60.40.1      IP tĩnh\n50     WIFI            10.60.50.1      DHCP 100–199\n99     MGMT            10.60.99.1      DHCP 100–199\n\nMặt nạ 255.255.255.0\nCORE1 định tuyến. ASW1 nối DAC. ASW2 nối quang SX.\n\nDNS1   10.60.40.10    corp.lab\nDHCP1  10.60.40.20    4 pool\nWEB1   10.60.40.30    https://portal.corp.lab\nFILE1  10.60.40.40    \\\\files.corp.lab\\Public\nAAA1   10.60.40.50    RADIUS\nWLC1   10.60.99.5     Corp\nMFP1   10.60.30.10    print.corp.lab\nSCAN1  10.60.30.20    scan.corp.lab\n\n1. CMD > ipconfig /all\n2. CMD > nslookup print.corp.lab\n3. Mở cổng nội bộ trong Trình duyệt.\n4. In Report.txt trên MFP1.\n5. Đặt tài liệu trên SCAN1. Mở In & quét, kết nối scan.corp.lab rồi quét vào Documents.\n6. Mở thư mục chung trên FILE1 để xem cấu hình mẫu.\n"
             }
           ]
         }
@@ -336,7 +336,7 @@
                 "certificate": {
                   "cn": "laptop1.corp.lab",
                   "san": [],
-                  "issuer": "CNETLAB",
+                  "issuer": "OneNetLab",
                   "expires": 2082758400000
                 },
                 "files": []
@@ -355,11 +355,11 @@
             },
             {
               "name": "Start.html",
-              "content": "<!doctype html><html lang=\"vi\"><head><title>Enterprise HQ</title><style>body{margin:0;color:#173751;background:#eef4fa;font-family:system-ui}header{background:linear-gradient(115deg,#0b2144,#085969);padding:22px;color:white}h2{margin:6px 0}main{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px}article{padding:14px;background:white;border:1px solid #daE4ed;border-radius:10px}b{display:block;margin-bottom:5px;color:#05558a}small{color:#82e3d9;letter-spacing:2px}code{font-size:13px}@media(max-width:450px){main{grid-template-columns:1fr}}</style></head><body><header><small>CNETLAB  /  HQ</small><h2>Cổng nội bộ</h2>Enterprise · 10.60.40.30</header><main><article><b>In tài liệu</b>print.corp.lab<br><code>10.60.30.10</code></article><article><b>Quét tài liệu</b>scan.corp.lab<br><code>10.60.30.20</code></article><article><b>Thư mục dùng chung</b><code>\\\\files.corp.lab\\Public</code></article><article><b>Wi-Fi nhân viên</b>Corp · VLAN 50</article></main></body></html>"
+              "content": "<!doctype html><html lang=\"vi\"><head><title>Enterprise HQ</title><style>body{margin:0;color:#173751;background:#eef4fa;font-family:system-ui}header{background:linear-gradient(115deg,#0b2144,#085969);padding:22px;color:white}h2{margin:6px 0}main{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px}article{padding:14px;background:white;border:1px solid #daE4ed;border-radius:10px}b{display:block;margin-bottom:5px;color:#05558a}small{color:#82e3d9;letter-spacing:2px}code{font-size:13px}@media(max-width:450px){main{grid-template-columns:1fr}}</style></head><body><header><small>OneNetLab  /  HQ</small><h2>Cổng nội bộ</h2>Enterprise · 10.60.40.30</header><main><article><b>In tài liệu</b>print.corp.lab<br><code>10.60.30.10</code></article><article><b>Quét tài liệu</b>scan.corp.lab<br><code>10.60.30.20</code></article><article><b>Thư mục dùng chung</b><code>\\\\files.corp.lab\\Public</code></article><article><b>Wi-Fi nhân viên</b>Corp · VLAN 50</article></main></body></html>"
             },
             {
               "name": "HQ-Guide.txt",
-              "content": "ENTERPRISE HQ   /   CNETLAB\n\nVLAN   Tên VLAN        Gateway         Cấp IP\n10     OPERATIONS      10.60.10.1      DHCP 100–199\n20     FINANCE         10.60.20.1      DHCP 100–199\n30     PRINT           10.60.30.1      IP tĩnh\n40     SERVERS         10.60.40.1      IP tĩnh\n50     WIFI            10.60.50.1      DHCP 100–199\n99     MGMT            10.60.99.1      DHCP 100–199\n\nMặt nạ 255.255.255.0\nCORE1 định tuyến. ASW1 nối DAC. ASW2 nối quang SX.\n\nDNS1   10.60.40.10    corp.lab\nDHCP1  10.60.40.20    4 pool\nWEB1   10.60.40.30    https://portal.corp.lab\nFILE1  10.60.40.40    \\\\files.corp.lab\\Public\nAAA1   10.60.40.50    RADIUS\nWLC1   10.60.99.5     Corp\nMFP1   10.60.30.10    print.corp.lab\nSCAN1  10.60.30.20    scan.corp.lab\n\n1. CMD > ipconfig /all\n2. CMD > nslookup print.corp.lab\n3. Mở cổng nội bộ trong Trình duyệt.\n4. In Report.txt trên MFP1.\n5. Đặt tài liệu trên SCAN1. Mở In & quét, kết nối scan.corp.lab rồi quét vào Documents.\n6. Mở thư mục chung trên FILE1 để xem cấu hình mẫu.\n"
+              "content": "ENTERPRISE HQ   /   OneNetLab\n\nVLAN   Tên VLAN        Gateway         Cấp IP\n10     OPERATIONS      10.60.10.1      DHCP 100–199\n20     FINANCE         10.60.20.1      DHCP 100–199\n30     PRINT           10.60.30.1      IP tĩnh\n40     SERVERS         10.60.40.1      IP tĩnh\n50     WIFI            10.60.50.1      DHCP 100–199\n99     MGMT            10.60.99.1      DHCP 100–199\n\nMặt nạ 255.255.255.0\nCORE1 định tuyến. ASW1 nối DAC. ASW2 nối quang SX.\n\nDNS1   10.60.40.10    corp.lab\nDHCP1  10.60.40.20    4 pool\nWEB1   10.60.40.30    https://portal.corp.lab\nFILE1  10.60.40.40    \\\\files.corp.lab\\Public\nAAA1   10.60.40.50    RADIUS\nWLC1   10.60.99.5     Corp\nMFP1   10.60.30.10    print.corp.lab\nSCAN1  10.60.30.20    scan.corp.lab\n\n1. CMD > ipconfig /all\n2. CMD > nslookup print.corp.lab\n3. Mở cổng nội bộ trong Trình duyệt.\n4. In Report.txt trên MFP1.\n5. Đặt tài liệu trên SCAN1. Mở In & quét, kết nối scan.corp.lab rồi quét vào Documents.\n6. Mở thư mục chung trên FILE1 để xem cấu hình mẫu.\n"
             }
           ]
         },
@@ -392,7 +392,7 @@
                 "certificate": {
                   "cn": "file1.corp.lab",
                   "san": [],
-                  "issuer": "CNETLAB",
+                  "issuer": "OneNetLab",
                   "expires": 2082758400000
                 },
                 "files": []
@@ -411,7 +411,7 @@
             },
             {
               "name": "HQ-Guide.txt",
-              "content": "ENTERPRISE HQ   /   CNETLAB\n\nVLAN   Tên VLAN        Gateway         Cấp IP\n10     OPERATIONS      10.60.10.1      DHCP 100–199\n20     FINANCE         10.60.20.1      DHCP 100–199\n30     PRINT           10.60.30.1      IP tĩnh\n40     SERVERS         10.60.40.1      IP tĩnh\n50     WIFI            10.60.50.1      DHCP 100–199\n99     MGMT            10.60.99.1      DHCP 100–199\n\nMặt nạ 255.255.255.0\nCORE1 định tuyến. ASW1 nối DAC. ASW2 nối quang SX.\n\nDNS1   10.60.40.10    corp.lab\nDHCP1  10.60.40.20    4 pool\nWEB1   10.60.40.30    https://portal.corp.lab\nFILE1  10.60.40.40    \\\\files.corp.lab\\Public\nAAA1   10.60.40.50    RADIUS\nWLC1   10.60.99.5     Corp\nMFP1   10.60.30.10    print.corp.lab\nSCAN1  10.60.30.20    scan.corp.lab\n\n1. CMD > ipconfig /all\n2. CMD > nslookup print.corp.lab\n3. Mở cổng nội bộ trong Trình duyệt.\n4. In Report.txt trên MFP1.\n5. Đặt tài liệu trên SCAN1. Mở In & quét, kết nối scan.corp.lab rồi quét vào Documents.\n6. Mở thư mục chung trên FILE1 để xem cấu hình mẫu.\n"
+              "content": "ENTERPRISE HQ   /   OneNetLab\n\nVLAN   Tên VLAN        Gateway         Cấp IP\n10     OPERATIONS      10.60.10.1      DHCP 100–199\n20     FINANCE         10.60.20.1      DHCP 100–199\n30     PRINT           10.60.30.1      IP tĩnh\n40     SERVERS         10.60.40.1      IP tĩnh\n50     WIFI            10.60.50.1      DHCP 100–199\n99     MGMT            10.60.99.1      DHCP 100–199\n\nMặt nạ 255.255.255.0\nCORE1 định tuyến. ASW1 nối DAC. ASW2 nối quang SX.\n\nDNS1   10.60.40.10    corp.lab\nDHCP1  10.60.40.20    4 pool\nWEB1   10.60.40.30    https://portal.corp.lab\nFILE1  10.60.40.40    \\\\files.corp.lab\\Public\nAAA1   10.60.40.50    RADIUS\nWLC1   10.60.99.5     Corp\nMFP1   10.60.30.10    print.corp.lab\nSCAN1  10.60.30.20    scan.corp.lab\n\n1. CMD > ipconfig /all\n2. CMD > nslookup print.corp.lab\n3. Mở cổng nội bộ trong Trình duyệt.\n4. In Report.txt trên MFP1.\n5. Đặt tài liệu trên SCAN1. Mở In & quét, kết nối scan.corp.lab rồi quét vào Documents.\n6. Mở thư mục chung trên FILE1 để xem cấu hình mẫu.\n"
             },
             {
               "name": "CORE1.txt",
@@ -449,7 +449,7 @@
         "printer": true,
         "scannerOnly": false,
         "printerSettings": {
-          "model": "CNET MFP 400",
+          "model": "OneNetLab MFP 400",
           "location": "Tầng 1 · HQ",
           "ippPort": 631,
           "jetDirectPort": 9100,
@@ -472,7 +472,7 @@
         "printer": true,
         "scannerOnly": true,
         "printerSettings": {
-          "model": "CNET Scan 300",
+          "model": "OneNetLab Scan 300",
           "location": "Tầng 2 · HQ",
           "ippPort": 631,
           "jetDirectPort": 9100,

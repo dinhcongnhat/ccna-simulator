@@ -1,3 +1,5 @@
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { gradeConsole } from './mixed';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -9,6 +11,29 @@ const HOST = process.env.GRADER_HOST ?? '127.0.0.1';
 const SHARED_SECRET = process.env.GRADER_SHARED_SECRET ?? '';
 const MAX_CONCURRENT = Number(process.env.GRADER_MAX_CONCURRENT ?? 4);
 
+// Run candidate commands in a bounded worker. The grader image is a single ESM bundle.
+if (!isMainThread && workerData?.kind === 'exam') {
+  parentPort!.postMessage(gradeConsole(workerData.id, workerData.commands));
+}
+
+async function replay(id: string, commands: unknown) {
+  const worker = new Worker(new URL(import.meta.url), {
+    workerData: { kind: 'exam', id, commands },
+    resourceLimits: { maxOldGenerationSizeMb: 192 },
+  });
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await new Promise<unknown>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error('Simulation exceeded time limit')), 10000);
+      worker.once('message', resolve);
+      worker.once('error', reject);
+      worker.once('exit', () => reject(new Error('Simulation stopped')));
+    });
+  } finally {
+    clearTimeout(timer);
+    await worker.terminate();
+  }
+}
 let inFlight = 0;
 
 export function createGraderHttpServer() {
@@ -53,10 +78,13 @@ export function createGraderHttpServer() {
         chunks.push(chunk);
       });
 
-      req.on('end', () => {
+      req.on('end', async () => {
         if (aborted) return;
         try {
           const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          if (typeof parsed.templateId === 'string' && parsed.templateId.startsWith('exam-') && parsed.templateVersion === 1) {
+            return send(200, { ok: true, report: await replay(parsed.templateId, JSON.parse(parsed.snapshotJson)) });
+          }
           const outcome = evaluateSubmissionAuthoritatively(parsed);
           send(outcome.ok ? 200 : 400, outcome);
         } catch (err) {
@@ -77,7 +105,7 @@ export function createGraderHttpServer() {
 }
 
 const isEntrypoint = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(resolve(process.argv[1]!)).href;
-if (isEntrypoint) {
+if (isMainThread && isEntrypoint) {
   const server = createGraderHttpServer();
   server.listen(PORT, HOST, () => {
     console.log(`[grader] Listening on http://${HOST}:${PORT} (engine ${PINNED_UPSTREAM_COMMIT.slice(0, 7)})`);

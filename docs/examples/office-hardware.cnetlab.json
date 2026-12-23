@@ -115,7 +115,7 @@
           "files": [
             {
               "name": "Report.txt",
-              "content": "CNETLAB   /   OFFICE\n\nBáo cáo kiểm tra mạng văn phòng.\nPC1 · VLAN 10\nLAPTOP1 · VLAN 20\nPHONE1 → PHONE2 · VLAN 100"
+              "content": "OneNetLab   /   OFFICE\n\nBáo cáo kiểm tra mạng văn phòng.\nPC1 · VLAN 10\nLAPTOP1 · VLAN 20\nPHONE1 → PHONE2 · VLAN 100"
             }
           ]
         },

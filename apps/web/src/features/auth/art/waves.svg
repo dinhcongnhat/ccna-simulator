@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="glow">
+      <stop stop-color="#0043df" stop-opacity="0"/>
+      <stop offset=".38" stop-color="#008aff"/>
+      <stop offset=".55" stop-color="#49ffff"/>
+      <stop offset=".74" stop-color="#009dff"/>
+      <stop offset="1" stop-color="#006cff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="blur" x="-60%" y="-100%" width="220%" height="300%"><feGaussianBlur stdDeviation="32"/></filter>
+    <filter id="shine" x="-40%" y="-50%" width="180%" height="200%"><feGaussianBlur stdDeviation="5"/></filter>
+    <path id="wave" d="M0 320 C340 304 299 7 680 0" fill="none" stroke="url(#glow)"/>
+    <g id="line">
+      <use href="#wave" stroke-width="85" opacity=".34" filter="url(#blur)"/>
+      <use href="#wave" stroke-width="20" opacity=".45" filter="url(#shine)"/>
+      <use href="#wave" stroke-width="4"/>
+    </g>
+  </defs>
+  <use href="#line" transform="translate(470 -126)"/>
+  <use href="#line" transform="translate(-376 395) scale(1 .87) translate(0 320) scale(1 -1)"/>
+  <use href="#line" transform="translate(1260 169) scale(1 .8)"/>
+  <use href="#line" transform="translate(1190 705) scale(1 .85)"/>
+  <use href="#line" opacity=".24" transform="translate(674 206) scale(1 .68)"/>
+</svg>

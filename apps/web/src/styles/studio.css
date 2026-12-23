@@ -51,7 +51,6 @@ button:focus-visible {
   box-shadow: none;
 }
 .header-right-tools button:not(.btn-primary):not(.header-login-btn):not(.active),
-.academy-brand .nav-menu-btn,
 .console-bar > button.btn-xs {
   border-color: transparent;
   background: transparent;
@@ -128,6 +127,13 @@ button:focus-visible {
   .sandbox-bar .tb-group .add-device { padding-inline: 3px; }
   .sandbox-bar .tb-actions button { padding-inline: 7px; }
 }
+@container device-tools (max-width: 940px) {
+  .sandbox-bar .cable-pick span { position: absolute; clip-path: inset(50%); }
+  .sandbox-bar .cable-pick select { max-width: 78px; }
+}
+@container device-tools (max-width: 780px) {
+  .sandbox-bar .tb-core-name { display: none; }
+}
 .sandbox-bar .tb-split-arrow {
   padding-inline: 2px;
   color: var(--muted);
@@ -150,7 +156,7 @@ button:focus-visible {
   border-color: var(--accent-border);
 }
 .device-node .addr {
-  font-size: 11px;
+  font-size: 12px;
 }
 .device-node .react-flow__handle {
   background: var(--accent);
@@ -373,6 +379,10 @@ dialog.devcfg-backdrop::backdrop {
   --top: #414d69;
   --bottom: #080e21;
 }
+.app-putty {
+  --top: #60a5fa;
+  --bottom: #1e3a8a;
+}
 .app-files {
   --top: #ffda5d;
   --bottom: #f08411;
@@ -579,15 +589,6 @@ dialog.devcfg-backdrop::backdrop {
   letter-spacing: 0;
   font-size: 13px;
 }
-.lab-catalog .card-summary {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.lab-catalog .card:is(:hover, :focus-visible) .card-summary {
-  -webkit-line-clamp: unset;
-}
 :is(.lab-catalog, .academy-page) :is(.page-header, .catalog-head) :is(h1, h2) {
   font-size: 24px;
   letter-spacing: -0.025em;
@@ -673,23 +674,6 @@ dialog.devcfg-backdrop::backdrop {
 .dc-cat-text strong {
   font-weight: 600;
 }
-.dc-toolbar-group button:not(.btn-primary, .btn-active-soft, .btn-success, .btn-warning, .active, .btn-ai-context) {
-  border-color: transparent;
-}
-.dc-toolbar-group button:not(.btn-primary, .btn-active-soft, .btn-success, .btn-warning, .active, .btn-ai-context):hover {
-  background: var(--accent-soft);
-}
-.lab-star {
-  color: var(--accent-hover);
-}
-.lab-catalog .lab-card-wrap .card {
-  padding: 17px 16px 43px;
-}
-.lab-catalog .card-top .kind {
-  font-size: 12px;
-  letter-spacing: 0;
-  text-transform: none;
-}
 .lab-catalog .card .tags {
   margin-top: auto;
 }
@@ -699,38 +683,10 @@ dialog.devcfg-backdrop::backdrop {
   border: none;
   color: var(--muted);
 }
-.lab-catalog .card .tag.lab-icons {
-  margin-left: auto;
-}
-.lab-card-wrap .btn-xs {
-  border: none;
-  background: var(--surface-subtle);
-  color: var(--muted);
-}
-.lab-card-wrap:hover .card {
-  border-color: var(--accent-border);
-}
 .kpi-grid .kpi-card {
   position: relative;
   border-top: 1px solid var(--border);
   padding: 18px;
-}
-.kpi-card .kpi-icon {
-  position: absolute;
-  right: 14px;
-  bottom: 14px;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  background: var(--accent-soft);
-  color: var(--accent-hover);
-  border-radius: 10px;
-}
-@media (max-width: 680px) {
-  .kpi-card .kpi-icon {
-    display: none;
-  }
 }
 
 /* VPN and dial-up on a PC */
@@ -745,3 +701,96 @@ dialog.devcfg-backdrop::backdrop {
 .remote-facts > div { display: grid; grid-template-columns: minmax(120px, 35%) 1fr; gap: 10px; }
 .remote-facts dt { color: var(--muted); }
 .remote-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+/* PuTTY: the serial line settings, then the session. */
+.putty {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 20px;
+}
+.putty-cable {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+}
+.putty-cable.on .ui-glyph {
+  color: #22c55e;
+}
+.putty fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px 18px;
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.putty fieldset label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+}
+.putty :is(input, select) {
+  min-height: 34px;
+  padding: 5px 10px;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+.putty p {
+  margin: 0;
+}
+.putty footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.putty-session {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #081529;
+}
+.putty-session > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 12px;
+  font-size: 13px;
+  color: #dbe7f5;
+  background: #0f2440;
+}
+.putty-session .terminal {
+  flex: 1;
+  min-height: 0;
+  padding: 8px;
+}
+.putty-blank {
+  flex: 1;
+  padding: 12px;
+  font: 14px var(--font-mono);
+  color: #dbe7f5;
+}
+.putty-blank i {
+  display: inline-block;
+  width: 9px;
+  height: 17px;
+  vertical-align: text-bottom;
+  background: #22c55e;
+}
+.putty-blank p {
+  margin: 18px 0 0;
+  font-family: var(--font-sans, inherit);
+  color: #9fb4cd;
+}

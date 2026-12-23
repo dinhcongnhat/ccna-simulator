@@ -29,7 +29,7 @@ Options:
     -w timeout     Timeout in milliseconds to wait for each reply.`;
 
 const PC_HELP = `Available commands:
-  show ?                                 CNETLAB utility: show arp, ip, ip route, interfaces, dns, dhcp ...
+  show ?                                 OneNetLab utility: show arp, ip, ip route, interfaces, dns, dhcp ...
   hostname | ver | systeminfo | tasklist | getmac [/v] | cls
   route print | route add <net> mask <mask> <gateway> | route delete <net>
   dir | cd | md | rd | type | echo text > file | copy | move | ren | del

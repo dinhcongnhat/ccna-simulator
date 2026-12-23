@@ -2,16 +2,28 @@ import { expect, test } from '@playwright/test';
 import { openDevice, terminal, typeLines } from './helpers';
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('./');
-  await expect(page.locator('.device-node')).toHaveCount(7);
+  await page.goto('./#/');
+  await expect(page.locator('.device-node')).toHaveCount(18);
 });
 
 test('loads the demo network', async ({ page }) => {
   await expect(page).toHaveTitle(/CCNA Simulator/);
-  await expect(page.locator('.device-node svg.device-icon title')).toHaveCount(7);
+  await expect(page.locator('.device-node svg.device-icon title')).toHaveCount(18);
   await expect(page.getByTestId('add-server-btn').locator('.ico-server title')).toHaveText('Server');
   for (const name of ['R1', 'R2', 'SW1', 'PC1']) await expect(page.locator('.device-node .name', { hasText: name }).first()).toBeVisible();
   await expect(page.locator('.react-flow__edge')).not.toHaveCount(0);
+});
+
+test('opens on an office in five zones, named in the language of the page, that reaches the internet', async ({ page }) => {
+  const zones = page.locator('.react-flow__node-zone');
+  await expect(zones).toHaveCount(5);
+  for (const name of ['Internet', 'Network edge', 'Servers', 'Branch office', 'Head office']) await expect(zones.filter({ hasText: name })).toHaveCount(1);
+  await openDevice(page, 'PC1');
+  await typeLines(page, 'ping www.onenet.lab');
+  await expect(terminal(page)).toContainText('Reply from 198.51.100.10');
+  await page.getByTestId('locale-toggle').click();
+  await expect(zones.filter({ hasText: 'Văn phòng' })).toHaveCount(1);
+  await expect(terminal(page)).toContainText('Reply from 198.51.100.10');
 });
 
 test('PC1 pings across both routers', async ({ page }) => {
@@ -26,7 +38,7 @@ test('PC1 pings across both routers', async ({ page }) => {
 
 test('the router console speaks IOS', async ({ page }) => {
   await openDevice(page, 'R1');
-  await typeLines(page, 'enable', 'show ip route');
+  await typeLines(page, 'enable', 'show ip route static');
   await expect(terminal(page)).toContainText('Gateway of last resort');
   await expect(terminal(page)).toContainText(/S\s+192\.168\.30\.0/);
   await typeLines(page, 'conf t', 'hostname EDGE1', 'end');
@@ -35,23 +47,23 @@ test('the router console speaks IOS', async ({ page }) => {
 });
 
 test('Tab completes IOS keywords like a real console', async ({ page }) => {
-  await openDevice(page, 'R1');
+  await openDevice(page, 'R2');
   await page.locator('.console .xterm-screen').click();
   await page.keyboard.type('en');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
-  await expect(terminal(page)).toContainText('R1#');
+  await expect(terminal(page)).toContainText('R2#');
   for (const word of ['sh', 'ip', 'ro']) {
     await page.keyboard.type(word);
     await page.keyboard.press('Tab');
   }
-  await expect(terminal(page)).toContainText('R1#show ip route');
+  await expect(terminal(page)).toContainText('R2#show ip route');
   await page.keyboard.press('Enter');
   await expect(terminal(page)).toContainText('Gateway of last resort');
   // An ambiguous word is reprinted unchanged on a new line.
   await page.keyboard.type('c');
   await page.keyboard.press('Tab');
-  await expect(terminal(page)).toContainText(/R1#c\s*R1#c/);
+  await expect(terminal(page)).toContainText(/R2#c\s*R2#c/);
 });
 
 test('Ctrl+V pastes a block of configuration into the console', async ({ page, context }) => {
@@ -67,10 +79,10 @@ test('Ctrl+V pastes a block of configuration into the console', async ({ page, c
 
 test('adds and deletes a device', async ({ page }) => {
   await page.getByRole('button', { name: '+ Router' }).click();
-  await expect(page.locator('.device-node')).toHaveCount(8);
+  await expect(page.locator('.device-node')).toHaveCount(19);
   await page.locator('.device-node').last().click();
   await page.getByRole('button', { name: 'Delete device' }).click();
-  await expect(page.locator('.device-node')).toHaveCount(7);
+  await expect(page.locator('.device-node')).toHaveCount(18);
 });
 
 test('captures packets crossing a cable', async ({ page }) => {

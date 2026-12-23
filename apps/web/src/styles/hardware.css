@@ -290,7 +290,7 @@ dialog .office-call {
 }
 .office-targets button {
   padding: 4px 7px;
-  font-size: 11px;
+  font-size: 12px;
 }
 .office-options + .toolbar-check {
   margin-block: 0;
@@ -491,9 +491,6 @@ dialog .office-call {
   background: #718395;
 }
 @media (max-width: 1024px) {
-  .dc-workspace:has(.plug-panel) .dc-catalog {
-    display: none;
-  }
   .plug-panel {
     flex-basis: min(340px, 46vw);
   }

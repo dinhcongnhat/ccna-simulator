@@ -1,0 +1,585 @@
+@101
+q: Quan sát đầu ra lệnh. Kéo thả các tham số mạng ở bên trái vào đúng giá trị tương ứng ở bên phải.
+m: default gateway ||
+m: địa chỉ IP của host ||
+m: địa chỉ MAC của NIC ||
+m: OUI của hãng sản xuất NIC ||
+m: subnet mask ||
+x: Read the values from the two Linux commands `ip route` and `ip addr show eth1`:
+- **default gateway → `192.168.1.193`**, from `default via 192.168.1.193 dev eth1`.
+- **host IP address → `192.168.1.200`**, from `inet 192.168.1.200/26`.
+- **NIC MAC address → `00:0C:22:83:79:A3`**, from `link/ether`.
+- **NIC vendor OUI → `00:0C:22`**, the first 24 bits (three bytes) of the MAC address, which the IEEE assigns to the manufacturer.
+- **subnet mask → `255.255.255.192`**, which is /26 written in dotted decimal.
+@102
+q: Khi cấu hình WLAN với WPA2 PSK trong giao diện GUI của Cisco Wireless LAN Controller, có thể chọn hai định dạng nào? (Chọn hai)
+x: The correct answers are **A (ASCII)** and **E (hexadecimal)**. In the GUI, under **WLANs > Security > Layer 2** with PSK selected, the field **PSK Format** offers two choices:
+- **ASCII:** a passphrase of 8 to 63 characters.
+- **HEX:** a key of exactly 64 hexadecimal digits (256 bits).
+
+Base64, binary and decimal are not offered.
+@103
+q: Ưu điểm của Cisco DNA Center so với quản lý thiết bị campus truyền thống là gì?
+a: Nó hỗ trợ nhiều lựa chọn mở rộng, gồm cross-domain adapter và SDK của bên thứ ba.
+b: Nó hỗ trợ tính sẵn sàng cao cho các chức năng quản trị khi hoạt động ở chế độ cluster.
+c: Nó cho phép tự động phát hiện dễ dàng các phần tử mạng trong triển khai brownfield.
+d: Nó được thiết kế chủ yếu để cung cấp network assurance.
+x: The correct answer is **A**. Cisco DNA Center (Catalyst Center) is an **open platform**. It can be extended with northbound REST APIs, **cross-domain adapters** (ITSM tools such as ServiceNow, IPAM, SIEM, WAN and data centre) and **SDKs** for devices from other vendors. Traditional management works box by box through the CLI and SNMP.
+
+Why the other options are wrong:
+- **B:** high availability in a cluster is also common in traditional management systems.
+- **C:** discovering devices in an existing network is something older tools can do as well.
+- **D:** assurance is only one of its functions, next to design, policy, provisioning and automation.
+@104
+q: Loại địa chỉ IPv6 nào có thể định tuyến công khai giống như địa chỉ IPv4 public?
+x: The correct answer is **A (`global unicast`)**. Global unicast addresses (`2000::/3`) are unique worldwide and **routable on the Internet**, just like public IPv4 addresses.
+
+Why the other options are wrong:
+- **B (`link-local`, `FE80::/10`):** valid on one link only. Routers never forward them.
+- **C (`unique local`, `FC00::/7`):** routable inside an organization only, like private IPv4 addresses.
+- **D (`multicast`, `FF00::/8`):** addresses a group of receivers, not a single host.
+@105
+q: Lệnh nào ngăn mật khẩu được lưu ở dạng văn bản rõ trong cấu hình trên router hoặc switch?
+x: The correct answer is **B (`service password-encryption`)**. This global command encodes (type 7) **all** clear-text passwords in the configuration: console and VTY line passwords, `enable password` and `username ... password`.
+
+Why the other options are wrong:
+- **A (`enable secret`):** it hashes only the privileged mode password. The others stay readable.
+- **C (`username Cisco password encrypt`):** here `encrypt` would simply become the password itself.
+- **D (`enable password`):** it stores the password in clear text.
+@106
+q: Một router chạy EIGRP học được cùng một tuyến từ hai đường khác nhau. Router dùng tham số nào để chọn đường tốt nhất?
+x: The correct answer is **C (metric)**. Both paths come from the **same protocol**, so the router compares their **metric**. In EIGRP this is a composite of the lowest bandwidth and the total delay, and the lower value wins.
+
+Why the other options are wrong:
+- **A (cost):** this is the name of the metric in OSPF.
+- **B (administrative distance):** it compares *different* protocols. Two EIGRP routes have the same value, 90.
+- **D (as-path):** a BGP attribute.
+@107
+q: Một người dùng email bị dụ bấm vào liên kết trong email do bộ phận bảo mật của chính công ty gửi. Trang web mở ra thông báo rằng lần này an toàn nhưng liên kết đó có thể đã chứa mã độc. Đây là loại chương trình bảo mật nào?
+a: Kiểm soát truy cập vật lý (physical access control)
+b: Tấn công phi kỹ thuật (social engineering attack)
+c: tấn công vét cạn (brute force attack)
+d: nâng cao nhận thức người dùng (user awareness)
+x: The correct answer is **D (user awareness)**. The company's own security team sends a **simulated phishing** message and then explains what could have happened. This is part of a **user awareness** program, which together with training and physical access control makes up the elements of a security program.
+
+Why the other options are wrong:
+- **A:** physical access control means locks, badges and cameras.
+- **B:** the message imitates social engineering, but it is an exercise by the company, not an attack.
+- **C:** a brute force attack tries many passwords.
+@108
+q: Nếu một thông điệp mức notice được gửi đến syslog server, sự kiện nào đã xảy ra?
+a: Một thiết bị mạng đã khởi động lại
+b: Một lần kiểm tra ARP inspection đã thất bại
+c: Một tiến trình định tuyến đã bị chập chờn (flap)
+d: Một thao tác debug đang chạy
+x: The correct answer is **C**. Severity 5, **notifications (notice)**, reports "normal but significant" conditions. Changes of routing neighbors are logged at this level, for example `%OSPF-5-ADJCHG`, `%DUAL-5-NBRCHANGE` and `%BGP-5-ADJCHANGE`.
+
+Why the other options are wrong:
+- **A:** in this question's scheme a restart belongs to a more severe level than notice.
+- **B:** a failed ARP inspection is logged at level 4 (warning), as in `%SW_DAI-4-DHCP_SNOOPING_DENY`.
+- **D:** debug output is level 7.
+@109
+q: Quan sát cấu hình. Router R2 được cấu hình nhiều tuyến để đến mạng 10.1.1.0/24 từ router R1. Router R2 chọn giao thức nào để đến mạng đích 10.1.1.0/24?
+x: The correct answer is **B (static)**. All sources describe the same prefix, `10.1.1.0/24`, so R2 installs the route with the lowest **administrative distance**:
+- **static: 1**
+- eBGP: 20
+- internal EIGRP: 90
+- OSPF: 110
+
+The static route `ip route 10.1.1.0 255.255.255.0 192.168.0.1` wins. The others stay in reserve and appear only if it is removed.
+@110
+q: Phải dùng chế độ nào để cấu hình EtherChannel giữa hai switch mà không sử dụng giao thức đàm phán?
+x: The correct answer is **A (`on`)**. `channel-group <n> mode on` puts the ports into the bundle **unconditionally**, with no LACP or PAgP packets. Both switches must use `on`.
+
+Why the other options are wrong:
+- **B (`auto`) and D (`desirable`):** the two modes of PAgP, Cisco's own negotiation protocol.
+- **C (`active`):** a mode of LACP, the IEEE negotiation protocol.
+@111
+q: Quan sát cấu hình. Kỹ sư phải dùng mật khẩu nào để vào enable mode?
+x: The correct answer is **C (`testing1234`)**. When both `enable password` and `enable secret` are configured, the **secret always wins** and the `enable password` is ignored. The `enable` command therefore accepts only `testing1234`.
+
+Why the other options are wrong:
+- **A (`adminadmin123`):** the password of the user `ciscoadmin`, used for logging in on the VTY lines.
+- **B (`default`):** the name of the AAA method list, not a password.
+- **D (`cisco123`):** the `enable password`, which the secret overrides.
+@112
+q: Mặt phẳng nào trong kiến trúc software defined hỗ trợ thiết bị mạng đưa ra quyết định chuyển tiếp gói tin bằng cách cung cấp thông tin khả năng tiếp cận Layer 2 và định tuyến Layer 3?
+x: The correct answer is **B (control plane)**. The control plane is the brain. It works out Layer 3 routes (OSPF, EIGRP, BGP) and Layer 2 reachability (STP, MAC learning, ARP) and gives the result to the forwarding tables.
+
+Why the other options are wrong:
+- **A (data plane):** it only forwards packets, using the tables that the control plane built.
+- **C (policy plane):** it holds the policy for users and groups, as in SD-Access.
+- **D (management plane):** it is used to configure and monitor the device, through SSH, SNMP or HTTPS.
+@113
+q: Khối địa chỉ IPv6 nào chuyển tiếp gói tin đến địa chỉ multicast thay vì địa chỉ unicast?
+x: The correct answer is **D (`FF00::/12`)**. All IPv6 multicast addresses begin with `FF` (`FF00::/8`). `FF00::/12` is the part of that range with the flag bits set to 0, which holds the permanently assigned (well-known) multicast addresses.
+
+Why the other options are wrong:
+- **A (`2000::/3`):** global unicast.
+- **B (`FC00::/7`):** unique local unicast.
+- **C (`FE80::/10`):** link-local unicast.
+@114
+q: Quan sát danh sách địa chỉ. Switch nào trong cấu hình này sẽ được bầu làm root bridge?
+x: The correct answer is **C (SW3)**. With equal default priorities, the switch with the **lowest MAC address** becomes the root bridge. Compare the bytes from left to right:
+- Byte 1: all are `0C`.
+- Byte 2: SW1 and SW4 have `E0`, while SW2 and SW3 have the lower `0E`. SW1 and SW4 are out.
+- Byte 3: SW2 and SW3 both have `15`.
+- Byte 4: SW2 has `22`, SW3 has `1A`. **`1A` is lower**, so SW3 wins.
+@115
+q: Hai southbound API là gì? (Chọn hai)
+x: The correct answers are **A (OpenFlow)** and **B (NETCONF)**. Southbound APIs connect the SDN controller to the network devices:
+- **OpenFlow** programs the flow tables of switches directly.
+- **NETCONF** reads and changes device configuration over SSH (port 830), using XML data modelled with YANG.
+
+Why the other options are wrong:
+- **C (Thrift) and D (CORBA):** general frameworks for calls between programs. They are not standard southbound network protocols.
+- **E (DSC):** PowerShell Desired State Configuration, for managing Windows systems.
+@116
+q: Cổng switch bật tính năng ghi đè phân lớp công suất PoE (PoE power classification override) thực hiện hành động nào?
+a: Khi thiết bị nhận nguồn bắt đầu lấy điện từ cổng PoE của switch, một thông điệp syslog được tạo ra
+b: Khi mức sử dụng điện trên cổng PoE được kiểm tra, luồng dữ liệu đến thiết bị kết nối tạm thời bị dừng
+c: Nếu switch xác định thiết bị dùng ít hơn công suất tối thiểu đã cấu hình, nó coi thiết bị bị lỗi và ngắt kết nối
+d: Nếu một cổng được giám sát vượt quá giá trị công suất tối đa do quản trị viên đặt, cổng bị tắt và chuyển sang err-disabled
+x: The correct answer is **D**. With this feature the switch **polices** power. It measures the real power draw and compares it with the maximum set by the administrator, instead of trusting the class that the device announces. If the device draws more than the maximum, the default action is to **shut the port down in err-disabled** and log a message.
+
+Why the other options are wrong:
+- **A:** a syslog message is generated for a violation, not each time a device starts to draw power.
+- **B:** measuring power never interrupts the data flow.
+- **C:** there is a maximum but no minimum to fall below.
+@117
+q: Một kỹ sư mạng đang cấu hình quan hệ láng giềng OSPFv2. Kéo thả các tham số ở bên trái vào đúng nhóm yêu cầu ở bên phải. Không phải tham số nào cũng được dùng.
+m: || phải khớp nhau (must match)
+m: || không dùng (not used)
+m: || phải là duy nhất (must be unique)
+m: || phải là duy nhất (must be unique)
+m: || phải khớp nhau (must match)
+m: || phải khớp nhau (must match)
+x: For two routers to form an OSPFv2 adjacency on a link:
+- **Must be unique:** the `router ID` (a duplicate stops the adjacency) and the `IP address` of each interface.
+- **Must match:** the `netmask`, the `area ID` and the `timers` (hello and dead).
+- **Not used:** the `OSPF process ID`. It is locally significant and can be different on each router.
+@118
+q: Công nghệ truy cập WAN nào được ưu tiên cho kiến trúc văn phòng nhỏ / văn phòng tại nhà (SOHO)?
+a: truy cập băng thông rộng qua cáp (broadband cable)
+b: chuyển mạch gói Frame Relay
+c: kênh thuê riêng point-to-point (leased line)
+d: chuyển mạch ISDN (Integrated Services Digital Network)
+x: The correct answer is **A (broadband cable access)**. A small or home office needs an Internet connection that is cheap, easy to install and reasonably fast. Broadband through cable, DSL or fiber fits that need, with a VPN for access to the company.
+
+Why the other options are wrong:
+- **B (Frame Relay):** an old enterprise WAN technology that is hardly offered any more.
+- **C (leased line):** reliable, but far too expensive for this purpose.
+- **D (ISDN):** old and slow (128 kbps for a basic line).
+@119
+q: Quan sát đầu ra CLI. Hai lệnh nào đã được dùng để tạo port channel 10? (Chọn hai)
+x: The correct answers are **A (`mode active`)** and **C (`mode passive`)**. The output shows `Po10(SU)` with the members Gi0/0 and Gi0/1 and the protocol **LACP**. LACP has two modes:
+- **active** sends LACP packets and starts the negotiation.
+- **passive** waits and answers, so it needs an active partner on the other side.
+
+Why the other options are wrong:
+- **B (`desirable`) and D (`auto`):** the Protocol column would show `PAgP`.
+- **E (`on`):** no protocol is used, so the column would show `-`.
+@120
+q: Khi OSPF học được nhiều đường đến một mạng, nó chọn tuyến như thế nào?
+a: Nó nhân giá trị K đang hoạt động với 256 để tính tuyến có metric thấp nhất.
+b: Với mỗi interface đầu ra, nó cộng metric từ router nguồn đến đích để tính tuyến có băng thông thấp nhất.
+c: Nó chia băng thông tham chiếu 100 Mbps cho băng thông thực tế của interface đầu ra để tính tuyến có cost thấp nhất.
+d: Nó đếm số hop giữa router nguồn và đích để xác định tuyến có metric thấp nhất.
+x: The correct answer is **C**. The OSPF metric is the **cost**. For each exit interface: cost = reference bandwidth (100 Mbps by default) / interface bandwidth. OSPF adds up the costs along each path and picks the path with the **lowest total**.
+
+With the default reference, every link of 100 Mbps or faster gets cost 1. Use `auto-cost reference-bandwidth` to tell faster links apart.
+
+Why the other options are wrong:
+- **A:** K values and the factor 256 belong to EIGRP.
+- **B:** OSPF prefers high bandwidth (low cost), not the lowest bandwidth.
+- **D:** counting hops is what RIP does.
+@121
+q: TCP và UDP khác nhau thế nào trong cách thiết lập kết nối giữa hai điểm cuối?
+a: TCP dùng các gói đồng bộ (synchronization), còn UDP dùng các gói xác nhận (acknowledgment).
+b: UDP dùng các bit SYN, SYN ACK và FIN trong header, còn TCP dùng các bit SYN, SYN ACK và ACK
+c: UDP cung cấp truyền thông điệp đáng tin cậy, còn TCP là giao thức phi kết nối
+d: TCP dùng bắt tay ba bước (three-way handshake), còn UDP không đảm bảo việc chuyển giao thông điệp
+x: The correct answer is **D**. TCP sets up a connection with the **three-way handshake** (SYN, SYN-ACK, ACK) and then delivers data reliably with sequence numbers, acknowledgements and retransmission. UDP sends datagrams at once, without a handshake, and **does not guarantee delivery**.
+
+Why the other options are wrong:
+- **A:** UDP has no acknowledgements.
+- **B:** a UDP header has only four fields: source port, destination port, length and checksum. It has no flags.
+- **C:** the two protocols are swapped.
+@122
+q: Một router học được các tuyến sau từ nhiều giao thức định tuyến. Nó cài đặt những tuyến nào vào bảng định tuyến IPv4? (Chọn ba)
+a: Tuyến RIP đến 10.0.0.0/30
+b: Tuyến iBGP đến 10.0.0.0/30
+c: Tuyến OSPF đến 10.0.0.0/30
+d: Tuyến EIGRP đến 10.0.0.1/32
+e: Tuyến OSPF đến 10.0.0.0/16
+x: The correct answers are **C, D and E**. A router treats every combination of network and prefix length as a **separate destination**. Administrative distance decides only between routes to exactly the same prefix:
+- `10.0.0.0/30` has three candidates: RIP (120), iBGP (200) and **OSPF (110)**. OSPF has the lowest value and is installed.
+- `10.0.0.1/32` has one candidate, EIGRP, and is installed.
+- `10.0.0.0/16` has one candidate, OSPF, and is installed.
+
+The RIP and iBGP routes to the /30 (**A** and **B**) lose to OSPF.
+@123
+q: Quan sát đầu ra CLI. Lệnh show ip ospf interface đã được thực thi trên R1. OSPF được cấu hình như thế nào?
+a: Interface không tham gia OSPF
+b: Loại mạng point-to-point được cấu hình
+c: Hello timer và Dead timer mặc định đang được sử dụng
+d: Có sáu láng giềng OSPF trên interface này
+x: The correct answer is **C**. The line `Timer intervals configured, Hello 10, Dead 40` shows the **default timers** of an OSPF broadcast network: hello 10 seconds, dead four times as long.
+
+Why the other options are wrong:
+- **A:** the interface has a DR, a BDR and adjacent neighbors, so it takes part in OSPF.
+- **B:** a point-to-point network has no DR or BDR, and here both are listed.
+- **D:** the output says `Neighbor Count is 3`, not six.
+@124
+q: Hai kết quả nào là hành vi có thể dự đoán của HSRP? (Chọn hai)
+a: Hai router dùng chung một địa chỉ IP ảo làm default gateway cho các thiết bị trên mạng LAN.
+b: Hai router thương lượng để một router làm active router và router còn lại làm standby router.
+c: Mỗi router có một địa chỉ IP khác nhau, cả hai cùng làm default gateway trên mạng LAN và lưu lượng được cân bằng tải giữa chúng.
+d: Hai router đồng bộ cấu hình để chuyển tiếp gói tin nhất quán.
+e: Hai router dùng chung cùng một địa chỉ IP và lưu lượng đến default gateway được cân bằng tải giữa chúng.
+x: The correct answers are **A and B**.
+- **A:** the routers in an HSRP group share **one virtual IP address** (and a virtual MAC address), which the hosts use as their default gateway.
+- **B:** through hello messages they elect **one active** and **one standby** router. The highest priority wins, and then the highest interface IP address.
+
+Why the other options are wrong:
+- **C and E:** in one HSRP group only the active router forwards traffic. Load balancing inside a group is a feature of GLBP.
+- **D:** HSRP does not copy configuration from one router to the other.
+@125
+q: SNMP agent thực hiện chức năng nào?
+a: Nó gửi thông tin về các biến MIB để đáp lại yêu cầu từ NMS
+b: Nó yêu cầu thông tin từ các node mạng ở xa về các sự kiện hệ thống nghiêm trọng.
+c: Nó quản lý định tuyến giữa các thiết bị Layer 3 trong mạng
+d: Nó điều phối xác thực người dùng giữa thiết bị mạng và TACACS+ hoặc RADIUS server
+x: The correct answer is **A**. The **SNMP agent** is software that runs on the managed device. It keeps the device's values in the **MIB**, **answers the requests** of the network management station (Get, GetNext, GetBulk, Set) and sends traps or informs when something happens.
+
+Why the other options are wrong:
+- **B:** requesting information is the job of the manager (NMS), not of the agent.
+- **C:** routing is done by routing protocols.
+- **D:** user authentication is handled by AAA.
+@126
+q: Một kỹ sư đang cấu hình NAT để dịch subnet nguồn 10.10.0.0/24 sang bất kỳ địa chỉ nào trong ba địa chỉ 192.168.3.1, 192.168.3.2, 192.168.3.3. Nên dùng cấu hình nào?
+x: The correct answer is **C (Option C)**. This is **dynamic NAT** with a pool, and it has four parts:
+1. The pool: `ip nat pool mypool 192.168.3.1 192.168.3.3 prefix-length 30`.
+2. A standard ACL that selects the inside hosts, with a wildcard mask: `access-list 1 permit 10.10.0.0 0.0.0.255`.
+3. The link between the two: **`ip nat inside source list 1 pool mypool`**.
+4. `ip nat inside` and `ip nat outside` on the right interfaces.
+
+Why the other options are wrong:
+- **Option A:** it uses an invalid `route-map` line instead of an ACL, and `ip nat outside destination`.
+- **Option B:** the ACL is right, but `ip nat outside destination list` does not translate the inside source address.
+@127
+q: Hai lý do nào khiến kỹ sư cấu hình floating static route? (Chọn hai)
+a: để tự động định tuyến lưu lượng qua đường phụ khi đường chính bị down
+b: để định tuyến lưu lượng khác nhau dựa trên IP nguồn của gói tin
+c: để dự phòng bằng định tuyến tĩnh khi giao thức định tuyến động bị lỗi
+d: để hỗ trợ cân bằng tải qua định tuyến tĩnh
+e: để kiểm soát đường về của lưu lượng gửi đi từ router
+x: The correct answers are **A and C**. A **floating static route** is a static route with a **higher administrative distance** than the main route. While the main route is present, the floating route stays out of the routing table. When the main route disappears, the floating route takes over. It is therefore a backup:
+- **A:** for a primary path that goes down.
+- **C:** for a dynamic routing protocol that fails.
+
+Why the other options are wrong:
+- **B:** routing by source address is policy-based routing (PBR).
+- **D:** load balancing needs routes with the *same* administrative distance.
+- **E:** the return path is decided by the routers on the other side.
+@128
+q: Một kỹ sư mạng phải tạo sơ đồ của một mạng nhiều hãng (multivendor). Phải cấu hình lệnh nào trên các thiết bị Cisco để có thể lập bản đồ topology của mạng?
+x: The correct answer is **A (`lldp run`)**. In a **multivendor** network the discovery protocol must be an open standard. **LLDP** (IEEE 802.1AB) works between Cisco and other vendors. It is off by default on most Cisco IOS devices, and `lldp run` in global configuration turns it on.
+
+Why the other options are wrong:
+- **B (`cdp run`) and C (`cdp enable`):** CDP is Cisco proprietary, so other vendors' devices would be missing. It is also on by default.
+- **D (`flow-sampler-map`):** a NetFlow command that samples traffic. It does not discover neighbors.
+@129
+q: Interface g0/1 của SW1 đang ở trạng thái down/down. Hai cấu hình nào là lý do hợp lệ cho tình trạng này? (Chọn hai)
+a: Có sự không khớp duplex
+b: Có sự không khớp tốc độ (speed)
+c: Có sự không khớp giao thức
+d: Interface bị shut down
+e: Interface bị error-disabled
+x: The correct answers are **B and E**. `down/down` means that neither the line nor the line protocol is up, but nobody typed `shutdown`.
+- **B, speed mismatch:** with different fixed speeds on the two ends, the link cannot come up.
+- **E, error-disabled:** the switch has shut the port down because of a violation (port security, BPDU guard and others). It is shown as `down/down (err-disabled)`.
+
+Why the other options are wrong:
+- **A:** with a duplex mismatch the link stays up, but works badly with late collisions and CRC errors.
+- **C:** a protocol or encapsulation mismatch gives `up/down`.
+- **D:** a manual shutdown gives `administratively down/down`.
+@130
+q: Quan sát bảng định tuyến. Nếu cấu hình default route tĩnh trên router bằng lệnh ip route 0.0.0.0 0.0.0.0 10.13.0.1 120, router phản ứng như thế nào?
+a: Nó bỏ qua static route mới cho đến khi default route OSPF hiện có bị xóa
+b: Nó thay ngay tuyến OSPF hiện có trong bảng định tuyến bằng static route vừa cấu hình
+c: Nó bắt đầu cân bằng tải lưu lượng giữa hai default route
+d: Nó bắt đầu gửi lưu lượng không có mục khớp cụ thể trong bảng định tuyến ra GigabitEthernet0/1
+x: The correct answer is **A**. Compare the administrative distances for the same prefix, `0.0.0.0/0`:
+- existing route `O*E2`: AD **110**
+- new static route, with the value 120 at the end of the command: AD **120**
+
+The lower value wins, so the OSPF route stays. The static route is a **floating** route and enters the table only when the OSPF default route disappears.
+
+Why the other options are wrong:
+- **B:** this would happen with the static default AD of 1, but the command raises it to 120.
+- **C:** load balancing needs equal administrative distances and metrics.
+- **D:** that traffic still leaves through GigabitEthernet0/0 to 10.12.0.1.
+@131
+q: Quan sát sơ đồ. Một kỹ sư đang cấu hình router New York để đến interface Lo1 của router Atlanta, dùng interface Se0/0/0 làm đường chính. Phải cấu hình hai lệnh nào trên router New York để nó đến được interface Lo1 của Atlanta qua Washington khi liên kết giữa New York và Atlanta bị down? (Chọn hai)
+t: Sơ đồ floating static route IPv6 (Atlanta - New York - Washington) || Đường chính: New York -> Atlanta (Se0/0/0). Đường dự phòng: New York -> Washington -> Atlanta (qua Se0/0/1).
+x: The correct answers are **A and E**. New York needs a main route and a backup route to `2000::1/128`:
+1. **Main path (A):** `ipv6 route 2000::1/128 2012::1`. The next hop is Atlanta's address on the direct link, with the default AD of 1.
+2. **Backup path (E):** `ipv6 route 2000::1/128 2023::3 5`. The next hop is **Washington's** address on Se0/0/1, and the AD of 5 makes it a floating route.
+
+Why the other options are wrong:
+- **B:** this puts AD 5 on the main path, so it would no longer be preferred.
+- **C:** `2012::2` is New York's own address.
+- **D:** `2023::2` is also New York's own address.
+@132
+q: Khối địa chỉ IPv6 nào gửi gói tin đến một địa chỉ nhóm thay vì một địa chỉ đơn lẻ?
+x: The correct answer is **D (`FF00::/8`)**. This is the IPv6 **multicast** range. A packet sent to such an address goes to every interface that has joined the **group**. IPv6 has no broadcast and uses multicast instead.
+
+Why the other options are wrong:
+- **A (`2000::/3`):** global unicast, one interface, routable on the Internet.
+- **B (`FC00::/7`):** unique local, one interface, internal use.
+- **C (`FE80::/10`):** link-local, one interface on the local link.
+@133
+q: Địa chỉ IP public của một thiết bị NAT thuộc loại địa chỉ nào?
+x: The correct answer is **C (`inside global`)**. Cisco's four NAT terms combine *where the host is* (inside or outside) with *how the address is seen* (local or global):
+- **inside local:** the private address of an internal host.
+- **inside global:** the **public address that represents internal hosts** on the Internet.
+- **outside global:** the real public address of an external host.
+- **outside local:** the address of the external host as seen from inside, usually the same as the outside global.
+
+**E and F** ("outside public" and "inside public") are not NAT terms.
+@134
+q: Kéo các mô tả về quản lý thiết bị ở bên trái vào đúng loại quản lý thiết bị ở bên phải.
+m: thực hiện thay đổi qua terminal SSH || Quản lý thiết bị truyền thống
+m: quản lý cấu hình theo từng thiết bị riêng lẻ || Quản lý thiết bị truyền thống
+m: theo dõi cloud để tìm bản cập nhật phần mềm || Quản lý thiết bị bằng Cisco DNA Center
+m: bảo mật được quản lý gần biên mạng bằng firewall, VPN và IPS || Quản lý thiết bị truyền thống
+m: dùng CLI template để áp dụng cấu hình nhất quán cho nhiều thiết bị tại một địa điểm || Quản lý thiết bị bằng Cisco DNA Center
+m: dùng NetFlow để phân tích các mối đe dọa tiềm ẩn trên toàn mạng và xử lý phù hợp với lưu lượng đó || Quản lý thiết bị bằng Cisco DNA Center
+x: **Cisco DNA Center device management** is central and automated:
+- `monitors the cloud for software updates`: software image management (SWIM) checks for new releases and golden images.
+- `uses CLI templates to apply a consistent configuration to multiple devices at an individual location`.
+- `uses NetFlow to analyze potential security threats throughout the network and take appropriate action on that traffic`.
+
+**Traditional device management** works one box at a time:
+- `implements changes via an SSH terminal`.
+- `manages device configurations on a per-device basis`.
+- `security is managed near the perimeter of the network with firewalls, VPNs, and IPS`.
+@135
+q: Quan sát bảng định tuyến. R1 chọn tuyến nào cho lưu lượng có đích là 192.168.16.2?
+x: The correct answer is **D (`192.168.16.0/27`)**. All four routes contain `192.168.16.2`:
+- /21 covers 192.168.16.0 to 192.168.23.255
+- /24 covers .0 to .255
+- /26 covers .0 to .63
+- **/27 covers .0 to .31**
+
+The router uses the **longest prefix**, the /27 learned through IS-IS. Its administrative distance (115) is the highest but one, and that does not matter, because administrative distance is compared only for identical prefixes.
+@136
+q: Quan sát cấu hình. Tác dụng của cấu hình này là gì?
+a: Tất cả gói ARP bị switch loại bỏ
+b: Lưu lượng đi ra chỉ được cho qua nếu đích là DHCP server.
+c: Mọi lưu lượng vào và ra đều bị loại bỏ vì interface ở trạng thái untrusted
+d: Switch loại bỏ mọi lưu lượng ARP đi vào có ràng buộc địa chỉ MAC-IP không hợp lệ.
+x: The correct answer is **D**. `ip arp inspection vlan 5-10` turns on **Dynamic ARP Inspection (DAI)** for these VLANs. Fa0/1 is an access port in VLAN 5 without `ip arp inspection trust`, so it is **untrusted**. On an untrusted port the switch checks the MAC-to-IP pair of every incoming ARP message against the DHCP snooping binding table and **discards the invalid ones**. This stops ARP spoofing.
+
+Why the other options are wrong:
+- **A:** valid ARP messages are forwarded.
+- **B:** DAI has nothing to do with outgoing DHCP traffic.
+- **C:** only invalid ARP is dropped. Other traffic is not affected.
+@137
+q: Lệnh nào cho phép router trở thành DHCP client?
+x: The correct answer is **A (`ip address dhcp`)**. Entered on an interface, it makes the router a **DHCP client** that asks for an address, mask and default gateway. This is common on the link to an Internet provider.
+
+Why the other options are wrong:
+- **B (`ip helper-address`):** makes the router a DHCP **relay**.
+- **C (`ip dhcp pool`):** makes the router a DHCP **server**.
+- **D (`ip dhcp client`):** on its own this is not a complete command. It only introduces options for a client that is already enabled.
+@138
+q: Hai lợi ích của mạng dựa trên controller so với mạng truyền thống là gì?
+a: mạng dựa trên controller tăng mức sử dụng băng thông, còn mạng truyền thống giảm tải cho mạng.
+b: mạng dựa trên controller làm tăng chi phí phần mềm, còn mạng truyền thống giảm chi phí bản quyền riêng lẻ
+c: Mạng dựa trên controller giảm độ phức tạp cấu hình mạng, còn mạng truyền thống tăng khả năng xảy ra lỗi
+d: Mạng dựa trên controller tập trung hóa các chức năng IT quan trọng, còn mạng truyền thống đòi hỏi quản trị phân tán
+e: mạng dựa trên controller có ít sự cố mạng hơn, còn mạng truyền thống làm tăng tỷ lệ sự cố.
+x: The correct answers are **C and D**.
+- **C:** templates, policies and APIs make configuration **simpler and more consistent**. Typing commands on every device by hand leads to mistakes.
+- **D:** the controller **centralizes key IT functions** such as policy, monitoring and software updates. Traditional networks spread them over many devices.
+
+Why the other options are wrong:
+- **A and B:** higher bandwidth use and higher software costs would be drawbacks, not benefits.
+- **E:** a controller does not promise fewer failures of hardware or links.
+@139
+q: Quan sát sơ đồ. Một kỹ sư mạng phải chặn mọi máy tính trong VLAN 20 truy cập web server qua HTTP. Tất cả máy tính khác phải truy cập được web server. Cấu hình nào khi áp dụng trên Switch A thực hiện được yêu cầu này?
+t: Sơ đồ ACL chặn HTTP từ VLAN 20 || Các SVI trên Switch B: Int VLAN 10 (10.10.0.0/24), Int VLAN 20 (10.20.0.0/24), Int VLAN 30 (10.30.0.0/24).
+x: The correct answer is **B (Option B)**. An ACL is read from the top, the first match decides, and an invisible `deny ip any any` stands at the end. So three things must be right:
+1. **Deny first:** `deny tcp any host 10.30.0.100 eq 80`.
+2. **Then permit the rest:** `permit ip any any`.
+3. **In the right place:** inbound on the **VLAN 20** interface, where the traffic of these computers enters.
+
+Why the other options are wrong:
+- **Option A:** it is applied to VLAN 10 and has no `permit`, so VLAN 10 loses all its traffic.
+- **Options C and D:** `permit ip any any` comes first, so the deny line is never reached. Option C is also on the wrong VLAN.
+@140
+q: Hai phương thức mã hóa dữ liệu nào được REST API hỗ trợ? (Chọn hai)
+x: The correct answers are **B (JSON)** and **E (XML)**. REST APIs, including RESTCONF and the API of Cisco DNA Center, exchange data over HTTP or HTTPS, mostly as **JSON** (`application/json`) or **XML** (`application/xml`).
+
+Why the other options are wrong:
+- **A (YAML):** used in configuration files such as Ansible playbooks.
+- **C (EBCDIC):** an old character set of IBM mainframes.
+- **D (SGML):** the ancestor of HTML and XML, not used in REST APIs.
+@141
+q: Lệnh nào tự động tạo địa chỉ IPv6 từ một IPv6 prefix cho trước và địa chỉ MAC của interface?
+x: The correct answer is **B (`ipv6 address 2001:DB8:5:112::/64 eui-64`)**. The command **gives the /64 prefix**, and the keyword **`eui-64`** tells the router to build the 64-bit interface ID from the MAC address: insert `FFFE` in the middle and invert the seventh bit.
+
+Why the other options are wrong:
+- **A (`ipv6 address dhcp`):** the address comes from a DHCPv6 server.
+- **C (`ipv6 address autoconfig`):** SLAAC. The prefix is learned from a router advertisement, not specified in the command.
+- **D (`... link-local`):** sets a link-local address by hand, and the address shown is not in the link-local range.
+@142
+q: TCP và UDP khác nhau thế nào trong cách đảm bảo độ tin cậy khi chuyển gói tin?
+a: TCP là giao thức phi kết nối, không đảm bảo chuyển dữ liệu tin cậy; UDP là giao thức hướng kết nối, dùng đánh số thứ tự để chuyển dữ liệu tin cậy.
+b: TCP không đảm bảo việc chuyển giao hay kiểm tra lỗi để dữ liệu không bị hỏng; UDP có xác nhận thông điệp và truyền lại dữ liệu nếu bị mất.
+c: TCP có điều khiển luồng (flow control) để tránh gửi quá nhiều gói tin cùng lúc làm quá tải bên nhận; UDP gửi gói tin đến bên nhận thành luồng liên tục mà không kiểm tra thứ tự.
+d: TCP dùng windowing để chuyển gói tin đáng tin cậy; UDP cung cấp truyền thông điệp tin cậy giữa các host bằng cách thiết lập bắt tay ba bước.
+x: The correct answer is **C**. TCP protects the receiver with **flow control** (windowing) and adds sequence numbers, acknowledgements and retransmission. UDP just sends a **continuous stream** of datagrams with no sequencing and no acknowledgement, which keeps delay and overhead low.
+
+Why the other options are wrong:
+- **A and B:** the properties of the two protocols are swapped.
+- **D:** the part about TCP is right, but UDP is not reliable and has no three-way handshake.
+@143
+q: TCP và UDP khác nhau thế nào trong cách đảm bảo chuyển giao gói tin?
+a: TCP dùng checksum, xác nhận (acknowledgement) và truyền lại; UDP chỉ dùng checksum.
+b: TCP dùng kiểm tra chẵn lẻ hai chiều, checksum và CRC; UDP chỉ dùng truyền lại.
+c: TCP dùng checksum, kiểm tra chẵn lẻ và truyền lại; UDP chỉ dùng xác nhận.
+d: TCP dùng truyền lại, xác nhận và kiểm tra chẵn lẻ; UDP chỉ dùng CRC.
+x: The correct answer is **A**.
+- **TCP** combines a **checksum** (finds damaged data), **acknowledgements** (the receiver confirms what arrived) and **retransmissions** (lost segments are sent again).
+- **UDP** has only a **checksum**. A damaged datagram is dropped, and nobody sends it again.
+
+Why the other options are wrong: parity checks are not part of TCP or UDP, a CRC belongs to the Ethernet frame at Layer 2, and UDP uses neither retransmissions nor acknowledgements.
+@144
+q: Phải thực hiện hành động nào để gán cho interface một địa chỉ IPv6 global unicast được tạo từ địa chỉ MAC của chính interface đó?
+a: cấu hình một stateful DHCPv6 server trên mạng
+b: bật SLAAC trên interface
+c: tắt quá trình tạo bit EUI-64
+d: gán tường minh một địa chỉ link-local
+x: The correct answer is **B**. With **SLAAC** (`ipv6 address autoconfig` on Cisco IOS) the interface learns the /64 global prefix from a router advertisement. It then adds an interface ID that it builds from its own MAC address with **EUI-64**. The result is a global unicast address derived from the MAC address.
+
+Why the other options are wrong:
+- **A:** a stateful DHCPv6 server hands out complete addresses that have no link to the MAC address.
+- **C:** EUI-64 is exactly the step that uses the MAC address, so it must not be turned off.
+- **D:** a link-local address (`FE80::/10`) is not a global unicast address.
+@145
+q: Việc triển khai địa chỉ IPv4 private trong mạng đạt được mục tiêu nào?
+a: tăng thêm một lớp bảo vệ trước nguy cơ lộ ra Internet
+b: giảm kích thước bảng chuyển tiếp trên các router trong mạng
+c: cho phép giao tiếp qua Internet với các mạng private khác
+d: cho phép máy chủ và máy trạm giao tiếp xuyên qua ranh giới mạng công cộng
+x: The correct answer is **A**. Private addresses (RFC 1918) save public address space, and they are **not routed on the Internet**. Hosts behind NAT cannot be reached directly from outside, which gives **an added level of protection**. It does not replace a firewall.
+
+Why the other options are wrong:
+- **B:** the size of the routing table depends on the number of subnets and on summarization, not on the addresses being private.
+- **C and D:** private addresses cannot cross the Internet by themselves. NAT or a VPN is needed.
+@146
+q: Theo mặc định, EIGRP xác định metric của một tuyến cho bảng định tuyến như thế nào?
+a: Nó dùng giá trị bandwidth và delay của đường đi để tính metric của tuyến.
+b: Nó dùng metric mặc định là 10 cho mọi tuyến mà router học được.
+c: Nó dùng băng thông tham chiếu và băng thông thực tế của liên kết để tính metric của tuyến.
+d: Nó đếm số hop giữa router nhận và router đích và dùng giá trị đó làm metric.
+x: The correct answer is **A**. By default EIGRP has K1 = 1 (bandwidth), K3 = 1 (delay) and K2 = K4 = K5 = 0. So only the **lowest bandwidth** on the path and the **total delay** count: metric = 256 x (10^7 / lowest bandwidth in kbps + total delay in microseconds / 10).
+
+Why the other options are wrong:
+- **B:** there is no fixed metric of 10.
+- **C:** a reference bandwidth divided by the link bandwidth is how OSPF calculates cost.
+- **D:** counting hops is RIP.
+@147
+q: Hai nguyên tắc cơ bản của ảo hóa là gì? (Chọn hai)
+a: Môi trường phải được cấu hình với một hypervisor chỉ làm nhiệm vụ quản lý mạng để giám sát lưu lượng SNMP.
+b: Nó cho phép các thiết bị mạng logic chuyển lưu lượng giữa các máy ảo và phần còn lại của mạng vật lý.
+c: Nó cho phép nhiều hệ điều hành và ứng dụng chạy độc lập trên một máy chủ vật lý.
+d: Nó cho phép một router vật lý kết nối trực tiếp NIC của từng máy ảo vào mạng.
+e: Nó yêu cầu một số máy chủ, máy ảo và thiết bị mạng phải nằm trên Internet.
+x: The correct answers are **B and C**.
+- **C:** a hypervisor shares the hardware of one physical server, so that **several operating systems and applications run independently** as virtual machines.
+- **B:** logical network devices such as a **virtual switch** connect the virtual NICs of the VMs with each other and, through the server's physical NIC, with the rest of the network.
+
+Why the other options are wrong:
+- **A:** a hypervisor runs VMs. It is not an SNMP monitor.
+- **D:** virtual NICs connect to a virtual switch, not directly to a physical router.
+- **E:** virtualization works entirely inside a private data centre.
+@148
+q: Sự khác biệt giữa RADIUS và TACACS+ là gì?
+a: RADIUS phù hợp nhất cho xác thực quay số (dial), còn TACACS+ dùng được cho nhiều loại xác thực.
+b: TACACS+ chỉ mã hóa thông tin mật khẩu, còn RADIUS mã hóa toàn bộ payload.
+c: TACACS+ tách riêng authentication và authorization, còn RADIUS gộp chúng lại.
+d: RADIUS ghi lại mọi lệnh quản trị viên nhập, còn TACACS+ chỉ ghi các lệnh start, stop và interim.
+x: The correct answer is **C**. **TACACS+** (Cisco, TCP 49) **separates** authentication, authorization and accounting, so it can allow or deny individual CLI commands. **RADIUS** (open standard, UDP 1812/1813) **combines** authentication and authorization in one exchange.
+
+Why the other options are wrong:
+- **A:** RADIUS is used widely for Wi-Fi, 802.1X and VPN, not only for dial-up.
+- **B:** the reverse is true. TACACS+ encrypts the whole body, RADIUS only the password.
+- **D:** the reverse is true. TACACS+ can log each command.
+@149
+q: Hai lợi ích của tự động hóa mạng là gì? (Chọn hai)
+a: giảm chi phí vận hành
+b: giảm số lượng phần cứng
+c: thay đổi nhanh hơn với kết quả đáng tin cậy hơn
+d: ít sự cố mạng hơn
+e: tăng cường bảo mật mạng
+x: The correct answers are **A and C**. Controllers, APIs and tools such as Ansible replace manual CLI work with tested playbooks and templates. This gives:
+- **A, lower operational costs (OpEx):** less time and labour.
+- **C, faster changes with more reliable results:** the same change is applied in the same way everywhere, without typing errors.
+
+Why the other options are wrong:
+- **B:** the hardware stays the same. Virtualization is what reduces it.
+- **D and E:** fewer failures and better security can follow, but they are indirect and depend on what is being automated.
+@150
+q: Hai hành động nào được cơ chế Weighted Random Early Detection (WRED) thực hiện? (Chọn hai)
+a: Nó loại bỏ gói tin ưu tiên thấp trước khi loại bỏ gói tin ưu tiên cao.
+b: Nó có thể nhận dạng các luồng khác nhau với độ chi tiết cao.
+c: Nó đảm bảo việc chuyển giao các gói tin ưu tiên cao.
+d: Nó có thể giảm tắc nghẽn bằng cách ngăn hàng đợi bị đầy.
+e: Nó hỗ trợ phát hiện giao thức (protocol discovery).
+x: The correct answers are **A and D**. WRED is a **congestion avoidance** tool:
+- **D:** it watches the average queue depth and drops a few packets at random **before the queue is full**. TCP senders slow down one after another, instead of all at once as with tail drop.
+- **A:** the thresholds depend on the marking (IP precedence or DSCP), so **lower-priority packets are dropped first**.
+
+Why the other options are wrong:
+- **B and E:** identifying flows and protocols is the job of NBAR.
+- **C:** WRED guarantees nothing. When the queue is over the maximum threshold, high-priority packets are dropped as well.
+@151
+q: Tiêu chí nào được xét đầu tiên trong quá trình chọn root port?
+a: port ID cục bộ
+b: chi phí đường đi (path cost) đến root bridge thấp nhất
+c: bridge ID của láng giềng thấp nhất
+d: port ID của láng giềng thấp nhất
+x: The correct answer is **B**. Every switch except the root bridge chooses one root port by checking these criteria in order:
+1. **Lowest path cost to the root bridge**
+2. Lowest bridge ID of the neighbor
+3. Lowest port ID of the neighbor
+4. Lowest local port ID
+
+Each later step is used only as a tie-breaker, so **C**, **D** and **A** come second, third and last.
+@152
+q: Quan sát sơ đồ. Quản trị viên mạng muốn lưu lượng VLAN 67 không gắn thẻ (untagged) giữa Switch 1 và Switch 2, trong khi tất cả VLAN khác vẫn được gắn thẻ. Lệnh nào thực hiện được yêu cầu này?
+t: Liên kết trunk giữa Switch 1 và Switch 2 ||
+x: The correct answer is **D (`switchport trunk native vlan 67`)**. On an 802.1Q trunk every VLAN is tagged except the **native VLAN**. Making VLAN 67 the native VLAN, on **both** ends of the link, sends its frames untagged while all other VLANs keep their tags.
+
+Why the other options are wrong:
+- **A:** it applies to an access port, which carries only one VLAN.
+- **B:** it limits the trunk to VLAN 67, and the frames would still be tagged.
+- **C:** private VLANs isolate ports inside a VLAN and do not control tagging.
+@153
+q: Hai kết quả nào là hành vi có thể dự đoán của HSRP? (Chọn hai)
+a: Hai router đồng bộ cấu hình để chuyển tiếp gói tin nhất quán.
+b: Hai router thương lượng để một router làm active router và router còn lại làm standby router.
+c: Mỗi router có một địa chỉ IP khác nhau, cả hai cùng làm default gateway trên mạng LAN và lưu lượng được cân bằng tải giữa chúng.
+d: Hai router dùng chung một địa chỉ IP ảo làm default gateway cho các thiết bị trên mạng LAN.
+e: Hai router dùng chung cùng một địa chỉ IP trên interface và lưu lượng đến default gateway được cân bằng tải giữa chúng.
+x: The correct answers are **B and D**.
+- **B:** the routers exchange hello messages and choose **one active** and **one standby** router. The highest priority (default 100) wins, and then the highest interface IP address.
+- **D:** they share a **virtual IP address** that the hosts use as their default gateway.
+
+Why the other options are wrong:
+- **A:** HSRP does not synchronize configurations.
+- **C and E:** only the active router forwards traffic for the group. Each router keeps its own interface address, and load balancing inside one group is done by GLBP.

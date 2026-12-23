@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { openCatalog, openDock, openTools } from './studio';
 
 /** Pulls a cable from one socket to another with the mouse, the way a person does. */
 async function pull(page: Page, from: Locator, to: Locator, drop = true) {
@@ -26,6 +27,7 @@ async function pull(page: Page, from: Locator, to: Locator, drop = true) {
 }
 const open = async (page: Page) => {
   await page.goto('./#/datacenter');
+  await page.getByTestId('view-tab-rack2d').click();
   await expect(page.getByTestId('rack-2d-elevation')).toBeVisible();
   return (x: string) => page.getByTestId(x);
 };
@@ -36,6 +38,7 @@ test('builds a rack, cables it and pings without leaving the rack screen', async
   test.setTimeout(60_000);
   const id = await open(page);
   // An empty 12U rack of its own.
+  await openTools(page);
   await id('open-rack-generator').click();
   const form = page.locator('.rack-gen-dialog');
   await form.locator('select').first().selectOption('branch-12u');
@@ -43,8 +46,10 @@ test('builds a rack, cables it and pings without leaving the rack screen', async
   await form.locator('button[type=submit]').click();
   await page.locator('.r2d-rack-tabs button').nth(1).click();
 
-  for (const [profile, u] of [['passive-patch-24', 12], ['generic-switch-24', 11], ['generic-router-1u', 1]] as const)
+  for (const [profile, u] of [['passive-patch-24', 12], ['generic-switch-24', 11], ['generic-router-1u', 1]] as const) {
+    await openCatalog(page);
     await id(`catalog-add-${profile}`).dragTo(id(`rack2d-u-${u}`));
+  }
   await expect(inUnit(page, 11)).toContainText('SW2');
   await expect(inUnit(page, 12)).toContainText('PP2');
   // The arrow key brings the router up next to the switch.
@@ -53,8 +58,12 @@ test('builds a rack, cables it and pings without leaving the rack screen', async
     await page.keyboard.press('ArrowUp');
     await expect(inUnit(page, u)).toContainText('R2');
   }
+  // Pinned, the catalog stays for more than one.
+  await openCatalog(page);
+  await id('catalog-pin').click();
   await id('catalog-add-generic-pc').click();
   await id('catalog-add-generic-pc').click();
+  await id('rail-devices').click();
   const port = (host: string, name: RegExp) =>
     page.locator('.r2d-row, .r2d-bench-card').filter({ has: page.locator('.r2d-dev-select strong', { hasText: new RegExp(`(^|\\W|[a-z])${host}\\s*$`) }) }).getByRole('button', { name });
 
@@ -70,6 +79,7 @@ test('builds a rack, cables it and pings without leaving the rack screen', async
   await expect(port('PC4', /Eth0/)).toHaveAccessibleName(/→ SW2:Gi0\/2/);
 
   const cli = async (device: string, lines: string[]) => {
+    await openDock(page);
     await page.locator('.dc-cli-device-tabs button', { hasText: device }).click();
     await page.locator('.dc-terminal-wrap .xterm-screen').click();
     for (const line of lines) {
@@ -116,24 +126,21 @@ test('lights only ports that fit, says why others are refused, re-plugs and unpl
   await expect(id('rack2d-port-r1-eth1')).toHaveClass(/cabled/);
 });
 
-test('cables from the keyboard and shows one selection in both views', async ({ page }) => {
+test('cables from the keyboard; the 3D room and the flat rack are separate views', async ({ page }) => {
   const id = await open(page);
   await id('rack2d-port-r1-eth1').focus();
   await page.keyboard.press('c');
-  await expect(id('cable-picker')).toBeVisible();
+  await expect(id('cable-bar')).toContainText('bấm một cổng đang sáng');
   await id('rack2d-port-sw1-eth5').focus();
   await page.keyboard.press('Enter');
   await expect(id('rack2d-port-sw1-eth5')).toHaveClass(/cabled/);
 
-  await expect(id('rack-3d-viewport').or(id('webgl-fallback')).first()).toBeVisible({ timeout: 30000 });
-  const bar = id('rack-split-bar');
-  const before = Number(await bar.getAttribute('aria-valuenow'));
-  await bar.focus();
-  await page.keyboard.press('ArrowLeft');
-  await expect(bar).toHaveAttribute('aria-valuenow', String(before - 3));
-  await page.getByRole('button', { name: 'Ẩn 3D' }).click();
+  // Never side by side.
+  await expect(id('view-tab-split')).toHaveCount(0);
   await expect(id('rack-3d-viewport')).toHaveCount(0);
-  await expect(id('rack-2d-elevation')).toBeVisible();
+  await id('view-tab-3d').click();
+  await expect(id('rack-3d-viewport').or(id('webgl-fallback')).first()).toBeVisible({ timeout: 30000 });
+  await expect(id('rack-2d-elevation')).toHaveCount(0);
 });
 
 test('moves, locks and powers several devices, swaps two, and works from the menu', async ({ page }) => {
@@ -176,6 +183,7 @@ test('moves, locks and powers several devices, swaps two, and works from the men
 
 test('drops a ready-made core rack in one step', async ({ page }) => {
   const id = await open(page);
+  await openTools(page);
   await id('open-rack-generator').click();
   await id('rack-kit-core').click();
   // It stands beside the first rack; its tab shows it alone.
@@ -192,6 +200,7 @@ test('drops a ready-made core rack in one step', async ({ page }) => {
 
 test('duplicates a device with its configuration, under a new name and without its cables', async ({ page }) => {
   const id = await open(page);
+  await openTools(page);
   await id('open-rack-generator').click();
   await id('rack-kit-security').click();
   const tab = page.locator('.r2d-rack-tabs button').nth(1);

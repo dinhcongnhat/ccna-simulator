@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { openPorts, useStudio } from '../../state/studio';
+import { openPorts, useStudio, type CableChoice } from '../../state/studio';
 import { Glyph } from '../../components/Glyph';
 import { ProjectedIcon } from '../../components/DeviceIcon';
 
@@ -11,8 +11,75 @@ export function useRackCandidates() {
 
 const isData = (role: string) => role === 'network' || role === 'passive';
 
-export function CablePicker({ vi, candidates }: { vi: boolean; candidates: Set<string> }) {
-  const { projection, cableTool, selectedDeviceId, selectDevice, startCableTool, stopCableTool, clickPortInCableMode } = useStudio();
+const MEDIA: [CableChoice, string, string][] = [
+  ['auto', 'Tự chọn cáp', 'Automatic cable'],
+  ['copper-straight', 'RJ45 · Thẳng', 'RJ45 · Straight'],
+  ['copper-crossover', 'RJ45 · Chéo', 'RJ45 · Crossover'],
+  ['console', 'Console', 'Console'],
+  ['power', 'Dây nguồn', 'Power'],
+  ['sfp-dac', 'SFP · DAC', 'SFP · DAC'],
+  ['fiber-sm', 'Quang SM · LX', 'Fiber SM · LX'],
+  ['fiber-mm', 'Quang MM · SX', 'Fiber MM · SX'],
+];
+
+/** Shown while a cable is being run: which end is next, which cable, and the way out. */
+export function CableBar({ vi, diagram, list, repeat, onRepeat }: { vi: boolean; diagram: boolean; list?: { open: boolean; toggle: () => void }; repeat: boolean; onRepeat: (on: boolean) => void }) {
+  const { projection, cableTool, startCableTool, stopCableTool } = useStudio();
+  if (!cableTool.active || cableTool.held) return null;
+  const { source, media } = cableTool;
+  const device = projection.devices.find((d) => d.id === source?.deviceId);
+  const port = device?.ports.find((p) => p.id === source?.portId);
+  return (
+    <div className="cable-bar" role="group" aria-label={vi ? 'Đấu cáp' : 'Cabling'} data-testid="cable-bar">
+      <Glyph name="cable" size={17} />
+      <span role="status" aria-live="polite">
+        {diagram ? (
+          vi ? 'Kéo từ thiết bị này sang thiết bị kia' : 'Drag from one device to another'
+        ) : source ? (
+          <>
+            <b>
+              {device?.hostname} {port?.nativeName ?? port?.label}
+            </b>{' '}
+            → {vi ? 'bấm một cổng đang sáng' : 'click a lit port'}
+          </>
+        ) : vi ? (
+          'Bấm cổng thứ nhất'
+        ) : (
+          'Click the first port'
+        )}
+      </span>
+      <select id="cable-media-select" aria-label={vi ? 'Loại cáp' : 'Cable type'} value={media} onChange={(e) => startCableTool(e.target.value as CableChoice, repeat)}>
+        {MEDIA.map(([value, nameVi, nameEn]) => (
+          <option key={value} value={value}>
+            {vi ? nameVi : nameEn}
+          </option>
+        ))}
+      </select>
+      <label className="toolbar-check" title={vi ? 'Cắm xong tự lấy sợi tiếp theo' : 'Take the next cable after each one'}>
+        <input
+          type="checkbox"
+          checked={repeat}
+          onChange={(e) => {
+            onRepeat(e.target.checked);
+            useStudio.setState({ cableTool: { ...cableTool, repeat: e.target.checked } });
+          }}
+        />
+        {vi ? 'Liên tiếp' : 'Repeat'}
+      </label>
+      {list && (
+        <button type="button" data-testid="cable-list" aria-pressed={list.open} aria-label={vi ? 'Danh sách cổng' : 'Port list'} title={vi ? 'Danh sách cổng' : 'Port list'} onClick={list.toggle}>
+          <Glyph name="list" size={16} />
+        </button>
+      )}
+      <button type="button" aria-label={vi ? 'Hủy đấu cáp' : 'Cancel cabling'} title="Esc" onClick={stopCableTool}>
+        <Glyph name="close" size={16} />
+      </button>
+    </div>
+  );
+}
+
+export function CablePicker({ vi, candidates, onClose }: { vi: boolean; candidates: Set<string>; onClose: () => void }) {
+  const { projection, cableTool, selectedDeviceId, selectDevice, startCableTool, clickPortInCableMode } = useStudio();
   const { source, media } = cableTool;
   const a = projection.devices.find((d) => d.id === source?.deviceId);
   const port = a?.ports.find((p) => p.id === source?.portId);
@@ -30,7 +97,7 @@ export function CablePicker({ vi, candidates }: { vi: boolean; candidates: Set<s
       <header>
         <Glyph name="cable" size={21} />
         <strong aria-live="polite">{title}</strong>
-        <button type="button" aria-label={vi ? 'Hủy đấu cáp' : 'Cancel cabling'} onClick={stopCableTool}>
+        <button type="button" aria-label={vi ? 'Đóng danh sách cổng' : 'Close port list'} onClick={onClose}>
           <Glyph name="close" />
         </button>
       </header>

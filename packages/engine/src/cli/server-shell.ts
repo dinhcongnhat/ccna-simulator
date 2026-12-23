@@ -22,7 +22,7 @@ import { canonicalName, checkZoneReport, parseZone } from '../services/dns';
 const SERVER_HELP = `Server commands (the PC commands work too: ping, traceroute, ipconfig, ssh, telnet):
   ip addr | ip route | ip neigh | ip link              Addresses, routes and neighbours
   journalctl                                           Syslog messages received and file transfers
-  show ?                                               CNETLAB utility: show arp, ip, connections, version ...
+  show ?                                               OneNetLab utility: show arp, ip, connections, version ...
   snmpget -v 2c -c <community> <ip> <oid>...            Read objects (v1, v2c)
   snmpget -v 3 -l authPriv -u <user> -a SHA -A <pw> -x AES -X <pw> <ip> <oid>
   snmpwalk -v 2c -c <community> <ip> [oid]              Walk a subtree (default: mib-2)
@@ -185,7 +185,7 @@ export class ServerShell extends PcShell {
       case 'ifconfig':
         return linuxIp(this.server, ['addr']);
       case 'uname':
-        return `Linux ${this.server.hostname} CNETLAB host simulator`;
+        return `Linux ${this.server.hostname} OneNetLab host simulator`;
       case 'journalctl':
         return [...this.server.syslogLog, ...this.server.transferLog].slice(-200).join('\n') || '-- No entries --';
       case 'netconf-console':

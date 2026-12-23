@@ -71,3 +71,32 @@ HEAD 3976abe2c47af5d32dd4b3abbb2a64ab86abdba6. Started with 156 changed/untracke
 ### Enterprise campus lab, 2026-12-21
 
 Started with 157 entries from `git status --short` at HEAD 3976abe2c47af5d32dd4b3abbb2a64ab86abdba6. Retained the checked-in dependency setup and earlier changes. Reviewed LabRun, the My Lab serializer, multilayer switch/SVI handling, DHCP server and relay paths, the DNS and office starters, and grading checks. Baseline `npm test -w @ccna-sim/engine -- office.test desktop.test` passed 9/9.
+
+## CNETLAB V3 · 2026-12-23
+Local HEAD 577903844e030e02dfebf3fa855876b0687d6a5f, feature/realism-v2. Only MANUALTESTREPORT.MD untracked before work. Node 22.24.0, npm 10.9.9, .NET 8.0.134. React/Vite + Zustand, LabRun, LabPbq and DeviceTerminal, ASP.NET attempts and Node grader inspected. Read MASTER_PROMPT and academy 01–07. Existing MIT notices preserved.
+- On a clean git archive of HEAD, npm ci --prefer-offline --no-audit --no-fund succeeded using package-lock.json.
+- npm test -w @ccna-sim/engine -- test/exam.test.ts test/pbq.test.ts test/labs.test.ts test/topology.test.ts test/full-system-lab.test.ts passed 700.
+- npm test -w @ccna-sim/web -- test/console-session.test.ts test/lab-file.test.ts test/sandbox-cabling.test.ts passed 8.
+- dotnet test server/Academy.Tests --no-restore --filter 'FullyQualifiedName~AcademyApiTests' --verbosity quiet passed 5 with stub grader.
+- Full clean archive baseline at 5779038 passed `npm run typecheck` (9 workspaces), `npm test` (3,428), `npm run build`, and `npm run test:e2e` (102 Chromium cases across both locale projects). Validation ran outside the working tree with the original lockfile.
+
+## Public homepage · 2026-12-23
+Started at 577903844e030e02dfebf3fa855876b0687d6a5f with 55 working tree entries including V3 and MANUALTESTREPORT.MD. Using the same V3 lockfile and workspace as above. Reviewed the web entry point, locale, auth, existing hash links, lab and exam content, simulator exports and Chromium specs. Before homepage changes, `npm test -w @ccna-sim/web -- test/path.test.ts` passed 72/72.
+
+## OneNetLab branding and homepage slideshow · 2026-12-23
+HEAD 577903844e030e02dfebf3fa855876b0687d6a5f. Preserved the 70 entries already present in the V3 and homepage working tree. Reviewed the shared logo, app routes, home assets, authentication, email and exam defaults, example lab files, storage keys and simulator labels. On the same lockfile, `npm test -w @ccna-sim/web -- test/path.test.ts` passed 72/72 before changes.
+
+## OneNetLab sign-in art and homepage lettering · 2026-12-23
+Started at 577903844e030e02dfebf3fa855876b0687d6a5f on feature/realism-v2 with 122 working-tree entries including the previous home, sign-in, brand, OAuth and lab work. Kept the installed lockfile environment. From apps/web, `npx playwright test --workers=2 --project=chromium e2e/academy-home.spec.ts e2e/academy-auth.spec.ts` passed 10/10 against the existing build before editing.
+
+## OneNetLab shared lettering and Data Center slides · 2026-12-23
+Started at 577903844e030e02dfebf3fa855876b0687d6a5f on feature/realism-v2 with 124 working-tree entries, including the login artwork, V3 and the custom hero lettering. Reused the lockfile environment. From apps/web, `npx playwright test --workers=2 --project=chromium e2e/academy-home.spec.ts e2e/academy-auth.spec.ts` passed 11/11 against the existing build before editing.
+
+## onenetlab.com and dynamic DNS · 2026-12-23
+HEAD 577903844e030e02dfebf3fa855876b0687d6a5f, feature/realism-v2, 124 existing working-tree entries. No dependency changes planned. `docker compose config -q` passed. The four production containers were running. Verified both public IPv4 providers and the existing Cloudflare A record agree. DNS only, automatic TTL. The existing public edge routes the former hostname via netlab-edge-tunnel to the web container. Before this change curl returned empty HTTP and TLS unrecognized_name on the new hostname. The other hostname's updater already has its own systemd timer.
+
+## OneNetLab production and OAuth preparation · 2026-12-23
+User authorized production on onenetlab.com. HEAD 577903844e030e02dfebf3fa855876b0687d6a5f, 127 existing working tree entries. Live baseline was a CNETLAB shell with a healthy production API, PostgreSQL 16, grader and no unexpired exams in progress. `docker compose config -q` passed. Kept rollback tags and a private environment backup. Dumped and restored all 19 table data entries into a transient network-isolated PostgreSQL container. Built separately tagged web, grader and API images with the current lockfile. Verified DB counts, health, both mixed templates and Google start/cancellation against the restored copy with dummy OAuth settings. No live OAuth credentials supplied.
+
+## OneNetLab navigation, lab usability and language parity · 2026-12-23
+HEAD 577903844e030e02dfebf3fa855876b0687d6a5f, 129 working-tree entries before UI changes. Existing package-lock.json installation, no dependency changes. Read the academy integration contract and reviewed engine exports, app routes and tests. In apps/web, npm test -- test/path.test.ts passed 72/72. Home used its own header, app routes used two alternate headers and default light surfaces. The 70 translated path briefings pointed to card summaries. The 87 engine lab sheets did not use the Vietnamese catalog metadata.

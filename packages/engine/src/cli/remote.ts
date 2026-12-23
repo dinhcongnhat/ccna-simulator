@@ -26,6 +26,8 @@ export interface Shell {
    * ambiguous or unknown (IOS reprints it), or undefined when this shell has no completion.
    */
   complete?(line: string): string | undefined;
+  /** Where a line that was refused here would have been taken. */
+  elsewhere?(line: string): 'exec' | 'enable' | 'no-do' | 'config' | 'config-if' | 'config-line' | 'config-router' | undefined;
   /** Output that arrived on its own since the last command (a device reload, a remote session closing). */
   drain?(): string;
   /** The terminal's Break key (Ctrl+Break). */

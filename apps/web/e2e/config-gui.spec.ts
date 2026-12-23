@@ -9,7 +9,7 @@ const openGui = async (page: Page, name: string) => {
 };
 
 test('a form shows the commands first, applies them, and saves them', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./#/');
   await openGui(page, 'R1');
   const id = (x: string) => page.getByTestId(x);
   await id('cfg-nav-ospf').click();
@@ -35,7 +35,7 @@ test('a form shows the commands first, applies them, and saves them', async ({ p
 });
 
 test('what the CLI changes shows in the open form, and a refused command is reported at its field', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./#/');
   await openGui(page, 'R1');
   const id = (x: string) => page.getByTestId(x);
   await id('devcfg-tab-cli').click();
@@ -57,7 +57,7 @@ test('what the CLI changes shows in the open form, and a refused command is repo
 });
 
 test('several switch ports are changed together and the live tables follow', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./#/');
   await openGui(page, 'SW1');
   const id = (x: string) => page.getByTestId(x);
   await id('cfg-nav-ports').click();

@@ -1,6 +1,12 @@
+import { Diagram } from './pbq/bodies';
+import { pathLabs } from '../features/academy/pathLabs';
+import { pathStages } from '../features/academy/pathStages';
+import { FilterMenu, Popover } from './FilterMenu';
 import { Glyph } from './Glyph';
+import { LabRack } from './LabRack';
 import { useMemo, useRef, useState } from 'react';
 import { DOMAINS, LABS, summarise, type DomainId, type LabDefinition, type LabProgress } from '@ccna-sim/engine';
+import { shortDomain } from './domainNames';
 import { useStudy } from '../state/study';
 import { useCustomContent, type StoredCustomLab } from '../state/customContent';
 import { useAuth } from '../state/auth';
@@ -8,16 +14,9 @@ import { labFileName, readLabFile } from '../state/myLabs';
 import { useUiPrefs } from '../i18n/locale';
 import { CORE_50_SET, getLabVi } from '../features/academy/ccnaLabsVi';
 
-import { DeviceIcon, type IconKind } from './DeviceIcon';
-
-function labIcon(d: LabDefinition['topology']['devices'][number]): IconKind {
-  if (d.voip) return 'voip';
-  if (d.camera) return 'camera';
-  if (d.printer) return 'printer';
-  if (d.wireless) return 'laptop';
-  return d.kind;
-}
-
+const pathSearch = new Map(
+  pathLabs.vi.map((v, i) => [v.id, [v.title, v.summary, pathLabs.en[i]!.title, pathLabs.en[i]!.summary].join(' ')]),
+);
 const KIND_LABEL_EN: Record<LabDefinition['kind'], string> = { guided: 'Guided', troubleshoot: 'Troubleshoot', challenge: 'Challenge' };
 const KIND_LABEL_VI: Record<LabDefinition['kind'], string> = { guided: 'Hướng dẫn', troubleshoot: 'Gỡ lỗi', challenge: 'Thử thách' };
 
@@ -45,13 +44,8 @@ function status(p: LabProgress | undefined, locale: 'vi' | 'en'): { label: strin
   return { label: locale === 'vi' ? 'Mới' : 'New', className: 'new' };
 }
 
-function Bar({ done, total }: { done: number; total: number }) {
-  return (
-    <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
-      <div style={{ width: `${total ? (done / total) * 100 : 0}%` }} />
-    </div>
-  );
-}
+/** How many labs are listed before “show more”. */
+const FIRST = 12;
 
 /**
  * The lab picker: system CCNA labs (84 built-in + Admin-published labs), Core 50 track,
@@ -72,40 +66,58 @@ export function LabCatalog({
   const { user } = useAuth();
   const { customLabs, hiddenBuiltinLabIds, saveCustomLab, deleteCustomLab } = useCustomContent();
 
-  const [track, setTrack] = useState<'all' | 'core50' | 'my-labs'>('all');
+  const [preview, setPreview] = useState<LabDefinition>();
+  const [focus, setFocus] = useState('');
+  const [track, setTrack] = useState<'all' | 'path' | 'core50' | 'my-labs'>('all');
   const [kindFilter, setKindFilter] = useState<'all' | LabDefinition['kind']>('all');
+  const [level, setLevel] = useState('');
+  const [state, setState] = useState('');
   const [query, setQuery] = useState('');
+  /** The domain picked in the rack; until then the one with work to go on with. */
+  const [picked, setPicked] = useState<string>();
+  const [more, setMore] = useState(false);
   const importRef = useRef<HTMLInputElement>(null);
 
-  const personalLabs = useMemo(
-    () => customLabs.filter((l) => l.scope === 'personal'),
-    [customLabs],
-  );
+  const personalLabs = useMemo(() => customLabs.filter((l) => l.scope === 'personal'), [customLabs]);
 
+  const path = useMemo(
+    () => pathStages(locale, hiddenBuiltinLabIds).flatMap((stage) => stage.labs),
+    [locale, hiddenBuiltinLabIds],
+  );
   const systemLabs = useMemo(() => {
     const hidden = new Set(hiddenBuiltinLabIds);
     const adminPublished = customLabs.filter((l) => l.scope === 'admin' && l.published).map((l) => l.definition);
     const builtin = LABS.filter((l) => !hidden.has(l.id));
-    return [...adminPublished, ...builtin];
-  }, [customLabs, hiddenBuiltinLabIds]);
+    return [...adminPublished, ...builtin, ...pathLabs[locale].filter((l) => !hidden.has(l.id))];
+  }, [customLabs, hiddenBuiltinLabIds, locale]);
 
   const filteredLabs = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const base = track === 'my-labs' ? personalLabs.map((l) => l.definition) : systemLabs;
+    const normalize = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
+    const q = normalize(query.trim());
+    const base = track === 'path' ? path : track === 'my-labs' ? personalLabs.map((l) => l.definition) : systemLabs;
     return base.filter((lab) => {
       if (track === 'core50' && !CORE_50_SET.has(lab.id)) return false;
       if (kindFilter !== 'all' && lab.kind !== kindFilter) return false;
+      if ((level && String(lab.difficulty) !== level) || (state && status(progress[lab.id], locale).className !== state)) return false;
       if (!q) return true;
       const vi = getLabVi(lab.id);
-      const hay = `${lab.id} ${lab.title} ${lab.summary} ${vi?.titleVi ?? ''} ${vi?.summaryVi ?? ''} ${lab.blueprint.join(' ')}`.toLowerCase();
-      return hay.includes(q);
+      const hay =
+        `${lab.id} ${pathSearch.get(lab.id) ?? ''} ${lab.title} ${lab.summary} ${vi?.titleVi ?? ''} ${vi?.summaryVi ?? ''} ${lab.blueprint.join(' ')}`.toLowerCase();
+      return normalize(hay).includes(q);
     });
-  }, [track, kindFilter, query, personalLabs, systemLabs]);
+  }, [track, kindFilter, query, personalLabs, systemLabs, path, locale, level, state, progress]);
 
   const summary = summarise(progress, filteredLabs);
   const done = summary.reduce((n, s) => n + s.done, 0);
-  const totalShown = filteredLabs.length;
   const kindLabels = isVi ? KIND_LABEL_VI : KIND_LABEL_EN;
+  const filterCount = Number(Boolean(level)) + Number(Boolean(state)) + Number(kindFilter !== 'all');
+  // One domain is open to start with: the one with work begun, else the first that is not finished.
+  const begun = filteredLabs.find((l) => progress[l.id] && !progress[l.id]!.completedAt)?.domain;
+  const current = begun ?? summary.find((s) => s.done < s.total)?.domain ?? summary[0]?.domain;
+  const searching = Boolean(query.trim()) || filterCount > 0 || track === 'my-labs';
+  const domain = summary.some((x) => x.domain === picked && x.total) ? picked : searching ? undefined : current;
+  const listed = domain ? filteredLabs.filter((l) => l.domain === domain) : filteredLabs;
+  const shown = more ? listed : listed.slice(0, FIRST);
 
   const exportLabJson = (lab: LabDefinition) => {
     const blob = new Blob([JSON.stringify(lab, null, 2)], { type: 'application/json' });
@@ -121,12 +133,12 @@ export function LabCatalog({
     try {
       const read = readLabFile(await file.text(), isVi);
       if ('error' in read) return window.alert(read.error);
-      const parsed = { ...read.lab, title: read.lab.title || file.name.replace(/\.(cnetlab\.)?json$/i, '') };
+      const parsed = { ...read.lab, title: read.lab.title || file.name.replace(/\.(?:(?:onenetlab|cnetlab)\.)?json$/i, '') };
       const id = `my-imp-${Date.now().toString(36).slice(-5)}`;
       const entry: StoredCustomLab = {
         id,
         scope: 'personal',
-        ownerEmail: user?.email ?? 'guest@cnetlab.local',
+        ownerEmail: user?.email ?? 'guest@onenetlab.local',
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
         published: true,
@@ -141,94 +153,120 @@ export function LabCatalog({
 
   return (
     <div className="lab-catalog" data-testid="lab-catalog">
-      <div className="catalog-head">
-        <div>
-          <h2>{isVi ? 'Kho bài Lab CCNA' : 'Study Labs'}</h2>
-          <p className="muted">
-            {isVi
-              ? `${systemLabs.length} lab hệ thống · ${personalLabs.length} lab cá nhân`
-              : `${systemLabs.length} system labs · ${personalLabs.length} personal labs`}
-          </p>
-        </div>
-        <div className="overall">
-          <strong>
-            {done} / {totalShown}
-          </strong>{' '}
-          {isVi ? 'bài lab hoàn thành' : 'labs complete'}
-          <Bar done={done} total={totalShown} />
-        </div>
-      </div>
-
-      {/* Track Switcher + Personal Labs + Search + Filters */}
-      <div className="lab-catalog-controls">
-        <div className="dc-segmented" role="tablist" aria-label={isVi ? 'Chọn bộ bài Lab' : 'Select lab track'}>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={track === 'all'}
-            className={track === 'all' ? 'active' : ''}
-            data-testid="lab-track-all"
-            onClick={() => setTrack('all')}
-          >
-            {isVi ? `Hệ thống (${systemLabs.length})` : `All Labs (${systemLabs.length})`}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={track === 'core50'}
-            className={track === 'core50' ? 'active' : ''}
-            data-testid="lab-track-core50"
-            onClick={() => setTrack('core50')}
-          >
-            <Glyph name="star" size={14}/> {isVi ? '50 lab trọng tâm' : 'Core 50'}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={track === 'my-labs'}
-            className={track === 'my-labs' ? 'active' : ''}
-            data-testid="lab-track-personal"
-            onClick={() => setTrack('my-labs')}
-          >
-            {isVi ? `Lab cá nhân (${personalLabs.length})` : `My Labs (${personalLabs.length})`}
-          </button>
-        </div>
-
-        <label className="qbank-search-field">
+      {preview && (
+        <dialog
+          className="preview-lab"
+          ref={(el) => {
+            if (el && !el.open) el.showModal();
+          }}
+          onClose={() => setPreview(undefined)}
+        >
+          <div className="path-title">
+            <h2>{isVi ? (getLabVi(preview.id)?.titleVi ?? preview.title) : preview.title}</h2>
+            <button onClick={() => setPreview(undefined)}>{isVi ? 'Đóng' : 'Close'}</button>
+          </div>
+          <p>{isVi ? (getLabVi(preview.id)?.summaryVi ?? preview.summary) : preview.summary}</p>
+          <Diagram preview q={{ topology: preview.topology }} active={focus} onPick={setFocus} />
+          <div className="path-title">
+            <span>
+              {focus} · {preview.objectives.length} {isVi ? 'mục tiêu' : 'objectives'}
+            </span>
+            <button className="btn-primary" onClick={() => onOpen(preview.id)}>
+              {isVi ? 'Mở bài' : 'Open lab'} →
+            </button>
+          </div>
+        </dialog>
+      )}
+      <div className="page-top labs-top">
+        <h1>{isVi ? 'Kho Lab CCNA' : 'CCNA Lab Library'}</h1>
+        <label className="lab-search">
           <span className="sr-only">{isVi ? 'Tìm bài Lab' : 'Search labs'}</span>
           <input
             type="search"
             data-testid="lab-search-input"
-            placeholder={isVi ? 'Tìm bài lab…' : 'Search labs…'}
+            placeholder={isVi ? 'Tìm bài lab, ví dụ OSPF' : 'Search labs, for example OSPF'}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setPicked(undefined);
+            }}
           />
         </label>
+      </div>
 
-        <label className="inline-select">
-          {isVi ? 'Loại bài' : 'Type'}
-          <select value={kindFilter} onChange={(e) => setKindFilter(e.target.value as 'all' | LabDefinition['kind'])}>
-            <option value="all">{isVi ? 'Tất cả' : 'All'}</option>
-            <option value="guided">{kindLabels.guided}</option>
-            <option value="troubleshoot">{kindLabels.troubleshoot}</option>
-            <option value="challenge">{kindLabels.challenge}</option>
-          </select>
-        </label>
-
-        {onCreateInSandbox && (
-          <button
-            type="button"
-            className="btn-primary btn-sm"
-            data-testid="create-personal-lab-btn"
-            onClick={onCreateInSandbox}
-          >
-            {isVi ? '+ Tạo Lab cá nhân' : '+ Create My Lab'}
+      <div className="library-bar">
+        <div className="dc-segmented" role="tablist" aria-label={isVi ? 'Chọn bộ bài Lab' : 'Select lab track'}>
+          {(
+            [
+              ['all', 'lab-track-all', isVi ? 'Tất cả' : 'All', systemLabs.length],
+              ['path', 'lab-track-path', isVi ? 'Theo lộ trình' : 'Path labs', path.length],
+              ['core50', 'lab-track-core50', isVi ? 'Trọng tâm' : 'Core', CORE_50_SET.size],
+              ['my-labs', 'lab-track-personal', isVi ? 'Cá nhân' : 'Mine', personalLabs.length],
+            ] as const
+          ).map(([id, testId, label, count]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={track === id}
+              className={track === id ? 'active' : ''}
+              data-testid={testId}
+              onClick={() => {
+                setTrack(id);
+                setPicked(undefined);
+                setMore(false);
+              }}
+            >
+              {label} <small>{count}</small>
+            </button>
+          ))}
+        </div>
+        <FilterMenu
+          count={filterCount}
+          onClear={() => {
+            setLevel('');
+            setState('');
+            setKindFilter('all');
+          }}
+        >
+          <label>
+            {isVi ? 'Độ khó' : 'Level'}
+            <select value={level} onChange={(e) => setLevel(e.target.value)}>
+              <option value="">{isVi ? 'Tất cả' : 'All'}</option>
+              {[1, 2, 3].map((i) => (
+                <option key={i}>{i}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {isVi ? 'Tiến độ' : 'Progress'}
+            <select value={state} onChange={(e) => setState(e.target.value)}>
+              <option value="">{isVi ? 'Tất cả' : 'All'}</option>
+              <option value="new">{isVi ? 'Chưa làm' : 'New'}</option>
+              <option value="started">{isVi ? 'Đang làm' : 'Started'}</option>
+              <option value="done">{isVi ? 'Hoàn thành' : 'Done'}</option>
+            </select>
+          </label>
+          <label>
+            {isVi ? 'Loại bài' : 'Type'}
+            <select value={kindFilter} onChange={(e) => setKindFilter(e.target.value as 'all' | LabDefinition['kind'])}>
+              <option value="all">{isVi ? 'Tất cả' : 'All'}</option>
+              <option value="guided">{kindLabels.guided}</option>
+              <option value="troubleshoot">{kindLabels.troubleshoot}</option>
+              <option value="challenge">{kindLabels.challenge}</option>
+            </select>
+          </label>
+        </FilterMenu>
+        <Popover label={isVi ? 'Lab của tôi' : 'My labs'} icon="plus" testId="lab-add-btn" iconOnly>
+          {onCreateInSandbox && (
+            <button type="button" data-testid="create-personal-lab-btn" onClick={onCreateInSandbox}>
+              {isVi ? 'Tạo lab trong Sandbox' : 'Create a lab in Sandbox'}
+            </button>
+          )}
+          <button type="button" onClick={() => importRef.current?.click()}>
+            {isVi ? 'Nhập lab từ tệp JSON' : 'Import a lab from JSON'}
           </button>
-        )}
-
-        <button type="button" className="btn-sm" onClick={() => importRef.current?.click()}>
-          {isVi ? 'Nhập JSON' : 'Import JSON'}
-        </button>
+        </Popover>
         <input
           ref={importRef}
           type="file"
@@ -260,93 +298,89 @@ export function LabCatalog({
           )}
         </div>
       ) : (
-        summary.map((s) => (
-          <section key={s.domain} className="domain">
-            <div className="domain-head">
-              <h3>
-                {s.domain} {isVi ? DOMAIN_VI[s.domain] : s.name}
-              </h3>
-              <span className="muted">
-                {s.done}/{s.total}
+        <div className="lab-room">
+          <LabRack
+            label={isVi ? 'Chủ đề' : 'Domains'}
+            noun={isVi ? 'lab' : 'labs'}
+            picked={domain}
+            onPick={(d) => {
+              setPicked(searching && d === picked ? undefined : d);
+              setMore(false);
+            }}
+            units={(Object.keys(DOMAINS) as DomainId[]).map((d) => {
+              const x = summary.find((y) => y.domain === d);
+              return { domain: d, name: shortDomain(d, isVi), done: x?.done ?? 0, total: x?.total ?? 0 };
+            })}
+          />
+          <section className="lab-list" aria-label={isVi ? 'Các bài lab' : 'Labs'}>
+            <p className="library-found" role="status" data-testid="lab-total">
+              <strong>{domain ? (isVi ? DOMAIN_VI[domain as DomainId] : DOMAINS[domain as DomainId]) : isVi ? 'Kết quả' : 'Results'}</strong>
+              <span>
+                {listed.length} {isVi ? 'bài' : listed.length === 1 ? 'lab' : 'labs'}
               </span>
-              <Bar done={s.done} total={s.total} />
-            </div>
-            <div className="cards">
-              {filteredLabs
-                .filter((l) => l.domain === s.domain)
-                .map((lab) => {
+            </p>
+              {shown.map((lab) => {
                   const st = status(progress[lab.id], locale);
                   const vi = getLabVi(lab.id);
-                  const isCore = CORE_50_SET.has(lab.id);
+                  const title = isVi && vi ? vi.titleVi : lab.title;
                   const isPersonal = personalLabs.some((p) => p.id === lab.id);
-                  const isAdminCreated = customLabs.some((p) => p.id === lab.id && p.scope === 'admin');
                   return (
-                    <div key={lab.id} className="lab-card-wrap">
-                      <button type="button" className={`card ${st.className}`} onClick={() => onOpen(lab.id)}>
-                        <span className="card-top">
-                          <span className={`kind ${lab.kind}`}>{kindLabels[lab.kind]}</span>
-                          {isCore && track !== 'core50' && <span title={isVi ? 'Lab trọng tâm' : 'Core 50'} className="lab-star"><Glyph name="star" size={14}/></span>}
-                          {isPersonal && <span className="tag lab-core-badge">{isVi ? 'Cá nhân' : 'Personal'}</span>}
-                          {isAdminCreated && <span className="tag lab-core-badge">Admin</span>}
+                    <div key={lab.id} className={`lab-tile ${st.className}`}>
+                      <button type="button" className="lab-open" title={isVi && vi ? vi.summaryVi : lab.summary} onClick={() => onOpen(lab.id)}>
+                        <span className="lab-name">{title}</span>
+                        <span className="lab-facts">
                           <Difficulty level={lab.difficulty} />
-                          {st.className!=='new' && <span className={`status ${st.className}`}>{st.label}</span>}
-                        </span>
-                        <span className="card-title">{isVi && vi ? vi.titleVi : lab.title}</span>
-                        <span className="card-summary">{isVi && vi ? vi.summaryVi : lab.summary}</span>
-                        <span className="tags">
-                          {lab.blueprint.map((b) => (
-                            <span key={b} className="tag">
-                              {b}
-                            </span>
-                          ))}
-                          <span className="tag lab-icons">
-                            {[...new Set(lab.topology.devices.map(labIcon))].slice(0, 4).map(kind => <DeviceIcon key={kind} kind={kind} size={18} />)}
-                            {lab.topology.devices.length}
-                          </span>
+                          {lab.kind !== 'guided' && <span>{kindLabels[lab.kind]}</span>}
+                          {st.className !== 'new' && <span className={`status ${st.className}`}>{st.label}</span>}
                         </span>
                       </button>
-                      <div style={{ display: 'flex', gap: 4, position: 'absolute', right: 8, bottom: 8 }}>
-                        {isPersonal && (
-                          <>
-                            <button
-                              type="button"
-                              className="btn-xs"
-                              title={isVi ? 'Xuất JSON' : 'Export JSON'}
-                              onClick={() => exportLabJson(lab)}
-                            >
-                              <Glyph name="download" size={14}/>
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-xs"
-                              title={isVi ? 'Xóa bài Lab cá nhân' : 'Delete personal lab'}
-                              onClick={() => {
-                                if (window.confirm(isVi ? `Xóa bài Lab "${lab.title}"?` : `Delete "${lab.title}"?`)) {
-                                  deleteCustomLab(lab.id);
-                                }
-                              }}
-                            >
-                              <Glyph name="trash" size={14}/>
-                            </button>
-                          </>
-                        )}
-                        {onOpen3D && (
+                      <div className="lab-extras">
+                        {lab.topology.devices.length > 0 && (
                           <button
                             type="button"
-                            className="btn-xs"
-                            title={isVi ? 'Nạp sơ đồ bài Lab này vào tủ Rack 3D Data Center' : 'Open this lab mounted in 3D Data Center Rack'}
-                            onClick={() => onOpen3D(lab.id)}
+                            aria-label={isVi ? 'Xem sơ đồ' : 'Preview'}
+                            title={isVi ? 'Xem sơ đồ' : 'Preview'}
+                            onClick={() => {
+                              setFocus(lab.topology.devices[0]!.hostname);
+                              setPreview(lab);
+                            }}
                           >
-                            <Glyph name="cube" size={14}/> Rack 3D
+                            <Glyph name="ip" size={15} />
                           </button>
+                        )}
+                        {onOpen3D && (
+                          <button type="button" aria-label={isVi ? 'Mở trong Data Center 3D' : 'Open in the 3D data center'} title={isVi ? 'Mở trong Data Center 3D' : 'Open in the 3D data center'} onClick={() => onOpen3D(lab.id)}>
+                            <Glyph name="cube" size={15} />
+                          </button>
+                        )}
+                        {isPersonal && (
+                          <>
+                            <button type="button" aria-label={isVi ? 'Xuất JSON' : 'Export JSON'} title={isVi ? 'Xuất JSON' : 'Export JSON'} onClick={() => exportLabJson(lab)}>
+                              <Glyph name="download" size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={isVi ? 'Xóa bài Lab cá nhân' : 'Delete personal lab'}
+                              title={isVi ? 'Xóa bài Lab cá nhân' : 'Delete personal lab'}
+                              onClick={() => {
+                                if (window.confirm(isVi ? `Xóa bài Lab "${lab.title}"?` : `Delete "${lab.title}"?`)) deleteCustomLab(lab.id);
+                              }}
+                            >
+                              <Glyph name="trash" size={15} />
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
                   );
-                })}
-            </div>
+              })}
+            {listed.length > shown.length && (
+              <button type="button" className="lab-more" data-testid="lab-show-more" onClick={() => setMore(true)}>
+                {isVi ? `Xem thêm ${listed.length - shown.length} bài` : `Show ${listed.length - shown.length} more`}
+              </button>
+            )}
           </section>
-        ))
+        </div>
       )}
 
       {done > 0 || Object.keys(progress).length > 0 ? (
@@ -354,7 +388,7 @@ export function LabCatalog({
           <button
             type="button"
             className="link"
-            onClick={() => window.confirm('Forget all lab progress saved in this browser?') && forgetProgress()}
+            onClick={() => window.confirm(isVi ? 'Xóa toàn bộ tiến độ lab đã lưu trong trình duyệt này?' : 'Forget all lab progress saved in this browser?') && forgetProgress()}
           >
             {isVi ? 'Đặt lại tiến độ toàn bộ Lab' : 'Reset all progress'}
           </button>

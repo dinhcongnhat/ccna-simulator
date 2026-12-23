@@ -1,6 +1,7 @@
 import {CallOverlay} from '../features/devices/phone/CallOverlay';
 import { useLayoutEffect, useState, useRef } from 'react';
 import { Desktop, type DesktopApp } from '../features/devices/pc/Desktop';
+import type { SerialLine } from '../features/devices/pc/Putty';
 import { useUiPrefs } from '../i18n/locale';
 import { Glyph } from './Glyph';
 import { LightweightAp, Pc, WirelessController, type Device, type Shell } from '@ccna-sim/engine';
@@ -13,6 +14,8 @@ export interface DeviceConfigModalProps {
   device: Device;
   startDesktop?: boolean;
   initialApp?: DesktopApp;
+  /** What the computer's serial port is plugged into (Data Center only). */
+  serial?: SerialLine;
   shell?: Shell;
   /** Optional physical power toggle (available in Data Center Studio). */
   powered?: boolean;
@@ -28,6 +31,7 @@ export function DeviceConfigModal({
   device,
   startDesktop,
   initialApp,
+  serial,
   shell,
   powered = device.powered,
   onTogglePower,
@@ -108,7 +112,7 @@ export function DeviceConfigModal({
 
         {pc?.hasDesktop && desktop ? (
           powered ? (
-            <Desktop pc={pc} shell={shell} initialApp={initialApp} onChanged={onChanged} onRename={onRename} />
+            <Desktop pc={pc} shell={shell} initialApp={initialApp} serial={serial} onChanged={onChanged} onRename={onRename} />
           ) : (
             <div className="pc-off">Power off</div>
           )

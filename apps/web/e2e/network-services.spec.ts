@@ -131,7 +131,7 @@ test('enterprise WLAN uses RADIUS, DHCP and routed web service', async ({ page }
   await page.getByTestId('devcfg-tab-browser').click();
   await page.getByTestId('web-url').fill('http://192.168.10.100');
   await page.getByTestId('web-url').press('Enter');
-  await expect(page.getByTestId('web-page')).toContainText('Welcome to CNETLAB Server');
+  await expect(page.getByTestId('web-page')).toContainText('Welcome to OneNetLab Server');
   await page.getByTestId('panel-mode-cli').click();
   await openDevice(page, 'R1');
   await typeLines(
@@ -153,12 +153,12 @@ test('enterprise WLAN uses RADIUS, DHCP and routed web service', async ({ page }
 });
 
 test('model menu works inside the compact toolbar', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./#/');
   const bar = page.locator('.sandbox-bar');
   await expect(bar).toBeVisible();
   expect(await bar.evaluate((el) => el.clientHeight)).toBeLessThan(70);
   await page.getByTestId('model-menu-switch').click();
   await page.getByTestId('add-switch-52').click();
-  await expect(page.locator('.device-node')).toHaveCount(8);
+  await expect(page.locator('.device-node')).toHaveCount(19);
   await bar.locator('select').selectOption('fiber-sm');
 });

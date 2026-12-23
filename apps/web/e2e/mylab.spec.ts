@@ -4,6 +4,7 @@ test.describe('My Lab (guest, browser storage)', () => {
   test('creates a private lab, autosaves edits, keeps versions and restores the sandbox afterwards', async ({ page }) => {
     page.on('dialog', (d) => d.accept(d.type() === 'prompt' ? 'checkpoint' : undefined));
     await page.goto('./#/');
+    await expect(page.locator('.react-flow__node').first()).toBeVisible();
     const sandboxNodes = await page.locator('.react-flow__node').count();
 
     await page.goto('./#/my-labs');
@@ -26,7 +27,7 @@ test.describe('My Lab (guest, browser storage)', () => {
     // Back to the list: one card, and the sandbox is untouched.
     await page.locator('.mylab-ws-head button', { hasText: 'My Lab' }).click();
     await expect(page.locator('.mylab-card')).toHaveCount(1);
-    await expect(page.locator('.mylab-card .mylab-meta')).toContainText('1');
+    await expect(page.locator('.mylab-card .card-top')).toContainText(/1 (thiết bị|device)/);
     await page.goto('./#/');
     await expect(page.locator('.react-flow__node')).toHaveCount(sandboxNodes);
   });
@@ -55,7 +56,7 @@ test('an imported Enterprise WLAN still carries web traffic after saving and rel
   await page.getByTestId('devcfg-tab-browser').click();
   await page.getByTestId('web-url').fill('http://192.168.10.100');
   await page.getByTestId('web-url').press('Enter');
-  await expect(page.getByTestId('web-page')).toContainText('Welcome to CNETLAB Server');
+  await expect(page.getByTestId('web-page')).toContainText('Welcome to OneNetLab Server');
 });
 
 test('a file that is no lab is refused with the reason, and nothing is created', async ({ page }) => {

@@ -3,7 +3,7 @@ import { HTML, fileLimit, isRasterFile, type Pc, type SharedFile } from '@ccna-s
 import { Glyph } from '../../../components/Glyph';
 import { Preview } from '../browser/Preview';
 export const templateHtml =
-  '<style>\nbody { background: #eff6ff; padding: 24px; }\nh1 { color: #1d4ed8; }\n</style>\n<h1>CNETLAB</h1>\n<p>Xin chào!</p>';
+  '<style>\nbody { background: #eff6ff; padding: 24px; }\nh1 { color: #1d4ed8; }\n</style>\n<h1>OneNetLab</h1>\n<p>Xin chào!</p>';
 export const htmlFile = (name: string) => /\.html?$/i.test(name);
 function displayText(file: SharedFile) {
   if (/\.json$/i.test(file.name)) {

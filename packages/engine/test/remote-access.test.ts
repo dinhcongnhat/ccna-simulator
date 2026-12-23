@@ -251,7 +251,7 @@ describe('on the command line of a PC', () => {
     expect(sh.execute('vpn add "Van phong" 203.0.113.2 NhanVien an')).toBe('Saved "Van phong".');
     expect(sh.execute('vpn connect "Van phong" an sai')).toContain('wrong user name or password');
     expect(sh.execute('vpn connect "Van phong" an Nha@2026')).toContain('Your address in the company network is 10.99.0.10');
-    expect(sh.execute('ipconfig /all')).toMatch(/adapter CNETLAB VPN:[\s\S]*congty\.lab[\s\S]*10\.99\.0\.10[\s\S]*255\.255\.255\.0[\s\S]*10\.0\.0\.53/);
+    expect(sh.execute('ipconfig /all')).toMatch(/adapter OneNetLab VPN:[\s\S]*congty\.lab[\s\S]*10\.99\.0\.10[\s\S]*255\.255\.255\.0[\s\S]*10\.0\.0\.53/);
     expect(sh.execute('route print')).toMatch(/10\.0\.0\.0 +255\.255\.255\.0 +On-link +10\.99\.0\.10/);
     expect(sh.execute('vpn status')).toContain('Through the tunnel: 10.0.0.0/24');
     expect(sh.execute('vpn disconnect')).toBe('Disconnected.');

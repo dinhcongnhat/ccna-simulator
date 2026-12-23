@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openCatalog, openDetails, openDock } from './studio';
 
 /** The configuration window lists its sections beside the form, or in a drop-down where it is narrow. */
 async function goToSection(page: Page, id: string): Promise<void> {
@@ -8,8 +9,8 @@ async function goToSection(page: Page, id: string): Promise<void> {
   else await page.getByTestId(`cfg-nav-${id}`).click();
 }
 
-test.describe('CNETLAB Login Page, Uniform Theme, Centered Navbar & Real-Time Synced GUI/CLI', () => {
-  test('renders the CNETLAB sign-in page without demo shortcuts, with registration terms and legal pages', async ({ page }) => {
+test.describe('OneNetLab Login Page, Uniform Theme, Centered Navbar & Real-Time Synced GUI/CLI', () => {
+  test('renders the OneNetLab sign-in page without demo shortcuts, with registration terms and legal pages', async ({ page }) => {
     await page.goto('./#/login');
     await expect(page.getByTestId('cnetlab-login-view')).toBeVisible();
     await expect(page.getByTestId('login-email-input')).toBeVisible();
@@ -30,36 +31,35 @@ test.describe('CNETLAB Login Page, Uniform Theme, Centered Navbar & Real-Time Sy
     await expect(page.locator('#legal-title')).toBeVisible();
   });
 
-  test('keeps sign-in in the header only and lists My Lab in the sidebar', async ({ page }) => {
+  test('keeps sign-in in the header only and lists My Lab alongside the CCNA path', async ({ page }) => {
     await page.goto('./#/dashboard');
-    await page.getByTestId('sidebar-toggle').click();
-    const drawer = page.locator('.academy-nav-drawer');
-    await expect(drawer.getByTestId('sidebar-mylab-btn')).toBeVisible();
-    await expect(drawer.getByRole('button', { name: /Đăng nhập|Sign in/ })).toHaveCount(0);
-    await page.locator('.academy-nav-backdrop').click();
+    await expect(page.getByTestId('sidebar-toggle')).toHaveCount(0);
+    await expect(page.locator('.academy-nav-drawer')).toHaveCount(0);
+    await page.getByRole('link',{name:'CCNA path',exact:true}).click();
+    await expect(page.getByRole('button',{name:'My Lab',exact:true})).toBeVisible();
     await page.getByTestId('header-login-btn').click();
     await expect(page).toHaveURL(/#\/login\?next=/);
   });
 
-  test('enforces mathematically centered navbar and uniform pure-white Light Mode surfaces', async ({ page }) => {
-    await page.setViewportSize({ width: 1366, height: 768 });
+  test('keeps the Home navbar across the workspace and honors an explicit light theme', async ({page}) => {
+    await page.setViewportSize({width:1366,height:768});
+    await page.goto('./#/home');
+    const header = page.locator('header.home-header');
+    const color = () => header.evaluate(el=>getComputedStyle(el).backgroundColor);
+    const home = await color();
+    const links = () => header.locator('nav > a').allTextContents();
+    const menu = await links();
+    await header.getByRole('link',{name:'Labs',exact:true}).click();
+    await expect(page.getByTestId('lab-catalog')).toBeVisible();
+    expect(await color()).toBe(home);
+    expect(await links()).toEqual(menu);
     await page.goto('./#/labs/stp-root-bridge');
-    await expect(page.locator('header.academy-header')).toBeVisible();
-
-    // Navbar tabs must be centered in viewport (within 30px of horizontal midpoint)
-    const tabsBox = await page.locator('header.academy-header .tabs').boundingBox();
-    expect(tabsBox).not.toBeNull();
-    const tabsCenterX = tabsBox!.x + tabsBox!.width / 2;
-    expect(Math.abs(tabsCenterX - 1366 / 2)).toBeLessThanOrEqual(30);
-
-    // Uniform Light Mode: header and right console panel must BOTH be pure white (#ffffff), NOT dark navy!
-    const bgColors = await page.evaluate(() => {
-      const hdr = getComputedStyle(document.querySelector('header.academy-header')!).backgroundColor;
-      const consoleEl = getComputedStyle(document.querySelector('aside.console')!).backgroundColor;
-      return { hdr, consoleEl };
-    });
-    expect(bgColors.hdr).toBe('rgb(255, 255, 255)');
-    expect(bgColors.consoleEl).toBe('rgb(255, 255, 255)');
+    await expect(page.locator('aside.console')).toBeVisible();
+    expect(await color()).toBe(home);
+    expect(await links()).toEqual(menu);
+    await page.getByRole('button',{name:'Switch to light theme'}).click();
+    await expect(page.locator('aside.console')).toHaveCSS('background-color','rgb(255, 255, 255)');
+    expect(await color()).toBe(home);
   });
 
   test('supports collapsible lab briefing panel and real-time bidirectional GUI <-> CLI sync for STP & Host/Router', async ({ page }) => {
@@ -100,7 +100,7 @@ test.describe('CNETLAB Login Page, Uniform Theme, Centered Navbar & Real-Time Sy
     await expect(page.locator('.console .xterm-rows')).toContainText('28672');
 
     // 3. CLI -> GUI sync on Sandbox PC1 and Router R1
-    await page.goto('./');
+    await page.goto('./#/');
     await page.locator('.device-node', { has: page.locator('.name', { hasText: /^PC1$/ }) }).click();
     await page.locator('.console .xterm-screen').click();
     await page.keyboard.type('ipconfig 192.168.10.77 255.255.255.0 192.168.10.1\r');
@@ -122,8 +122,8 @@ test.describe('CNETLAB Login Page, Uniform Theme, Centered Navbar & Real-Time Sy
   });
 
   test('configures PC IP & runs visual Ping, adds & configures IP Camera, Laptop Wi-Fi, and Router via GUI Modal', async ({ page }) => {
-    await page.goto('./');
-    await expect(page.locator('.device-node')).toHaveCount(7);
+    await page.goto('./#/');
+    await expect(page.locator('.device-node')).toHaveCount(18);
 
     // 1. Open PC1 GUI Config Modal and test visual Ping + IP reconfiguration
     await page.locator('.device-node', { has: page.locator('.name', { hasText: /^PC1$/ }) }).click();
@@ -153,7 +153,7 @@ test.describe('CNETLAB Login Page, Uniform Theme, Centered Navbar & Real-Time Sy
 
     // 2. Add IP Camera (+ Camera), open GUI Config Modal, configure Static IP
     await page.getByTestId('add-camera-btn').click();
-    await expect(page.locator('.device-node')).toHaveCount(8);
+    await expect(page.locator('.device-node')).toHaveCount(19);
     await page.getByTestId('sandbox-open-gui-btn').click();
     await expect(page.getByTestId('camera-status-card')).toBeVisible();
     await page.getByTestId('gui-ipv4-input').fill('192.168.10.88');
@@ -197,11 +197,14 @@ test.describe('CNETLAB Login Page, Uniform Theme, Centered Navbar & Real-Time Sy
     expect(toolbarMetrics.scrollW).toBeLessThanOrEqual(toolbarMetrics.clientW + 2);
 
     // Inline GUI tab in DataCenter dock works seamlessly
+    await openDock(page);
     await page.getByTestId('dc-dock-tab-gui').click();
     await expect(page.locator('.dc-dock .devcfg-inline')).toBeVisible();
 
     // Add IP Camera from catalog and configure its IP via Inspector GUI Config modal -> verify BOTH modal AND inline dock update live!
+    await openCatalog(page);
     await page.getByTestId('catalog-add-generic-ip-camera').click();
+    await openDetails(page);
     await page.getByTestId('inspector-open-gui-btn').click();
     const modal = page.getByTestId('device-config-modal');
     await expect(modal.getByTestId('camera-status-card')).toBeVisible();
@@ -214,7 +217,7 @@ test.describe('CNETLAB Login Page, Uniform Theme, Centered Navbar & Real-Time Sy
 
   test('supports full Server DHCP/DNS Services, Network Printer, VoIP IP Phone, and saving/running Personal Custom Labs', async ({ page }) => {
     await page.setViewportSize({ width: 1366, height: 768 });
-    await page.goto('./');
+    await page.goto('./#/');
 
     // 1. Add Server -> configure DHCP Server pool + DNS record via GUI, verify CLI sync
     await page.getByRole('button', { name: '+ Server' }).click();

@@ -1,8 +1,8 @@
 /* ============================================================================
- * CNETLAB — Unified Production Design System
+ * OneNetLab — Unified Production Design System
  * Strictly 3 Colors: Deep Navy (#0B1B34), Pure White (#FFFFFF), Sky Blue (#0EA5E9)
- * Strictly 3 Font Sizes: --fs-sm (12px), --fs-base (14px), --fs-lg (20px)
- * Zero clutter, single-row toolbars, full GUI Config Modal + CNETLAB Login
+ * Strictly 3 Font Sizes: --fs-sm (13px), --fs-base (15px), --fs-lg (22px)
+ * Zero clutter, single-row toolbars, full GUI Config Modal + OneNetLab Login
  * ============================================================================ */
 
 /* Accessibility */
@@ -187,22 +187,6 @@ header.academy-header {
   min-width: 0;
 }
 
-.academy-brand .nav-menu-btn {
-  background: var(--panel);
-  border-color: var(--border);
-  color: var(--text);
-  width: 34px;
-  height: 34px;
-  padding: 0;
-  display: grid;
-  place-items: center;
-}
-.academy-brand .nav-menu-btn:hover {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent-hover);
-}
-
 .cnet-brand-link {
   display: inline-flex;
   align-items: center;
@@ -217,19 +201,23 @@ header.academy-header {
 .cnet-brand-link:hover {
   color: var(--text);
 }
-.cnet-wordmark {
-  font-size: var(--fs-base);
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  display: inline-flex;
-  align-items: center;
+.onl-mark {display:block;object-fit:contain;flex-shrink:0}
+.onl-wordmark {
+  position: relative;
+  display: inline-block;
+  width: 6.65em;
+  line-height: 0;
+  vertical-align: -0.12em;
+  flex: none;
+  color: inherit;
 }
-.cnet-wordmark .cnet-part {
-  color: var(--text);
+.onl-wordmark > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
 }
-.cnet-wordmark .lab-part {
-  color: var(--accent);
-}
+.cnet-brand-link .onl-wordmark { width: 104px; }
 
 .academy-header .tabs {
   justify-self: center;
@@ -304,75 +292,6 @@ header.academy-header {
 }
 
 /* Collapsible Sidebar Drawer (follows Light / Dark theme uniformly!) */
-.academy-nav-backdrop {
-  position: fixed;
-  inset: 54px 0 0 0;
-  background: rgba(11, 27, 52, 0.28);
-  z-index: 55;
-}
-
-.academy-nav-drawer {
-  position: fixed;
-  top: 54px;
-  left: 0;
-  bottom: 0;
-  width: 248px;
-  background: var(--panel);
-  color: var(--text);
-  border-right: 1px solid var(--border);
-  box-shadow: var(--shadow-lg);
-  z-index: 60;
-  padding: 14px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.academy-nav-drawer button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  text-align: left;
-  padding: 8px 12px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text);
-  border-radius: var(--radius-sm);
-  font-size: var(--fs-base);
-}
-.academy-nav-drawer button:hover {
-  background: var(--surface-subtle);
-}
-.academy-nav-drawer button.active {
-  background: var(--accent-soft);
-  border-color: var(--accent-border);
-  color: var(--accent-hover);
-  font-weight: 600;
-}
-:root[data-theme='dark'] .academy-nav-drawer button.active {
-  color: var(--accent);
-}
-.academy-nav-drawer .tag {
-  background: var(--surface-subtle);
-  border-color: var(--border);
-  color: var(--accent-hover);
-}
-:root[data-theme='dark'] .academy-nav-drawer .tag {
-  color: var(--accent);
-}
-
-.nav-section-label {
-  font-size: var(--fs-sm);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
-  margin: 12px 10px 4px;
-  font-weight: 600;
-}
-
 /* ============================================================================
  * Sandbox Dedicated Slim Canvas Bar (keeps global header clean!)
  * ============================================================================ */
@@ -422,21 +341,6 @@ header.academy-header {
   color: #ffffff;
   font-size: var(--fs-sm);
   border-bottom: 1px solid var(--accent);
-}
-
-/* CNETLAB large wordmark (used by CnetWordmark large prop) */
-.cnet-login-brand-word {
-  font-size: var(--fs-lg);
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  display: inline-flex;
-  align-items: center;
-}
-.cnet-login-brand-word .cnet-part {
-  color: #ffffff;
-}
-.cnet-login-brand-word .lab-part {
-  color: #38bdf8;
 }
 
 /* ============================================================================
@@ -797,6 +701,7 @@ header.academy-header {
  * ============================================================================ */
 
 .dc-studio {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -808,46 +713,9 @@ header.academy-header {
   background: var(--bg);
 }
 
-.dc-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  height: 46px;
-  padding: 0 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--panel);
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-  flex-shrink: 0;
-  width: 100%;
-}
-.dc-toolbar::-webkit-scrollbar {
-  display: none;
-}
-.dc-toolbar button {
-  padding: 4px 8px;
-  min-height: 30px;
-  white-space: nowrap;
-}
 
-.dc-toolbar-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-}
 
-.dc-toolbar-sep {
-  width: 1px;
-  height: 20px;
-  background: var(--border);
-  flex-shrink: 0;
-}
 
-.dc-lab-select {
-  max-width: 155px;
-}
 
 .segmented-control,
 .dc-segmented {
@@ -857,11 +725,6 @@ header.academy-header {
   background: var(--surface-subtle);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-}
-
-.lab-catalog-controls .dc-segmented {
-  flex-wrap: wrap;
-  max-width: 100%;
 }
 
 .segmented-control button,
@@ -898,39 +761,9 @@ header.academy-header {
   white-space: nowrap;
 }
 
-.dc-status-pills {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
 
 .dc-more-wrap {
   position: relative;
-}
-.dc-more-popover {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 6px);
-  width: 210px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
-  padding: 6px;
-  z-index: 70;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.dc-more-popover button {
-  width: 100%;
-  text-align: left;
-  border: 0;
-  background: transparent;
-  padding: 7px 10px;
-  font-size: var(--fs-sm);
 }
 .dc-more-popover button:hover:not(:disabled) {
   background: var(--surface-subtle);
@@ -960,16 +793,6 @@ header.academy-header {
   color: var(--text);
 }
 
-.dc-alert {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 6px 14px;
-  font-size: var(--fs-sm);
-  border-bottom: 1px solid var(--border);
-  flex-shrink: 0;
-}
 .dc-alert-error {
   background: var(--navy);
   color: #ffffff;
@@ -995,20 +818,7 @@ header.academy-header {
   overflow: hidden;
 }
 
-.dc-catalog {
-  width: 224px;
-  flex-shrink: 0;
-  border-right: 1px solid var(--border);
-  background: var(--panel);
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
 
-.dc-catalog-head {
-  padding: 8px;
-  border-bottom: 1px solid var(--border);
-}
 .dc-catalog-head input {
   width: 100%;
 }
@@ -1082,31 +892,6 @@ header.academy-header {
   background: var(--bg);
 }
 
-.r3d-overlay-bar {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding: 5px 8px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-xs);
-}
-.r3d-overlay-bar button.active {
-  background: var(--accent-soft);
-  color: var(--accent-hover);
-  border-color: var(--accent);
-  font-weight: 600;
-}
-:root[data-theme='dark'] .r3d-overlay-bar button.active {
-  background: var(--accent);
-  color: var(--white);
-}
 .r3d-toggle {
   display: inline-flex;
   align-items: center;
@@ -1520,10 +1305,6 @@ header.academy-header {
   height: 320px;
   flex-shrink: 0;
 }
-.dc-dock.collapsed {
-  height: 38px;
-  flex-shrink: 0;
-}
 .dc-dock-bar {
   display: flex;
   align-items: center;
@@ -1825,42 +1606,12 @@ header.academy-header {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
-.continue-box {
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg);
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
 .inline-select {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   font-size: var(--fs-sm);
   color: var(--muted);
-}
-.continue-box h3 {
-  font-size: var(--fs-base);
-  font-weight: 700;
-}
-.section-sub {
-  margin: 6px 0 0;
-  font-size: var(--fs-base);
-  font-weight: 600;
-}
-.review-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-border);
-  font-size: var(--fs-sm);
 }
 .mastery-list {
   display: flex;
@@ -2015,22 +1766,6 @@ header.academy-header {
 }
 
 /* Question Bank */
-.filter-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 10px 14px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-.filter-bar label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--fs-sm);
-}
 .qbank-stem {
   font-size: var(--fs-base);
   font-weight: 600;
@@ -2115,28 +1850,6 @@ header.academy-header {
 .qbank-jump-btn.rev-bad:not(.active) {
   border-color: var(--navy-3);
 }
-.qbank-session-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 10px 14px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-.qbank-session-presets {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.qbank-session-presets button.active {
-  background: var(--navy);
-  color: #ffffff;
-  border-color: var(--navy);
-}
 .qbank-custom-count {
   display: inline-flex;
   align-items: center;
@@ -2145,13 +1858,6 @@ header.academy-header {
 .qbank-custom-count input {
   width: 72px;
   font-family: var(--font-mono);
-}
-.qbank-session-stats {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  font-size: var(--fs-sm);
 }
 
 /* SVG Topology inside Questions */
@@ -2211,26 +1917,6 @@ header.academy-header {
 }
 
 /* Lab Catalog Controls & 3D Launch */
-.lab-catalog-controls {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 16px;
-  padding: 10px 12px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-.lab-card-wrap {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-}
-.lab-card-wrap .card {
-  flex: 1;
-  padding-bottom: 38px;
-}
 .lab-3d-launch {
   position: absolute;
   right: 10px;
@@ -2245,11 +1931,6 @@ header.academy-header {
   background: var(--accent);
   border-color: var(--accent);
   color: #ffffff;
-}
-.lab-core-badge {
-  background: var(--accent-soft);
-  color: var(--accent-hover);
-  border-color: var(--accent-border);
 }
 
 /* Forms & Tables */
@@ -2897,14 +2578,6 @@ header.academy-header {
  * ============================================================================ */
 
 @media (max-width: 1024px) {
-  .dc-catalog {
-    position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    z-index: 25;
-    box-shadow: var(--shadow-lg);
-  }
   .studio-inspector {
     position: absolute;
     right: 0;
@@ -2936,7 +2609,8 @@ header.academy-header {
     padding: 0 8px;
     gap: 6px;
   }
-  .cnet-brand-link svg {
+  .cnet-brand-link .onl-wordmark {width: 86px;}
+  .cnet-brand-link .onl-mark {
     display: none;
   }
   .header-right-tools {
@@ -2948,7 +2622,6 @@ header.academy-header {
   .academy-header .tabs {
     display: none;
   }
-  .dc-catalog,
   .studio-inspector {
     width: min(280px, 86vw);
   }
@@ -3009,3 +2682,37 @@ header.academy-header {
 .web-actions :is(.phone-answer,.phone-end) { display: inline-flex; align-items: center; gap: 6px; }
 .web-actions .phone-answer:enabled { color: white; background: #067455; }
 .web-actions .phone-end:enabled { color: white; background: #ae313b; }
+
+/* Vietnamese or English, on the question bank and every exam screen */
+.lang-switch {
+  display: inline-flex;
+  flex: none;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.lang-switch button {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.lang-switch button[aria-pressed='true'] {
+  background: var(--action, var(--accent));
+  color: #fff;
+}
+.exam-lang {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.exam-lang h1 {
+  margin: 0;
+}

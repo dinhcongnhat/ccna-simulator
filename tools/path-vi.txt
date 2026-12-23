@@ -1,0 +1,70 @@
+dev-cli-001|Lần đầu vào CLI|Dùng enable, mở trợ giúp bằng ? rồi vào chế độ cấu hình bằng configure terminal. Quan sát dấu nhắc.
+dev-cli-002|Đặt tên cho switch|Đổi tên Switch thành Branch-SW1. Kiểm tra dấu nhắc mới.
+dev-cli-003|Đọc lỗi cú pháp|Thử gõ sai lệnh hostname, tìm vị trí dấu ^ rồi sửa tên thành Sandbox-SW1.
+dev-cli-004|Di chuyển giữa các chế độ|Vào cấu hình Gi0/1, thoát bằng exit, tạo VLAN 10 rồi trở về EXEC bằng end.
+dev-cli-005|Viết tắt lệnh|Dùng en rồi wr để lưu cấu hình. Kiểm tra với show startup-config.
+dev-cli-006|Đọc bảng VLAN|Dùng show vlan brief để xác định VLAN của Gi0/1. Đối chiếu với show running-config.
+dev-cli-014|Tạo và xóa VLAN|Tạo VLAN 10 và 20, sau đó xóa VLAN 20. Dùng show vlan brief để kiểm tra.
+dev-cli-007|Đọc trạng thái cổng|Tìm cổng Gi0/3 đang bị tắt và bật lại bằng no shutdown.
+dev-cli-008|Lưu cấu hình|Lưu cấu hình đang chạy vào startup-config để giữ thay đổi khi khởi động lại.
+dev-cli-test-001|Kiểm tra switch chi nhánh|Đặt tên Branch-SW1, tạo VLAN 10, 20, 30, bật Gi0/3 và lưu cấu hình.
+dev-cli-009|Thông báo đăng nhập|Đặt banner motd với nội dung Authorized Access Only - Branch Office.
+dev-cli-010|Bảo vệ chế độ đặc quyền|Đặt enable password là CCNA trong mô phỏng.
+dev-cli-011|Bảo vệ console|Đặt enable secret là CCNA và yêu cầu đăng nhập tại line console 0 bằng Console123.
+dev-cli-012|Truy cập từ xa|Đặt mật khẩu Remote123 cho line vty 0 4 và bật login.
+dev-cli-013|Tài khoản cục bộ|Tạo admin quyền 15 với password admin123 và bật login local trên VTY 0–4.
+dev-cli-test-002|Kiểm tra chính sách truy cập|Giữ enable password netadmin. Yêu cầu mật khẩu lobbyconsole trên console, dùng tài khoản cục bộ trên VTY 0–4.
+dev-cli-exam-001|Cấu hình switch đầu tiên|Đặt tên Floor1-SW1, enable password cisco, tài khoản tech với password tech123, console dùng console123, VTY 0–4 dùng login local. Lưu cấu hình.
+dev-cli-exam-002|Chuẩn bị SSH|Đặt SW1, domain ccna.lab, admin quyền 15 password sshadmin, enable secret cisco. Tạo khóa RSA 2048 bit, bật SSH v2, VTY 0–4 chỉ dùng SSH và login local. Đặt SVI VLAN 1 là 192.168.1.1/24.
+dev-sw-act-01|Đọc sơ đồ cổng|Kiểm tra show interfaces status và tìm cổng chưa kết nối trong bốn cổng đầu.
+dev-sw-act-02|Ghi chú cổng|Đặt description cho Gi0/1 là Sales-PC và Gi0/2 là File-Server.
+dev-sw-act-03|Điều khiển trạng thái cổng|Tắt Gi0/3 và bật lại Gi0/2. Xác minh bằng show interfaces status.
+dev-sw-act-04|Khôi phục cổng mất kết nối|Bật lại Gi0/2, đưa vào VLAN 10 và kiểm tra PC-A đến PC-B.
+dev-sw-act-05|Cấu hình hàng loạt|Dùng interface range để tắt các cổng Gi0/4 đến Gi0/6.
+dev-sw-act-06|Tốc độ và song công|Kiểm tra tốc độ và chế độ song công bằng show interfaces status.
+dev-sw-act-07|Khung Ethernet|Xem cấu trúc khung Ethernet II. Xác định trường cho biết giao thức lớp trên.
+dev-sw-act-08|Chuyển tiếp hay phát tràn|Xét một khung unicast có MAC đích chưa xuất hiện trong bảng MAC của VLAN.
+dev-sw-lesson-001|Theo dõi switch học địa chỉ|Ping từ PC-A tới 192.168.10.20. So sánh show mac address-table trước và sau khi ping.
+dev-sw-act-10|Lọc bảng MAC|Tạo lưu lượng từ PC-A tới PC-B rồi tìm MAC của PC-A trên switch.
+dev-sw-act-11|ARP trước ICMP|Từ PC-A ping PC-B lần đầu, xem arp -a trên PC-A và xác định giao thức phân giải địa chỉ.
+dev-sw-act-12|Kiểm tra kết nối VLAN|PC-A và PC-B trong VLAN 10 phải liên lạc được. PC-C thuộc VLAN 20 phải cách ly. Xác định lý do.
+dev-sw-act-13|Miền quảng bá|So sánh các cổng thuộc VLAN 10 và VLAN 20. Xác định số miền quảng bá của hai VLAN này.
+dev-sw-act-14|Tạo VLAN có tên|Tạo VLAN 10 và đặt tên SALES.
+dev-sw-act-15|Tạo VLAN phòng ban|Tạo 10 SALES, 20 HR và 30 IT.
+dev-sw-act-16|Sửa cơ sở dữ liệu VLAN|Sửa tên sai và hoàn thiện 10 SALES, 20 HR, 30 IT.
+dev-sw-act-17|Kiểm tra kiến thức VLAN|Cấu hình đủ ba VLAN 10 SALES, 20 HR và 30 IT.
+dev-sw-act-18|Cổng access đầu tiên|Đặt Gi0/1 ở chế độ access tĩnh thuộc VLAN 10.
+dev-sw-act-19|Gán VLAN cho nhóm máy|Gán Gi0/2 đến Gi0/4 làm cổng access VLAN 10.
+dev-sw-act-20|Kết nối trong cùng VLAN|Đưa Gi0/1 và Gi0/2 vào VLAN 10 rồi kiểm tra ping giữa hai máy.
+dev-sw-act-21|Sửa VLAN tại bàn làm việc|Chuyển Gi0/3 sang VLAN 10 để nối lại PC-C với PC-A.
+dev-sw-act-22|Kiểm tra bàn giao|Đọc bảng VLAN để xác định VLAN của PC-C trên Gi0/3.
+dev-sw-act-23|Kiểm tra cổng access|Gán Gi0/1 và Gi0/2 vào VLAN 10 SALES, Gi0/3 vào VLAN 20 HR.
+dev-sw-act-24|Phân biệt access và trunk|Xác định kiểu cổng liên kết hai switch khi cần mang nhiều VLAN.
+dev-sw-act-25|Dựng trunk 802.1Q|Chuyển Gi0/24 ở cả hai đầu thành trunk.
+dev-sw-ms-001|Theo dấu khung qua hai switch|Kiểm tra đường đi của khung VLAN 10 qua đường trunk Gi0/24.
+dev-sw-act-27|Danh sách VLAN được phép|Cho phép đúng VLAN 10 và 20 trên trunk Gi0/24 ở hai đầu.
+dev-sw-act-28|Thay đổi native VLAN|Tạo VLAN 99 và đặt làm native VLAN cho Gi0/24 ở cả hai đầu.
+dev-sw-act-29|Sửa lệch native VLAN|Đồng bộ native VLAN 1 trên Gi0/24 ở cả hai đầu.
+dev-sw-act-30|Khôi phục VLAN bị thiếu|Khôi phục danh sách VLAN 10,20 trên trunk Gi0/24.
+dev-sw-act-31|Kiểm tra trunk|Đặt Gi0/24 ở hai đầu làm trunk, native VLAN 99 và chỉ cho VLAN 10,20 đi qua.
+dev-sw-act-32|Vòng lặp lớp 2|Xem hai đường nối song song và xác định giao thức ngăn vòng lặp.
+dev-sw-act-33|Đọc cây bao trùm|Dùng show spanning-tree để tìm vai trò của cổng dự phòng.
+dev-sw-act-34|Chọn Rapid PVST+|Bật rapid-pvst trên cả hai switch.
+dev-sw-act-35|Chọn root chính và dự phòng|Đặt SW1 làm root primary và SW2 làm root secondary cho VLAN 10.
+dev-sw-act-36|Rút ngắn thời gian chờ|Bật PortFast trên ba cổng nối máy trạm Gi0/1 đến Gi0/3.
+dev-sw-act-37|Bảo vệ cổng biên|Bật PortFast và BPDU Guard trên Gi0/1 và Gi0/2.
+dev-sw-act-38|Một liên kết logic|Xác định giao thức tiêu chuẩn để gộp hai đường vật lý thành một kênh.
+dev-sw-act-39|Tạo kênh LACP|Gộp Gi0/1 và Gi0/2 vào nhóm 1, active tại hai đầu.
+dev-sw-act-40|Chế độ LACP|Dùng nhóm 1 trên Gi0/1–2, SW1 active, SW2 passive.
+dev-sw-act-41|Sửa kênh không khớp|Đồng bộ nhóm 1 ở hai đầu Gi0/1–2 bằng LACP active. Gỡ nhóm cũ trước khi đổi chế độ.
+dev-sw-act-42|Dự phòng EtherChannel|Xem show etherchannel summary. Dự đoán trạng thái kênh khi mất một thành viên.
+dev-sw-act-43|Kiểm tra STP và LACP|Gộp Gi0/1–2 thành nhóm 1 LACP active hai đầu và đặt SW1 root primary VLAN 10.
+dev-sw-act-44|Hoàn thiện mạng văn phòng|Tạo VLAN 10 SALES và 20 IT hai đầu. Gán Gi0/3,4 lần lượt vào VLAN 10,20 và bật PortFast. Gộp Gi0/1–2 nhóm 1 LACP active, trunk. Đặt SW1 root primary VLAN 10.
+dev-rt-ipv4-001|Địa chỉ IPv4 cho máy trạm|Đặt PC-A là 192.168.1.10/24, gateway 192.168.1.1 bằng ipconfig rồi ping PC-B.
+dev-rt-subnet-001|Sửa subnet mask|Đặt PC-A là 192.168.10.130/24, gateway 192.168.10.1 để liên lạc với PC-B.
+dev-rt-vlsm-001|Chia mạng VLSM|Đặt PC-A là 192.168.1.67/27, gateway 192.168.1.65. Kiểm tra PC-B tại .66.
+dev-rt-svi-001|Định tuyến bằng SVI|Bật ip routing trên DSW. Tạo và bật SVI VLAN 10,20 tại 192.168.10.1/24 và 192.168.20.1/24.
+dev-rt-table-001|Đọc bảng định tuyến|Thêm tuyến mặc định trên R1 qua 10.0.0.2 để đến LAN của R2.
+dev-rt-static-001|Nối hai LAN|Thêm tuyến tĩnh hai chiều giữa LAN 192.168.10.0/24 và 192.168.20.0/24 qua 10.0.0.1 (R1) và .2 (R2).
+dev-rt-static-3r-001|Qua ba router|Định tuyến tĩnh hai chiều giữa 192.168.10.0/24 và 192.168.20.0/24. R1–R2 dùng 10.0.0.1–2, R2–R3 dùng 10.0.1.1–2.
+dev-rt-connectivity-001|Sửa lỗi ping|Khôi phục đường về 192.168.10.0/24 trên R2 qua 10.0.0.1.

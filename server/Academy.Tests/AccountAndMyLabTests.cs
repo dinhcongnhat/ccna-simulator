@@ -6,6 +6,7 @@ using System.Web;
 using Academy.Api.Models;
 using Academy.Api.Services;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Xunit;
 
 namespace Academy.Tests;
@@ -102,6 +103,37 @@ public sealed class AccountAndMyLabTests : IClassFixture<AcademyFactory>
         Assert.Equal(HttpStatusCode.OK, login.StatusCode);
         var fresh = (await login.Content.ReadFromJsonAsync<AuthResponse>())!;
         Assert.Equal(HttpStatusCode.OK, (await _client.SendAsync(Authed(HttpMethod.Get, "/api/v1/auth/me", fresh.Token))).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("https://netlab.example.org/", "", true)]
+    [InlineData("http://localhost:8080", "", true)]
+    [InlineData("http://netlab.example.org", "", false)]
+    [InlineData("https://netlab.example.org", "https://netlab.example.org/#/auth/callback", false)]
+    public void Google_Provider_Requires_A_Usable_Callback(string origin, string redirect, bool enabled)
+    {
+        var cfg = new ConfigurationBuilder().AddInMemoryCollection().Build();
+        cfg["ACADEMY_PUBLIC_URL"] = origin;
+        cfg["GOOGLE_REDIRECT_URI"] = redirect;
+        cfg["GOOGLE_CLIENT_ID"] = "demo.apps.googleusercontent.com";
+        Assert.False(PlatformOptions.From(cfg).GoogleEnabled);
+        cfg["GOOGLE_CLIENT_SECRET"] = "local-fixture";
+        var options = PlatformOptions.From(cfg);
+        Assert.Equal(enabled, options.GoogleEnabled);
+        if (enabled) Assert.Equal(origin.TrimEnd('/') + "/api/v1/auth/google/callback", options.GoogleRedirectUri);
+    }
+
+    [Fact]
+    public async Task Google_Cancellation_Preserves_The_Learner_Destination_And_Consumes_State()
+    {
+        var (state, cookie) = await StartGoogleAsync("#/exam");
+        var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/auth/google/callback?error=access_denied&state={Uri.EscapeDataString(state)}");
+        request.Headers.Add("Cookie", cookie);
+        var cancelled = await _client.SendAsync(request);
+        Assert.Contains("error=google_cancelled", cancelled.Headers.Location!.OriginalString);
+        Assert.Contains("next=%23%2Fexam", cancelled.Headers.Location.OriginalString);
+        Assert.True(cancelled.Headers.CacheControl?.NoStore);
+        Assert.Contains("error=google_state", (await CallbackAsync(state, cookie)).Headers.Location!.ToString());
     }
 
     private async Task<(string State, string Cookie)> StartGoogleAsync(string returnTo = "#/my-labs")

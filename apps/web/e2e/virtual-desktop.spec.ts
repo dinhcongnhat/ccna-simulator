@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('./');
-  await expect(page.locator('.pc-screen')).toHaveCount(3);
+  await page.goto('./#/');
+  await expect(page.locator('.pc-screen')).toHaveCount(4);
 });
 test('opens the PC monitor by keyboard and uses the same IP and CMD as the topology', async ({ page }) => {
   const id = (s: string) => page.getByTestId(s);

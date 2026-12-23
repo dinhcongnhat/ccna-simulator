@@ -1,0 +1,474 @@
+@205
+q: Which two capabilities of Cisco DNA Center make it more extensible? (Choose two)
+a: Adapters that support all families of Cisco IOS software
+b: SDKs that support interaction with third-party network equipment
+c: Customized versions for small, medium, and large enterprises
+d: REST APIs that allow external applications to interact natively with Cisco DNA Center
+e: Modular design that is upgradable as needed
+x: The correct answers are **B and D**. Cisco DNA Center (Catalyst Center) is an open platform that can be extended in two directions:
+- **B:** the **multivendor SDK** (device packs) on the southbound side lets it discover and manage equipment from other vendors.
+- **D:** the **REST APIs** on the northbound side let external applications, such as ITSM or IPAM tools, work with it directly.
+
+Why the other options are wrong:
+- **A:** supporting Cisco IOS is basic compatibility, not extensibility.
+- **C:** there are appliance sizes, but no customized editions for each size of company.
+- **E:** upgrading modules maintains the product. It does not open it to other systems.
+@206
+q: An engineer configures an OSPF neighbor as a designated router. Which state verifies the designated router is in the proper mode?
+x: The correct answer is **C (Full)**. On a multiaccess network such as Ethernet, every OSPF router forms a **full** adjacency with the DR and the BDR and synchronises its link-state database with them. In `show ip ospf neighbor` this appears as `FULL/DR`.
+
+Why the other options are wrong:
+- **A (Exchange):** the routers are still exchanging database descriptions.
+- **B (2-way):** the normal final state between two routers that are neither DR nor BDR (DROTHER).
+- **D (Init):** a hello has been received, but communication is only one-way so far.
+@207
+q: Which statement correctly describes the function of virtual machines?
+a: Virtualized servers run most efficiently when they are physically connected to a switch that is separate from the hypervisor
+b: The hypervisor can virtualize physical components including CPU, memory, and storage
+c: Each hypervisor can support a single virtual machine and a single software switch
+d: The hypervisor communicates on Layer 3 without the need for additional resources
+x: The correct answer is **B**. The **hypervisor** (type 1 such as VMware ESXi or KVM, or type 2 on top of an operating system) **virtualizes the hardware** of a server, that is CPU, memory, storage and network cards, and shares it among several independent virtual machines.
+
+Why the other options are wrong:
+- **A:** VMs connect to a virtual switch inside the hypervisor, not each to its own physical switch.
+- **C:** one hypervisor runs many VMs and can have several virtual switches.
+- **D:** a virtual switch works at Layer 2. Routing needs a virtual router or an external device.
+@208
+q: Refer to the exhibit. An engineer is bringing up a new circuit to the MPLS provider on the Gi0/1 interface of Router1 (R1). The new circuit uses eBGP and learns the route to VLAN25 (subnet 10.10.13.0/25) from the BGP path. What is the expected behavior for the traffic flow for route 10.10.13.0/25?
+a: Traffic to 10.10.13.0/25 is load balanced out of multiple interfaces
+b: Route 10.10.13.0/25 is updated in the routing table as being learned from interface Gi0/1
+c: Traffic to 10.10.13.0/25 is asymmetrical
+d: Route 10.10.13.0/25 learned via the Gi0/0 interface remains in the routing table
+t: OSPF topology with R2 (Site B), R1 (Site A) and the Internet || R1 currently learns 10.10.13.0/25 through OSPF (AD 110). The new MPLS circuit on R1's Gi0/1 learns the same route through eBGP (AD 20).
+x: The correct answer is **B**. R1 now learns the **same prefix**, `10.10.13.0/25`, from two protocols, so it compares the administrative distance:
+- OSPF: 110 (the current route)
+- **eBGP: 20** (the new circuit on Gi0/1)
+
+eBGP has the lower value, so its route **replaces** the OSPF route, and the table now shows the prefix through Gi0/1.
+
+Why the other options are wrong:
+- **A:** a router does not balance load between two protocols with different administrative distances.
+- **C:** the question asks which route R1 uses. Nothing is said about the return path.
+- **D:** the OSPF route is removed from the routing table. It comes back only if the BGP route is lost.
+@209
+q: Refer to the exhibit. The New York router is configured with static routes pointing to the Atlanta and Washington sites. Which two tasks must be performed so that the Serial0/0/0 interfaces on the Atlanta and Washington routers can reach one another? (Choose two)
+a: Configure the ipv6 route 2023::/126 2012::1 command on the Atlanta router
+b: Configure the ipv6 route 2012::/126 2023::2 command on the Washington router
+c: Configure the ipv6 route 2023::/126 2012::2 command on the Atlanta router
+d: Configure the ipv6 route 2012::/126 2023::1 command on the Washington router
+e: Configure the ipv6 route 2012::/126 s0/0/0 command on the Atlanta router
+t: IPv6 static routing between Atlanta, New-York and Washington || The serial links are Atlanta–New-York (2012::/126) and New-York–Washington (2023::/126).
+x: The correct answers are **B and C**. New York is directly connected to both links. Atlanta and Washington each lack a route to the **far** link, and the next hop must be New York's address on the link they share:
+- **C, on Atlanta:** `ipv6 route 2023::/126 2012::2`
+- **B, on Washington:** `ipv6 route 2012::/126 2023::2`
+
+Why the other options are wrong:
+- **A:** `2012::1` is Atlanta's own address.
+- **D:** `2023::1` is not used by any router. New York has `2023::2`.
+- **E:** `2012::/126` is already directly connected to Atlanta.
+@210
+q: Which two WAN architecture options help a business increase scalability and reliability for the network? (Choose two)
+a: asynchronous routing
+b: single-homed branches
+c: dual-homed branches
+d: static routing
+e: dynamic routing
+x: The correct answers are **C and E**.
+- **C (dual-homed branches):** two WAN connections, to one or two providers, remove the single point of failure and make the network more **reliable**.
+- **E (dynamic routing):** OSPF, EIGRP or BGP learn new networks and find another path after a failure by themselves, so the network **scales** without manual work.
+
+Why the other options are wrong:
+- **A:** asynchronous routing is not a WAN architecture option and improves neither property.
+- **B:** a single connection is a single point of failure.
+- **D:** static routes must be changed by hand on every router, which does not scale.
+@211
+q: When using Direct Sequence Spread Spectrum (DSSS), which three 2.4-GHz channels are used to limit collisions?
+x: The correct answer is **A (1, 6, 11)**. In the **2.4 GHz** band, neighbouring channel numbers are only 5 MHz apart, but a DSSS channel is **22 MHz** wide. Channels must be at least five numbers apart to avoid overlap, which leaves **1, 6 and 11**.
+
+Why the other options are wrong:
+- **B (1, 5, 10):** channels 1 and 5 overlap slightly.
+- **C (1, 2, 3) and D (5, 6, 7):** these overlap almost completely.
+@212
+q: When configuring IPv6 on an interface, which two IPv6 multicast groups are joined? (Choose two)
+x: The correct answers are **D (`FF02::1`) and E (`FF02::2`)**. Multicast addresses begin with `FF`, and `FF02` means link-local scope. A router interface with IPv6 routing enabled joins:
+- **`FF02::1`:** all nodes on the link
+- **`FF02::2`:** all routers on the link
+- a solicited-node group `FF02::1:FFxx:xxxx` for each of its addresses
+
+`show ipv6 interface` lists them under "Joined group address(es)".
+
+Why the other options are wrong:
+- **A (`2000::/3`):** the global unicast range.
+- **B (`2002::5`):** a unicast address from the 6to4 range.
+- **C (`FC00::/7`):** the unique local range.
+@213
+q: A network engineering team deploys two AI tools: Tool 1 analyzes interface error logs, CPU thresholds and historical telemetry to warn of hardware failures 48 hours in advance; Tool 2 uses an LLM chatbot to generate standard configuration templates and summarize incidents from natural-language prompts. Which types of AI do these two tools represent?
+a: Tool 1: Generative AI | Tool 2: Predictive AI
+b: Tool 1: Predictive AI | Tool 2: Generative AI
+c: Tool 1: Deterministic AI | Tool 2: Predictive AI
+d: Tool 1: Generative AI | Tool 2: Machine Learning
+x: The correct answer is **B**.
+- **Predictive AI** learns from past telemetry and logs to **forecast** what is likely to happen, such as a coming hardware failure.
+- **Generative AI**, such as a large language model, **creates new content** from a prompt: configuration templates, scripts and incident summaries.
+
+Why the other options are wrong: **A** swaps the two terms, and **C** and **D** use labels that do not fit the tools described.
+@214
+q: What is the core role of AI and machine learning (ML) in modern network management platforms such as Cisco Catalyst Center or Cisco Meraki?
+a: Completely replacing the TCP/IP protocol with an internal neural network.
+b: Predictive analytics and pattern recognition to detect anomalies, find root causes (RCA) and suggest proactive fixes before users are affected.
+c: Automatically replacing failed switch hardware without an engineer.
+d: Requiring all SSH and SNMP to be turned off on edge devices.
+x: The correct answer is **B**. The platform builds a **baseline** of normal behaviour from telemetry. AI/ML then finds **anomalies** against that baseline, helps with **root cause analysis** and suggests guided remediation, often before users notice a problem.
+
+Why the other options are wrong:
+- **A:** AI does not replace TCP/IP.
+- **C:** software cannot swap physical hardware.
+- **D:** management protocols such as SSH and SNMP stay in use.
+@215
+q: Which characteristic correctly distinguishes Terraform from Ansible in network infrastructure automation?
+a: Ansible uses a state file (tfstate), while Terraform runs imperative YAML playbooks.
+b: Ansible requires an agent on every Cisco switch, while Terraform runs only over Telnet.
+c: Ansible is an agentless configuration management tool (using SSH/NETCONF) that pushes changes from YAML playbooks; Terraform is a declarative Infrastructure as Code (IaC) tool that provisions infrastructure and tracks its state in a state file (terraform.tfstate).
+d: Terraform is used only for OSPF, while Ansible is used only for Spanning Tree.
+x: The correct answer is **C**.
+- **Ansible** needs no agent and **pushes** configuration over SSH, NETCONF or REST from YAML **playbooks**.
+- **Terraform** is **declarative** IaC written in HCL. It provisions infrastructure and keeps a **state file** (`terraform.tfstate`), which it uses to find differences and plan the changes.
+
+Why the other options are wrong:
+- **A:** the two tools are swapped.
+- **B:** Ansible is agentless, and Terraform uses provider APIs, not Telnet.
+- **D:** neither tool is limited to one protocol.
+@216
+q: In Terraform's Infrastructure as Code (IaC) model, the statement "declare the desired end state and let the tool work out what to create, change or delete" describes which characteristic?
+c: Declarative model with state management (tfstate)
+x: The correct answer is **C**. In a **declarative** model you describe only the **desired end state**. Terraform compares it with the state file (`tfstate`) and works out a plan to add, change or destroy resources.
+
+Why the other options are wrong:
+- **A (imperative) and B (procedural):** the author must spell out every step in order.
+- **D (agent-based polling):** agents that fetch their configuration regularly are typical of Puppet and Chef.
+@217
+q: A Python script calls a controller's REST API only to read a list of devices, without changing the state of the system. Which HTTP method is appropriate and is both safe and idempotent?
+x: The correct answer is **B (`GET`)**. GET only **reads** data. It is **safe**, because it does not change anything on the server, and **idempotent**, because repeating it gives the same result.
+
+Why the other options are wrong:
+- **A (`POST`):** creates a resource. It is neither safe nor idempotent.
+- **C (`PUT`):** replaces a resource completely.
+- **D (`PATCH`):** changes part of a resource.
+@218
+q: An automation script sends a POST request to an API and a new VLAN is created successfully. Which standard HTTP status code is returned?
+x: The correct answer is **B (`201 Created`)**. This is the standard answer when a `POST` creates a new resource.
+
+Why the other options are wrong:
+- **A (`200 OK`):** the general success code, typical for GET and PUT.
+- **C (`204 No Content`):** success without a response body, typical for DELETE.
+- **D (`401 Unauthorized`):** the credentials are missing or wrong.
+@219
+q: Which statement is true when comparing the JSON and YAML data formats in network automation?
+a: JSON uses indentation for hierarchy, while YAML uses curly braces {}.
+b: YAML supports inline comments with the # character, while standard JSON does not support comments.
+c: JSON does not support arrays.
+d: YAML requires every key to be in double quotes " ".
+x: The correct answer is **B**. YAML is designed to be easy for people to read. It shows structure by **indentation** and allows **comments** with `#`. Standard JSON (RFC 8259) has **no comments**.
+
+Why the other options are wrong:
+- **A:** the two formats are swapped.
+- **C:** JSON arrays are written in square brackets, `[ ... ]`.
+- **D:** double quotes around keys are a rule of JSON, not of YAML.
+@220
+q: Look at the following JSON returned by an API. Which statement is TRUE?
+a: "vlans" is a JSON object that contains 2 key-value pairs.
+b: "vlans" is a JSON array that contains 2 JSON objects, each representing one VLAN.
+c: The JSON is invalid because the value 10 is not in double quotes.
+d: "device" is an array of strings.
+x: The correct answer is **B**. The value of `"vlans"` is written in **square brackets** `[ ... ]`, so it is an **array**. It has two elements in braces `{ ... }`, and each one is an **object** that describes a VLAN.
+
+Why the other options are wrong:
+- **A:** an object would be written in braces, not brackets.
+- **C:** numbers need no quotes in JSON.
+- **D:** `"device"` holds a single string.
+@221
+q: Switch SW1 is the primary root bridge for VLAN 10. To stop an unknown switch connected downstream from sending superior BPDUs and taking over the root role, which command should the engineer configure, and on which type of port?
+a: spanning-tree guard root on access ports connected to user PCs.
+b: spanning-tree guard loop on the port that leads up to the core.
+c: spanning-tree guard root on designated ports that face downstream switches, where a superior BPDU must never be received.
+d: spanning-tree bpduguard enable on the root port.
+x: The correct answer is **C**. **Root guard** belongs on **designated ports that face downstream switches**. If a superior BPDU arrives, the port goes to `root-inconsistent` and stops forwarding. It recovers by itself when those BPDUs stop.
+
+Why the other options are wrong:
+- **A:** ports for PCs are protected with BPDU guard.
+- **B:** loop guard protects against BPDUs that *stop* arriving.
+- **D:** BPDU guard on the root port would shut down the link to the real root bridge.
+@222
+q: On a fiber link between two distribution switches, a non-designated port (alternate or root port) stops receiving BPDUs from the other side because of a unidirectional link failure (one receive strand is broken, but it can still transmit). Which feature prevents this port from moving to forwarding and causing a Layer 2 loop?
+x: The correct answer is **C (loop guard)**. When a root or alternate port stops receiving BPDUs, STP would normally assume that the neighbor is gone and move the port to forwarding, which creates a loop. **Loop guard** (`spanning-tree guard loop`) puts the port into `loop-inconsistent` (blocking) instead.
+
+Why the other options are wrong:
+- **A (root guard):** reacts to *superior* BPDUs, not to missing ones.
+- **B (BPDU filter):** suppresses BPDUs and would make the risk of a loop greater.
+- **D (PortFast):** is meant for edge ports and skips the protective states.
+@223
+q: An engineer has enabled PortFast on the access ports for PCs and IP phones. Which global command should be used to protect the network if somebody plugs a small unauthorized (rogue) switch into a desk outlet?
+x: The correct answer is **A (`spanning-tree portfast bpduguard default`)**. This global command turns on **BPDU guard for every PortFast port**. When a switch is plugged in and sends a BPDU, the port goes to `err-disabled` at once.
+
+Why the other options are wrong:
+- **B:** `spanning-tree guard root` is an interface command and protects the position of the root bridge.
+- **C:** with BPDU filter the port does not shut down. It only loses its PortFast status when a BPDU arrives.
+- **D:** this selects the STP version and gives no protection against rogue switches.
+@224
+q: What is the main difference between enabling BPDU guard globally and BPDU filter globally on PortFast ports of a Cisco Catalyst switch?
+a: Both put the port into err-disabled when a BPDU is received.
+b: Global BPDU guard puts the port into err-disabled when a BPDU is received; global BPDU filter sends a few BPDUs at link up and then stops, and if a BPDU is received it disables PortFast so that the port runs normal STP again (unlike BPDU filter on an interface, which turns STP off and ignores all BPDUs).
+c: BPDU filter works only on trunk ports.
+d: BPDU guard automatically reopens the port as soon as the unknown switch is unplugged, without any action.
+x: The correct answer is **B**.
+- **Global BPDU guard** reacts strictly: the port goes to `err-disabled` and needs `shutdown` / `no shutdown` or `errdisable recovery`.
+- **Global BPDU filter** (`spanning-tree portfast bpdufilter default`) reacts softly: when a BPDU arrives, the port loses PortFast and takes part in STP as usual.
+
+BPDU filter configured **on an interface** is dangerous, because it ignores all BPDUs and can allow a loop.
+
+Why the other options are wrong:
+- **A:** only BPDU guard uses err-disabled.
+- **C:** it is meant for edge ports.
+- **D:** the port stays down unless automatic recovery is configured.
+@225
+q: Which set of matches between an STP protection feature and the resulting port state is CORRECT?
+d: All three put the port into err-disabled
+x: The correct answer is **B**:
+- **BPDU guard → `err-disabled`**
+- **Root guard → `root-inconsistent`**
+- **Loop guard → `loop-inconsistent`**
+
+The two "inconsistent" states recover by themselves when the cause is gone. An `err-disabled` port must be brought back by an administrator or by `errdisable recovery`.
+@226
+q: A company is opening many small branches with no IT staff on site. It wants switches and APs to download their configuration as soon as they are connected to the Internet (Zero-Touch Provisioning, ZTP) and to manage everything from one web dashboard in the vendor's cloud. Which architecture fits best?
+a: Traditional CLI management over SSH, device by device.
+b: A hardware WLC installed locally at each branch.
+c: A cloud-managed architecture (such as Cisco Meraki), with the management and control functions in the cloud.
+d: A separate TACACS+ server at each branch.
+x: The correct answer is **C**. In a **cloud-managed** architecture such as Cisco Meraki, a new device connects to the vendor's cloud as soon as it has power and Internet access. It then downloads its configuration by itself, so no engineer and no local controller are needed at the branch.
+
+Why the other options are wrong:
+- **A:** somebody must configure every device by hand.
+- **B:** hardware must be installed and maintained at every site.
+- **D:** TACACS+ controls who may log in. It does not provision devices.
+@227
+q: In an enterprise network with a Cisco Catalyst 9800 Series wireless controller (running IOS XE), in which architecture do the access points operate?
+a: Autonomous APs, each working independently.
+b: Controller-based (centralized), with lightweight APs connected to the Catalyst 9800 WLC through CAPWAP tunnels (control/data).
+c: Ad hoc peer-to-peer without any network cable.
+d: 802.11b only.
+x: The correct answer is **B**. The Catalyst 9800 manages **lightweight APs** in the centralized **split-MAC** architecture. Each AP builds **CAPWAP** tunnels to the controller: UDP 5246 for control and UDP 5247 for data.
+
+Why the other options are wrong:
+- **A:** autonomous APs work without a controller.
+- **C:** ad hoc mode connects clients directly and has no AP or controller.
+- **D:** the platform supports modern standards such as Wi-Fi 6 and 6E.
+@228
+q: Which password authentication mechanism does WPA3-Personal use to resist offline password guessing better than WPA2-Personal?
+a: TKIP with dynamic RC4 keys
+c: Open authentication with no password
+x: The correct answer is **B (SAE)**. WPA3-Personal replaces the pre-shared key handshake of WPA2 with **Simultaneous Authentication of Equals**, also called the Dragonfly handshake. An attacker cannot test passwords offline against captured traffic, and forward secrecy protects traffic that was recorded earlier.
+
+Why the other options are wrong:
+- **A and D:** TKIP/RC4 and WEP are outdated and insecure.
+- **C:** open authentication checks no password at all.
+@229
+q: A lightweight AP connects over a WAN and a firewall to a central WLC. Which two UDP ports must be opened for the CAPWAP control and CAPWAP data tunnels?
+a: UDP 5246 (control) and UDP 5247 (data)
+b: TCP 5246 (control) and TCP 5247 (data)
+c: UDP 1812 and UDP 1813
+d: TCP 22 and UDP 161
+x: The correct answer is **A**. CAPWAP runs over **UDP**: port **5246** for control, which is always encrypted with DTLS, and port **5247** for data.
+
+Why the other options are wrong:
+- **B:** the numbers are right, but CAPWAP does not use TCP.
+- **C:** RADIUS authentication and accounting.
+- **D:** SSH and SNMP.
+@230
+q: Routers R1 and R2 are directly connected over GigabitEthernet in area 0. On R1, show ip ospf neighbor shows that neighbor R2 is permanently stuck in INIT. What is the most likely cause?
+a: The two routers use different OSPF process IDs.
+b: R1 receives hello packets from R2, but R1's hellos do not reach R2 (or are blocked in one direction by an ACL), so R1's router ID does not appear in R2's hellos.
+c: An MTU mismatch between the two interfaces (1500 vs 1600).
+d: The two routers have the same router ID.
+x: The correct answer is **B**. **INIT** means one-way communication: R1 hears R2, but R2's hellos do not list R1's router ID, because R2 has never heard R1. Typical causes are an ACL or a fault that affects **one direction** only.
+
+Why the other options are wrong:
+- **A:** process IDs do not have to match.
+- **C:** an MTU mismatch gets the neighbors stuck later, in EXSTART.
+- **D:** with a duplicate router ID the routers do not become neighbors, and IOS logs a specific message about it.
+@231
+q: Two OSPF routers become neighbors but do not synchronize their LSDBs and are stuck in the EXSTART state. Which check quickly finds the most common cause?
+a: Check the MTU on both interfaces (show interfaces / show ip ospf interface).
+b: Change the OSPF process IDs so that they match.
+c: Configure passive-interface on the link between the routers.
+d: Turn off CDP on the interface.
+x: The correct answer is **A**. In **EXSTART** the routers begin to exchange database description (DBD) packets, which contain the **interface MTU**. If the values differ (for example 1500 and 1600) and `ip ospf mtu-ignore` is not set, the exchange never finishes.
+
+Why the other options are wrong:
+- **B:** the process ID is locally significant.
+- **C:** a passive interface would end the neighbor relationship completely.
+- **D:** CDP has no effect on OSPF.
+@232
+q: A router receives a packet with destination IP 192.168.10.130. The routing table contains the following 3 routes. Which route does the router choose to forward the packet?
+a: 192.168.10.0/24, because OSPF has the lowest AD (110).
+b: 192.168.10.128/26, because it has the lowest metric.
+c: 192.168.10.128/27, because it has the longest prefix (longest prefix match for 192.168.10.130, even though its AD is 200!).
+d: Load balance over all 3 paths.
+x: The correct answer is **C**. All three routes contain `192.168.10.130`:
+- `/24` covers .0 to .255
+- `/26` covers .128 to .191
+- **`/27` covers .128 to .159**
+
+A router always forwards with the **longest prefix match** first, so the /27 is used. Administrative distance only decides which route is *installed* when several sources offer exactly the same prefix.
+
+Why the other options are wrong: **A** and **B** compare administrative distance and metric across different prefixes, and **D** needs equal routes to the same prefix.
+@233
+q: An engineer bundles Gi0/1 and Gi0/2 into Port-Channel 1 with LACP, but one port goes into the state (I) (stand-alone) or (s) (suspended). Which sets of parameters MUST MATCH on all physical ports in the EtherChannel? (Choose 2)
+a: Port number and CDP state
+b: Speed, duplex and trunking settings (allowed VLANs, native VLAN)
+c: The physical MAC address of each port
+d: The same switchport access VLAN / trunk mode on both switches
+x: The correct answers are **B and D**. All member ports must have the same **speed and duplex**, the same **mode** (access or trunk), the same access VLAN, or for a trunk the same native VLAN and allowed VLAN list. The mode must also fit the other end of the link.
+
+Why the other options are wrong:
+- **A:** port numbers can be different at each end, and CDP does not matter.
+- **C:** every physical port always has its own MAC address.
+@234
+q: Which actions together prevent both switch-spoofing and double-tagging VLAN hopping attacks on a switch port for users? (Choose 2)
+a: Set the port to switchport mode access and turn off DTP with switchport nonegotiate.
+b: Change the native VLAN on trunks to an unused VLAN (not VLAN 1) and allow only the VLANs that are needed.
+c: Enable spanning-tree portfast on the trunk port.
+d: Put all ports into VLAN 1.
+x: The correct answers are **A and B**.
+- **A stops switch spoofing:** a fixed access port without DTP cannot be talked into becoming a trunk.
+- **B stops double tagging:** the attack works only if the attacker's VLAN is the native VLAN of the trunk, so the native VLAN should be one that no user port belongs to.
+
+Why the other options are wrong:
+- **C:** PortFast on a trunk makes loops more likely and does not stop VLAN hopping.
+- **D:** VLAN 1 is the default native VLAN, so this makes double tagging easier.
+@235
+q: After ip dhcp snooping and ip dhcp snooping vlan 10 were configured on an access switch, no workstation gets an IP address from the DHCP server on port Gi0/24, although it worked before. Which command is missing, and where?
+a: ip dhcp snooping trust in interface mode on GigabitEthernet0/24 (the uplink towards the DHCP server).
+b: ip dhcp snooping trust on every port that connects to a PC.
+c: no ip arp inspection on VLAN 10.
+d: ip helper-address on interface Gi0/24 of the Layer 2 switch.
+x: The correct answer is **A**. With DHCP snooping every port is **untrusted** by default, and the switch drops DHCP **offers and acknowledgements** that arrive there. The port towards the real DHCP server must be trusted: `ip dhcp snooping trust` on **Gi0/24**.
+
+Why the other options are wrong:
+- **B:** trusting the PC ports would allow a rogue DHCP server, which is exactly what the feature should prevent.
+- **C:** ARP inspection was not configured and does not block DHCP.
+- **D:** a helper address belongs on a Layer 3 interface when the server is in another subnet.
+@236
+q: Host 10.10.10.50/24 must be blocked from HTTPS (TCP 443) on server 172.16.1.100/24, while all other connections (including ping and HTTP) stay allowed. Which ACL and placement are best?
+a: access-list 10 deny host 10.10.10.50 -> permit any, applied out near the server.
+b: access-list 110 deny tcp host 10.10.10.50 host 172.16.1.100 eq 443 -> access-list 110 permit ip any any, applied in on the interface near the source (10.10.10.50).
+c: access-list 110 deny tcp host 10.10.10.50 host 172.16.1.100 eq 443 applied in near the source (no other line needed).
+d: access-list 110 deny udp host 10.10.10.50 host 172.16.1.100 eq 443 -> permit ip any any.
+x: The correct answer is **B**. Filtering by source, destination and port needs an **extended ACL** (100 to 199), which is placed **close to the source**. The line `permit ip any any` is needed because of the implicit deny at the end.
+
+Why the other options are wrong:
+- **A:** a standard ACL looks only at the source address and would block *all* traffic from this host.
+- **C:** without a permit line the implicit deny blocks everything.
+- **D:** HTTPS uses **TCP** 443 here, not UDP.
+@237
+q: PAT (NAT overload) is being configured for the internal network 192.168.10.0/24 to reach the Internet through Gi0/0. The engineer has created access-list 1 permit 192.168.10.0 0.0.0.255 and set ip nat inside on Gi0/1 and ip nat outside on Gi0/0. Which command is still missing?
+x: The correct answer is **B (`ip nat inside source list 1 interface GigabitEthernet0/0 overload`)**. It joins the ACL (who is translated) to the outside interface (whose address is used). The keyword **`overload`** turns on PAT, so many hosts can share one address by using different port numbers.
+
+Why the other options are wrong:
+- **A:** static NAT maps single addresses one to one and is not PAT.
+- **C:** the direction is wrong (`outside source`), and so is the interface.
+- **D:** a default route is needed for Internet access, but it translates nothing, and Gi0/1 is the inside interface.
+@238
+q: Which QoS mechanism smooths traffic (buffers excess traffic) so that it stays within the provider's committed rate (CIR), instead of dropping packets immediately?
+x: The correct answer is **B (traffic shaping)**. **Shaping** puts excess packets into a **buffer** and sends them later at an even rate. Bursts are smoothed out and fewer packets are lost, at the price of some extra delay.
+
+Why the other options are wrong:
+- **A (policing):** drops or re-marks excess traffic at once, with no buffering.
+- **C (WRED):** drops packets at random before a queue is full, in order to avoid congestion.
+- **D (LLQ):** a priority queue for voice and video.
+@239
+q: Which mechanism lets an IPv6 host configure a complete global unicast address by itself, combining the prefix from a Router Advertisement (RA) with an interface ID (EUI-64 or random), without a DHCPv6 server assigning the address?
+a: Stateful DHCPv6
+x: The correct answer is **B (SLAAC)**. With **Stateless Address Autoconfiguration** (RFC 4862) the host learns the /64 prefix and the default gateway from a router advertisement (ICMPv6). It then creates the 64-bit interface ID itself.
+
+Why the other options are wrong:
+- **A (stateful DHCPv6):** a server assigns the complete address and keeps a record of it.
+- **C (proxy ARP):** an IPv4 feature in which a router answers ARP requests for other hosts.
+- **D (NAT64):** translates between IPv6 and IPv4.
+@240
+q: On a switch port for an office PC, port security allows at most 2 MAC addresses. If a third device is connected, the port must keep working for the 2 valid addresses, drop frames from the unknown address, increase the violation counter and send a syslog message/SNMP trap. Which violation mode should be used?
+a: shutdown (default)
+x: The correct answer is **C (restrict)**. The three violation modes differ as follows:
+- **restrict:** the port stays up, unknown frames are dropped, the counter goes up and a log message or trap is sent.
+- **protect:** the port stays up and unknown frames are dropped, but **silently**, with no counter and no log.
+- **shutdown** (default): the whole port goes to err-disabled, so the valid devices lose their connection too.
+
+`err-disable` (**D**) is the resulting state of the port, not a violation mode.
+@241
+q: What is the correct order of Cisco IOS syslog severity levels, from most severe to least severe (number 0 to number 7)?
+x: The correct answer is **A**: 0 Emergency, 1 Alert, 2 Critical, 3 Error, 4 Warning, 5 Notification, 6 Informational, 7 Debugging. **The lower the number, the more severe the event.**
+
+A memory aid: **E**very **A**wesome **C**isco **E**ngineer **W**ill **N**eed **I**ce cream **D**aily.
+
+Option **B** has the order reversed, and **C** and **D** mix up several levels.
+@242
+q: What is the ascending order (most trusted to least trusted) of the default administrative distances (AD) for Connected, Static, eBGP, Internal EIGRP, OSPF, IS-IS and RIP?
+x: The correct answer is **A (0, 1, 20, 90, 110, 115, 120)**:
+- Connected 0
+- Static 1
+- eBGP 20
+- Internal EIGRP 90
+- OSPF 110
+- IS-IS 115
+- RIP 120
+
+Two more are worth knowing: external EIGRP 170 and iBGP 200. **The lower the value, the more the source is trusted.**
+@243
+q: Match each Spanning Tree protection feature (STP guards) on the left with the correct behavior on the right:
+m: || Puts an access port into err-disabled if a BPDU arrives from an unknown switch.
+m: || Puts the port into root-inconsistent if a superior BPDU arrives, protecting the position of the root bridge.
+m: || Puts a non-designated port into loop-inconsistent if BPDUs stop arriving (one-way cable fault).
+m: || Stops sending/receiving BPDUs on an edge port (when enabled globally, PortFast is turned off if a BPDU arrives).
+x: What each feature reacts to, and what happens:
+- **BPDU guard:** a BPDU arrives on a PortFast access port. The port goes to `err-disabled`.
+- **Root guard:** a *superior* BPDU arrives. The port goes to `root-inconsistent`, and the root bridge keeps its place.
+- **Loop guard:** BPDUs *stop* arriving on a root or alternate port, for example after a one-way fiber fault. The port goes to `loop-inconsistent`.
+- **BPDU filter:** suppresses BPDUs on edge ports.
+@244
+q: Match each REST API HTTP method on the left with the appropriate CRUD operation on the right:
+m: || Create (makes a new resource, usually returns 201 Created).
+m: || Read (gets data, changes nothing, usually returns 200 OK).
+m: || Update (PUT replaces the whole resource, PATCH changes part of it).
+m: || Delete (removes the resource, usually returns 200 or 204 No Content).
+x: The standard mapping between REST and CRUD:
+- **POST = Create**, usually `201 Created`
+- **GET = Read**, usually `200 OK`
+- **PUT / PATCH = Update:** PUT replaces the whole resource, PATCH changes a part of it
+- **DELETE = Delete**, usually `200 OK` or `204 No Content`
+@245
+q: Match each automation and AI tool (CCNA v1.1) on the left with the correct description on the right:
+m: || Agentless, pushes over SSH/NETCONF, uses YAML playbooks.
+m: || Declarative IaC, manages state with a state file (.tfstate), written in HCL.
+m: || Analyzes historical telemetry to forecast congestion/device failures and detect anomalies.
+m: || Creates text, automation scripts, runbooks or incident summaries from a prompt.
+x: - **Ansible:** agentless, pushes changes over SSH or NETCONF from YAML playbooks.
+- **Terraform:** declarative Infrastructure as Code in HCL, with a `.tfstate` file that records the current state.
+- **Predictive AI:** uses past telemetry to **forecast** failures and find anomalies.
+- **Generative AI:** **creates** new text, scripts and summaries from a prompt.
+@246
+q: Match each syslog severity level on the left with its standard meaning on the right:
+m: ||
+m: ||
+m: || Warning conditions (for example %SW_DAI-4-DHCP_SNOOPING_DENY).
+m: || Normal but significant condition (for example %LINEPROTO-5-UPDOWN, %OSPF-5-ADJCHG).
+m: ||
+m: ||
+x: The levels asked about most often in CCNA:
+- **0 Emergency:** the system is unusable.
+- **3 Error:** error conditions.
+- **4 Warning:** warning conditions.
+- **5 Notification:** normal but significant, seen very often for link and OSPF neighbor changes.
+- **6 Informational:** informational messages.
+- **7 Debugging:** output of `debug` commands.
+
+Levels 1 (Alert) and 2 (Critical) complete the list.

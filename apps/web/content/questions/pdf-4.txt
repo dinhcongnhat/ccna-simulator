@@ -1,0 +1,595 @@
+@154
+q: R1 học được tuyến 10.10.10.0/24 qua nhiều giao thức định tuyến. Tuyến nào được cài đặt?
+a: tuyến có cost thấp nhất
+b: tuyến có next hop với địa chỉ IP cao nhất
+c: tuyến có độ dài prefix ngắn nhất
+d: tuyến có administrative distance thấp nhất
+x: The correct answer is **D**. The prefix and its length are the same in every protocol, and metrics of different protocols cannot be compared. The router therefore uses the **administrative distance** and installs the route with the lowest value.
+
+Why the other options are wrong:
+- **A:** cost compares paths inside OSPF only.
+- **B:** the value of the next hop address plays no part in choosing a route.
+- **C:** all the routes have the same length here, and a router prefers the *longest* prefix, never the shortest.
+@155
+q: Quan sát cấu hình. Nếu môi trường mạng hoạt động bình thường, loại thiết bị nào phải được kết nối vào interface FastEthernet 0/1?
+x: The correct answer is **C (router)**. Dynamic ARP Inspection checks ARP messages on **untrusted** ports. `ip arp inspection trust` turns this check off for the port. By design only links to network infrastructure (a router or another switch) are trusted, never ports for end devices.
+
+Why the other options are wrong:
+- **A (DHCP client) and D (PC):** end devices must stay on untrusted ports, because ARP spoofing starts there.
+- **B (access point):** the wireless clients behind it are end devices too, so its port should stay untrusted.
+@156
+q: Quan sát cấu hình. Sau khi áp dụng cấu hình, hai router không thiết lập được quan hệ láng giềng OSPF. Nguyên nhân của vấn đề là gì?
+a: OSPF router ID không khớp nhau.
+b: Router2 đang dùng hello timer mặc định.
+c: Câu lệnh network trên Router1 bị cấu hình sai.
+d: OSPF process ID không khớp nhau.
+t: Liên kết láng giềng OSPF (Router1 - Router2) ||
+x: The correct answer is **B**. The hello and dead timers must be the same on both ends. Router1 has `ip ospf hello-interval 5`, which also sets its dead timer to 20 seconds. Router2 has no such command and keeps the **default hello of 10 seconds** (dead 40). The timers do not match, so the routers ignore each other's hellos.
+
+Why the other options are wrong:
+- **A:** router IDs must be different, and they are.
+- **C:** `network 10.10.10.0 0.0.0.3 area 0` matches the /30 correctly.
+- **D:** process IDs are locally significant, so 1000 and 1001 are fine.
+@157
+q: Quan sát sơ đồ và bảng định tuyến. Loại tuyến nào được cấu hình để đi ra Internet?
+t: R1 định tuyến ra Internet ||
+x: The correct answer is **B (default route)**. The table shows `Gateway of last resort is 10.10.10.18 to network 0.0.0.0` and `B* 0.0.0.0/0 [20/0] via 10.10.10.18`. The prefix `0.0.0.0/0` matches every destination that has no better route. That is a **default route**, learned here through eBGP (AD 20).
+
+Why the other options are wrong:
+- **A (host route):** it would have a /32 mask.
+- **C (floating static route):** it would have the code `S` and a raised administrative distance.
+- **D (network route):** it leads to one specific network, such as `10.10.13.0/25`, not to the whole Internet.
+@158
+q: Phải thực hiện hai việc nào để cấu hình NTP đến một server tin cậy ở client mode trên một thiết bị mạng? (Chọn hai)
+a: Bật xác thực NTP.
+b: Kiểm tra múi giờ.
+c: Tắt NTP broadcast.
+d: Chỉ định địa chỉ IP của NTP server.
+e: Đặt khóa riêng (private key) của NTP server.
+x: The correct answers are **A and D**. To synchronise with a **trusted** server, the client needs:
+- **A:** authentication: `ntp authenticate`, `ntp authentication-key <n> md5 <key>` and `ntp trusted-key <n>`.
+- **D:** the server's address: `ntp server <ip> key <n>`. This command puts the device into client mode.
+
+Why the other options are wrong:
+- **B:** the time zone changes only how the time is displayed. NTP itself works in UTC.
+- **C:** broadcast mode is separate and off by default.
+- **E:** NTP uses a shared symmetric key, not a private key of the server.
+@159
+q: Một văn phòng công ty sử dụng bốn tầng trong một tòa nhà:\n- Tầng 1 có 24 người dùng\n- Tầng 2 có 29 người dùng\n- Tầng 3 có 28 người dùng\n- Tầng 4 có 22 người dùng\nSubnet nào tóm tắt (summarize) và phân bổ địa chỉ IP hiệu quả nhất cho cấu hình router?
+a: 192.168.0.0/26 làm summary và 192.168.0.0/29 cho mỗi tầng
+b: 192.168.0.0/24 làm summary và 192.168.0.0/28 cho mỗi tầng
+c: 192.168.0.0/23 làm summary và 192.168.0.0/25 cho mỗi tầng
+d: 192.168.0.0/25 làm summary và 192.168.0.0/27 cho mỗi tầng
+x: The correct answer is **D**.
+1. **Subnet per floor:** the largest floor has 29 users, plus one gateway address: 30 hosts. A /28 gives only 14, while a **/27 gives exactly 30**.
+2. **Summary:** four /27 subnets (.0, .32, .64 and .96) together are 128 addresses, which is **192.168.0.0/25**.
+
+Why the other options are wrong:
+- **A:** a /29 has only 6 usable addresses.
+- **B:** a /28 has only 14 usable addresses.
+- **C:** a /25 per floor offers 126 addresses, far more than needed, and four of them need a /23.
+@160
+q: Kiến trúc spine-and-leaf cho phép mở rộng mạng theo cách nào khi cần thêm access port?
+a: Có thể thêm một spine switch và một leaf switch với các kết nối dự phòng giữa chúng.
+b: Có thể thêm một spine switch với các uplink tối thiểu 40 GB.
+c: Có thể thêm một leaf switch với một kết nối duy nhất đến core spine switch.
+d: Có thể thêm một leaf switch với kết nối đến mọi spine switch.
+x: The correct answer is **D**. In a spine-and-leaf design servers connect to **leaf** switches only, and every leaf connects to **every spine**. For more access ports you add another leaf and link it to all spines. Any two leaves are still the same number of hops apart.
+
+Why the other options are wrong:
+- **A:** access ports need only a leaf. A new spine adds bandwidth between leaves, not ports for servers.
+- **B:** adding a spine gives more capacity, not access ports, and no fixed uplink speed is required.
+- **C:** a single link to one spine breaks the design and leaves no redundancy.
+@161
+q: Yếu tố thiết kế nào là thực hành tốt nhất khi triển khai hạ tầng không dây 802.11b?
+a: tắt TPC để access point có thể thương lượng mức tín hiệu với các thiết bị không dây kết nối vào nó.
+b: đặt tốc độ dữ liệu tối đa là 54 Mbps trên Cisco Wireless LAN Controller
+c: phân bổ các kênh không chồng lấn cho các access point đặt gần nhau về mặt vật lý
+d: cấu hình access point cung cấp cho client tối đa 5 Mbps
+x: The correct answer is **C**. 802.11b works in the 2.4 GHz band, where a channel is 22 MHz wide but channel numbers are only 5 MHz apart. Access points that are close together must therefore use the **nonoverlapping channels 1, 6 and 11** to avoid interference.
+
+Why the other options are wrong:
+- **A:** transmit power control (TPC) should stay on, because it adjusts the power of the APs to limit interference.
+- **B:** 802.11b reaches at most 11 Mbps. 54 Mbps belongs to 802.11a and 802.11g.
+- **D:** the 802.11b rates are 1, 2, 5.5 and 11 Mbps. Limiting clients to 5 Mbps is no best practice.
+@162
+q: Địa chỉ MAC nào được nhận dạng là địa chỉ ảo của VRRP?
+x: The correct answer is **A (`0000.5E00.010a`)**. VRRP virtual MAC addresses for IPv4 have the form `0000.5E00.01XX`, where `XX` is the group number (VRID) in hexadecimal. Here `0a` is group 10.
+
+Why the other options are wrong:
+- **B (`0005.3711.0975`):** an ordinary device address.
+- **C (`0000.0C07.AC99`):** the virtual MAC address of **HSRP version 1**, `0000.0C07.ACXX`.
+- **D (`0007.C070.AB01`):** made to look like an FHRP address, but it is none. GLBP uses `0007.B400.XXYY`.
+@163
+q: Loại mã hóa không dây nào được dùng cho WPA2 ở chế độ preshared key?
+x: The correct answer is **C (AES-128)**. WPA2 (IEEE 802.11i) requires **CCMP**, which encrypts with AES and a **128-bit** session key.
+
+A common trap is the 256-bit pairwise master key, which is derived from the passphrase. It is used to create the session keys, but the traffic itself is encrypted with a 128-bit key.
+
+Why the other options are wrong:
+- **A (TKIP with RC4):** the method of the original WPA.
+- **B (RC4):** the cipher behind WEP and TKIP.
+- **D (AES-256):** used in WPA3-Enterprise with its 192-bit security mode, not in WPA2-PSK.
+@164
+q: Quan sát danh sách tuyến. Router quản lý lưu lượng đến 192.168.12.16 như thế nào?
+a: Nó chọn tuyến RIP vì có prefix dài nhất bao gồm địa chỉ đích.
+b: Nó chọn tuyến OSPF vì có prefix dài nhất bao gồm địa chỉ đích.
+c: Nó cân bằng tải lưu lượng giữa cả ba tuyến.
+d: Nó chọn tuyến EIGRP vì có administrative distance thấp nhất.
+x: The correct answer is **A**. The three prefixes have different lengths, so all three are installed. Check which of them contain `192.168.12.16`:
+- OSPF `192.168.12.0/28` covers .0 to **.15**: no match.
+- RIP `192.168.12.0/27` covers .0 to **.31**: match.
+- EIGRP `192.168.12.0/24` covers .0 to .255: match.
+
+The longest matching prefix is the **RIP /27**.
+
+Why the other options are wrong:
+- **B:** the /28 is the longest prefix, but it does not contain .16.
+- **C:** load balancing needs routes to the same prefix.
+- **D:** administrative distance is compared only for identical prefixes.
+@165
+q: Các dải địa chỉ IPv4 private thực hiện chức năng nào?
+a: cho phép nhiều công ty cùng dùng các địa chỉ giống nhau mà không xung đột
+b: cung cấp kết nối trực tiếp cho các host từ bên ngoài mạng doanh nghiệp
+c: đảm bảo không cần NAT để ra Internet với địa chỉ thuộc dải private
+d: cho phép mọi host bên ngoài giao tiếp an toàn với Internet
+x: The correct answer is **A**. The private ranges of RFC 1918 (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) are never routed on the Internet. So **any number of companies can use the same addresses internally** without conflict, which saves a lot of public IPv4 space.
+
+Why the other options are wrong:
+- **B:** hosts outside cannot reach a private address directly.
+- **C:** the opposite is true. Private hosts **need NAT** to reach the Internet.
+- **D:** private addressing does not secure communication, and it has nothing to do with external hosts.
+@166
+q: Tiêu chí nào được xét đầu tiên trong quá trình chọn root port?
+a: port ID cục bộ
+b: chi phí đường đi (path cost) đến root bridge thấp nhất
+c: bridge ID của láng giềng thấp nhất
+d: port ID của láng giềng thấp nhất
+x: The correct answer is **B**. A non-root switch picks its root port in this order:
+1. **Lowest path cost to the root bridge**
+2. Lowest bridge ID of the neighbor that sent the BPDU
+3. Lowest port ID of that neighbor
+4. Lowest local port ID
+
+**C**, **D** and **A** are only tie-breakers, used one after another when the earlier values are equal.
+@167
+q: Quản trị viên không dây đã cấu hình một WLAN; tuy nhiên client cần truy cập mạng 5-GHz ít tắc nghẽn hơn để đảm bảo chất lượng thoại. Phải thực hiện hành động nào để đáp ứng yêu cầu?
+a: bật AAA override
+b: bật RX-SOP
+c: bật DTIM
+d: bật Band Select
+x: The correct answer is **D (Band Select)**. With Band Select the WLC delays its probe responses on 2.4 GHz to **dual-band** clients. The clients then find the **5 GHz** network first and join it. That band has more nonoverlapping channels and less interference, which helps voice quality.
+
+Why the other options are wrong:
+- **A (AAA override):** lets a RADIUS server assign a VLAN, ACL or QoS level to each user.
+- **B (RX-SOP):** sets how strong a signal must be before the AP listens to it.
+- **C (DTIM):** controls how often buffered multicast traffic is announced to sleeping clients.
+@168
+q: Lệnh nào dùng để chỉ định thời gian trễ tính bằng giây trước khi LLDP khởi tạo trên bất kỳ interface nào?
+x: The correct answer is **C (`lldp reinit`)**. The global command `lldp reinit <seconds>` sets the **delay before LLDP initializes** on an interface (2 to 5 seconds, default 2).
+
+Why the other options are wrong:
+- **A (`lldp timer`):** how often LLDP sends updates (default 30 seconds).
+- **B (`lldp holdtime`):** how long a neighbor keeps the information (default 120 seconds).
+- **D (`lldp tlv-select`):** which TLVs are sent.
+@169
+q: Quan sát sơ đồ và bảng định tuyến. Router 1 dùng prefix nào cho lưu lượng đến Host A?
+t: Tra bảng định tuyến của Router1 đến Host A || Host A có địa chỉ IP 10.10.13.214, nằm sau Switch1.
+x: The correct answer is **D (`10.10.13.208/29`)**. Host A is `10.10.13.214`. Check the ranges:
+- `10.10.13.0/25` covers .0 to .127: no.
+- `10.10.13.144/28` covers .144 to .159: no.
+- **`10.10.13.208/29` covers .208 to .215: yes.**
+
+Why the other options are wrong:
+- **A (`10.10.10.0/28`):** the link between Router1 and Switch1, not the network of Host A.
+- **B and C:** the host address lies outside both ranges.
+@170
+q: Một kỹ sư được yêu cầu bảo vệ các cổng không sử dụng đang nằm trong default VLAN trên switch. Hai bước nào đáp ứng yêu cầu này? (Chọn hai)
+a: Cấu hình các cổng vào một EtherChannel.
+b: Tắt các cổng về mặt quản trị (administratively shut down)
+c: Cấu hình loại cổng là access và đặt vào VLAN 99
+d: Cấu hình các cổng làm trunk port
+e: Bật Cisco Discovery Protocol
+x: The correct answers are **B and C**. Cisco recommends two steps for unused switch ports:
+- **B:** **`shutdown`**, so that nothing works when somebody plugs in a device.
+- **C:** **`switchport mode access`** and an unused "parking" VLAN such as **VLAN 99**. The port then cannot negotiate a trunk and is not in VLAN 1.
+
+Why the other options are wrong:
+- **A:** an EtherChannel bundles active links and protects nothing.
+- **D:** a trunk would give an intruder access to many VLANs.
+- **E:** CDP reveals information about the device and is better turned off on such ports.
+@171
+q: Thiết bị nào thực hiện kiểm tra trạng thái (stateful inspection) lưu lượng?
+x: The correct answer is **A (firewall)**. A stateful firewall keeps a **state table** of active sessions: addresses, ports, TCP flags and sequence numbers. It lets replies to a permitted session back in automatically and blocks packets that belong to no known session.
+
+Why the other options are wrong:
+- **B (switch):** forwards frames by MAC address.
+- **C (access point):** connects wireless clients to the wired network.
+- **D (wireless controller):** manages the access points.
+@172
+q: Cơ chế nào mang lưu lượng multicast giữa các site ở xa và hỗ trợ mã hóa?
+x: The correct answer is **B (GRE over IPsec)**. The two technologies complete each other:
+- **GRE** can carry multicast, broadcast and routing protocols through a tunnel, but it **does not encrypt**.
+- **IPsec** encrypts and authenticates, but a classic IPsec tunnel carries only unicast IP.
+
+Putting GRE inside IPsec gives both: **multicast support and encryption**.
+
+Why the other options are wrong:
+- **A (ISATAP):** carries IPv6 over an IPv4 network, without encryption and without multicast support.
+- **C (IPsec over ISATAP):** still has no multicast support.
+- **D (GRE):** no encryption.
+@173
+q: Quan sát cấu hình. Vấn đề cấu hình nào ngăn quan hệ láng giềng OSPF được thiết lập giữa hai router?
+a: R2 đang dùng lệnh passive-interface default
+b: R1 có lệnh network sai cho interface Gi1/0
+c: Lệnh network của R2 phải nằm trong area 1
+d: Interface Gi1/0 của R1 có MTU lớn hơn
+t: Xử lý sự cố láng giềng OSPF giữa R1 và R2 ||
+x: The correct answer is **D**. R1's Gi1/0 has `mtu 1600`, while R2's Gi2/0 keeps the Ethernet default of **1500 bytes**. In the ExStart/Exchange phase the routers send database description packets that contain the interface MTU. If the values differ, the adjacency gets stuck in **EXSTART/EXCHANGE**. Set the same MTU on both ends, or use `ip ospf mtu-ignore`.
+
+Why the other options are wrong:
+- **A:** R2 also has `no passive-interface GigabitEthernet2/0`, so that interface is active.
+- **B:** `network 192.168.0.1 0.0.0.0 area 0` matches the interface address exactly.
+- **C:** both sides must be in the same area, and both are in area 0.
+@174
+q: Mạng dựa trên controller mang lại lợi ích gì so với mạng truyền thống?
+a: chuyển từ kiến trúc mạng hai lớp sang ba lớp để có khả năng dự phòng tối đa
+b: cung cấp thêm một lớp bảo mật chống tấn công DDoS
+c: cho phép cấu hình và giám sát mạng từ một điểm tập trung
+d: kết hợp chức năng control plane và data plane trên một thiết bị để giảm độ trễ
+x: The correct answer is **C**. A central controller, such as Cisco Catalyst Center or ACI, takes over control and management from the individual devices. Engineers can **configure and monitor the whole network from one place**.
+
+Why the other options are wrong:
+- **A:** the number of tiers is a matter of physical design. A controller does not change it.
+- **B:** protection against DDoS comes from firewalls and scrubbing services.
+- **D:** it is the traditional network that combines both planes in each device. Controller-based networking separates them.
+@175
+q: Cấu hình nào đảm bảo switch luôn là root cho VLAN 750?
+x: The correct answer is **D (`priority 0`)**. The switch with the **lowest bridge priority** becomes the root bridge. Valid values run from 0 to 61440 in steps of 4096, so **0** is the best possible value, and no other switch can beat it.
+
+Why the other options are wrong:
+- **A (38003685) and C (614440):** outside the valid range, so IOS rejects them.
+- **B (`root primary`):** this sets a low priority **once**, based on the current root. If another switch gets a lower value later, it takes over, so this does not mean *always*.
+@176
+q: Quan sát sơ đồ. Switch nào trở thành root bridge?
+t: Bầu chọn STP Root Bridge || Bốn switch nối thành vòng dự phòng, có sẵn Bridge Priority và địa chỉ MAC.
+x: The correct answer is **B (S2)**. STP chooses the **lowest bridge ID** in two steps:
+1. **Lowest priority:** S2 and S3 have 30000, S1 and S4 have 32768. S1 and S4 are out.
+2. **Lowest MAC address** as the tie-breaker: S2 has `BB:BB:BB:BB:BB:BB`, S3 has `CC:CC:CC:CC:CC:CC`. **S2 is lower.**
+
+S1 has the lowest MAC address of all, but the MAC address matters only when the priorities are equal.
+
+*(On real Cisco switches the priority must be a multiple of 4096. The value 30000 is only for this exercise.)*
+@177
+q: Trình quản lý mật khẩu (password manager) giảm nguy cơ hacker đánh cắp mật khẩu của người dùng theo hai cách nào? (Chọn hai)
+a: Nó tự động cung cấp yếu tố xác thực thứ hai mà người dùng ban đầu không biết.
+b: Nó dùng firewall nội bộ để bảo vệ kho mật khẩu khỏi truy cập trái phép.
+c: Nó bảo vệ khỏi việc ghi lại thao tác phím (keystroke logging) trên thiết bị hoặc trang web bị xâm nhập.
+d: Nó lưu kho mật khẩu trên máy trạm cục bộ với chức năng chống virus và chống mã độc tích hợp
+e: Nó khuyến khích người dùng tạo mật khẩu mạnh hơn.
+x: The correct answers are **C and E**.
+- **C:** the password manager **fills in** the login form, so the user does not type the password and a **keylogger** has nothing to record.
+- **E:** users no longer have to remember their passwords, so they can use **long, random and different ones** for every site. Most managers generate them.
+
+Why the other options are wrong:
+- **A:** a password manager handles one factor, the password. A second factor comes from MFA.
+- **B:** the store is protected by strong encryption and a master password, not by a firewall.
+- **D:** antivirus is separate software, and many managers keep the store in the cloud.
+@178
+q: Khi cấu hình floating static route, hành động nào đảm bảo tuyến dự phòng được dùng khi tuyến chính bị lỗi?
+a: Floating static route phải có administrative distance cao hơn tuyến chính để được dùng làm dự phòng
+b: Administrative distance của tuyến chính phải cao hơn để tuyến dự phòng trở thành thứ yếu.
+c: Floating static route phải có administrative distance thấp hơn tuyến chính để được dùng làm dự phòng
+d: Phải cấu hình lệnh default-information originate để tuyến được cài vào bảng định tuyến
+x: The correct answer is **A**. The route with the **lowest administrative distance** is installed. A backup route must therefore have a **higher** value than the main route. It stays hidden while the main route works and "floats" into the table when that route disappears. Example: `ip route 10.1.1.0 255.255.255.0 192.168.2.1 130` as a backup for OSPF (110).
+
+Why the other options are wrong:
+- **B and C:** with a lower value the static route would be used all the time and would not be a backup.
+- **D:** this command makes OSPF advertise a default route. It has nothing to do with floating routes.
+@179
+q: R1 học được tuyến 192.168.12.0/24 qua IS-IS, OSPF, RIP và Internal EIGRP. Trong điều kiện hoạt động bình thường, tuyến của giao thức định tuyến nào được cài vào bảng định tuyến?
+x: The correct answer is **C (Internal EIGRP)**. The prefix is the same in all four protocols, so the lowest **administrative distance** wins:
+- **Internal EIGRP: 90**
+- OSPF: 110
+- IS-IS: 115
+- RIP: 120
+
+The other three routes would be used only if the EIGRP route disappeared.
+@180
+q: Quan sát đầu ra CLI. Sau khi cấu hình switch, lệnh ping giữa PC A và PC B thất bại. Dựa vào kết quả của switch 1, phải sửa lỗi nào?
+a: Có sự không khớp native VLAN
+b: Access mode được cấu hình trên các cổng của switch.
+c: Các PC nằm sai VLAN
+d: Không phải tất cả VLAN đều được cho phép trên trunk
+t: Native VLAN trên trunk không khớp giữa Switch 1 và Switch 2 ||
+x: The correct answer is **A**. Compare the line `Trunking Native Mode VLAN` for Gi0/1:
+- Switch 1: **1 (default)**
+- Switch 2: **99 (VLAN0099)**
+
+The native VLAN must be the same on both ends of a trunk. Here untagged frames leave one switch in VLAN 1 and arrive in VLAN 99. Spanning tree also detects the PVID inconsistency and blocks the affected VLANs.
+
+Why the other options are wrong:
+- **B:** both ports show `Operational Mode: trunk`.
+- **C:** the output does not say which VLANs the PCs are in.
+- **D:** limiting the allowed VLANs is a normal setting, not the error shown by comparing the two outputs.
+@181
+q: Giao thức nào cho phép kỹ sư sao lưu cấu hình của 20 router mạng trên toàn cầu bằng chức năng copy?
+x: The correct answer is **D (FTP)**. The IOS command **`copy`** works directly with an FTP server, for example `copy running-config ftp://user:pass@server/router1-cfg`. FTP uses TCP and a login, so it also works reliably over long distances.
+
+Why the other options are wrong:
+- **A (SMTP):** sends e-mail.
+- **B (SNMP):** monitors and manages devices. It is not a target of the `copy` command.
+- **C (TCP):** the transport protocol underneath, not a file-transfer application.
+@182
+q: Link Aggregation được triển khai trên Cisco Wireless LAN Controller như thế nào?
+a: Chỉ cần một cổng vật lý hoạt động để truyền lưu lượng client.
+b: EtherChannel phải được cấu hình ở "mode active".
+c: Khi được bật, băng thông của WLC giảm xuống 500 Mbps.
+d: Để truyền lưu lượng client, phải cấu hình từ hai cổng trở lên.
+x: The correct answer is **A**. With LAG all distribution system ports of the WLC form **one group**. If ports fail, the remaining ones carry the traffic, so the controller keeps working with only **one functional physical port**.
+
+Why the other options are wrong:
+- **B:** the WLC does not negotiate with LACP or PAgP. The switch must use `channel-group <n> mode on`.
+- **C:** LAG increases the available bandwidth.
+- **D:** two or more ports are useful, but they are not a requirement for client traffic.
+@183
+q: Quan sát đầu ra CLI. Lệnh nào cho ra kết quả này?
+x: The correct answer is **D (`show cdp neighbor`)**. The list of `Capability Codes` and the columns `Device ID`, `Local Intrfce`, `Holdtme`, `Capability`, `Platform` and `Port ID` are typical of **`show cdp neighbors`**, which lists the directly connected Cisco devices.
+
+Why the other options are wrong:
+- **A (`show ip route`):** shows routes with codes such as C, S, O and D.
+- **B (`show ip interface`):** shows the IP settings of each interface.
+- **C (`show interface`):** shows status, counters and errors.
+@184
+q: Chế độ nào của unified access point vẫn tiếp tục phục vụ client không dây sau khi mất kết nối đến Cisco Wireless LAN Controller?
+x: The correct answer is **C (`flexconnect`)**. FlexConnect is made for branch offices whose WLC is on the other side of a WAN link. When the CAPWAP connection is lost, the AP goes into **standalone** mode and keeps serving WLANs that use local switching and local authentication.
+
+Why the other options are wrong:
+- **A (`sniffer`):** the AP captures traffic for analysis and serves no clients.
+- **B (`mesh`):** APs connect to each other by radio, but they still depend on the controller.
+- **D (`local`):** all traffic is tunnelled to the WLC, so service stops when it is unreachable.
+@185
+q: Quan sát cấu hình. Các switch thực hiện hành động nào trên liên kết trunk?
+a: Trunk không hình thành và các cổng chuyển sang trạng thái err-disabled.
+b: Trunk hình thành nhưng các native VLAN không khớp bị gộp thành một broadcast domain duy nhất.
+c: Trunk không hình thành, nhưng VLAN 99 và VLAN 999 được phép đi qua liên kết.
+d: Trunk hình thành nhưng VLAN 99 và VLAN 999 ở trạng thái shutdown.
+t: Liên kết trunk 802.1Q giữa SW1 và SW2 ||
+x: The correct answer is **B**. Both sides use `switchport mode trunk` with 802.1Q, so the **trunk comes up**. The native VLANs differ, though: 999 on SW1 and 99 on SW2. Frames of a native VLAN are sent **untagged**, so what leaves SW1 from VLAN 999 arrives at SW2 in VLAN 99, and the other way round. The two VLANs are **joined into one broadcast domain**.
+
+In practice CDP reports a native VLAN mismatch, and PVST+ may block these VLANs.
+
+Why the other options are wrong:
+- **A and C:** a native VLAN mismatch does not stop the trunk from forming and does not err-disable the port.
+- **D:** the VLANs are not shut down.
+@186
+q: Ghép mỗi mô tả với TCP hoặc UDP.
+m: Gửi dữ liệu theo đúng thứ tự ||
+m: Dùng header tầng transport dài 8 byte ||
+m: Truyền dữ liệu dưới dạng luồng byte (byte stream) ||
+m: Gửi dữ liệu trong các datagram độc lập ||
+m: Thường dùng trong các ứng dụng nhạy cảm với độ trễ ||
+m: Truyền lại dữ liệu bị mất để đảm bảo chuyển giao tin cậy ||
+x: **TCP** is connection-oriented and reliable:
+- *Sends transmissions in sequence:* every segment has a sequence number, so the receiver can put the data back in order.
+- *Transmits data as a byte stream.*
+- *Retransmits lost data to ensure reliable delivery.*
+
+**UDP** is connectionless and light:
+- *Uses an 8-byte transport header*, compared with at least 20 bytes in TCP.
+- *Sends data in independent datagrams.*
+- *Is commonly used in latency-sensitive applications* such as voice and video.
+@187
+q: Một kỹ sư mạng phải sao lưu cấu hình của 20 router trên toàn cầu trong môi trường của khách hàng. Giao thức nào cho phép kỹ sư thực hiện chức năng này bằng Cisco IOS MIB?
+x: The correct answer is **B (SNMP)**. The keyword is **MIB**. SNMP reads and writes the objects in a device's MIB. With SNMP SET on the CISCO-CONFIG-COPY-MIB, a management station can tell many routers to copy their configuration to a server.
+
+Why the other options are wrong:
+- **A (CDP):** discovers neighbors.
+- **C (SMTP):** sends e-mail.
+- **D (ARP):** maps IPv4 addresses to MAC addresses.
+@188
+q: API nào được dùng trong kiến trúc dựa trên controller để tương tác với các thiết bị biên (edge device)?
+x: The correct answer is **D (southbound)**. The **southbound API** connects the controller to the switches, routers and APs **below** it, with protocols such as OpenFlow, NETCONF, RESTCONF, OpFlex or SSH.
+
+Why the other options are wrong:
+- **B (northbound):** connects the controller to applications above it.
+- **A (overlay) and C (underlay):** these are network layers, the virtual network and the physical network that carries it. They are not APIs.
+@189
+q: Quan sát bảng định tuyến. Tuyến đến host 172.16.0.202 được học với metric nào?
+x: The correct answer is **C (38443)**. First find the route that is used for `172.16.0.202`:
+- EIGRP `172.16.0.192/29` covers .192 to .199: no match.
+- **OSPF `172.16.0.128/25` covers .128 to .255: match**, and the longest one.
+- Static `172.16.0.0/24` also matches, but it is less specific.
+
+The OSPF line reads `[110/38443]`. The first number is the administrative distance, and the second is the **metric, 38443**.
+
+Why the other options are wrong:
+- **A (0):** the metric of a static or connected route.
+- **B (110):** the administrative distance of OSPF, not its metric.
+- **D (3184439):** the metric of the EIGRP route, which does not match.
+@190
+q: Ghép mỗi giao thức hoặc dịch vụ với kiểu truyền tải mà nó thường dùng. Với VoIP, hãy xét luồng media.
+m: || Hướng kết nối (TCP)
+m: || Phi kết nối (UDP)
+m: || Phi kết nối (UDP)
+m: || Phi kết nối (UDP)
+m: || Hướng kết nối (TCP)
+m: || Hướng kết nối (TCP)
+x: **Connection-oriented (TCP)**, where every byte must arrive:
+- **SMTP** (port 25): e-mail
+- **SSH** (port 22): encrypted remote sessions
+- **FTP** (ports 20 and 21): file transfer
+
+**Connectionless (UDP)**, where low delay and low overhead matter more:
+- **SNMP** (ports 161 and 162): polling and traps
+- **TFTP** (port 69): simple file transfer with its own basic acknowledgements
+- **VoIP media** (RTP): a voice packet that arrives late is useless, so sending it again makes no sense
+@191
+q: Chế độ nào cho phép access point được quản lý bởi Cisco Wireless LAN Controller?
+x: The correct answer is **B (lightweight)**. A **lightweight** AP uses the split-MAC architecture and a **CAPWAP** tunnel to the WLC, which configures and controls it.
+
+Why the other options are wrong:
+- **A (autonomous):** the AP works alone and is configured individually.
+- **C (bridge):** connects wired networks by radio, for example in a mesh. It is a role, not the mode that puts an AP under a WLC's management.
+- **D (mobility express):** an AP itself runs the controller function, for small sites without a WLC.
+@192
+q: Kéo thả các chức năng ở bên trái vào đúng thành phần mạng ở bên phải.
+m: lưu các thiết lập TCP/IP để phân phối cho client ||
+m: gán default gateway cho client ||
+m: gán địa chỉ IP cho các client được bật DHCP ||
+m: phân giải URL web thành địa chỉ IP ||
+m: lưu danh sách địa chỉ IP được ánh xạ với tên ||
+x: **DHCP server** (UDP 67 and 68) hands out settings:
+- `holds the TCP/IP settings to be distributed to the clients`
+- `assigns a default gateway to a client` (option 3)
+- `assigns IP addresses to enabled clients`
+
+**DNS server** (port 53) turns names into addresses:
+- `resolves web URLs to IP addresses`
+- `stores a list of IP addresses mapped to names`
+@193
+q: Quan sát bảng dịch NAT. Địa chỉ IPv4 nguồn ban đầu của client đã mở kết nối đến TCP port 80 là gì?
+x: The correct answer is **B (`10.4.4.5`)**. Find the line whose outside address ends in **:80**: `172.23.103.10:80`. In that line:
+- **Inside local**, the client's original address before translation, is **`10.4.4.5`**.
+- Inside global, the address after translation, is `172.23.104.4`.
+- Outside local and outside global, the web server, is `172.23.103.10`.
+
+Why the other options are wrong:
+- **A (`10.4.4.4`):** the client that connected to port 23 (Telnet).
+- **C (`172.23.103.10`):** the server.
+- **D (`172.23.104.4`):** the translated address, not the original one.
+@194
+q: Quan sát đầu ra CLI. Router R1 dùng gì làm OSPF router-ID?
+x: The correct answer is **C (`172.16.15.10`)**. OSPF chooses its router ID in this order:
+1. The `router-id` command, which is not configured here.
+2. **The highest IPv4 address on a loopback interface that is up.**
+3. The highest IPv4 address on a physical interface that is up.
+
+Loopback0 has `172.16.15.10`, so step 2 decides.
+
+Why the other options are wrong: `10.10.1.10`, `10.10.10.20` and `192.168.0.1` are on physical interfaces. `192.168.0.1` would be the highest of them, but physical interfaces count only when there is no loopback.
+@195
+q: Ghép mỗi thành phần WLAN với mô tả tương ứng.
+m: || Kết nối thiết bị không dây vào mạng có dây
+m: || Hỗ trợ quản lý di động (mobility) trên WLC
+m: || Ánh xạ WLAN vào một VLAN cho lưu lượng của client không dây
+m: || Cung cấp quản trị ngoài băng (out-of-band) cho WLC
+m: || Quản lý các access point
+x: The components of a Cisco WLAN:
+- **Wireless LAN controller:** manages access points centrally.
+- **Access point:** connects wireless devices to the wired network.
+- **Service port:** a separate port for **out-of-band** management of the WLC.
+- **Dynamic interface:** maps a WLAN to a VLAN for client traffic, much like an SVI.
+- **Virtual interface:** supports mobility management, the DHCP relay and web authentication. It uses an address that is not routed, for example 192.0.2.1.
+@196
+q: Loại tấn công nào có thể được giảm thiểu bằng dynamic ARP inspection?
+x: The correct answer is **D (man-in-the-middle)**. In ARP spoofing the attacker sends false ARP replies and places itself between a victim and the gateway. **DAI** checks every ARP message on untrusted ports against the DHCP snooping binding table and drops the false ones.
+
+Why the other options are wrong:
+- **A (worm) and B (malware):** stopped by endpoint protection, patching and an IPS.
+- **C (DDoS):** handled by rate limiting, firewalls and scrubbing services.
+@197
+q: Một văn phòng có 8 tầng với tối đa 40 người dùng mỗi tầng. Tất cả người dùng phải nằm trong một subnet IPv4 duy nhất. Cấu hình SVI nào dùng subnet nhỏ nhất phù hợp?
+x: The correct answer is **B (`255.255.254.0`)**. Eight floors with 40 users make 320 users, plus one address for the SVI: 321 addresses.
+- /24: 254 usable, too few.
+- **/23 (`255.255.254.0`): 510 usable, the smallest subnet that fits.**
+
+Why the other options are wrong:
+- **A (`255.255.0.0`, /16):** 65,534 addresses, far too many.
+- **C (`255.255.255.128`, /25):** only 126 addresses.
+- **D (`255.255.255.224`, /27):** only 30 addresses.
+@198
+q: Quan sát sơ đồ và cấu hình. Cần những lệnh nào để thêm một subinterface vào Ethernet0/0 trên R1 nhằm cho phép VLAN 20, với địa chỉ IP 10.20.20.1/24?
+t: Sơ đồ Router-on-a-Stick cho VLAN 20 || R1 nối SW1 qua E0/0; SW1 nối SW2 qua E0/1.
+x: The correct answer is **B**. Router-on-a-stick needs three commands:
+1. `interface ethernet0/0.20` creates the **subinterface**.
+2. `encapsulation dot1q 20` ties it to VLAN 20. This must come **before** the IP address.
+3. `ip address 10.20.20.1 255.255.255.0` sets the gateway of VLAN 20.
+
+Why the other options are wrong:
+- **A and D:** they configure the physical interface, not a subinterface.
+- **C:** the `encapsulation dot1q 20` line is missing, so IOS rejects the IP address on the subinterface.
+
+Also note that the trunk between SW1 and SW2 must allow VLAN 20.
+@199
+q: Quan sát cấu hình. Tác dụng của cấu hình này là gì?
+a: Trạng thái tin cậy của interface trên cổng switch trở thành untrusted
+b: Cổng switch ở trạng thái administratively down cho đến khi interface được nối với switch khác
+c: Dynamic ARP inspection bị tắt vì thiếu ARP ACL
+d: Cổng switch ở trạng thái down cho đến khi được cấu hình trust hoặc untrust các gói tin đi vào
+x: The correct answer is **A**. When `ip arp inspection vlan 2` is turned on, every port in VLAN 2 is **untrusted** by default. The switch checks incoming ARP messages against the DHCP snooping binding table (or a static ARP ACL). Only links to other switches or routers should get `ip arp inspection trust`.
+
+Why the other options are wrong:
+- **B and D:** DAI does not change the up or down state of a port.
+- **C:** an ARP ACL is optional. It is needed only for hosts with static addresses.
+@200
+q: Phát biểu nào so sánh đúng mạng truyền thống và mạng dựa trên controller?
+a: Chỉ mạng truyền thống có control plane tập trung
+b: Chỉ mạng truyền thống hỗ trợ sẵn quản lý tập trung
+c: Mạng truyền thống và mạng dựa trên controller đều trừu tượng hóa chính sách khỏi cấu hình thiết bị
+d: Chỉ mạng dựa trên controller tách rời control plane và data plane
+x: The correct answer is **D**. The key idea of SDN is to **decouple the control plane from the data plane**: a controller makes the decisions, and the devices forward the packets. In a traditional network each device contains both planes.
+
+Why the other options are wrong:
+- **A and B:** a central control plane and built-in central management are features of controller-based networks.
+- **C:** only controller-based networks abstract policy from the configuration of each device.
+@201
+q: Refer to the exhibit. How does router R1 handle traffic to 192.168.10.16?
+a: It selects the IS-IS route because it has the shortest prefix inclusive of the destination address.
+b: It selects the EIGRP route because it has the lowest administrative distance.
+c: It selects the OSPF route because it has the lowest cost.
+d: It selects the RIP route because it has the longest prefix inclusive of the destination address.
+x: The correct answer is **D**. A router always applies the **longest prefix match** first. All four routes contain `192.168.10.16`:
+- **RIP `192.168.10.0/27`** covers .0 to .31: the longest prefix.
+- EIGRP `/24`
+- OSPF `/23`
+- IS-IS `/13`
+
+So R1 uses the RIP route.
+
+Why the other options are wrong:
+- **A:** the shortest prefix is the last choice, not the first.
+- **B:** administrative distance is compared only between routes to the same prefix.
+- **C:** cost compares OSPF paths with each other.
+@202
+q: Refer to the exhibit. An extended ACL has been configured and applied to router R2, but the configuration failed to work as intended. Which two changes stop outbound traffic on TCP ports 25 and 80 to 10.0.20.0/26 from the 10.0.10.0/26 subnet while still allowing all other traffic? (Choose two)
+a: Add a "permit ip any any" statement at the beginning of ACL 101 for allowed traffic.
+b: Add a "permit ip any any" statement at the end of ACL 101 for allowed traffic.
+c: The source and destination IP addresses must be swapped in ACL 101.
+d: The ACL must be configured on the Gi0/2 interface inbound on R1.
+e: The ACL must be moved to the Gi0/1 interface outbound on R2.
+t: Traffic filtering with extended ACL 101 on R2 || Requirement: block TCP port 25 (smtp) and 80 (www) from 10.0.10.0/26 to 10.0.20.0/26 and allow all other traffic.
+x: The correct answers are **B and C**. The ACL is in the right place: inbound on R2's Gi0/2, close to the source subnet 10.0.10.0/26. It has two mistakes:
+1. **C, source and destination are the wrong way round.** The syntax is `deny tcp <source> <destination> eq <port>`. The source should be `10.0.10.0 0.0.0.63` and the destination `10.0.20.0 0.0.0.63`.
+2. **B, there is no `permit ip any any` at the end.** The implicit deny blocks all other traffic.
+
+Why the other options are wrong:
+- **A:** at the beginning, the permit would match everything, and the deny lines would never be reached.
+- **D and E:** the present position and direction are already correct.
+@203
+q: Which QoS Profile is selected in the GUI when configuring a voice over WLAN deployment?
+x: The correct answer is **B (`Platinum`)**. The WLC has four QoS profiles under **WLANs > QoS**:
+- **Platinum:** **voice**, the highest priority
+- **Gold:** video
+- **Silver:** best effort, the default
+- **Bronze:** background traffic, the lowest priority
+
+Voice needs very low delay and jitter, so it gets Platinum.
+@204
+q: Refer to the exhibit. A network administrator assumes a task to complete the connectivity between PC A and the File Server. Switch A and Switch B have been partially configured with VLANs 10, 11, 12, and 13. What is the next step in the configuration?
+a: Add PC A to VLAN 10 and the File Server to VLAN 11 for VLAN segmentation.
+b: Add VLAN 13 to the trunk links on Switch A and Switch B for VLAN propagation.
+c: Add a router on a stick between Switch A and Switch B allowing for inter-VLAN routing.
+d: Add PC A to the same subnet as the File Server allowing for intra-VLAN communication.
+t: VLAN 13 between PC A and the File Server over the Switch A – Switch B trunk || PC A (192.168.0.10/23) and the File Server (192.168.1.20/23) are both in the subnet 192.168.0.0/23 and in VLAN 13.
+x: The correct answer is **B**. Check each layer:
+1. **Subnet:** `192.168.0.0/23` covers 192.168.0.1 to 192.168.1.254, so PC A and the File Server **are in the same subnet**.
+2. **VLAN:** both access ports are in **VLAN 13**.
+3. **Trunk:** Switch A has `switchport trunk allowed vlan 10-12`. **VLAN 13 is missing**, so its frames are not carried over the link.
+
+The next step is `switchport trunk allowed vlan add 13`.
+
+Why the other options are wrong:
+- **A:** different VLANs would separate two hosts that belong together.
+- **C:** both hosts are in one VLAN and one subnet, so no routing is needed.
+- **D:** they already are in the same subnet.
