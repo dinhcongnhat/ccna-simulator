@@ -198,6 +198,8 @@ export interface Interface {
   place?: number;
   /** The stack member with this port is off or gone. */
   offline?: boolean;
+  /** Its stack broke in two: this port of the part that lost touch belongs to another switch now, as this port. */
+  lent?: Interface;
   link?: Link;
   /** Line protocol state. Physical ports need a cable; virtual interfaces follow their own rules. */
   readonly isUp: boolean;

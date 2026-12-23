@@ -15,7 +15,9 @@ import { Span } from '../switching/span';
 import { Vtp } from '../switching/vtp';
 import { displayIfName, normaliseIfName, portSpeedMbps, shortName, type ErrDisableReason, type Interface } from './device';
 import { parseLayout, portNames, setPortType, type PortPlan, type PortType } from './ports';
-import { isStackPlan, memberPorts, Stack } from './stack';
+import { isStackPlan, memberPorts, Stack, type SavedHalf, type StackMember } from './stack';
+import { layoutOf } from './ports';
+import { IosDevice } from './ios-device';
 import { L3Device } from './l3-device';
 import type { Ipv4Address } from '../core/addressing';
 
@@ -226,6 +228,10 @@ export class Switch extends L3Device {
   }, true);
   /** Set when this is a stack of switches rather than one. */
   readonly stack?: Stack;
+  /** When the stack broke: the parts that lost touch, each running on as a switch of its own with the same settings and addresses. */
+  readonly halves: Switch[] = [];
+  /** We are such a part: the stack we broke away from. */
+  whole?: Switch;
   readonly bundles: Bundles = new Bundles({
     interfaces: this.interfaces,
     system: () => this.bridgeMac,
@@ -311,6 +317,18 @@ export class Switch extends L3Device {
         port.offline = true;
         return port;
       },
+      cable: (place, port, up) => {
+        const { whole } = this;
+        if (!whole) return false;
+        whole.stack!.plug(whole.stack!.members[place]!, port, up);
+        return true;
+      },
+      away: (m) => this.halfAt(m.place) !== undefined,
+      halfOf: (m) => {
+        const half = this.halfAt(m.place);
+        return half && half.stack!.active?.place === m.place ? half.asSaved() : undefined;
+      },
+      meet: (met) => this.meet(met),
       changed: (ports) => {
         if (!ports.length) return;
         const gone = new Set(ports);
@@ -320,6 +338,170 @@ export class Switch extends L3Device {
     });
     stack.boot();
     return stack;
+  }
+
+  // ---------------------------------------------------------------- a stack in two parts
+
+  /** A part started again on its own `reload`: its ports are new objects. */
+  private rejoin(half: Switch): void {
+    this.bind(half);
+    this.ports.forEach((base, k) => {
+      if (half.stack!.members[base.place!]!.on) base.lent = half.ports[k];
+    });
+  }
+
+  /** The part that lost touch a member runs in. */
+  halfAt(place: number): Switch | undefined {
+    return this.halves.find((h) => h.stack!.members[place]!.on);
+  }
+
+  /** The switch a member is part of now: this one, or a part that lost touch. */
+  unitOf(place: number): Switch {
+    return this.halfAt(place) ?? this;
+  }
+
+  private asSaved(): SavedHalf {
+    return { running: IosDevice.configText?.(this), startup: this.startupConfig, vlans: [...this.vlans] };
+  }
+
+  /** Lets every group of members out of reach run as a switch of its own, and puts away those that are gone. */
+  private syncHalves(): void {
+    if (!this.stack || this.whole || (!this.halves.length && this.stack.fullRing)) return;
+    const islands = this.stack.islands();
+    const taken = new Map<Switch, StackMember[]>();
+    const before = islands.map((is) => is.map((m) => this.halfAt(m.place)).find(Boolean));
+    for (const h of [...this.halves]) {
+      const free = islands.filter((is) => ![...taken.values()].includes(is));
+      const mine = free.find((is) => is.some((m) => m.place === h.stack!.active?.place)) ?? free.find((is) => is.some((m) => h.stack!.members[m.place]!.on));
+      if (mine) taken.set(h, mine);
+      else this.putAway(h);
+    }
+    for (const [h, is] of taken) {
+      const places = new Set(is.map((m) => m.place));
+      for (const m of this.stack.members) if (!places.has(m.place)) this.takeBack(h, m.place);
+      h.stack!.follow(this.stack, places);
+      this.lend(h);
+    }
+    islands.forEach((is, k) => {
+      if (![...taken.values()].includes(is)) this.topology!.quiet(() => this.breakAway(is, before[k]));
+    });
+  }
+
+  private breakAway(members: StackMember[], from: Switch = this): void {
+    const saved = members.map((m) => m.own).find(Boolean);
+    // One that was running knows everything; one that booted alone has what was saved.
+    const kept = members.some((m) => m.kept) || from !== this;
+    const config = saved ? (saved.running ?? saved.startup ?? '') : kept ? (IosDevice.configText?.(from) ?? '') : (this.startupConfig ?? '');
+    const half = new Switch(this.hostname, layoutOf(this.ports));
+    this.halves.push(half);
+    half.attach(this.topology!);
+    this.bind(half);
+    half.ports.forEach((p, k) => {
+      const base = this.ports[k]!;
+      Object.assign(p, { mac: base.mac, media: base.media, cage: base.cage, transceiver: base.transceiver });
+    });
+    half.startupConfig = saved ? saved.startup : from.startupConfig;
+    half.ntp.offset = this.ntp.offset;
+    half.ntp.userSet = this.ntp.userSet;
+    half.mgmt.rsaModulus = this.mgmt.rsaModulus;
+    for (const [file, data] of this.flash) half.flash.set(file, data);
+    half.vlans.clear();
+    for (const [id, name] of saved?.vlans ?? from.vlans) half.vlans.set(id, name);
+    if (!saved) for (const [id, v] of from.vlanInfo) half.vlanInfo.set(id, { ...v });
+    half.stack!.breakAway(this.stack!, members, members.find((m) => m.place === this.lastStandby)?.place);
+    IosDevice.applyConfig?.(half, config);
+    half.configDirty = false;
+    // The same stack, so the same addresses on its virtual interfaces too.
+    for (const i of half.interfaces) if (i.kind !== 'physical') i.mac = from.findIface(i.name)?.mac ?? i.mac;
+    for (const m of members) m.own = undefined;
+    half.log.length = 0;
+    const active = half.stack!.active!.number;
+    half.log.push(`%STACKMGR-6-ACTIVE_ELECTED: ${active} stack-mgr: Switch ${active} has been elected ACTIVE.`, ...this.stack!.members.filter((m) => !members.includes(m)).map((m) => `%STACKMGR-4-SWITCH_REMOVED: ${active} stack-mgr: Switch ${m.number} has been removed from the stack.`));
+    this.lend(half);
+  }
+
+  /** What a part shares with the machine it is in. A reload puts these back. */
+  private bind(half: Switch): void {
+    half.whole = this;
+    Object.defineProperty(half, 'powered', { get: () => this.powered, set: () => {}, configurable: true });
+  }
+
+  /** The cables in the ports of its members lead to the part from now on. */
+  private lend(half: Switch): void {
+    this.ports.forEach((base, k) => {
+      if (!half.stack!.members[base.place!]!.on) return;
+      const p = half.ports[k]!;
+      if (base.lent === p) return;
+      base.lent = p;
+      Switch.moveCable(base, p);
+    });
+  }
+
+  private takeBack(half: Switch, place: number): void {
+    this.ports.forEach((base, k) => {
+      if (base.place !== place || base.lent !== half.ports[k]) return;
+      base.lent = undefined;
+      Switch.moveCable(half.ports[k]!, base);
+    });
+  }
+
+  private static moveCable(from: Interface, to: Interface): void {
+    const { link } = from;
+    if (!link) return;
+    if (link.a === from) link.a = to;
+    else link.b = to;
+    to.link = link;
+    from.link = undefined;
+  }
+
+  private putAway(half: Switch): void {
+    for (const m of this.stack!.members) {
+      if (half.stack!.members[m.place]!.on) m.own = { startup: half.startupConfig, vlans: [...half.vlans] };
+      this.takeBack(half, m.place);
+    }
+    this.halves.splice(this.halves.indexOf(half), 1);
+    half.topology = undefined;
+  }
+
+  /** The member that was standby last, before the roles were worked out again. */
+  private lastStandby?: number;
+
+  /** Two active switches on one stack: the lower priority loses, and its members start again to join the other. */
+  private meet(met: StackMember[]): boolean {
+    const stack = this.stack!;
+    const half = this.halfAt(met[0]!.place)!;
+    const [ours, theirs] = [stack.active, half.stack!.active];
+    const win = ours !== undefined && ours !== met[0] && (!theirs || ours.priority > theirs.priority || (ours.priority === theirs.priority && stack.macOf(ours) < stack.macOf(stack.members[theirs.place]!)));
+    const say = (n: number | undefined) => `%STACKMGR-1-RELOAD_REQUEST: ${n ?? 1} stack-mgr: Received reload request for all switches, reason stack merge`;
+    for (const m of half.stack!.members) if (m.on) Object.assign(stack.members[m.place]!, { priority: m.priority, next: m.next });
+    if (win) {
+      const members = stack.members.filter((m) => half.stack!.members[m.place]!.on);
+      this.log.push(say(ours.number));
+      this.putAway(half);
+      for (const m of members) {
+        m.own = undefined;
+        stack.startBoot(m);
+      }
+      return false;
+    }
+    // Theirs is the configuration that counts: this machine becomes that switch.
+    const { running, startup, vlans } = half.asSaved();
+    const places = new Set(half.stack!.members.filter((m) => m.on).map((m) => m.place));
+    const log = [...half.log];
+    this.putAway(half);
+    this.vlans.clear();
+    for (const [id, name] of vlans) this.vlans.set(id, name);
+    this.startupConfig = running;
+    this.topology!.quiet(() => this.reload('stack merge'));
+    this.startupConfig = startup;
+    const now = this.stack!;
+    for (const m of now.members) {
+      m.own = undefined;
+      if (!places.has(m.place) && m.on && m.fed) now.startBoot(m);
+    }
+    now.boot(now.members[theirs!.place]);
+    this.log.push(...log, ...(ours ? [say(theirs!.number)] : []));
+    return true;
   }
 
   get forwarding(): boolean {
@@ -950,15 +1132,23 @@ export class Switch extends L3Device {
   }
 
   override get switchingReady(): boolean {
-    return this.switchingSettled;
+    return this.switchingSettled && this.halves.every((h) => h.switchingReady);
   }
 
   override tick(): void {
+    this.syncHalves();
+    if (this.stack?.standby) this.lastStandby = this.stack.standby.place;
     super.tick();
-    this.tickSwitching();
+    this.tickOwnSwitching();
+    for (const h of this.halves) h.tick();
   }
 
   override tickSwitching(): void {
+    this.tickOwnSwitching();
+    for (const h of this.halves) h.tickSwitching();
+  }
+
+  private tickOwnSwitching(): void {
     this.bundles.tick();
     this.vtp.tick();
     this.dot1x.tick();
@@ -969,12 +1159,19 @@ export class Switch extends L3Device {
 
   override settle(): boolean {
     let changed = super.settle();
-    changed = this.settleSwitching() || changed;
+    changed = this.settleOwnSwitching() || changed;
+    for (const h of this.halves) changed = h.settle() || changed;
     for (const p of this.ports) if (!p.isUp) this.clearDynamicSecure(p);
     return this.recoverErrDisabled() || changed;
   }
 
   override settleSwitching(): boolean {
+    let changed = this.settleOwnSwitching();
+    for (const h of this.halves) changed = h.settleSwitching() || changed;
+    return changed;
+  }
+
+  private settleOwnSwitching(): boolean {
     for (const v of [...this.vlanInfo.keys()]) if (!this.vlans.has(v)) this.vlanInfo.delete(v);
     const linked = [this.settleDtp(), this.bundles.settle(), this.settleFlex(), this.settleLinkState(), this.vtp.settle(), this.dot1x.settle()].some(Boolean);
     const changed = this.stp.settle() || linked;
@@ -1000,11 +1197,26 @@ export class Switch extends L3Device {
     const { revision } = this.extras.vtp;
     const members = this.stack?.save();
     const fed = this.stack?.members.map((m) => m.fed);
+    // The parts that lost touch run on: they get their cables back afterwards.
+    const { whole } = this;
+    const halves = [...this.halves];
+    const active = this.stack?.active?.place;
+    for (const h of halves) for (const m of h.stack!.members) this.takeBack(h, m.place);
     return () => {
       this.sdm.now = sdm;
+      if (halves.length) {
+        for (const h of halves) {
+          this.halves.push(h);
+          this.bind(h);
+        }
+      }
       if (members && this.stack) {
         for (const m of this.stack.members) m.fed = fed![m.place]!;
         this.stack.restore(members, true);
+        if (halves.length || whole) this.stack.boot(this.stack.members[active ?? 0]);
+        for (const h of halves) this.lend(h);
+        for (const m of this.stack.members) if (this.halfAt(m.place)) m.own = undefined;
+        whole?.rejoin(this);
       }
       if (!keep) return;
       for (const [id, name] of keep) this.vlans.set(id, name);
@@ -1016,7 +1228,9 @@ export class Switch extends L3Device {
   /** errdisable recovery: a port whose timer ran out comes back on the next convergence. */
   override runTimers(): boolean {
     const joined = this.stack?.runTimers() ?? false;
-    const auth = this.dot1x.runTimers();
+    let apart = false;
+    for (const h of this.halves) apart = h.runTimers() || apart;
+    const auth = this.dot1x.runTimers() || apart;
     return super.runTimers() || joined || auth || this.recoveryTimers().some((t) => t.secondsLeft <= 0);
   }
 

@@ -15,7 +15,7 @@ const ip = (text: string | undefined): Ipv4Address => {
 };
 const peer = (s: Session, a: string | undefined): MsdpPeer => {
   const p = msdp(s).peers.get(ip(a));
-  if (!p) throw new Error(`%MSDP: Peer ${a} is not configured (ip msdp peer ${a})`);
+  if (!p) throw new Error(`MSDP: Peer ${a} is not configured (ip msdp peer ${a})`);
   return p;
 };
 const hms = (ms: number): string => {

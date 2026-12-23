@@ -243,6 +243,7 @@ export const FIREWALL_ACCESS_COMMANDS: Command[] = [
   { syntax: 'no inspect file', modes: ['config-fw-pmap-c'], help: 'Stop checking files', run: (s) => void (fw(s).engine.sandbox.mode = undefined) },
   { syntax: 'no inspect file <mode>', modes: ['config-fw-pmap-c'], help: 'Stop checking files', run: (s) => void (fw(s).engine.sandbox.mode = undefined) },
   { syntax: 'show sandbox', modes: EXEC, help: 'Files the sandbox has seen and what it thinks of them', run: (s) => showSandbox(fw(s)) },
+  { syntax: 'show sandbox report <file>', modes: EXEC, help: 'What a file did on the computer of the sandbox, step by step', run: (s, [f]) => sandboxReport(fw(s), f!) },
   { syntax: 'clear sandbox', modes: ['privileged'], help: 'Forget every file and verdict', run: (s) => fw(s).engine.sandbox.files.clear() },
   { syntax: 'clear ips statistics', modes: ['privileged'], help: 'Forget hits and events', run: (s) => {
     const { ips } = fw(s).engine;
@@ -327,6 +328,32 @@ function showSandbox(d: Firewall): string {
       ...(f.receivers.size ? [`  Received by: ${[...f.receivers].join(', ')}`] : []),
       ...(f.blocked ? [`  Blocked: ${f.blocked} times`] : []),
     ]),
+  ].join('\n');
+}
+
+function sandboxReport(d: Firewall, name: string): string {
+  const { sandbox } = d.engine;
+  sandbox.finish();
+  const f = [...sandbox.files.values()].reverse().find((x) => x.name.toLowerCase() === name.toLowerCase() || (name.length >= 6 && x.hash.startsWith(name.toLowerCase())));
+  if (!f) throw new Error(`The sandbox has not seen ${name}`);
+  if (!f.verdict) return `${f.name} is still being analysed`;
+  const { report: r } = f;
+  const at = (ms: number) => `${(ms / 1000).toFixed(2)}s`.padStart(10);
+  const tree = (parent: number, depth: number): string[] => r.processes.filter((p) => p.parent === parent).flatMap((p) => [`  ${'  '.repeat(depth)}${p.pid} ${p.line}`, ...tree(p.pid, depth + 1)]);
+  return [
+    `File: ${f.name}`,
+    `SHA-256: ${f.hash}`,
+    `Verdict: ${f.verdict}, score ${f.score}`,
+    `Opened on: a virtual ${r.computer} computer${r.ran ? '' : ' (only shown: this kind of file does not run)'}`,
+    '',
+    'What it did:',
+    ...(f.does.length ? f.does.map((x) => `  ${x}`) : ['  Nothing suspicious']),
+    ...(r.processes.length ? ['', 'Processes:', ...tree(0, 0)] : []),
+    ...(r.contacts.length ? ['', 'Tried to reach (the sandbox has no way out and answers by itself):', ...r.contacts.map((c) => `  ${c}`)] : []),
+    '',
+    '      Time    PID  Step',
+    ...r.steps.map((x) => `${at(x.at)} ${String(x.pid || '-').padStart(6)}  ${x.kind.padEnd(9)} ${x.text}`),
+    ...(r.cut ? ['  The sandbox stopped watching here: too many steps.'] : []),
   ].join('\n');
 }
 

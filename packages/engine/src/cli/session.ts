@@ -912,6 +912,8 @@ const BREAK_WINDOW_MS = 60_000;
 /** Replays configuration text from global configuration mode, as a boot does with the startup-config. */
 IosDevice.openShell = (d) => new CliSession(d, { remote: true, privilege: 15, internal: true });
 
+IosDevice.configText = (d) => runningConfig(d);
+
 IosDevice.applyConfig = (d, text) => {
   const shell = new CliSession(d, { remote: true, privilege: 15, internal: true });
   // Warnings such as "% Login disabled on line" are not printed at boot; parse errors are.

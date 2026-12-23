@@ -162,6 +162,15 @@ export const STACK_COMMANDS: Command[] = [
   { syntax: 'show switch stack-ports', modes: EXEC, help: 'State of the stack ports', run: (s) => showPorts(requireStack(s).stack) },
   { syntax: 'show switch stack-ports summary', modes: EXEC, help: 'State of the stack ports and cables', run: (s) => showPortSummary(requireStack(s).stack) },
   { syntax: 'show switch stack-ring speed', modes: EXEC, help: 'Speed of the stack ring, and whether it is closed', run: (s) => showRing(requireStack(s).stack) },
+  { syntax: 'session switch <1-9>', modes: ['privileged'], help: 'Console of a member that lost touch with this stack and runs on by itself', run: (s, [n]) => {
+    const { sw, stack } = requireStack(s);
+    const m = stack.members.find((x) => x.number === numberOf(n!));
+    if (!m) throw new Error(`Switch ${n} is not present in the stack`);
+    const unit = sw.unitOf(m.place);
+    if (unit === sw) return m.role ? `Switch ${n} is part of this stack: this is its console already.` : `% Switch ${n} does not answer`;
+    s.io.remote = { shell: s.spawn(unit, 1, undefined), host: `switch ${n}` };
+    return `Trying switch ${n} ... Open`;
+  } },
   { syntax: 'show redundancy', modes: EXEC, help: 'Active and standby supervisor', run: (s) => {
     const { sw, stack } = requireStack(s);
     return showRedundancy(sw, stack);

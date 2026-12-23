@@ -94,6 +94,7 @@ export * from './security/failover';
 export { INSPECT_PROTOCOLS, ZonePolicy, type ZoneSession } from './security/zone-policy';
 export * from './security/web-filter';
 export * from './security/sandbox';
+export * from './security/detonate';
 export { connections } from './cli/show-firewall';
 export * from './services/pppoe';
 export * from './services/ip-pool';

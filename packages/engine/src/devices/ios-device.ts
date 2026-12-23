@@ -601,6 +601,7 @@ export abstract class IosDevice extends IpDevice {
 
   /** Set by the CLI module: replays configuration text through the real command parser. */
   static applyConfig?: ConfigApplier;
+  static configText?: (d: IosDevice) => string;
   /** Set by the CLI module: a privileged configuration shell that is not a person (boot, configure replace). */
   static openShell?: (d: IosDevice) => { execute(line: string): string };
   /** Set by the CLI module: periodic archives and rollback timers. Returns true when something happened. */

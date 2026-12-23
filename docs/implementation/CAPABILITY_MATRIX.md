@@ -72,8 +72,8 @@ The command list with its limits is generated from the source: [docs/COMMANDS.md
 | Tunnels and IPsec on routers | simulated | GRE, IPIP, VTI, IKEv1 and IKEv2, crypto map and tunnel protection, also against the firewall. |
 | Zone-based firewall on routers | simulated | Zones, zone pairs, class and policy maps, IPv4 and IPv6. Inspects up to layer 4. |
 | IS-IS | simulated | Two levels, DIS, wide metrics, IPv6, leaking, authentication, VRF. One LSP fragment per router. |
-| Multicast | simulated / partial | multicast.test.ts. IGMP, snooping, PIM sparse and dense, SSM, static RP, BSR and Auto-RP. IPv4 only, no MSDP. |
-| StackWise | simulated | stack.test.ts (engine and lab-runtime), stack.spec.ts. 2 to 8 members, election, switchover, ring, power per member. A member with no path to the active switch stops instead of forming a second stack. |
+| Multicast | simulated / partial | multicast.test.ts. IGMP, snooping, PIM sparse and dense, SSM, static RP, BSR, Auto-RP and MSDP (msdp.test.ts). IPv6: MLD, MLD snooping, PIM, SSM, BSR, embedded RP (multicast6.test.ts). |
+| StackWise | simulated | stack.test.ts (engine and lab-runtime), stack.spec.ts. 2 to 8 members, election, switchover, ring, power per member. A stack that breaks in two runs on as two switches with the same addresses, and merges when the cable is back. |
 | QoS classes on switches, path MTU | simulated | path-mtu.test.ts, qos.test.ts. service-policy on physical switch ports. TCP learns the path MTU, and stalls when unreachables are off. |
 | Checks for authored exercises | implemented | network-checks.test.ts, firewall.spec.ts. The checks of the built-in labs, chosen from a list or read from the running network. |
 | Controller, AP, phone, camera and printer windows | simulated | camera.test.ts, network-services.spec.ts, firewall.spec.ts. Cameras answer on the RTSP port, no video stream. |

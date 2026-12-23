@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 3656 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 427 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 3665 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 427 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -19,14 +19,14 @@ CNETLAB có 3656 lệnh cho router, switch và tường lửa. Lệnh trong bả
 | RIP | RIPv1, RIPv2 và RIPng (IPv6). Xác thực chỉ với phiên bản 2 |
 | Tunnel và IPsec trên router | GRE, IP trong IP, VTI, keepalive, khóa tunnel; OSPF, EIGRP và IPv6 chạy qua GRE. IPsec dùng IKEv1 (main mode) hoặc IKEv2, khóa chung hoặc chứng chỉ, PFS, DPD, crypto map và `tunnel protection`, nối được với tường lửa. DES và GCM bị từ chối |
 | Tường lửa theo vùng trên router (ZBF) | Zone, zone-pair (kể cả `self`), class-map và policy-map `type inspect`, `parameter-map`, IPv4 và IPv6. Kiểm tra đến lớp 4: giao thức nhận biết theo cổng, không đọc nội dung như tường lửa chuyên dụng |
-| StackWise | Cụm 2 đến 8 switch (thư viện có sẵn 2, 3 và 4). Bầu active và standby theo ưu tiên rồi MAC, chuyển quyền không gián đoạn, đổi số, khai báo trước, vòng cáp stack, nguồn riêng từng thành viên. Thành viên không còn đường cáp nào tới máy active thì ngừng, không tự lập cụm thứ hai |
+| StackWise | Cụm 2 đến 8 switch (thư viện có sẵn 2, 3 và 4). Bầu active và standby theo ưu tiên rồi MAC, chuyển quyền không gián đoạn, đổi số, khai báo trước, vòng cáp stack, nguồn riêng từng thành viên. Cụm bị đứt đôi thì mỗi nửa tự chạy tiếp với cùng địa chỉ IP và MAC, như máy thật; vào console của nửa kia bằng `session switch <số>`. Nối lại thì nửa thua bầu cử khởi động lại |
 | QoS theo lớp | `class-map`, `policy-map`, `service-policy` trên router và switch, cả hai chiều. Trên port-channel thì gắn vào từng cổng thành viên |
 | MTU của đường đi | TCP đặt bit cấm phân mảnh. Router báo gói quá lớn thì bên gửi chia nhỏ hơn; ICMP bị chặn (`no ip unreachables`) thì trang dài treo còn ping vẫn chạy, sửa bằng `ip tcp adjust-mss` |
 | IS-IS | Hai mức, metric narrow và wide, DIS và pseudonode trên mạng LAN, IPv4 và IPv6 (một hoặc hai topology), tóm tắt, route leaking, xác thực, qua GRE và trong VRF. Mỗi router một mảnh LSP. Tường lửa không chạy IS-IS |
-| Multicast | IPv4: IGMPv2 và IGMPv3, IGMP snooping (có querier), PIM sparse (RP tĩnh hoặc BSR, chuyển sang đường ngắn nhất), SSM, PIM dense, assert, qua GRE và trong VRF. Có Auto-RP và BSR. Không có MSDP và multicast IPv6 (MLD, PIM6). |
-| VRF và MPLS | VRF cho định tuyến tĩnh, RIP, EIGRP, OSPF, BGP, DHCP, HSRP/VRRP/GLBP, chuyển route giữa các VRF. MPLS dùng LDP, gỡ nhãn ở chặng áp chót, VPN lớp 3 qua BGP VPNv4 với `as-override` và `allowas-in`. VPN qua MPLS chở IPv4; route OSPF từ PE sang CE là `O E2` |
+| Multicast | IGMPv2 và IGMPv3, IGMP snooping (có querier), PIM sparse (RP tĩnh hoặc BSR, chuyển sang đường ngắn nhất), SSM, PIM dense, assert, qua GRE và trong VRF. Có Auto-RP, BSR và MSDP. IPv6: MLDv1 và MLDv2, MLD snooping, PIM sparse, SSM, BSR và embedded RP. |
+| VRF và MPLS | VRF cho định tuyến tĩnh, RIP, EIGRP, OSPF, BGP, DHCP, HSRP/VRRP/GLBP, chuyển route giữa các VRF. MPLS dùng LDP, gỡ nhãn ở chặng áp chót, VPN lớp 3 qua BGP VPNv4 với `as-override` và `allowas-in`. VPN qua MPLS chở IPv4 và IPv6 (6VPE); route OSPF từ PE sang CE là `O E2` |
 | Switch | `ip routing` bật định tuyến trên SVI và cổng `no switchport`. Mọi mẫu switch trong mô phỏng đều làm được, dù thiết bị thật dòng thấp thì không. NAT làm được khi bật định tuyến, như các dòng switch lớp 3 cao cấp |
-| Tường lửa | Trạng thái kết nối, NAT (IPv4, IPv6, NAT64), chính sách, kiểm tra ứng dụng, lọc web theo tên miền và đường dẫn, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. OSPFv3. Sandbox chấm điểm tệp theo nội dung văn bản của tệp, không chạy tệp |
+| Tường lửa | Trạng thái kết nối, NAT (IPv4, IPv6, NAT64), chính sách, kiểm tra ứng dụng, lọc web theo tên miền và đường dẫn, IPS, port-channel, cặp active/standby (dùng được với PPPoE). HTTPS được giải mã theo khóa máy chủ hoặc ký lại bằng CA của tường lửa. Quy tắc và định tuyến tĩnh cho IPv6. OSPFv3. Sandbox mở tệp trên một máy ảo mô phỏng: chạy lệnh cmd, PowerShell và shell trong tệp, ghi lại từng bước rồi chấm điểm. Tệp trong mô phỏng là văn bản nên không có mã máy |
 | VPN | IKEv2 site-to-site và người dùng từ xa (TLS hoặc IKEv2/IPsec), IPv4 và IPv6, khóa chia sẻ trước hoặc chứng chỉ, CA nhiều cấp có thu hồi, địa chỉ dự phòng và NAT-T. Gói tin được mã hóa thật bằng khóa của phiên. Mỗi mục crypto map có một child SA |
 | `duplex` | Lệch duplex làm mất gói theo một mô hình: 10% khung khi đường dây rảnh, nhiều hơn khi bận |
 | `show processes cpu` | Tính từ số khung thiết bị đã xử lý so với 20.000 gói mỗi giây |
@@ -94,6 +94,11 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show bgp summary` | R, S, F |  | Summary of BGP neighbor status |
 | `show bgp vpnv4 unicast` | R, S, F |  | BGP for VPNv4: the same as show ip bgp vpnv4 |
 | `show bgp vpnv4 unicast <rest...>` | R, S, F |  | BGP for VPNv4: the same as show ip bgp vpnv4 |
+| `show bgp vpnv6 unicast all` | R |  | IPv6 VPN routes, by route distinguisher |
+| `show bgp vpnv6 unicast all labels` | R |  | Labels of the IPv6 VPN routes |
+| `show bgp vpnv6 unicast all summary` | R |  | Summary of VPNv6 neighbors |
+| `show bgp vpnv6 unicast vrf <vrf>` | R |  | IPv6 BGP table of one VRF |
+| `show bgp vpnv6 unicast vrf <vrf> summary` | R |  | IPv6 BGP neighbors of one VRF |
 | `show blocks` | F |  | Packet buffers |
 | `show boot` | R, S, F |  | Boot attributes |
 | `show bootvar` | R, S, F |  | Boot attributes |
@@ -471,16 +476,16 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show ipv6 general-prefix` | R, S |  | Prefixes delegated to this router |
 | `show ipv6 interface <name...>` | R, S, F |  | brief \| <interface>: IPv6 addresses and groups: brief |
 | `show ipv6 local pool` | F |  | IPv6 address pools and who has which address |
-| `show ipv6 mld groups` | R, S, F |  | Groups the hosts joined |
-| `show ipv6 mld groups <group>` | R, S, F |  | One group |
-| `show ipv6 mld groups detail` | R, S, F |  | With the sources they asked for |
-| `show ipv6 mld interface` | R, S, F |  | MLD settings and querier |
-| `show ipv6 mld interface <name...>` | R, S, F |  | One interface |
+| `show ipv6 mld groups` | R, S |  | Groups the hosts joined |
+| `show ipv6 mld groups <group>` | R, S |  | One group |
+| `show ipv6 mld groups detail` | R, S |  | With the sources they asked for |
+| `show ipv6 mld interface` | R, S |  | MLD settings and querier |
+| `show ipv6 mld interface <name...>` | R, S |  | One interface |
 | `show ipv6 mld snooping` | S |  | MLD snooping settings |
 | `show ipv6 mld snooping address` | S |  | IPv6 groups and their ports |
 | `show ipv6 mld snooping mrouter` | S |  | Ports with an IPv6 multicast router |
-| `show ipv6 mroute` | R, S, F |  | IPv6 multicast routing table |
-| `show ipv6 mroute <group>` | R, S, F |  | One group |
+| `show ipv6 mroute` | R, S |  | IPv6 multicast routing table |
+| `show ipv6 mroute <group>` | R, S |  | One group |
 | `show ipv6 nd raguard policy` | S |  | RA guard policies and where they are attached |
 | `show ipv6 nd raguard policy <name>` | S |  | One RA guard policy |
 | `show ipv6 neighbors` | R, S, F |  | IPv6 neighbor cache (the ARP of IPv6) |
@@ -490,12 +495,12 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show ipv6 ospf interface` | R, S, F |  | OSPFv3 settings per interface |
 | `show ipv6 ospf interface <name...>` | R, S, F |  | brief \| <interface>: brief |
 | `show ipv6 ospf neighbor` | R, S, F |  | OSPFv3 neighbors and adjacency state |
-| `show ipv6 pim bsr election` | R, S, F |  | The bootstrap router |
-| `show ipv6 pim group-map` | R, S, F |  | Which rendezvous point serves which groups |
-| `show ipv6 pim group-map <group>` | R, S, F |  | The rendezvous point of one group |
-| `show ipv6 pim interface` | R, S, F |  | Interfaces that run PIM |
-| `show ipv6 pim neighbor` | R, S, F |  | PIM neighbors |
-| `show ipv6 pim range-list` | R, S, F |  | Group ranges and their mode |
+| `show ipv6 pim bsr election` | R, S |  | The bootstrap router |
+| `show ipv6 pim group-map` | R, S |  | Which rendezvous point serves which groups |
+| `show ipv6 pim group-map <group>` | R, S |  | The rendezvous point of one group |
+| `show ipv6 pim interface` | R, S |  | Interfaces that run PIM |
+| `show ipv6 pim neighbor` | R, S |  | PIM neighbors |
+| `show ipv6 pim range-list` | R, S |  | Group ranges and their mode |
 | `show ipv6 prefix-list` | R, S, F |  | List ipv6 prefix lists |
 | `show ipv6 protocols` | R, S, F |  | IPv6 routing protocols |
 | `show ipv6 rip` | R, S |  | RIPng processes |
@@ -506,7 +511,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show ipv6 route vrf <vrf>` | R, S |  | IPv6 routing table, in a VRF |
 | `show ipv6 route vrf <vrf> <filter>` | R, S |  | connected \| static \| local \| ospf \| eigrp \| rip \| isis \| bgp, or an address, in a VRF: connected, static, local, ospf, eigrp, rip, isis, bgp |
 | `show ipv6 route vrf <vrf> summary` | R, S |  | Number of IPv6 routes by source, in a VRF |
-| `show ipv6 rpf <ipv6>` | R, S, F |  | Where packets from an address should come in |
+| `show ipv6 rpf <ipv6>` | R, S |  | Where packets from an address should come in |
 | `show isis database` | R, S |  | Link state database |
 | `show isis database <lsp-id>` | R, S |  | One link state packet, as R1.00-00 |
 | `show isis database detail` | R, S |  | With what is in every link state packet |
@@ -654,6 +659,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show running-config names` | F |  | Names of addresses |
 | `show running-config timeout` | F |  | Timeouts |
 | `show sandbox` | F |  | Files the sandbox has seen and what it thinks of them |
+| `show sandbox report <file>` | F |  | What a file did on the computer of the sandbox, step by step |
 | `show sdm prefer` | S |  | The template in use |
 | `show service-policy` | F |  | Inspection counters, limits and policing |
 | `show service-policy flow <flow...>` | F |  | tcp host <ip> host <ip> eq <port>: which classes a flow falls in |
@@ -851,8 +857,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `clear ipv6 access-list` | R, S |  | Reset the match counters of IPv6 access lists |
 | `clear ipv6 dhcp binding <which>` | R, S |  | *: forget every client |
 | `clear ipv6 eigrp neighbors` | R, S |  | Reset all EIGRP adjacencies |
-| `clear ipv6 mld groups` | R, S, F |  | Forget the memberships until hosts report again |
-| `clear ipv6 mroute <group>` | R, S, F |  | * or one group |
+| `clear ipv6 mld groups` | R, S |  | Forget the memberships until hosts report again |
+| `clear ipv6 mroute <group>` | R, S |  | * or one group |
 | `clear ipv6 ospf process` | R, S, F |  | Restart OSPFv3 |
 | `clear isis *` | R, S |  | Start IS-IS again |
 | `clear lacp counters` | S |  | Zero the LACP counters |
@@ -906,8 +912,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `debug ip pim` | R, S | có | PIM joins, prunes and registers |
 | `debug ip policy` | R, S | có | Policy routing |
 | `debug ip rip` | R, S, F | có | RIP protocol transactions |
-| `debug ipv6 mld` | R, S, F | có | MLD reports and leaves |
-| `debug ipv6 pim` | R, S, F | có | PIM for IPv6 |
+| `debug ipv6 mld` | R, S | có | MLD reports and leaves |
+| `debug ipv6 pim` | R, S | có | PIM for IPv6 |
 | `debug isis adj-packets` | R, S | có | IS-IS adjacency related packets |
 | `debug isis update-packets` | R, S | có | IS-IS update related packets |
 | `debug ppp authentication` | R | có | CHAP and PAP |
@@ -933,8 +939,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `undebug ip pim` | R, S |  | PIM joins, prunes and registers |
 | `undebug ip policy` | R, S |  | Policy routing |
 | `undebug ip rip` | R, S, F |  | RIP protocol transactions |
-| `undebug ipv6 mld` | R, S, F |  | MLD reports and leaves |
-| `undebug ipv6 pim` | R, S, F |  | PIM for IPv6 |
+| `undebug ipv6 mld` | R, S |  | MLD reports and leaves |
+| `undebug ipv6 pim` | R, S |  | PIM for IPv6 |
 | `undebug isis adj-packets` | R, S |  | IS-IS adjacency related packets |
 | `undebug isis update-packets` | R, S |  | IS-IS update related packets |
 | `undebug ppp authentication` | R |  | CHAP and PAP |
@@ -1595,6 +1601,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `reload noconfirm` | F |  | Restart without questions |
 | `reload slot <1-9>` | R, S, F |  | Reload one member of the stack |
 | `send log <text...>` | R, S, F |  | Put a line in the log |
+| `session switch <1-9>` | R, S, F |  | Console of a member that lost touch with this stack and runs on by itself |
 | `shun <ip>` | F | có | Drop everything from a host at once |
 | `ssh <args...>` | R, S, F |  | -l <user> <ip>: open an SSH session |
 | `switch <1-9> stack port <1-2> <enable\|disable>` | R, S |  | Enable or disable a stack port: enable, disable |
@@ -1641,9 +1648,11 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `address-family ipv6 autonomous-system <as>` | R, S |  | EIGRP for IPv6 in this instance |
 | `address-family ipv6 unicast` | R, S, F | có | IPv6 unicast |
 | `address-family ipv6 unicast autonomous-system <as>` | R, S | có | EIGRP for IPv6 in this instance |
-| `address-family ipv6 vrf <vrf>` | R, S |  | BGP in a VRF, IPv6 |
+| `address-family ipv6 vrf <vrf>` | R, S | có | BGP in a VRF, IPv6 |
 | `address-family vpnv4` | R, S | có | Routes of the VRFs, to the other provider edge routers |
 | `address-family vpnv4 unicast` | R, S |  | Routes of the VRFs, to the other provider edge routers |
+| `address-family vpnv6` | R, S | có | IPv6 routes of the VRFs, to the other provider edge routers |
+| `address-family vpnv6 unicast` | R, S |  | IPv6 routes of the VRFs, to the other provider edge routers |
 | `af-interface <name...>` | R, S |  | default, or an interface: timers, authentication, summaries: default |
 | `aggregate-address <ip> <mask>` | R, S, F | có | Configure BGP aggregate entries |
 | `aggregate-address <ip> <mask> <options...>` | R, S, F | có | [as-set] [summary-only] [suppress-map <map>] [attribute-map <map>]: as-set, summary-only, suppress-map, attribute-map |
@@ -2246,15 +2255,15 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ipv6 hello-interval eigrp <as> <seconds>` | R, S |  | EIGRP hello interval |
 | `ipv6 hold-time eigrp <as>` | R, S | có | Default EIGRP hold time |
 | `ipv6 hold-time eigrp <as> <seconds>` | R, S |  | EIGRP hold time |
-| `ipv6 mld access-group` | R, S, F | có | Any group |
-| `ipv6 mld access-group <acl>` | R, S, F | có | Groups hosts here may join (IPv6 access list) |
-| `ipv6 mld join-group <group>` | R, S, F | có | The device itself joins, and answers pings to the group |
-| `ipv6 mld join-group <group> <source>` | R, S, F | có | Join for one sender only |
-| `ipv6 mld limit` | R, S, F | có | No limit |
-| `ipv6 mld limit <1-64000>` | R, S, F | có | Most groups on the interface |
-| `ipv6 mld static-group <group>` | R, S, F | có | Always send the group here, asked or not |
-| `ipv6 mld version` | R, S, F | có | MLD version 2 |
-| `ipv6 mld version <1-2>` | R, S, F | có | MLD version: 2 (default) knows source-specific joins: 1, 2 |
+| `ipv6 mld access-group` | R, S | có | Any group |
+| `ipv6 mld access-group <acl>` | R, S | có | Groups hosts here may join (IPv6 access list) |
+| `ipv6 mld join-group <group>` | R, S | có | The device itself joins, and answers pings to the group |
+| `ipv6 mld join-group <group> <source>` | R, S | có | Join for one sender only |
+| `ipv6 mld limit` | R, S | có | No limit |
+| `ipv6 mld limit <1-64000>` | R, S | có | Most groups on the interface |
+| `ipv6 mld static-group <group>` | R, S | có | Always send the group here, asked or not |
+| `ipv6 mld version` | R, S | có | MLD version 2 |
+| `ipv6 mld version <1-2>` | R, S | có | MLD version: 2 (default) knows source-specific joins: 1, 2 |
 | `ipv6 nd managed-config-flag` | R, S, F | có | Hosts should use DHCPv6 for addresses |
 | `ipv6 nd other-config-flag` | R, S, F | có | Hosts should use DHCPv6 for DNS and the domain |
 | `ipv6 nd prefix <prefix> no-autoconfig` | R, S, F | có | Hosts build no address from this prefix (or "default": from any) |
@@ -2275,10 +2284,10 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ipv6 ospf network <type>` | R, S, F |  | broadcast \| point-to-point: broadcast, point-to-point |
 | `ipv6 ospf priority` | R, S, F | có | Default priority |
 | `ipv6 ospf priority <0-255>` | R, S, F |  | DR election priority (0 = never DR) |
-| `ipv6 pim` | R, S, F | có | PIM for IPv6 here (on with ipv6 multicast-routing) |
-| `ipv6 pim dr-priority` | R, S, F | có | Priority 1 |
-| `ipv6 pim dr-priority <0-4294967295>` | R, S, F | có | Highest becomes the designated router (default 1) |
-| `ipv6 pim passive` | R, S, F | có | Hosts only: no PIM neighbors here |
+| `ipv6 pim` | R, S | có | PIM for IPv6 here (on with ipv6 multicast-routing) |
+| `ipv6 pim dr-priority` | R, S | có | Priority 1 |
+| `ipv6 pim dr-priority <0-4294967295>` | R, S | có | Highest becomes the designated router (default 1) |
+| `ipv6 pim passive` | R, S | có | Hosts only: no PIM neighbors here |
 | `ipv6 rip <name> enable` | R, S | có | Run RIPng on this interface |
 | `ipv6 summary-address eigrp <as> <prefix>` | R, S | có | Perform address summarization |
 | `ipv6 traffic-filter <acl> <direction>` | R, S | có | Filter IPv6 packets in \| out with an access list: in, out |
@@ -2923,20 +2932,20 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ipv6 mld snooping vlan <1-4094>` | S | có | MLD snooping in one VLAN |
 | `ipv6 mld snooping vlan <1-4094> mrouter interface <name...>` | S | có | A port with a multicast router behind it |
 | `ipv6 mld snooping vlan <1-4094> static <group> interface <name...>` | S | có | A port that always gets the group |
-| `ipv6 multicast-routing` | R, S, F | có | Forward IPv6 multicast: PIM and MLD start on every interface with IPv6 |
+| `ipv6 multicast-routing` | R, S | có | Forward IPv6 multicast: PIM and MLD start on every interface with IPv6 |
 | `ipv6 nd raguard policy <name>` | S | có | Create or edit an RA guard policy |
-| `ipv6 pim bsr candidate bsr` | R, S, F | có | Do not offer to be the bootstrap router |
-| `ipv6 pim bsr candidate bsr <ipv6>` | R, S, F |  | Offer to be the bootstrap router, with this address of ours |
-| `ipv6 pim bsr candidate bsr <ipv6> <hash>` | R, S, F |  | Offer to be the bootstrap router, with this address of ours |
-| `ipv6 pim bsr candidate bsr <ipv6> <hash> priority <0-255>` | R, S, F |  | Offer to be the bootstrap router, with this address of ours |
-| `ipv6 pim bsr candidate bsr <rest...>` | R, S, F | có | Do not offer to be the bootstrap router |
-| `ipv6 pim bsr candidate rp <ipv6>` | R, S, F | có | Offer to be a rendezvous point: [group-list <acl>] [priority <0-255>] |
-| `ipv6 pim bsr candidate rp <ipv6> <options...>` | R, S, F |  | Offer to be a rendezvous point: [group-list <acl>] [priority <0-255>] |
-| `ipv6 pim bsr candidate rp <ipv6> <rest...>` | R, S, F | có | Do not offer to be a rendezvous point |
-| `ipv6 pim rp embedded` | R, S, F | có | Read the rendezvous point out of FF7x: groups (on by default) |
-| `ipv6 pim rp-address <ipv6>` | R, S, F | có | The rendezvous point for all groups |
-| `ipv6 pim rp-address <ipv6> <acl>` | R, S, F | có | The rendezvous point for the groups an IPv6 access list permits as destination |
-| `ipv6 pim spt-threshold infinity` | R, S, F | có | Stay on the shared tree |
+| `ipv6 pim bsr candidate bsr` | R, S | có | Do not offer to be the bootstrap router |
+| `ipv6 pim bsr candidate bsr <ipv6>` | R, S |  | Offer to be the bootstrap router, with this address of ours |
+| `ipv6 pim bsr candidate bsr <ipv6> <hash>` | R, S |  | Offer to be the bootstrap router, with this address of ours |
+| `ipv6 pim bsr candidate bsr <ipv6> <hash> priority <0-255>` | R, S |  | Offer to be the bootstrap router, with this address of ours |
+| `ipv6 pim bsr candidate bsr <rest...>` | R, S | có | Do not offer to be the bootstrap router |
+| `ipv6 pim bsr candidate rp <ipv6>` | R, S | có | Offer to be a rendezvous point: [group-list <acl>] [priority <0-255>] |
+| `ipv6 pim bsr candidate rp <ipv6> <options...>` | R, S |  | Offer to be a rendezvous point: [group-list <acl>] [priority <0-255>] |
+| `ipv6 pim bsr candidate rp <ipv6> <rest...>` | R, S | có | Do not offer to be a rendezvous point |
+| `ipv6 pim rp embedded` | R, S | có | Read the rendezvous point out of FF7x: groups (on by default) |
+| `ipv6 pim rp-address <ipv6>` | R, S | có | The rendezvous point for all groups |
+| `ipv6 pim rp-address <ipv6> <acl>` | R, S | có | The rendezvous point for the groups an IPv6 access list permits as destination |
+| `ipv6 pim spt-threshold infinity` | R, S | có | Stay on the shared tree |
 | `ipv6 prefix-list <name>` | R, S, F | có | Remove a prefix list |
 | `ipv6 prefix-list <name> <rule...>` | R, S, F |  | [seq n] permit\|deny <network/length> [ge n] [le n] |
 | `ipv6 unicast-routing` | R, S | có | Forward IPv6 and send router advertisements |

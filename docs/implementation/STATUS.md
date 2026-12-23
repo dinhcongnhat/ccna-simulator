@@ -245,7 +245,7 @@ Scope of every feature, with what differs from a real device: the table at the t
 - **TCP**: path MTU discovery, and the stall when a router does not report it.
 - **Build**: an earlier commit of this branch put the cryptography library in a chunk that imported the engine, so the built site died on load. The library has its own chunk, and `vite build` now fails when chunks import each other.
 
-Still not modelled: MSDP and IPv6 multicast (MLD, PIM6), IPv6 over the MPLS VPN, a second stack forming after a split, NAT on switches. The sandbox reads the text of a file and runs nothing.
+MSDP, IPv6 multicast, IPv6 over the MPLS VPN, two stacks after a split, NAT on Layer 3 switches and a sandbox that runs the scripts in a file were added on 2026-12-23.
 
 | Gate | Result on 2026-12-22 |
 |---|---|

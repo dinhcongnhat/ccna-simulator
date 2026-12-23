@@ -114,6 +114,101 @@ describe('StackWise', () => {
     expect(sw.stack!.fullRing).toBe(true);
   });
 
+  /** Member 3 cut off from the other two. */
+  function broken() {
+    const lab = stacked();
+    type(lab.sw, 'vlan 20\ninterface vlan1\nip address 10.0.0.254 255.255.255.0\nno shutdown\ninterface g3/0/2\nswitchport access vlan 20');
+    const extra = lab.net.add(new Pc('PC4'));
+    extra.configure('10.0.0.4', 24);
+    lab.net.connect(extra.nic, lab.sw.iface('g3/0/5'));
+    settle(lab.net);
+    lab.stack.plug(lab.stack.members[1]!, 2, false);
+    lab.stack.plug(lab.stack.members[2]!, 2, false);
+    settle(lab.net, 4);
+    return { ...lab, extra };
+  }
+
+  it('goes on as two stacks with the same addresses when it breaks in two', () => {
+    const { net, sw, pcs, extra } = broken();
+    expect(roles(sw)).toEqual(['Active', 'Standby', undefined]);
+    const half = sw.unitOf(2);
+    expect(half).not.toBe(sw);
+    expect(show(half, 'show switch')).toMatch(/\*3 +Active .*Ready/);
+    expect(show(half, 'show switch')).toMatch(/ 1 +Member .*Removed/);
+    // Everybody in one part still talks, nobody across the gap.
+    expect(pings(net, pcs[0], '10.0.0.2')).toBe(true);
+    expect(pings(net, pcs[2], '10.0.0.4')).toBe(true);
+    expect(pings(net, pcs[0], '10.0.0.3')).toBe(false);
+    // Both parts have the address and the MAC of the stack.
+    expect(half.svi(1)!.ip).toEqual(sw.svi(1)!.ip);
+    expect(half.svi(1)!.mac).toBe(sw.svi(1)!.mac);
+    expect(half.bridgeMac).toBe(sw.bridgeMac);
+    expect(half.iface('g3/0/2').accessVlan).toBe(20);
+    expect(pings(net, pcs[0], '10.0.0.254')).toBe(true);
+    expect(pings(net, extra, '10.0.0.254')).toBe(true);
+    // Its own console, and settings of its own.
+    expect(confirm(sw, 'session switch 3')).toContain('Open');
+    type(half, 'hostname ISLAND\nvlan 30');
+    expect(sw.hostname).toBe('STACK');
+    expect(sw.vlans.has(30)).toBe(false);
+  });
+
+  it('merges again: the part that loses starts over with the settings of the other', () => {
+    const { net, sw, stack, pcs } = broken();
+    type(sw.unitOf(2), 'vlan 30');
+    stack.plug(stack.members[1]!, 2, true);
+    settle(net, 1, 1000);
+    expect(sw.halves).toHaveLength(0);
+    expect(sw.log.join('\n')).toContain('reason stack merge');
+    expect(sw.iface('g3/0/1').isUp).toBe(false);
+    settle(net, 4, 30_000);
+    expect(roles(sw)).toEqual(['Active', 'Standby', 'Member']);
+    expect(sw.vlans.has(30)).toBe(false);
+    expect(pings(net, pcs[0], '10.0.0.3')).toBe(true);
+  });
+
+  it('follows the other part when that one wins', () => {
+    const { net, sw, pcs } = broken();
+    const half = sw.unitOf(2);
+    type(half, 'vlan 30');
+    show(half, 'switch 3 priority 15');
+    show(half, 'write memory');
+    sw.stack!.plug(sw.stack!.members[1]!, 2, true);
+    settle(net, 5, 30_000);
+    expect(roles(sw)).toEqual(['Standby', 'Member', 'Active'].map((r, k) => sw.stack!.members[k]!.role ?? r));
+    expect(sw.stack!.active!.number).toBe(3);
+    expect(sw.vlans.has(30)).toBe(true);
+    expect(pings(net, pcs[0], '10.0.0.3')).toBe(true);
+  });
+
+  it('keeps the parts through a reload, a power cut and a save', () => {
+    const { net, sw, pcs } = broken();
+    type(sw.unitOf(2), 'vlan 30');
+    show(sw.unitOf(2), 'write memory');
+    sw.reload();
+    settle(net, 4);
+    expect(sw.unitOf(2).vlans.has(30)).toBe(true);
+    expect(pings(net, pcs[2], '10.0.0.4')).toBe(true);
+    sw.unitOf(2).reload();
+    settle(net, 4);
+    expect(pings(net, pcs[2], '10.0.0.4')).toBe(true);
+    const saved = JSON.parse(JSON.stringify(sw.stack!.save()));
+    expect(saved[2].apart.vlans.map((v: [number]) => v[0])).toContain(30);
+    sw.stack!.setPower(sw.stack!.members[2]!, false);
+    settle(net, 2);
+    expect(sw.halves).toHaveLength(0);
+    expect(pings(net, pcs[2], '10.0.0.4')).toBe(false);
+    sw.stack!.setPower(sw.stack!.members[2]!, true);
+    settle(net, 3, 30_000);
+    expect(pings(net, pcs[2], '10.0.0.4')).toBe(true);
+    // The first part goes dark: what is left is the machine.
+    for (const k of [0, 1]) sw.stack!.setPower(sw.stack!.members[k]!, false);
+    settle(net, 3);
+    expect(sw.stack!.active!.number).toBe(3);
+    expect(sw.vlans.has(30)).toBe(true);
+    expect(pings(net, pcs[2], '10.0.0.4')).toBe(true);
+  });
+
   it('leaves the settings of a renumbered member with the old number', () => {
     const { net, sw } = stacked();
     expect(type(sw, 'vlan 10\nvlan 20\nswitch 5 provision ws-c3850-24t\ninterface g5/0/1\nswitchport access vlan 20\ninterface g3/0/1\nswitchport access vlan 10')).toEqual([]);

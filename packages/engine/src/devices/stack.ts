@@ -39,6 +39,17 @@ export interface StackMember {
   cable: boolean;
   readonly layout: string;
   role?: StackRole;
+  /** It was in the stack when it lost touch, and has not been off since: it knows the configuration. */
+  kept?: boolean;
+  /** What it starts with when it boots alone: the configuration it saved while it was on its own. */
+  own?: SavedHalf;
+}
+
+/** The settings of the part of a broken stack that lost touch. */
+export interface SavedHalf {
+  running?: string;
+  startup?: string;
+  vlans: [number, string][];
 }
 
 /** What a member keeps through a save: the running configuration does not hold any of it. */
@@ -49,6 +60,8 @@ export interface SavedMember {
   off?: boolean;
   cut?: boolean;
   active?: boolean;
+  /** It is the active member of a part that lost touch. */
+  apart?: SavedHalf;
 }
 
 /** `24ge+4sfp+|48ge+4sfp+`: the layouts of the members, from the top. */
@@ -64,7 +77,7 @@ export function memberPorts(layout: string, number: number): { name: string; typ
 export const modelOf = (layout: string): string => Object.entries(STACK_MODELS).find(([, l]) => l === layout)?.[0] ?? `ws-c3850-${parseLayout('switch', layout)[0]!.count}t`;
 
 /** What a port is, as opposed to how it is configured. */
-const HARDWARE = new Set(['name', 'kind', 'fullName', 'device', 'mac', 'media', 'cage', 'transceiver', 'link', 'isUp', 'counters', 'place', 'offline']);
+const HARDWARE = new Set(['name', 'kind', 'fullName', 'device', 'mac', 'media', 'cage', 'transceiver', 'link', 'isUp', 'counters', 'place', 'offline', 'lent']);
 
 /** Gives a switch port the settings of another, or those it left the factory with. */
 export function configurePortLike(port: Interface, from?: Interface): void {
@@ -80,6 +93,14 @@ interface StackHost {
   ports(): Interface[];
   /** Makes a port that is not in the machine. */
   spare(name: string, type: PortType): Interface;
+  /** We are a part that lost touch: the cables are those of the whole. True when that was told. */
+  cable(place: number, port: 1 | 2, up: boolean): boolean;
+  /** Members of parts that lost touch are in reach again. True when everything had to start over with their settings. */
+  meet(met: StackMember[]): boolean;
+  /** Whether a member runs on in a part that lost touch. */
+  away(m: StackMember): boolean;
+  /** The settings of the part this member is the active one of. */
+  halfOf(m: StackMember): SavedHalf | undefined;
   /** Ports went away, came back or changed name. */
   changed(ports: Interface[]): void;
 }
@@ -163,6 +184,39 @@ export class Stack {
     return this.members.every((m) => this.neighbor(m, 2));
   }
 
+  /** Members that run but cannot be reached from the active one, by the group they form. */
+  islands(): StackMember[][] {
+    const out: StackMember[][] = [];
+    for (const m of this.members) if (this.running(m) && !m.role && !out.some((o) => o.includes(m))) out.push([...this.reachable(m)].sort((a, b) => a.place - b.place));
+    return out;
+  }
+
+  /** As a part that lost touch: who is in it, and how the cables are. */
+  follow(whole: Stack, places: Set<number>): void {
+    let changed = false;
+    for (const m of this.members) {
+      const w = whole.members[m.place]!;
+      const on = places.has(m.place);
+      if (m.on !== on || m.cable !== w.cable) changed = true;
+      if (m.on !== on) m.bootsAt = undefined;
+      Object.assign(m, { on, fed: true, cable: w.cable });
+    }
+    if (changed) this.settle();
+  }
+
+  /** The first moment on its own: the same numbers, and the standby takes over if it is among them. */
+  breakAway(whole: Stack, members: StackMember[], heir: number | undefined): void {
+    for (const w of whole.members) {
+      const m = this.members[w.place]!;
+      this.rename(m, w.number);
+      Object.assign(m, { priority: w.priority, next: w.next, on: members.includes(w), fed: true, cable: w.cable, bootsAt: undefined });
+    }
+    this.macTimer = whole.macTimer;
+    this.boot(heir === undefined ? undefined : this.members[heir]);
+    this.macPlace = whole.macPlace;
+    this.settle(true);
+  }
+
   private reachable(from: StackMember): Set<StackMember> {
     const seen = new Set([from]);
     for (const m of seen) for (const p of [1, 2] as const) {
@@ -208,8 +262,15 @@ export class Stack {
       }
     }
     active ??= this.elect(this.members.filter((m) => this.running(m)));
+    if (active && !quiet && this.host.away(active) && this.host.meet([active])) return;
     if (active) active.role = 'Active';
     const here = active ? this.reachable(active) : new Set<StackMember>();
+    const met = quiet ? [] : [...here].filter((m) => this.host.away(m));
+    if (met.length) {
+      if (this.host.meet(met)) return;
+      // They start again before they join.
+      return this.settle();
+    }
     for (const m of this.members) {
       if (!here.has(m)) m.role = undefined;
       else if (!m.role) m.role = 'Member';
@@ -223,6 +284,8 @@ export class Stack {
     for (const m of this.members) {
       const was = Boolean(before.get(m));
       const is = Boolean(m.role);
+      if (is || !this.running(m)) m.kept = undefined;
+      else if (was) m.kept = true;
       for (const p of this.portsOf(m)) {
         if (Boolean(p.offline) === !is) continue;
         p.offline = !is || undefined;
@@ -261,7 +324,7 @@ export class Stack {
     return fired;
   }
 
-  private startBoot(m: StackMember): void {
+  startBoot(m: StackMember): void {
     m.bootsAt = this.host.now() + MEMBER_BOOT_MS;
   }
 
@@ -273,7 +336,7 @@ export class Stack {
 
   /** Whether another member would carry on without this one. */
   canLose(m: StackMember): boolean {
-    return this.members.some((x) => x !== m && x.role);
+    return this.members.some((x) => x !== m && this.running(x));
   }
 
   setPower(m: StackMember, on: boolean): void {
@@ -307,6 +370,13 @@ export class Stack {
     const end = this.cableOf(m, port);
     if (end.cable === up) return;
     if (!up && !this.fullRing) throw new Error('Disabling stack port not allowed with current stack configuration.');
+    this.plug(m, port, up);
+  }
+
+  /** Pulls a stack cable, or puts it back. Nobody asks whether the ring can do without. */
+  plug(m: StackMember, port: 1 | 2, up: boolean): void {
+    const end = this.cableOf(m, port);
+    if (end.cable === up || this.host.cable(m.place, port, up)) return;
     end.cable = up;
     const far = this.across(m, port);
     for (const [who, p] of [[m, port], [far, port === 1 ? 2 : 1]] as const) this.host.log(`%STACKMGR-6-STACK_LINK_CHANGE: ${who.number} stack-mgr: Stack port ${p} on switch ${who.number} is ${up ? 'up' : 'down'}`);
@@ -396,6 +466,7 @@ export class Stack {
       ...(m.on ? {} : { off: true }),
       ...(m.cable ? {} : { cut: true }),
       ...(m.role === 'Active' ? { active: true } : {}),
+      ...(this.host.halfOf(m) ? { apart: this.host.halfOf(m)! } : {}),
     }));
   }
 
@@ -414,6 +485,7 @@ export class Stack {
       m.next = !booting && ok(s.next, MAX_MEMBER_NUMBER) ? s.next : undefined;
       m.on = !s.off;
       m.cable = !s.cut;
+      m.own = s.apart && Array.isArray(s.apart.vlans) ? s.apart : undefined;
     });
     if (this.members.every((m) => !m.on)) this.members[0]!.on = true;
     const active = booting ? undefined : this.members[saved.findIndex((s) => s.active)];

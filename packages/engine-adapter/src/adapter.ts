@@ -217,7 +217,9 @@ export class EngineAdapter {
     if (!engineDev) return undefined;
     const spec = resolveDevicePortSpec(physicalDevice, portId);
     if (!spec || spec.role !== 'network' || !spec.supported || !spec.engineInterfaceSelector) return undefined;
-    return resolveEngineInterfaceForSelector(engineDev, spec.engineInterfaceSelector);
+    const port = resolveEngineInterfaceForSelector(engineDev, spec.engineInterfaceSelector);
+    // A stack that broke in two: the port works for the part that lost touch.
+    return port?.lent ?? port;
   }
 
   /** The expansion modules an engine device has, and the ports of those that were taken out, to put back on undo. */
@@ -442,10 +444,13 @@ export class EngineAdapter {
   shellFor(academyDeviceId: Id, sessionId = 'console'): Shell | undefined {
     const dev = this.devicesByAcademyId.get(academyDeviceId);
     if (!dev) return undefined;
-    const key = `${academyDeviceId}::${sessionId}`;
+    // `stack:<place>` is the console port of one member, which matters once the stack is in two parts.
+    const place = /^stack:(\d+)$/.exec(sessionId)?.[1];
+    const unit = place !== undefined && dev instanceof Switch && dev.stack ? dev.unitOf(Number(place)) : dev;
+    const key = `${academyDeviceId}::${sessionId}${unit === dev ? '' : `::${unit.id}`}`;
     let shell = this.shells.get(key);
     if (!shell) {
-      shell = createShell(dev);
+      shell = createShell(unit);
       this.shells.set(key, shell);
     }
     return shell;
@@ -632,8 +637,9 @@ export class EngineAdapter {
           operUp = iface.isUp;
           errDisabled = iface.errDisabled;
           activityCount = iface.counters.in + iface.counters.out;
-          if (engineDev instanceof Switch) {
-            stpBlockedVlans = operUp ? engineDev.stp.blockedVlans(engineDev.logicalOf(iface)) : [];
+          const sw = iface.device;
+          if (sw instanceof Switch) {
+            stpBlockedVlans = operUp ? sw.stp.blockedVlans(sw.logicalOf(iface)) : [];
             vlanSummary = iface.mode === 'trunk' ? `Trunk (native ${iface.nativeVlan})` : `Access VLAN ${iface.accessVlan}`;
           }
           if (iface.ip) {
