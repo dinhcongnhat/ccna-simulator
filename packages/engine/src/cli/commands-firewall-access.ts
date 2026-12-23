@@ -152,8 +152,8 @@ export const FIREWALL_ACCESS_COMMANDS: Command[] = [
     if (used) throw new Error(`Policy ${n} is used by tunnel-group ${used.name}`);
     fw(s).users.policies.delete(n!);
   } },
-  { syntax: 'split-tunnel-policy <which>', modes: POLICY, help: 'tunnelall | tunnelspecified', choices: ['tunnelall', 'tunnelspecified'], run: (s, [w]) => {
-    if (w !== 'tunnelall' && w !== 'tunnelspecified') throw wrong(w);
+  { syntax: 'split-tunnel-policy <which>', modes: POLICY, help: 'tunnelall | tunnelspecified | excludespecified', choices: ['tunnelall', 'tunnelspecified', 'excludespecified'], run: (s, [w]) => {
+    if (w !== 'tunnelall' && w !== 'tunnelspecified' && w !== 'excludespecified') throw wrong(w);
     policy(s).split = w;
   } },
   { syntax: 'split-tunnel-network-list value <name>', modes: POLICY, help: 'Standard access list with the networks behind the VPN', run: (s, [n]) => void (policy(s).splitList = n) },
@@ -183,10 +183,6 @@ export const FIREWALL_ACCESS_COMMANDS: Command[] = [
     const { profiles } = fw(s).users;
     if (!profiles.has(n!)) profiles.set(n!, { name: n!, aliases: [] });
   } },
-  { syntax: 'tunnel-group <name> general-attributes', modes: CONFIG_MODES, help: 'Address pool, login servers and policy', run: (s, [n]) => {
-    s.currentName = profileNamed(s, n).name;
-    s.mode = 'config-tunnel-general';
-  } },
   { syntax: 'tunnel-group <name> webvpn-attributes', modes: CONFIG_MODES, help: 'The names users pick from', run: (s, [n]) => {
     s.currentName = profileNamed(s, n).name;
     s.mode = 'config-tunnel-webvpn';
@@ -213,11 +209,6 @@ export const FIREWALL_ACCESS_COMMANDS: Command[] = [
     servers(s, n!, true);
   } },
   { syntax: 'no authentication-server-group', modes: GENERAL, help: 'Local users', run: (s) => servers(s, 'LOCAL', false) },
-  { syntax: 'default-group-policy <name>', modes: GENERAL, help: 'Policy for users of this profile', run: (s, [n]) => {
-    if (!fw(s).users.policies.has(n!)) throw new Error(`group-policy ${n} does not exist`);
-    profile(s).policy = n;
-  } },
-  { syntax: 'no default-group-policy', modes: GENERAL, help: `Back to ${DEFAULT_POLICY}`, run: (s) => void (profile(s).policy = undefined) },
   { syntax: 'group-alias <name> enable', modes: PORTAL, help: 'Name users see for this profile', run: (s, [n]) => {
     const taken = [...fw(s).users.profiles.values()].find((p) => p.aliases.includes(n!));
     if (taken && taken !== profile(s)) throw new Error(`Alias ${n} is already used by tunnel-group ${taken.name}`);
@@ -379,7 +370,7 @@ function sessionSites(d: Firewall): string {
   const now = d.network?.scheduler.now ?? 0;
   const up = [...d.vpn.tunnels.values()].filter((t) => t.state === 'up');
   if (!up.length) return 'INFO: There are presently no active sessions';
-  return ['Session Type: LAN-to-LAN', ...up.flatMap((t, k) => ['', `Connection   : ${t.peer}`, `Index        : ${String(k + 1).padEnd(23)}IP Addr      : ${t.peer}`, 'Protocol     : IKEv2 IPsec', `Encryption   : ${`IKEv2: ${t.ike ?? '-'}`}  IPsec: ${t.esp ?? '-'}`, `Bytes Tx     : ${String(t.sent.bytes).padEnd(23)}Bytes Rx     : ${t.received.bytes}`, `Duration     : ${clock(now - (t.upSince ?? now))}`])].join('\n');
+  return ['Session Type: LAN-to-LAN', ...up.flatMap((t, k) => ['', `Connection   : ${t.peer}`, `Index        : ${String(k + 1).padEnd(23)}IP Addr      : ${t.peer}`, `Protocol     : IKEv${t.v ?? 2} IPsec`, `Encryption   : ${`IKEv${t.v ?? 2}: ${t.ike ?? '-'}`}  IPsec: ${t.esp ?? '-'}`, `Bytes Tx     : ${String(t.sent.bytes).padEnd(23)}Bytes Rx     : ${t.received.bytes}`, `Duration     : ${clock(now - (t.upSince ?? now))}`])].join('\n');
 }
 
 // ---------------------------------------------------------------- running-config

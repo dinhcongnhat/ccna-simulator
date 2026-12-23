@@ -11,6 +11,7 @@ import { replaceConfig } from './commands-archive';
 import { configFile } from './commands-files';
 import { also, knobs } from './kept';
 import { runningConfig } from './show';
+import { firewallTunnelLine } from './commands-firewall-vpn';
 import { clock, runningSection } from './show-firewall';
 
 /** Running a firewall: logins and AAA, names, DHCP, syslog, NTP, SNMP, the prompt, and settings a router spells differently. */
@@ -131,6 +132,23 @@ const TIMEOUTS = { xlate: ['xlateIdle', XLATE_IDLE_MS], 'pat-xlate': ['patIdle',
 const alias = (syntax: string, modes: Mode[], help: string, line: (a: string[]) => string): Command => ({ syntax, modes, help, run: (s, a) => as(s, line(a)) });
 
 export const FIREWALL_ADMIN_COMMANDS: Command[] = [
+  // ---- routing, as firewalls spell it
+  alias('log-adj-changes', ['config-router'], 'Log neighbors coming and going (on by default)', () => 'log-adjacency-changes'),
+  alias('log-adj-changes detail', ['config-router'], 'Log every change of state', () => 'log-adjacency-changes detail'),
+  alias('no log-adj-changes', ['config-router'], 'Do not log them', () => 'no log-adjacency-changes'),
+  { syntax: 'neighbor <ip> interface <nameif>', modes: ['config-router', 'config-router-eigrp'], help: 'A neighbor on a network without broadcast', run: (s, [a, n]) => s.mode === 'config-router' ? s.execute(`neighbor ${a}`) : s.execute(`neighbor ${a} ${fw(s).interfaceNamed(n!)?.name ?? n}`) },
+  { syntax: 'timers bgp <0-65535> <0-65535> <0-65535>', modes: ['config-router-bgp'], help: 'Keepalive, hold time and the least hold time to accept', run: (s, [k, h]) => s.execute(`timers bgp ${k} ${h}`) },
+  { syntax: 'access-group <acl> in interface <nameif> per-user-override', modes: ['config'], help: 'Lists of users come before this one', run: (s, [a, n]) => s.execute(`access-group ${a} in interface ${n}`) },
+  { syntax: 'show crypto ca trustpoints', modes: EXEC, help: 'Trustpoints and their certificates', run: (s) => [...fw(s).pki.trustpoints.values()].map((t) => {
+    const chain = fw(s).pki.chainOf(t);
+    return [`Trustpoint ${t.name}:`, ...(chain.length ? [`    Subject Name: ${chain[0]!.subject}`, `    Issuer: ${chain[0]!.issuer}`] : ['    Not enrolled'])].join('\n');
+  }).join('\n') || 'No trustpoints' },
+  { syntax: 'show vlan', modes: EXEC, help: 'VLANs in use on sub-interfaces', run: (s) => [...new Set(fw(s).interfaces.flatMap((i) => i.encapVlan ?? []))].sort((a, b) => a - b).join(', ') || 'No VLANs in use' },
+  alias('show snmp-server statistics', EXEC, 'SNMP agent counters', () => 'show snmp'),
+  alias('show snmp-server user', EXEC, 'SNMPv3 users', () => 'show snmp user'),
+  alias('show snmp-server group', EXEC, 'SNMPv3 groups', () => 'show snmp group'),
+  alias('show snmp-server host', EXEC, 'Where traps are sent', () => 'show snmp host'),
+  { syntax: 'show activation-key', modes: EXEC, help: 'Licensed features', run: (s) => ['Running Permanent Activation Key: simulated', '', 'Licensed features for this platform:', 'Maximum Physical Interfaces       : Unlimited      perpetual', 'Failover                          : Active/Standby perpetual', 'Encryption-3DES-AES               : Enabled        perpetual', 'Other VPN Peers                   : 250            perpetual', `Interfaces installed              : ${fw(s).interfaces.filter((i) => i.kind === 'physical').length}`].join('\n') },
   // ---- identity
   { syntax: 'domain-name <name>', modes: ['config'], help: 'Domain of the firewall', run: (s, [n]) => void (fw(s).mgmt.domainName = n) },
   { syntax: 'no domain-name', modes: ['config'], help: 'Remove the domain', run: (s) => void (fw(s).mgmt.domainName = undefined) },
@@ -718,7 +736,7 @@ export function firewallDialect(d: Firewall, lines: string[]): string[] {
     }
     const relayed = /^ ip helper-address (\S+)$/.exec(line);
     if (relayed && d.admin.relay.servers.some((x) => x.ip === relayed[1])) continue;
-    out.push(line
+    out.push(firewallTunnelLine(d, line)
       .replace(/^ip domain-name /, 'domain-name ')
       .replace(/^ip http secure-server$/, 'http server enable')
       .replace(/^ip prefix-list /, 'prefix-list ')

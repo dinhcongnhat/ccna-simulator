@@ -132,6 +132,9 @@ export type Mode =
   | 'config-aaa-server-host'
   | 'config-aaa-server-group'
   | 'config-dns-server-group'
+  | 'config-ikev1-policy'
+  | 'config-fw-ipsec-profile'
+  | 'config-username'
   | 'config-ssl-policy';
 
 /** The parts of a CLI session that commands read and change. */
@@ -319,6 +322,9 @@ export const CONFIG_MODES: Mode[] = [
   'config-aaa-server-host',
   'config-aaa-server-group',
   'config-dns-server-group',
+  'config-ikev1-policy',
+  'config-fw-ipsec-profile',
+  'config-username',
   'config-ssl-policy',
 ];
 export const IF_MODES: Mode[] = ['config-if', 'config-if-range', 'config-subif'];

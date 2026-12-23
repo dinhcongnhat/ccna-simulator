@@ -20,17 +20,31 @@ import type { Pki, Trustpoint } from './pki';
  */
 
 export const IKE_ENCRYPTION = ['aes-256', 'aes-192', 'aes', '3des'] as const;
+/** These sign as well: the integrity algorithm is `null`. */
+export const GCM_ENCRYPTION = ['aes-gcm-256', 'aes-gcm-192', 'aes-gcm'] as const;
 export const IKE_INTEGRITY = ['sha512', 'sha384', 'sha256', 'sha'] as const;
 export const DH_GROUPS = [1, 2, 5, 14, 15, 16, 19, 20, 21] as const;
 
 export interface IkePolicy {
   seq: number;
+  /** One or more, best first, with spaces between them. */
   encryption: string;
   integrity: string;
   group: number;
+  /** More Diffie-Hellman groups, after `group`. */
+  groups?: number[];
+  /** What keys are made with, when it is not the integrity algorithm. */
+  prf?: string;
   /** Seconds. */
   lifetime: number;
 }
+
+const split = (list: string): string[] => list.split(' ').filter(Boolean);
+/** The pairs of encryption and integrity that go together: GCM with `null`, the others with a hash. */
+export const pairs = (encryption: string, integrity: string): string[] =>
+  split(encryption).flatMap((c) => (c.startsWith('aes-gcm') ? [`${c}/null`] : split(integrity).filter((h) => h !== 'null').map((h) => `${c}/${h}`)));
+export const offersOf = (p: IkePolicy): string[] =>
+  pairs(p.encryption, p.integrity).flatMap((x) => [p.group, ...(p.groups ?? [])].map((g) => `${x}${p.prf && (x.endsWith('/null') || !x.endsWith(`/${p.prf}`)) ? `/prf ${p.prf}` : ''}/group ${g}`));
 
 export interface IpsecProposal {
   name: string;
@@ -54,7 +68,21 @@ export interface CryptoEntry {
   /** Routers: `set ikev2-profile`, and `set pfs`. Without a profile the entry uses IKEv1. */
   ikev2?: string;
   pfs?: number;
-  /** Routers: `tunnel protection`. The entry is for the GRE between the two ends instead of an access list. */
+  /** Firewalls: `set ikev1 transform-set`. */
+  v1?: string[];
+  /** Firewalls, with both versions: IKEv2 did not work, so IKEv1 has its turn. */
+  second?: boolean;
+  /** `set connection-type`. */
+  direction?: 'originate-only' | 'answer-only';
+  /** `set reverse-route`: the networks behind the peer get a route. */
+  reverseRoute?: boolean;
+  /** `set nat-t-disable`. */
+  noNatt?: boolean;
+  /** `set security-association lifetime seconds`. */
+  saLifetime?: number;
+  /** `set trustpoint`. */
+  trustpoint?: string;
+  /** `tunnel protection`. The entry is for the GRE between the two ends instead of an access list. */
   tunnel?: string;
 }
 
@@ -93,6 +121,15 @@ export interface TunnelGroup {
   trustpoint?: string;
   /** `ikev2 remote-authentication certificate`: the peer shows a certificate one of our authorities signed. */
   certificate?: boolean;
+  /** `ikev1 pre-shared-key` and `ikev1 trust-point`. */
+  v1key?: string;
+  v1trustpoint?: string;
+  /** `default-group-policy`: which filter and which protocols the tunnel has. */
+  policy?: string;
+  /** `isakmp keepalive threshold`, or `disable`. */
+  keepalive?: { threshold: number; retry: number } | 'disable';
+  /** Settings that are only kept, by name. */
+  extras?: Map<string, string>;
 }
 
 export interface Tunnel {
@@ -112,6 +149,10 @@ export interface Tunnel {
   sent: { packets: number; bytes: number };
   received: { packets: number; bytes: number };
   upSince?: number;
+  /** Which version of IKE this negotiation speaks. */
+  v?: 1 | 2;
+  /** When traffic last went through. */
+  last?: number;
   /** Why the last negotiation failed. */
   error?: string;
   attempts: number;
@@ -204,7 +245,7 @@ export class Vpn {
     return map === undefined ? [] : this.maps.filter((e) => e.map === map);
   }
 
-  protected listens(name: string): boolean {
+  protected listens(name: string, _v: 1 | 2 = 2): boolean {
     return this.enabled.has(name);
   }
 
@@ -212,7 +253,17 @@ export class Vpn {
     return 2;
   }
 
-  protected groupFor(peer: Ipv4Address): TunnelGroup | undefined {
+  /** Whether an entry accepts this version from its peer. */
+  protected speaks(e: CryptoEntry, v: 1 | 2): boolean {
+    return this.version(e) === v;
+  }
+
+  /** After a failure: whether the same peer is worth another try, in another way. */
+  protected fallback(_e: CryptoEntry, _t: Tunnel): boolean {
+    return false;
+  }
+
+  protected groupFor(peer: Ipv4Address, _v?: 1 | 2): TunnelGroup | undefined {
     return this.groups.get(peer);
   }
 
@@ -253,18 +304,18 @@ export class Vpn {
     return { ike: this.ikeOffers(), esp: this.suites(names) };
   }
 
-  protected ikeOffers(_e?: CryptoEntry): string[] {
-    return [...this.policies.values()].sort((a, b) => a.seq - b.seq).map((p) => `${p.encryption}/${p.integrity}/group ${p.group}`);
+  protected ikeOffers(_e?: CryptoEntry, _v?: 1 | 2): string[] {
+    return [...new Set([...this.policies.values()].sort((a, b) => a.seq - b.seq).flatMap(offersOf))];
   }
 
-  protected espOffers(e: CryptoEntry): string[] {
+  protected espOffers(e: CryptoEntry, _v?: 1 | 2): string[] {
     return this.suites(e.proposals);
   }
 
   protected suites(names: string[]): string[] {
     return names.flatMap((n) => {
       const p = this.proposals.get(n);
-      return p ? [`${p.encryption}/${p.integrity}`] : [];
+      return p ? pairs(p.encryption, p.integrity) : [];
     });
   }
 
@@ -304,27 +355,27 @@ export class Vpn {
       return;
     }
     const v1 = this.version(e) === 1;
-    Object.assign(t, { state: 'init', initiator: true, ike: undefined, phase1: undefined, pfs: undefined, session: ++this.counter, attempts: 0, error: undefined, natt: undefined, nonces: [this.nonce(), ''], keys: undefined, cipher: undefined, identity: undefined });
+    Object.assign(t, { v: v1 ? 1 : 2, state: 'init', initiator: true, ike: undefined, phase1: undefined, pfs: undefined, session: ++this.counter, attempts: 0, error: undefined, natt: undefined, nonces: [this.nonce(), ''], keys: undefined, cipher: undefined, identity: undefined });
     this.host.log(`%FW-5-750001: Local:${this.localOf(t)}:500 Remote:${t.peer}:500 Received request to establish an IPsec tunnel`);
-    if (v1) this.transmit(t, { exchange: 'MM_SA', response: false, session: t.session, proposals: this.ikeOffers(e) });
-    else this.greet(t, groupOf(this.ikeOffers(e)[0]!));
+    if (v1) this.transmit(t, { exchange: 'MM_SA', response: false, session: t.session, proposals: this.ikeOffers(e, 1) });
+    else this.greet(t, groupOf(this.ikeOffers(e, 2)[0]!));
   }
 
   /** What the configuration still lacks for this entry to work. */
   protected lacking(e: CryptoEntry, peer: Ipv4Address, iface: string): string | undefined {
-    return !this.enabled.has(iface) ? `crypto ikev2 is not enabled on ${iface}` : !this.policies.size ? 'no crypto ikev2 policy' : this.unready(peer) ? this.unready(peer) : !this.espOffers(e).length ? 'no ipsec-proposal in the crypto map' : undefined;
+    return !this.enabled.has(iface) ? `crypto ikev2 is not enabled on ${iface}` : !this.policies.size ? 'no crypto ikev2 policy' : this.unready(peer, 2) ? this.unready(peer, 2) : !this.espOffers(e).length ? 'no ipsec-proposal in the crypto map' : undefined;
   }
 
   /** The first message, with our half of the key exchange. */
   private greet(t: Tunnel, group: number): void {
     const key = dhKey(group, `${this.host.seed()}|${t.nonces[0]}|${t.peer}`);
     this.dh.set(t.peer, key);
-    this.transmit(t, { exchange: 'SA_INIT', response: false, session: t.session, proposals: this.ikeOffers(this.entryOf(t)), nonce: t.nonces[0], ke: { group, share: key.share }, from: this.own(t) });
+    this.transmit(t, { exchange: 'SA_INIT', response: false, session: t.session, proposals: this.ikeOffers(this.entryOf(t), 2), nonce: t.nonces[0], ke: { group, share: key.share }, from: this.own(t) });
   }
 
   /** What is missing to prove who we are to this peer, or to know who it is. */
-  protected unready(peer: Ipv4Address): string | undefined {
-    const g = this.groupFor(peer);
+  protected unready(peer: Ipv4Address, v?: 1 | 2): string | undefined {
+    const g = this.groupFor(peer, v);
     if (!g || (!g.key && !g.trustpoint)) return `no pre-shared key or certificate in tunnel-group ${peer}`;
     if (g.trustpoint && !this.identityOf(g)) return `trustpoint ${g.trustpoint} has no certificate`;
     if (!g.certificate && !g.remoteKey) return `tunnel-group ${peer} does not say how the peer proves who it is`;
@@ -339,14 +390,14 @@ export class Vpn {
 
   /** Our proof, and our certificate when that is what we use. */
   private present(t: Tunnel, side: 'i' | 'r'): Pick<IkeMessage, 'auth' | 'cert'> {
-    const g = this.groupFor(t.peer)!;
+    const g = this.groupFor(t.peer, t.v)!;
     const id = this.identityOf(g);
     return id ? { auth: certProof(t.keys!, this.host.pki.secretOf(id.point)!, side), cert: id.chain } : { auth: keyProof(t.keys!, g.key ?? '', side) };
   }
 
   /** Why the peer has not shown who it is; undefined when it has. */
   private doubt(t: Tunnel, m: IkeMessage, side: 'i' | 'r'): string | undefined {
-    const g = this.groupFor(t.peer);
+    const g = this.groupFor(t.peer, t.v);
     if (!g) return 'there is no tunnel-group for it';
     if (!g.certificate) return !m.cert && g.remoteKey && m.auth === keyProof(t.keys!, g.remoteKey, side) ? undefined : m.cert ? 'the peer shows a certificate, but a pre-shared key is expected' : 'the pre-shared keys differ';
     const [cert] = m.cert ?? [];
@@ -404,6 +455,7 @@ export class Vpn {
     if (news) this.host.log(`%FW-4-750003: Local:${this.localOf(t)}:500 Remote:${t.peer}:500 Negotiation aborted due to ERROR: ${why}`);
     // Another address of the same site may answer. Each is asked once before traffic has to ask again.
     const e = this.entryOf(t);
+    if (e && t.initiator && this.fallback(e, t)) return this.initiate(e, t.iface);
     if (!e || !t.initiator || e.peers.length < 2) return;
     this.next(e, t.peer);
     if (++e.failed < e.peers.length) this.initiate(e, t.iface);
@@ -437,7 +489,7 @@ export class Vpn {
       for (const p of others) this.drop(p, 'Replaced by the tunnel to another peer of the same site');
       if (others.length) this.host.moved(others, t.peer);
     }
-    Object.assign(t, { state: 'up', upSince: this.host.now(), silent: 0, error: undefined, sent: { packets: 0, bytes: 0 }, received: { packets: 0, bytes: 0 } });
+    Object.assign(t, { state: 'up', upSince: this.host.now(), last: this.host.now(), silent: 0, error: undefined, sent: { packets: 0, bytes: 0 }, received: { packets: 0, bytes: 0 } });
     this.host.log(`%FW-5-750006: Local:${this.localOf(t)}:500 Remote:${t.peer}:500 SA UP. Reason: ${t.initiator ? 'New Connection Established by us' : 'New Connection Established by the peer'}`);
   }
 
@@ -476,27 +528,27 @@ export class Vpn {
     if (m.response) {
       const t = known;
       if (!t || !t.initiator || t.session !== m.session || (t.state !== 'init' && t.state !== 'auth')) return;
-      if (m.notify === 'INVALID_KE_PAYLOAD' && t.state === 'init' && m.proposals?.[0] && this.ikeOffers(this.entryOf(t)).includes(m.proposals[0]) && t.attempts < RETRY_MS.length) return this.greet(t, groupOf(m.proposals[0]));
+      if (m.notify === 'INVALID_KE_PAYLOAD' && t.state === 'init' && m.proposals?.[0] && this.ikeOffers(this.entryOf(t), 2).includes(m.proposals[0]) && t.attempts < RETRY_MS.length) return this.greet(t, groupOf(m.proposals[0]));
       if (m.notify) return this.fail(t, m.reason ?? NOTIFY_TEXT[m.notify] ?? m.notify);
       if (m.exchange === 'SA_INIT' && t.state === 'init') {
         const e = this.entryOf(t);
         if (!e) return this.fail(t, 'the crypto map entry is gone');
         const suite = m.proposals?.[0];
         const key = this.dh.get(peer);
-        if (!suite || !m.ke || !key || !this.ikeOffers(e).includes(suite) || m.ke.group !== key.group) return this.fail(t, NOTIFY_TEXT.NO_PROPOSAL_CHOSEN!);
+        if (!suite || !m.ke || !key || !this.ikeOffers(e, 2).includes(suite) || m.ke.group !== key.group) return this.fail(t, NOTIFY_TEXT.NO_PROPOSAL_CHOSEN!);
         const nonces: [string, string] = [t.nonces[0], m.nonce ?? ''];
         const keys = this.agree(suite, nonces, [key.share, m.ke.share], key, m.ke.share);
         if (!keys) return this.fail(t, 'the peer sent an invalid Diffie-Hellman share');
         Object.assign(t, { ike: suite, nonces, keys, state: 'auth', attempts: 0 });
-        if ((m.seen !== undefined && m.seen !== this.own(t)) || (m.from !== undefined && m.from !== peer)) t.natt = NATT_PORT;
+        if ((m.seen !== undefined && m.seen !== this.own(t)) || (m.from !== undefined && m.from !== peer)) t.natt = e.noNatt ? undefined : NATT_PORT;
         t.spiIn = this.spi();
-        return this.transmit(t, { exchange: 'AUTH', response: false, session: t.session, ...this.present(t, 'i'), child: { spi: t.spiIn, proposals: this.espOffers(e), selectors: this.host.selectors(e) } });
+        return this.transmit(t, { exchange: 'AUTH', response: false, session: t.session, ...this.present(t, 'i'), child: { spi: t.spiIn, proposals: this.espOffers(e, 2), selectors: this.host.selectors(e) } });
       }
       if (m.exchange === 'AUTH' && t.state === 'auth') {
         const doubt = this.doubt(t, m, 'r');
         const esp = m.child?.proposals[0];
         const e = this.entryOf(t);
-        if (doubt || !esp || !e || !this.espOffers(e).includes(esp)) {
+        if (doubt || !esp || !e || !this.espOffers(e, 2).includes(esp)) {
           // The peer thinks this worked: tell it that it did not.
           this.out(iface, t, { exchange: 'INFORMATIONAL', response: false, session: t.session, notify: 'DELETE' });
           return this.fail(t, doubt ? `authentication failed (${doubt})` : NOTIFY_TEXT.NO_PROPOSAL_CHOSEN!);
@@ -509,12 +561,12 @@ export class Vpn {
       return;
     }
     // ---- we answer
-    if (!this.listens(name)) return;
+    if (!this.listens(name, 2)) return;
     if (!entry) return void this.host.log(`%FW-4-750014: Remote:${peer}:500 no crypto map entry on ${name} names this peer; request ignored`);
-    if (this.version(entry) !== 2) return void this.host.log(`%FW-4-750014: Remote:${peer}:500 asks for IKEv2, but the entry for this peer uses IKEv1; request ignored`);
+    if (!this.speaks(entry, 2)) return void this.host.log(`%FW-4-750014: Remote:${peer}:500 asks for IKEv2, but the entry for this peer uses IKEv1; request ignored`);
     if (m.exchange === 'SA_INIT') {
       const init = (fields: Partial<IkeMessage>) => this.host.send(iface, peer, { exchange: 'SA_INIT', response: true, session: m.session, ...fields }, ports);
-      const chosen = m.proposals?.find((p) => this.ikeOffers(entry).includes(p));
+      const chosen = m.proposals?.find((p) => this.ikeOffers(entry, 2).includes(p));
       const local = this.localAddress(entry, iface, peer);
       if (!chosen || !m.ke) {
         this.host.log(`%FW-4-750003: Local:${local}:500 Remote:${peer}:500 Negotiation aborted due to ERROR: Failed to find a matching IKEv2 policy`);
@@ -532,7 +584,7 @@ export class Vpn {
       const nonces: [string, string] = [m.nonce ?? '', ours];
       const keys = this.agree(chosen, nonces, [m.ke.share, key.share], key, m.ke.share);
       if (!keys) return init({ notify: 'NO_PROPOSAL_CHOSEN' });
-      Object.assign(t, { state: 'auth', initiator: false, session: m.session, ike: chosen, nonces, keys, cipher: undefined, identity: undefined, error: undefined, natt: undefined });
+      Object.assign(t, { v: 2, state: 'auth', initiator: false, session: m.session, ike: chosen, nonces, keys, cipher: undefined, identity: undefined, error: undefined, natt: undefined });
       return init({ proposals: [chosen], nonce: ours, ke: { group: key.group, share: key.share }, from: local, seen: peer });
     }
     const t = this.tunnel(entry, peer, name);
@@ -542,9 +594,9 @@ export class Vpn {
       reply({ notify, reason: why });
       this.fail(t, why);
     };
-    const doubt = this.unready(peer) ?? this.doubt(t, m, 'i');
+    const doubt = this.unready(peer, 2) ?? this.doubt(t, m, 'i');
     if (doubt) return refuse('AUTHENTICATION_FAILED', `authentication failed (${doubt})`);
-    const esp = m.child.proposals.find((p) => this.espOffers(entry).includes(p));
+    const esp = m.child.proposals.find((p) => this.espOffers(entry, 2).includes(p));
     if (!esp) return refuse('NO_PROPOSAL_CHOSEN');
     const selectors = this.host.selectors(entry);
     if (!m.child.selectors.length || !m.child.selectors.every((s) => selectors.some((o) => within(s.local, o.remote) && within(s.remote, o.local)))) return refuse('TS_UNACCEPTABLE');
@@ -565,7 +617,7 @@ export class Vpn {
       if (!e) return this.fail(t, 'the crypto map entry is gone');
       if (m.exchange === 'MM_SA' && !t.ike) {
         const suite = m.proposals?.[0];
-        if (!suite || !this.ikeOffers(e).includes(suite)) return this.fail(t, NOTIFY_TEXT.NO_PROPOSAL_CHOSEN!);
+        if (!suite || !this.ikeOffers(e, 1).includes(suite)) return this.fail(t, NOTIFY_TEXT.NO_PROPOSAL_CHOSEN!);
         const key = dhKey(groupOf(suite), `${this.host.seed()}|${t.nonces[0]}|${peer}`);
         this.dh.set(peer, key);
         Object.assign(t, { ike: suite, attempts: 0 });
@@ -577,7 +629,7 @@ export class Vpn {
         const keys = key && m.ke && this.agree(t.ike, nonces, [key.share, m.ke.share], key, m.ke.share);
         if (!keys) return this.fail(t, 'the peer sent an invalid Diffie-Hellman share');
         Object.assign(t, { nonces, keys, state: 'auth', attempts: 0 });
-        if ((m.seen !== undefined && m.seen !== this.own(t)) || (m.from !== undefined && m.from !== peer)) t.natt = NATT_PORT;
+        if ((m.seen !== undefined && m.seen !== this.own(t)) || (m.from !== undefined && m.from !== peer)) t.natt = e.noNatt ? undefined : NATT_PORT;
         return this.transmit(t, { exchange: 'MM_AUTH', response: false, session: t.session, ...this.present(t, 'i') });
       }
       const abandon = (why: string) => {
@@ -589,12 +641,12 @@ export class Vpn {
         if (doubt) return abandon(`authentication failed (${doubt})`);
         const pfs = e.pfs === undefined ? undefined : dhKey(e.pfs, `${this.host.seed()}|pfs|${t.nonces[0]}|${peer}`);
         Object.assign(t, { phase1: true, attempts: 0, spiIn: this.spi(), pfs });
-        return this.transmit(t, { exchange: 'QM', response: false, session: t.session, child: { spi: t.spiIn, proposals: this.espOffers(e), selectors: this.host.selectors(e), ...(pfs ? { ke: { group: pfs.group, share: pfs.share } } : {}) } });
+        return this.transmit(t, { exchange: 'QM', response: false, session: t.session, child: { spi: t.spiIn, proposals: this.espOffers(e, 1), selectors: this.host.selectors(e), ...(pfs ? { ke: { group: pfs.group, share: pfs.share } } : {}) } });
       }
       if (m.exchange === 'QM' && t.phase1 && m.child) {
         const esp = m.child.proposals[0];
         const secret = t.pfs && m.child.ke ? this.shared(t.pfs, m.child.ke.share) : undefined;
-        if (!esp || !this.espOffers(e).includes(esp) || (t.pfs && !secret)) return abandon(NOTIFY_TEXT.NO_PROPOSAL_CHOSEN!);
+        if (!esp || !this.espOffers(e, 1).includes(esp) || (t.pfs && !secret)) return abandon(NOTIFY_TEXT.NO_PROPOSAL_CHOSEN!);
         Object.assign(t, { spiOut: m.child.spi, esp, cipher: espKeys(t.keys!, esp, true, secret) });
         this.out(iface, t, { exchange: 'QM', response: false, session: t.session, notify: 'ALIVE' });
         this.up(t);
@@ -602,13 +654,13 @@ export class Vpn {
       return;
     }
     // ---- we answer
-    if (!this.listens(name) || m.notify) return;
+    if (!this.listens(name, 1) || m.notify) return;
     if (!entry) return void this.host.log(`%FW-4-750014: Remote:${peer}:500 no crypto map entry on ${name} names this peer; request ignored`);
-    if (this.version(entry) !== 1) return void this.host.log(`%FW-4-750014: Remote:${peer}:500 asks for IKEv1, but the entry for this peer uses IKEv2; request ignored`);
+    if (!this.speaks(entry, 1)) return void this.host.log(`%FW-4-750014: Remote:${peer}:500 asks for IKEv1, but the entry for this peer uses IKEv2; request ignored`);
     const plain = (fields: Partial<IkeMessage>) => this.host.send(iface, peer, { exchange: m.exchange, response: true, session: m.session, ...fields }, ports);
     const local = this.localAddress(entry, iface, peer);
     if (m.exchange === 'MM_SA') {
-      const chosen = m.proposals?.find((p) => this.ikeOffers(entry).includes(p));
+      const chosen = m.proposals?.find((p) => this.ikeOffers(entry, 1).includes(p));
       if (!chosen) {
         this.host.log(`%FW-4-750003: Local:${local}:500 Remote:${peer}:500 Negotiation aborted due to ERROR: no ISAKMP policy in common`);
         return plain({ notify: 'NO_PROPOSAL_CHOSEN' });
@@ -618,7 +670,7 @@ export class Vpn {
         if (t.initiator && (local ?? '') < peer) return;
         this.stop(t);
       }
-      Object.assign(t, { state: 'init', initiator: false, session: m.session, ike: chosen, keys: undefined, cipher: undefined, identity: undefined, error: undefined, natt: undefined, phase1: undefined, pfs: undefined });
+      Object.assign(t, { v: 1, state: 'init', initiator: false, session: m.session, ike: chosen, keys: undefined, cipher: undefined, identity: undefined, error: undefined, natt: undefined, phase1: undefined, pfs: undefined });
       return plain({ proposals: [chosen] });
     }
     const t = known;
@@ -640,13 +692,13 @@ export class Vpn {
       this.fail(t, why);
     };
     if (m.exchange === 'MM_AUTH') {
-      const doubt = this.unready(peer) ?? this.doubt(t, m, 'i');
+      const doubt = this.unready(peer, 1) ?? this.doubt(t, m, 'i');
       if (doubt) return refuse('AUTHENTICATION_FAILED', `authentication failed (${doubt})`);
       t.phase1 = true;
       return reply(this.present(t, 'r'));
     }
     if (!t.phase1 || !m.child) return;
-    const esp = m.child.proposals.find((p) => this.espOffers(entry).includes(p));
+    const esp = m.child.proposals.find((p) => this.espOffers(entry, 1).includes(p));
     if (!esp || (entry.pfs !== undefined && m.child.ke?.group !== entry.pfs)) return refuse('NO_PROPOSAL_CHOSEN');
     const selectors = this.host.selectors(entry);
     if (!m.child.selectors.length || !m.child.selectors.every((s) => selectors.some((o) => within(s.local, o.remote) && within(s.remote, o.local)))) return refuse('TS_UNACCEPTABLE');
@@ -688,6 +740,7 @@ export class Vpn {
     const own = t && this.own(t);
     if (t?.state !== 'up' || !own || !t.cipher || (egress !== undefined && egress !== t.iface)) return undefined;
     t.sent.packets++;
+    t.last = this.host.now();
     t.sent.bytes += bytes;
     const head = { src: own, dst: peer, ttl: 255, ...(p.dscp ? { dscp: p.dscp } : {}) };
     const esp = sealPacket(t.cipher, t.spiOut, t.sent.packets, p, bytes);
@@ -708,6 +761,7 @@ export class Vpn {
       return undefined;
     }
     t.received.packets++;
+    t.last = this.host.now();
     t.received.bytes += p.size;
     const e = this.entryOf(t);
     const back = { ...inner, src: inner.dst, dst: inner.src, ...('srcPort' in inner ? { srcPort: inner.dstPort, dstPort: inner.srcPort } : {}) } as IpPacket;
@@ -733,7 +787,7 @@ export class Vpn {
     for (const t of [...this.tunnels.values()]) {
       if (t.state === 'up') {
         const e = this.entryOf(t);
-        if (!e || !this.entriesOn(t.iface).includes(e) || this.unready(t.peer)) this.drop(t.peer, 'Configuration changed');
+        if (!e || !this.entriesOn(t.iface).includes(e) || this.unready(t.peer, t.v)) this.drop(t.peer, 'Configuration changed');
         else if (t.silent >= 3) {
           this.drop(t.peer, 'Lost Service (the peer does not answer)', false);
           this.next(e, t.peer);
@@ -747,7 +801,7 @@ export class Vpn {
   }
 
   lifetime(t: Tunnel): number {
-    return [...this.policies.values()].find((p) => `${p.encryption}/${p.integrity}/group ${p.group}` === t.ike)?.lifetime ?? 86_400;
+    return [...this.policies.values()].find((p) => offersOf(p).includes(t.ike ?? ''))?.lifetime ?? 86_400;
   }
 
   config(): string[] {
@@ -759,10 +813,17 @@ export class Vpn {
       if (e.dynamic) out.push(`${head} ipsec-isakmp dynamic ${e.dynamic}`);
       if (e.acl) out.push(`${head} match address ${e.acl}`);
       if (e.peers.length) out.push(`${head} set peer ${e.peers.join(' ')}`);
+      if (e.direction) out.push(`${head} set connection-type ${e.direction}`);
+      if (e.v1?.length) out.push(`${head} set ikev1 transform-set ${e.v1.join(' ')}`);
       if (e.proposals.length) out.push(`${head} set ikev2 ipsec-proposal ${e.proposals.join(' ')}`);
+      if (e.pfs !== undefined) out.push(`${head} set pfs group${e.pfs}`);
+      if (e.saLifetime !== undefined) out.push(`${head} set security-association lifetime seconds ${e.saLifetime}`);
+      if (e.trustpoint) out.push(`${head} set trustpoint ${e.trustpoint}`);
+      if (e.noNatt) out.push(`${head} set nat-t-disable`);
+      if (e.reverseRoute) out.push(`${head} set reverse-route`);
     }
     for (const [iface, map] of this.mapOn) out.push(`crypto map ${map} interface ${iface}`);
-    for (const p of [...this.policies.values()].sort((a, b) => a.seq - b.seq)) out.push(`crypto ikev2 policy ${p.seq}`, ` encryption ${p.encryption}`, ` integrity ${p.integrity}`, ` group ${p.group}`, ` lifetime seconds ${p.lifetime}`);
+    for (const p of [...this.policies.values()].sort((a, b) => a.seq - b.seq)) out.push(`crypto ikev2 policy ${p.seq}`, ` encryption ${p.encryption}`, ` integrity ${p.integrity}`, ...(p.prf ? [` prf ${p.prf}`] : []), ` group ${[p.group, ...(p.groups ?? [])].join(' ')}`, ` lifetime seconds ${p.lifetime}`);
     for (const i of this.enabled) out.push(`crypto ikev2 enable ${i}`);
     if (!this.permitVpn) out.push('no sysopt connection permit-vpn');
     for (const g of this.groups.values()) {
@@ -772,6 +833,10 @@ export class Vpn {
         ...(g.certificate ? [' ikev2 remote-authentication certificate'] : g.remoteKey ? [` ikev2 remote-authentication pre-shared-key ${g.remoteKey}`] : []),
         ...(g.trustpoint ? [` ikev2 local-authentication certificate ${g.trustpoint}`] : g.key ? [` ikev2 local-authentication pre-shared-key ${g.key}`] : []),
       ];
+      if (g.v1key !== undefined) lines.push(` ikev1 pre-shared-key ${g.v1key}`);
+      if (g.v1trustpoint) lines.push(` ikev1 trust-point ${g.v1trustpoint}`);
+      if (g.keepalive) lines.push(g.keepalive === 'disable' ? ' isakmp keepalive disable' : ` isakmp keepalive threshold ${g.keepalive.threshold} retry ${g.keepalive.retry}`);
+      lines.push(...[...(g.extras ?? [])].filter(([k]) => k.startsWith('ipsec ')).map(([, l]) => ` ${l}`));
       if (lines.length) out.push(`tunnel-group ${g.peer} ipsec-attributes`, ...lines);
     }
     return out;

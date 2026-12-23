@@ -10,6 +10,7 @@ import { IosDevice } from '../devices/ios-device';
 import { digest } from '../core/digest';
 import { SessionLink } from './remote';
 import { EXEC, abbrev, int, wrong, type Command, type Session } from './common';
+import { setDebug } from './commands-logging';
 import { also } from './kept';
 import { interfaceStatus } from './show';
 import { clock, connections, showAccessList, showConn, showFailover, showIkeSa, showIpsecSa, showNat, showRoute, showServicePolicy, showXlate } from './show-firewall';
@@ -335,7 +336,8 @@ function tcpPing(s: Session, dst: string, port: string): string {
  * and `ping inside 10.0.0.5` names the interface first.
  */
 export function firewallLine(d: Firewall, line: string): string {
-  const text = line.replace(/\(\s*([\w.-]+)\s*,\s*([\w.-]+)\s*\)/, '($1,$2)');
+  let text = line.replace(/\(\s*([\w.-]+)\s*,\s*([\w.-]+)\s*\)/, '($1,$2)');
+  if (/^\s*(?:do\s+)?(?:copy|more|delete|dir|boot|verify)\b/i.test(text)) text = text.replace(/\bdisk0:/gi, 'flash:');
   const m = /^(\s*(?:do\s+)?ping\s+)(\S+)\s+(\S+)(.*)$/i.exec(text);
   const i = m && !/^(ip|ipv6|tcp)$/i.test(m[2]!) ? d.interfaceNamed(m[2]!) : undefined;
   if (!i) return text;
@@ -345,6 +347,18 @@ export function firewallLine(d: Firewall, line: string): string {
 const alias = (syntax: string, help: string, line: string | ((args: string[]) => string), modes = EXEC): Command => ({ syntax, modes, help, run: (s, args) => s.execute(typeof line === 'string' ? line : line(args)) });
 
 export const FIREWALL_OPS_COMMANDS: Command[] = [
+  // ---- debug
+  ...(['icmp trace', 'icmp trace <level>'].flatMap((x): Command[] => [
+    { syntax: `debug ${x}`, modes: PRIV, help: 'Pings to and from the firewall', run: (s) => s.execute('debug ip icmp') },
+    { syntax: `no debug ${x}`, modes: PRIV, help: 'Stop', run: (s) => s.execute('no debug ip icmp') },
+  ])),
+  ...(['ikev1', 'ikev2 protocol', 'ikev2 platform', 'ipsec'].flatMap((x) => ['', ' <1-255>'].flatMap((level): Command[] => {
+    const flag = x === 'ikev1' ? 'crypto isakmp' : x === 'ipsec' ? 'crypto ipsec' : 'crypto ikev2';
+    return [
+      { syntax: `debug crypto ${x}${level}`, modes: PRIV, help: 'Negotiations with VPN peers as they happen', run: (s) => setDebug(s, flag, true) },
+      { syntax: `no debug crypto ${x}${level}`, modes: PRIV, help: 'Stop', run: (s) => setDebug(s, flag, false) },
+    ];
+  }))),
   // ---- captures
   { syntax: 'capture <name> <options...>', modes: PRIV, help: 'interface <nameif> | match <protocol> <source> <destination> | access-list <acl> | type asp-drop [all|<reason>] | buffer <bytes> | circular-buffer: keep a copy of packets', choices: ['type', 'interface', 'match', 'access-list', 'buffer', 'circular-buffer', 'stop'], run: (s, [n, t]) => setCapture(s, n!, t!) },
   { syntax: 'no capture <name>', modes: PRIV, help: 'Stop and forget a capture', run: (s, [n]) => void (captureOf(s, n!), fw(s).engine.captures.list.delete(n!)) },
@@ -537,7 +551,7 @@ export const FIREWALL_OPS_COMMANDS: Command[] = [
     const all = [...n.values()].reduce((a, b) => a + b, 0);
     return ['Filter Group         : All', `Total Active Sessions: ${all}`, '', 'Encryption               Sessions       Percent', ...[...n].map(([k, v]) => `${k.padEnd(25)}${String(v).padEnd(15)}${Math.round((100 * v) / all)}%`)].join('\n');
   } },
-  { syntax: 'show crypto isakmp sa', modes: EXEC, help: 'Negotiations with VPN peers, both versions', run: (s) => showIkeSa(fw(s)) },
+  { syntax: 'show crypto isakmp sa', modes: EXEC, help: 'Negotiations with VPN peers, both versions', run: (s) => `${s.execute('show crypto ikev1 sa')}\n\n${showIkeSa(fw(s))}` },
   { syntax: 'show crypto ikev2 sa detail', modes: EXEC, help: 'Negotiations with VPN peers in full', run: (s) => showIkeSa(fw(s)) },
   { syntax: 'show crypto ipsec sa peer <ip>', modes: EXEC, help: 'The tunnel with one peer', run: (s, [p]) => {
     const peer = anyAddress(p!);

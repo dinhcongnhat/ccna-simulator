@@ -196,6 +196,7 @@ export class Router extends L3Device {
     if (/ SA UP\. /.test(text)) status('UP  ');
     else if (/ Session disconnected\. /.test(text)) status('DOWN');
     else if (/unknown SPI|failed authentication|does not protect/.test(text)) this.log.push(`%CRYPTO-4-RECVD_PKT_INV_SPI: decaps: ${text.replace(/^IPSEC: /, '')}`);
+    if (/ SA UP\. | Session disconnected\. |^IPSEC/.test(text)) this.debug.event('crypto ipsec', `IPSEC: ${text.replace(/^IPSEC: /, '')}`);
     this.debug.event(v === 2 ? 'crypto ikev2' : 'crypto isakmp', `${v === 2 ? 'IKEv2' : 'ISAKMP'}: ${text}`);
   }
 

@@ -90,6 +90,7 @@ export function firewallConfig(d: Firewall): string[] {
   ]);
   section(d.vpn.config());
   for (const lines of firewallAccessConfig(d)) section(lines);
+  section(d.vpn.policyConfig());
   section(d.failover.config());
   return out;
 }
@@ -275,7 +276,7 @@ export function showFailover(d: Firewall): string {
 
 export function showIkeSa(d: Firewall): string {
   const now = d.network?.scheduler.now ?? 0;
-  const live = [...d.vpn.tunnels.values()];
+  const live = [...d.vpn.tunnels.values()].filter((t) => t.v !== 1);
   const users = [...d.users.sessions.values()].filter((u) => u.ike);
   if (!live.length && !users.length) return 'There are no IKEv2 SAs';
   const computers = users.flatMap((u) => [`Session-id:${u.ike!.session}, Status:UP-ACTIVE`, `  Local ${d.interfaceNamed(u.iface)?.ip?.address ?? 'unassigned'}/4500  Remote ${u.publicIp}/${u.publicPort}  Role RESPONDER  User ${u.user} (${u.address})`, `    IKE ${u.ike!.suite}, ESP ${u.ike!.esp}`, `    ESP spi in/out: 0x${u.ike!.spiIn.toString(16)}/0x${u.ike!.spiOut.toString(16)}`]);
@@ -296,7 +297,7 @@ export function showIpsecSa(d: Firewall): string {
   if (!live.length) return 'There are no ipsec sas';
   return live
     .flatMap((t) => {
-      const e = d.vpn.maps.find((m) => m.map === t.map && m.seq === t.seq);
+      const e = d.vpn.entryAt(t);
       return [
         `interface: ${t.iface}`,
         `    Crypto map tag: ${t.map}, seq num: ${t.seq}, local addr: ${d.vpn.localOf(t)}`,
@@ -305,7 +306,8 @@ export function showIpsecSa(d: Firewall): string {
         `      #pkts encaps: ${t.sent.packets}, #pkts encrypt: ${t.sent.packets}, #bytes: ${t.sent.bytes}`,
         `      #pkts decaps: ${t.received.packets}, #pkts decrypt: ${t.received.packets}, #bytes: ${t.received.bytes}`,
         `      outbound spi: 0x${t.spiOut.toString(16).padStart(8, '0').toUpperCase()}, inbound spi: 0x${t.spiIn.toString(16).padStart(8, '0').toUpperCase()}`,
-        `      transform: esp ${t.esp}`,
+        `      transform: esp ${t.esp}${t.pfs ? `, PFS group ${t.pfs.group}` : ''}`,
+        `      sa timing: remaining key lifetime (sec): ${d.vpn.childLifetime(t) - (Math.floor(((d.network?.scheduler.now ?? 0) - t.upSince!) / 1000) % d.vpn.childLifetime(t))}`,
       ];
     })
     .join('\n');

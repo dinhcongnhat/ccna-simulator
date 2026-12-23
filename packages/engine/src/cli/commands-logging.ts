@@ -20,7 +20,7 @@ function timestamps(rest: string): LogTimestamps {
 const LEVELS = ['emergencies', 'alerts', 'critical', 'errors', 'warnings', 'notifications', 'informational', 'debugging'];
 const PLAIN: LogTimestamps = { kind: 'uptime', msec: false, localtime: false, showTimezone: false };
 
-function setDebug(s: Session, flag: DebugFlag, on: boolean): string {
+export function setDebug(s: Session, flag: DebugFlag, on: boolean): string {
   requireIos(s).setDebug([flag], on);
   return DEBUG_FLAGS[flag].replace(' is on', on ? ' is on' : ' is off');
 }
@@ -49,6 +49,8 @@ const DEBUG_HELP: Record<DebugFlag, string> = {
   'ip pim': 'PIM joins, prunes and registers',
   'ip igmp': 'IGMP reports and leaves',
   'crypto isakmp': 'IKEv1 negotiation',
+  'crypto ipsec': 'IPsec security associations',
+  'ip msdp': 'MSDP peers and the sources they tell of',
   'crypto ikev2': 'IKEv2 negotiation',
   'ppp negotiation': 'PPP link setup (LCP, IPCP)',
   'ppp authentication': 'CHAP and PAP',

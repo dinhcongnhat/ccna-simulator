@@ -392,8 +392,10 @@ export class FirewallEngine {
       return deny('tcp-not-syn', { type: 'FLOW-CREATION' });
     }
 
-    const refused = vpn !== undefined && this.host.vpnBypass() ? undefined : this.access(ingress, egress, p, dry, phases);
-    if (vpn !== undefined && this.host.vpnBypass()) pass({ type: 'VPN', subtype: 'decrypt', config: ['sysopt connection permit-vpn'], info: `Arrived through the tunnel from ${vpn}` });
+    // What comes out of a tunnel interface arrived encrypted as well.
+    const trusted = (vpn !== undefined || ingress.kind === 'tunnel') && this.host.vpnBypass();
+    const refused = trusted ? undefined : this.access(ingress, egress, p, dry, phases);
+    if (trusted) pass({ type: 'VPN', subtype: 'decrypt', config: ['sysopt connection permit-vpn'], info: `Arrived through ${vpn === undefined ? ingress.name : `the tunnel from ${vpn}`}` });
     if (refused) return deny(refused);
 
     // Source translation, then a check that the answer would be translated back the same way.
@@ -423,7 +425,7 @@ export class FirewallEngine {
     let out = withPort({ ...p, src: mapped.ip } as IpPacket, 'src', mapped.port);
 
     const outAcl = this.groups.out.get(egress.nameif);
-    if (outAcl && !(vpn !== undefined && this.host.vpnBypass())) {
+    if (outAcl && !trusted) {
       const r = this.rule(outAcl, p, dry);
       const config = [`access-group ${outAcl} out interface ${egress.nameif}`, r ? `access-list ${outAcl} extended ${formatAce(r)}` : 'Implicit rule: deny ip any any'];
       if (r?.action !== 'permit') {

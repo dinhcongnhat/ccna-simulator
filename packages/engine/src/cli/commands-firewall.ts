@@ -15,6 +15,7 @@ import { WebFilter } from '../security/web-filter';
 import { CONFIG_MODES, EXEC, IF_MODES, L2_IF_MODES, abbrev, iface, int, ip, vlanId, wrong, type Command, type Mode, type Session } from './common';
 import { FIREWALL_ACCESS_COMMANDS } from './commands-firewall-access';
 import { FIREWALL_MPF_COMMANDS } from './commands-firewall-mpf';
+import { FIREWALL_VPN_COMMANDS } from './commands-firewall-vpn';
 import { FIREWALL_OPS_COMMANDS } from './commands-firewall-ops';
 import { FIREWALL_ADMIN_COMMANDS } from './commands-firewall-admin';
 import { FIREWALL_TLS_COMMANDS } from './commands-firewall-tls';
@@ -430,6 +431,7 @@ export const FIREWALL_COMMANDS: Command[] = [
   ...FIREWALL_TLS_COMMANDS,
   ...FIREWALL_MPF_COMMANDS,
   ...FIREWALL_OPS_COMMANDS,
+  ...FIREWALL_VPN_COMMANDS,
   ...FIREWALL_ADMIN_COMMANDS,
   // ---- interfaces
   { syntax: 'nameif <name>', modes: IF_MODES, help: 'Name the interface: policies know it by this name', run: (s, [name]) => {
@@ -685,13 +687,6 @@ export const FIREWALL_COMMANDS: Command[] = [
     s.mode = 'config-ikev2-policy';
   } },
   { syntax: 'no crypto ikev2 policy <number>', modes: ['config'], help: 'Delete the policy', run: (s, [n]) => void fw(s).vpn.policies.delete(int(n, 1, 65535)) },
-  { syntax: 'encryption <algorithm>', modes: IKE, help: IKE_ENCRYPTION.join(' | '), choices: [...IKE_ENCRYPTION], run: (s, [w]) => void (ikePolicy(s).encryption = oneOf(w, IKE_ENCRYPTION)) },
-  { syntax: 'integrity <algorithm>', modes: IKE, help: IKE_INTEGRITY.join(' | '), choices: [...IKE_INTEGRITY], run: (s, [w]) => void (ikePolicy(s).integrity = oneOf(w, IKE_INTEGRITY)) },
-  { syntax: 'group <number>', modes: IKE, help: `Diffie-Hellman group: ${DH_GROUPS.join(' | ')}`, run: (s, [w]) => {
-    const g = int(w, 1, 24);
-    if (!DH_GROUPS.includes(g as 14)) throw wrong(w);
-    ikePolicy(s).group = g;
-  } },
   { syntax: 'lifetime seconds <seconds>', modes: IKE, help: 'How long a tunnel lives before it is negotiated again', run: (s, [n]) => void (ikePolicy(s).lifetime = int(n, 120, 2_147_483_647)) },
   { syntax: 'crypto ikev2 enable <nameif>', modes: ['config'], help: 'Answer and start negotiations on this interface', run: (s, [n]) => void fw(s).vpn.enabled.add(zone(fw(s), n).nameif!) },
   { syntax: 'no crypto ikev2 enable <nameif>', modes: ['config'], help: 'Stop negotiating on this interface', run: (s, [n]) => void fw(s).vpn.enabled.delete(n!) },
@@ -702,8 +697,6 @@ export const FIREWALL_COMMANDS: Command[] = [
     s.mode = 'config-ipsec-proposal';
   } },
   { syntax: 'no crypto ipsec ikev2 ipsec-proposal <name>', modes: ['config'], help: 'Delete the proposal', run: (s, [n]) => void fw(s).vpn.proposals.delete(n!) },
-  { syntax: 'protocol esp encryption <algorithm>', modes: PROPOSAL, help: IKE_ENCRYPTION.join(' | '), choices: [...IKE_ENCRYPTION], run: (s, [w]) => void (fw(s).vpn.proposals.get(editing(s))!.encryption = oneOf(w, IKE_ENCRYPTION)) },
-  { syntax: 'protocol esp integrity <algorithm>', modes: PROPOSAL, help: IKE_INTEGRITY.join(' | '), choices: [...IKE_INTEGRITY], run: (s, [w]) => void (fw(s).vpn.proposals.get(editing(s))!.integrity = oneOf(w, IKE_INTEGRITY)) },
   { syntax: 'crypto map <map> <number> match address <acl>', modes: ['config'], help: 'The traffic that belongs in the tunnel', run: (s, [m, n, a]) => {
     if (!fw(s).engine.policy.acls.has(a!)) throw new Error(`access-list ${a} does not exist`);
     fw(s).vpn.entry(m!, int(n, 1, 65535)).acl = a;
@@ -996,7 +989,7 @@ function forget(d: Firewall, name: string): void {
 }
 
 /** IOS commands a firewall has no use for, or has its own version of. */
-const NOT_ON_FIREWALLS = /^(show |clear |debug |undebug )?(isis|clns|router isis|ip router isis|ipv6 router isis|ip (?:igmp|pim|mroute|multicast|multicast-routing|rpf)|zone|zone-pair|zone-member|parameter-map|policy-firewall|mpls|tunnel|keepalive|crypto (?:isakmp|ipsec|map|ikev2|session|sa)|ip bgp vpnv4|address-family vpnv4|neighbor <ip> (?:as-override|allowas-in)|standby|vrrp|glbp|ephone|telephony-service|class-map|policy-map|service-policy|random-detect|ip nat|ip access-(group|list)|ip inspect|access-lists?|ipv6 (?:unicast-routing|dhcp|local pool|general-prefix|address dhcp|address <name>|nd raguard|router (?:rip|eigrp)|rip|eigrp|hello-interval|hold-time|authentication|summary-address|access-list|traffic-filter|access-class)|qos|traffic|boot-start-marker|ip sla|pppoe|pppoe-client|ppp|bba-group|dialer|dialer-group|ip unnumbered|crypto pki|enrollment selfsigned|ip address negotiated|peer default|ip local pool|aaa authentication ppp|encapsulation ppp|ip tcp adjust-mss|ip policy|ip local policy|ip verify unicast|ip sla|ip (?:nhrp|flow|flow-export|flow-cache|flow-top-talkers|route-cache)|if-state|dmvpn|flow|control-plane|monitor capture|event|kron|bfd|policy-map control-plane|alias|parser view|show parser|show aliases|enable view|privilege <mode>|service (?!password|timestamps|sequence)|login (?:delay|quiet-mode)|show login|track <1-1000>$|track <1-1000> (?:list|ip)|track <1-1000> interface <name> ip|ip (?:ssh (?:dh|server|logging|maxstartups)|scp|telnet|tftp|ftp|http|radius|tacacs)|scheduler|warm-reboot|boot-end-marker|license (?:boot|smart)|multilink|memory (?:free|reserve)|process cpu|exception|udp-jitter|udp-echo|tcp-connect|http get|dns <name>|icmp-echo|threshold <0-60000>|request-data-size|history (?:lives|hours)|verify-data|owner|tag|switchport|spanning-tree|errdisable|storm-control|show (?:spanning-tree|errdisable|storm-control|port-security|etherchannel|vtp|mls|pagp|switch|redundancy|power|ip (?:policy|local|sla|nat))|mls|udld|power|switch <|stack-mac|redundancy|mdix)/;
+const NOT_ON_FIREWALLS = /^(show |clear |debug |undebug )?(isis|clns|router isis|ip router isis|ipv6 router isis|ip (?:igmp|pim|mroute|multicast|multicast-routing|rpf|msdp)|zone|zone-pair|zone-member|parameter-map|policy-firewall|mpls|tunnel|keepalive|crypto (?:isakmp|ipsec|map|ikev2|session|sa)|ip bgp vpnv4|address-family vpnv4|neighbor <ip> (?:as-override|allowas-in)|standby|vrrp|glbp|ephone|telephony-service|class-map|policy-map|service-policy|random-detect|ip nat|ip access-(group|list)|ip inspect|access-lists?|ipv6 (?:unicast-routing|dhcp|local pool|general-prefix|address dhcp|address <name>|nd raguard|router (?:rip|eigrp)|rip|eigrp|hello-interval|hold-time|authentication|summary-address|access-list|traffic-filter|access-class)|qos|traffic|boot-start-marker|ip sla|pppoe|pppoe-client|ppp|bba-group|dialer|dialer-group|ip unnumbered|crypto pki|enrollment selfsigned|ip address negotiated|peer default|ip local pool|aaa authentication ppp|encapsulation ppp|ip tcp adjust-mss|ip policy|ip local policy|ip verify unicast|ip sla|ip (?:nhrp|flow|flow-export|flow-cache|flow-top-talkers|route-cache)|if-state|dmvpn|flow|control-plane|monitor capture|event|kron|bfd|policy-map control-plane|alias|parser view|show parser|show aliases|enable view|privilege <mode>|service (?!password|timestamps|sequence)|login (?:delay|quiet-mode)|show login|track <1-1000>$|track <1-1000> (?:list|ip)|track <1-1000> interface <name> ip|ip (?:ssh (?:dh|server|logging|maxstartups)|scp|telnet|tftp|ftp|http|radius|tacacs)|scheduler|warm-reboot|boot-end-marker|license (?:boot|smart)|multilink|memory (?:free|reserve)|process cpu|exception|udp-jitter|udp-echo|tcp-connect|http get|dns <name>|icmp-echo|threshold <0-60000>|request-data-size|history (?:lives|hours)|verify-data|owner|tag|switchport|spanning-tree|errdisable|storm-control|show (?:spanning-tree|errdisable|storm-control|port-security|etherchannel|vtp|mls|pagp|switch|redundancy|power|ip (?:policy|local|sla|nat))|mls|udld|power|switch <|stack-mac|redundancy|mdix)/;
 const ROUTER_ONLY_MODES: Mode[] = ['config-flow-record', 'config-flow-exporter', 'config-flow-monitor', 'config-flow-top-talkers', 'config-cp', 'config-applet', 'config-kron-policy', 'config-kron-occurrence', 'config-track', 'config-view', 'config-network-group', 'config-service-group', 'config-router-isis', 'config-router-isis-af', 'config-cmap-inspect', 'config-pmap-inspect', 'config-pmap-c-inspect', 'config-sec-zone', 'config-sec-zone-pair', 'config-profile', 'config-isakmp', 'config-crypto-map', 'ipsec-profile', 'cfg-crypto-trans', 'config-ikev2-proposal', 'config-ikev2-keyring', 'config-ikev2-keyring-peer', 'config-ikev2-profile', 'config-std-nacl', 'config-ext-nacl', 'config-ipv6-acl', 'config-dhcpv6', 'config-cmap', 'config-pmap', 'config-pmap-c', 'config-ephone', 'config-ephone-dn', 'config-telephony', 'config-router-named', 'config-router-eigrp-af', 'config-router-af-if', 'config-router-af-topo', 'config-rtr-rip', 'config-rtr-eigrp'];
 
 /** The command list of a firewall: its own commands, and those of a router that make sense on one. */

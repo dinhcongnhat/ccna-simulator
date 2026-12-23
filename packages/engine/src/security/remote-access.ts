@@ -1,4 +1,4 @@
-import { ipToInt, type Ipv4Address } from '../core/addressing';
+import { ipToInt, prefixToMask, type Ipv4Address } from '../core/addressing';
 import { digest } from '../core/digest';
 import type { IkeMessage, IpPacket, UdpPacket, VpnControl } from '../core/frames';
 import { ipv6InPrefix } from '../core/ipv6';
@@ -28,13 +28,13 @@ const SILENT_ROUNDS = 3;
 /** Negotiations that have not finished: more than this and the oldest is forgotten. */
 const HANDSHAKES = 200;
 
-export const TUNNEL_PROTOCOLS = ['ikev2', 'ssl-client'] as const;
+export const TUNNEL_PROTOCOLS = ['ikev1', 'ikev2', 'l2tp-ipsec', 'ssl-client', 'ssl-clientless'] as const;
 export type TunnelProtocol = (typeof TUNNEL_PROTOCOLS)[number];
 
 export interface GroupPolicy {
   name: string;
   /** `split-tunnel-policy`: everything through the tunnel, only the listed networks, or all but them. */
-  split: 'tunnelall' | 'tunnelspecified';
+  split: 'tunnelall' | 'tunnelspecified' | 'excludespecified';
   /** The standard access list with the networks behind the tunnel. */
   splitList?: string;
   dns: Ipv4Address[];
@@ -48,6 +48,29 @@ export interface GroupPolicy {
   logins: number;
   /** `vpn-idle-timeout`, in minutes; undefined for none. */
   idle?: number;
+  /** `vpn-session-timeout`, in minutes. */
+  session?: number;
+  /** `address-pools value`: instead of the pool of the connection profile. */
+  pools?: string[];
+  /** `group-lock value`: only users who come by this connection profile. */
+  lock?: string;
+  /** Settings that are only kept, by name. */
+  extras?: Map<string, string>;
+}
+
+/** `username <name> attributes`: what is different for one user. */
+export interface UserAttributes {
+  policy?: string;
+  /** `service-type`: admin may do everything, nas-prompt only the command line, remote-access only the VPN. */
+  service?: 'admin' | 'nas-prompt' | 'remote-access';
+  filter?: string;
+  address?: Ipv4Address;
+  mask?: number;
+  lock?: string;
+  logins?: number;
+  idle?: number | 'none';
+  session?: number;
+  extras?: Map<string, string>;
 }
 
 export interface ConnectionProfile {
@@ -70,6 +93,10 @@ export interface ConnectionProfile {
   key?: string;
   /** `ikev2 remote-authentication eap query-identity`: users log in with a name and password. */
   eap?: boolean;
+  /** `strip-realm`: `an@corp.vn` logs in as `an`. */
+  stripRealm?: boolean;
+  /** Settings that are only kept, by section and name. */
+  extras?: Map<string, string>;
 }
 
 export interface VpnUserSession {
@@ -152,6 +179,10 @@ export class RemoteAccess {
   tunnels = false;
   readonly policies = new Map<string, GroupPolicy>([[DEFAULT_POLICY, plainPolicy()]]);
   readonly profiles = new Map<string, ConnectionProfile>();
+  /** By user name. */
+  readonly attributes = new Map<string, UserAttributes>();
+  /** Settings of `webvpn` that are only kept. */
+  readonly extras = new Map<string, string>();
   /** By the address each user was given. */
   readonly sessions = new Map<Ipv4Address, VpnUserSession>();
   total = 0;
@@ -176,8 +207,10 @@ export class RemoteAccess {
     for (const s of [...this.sessions.values()].filter(which)) this.end(s, 'Administrator Reset');
   }
 
-  policyOf(p: ConnectionProfile): GroupPolicy {
-    return this.policies.get(p.policy ?? DEFAULT_POLICY) ?? this.policies.get(DEFAULT_POLICY)!;
+  /** The policy of a user: their own, else that of the connection profile. */
+  policyOf(p: ConnectionProfile, user?: string): GroupPolicy {
+    const own = user === undefined ? undefined : this.policies.get(this.attributes.get(user)?.policy ?? '');
+    return own ?? this.policies.get(p.policy ?? DEFAULT_POLICY) ?? this.policies.get(DEFAULT_POLICY)!;
   }
 
   /** The names a login window offers. */
@@ -194,7 +227,17 @@ export class RemoteAccess {
   routes(g: GroupPolicy): { network: Ipv4Address; prefix: number }[] | undefined {
     if (g.split === 'tunnelall') return undefined;
     const acl = g.splitList ? this.host.policy.acls.get(g.splitList) : undefined;
-    return (acl?.entries ?? []).filter((e) => e.action === 'permit' && !e.inactive).flatMap((e) => this.host.policy.blocks(e.src)).flatMap(blockPrefixes);
+    const blocks = (acl?.entries ?? []).filter((e) => e.action === 'permit' && !e.inactive).flatMap((e) => this.host.policy.blocks(e.src));
+    if (g.split === 'tunnelspecified') return blocks.flatMap(blockPrefixes);
+    // Everything but these: the gaps between them.
+    const out: ReturnType<typeof blockPrefixes> = [];
+    let at = 0n;
+    for (const b of blocks.filter((x) => !x.six).sort((x, y) => (x.from < y.from ? -1 : 1))) {
+      if (b.from > at) out.push(...blockPrefixes({ six: false, from: at, to: b.from - 1n }));
+      if (b.to + 1n > at) at = b.to + 1n;
+    }
+    if (at <= 0xffffffffn) out.push(...blockPrefixes({ six: false, from: at, to: 0xffffffffn }));
+    return out;
   }
 
   private profileFor(group: string | undefined): ConnectionProfile | undefined {
@@ -215,18 +258,24 @@ export class RemoteAccess {
     const holder = certified === undefined ? undefined : commonName(certified);
     if (profile.proof && holder === undefined) return refuse('this group needs a certificate of the user');
     if (profile.proof && m.username && m.username !== holder) return refuse(`the certificate belongs to ${holder}`);
-    const username = profile.proof ? holder! : m.username;
+    const typed = profile.proof ? holder! : m.username;
+    const username = profile.stripRealm ? typed.split('@')[0]! : typed;
+    const own = this.attributes.get(username);
     const checked = (ok: 'pass' | 'fail' | 'error') => {
       if (ok !== 'pass') return refuse(ok === 'error' ? 'the authentication server does not answer' : 'wrong user name or password');
-      const g = this.policyOf(profile);
+      const g = this.policyOf(profile, username);
+      const lock = own?.lock ?? g.lock;
+      if (lock !== undefined && lock !== profile.name) return refuse(`this user belongs to group ${lock} (group-lock)`);
       if (!g.protocols.includes(protocol)) return refuse(`group policy ${g.name} does not allow ${protocol}`);
-      const own = [...this.sessions.values()].filter((s) => s.user === username).sort((a, b) => a.since - b.since);
+      const running = [...this.sessions.values()].filter((s) => s.user === username).sort((a, b) => a.since - b.since);
       // One login too many: the oldest session makes room.
-      while (own.length >= Math.max(1, g.logins)) this.end(own.shift()!, 'Preempted by a new login');
-      const pool = profile.pool ? this.host.pools.get(profile.pool) : undefined;
+      while (running.length >= Math.max(1, own?.logins ?? g.logins)) this.end(running.shift()!, 'Preempted by a new login');
+      const named = [...(g.pools ?? []), ...(profile.pool ? [profile.pool] : [])].flatMap((n) => this.host.pools.get(n) ?? []);
+      const pool = named.find((x) => x.used.size < x.size) ?? named[0];
       const pool6 = profile.pool6 ? this.host.pools.get(profile.pool6) : undefined;
       const busy = (ip: Ipv4Address) => this.host.busy(ip) || this.holder(ip) !== undefined;
-      const [address4, address6] = [pool?.take(username, busy), pool6?.take(username, busy)];
+      if (own?.address !== undefined) for (const s of [...this.sessions.values()]) if (s.address === own.address && s.user === username) this.end(s, 'Preempted by a new login');
+      const [address4, address6] = [own?.address !== undefined && !busy(own.address) ? own.address : pool?.take(username, busy), pool6?.take(username, busy)];
       const address = address4 ?? address6;
       if (!address) {
         this.host.log(`%FW-3-722020: Group <${g.name}> User <${username}> IP <${from.ip}> No address available for SVC connection`);
@@ -242,7 +291,7 @@ export class RemoteAccess {
       this.host.log(`%FW-6-113039: Group <${g.name}> User <${s.user}> IP <${from.ip}> VPN client parent session started.`);
       this.host.log(`%FW-4-722051: Group <${g.name}> User <${s.user}> IP <${from.ip}> IPv4 Address <${address4 ?? '-'}> IPv6 address <${address6 ?? '-'}> assigned to session`);
       this.host.changed();
-      reply({ op: 'accept', session: s.id, ...(address4 ? { address: address4 } : {}), prefix: pool?.prefix ?? 24, ...(address6 ? { address6, prefix6: pool6!.prefix ?? 64 } : {}), dns: g.dns, domain: g.domain, banner: g.banner, routes: this.routes(g), mtu: VPN_MTU, group: profile.aliases[0] ?? profile.name });
+      reply({ op: 'accept', session: s.id, ...(address4 ? { address: address4 } : {}), prefix: (own?.address === address4 ? own?.mask : undefined) ?? pool?.prefix ?? 24, ...(address6 ? { address6, prefix6: pool6!.prefix ?? 64 } : {}), dns: g.dns, domain: g.domain, banner: g.banner, routes: this.routes(g), mtu: VPN_MTU, group: profile.aliases[0] ?? profile.name });
     };
     if (profile.proof === 'certificate') checked('pass');
     else this.host.authenticate(profile, username, m.password, checked);
@@ -302,7 +351,7 @@ export class RemoteAccess {
       this.host.log(`%FW-4-722041: User <${s.user}> IP <${s.publicIp}> sent a packet from ${inner.src}, which is not its address`);
       return undefined;
     }
-    const filter = this.policies.get(s.policy)?.filter;
+    const filter = this.attributes.get(s.user)?.filter ?? this.policies.get(s.policy)?.filter;
     const acl = filter ? this.host.policy.acls.get(filter) : undefined;
     const rule = acl && this.host.policy.check(acl, inner);
     if (rule) rule.hits++;
@@ -425,8 +474,10 @@ export class RemoteAccess {
     let changed = false;
     for (const s of [...this.sessions.values()]) {
       const profile = this.profiles.get(s.profile);
-      const idle = this.policies.get(s.policy)?.idle;
-      const why = !profile || !(s.ike ? this.host.offers(s.iface) && (profile.key || profile.trustpoint) && (profile.eap || profile.proof) : this.enabled.has(s.iface) && this.tunnels) ? 'Configuration changed' : s.silent >= SILENT_ROUNDS ? 'Lost Service (the client does not answer)' : idle !== undefined && this.host.now() - s.last >= idle * 60_000 ? 'Idle Timeout' : undefined;
+      const [own, g] = [this.attributes.get(s.user), this.policies.get(s.policy)];
+      const idle = own?.idle === 'none' ? undefined : (own?.idle ?? g?.idle);
+      const longest = own?.session ?? g?.session;
+      const why = !profile || !(s.ike ? this.host.offers(s.iface) && (profile.key || profile.trustpoint) && (profile.eap || profile.proof) : this.enabled.has(s.iface) && this.tunnels) ? 'Configuration changed' : s.silent >= SILENT_ROUNDS ? 'Lost Service (the client does not answer)' : idle !== undefined && this.host.now() - s.last >= idle * 60_000 ? 'Idle Timeout' : longest !== undefined && this.host.now() - s.since >= longest * 60_000 ? 'Max time exceeded' : undefined;
       if (why) this.end(s, why);
       if (why || s.silent > 0) changed = true;
     }
@@ -435,7 +486,7 @@ export class RemoteAccess {
 
   config(): string[] {
     const out: string[] = [];
-    if (this.enabled.size || this.tunnels) out.push('webvpn', ...[...this.enabled].map((n) => ` enable ${n}`), ...(this.tunnels ? [' anyconnect enable'] : []), ...(this.choices.length ? [' tunnel-group-list enable'] : []));
+    if (this.enabled.size || this.tunnels || this.extras.size) out.push('webvpn', ...[...this.enabled].map((n) => ` enable ${n}`), ...(this.tunnels ? [' anyconnect enable'] : []), ...[...this.extras.values()].map((l) => ` ${l}`), ...(this.choices.length ? [' tunnel-group-list enable'] : []));
     for (const g of this.policies.values()) {
       const lines = [
         ...(g.dns.length ? [` dns-server value ${g.dns.join(' ')}`] : []),
@@ -447,22 +498,41 @@ export class RemoteAccess {
         ...(g.splitList ? [` split-tunnel-network-list value ${g.splitList}`] : []),
         ...(g.domain ? [` default-domain value ${g.domain}`] : []),
         ...(g.banner ? [` banner value ${g.banner}`] : []),
+        ...(g.session !== undefined ? [` vpn-session-timeout ${g.session}`] : []),
+        ...(g.lock ? [` group-lock value ${g.lock}`] : []),
+        ...(g.pools?.length ? [` address-pools value ${g.pools.join(' ')}`] : []),
+        ...[...(g.extras?.values() ?? [])].map((l) => ` ${l}`),
       ];
       if (g.name !== DEFAULT_POLICY) out.push(`group-policy ${g.name} internal`);
       if (lines.length) out.push(`group-policy ${g.name} attributes`, ...lines);
     }
     for (const p of this.profiles.values()) {
       out.push(`tunnel-group ${p.name} type remote-access`);
+      const extra = (section: string) => [...(p.extras ?? [])].filter(([k]) => k.startsWith(section)).map(([, l]) => ` ${l}`);
       const general = [
         ...(p.pool ? [` address-pool ${p.pool}`] : []),
         ...(p.pool6 ? [` ipv6-address-pool ${p.pool6}`] : []),
         ...(p.servers ? [` authentication-server-group ${p.servers}${p.fallback ? ' LOCAL' : ''}`] : []),
         ...(p.policy ? [` default-group-policy ${p.policy}`] : []),
+        ...(p.stripRealm ? [' strip-realm'] : []),
+        ...extra('general '),
       ];
       if (general.length) out.push(`tunnel-group ${p.name} general-attributes`, ...general);
-      const portal = [...(p.proof ? [` authentication ${p.proof === 'both' ? 'aaa certificate' : 'certificate'}`] : []), ...p.aliases.map((a) => ` group-alias ${a} enable`)];
+      const portal = [...(p.proof ? [` authentication ${p.proof === 'both' ? 'aaa certificate' : 'certificate'}`] : []), ...p.aliases.map((a) => ` group-alias ${a} enable`), ...extra('webvpn ')];
       if (portal.length) out.push(`tunnel-group ${p.name} webvpn-attributes`, ...portal);
       if (p.key || p.eap || p.trustpoint) out.push(`tunnel-group ${p.name} ipsec-attributes`, ...(p.eap ? [' ikev2 remote-authentication eap query-identity'] : []), ...(p.trustpoint ? [` ikev2 local-authentication certificate ${p.trustpoint}`] : p.key ? [` ikev2 local-authentication pre-shared-key ${p.key}`] : []));
+    }
+    for (const [name, a] of this.attributes) {
+      out.push(`username ${name} attributes`,
+        ...(a.policy ? [` vpn-group-policy ${a.policy}`] : []),
+        ...(a.logins !== undefined ? [` vpn-simultaneous-logins ${a.logins}`] : []),
+        ...(a.idle !== undefined ? [` vpn-idle-timeout ${a.idle}`] : []),
+        ...(a.session !== undefined ? [` vpn-session-timeout ${a.session}`] : []),
+        ...(a.filter ? [` vpn-filter value ${a.filter}`] : []),
+        ...(a.address ? [` vpn-framed-ip-address ${a.address} ${prefixToMask(a.mask ?? 24)}`] : []),
+        ...(a.lock ? [` group-lock value ${a.lock}`] : []),
+        ...(a.service ? [` service-type ${a.service}`] : []),
+        ...[...(a.extras?.values() ?? [])].map((l) => ` ${l}`));
     }
     return out;
   }

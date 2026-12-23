@@ -1,4 +1,4 @@
-import { cbc } from '@noble/ciphers/aes.js';
+import { cbc, gcm } from '@noble/ciphers/aes.js';
 import { bytesToUtf8 } from '@noble/ciphers/utils.js';
 import { x25519 } from '@noble/curves/ed25519.js';
 import { p256, p384, p521 } from '@noble/curves/nist.js';
@@ -21,6 +21,9 @@ const HASHES = { sha: sha1, sha256, sha384, sha512 } as const;
 /** How much of the HMAC travels with each ESP packet (RFC 2404, RFC 4868). */
 const TAG = { sha: 12, sha256: 16, sha384: 24, sha512: 32 } as const;
 const KEY = { 'aes-256': 32, 'aes-192': 24, aes: 16, '3des': 24 } as const;
+/** AES-GCM encrypts and signs in one go, so there is no hash (`null`). Its tag is 16 bytes and its IV 8 on the line. */
+const GCM = { 'aes-gcm-256': 32, 'aes-gcm-192': 24, 'aes-gcm': 16 } as const;
+const gcmKey = (suite: string): number | undefined => GCM[suite.split('/')[0] as keyof typeof GCM];
 
 export const hex = bytesToHex;
 export const unhex = hexToBytes;
@@ -52,10 +55,14 @@ function suiteOf(suite: string): { cipher: keyof typeof KEY; hash: Hash } {
 }
 
 /** Key bytes one direction of a suite needs: for the cipher, then for the HMAC. */
-export const keyLength = (suite: string): number => KEY[suiteOf(suite).cipher] + HASHES[suiteOf(suite).hash].outputLen;
+export const keyLength = (suite: string): number => gcmKey(suite) ?? KEY[suiteOf(suite).cipher] + HASHES[suiteOf(suite).hash].outputLen;
 
 /** Encrypts and signs. `head` (SPI and sequence number) is signed but stays readable. Returns IV, ciphertext and tag in hex. */
 export function seal(suite: string, key: Uint8Array, head: string, text: string): string {
+  if (gcmKey(suite)) {
+    const iv = mac(key, `iv|${head}|${text}`).slice(0, 12);
+    return hex(concatBytes(iv, gcm(key, iv, bytes(head)).encrypt(bytes(text))));
+  }
   const { cipher, hash } = suiteOf(suite);
   const n = KEY[cipher];
   const block = cipher === '3des' ? 8 : 16;
@@ -72,6 +79,14 @@ export function seal(suite: string, key: Uint8Array, head: string, text: string)
 
 /** Undefined when the key is wrong or something was changed on the way. */
 export function open(suite: string, key: Uint8Array, head: string, sealed: string): string | undefined {
+  if (gcmKey(suite)) {
+    const all = unhex(sealed);
+    try {
+      return bytesToUtf8(gcm(key, all.slice(0, 12), bytes(head)).decrypt(all.slice(12)));
+    } catch {
+      return undefined;
+    }
+  }
   const { cipher, hash } = suiteOf(suite);
   const n = KEY[cipher];
   const block = cipher === '3des' ? 8 : 16;
@@ -88,6 +103,7 @@ export function open(suite: string, key: Uint8Array, head: string, sealed: strin
 
 /** How long the ESP payload is, after padding: what a packet really weighs on the line. */
 export function sealedSize(suite: string, size: number): number {
+  if (gcmKey(suite)) return 8 + 8 + Math.ceil((size + 2) / 4) * 4 + 16;
   const { cipher, hash } = suiteOf(suite);
   const block = cipher === '3des' ? 8 : 16;
   return 8 + block + Math.ceil((size + 2) / block) * block + TAG[hash];

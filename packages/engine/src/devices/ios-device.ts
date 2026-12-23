@@ -458,7 +458,7 @@ export abstract class IosDevice extends IpDevice {
     return result;
   }
 
-  private checkLogin(line: 'console' | 'vty', protocol: Transport | 'console', username: string | undefined, password: string | undefined): LoginResult {
+  protected checkLogin(line: 'console' | 'vty', protocol: Transport | 'console', username: string | undefined, password: string | undefined): LoginResult {
     if (!this.aaa.newModel) return line === 'vty' ? this.mgmt.authenticate(protocol as Transport, username, password) : this.mgmt.authenticateConsole(username, password);
     const cfg = line === 'vty' ? this.mgmt.vty : this.mgmt.console;
     const failed = protocol === 'ssh' ? '% Authentication failed.' : '% Authentication failed';

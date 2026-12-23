@@ -24,7 +24,7 @@ export function sectionOf(s: Session): string | undefined {
 }
 
 /** Checks one argument against its name: `<1-600>` is a range, `<a|b>` a choice; anything else is free text. */
-function checked(name: string, value: string): string {
+export function checked(name: string, value: string): string {
   const range = /^<(\d+)-(\d+)>$/.exec(name);
   if (range) return String(int(value, Number(range[1]), Number(range[2])));
   if (!name.includes('|')) return value;

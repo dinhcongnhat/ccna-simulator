@@ -15,11 +15,14 @@ import type { Xlate } from '../security/nat';
 import type { Ipv6StaticRoute } from '../ipv6/stack';
 import { commonName, DAY, PKI_EPOCH } from '../security/pki';
 import { TlsSession } from '../security/tls-session';
-import { NATT_PORT, selectorText, Vpn, type Tunnel } from '../security/vpn';
+import { NATT_PORT, selectorText, type Tunnel } from '../security/vpn';
+import type { LoginResult, Transport } from '../services/management';
+import { FwVpn } from '../security/fw-vpn';
+import { blockPrefixes } from '../security/prefixes';
 import { BGP_PORT } from '../routing/bgp';
 import { Bundles, type ChannelView } from '../switching/etherchannel';
 import { displayIfName, normaliseIfName, type Interface } from './device';
-import { ESP_OVERHEAD } from '../services/tunnels';
+import { ESP_OVERHEAD, Tunnels } from '../services/tunnels';
 import { ipMtu, LIMITED_BROADCAST, type ArpEntry, type Resolved, type Route } from './ip-device';
 import type { PortPlan } from './ports';
 import { Router } from './router';
@@ -53,6 +56,7 @@ const isIpPayload = (p: Packet): p is IpPacket | Ipv6Packet => isIpv6Packet(p) |
 
 /** Refusals that look like somebody trying doors. */
 const SCANS = new Set<DropCode>(['acl-drop', 'level-drop', 'to-the-box', 'inspect-icmp']);
+const ANY_V4 = selectorText({ six: false, from: 0n, to: 0xffffffffn });
 const sizeOf = (p: IpPacket): number => (p.kind === 'tcp' ? 40 + (p.data?.text.length ?? 0) : 28 + (p.kind === 'icmp' ? (p.bytes ?? 32) : 48));
 
 const SERVICE_PORTS: Record<ManagementRule['service'], number[]> = { ssh: [22, 830], telnet: [23], http: [80, 443] };
@@ -131,14 +135,45 @@ export class Firewall extends Router {
   /** `ssl trust-point`: the certificate VPN users are shown. */
   sslTrust?: string;
   private readonly portal = new WeakMap<Tcb, TlsSession>();
-  readonly vpn: Vpn = new Vpn({
+  /** `interface tunnel <n>`: IPsec with routes instead of a crypto map. */
+  readonly tunnels: Tunnels = new Tunnels({
+    interfaces: () => this.interfaces,
+    findIface: (name) => this.findIface(name),
     now: () => this.now,
     log: (line) => void this.log.push(line),
+    way: (dst) => this.lookup(dst)?.iface,
+    launch: (p) => this.sendIp(p),
+    deliver: (i, frame) => this.receiveL3(i, frame),
+    seal: (i, p) => this.sealFor(i, isIpv6Packet(p) ? toIp(p) : p),
+    secured: (i) => !this.failover.passive && i.tunnel?.destination !== undefined && this.vpn.isUp(i.tunnel.destination),
+    mtu: (i) => ipMtu(i),
+    secure: () => false,
+    route: () => undefined,
+  });
+
+  readonly vpn: FwVpn = new FwVpn({
+    interfaces: () => this.interfaces,
+    sourceOf: (i) => this.tunnels.sourceOf(i),
+    policy: (name) => {
+      const g = this.users.policies.get(name);
+      // A policy that says nothing about protocols allows every kind of tunnel.
+      return g && { ...(g.protocols.join() === 'ssl-client' ? {} : { protocols: g.protocols }), idle: g.idle };
+    },
+    now: () => this.now,
+    log: (line) => {
+      this.log.push(line);
+      const peer = /Remote:([\d.a-f:]+?):\d+ |IP = ([^,]+)/.exec(line)?.slice(1).find(Boolean) ?? '';
+      const v = this.vpn.tunnels.get(peer)?.v ?? 2;
+      const text = line.replace(/^%FW-\d-\d+: /, '');
+      this.debug.event(/^IPSEC/.test(text) ? 'crypto ipsec' : v === 1 ? 'crypto isakmp' : 'crypto ikev2', `IKEv${v}: ${text}`);
+    },
     protects: (e, p) => {
+      if (e.tunnel !== undefined) return true;
       const acl = e.acl ? this.engine.policy.acls.get(e.acl) : undefined;
       return acl !== undefined && this.engine.policy.check(acl, p)?.action === 'permit';
     },
     selectors: (e) => {
+      if (e.tunnel !== undefined) return [{ local: ANY_V4, remote: ANY_V4 }];
       const { policy } = this.engine;
       const lines = policy.acls.get(e.acl ?? '')?.entries.filter((r) => r.action === 'permit' && !r.inactive) ?? [];
       return lines.flatMap((r) => policy.blocks(r.src).flatMap((l) => policy.blocks(r.dst).filter((x) => x.six === l.six).map((x) => ({ local: selectorText(l), remote: selectorText(x) }))));
@@ -244,7 +279,20 @@ export class Firewall extends Router {
       const iface = this.interfaceNamed(s.iface);
       return iface?.isUp && !isV6(s.address) ? [{ code: 'V', network: s.address, prefix: 32, ad: 1, metric: 0, iface }] : [];
     });
-    return [...super.routingTable(), ...users];
+    return [...super.routingTable(), ...users, ...this.reverseRoutes()];
+  }
+
+  /** `set reverse-route`: static routes to what is behind each peer. */
+  private reverseRoutes(): Route[] {
+    return (this.vpn?.maps ?? []).filter((e) => e.reverseRoute).flatMap((e) => [...this.vpn.mapOn].filter(([, map]) => map === e.map).flatMap(([name]): Route[] => {
+      const iface = this.interfaceNamed(name);
+      const peer = this.vpn.peerOf(e);
+      if (!iface?.isUp || !peer) return [];
+      const way = this.staticRoutes.filter((r) => r.exitInterface === iface.name || r.nextHop !== undefined).find((r) => r.nextHop && iface.ip && networkAddress(r.nextHop, iface.ip.prefix) === networkAddress(iface.ip.address, iface.ip.prefix));
+      const direct = iface.ip && !isV6(peer) && networkAddress(peer, iface.ip.prefix) === networkAddress(iface.ip.address, iface.ip.prefix) ? peer : way?.nextHop;
+      const rules = this.engine.policy.acls.get(e.acl ?? '')?.entries.filter((r) => r.action === 'permit' && !r.inactive) ?? [];
+      return rules.flatMap((r) => this.engine.policy.blocks(r.dst)).filter((b) => !b.six).flatMap(blockPrefixes).filter((n) => n.prefix > 0).map((n) => ({ code: 'S', ...n, ad: 1, metric: 0, iface, ...(direct ? { nextHop: direct } : {}) }));
+    }));
   }
 
   override configureInterface(name: string): Interface {
@@ -256,6 +304,12 @@ export class Firewall extends Router {
       const parent = this.findIface(sub[1]!);
       if (!parent) throw new Error(`Invalid interface ${name}`);
       return this.addSubinterface(displayIfName(canonical), parent);
+    }
+    if (/^tunnel\d+$/.test(canonical)) {
+      if (Number(canonical.slice(6)) > 10_413) throw new Error(`Invalid interface ${name}`);
+      const i = this.addInterface(displayIfName(canonical), true, 'tunnel', (x) => x.adminUp && this.tunnels.isUp(x));
+      i.tunnel = { mode: 'ipsec' };
+      return i;
     }
     const po = /^port-channel(\d+)$/.exec(canonical);
     return po ? this.createPortChannel(Number(po[1])) : super.configureInterface(name);
@@ -385,7 +439,10 @@ export class Firewall extends Router {
     }
     if (esp && this.ownsIp(p.dst)) {
       const inner = this.vpn.decapsulate(iface, { ...esp, src: p.src }, p.kind === 'udp' ? { local: p.dstPort, remote: p.srcPort } : undefined);
-      if (inner) this.pass(iface, inner, p.src);
+      const t = inner && this.vpn.tunnels.get(p.src);
+      const tunnel = t && this.vpn.entryAt(t)?.tunnel;
+      if (inner && tunnel !== undefined) this.tunnels.arrive(this.findIface(tunnel)!, isV6(inner.src) ? toIpv6(inner)! : inner);
+      else if (inner && this.siteAllows(p.src, inner)) this.pass(iface, inner, p.src);
       return true;
     }
     if (p.kind === 'udp' && p.dtls && local === p.dst) {
@@ -394,6 +451,29 @@ export class Firewall extends Router {
       return true;
     }
     return false;
+  }
+
+  /** `vpn-filter` of the group policy of another site. */
+  private siteAllows(peer: Ipv4Address, inner: IpPacket): boolean {
+    const name = this.vpn.groups.get(peer)?.policy;
+    const acl = this.engine.policy.acls.get((name !== undefined && this.users.policies.get(name)?.filter) || '');
+    const rule = acl && this.engine.policy.check(acl, inner);
+    if (rule) rule.hits++;
+    if (!acl || rule?.action === 'permit') return true;
+    this.engine.drops.set('vpn-filter', (this.engine.drops.get('vpn-filter') ?? 0) + 1);
+    this.log.push(`%FW-4-106103: vpn-filter denied ${inner.kind} for user '${peer}' ${inner.src} -> ${inner.dst}`);
+    return false;
+  }
+
+  /** Out of a tunnel interface: sealed for its far end. */
+  private sealFor(i: Interface, p: IpPacket): void {
+    const [e, source] = [this.vpn.guardOf(i), this.tunnels.sourceOf(i)];
+    const peer = e?.peers[0];
+    if (!e || !peer || !source?.nameif) return;
+    const sealed = this.vpn.encapsulate(peer, p, sizeOf(p));
+    if (!sealed) return this.failover.passive ? undefined : this.vpn.initiate(e, source.nameif);
+    const path = this.pathVia(source, peer);
+    if (path) this.output(sealed, path, false);
   }
 
   private fromUser(iface: Interface, got: FromUser | undefined): void {
@@ -550,8 +630,15 @@ export class Firewall extends Router {
   }
 
   private bringUp(egress: Interface, peer: Ipv4Address): void {
-    const entry = this.vpn.maps.find((e) => e.peers.includes(peer) && e.map === this.vpn.mapOn.get(egress.nameif ?? ''));
+    const entry = this.vpn.entryFor(peer, egress.nameif ?? '');
     if (entry && !this.failover.passive) this.vpn.initiate(entry, egress.nameif!);
+  }
+
+  /** `service-type` says who may manage the firewall, once logins are authorized. */
+  protected override checkLogin(line: 'console' | 'vty', protocol: Transport | 'console', username: string | undefined, password: string | undefined): LoginResult {
+    const result = super.checkLogin(line, protocol, username, password);
+    const service = this.users.attributes.get(username ?? '')?.service;
+    return result.ok && service === 'remote-access' && this.aaa.authorization.size > 0 ? { ok: false, reason: '% Authorization failed.' } : result;
   }
 
   /** The web filter said no: both ends get a reset. */
@@ -631,7 +718,8 @@ export class Firewall extends Router {
     const failover = this.failover.settle();
     const vpn = !this.failover.passive && this.vpn.settle();
     const users = !this.failover.passive && this.users.settle();
-    return super.settle() || bundles || failover || vpn || users;
+    const tunnels = this.tunnels.settle();
+    return super.settle() || bundles || failover || vpn || users || tunnels;
   }
 
   /** Brings the DHCP pools and relays in line with `dhcpd` and `dhcprelay`. */
