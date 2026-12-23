@@ -1,7 +1,7 @@
 import {useUiPrefs} from '../i18n/locale';
 import { MonitorButton } from "../features/devices/pc/Desktop";
 import {deviceMime,readDeviceDrop} from "./SandboxToolbar";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
   Background,
@@ -31,7 +31,7 @@ import { DeviceIcon, ICON_LABEL, iconChoices, iconKindOf, badgeOf, type IconKind
 import { AnnotationPanel, annotationNodes, annotationTypes, zoneAt, type AnnotationNode } from "./canvas/Annotations";
 import { edgeTypes, type CableEdge, type PortLight } from "./canvas/CableEdge";
 import { facing, layoutCables, type CableInput, type CableShape } from "./canvas/cableLayout";
-import { useCanvas, useShared } from "./canvas/useCanvas";
+import { canvasFit, useCanvas, useShared } from "./canvas/useCanvas";
 
 /** The small grey line under a node's name. */
 function subtitle(d: Device): string | undefined {
@@ -114,7 +114,7 @@ function channel(i: Interface): string | undefined {
   return i.bundled && i.channelGroup ? `Po${i.channelGroup.id}` : undefined;
 }
 
-export function TopologyCanvas({ onOpenGui, readOnly=false, visible=true }: { visible?:boolean; readOnly?:boolean; onOpenGui?: (deviceId: string) => void } = {}) {
+export const TopologyCanvas = memo(function TopologyCanvas({ onOpenGui, readOnly=false, visible=true }: { visible?:boolean; readOnly?:boolean; onOpenGui?: (deviceId: string) => void }) {
   const {
     topology,
     positions,
@@ -151,14 +151,15 @@ export function TopologyCanvas({ onOpenGui, readOnly=false, visible=true }: { vi
 
   const vi = useUiPrefs(s=>s.locale==='vi');
   const canvas = useRef<ReactFlowInstance<CanvasNode, CableEdge> | null>(null);
+  const fit = useMemo(() => canvasFit(!readOnly), [readOnly]);
   // React Flow measures a hidden mobile panel as zero. Fit only when it becomes visible.
   useEffect(() => {
     if (!visible || !window.matchMedia('(max-width:960px)').matches) return;
     let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => { void canvas.current?.fitView({padding:0.2, minZoom:0.1}); });
+      frame = requestAnimationFrame(() => { void canvas.current?.fitView(fit); });
     });
     return () => cancelAnimationFrame(frame);
-  }, [visible, topology]);
+  }, [visible, topology, fit]);
   // The lab grid changes when a pane opens, closes or is resized. Reframe the
   // viewport after layout settles without touching device coordinates or zooming on typing.
   const host = useRef<HTMLDivElement>(null);
@@ -169,11 +170,11 @@ export function TopologyCanvas({ onOpenGui, readOnly=false, visible=true }: { vi
     const observer = new ResizeObserver(([entry]) => {
       clearTimeout(timer);
       if (!entry?.contentRect.width || !entry.contentRect.height) return;
-      timer = window.setTimeout(() => void canvas.current?.fitView({padding:0.23,minZoom:0.08}),100);
+      timer = window.setTimeout(() => void canvas.current?.fitView(fit),100);
     });
     observer.observe(el);
     return () => {observer.disconnect(); clearTimeout(timer)};
-  }, [topology]);
+  }, [topology, fit]);
   // The capture list takes its room from the bottom of the diagram, where the computers usually are.
   // Closing it moves nothing: the next click is often on a device.
   const captureOpen = useRef(capture.open);
@@ -181,20 +182,20 @@ export function TopologyCanvas({ onOpenGui, readOnly=false, visible=true }: { vi
     const opened = capture.open && !captureOpen.current;
     captureOpen.current = capture.open;
     if (!opened) return;
-    const timer = window.setTimeout(() => void canvas.current?.fitView({ padding: 0.12, minZoom: 0.1 }), 120);
+    const timer = window.setTimeout(() => void canvas.current?.fitView(fit), 120);
     return () => clearTimeout(timer);
-  }, [capture.open]);
+  }, [capture.open, fit]);
   const lastSize = useRef(topology.devices.size);
   const placedByDrop = useRef(false);
   const deviceCount = topology.devices.size;
   useEffect(() => {
     // Clicks append nodes below the diagram. Keep the current viewport for precise drops.
     if (deviceCount > lastSize.current && !placedByDrop.current) {
-      void canvas.current?.fitView({ padding: 0.25 });
+      void canvas.current?.fitView(fit);
     }
     lastSize.current = deviceCount;
     placedByDrop.current = false;
-  }, [deviceCount, topology]);
+  }, [deviceCount, topology, fit]);
 
   const devices = useMemo(
     () => [...topology.devices.values()].map((d) => ({ id: d.id, at: positions.get(d.id) ?? { x: 0, y: 0 } })),
@@ -374,7 +375,7 @@ export function TopologyCanvas({ onOpenGui, readOnly=false, visible=true }: { vi
       onEdgesDelete={(es) => !readOnly && es.forEach((e) => disconnect(e.id))}
       deleteKeyCode={readOnly?null:"Delete"}
       fitView
-      fitViewOptions={{ padding: 0.25 }}
+      fitViewOptions={fit}
     >
       <Background />
       <Controls showInteractive={!readOnly} />
@@ -409,4 +410,4 @@ export function TopologyCanvas({ onOpenGui, readOnly=false, visible=true }: { vi
       </Panel>
     </ReactFlow>
   );
-}
+});

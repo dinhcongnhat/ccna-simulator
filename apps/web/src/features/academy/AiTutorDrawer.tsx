@@ -118,10 +118,12 @@ export function AiTutorDrawer() {
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    // Only the list moves: scrollIntoView would also push the drawer's own title out of sight.
+    const list = messagesRef.current;
+    list?.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
   }, [messages.length, busy]);
 
   const currentContext = useMemo(() => {
@@ -274,7 +276,7 @@ export function AiTutorDrawer() {
       {/* Header */}
       <div className="ai-gw-head">
         <div className="ai-gw-title-wrap">
-          <strong>{locale === 'vi' ? '✨ Trợ lý AI · BYOK Gateway' : '✨ AI Tutor · BYOK Gateway'}</strong>
+          <strong>{locale === 'vi' ? 'Trợ lý AI' : 'AI Tutor'}</strong>
           <span className={`ai-status-dot ${activeProfile ? 'ready' : 'offline'}`}>
             {activeProfile
               ? `${getProviderDefinition(activeProfile.providerId).shortName} · ${activeProfile.model}`
@@ -372,7 +374,7 @@ export function AiTutorDrawer() {
                     data-testid="ai-open-setup-cta"
                     onClick={() => setDrawerTab('gateway')}
                   >
-                    {locale === 'vi' ? '+ Gắn API Key (ChatGPT/Gemini/Claude...)' : '+ Plug in API Key'}
+                    {locale === 'vi' ? '+ Gắn API Key' : '+ Add API key'}
                   </button>
                 )}
 
@@ -447,16 +449,6 @@ export function AiTutorDrawer() {
                     <span className="small muted ai-ctx-stem-preview">{currentContext.question.stem}</span>
                   )}
                   <div className="ai-ctx-mini-actions">
-                    <button
-                      type="button"
-                      className="btn-xs"
-                      onClick={() => {
-                        handleRefreshContext();
-                        setDrawerTab('context');
-                      }}
-                    >
-                      {locale === 'vi' ? 'Xem Context File' : 'Inspect File'}
-                    </button>
                     {pinnedContext && (
                       <button type="button" className="btn-xs" onClick={clearPinnedContext}>
                         {locale === 'vi' ? 'Bỏ ghim' : 'Unpin'}
@@ -476,7 +468,7 @@ export function AiTutorDrawer() {
                         data-testid="ai-quick-diagnose-lab"
                         onClick={() => handleQuickAction('diagnose-lab')}
                       >
-                        {locale === 'vi' ? '🔍 Phân tích lỗi & config thiếu' : '🔍 Diagnose Errors & Missing Config'}
+                        {locale === 'vi' ? 'Tìm lỗi và cấu hình thiếu' : 'Find errors and gaps'}
                       </button>
                       <button
                         type="button"
@@ -484,7 +476,7 @@ export function AiTutorDrawer() {
                         disabled={busy}
                         onClick={() => handleQuickAction('next-commands')}
                       >
-                        {locale === 'vi' ? '⌨️ Lệnh bước tiếp theo' : '⌨️ Next CLI Commands'}
+                        {locale === 'vi' ? 'Lệnh tiếp theo' : 'Next commands'}
                       </button>
                       <button
                         type="button"
@@ -492,7 +484,7 @@ export function AiTutorDrawer() {
                         disabled={busy}
                         onClick={() => handleQuickAction('check-layer1')}
                       >
-                        {locale === 'vi' ? '🔌 Kiểm tra Cáp/PDU/L1' : '🔌 Audit L1/Cables/PDU'}
+                        {locale === 'vi' ? 'Kiểm tra cáp' : 'Check cabling'}
                       </button>
                     </>
                   ) : currentContext.kind === 'question' ? (
@@ -504,7 +496,7 @@ export function AiTutorDrawer() {
                         data-testid="ai-quick-explain-question"
                         onClick={() => handleQuickAction('explain-question')}
                       >
-                        {locale === 'vi' ? '✨ Giải thích chi tiết đáp án' : '✨ Explain Answer in Detail'}
+                        {locale === 'vi' ? 'Giải thích đáp án' : 'Explain the answer'}
                       </button>
                       <button
                         type="button"
@@ -512,7 +504,7 @@ export function AiTutorDrawer() {
                         disabled={busy}
                         onClick={() => handleQuickAction('hint-question')}
                       >
-                        {locale === 'vi' ? '💡 Gợi ý không lộ đáp án' : '💡 Hint Without Spoiling'}
+                        {locale === 'vi' ? 'Gợi ý, chưa lộ đáp án' : 'Hint without the answer'}
                       </button>
                     </>
                   ) : currentContext.kind === 'lesson' ? (
@@ -522,14 +514,14 @@ export function AiTutorDrawer() {
                       disabled={busy}
                       onClick={() => handleQuickAction('explain-lesson')}
                     >
-                      {locale === 'vi' ? '📘 Tóm tắt bài học & lệnh CLI' : '📘 Summarize Lesson & CLI'}
+                      {locale === 'vi' ? 'Tóm tắt bài và lệnh' : 'Summarize the lesson'}
                     </button>
                   ) : null}
                 </div>
               </div>
 
               {/* Conversation Messages */}
-              <div className="tutor-messages ai-gw-messages" aria-live="polite">
+              <div className="tutor-messages ai-gw-messages" aria-live="polite" ref={messagesRef}>
                 {messages.length === 0 ? (
                   <div className="ai-empty-state">
                     <p className="small muted">
@@ -609,7 +601,6 @@ export function AiTutorDrawer() {
                     </div>
                   </div>
                 )}
-                <div ref={messagesEndRef} />
               </div>
 
               {/* Chat Input Form */}

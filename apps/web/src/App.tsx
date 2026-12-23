@@ -117,22 +117,19 @@ function go(hash: string) {
   window.location.hash = hash;
 }
 
+/** Hands the diagram as it is now to the AI tutor and asks what is wrong or missing. */
+const askAi = () => {
+  const ai = useAiGateway.getState();
+  ai.triggerContextAsk({ kind: 'lab', file: ai.refreshTopologyContextFile() }, 'diagnose-lab');
+};
+
 export function App({ hash }: { hash: string }) {
   const { topology, selectedId, error, capture, removeDevice, loadDemo, clear, openCapture, closeCapture, sendBreak, touch } = useNetwork();
   useNetwork((s) => s.version);
   const { run, results: labResults, start, exit } = useStudy();
   const activeClientExam = useExam((s) => Boolean(s.exam && !s.result));
   const activePbqExam = usePbq((s) => Boolean(s.session?.mode === 'exam' && !s.session.result));
-  const {
-    drawerOpen: tutorOpen,
-    examLocked,
-    profiles: llmProfiles,
-    activeProfileId,
-    setDrawerOpen: setTutorOpen,
-    setRouteAndExamLock,
-    refreshTopologyContextFile,
-    triggerContextAsk,
-  } = useAiGateway();
+  const setRouteAndExamLock = useAiGateway((s) => s.setRouteAndExamLock);
   const { user } = useAuth();
   const { locale } = useUiPrefs();
   const route = useMemo(() => parseHash(hash), [hash]);
@@ -218,7 +215,6 @@ export function App({ hash }: { hash: string }) {
     setRouteAndExamLock(route.view, isActiveTimedExam);
   }, [route.view, isActiveTimedExam, setRouteAndExamLock]);
 
-  const activeLlmProfile = llmProfiles.find((p) => p.id === activeProfileId) ?? llmProfiles[0];
 
   // Full-screen account pages: sign-in/registration, OAuth hand-off, password reset, legal.
   if (route.view === 'login') {
@@ -280,30 +276,16 @@ export function App({ hash }: { hash: string }) {
 
       <div className="site-chrome">
         <div className="cnet-home">
-          <SiteHeader key={route.view} view={route.view} tools={<>
-          {isUpstreamCanvas && (
+          <SiteHeader key={route.view} view={route.view} tools={isUpstreamCanvas && (
             <button
               type="button"
-              className={capture.open ? 'active' : ''}
+              className="site-tool"
               aria-pressed={capture.open} aria-label={t(locale,'capture')} title={t(locale,'capture')}
               onClick={() => (capture.open ? closeCapture() : openCapture(capture.link))}
             >
-              <Glyph name="tools"/><span className="capture-label">{t(locale, 'capture')}</span>
+              <Glyph name="tools" size={18}/>
             </button>
-          )}
-          {!examLocked && !isActiveTimedExam && (
-            <button
-              type="button"
-              className={tutorOpen ? 'active' : ''}
-              aria-pressed={tutorOpen}
-              data-testid="header-ai-tutor-btn"
-              onClick={() => setTutorOpen(!tutorOpen)}
-              aria-label="AI Tutor" title={activeLlmProfile ? `AI: ${activeLlmProfile.label}` : 'AI Tutor'}
-            >
-              <Glyph name="ai" size={17}/><span>AI</span>
-            </button>
-          )}
-          </>} />
+          )} />
         </div>
         {route.view==='mylab' && <div ref={setContextBar} className="work-context"/>}
         {inLab && <progress className="work-progress" value={labPassed} max={labResults.length||1} aria-label={vi?'Tiến độ':'Progress'}/>}
@@ -384,6 +366,7 @@ export function App({ hash }: { hash: string }) {
                 onSave={() => setSaveLabOpen(true)}
                 onLoadDemo={loadDemo}
                 onClear={() => window.confirm(locale === 'vi' ? 'Xóa toàn bộ sơ đồ hiện tại?' : 'Start from an empty canvas?') && clear()}
+                onAskAi={askAi}
               />
             )}
             {route.view === 'mylab' && <MyLabWorkspace contextBar={contextBar} key={route.id} labId={route.id} onBack={() => go('#/my-labs')} />}
@@ -491,10 +474,7 @@ export function App({ hash }: { hash: string }) {
                       <button
                         type="button"
                         className="btn-xs"
-                        onClick={() => {
-                          const file = refreshTopologyContextFile();
-                          triggerContextAsk({ kind: 'lab', file }, 'diagnose-lab');
-                        }}
+                        onClick={askAi}
                       >
                         <Glyph name="ai" size={15}/> AI
                       </button>

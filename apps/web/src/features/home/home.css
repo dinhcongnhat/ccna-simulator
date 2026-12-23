@@ -76,35 +76,11 @@
   background: #19304e;
   border-color: #648cb9;
 }
-.home-header,
 .home-hero,
 .home-footer,
 .home-dc {
   background: var(--ink);
   color: #fafcff;
-}
-.home-header {
-  position: relative;
-  z-index: 3;
-  border-bottom: 1px solid #ffffff1c;
-}
-.home-header .home-wrap,
-.home-account,
-.home-header nav {
-  display: flex;
-  align-items: center;
-}
-.home-header .home-wrap {
-  justify-content: space-between;
-  height: 80px;
-  gap: 16px;
-  font-size: 14px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.home-header nav {
-  gap: clamp(16px, 2.3vw, 39px);
-  color: #d9e5f6;
 }
 :root .cnet-home .home-brand {
   color: white;
@@ -113,30 +89,6 @@
 }
 .home-brand .onl-wordmark {
   width: 140px;
-}
-.home-account {
-  gap: 22px;
-}
-.home-account .site-locale {
-  color: #d8e3f6;
-  font-size: 13px;
-  gap: 6px;
-}
-.home-account .site-locale:after {
-  content: '';
-  height: 18px;
-  width: 1px;
-  background: #344055;
-  margin-left: 15px;
-}
-:root .home-account .home-btn {
-  min-height: 40px;
-  padding: 0 18px;
-  font-size: 14px;
-}
-.cnet-home .home-menu,
-:root .home-header .home-mobile-only {
-  display: none;
 }
 .home-banner {
   position: relative;
@@ -545,16 +497,6 @@
   .cnet-home .home-wrap {
     width: 91%;
   }
-  .home-header .home-wrap {
-    font-size: 13px;
-  }
-  .home-header nav,
-  .home-account {
-    gap: 16px;
-  }
-  .home-account .site-locale:after {
-    margin-left: 9px;
-  }
   .home-intro {
     width: 49%;
   }
@@ -574,38 +516,6 @@
   }
 }
 @media (max-width: 1020px) {
-  .home-header .home-wrap {
-    height: 68px;
-  }
-  .home-header nav {
-    display: none;
-    position: absolute;
-    top: 100%;
-    right: 0;
-    left: 0;
-    background: var(--ink);
-    border-top: 1px solid #29374a;
-    padding: 12px 5% 20px;
-    box-shadow: 0 12px 16px #00132f1c;
-  }
-  .home-header nav[data-open='true'] {
-    display: grid;
-    gap: 0;
-  }
-  .home-header nav a {
-    padding-block: 11px;
-    font-size: 15px;
-  }
-  .home-header .home-menu {
-    display: flex;
-    order: 1;
-  }
-  .home-menu[aria-expanded='false'] svg {
-    transform: rotate(90deg);
-  }
-  .home-account {
-    margin-left: auto;
-  }
   .home-stage {
     min-height: 450px;
     padding-block: 54px;
@@ -728,10 +638,6 @@
   }
 }
 @media (max-width: 610px) {
-  .home-header .home-wrap,
-  .home-account {
-    gap: 14px;
-  }
   .home-brand .onl-wordmark {
     width: 108px;
   }
@@ -741,25 +647,6 @@
   }
   :root .cnet-home .home-brand {
     gap: 2px;
-  }
-  .home-account .site-locale {
-    font-size: 12px;
-    gap: 4px;
-  }
-  .home-account .site-locale:after,
-  :root .home-account .home-register {
-    display: none;
-  }
-  :root .home-header .home-mobile-only {
-    display: inline-flex;
-  }
-  .home-header .home-menu {
-    gap: 2px;
-  }
-  :root .home-account .home-btn {
-    padding-inline: 9px;
-    font-size: 12px;
-    min-height: 34px;
   }
   .home-highlights {
     row-gap: 19px;
@@ -798,14 +685,6 @@
   }
 }
 @media (max-width: 390px) {
-  .home-account svg {
-    display: none;
-  }
-  .home-account,
-  .home-header .home-wrap {
-    gap: 9px;
-    font-size: 12px;
-  }
   :root .home-actions .home-btn {
     padding-inline: 10px;
     font-size: 12px;
@@ -820,12 +699,6 @@
 }
 
 @media (max-width: 350px) {
-  .home-header .home-brand .onl-wordmark {
-    width: 86px;
-  }
-  .home-header .home-brand .onl-mark {
-    width: 42px;
-  }
   .home-actions a svg {
     display: none;
   }

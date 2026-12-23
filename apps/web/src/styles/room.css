@@ -1,65 +1,9 @@
 /* The Data Center screen: one bar on top, a slim rail on the left, the room in all the rest. */
 
-/* ---- the header of the work screens */
-.home-header.compact .home-wrap {
-  height: 48px;
-  width: auto;
-  padding: 0 14px;
-}
-.home-header.compact .home-brand > .onl-mark {
-  width: 54px;
-  height: auto;
-}
-.home-header.compact .home-brand .onl-wordmark {
-  width: 104px;
-}
-:root .home-header.compact .home-account .home-btn {
-  min-height: 32px;
-  padding-inline: 13px;
-  font-size: 13px;
-}
-.home-header.compact .home-account {
-  gap: 14px;
-}
-.home-header.compact nav a[aria-current]::after {
-  inset-block: auto -8px;
-}
-
 /* ---- in the Data Center the tools stand in the header itself; the site menu folds away */
 .bar-slot {
   flex: 1;
   min-width: 0;
-}
-.home-header.tight .home-menu {
-  display: flex;
-  order: 1;
-}
-.home-header.tight .home-menu[aria-expanded='false'] svg {
-  transform: rotate(90deg);
-}
-.home-header.tight nav {
-  display: none;
-  position: absolute;
-  z-index: 60;
-  top: 100%;
-  right: 0;
-  padding: 10px 22px 16px;
-  background: var(--ink);
-  border: 1px solid #29374a;
-  border-top: 0;
-  border-radius: 0 0 12px 12px;
-  box-shadow: 0 12px 24px #0006;
-}
-.home-header.tight nav[data-open='true'] {
-  display: grid;
-  gap: 0;
-  min-width: 220px;
-}
-.home-header.tight nav a {
-  padding-block: 10px;
-}
-.home-header.tight nav a[aria-current]::after {
-  display: none;
 }
 .dc-toolbar {
   display: flex;
@@ -107,6 +51,34 @@
   margin-left: auto;
   padding: 4px 15px;
   border-radius: 8px;
+}
+.dc-toolbar .btn-primary svg {
+  display: none;
+}
+@media (max-width: 440px) {
+  .dc-toolbar {
+    gap: 4px;
+  }
+  .bar-slot .dc-toolbar .segmented-control button {
+    padding-inline: 9px;
+  }
+  .bar-slot .dc-toolbar .btn-icon {
+    min-width: 32px;
+    padding-inline: 4px;
+  }
+  :root .dc-toolbar .btn-primary {
+    padding: 4px 9px;
+  }
+  .dc-toolbar .btn-primary svg {
+    display: block;
+  }
+  .dc-toolbar .btn-primary span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
 }
 .dc-more-popover {
   position: absolute;
@@ -530,16 +502,6 @@
 }
 
 @media (max-width: 760px) {
-  .home-header.tight .home-wrap {
-    height: auto;
-    flex-wrap: wrap;
-    padding: 6px 10px;
-    row-gap: 6px;
-  }
-  .home-header.tight .bar-slot {
-    order: 5;
-    flex: 1 0 100%;
-  }
   .dc-toolbar .btn-icon {
     min-width: 36px;
   }

@@ -144,12 +144,14 @@ export function SandboxToolbar({
   onSave,
   onLoadDemo,
   onClear,
+  onAskAi,
   saveLabel,
   extra,
 }: {
   onSave: () => void;
   onLoadDemo?: () => void;
   onClear: () => void;
+  onAskAi?: () => void;
   saveLabel?: string;
   extra?: React.ReactNode;
 }) {
@@ -212,6 +214,11 @@ export function SandboxToolbar({
           •••
         </button>
         <div id={actionId} popover="auto" className="tb-menu" onClick={(e) => e.currentTarget.hidePopover()}>
+          {onAskAi && (
+            <button type="button" data-testid="sandbox-ask-ai" onClick={onAskAi}>
+              {isVi ? 'Hỏi AI về sơ đồ này' : 'Ask AI about this diagram'}
+            </button>
+          )}
           {onLoadDemo && (
             <button type="button" onClick={onLoadDemo}>
               {isVi ? 'Nạp Demo' : 'Load demo'}

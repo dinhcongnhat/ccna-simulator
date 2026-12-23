@@ -1,0 +1,286 @@
+/* The site header. Links follow the brand and keep their place; the right side holds what this screen adds,
+   then language and appearance side by side, then the account. */
+.home-header {
+  --mark: 66px;
+  --word: 122px;
+  position: relative;
+  z-index: 3;
+  background: var(--ink);
+  color: #d9e5f6;
+  border-bottom: 1px solid #ffffff1c;
+}
+.home-header .home-wrap {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: var(--page-width);
+  height: 60px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.home-header .home-brand > .onl-mark {
+  width: var(--mark);
+  height: auto;
+}
+.home-header .home-brand .onl-wordmark {
+  width: var(--word);
+}
+.home-header nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: auto;
+}
+.home-header nav a {
+  position: relative;
+  padding: 8px 11px;
+  border-radius: 8px;
+}
+:root .home-header nav a:hover {
+  background: #ffffff12;
+}
+.home-header nav a[aria-current] {
+  color: var(--ice);
+}
+.home-header nav a[aria-current]::after {
+  content: '';
+  position: absolute;
+  inset: auto 11px 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ice);
+}
+:root .home-header .home-mobile-only {
+  display: none;
+}
+
+/* ---- the right side: every control is as high as the next */
+.home-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.home-header .site-tool,
+.site-prefs button {
+  height: 34px;
+  min-width: 34px;
+  gap: 6px;
+  padding: 0 9px;
+  font-size: 13px;
+}
+.home-header .site-tool {
+  border-radius: 9px;
+}
+.home-header .site-tool[aria-pressed='true'] {
+  background: #163150;
+  color: var(--ice);
+}
+.site-prefs {
+  display: flex;
+  border: 1px solid #ffffff26;
+  border-radius: 9px;
+}
+.site-prefs button + button {
+  border-left: 1px solid #ffffff26;
+}
+:root .home-account .home-btn {
+  min-height: 36px;
+  padding: 0 16px;
+  font-size: 14px;
+}
+.cnet-home .home-menu {
+  display: none;
+  gap: 6px;
+  height: 36px;
+  min-width: 34px;
+}
+.home-header .user-menu-trigger {
+  gap: 5px;
+}
+.home-header .user-menu-name {
+  display: none;
+}
+.home-header .user-menu-pop {
+  width: min(260px, 72vw);
+  min-width: 0;
+  color: var(--text);
+  font-size: 14px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.home-header .user-menu-pop button {
+  width: 100%;
+  padding: 9px 12px;
+  justify-content: flex-start;
+  border-radius: 6px;
+}
+.home-header .user-menu-pop button:hover {
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+
+/* ---- the screens to work in: lower, and as wide as the window */
+.home-header.compact {
+  --mark: 54px;
+  --word: 104px;
+}
+.home-header.compact .home-wrap {
+  height: 46px;
+  width: auto;
+  padding: 0 14px;
+}
+:root .home-header.compact .home-account .home-btn {
+  min-height: 34px;
+  padding-inline: 13px;
+  font-size: 13px;
+}
+
+/* ---- where the links fold into the menu: small screens, and the Data Center, whose own tools stand in the header */
+.home-header.tight .home-wrap {
+  gap: 12px;
+}
+.home-header.tight .home-menu {
+  display: flex;
+}
+.home-header.tight nav {
+  display: none;
+  position: absolute;
+  z-index: 60;
+  top: 100%;
+  right: 0;
+  padding: 10px 14px 14px;
+  background: var(--ink);
+  border: 1px solid #29374a;
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  box-shadow: 0 12px 24px #0006;
+}
+.home-header.tight nav[data-open='true'] {
+  display: grid;
+  gap: 0;
+  min-width: 220px;
+}
+.home-header.tight nav a[aria-current]::after {
+  display: none;
+}
+
+@media (max-width: 1190px) {
+  .home-header:not(.compact) {
+    --mark: 58px;
+    --word: 112px;
+  }
+  .home-header .home-wrap {
+    gap: 12px;
+    font-size: 13px;
+  }
+  .home-header nav a {
+    padding-inline: 8px;
+  }
+  .home-header nav a[aria-current]::after {
+    inset-inline: 8px;
+  }
+  /* The account menu has it as well. */
+  :root .home-account .site-overview {
+    display: none;
+  }
+}
+@media (max-width: 1020px) {
+  .cnet-home .home-menu {
+    display: flex;
+    order: 1;
+  }
+  .home-account {
+    margin-left: auto;
+  }
+  .home-header nav,
+  .home-header.tight nav {
+    display: none;
+    position: absolute;
+    top: 100%;
+    inset-inline: 0;
+    margin: 0;
+    padding: 10px 4% 18px;
+    background: var(--ink);
+    border: 0;
+    border-top: 1px solid #29374a;
+    border-radius: 0;
+    box-shadow: 0 12px 16px #00132f1c;
+  }
+  .home-header nav[data-open='true'] {
+    display: grid;
+  }
+  .home-header nav a {
+    padding-block: 11px;
+    font-size: 15px;
+  }
+  .home-header nav a[aria-current]::after {
+    display: none;
+  }
+}
+/* The studio's tools take a row of their own. */
+@media (max-width: 880px) {
+  .home-header.tight .home-wrap {
+    height: auto;
+    flex-wrap: wrap;
+    padding: 6px 10px;
+    row-gap: 6px;
+  }
+  .home-header.tight .bar-slot {
+    order: 5;
+    flex: 1 0 100%;
+  }
+}
+@media (max-width: 610px) {
+  .home-header:is(.compact, :not(.compact)) {
+    --mark: 48px;
+    --word: 100px;
+  }
+  .home-header .home-wrap,
+  .home-account {
+    gap: 8px;
+  }
+  :root .home-header .home-mobile-only {
+    display: inline-flex;
+  }
+  .cnet-home .home-menu > span {
+    display: none;
+  }
+  :root .home-header .home-account .home-btn {
+    padding-inline: 11px;
+    font-size: 13px;
+  }
+  .home-header .user-menu-pop {
+    position: fixed;
+    top: 54px;
+    right: 4vw;
+  }
+}
+@media (max-width: 440px) {
+  .home-header:is(.compact, :not(.compact)) {
+    --mark: 36px;
+    --word: 82px;
+  }
+  .home-header .home-wrap,
+  .home-account {
+    gap: 6px;
+  }
+  .home-header.compact .home-wrap {
+    padding-inline: 10px;
+  }
+  :root .home-header .home-account .home-btn {
+    padding-inline: 9px;
+  }
+  .site-prefs .site-locale svg {
+    display: none;
+  }
+}
+/* The logo alone still says whose site this is. */
+@media (max-width: 375px) {
+  .home-header:is(.compact, :not(.compact)) {
+    --mark: 48px;
+  }
+  .home-header .home-brand .onl-wordmark {
+    display: none;
+  }
+}

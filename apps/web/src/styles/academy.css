@@ -1990,13 +1990,15 @@ header.academy-header {
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
+  flex-shrink: 0;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--border);
 }
 .ai-gw-title-wrap {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
   min-width: 0;
 }
 .ai-status-dot {
@@ -2050,6 +2052,7 @@ header.academy-header {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  overflow-y: auto;
 }
 .ai-gw-scroll {
   overflow-y: auto;
@@ -2061,6 +2064,7 @@ header.academy-header {
   justify-content: space-between;
   gap: 6px;
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 .ai-compact-select {
   flex: 1;
@@ -2117,6 +2121,35 @@ header.academy-header {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+/* On a low screen the room goes to the conversation. */
+@media (max-height: 700px) {
+  .tutor-drawer.ai-gw-drawer {
+    padding: 10px 12px;
+    gap: 6px;
+  }
+  .ai-gw-head {
+    align-items: center;
+    padding-bottom: 6px;
+  }
+  .ai-gw-tab-panel {
+    gap: 6px;
+  }
+  .ai-context-card {
+    padding: 6px 8px;
+    gap: 5px;
+  }
+  .ai-context-card-top .tag {
+    display: none;
+  }
+  .ai-quick-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ai-quick-chips button {
+    flex-shrink: 0;
+  }
 }
 .tag-warn {
   background: var(--accent-soft);

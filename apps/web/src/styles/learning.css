@@ -79,6 +79,8 @@
   padding: 4px 6px;
 }
 .layout .canvas > .sandbox-bar {
+  /* Holds the labels that only screen readers see: they are placed absolutely and would widen the page. */
+  position: relative;
   min-height: 46px;
   padding: 4px 9px;
   flex-wrap: nowrap;

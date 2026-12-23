@@ -256,7 +256,8 @@ export function DataCenterStudio() {
           void gradeNow(false);
         }}
       >
-        {gradingBusy ? '…' : t(locale, 'checkObjectives')}
+        <Glyph name="target" size={18} />
+        <span>{gradingBusy ? '…' : t(locale, 'checkObjectives')}</span>
       </button>
 
       <div className="dc-more-wrap" ref={more}>

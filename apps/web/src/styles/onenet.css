@@ -36,134 +36,9 @@
 .site-chrome .cnet-home {
   overflow: visible;
 }
-.home-header .home-wrap {
-  width: var(--page-width);
-}
-.home-header nav a[aria-current] {
-  color: var(--ice);
-  position: relative;
-}
-.home-header nav a[aria-current]::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 -12px;
-  height: 2px;
-  background: var(--ice);
-}
-.site-tools {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.site-tools button {
-  height: 36px;
-  min-width: 32px;
-  border-radius: 7px;
-}
-.site-tools button[aria-pressed='true'] {
-  background: #163150;
-  color: #52caff;
-}
-.home-header .user-menu-trigger {
-  gap: 5px;
-}
-.home-header .user-menu-name,
-.site-tools button span {
-  display: none;
-}
-.home-header .user-menu-pop {
-  color: var(--text);
-  font-size: 14px;
-}
-.home-header .user-menu-pop button {
-  padding: 9px 12px;
-  justify-content: flex-start;
-  border-radius: 6px;
-  width: 100%;
-}
-.home-header .user-menu-pop button:hover {
-  background: var(--surface-subtle);
-  color: var(--text);
-}
-.home-header nav {
-  gap: clamp(15px, 1.9vw, 32px);
-}
-.home-account {
-  gap: 16px;
-}
-.home-account .site-locale:after {
-  margin-left: 8px;
-}
 @media (max-width: 1250px) {
   :root {
     --page-width: 92%;
-  }
-  .home-header .home-wrap {
-    font-size: 13px;
-    gap: 10px;
-  }
-  .home-header nav,
-  .home-account {
-    gap: 12px;
-  }
-  .home-header .home-brand .onl-wordmark {
-    width: 116px;
-  }
-  .home-header .home-brand .onl-mark {
-    width: 60px;
-    height: auto;
-  }
-  .home-account .site-locale:after {
-    margin-left: 3px;
-  }
-}
-@media (max-width: 1100px) {
-  .home-account .site-locale:after {
-    display: none;
-  }
-  .site-tools button {
-    min-width: 27px;
-  }
-  :root .home-account .home-btn {
-    padding-inline: 10px;
-  }
-}
-@media (max-width: 1020px) {
-  .home-header nav a[aria-current]::after {
-    display: none;
-  }
-  .site-tools {
-    border-top: 1px solid #233951;
-    margin-top: 8px;
-    gap: 14px;
-    flex-wrap: wrap;
-    padding-top: 6px;
-  }
-  .site-tools button span {
-    display: inline;
-  }
-}
-@media (max-width: 610px) {
-  .home-header .home-brand .onl-wordmark {
-    width: 100px;
-  }
-  .home-header .home-brand .onl-mark {
-    width: 48px;
-  }
-  :root .home-account .site-overview {
-    display: none;
-  }
-  .home-header .home-wrap,
-  .home-account {
-    gap: 8px;
-  }
-}
-@media (max-width: 360px) {
-  .home-header .home-brand .onl-mark {
-    width: 36px;
-  }
-  .home-header .home-brand .onl-wordmark {
-    width: 82px;
   }
 }
 /* Learning surfaces share the same left edge and artwork as Home. */
@@ -452,24 +327,6 @@
   font-size: 13px;
 }
 
-/* Keep the workspace tools from shifting the primary links across routes. */
-@media (min-width: 1021px) {
-  .site-tools {
-    width: 100px;
-    justify-content: flex-end;
-  }
-  .home-header nav {
-    justify-content: center;
-  }
-}
-@media (min-width: 1021px) and (max-width: 1100px) {
-  .site-tools {
-    width: 85px;
-  }
-  .home-header nav {
-    gap: 10px;
-  }
-}
 @media (min-width: 1251px) and (max-width: 1320px) {
   :root {
     --page-width: 92%;
@@ -590,20 +447,6 @@
 }
 .layout.pbq .tc-bar {
   flex-wrap: wrap;
-}
-.site-chrome .home-header .user-menu-pop,
-.home-header .user-menu-pop {
-  white-space: normal;
-  overflow-wrap: anywhere;
-  width: min(260px, 72vw);
-  min-width: 0;
-}
-@media (max-width: 600px) {
-  .home-header .user-menu-pop {
-    position: fixed;
-    top: 62px;
-    right: 4vw;
-  }
 }
 .cnet-home .page-load {
   display: block;

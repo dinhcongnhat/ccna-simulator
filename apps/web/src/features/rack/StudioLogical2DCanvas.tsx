@@ -20,7 +20,7 @@ import { ProjectedIcon, projectedChoices, projectedIcon } from '../../components
 import { AnnotationPanel, annotationNodes, annotationTypes, zoneAt, type AnnotationNode } from '../../components/canvas/Annotations';
 import { edgeTypes, type CableEdge } from '../../components/canvas/CableEdge';
 import { facing, layoutCables, type CableInput, type CableShape } from '../../components/canvas/cableLayout';
-import { useCanvas, useShared } from '../../components/canvas/useCanvas';
+import { canvasFit, useCanvas, useShared } from '../../components/canvas/useCanvas';
 import { cableTargets } from '@ccna-sim/lab-domain';
 import { useStudio, type CableChoice } from '../../state/studio';
 import { connect } from './actions';
@@ -52,6 +52,7 @@ function StudioDeviceNode({ data, selected }: NodeProps<StudioNode>) {
 }
 
 const nodeTypes = { studioDevice: StudioDeviceNode, ...annotationTypes };
+const FIT = canvasFit(true);
 
 type StudioEdge = CableEdge & { data?: { link: ProjectedLogicalLink } };
 type CanvasNode = StudioNode | AnnotationNode;
@@ -252,7 +253,7 @@ export function StudioLogical2DCanvas({media}:{media:CableChoice}) {
         }}
         deleteKeyCode="Delete"
         fitView
-        fitViewOptions={{ padding: 0.25 }}
+        fitViewOptions={FIT}
       >
         <Background />
         <Controls />

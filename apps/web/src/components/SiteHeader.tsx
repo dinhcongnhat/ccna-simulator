@@ -76,8 +76,8 @@ export function SiteHeader({ view = 'home', tools }: { view?: string; tools?: Re
         <Brand />
         {/* The studio puts its own tools here, so there is one bar and not two. */}
         {view === 'datacenter' && <div className="bar-slot" data-bar-slot />}
-        <button type="button" className="home-menu" ref={menu} aria-expanded={open} aria-controls="home-nav" onClick={() => setOpen(!open)}>
-          Menu <Glyph name={open ? 'close' : 'chevron'} size={15} />
+        <button type="button" className="home-menu" ref={menu} aria-label="Menu" aria-expanded={open} aria-controls="home-nav" onClick={() => setOpen(!open)}>
+          <span>Menu</span> <Glyph name={open ? 'close' : 'menu'} size={17} />
         </button>
         <nav id="home-nav" aria-label={vi ? 'Điều hướng chính' : 'Main navigation'} data-open={open} onClick={() => setOpen(false)}>
           {links.map(([href, name]) => (
@@ -85,28 +85,37 @@ export function SiteHeader({ view = 'home', tools }: { view?: string; tools?: Re
               {name}
             </a>
           ))}
-          <div className="site-tools">
-            {tools}
-            <button type="button" aria-label={themeTitle} title={themeTitle} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-              <Glyph name={theme === 'dark' ? 'sun' : 'moon'} />
-              <span>{themeTitle}</span>
-            </button>
-          </div>
-          <a className="home-mobile-only" href={signedIn ? '#/account' : '#/register' + next}>
-            {signedIn ? (vi ? 'Tài khoản' : 'Account') : vi ? 'Đăng ký' : 'Sign up'}
-          </a>
+          {signedIn && (
+            <a className="home-mobile-only" href="#/account">
+              {vi ? 'Tài khoản' : 'Account'}
+            </a>
+          )}
         </nav>
         <div className="home-account">
-          <button
-            type="button"
-            className="site-locale"
-            data-testid="locale-toggle"
-            aria-label={vi ? 'Switch to English' : 'Chuyển sang tiếng Việt'}
-            onClick={() => setLocale(vi ? 'en' : 'vi')}
-          >
-            <Glyph name="browser" size={18} />
-            {vi ? 'VI' : 'EN'}
-          </button>
+          {tools}
+          <div className="site-prefs" role="group" aria-label={vi ? 'Ngôn ngữ và giao diện' : 'Language and appearance'}>
+            <button
+              type="button"
+              className="site-locale"
+              data-testid="locale-toggle"
+              aria-label={vi ? 'Switch to English' : 'Chuyển sang tiếng Việt'}
+              title={vi ? 'Switch to English' : 'Chuyển sang tiếng Việt'}
+              onClick={() => setLocale(vi ? 'en' : 'vi')}
+            >
+              <Glyph name="browser" size={17} />
+              {vi ? 'VI' : 'EN'}
+            </button>
+            <button
+              type="button"
+              className="site-theme"
+              data-testid="theme-toggle"
+              aria-label={themeTitle}
+              title={themeTitle}
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            >
+              <Glyph name={theme === 'dark' ? 'sun' : 'moon'} size={17} />
+            </button>
+          </div>
           {signedIn ? (
             <>
               <a className="home-btn site-overview" href="#/dashboard">
@@ -119,14 +128,10 @@ export function SiteHeader({ view = 'home', tools }: { view?: string; tools?: Re
               />
             </>
           ) : (
-            <>
-              <a data-testid="header-login-btn" href={'#/login' + next}>
-                {vi ? 'Đăng nhập' : 'Sign in'}
-              </a>
-              <a className="home-btn home-register" href={'#/register' + next}>
-                {vi ? 'Đăng ký' : 'Sign up'}
-              </a>
-            </>
+            // An account is made from the sign-in page.
+            <a className="home-btn" data-testid="header-login-btn" href={'#/login' + next}>
+              {vi ? 'Đăng nhập' : 'Sign in'}
+            </a>
           )}
         </div>
       </div>

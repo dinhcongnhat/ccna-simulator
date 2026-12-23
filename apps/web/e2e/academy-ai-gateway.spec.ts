@@ -98,7 +98,7 @@ test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Pro
     await page.getByTestId('filter-btn').click();
     await page.getByTestId('qbank-source-select').selectOption('pdf-246');
 
-    await page.getByTestId('header-ai-tutor-btn').click();
+    await page.getByTestId('qbank-ai-explain-btn').click();
     await expect(page.getByTestId('ai-tutor-drawer')).toBeVisible();
     await page.getByTestId('ai-tab-gateway').click();
     await expect(page.getByTestId('ai-gateway-settings')).toBeVisible();
@@ -166,19 +166,17 @@ test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Pro
 
   test('strictly locks AI during active timed Exam and unlocks AI Explain on post-exam Review screen', async ({ page }) => {
     await page.goto('/#/exam');
-    // Before starting exam, header AI button is visible
-    await expect(page.getByTestId('header-ai-tutor-btn')).toBeVisible();
-
-    // Start timed practice exam -> AI button MUST disappear / be locked!
+    // Start timed practice exam -> nothing on the page may open the tutor
     await page.getByRole('button', { name: 'Bắt đầu thi' }).click();
-    await expect(page.getByTestId('header-ai-tutor-btn')).toHaveCount(0);
-    await expect(page.getByTestId('ai-tutor-drawer')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Nộp bài' }).first()).toBeVisible();
+    await expect(page.locator('[data-testid*="ai-"], .ai-gw-drawer')).toHaveCount(0);
 
     // Finish exam -> post-exam Results Review unlocks AI Explain button on missed questions!
     page.on('dialog', (d) => d.accept());
     await page.getByRole('button', { name: 'Nộp bài' }).first().click();
-    await expect(page.getByTestId('header-ai-tutor-btn')).toBeVisible();
     await expect(page.getByTestId('exam-review-ai-0')).toBeVisible();
+    await page.getByTestId('exam-review-ai-0').click();
+    await expect(page.getByTestId('ai-tutor-drawer')).toBeVisible();
   });
 
   test('curates Core 50 CCNA Labs track and launches any lab live inside 3D Data Center Rack Studio', async ({ page }) => {

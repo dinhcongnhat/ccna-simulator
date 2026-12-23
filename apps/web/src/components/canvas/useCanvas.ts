@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { Node, NodeChange } from '@xyflow/react';
+import type { FitViewOptions, Node, NodeChange } from '@xyflow/react';
 import { share } from '@ccna-sim/contracts';
 import type { Annotation } from '@ccna-sim/engine';
 import type { Rect } from './cableLayout';
@@ -28,6 +28,9 @@ interface Size {
 /** Until a node has been drawn once, it is taken to be this big. */
 const TYPICAL: Size = { width: 110, height: 104 };
 const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every((x) => b.has(x));
+
+/** Room around a diagram that fills its canvas. The buttons for zones and notes stand over its top edge. */
+export const canvasFit = (tools: boolean): Pick<FitViewOptions, 'padding' | 'minZoom'> => ({ padding: { top: tools ? '60px' : '8%', bottom: '8%', x: '8%' }, minZoom: 0.08 });
 
 export const isInside = (r: Rect, zone: Rect): boolean => r.x + r.w / 2 > zone.x && r.x + r.w / 2 < zone.x + zone.w && r.y + r.h / 2 > zone.y && r.y + r.h / 2 < zone.y + zone.h;
 export const rectOf = (a: Annotation): Rect => ({ x: a.at[0], y: a.at[1], w: a.size[0], h: a.size[1] });
