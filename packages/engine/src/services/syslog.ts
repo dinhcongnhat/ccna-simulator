@@ -50,6 +50,8 @@ export class Syslog {
   readonly counts = { console: 0, monitor: 0, buffer: 0, trap: 0, dropped: 0 };
   private bufferBytes = 0;
   private lastSeverity = 6;
+  /** Firewalls: another severity for a message, or undefined to drop it. */
+  adjust?: (line: string, severity: number) => number | undefined;
 
   constructor(
     private readonly env: {
@@ -65,7 +67,9 @@ export class Syslog {
   /** Logs lines as IOS would. Lines that do not start with `%FAC-n-NAME:` belong to the message above them. */
   log(...lines: string[]): void {
     for (const line of lines) {
-      const severity = severityOf(line) ?? this.lastSeverity;
+      const usual = severityOf(line) ?? this.lastSeverity;
+      const severity = this.adjust ? this.adjust(line, usual) : usual;
+      if (severity === undefined) continue;
       this.lastSeverity = severity;
       this.record(line, severity, !line.startsWith('%'));
     }

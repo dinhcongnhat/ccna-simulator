@@ -39,6 +39,8 @@ export class Failover {
   since = 0;
   lastReason = 'Never';
   switches = 0;
+  /** `show failover history`, oldest first. */
+  readonly history: { at: number; from: string; to: string; reason: string }[] = [];
   peer?: FailoverMessage;
   private term = 0;
   private heard = false;
@@ -159,6 +161,9 @@ export class Failover {
     this.since = this.host.now();
     this.lastReason = reason;
     if (was !== 'negotiation') this.switches++;
+    const title = (r: FailoverRole) => (r === 'active' ? 'Active' : r === 'standby' ? 'Standby Ready' : 'Negotiation');
+    this.history.push({ at: this.since, from: title(was), to: title(role), reason });
+    if (this.history.length > 60) this.history.shift();
     this.host.takeRole(role === 'active', this.macsFor(role === 'active'));
     this.host.log(role === 'active' ? `%FW-1-104001: (${this.unitName}) Switching to ACTIVE - ${reason}.` : `%FW-1-104002: (${this.unitName}) Switching to STANDBY - ${reason}.`);
   }
@@ -198,6 +203,13 @@ export class Failover {
       }
     }
     return this.sync(peer) || this.role !== before;
+  }
+
+  /** `write standby`: send the configuration once more, whatever the other unit says it runs. */
+  resync(): void {
+    const link = this.linkInterface();
+    if (this.role !== 'active' || !link?.isUp) throw new Error('Only the active unit copies its configuration, over the failover link');
+    this.host.send(link, this.message({ config: this.host.sharedConfig() }));
   }
 
   /** The active unit sends its configuration whenever the other one runs something else. */

@@ -8,6 +8,8 @@ import type { Device } from '../devices/device';
 import { NULL0, type IpDevice } from '../devices/ip-device';
 import { Firewall } from '../devices/firewall';
 import { FIREWALL_COMMANDS, firewallCommands } from './commands-firewall';
+import { firewallLine } from './commands-firewall-ops';
+import { adminLine } from './commands-firewall-admin';
 import { L3Device } from '../devices/l3-device';
 import { Router } from '../devices/router';
 import { Switch, type RaGuardPolicy } from '../devices/switch';
@@ -96,6 +98,19 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
   user: '>',
   privileged: '#',
   config: '(config)#',
+  'config-dns-server-group': '(config-dns-server-group)#',
+  'config-aaa-server-group': '(config-aaa-server-group)#',
+  'config-aaa-server-host': '(config-aaa-server-host)#',
+  'config-http-pmap-p': '(config-pmap-p)#',
+  'config-dns-pmap-p': '(config-pmap-p)#',
+  'config-http-pmap-c': '(config-pmap-c)#',
+  'config-icmp-object-group': '(config-icmp-object-group)#',
+  'config-protocol-object-group': '(config-protocol-object-group)#',
+  'config-dns-pmap': '(config-pmap)#',
+  'config-http-pmap': '(config-pmap)#',
+  'config-regex-cmap': '(config-cmap)#',
+  'config-http-cmap': '(config-cmap)#',
+  'config-fw-cmap': '(config-cmap)#',
   'config-dhcp-guard': '(config-dhcp-guard)#',
   'config-access-map': '(config-access-map)#',
   'config-ext-macl': '(config-ext-macl)#',
@@ -193,7 +208,17 @@ const PROMPT_SUFFIX: Record<Mode, string> = {
 };
 
 /** Sub-modes inside sub-modes: a command the inner one does not know is tried in its parent first. */
-const PARENT_MODE: Partial<Record<Mode, Mode>> = { 'config-pmap-c-inspect': 'config-pmap-inspect', 'config-ikev2-keyring-peer': 'config-ikev2-keyring', 'config-vrf-af': 'config-vrf', 'config-archive-log-cfg': 'config-archive', 'config-fw-pmap-c': 'config-fw-pmap', 'config-router-af': 'config-router-bgp' };
+const PARENT_MODE: Partial<Record<Mode, Mode>> = {
+  'config-http-pmap-p': 'config-http-pmap',
+  'config-dns-pmap-p': 'config-dns-pmap',
+  'config-http-pmap-c': 'config-http-pmap', 'config-pmap-c-inspect': 'config-pmap-inspect', 'config-ikev2-keyring-peer': 'config-ikev2-keyring', 'config-vrf-af': 'config-vrf', 'config-archive-log-cfg': 'config-archive', 'config-fw-pmap-c': 'config-fw-pmap', 'config-router-af': 'config-router-bgp' };
+
+/** `prompt hostname priority state`: who this is, and which unit of a pair. */
+function firewallPrompt(d: Firewall): string {
+  const f = d.failover;
+  const part = { hostname: d.hostname, domain: d.mgmt.domainName ?? '', priority: f.enabled ? (f.unit === 'primary' ? 'pri' : 'sec') : '', state: f.enabled ? (f.role === 'active' ? 'act' : f.role === 'standby' ? 'stby' : 'NEGO') : '', context: '' };
+  return d.admin.prompt.length ? d.admin.prompt.map((w) => part[w as keyof typeof part]).filter(Boolean).join('/') : d.hostname;
+}
 
 let sessionCounter = 0;
 
@@ -489,7 +514,7 @@ export class CliSession implements Shell, Session {
 
   get prompt(): string {
     if (this.io.prompt === undefined && this.device instanceof IosDevice && this.device.inRommon && !this.remote) return `rommon ${this.rommonLine} > `;
-    return this.io.prompt ?? `${this.device.hostname}${PROMPT_SUFFIX[this.mode]}`;
+    return this.io.prompt ?? `${this.device instanceof Firewall ? firewallPrompt(this.device) : this.device.hostname}${PROMPT_SUFFIX[this.mode]}`;
   }
 
   get masked(): boolean {
@@ -546,8 +571,7 @@ export class CliSession implements Shell, Session {
       // Inside a telnet or SSH session, the far device prints its own messages.
       return remote ? out : [out, ...this.messages(from)].filter(Boolean).join('\n');
     }
-    // `nat (inside, outside)` with a space is one word all the same.
-    if (this.device instanceof Firewall) line = line.replace(/\(\s*([\w.-]+)\s*,\s*([\w.-]+)\s*\)/, '($1,$2)');
+    if (this.device instanceof Firewall) line = adminLine(this.device, firewallLine(this.device, line));
     if (this.device instanceof IosDevice && !(this.device instanceof Firewall) && !this.internal) {
       const word = /^\s*(\S+)/.exec(line)?.[1];
       const alias = word ? this.device.privileges.alias(privilegeName(this.mode), word) : undefined;
@@ -875,7 +899,7 @@ export function commandReference(): { syntax: string; modes: Mode[]; help: strin
 }
 
 /** How deep a mode is, for the indentation of `show archive log config`. */
-const CONFIG_DEPTH: Partial<Record<Mode, number>> = { config: 0, 'config-pmap-c': 2, 'config-pmap-c-inspect': 2, 'config-fw-pmap-c': 2, 'config-archive-log-cfg': 2 };
+const CONFIG_DEPTH: Partial<Record<Mode, number>> = { config: 0, 'config-pmap-c': 2, 'config-pmap-c-inspect': 2, 'config-fw-pmap-c': 2, 'config-http-pmap-c': 2, 'config-http-pmap-p': 2, 'config-dns-pmap-p': 2, 'config-archive-log-cfg': 2 };
 
 /** How long after a boot starts a break still drops a router into ROMMON. */
 const BREAK_WINDOW_MS = 60_000;
@@ -1063,7 +1087,10 @@ export const COMMANDS: Command[] = [
   } },
   { syntax: 'exit', modes: [...EXEC, ...CONFIG_MODES], help: 'Exit from the current mode', run: (s) => {
     if (s.mode === 'config-pmap-c') s.mode = 'config-pmap';
-    else if (s.mode === 'config-fw-pmap-c') s.mode = 'config-fw-pmap';
+    else if (s.mode === 'config-fw-pmap-c' || s.mode === 'config-http-pmap-c' || s.mode === 'config-http-pmap-p' || s.mode === 'config-dns-pmap-p') {
+      s.mode = PARENT_MODE[s.mode]!;
+      s.currentName = s.currentName?.split('\n')[0];
+    }
     else if (s.mode === 'config-archive-log-cfg') s.mode = 'config-archive';
     else if (s.mode === 'config-vrf-af') s.mode = 'config-vrf';
     else if (s.mode === 'config-pmap-c-inspect') {

@@ -74,7 +74,7 @@ function user(s: Session, name: string, groupName: string, rest: string): string
 }
 
 /** `snmp-server host <ip> [traps] [version 1|2c|3 [noauth|auth|priv]] <community|user>`. */
-function host(s: Session, address: string, rest: string): void {
+export function snmpHost(s: Session, address: string, rest: string): void {
   ip(address);
   const w = rest.split(/\s+/).filter(Boolean);
   let k = 0;
@@ -121,7 +121,7 @@ export const SNMP_COMMANDS: Command[] = [
   { syntax: 'snmp-server user <name> <group> v3', modes: ['config'], help: 'SNMPv3 user without authentication', run: (s, [name, g]) => user(s, name!, g!, '') },
   { syntax: 'snmp-server user <name> <group> v3 <security...>', modes: ['config'], help: 'auth md5|sha <password> [priv des|aes 128 <password>]', run: (s, [name, g, rest]) => user(s, name!, g!, rest!) },
   { syntax: 'no snmp-server user <name> <group> v3', modes: ['config'], help: 'Delete a v3 user', run: (s, [name]) => void agent(s).users.delete(name!) },
-  { syntax: 'snmp-server host <ip> <options...>', modes: ['config'], help: '[traps] [version 1|2c|3 noauth|auth|priv] <community|user>', run: (s, [addr, rest]) => host(s, addr!, rest!) },
+  { syntax: 'snmp-server host <ip> <options...>', modes: ['config'], help: '[traps] [version 1|2c|3 noauth|auth|priv] <community|user>', run: (s, [addr, rest]) => snmpHost(s, addr!, rest!) },
   { syntax: 'no snmp-server host <ip>', modes: ['config'], help: 'Stop sending traps to this host', run: (s, [addr]) => {
     const hosts = agent(s).hosts;
     const k = hosts.findIndex((h) => h.address === addr);

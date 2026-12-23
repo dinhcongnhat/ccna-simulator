@@ -22,6 +22,7 @@ export type AddrSpec =
 
 export type FwProtocol = 'ip' | 'tcp' | 'udp' | 'icmp' | 'icmp6' | 'ospf' | 'eigrp' | 'esp' | 'gre' | 'ipip';
 export const FW_PROTOCOLS: FwProtocol[] = ['ip', 'tcp', 'udp', 'icmp', 'icmp6', 'ospf', 'eigrp', 'esp', 'gre', 'ipip'];
+export const LOG_WORDS = ['emergencies', 'alerts', 'critical', 'errors', 'warnings', 'notifications', 'informational', 'debugging'];
 export const ICMP_TYPES: Record<string, string> = { echo: 'echo-request', 'echo-reply': 'echo-reply', unreachable: 'unreachable', 'time-exceeded': 'time-exceeded' };
 
 /** A protocol with ports: `tcp destination eq 443`. */
@@ -35,7 +36,7 @@ export interface ServiceSpec {
 export interface NetworkObject {
   name: string;
   /** Unset until `host`, `subnet` or `range` is typed. */
-  value?: { k: 'host'; ip: Ipv4Address } | { k: 'subnet'; ip: Ipv4Address; prefix: number } | { k: 'range'; from: Ipv4Address; to: Ipv4Address };
+  value?: { k: 'fqdn'; name: string; only?: 4 | 6; ips: string[]; next: number } | { k: 'host'; ip: Ipv4Address } | { k: 'subnet'; ip: Ipv4Address; prefix: number } | { k: 'range'; from: Ipv4Address; to: Ipv4Address };
   description?: string;
 }
 
@@ -49,7 +50,7 @@ export type GroupMember = { k: 'address'; spec: AddrSpec } | { k: 'service'; ser
 
 export interface ObjectGroup {
   name: string;
-  kind: 'network' | 'service';
+  kind: 'network' | 'service' | 'protocol' | 'icmp-type';
   /** `object-group service WEB tcp`: a list of ports for that protocol. */
   protocol?: 'tcp' | 'udp' | 'tcp-udp';
   members: GroupMember[];
@@ -66,6 +67,11 @@ export interface FwAce {
   dstPort?: PortMatch | { group: string };
   icmpType?: string;
   log?: boolean;
+  /** `log <level> interval <seconds>`. */
+  logLevel?: number;
+  logInterval?: number;
+  /** `object-group <name>` of ICMP types. */
+  icmpGroup?: string;
   inactive?: boolean;
   /** `time-range <name>`: only then. */
   timeRange?: string;
@@ -113,6 +119,7 @@ export class PolicyStore {
       }
       case 'object': {
         const v = this.networks.get(spec.name)?.value;
+        if (v?.k === 'fqdn') return v.ips.filter((ip) => !isV6(ip)).map((ip) => [ipToInt(ip), ipToInt(ip)]);
         if (!v || isV6(v.k === 'range' ? v.from : v.ip)) return [];
         if (v.k === 'host') return [[ipToInt(v.ip), ipToInt(v.ip)]];
         return v.k === 'subnet' ? [subnetSpan(v.ip, v.prefix)] : [[ipToInt(v.from), ipToInt(v.to)]];
@@ -137,6 +144,7 @@ export class PolicyStore {
     if (spec.k === 'object') {
       const v = this.networks.get(spec.name)?.value;
       if (!v) return [];
+      if (v.k === 'fqdn') return v.ips.flatMap(one);
       return v.k === 'host' ? one(v.ip) : v.k === 'subnet' ? net(v.ip, v.prefix) : isV6(v.from) ? [[parseIpv6(v.from), parseIpv6(v.to)]] : [];
     }
     if (spec.k !== 'group' || depth > 8) return [];
@@ -191,6 +199,7 @@ export class PolicyStore {
     if (e.protocol.k !== 'protocol') return this.serviceList(e.protocol.name).some((s) => serviceMatches(s, p));
     if (e.protocol.name !== 'ip' && e.protocol.name !== protocolName(p)) return false;
     if (e.icmpType && (p.kind !== 'icmp' || ICMP_TYPES[e.icmpType] !== p.type)) return false;
+    if (e.icmpGroup && !this.serviceList(e.icmpGroup).some((x) => serviceMatches(x, p))) return false;
     return this.portOk(e.srcPort, ports.src, p.kind) && this.portOk(e.dstPort, ports.dst, p.kind);
   }
 
@@ -206,7 +215,7 @@ export class PolicyStore {
       for (const e of acl.entries) {
         if (e.action === 'remark') continue;
         const port = (m: FwAce['dstPort']) => kind === 'group' && m !== undefined && 'group' in m && m.group === name;
-        if (uses(e.src) || uses(e.dst) || (e.protocol.k === kind && e.protocol.name === name) || port(e.srcPort) || port(e.dstPort)) return `access-list ${acl.name}`;
+        if (uses(e.src) || uses(e.dst) || (e.protocol.k === kind && e.protocol.name === name) || (kind === 'group' && e.icmpGroup === name) || port(e.srcPort) || port(e.dstPort)) return `access-list ${acl.name}`;
       }
     }
     for (const g of this.groups.values()) {
@@ -270,7 +279,7 @@ export class PolicyStore {
       protocol = { k: 'object', name };
     } else if (p.toLowerCase() === 'object-group') {
       const name = w.next();
-      if (this.groups.get(name)?.kind !== 'service') throw new Error(`object-group ${name} of type service does not exist`);
+      if (!['service', 'protocol'].includes(this.groups.get(name)?.kind ?? '')) throw new Error(`object-group ${name} of type service does not exist`);
       protocol = { k: 'group', name };
     } else if (FW_PROTOCOLS.includes(p.toLowerCase() as FwProtocol)) protocol = { k: 'protocol', name: p.toLowerCase() as FwProtocol };
     else throw wrong(p);
@@ -289,8 +298,20 @@ export class PolicyStore {
     e.dstPort = ports();
     while (!w.done) {
       const k = w.next().toLowerCase();
-      if (k === 'log') e.log = true;
+      if (k === 'log') {
+        e.log = true;
+        const level = LOG_WORDS.findIndex((x) => x === w.peek() || String(LOG_WORDS.indexOf(x)) === w.peek());
+        if (level >= 0 && w.next()) e.logLevel = level === 6 ? undefined : level;
+        else if (w.peek() === 'default' || w.peek() === 'disable') e.log = w.next() === 'default' ? undefined : false;
+        if (w.peek() === 'interval') {
+          w.next();
+          const n = Number(w.next());
+          if (!(n >= 1 && n <= 600)) throw wrong(String(n));
+          e.logInterval = n === 300 ? undefined : n;
+        }
+      }
       else if (k === 'inactive') e.inactive = true;
+      else if (k === 'object-group' && protocol.k === 'protocol' && protocol.name === 'icmp' && this.groups.get(w.peek(0, false) ?? '')?.kind === 'icmp-type') e.icmpGroup = w.next();
       else if (k === 'time-range') e.timeRange = w.next();
       else if (protocol.k === 'protocol' && (protocol.name === 'icmp' || protocol.name === 'icmp6') && k in ICMP_TYPES && !e.icmpType) e.icmpType = k;
       else throw wrong(k);
@@ -308,7 +329,7 @@ export class PolicyStore {
     for (const g of this.groups.values()) {
       out.push(`object-group ${g.kind} ${g.name}${g.protocol ? ` ${g.protocol}` : ''}`);
       if (g.description) out.push(` description ${g.description}`);
-      for (const m of g.members) out.push(` ${formatMember(m)}`);
+      for (const m of g.members) out.push(` ${formatMember(m, g.kind)}`);
     }
     return out;
   }
@@ -426,7 +447,9 @@ export function formatAddr(s: AddrSpec): string {
   }
 }
 
-export function formatMember(m: GroupMember): string {
+export function formatMember(m: GroupMember, kind?: ObjectGroup['kind']): string {
+  if (m.k === 'service' && kind === 'protocol') return `protocol-object ${m.service.protocol}`;
+  if (m.k === 'service' && kind === 'icmp-type') return `icmp-object ${m.service.icmpType}`;
   switch (m.k) {
     case 'address':
       return `network-object ${formatAddr(m.spec)}`;
@@ -453,12 +476,13 @@ export function formatAce(e: FwAce): string {
   if (e.action === 'remark') return `remark ${e.remark}`;
   if (e.standard) return `${e.action} ${formatAddr(e.src)}`;
   const protocol = e.protocol.k === 'protocol' ? e.protocol.name : `${e.protocol.k === 'group' ? 'object-group' : 'object'} ${e.protocol.name}`;
-  return `${e.action} ${protocol} ${formatAddr(e.src)}${formatPorts(e.srcPort)} ${formatAddr(e.dst)}${formatPorts(e.dstPort)}${e.icmpType ? ` ${e.icmpType}` : ''}${e.log ? ' log' : ''}${e.timeRange ? ` time-range ${e.timeRange}` : ''}${e.inactive ? ' inactive' : ''}`;
+  return `${e.action} ${protocol} ${formatAddr(e.src)}${formatPorts(e.srcPort)} ${formatAddr(e.dst)}${formatPorts(e.dstPort)}${e.icmpType ? ` ${e.icmpType}` : ''}${e.icmpGroup ? ` object-group ${e.icmpGroup}` : ''}${e.log === false ? ' log disable' : e.log ? ` log${e.logLevel !== undefined ? ` ${LOG_WORDS[e.logLevel]}` : ''}${e.logInterval ? ` interval ${e.logInterval}` : ''}` : ''}${e.timeRange ? ` time-range ${e.timeRange}` : ''}${e.inactive ? ' inactive' : ''}`;
 }
 
 export function formatNetworkValue(o: NetworkObject): string | undefined {
   const v = o.value;
   if (!v) return undefined;
+  if (v.k === 'fqdn') return `fqdn ${v.only ? `v${v.only} ` : ''}${v.name}`;
   return v.k === 'host' ? `host ${v.ip}` : v.k === 'subnet' ? `subnet ${isV6(v.ip) ? `${v.ip}/${v.prefix}` : `${v.ip} ${prefixToMask(v.prefix)}`}` : `range ${v.from} ${v.to}`;
 }
 

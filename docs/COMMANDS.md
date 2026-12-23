@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-CNETLAB có 2904 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 250 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+CNETLAB có 3344 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 361 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -41,12 +41,16 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 
 | Lệnh | Thiết bị | `no` | Tác dụng |
 |---|---|---|---|
+| `show aaa local user` | F |  | Local users and whether they are locked |
 | `show aaa local user lockout` | R, S, F |  | Locked local users |
 | `show aaa method-lists all` | R, S, F |  | Configured method lists |
 | `show aaa servers` | R, S, F |  | RADIUS and TACACS+ servers and their counters |
 | `show aaa sessions` | R, S, F |  | AAA sessions since the last start |
+| `show aaa-server` | F |  | Servers and their counters |
+| `show aaa-server <group>` | F |  | Servers of one group |
 | `show access-list` | F |  | Access lists with hit counts |
 | `show access-list <name>` | F |  | One access list with hit counts |
+| `show access-list <name> brief` | F |  | Only the lines that matched |
 | `show access-lists` | R, S |  | Every ACL with match counters |
 | `show access-lists <name>` | R, S |  | One ACL |
 | `show access-lists mac` | R, S |  | MAC access lists |
@@ -61,8 +65,12 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show archive log config all` | R, S, F |  | Configuration commands typed, by session and user |
 | `show arp` | R, S, F |  | ARP table |
 | `show arp access-list` | S |  | ARP ACLs |
+| `show arp statistics` | F |  | The ARP table in numbers |
 | `show arp summary` | R, S, F |  | Number of ARP entries |
 | `show asp drop` | F |  | Why packets were dropped |
+| `show asp table classify` | F |  | Rules by interface, in the order they are tried |
+| `show asp table routing` | F |  | The routes the fast path uses |
+| `show asp table socket` | F |  | Ports the firewall itself listens on |
 | `show authentication sessions` | S |  | Devices on ports that ask for proof |
 | `show authentication sessions interface <name...>` | S |  | Devices on one port, [details] |
 | `show authentication sessions mac <mac>` | S |  | One device |
@@ -72,6 +80,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show bfd neighbors` | R, S |  | BFD sessions |
 | `show bfd neighbors details` | R, S |  | BFD sessions, with timers and users |
 | `show bfd summary` | R, S |  | Number of BFD sessions |
+| `show bgp` | F |  | BGP table |
+| `show bgp <rest...>` | F |  | BGP table |
 | `show bgp all summary` | R, S, F |  | Every address family |
 | `show bgp ipv4 unicast` | R, S, F |  | BGP for IPv4: the same as show ip bgp |
 | `show bgp ipv4 unicast <rest...>` | R, S, F |  | BGP for IPv4: the same as show ip bgp |
@@ -83,12 +93,17 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show bgp summary` | R, S, F |  | Summary of BGP neighbor status |
 | `show bgp vpnv4 unicast` | R, S, F |  | BGP for VPNv4: the same as show ip bgp vpnv4 |
 | `show bgp vpnv4 unicast <rest...>` | R, S, F |  | BGP for VPNv4: the same as show ip bgp vpnv4 |
+| `show blocks` | F |  | Packet buffers |
 | `show boot` | R, S, F |  | Boot attributes |
 | `show bootvar` | R, S, F |  | Boot attributes |
 | `show cable-diagnostics tdr interface <name...>` | R, S, F |  | Length and state of the cable on a port |
+| `show capture` | F |  | Captures and how full they are |
+| `show capture <name>` | F |  | The packets of a capture |
+| `show capture <name> <options...>` | F |  | detail \| count <n> \| packet-number <n>: detail, count, packet-number, dump |
 | `show cdp` | R, S, F |  | CDP timers and state |
 | `show cdp neighbors` | R, S, F |  | Directly connected Cisco devices |
 | `show cdp neighbors detail` | R, S, F |  | Neighbors with addresses, platform and version |
+| `show checksum` | F |  | Checksum of the configuration |
 | `show class-map` | R, S |  | Class maps and their match lines |
 | `show class-map type inspect` | R |  | Class maps of the zone policy |
 | `show class-map type inspect <name>` | R |  | One class map |
@@ -99,24 +114,33 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show clock` | R, S, F |  | The time on this device |
 | `show clock detail` | R, S, F |  | The time and where it came from |
 | `show conn` | F |  | Connections passing through the firewall |
+| `show conn <options...>` | F |  | detail \| long \| all \| protocol tcp\|udp\|icmp \| port <n> \| address <ip> \| state up\|finin\|tcp_embryonic: detail, long, all, protocol, port, address, state |
 | `show conn address <ip>` | F |  | Connections of one host |
 | `show conn count` | F |  | How many connections there are |
+| `show context` | F |  | Security contexts |
 | `show control-plane host open-ports` | R, S |  | Ports the device listens on |
 | `show controllers <name...>` | R, S, F |  | Interface controller status |
 | `show controllers utilization` | R, S, F |  | Load of every port |
+| `show cpu` | F |  | How busy the firewall is |
+| `show cpu detailed` | F |  | By core |
+| `show cpu usage` | F |  | How busy the firewall is |
+| `show crashinfo` | F |  | Whether the firewall ever crashed |
+| `show crypto accelerator statistics` | F |  | Packets the crypto hardware worked on |
 | `show crypto ca certificates` | F |  | Certificates of this device and their authorities |
 | `show crypto ca crls` | F |  | Revocation lists that were fetched |
 | `show crypto ca server` | F |  | State of the authority, waiting requests and issued certificates |
 | `show crypto ikev2 proposal` | R |  | IKEv2 proposals |
 | `show crypto ikev2 sa` | R, F |  | Negotiations with VPN peers |
+| `show crypto ikev2 sa detail` | F |  | Negotiations with VPN peers in full |
 | `show crypto ikev2 sa detailed` | R |  | IKEv2 sessions, with their tunnels |
 | `show crypto ipsec profile` | R |  | IPsec profiles |
 | `show crypto ipsec sa` | R, F |  | Tunnels and the traffic in them |
-| `show crypto ipsec sa peer <ip>` | R |  | The tunnel to one peer |
+| `show crypto ipsec sa peer <ip>` | R, F |  | The tunnel with one peer |
+| `show crypto ipsec stats` | F |  | Packets of all tunnels together |
 | `show crypto ipsec transform-set` | R |  | Transform sets |
 | `show crypto isakmp key` | R |  | Pre-shared keys |
 | `show crypto isakmp policy` | R |  | Phase 1 policies |
-| `show crypto isakmp sa` | R |  | Phase 1 sessions |
+| `show crypto isakmp sa` | R, F |  | Negotiations with VPN peers, both versions |
 | `show crypto key mypubkey ecdsa` | R, S, F |  | Key pairs of this device |
 | `show crypto key mypubkey rsa` | R, S, F |  | Show RSA public keys |
 | `show crypto map` | R |  | Crypto maps, and where they are |
@@ -125,17 +149,26 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show crypto pki server` | R, S |  | State of the authority, waiting requests and issued certificates |
 | `show crypto session` | R |  | Every peer in short |
 | `show crypto session detail` | R |  | Every peer with its packet counters |
+| `show curpriv` | F |  | Who you are and what you may do |
 | `show current` | R, S, F |  | What counts now |
 | `show debugging` | R, S, F |  | State of each debugging option |
 | `show device-tracking database` | S |  | Addresses seen behind the ports |
+| `show dhcpd binding` | F |  | Leases |
+| `show dhcpd state` | F |  | Interfaces that are served |
+| `show dhcpd statistics` | F |  | Messages |
+| `show dhcprelay state` | F |  | Interfaces that relay |
+| `show dhcprelay statistics` | F |  | Servers in use |
 | `show dmvpn` | R, S |  | DMVPN peers |
 | `show dmvpn detail` | R, S |  | DMVPN peers and their IPsec sessions |
+| `show dns` | F |  | Addresses behind the names in objects |
+| `show dns-hosts` | F |  | Names the firewall has looked up |
 | `show dot1x` | S |  | Whether 802.1X is on |
 | `show dot1x all` | S |  | 802.1X on every port |
 | `show dot1x all summary` | S |  | One line for each port |
 | `show dot1x interface <name...>` | S |  | 802.1X on one port, [details] |
 | `show dtp` | R, S, F |  | Trunk negotiation |
 | `show dtp interface <name...>` | R, S, F |  | Trunk negotiation |
+| `show eigrp <rest...>` | F |  | EIGRP |
 | `show env fan` | R, S, F |  | The fan part of the environment |
 | `show env power` | R, S, F |  | The power part of the environment |
 | `show env temperature` | R, S, F |  | The temperature part of the environment |
@@ -158,6 +191,10 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show event manager history events` | R, S |  | Applets that ran |
 | `show event manager policy registered` | R, S |  | Applets |
 | `show failover` | F |  | State of the firewall pair |
+| `show failover history` | F |  | When the units changed roles, and why |
+| `show failover interface` | F |  | The failover link and its addresses |
+| `show failover state` | F |  | Both units in short |
+| `show failover statistics` | F |  | What the active unit copies to the other one |
 | `show file systems` | R, S, F |  | List filesystems |
 | `show firewall` | F |  | Firewall mode |
 | `show flash` | R, S, F |  | Files in flash |
@@ -173,6 +210,11 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show glbp brief` | R, S |  | GLBP gateways and forwarders, one line each |
 | `show history` | R, S, F |  | Display the session command history |
 | `show hosts` | R, S, F |  | Name lookup settings, static hosts and the DNS cache |
+| `show http` | F |  | Who may manage the firewall with HTTP |
+| `show interface` | F |  | Every interface with its counters |
+| `show interface <name>` | F |  | One interface, by its name or port |
+| `show interface <name> detail` | F |  | One interface in full |
+| `show interface <name> stats` | F |  | Only the traffic |
 | `show interface ip brief` | F |  | Address and state of every interface |
 | `show interfaces` | R, S, F |  | Interface status and configuration |
 | `show interfaces <name>` | R, S, F |  | Interface state, load and output queue |
@@ -196,8 +238,11 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show interfaces transceiver detail` | R, S, F |  | Temperature, voltage and light levels of the modules |
 | `show interfaces trunk` | S |  | Trunk ports |
 | `show inventory` | R, S, F |  | Show the physical inventory |
+| `show ip` | F |  | Addresses of the named interfaces |
 | `show ip access-lists` | R, S |  | Every IP ACL with match counters |
 | `show ip access-lists <name>` | R, S |  | One IP ACL |
+| `show ip address` | F |  | Addresses of the named interfaces |
+| `show ip address <nameif>` | F |  | Address of one interface |
 | `show ip arp` | R, S, F |  | ARP table |
 | `show ip arp inspection` | S |  | DAI checks, VLANs and counters |
 | `show ip arp inspection interfaces` | S |  | Trust state and rate limit per port |
@@ -396,11 +441,12 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show ip traffic` | R, S, F |  | IP protocol statistics |
 | `show ip verify source` | S |  | IP Source Guard filters per port |
 | `show ip verify source interface <name...>` | S |  | Reverse path check on one interface |
+| `show ip verify statistics` | F |  | Packets dropped by the reverse-path check |
 | `show ip vrf` | R, S |  | VRFs and their interfaces |
 | `show ip vrf detail` | R, S |  | VRFs with route targets |
 | `show ip vrf interfaces` | R, S |  | Interfaces in VRFs |
 | `show ips` | F |  | Signatures, hits and the latest attacks |
-| `show ipv6 access-list` | R, S |  | IPv6 access lists with match counters |
+| `show ipv6 access-list` | R, S, F |  | Access lists with IPv6 rules |
 | `show ipv6 access-list <name>` | R, S |  | One IPv6 access list |
 | `show ipv6 dhcp binding` | R, S |  | Addresses and prefixes given to clients |
 | `show ipv6 dhcp guard policy` | S |  | DHCPv6 guard policies |
@@ -457,8 +503,13 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show lldp` | R, S, F |  | LLDP timers and state |
 | `show lldp neighbors` | R, S, F |  | Directly connected LLDP devices |
 | `show lldp neighbors detail` | R, S, F |  | LLDP neighbors with addresses and capabilities |
+| `show local-host` | F |  | Hosts with connections, by interface |
+| `show local-host <ip>` | F |  | One host and its connections |
 | `show logging` | R, S, F |  | Show the contents of logging buffers |
 | `show logging history` | R, S, F |  | Messages kept for SNMP |
+| `show logging message` | F |  | Messages that are off or have another severity |
+| `show logging message list <name>` | F |  | Messages in the log that belong to a set |
+| `show logging setting` | F |  | Where messages go |
 | `show login` | R, S |  | Login protection |
 | `show login failures` | R, S |  | Failed logins |
 | `show mab all` | S |  | MAC authentication bypass on every port |
@@ -473,12 +524,15 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show mac address-table interface <name...>` | S |  | MAC entries learned on one interface |
 | `show mac address-table static` | S |  | Static MAC address entries |
 | `show mac address-table vlan <vlan>` | S |  | MAC entries in one VLAN |
-| `show memory` | R, S, F |  | Memory statistics |
+| `show memory` | R, S, F |  | Free and used memory |
+| `show memory detail` | F |  | Free and used memory |
 | `show memory statistics` | R, S, F |  | Memory pool statistics |
 | `show mls qos` | S |  | Whether QoS is enabled |
 | `show mls qos interface` | S |  | Trust state of every port |
 | `show mls qos interface <name...>` | S |  | Trust state of one port |
 | `show mls qos maps` | S |  | How CoS, DSCP and precedence translate |
+| `show mode` | F |  | One context or several |
+| `show module` | F |  | Hardware modules |
 | `show monitor` | S |  | SPAN session information |
 | `show monitor capture` | S |  | Packet captures |
 | `show monitor capture <name>` | S |  | One packet capture |
@@ -495,6 +549,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show mpls ldp neighbor` | R |  | LDP sessions |
 | `show nameif` | F |  | Interface names and security levels |
 | `show nat` | F |  | NAT rules and how often they were used |
+| `show nat detail` | F |  | NAT rules with the addresses behind the names |
+| `show nat pool` | F |  | Ports in use on every address used for port translation |
 | `show netconf-yang sessions` | R, S, F |  | Open NETCONF sessions and datastore locks |
 | `show netconf-yang status` | R, S, F |  | Whether NETCONF runs, and on which port |
 | `show ntp associations` | R, S, F |  | NTP servers and their state |
@@ -505,12 +561,15 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show ntp status` | R, S, F |  | NTP synchronization and stratum |
 | `show object-group` | R, S, F |  | Object groups |
 | `show object-group <name>` | R, S, F |  | One object group |
+| `show ospf` | F |  | OSPF |
+| `show ospf <rest...>` | F |  | OSPF |
 | `show pagp neighbor` | S |  | Partners heard over PAgP |
 | `show parameter-map type inspect` | R |  | Timeouts and limits |
 | `show parameter-map type inspect <name>` | R |  | One parameter map |
 | `show parser view` | R, S |  | The view of this session |
 | `show parser view all` | R, S |  | Every view |
 | `show pending` | R, S, F |  | What will count after exit |
+| `show perfmon` | F |  | Connections and inspections per second |
 | `show platform software yang-management process` | R, S, F |  | State of the model-driven programmability processes |
 | `show platform tcam utilization` | R, S, F |  | How full the hardware tables are |
 | `show policy-firewall sessions` | R |  | Sessions of the zone policy |
@@ -527,6 +586,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show policy-map type inspect zone-pair <name>` | R |  | One zone pair |
 | `show policy-map type inspect zone-pair <name> sessions` | R |  | Only the sessions of one zone pair |
 | `show policy-map type inspect zone-pair sessions` | R |  | Only the sessions |
+| `show policy-route` | F |  | Interfaces with policy routing |
 | `show port-channel` | F |  | Port-channels, their members and which ones carry traffic |
 | `show port-channel summary` | F |  | Port-channels, their members and which ones carry traffic |
 | `show port-security` | S |  | Port security on every port |
@@ -537,6 +597,9 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show ppp all` | R |  | PPP links: how far each one got, and who is at the far end |
 | `show pppoe session` | R |  | PPPoE sessions, as client and as server |
 | `show pppoe statistics` | R |  | PPPoE packets by type |
+| `show prefix-list` | F |  | Prefix lists |
+| `show prefix-list <rest...>` | F |  | Prefix lists |
+| `show priority-queue statistics` | F |  | Packets sent first |
 | `show private-vlan` | S |  | Primary and secondary VLANs |
 | `show privilege` | R, S, F |  | Show current privilege level |
 | `show processes` | R, S, F |  | Active process statistics |
@@ -548,16 +611,26 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show redundancy` | R, S |  | Active and standby supervisor |
 | `show redundancy states` | R, S |  | Redundancy state in short |
 | `show reload` | R, S, F |  | Scheduled reload information |
+| `show resource usage` | F |  | Connections, translations and users against their limits |
 | `show route` | F |  | Routing table with interface names |
+| `show route <what>` | F |  | static \| connected \| ospf \| bgp \| eigrp \| rip \| summary \| <nameif> \| <address>: part of the routing table: static, connected, ospf, bgp, eigrp, rip |
 | `show route-map` | R, S, F |  | Route map information |
 | `show route-map <name>` | R, S, F |  | One route map |
 | `show running-config` | R, S, F |  | Current operating configuration |
 | `show running-config <section...>` | F |  | Part of the configuration: access-list, object, nat, crypto, failover ... |
-| `show running-config all` | R, S, F |  | The running configuration |
+| `show running-config all` | R, S, F |  | The configuration |
+| `show running-config all <section...>` | F |  | Part of the configuration |
+| `show running-config http` | F |  | Who may use the graphical manager |
 | `show running-config interface <name...>` | R, S, F |  | Show running-config for one interface |
+| `show running-config names` | F |  | Names of addresses |
+| `show running-config timeout` | F |  | Timeouts |
 | `show sandbox` | F |  | Files the sandbox has seen and what it thinks of them |
 | `show sdm prefer` | S |  | The template in use |
-| `show service-policy` | F |  | Inspection counters and connection limits |
+| `show service-policy` | F |  | Inspection counters, limits and policing |
+| `show service-policy flow <flow...>` | F |  | tcp host <ip> host <ip> eq <port>: which classes a flow falls in |
+| `show service-policy inspect <protocol>` | F |  | Counters of one inspection |
+| `show service-policy interface <nameif>` | F |  | The policy of one interface |
+| `show service-policy police` | F |  | Policed classes |
 | `show sessions` | R, S, F |  | Information about Telnet connections |
 | `show shun` | F |  | Hosts that are shunned |
 | `show sla monitor configuration` | F |  | How the probes are set up |
@@ -583,10 +656,13 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show spanning-tree summary` | S |  | Mode, root bridge and port counts |
 | `show spanning-tree vlan <id>` | S |  | Spanning tree for one VLAN |
 | `show spanning-tree vlan <id> detail` | S |  | One VLAN in detail |
+| `show ssh` | F |  | Who may manage the firewall with SSH |
+| `show ssh sessions` | F |  | Who is logged in |
 | `show ssl-policy` | F |  | Policies for HTTPS and how many sessions they met |
 | `show standby` | R, S |  | HSRP groups in detail |
 | `show standby brief` | R, S |  | One line per HSRP group |
 | `show startup-config` | R, S, F |  | The saved configuration |
+| `show startup-config all` | F |  | The saved configuration |
 | `show storm-control` | S |  | Storm-control thresholds and state (broadcast) |
 | `show storm-control <args...>` | S |  | [interface] [broadcast \| multicast \| unicast] |
 | `show switch` | R, S |  | Members of the switch stack |
@@ -601,16 +677,23 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show tcp brief all` | R, S, F |  | TCP connections, plus the ports listening |
 | `show tech-support` | R, S, F |  | Everything support asks for |
 | `show telephony-service` | R |  | CME configuration |
+| `show telnet` | F |  | Who may manage the firewall with TELNET |
 | `show terminal` | R, S, F |  | Display terminal configuration parameters |
+| `show threat-detection rate` | F |  | Refused packets per second, by reason |
 | `show threat-detection scanning-threat` | F |  | Hosts caught scanning |
+| `show threat-detection shun` | F |  | Scanners shut out |
+| `show threat-detection statistics top` | F |  | Rules and hosts with the most traffic |
 | `show time-range` | R, S, F |  | Time ranges, and whether they apply now |
 | `show time-range <name>` | R, S, F |  | One time range |
 | `show timeout` | F |  | Connection timeouts |
 | `show track` | R, S, F |  | Track objects and what depends on them |
 | `show track <1-1000>` | R, S, F |  | One track object |
 | `show track brief` | R, S, F |  | One line for each track object |
+| `show traffic` | F |  | Packets and bytes by interface |
+| `show uauth` | F |  | Users logged in |
 | `show udld` | S |  | UDLD on every port |
 | `show udld neighbors` | S |  | Who answers UDLD |
+| `show uptime` | F |  | Time since the last boot |
 | `show url-filter` | F |  | Web filters and what they matched |
 | `show users` | R, S, F |  | Display information about terminal lines |
 | `show version` | R, S, F |  | System hardware and software status |
@@ -628,8 +711,14 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show vpdn session pppoe state` | F |  | PPPoE sessions |
 | `show vpn-sessiondb` | F |  | VPN sessions by type |
 | `show vpn-sessiondb anyconnect` | F |  | Users connected with a VPN client |
+| `show vpn-sessiondb detail` | F |  | VPN sessions by type |
+| `show vpn-sessiondb detail anyconnect` | F |  | Sessions of this kind in full |
+| `show vpn-sessiondb detail l2l` | F |  | Sessions of this kind in full |
+| `show vpn-sessiondb detail ra-ikev2-ipsec` | F |  | Sessions of this kind in full |
 | `show vpn-sessiondb l2l` | F |  | Site-to-site tunnels |
 | `show vpn-sessiondb ra-ikev2-ipsec` | F |  | Users connected with IKEv2 and IPsec |
+| `show vpn-sessiondb ratio encryption` | F |  | Ciphers in use |
+| `show vpn-sessiondb summary` | F |  | VPN sessions by type |
 | `show vrf` | R, S |  | VRFs and their interfaces |
 | `show vrf brief` | R, S |  | VRFs and their interfaces |
 | `show vrf detail` | R, S |  | VRFs with route targets |
@@ -641,6 +730,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show vtp status` | S |  | VTP domain status |
 | `show webvpn anyconnect` | F |  | Whether VPN clients are allowed, and where |
 | `show xlate` | F |  | Address translations in use |
+| `show xlate <what> <ip>` | F |  | global \| local <address>: translations of one address: global, local |
+| `show xlate count` | F |  | How many translations there are |
 | `show zone security` | R |  | Zones and their interfaces |
 | `show zone security <name>` | R |  | One zone |
 | `show zone-pair security` | R |  | Zone pairs and their policies |
@@ -651,6 +742,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | Lệnh | Thiết bị | `no` | Tác dụng |
 |---|---|---|---|
 | `clear aaa local user lockout username <name>` | R, S, F |  | Unlock a user |
+| `clear aaa-server statistics` | F |  | Reset the counters |
 | `clear access-list <name> counters` | F |  | Reset hit counts |
 | `clear access-list counters` | R, S |  | Reset ACL match counters |
 | `clear arp-cache` | R, S, F |  | Clear the entire ARP cache |
@@ -658,23 +750,30 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `clear asp drop` | F |  | Reset the drop counters |
 | `clear authentication sessions` | S |  | Check every device again |
 | `clear authentication sessions interface <name...>` | S |  | Check the devices of one port again |
+| `clear bgp <what>` | F |  | Start BGP sessions again |
 | `clear bgp ipv4 unicast` | R, S, F |  | The same as clear ip bgp |
 | `clear bgp ipv4 unicast <rest...>` | R, S, F |  | The same as clear ip bgp |
+| `clear capture <name>` | F |  | Empty a capture (/all: every one) |
+| `clear configure <section...>` | F |  | Remove part of the configuration: all \| access-list [name] \| nat \| object \| crypto \| …: all, access-group, access-list, aaa-server, aaa, capture, class-map, crypto, dhcpd, dhcprelay, failover, filter, group-policy, http, icmp, interface, logging, nat, ntp, object, object-group, policy-map, prefix-list, route, route-map, router, service-policy, sla, snmp-server, ssh, telnet, threat-detection, timeout, track, tunnel-group, url-filter, username, webvpn |
 | `clear configure access-list <name>` | F |  | Remove the whole list |
 | `clear conn` | F |  | Drop every connection |
+| `clear conn <options...>` | F |  | protocol \| port \| address \| state: drop those connections: all, protocol, port, address, state |
 | `clear conn address <ip>` | F |  | Drop the connections of one host |
 | `clear counters` | R, S, F |  | Reset interface and QoS counters |
 | `clear counters <name...>` | R, S, F |  | Reset one interface |
 | `clear crypto ikev2 sa` | R, F |  | Take all tunnels down |
 | `clear crypto ipsec sa` | F |  | Take all tunnels down |
 | `clear crypto isakmp` | R |  | Take the tunnels down; they are built again |
+| `clear crypto isakmp sa` | F |  | Take all tunnels down |
 | `clear crypto sa` | R |  | Take the tunnels down; they are built again |
 | `clear crypto sa peer <ip>` | R |  | Take the tunnel to one peer down |
 | `clear crypto session` | R |  | Take the tunnels down; they are built again |
+| `clear dhcpd binding` | F |  | Forget every lease |
 | `clear dmvpn session` | R, S |  | Start all DMVPN sessions again |
 | `clear errdisable interface <name> vlan` | S |  | Bring an err-disabled port back |
 | `clear flow monitor <name> cache` | R, S |  | Send its flows out and empty it |
 | `clear host <name>` | R, S, F |  | <name> \| *: remove names from the DNS cache |
+| `clear interface <nameif>` | F |  | Reset the counters of an interface |
 | `clear ip access-list counters` | R, S |  | Reset ACL match counters |
 | `clear ip arp inspection statistics` | S |  | Reset the DAI counters |
 | `clear ip arp vrf <vrf> inspection statistics` | R, S |  | Reset the DAI counters, in a VRF |
@@ -715,15 +814,25 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `clear ipv6 ospf process` | R, S, F |  | Restart OSPFv3 |
 | `clear isis *` | R, S |  | Start IS-IS again |
 | `clear lacp counters` | S |  | Zero the LACP counters |
+| `clear local-host` | F |  | Forget every host and its connections |
+| `clear local-host <ip>` | F |  | Forget one host |
 | `clear logging` | R, S, F |  | Clear logging buffer |
+| `clear logging buffer` | F |  | Empty the log |
 | `clear mac address-table dynamic` | S |  | Clear learned addresses |
+| `clear nat counters` | F |  | Reset the hits of the NAT rules |
+| `clear ospf process` | F |  | Start OSPF again |
 | `clear port-security <kind>` | S |  | all \| configured \| dynamic \| sticky: forget secure addresses: all, configured, dynamic, sticky |
 | `clear port-security <kind> address <mac>` | S |  | all \| configured \| dynamic \| sticky: forget secure addresses: all, configured, dynamic, sticky |
 | `clear port-security <kind> interface <name...>` | S |  | all \| configured \| dynamic \| sticky: forget secure addresses: all, configured, dynamic, sticky |
 | `clear pppoe all` | R, F |  | Hang up and dial again |
+| `clear route` | F |  | Learn the routes again |
 | `clear sandbox` | F |  | Forget every file and verdict |
+| `clear service-policy` | F |  | Reset the counters |
+| `clear shun` | F |  | Let every shunned host talk again |
 | `clear spanning-tree detected-protocols` | S |  | Look again at who is behind the ports |
+| `clear threat-detection rate` | F |  | Start counting again |
 | `clear threat-detection shun` | F |  | Let every scanner back in |
+| `clear traffic` | F |  | Reset the interface counters |
 | `clear xlate` | F |  | Forget dynamic translations and their connections |
 | `clear zone-pair counter` | R |  | Reset the packet counters |
 | `clear zone-pair inspect sessions` | R |  | End every session |
@@ -778,19 +887,53 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 
 | Lệnh | Thiết bị | `no` | Tác dụng |
 |---|---|---|---|
+| `aaa accounting <access> console <group>` | F | có | ssh \| telnet \| serial \| enable: report logins to a server group |
+| `aaa authentication <access> console` | F | có | Do not ask for a user name there |
+| `aaa authentication <access> console <servers...>` | F | có | ssh \| telnet \| serial \| http \| enable, then server groups and LOCAL: who checks these logins: LOCAL |
+| `aaa authentication login-history` | F | có | Keep the last logins (stored in the configuration; no effect in the simulation) |
+| `aaa authentication secure-http-client` | F | có | Protect logins in the browser (stored in the configuration; no effect in the simulation) |
+| `aaa authorization command` | F | có | Do not ask |
+| `aaa authorization command <servers...>` | F | có | Ask before every command: a TACACS+ group, LOCAL: LOCAL |
+| `aaa authorization exec` | F | có | Everybody starts at > |
+| `aaa authorization exec <from> auto-enable` | F | có | Everybody starts at > |
+| `aaa authorization exec LOCAL auto-enable` | F |  | Users start at # when their privilege level says so |
+| `aaa authorization exec authentication-server auto-enable` | F |  | Users start at # when their privilege level says so |
+| `aaa local authentication attempts max-fail` | F | có | Do not lock users |
+| `aaa local authentication attempts max-fail <1-16>` | F |  | Lock a local user after this many wrong passwords |
+| `aaa-server <group>` | F | có | Remove a group and its servers |
+| `aaa-server <group> <(nameif)> host <ip>` | F | có | A server of the group, and the interface it is behind |
+| `aaa-server <group> <(nameif)> host <ip> <key>` | F |  | A server of the group with its key |
+| `aaa-server <group> host <ip>` | F | có | A server of the group |
+| `aaa-server <group> protocol <protocol>` | F | có | radius \| tacacs+: a group of servers: radius, tacacs+ |
 | `access-group <acl> <direction> interface <nameif>` | F | có | Check traffic entering (in) or leaving (out) an interface |
 | `access-group <acl> global` | F | có | Check traffic entering any interface |
+| `access-group <acl> in interface <nameif> control-plane` | F | có | Check traffic to the firewall itself |
 | `access-list <name>` | F | có | Remove the whole list |
 | `access-list <name> extended <rule...>` | F | có | permit\|deny <protocol> <source> [ports] <destination> [ports] [log] [inactive] |
 | `access-list <name> line <number> extended <rule...>` | F |  | Put a rule at this place in the list |
 | `access-list <name> line <number> remark <text...>` | F |  | Put a comment at this place in the list |
 | `access-list <name> remark <text...>` | F | có | A comment in the list |
+| `access-list <name> rename <new>` | F |  | Give a list another name, wherever it is used |
 | `access-list <name> standard <rule...>` | F | có | permit\|deny <network> <mask> \| host <ip> \| any: networks for split tunnelling |
+| `access-list alert-interval` | F | có | Remove: seconds between messages about too many denied flows |
+| `access-list alert-interval <1-3600>` | F | có | Seconds between messages about too many denied flows (stored in the configuration; no effect in the simulation) |
+| `access-list deny-flow-max` | F | có | Remove: denied flows remembered |
+| `access-list deny-flow-max <1-4096>` | F | có | Denied flows remembered (stored in the configuration; no effect in the simulation) |
 | `address` | R | có | No address |
 | `address <ip>` | R |  | Address of the peer |
 | `address <ip> <mask>` | R |  | Peers in this network |
 | `address-pool` | F | có | Remove the pool |
 | `address-pool <name>` | F |  | Pool the users get an address from |
+| `arp <nameif> <ip> <mac>` | F | có | An address that never has to be asked for |
+| `arp permit-nonconnected` | F | có | Keep ARP entries of other networks (stored in the configuration; no effect in the simulation) |
+| `arp rate-limit` | F | có | Remove: arp messages per second |
+| `arp rate-limit <0-32768>` | F | có | ARP messages per second (stored in the configuration; no effect in the simulation) |
+| `arp timeout` | F | có | Remove: seconds an arp entry lasts |
+| `arp timeout <60-4294967>` | F | có | Seconds an ARP entry lasts (stored in the configuration; no effect in the simulation) |
+| `as-path access-list <rule...>` | F | có | As on a router |
+| `asdm history enable` | F | có | Remember graphs (stored in the configuration; no effect in the simulation) |
+| `asdm image` | F | có | Remove: image of the graphical manager |
+| `asdm image <file>` | F | có | Image of the graphical manager (stored in the configuration; no effect in the simulation) |
 | `authentication` | F | có | Back to a name and password |
 | `authentication <methods...>` | F |  | aaa (name and password) \| certificate \| aaa certificate (both) |
 | `authentication local` | R | có | No method |
@@ -800,27 +943,59 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `authentication-server-group` | F | có | Local users |
 | `authentication-server-group <name>` | F |  | LOCAL, or a AAA server group (RADIUS) |
 | `authentication-server-group <name> <fallback>` | F |  | LOCAL: local users when the servers do not answer: LOCAL |
+| `banner asdm` | F | có | Remove: text of the graphical manager |
+| `banner asdm <text...>` | F | có | Text of the graphical manager (stored in the configuration; no effect in the simulation) |
 | `bba-group pppoe <name>` | R |  | Broadband access group: what PPPoE users get |
-| `class <name>` | F |  | The class of the global policy: inspection_default |
+| `checkheaps check-interval` | F | có | Remove: seconds between memory checks |
+| `checkheaps check-interval <1-2147483>` | F | có | Seconds between memory checks (stored in the configuration; no effect in the simulation) |
+| `class <name>` | F | có | A class map, inspection_default or class-default |
+| `class-map <name>` | F | có | Pick traffic for a policy map |
+| `class-map type inspect http <name>` | F | có | Delete the class |
+| `class-map type inspect http match-all <name>` | F | có | Web requests that fit every condition |
+| `class-map type inspect http match-any <name>` | F | có | Web requests that fit one condition |
+| `class-map type regex match-any <name>` | F | có | A group of patterns |
+| `community-list <rule...>` | F | có | As on a router |
+| `console timeout <0-60>` | F |  | Minutes a quiet console stays open (0: for ever) |
 | `crypto ca authenticate <trustpoint>` | F |  | Fetch the certificate of the authority |
 | `crypto ca certificate chain <trustpoint>` | F | có | The certificates themselves |
 | `crypto ca crl request <trustpoint>` | F |  | Fetch the revocation list now |
 | `crypto ca enroll <trustpoint>` | F |  | Ask the authority for our certificate |
 | `crypto ca server` | F | có | Make this device a certificate authority |
 | `crypto ca trustpoint <name>` | F | có | An authority: our own, or one that signs our certificate |
+| `crypto ca trustpool policy` | F | có | Public authorities (stored in the configuration; no effect in the simulation) |
 | `crypto dynamic-map <map> <number>` | F | có | Remove an entry |
 | `crypto dynamic-map <map> <number> set ikev2 ipsec-proposal <names...>` | F | có | Proposals for computers that connect from anywhere |
+| `crypto engine large-mod-accel` | F | có | Large keys in hardware (stored in the configuration; no effect in the simulation) |
+| `crypto ikev2 cookie-challenge` | F | có | Remove: when half-open negotiations have to prove their address |
+| `crypto ikev2 cookie-challenge <0-100>` | F | có | When half-open negotiations have to prove their address (stored in the configuration; no effect in the simulation) |
 | `crypto ikev2 enable <nameif>` | F | có | Answer and start negotiations on this interface |
 | `crypto ikev2 keyring <name>` | R |  | Pre-shared keys by peer |
+| `crypto ikev2 limit max-in-negotiation-sa` | F | có | Remove: negotiations at once |
+| `crypto ikev2 limit max-in-negotiation-sa <1-100>` | F | có | Negotiations at once (stored in the configuration; no effect in the simulation) |
+| `crypto ikev2 notify invalid-selectors` | F | có | Tell the peer about traffic that does not belong (stored in the configuration; no effect in the simulation) |
 | `crypto ikev2 policy <name>` | R |  | Which proposals to use |
 | `crypto ikev2 policy <number>` | F | có | Encryption of the negotiation |
 | `crypto ikev2 profile <name>` | R |  | Who the peers are, and how each side proves itself |
 | `crypto ikev2 proposal <name>` | R |  | Algorithms to offer |
+| `crypto ipsec df-bit` | F | có | Remove: the do-not-fragment bit outside |
+| `crypto ipsec df-bit <clear-df\|copy-df\|set-df> <nameif>` | F | có | The do-not-fragment bit outside (stored in the configuration; no effect in the simulation) |
+| `crypto ipsec fragmentation` | F | có | Remove: where long packets are split |
+| `crypto ipsec fragmentation <before-encryption\|after-encryption> <nameif>` | F | có | Where long packets are split (stored in the configuration; no effect in the simulation) |
 | `crypto ipsec ikev2 ipsec-proposal <name>` | F | có | Encryption of the traffic itself |
 | `crypto ipsec profile <name>` | R |  | Protection for tunnel interfaces |
+| `crypto ipsec security-association pmtu-aging infinite` | F | có | Remember the path MTU (stored in the configuration; no effect in the simulation) |
+| `crypto ipsec security-association replay window-size` | F | có | Remove: packets that may arrive out of order |
+| `crypto ipsec security-association replay window-size <64\|128\|256\|512\|1024>` | F | có | Packets that may arrive out of order (stored in the configuration; no effect in the simulation): 64, 128, 256, 512, 1024 |
 | `crypto ipsec transform-set <name> <transforms...>` | R |  | esp-aes [128 \| 192 \| 256] or esp-3des, with esp-sha[256 \| 384 \| 512]-hmac: esp-aes, esp-3des, esp-sha-hmac, esp-sha256-hmac, esp-sha384-hmac, esp-sha512-hmac |
+| `crypto isakmp disconnect-notify` | F | có | Tell the peer when we leave (stored in the configuration; no effect in the simulation) |
+| `crypto isakmp identity` | F | có | Remove: who we say we are |
+| `crypto isakmp identity <address\|hostname\|auto\|key-id>` | F | có | Who we say we are (stored in the configuration; no effect in the simulation): address, hostname, auto, key-id |
+| `crypto isakmp nat-traversal` | F | có | Remove: seconds between keepalives through nat |
+| `crypto isakmp nat-traversal <10-3600>` | F | có | Seconds between keepalives through NAT (stored in the configuration; no effect in the simulation) |
 | `crypto isakmp policy <1-10000>` | R |  | Phase 1 policy; the lowest number is tried first |
 | `crypto key generate ecdsa label <label>` | F |  | Make a key pair for a certificate |
+| `crypto key generate rsa` | F |  | Keys for SSH, 2048 bits |
+| `crypto key generate rsa modulus <bits>` | F |  | 1024 \| 2048 \| 3072 \| 4096: 2048, 3072, 4096 |
 | `crypto key import ecdsa label <label>` | F | có | Destroy a key pair |
 | `crypto key import ecdsa label <label> <private-key>` | F | có | Put a key pair back, or copy one from another device |
 | `crypto key zeroize ecdsa label <label>` | F |  | Destroy a key pair |
@@ -844,19 +1019,79 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `default-group-policy <name>` | F |  | Policy for users of this profile |
 | `deny domain <domain>` | F | có | A domain and everything under it (* for every site) |
 | `deny url <address>` | F | có | One part of a site: <domain>/<path> and everything under it, /ad* for a beginning. HTTPS has to be decrypted (ssl-policy) |
-| `description` | F | có | Remove the description |
+| `description` | F | có | Remove the note |
 | `description <text...>` | F |  | What this object is for |
+| `dhcpd address <from-to> <nameif>` | F | có | Addresses to lease on an interface: 10.0.0.10-10.0.0.99 inside |
+| `dhcpd auto_config` | F | có | Remove: hand out what the provider told this interface |
+| `dhcpd auto_config <nameif>` | F | có | Hand out what the provider told this interface (stored in the configuration; no effect in the simulation) |
+| `dhcpd dns` | F | có | Back to the default |
+| `dhcpd dns <servers...>` | F |  | Name servers for the clients |
+| `dhcpd dns <value...>` | F | có | Back to the default |
+| `dhcpd domain` | F | có | Back to the default |
+| `dhcpd domain <name>` | F |  | Domain for the clients |
+| `dhcpd domain <value...>` | F | có | Back to the default |
+| `dhcpd enable <nameif>` | F | có | Answer DHCP on this interface |
+| `dhcpd lease` | F | có | Back to the default |
+| `dhcpd lease <300-1048575>` | F |  | Seconds a lease lasts (3600) |
+| `dhcpd lease <value...>` | F | có | Back to the default |
+| `dhcpd option <1-255>` | F | có | Remove an option |
+| `dhcpd option <1-255> <value...>` | F | có | ip <address> [<address>] \| ascii <text> \| hex <digits>: 3 is the gateway, 66 and 150 the TFTP server: ip, ascii, hex |
+| `dhcpd ping_timeout` | F | có | Remove: milliseconds to check that an address is free |
+| `dhcpd ping_timeout <100-10000>` | F | có | Milliseconds to check that an address is free (stored in the configuration; no effect in the simulation) |
+| `dhcprelay enable <nameif>` | F | có | Take DHCP questions on this interface to the servers |
+| `dhcprelay server <ip> <nameif>` | F | có | Where DHCP questions are sent |
+| `dhcprelay setroute <nameif>` | F | có | Name the firewall as the gateway (stored in the configuration; no effect in the simulation) |
+| `dhcprelay timeout` | F | có | Remove: seconds to wait for a server |
+| `dhcprelay timeout <1-3600>` | F | có | Seconds to wait for a server (stored in the configuration; no effect in the simulation) |
+| `dns domain-lookup <nameif>` | F | có | Look up names through this interface |
+| `dns name-server <servers...>` | F | có | Name servers to ask |
+| `dns server-group <name>` | F |  | Name servers, as a group (DefaultDNS) |
+| `domain-name` | F | có | Remove the domain |
+| `domain-name <name>` | F |  | Domain of the firewall |
 | `dpd` | R | có | No dead peer detection |
 | `dpd <10-3600> <2-60> <mode>` | R |  | Notice a peer that is gone: on-demand, periodic |
 | `encryption <algorithm>` | F |  | aes-256 \| aes-192 \| aes \| 3des: aes-256, aes-192, aes, 3des |
 | `encryption <algorithms...>` | R |  | aes-cbc-128 \| aes-cbc-192 \| aes-cbc-256 \| 3des: aes-cbc-128, aes-cbc-192, aes-cbc-256, 3des |
 | `end` | R, S, F |  | Exit to privileged EXEC mode |
+| `established <rule...>` | F | có | Connections back that belong to one that is open (stored in the configuration; no effect in the simulation) |
 | `exit` | R, S, F |  | Exit from the current mode |
 | `failover` | F | có | Turn failover on |
 | `failover interface ip <name> <ip> <mask> standby <ip>` | F |  | Addresses of the failover link |
 | `failover interface ip <name> <rest...>` | F | có | Remove the addresses of the failover link |
+| `failover interface-policy` | F | có | Remove: failed interfaces before the other unit takes over |
+| `failover interface-policy <1-100>` | F | có | Failed interfaces before the other unit takes over (stored in the configuration; no effect in the simulation) |
+| `failover ipsec pre-shared-key` | F | có | Remove: ipsec between the units |
+| `failover ipsec pre-shared-key <key>` | F | có | IPsec between the units (stored in the configuration; no effect in the simulation) |
+| `failover key` | F | có | Remove: protect what the units say to each other |
+| `failover key <key>` | F | có | Protect what the units say to each other (stored in the configuration; no effect in the simulation) |
 | `failover lan interface <name> <interface>` | F | có | The link to the other unit |
 | `failover lan unit <unit>` | F | có | primary \| secondary: primary, secondary |
+| `failover link <name> <interface>` | F | có | The link the connection table is copied over |
+| `failover mac address <interface>` | F | có | Remove: mac addresses of the pair |
+| `failover mac address <interface> <active> <standby>` | F | có | MAC addresses of the pair (stored in the configuration; no effect in the simulation) |
+| `failover polltime <time...>` | F | có | unit \| interface, and seconds between hellos (stored in the configuration; no effect in the simulation) |
+| `failover replication http` | F | có | Copy web connections too (stored in the configuration; no effect in the simulation) |
+| `failover replication rate` | F | có | Remove: connections copied per second |
+| `failover replication rate <rate>` | F | có | Connections copied per second (stored in the configuration; no effect in the simulation) |
+| `failover timeout` | F | có | Remove: how long asymmetric connections are kept |
+| `failover timeout <hh:mm:ss>` | F | có | How long asymmetric connections are kept (stored in the configuration; no effect in the simulation) |
+| `flow-export delay flow-create` | F | có | Remove: seconds before a flow is reported |
+| `flow-export delay flow-create <1-180>` | F | có | Seconds before a flow is reported (stored in the configuration; no effect in the simulation) |
+| `flow-export destination <nameif> <ip>` | F | có | Remove: netflow collector |
+| `flow-export destination <nameif> <ip> <1-65535>` | F | có | NetFlow collector (stored in the configuration; no effect in the simulation) |
+| `flow-export template timeout-rate` | F | có | Remove: minutes between templates |
+| `flow-export template timeout-rate <1-3600>` | F | có | Minutes between templates (stored in the configuration; no effect in the simulation) |
+| `fqdn` | F | có | Remove the name |
+| `fqdn <name>` | F |  | Whatever addresses this name has in DNS (needs dns name-server) |
+| `fqdn v4 <name>` | F |  | Whatever addresses this name has in DNS (needs dns name-server) |
+| `fqdn v6 <name>` | F |  | Whatever addresses this name has in DNS (needs dns name-server) |
+| `fragment chain` | F | có | Remove: fragments of one packet |
+| `fragment chain <1-8200> <nameif>` | F | có | Fragments of one packet (stored in the configuration; no effect in the simulation) |
+| `fragment size` | F | có | Remove: packets waiting for fragments |
+| `fragment size <1-30000>` | F | có | Packets waiting for fragments (stored in the configuration; no effect in the simulation) |
+| `fragment timeout` | F | có | Remove: seconds to wait for them |
+| `fragment timeout <1-30>` | F | có | Seconds to wait for them (stored in the configuration; no effect in the simulation) |
+| `ftp mode passive` | F | có | How the firewall itself fetches files (stored in the configuration; no effect in the simulation) |
 | `group <number>` | F |  | Diffie-Hellman group: 1 \| 2 \| 5 \| 14 \| 15 \| 16 \| 19 \| 20 \| 21 |
 | `group <numbers...>` | R |  | Diffie-Hellman groups: 1, 2, 5, 14, 15, 16, 19, 20, 21: 1, 2, 5, 14, 15, 16, 19, 20, 21 |
 | `group-alias <name>` | F | có | Remove a name |
@@ -866,9 +1101,16 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `group-policy <name> attributes` | F | có | Change a group policy |
 | `group-policy <name> internal` | F |  | Settings for a group of VPN users |
 | `host <ip>` | F | có | One address, IPv4 or IPv6 |
+| `hpm topN enable` | F | có | Remember the busiest hosts (stored in the configuration; no effect in the simulation) |
 | `http <network> <mask> <nameif>` | F | có | Hosts that may manage the firewall with HTTP |
 | `http <prefix> <nameif>` | F | có | IPv6 hosts (X:X::/<0-128>) that may manage the firewall with HTTP |
+| `http redirect <nameif>` | F | có | Remove: send http to https |
+| `http redirect <nameif> <1-65535>` | F | có | Send HTTP to HTTPS (stored in the configuration; no effect in the simulation) |
+| `http server enable` | F | có | HTTPS for the graphical manager |
+| `http server enable <1-65535>` | F |  | HTTPS for the graphical manager; only 443 is served |
 | `icmp <action> <source...>` | F | có | permit\|deny any\|host <ip>\|<network> <mask> <nameif>: who may ping the firewall |
+| `icmp unreachable rate-limit` | F | có | Remove: icmp errors the firewall sends |
+| `icmp unreachable rate-limit <1-100> burst-size <1-10>` | F | có | ICMP errors the firewall sends (stored in the configuration; no effect in the simulation) |
 | `ikev2 local-authentication certificate` | F | có | Do not use the certificate |
 | `ikev2 local-authentication certificate <trustpoint>` | F | có | Prove ourselves with a certificate |
 | `ikev2 local-authentication pre-shared-key` | F | có | Remove the key |
@@ -880,10 +1122,9 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ikev2 remote-authentication eap query-identity` | F | có | Users log in with a name and password |
 | `ikev2 remote-authentication pre-shared-key` | F | có | Remove the key of the peer |
 | `ikev2 remote-authentication pre-shared-key <key>` | F | có | The key the peer has to know; it may differ from ours |
-| `inspect <protocol>` | F | có | dns \| ftp \| icmp \| tftp \| snmp \| http: dns, ftp, icmp, tftp, snmp, http |
+| `inspect <protocol...>` | F | có | dns \| ftp \| icmp \| icmp error \| tftp \| snmp \| http \| esmtp \| h323 h225 \| h323 ras \| ip-options \| ipsec-pass-thru \| netbios \| pptp \| rsh \| rtsp \| sip \| skinny \| sqlnet \| sunrpc \| xdmcp; http <url-filter or HTTP map>: dns, ftp, icmp, icmp error, tftp, snmp, http, esmtp, h323 h225, h323 ras, ip-options, ipsec-pass-thru, netbios, pptp, rsh, rtsp, sip, skinny, sqlnet, sunrpc, xdmcp |
 | `inspect file` | F | có | Stop checking files |
 | `inspect file <mode>` | F | có | Send unknown files to the sandbox: block known malware, hold until the verdict, or only monitor: block, hold, monitor |
-| `inspect http <filter>` | F | có | Check every web request against a url-filter |
 | `inspect tls` | F | có | Stop reading HTTPS |
 | `inspect tls <policy>` | F | có | Decrypt HTTPS as this ssl-policy says, so that IPS can read it |
 | `integrity <algorithm>` | F |  | sha512 \| sha384 \| sha256 \| sha: sha512, sha384, sha256, sha |
@@ -893,6 +1134,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ip local pool <name>` | F | có | Remove the pool |
 | `ip local pool <name> <range> mask <mask>` | F | có | Addresses for VPN users: <first>-<last> |
 | `ip sla <1-2147483647>` | R, S |  | A probe that measures a path |
+| `ip verify reverse-path interface <nameif>` | F | có | Drop packets whose source is not reached through the interface they came in by |
 | `ip vrf <name>` | R, S |  | VRF for IPv4 (older form of vrf definition) |
 | `ips` | F | có | Stop looking for attacks |
 | `ips <mode> fail-open` | F |  | inline blocks attacks in web traffic, promiscuous only reports them: inline, promiscuous |
@@ -910,47 +1152,158 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `lifetime` | R | có | One day |
 | `lifetime <120-86400>` | R |  | Seconds |
 | `lifetime seconds <seconds>` | F |  | How long a tunnel lives before it is negotiated again |
+| `logging asdm` | F | có | Remove: messages for the graphical manager |
+| `logging asdm <level>` | F | có | Messages for the graphical manager (stored in the configuration; no effect in the simulation) |
+| `logging asdm-buffer-size` | F | có | Remove: how many of them |
+| `logging asdm-buffer-size <100-512>` | F | có | How many of them (stored in the configuration; no effect in the simulation) |
+| `logging buffer-size` | F | có | The default size |
+| `logging buffer-size <4096-1048576>` | F |  | Bytes of the log in memory |
+| `logging class <class>` | F | có | Remove: messages of one kind |
+| `logging class <class> <where...>` | F | có | Messages of one kind (stored in the configuration; no effect in the simulation) |
+| `logging debug-trace` | F | có | Debug output to the log (stored in the configuration; no effect in the simulation) |
+| `logging device-id hostname` | F |  | Put the name of the firewall in each message |
+| `logging enable` | F | có | Turn logging on |
+| `logging facility <16-23>` | F |  | Facility of messages to servers (20 is local4) |
+| `logging flash-bufferwrap` | F | có | Copy the buffer to flash when it is full (stored in the configuration; no effect in the simulation) |
+| `logging from-address` | F | có | Remove: sender of those |
+| `logging from-address <address>` | F | có | Sender of those (stored in the configuration; no effect in the simulation) |
+| `logging host <nameif> <server...>` | F | có | <ip> [udp/514 \| tcp/1470]: a syslog server and the interface it is behind |
+| `logging list <name>` | F | có | Remove the set |
+| `logging list <name> level <level>` | F |  | A set of messages by severity: emergencies, alerts, critical, errors, warnings, notifications, informational, debugging |
+| `logging list <name> message <id-id>` | F |  | A set of messages by number: 302013 or 302013-302016 |
+| `logging mail` | F | có | Remove: messages by e-mail |
+| `logging mail <level>` | F | có | Messages by e-mail (stored in the configuration; no effect in the simulation) |
+| `logging message <100000-999999>` | F | có | Log this message again |
+| `logging message <100000-999999> level <level>` | F | có | Another severity for this message: emergencies, alerts, critical, errors, warnings, notifications, informational, debugging |
+| `logging permit-hostdown` | F | có | Go on when a TCP syslog server is down (stored in the configuration; no effect in the simulation) |
+| `logging queue` | F | có | Remove: messages that may wait |
+| `logging queue <0-8192>` | F | có | Messages that may wait (stored in the configuration; no effect in the simulation) |
+| `logging rate-limit <rate...>` | F | có | Messages per interval (stored in the configuration; no effect in the simulation) |
+| `logging recipient-address <address>` | F | có | Who gets them (stored in the configuration; no effect in the simulation) |
+| `logging standby` | F | có | The unit in reserve logs too (stored in the configuration; no effect in the simulation) |
+| `logging timestamp` | F | có | Put the time before each message |
+| `mac-address auto` | F | có | Addresses for shared interfaces (stored in the configuration; no effect in the simulation) |
+| `management-access` | F | có | Only from its own network |
+| `management-access <nameif>` | F | có | An interface that may be managed from inside a VPN tunnel |
 | `match identity remote address <ip>` | R | có | Peers this profile is for |
 | `match identity remote address <ip> <mask>` | R | có | Peers this profile is for |
 | `monitor-interface <nameif>` | F | có | A failure here counts for failover (default) |
+| `mtu <nameif>` | F | có | 1500 bytes |
+| `mtu <nameif> <64-9198>` | F |  | Largest packet on an interface |
+| `name <ip>` | F | có | Remove a name |
+| `name <ip> <name>` | F | có | A name to type instead of an address |
+| `names` | F | có | Use names for addresses |
 | `nat` | F | có | Remove the translation of this object |
+| `nat <pair> <1-2147483647> source <rule...>` | F |  | Put a rule at this place among the manual rules |
+| `nat <pair> after-auto <1-2147483647> source <rule...>` | F |  | A rule at this place after object NAT |
+| `nat <pair> after-auto source <rule...>` | F | có | A rule tried after object NAT |
 | `nat <pair> dynamic <mapped...>` | F |  | (real,mapped) dynamic interface [ipv6]\|<object> |
-| `nat <pair> source <rule...>` | F | có | (real,mapped) source static\|dynamic <object> <object\|interface> [destination static <mapped> <real>] |
+| `nat <pair> source <rule...>` | F | có | (real,mapped) source static\|dynamic <object> <object\|interface\|pat-pool <object>> [destination static <mapped> <real>] [service <object> <object>] [dns] [unidirectional] [inactive] |
 | `nat <pair> static <mapped...>` | F |  | (real,mapped) static <address\|object\|interface> [service tcp\|udp <real port> <mapped port>] |
 | `nat <rule...>` | F | có | Remove the translation of this object |
 | `network-object <address...>` | F | có | host <ip> \| <network> <mask> \| <ipv6 prefix> \| object <name> |
 | `object network <name>` | F | có | A named host, subnet or range |
 | `object service <name>` | F | có | A named service |
+| `object-group icmp-type <name>` | F | có | A group of ICMP messages |
 | `object-group network <name>` | F | có | A group of hosts and networks |
+| `object-group protocol <name>` | F | có | A group of protocols |
 | `object-group service <name>` | F | có | A group of services |
 | `object-group service <name> <protocol>` | F | có | A group of ports of tcp, udp or both: tcp, udp, tcp-udp |
+| `object-group-search access-control` | F | có | Search groups instead of expanding them (stored in the configuration; no effect in the simulation) |
+| `pager lines` | F | có | Remove: lines before a pause |
+| `pager lines <0-2147483647>` | F | có | Lines before a pause (stored in the configuration; no effect in the simulation) |
+| `passwd` | F | có | No telnet password |
+| `passwd <password>` | F |  | Password of telnet logins |
+| `password <password>` | F |  | Password of telnet logins |
+| `password encryption aes` | F | có | Encrypt keys in the configuration (stored in the configuration; no effect in the simulation) |
+| `password-policy lifetime` | F | có | Remove: days a password lasts |
+| `password-policy lifetime <0-65536>` | F | có | Days a password lasts (stored in the configuration; no effect in the simulation) |
+| `password-policy minimum-changes` | F | có | Remove: characters to change |
+| `password-policy minimum-changes <0-32>` | F | có | Characters to change (stored in the configuration; no effect in the simulation) |
+| `password-policy minimum-length` | F | có | Any length |
+| `password-policy minimum-length <3-32>` | F |  | Shortest password accepted |
+| `password-policy minimum-lowercase` | F | có | Remove: small letters in a password |
+| `password-policy minimum-lowercase <0-32>` | F | có | Small letters in a password (stored in the configuration; no effect in the simulation) |
+| `password-policy minimum-numeric` | F | có | Remove: digits in a password |
+| `password-policy minimum-numeric <0-32>` | F | có | Digits in a password (stored in the configuration; no effect in the simulation) |
+| `password-policy minimum-special` | F | có | Remove: signs in a password |
+| `password-policy minimum-special <0-32>` | F | có | Signs in a password (stored in the configuration; no effect in the simulation) |
+| `password-policy minimum-uppercase` | F | có | Remove: capitals in a password |
+| `password-policy minimum-uppercase <0-32>` | F | có | Capitals in a password (stored in the configuration; no effect in the simulation) |
 | `peer <name>` | R | có | A peer, by any name |
 | `permit domain <domain>` | F | có | A domain and everything under it (* for every site) |
 | `permit url <address>` | F | có | One part of a site: <domain>/<path> and everything under it, /ad* for a beginning. HTTPS has to be decrypted (ssl-policy) |
 | `pki trustpoint` | R | có | Any certificate we have |
 | `pki trustpoint <name>` | R | có | The certificate to show |
-| `policy-map <name>` | F |  | The global policy: global_policy |
+| `police input` | F | có | No limit |
+| `police input <8000-2000000000>` | F |  | Bits per second; more is dropped |
+| `police input <8000-2000000000> <1000-512000000>` | F |  | Bits per second and a burst in bytes |
+| `police input <8000-2000000000> <1000-512000000> conform-action transmit exceed-action drop` | F |  | The same, written in full |
+| `police output` | F | có | No limit |
+| `police output <8000-2000000000>` | F |  | Bits per second; more is dropped |
+| `police output <8000-2000000000> <1000-512000000>` | F |  | Bits per second and a burst in bytes |
+| `police output <8000-2000000000> <1000-512000000> conform-action transmit exceed-action drop` | F |  | The same, written in full |
+| `policy-map <name>` | F | có | What happens to each class of traffic; global_policy is there from the start |
+| `policy-map type inspect dns <name>` | F |  | Settings of DNS inspection |
+| `policy-map type inspect http <name>` | F | có | What happens to web requests |
 | `port-object <ports...>` | F | có | eq <port> \| range <first> <last> |
 | `pre-shared-key` | R | có | Forget the keys |
 | `pre-shared-key <key...>` | R |  | [local \| remote] key; without either it is used both ways |
 | `pre-shared-key <which>` | R | có | Forget the local or the remote key: local, remote |
+| `prefix-list <rule...>` | F | có | As on a router |
+| `priority` | F | có | Send this class first when an interface is busy |
+| `priority-queue <nameif>` | F | có | A queue for priority classes (stored in the configuration; no effect in the simulation) |
+| `privilege <what...>` | F | có | cmd \| show \| clear level <n> mode exec command <word> (stored in the configuration; no effect in the simulation) |
+| `prompt` | F | có | Only the name |
+| `prompt <words...>` | F |  | hostname \| domain \| priority \| state \| context: hostname, domain, priority, state, context |
 | `proposal <name>` | R, S, F | có | Offer this proposal |
 | `protocol esp encryption <algorithm>` | F |  | aes-256 \| aes-192 \| aes \| 3des: aes-256, aes-192, aes, 3des |
 | `protocol esp integrity <algorithm>` | F |  | sha512 \| sha384 \| sha256 \| sha: sha512, sha384, sha256, sha |
+| `quota management-session` | F | có | Remove: management sessions at once |
+| `quota management-session <0-15>` | F | có | Management sessions at once (stored in the configuration; no effect in the simulation) |
 | `range <low> <high>` | F | có | First and last address |
+| `regex <name>` | F | có | Delete a pattern |
+| `regex <name> <pattern...>` | F |  | A pattern for HTTP inspection, in quotes |
 | `route <nameif> <network> <mask> <gateway>` | F | có | Static route out of a named interface (0 0 for the default route) |
 | `route <nameif> <network> <mask> <gateway> <distance>` | F | có | Static route with an administrative distance |
 | `route <nameif> <network> <mask> <gateway> <distance> track <1-1000>` | F | có | Static route that goes away when a track object is down |
+| `route null0 <network> <mask>` | F | có | Drop what goes there |
 | `same-security-traffic permit <scope>` | F | có | inter-interface \| intra-interface: inter-interface, intra-interface |
 | `service <service...>` | F |  | tcp\|udp [source <ports>] [destination <ports>] \| icmp [type] |
+| `service resetinbound` | F | có | Answer refused connections with a reset (stored in the configuration; no effect in the simulation) |
+| `service resetoutbound` | F | có | Answer refused connections to the outside with a reset (stored in the configuration; no effect in the simulation) |
+| `service resetoutside` | F | có | Answer refused connections from outside with a reset (stored in the configuration; no effect in the simulation) |
+| `service sw-reset-button` | F | có | The reset button (stored in the configuration; no effect in the simulation) |
 | `service-object <service...>` | F | có | tcp\|udp destination eq <port> \| icmp \| object <name> |
+| `service-policy <map> interface <nameif>` | F | có | Apply a policy map to one interface |
 | `service-policy global_policy global` | F |  | Apply the global policy (always on) |
-| `set connection <options...>` | F | có | conn-max <n> \| embryonic-conn-max <n> \| per-client-max <n> \| decrement-ttl |
+| `set connection <options...>` | F | có | conn-max \| embryonic-conn-max \| per-client-max <n> \| decrement-ttl \| timeout idle\|half-closed\|embryonic <hh:mm:ss> \| advanced-options tcp-state-bypass |
 | `sla monitor <1-2147483647>` | F | có | A probe that watches a provider |
 | `sla monitor schedule <1-2147483647>` | F | có | Stop the probe |
 | `sla monitor schedule <1-2147483647> life forever start-time now` | F |  | Start the probe |
+| `snmp-server enable` | F |  | Answer SNMP |
+| `snmp-server host <nameif> <options...>` | F | có | <ip> community <text> [version 2c] \| <ip> version 3 <user>: where traps go: community, version, poll, trap |
 | `ssh <network> <mask> <nameif>` | F | có | Hosts that may manage the firewall with SSH |
 | `ssh <prefix> <nameif>` | F | có | IPv6 hosts (X:X::/<0-128>) that may manage the firewall with SSH |
+| `ssh cipher encryption` | F | có | Remove: ciphers of ssh |
+| `ssh cipher encryption <level>` | F | có | Ciphers of SSH (stored in the configuration; no effect in the simulation) |
+| `ssh cipher integrity` | F | có | Remove: integrity of ssh |
+| `ssh cipher integrity <level>` | F | có | Integrity of SSH (stored in the configuration; no effect in the simulation) |
+| `ssh key-exchange group` | F | có | Remove: key exchange of ssh |
+| `ssh key-exchange group <group>` | F | có | Key exchange of SSH (stored in the configuration; no effect in the simulation) |
+| `ssh timeout <1-60>` | F |  | Minutes a quiet SSH or telnet session stays open |
+| `ssh version` | F | có | Both versions |
+| `ssh version <1-2>` | F |  | Version of SSH |
+| `ssl cipher <version>` | F | có | Remove: ciphers by tls version |
+| `ssl cipher <version> <level>` | F | có | Ciphers by TLS version (stored in the configuration; no effect in the simulation) |
+| `ssl client-version` | F | có | Remove: oldest tls version used |
+| `ssl client-version <tlsv1\|tlsv1.1\|tlsv1.2>` | F | có | Oldest TLS version used (stored in the configuration; no effect in the simulation): tlsv1, tlsv1.1, tlsv1.2 |
+| `ssl dh-group` | F | có | Remove: diffie-hellman group |
+| `ssl dh-group <group14\|group19\|group20\|group21\|group24>` | F | có | Diffie-Hellman group (stored in the configuration; no effect in the simulation): group14, group19, group20, group21, group24 |
+| `ssl ecdh-group` | F | có | Remove: elliptic curve group |
+| `ssl ecdh-group <group19\|group20\|group21>` | F | có | Elliptic curve group (stored in the configuration; no effect in the simulation): group19, group20, group21 |
+| `ssl server-version` | F | có | Remove: oldest tls version accepted |
+| `ssl server-version <tlsv1\|tlsv1.1\|tlsv1.2\|dtlsv1\|dtlsv1.2>` | F | có | Oldest TLS version accepted (stored in the configuration; no effect in the simulation): tlsv1, tlsv1.1, tlsv1.2, dtlsv1, dtlsv1.2 |
 | `ssl trust-point` | F | có | Show a temporary certificate again |
 | `ssl trust-point <trustpoint>` | F | có | The certificate VPN users are shown |
 | `ssl-policy <name>` | F | có | Which HTTPS connections the firewall reads |
@@ -963,18 +1316,55 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `switch <1-9> provision <type>` | R, S |  | Expect a switch of a type under this number |
 | `switch <1-9> renumber <1-9>` | R, S |  | New number for a member, from its next boot |
 | `sysopt connection permit-vpn` | F | có | Traffic from a tunnel skips the interface access lists (default) |
+| `sysopt connection preserve-vpn-flows` | F | có | Keep connections when a tunnel drops (stored in the configuration; no effect in the simulation) |
+| `sysopt connection reclassify-vpn` | F | có | Look at old connections when a tunnel comes up (stored in the configuration; no effect in the simulation) |
 | `sysopt connection tcpmss` | F | có | Leave the segment size alone |
 | `sysopt connection tcpmss <500-1460>` | F |  | Largest TCP segment for connections through the firewall |
+| `sysopt connection timewait` | F | có | Hold closed connections a while (stored in the configuration; no effect in the simulation) |
+| `sysopt noproxyarp <nameif>` | F | có | Do not answer ARP for translated addresses |
 | `telnet <network> <mask> <nameif>` | F | có | Hosts that may manage the firewall with TELNET |
 | `telnet <prefix> <nameif>` | F | có | IPv6 hosts (X:X::/<0-128>) that may manage the firewall with TELNET |
+| `telnet timeout <1-1440>` | F |  | Minutes a quiet telnet session stays open |
+| `terminal width` | F | có | Remove: width of the terminal |
+| `terminal width <0-511>` | F | có | Width of the terminal (stored in the configuration; no effect in the simulation) |
+| `threat-detection basic-threat` | F | có | Count refused packets by reason (stored in the configuration; no effect in the simulation) |
+| `threat-detection rate <rate...>` | F | có | Limits before a message (stored in the configuration; no effect in the simulation) |
 | `threat-detection scanning-threat` | F | có | Notice hosts that scan addresses and ports |
 | `threat-detection scanning-threat shun` | F |  | Notice scanners and shut them out |
 | `threat-detection scanning-threat shun duration` | F | có | Back to one hour |
 | `threat-detection scanning-threat shun duration <30-2592000>` | F |  | Seconds a scanner stays shut out |
 | `threat-detection scanning-threat shun except ip-address <network> <mask>` | F | có | Never shut these addresses out |
+| `threat-detection statistics` | F | có | Count traffic of rules and hosts (stored in the configuration; no effect in the simulation) |
+| `threat-detection statistics <access-list\|host\|port\|protocol\|tcp-intercept>` | F | có | Count traffic of one kind (stored in the configuration; no effect in the simulation): access-list, host, port, protocol, tcp-intercept |
 | `time-range <name>` | R, S, F | có | When access list entries apply |
 | `timeout <what>` | F | có | Back to the default |
 | `timeout <what> <time>` | F | có | conn \| half-closed \| embryonic \| udp \| icmp, as hh:mm:ss |
+| `timeout conn-holddown` | F | có | Remove: when the route of a connection is gone |
+| `timeout conn-holddown <hh:mm:ss>` | F | có | When the route of a connection is gone (stored in the configuration; no effect in the simulation) |
+| `timeout floating-conn` | F | có | Remove: when a better route appears |
+| `timeout floating-conn <hh:mm:ss>` | F | có | When a better route appears (stored in the configuration; no effect in the simulation) |
+| `timeout h225` | F | có | Remove: h.225 signalling |
+| `timeout h225 <hh:mm:ss>` | F | có | H.225 signalling (stored in the configuration; no effect in the simulation) |
+| `timeout h323` | F | có | Remove: h.323 calls |
+| `timeout h323 <hh:mm:ss>` | F | có | H.323 calls (stored in the configuration; no effect in the simulation) |
+| `timeout mgcp` | F | có | Remove: mgcp |
+| `timeout mgcp <hh:mm:ss>` | F | có | MGCP (stored in the configuration; no effect in the simulation) |
+| `timeout pat-xlate` | F | có | The default |
+| `timeout pat-xlate <hh:mm:ss>` | F | có | How long an unused port translation is kept (0:00:30) |
+| `timeout sctp` | F | có | Remove: sctp |
+| `timeout sctp <hh:mm:ss>` | F | có | SCTP (stored in the configuration; no effect in the simulation) |
+| `timeout sip` | F | có | Remove: sip calls |
+| `timeout sip <hh:mm:ss>` | F | có | SIP calls (stored in the configuration; no effect in the simulation) |
+| `timeout sip_media` | F | có | Remove: voice of sip calls |
+| `timeout sip_media <hh:mm:ss>` | F | có | Voice of SIP calls (stored in the configuration; no effect in the simulation) |
+| `timeout sunrpc` | F | có | Remove: sun rpc |
+| `timeout sunrpc <hh:mm:ss>` | F | có | Sun RPC (stored in the configuration; no effect in the simulation) |
+| `timeout tcp-proxy-reassembly` | F | có | Remove: segments waiting to be put in order |
+| `timeout tcp-proxy-reassembly <hh:mm:ss>` | F | có | Segments waiting to be put in order (stored in the configuration; no effect in the simulation) |
+| `timeout uauth` | F | có | Remove: how long a login lasts |
+| `timeout uauth <hh:mm:ss> <absolute\|inactivity>` | F | có | How long a login lasts (stored in the configuration; no effect in the simulation): absolute, inactivity |
+| `timeout xlate` | F | có | The default |
+| `timeout xlate <hh:mm:ss>` | F | có | How long an unused address translation is kept (3:00:00) |
 | `track <1-1000>` | R, S, F | có | Open a track object |
 | `track <1-1000> interface <name> ip routing` | R, S, F |  | Up while the interface is up and has an address |
 | `track <1-1000> interface <name> line-protocol` | R, S, F |  | Follow the state of an interface |
@@ -991,6 +1381,9 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `tunnel-group <name> ipsec-attributes` | F |  | The key shared with this peer, or IKEv2 for the users of a profile |
 | `tunnel-group <name> type remote-access` | F |  | A connection profile for VPN users |
 | `tunnel-group <name> webvpn-attributes` | F |  | The names users pick from |
+| `tunnel-group-map default-group` | F | có | Remove: the group when nothing fits |
+| `tunnel-group-map default-group <name>` | F | có | The group when nothing fits (stored in the configuration; no effect in the simulation) |
+| `tunnel-group-map enable <rules\|ou\|ike-id\|peer-ip>` | F | có | How a certificate picks a tunnel group (stored in the configuration; no effect in the simulation): rules, ou, ike-id, peer-ip |
 | `url-filter <name>` | F | có | A list of web sites to allow or block |
 | `vpdn group <name>` | F | có | Remove the provider |
 | `vpdn group <name> localname <username>` | F | có | The subscriber name at the provider |
@@ -998,14 +1391,22 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `vpdn group <name> request dialout pppoe` | F | có | A provider to dial with PPPoE |
 | `vpdn username <name>` | F | có | Remove a subscriber name |
 | `vpdn username <name> password <password>` | F |  | Password of a subscriber name |
+| `vpn-sessiondb max-anyconnect-premium-or-essentials-limit` | F | có | Remove: users at once |
+| `vpn-sessiondb max-anyconnect-premium-or-essentials-limit <1-10000>` | F | có | Users at once (stored in the configuration; no effect in the simulation) |
+| `vpn-sessiondb max-other-vpn-limit` | F | có | Remove: site-to-site tunnels at once |
+| `vpn-sessiondb max-other-vpn-limit <1-10000>` | F | có | Site-to-site tunnels at once (stored in the configuration; no effect in the simulation) |
 | `vrf definition <name>` | R, S |  | VRF: a routing table, and a router, of its own |
 | `webvpn` | F | có | VPN over TLS for users |
+| `xlate per-session <rule...>` | F | có | permit \| deny, and the traffic whose translation ends with the connection (stored in the configuration; no effect in the simulation) |
 
 ## EXEC khác
 
 | Lệnh | Thiết bị | `no` | Tác dụng |
 |---|---|---|---|
 | `archive config` | R, S, F |  | Archive the running configuration now |
+| `capture <name>` | F | có | Stop and forget a capture |
+| `capture <name> <options...>` | F |  | interface <nameif> \| match <protocol> <source> <destination> \| access-list <acl> \| type asp-drop [all\|<reason>] \| buffer <bytes> \| circular-buffer: keep a copy of packets: type, interface, match, access-list, buffer, circular-buffer, stop |
+| `capture <name> stop` | F | có | Go on capturing |
 | `clock set <time> <day> <month> <year>` | R, S, F |  | hh:mm:ss day month year (local time) |
 | `configure confirm` | R, S, F |  | Keep the changes: cancel the pending rollback |
 | `configure replace <url>` | R, S, F |  | Replace the running-config with a file (asks to confirm) |
@@ -1015,6 +1416,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `configure terminal` | R, S, F |  | Enter configuration mode |
 | `configure terminal revert timer <minutes>` | R, S, F |  | Configure with a safety net: roll back unless "configure confirm" within the time |
 | `configure terminal revert timer idle <minutes>` | R, S, F |  | Roll back if nothing is typed for the time |
+| `copy /pcap <source> <destination>` | F |  | capture:<name> disk0:<file>: keep a capture as text |
 | `copy <source> <destination>` | R, S, F |  | running-config \| startup-config \| flash:[file] \| tftp: \| ftp: \| scp: \| sftp: (URLs such as tftp://10.0.0.100/r1-confg work too) |
 | `crypto ca server grant <request>` | F |  | Sign a waiting request: its number, or all |
 | `crypto ca server reject <request>` | F |  | Turn a waiting request down |
@@ -1036,6 +1438,9 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `erase startup-config` | R, S, F |  | Erase the startup configuration |
 | `event manager run <name>` | R, S |  | Run an applet now (event none) |
 | `failover active` | F | có | Make this unit the active one |
+| `failover exec <unit> <command...>` | F |  | active \| standby \| mate: run a command on that unit: active, standby, mate |
+| `failover reload-standby` | F |  | Restart the unit in reserve |
+| `failover reset` | F |  | Look at the other unit and the interfaces afresh |
 | `hw-module beacon switch` | R, S, F | có | Remove: on\|off: the blue locator light |
 | `hw-module beacon switch <1-9> <state>` | R, S, F | có | on\|off: the blue locator light (stored in the configuration; no effect in the simulation) |
 | `logout` | R, S, F |  | Exit from the EXEC |
@@ -1048,6 +1453,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ping <host> <options...>` | R, S, F |  | Echo options: repeat, size, source, timeout, df-bit |
 | `ping ip <host>` | R, S, F |  | IP echo |
 | `ping ipv6 <host>` | R, S, F |  | IPv6 echo |
+| `ping tcp <host> <port>` | F |  | Does a TCP port answer? |
 | `ping vrf <vrf> <host>` | R, S |  | Send echo messages, in a VRF |
 | `ping vrf <vrf> <host> <options...>` | R, S |  | Echo options, in a VRF: repeat, size, source, timeout, df-bit |
 | `redundancy force-switchover` | R, S |  | Hand over to the standby switch |
@@ -1057,6 +1463,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `reload cancel` | R, S, F |  | Cancel a scheduled reload |
 | `reload in <mmm\|hhh:mm>` | R, S, F |  | Reload after a time interval |
 | `reload in <mmm\|hhh:mm> <reason...>` | R, S, F |  | Reload after a time interval, with a reason |
+| `reload noconfirm` | F |  | Restart without questions |
 | `reload slot <1-9>` | R, S, F |  | Reload one member of the stack |
 | `send log <text...>` | R, S, F |  | Put a line in the log |
 | `shun <ip>` | F | có | Drop everything from a host at once |
@@ -1068,11 +1475,15 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `terminal length <lines>` | R, S, F |  | Set number of lines on a screen (0 = no paging) |
 | `terminal monitor` | R, S, F |  | Copy debug output to the current terminal line |
 | `terminal no monitor` | R, S, F |  | Stop copying debug output to this line |
+| `terminal pager <lines>` | F |  | Lines shown before a pause (0: no pause) |
 | `terminal width <columns>` | R, S, F |  | Set width of the display terminal |
 | `test aaa group <group> <user> <password> legacy` | R, S, F |  | Ask the servers in a group to authenticate a user |
+| `test aaa-server authentication <group> host <ip> username <user> password <password>` | F |  | Ask a server to check a login |
 | `test cable-diagnostics tdr interface <name...>` | R, S, F |  | Measure the cable on a port |
+| `test regex <text> <pattern>` | F |  | Try a pattern |
 | `traceroute <host>` | R, S, F |  | Trace route to destination |
 | `traceroute <host> <options...>` | R, S, F |  | [source <address\|interface>] [probe <n>] [timeout <s>] [ttl <min> <max>] [numeric]: source, numeric, probe, timeout, ttl |
+| `traceroute <host> source <nameif>` | F |  | The way to a host from a named interface |
 | `traceroute vrf <vrf> <host>` | R, S |  | Trace route to destination, in a VRF |
 | `traceroute vrf <vrf> <host> <options...>` | R, S |  | [source <address\|interface>] [probe <n>] [timeout <s>] [ttl <min> <max>] [numeric], in a VRF: source, numeric, probe, timeout, ttl |
 | `vpn-sessiondb logoff all` | F |  | Disconnect every user |
@@ -1080,6 +1491,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `vtp primary` | S |  | Become the server that may change the VLANs (version 3) |
 | `write erase` | R, S, F |  | Erase the startup configuration |
 | `write memory` | R, S, F |  | Save the configuration |
+| `write standby` | F |  | Copy the configuration to the other unit again |
+| `write terminal` | F |  | Show the running configuration |
 
 ## Định tuyến
 
@@ -1519,9 +1932,12 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `fair-queue` | R, S, F | có | Weighted fair queueing (stored in the configuration; no effect in the simulation) |
 | `flowcontrol receive` | R, S | có | Remove: obey pause frames |
 | `flowcontrol receive <on\|off\|desired>` | R, S | có | Obey pause frames (stored in the configuration; no effect in the simulation): on, off, desired |
+| `flowcontrol send on` | F | có | Pause frames (stored in the configuration; no effect in the simulation) |
 | `glbp <args...>` | R, S | có | <group> ip [vip] \| priority <n> \| preempt \| weighting <n> \| load-balancing <mode> |
+| `hello-interval eigrp <setting...>` | F | có | As on a router |
 | `hold-queue` | R, S, F | có | Remove: size of the hold queue |
 | `hold-queue <0-65535> <in\|out>` | R, S, F | có | Size of the hold queue (stored in the configuration; no effect in the simulation): in, out |
+| `hold-time eigrp <setting...>` | F | có | As on a router |
 | `if-state nhrp` | R, S | có | The line protocol follows the hub: down while no next hop server answers |
 | `interface range macro <name>` | R, S, F |  | Configure a named group of ports |
 | `ip access-group <acl> <direction>` | R, S | có | Filter packets in \| out with an ACL: in, out |
@@ -1758,6 +2174,9 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `mab` | S | có | Take the MAC address as the name of a device without 802.1X |
 | `mab eap` | S |  | The same, carried in EAP |
 | `mac access-group <name> in` | S | có | Filter what is not IPv4 with a MAC access list |
+| `mac-address` | F | có | Remove: another mac address |
+| `mac-address <mac>` | F | có | Another MAC address (stored in the configuration; no effect in the simulation) |
+| `mac-address <mac> standby <mac>` | F | có | MAC addresses of the pair (stored in the configuration; no effect in the simulation) |
 | `macro description` | R, S, F | có | Remove: name of the macro used here |
 | `macro description <text...>` | R, S, F | có | Name of the macro used here (stored in the configuration; no effect in the simulation) |
 | `management-only` | F | có | Traffic to the firewall only, never through it |
@@ -1780,10 +2199,13 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `negotiation auto` | R, S, F | có | Negotiate speed and duplex (stored in the configuration; no effect in the simulation) |
 | `ntp broadcast client` | R, S, F | có | Listen to broadcast time servers (stored in the configuration; no effect in the simulation) |
 | `ntp disable` | R, S, F | có | Ignore NTP packets that arrive here |
+| `ospf <setting...>` | F | có | cost \| priority \| network \| authentication \| message-digest-key \| hello-interval \| dead-interval … |
 | `peer default ip address` | R | có | Give users no address |
 | `peer default ip address pool <name>` | R |  | Addresses for the users |
 | `peer default ipv6 pool` | R | có | Give users no IPv6 prefix |
 | `peer default ipv6 pool <name>` | R |  | A prefix for each user, from an "ipv6 local pool" |
+| `policy-route route-map` | F | có | Use the routing table |
+| `policy-route route-map <name>` | F | có | Send packets from here where a route map says |
 | `port-channel min-links` | R, S, F | có | Default |
 | `port-channel min-links <1-8>` | R, S, F |  | Fewer working links than this take the channel down |
 | `power inline` | S | có | Automatic power |
@@ -1844,6 +2266,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `spanning-tree vlan <list> port-priority <0-240>` | S |  | Port priority, in steps of 16 |
 | `speed` | R, S, F | có | Back to auto |
 | `speed <value>` | R, S, F |  | 10 \| 100 \| 1000 \| auto: port speed in Mbps: 10, 100, 1000, auto |
+| `split-horizon eigrp <setting...>` | F | có | As on a router |
 | `srr-queue bandwidth <kind>` | R, S, F | có | Remove: weights of the four queues |
 | `srr-queue bandwidth <kind> <weights...>` | R, S, F | có | Weights of the four queues (stored in the configuration; no effect in the simulation) |
 | `standby <args...>` | R, S | có | [group] ip <vip> \| priority <n> \| preempt [delay minimum <s>] \| timers [msec] <hello> [msec] <hold> \| authentication [md5 key-string] <key> \| name <name> \| track <if> [decrement n] \| version 1\|2 |
@@ -1852,6 +2275,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `storm-control <args...>` | S | có | Remove a storm-control threshold or action |
 | `storm-control <class> level <args...>` | S |  | broadcast\|multicast\|unicast level <rising %> [falling %] \| level pps <rising> [falling] |
 | `storm-control action <action>` | S |  | shutdown \| trap (the default only drops the excess): shutdown, trap |
+| `summary-address eigrp <setting...>` | F | có | As on a router |
 | `switchport` | S | có | Make this a switchport again |
 | `switchport access vlan` | S | có | Back to VLAN 1 |
 | `switchport access vlan <id>` | S | có | Set the access VLAN |
@@ -1960,7 +2384,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `aaa authorization network <list> <methods...>` | R, S, F | có | Authorize network services (stored in the configuration; no effect in the simulation) |
 | `aaa group server <protocol> <name>` | R, S, F | có | radius\|tacacs+ <name>: a named list of servers |
 | `aaa local authentication attempts max-fail` | R, S, F | có | Never lock |
-| `aaa local authentication attempts max-fail <1-65535>` | R, S, F |  | Lock a local user after so many wrong passwords |
+| `aaa local authentication attempts max-fail <1-65535>` | R, S |  | Lock a local user after so many wrong passwords |
 | `aaa new-model` | R, S, F | có | Enable AAA (method lists for login, authorization and accounting) |
 | `aaa session-id <type>` | R, S, F |  | common \| unique: common, unique |
 | `access-list <number>` | R, S | có | Delete a numbered ACL |
@@ -1995,7 +2419,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `cdp timer` | R, S, F | có | Remove: seconds between cdp messages |
 | `cdp timer <5-254>` | R, S, F | có | Seconds between CDP messages (stored in the configuration; no effect in the simulation) |
 | `class-map <args...>` | R, S | có | Delete a class map |
-| `class-map <name>` | R, S |  | Create a class map (match-all) |
+| `class-map <name>` | R, S, F |  | Create a class map (match-all) |
 | `class-map match-all <name>` | R, S |  | Every match line must match |
 | `class-map match-any <name>` | R, S |  | Any match line may match |
 | `class-map type inspect <args...>` | R | có | Delete a class map |
@@ -2016,7 +2440,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `crypto ikev2 policy <name>` | R | có | Remove the policy |
 | `crypto ikev2 profile <name>` | R | có | Remove the profile |
 | `crypto ikev2 proposal <name>` | R | có | Remove the proposal |
-| `crypto ipsec df-bit` | R | có | Remove: the df bit of tunnel packets |
+| `crypto ipsec df-bit` | R, F | có | Remove: the df bit of tunnel packets |
 | `crypto ipsec df-bit <clear\|set\|copy>` | R | có | The DF bit of tunnel packets (stored in the configuration; no effect in the simulation): clear, set, copy |
 | `crypto ipsec profile <name>` | R | có | Remove the profile |
 | `crypto ipsec security-association lifetime seconds` | R | có | One hour |
@@ -2346,11 +2770,11 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `logging console <level>` | R, S, F |  | Console logging severity level |
 | `logging count` | R, S, F | có | Count each kind of message (stored in the configuration; no effect in the simulation) |
 | `logging facility` | R, S, F | có | local7 |
-| `logging facility <name>` | R, S, F |  | Facility of messages to syslog servers: kern, user, mail, daemon, auth, syslog, lpr, news, uucp, sys9, sys10, sys11, sys12, sys13, sys14, cron, local0, local1, local2, local3, local4, local5, local6, local7 |
+| `logging facility <name>` | R, S |  | Facility of messages to syslog servers: kern, user, mail, daemon, auth, syslog, lpr, news, uucp, sys9, sys10, sys11, sys12, sys13, sys14, cron, local0, local1, local2, local3, local4, local5, local6, local7 |
 | `logging history` | R, S, F | có | Remove: messages kept for snmp |
 | `logging history <level>` | R, S, F | có | Messages kept for SNMP (stored in the configuration; no effect in the simulation) |
 | `logging host <ip>` | R, S, F | có | Set syslog server IP address |
-| `logging host <ip> <options...>` | R, S, F | có | transport udp\|tcp port <n> \| vrf <name>: transport, vrf, discriminator |
+| `logging host <ip> <options...>` | R, S | có | transport udp\|tcp port <n> \| vrf <name>: transport, vrf, discriminator |
 | `logging monitor` | R, S, F | có | Set terminal line (monitor) logging level |
 | `logging monitor <level>` | R, S, F |  | Set terminal line (monitor) logging level: emergencies, alerts, critical, errors, warnings, notifications, informational, debugging |
 | `logging on` | R, S, F | có | Enable logging to all enabled destinations |
@@ -2501,7 +2925,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `snmp-server group <name> v3 <level>` | R, S, F |  | SNMPv3 group: noauth \| auth \| priv: noauth, auth, priv |
 | `snmp-server group <name> v3 <level> <views...>` | R, S, F |  | [read <view>] [write <view>] |
 | `snmp-server host <ip>` | R, S, F | có | Stop sending traps to this host |
-| `snmp-server host <ip> <options...>` | R, S, F | có | [traps] [version 1\|2c\|3 noauth\|auth\|priv] <community\|user> |
+| `snmp-server host <ip> <options...>` | R, S | có | [traps] [version 1\|2c\|3 noauth\|auth\|priv] <community\|user> |
 | `snmp-server ifindex persist` | R, S, F | có | Keep interface numbers over a restart (stored in the configuration; no effect in the simulation) |
 | `snmp-server location` | R, S, F | có | Clear sysLocation |
 | `snmp-server location <text...>` | R, S, F |  | sysLocation |
@@ -2615,6 +3039,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ac name <name>` | R, F |  | Name of the access concentrator in its offers |
 | `access-class <acl> in` | R, S, F | có | Filter incoming VTY connections with an IP access list |
 | `access-class <acl> in vrf-also` | R, S |  | Filter logins, also those from a VRF |
+| `accounting-port <1-65535>` | F |  | RADIUS port for accounting (1646) |
 | `action <label>` | R, S | có | Remove an action |
 | `action <label> <what...>` | R, S | có | syslog msg "..." \| cli command "..." \| set \| if \| else \| end \| regexp \| puts \| mail \| reload \| exit: syslog, cli, mail, set, append, increment, decrement, regexp, info, puts, reload, exit, if, else, end |
 | `action <what>` | R, S, F |  | forward \| drop: forward, drop |
@@ -2630,6 +3055,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `audit-trail <state>` | R |  | Log every session that starts and stops: on, off |
 | `authentication pre-share` | R |  | A key both sides know |
 | `authentication rsa-sig` | R |  | Certificates (default) |
+| `authentication-port <1-65535>` | F |  | RADIUS port for logins (1645) |
 | `authorization exec` | R, S, F | có | Back to the default authorization list |
 | `authorization exec <list>` | R, S, F |  | Use this AAA method list for EXEC authorization |
 | `auto assign <first> to <last>` | R |  | Assign free DNs |
@@ -2649,7 +3075,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `cache timeout inactive <1-604800>` | R, S |  | Seconds of silence that end a flow |
 | `certificate <data>` | R, S, F |  | Our own certificate |
 | `certificate ca <data>` | R, S, F |  | The authority; one line each, up to the root |
-| `class <name>` | R, S, F | có | Actions for a class map (or class-default) |
+| `class <name>` | R, S, F | có | A class-map type inspect http |
 | `class type inspect <name>` | R | có | Actions for a class map |
 | `cli <command...>` | R, S | có | An EXEC command |
 | `client-identifier <id>` | R, S, F |  | The client of a manual binding: 01 and its MAC address |
@@ -2682,10 +3108,12 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `dns-server <ip...>` | R, S, F |  | DNS servers handed to clients, the first one used |
 | `dns-server value <ip>` | F |  | DNS server for the users |
 | `dns-server value <ip> <ip>` | F |  | DNS servers for the users |
-| `domain-name` | R, S | có | No DNS domain |
-| `domain-name <name>` | R, S, F |  | DNS domain handed to clients |
+| `domain-name` | R, S, F | có | No DNS domain |
+| `domain-name <name>` | R, S, F |  | Domain put after short names |
 | `drop` | R | có | Drop it |
 | `drop log` | R | có | Drop it and write it to the log |
+| `drop-connection` | F | có | Close the connection without a word |
+| `drop-connection log` | F |  | The same, with a message in the log |
 | `dscp <0-63>` | R, S |  | Marking of the export |
 | `eigrp` | R, S | có | Protocol eigrp |
 | `enable <nameif>` | F | có | Let VPN clients connect on this interface |
@@ -2732,6 +3160,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `icmp idle-time <n>` | R |  | How long a silent ping session lasts |
 | `icmp-echo <ip>` | R, S |  | Ping this address |
 | `icmp-echo <ip> <options...>` | R, S |  | source-ip <ip> \| source-interface <name>: source-ip, source-interface |
+| `icmp-object <type>` | F | có | echo \| echo-reply \| unreachable \| time-exceeded: echo, echo-reply, unreachable, time-exceeded |
 | `igmp` | R, S | có | Protocol igmp |
 | `import all` | R, S, F | có | Take options from the provider (stored in the configuration; no effect in the simulation) |
 | `inspect` | R | có | Let it pass and remember the session, so the answers come back |
@@ -2746,6 +3175,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `issuer-name <name...>` | R, S, F |  | The name of the authority: CN=... |
 | `key` | R, S, F | có | Remove the shared secret |
 | `key <id>` | R, S, F | có | Configure a key |
+| `key <key>` | F |  | Key shared with the server |
 | `key <secret...>` | R, S, F |  | Shared secret (must match the server) |
 | `key-string <text...>` | R, S, F |  | The password of this key |
 | `keypair` | R, S, F | có | Forget the key pair |
@@ -2760,6 +3190,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `lifetime` | R | có | One day |
 | `lifetime <60-86400>` | R |  | Seconds |
 | `lifetime certificate <days>` | R, S, F |  | How long certificates are good for (1 to 1825 days) |
+| `log` | F | có | Only write a message |
 | `log config` | R, S, F | có | Configuration change logger |
 | `logging enable` | R, S, F | có | Record every configuration command |
 | `logging size <entries>` | R, S, F |  | Commands kept (1-1000, default 100) |
@@ -2768,23 +3199,28 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `login authentication` | R, S, F | có | Back to the default method list |
 | `login authentication <list>` | R, S, F |  | Use this AAA method list for logins on the line |
 | `login local` | R, S, F | có | Ask for a username and password from the local user database |
-| `mac-address <mac>` | R |  | Phone MAC |
+| `mac-address <mac>` | R, F |  | Phone MAC |
 | `match <args...>` | R, S | có | dscp <values> \| ip precedence <values> \| access-group [name] <acl> \| protocol <name> \| any |
 | `match <field...>` | R, S | có | A field that tells flows apart: ipv4 source address, ipv4 destination address, ipv4 protocol, ipv4 tos, ipv4 dscp, transport source-port, transport destination-port, interface input, interface output, flow direction |
+| `match <what...>` | F | có | [not] request uri\|args\|body\|method\|header host\|header user-agent regex [class] <name>, request method <word> |
 | `match address` | R | có | Protect nothing |
 | `match address <acl>` | R | có | Extended access list: the traffic to protect |
 | `match ip address <lists...>` | R, S, F | có | Traffic an IP access list permits |
 | `match mac address <lists...>` | R, S, F | có | Traffic an MAC access list permits |
+| `match regex <name>` | F | có | A pattern of the group |
 | `max-dn <count>` | R |  | Directory capacity |
 | `max-ephones <count>` | R |  | Phone capacity |
 | `maximum` | R, S, F | có | Keep the default of 10 |
 | `maximum <count>` | R, S, F |  | Archives kept on flash (1-14); the oldest is overwritten |
+| `message-length maximum` | F | có | Any length |
+| `message-length maximum <512-65535>` | F |  | The longest DNS message let through (stored in the configuration; no effect in the simulation) |
 | `mode <mode>` | R |  | tunnel (default), or transport for GRE between the two routers: tunnel, transport |
 | `mtu` | R, S, F | có | 1500 |
 | `mtu <576-18190>` | R, S, F |  | Largest frame in the VLAN |
 | `name` | R, S, F | có | No region name |
 | `name <name>` | R, S, F |  | Name of the region |
 | `name <text...>` | R |  | Display name |
+| `name-server <servers...>` | F | có | Name servers to ask |
 | `netbios-name-server` | R, S, F | có | Remove: wins servers |
 | `netbios-name-server <ip...>` | R, S, F | có | WINS servers (stored in the configuration; no effect in the simulation) |
 | `netbios-node-type` | R, S, F | có | Remove: netbios node type |
@@ -2812,6 +3248,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ospf` | R, S | có | Protocol ospf |
 | `owner` | R, S | có | Remove: who runs this operation |
 | `owner <text...>` | R, S | có | Who runs this operation (stored in the configuration; no effect in the simulation) |
+| `parameters` | F |  | Settings of the inspection itself |
 | `pass` | R | có | Let it pass in this direction only |
 | `password` | R, S, F | có | Remove the line password |
 | `password <password...>` | R, S, F |  | Line password (used by `login`) |
@@ -2825,7 +3262,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `policy-list <name>` | R, S |  | The commands to run |
 | `prefix-delegation pool` | R, S | có | Delegate no prefixes |
 | `prefix-delegation pool <name>` | R, S | có | Give whole prefixes to routers, from an "ipv6 local pool" |
-| `priority` | R, S | có | Remove the priority queue |
+| `priority` | R, S, F | có | Remove the priority queue |
 | `priority <args...>` | R, S |  | <kbps> \| percent <n>: low-latency queue (LLQ) |
 | `private-vlan <type>` | S |  | primary \| isolated \| community: primary, isolated, community |
 | `private-vlan association` | S | có | No secondary VLANs |
@@ -2837,6 +3274,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `private-vlan primary` | S | có | An ordinary VLAN |
 | `privilege level` | R, S, F | có | Level 1 |
 | `privilege level <0-15>` | R, S, F |  | Privilege level of logins on this line |
+| `protocol-object <protocol>` | F | có | ip \| tcp \| udp \| icmp \| icmp6 \| ospf \| eigrp \| esp \| gre \| ipip: ip, tcp, udp, icmp, icmp6, ospf, eigrp, esp, gre, ipip |
 | `queue-limit` | R, S | có | Back to 64 packets |
 | `queue-limit <args...>` | R, S | có | Back to 64 packets |
 | `queue-limit <packets>` | R, S |  | Class queue depth in packets before tail drop (default 64) |
@@ -2859,6 +3297,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `remote-span` | S | có | This VLAN carries copies of RSPAN |
 | `request-data-size` | R, S, F | có | Remove: bytes in the packets |
 | `request-data-size <0-16384>` | R, S, F | có | Bytes in the packets (stored in the configuration; no effect in the simulation) |
+| `reset` | F | có | Close the connection and tell both ends |
+| `reset log` | F |  | The same, with a message in the log |
 | `retransmit` | R, S, F | có | Remove: tries for this server |
 | `retransmit <0-100>` | R, S, F | có | Tries for this server (stored in the configuration; no effect in the simulation) |
 | `revision` | R, S, F | có | Revision 0 |

@@ -10,6 +10,7 @@ import type { AaaMethod } from '../services/aaa';
 import { PPPOE_MTU, type MirroredDial, type PppoeClientSpec, type PppSession } from '../services/pppoe';
 import { FirewallEngine, resets, type DropCode, type FwConn } from '../security/engine';
 import { Failover } from '../security/failover';
+import { FirewallAdmin } from '../security/admin';
 import type { Xlate } from '../security/nat';
 import type { Ipv6StaticRoute } from '../ipv6/stack';
 import { commonName, DAY, PKI_EPOCH } from '../security/pki';
@@ -47,6 +48,8 @@ export interface VpdnGroup {
   localname?: string;
   auth?: 'chap' | 'pap';
 }
+
+const isIpPayload = (p: Packet): p is IpPacket | Ipv6Packet => isIpv6Packet(p) || ('ttl' in p && 'src' in p);
 
 /** Refusals that look like somebody trying doors. */
 const SCANS = new Set<DropCode>(['acl-drop', 'level-drop', 'to-the-box', 'inspect-icmp']);
@@ -93,11 +96,14 @@ export class Firewall extends Router {
   private bundlesSettled = false;
   readonly management: ManagementRule[] = [];
   readonly icmpRules: IcmpRule[] = [];
+  /** Names, DHCP, console logins and which messages are logged. */
+  readonly admin: FirewallAdmin = new FirewallAdmin();
   readonly engine: FirewallEngine = new FirewallEngine(
     {
       now: () => this.now,
       log: (line) => void this.log.push(line),
       path: (dst) => (isV6(dst) ? this.six(this.ipv6.lookup(dst), dst) : this.lookup(dst)),
+      policyPath: (ingress, p) => (ingress.policyMap === undefined || isV6(p.dst) ? undefined : this.policyRoute(ingress, p).path),
       pathVia: (egress, dst) => this.pathVia(egress, dst),
       owns: (ip) => this.ownsIp(ip),
       vpnPeer: (egress, p) => {
@@ -110,7 +116,8 @@ export class Firewall extends Router {
         return this.vpn.isUp(peer, egress.nameif);
       },
       vpnBypass: () => this.vpn.permitVpn,
-      localAllowed: (ingress, p) => this.localAllowed(ingress, p),
+      localAllowed: (ingress, p, tunnelled) => this.localAllowed(ingress, p, tunnelled),
+      tunnelGroup: (peer) => this.users.sessions.get(peer)?.profile ?? (this.vpn.groups.has(peer) ? peer : undefined),
       changed: () => {
         if (this.engine.conns.size < LIVE_REPLICATION) this.failover.replicate();
       },
@@ -204,6 +211,7 @@ export class Firewall extends Router {
     // Quiet by default: a neighbour on the Internet side learns nothing, and built connections stay off the console.
     this.discovery.cdpEnabled = false;
     this.extras.logging.consoleLevel = 'notifications';
+    this.syslog.adjust = (line, severity) => this.admin.severity(line, severity);
   }
 
   /** Our address on an interface, in the version of IP the other end uses. */
@@ -324,6 +332,7 @@ export class Firewall extends Router {
     const p = frame.payload;
     if (p.kind === 'udp' && p.failover) return this.failover.receive(iface, p.failover);
     if (!iface.nameif) return;
+    if (this.engine.captures.list.size && isIpPayload(p)) this.engine.captures.pass(iface.nameif, isIpv6Packet(p) ? toIp(p) : p, frame);
     if (this.failover.negotiating || (this.failover.passive && isIpv6Packet(p))) return;
     if (this.failover.passive && (p.kind === 'ospf' || p.kind === 'eigrp' || (p.kind === 'udp' && p.rip))) return;
     super.receiveL3(iface, frame);
@@ -332,6 +341,7 @@ export class Firewall extends Router {
   protected override transmitL3(iface: Interface, dstMac: MacAddress, payload: Packet, srcMac?: MacAddress): void {
     // The unit in reserve has the same IPv6 addresses as the active one, so it stays silent.
     if (!iface.nameif || (isIpv6Packet(payload) && (this.failover.passive || this.failover.negotiating))) return;
+    if (this.engine.captures.list.size && isIpPayload(payload)) this.engine.captures.pass(iface.nameif, isIpv6Packet(payload) ? toIp(payload) : payload, { src: srcMac ?? iface.mac, dst: dstMac });
     super.transmitL3(iface, dstMac, payload, srcMac);
   }
 
@@ -418,12 +428,13 @@ export class Firewall extends Router {
       flowTrace.hop(egress, 'output', out);
     }
     this.ipStats.forwarded++;
-    this.leave(this.fitMss(out), egress, v.conn?.outVpn);
+    this.leave(this.fitMss(out), egress, v.conn?.outVpn, v.conn?.hop === undefined ? undefined : path);
   }
 
   /** Puts a packet on its way, through the tunnel when its connection belongs in one. */
-  private leave(p: IpPacket, egress: Interface, peer: Ipv4Address | undefined): void {
+  private leave(p: IpPacket, egress: Interface, peer: Ipv4Address | undefined, steered?: Resolved): void {
     if (!peer) {
+      if (steered) return this.output(p, steered, false);
       const path = this.pathVia(egress, p.dst);
       if (path && isV6(p.dst)) this.ipv6.output(toIpv6(p)!, { iface: path.iface, nextHop: path.arpTarget });
       else if (path) this.output(p, path, false);
@@ -464,6 +475,16 @@ export class Firewall extends Router {
       .sort((a, b) => b.prefix - a.prefix)[0];
     const arpTarget = here(dst) || iface.overlay ? dst : route?.nextHop;
     return arpTarget ? { route: { code: 'S', network: dst, prefix: 32, ad: 1, metric: 0, iface }, iface, arpTarget } : undefined;
+  }
+
+  protected override listTakes(name: string, p: IpPacket): boolean {
+    const acl = this.engine.policy.acls.get(name);
+    return acl ? this.engine.policy.check(acl, p)?.action === 'permit' : super.listTakes(name, p);
+  }
+
+  /** The interface an address is behind. */
+  outOf(ip: string): Interface | undefined {
+    return (isV6(ip) ? this.six(this.ipv6.lookup(ip), ip) : this.lookup(ip))?.iface;
   }
 
   /** Our own packets for a peer or a user leave by the interface they belong to. */
@@ -541,11 +562,15 @@ export class Firewall extends Router {
   }
 
   /** Whether a packet addressed to the firewall itself is let in. */
-  private localAllowed(iface: Interface, p: IpPacket): boolean {
+  private localAllowed(iface: Interface, p: IpPacket, tunnelled = false): boolean {
+    const control = this.engine.policy.acls.get(this.engine.groups.control.get(iface.nameif ?? '') ?? '');
+    if (control && this.engine.policy.check(control, p)?.action === 'deny') return false;
     const six = isV6(p.src);
-    const matches = (r: { network: Ipv4Address; prefix: number; nameif: string }) => r.nameif === iface.nameif && isV6(r.network) === six && (six ? ipv6InPrefix(p.src, r.network, r.prefix) : networkAddress(p.src, r.prefix) === r.network);
+    const inner = this.admin.managementAccess === undefined ? undefined : this.interfaceNamed(this.admin.managementAccess);
+    const reached = tunnelled && inner && !six && inner.ip?.address === p.dst;
+    const matches = (r: { network: Ipv4Address; prefix: number; nameif: string }) => (r.nameif === iface.nameif || (reached === true && r.nameif === inner!.nameif)) && isV6(r.network) === six && (six ? ipv6InPrefix(p.src, r.network, r.prefix) : networkAddress(p.src, r.prefix) === r.network);
     // Only the address of the interface the packet came in by: the others are "behind" the firewall.
-    const own = six ? this.ipv6.ownsOn(iface, p.dst) : iface.ip?.address === p.dst;
+    const own = six ? this.ipv6.ownsOn(iface, p.dst) : iface.ip?.address === p.dst || reached === true;
     if (p.kind === 'icmp') {
       if (p.type !== 'echo-request') return true;
       if (!own) return false;
@@ -565,7 +590,7 @@ export class Firewall extends Router {
   }
 
   protected override answersArpFor(iface: Interface, ip: Ipv4Address): boolean {
-    return !this.failover.passive && this.engine.nat.answersFor(iface, ip);
+    return !this.failover.passive && !this.admin.noProxyArp.has(iface.nameif ?? '') && this.engine.nat.answersFor(iface, ip);
   }
 
   protected override answersNdFor(iface: Interface, address: string): boolean {
@@ -609,12 +634,49 @@ export class Firewall extends Router {
     return super.settle() || bundles || failover || vpn || users;
   }
 
+  /** Brings the DHCP pools and relays in line with `dhcpd` and `dhcprelay`. */
+  serveDhcp(): void {
+    this.admin.serve(this.dhcpServer, (n) => this.interfaceNamed(n));
+    for (const n of this.admin.relay.enabled) {
+      const i = this.interfaceNamed(n);
+      if (i) i.helpers = this.admin.relay.servers.map((x) => x.ip);
+    }
+  }
+
   override runTimers(): boolean {
+    if (this.admin.dhcpd.enabled.size) this.serveDhcp();
     if (!this.failover.passive) this.engine.expire();
     this.threats.expire();
     this.engine.sandbox.finish();
+    if (!this.failover.passive) this.resolveObjects();
     return super.runTimers();
   }
+
+  /** Asks for the addresses of `fqdn` objects now and then. */
+  resolveObjects(only?: string): void {
+    if (this.resolving || !this.dns.nameServers.length) return;
+    this.resolving = true;
+    for (const o of this.engine.policy.networks.values()) {
+      const v = o.value;
+      if (v?.k !== 'fqdn' || (only !== undefined && only !== o.name) || v.next > this.now) continue;
+      v.next = this.now + 60_000;
+      const found: string[] = [];
+      let ttl = 240;
+      for (const type of v.only === 6 ? (['AAAA'] as const) : v.only === 4 ? (['A'] as const) : (['A', 'AAAA'] as const)) {
+        const r = this.dnsQuery(this.dns.nameServers[0]!, v.name, type);
+        if (r.status !== 'answer') break;
+        for (const a of r.reply.answers ?? []) {
+          if (a.type !== type) continue;
+          found.push(a.data);
+          ttl = Math.min(ttl, a.ttl ?? 240);
+        }
+      }
+      // An unanswered question keeps what was known.
+      if (found.length) Object.assign(v, { ips: found, next: this.now + Math.max(60, ttl) * 1000 });
+    }
+    this.resolving = false;
+  }
+  private resolving = false;
 
   // ---------------------------------------------------------------- failover
 
@@ -639,7 +701,7 @@ export class Firewall extends Router {
 
   private exportState(): SharedState {
     return {
-      conns: [...this.engine.conns.values()].map((c) => ({ ...c, fin: { ...c.fin }, inIf: c.inIf.name, outIf: c.outIf.name })),
+      conns: [...this.engine.conns.values()].map((c) => ({ ...c, classes: undefined, fin: { ...c.fin }, inIf: c.inIf.name, outIf: c.outIf.name })),
       xlates: this.engine.nat.xlates.map((x) => ({ ...x })),
       tunnels: [...this.vpn.tunnels.values()].filter((t) => t.state === 'up').map((t) => ({ ...t, sent: { ...t.sent }, received: { ...t.received } })),
       users: [...this.users.sessions.values()].map((s) => ({ ...s, sent: { ...s.sent }, received: { ...s.received } })),

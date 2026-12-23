@@ -9,6 +9,9 @@ const DHCP_RETRIES = 4;
 
 export interface DhcpPool {
   name: string;
+  /** Made by `dhcpd` on a firewall for this interface: only these addresses, and not written as a pool. */
+  nameif?: string;
+  range?: [Ipv4Address, Ipv4Address];
   network?: Ipv4Address;
   prefix?: number;
   defaultRouter?: Ipv4Address;
@@ -140,8 +143,8 @@ export class DhcpServer {
 
   /** The lowest free host address in the pool: not excluded, not leased, not one of ours. */
   private allocate(pool: DhcpPool, ownAddresses: Ipv4Address[]): Ipv4Address | undefined {
-    const first = ipToInt(pool.network!) + 1;
-    const last = ipToInt(pool.network!) + 2 ** (32 - pool.prefix!) - 2;
+    const first = pool.range ? ipToInt(pool.range[0]) : ipToInt(pool.network!) + 1;
+    const last = pool.range ? ipToInt(pool.range[1]) : ipToInt(pool.network!) + 2 ** (32 - pool.prefix!) - 2;
     const offered = new Set(this.offers.values());
     const reserved = this.excluded.map(([lo, hi]) => [ipToInt(lo), ipToInt(hi)] as const);
     for (let n = first; n <= last; n++) {

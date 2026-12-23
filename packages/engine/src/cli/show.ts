@@ -1,6 +1,7 @@
 import { dotted, leaseText } from '../services/dhcp';
 import { routing6InterfaceConfig } from './commands-routing6';
 import { Firewall } from '../devices/firewall';
+import { firewallDialect } from './commands-firewall-admin';
 import { firewallConfig, firewallInterfaceConfig } from './show-firewall';
 import { routeTrack, trackingConfig } from './commands-tracking';
 import { bbaConfig, pppInterfaceConfig } from './commands-ppp';
@@ -223,7 +224,7 @@ function interfaceExtrasConfig(d: Device, i: Interface): string[] {
     if (i.udld) out.push(` udld port${i.udldAggressive ? ' aggressive' : ''}`);
   }
   if (i.mtu !== undefined) out.push(` mtu ${i.mtu}`);
-  if (i.ipMtu !== undefined) out.push(` ip mtu ${i.ipMtu}`);
+  if (i.ipMtu !== undefined && !(d instanceof Firewall && i.nameif)) out.push(` ip mtu ${i.ipMtu}`);
   if (!(d instanceof Firewall)) out.push(...pppInterfaceConfig(i));
   return out;
 }
@@ -322,7 +323,7 @@ export function runningConfig(d: Device & IpDevice): string {
   if (d instanceof L3Device) {
     const excluded = [d, ...d.vrfs.values()].flatMap((x) => x.dhcpServer.excluded.map(([lo, hi]) => `ip dhcp excluded-address ${x === d ? '' : `vrf ${(x as Vrf).vrfName} `}${lo}${hi !== lo ? ` ${hi}` : ''}`));
     if (excluded.length) out.push(...excluded, '!');
-    const servers = [d, ...d.vrfs.values()].flatMap((x) => [...x.dhcpServer.pools.values()].map((p) => [p, x === d ? undefined : (x as Vrf).vrfName] as const));
+    const servers = [d, ...d.vrfs.values()].flatMap((x) => [...x.dhcpServer.pools.values()].filter((p) => p.nameif === undefined).map((p) => [p, x === d ? undefined : (x as Vrf).vrfName] as const));
     for (const [pool, vrf] of servers) {
       out.push(`ip dhcp pool ${pool.name}`);
       if (vrf) out.push(` vrf ${vrf}`);
@@ -573,7 +574,8 @@ export function runningConfig(d: Device & IpDevice): string {
   const ntp = ios?.ntp.config().filter((l) => l.startsWith('ntp')) ?? [];
   if (ntp.length) out.push(...ntp, '!');
   out.push('end');
-  const text = (ios ? ios.kept.weave(out) : out).join('\n');
+  const woven = ios ? ios.kept.weave(out) : out;
+  const text = (d instanceof Firewall ? firewallDialect(d, woven) : woven).join('\n');
   return text.replace('{bytes}', String(text.length));
 }
 

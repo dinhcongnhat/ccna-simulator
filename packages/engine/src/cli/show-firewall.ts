@@ -1,3 +1,5 @@
+import type { ClassActions, Police } from '../security/service-policy';
+import { firewallAaaConfig } from './commands-firewall-admin';
 import { firewallTlsConfig } from './commands-firewall-tls';
 import { firewallAccessConfig } from './commands-firewall-access';
 import { interfaceStatus, runningConfig, showIpRoute } from './show';
@@ -6,7 +8,7 @@ import { isV6 } from '../ipv6/convert';
 import { shortName } from '../devices/device';
 import type { Firewall } from '../devices/firewall';
 import { DEFAULT_TIMEOUTS, DROP_TEXT, type FwConn, type Timeouts, type Verdict } from '../security/engine';
-import { formatNat, type FwNatRule } from '../security/nat';
+import { formatNat, PAT_IDLE_MS, XLATE_IDLE_MS, type FwNatRule } from '../security/nat';
 import { ruleText } from '../security/web-filter';
 import { aceLine, formatAce, blockText, formatNetworkValue } from '../security/policy';
 
@@ -44,23 +46,36 @@ export function firewallConfig(d: Firewall): string[] {
   }));
   section(e.policy.config());
   section(e.policy.aclConfig());
+  section(d.interfaces.filter((i) => i.nameif && i.ipMtu !== undefined).map((i) => `mtu ${i.nameif} ${i.ipMtu}`));
+  section([
+    ...(e.nat.xlateIdle !== XLATE_IDLE_MS ? [`timeout xlate ${clock(e.nat.xlateIdle)}`] : []),
+    ...(e.nat.patIdle !== PAT_IDLE_MS ? [`timeout pat-xlate ${clock(e.nat.patIdle)}`] : []),
+  ]);
+  section([...e.rpf].map((n) => `ip verify reverse-path interface ${n}`));
   section(e.nat.manual.map(formatNat));
   section([
     ...[...e.groups.in].map(([n, a]) => `access-group ${a} in interface ${n}`),
     ...[...e.groups.out].map(([n, a]) => `access-group ${a} out interface ${n}`),
     ...(e.groups.global ? [`access-group ${e.groups.global} global`] : []),
+    ...[...e.groups.control].map(([n, a]) => `access-group ${a} in interface ${n} control-plane`),
   ]);
   section((Object.keys(DEFAULT_TIMEOUTS) as (keyof Timeouts)[]).filter((k) => e.timeouts[k] !== DEFAULT_TIMEOUTS[k]).map((k) => `timeout ${TIMEOUT_WORDS[k]} ${clock(e.timeouts[k])}`));
   section([
     ...d.management.map((r) => `${r.service} ${isV6(r.network) ? `${r.network}/${r.prefix}` : `${r.network} ${prefixToMask(r.prefix)}`} ${r.nameif}`),
     ...d.icmpRules.map((r) => isV6(r.network) ? `ipv6 icmp ${r.action} ${r.prefix === 0 ? 'any' : r.prefix === 128 ? `host ${r.network}` : `${r.network}/${r.prefix}`} ${r.nameif}` : `icmp ${r.action} ${r.prefix === 0 ? 'any' : r.prefix === 32 ? `host ${r.network}` : `${r.network} ${prefixToMask(r.prefix)}`} ${r.nameif}`),
   ]);
+  section(firewallAaaConfig(d));
+  for (const lines of d.admin.config()) section(lines);
   section([...e.filters.values()].flatMap((f) => f.config()));
   for (const lines of firewallTlsConfig(d)) section(lines);
   const { conns, embryonic, perClient } = e.limits;
   const limits = [...(conns !== undefined ? [`conn-max ${conns}`] : []), ...(embryonic !== undefined ? [`embryonic-conn-max ${embryonic}`] : []), ...(perClient !== undefined ? [`per-client-max ${perClient}`] : [])];
+  const mpf = e.mpf.config(clock);
+  section(mpf.before);
+  section(mpf.maps);
   section([
     'policy-map global_policy',
+    ...(e.mpf.maps.get('global_policy')?.description ? [` description ${e.mpf.maps.get('global_policy')!.description}`] : []),
     ' class inspection_default',
     ...[...e.inspect].sort().map((p) => `  inspect ${p}`),
     ...(e.activeFilter ? [`  inspect http ${e.activeFilter}`] : []),
@@ -69,7 +84,9 @@ export function firewallConfig(d: Firewall): string[] {
     ...(e.sandbox.mode ? [`  inspect file ${e.sandbox.mode}`] : []),
     ...limits.map((l) => `  set connection ${l}`),
     ...(e.decrementTtl ? ['  set connection decrement-ttl'] : []),
+    ...e.mpf.classConfig(e.mpf.maps.get('global_policy'), clock),
     'service-policy global_policy global',
+    ...mpf.bind,
   ]);
   section(d.vpn.config());
   for (const lines of firewallAccessConfig(d)) section(lines);
@@ -118,13 +135,17 @@ export function showXlate(d: Firewall): string {
 
 export function showNat(d: Firewall): string {
   const line = (r: FwNatRule, k: number) => [
-    `${k + 1} (${r.real}) to (${r.mapped}) ${formatNat(r).replace(/^nat \(\S+\) /, r.object ? `source ${r.kind} ${r.object} ` : '').replace(/^(source (?:static|dynamic) \S+) (?:static|dynamic) /, '$1 ')}`,
+    `${k + 1} (${r.real}) to (${r.mapped}) ${formatNat(r).replace(/^nat \(\S+\) (?:after-auto )?/, r.object ? `source ${r.kind} ${r.object} ` : '').replace(/^(source (?:static|dynamic) \S+) (?:static|dynamic) /, '$1 ')}`,
     `    translate_hits = ${r.translated}, untranslate_hits = ${r.untranslated}`,
   ];
   const auto = d.engine.nat.rules().filter((r) => r.object);
   const out: string[] = [];
-  if (d.engine.nat.manual.length) out.push('Manual NAT Policies (Section 1)', ...d.engine.nat.manual.flatMap(line));
-  if (auto.length) out.push(...(out.length ? [''] : []), 'Auto NAT Policies (Section 2)', ...auto.flatMap(line));
+  const part = (title: string, rules: FwNatRule[]) => {
+    if (rules.length) out.push(...(out.length ? [''] : []), title, ...rules.flatMap(line));
+  };
+  part('Manual NAT Policies (Section 1)', d.engine.nat.manual.filter((r) => !r.after));
+  part('Auto NAT Policies (Section 2)', auto);
+  part('Manual NAT Policies (Section 3)', d.engine.nat.manual.filter((r) => r.after));
   return out.length ? out.join('\n') : 'No NAT policies are configured';
 }
 
@@ -173,8 +194,29 @@ export function showRoute(d: Firewall): string {
   return text;
 }
 
-export function showServicePolicy(d: Firewall): string {
+/** What a class of a policy map did. */
+function classLines(name: string, a: ClassActions): string[] {
+  const police = (p: Police | undefined, dir: string) => (p ? [`      ${dir} police: cir ${p.rate} bps, bc ${p.burst} bytes`, `        conformed ${p.conformed} packets; actions: transmit`, `        exceeded ${p.exceeded} packets; actions: drop`] : []);
+  return [
+    `    Class-map: ${name}`,
+    ...[...a.inspect].sort().map((p) => `      Inspect: ${p}, packet ${a.packets}, drop 0`),
+    ...(a.httpMap ? [`      Inspect: http ${a.httpMap}, packet ${a.packets}, drop ${a.drops}`] : []),
+    ...(a.conns || a.embryonic || a.perClient ? [`      Set connection policy: conn-max ${a.conns ?? 0} embryonic-conn-max ${a.embryonic ?? 0} per-client-max ${a.perClient ?? 0}`, `        flows ${a.packets}, drop ${a.drops}`] : []),
+    ...(a.idle || a.halfClosed || a.halfOpen ? [`      Set connection timeout policy: ${[a.idle && `idle ${clock(a.idle)}`, a.halfClosed && `half-closed ${clock(a.halfClosed)}`, a.halfOpen && `embryonic ${clock(a.halfOpen)}`].filter(Boolean).join(' ')}`] : []),
+    ...(a.stateBypass ? ['      Set connection advanced-options: tcp-state-bypass'] : []),
+    ...(a.priority ? ['      Priority:', `        flows ${a.packets}`] : []),
+    ...police(a.policeIn, 'Input'),
+    ...police(a.policeOut, 'Output'),
+  ];
+}
+
+function boundPolicies(d: Firewall, only?: string): string[] {
+  return [...d.engine.mpf.on].filter(([n]) => !only || n === only).flatMap(([n, map]) => ['', `Interface ${n}:`, `  Service-policy: ${map}`, ...[...d.engine.mpf.maps.get(map)!.classes].flatMap(([c, a]) => classLines(c, a))]);
+}
+
+export function showServicePolicy(d: Firewall, only?: string): string {
   const e = d.engine;
+  if (only) return boundPolicies(d, only).slice(1).join('\n');
   const count = (p: string) => e.inspected.get(p) ?? { packets: 0, drops: 0 };
   return [
     'Global policy:',
@@ -186,6 +228,8 @@ export function showServicePolicy(d: Firewall): string {
     ...(e.limits.conns !== undefined || e.limits.embryonic !== undefined || e.limits.perClient !== undefined
       ? [`      Set connection policy: conn-max ${e.limits.conns ?? 0} embryonic-conn-max ${e.limits.embryonic ?? 0} per-client-max ${e.limits.perClient ?? 0}`, `        current embryonic conns ${[...e.conns.values()].filter((c) => c.state === 'embryonic').length}, current conns ${e.conns.size}, drop ${e.drops.get('conn-limit') ?? 0}`]
       : []),
+    ...[...(e.mpf.maps.get('global_policy')?.classes ?? [])].flatMap(([c, a]) => classLines(c, a)),
+    ...boundPolicies(d),
   ].join('\n');
 }
 

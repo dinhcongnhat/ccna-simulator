@@ -119,6 +119,19 @@ export type Mode =
   | 'config-ext-macl'
   | 'config-access-map'
   | 'config-dhcp-guard'
+  | 'config-fw-cmap'
+  | 'config-http-cmap'
+  | 'config-regex-cmap'
+  | 'config-http-pmap'
+  | 'config-dns-pmap'
+  | 'config-protocol-object-group'
+  | 'config-icmp-object-group'
+  | 'config-http-pmap-c'
+  | 'config-dns-pmap-p'
+  | 'config-http-pmap-p'
+  | 'config-aaa-server-host'
+  | 'config-aaa-server-group'
+  | 'config-dns-server-group'
   | 'config-ssl-policy';
 
 /** The parts of a CLI session that commands read and change. */
@@ -293,6 +306,19 @@ export const CONFIG_MODES: Mode[] = [
   'config-ext-macl',
   'config-access-map',
   'config-dhcp-guard',
+  'config-fw-cmap',
+  'config-http-cmap',
+  'config-regex-cmap',
+  'config-http-pmap',
+  'config-dns-pmap',
+  'config-protocol-object-group',
+  'config-icmp-object-group',
+  'config-http-pmap-c',
+  'config-dns-pmap-p',
+  'config-http-pmap-p',
+  'config-aaa-server-host',
+  'config-aaa-server-group',
+  'config-dns-server-group',
   'config-ssl-policy',
 ];
 export const IF_MODES: Mode[] = ['config-if', 'config-if-range', 'config-subif'];

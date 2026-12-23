@@ -316,7 +316,12 @@ export abstract class L3Device extends IosDevice {
     if (e.matchLength && (packetBytes(p) < e.matchLength[0] || packetBytes(p) > e.matchLength[1])) return false;
     if (e.matchInterfaces?.length && !(egress !== undefined && e.matchInterfaces.includes(egress))) return false;
     // As for access groups: a list that does not exist takes everything.
-    return !e.matchAcls.length || e.matchAcls.some((a) => (this.acls.has(a) ? evaluateAcl(this.acls.get(a)!, p) === 'permit' : true));
+    return !e.matchAcls.length || e.matchAcls.some((a) => this.listTakes(a, p));
+  }
+
+  /** Whether an access list permits a packet; one that does not exist takes everything. */
+  protected listTakes(name: string, p: IpPacket): boolean {
+    return this.acls.has(name) ? evaluateAcl(this.acls.get(name)!, p) === 'permit' : true;
   }
 
   private entryFor(map: string, p: IpPacket, egress?: string): RouteMapEntry | undefined {

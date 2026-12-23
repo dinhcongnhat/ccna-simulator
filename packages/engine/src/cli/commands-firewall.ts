@@ -9,17 +9,20 @@ import type { Interface } from '../devices/device';
 import { parsePort } from '../services/acl';
 import { DEFAULT_TIMEOUTS, type Timeouts } from '../security/engine';
 import type { FwNatRule, NatTarget } from '../security/nat';
-import { address, anyAddress, formatAce, formatMember, ICMP_TYPES, network6, parsePorts, parseService, WordReader, type AddrSpec, type GroupMember, type NetworkObject, type ObjectGroup } from '../security/policy';
+import { address, anyAddress, formatAce, formatMember, FW_PROTOCOLS, ICMP_TYPES, network6, parsePorts, parseService, WordReader, type AddrSpec, type GroupMember, type NetworkObject, type ObjectGroup, type ServiceSpec } from '../security/policy';
 import { DH_GROUPS, IKE_ENCRYPTION, IKE_INTEGRITY } from '../security/vpn';
 import { WebFilter } from '../security/web-filter';
 import { CONFIG_MODES, EXEC, IF_MODES, L2_IF_MODES, abbrev, iface, int, ip, vlanId, wrong, type Command, type Mode, type Session } from './common';
 import { FIREWALL_ACCESS_COMMANDS } from './commands-firewall-access';
+import { FIREWALL_MPF_COMMANDS } from './commands-firewall-mpf';
+import { FIREWALL_OPS_COMMANDS } from './commands-firewall-ops';
+import { FIREWALL_ADMIN_COMMANDS } from './commands-firewall-admin';
 import { FIREWALL_TLS_COMMANDS } from './commands-firewall-tls';
 import { FIREWALL_TRACKING_COMMANDS } from './commands-tracking';
 import { configFile } from './commands-files';
 import { replaceConfig } from './commands-archive';
 import {
-  clock, runningSection, showAccessList, showConn, showDrops, showFailover, showFilters, showIkeSa, showIpsecSa, showLacpNeighbors, showNameif, showNat, showPortChannels, showRoute, showServicePolicy, showTrace, showXlate, TIMEOUT_WORDS,
+  clock, runningSection, showAccessList, showConn, showDrops, showFailover, showFilters, showIkeSa, showIpsecSa, showLacpNeighbors, showNameif, showNat, showPortChannels, showRoute, showTrace, showXlate, TIMEOUT_WORDS,
 } from './show-firewall';
 import { showIpIntBrief } from './show';
 
@@ -136,7 +139,7 @@ function openGroup(s: Session, name: string, kind: ObjectGroup['kind'], protocol
   if (protocol && !['tcp', 'udp', 'tcp-udp'].includes(protocol.toLowerCase())) throw wrong(protocol);
   if (!old) policy.groups.set(name, { name, kind, members: [], ...(protocol ? { protocol: protocol.toLowerCase() as ObjectGroup['protocol'] } : {}) });
   s.currentName = name;
-  s.mode = kind === 'network' ? 'config-network-object-group' : 'config-service-object-group';
+  s.mode = ({ network: 'config-network-object-group', service: 'config-service-object-group', protocol: 'config-protocol-object-group', 'icmp-type': 'config-icmp-object-group' } as const)[kind];
 }
 
 // ---------------------------------------------------------------- access lists
@@ -149,7 +152,7 @@ function addRule(s: Session, name: string, text: string, line?: string, standard
   if (e.action !== 'remark' && acl.entries.some((x) => formatAce({ ...x, log: undefined, inactive: undefined }) === formatAce({ ...e, log: undefined, inactive: undefined }))) {
     // The same rule again only changes its log and inactive flags.
     const same = acl.entries.find((x) => formatAce({ ...x, log: undefined, inactive: undefined }) === formatAce({ ...e, log: undefined, inactive: undefined }))!;
-    Object.assign(same, { log: e.log, inactive: e.inactive });
+    Object.assign(same, { log: e.log, logLevel: e.logLevel, logInterval: e.logInterval, inactive: e.inactive });
     return;
   }
   const at = line === undefined ? acl.entries.length : int(line, 1, 65535) - 1;
@@ -171,7 +174,7 @@ function removeRule(s: Session, name: string, text: string, standard = false): v
 function removeList(s: Session, name: string): void {
   const { policy, groups } = fw(s).engine;
   if (!policy.acls.delete(name)) throw new Error(`access-list ${name} does not exist`);
-  for (const side of [groups.in, groups.out]) for (const [n, a] of side) if (a === name) side.delete(n);
+  for (const side of [groups.in, groups.out, groups.control]) for (const [n, a] of side) if (a === name) side.delete(n);
   if (groups.global === name) groups.global = undefined;
 }
 
@@ -224,16 +227,29 @@ function objectNat(s: Session, pair: string, kind: 'static' | 'dynamic', text: s
   const o = networkObject(s);
   if (!o.value) throw new Error(`Define the address of object ${o.name} first (host, subnet or range)`);
   const w = new WordReader(split(text));
-  const rule: FwNatRule = { ...natPair(d, pair), kind, source: { k: 'object', name: o.name }, to: natTarget(d, w.next(), w), object: o.name, translated: 0, untranslated: 0 };
+  const pool = kind === 'dynamic' && w.peek() === 'pat-pool' ? (w.next(), {} as NonNullable<FwNatRule['patPool']>) : undefined;
+  const rule: FwNatRule = { ...natPair(d, pair), kind, source: { k: 'object', name: o.name }, to: natTarget(d, w.next(), w), object: o.name, ...(pool ? { patPool: pool } : {}), translated: 0, untranslated: 0 };
+  poolOptions(w, rule);
   if (kind === 'static' && w.peek() === 'service') {
     w.next();
     const protocol = w.next().toLowerCase();
     if (protocol !== 'tcp' && protocol !== 'udp') throw wrong(protocol);
     rule.service = { protocol, real: parsePort(w.next()), mapped: parsePort(w.next()) };
   }
+  while (['dns', 'no-proxy-arp', 'route-lookup'].includes(w.peek() ?? '')) if (w.next().toLowerCase() === 'dns') rule.dns = true;
   if (!w.done) throw wrong(w.peek());
   if (kind === 'static' && rule.to.k === 'egress' && !rule.service) throw new Error('A static translation to the interface address needs "service tcp|udp <real port> <mapped port>"');
   d.engine.nat.byObject.set(o.name, rule);
+}
+
+/** `[interface] [round-robin] [extended] [flat [include-reserve]]` after a `pat-pool`. */
+function poolOptions(w: WordReader, rule: FwNatRule): void {
+  if (!rule.patPool) return;
+  while (['interface', 'round-robin', 'extended', 'flat', 'include-reserve'].includes(w.peek() ?? '')) {
+    const k = w.next().toLowerCase();
+    if (k === 'interface') rule.patPool.fallback = true;
+    if (k === 'round-robin') rule.patPool.roundRobin = true;
+  }
 }
 
 /** `nat (a,b) source static A B [destination static C D]` and `source dynamic A interface`. */
@@ -248,21 +264,73 @@ function twiceNat(d: Firewall, pair: string, text: string): FwNatRule {
     return t;
   };
   const rule: FwNatRule = { ...natPair(d, pair), kind, source: named(w.next()), to: { k: 'egress' }, translated: 0, untranslated: 0 };
+  if (kind === 'dynamic' && w.peek() === 'pat-pool') {
+    w.next();
+    rule.patPool = {};
+  }
   const to = w.next();
   rule.to = to.toLowerCase() === 'interface' ? natTarget(d, to, w) : named(to);
+  poolOptions(w, rule);
   if (w.peek() === 'destination') {
     w.next();
     if (w.next().toLowerCase() !== 'static') throw wrong(w.peek());
     rule.destination = { mapped: named(w.next()), real: named(w.next()) };
   }
-  // Options of real firewalls that change nothing here: ARP and routing already behave as if they were set.
-  while (w.peek() === 'no-proxy-arp' || w.peek() === 'route-lookup') w.next();
-  if (!w.done) throw wrong(w.peek());
-  if (kind === 'static' && rule.to.k === 'egress') throw new Error('Use object NAT for a static translation to the interface address');
+  if (w.peek() === 'service') {
+    w.next();
+    const names: [string, string] = [w.next(), w.next()];
+    const [a, b] = names.map((n) => {
+      const x = d.engine.policy.services.get(n)?.service;
+      if (!x) throw new Error(`object ${n} of type service does not exist`);
+      return x;
+    }) as [ServiceSpec, ServiceSpec];
+    const one = (x: ServiceSpec, side: 'srcPort' | 'dstPort') => (x[side]?.op === 'eq' ? x[side]!.ports[0] : undefined);
+    if ((a.protocol !== 'tcp' && a.protocol !== 'udp') || a.protocol !== b.protocol) throw new Error('Both services are tcp, or both udp');
+    const [src, dst] = [[one(a, 'srcPort'), one(b, 'srcPort')], [one(a, 'dstPort'), one(b, 'dstPort')]];
+    if (src[0] !== undefined && src[1] !== undefined) rule.service = { protocol: a.protocol, real: src[0], mapped: src[1] };
+    else if (dst[0] !== undefined && dst[1] !== undefined) rule.farService = { protocol: a.protocol, asked: dst[0], real: dst[1] };
+    else throw new Error('Each service names one source port (of the server behind the real interface), or one destination port');
+    rule.services = names;
+  }
+  // ARP and routing already behave as if `no-proxy-arp` and `route-lookup` were set.
+  while (!w.done) {
+    const k = w.next();
+    if (k === 'dns') rule.dns = true;
+    else if (k === 'inactive') rule.inactive = true;
+    else if (k === 'unidirectional') rule.oneWay = true;
+    else if (k === 'description') {
+      const words = [w.next()];
+      while (!w.done) words.push(w.next());
+      rule.description = words.join(' ');
+    } else if (k !== 'no-proxy-arp' && k !== 'route-lookup') throw wrong(k);
+  }
+  if (kind === 'static' && rule.to.k === 'egress' && !rule.service) throw new Error('Use object NAT for a static translation to the interface address');
   return rule;
 }
 
-const sameNat = (a: FwNatRule, b: FwNatRule) => JSON.stringify([a.real, a.mapped, a.kind, a.source, a.to, a.destination]) === JSON.stringify([b.real, b.mapped, b.kind, b.source, b.to, b.destination]);
+const sameNat = (a: FwNatRule, b: FwNatRule) => {
+  const id = (x: FwNatRule) => JSON.stringify([x.real, x.mapped, x.kind, x.source, x.to, x.destination, x.services, x.after ?? false]);
+  return id(a) === id(b);
+};
+
+/** Puts a rule in its section, at a line of it or at the end. */
+function addNat(s: Session, pair: string, text: string, line?: string, after = false): void {
+  const { nat } = fw(s).engine;
+  const rule: FwNatRule = { ...twiceNat(fw(s), pair, text), ...(after ? { after } : {}) };
+  const old = nat.manual.find((x) => sameNat(x, rule));
+  if (old) return void Object.assign(old, { dns: rule.dns, inactive: rule.inactive, oneWay: rule.oneWay, description: rule.description });
+  const section = nat.manual.filter((x) => Boolean(x.after) === after);
+  const next = line === undefined ? undefined : section[int(line, 1, 2_147_483_647) - 1];
+  nat.manual.splice(next ? nat.manual.indexOf(next) : after ? nat.manual.length : nat.manual.filter((x) => !x.after).length, 0, rule);
+}
+
+function dropNat(s: Session, pair: string, text: string, after = false): void {
+  const { nat } = fw(s).engine;
+  const rule: FwNatRule = { ...twiceNat(fw(s), pair, text), ...(after ? { after } : {}) };
+  const k = nat.manual.findIndex((x) => sameNat(x, rule));
+  if (k < 0) throw new Error('No such nat rule');
+  nat.manual.splice(k, 1);
+}
 
 // ---------------------------------------------------------------- times and limits
 
@@ -280,22 +348,6 @@ function timeoutKey(word: string | undefined): keyof Timeouts {
   const hits = (Object.keys(TIMEOUT_WORDS) as (keyof Timeouts)[]).filter((k) => abbrev(word, TIMEOUT_WORDS[k]));
   if (hits.length !== 1) throw wrong(word);
   return hits[0]!;
-}
-
-function setLimits(s: Session, text: string, on: boolean): void {
-  const e = fw(s).engine;
-  const w = new WordReader(split(text));
-  while (!w.done) {
-    const k = w.next().toLowerCase();
-    if (k === 'decrement-ttl') {
-      e.decrementTtl = on;
-      continue;
-    }
-    const key = k === 'conn-max' ? 'conns' : k === 'embryonic-conn-max' ? 'embryonic' : k === 'per-client-max' ? 'perClient' : undefined;
-    if (!key) throw wrong(k);
-    const n = on || !w.done ? int(w.next(), 0, 2_000_000) : 0;
-    e.limits[key] = on && n > 0 ? n : undefined;
-  }
 }
 
 // ---------------------------------------------------------------- packet-tracer
@@ -329,13 +381,13 @@ function packetTracer(s: Session, nameif: string, protocol: string, text: string
 const NET_OBJ: Mode[] = ['config-network-object'];
 const NET_GRP: Mode[] = ['config-network-object-group'];
 const SVC_GRP: Mode[] = ['config-service-object-group'];
+const PROTO_GRP: Mode[] = ['config-protocol-object-group'];
+const ICMP_GRP: Mode[] = ['config-icmp-object-group'];
+const ALL_GRP: Mode[] = [...NET_GRP, ...SVC_GRP, ...PROTO_GRP, ...ICMP_GRP];
 const FILTER: Mode[] = ['config-url-filter'];
-const PMAP: Mode[] = ['config-fw-pmap', 'config-fw-pmap-c'];
-const CLASS: Mode[] = ['config-fw-pmap-c'];
 const IKE: Mode[] = ['config-ikev2-policy'];
 const PROPOSAL: Mode[] = ['config-ipsec-proposal'];
 const TUNNEL: Mode[] = ['config-tunnel-ipsec'];
-const INSPECTED = ['dns', 'ftp', 'icmp', 'tftp', 'snmp', 'http'];
 
 const ikePolicy = (s: Session) => fw(s).vpn.policies.get(Number(editing(s)))!;
 const oneOf = (word: string | undefined, list: readonly string[]): string => {
@@ -376,6 +428,9 @@ export const FIREWALL_COMMANDS: Command[] = [
   ...FIREWALL_TRACKING_COMMANDS,
   ...FIREWALL_ACCESS_COMMANDS,
   ...FIREWALL_TLS_COMMANDS,
+  ...FIREWALL_MPF_COMMANDS,
+  ...FIREWALL_OPS_COMMANDS,
+  ...FIREWALL_ADMIN_COMMANDS,
   // ---- interfaces
   { syntax: 'nameif <name>', modes: IF_MODES, help: 'Name the interface: policies know it by this name', run: (s, [name]) => {
     const d = fw(s);
@@ -455,8 +510,8 @@ export const FIREWALL_COMMANDS: Command[] = [
   { syntax: 'no host <ip>', modes: NET_OBJ, help: 'Remove the address', run: (s) => clearValue(s) },
   { syntax: 'no subnet <network> <mask>', modes: NET_OBJ, help: 'Remove the network', run: (s) => clearValue(s) },
   { syntax: 'no range <low> <high>', modes: NET_OBJ, help: 'Remove the range', run: (s) => clearValue(s) },
-  { syntax: 'description <text...>', modes: [...NET_OBJ, 'config-service-object', ...NET_GRP, ...SVC_GRP], help: 'What this object is for', run: (s, [t]) => void (described(s).description = t) },
-  { syntax: 'no description', modes: [...NET_OBJ, 'config-service-object', ...NET_GRP, ...SVC_GRP], help: 'Remove the description', run: (s) => void (described(s).description = undefined) },
+  { syntax: 'description <text...>', modes: [...NET_OBJ, 'config-service-object', ...ALL_GRP], help: 'What this object is for', run: (s, [t]) => void (described(s).description = t) },
+  { syntax: 'no description', modes: [...NET_OBJ, 'config-service-object', ...ALL_GRP], help: 'Remove the description', run: (s) => void (described(s).description = undefined) },
   { syntax: 'nat <pair> static <mapped...>', modes: NET_OBJ, help: '(real,mapped) static <address|object|interface> [service tcp|udp <real port> <mapped port>]', run: (s, [pair, rest]) => objectNat(s, pair!, 'static', rest!) },
   { syntax: 'nat <pair> dynamic <mapped...>', modes: NET_OBJ, help: '(real,mapped) dynamic interface [ipv6]|<object>', run: (s, [pair, rest]) => objectNat(s, pair!, 'dynamic', rest!) },
   { syntax: 'no nat', modes: NET_OBJ, help: 'Remove the translation of this object', run: (s) => void fw(s).engine.nat.byObject.delete(editing(s)) },
@@ -465,6 +520,37 @@ export const FIREWALL_COMMANDS: Command[] = [
   { syntax: 'object-group network <name>', modes: CONFIG_MODES, help: 'A group of hosts and networks', run: (s, [name]) => openGroup(s, name!, 'network') },
   { syntax: 'object-group service <name>', modes: CONFIG_MODES, help: 'A group of services', run: (s, [name]) => openGroup(s, name!, 'service') },
   { syntax: 'object-group service <name> <protocol>', modes: CONFIG_MODES, help: 'A group of ports of tcp, udp or both', choices: ['tcp', 'udp', 'tcp-udp'], run: (s, [name, p]) => openGroup(s, name!, 'service', p) },
+  { syntax: 'object-group protocol <name>', modes: CONFIG_MODES, help: 'A group of protocols', run: (s, [name]) => openGroup(s, name!, 'protocol') },
+  { syntax: 'object-group icmp-type <name>', modes: CONFIG_MODES, help: 'A group of ICMP messages', run: (s, [name]) => openGroup(s, name!, 'icmp-type') },
+  { syntax: 'no object-group protocol <name>', modes: ['config'], help: 'Delete a group', run: (s, [name]) => removeNamed(s, name!, 'group') },
+  { syntax: 'no object-group icmp-type <name>', modes: ['config'], help: 'Delete a group', run: (s, [name]) => removeNamed(s, name!, 'group') },
+  { syntax: 'protocol-object <protocol>', modes: PROTO_GRP, help: FW_PROTOCOLS.join(' | '), choices: [...FW_PROTOCOLS], run: (s, [p]) => addMember(s, { k: 'service', service: parseService([p!]) }) },
+  { syntax: 'no protocol-object <protocol>', modes: PROTO_GRP, help: 'Remove a member', run: (s, [p]) => removeMember(s, { k: 'service', service: parseService([p!]) }) },
+  { syntax: 'icmp-object <type>', modes: ICMP_GRP, help: Object.keys(ICMP_TYPES).join(' | '), choices: Object.keys(ICMP_TYPES), run: (s, [t]) => addMember(s, { k: 'service', service: parseService(['icmp', t!]) }) },
+  { syntax: 'no icmp-object <type>', modes: ICMP_GRP, help: 'Remove a member', run: (s, [t]) => removeMember(s, { k: 'service', service: parseService(['icmp', t!]) }) },
+  ...(['', 'v4 ', 'v6 '] as const).map((v): Command => ({ syntax: `fqdn ${v}<name>`, modes: NET_OBJ, help: 'Whatever addresses this name has in DNS (needs dns name-server)', run: (s, [n]) => {
+    if (!/^[\w-]+(\.[\w-]+)+$/.test(n!)) throw wrong(n);
+    if (fw(s).engine.nat.byObject.has(editing(s))) throw new Error('An fqdn object cannot be translated');
+    setValue(s, { k: 'fqdn', name: n!.toLowerCase(), ...(v ? { only: v === 'v4 ' ? 4 as const : 6 as const } : {}), ips: [], next: 0 });
+    fw(s).resolveObjects(editing(s));
+  } })),
+  { syntax: 'no fqdn', modes: NET_OBJ, help: 'Remove the name', run: (s) => clearValue(s) },
+  { syntax: 'access-list <name> rename <new>', modes: ['config'], help: 'Give a list another name, wherever it is used', run: (s, [from, to]) => {
+    const { policy, groups } = fw(s).engine;
+    const acl = policy.acls.get(from!);
+    if (!acl) throw new Error(`access-list ${from} does not exist`);
+    if (policy.acls.has(to!)) throw new Error(`access-list ${to} already exists`);
+    policy.acls.delete(from!);
+    policy.acls.set(to!, { ...acl, name: to! });
+    for (const side of [groups.in, groups.out, groups.control]) for (const [n, a] of side) if (a === from) side.set(n, to!);
+    if (groups.global === from) groups.global = to;
+    for (const e of fw(s).vpn.maps) if (e.acl === from) e.acl = to;
+  } },
+  { syntax: 'access-group <acl> in interface <nameif> control-plane', modes: ['config'], help: 'Check traffic to the firewall itself', run: (s, [a, n]) => {
+    if (!fw(s).engine.policy.acls.has(a!)) throw new Error(`access-list ${a} does not exist`);
+    fw(s).engine.groups.control.set(zone(fw(s), n).nameif!, a!);
+  } },
+  { syntax: 'no access-group <acl> in interface <nameif> control-plane', modes: ['config'], help: 'Stop checking it', run: (s, [, n]) => void fw(s).engine.groups.control.delete(n!) },
   { syntax: 'no object-group network <name>', modes: ['config'], help: 'Delete a group', run: (s, [name]) => removeNamed(s, name!, 'group') },
   { syntax: 'no object-group service <name>', modes: ['config'], help: 'Delete a group', run: (s, [name]) => removeNamed(s, name!, 'group') },
   { syntax: 'no object-group service <name> <protocol>', modes: ['config'], help: 'Delete a group', run: (s, [name]) => removeNamed(s, name!, 'group') },
@@ -474,8 +560,8 @@ export const FIREWALL_COMMANDS: Command[] = [
   { syntax: 'no service-object <service...>', modes: SVC_GRP, help: 'Remove a member', run: (s, [t]) => removeMember(s, serviceMember(s, t!)) },
   { syntax: 'port-object <ports...>', modes: SVC_GRP, help: 'eq <port> | range <first> <last>', run: (s, [t]) => addMember(s, portMember(t!)) },
   { syntax: 'no port-object <ports...>', modes: SVC_GRP, help: 'Remove a member', run: (s, [t]) => removeMember(s, portMember(t!)) },
-  { syntax: 'group-object <name>', modes: [...NET_GRP, ...SVC_GRP], help: 'Everything in another group', run: (s, [n]) => addMember(s, groupMember(s, n!)) },
-  { syntax: 'no group-object <name>', modes: [...NET_GRP, ...SVC_GRP], help: 'Remove a member', run: (s, [n]) => removeMember(s, { k: 'group', name: n! }) },
+  { syntax: 'group-object <name>', modes: ALL_GRP, help: 'Everything in another group', run: (s, [n]) => addMember(s, groupMember(s, n!)) },
+  { syntax: 'no group-object <name>', modes: ALL_GRP, help: 'Remove a member', run: (s, [n]) => removeMember(s, { k: 'group', name: n! }) },
 
   // ---- access lists
   { syntax: 'access-list <name> extended <rule...>', modes: ['config'], help: 'permit|deny <protocol> <source> [ports] <destination> [ports] [log] [inactive]', run: (s, [name, rule]) => addRule(s, name!, rule!) },
@@ -497,18 +583,12 @@ export const FIREWALL_COMMANDS: Command[] = [
   { syntax: 'no access-group <acl> global', modes: ['config'], help: 'Remove the global list', run: (s) => void (fw(s).engine.groups.global = undefined) },
 
   // ---- NAT and routes
-  { syntax: 'nat <pair> source <rule...>', modes: ['config'], help: '(real,mapped) source static|dynamic <object> <object|interface> [destination static <mapped> <real>]', run: (s, [pair, rest]) => {
-    const { nat } = fw(s).engine;
-    const r = twiceNat(fw(s), pair!, rest!);
-    if (!nat.manual.some((x) => sameNat(x, r))) nat.manual.push(r);
-  } },
-  { syntax: 'no nat <pair> source <rule...>', modes: ['config'], help: 'Remove a twice NAT rule', run: (s, [pair, rest]) => {
-    const { nat } = fw(s).engine;
-    const r = twiceNat(fw(s), pair!, rest!);
-    const k = nat.manual.findIndex((x) => sameNat(x, r));
-    if (k < 0) throw new Error('No such nat rule');
-    nat.manual.splice(k, 1);
-  } },
+  { syntax: 'nat <pair> source <rule...>', modes: ['config'], help: '(real,mapped) source static|dynamic <object> <object|interface|pat-pool <object>> [destination static <mapped> <real>] [service <object> <object>] [dns] [unidirectional] [inactive]', run: (s, [pair, rest]) => addNat(s, pair!, rest!) },
+  { syntax: 'nat <pair> <1-2147483647> source <rule...>', modes: ['config'], help: 'Put a rule at this place among the manual rules', run: (s, [pair, n, rest]) => addNat(s, pair!, rest!, n) },
+  { syntax: 'nat <pair> after-auto source <rule...>', modes: ['config'], help: 'A rule tried after object NAT', run: (s, [pair, rest]) => addNat(s, pair!, rest!, undefined, true) },
+  { syntax: 'nat <pair> after-auto <1-2147483647> source <rule...>', modes: ['config'], help: 'A rule at this place after object NAT', run: (s, [pair, n, rest]) => addNat(s, pair!, rest!, n, true) },
+  { syntax: 'no nat <pair> source <rule...>', modes: ['config'], help: 'Remove a twice NAT rule', run: (s, [pair, rest]) => dropNat(s, pair!, rest!) },
+  { syntax: 'no nat <pair> after-auto source <rule...>', modes: ['config'], help: 'Remove a rule of the last section', run: (s, [pair, rest]) => dropNat(s, pair!, rest!, true) },
   { syntax: 'route <nameif> <network> <mask> <gateway>', modes: ['config'], help: 'Static route out of a named interface (0 0 for the default route)', run: (s, args) => fw(s).addStaticRoute(staticRoute(s, args)) },
   { syntax: 'route <nameif> <network> <mask> <gateway> <distance>', modes: ['config'], help: 'Static route with an administrative distance', run: (s, args) => fw(s).addStaticRoute(staticRoute(s, args)) },
   { syntax: 'route <nameif> <network> <mask> <gateway> <distance> track <1-1000>', modes: ['config'], help: 'Static route that goes away when a track object is down', run: (s, args) => fw(s).addStaticRoute({ ...staticRoute(s, args), track: int(args[5], 1, 1000) }) },
@@ -517,34 +597,6 @@ export const FIREWALL_COMMANDS: Command[] = [
   { syntax: 'no route <nameif> <network> <mask> <gateway> <distance>', modes: ['config'], help: 'Remove a static route', run: (s, args) => fw(s).removeStaticRoute(staticRoute(s, args)) },
 
   // ---- inspection, limits, timeouts, web filter
-  { syntax: 'policy-map <name>', modes: ['config'], help: 'The global policy: global_policy', run: (s, [name]) => {
-    if (name !== 'global_policy') throw new Error('The simulator has one policy map, global_policy');
-    s.mode = 'config-fw-pmap';
-  } },
-  { syntax: 'class <name>', modes: PMAP, help: 'The class of the global policy: inspection_default', run: (s, [name]) => {
-    if (name !== 'inspection_default') throw new Error('The global policy has one class, inspection_default');
-    s.mode = 'config-fw-pmap-c';
-  } },
-  { syntax: 'inspect <protocol>', modes: CLASS, help: INSPECTED.join(' | '), choices: INSPECTED, run: (s, [p]) => {
-    const what = oneOf(p, INSPECTED);
-    if (what === 'http') throw new Error('Incomplete command.');
-    fw(s).engine.inspect.add(what);
-  } },
-  { syntax: 'inspect http <filter>', modes: CLASS, help: 'Check every web request against a url-filter', run: (s, [f]) => {
-    const e = fw(s).engine;
-    if (!e.filters.has(f!)) throw new Error(`url-filter ${f} does not exist`);
-    e.activeFilter = f;
-  } },
-  { syntax: 'no inspect <protocol>', modes: CLASS, help: 'Stop inspecting a protocol', choices: INSPECTED, run: (s, [p]) => {
-    const e = fw(s).engine;
-    const what = oneOf(p, INSPECTED);
-    if (what === 'http') e.activeFilter = undefined;
-    else e.inspect.delete(what);
-  } },
-  { syntax: 'no inspect http <filter>', modes: CLASS, help: 'Stop filtering web requests', run: (s) => void (fw(s).engine.activeFilter = undefined) },
-  { syntax: 'set connection <options...>', modes: CLASS, help: 'conn-max <n> | embryonic-conn-max <n> | per-client-max <n> | decrement-ttl', run: (s, [t]) => setLimits(s, t!, true) },
-  { syntax: 'no set connection <options...>', modes: CLASS, help: 'Remove a limit', run: (s, [t]) => setLimits(s, t!, false) },
-  { syntax: 'service-policy global_policy global', modes: ['config'], help: 'Apply the global policy (always on)', run: () => {} },
   { syntax: 'timeout <what> <time>', modes: ['config'], help: 'conn | half-closed | embryonic | udp | icmp, as hh:mm:ss', run: (s, [w, t]) => void (fw(s).engine.timeouts[timeoutKey(w)] = duration(t)) },
   ...['no timeout <what>', 'no timeout <what> <time>'].map((syntax): Command => ({ syntax, modes: ['config'], help: 'Back to the default', run: (s, [w]) => {
     const k = timeoutKey(w);
@@ -835,7 +887,6 @@ export const FIREWALL_COMMANDS: Command[] = [
   { syntax: 'show nameif', modes: EXEC, help: 'Interface names and security levels', run: (s) => showNameif(fw(s)) },
   { syntax: 'show interface ip brief', modes: EXEC, help: 'Address and state of every interface', run: (s) => showIpIntBrief(fw(s)) },
   { syntax: 'show route', modes: EXEC, help: 'Routing table with interface names', run: (s) => showRoute(fw(s)) },
-  { syntax: 'show service-policy', modes: EXEC, help: 'Inspection counters and connection limits', run: (s) => showServicePolicy(fw(s)) },
   { syntax: 'show url-filter', modes: EXEC, help: 'Web filters and what they matched', run: (s) => showFilters(fw(s)) },
   { syntax: 'show asp drop', modes: EXEC, help: 'Why packets were dropped', run: (s) => showDrops(fw(s)) },
   { syntax: 'clear asp drop', modes: ['privileged'], help: 'Reset the drop counters', run: (s) => fw(s).engine.drops.clear() },
@@ -933,6 +984,10 @@ function forget(d: Firewall, name: string): void {
   for (let k = nat.manual.length - 1; k >= 0; k--) if (uses(nat.manual[k]!)) nat.manual.splice(k, 1);
   for (const [o, r] of nat.byObject) if (uses(r)) nat.byObject.delete(o);
   for (const list of [d.management, d.icmpRules] as { nameif: string }[][]) for (let k = list.length - 1; k >= 0; k--) if (list[k]!.nameif === name) list.splice(k, 1);
+  d.admin.forget(name);
+  d.engine.rpf.delete(name);
+  d.engine.mpf.on.delete(name);
+  groups.control.delete(name);
   d.vpn.mapOn.delete(name);
   d.vpn.enabled.delete(name);
   d.users.enabled.delete(name);
