@@ -701,11 +701,18 @@ export class OspfProcess {
   /** Installs newer LSAs and floods them on. Our own LSAs coming back stale are ignored. */
   private install(lsas: Lsa[], from: OspfNeighbor): void {
     const fresh: Lsa[] = [];
+    const stale: Lsa[] = [];
     for (const l of lsas) {
       const have = this.lsdb.get(this.key(l));
       if (have && have.seq >= l.seq) continue;
       // A copy older than a flush we already saw: someone's stale database, not news.
-      if (l.seq <= (this.flushed.get(this.key(l)) ?? -1)) continue;
+      const gone = this.flushed.get(this.key(l)) ?? -1;
+      if (l.seq <= gone) {
+        // Tell the sender (RFC 2328, 13 (8)). A router that took over this router ID, such as the
+        // standby firewall, then numbers its LSA past the withdrawn one.
+        if (!l.flushed) stale.push({ ...l, seq: gone, flushed: true });
+        continue;
+      }
       if (l.flushed && !have) continue;
       if (l.advRouter === this.routerId) {
         // Someone holds a newer copy of an LSA we originated before a restart: outnumber it, and
@@ -728,6 +735,10 @@ export class OspfProcess {
         this.flushed.delete(this.key(l));
       }
       fresh.push(l);
+    }
+    if (stale.length) {
+      const oi = [...this.ifaces.values()].find((o) => [...o.neighbors.values()].includes(from));
+      if (oi) this.transmit(oi, { type: 'lsu', routerId: this.routerId!, area: oi.area, lsas: stale });
     }
     if (fresh.length) {
       this.dirty = true;

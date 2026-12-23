@@ -1,0 +1,1195 @@
+{
+ "id": "kiem-thu-tong-hop",
+ "title": "Kiểm thử tổng hợp · Đề bài",
+ "summary": "Trụ sở, 2 chi nhánh, kho cũ, đối tác, nhân viên ở nhà · OSPF, EIGRP, BGP, IS-IS, RIP, MPLS · DMVPN, IPsec, VPN nhân viên",
+ "briefing": "Đã cắm dây sẵn; ISP-A, ISP-B, INET, SRV, WEB và các máy tính đã cấu hình. Bạn cấu hình phần còn lại theo tệp hướng dẫn, phần 1 đến 8, rồi bấm Mục tiêu → Kiểm tra.",
+ "domain": "3.0",
+ "blueprint": [
+  "1.0",
+  "2.0",
+  "3.0",
+  "4.0",
+  "5.0"
+ ],
+ "difficulty": 3,
+ "kind": "challenge",
+ "topology": {
+  "devices": [
+   {
+    "hostname": "INET",
+    "kind": "server",
+    "at": [
+     620,
+     -420
+    ],
+    "ip": "198.51.100.10/24",
+    "gateway": "198.51.100.1",
+    "dns": "198.51.100.10",
+    "dnsEnabled": true,
+    "web": {
+     "http": true,
+     "https": true,
+     "sites": [
+      [
+       "*",
+       {
+        "title": "Internet",
+        "maintenance": false,
+        "certificate": {
+         "cn": "www.internet.lab",
+         "san": [],
+         "issuer": "CNETLAB",
+         "expires": 2082758400000
+        },
+        "files": [
+         [
+          "/index.html",
+          {
+           "contentType": "text/html",
+           "body": "<!doctype html><html lang=\"vi\"><head><title>Internet</title><style>body{margin:0;color:#173751;background:#eef4fa;font-family:system-ui}header{background:#0b2144;padding:22px;color:white}h2{margin:6px 0}main{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px}article{padding:14px;background:white;border:1px solid #dae4ed;border-radius:8px}b{display:block;margin-bottom:5px;color:#05558a}@media(max-width:450px){main{grid-template-columns:1fr}}</style></head><body><header><h2>Internet</h2>www.internet.lab</header><main><article><b>Địa chỉ</b>198.51.100.10</article><article><b>DNS</b>198.51.100.10</article></main></body></html>"
+          }
+         ]
+        ]
+       }
+      ]
+     ]
+    },
+    "files": {
+     "internet.lab.zone": "$TTL 300\n@ IN SOA ns.internet.lab. admin.internet.lab. 1 3600 600 86400 300\n@ IN NS ns.internet.lab.\nns IN A 198.51.100.10\nwww IN A 198.51.100.10",
+     "congty.lab.zone": "$TTL 300\n@ IN SOA ns.internet.lab. admin.congty.lab. 1 3600 600 86400 300\n@ IN NS ns.internet.lab.\nwww IN A 203.0.113.4\nvpn IN A 203.0.113.2"
+    }
+   },
+   {
+    "hostname": "ISP-A",
+    "kind": "router",
+    "at": [
+     620,
+     -260
+    ],
+    "ports": 4,
+    "config": "configure terminal\ninterface Gi0/0\n ip address 198.51.100.1 255.255.255.0\n no shutdown\n exit\ninterface Gi0/1\n ip address 203.0.113.1 255.255.255.240\n no shutdown\n exit\ninterface Gi0/2\n ip address 100.64.0.1 255.255.255.252\n no shutdown\n exit\ninterface Gi0/3\n ip address 203.0.113.17 255.255.255.252\n no shutdown\n exit\nip route 203.0.113.0 255.255.255.0 Null0\nrouter bgp 64601\n neighbor 100.64.0.2 remote-as 64602\n network 198.51.100.0 mask 255.255.255.0\n network 203.0.113.0 mask 255.255.255.0\n exit\nend"
+   },
+   {
+    "hostname": "ISP-B",
+    "kind": "router",
+    "at": [
+     1000,
+     -260
+    ],
+    "ports": 6,
+    "config": "configure terminal\ninterface Gi0/0\n ip address 100.64.0.2 255.255.255.252\n no shutdown\n exit\ninterface Gi0/1\n ip address 192.0.2.1 255.255.255.252\n no shutdown\n exit\ninterface Gi0/2\n ip address 192.0.2.5 255.255.255.252\n no shutdown\n exit\ninterface Loopback2\n ip address 100.70.0.1 255.255.255.255\n exit\nusername ct@ispb password Pppoe-Ct26\nusername nha-an@ispb password Pppoe-An26\nip local pool KHACH 100.70.0.10 100.70.0.60\ninterface Virtual-Template1\n mtu 1492\n ip unnumbered Loopback2\n peer default ip address pool KHACH\n ppp authentication chap pap\n ppp ipcp dns 198.51.100.10\n ip tcp adjust-mss 1452\n exit\nbba-group pppoe KHACH\n virtual-template 1\n ac name BRAS-B\n exit\ninterface Gi0/3\n pppoe enable group KHACH\n no shutdown\n exit\ninterface Gi0/4\n pppoe enable group KHACH\n no shutdown\n exit\nip route 192.0.2.0 255.255.255.0 Null0\nip route 100.70.0.0 255.255.255.0 Null0\nrouter bgp 64602\n neighbor 100.64.0.1 remote-as 64601\n network 192.0.2.0 mask 255.255.255.0\n network 100.70.0.0 mask 255.255.255.0\n exit\nend"
+   },
+   {
+    "hostname": "PE1",
+    "kind": "router",
+    "at": [
+     1000,
+     60
+    ],
+    "ports": 2
+   },
+   {
+    "hostname": "P1",
+    "kind": "router",
+    "at": [
+     1230,
+     60
+    ],
+    "ports": 2
+   },
+   {
+    "hostname": "PE2",
+    "kind": "router",
+    "at": [
+     1460,
+     60
+    ],
+    "ports": 2
+   },
+   {
+    "hostname": "SW-BIEN",
+    "kind": "switch",
+    "at": [
+     380,
+     -60
+    ],
+    "ports": 8
+   },
+   {
+    "hostname": "FW1",
+    "kind": "firewall",
+    "at": [
+     240,
+     100
+    ],
+    "ports": 8
+   },
+   {
+    "hostname": "FW2",
+    "kind": "firewall",
+    "at": [
+     520,
+     100
+    ],
+    "ports": 8
+   },
+   {
+    "hostname": "WEB",
+    "kind": "server",
+    "at": [
+     20,
+     -60
+    ],
+    "ip": "172.16.10.10/24",
+    "gateway": "172.16.10.1",
+    "dns": "198.51.100.10",
+    "dnsEnabled": false,
+    "web": {
+     "http": true,
+     "https": true,
+     "sites": [
+      [
+       "*",
+       {
+        "title": "Cong ty",
+        "maintenance": false,
+        "certificate": {
+         "cn": "www.congty.lab",
+         "san": [],
+         "issuer": "CNETLAB",
+         "expires": 2082758400000
+        },
+        "files": [
+         [
+          "/index.html",
+          {
+           "contentType": "text/html",
+           "body": "<!doctype html><html lang=\"vi\"><head><title>Công ty</title><style>body{margin:0;color:#173751;background:#eef4fa;font-family:system-ui}header{background:#0b2144;padding:22px;color:white}h2{margin:6px 0}main{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px}article{padding:14px;background:white;border:1px solid #dae4ed;border-radius:8px}b{display:block;margin-bottom:5px;color:#05558a}@media(max-width:450px){main{grid-template-columns:1fr}}</style></head><body><header><h2>Công ty</h2>www.congty.lab</header><main><article><b>Website công khai</b>203.0.113.4</article><article><b>Máy chủ trong DMZ</b>172.16.10.10</article></main></body></html>"
+          }
+         ]
+        ]
+       }
+      ]
+     ]
+    }
+   },
+   {
+    "hostname": "R-HCM",
+    "kind": "router",
+    "at": [
+     800,
+     100
+    ],
+    "ports": 4
+   },
+   {
+    "hostname": "CORE1",
+    "kind": "switch",
+    "at": [
+     240,
+     290
+    ],
+    "ports": 26
+   },
+   {
+    "hostname": "CORE2",
+    "kind": "switch",
+    "at": [
+     520,
+     290
+    ],
+    "ports": 26
+   },
+   {
+    "hostname": "SRV",
+    "kind": "server",
+    "at": [
+     20,
+     290
+    ],
+    "ip": "10.10.40.10/24",
+    "gateway": "10.10.40.1",
+    "dns": "10.10.40.10",
+    "dnsEnabled": true,
+    "web": {
+     "http": true,
+     "https": true,
+     "sites": [
+      [
+       "*",
+       {
+        "title": "Noi bo",
+        "maintenance": false,
+        "certificate": {
+         "cn": "file.congty.lab",
+         "san": [],
+         "issuer": "CNETLAB",
+         "expires": 2082758400000
+        },
+        "files": [
+         [
+          "/index.html",
+          {
+           "contentType": "text/html",
+           "body": "<!doctype html><html lang=\"vi\"><head><title>Cổng nội bộ</title><style>body{margin:0;color:#173751;background:#eef4fa;font-family:system-ui}header{background:#0b2144;padding:22px;color:white}h2{margin:6px 0}main{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:16px}article{padding:14px;background:white;border:1px solid #dae4ed;border-radius:8px}b{display:block;margin-bottom:5px;color:#05558a}@media(max-width:450px){main{grid-template-columns:1fr}}</style></head><body><header><h2>Cổng nội bộ</h2>file.congty.lab</header><main><article><b>Chỉ mở từ mạng công ty hoặc VPN</b>10.10.40.10</article></main></body></html>"
+          }
+         ]
+        ]
+       }
+      ]
+     ]
+    },
+    "files": {
+     "congty.lab.zone": "$TTL 300\n@ IN SOA file.congty.lab. admin.congty.lab. 1 3600 600 86400 300\n@ IN NS file.congty.lab.\nfile IN A 10.10.40.10\nwww IN A 172.16.10.10",
+     "internet.lab.zone": "$TTL 300\n@ IN SOA file.congty.lab. admin.internet.lab. 1 3600 600 86400 300\n@ IN NS file.congty.lab.\nwww IN A 198.51.100.10"
+    },
+    "config": "dhcp exclude 10.10.10.1 10.10.10.99\ndhcp pool NHAN-VIEN 10.10.10.0 255.255.255.0 10.10.10.1 10.10.40.10\ndhcp exclude 10.10.20.1 10.10.20.99\ndhcp pool KE-TOAN 10.10.20.0 255.255.255.0 10.10.20.1 10.10.40.10\ndhcp exclude 10.10.50.1 10.10.50.99\ndhcp pool WIFI 10.10.50.0 255.255.255.0 10.10.50.1 10.10.40.10\ndhcp exclude 10.10.99.1 10.10.99.99\ndhcp pool QUAN-TRI 10.10.99.0 255.255.255.0 10.10.99.1 10.10.40.10\naaa client add 10.10.254.1 Radius-Lab26\naaa client add 10.10.99.5 Radius-Lab26\naaa client add 10.10.99.12 Radius-Lab26\naaa user add an Vpn-An26\naaa user add lan Wifi-Lan26\naaa user add nv2 Dot1x-Nv26",
+    "ipv6": "2001:db8:10:40::10/64",
+    "gateway6": "2001:db8:10:40::1"
+   },
+   {
+    "hostname": "WLC1",
+    "kind": "wlc",
+    "at": [
+     760,
+     290
+    ]
+   },
+   {
+    "hostname": "ACC1",
+    "kind": "switch",
+    "at": [
+     240,
+     470
+    ],
+    "ports": 26
+   },
+   {
+    "hostname": "ACC2",
+    "kind": "switch",
+    "at": [
+     520,
+     470
+    ],
+    "ports": 26
+   },
+   {
+    "hostname": "PC-NV1",
+    "kind": "pc",
+    "at": [
+     120,
+     640
+    ],
+    "ip": "dhcp",
+    "ipv6": "auto",
+    "groups": [
+     "239.10.10.10"
+    ]
+   },
+   {
+    "hostname": "PC-KT1",
+    "kind": "pc",
+    "at": [
+     290,
+     640
+    ],
+    "ip": "dhcp"
+   },
+   {
+    "hostname": "PC-IT",
+    "kind": "pc",
+    "at": [
+     450,
+     640
+    ],
+    "ip": "dhcp"
+   },
+   {
+    "hostname": "PC-NV2",
+    "kind": "pc",
+    "at": [
+     600,
+     640
+    ],
+    "ip": "dhcp",
+    "dot1x": {
+     "username": "nv2",
+     "password": "Dot1x-Nv26"
+    }
+   },
+   {
+    "hostname": "AP1",
+    "kind": "ap",
+    "at": [
+     760,
+     540
+    ],
+    "ip": "dhcp",
+    "primaryBase": {
+     "name": "WLC1",
+     "address": "10.10.99.5"
+    }
+   },
+   {
+    "hostname": "LAPTOP1",
+    "kind": "pc",
+    "at": [
+     760,
+     690
+    ],
+    "ip": "dhcp",
+    "wireless": true,
+    "wifi": {
+     "ssid": "CongTy",
+     "username": "lan",
+     "password": "Wifi-Lan26"
+    }
+   },
+   {
+    "hostname": "R-DN",
+    "kind": "router",
+    "at": [
+     1460,
+     290
+    ],
+    "ports": 4
+   },
+   {
+    "hostname": "SW-DN",
+    "kind": "switch",
+    "at": [
+     1330,
+     470
+    ],
+    "ports": 8
+   },
+   {
+    "hostname": "PC-DN1",
+    "kind": "pc",
+    "at": [
+     1250,
+     640
+    ],
+    "ip": "dhcp"
+   },
+   {
+    "hostname": "PC-DN2",
+    "kind": "pc",
+    "at": [
+     1400,
+     640
+    ],
+    "ip": "dhcp"
+   },
+   {
+    "hostname": "R-KHO",
+    "kind": "router",
+    "at": [
+     1580,
+     470
+    ],
+    "ports": 2
+   },
+   {
+    "hostname": "PC-KHO",
+    "kind": "pc",
+    "at": [
+     1580,
+     640
+    ],
+    "ip": "10.20.50.10/24",
+    "gateway": "10.20.50.1",
+    "dns": "10.10.40.10"
+   },
+   {
+    "hostname": "R-CT",
+    "kind": "router",
+    "at": [
+     1330,
+     -260
+    ],
+    "ports": 2
+   },
+   {
+    "hostname": "PC-CT",
+    "kind": "pc",
+    "at": [
+     1560,
+     -260
+    ],
+    "ip": "dhcp"
+   },
+   {
+    "hostname": "FW-DT",
+    "kind": "firewall",
+    "at": [
+     300,
+     -260
+    ],
+    "ports": 8
+   },
+   {
+    "hostname": "PC-DT",
+    "kind": "pc",
+    "at": [
+     60,
+     -260
+    ],
+    "ip": "172.20.1.10/24",
+    "gateway": "172.20.1.1",
+    "dns": "198.51.100.10"
+   },
+   {
+    "hostname": "PC-NHA",
+    "kind": "pc",
+    "at": [
+     1000,
+     -420
+    ],
+    "remote": {
+     "vpn": [
+      {
+       "name": "Công ty",
+       "server": "203.0.113.2",
+       "group": "NhanVien",
+       "username": "an",
+       "password": "Vpn-An26"
+      }
+     ],
+     "dial": {
+      "username": "nha-an@ispb",
+      "password": "Pppoe-An26",
+      "connected": true
+     }
+    }
+   }
+  ],
+  "links": [
+   [
+    "INET Eth0",
+    "ISP-A Gi0/0"
+   ],
+   [
+    "ISP-A Gi0/2",
+    "ISP-B Gi0/0",
+    null,
+    {
+     "distanceKm": 30
+    }
+   ],
+   [
+    "ISP-A Gi0/1",
+    "SW-BIEN Gi0/1",
+    null,
+    {
+     "distanceKm": 12
+    }
+   ],
+   [
+    "ISP-A Gi0/3",
+    "FW-DT Gi0/0",
+    null,
+    {
+     "distanceKm": 20
+    }
+   ],
+   [
+    "FW-DT Gi0/1",
+    "PC-DT Eth0"
+   ],
+   [
+    "ISP-B Gi0/1",
+    "R-HCM Gi0/2",
+    null,
+    {
+     "distanceKm": 15
+    }
+   ],
+   [
+    "ISP-B Gi0/2",
+    "R-DN Gi0/2",
+    null,
+    {
+     "distanceKm": 850
+    }
+   ],
+   [
+    "ISP-B Gi0/3",
+    "R-CT Gi0/0",
+    null,
+    {
+     "distanceKm": 170
+    }
+   ],
+   [
+    "ISP-B Gi0/4",
+    "PC-NHA Eth0",
+    null,
+    {
+     "distanceKm": 8
+    }
+   ],
+   [
+    "R-CT Gi0/1",
+    "PC-CT Eth0"
+   ],
+   [
+    "SW-BIEN Gi0/2",
+    "FW1 Gi0/0"
+   ],
+   [
+    "SW-BIEN Gi0/3",
+    "FW2 Gi0/0"
+   ],
+   [
+    "SW-BIEN Gi0/4",
+    "FW1 Gi0/2"
+   ],
+   [
+    "SW-BIEN Gi0/5",
+    "FW2 Gi0/2"
+   ],
+   [
+    "SW-BIEN Gi0/6",
+    "WEB Eth0"
+   ],
+   [
+    "FW1 Gi0/7",
+    "FW2 Gi0/7"
+   ],
+   [
+    "FW1 Gi0/1",
+    "CORE1 Gi0/1"
+   ],
+   [
+    "FW2 Gi0/1",
+    "CORE2 Gi0/1"
+   ],
+   [
+    "CORE1 Gi0/2",
+    "R-HCM Gi0/0"
+   ],
+   [
+    "CORE2 Gi0/2",
+    "R-HCM Gi0/1"
+   ],
+   [
+    "CORE1 Gi0/23",
+    "CORE2 Gi0/23"
+   ],
+   [
+    "CORE1 Gi0/24",
+    "CORE2 Gi0/24"
+   ],
+   [
+    "CORE1 Gi0/5",
+    "SRV Eth0"
+   ],
+   [
+    "CORE2 Gi0/5",
+    "WLC1 Gi1"
+   ],
+   [
+    "ACC1 Gi0/23",
+    "CORE1 Gi0/11"
+   ],
+   [
+    "ACC1 Gi0/24",
+    "CORE2 Gi0/11"
+   ],
+   [
+    "ACC2 Gi0/23",
+    "CORE1 Gi0/12"
+   ],
+   [
+    "ACC2 Gi0/24",
+    "CORE2 Gi0/12"
+   ],
+   [
+    "PC-NV1 Eth0",
+    "ACC1 Gi0/1"
+   ],
+   [
+    "PC-KT1 Eth0",
+    "ACC1 Gi0/2"
+   ],
+   [
+    "PC-IT Eth0",
+    "ACC2 Gi0/1"
+   ],
+   [
+    "PC-NV2 Eth0",
+    "ACC2 Gi0/2"
+   ],
+   [
+    "AP1 Gi0",
+    "ACC2 Gi0/5"
+   ],
+   [
+    "R-HCM Gi0/3",
+    "PE1 Gi0/1",
+    null,
+    {
+     "distanceKm": 10
+    }
+   ],
+   [
+    "PE1 Gi0/0",
+    "P1 Gi0/0",
+    null,
+    {
+     "distanceKm": 400
+    }
+   ],
+   [
+    "P1 Gi0/1",
+    "PE2 Gi0/0",
+    null,
+    {
+     "distanceKm": 400
+    }
+   ],
+   [
+    "PE2 Gi0/1",
+    "R-DN Gi0/3",
+    null,
+    {
+     "distanceKm": 10
+    }
+   ],
+   [
+    "R-DN Gi0/0",
+    "SW-DN Gi0/8"
+   ],
+   [
+    "SW-DN Gi0/1",
+    "PC-DN1 Eth0"
+   ],
+   [
+    "SW-DN Gi0/2",
+    "PC-DN2 Eth0"
+   ],
+   [
+    "R-DN Gi0/1",
+    "R-KHO Gi0/0"
+   ],
+   [
+    "R-KHO Gi0/1",
+    "PC-KHO Eth0"
+   ]
+  ],
+  "annotations": [
+   {
+    "type": "zone",
+    "id": "z-inet",
+    "title": "Internet và nhà mạng (đã cấu hình sẵn)",
+    "at": [
+     570,
+     -470
+    ],
+    "size": [
+     570,
+     320
+    ],
+    "color": "#0ea5e9",
+    "opacity": 0.08,
+    "shape": "rect",
+    "border": "solid",
+    "locked": true
+   },
+   {
+    "type": "zone",
+    "id": "z-dt",
+    "title": "Công ty đối tác",
+    "at": [
+     20,
+     -310
+    ],
+    "size": [
+     430,
+     160
+    ],
+    "color": "#f59e0b",
+    "opacity": 0.08,
+    "shape": "rect",
+    "border": "solid",
+    "locked": true
+   },
+   {
+    "type": "zone",
+    "id": "z-hcm",
+    "title": "Trụ sở TP.HCM",
+    "at": [
+     -20,
+     -110
+    ],
+    "size": [
+     930,
+     900
+    ],
+    "color": "#2563eb",
+    "opacity": 0.08,
+    "shape": "rect",
+    "border": "solid",
+    "locked": true
+   },
+   {
+    "type": "zone",
+    "id": "z-mpls",
+    "title": "Mạng MPLS của nhà mạng",
+    "at": [
+     960,
+     10
+    ],
+    "size": [
+     630,
+     160
+    ],
+    "color": "#7c3aed",
+    "opacity": 0.08,
+    "shape": "rect",
+    "border": "solid",
+    "locked": true
+   },
+   {
+    "type": "zone",
+    "id": "z-ct",
+    "title": "Chi nhánh Cần Thơ",
+    "at": [
+     1290,
+     -310
+    ],
+    "size": [
+     420,
+     160
+    ],
+    "color": "#16a34a",
+    "opacity": 0.08,
+    "shape": "rect",
+    "border": "solid",
+    "locked": true
+   },
+   {
+    "type": "zone",
+    "id": "z-dn",
+    "title": "Chi nhánh Đà Nẵng và kho cũ",
+    "at": [
+     1210,
+     240
+    ],
+    "size": [
+     500,
+     550
+    ],
+    "color": "#dc2626",
+    "opacity": 0.08,
+    "shape": "rect",
+    "border": "solid",
+    "locked": true
+   }
+  ]
+ },
+ "objectives": [
+  {
+   "text": "1 · CORE1 và CORE2 ghép 2 cáp bằng LACP",
+   "check": {
+    "type": "etherchannel",
+    "device": "CORE1",
+    "group": 1,
+    "bundled": 2,
+    "protocol": "lacp"
+   }
+  },
+  {
+   "text": "1 · CORE1 là root của VLAN 10",
+   "check": {
+    "type": "stpRoot",
+    "device": "CORE1",
+    "vlan": 10
+   }
+  },
+  {
+   "text": "1 · CORE2 là root của VLAN 20",
+   "check": {
+    "type": "stpRoot",
+    "device": "CORE2",
+    "vlan": 20
+   }
+  },
+  {
+   "text": "1 · HSRP VLAN 10: CORE1 Active",
+   "check": {
+    "type": "hsrp",
+    "device": "CORE1",
+    "interface": "Vlan10",
+    "group": 10,
+    "state": "Active",
+    "vip": "10.10.10.1"
+   }
+  },
+  {
+   "text": "1 · HSRP VLAN 20: CORE2 Active",
+   "check": {
+    "type": "hsrp",
+    "device": "CORE2",
+    "interface": "Vlan20",
+    "group": 20,
+    "state": "Active",
+    "vip": "10.10.20.1"
+   }
+  },
+  {
+   "text": "1 · PC-NV1 nhận IP từ DHCP",
+   "check": {
+    "type": "dhcpLease",
+    "device": "PC-NV1",
+    "network": "10.10.10.0",
+    "prefix": 24,
+    "gateway": "10.10.10.1"
+   }
+  },
+  {
+   "text": "1 · PC-KT1 nhận IP từ DHCP",
+   "check": {
+    "type": "dhcpLease",
+    "device": "PC-KT1",
+    "network": "10.10.20.0",
+    "prefix": 24,
+    "gateway": "10.10.20.1"
+   }
+  },
+  {
+   "text": "1 · PC-NV2 qua được 802.1X và nhận IP",
+   "check": {
+    "type": "dhcpLease",
+    "device": "PC-NV2",
+    "network": "10.10.10.0",
+    "prefix": 24,
+    "gateway": "10.10.10.1"
+   }
+  },
+  {
+   "text": "2 · OSPF: CORE1 – R-HCM là FULL",
+   "check": {
+    "type": "ospfNeighbor",
+    "device": "CORE1",
+    "neighbor": "10.10.255.100",
+    "state": "FULL"
+   }
+  },
+  {
+   "text": "2 · OSPF: CORE2 – R-HCM là FULL",
+   "check": {
+    "type": "ospfNeighbor",
+    "device": "CORE2",
+    "neighbor": "10.10.255.100",
+    "state": "FULL"
+   }
+  },
+  {
+   "text": "2 · OSPF: CORE1 – FW1 là FULL",
+   "check": {
+    "type": "ospfNeighbor",
+    "device": "CORE1",
+    "neighbor": "10.10.254.1"
+   }
+  },
+  {
+   "text": "2 · IPv6: PC-NV1 ping được loopback của R-HCM",
+   "check": {
+    "type": "ping",
+    "from": "PC-NV1",
+    "to": "2001:db8:10:ff::1",
+    "expect": "success"
+   }
+  },
+  {
+   "text": "3 · FW1 và FW2 chạy thành cặp, FW1 active",
+   "check": {
+    "type": "failover",
+    "device": "FW1",
+    "role": "active"
+   }
+  },
+  {
+   "text": "3 · FW1 theo dõi đường ISP-A (track 1 up)",
+   "check": {
+    "type": "track",
+    "device": "FW1",
+    "id": 1,
+    "state": "up"
+   }
+  },
+  {
+   "text": "3 · PC-NV1 ra được Internet",
+   "check": {
+    "type": "ping",
+    "from": "PC-NV1",
+    "to": "198.51.100.10",
+    "expect": "success"
+   }
+  },
+  {
+   "text": "3 · Từ Internet mở được trang web công ty",
+   "check": {
+    "type": "connect",
+    "from": "PC-NHA",
+    "to": "203.0.113.4",
+    "port": 443,
+    "expect": "open"
+   }
+  },
+  {
+   "text": "3 · Từ Internet không vào được SSH của máy chủ web",
+   "check": {
+    "type": "firewallPolicy",
+    "device": "FW1",
+    "zone": "outside",
+    "protocol": "tcp",
+    "from": "198.51.100.10",
+    "to": "203.0.113.4",
+    "port": 22,
+    "expect": "drop"
+   }
+  },
+  {
+   "text": "3 · DMZ không vào được mạng trong",
+   "check": {
+    "type": "firewallPolicy",
+    "device": "FW1",
+    "zone": "dmz",
+    "protocol": "tcp",
+    "from": "172.16.10.10",
+    "to": "10.10.40.10",
+    "port": 445,
+    "expect": "drop"
+   }
+  },
+  {
+   "text": "4 · IS-IS: PE1 – P1",
+   "check": {
+    "type": "isisNeighbor",
+    "device": "PE1",
+    "neighbor": "P1",
+    "level": 2
+   }
+  },
+  {
+   "text": "4 · IS-IS: PE2 – P1",
+   "check": {
+    "type": "isisNeighbor",
+    "device": "PE2",
+    "neighbor": "P1",
+    "level": 2
+   }
+  },
+  {
+   "text": "4 · MP-BGP: PE1 – PE2",
+   "check": {
+    "type": "bgpNeighbor",
+    "device": "PE1",
+    "neighbor": "10.255.0.3",
+    "remoteAs": 64700
+   }
+  },
+  {
+   "text": "4 · BGP: R-HCM – PE1",
+   "check": {
+    "type": "bgpNeighbor",
+    "device": "R-HCM",
+    "neighbor": "172.30.1.1",
+    "remoteAs": 64700
+   }
+  },
+  {
+   "text": "4 · BGP: R-DN – PE2",
+   "check": {
+    "type": "bgpNeighbor",
+    "device": "R-DN",
+    "neighbor": "172.30.2.1",
+    "remoteAs": 64700
+   }
+  },
+  {
+   "text": "4 · R-HCM tới Đà Nẵng qua MPLS",
+   "check": {
+    "type": "route",
+    "device": "R-HCM",
+    "network": "10.20.10.0",
+    "prefix": 24,
+    "code": "B"
+   }
+  },
+  {
+   "text": "4 · PC-NV1 ping được PC-KHO (RIP → BGP → OSPF)",
+   "check": {
+    "type": "ping",
+    "from": "PC-NV1",
+    "to": "10.20.50.10",
+    "expect": "success"
+   }
+  },
+  {
+   "text": "4 · R-DN học mạng kho bằng RIP",
+   "check": {
+    "type": "route",
+    "device": "R-DN",
+    "network": "10.20.50.0",
+    "prefix": 24,
+    "code": "R"
+   }
+  },
+  {
+   "text": "5 · R-CT quay được PPPoE",
+   "check": {
+    "type": "pppoeSession",
+    "device": "R-CT"
+   }
+  },
+  {
+   "text": "5 · DMVPN: R-HCM thấy EIGRP của R-DN",
+   "check": {
+    "type": "eigrpNeighbor",
+    "device": "R-HCM",
+    "as": 100,
+    "neighbor": "10.0.100.2"
+   }
+  },
+  {
+   "text": "5 · DMVPN: R-HCM thấy EIGRP của R-CT",
+   "check": {
+    "type": "eigrpNeighbor",
+    "device": "R-HCM",
+    "as": 100,
+    "neighbor": "10.0.100.3"
+   }
+  },
+  {
+   "text": "5 · PC-CT ping được SRV ở trụ sở",
+   "check": {
+    "type": "ping",
+    "from": "PC-CT",
+    "to": "10.10.40.10",
+    "expect": "success"
+   }
+  },
+  {
+   "text": "5 · PC-CT ping được PC-KHO (hai chi nhánh)",
+   "check": {
+    "type": "ping",
+    "from": "PC-CT",
+    "to": "10.20.50.10",
+    "expect": "success"
+   }
+  },
+  {
+   "text": "5 · PC-CT ra được Internet",
+   "check": {
+    "type": "ping",
+    "from": "PC-CT",
+    "to": "198.51.100.10",
+    "expect": "success"
+   }
+  },
+  {
+   "text": "6 · PC-DT ping được SRV",
+   "check": {
+    "type": "ping",
+    "from": "PC-DT",
+    "to": "10.10.40.10",
+    "expect": "success"
+   }
+  },
+  {
+   "text": "6 · Đường hầm IPsec tới đối tác đang chạy",
+   "check": {
+    "type": "vpnTunnel",
+    "device": "FW1",
+    "peer": "203.0.113.18"
+   }
+  },
+  {
+   "text": "6 · PC-DT không tới được mạng nhân viên",
+   "check": {
+    "type": "ping",
+    "from": "PC-DT",
+    "to": "10.10.10.2",
+    "expect": "fail"
+   }
+  },
+  {
+   "text": "6 · Nhân viên an đăng nhập VPN từ nhà",
+   "check": {
+    "type": "vpnUser",
+    "device": "PC-NHA",
+    "user": "an"
+   }
+  },
+  {
+   "text": "6 · PC-NHA mở được cổng nội bộ qua VPN",
+   "check": {
+    "type": "connect",
+    "from": "PC-NHA",
+    "to": "10.10.40.10",
+    "port": 80,
+    "expect": "open"
+   }
+  },
+  {
+   "text": "7 · WLC phát SSID CongTy, WPA2-Enterprise",
+   "check": {
+    "type": "wlan",
+    "device": "WLC1",
+    "ssid": "CongTy",
+    "enabled": true,
+    "security": "wpa2-enterprise"
+   }
+  },
+  {
+   "text": "7 · AP1 đã nối về WLC1",
+   "check": {
+    "type": "apJoined",
+    "device": "AP1"
+   }
+  },
+  {
+   "text": "7 · LAPTOP1 vào Wi-Fi và nhận IP",
+   "check": {
+    "type": "wirelessClient",
+    "device": "LAPTOP1",
+    "ssid": "CongTy",
+    "network": "10.10.50.0",
+    "prefix": 24
+   }
+  },
+  {
+   "text": "8 · R-HCM lấy giờ từ CORE1",
+   "check": {
+    "type": "ntpSynced",
+    "device": "R-HCM",
+    "server": "10.10.255.101"
+   }
+  },
+  {
+   "text": "8 · SSH vào R-HCM từ PC-IT",
+   "check": {
+    "type": "connect",
+    "from": "PC-IT",
+    "to": "10.10.255.100",
+    "port": 22,
+    "expect": "open"
+   }
+  },
+  {
+   "text": "8 · PC-NV1 không SSH được vào R-HCM",
+   "check": {
+    "type": "connect",
+    "from": "PC-NV1",
+    "to": "10.10.255.100",
+    "port": 22,
+    "expect": "blocked"
+   }
+  }
+ ],
+ "solution": {}
+}

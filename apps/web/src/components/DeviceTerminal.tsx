@@ -73,6 +73,8 @@ export function DeviceTerminal({ device, shell: own, onCommand, onProgress }: { 
         term.clearSelection();
         return false;
       }
+      // Ctrl+V pastes: left to the browser, or xterm would send it as the ^V character.
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'v') return false;
       return true;
     });
     const typed = term.onData((data) => live.input(data));

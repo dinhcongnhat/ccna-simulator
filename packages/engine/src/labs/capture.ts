@@ -63,11 +63,17 @@ function extractReplayableIosConfig(dev: IosDevice): string | undefined {
   cli.execute('enable');
   cli.execute('conf t');
   const verified: string[] = ['conf t'];
+  // The keys for SSH are not part of the running-config. Without them a saved device would refuse every SSH login.
+  const bits = dev.mgmt.rsaModulus;
+  if (bits !== undefined && probe instanceof IosDevice) probe.mgmt.rsaModulus = bits;
+  let named = 0;
   for (const line of candidateLines) {
     const out = cli.execute(line);
     if (isShellError(out)) continue;
     verified.push(line);
+    if (/^(hostname|(ip )?domain[- ]name) /.test(line)) named = verified.length;
   }
+  if (bits !== undefined) verified.splice(named || 1, 0, `crypto key generate rsa modulus ${bits}`);
   verified.push('end');
   return verified.length > 2 ? verified.join('\n') : undefined;
 }

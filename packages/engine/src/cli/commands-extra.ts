@@ -29,7 +29,7 @@ const CODE_NAME: Record<string, string> = { C: 'connected', L: 'connected', S: '
 /** `show ip route 10.1.1.1`: the longest match for an address, and where it came from. */
 export function routeEntry(d: IpDevice, address: string): string {
   const table = d.routingTable();
-  const best = table.filter((r) => networkAddress(address, r.prefix) === r.network && r.prefix > 0).sort((a, b) => b.prefix - a.prefix)[0];
+  const best = table.filter((r) => networkAddress(address, r.prefix) === r.network && (r.prefix > 0 || address === '0.0.0.0')).sort((a, b) => b.prefix - a.prefix)[0];
   if (!best) {
     const major = classfulPrefix(address);
     return `% ${table.some((r) => r.prefix > 0 && networkAddress(r.network, major) === networkAddress(address, major)) ? 'Subnet' : 'Network'} not in table`;
@@ -42,8 +42,8 @@ export function routeEntry(d: IpDevice, address: string): string {
     return [`  * ${r.nextHop}${from}`, `      Route metric is ${r.metric}, traffic share count is 1`];
   };
   return [
-    `Routing entry for ${best.network}/${best.prefix}`,
-    `  Known via "${CODE_NAME[best.code]}${best.process !== undefined ? ` ${best.process}` : ''}", distance ${best.ad}, metric ${best.metric}${best.code === 'O' ? `, type ${best.external ? `${best.nssa ? 'NSSA extern' : 'extern'} ${best.metricType ?? 2}` : best.interArea ? 'inter area' : 'intra area'}` : best.code === 'I' && best.level ? `, type ${best.interArea ? 'inter area' : `level-${best.level}`}` : ''}${best.code === 'C' || best.code === 'L' ? ' (connected, via interface)' : ''}`,
+    `Routing entry for ${best.network}/${best.prefix}${best.prefix === 0 ? ', supernet' : ''}`,
+    `  Known via "${CODE_NAME[best.code]}${best.process !== undefined ? ` ${best.process}` : ''}", distance ${best.ad}, metric ${best.metric}${best.code === 'O' ? `, type ${best.external ? `${best.nssa ? 'NSSA extern' : 'extern'} ${best.metricType ?? 2}` : best.interArea ? 'inter area' : 'intra area'}` : best.code === 'I' && best.level ? `, type ${best.interArea ? 'inter area' : `level-${best.level}`}` : ''}${best.code === 'C' || best.code === 'L' ? ' (connected, via interface)' : ''}${best.prefix === 0 ? ', candidate default path' : ''}`,
     '  Routing Descriptor Blocks:',
     ...paths.flatMap(via),
   ].join('\n');

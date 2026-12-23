@@ -1140,6 +1140,8 @@ export class Switch extends L3Device {
     if (this.stack?.standby) this.lastStandby = this.stack.standby.place;
     super.tick();
     this.tickOwnSwitching();
+    // Not while spanning tree is still working: the question to the RADIUS server would go round an open loop.
+    this.dot1x.tick();
     for (const h of this.halves) h.tick();
   }
 
@@ -1151,7 +1153,6 @@ export class Switch extends L3Device {
   private tickOwnSwitching(): void {
     this.bundles.tick();
     this.vtp.tick();
-    this.dot1x.tick();
     this.stp.tick();
     this.igmpSnooping.tick();
     this.mldSnooping.tick();

@@ -54,6 +54,17 @@ test('Tab completes IOS keywords like a real console', async ({ page }) => {
   await expect(terminal(page)).toContainText(/R1#c\s*R1#c/);
 });
 
+test('Ctrl+V pastes a block of configuration into the console', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openDevice(page, 'R1');
+  await page.locator('.console .xterm-screen').click();
+  await page.evaluate(() => navigator.clipboard.writeText('enable\nconfigure terminal\ninterface Loopback5\n ip address 5.5.5.5 255.255.255.255\nend\n'));
+  await page.keyboard.press('Control+v');
+  await expect(terminal(page)).toContainText('R1(config-if)# ip address 5.5.5.5 255.255.255.255');
+  await typeLines(page, 'show ip interface brief');
+  await expect(terminal(page)).toContainText(/Loopback5\s+5\.5\.5\.5/);
+});
+
 test('adds and deletes a device', async ({ page }) => {
   await page.getByRole('button', { name: '+ Router' }).click();
   await expect(page.locator('.device-node')).toHaveCount(8);

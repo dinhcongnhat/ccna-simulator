@@ -275,3 +275,20 @@ MSDP, IPv6 multicast, IPv6 over the MPLS VPN, two stacks after a split, NAT on L
 | `dotnet test` | PASS, 21 tests |
 | Playwright, `chromium` and `upstream-en`, 3 workers | PASS, 99 of 99 |
 | Grader image | builds, starts, `/health` answers; no submission was graded with it |
+
+## Full-system lab (2026-12-23, branch `feature/realism-v2`, not pushed, not deployed)
+
+- **Lab for manual testing**: 34 devices, 42 links, 43 objectives. The task and the answer are both under My Lab → Lab mới; the guide, with incidents and interface checks, is `docs/examples/kiem-thu-tong-hop.md`. `full-system-lab.test.ts` checks the answer, the failures and that the answer solves the task.
+- **Fixed on the way**:
+  - 802.1X asked RADIUS before spanning tree had settled, which could start a broadcast storm.
+  - `show ip route 0.0.0.0` did not find the default route.
+  - Saved labs lost their SSH keys, so SSH was refused after reopening.
+  - After a firewall failover caused by a lost provider link, OSPF neighbors ignored the default route of the new active unit.
+  - Ctrl+V in the console sent `^V` instead of pasting.
+
+| Gate | Result on 2026-12-23 |
+|---|---|
+| Typecheck, 9 workspaces | PASS |
+| Unit tests | PASS: engine 1,642, web 1,714, and the small packages |
+| `dotnet test` | PASS, 21 tests |
+| Playwright, `chromium` and `upstream-en`, 3 workers | PASS, 100 of 100 |

@@ -1,3 +1,5 @@
+import fullLab from '../../../../../docs/examples/kiem-thu-tong-hop.cnetlab.json';
+import fullAnswerLab from '../../../../../docs/examples/kiem-thu-tong-hop-dap-an.cnetlab.json';
 import branchesLab from '../../../../../docs/examples/three-branches.cnetlab.json';
 import operationsLab from '../../../../../docs/examples/enterprise-operations.cnetlab.json';
 import securityLab from '../../../../../docs/examples/enterprise-security.cnetlab.json';
@@ -13,7 +15,7 @@ import { snapshotTopologyToLabDefinition } from '../../state/customContent';
 import { useUiPrefs } from '../../i18n/locale';
 import type { UserLabSummary } from '../../services/apiClient';
 
-const starters = { operations: operationsLab, security: securityLab, enterprise: enterpriseLab, branches: branchesLab, hardware: hardwareLab, office: officeLab };
+const starters = { full: fullLab, 'full-answer': fullAnswerLab, operations: operationsLab, security: securityLab, enterprise: enterpriseLab, branches: branchesLab, hardware: hardwareLab, office: officeLab };
 type Source = keyof typeof starters | 'blank' | 'sandbox' | 'template' | 'file';
 
 export function relativeTime(iso: string | null | undefined, isVi: boolean): string {
@@ -196,6 +198,12 @@ function CreateLabDialog({ onClose, onCreated }: { onClose: () => void; onCreate
                   isVi
                     ? `Sao chép ${sandboxDevices} thiết bị cùng cấu hình đang có`
                     : `Copy the ${sandboxDevices} devices and their configuration`,
+                ],
+                [
+                  'full', fullLab.title, isVi ? '34 thiết bị · 43 mục tiêu · Bạn tự cấu hình từ đầu: định tuyến, MPLS, DMVPN, IPsec, firewall, Wi-Fi' : '34 devices · 43 objectives · Configure it all yourself: routing, MPLS, DMVPN, IPsec, firewalls, Wi-Fi',
+                ],
+                [
+                  'full-answer', fullAnswerLab.title, isVi ? 'Cùng mạng đó, đã cấu hình xong · Dùng để so sánh và thử sự cố' : 'The same network, already configured · To compare with, and to break',
                 ],
                 [
                   'operations', operationsLab.title, isVi ? '22 thiết bị · Hai đường Internet · PPPoE · VPN từ nhà · Lõi 100G · IPS' : '22 devices · Two Internet lines · PPPoE · VPN from home · 100G core · IPS',
