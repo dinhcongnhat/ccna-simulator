@@ -261,7 +261,7 @@ MSDP, IPv6 multicast, IPv6 over the MPLS VPN, two stacks after a split, NAT on L
 - After: health is good inside and through the public address, 27 of 27 objectives twice in a browser, stack window and 3D rack checked. The page still refuses the Cloudflare analytics script, as in the release before; no function depends on it. No real account was signed in.
 - Rollback: `/root/.local/state/cnetlab/releases/20261222T182500Z/rollback.sh`.
 
-## Enterprise breadth (2026-12-23, branch `feature/realism-v2`, not pushed, not deployed)
+## Enterprise breadth (2026-12-23, branch `feature/realism-v2`, not pushed, deployed on 2026-12-23)
 
 - **New**: MSDP, IPv6 multicast, 6VPE, two stacks after a split, a sandbox that runs the scripts in a file, NAT on Layer 3 switches, and a wide set of firewall, switch and router commands with forms. [COMMANDS.md](../COMMANDS.md) lists all of them; settings that are only stored are marked there.
 - **Last additions**: `crypto map … local-address`, BGP `default-information originate` (without it a default route is not redistributed), expanded community lists, `verify /md5`.
@@ -276,7 +276,7 @@ MSDP, IPv6 multicast, IPv6 over the MPLS VPN, two stacks after a split, NAT on L
 | Playwright, `chromium` and `upstream-en`, 3 workers | PASS, 99 of 99 |
 | Grader image | builds, starts, `/health` answers; no submission was graded with it |
 
-## Full-system lab (2026-12-23, branch `feature/realism-v2`, not pushed, not deployed)
+## Full-system lab (2026-12-23, branch `feature/realism-v2`, not pushed, deployed on 2026-12-23)
 
 - **Lab for manual testing**: 34 devices, 42 links, 43 objectives. The task and the answer are both under My Lab → Lab mới; the guide, with incidents and interface checks, is `docs/examples/kiem-thu-tong-hop.md`. `full-system-lab.test.ts` checks the answer, the failures and that the answer solves the task.
 - **Fixed on the way**:
@@ -292,3 +292,10 @@ MSDP, IPv6 multicast, IPv6 over the MPLS VPN, two stacks after a split, NAT on L
 | Unit tests | PASS: engine 1,642, web 1,714, and the small packages |
 | `dotnet test` | PASS, 21 tests |
 | Playwright, `chromium` and `upstream-en`, 3 workers | PASS, 100 of 100 |
+
+## Production release 20261223T030405Z
+
+- Built from commit `1fbf0f3`. Web and grader are new; the API image and the database are unchanged.
+- Before: pg_dump with a readable table of contents, previous images tagged `before-20261223T030405Z`, new images checked apart from the live ones: a lab saved by the old release passed 27 of 27, a submission was graded, the full-system answer passed 43 of 43.
+- After: health is good inside and through the public address, 27 of 27 and 43 of 43 in a browser there. The page still refuses the Cloudflare analytics script, as before. No real account was signed in.
+- Rollback: `/root/.local/state/cnetlab/releases/20261223T030405Z/rollback.sh`.
