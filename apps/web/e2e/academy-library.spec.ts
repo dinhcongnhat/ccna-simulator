@@ -68,7 +68,7 @@ test('the exam lobby is three cards, the overview one next step', async ({ page 
 
 test('a lab shows its brief, then one step at a time, and moves on when a step passes', async ({ page }) => {
   await page.goto('./#/labs/router-basics');
-  await expect(page.locator('.home-header')).toHaveCSS('height', '49px');
+  await expect(page.locator('.home-header')).toHaveCSS('height', '47px');
   await expect(page.locator('.briefing')).toBeVisible();
   await expect(page.locator('.objective:visible')).toHaveCount(0);
   await page.getByTestId('lab-step-next').click();

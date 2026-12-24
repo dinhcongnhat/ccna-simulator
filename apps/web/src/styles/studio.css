@@ -131,7 +131,7 @@ button:focus-visible {
   .sandbox-bar .cable-pick span { position: absolute; clip-path: inset(50%); }
   .sandbox-bar .cable-pick select { max-width: 78px; }
 }
-@container device-tools (max-width: 780px) {
+@container device-tools (max-width: 840px) {
   .sandbox-bar .tb-core-name { display: none; }
 }
 .sandbox-bar .tb-split-arrow {
