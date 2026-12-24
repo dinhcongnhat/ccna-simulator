@@ -1,3 +1,4 @@
+import type { DebugFlag } from '../services/debug';
 import type { LdpMessage, MplsLabel, Packet, PimPacket } from '../core/frames';
 import { LDP_GROUP, LDP_PORT, Mpls, packetBytes } from '../services/mpls';
 import type { BgpPath } from '../core/frames';
@@ -126,7 +127,7 @@ export abstract class L3Device extends IosDevice {
   localPolicy?: string;
   /** `ipv6 access-list <name>`. */
   readonly acls6 = new Map<string, Acl>();
-  readonly dhcpServer = new DhcpServer();
+  readonly dhcpServer: DhcpServer = Object.assign(new DhcpServer(), { trace: (line: string) => this.debug.event('ip dhcp server events', line) });
   /** `ip local pool`: addresses for dial-up and VPN clients. */
   readonly pools = new Map<string, IpPool>();
   /** `time-range`: when access list entries apply. */
@@ -227,6 +228,7 @@ export abstract class L3Device extends IosDevice {
     interfaces: this.ownView,
     log: this.log,
     now: () => this.now,
+    debug: (line) => this.debug.event('standby', line),
     // `standby track <n>` names a track object.
     findIface: (name) => (/^\d+$/.test(name) ? { isUp: this.tracking.isUp(Number(name)) } : this.findIface(name)),
     send: (iface, msg, srcMac) => {
@@ -240,6 +242,7 @@ export abstract class L3Device extends IosDevice {
     interfaces: this.ownView,
     log: this.log,
     now: () => this.now,
+    debug: (line) => this.debug.event('vrrp', line),
     send: (iface, vrrp, srcMac) => {
       if (!iface.ip) return;
       this.transmitL3(iface, VRRP_MAC, { kind: 'vrrp', src: iface.ip.address, dst: VRRP_GROUP, ttl: 255, vrrp }, srcMac);
@@ -249,6 +252,7 @@ export abstract class L3Device extends IosDevice {
     interfaces: this.ownView,
     log: this.log,
     now: () => this.now,
+    debug: (line) => this.debug.event('glbp', line),
     send: (iface, glbp, srcMac) => {
       if (!iface.ip) return;
       this.transmitL3(iface, HSRP_V2_MAC, { kind: 'udp', src: iface.ip.address, dst: GLBP_GROUP, ttl: 255, srcPort: 3222, dstPort: 3222, glbp }, srcMac);
@@ -672,7 +676,7 @@ export abstract class L3Device extends IosDevice {
     const stack = this.mpls.impose(path, below[0]?.ttl ?? ('ttl' in p ? p.ttl : p.hopLimit), below);
     if (!stack) return;
     const go = (mac: MacAddress) => (stack.length ? this.sendLabelled(path.iface, mac, p, stack) : this.transmitL3(path.iface, mac, p));
-    const known = this.arpTable.get(path.arpTarget);
+    const known = this.arpEntry(path.arpTarget);
     if (known && known.iface === path.iface) return go(known.mac);
     this.askArp(path.iface, path.arpTarget, go);
   }
@@ -817,7 +821,31 @@ export abstract class L3Device extends IosDevice {
     changed = this.bgp?.settle() || changed;
     changed = this.multicast.settle() || changed;
     if (this.multicast6.enabled || this.multicast6.neighbors.size) changed = this.multicast6.settle() || changed;
+    if (!changed) this.traceRoutes();
     return changed;
+  }
+
+  override setDebug(flags: DebugFlag[], on: boolean): void {
+    super.setDebug(flags, on);
+    this.traceRoutes();
+  }
+
+  /** The routing table when `debug ip routing` last looked at it. */
+  private tracedRoutes?: Map<string, string>;
+
+  /** `debug ip routing`: what came into the table and what left it since the network last came to rest. */
+  traceRoutes(): void {
+    if (!this.debug.flags.has('ip routing')) return void (this.tracedRoutes = undefined);
+    const words: Partial<Record<Route['code'], string>> = { C: 'connected', S: 'static', R: 'rip', D: 'eigrp', O: 'ospf', B: 'bgp', I: 'isis' };
+    const table = new Map<string, string>(this.routingTable().map((r) => {
+      const text = `${r.network}/${r.prefix} via ${r.nextHop ?? '0.0.0.0'}${r.nextHop || !r.iface ? '' : `, ${r.iface.name}`}, ${words[r.code] ?? r.code} metric [${r.ad}/${r.metric}]`;
+      return [`${r.code} ${text}`, text];
+    }));
+    const before = this.tracedRoutes;
+    this.tracedRoutes = table;
+    if (!before) return;
+    for (const [key, text] of before) if (!table.has(key)) this.debug.event('ip routing', `RT: del ${text}`);
+    for (const [key, text] of table) if (!before.has(key)) this.debug.event('ip routing', `RT: add ${text}`);
   }
 
   // ---------------------------------------------------------------- first hop redundancy: HSRP, VRRP and GLBP
@@ -891,6 +919,7 @@ export abstract class L3Device extends IosDevice {
         this.reportedOnce.add(key);
         this.log.push(message);
       },
+      debug: (flag, line) => this.debug.event(flag, line),
     };
     return Object.defineProperties(extra, Object.getOwnPropertyDescriptors(host)) as RoutingHost & T;
   }
@@ -1305,6 +1334,7 @@ export abstract class L3Device extends IosDevice {
         failed: () => {},
         schedule: (ms, label, run) => this.schedule(ms, label, run),
         cancel: (e) => this.cancel(e),
+        trace: (line) => this.debug.event('dhcp', line),
       });
       this.dhcpClients.set(iface, client);
     }

@@ -830,6 +830,7 @@ export class BgpProcess extends BgpTable {
 
   private setState(n: BgpNeighbor, state: BgpState): void {
     if (n.state === state) return;
+    this.host.debug?.('ip bgp', `BGP: ${n.address} went from ${n.state} to ${state}`);
     n.state = state;
     n.since = this.host.clock;
     this.dirty = true;

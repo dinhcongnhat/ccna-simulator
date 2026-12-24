@@ -22,7 +22,7 @@ const PLAIN: LogTimestamps = { kind: 'uptime', msec: false, localtime: false, sh
 
 export function setDebug(s: Session, flag: DebugFlag, on: boolean): string {
   requireIos(s).setDebug([flag], on);
-  return DEBUG_FLAGS[flag].replace(' is on', on ? ' is on' : ' is off');
+  return DEBUG_FLAGS[flag].replace(/ is on/g, on ? ' is on' : ' is off');
 }
 
 const noDebug = (s: Session): string => {
@@ -58,12 +58,44 @@ const DEBUG_HELP: Record<DebugFlag, string> = {
   'ppp authentication': 'CHAP and PAP',
   'pppoe events': 'PPPoE discovery',
   'spanning-tree events': 'Spanning tree topology events',
+  'ip routing': 'Routes added to and removed from the table',
+  'ip ospf events': 'OSPF events: neighbors, elections, link state changes',
+  'ip ospf packet': 'OSPF packets received',
+  'ip ospf spf': 'Shortest path calculations',
+  'ip eigrp': 'EIGRP routes in updates',
+  'ip bgp': 'BGP neighbors and their state',
+  dhcp: 'DHCP client activity',
+  'ip dhcp server events': 'Leases given and taken back',
+  standby: 'HSRP hellos and state changes',
+  vrrp: 'VRRP advertisements and state changes',
+  glbp: 'GLBP hellos and state changes',
+  'ip ssh': 'SSH sessions to this device',
+  'aaa authentication': 'Logins and the methods that checked them',
+  'aaa authorization': 'What users may do',
+  radius: 'RADIUS packets and their attributes',
+  tacacs: 'TACACS+ requests and answers',
+  'ntp all': 'NTP events and packets',
+  'ntp packet': 'NTP packets',
+  'cdp packets': 'CDP packets',
+  'lldp packets': 'LLDP packets',
+  'ipv6 icmp': 'ICMPv6',
+  'ipv6 nd': 'IPv6 neighbor discovery',
+  'ipv6 packet': 'IPv6 packets',
+  etherchannel: 'Ports that join and leave a channel',
+  lacp: 'LACP packets',
+  pagp: 'PAgP packets',
+  'dot1x all': 'IEEE 802.1X',
+  'sw-vlan vtp events': 'VTP advertisements and changes',
 };
 
-const DEBUG_COMMANDS: Command[] = (Object.keys(DEBUG_FLAGS) as DebugFlag[]).flatMap((flag): Command[] => [
-  { syntax: `debug ${flag}`, modes: ['privileged'], help: DEBUG_HELP[flag], run: (s) => setDebug(s, flag, true) },
-  { syntax: `undebug ${flag}`, modes: ['privileged'], help: DEBUG_HELP[flag], run: (s) => setDebug(s, flag, false) },
-  { syntax: `no debug ${flag}`, modes: ['privileged'], help: DEBUG_HELP[flag], run: (s) => setDebug(s, flag, false) },
+/** Second names of a debug. */
+const SAME: Record<string, DebugFlag> = { 'dhcp detail': 'dhcp', 'ntp packets': 'ntp packet', 'ntp events': 'ntp all', 'standby events': 'standby', 'etherchannel all': 'etherchannel', dot1x: 'dot1x all', 'vrrp all': 'vrrp', 'radius authentication': 'radius', 'ip ssh client': 'ip ssh' };
+
+const DEBUG_NAMES: [string, DebugFlag][] = [...(Object.keys(DEBUG_FLAGS) as DebugFlag[]).map((f): [string, DebugFlag] => [f, f]), ...Object.entries(SAME)];
+const DEBUG_COMMANDS: Command[] = DEBUG_NAMES.flatMap(([name, flag]): Command[] => [
+  { syntax: `debug ${name}`, modes: ['privileged'], help: DEBUG_HELP[flag], run: (s) => setDebug(s, flag, true) },
+  { syntax: `undebug ${name}`, modes: ['privileged'], help: DEBUG_HELP[flag], run: (s) => setDebug(s, flag, false) },
+  { syntax: `no debug ${name}`, modes: ['privileged'], help: DEBUG_HELP[flag], run: (s) => setDebug(s, flag, false) },
 ]);
 
 export const LOGGING_COMMANDS: Command[] = [

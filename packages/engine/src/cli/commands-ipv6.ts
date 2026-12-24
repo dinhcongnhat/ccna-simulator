@@ -2,8 +2,8 @@ import { renumber } from './commands-dhcp6';
 import { compareIpv6, iosIpv6, ipv6Network, isLinkLocal, isValidIpv6, normaliseIpv6, parseIpv6Prefix } from '../core/ipv6';
 import { shortName, type Interface } from '../devices/device';
 import type { IpDevice } from '../devices/ip-device';
-import type { L3Device } from '../devices/l3-device';
-import type { Ipv6Route, Ipv6StaticRoute } from '../ipv6/stack';
+import { L3Device } from '../devices/l3-device';
+import { RA_INTERVAL, RA_LIFETIME, type Ipv6Route, type Ipv6StaticRoute } from '../ipv6/stack';
 import { interfaceStatus } from './show';
 import { EXEC, IF_MODES, INVALID, iface, requireIp, requireL3, type Command, type Session } from './common';
 
@@ -150,7 +150,27 @@ export function showIpv6Interface(d: IpDevice, i: Interface): string {
     }
   }
   lines.push('  Joined group address(es):', ...d.ipv6.groups(i).map((g) => `    ${iosIpv6(g)}`));
-  lines.push('  MTU is 1500 bytes', '  ICMP error messages limited to one every 100 milliseconds', '  ND DAD is enabled, number of DAD attempts: 1', '  ND reachable time is 30000 milliseconds (using 30000)');
+  const nd = i.ipv6?.nd;
+  const given = (n: number | undefined, unit = 'milliseconds') => (n ? `${n} ${unit}` : '0 (unspecified)');
+  if (i.ipv6?.unnumbered) lines.push(`  Interface is unnumbered. Using address of ${i.ipv6.unnumbered}`);
+  if (i.ipv6?.verify) lines.push(`  Verify source reachable-via ${i.ipv6.verify.mode}`, `   ${i.ipv6.verify.drops} verification drop(s) (process), 0 (CEF)`);
+  lines.push(
+    `  MTU is ${i.ipv6?.mtu ?? i.mtu ?? 1500} bytes`,
+    '  ICMP error messages limited to one every 100 milliseconds',
+    `  ICMP unreachables are ${i.ipv6?.unreachables === false ? 'not sent' : 'sent'}`,
+    nd?.dad === 0 ? '  ND DAD is not supported' : `  ND DAD is enabled, number of DAD attempts: ${nd?.dad ?? 1}`,
+    `  ND reachable time is ${nd?.reachable ?? 30000} milliseconds (using ${nd?.reachable ?? 30000})`,
+  );
+  if (d instanceof L3Device && d.ipv6Routing && i.kind !== 'loopback' && !i.ipv6?.autoconfig) {
+    lines.push(`  ND advertised reachable time is ${given(nd?.reachable)}`, `  ND advertised retransmit interval is ${given(nd?.retransmit)}`);
+    if (nd?.suppress) lines.push('  ND RAs are suppressed (all)');
+    else lines.push(`  ND router advertisements are sent every ${nd?.interval ?? RA_INTERVAL} seconds`, `  ND router advertisements live for ${nd?.lifetime ?? RA_LIFETIME} seconds`);
+    lines.push(
+      `  ND advertised default router preference is ${nd?.preference === 'high' ? 'High' : nd?.preference === 'low' ? 'Low' : 'Medium'}`,
+      nd?.managed ? '  Hosts use DHCP to obtain routable addresses.' : '  Hosts use stateless autoconfig for addresses.',
+      ...(nd?.other ? ['  Hosts use DHCP to obtain other configuration.'] : []),
+    );
+  }
   return lines.join('\n');
 }
 

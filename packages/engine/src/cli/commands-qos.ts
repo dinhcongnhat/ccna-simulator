@@ -1,8 +1,10 @@
 import { tunnelDetail } from './commands-tunnel';
 import { interfaceDelay } from '../routing/eigrp';
 import { mediaFault } from '../core/topology';
-import { duplexOf, newCounters, portSpeedMbps, type Interface } from '../devices/device';
+import { clearCounters, duplexOf, portSpeedMbps, type Interface } from '../devices/device';
+import { age } from '../routing/policy';
 import { PORT_TYPES, cageOf } from '../devices/ports';
+import { IosDevice } from '../devices/ios-device';
 import { L3Device } from '../devices/l3-device';
 import { Router } from '../devices/router';
 import { Switch } from '../devices/switch';
@@ -152,6 +154,14 @@ const VIRTUAL: Partial<Record<Interface['kind'], string>> = {
 /** These have no MAC address of their own. */
 const NO_MAC = new Set<Interface['kind']>(['loopback', 'dialer', 'virtual-template', 'virtual-access', 'tunnel']);
 
+/** These send keepalives of their own, so `no keepalive` means something on them. */
+const KEEPALIVE = new Set<Interface['kind']>(['physical', 'port-channel', 'svi']);
+
+function keepaliveOf(i: Interface): string {
+  const line = i.device instanceof IosDevice ? i.device.kept.get(`interface ${i.name}`, 'keepalive') : undefined;
+  return line?.startsWith('no ') ? '  Keepalive not set' : `  Keepalive set (${/\d+/.exec(line ?? '')?.[0] ?? 10} sec)`;
+}
+
 function encapsulationOf(i: Interface): string {
   if (i.kind === 'loopback') return 'LOOPBACK, loopback not set';
   if (i.kind === 'tunnel') return 'TUNNEL, loopback not set';
@@ -172,6 +182,8 @@ export function showInterfaceDetail(i: Interface): string {
   const share = (bps: number) => Math.max(1, Math.min(255, Math.round((255 * bps) / (bw * 1000))));
   const pps = (bits: number, size: number) => Math.round(bits / 8 / size);
   const avg = q && q.packets ? q.bytes / q.packets : 1500;
+  const now = i.device.network?.scheduler.now ?? 0;
+  const since = (at: number | undefined) => (at === undefined ? 'never' : age(now - at));
   return [
     `${i.name} is ${state}, line protocol is ${i.isUp ? 'up' : 'down'}`,
     `  Hardware is ${VIRTUAL[i.kind] ?? hardwareName(i)}${NO_MAC.has(i.kind) ? '' : `, address is ${i.mac} (bia ${i.mac})`}`,
@@ -180,9 +192,13 @@ export function showInterfaceDetail(i: Interface): string {
     `  MTU ${i.mtu ?? (i.kind === 'tunnel' ? 17_916 : 1500)} bytes, BW ${bw} Kbit/sec, DLY ${interfaceDelay(i)} usec,`,
     `     reliability 255/255, txload ${share(outBps)}/255, rxload ${share(inBps)}/255`,
     `  Encapsulation ${encapsulationOf(i)}`,
+    ...(KEEPALIVE.has(i.kind) ? [keepaliveOf(i)] : []),
     ...(i.kind === 'tunnel' ? tunnelDetail(i) : []),
     ...(VIRTUAL[i.kind] || i.kind === 'subinterface' ? [] : [`  ${duplexOf(i) === 'full' ? 'Full' : 'Half'} Duplex, ${mbps > 1000 ? `${mbps / 1000}Gb/s` : `${mbps}Mbps`}, ${i.speed ? 'link type is force-up' : 'link type is auto'}, media type is ${i.media==='fiber'?i.link?.cable==='sfp-dac'?dacName(i):i.transceiver?.type??`${PORT_TYPES[cageOf(i)!].label.split(' ')[0]} empty`:'RJ45'}`]),
     ...(i.link && mediaFault(i.link) ? ['  '+mediaFault(i.link)] : []),
+    ...(NO_MAC.has(i.kind) || i.kind === 'subinterface' ? [] : [`  ARP type: ARPA, ARP Timeout ${i.device instanceof IosDevice ? age(i.device.arpTimeout(i) * 1000) : '04:00:00'}`]),
+    ...(i.kind === 'subinterface' ? [] : [`  Last input ${since(i.counters.lastIn)}, output ${since(i.counters.lastOut)}, output hang never`]),
+    `  Last clearing of "show interface" counters ${since(i.counters.clearedAt)}`,
     `  Input queue: 0/75/0/0 (size/max/drops/flushes); Total output drops: ${q?.drops ?? 0}`,
     `  Queueing strategy: ${policy ? 'Class-based queueing' : 'fifo'}`,
     `  Output queue: ${q?.depth ?? 0}/${policy ? (q?.max ?? 1000) : 40} (size/max)`,
@@ -367,10 +383,7 @@ export const QOS_COMMANDS: Command[] = [
   { syntax: 'clear counters', modes: ['privileged'], help: 'Reset interface and QoS counters', run: (s) => {
     const d = requireIos(s);
     if (d instanceof L3Device) d.qos.clearCounters();
-    for (const i of d.interfaces) {
-      i.queueStats = undefined;
-      i.counters = newCounters();
-    }
+    for (const i of d.interfaces) clearCounters(i);
     return '';
   } },
 

@@ -2,6 +2,7 @@ import type { Ipv4Address } from '../core/addressing';
 import { digest } from '../core/digest';
 import type { ChapProof, RadiusAttributes, RadiusMessage, TacacsMessage } from '../core/frames';
 import type { ScheduledEvent } from '../core/scheduler';
+import type { DebugFlag } from './debug';
 import type { LocalUser } from './management';
 
 /**
@@ -16,6 +17,8 @@ export interface AaaServerStats {
   accepts: number;
   rejects: number;
   timeouts: number;
+  /** Requests sent again because no answer came. */
+  retransmits: number;
 }
 
 export interface AaaServer {
@@ -30,8 +33,17 @@ export interface AaaServer {
   /** Configured with `radius-server host` or `tacacs-server host`. */
   legacy?: boolean;
   stats: AaaServerStats;
-  /** `timeout` and `retry-interval` of a firewall: kept, as a server answers at once or not at all here. */
+  /** `timeout` and `retry-interval` of a firewall. */
   waits?: { timeout?: number; retry?: number };
+  /** `radius-server deadtime`: passed over until then, because it did not answer. */
+  deadUntil?: number;
+}
+
+/** What a server gets before the next one is asked. */
+export interface AaaPatience {
+  timeoutMs: number;
+  retransmits: number;
+  deadMs: number;
 }
 
 /** `aaa group server radius|tacacs+ <name>`: a named, ordered list of servers. */
@@ -85,10 +97,14 @@ export function formatMethods(methods: AaaMethod[]): string {
 export interface AaaHooks {
   users: Map<string, LocalUser>;
   enablePassword(): string | undefined;
-  sendRadius(server: AaaServer, port: number, msg: RadiusMessage): boolean;
+  sendRadius(server: AaaServer, port: number, msg: RadiusMessage, group?: string): boolean;
   sendTacacs(server: AaaServer, msg: TacacsMessage): boolean;
   schedule(delayMs: number, label: string, run: () => void): ScheduledEvent | undefined;
   cancel(event: ScheduledEvent | undefined): void;
+  now?(): number;
+  patience?(server: AaaServer, group: string | undefined): AaaPatience;
+  debug?(flag: DebugFlag, line: string): void;
+  log?(line: string): void;
 }
 
 /** The credentials being checked, and what was learned on the way (RADIUS sends the privilege with the accept). */
@@ -152,7 +168,7 @@ export class Aaa {
   server(name: string, protocol: AaaProtocol): AaaServer {
     let s = this.servers.get(name);
     if (!s) {
-      s = { name, protocol, authPort: 1645, acctPort: 1646, stats: { requests: 0, accepts: 0, rejects: 0, timeouts: 0 } };
+      s = { name, protocol, authPort: 1645, acctPort: 1646, stats: { requests: 0, accepts: 0, rejects: 0, timeouts: 0, retransmits: 0 } };
       this.servers.set(name, s);
     }
     return s;
@@ -177,11 +193,19 @@ export class Aaa {
   }
 
   /** Authenticates a login against a method list. `done` runs once a method answers or all fail. */
-  authenticate(methods: AaaMethod[], ctx: AaaContext, done: (outcome: AaaOutcome) => void): void {
+  authenticate(methods: AaaMethod[], ctx: AaaContext, answer: (outcome: AaaOutcome) => void): void {
+    const id = ++requestCounter;
+    const debug = (line: string) => this.hooks.debug?.('aaa authentication', line);
+    const done = (o: AaaOutcome) => {
+      debug(`AAA/AUTHEN (${id}): status = ${o.status.toUpperCase()}`);
+      answer(o);
+    };
+    debug(`AAA/AUTHEN/START (${id}): user='${ctx.username ?? ''}' action=LOGIN service=${ctx.station ? 'DOT1X' : ctx.chap ? 'PPP' : 'LOGIN'}`);
     const next = (k: number): void => {
       if (k >= methods.length) return done({ status: 'error' });
       const m = methods[k]!;
       const label = m.kind === 'group' ? `group ${m.group}` : m.kind;
+      debug(`AAA/AUTHEN/START (${id}): Method=${m.kind === 'group' ? m.group : m.kind.toUpperCase()}`);
       switch (m.kind) {
         case 'none':
           return done({ status: 'pass', method: label });
@@ -204,7 +228,7 @@ export class Aaa {
           return done(ctx.password === pw ? { status: 'pass', method: label } : { status: 'fail', method: label });
         }
         case 'group':
-          return this.askServers(this.serversOf(m.group), 'authen', ctx, (o) => (o.status === 'error' ? next(k + 1) : done({ ...o, method: label })));
+          return this.askServers(this.serversOf(m.group), 'authen', ctx, m.group, (o) => (o.status === 'error' ? next(k + 1) : done({ ...o, method: label })));
       }
     };
     next(0);
@@ -214,11 +238,19 @@ export class Aaa {
    * EXEC authorization: which privilege level the session starts at. With no list, IOS starts every
    * AAA login at level 1, whatever the user's configured privilege (a classic surprise).
    */
-  authorize(methods: AaaMethod[] | undefined, ctx: AaaContext, done: (privilege: number | undefined) => void): void {
-    if (!methods) return done(1);
+  authorize(methods: AaaMethod[] | undefined, ctx: AaaContext, answer: (privilege: number | undefined) => void): void {
+    if (!methods) return answer(1);
+    const id = ++requestCounter;
+    const debug = (line: string) => this.hooks.debug?.('aaa authorization', line);
+    const done = (privilege: number | undefined) => {
+      debug(`AAA/AUTHOR (${id}): Post authorization status = ${privilege === undefined ? 'FAIL' : `PASS_ADD\nAAA/AUTHOR/EXEC: processing AV priv-lvl=${privilege}`}`);
+      answer(privilege);
+    };
+    debug(`AAA/AUTHOR (${id}): user='${ctx.username ?? ''}'\nAAA/AUTHOR (${id}): send AV service=shell\nAAA/AUTHOR (${id}): send AV cmd*`);
     const next = (k: number): void => {
       if (k >= methods.length) return done(undefined);
       const m = methods[k]!;
+      debug(`AAA/AUTHOR (${id}): Method=${m.kind === 'group' ? m.group : m.kind.toUpperCase()}`);
       switch (m.kind) {
         case 'none':
         case 'if-authenticated':
@@ -232,7 +264,7 @@ export class Aaa {
           const servers = this.serversOf(m.group);
           // RADIUS combines authentication and authorization: the accept already carried the level.
           if (servers[0]?.protocol === 'radius') return ctx.radiusPrivilege !== undefined ? done(ctx.radiusPrivilege) : next(k + 1);
-          return this.askServers(servers, 'author', ctx, (o) => (o.status === 'pass' ? done(o.privilege ?? 1) : o.status === 'fail' ? done(undefined) : next(k + 1)));
+          return this.askServers(servers, 'author', ctx, m.group, (o) => (o.status === 'pass' ? done(o.privilege ?? 1) : o.status === 'fail' ? done(undefined) : next(k + 1)));
         }
         default:
           return next(k + 1);
@@ -256,7 +288,11 @@ export class Aaa {
       if (m.kind !== 'group') return next(k + 1);
       // RADIUS has no way to ask about one command.
       const servers = this.serversOf(m.group).filter((x) => x.protocol === 'tacacs+');
-      this.askServers(servers, 'author', { username, command, level }, (o) => (o.status === 'error' ? next(k + 1) : done(o.status === 'pass')));
+      this.askServers(servers, 'author', { username, command, level }, m.group, (o) => {
+        this.hooks.debug?.('aaa authorization', `AAA/AUTHOR/CMD: user='${username ?? ''}' cmd=${command} status = ${o.status === 'pass' ? 'PASS_ADD' : o.status.toUpperCase()}`);
+        if (o.status === 'error') next(k + 1);
+        else done(o.status === 'pass');
+      });
     };
     next(0);
   }
@@ -277,25 +313,37 @@ export class Aaa {
     if (!group) return;
     for (const s of this.serversOf(group.group)) {
       const key = this.keyOf(s) ?? '';
-      if (s.protocol === 'radius') this.hooks.sendRadius(s, s.acctPort, { code: 'accounting-request', id: ++requestCounter & 0xff, username, record, portType: 'Virtual', key });
+      if (s.protocol === 'radius') this.hooks.sendRadius(s, s.acctPort, { code: 'accounting-request', id: ++requestCounter & 0xff, username, record, portType: 'Virtual', key }, group.group);
       else this.hooks.sendTacacs(s, { type: 'acct', session: ++requestCounter, username, record, key });
     }
   }
 
   /** Tries each server in turn: an answer ends the search, a timeout moves on to the next. */
-  private askServers(servers: AaaServer[], kind: 'authen' | 'author', ctx: AaaContext, done: (o: AaaOutcome) => void): void {
+  private askServers(all: AaaServer[], kind: 'authen' | 'author', ctx: AaaContext, group: string, done: (o: AaaOutcome) => void): void {
+    const now = this.hooks.now?.() ?? 0;
+    // A server that stayed silent is left alone for its dead time.
+    const servers = all.filter((s) => (s.deadUntil ?? 0) <= now);
     const next = (k: number): void => {
       const s = servers[k];
       if (!s) return done({ status: 'error' });
       const key = this.keyOf(s);
+      const { timeoutMs, retransmits, deadMs } = this.hooks.patience?.(s, group) ?? { timeoutMs: AAA_TIMEOUT_MS, retransmits: 0, deadMs: 0 };
       s.stats.requests++;
       const id = ++requestCounter;
       const pendingKey = `${s.protocol}:${id}`;
       const finish = (reply: RadiusMessage | TacacsMessage | undefined) => {
         if (!reply) {
           s.stats.timeouts++;
+          if (s.protocol === 'radius') {
+            this.hooks.debug?.('radius', `RADIUS: No response from (${s.address}:${s.authPort},${s.acctPort}) for id 1645/${id & 0xff}`);
+            if (deadMs) {
+              s.deadUntil = (this.hooks.now?.() ?? 0) + deadMs;
+              this.hooks.log?.(`%RADIUS-4-RADIUS_DEAD: RADIUS server ${s.address}:${s.authPort},${s.acctPort} is not responding.`);
+            }
+          }
           return next(k + 1);
         }
+        s.deadUntil = undefined;
         const pass = 'code' in reply ? reply.code === 'access-accept' : reply.status === 'pass' || reply.status === 'success';
         if (pass) s.stats.accepts++;
         else s.stats.rejects++;
@@ -303,20 +351,29 @@ export class Aaa {
         done(pass ? { status: 'pass', method: s.protocol, privilege: reply.privilege, ...('code' in reply && reply.attributes ? { attributes: reply.attributes } : {}) } : { status: 'fail', method: s.protocol });
       };
       // A server with no key cannot be used at all.
-      const sent =
+      const send = () =>
         key !== undefined &&
         (s.protocol === 'radius'
-          ? this.hooks.sendRadius(s, s.authPort, { code: 'access-request', id: id & 0xff, ...(ctx.station ? { station: ctx.station, portName: ctx.portName, ...(ctx.callCheck ? { callCheck: true } : {}) } : {}), username: ctx.username, password: ctx.password, ...(ctx.chap ? { chap: ctx.chap } : {}), portType: ctx.portType ?? 'Virtual', key })
+          ? this.hooks.sendRadius(s, s.authPort, { code: 'access-request', id: id & 0xff, ...(ctx.station ? { station: ctx.station, portName: ctx.portName, ...(ctx.callCheck ? { callCheck: true } : {}) } : {}), username: ctx.username, password: ctx.password, ...(ctx.chap ? { chap: ctx.chap } : {}), portType: ctx.portType ?? 'Virtual', key }, group)
           : this.hooks.sendTacacs(s, { type: kind, session: id, username: ctx.username, password: kind === 'authen' ? ctx.password : undefined, ...(ctx.command !== undefined ? { command: ctx.command, level: ctx.level } : {}), key }));
-      if (!sent) {
+      if (!send()) {
         s.stats.timeouts++;
         return next(k + 1);
       }
       const entry: { done: typeof finish; timer?: ScheduledEvent } = { done: finish };
-      entry.timer = this.hooks.schedule(AAA_TIMEOUT_MS, `aaa timeout ${s.name}`, () => {
-        this.pending.delete(pendingKey);
-        finish(undefined);
-      });
+      const wait = (left: number): void => {
+        entry.timer = this.hooks.schedule(timeoutMs, `aaa timeout ${s.name}`, () => {
+          if (left > 0) {
+            s.stats.retransmits++;
+            this.hooks.debug?.('radius', `RADIUS: Retransmit to (${s.address}:${s.authPort},${s.acctPort}) for id 1645/${id & 0xff}`);
+            send();
+            return wait(left - 1);
+          }
+          this.pending.delete(pendingKey);
+          finish(undefined);
+        });
+      };
+      wait(retransmits);
       this.pending.set(pendingKey, entry);
     };
     next(0);

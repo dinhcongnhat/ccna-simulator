@@ -19,7 +19,7 @@ import type { DhcpPool } from '../services/dhcp';
 import type { LineConfig } from '../services/management';
 import type { AaaGroup, AaaServer } from '../services/aaa';
 import { IosDevice } from '../devices/ios-device';
-import type { Interaction, Shell } from './remote';
+import type { Interaction, Shell, VtyPlace } from './remote';
 
 /** IOS command modes. */
 export type Mode =
@@ -181,6 +181,8 @@ export interface Session {
   readonly io: Interaction;
   /** True for a telnet or SSH session, false on the console. */
   readonly remote: boolean;
+  /** The VTY line of a telnet or SSH session, and the address it comes from. */
+  readonly place?: VtyPlace;
   /** Set by `exit` in a remote session: the connection closes. */
   closed: boolean;
   /** Set while a live terminal runs a line: takes commands whose output arrives over time. */
@@ -194,7 +196,7 @@ export interface Session {
   /** Who typed into this session, for the configuration change logger (`console`, or a VTY user). */
   readonly user: string;
   /** Opens a session on another device, for telnet and SSH. */
-  spawn(device: IosDevice, privilege: number, user?: string): Shell;
+  spawn(device: IosDevice, privilege: number, user?: string, place?: VtyPlace): Shell;
   /** Runs a line as if it had been typed here. */
   execute(line: string): string;
   /** Ends a console EXEC session: back to user EXEC, or to the login prompt when the console has one. */

@@ -1,4 +1,5 @@
 import { compareIp, networkAddress, type Ipv4Address } from '../core/addressing';
+import type { DebugFlag } from '../services/debug';
 import type { Route } from '../devices/ip-device';
 import type { Interface } from '../devices/device';
 import type { KeyedAuth } from '../core/frames';
@@ -215,6 +216,8 @@ export interface RoutingHost {
   report(key: string, message: string): void;
   /** The keys of a key chain, by number. */
   keyChain(name: string): Map<number, string> | undefined;
+  /** A line for a `debug` command. */
+  debug?(flag: DebugFlag, line: string): void;
 }
 
 export function redistributionConfig(r: Redistribution): string {

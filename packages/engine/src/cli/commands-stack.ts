@@ -168,7 +168,7 @@ export const STACK_COMMANDS: Command[] = [
     if (!m) throw new Error(`Switch ${n} is not present in the stack`);
     const unit = sw.unitOf(m.place);
     if (unit === sw) return m.role ? `Switch ${n} is part of this stack: this is its console already.` : `% Switch ${n} does not answer`;
-    s.io.remote = { shell: s.spawn(unit, 1, undefined), host: `switch ${n}` };
+    s.io.open({ shell: s.spawn(unit, 1, undefined), host: `switch ${n}` });
     return `Trying switch ${n} ... Open`;
   } },
   { syntax: 'show redundancy', modes: EXEC, help: 'Active and standby supervisor', run: (s) => {

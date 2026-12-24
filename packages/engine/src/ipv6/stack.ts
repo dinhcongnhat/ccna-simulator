@@ -1,5 +1,5 @@
 import type { MacAddress } from '../core/addressing';
-import type { IcmpPacket, Frame, Icmpv6Packet, IpPacket, Ipv6Packet } from '../core/frames';
+import type { IcmpPacket, Frame, Icmpv6Packet, Icmpv6Type, IpPacket, Ipv6Packet } from '../core/frames';
 import { iosIpv6,
   ALL_NODES,
   ALL_ROUTERS,
@@ -21,11 +21,40 @@ import { isPointToPoint, type Interface, type Ipv6InterfaceAddress } from '../de
 import type { PingResult, Route, TracerouteResult } from '../devices/ip-device';
 import { toIp } from './convert';
 
-/** How long a Neighbor Solicitation waits for an answer before queued packets are dropped. */
-export /** RetransTimer: how long an address waits for somebody to object. */
+/** RetransTimer: how long an address waits for somebody to object. */
 const DAD_MS = 1000;
 const UNSPECIFIED: Ipv6Address = '::';
+/** How long a Neighbor Solicitation waits for an answer before queued packets are dropped. */
 const ND_TIMEOUT_MS = 2_000;
+/** What a router advertises unless told otherwise. */
+export const RA_LIFETIME = 1800;
+export const RA_INTERVAL = 200;
+
+/** Packet counters, for `show ipv6 traffic`. */
+export interface Ipv6Stats {
+  received: number;
+  delivered: number;
+  sent: number;
+  forwarded: number;
+  noRoute: number;
+  hopExceeded: number;
+  tooBig: number;
+  denied: number;
+  rpfDrops: number;
+  icmpIn: Partial<Record<Icmpv6Type, number>>;
+  icmpOut: Partial<Record<Icmpv6Type, number>>;
+}
+
+/** A router heard on a link, as it advertised itself. */
+export interface HeardRouter {
+  address: Ipv6Address;
+  mac: MacAddress;
+  iface: Interface;
+  heardAt: number;
+  /** The round it was last heard in. */
+  round: number;
+  ra: Icmpv6Packet;
+}
 
 export interface Ipv6StaticRoute {
   network: Ipv6Address;
@@ -111,16 +140,33 @@ export class Ipv6Stack {
   gateway?: Ipv6Address;
   /** `ipv6 multicast-routing`. */
   multicastRouting = false;
-  private pending = new Map<string, Ipv6Packet[]>();
+  private pending = new Map<string, { p: Ipv6Packet; transit: boolean }[]>();
   private waiters = new Map<string, { resolve: (p: Icmpv6Packet | undefined) => void; timer?: ScheduledEvent }>();
   private echoId = 1;
 
   /** What routers on each link advertised: whether to ask DHCPv6, on-link prefixes, and who they are. */
   readonly heard = new Map<Interface, { router: Ipv6Address; managed: boolean; other: boolean; onLink: { network: Ipv6Address; prefix: number }[] }>();
+  readonly stats: Ipv6Stats = { received: 0, delivered: 0, sent: 0, forwarded: 0, noRoute: 0, hopExceeded: 0, tooBig: 0, denied: 0, rpfDrops: 0, icmpIn: {}, icmpOut: {} };
+  /** Every router heard on our links, by interface and address: `show ipv6 routers`. */
+  readonly routers = new Map<string, HeardRouter>();
+  private round = 0;
   /** Addresses whose check for duplicates started or ended. */
   private readonly checked = new Map<string, number>();
 
   constructor(private readonly host: Ipv6Host) {}
+
+  /** Everything this stack puts on a link passes here. */
+  private transmit(iface: Interface, dstMac: MacAddress, p: Ipv6Packet, transit = false): void {
+    if (!transit) {
+      this.stats.sent++;
+      if (p.kind === 'icmpv6') this.stats.icmpOut[p.type] = (this.stats.icmpOut[p.type] ?? 0) + 1;
+    }
+    this.host.transmit(iface, dstMac, p);
+  }
+
+  private countIcmp(p: Ipv6Packet): void {
+    if (p.kind === 'icmpv6') this.stats.icmpIn[p.type] = (this.stats.icmpIn[p.type] ?? 0) + 1;
+  }
 
   // ---------------------------------------------------------------- addresses
 
@@ -129,7 +175,7 @@ export class Ipv6Stack {
     const v6 = i.ipv6;
     // A routing protocol turns IPv6 on by itself.
     if (i.ospf6?.process || i.rip6?.length || Object.values(i.eigrp6 ?? {}).some((e) => e.enabled)) return true;
-    return v6 !== undefined && (v6.enabled || v6.addresses.length > 0 || !!v6.autoconfig || !!v6.linkLocal);
+    return v6 !== undefined && (v6.enabled || v6.addresses.length > 0 || !!v6.autoconfig || !!v6.linkLocal || !!v6.unnumbered);
   }
 
   linkLocal(i: Interface): Ipv6Address {
@@ -338,7 +384,8 @@ export class Ipv6Stack {
   /** Source address selection: link-local for link-local destinations, else a global address, preferring the exit interface's. */
   sourceFor(iface: Interface, dst: Ipv6Address): Ipv6Address {
     if (isLinkLocal(dst)) return this.linkLocal(iface);
-    const own = this.globals(iface)[0]?.address;
+    const lender = iface.ipv6?.unnumbered && this.host.interfaces.find((i) => i.name === iface.ipv6!.unnumbered);
+    const own = (this.globals(iface)[0] ?? (lender ? this.globals(lender)[0] : undefined))?.address;
     if (own) return own;
     const any = this.activeInterfaces().flatMap((i) => this.globals(i))[0]?.address;
     return any ?? this.linkLocal(iface);
@@ -384,14 +431,36 @@ export class Ipv6Stack {
   receive(iface: Interface, p: Ipv6Packet, frame: Frame): void {
     const proxied = p.kind === 'icmpv6' && p.type === 'ns' && p.target !== undefined && this.host.proxies(iface, p.target);
     if (!this.enabled(iface) || !(proxied || this.accepts(iface, frame.dst))) return;
-    if (!this.host.permits(iface, 'in', p)) return this.error('unreachable', p, iface, 'admin');
-    if (p.kind === 'icmpv6' && (p.type === 'ns' || p.type === 'na' || p.type === 'rs' || p.type === 'ra')) return this.neighborDiscovery(iface, p, frame);
-    if (p.kind === 'ipv6' && (isIpv6Multicast(p.dst) || this.ownsOn(iface, p.dst) || this.owns(p.dst)) && this.host.control(iface, toIp(p), frame)) return;
+    this.stats.received++;
+    if (!this.host.permits(iface, 'in', p)) {
+      this.stats.denied++;
+      return this.error('unreachable', p, iface, 'admin');
+    }
+    if (!this.verified(iface, p)) return;
+    if (p.kind === 'icmpv6' && (p.type === 'ns' || p.type === 'na' || p.type === 'rs' || p.type === 'ra')) {
+      this.stats.delivered++;
+      this.countIcmp(p);
+      return this.neighborDiscovery(iface, p, frame);
+    }
+    if (p.kind === 'ipv6' && (isIpv6Multicast(p.dst) || this.ownsOn(iface, p.dst) || this.owns(p.dst)) && this.host.control(iface, toIp(p), frame)) return void this.stats.delivered++;
     if (isIpv6Multicast(p.dst) && this.host.group(iface, toIp(p))) return;
     if (!isLinkLocal(p.dst) && !isLinkLocal(p.src) && !isIpv6Multicast(p.dst) && this.host.intercept(iface, p)) return;
     if (this.ownsOn(iface, p.dst) || this.owns(p.dst) || (isIpv6Multicast(p.dst) && this.groups(iface).includes(p.dst))) return this.deliverLocal(p, iface);
     if (!this.host.routing() || isLinkLocal(p.dst) || isLinkLocal(p.src) || isIpv6Multicast(p.dst)) return;
     this.forward(p, iface);
+  }
+
+  /** `ipv6 verify unicast source reachable-via`: no route back to the sender, or not out of this interface, means a forged source. */
+  private verified(iface: Interface, p: Ipv6Packet): boolean {
+    const check = iface.ipv6?.verify;
+    if (!check || isLinkLocal(p.src) || p.src === UNSPECIFIED) return true;
+    const matches = this.routingTable().filter((r) => r.prefix > 0 && !r.discard && ipv6InPrefix(p.src, r.network, r.prefix));
+    const longest = Math.max(-1, ...matches.map((r) => r.prefix));
+    const ways = matches.filter((r) => r.prefix === longest).map((r) => r.iface ?? this.lookup(r.nextHop!)?.iface);
+    if (check.mode === 'any' ? ways.length > 0 : ways.includes(iface)) return true;
+    check.drops++;
+    this.stats.rpfDrops++;
+    return false;
   }
 
   private neighborDiscovery(iface: Interface, p: Icmpv6Packet, frame: Frame): void {
@@ -400,10 +469,10 @@ export class Ipv6Stack {
       if (p.src === UNSPECIFIED) {
         // Somebody wants this address too. While we are still asking ourselves, neither may have it.
         if (this.tentative(p.target, iface)) return this.duplicate(iface, p.target);
-        return this.host.transmit(iface, ipv6MulticastMac(ALL_NODES), { kind: 'icmpv6', type: 'na', src: p.target, dst: ALL_NODES, hopLimit: 255, id: 0, seq: 0, target: p.target, mac: iface.mac });
+        return this.transmit(iface, ipv6MulticastMac(ALL_NODES), { kind: 'icmpv6', type: 'na', src: p.target, dst: ALL_NODES, hopLimit: 255, id: 0, seq: 0, target: p.target, mac: iface.mac });
       }
       this.learn(p.src, frame.src, iface);
-      this.host.transmit(iface, frame.src, { kind: 'icmpv6', type: 'na', src: p.target, dst: p.src, hopLimit: 255, id: 0, seq: 0, target: p.target, mac: iface.mac });
+      this.transmit(iface, frame.src, { kind: 'icmpv6', type: 'na', src: p.target, dst: p.src, hopLimit: 255, id: 0, seq: 0, target: p.target, mac: iface.mac });
       return;
     }
     if (p.type === 'na') {
@@ -417,13 +486,18 @@ export class Ipv6Stack {
       this.advertise(iface, p.src, frame.src);
       return;
     }
+    this.routers.set(`${iface.name}|${p.src}`, { address: p.src, mac: p.mac ?? frame.src, iface, heardAt: this.host.now(), round: this.round, ra: p });
     // Router advertisement: hosts learn their default router and, with autoconfig on, SLAAC addresses. So does
     // a router, but only on an interface told to (`ipv6 address autoconfig`).
     const wanted = Boolean(iface.ipv6?.autoconfig);
     if (this.host.routing() && !wanted && !iface.dhcp6) return;
     this.learn(p.src, p.mac ?? frame.src, iface, true);
     if (!wanted) return;
-    if (!this.host.routing()) this.gateway = p.src;
+    // Of several routers a host takes the one with the highest preference (RFC 4191). A lifetime of zero is no router at all.
+    const rank = (x: Icmpv6Packet) => ({ high: 2, low: 0 })[x.preference as 'high'] ?? 1;
+    const rivals = [...this.routers.values()].filter((r) => r.iface === iface && r.address !== p.src && r.round >= this.round - 1 && r.ra.lifetime !== 0);
+    const best = p.lifetime === 0 ? rivals.sort((a, b) => rank(b.ra) - rank(a.ra))[0]?.address : rivals.some((r) => r.address === this.gateway && rank(r.ra) > rank(p)) ? this.gateway : p.src;
+    if (!this.host.routing()) this.gateway = best ?? (this.gateway === p.src ? undefined : this.gateway);
     this.heard.set(iface, { router: p.src, managed: Boolean(p.managed), other: Boolean(p.other), onLink: (p.prefixes ?? []).map((x) => ({ network: ipv6Network(x.prefix, x.length), prefix: x.length })) });
     for (const pre of p.prefixes ?? []) {
       if (pre.length !== 64 || pre.noAuto) continue; // SLAAC only works with a /64
@@ -437,7 +511,7 @@ export class Ipv6Stack {
   /** Still being asked about: the clock does not have to run for this, so nothing is scheduled. */
   private tentative(address: Ipv6Address, i: Interface): boolean {
     const since = this.checked.get(this.key(address, i));
-    return since !== undefined && this.host.now() < since + DAD_MS;
+    return since !== undefined && this.host.now() < since + (i.ipv6?.nd?.retransmit ?? DAD_MS) * (i.ipv6?.nd?.dad ?? 1);
   }
 
   /** Asks the link about each new address, once (RFC 4862), from the unspecified address. */
@@ -458,8 +532,9 @@ export class Ipv6Stack {
         const key = this.key(address, i);
         if (this.checked.has(key)) continue;
         this.checked.set(key, this.host.now());
+        if (i.ipv6?.nd?.dad === 0) continue;
         const group = solicitedNode(address);
-        this.host.transmit(i, ipv6MulticastMac(group), { kind: 'icmpv6', type: 'ns', src: UNSPECIFIED, dst: group, hopLimit: 255, id: 0, seq: 0, target: address });
+        this.transmit(i, ipv6MulticastMac(group), { kind: 'icmpv6', type: 'ns', src: UNSPECIFIED, dst: group, hopLimit: 255, id: 0, seq: 0, target: address });
       }
     }
   }
@@ -475,18 +550,20 @@ export class Ipv6Stack {
   advertise(iface: Interface, dst: Ipv6Address = ALL_NODES, dstMac: MacAddress = ipv6MulticastMac(ALL_NODES)): void {
     const nd = iface.ipv6?.nd;
     const own = this.globals(iface).filter((a) => a.prefix < 128).map((a) => ({ prefix: ipv6Network(a.address, a.prefix), length: a.prefix }));
-    const prefixes = [...own, ...(nd?.extra ?? [])].map((x) => (nd?.noAuto?.some((n) => n === 'default' || n === `${x.prefix}/${x.length}`) ? { ...x, noAuto: true } : x));
-    this.host.transmit(iface, dstMac, { kind: 'icmpv6', type: 'ra', src: this.linkLocal(iface), dst, hopLimit: 255, id: 0, seq: 0, mac: iface.mac, prefixes, ...(nd?.managed ? { managed: true } : {}), ...(nd?.other ? { other: true } : {}) });
+    const prefixes = [...own, ...(nd?.extra ?? [])].filter((x) => !nd?.hidden?.some((n) => n === 'default' || n === `${x.prefix}/${x.length}`)).map((x) => (nd?.noAuto?.some((n) => n === 'default' || n === `${x.prefix}/${x.length}`) ? { ...x, noAuto: true } : x));
+    this.transmit(iface, dstMac, { kind: 'icmpv6', type: 'ra', src: this.linkLocal(iface), dst, hopLimit: 255, id: 0, seq: 0, mac: iface.mac, prefixes, ...(nd?.managed ? { managed: true } : {}), ...(nd?.other ? { other: true } : {}), ...(nd?.lifetime !== undefined ? { lifetime: nd.lifetime } : {}), ...(nd?.preference ? { preference: nd.preference } : {}), ...(nd?.reachable ? { reachable: nd.reachable } : {}), ...(nd?.retransmit ? { retransmit: nd.retransmit } : {}), ...(iface.ipv6?.mtu ? { mtu: iface.ipv6.mtu } : {}) });
   }
 
   /** Asks for a router advertisement, as a host does when its interface comes up. */
   solicit(iface: Interface): void {
     if (!this.enabled(iface) || !iface.isUp) return;
-    this.host.transmit(iface, ipv6MulticastMac(ALL_ROUTERS), { kind: 'icmpv6', type: 'rs', src: this.linkLocal(iface), dst: ALL_ROUTERS, hopLimit: 255, id: 0, seq: 0, mac: iface.mac });
+    this.transmit(iface, ipv6MulticastMac(ALL_ROUTERS), { kind: 'icmpv6', type: 'rs', src: this.linkLocal(iface), dst: ALL_ROUTERS, hopLimit: 255, id: 0, seq: 0, mac: iface.mac });
   }
 
   /** Periodic router advertisements (each convergence round stands in for the RA interval). */
   tick(): void {
+    this.round++;
+    for (const [key, r] of this.routers) if (!r.iface.isUp || r.round < this.round - 1) this.routers.delete(key);
     this.checkDuplicates();
     for (const [i] of this.heard) if (!i.isUp || !i.ipv6?.autoconfig) this.heard.delete(i);
     if (!this.host.routing()) return;
@@ -494,6 +571,8 @@ export class Ipv6Stack {
   }
 
   deliverLocal(p: Ipv6Packet, ingress: Interface | undefined): void {
+    this.stats.delivered++;
+    this.countIcmp(p);
     if (p.kind === 'ipv6' || p.original?.kind === 'ipv6') return this.host.deliver(toIp(p));
     if (p.type === 'echo-request') {
       const src = isIpv6Multicast(p.dst) ? (ingress ? this.sourceFor(ingress, p.src) : p.dst) : p.dst;
@@ -512,19 +591,34 @@ export class Ipv6Stack {
 
   private forward(p: Ipv6Packet, ingress: Interface): void {
     const hopLimit = p.hopLimit - 1;
-    if (hopLimit <= 0) return this.error('time-exceeded', p, ingress);
+    if (hopLimit <= 0) {
+      this.stats.hopExceeded++;
+      return this.error('time-exceeded', p, ingress);
+    }
     const path = this.lookup(p.dst);
-    if (!path) return this.error('unreachable', p, ingress);
+    if (!path) {
+      this.stats.noRoute++;
+      return this.error('unreachable', p, ingress);
+    }
     if (!this.host.crosses(ingress, path.iface, p)) return;
-    if (!this.host.permits(path.iface, 'out', p)) return this.error('unreachable', p, ingress, 'admin');
+    if (!this.host.permits(path.iface, 'out', p)) {
+      this.stats.denied++;
+      return this.error('unreachable', p, ingress, 'admin');
+    }
     const mtu = this.host.tooLong(p, path.iface);
-    if (mtu) return this.error('unreachable', p, ingress, 'frag', mtu);
-    this.output({ ...p, hopLimit }, path);
+    if (mtu) {
+      this.stats.tooBig++;
+      return this.error('unreachable', p, ingress, 'frag', mtu);
+    }
+    this.stats.forwarded++;
+    this.output({ ...p, hopLimit }, path, true);
   }
 
   /** Tells the sender why its packet went nowhere. */
   error(type: 'time-exceeded' | 'unreachable', p: Ipv6Packet, ingress: Interface, code?: IcmpPacket['code'], mtu?: number): void {
     if (isIpv6Multicast(p.dst)) return;
+    // `no ipv6 unreachables` is about unreachables; a packet that is too big still has to be answered.
+    if (type === 'unreachable' && code !== 'frag' && ingress.ipv6?.unreachables === false) return;
     if (p.kind === 'icmpv6' && p.type !== 'echo-request' && p.type !== 'echo-reply') return;
     const src = this.sourceFor(ingress, p.src);
     this.send({ kind: 'icmpv6', type, src, dst: p.src, hopLimit: this.host.hopLimit, id: p.kind === 'icmpv6' ? p.id : 0, seq: p.kind === 'icmpv6' ? p.seq : 0, original: p, ...(code ? { code } : {}), ...(mtu ? { mtu } : {}) }, ingress);
@@ -549,26 +643,26 @@ export class Ipv6Stack {
     const queue = this.pending.get(key);
     if (!queue) return;
     this.pending.delete(key);
-    for (const q of queue) this.host.transmit(iface, mac, q);
+    for (const q of queue) this.transmit(iface, mac, q.p, q.transit);
   }
 
   /** Sends to a neighbor, resolving its MAC with a Neighbor Solicitation first. Packets wait in a queue meanwhile. */
-  output(p: Ipv6Packet, path: Path): void {
+  output(p: Ipv6Packet, path: Path, transit = false): void {
     const { iface, nextHop } = path;
     if (path.vpn) return this.host.toVpn(p, path.vpn);
     // At the other end of a tunnel there is only one neighbor.
-    if (isPointToPoint(iface)) return this.host.transmit(iface, iface.mac, p);
+    if (isPointToPoint(iface)) return this.transmit(iface, iface.mac, p, transit);
     const entry = this.neighbor(nextHop, iface);
-    if (entry) return this.host.transmit(iface, entry.mac, p);
+    if (entry) return this.transmit(iface, entry.mac, p, transit);
     const key = this.key(nextHop, iface);
     const queue = this.pending.get(key);
     if (queue) {
-      queue.push(p);
+      queue.push({ p, transit });
       return;
     }
-    this.pending.set(key, [p]);
+    this.pending.set(key, [{ p, transit }]);
     const group = solicitedNode(nextHop);
-    this.host.transmit(iface, ipv6MulticastMac(group), { kind: 'icmpv6', type: 'ns', src: this.sourceFor(iface, nextHop), dst: group, hopLimit: 255, id: 0, seq: 0, target: nextHop, mac: iface.mac });
+    this.transmit(iface, ipv6MulticastMac(group), { kind: 'icmpv6', type: 'ns', src: this.sourceFor(iface, nextHop), dst: group, hopLimit: 255, id: 0, seq: 0, target: nextHop, mac: iface.mac });
     this.host.schedule(ND_TIMEOUT_MS, `nd timeout ${nextHop}`, () => this.pending.delete(key));
   }
 }

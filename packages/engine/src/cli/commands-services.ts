@@ -78,7 +78,7 @@ export function mayOpen(s: Session, protocol: 'ssh' | 'telnet'): void {
 export function telnet(s: Session, dst: string, port: number, name?: string): string {
   const d = requireIp(s);
   mayOpen(s, 'telnet');
-  const result = d.connect(ip(dst), port);
+  const result = d.connect(ip(dst), port, undefined, 'telnet');
   d.network?.run();
   const head = name ? `Trying ${name} (${dst}${port !== 23 ? `, ${port}` : ''})... ` : `Trying ${dst}${port !== 23 ? `, ${port}` : ''} ... `;
   switch (result.status) {
@@ -87,7 +87,7 @@ export function telnet(s: Session, dst: string, port: number, name?: string): st
         new SessionLink(d, result, 'telnet').closeFromServer();
         return `${head}Open\n\n[Connection to ${dst} closed by foreign host]`;
       }
-      return `${head}Open${beginLogin(s.io, d, dst, 'telnet', undefined, (dev, prio, user) => s.spawn(dev, prio, user), result)}`;
+      return `${head}Open${beginLogin(s.io, d, dst, 'telnet', undefined, (dev, prio, user, place) => s.spawn(dev, prio, user, place), result)}`;
     case 'refused':
       return `${head}\n% Connection refused by remote host`;
     case 'unreachable':

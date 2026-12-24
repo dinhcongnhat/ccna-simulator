@@ -1,5 +1,6 @@
 import { isValidIp, parsePrefix, prefixToMask } from '../core/addressing';
 import { WirelessController, wlanSecurity, type Wlan } from '../devices/wlc';
+import { guarded, isFault } from '../core/input-error';
 import { completeLine } from './completion';
 import { Interaction, type Shell } from './remote';
 import { showArp } from './show';
@@ -150,7 +151,7 @@ export class WlcShell implements Shell {
   }
 
   execute(line: string): string {
-    const out = this.run(line.trim());
+    const out = guarded(() => this.run(line.trim()));
     this.wlc.network?.converge();
     return out;
   }
@@ -172,6 +173,7 @@ export class WlcShell implements Shell {
     try {
       return hit.c.run(this, hit.args!) ?? '';
     } catch (err) {
+      if (isFault(err)) throw err;
       return (err as Error).message;
     }
   }

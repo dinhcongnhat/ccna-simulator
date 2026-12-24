@@ -1100,8 +1100,14 @@ export interface Icmpv6Packet {
   other?: boolean;
   /** Errors only: the packet that caused the error. */
   original?: Ipv6Packet;
+  /** RA: how long the router may be used, in seconds, how it ranks among others, and the timers for hosts. */
+  lifetime?: number;
+  preference?: 'high' | 'low';
+  reachable?: number;
+  retransmit?: number;
   /** Why a packet was unreachable. With `frag` this is a Packet Too Big message. */
   code?: IcmpPacket['code'];
+  /** Packet Too Big: what would fit. RA: the MTU of the link, when it was set. */
   mtu?: number;
 }
 

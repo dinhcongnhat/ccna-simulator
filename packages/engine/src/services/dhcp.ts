@@ -64,6 +64,8 @@ export class DhcpServer {
   readonly received = new Map<string, number>();
   readonly sent = new Map<string, number>();
   private readonly offers = new Map<MacAddress, Ipv4Address>();
+  /** A line for `debug ip dhcp server events`. */
+  trace?: (line: string) => void;
 
   /** The pool serving a subnet, chosen by the relay address (giaddr) or the receiving interface. */
   poolFor(address: Ipv4Address): DhcpPool | undefined {
@@ -88,7 +90,11 @@ export class DhcpServer {
 
   private answer(msg: DhcpMessage, via: Ipv4Address, serverId: Ipv4Address, ownAddresses: Ipv4Address[], now: number): DhcpMessage | undefined {
     if (msg.op === 'release') {
-      for (const [ip, b] of this.bindings) if (b.mac === msg.chaddr) this.bindings.delete(ip);
+      for (const [ip, b] of this.bindings) {
+        if (b.mac !== msg.chaddr) continue;
+        this.bindings.delete(ip);
+        this.trace?.(`DHCPD: returned ${ip} to address pool ${b.pool}.`);
+      }
       return undefined;
     }
     const net = this.poolFor(via);
@@ -96,7 +102,10 @@ export class DhcpServer {
     // A manual binding takes what it does not set itself from the pool of the subnet.
     const own = manual && Object.fromEntries(Object.entries(manual).filter(([, v]) => v !== undefined));
     const pool: DhcpPool | undefined = manual ? { ...net, ...own, name: manual.name, leaseDays: Infinity, network: networkAddress(manual.host!.address, manual.host!.prefix), prefix: manual.host!.prefix } : net;
-    if (!pool) return undefined;
+    if (!pool) {
+      this.trace?.(`DHCPD: there is no address pool for ${via}.`);
+      return undefined;
+    }
     const reply = (op: DhcpMessage['op'], yiaddr?: Ipv4Address): DhcpMessage => ({
       op,
       xid: msg.xid,
@@ -118,7 +127,10 @@ export class DhcpServer {
     if (msg.op === 'discover') {
       const bound = [...this.bindings.values()].find((b) => b.mac === msg.chaddr && b.pool === pool.name)?.address;
       const address = manual?.host!.address ?? bound ?? this.offers.get(msg.chaddr) ?? this.allocate(pool, ownAddresses);
-      if (!address) return undefined;
+      if (!address) {
+        this.trace?.(`DHCPD: address pool ${pool.name} is empty.`);
+        return undefined;
+      }
       this.offers.set(msg.chaddr, address);
       return reply('offer', address);
     }
@@ -132,6 +144,7 @@ export class DhcpServer {
       const holder = ip ? this.bindings.get(ip) : undefined;
       if (!ip || ownAddresses.includes(ip) || networkAddress(ip, pool.prefix!) !== pool.network || (manual ? ip !== manual.host!.address : this.isExcluded(ip) || this.reserved(ip)) || (holder && holder.mac !== msg.chaddr)) return reply('nak');
       this.offers.delete(msg.chaddr);
+      this.trace?.(`DHCPD: assigned IP address ${ip} to client ${dotted(`01${msg.chaddr.replace(/\./g, '')}`)}.`);
       this.bindings.set(ip, { address: ip, mac: msg.chaddr, pool: pool.name, leasedAt: now, leaseDays: pool.leaseDays, manual: manual && true });
       return reply('ack', ip);
     }
@@ -168,6 +181,8 @@ export interface DhcpClientHooks {
   failed(): void;
   schedule(delayMs: number, label: string, run: () => void): ScheduledEvent | undefined;
   cancel(event: ScheduledEvent | undefined): void;
+  /** A line for `debug dhcp`. */
+  trace?(line: string): void;
 }
 
 let xidCounter = 0x1000;
@@ -190,6 +205,7 @@ export class DhcpClient {
     this.xid = xidCounter++;
     this.state = 'selecting';
     this.last = { op: 'discover', xid: this.xid, chaddr: this.mac };
+    this.hooks.trace?.(`DHCP: SDiscover attempt # 1 for entry:\nDHCP: SDiscover: sending 300 byte length DHCP packet`);
     this.hooks.send(this.last);
     this.retransmit(this.xid, 1);
     this.timer = this.hooks.schedule(timeoutMs, 'dhcp timeout', () => {
@@ -204,6 +220,7 @@ export class DhcpClient {
     if (attempt >= DHCP_RETRIES) return;
     this.hooks.schedule(DHCP_TIMEOUT_MS / DHCP_RETRIES, 'dhcp retransmit', () => {
       if (this.xid !== xid || this.state === 'bound' || this.state === 'idle' || !this.last) return;
+      this.hooks.trace?.(`DHCP: S${this.last.op === 'discover' ? 'Discover' : 'Request'} attempt # ${attempt + 1} for entry:`);
       this.hooks.send(this.last);
       this.retransmit(xid, attempt + 1);
     });
@@ -212,16 +229,20 @@ export class DhcpClient {
   /** Returns true when the message was for this client. */
   receive(msg: DhcpMessage): boolean {
     if (msg.xid !== this.xid || msg.chaddr !== this.mac) return false;
+    this.hooks.trace?.('DHCP: Received a BOOTREP pkt');
     if (msg.op === 'offer' && this.state === 'selecting') {
       this.state = 'requesting';
+      this.hooks.trace?.(`DHCP: offer received from ${msg.serverId}\nDHCP: SRequest attempt # 1 for entry:\nDHCP: SRequest- Requested IP addr option: ${msg.yiaddr}`);
       this.last = { op: 'request', xid: this.xid, chaddr: this.mac, requested: msg.yiaddr, serverId: msg.serverId };
       this.hooks.send(this.last);
     } else if (msg.op === 'ack' && this.state === 'requesting') {
       this.state = 'bound';
       this.lease = msg;
+      this.hooks.trace?.(`Allocated IP address = ${msg.yiaddr}  ${prefixToMask(msg.prefix ?? 24)}`);
       this.hooks.cancel(this.timer);
       this.hooks.bound(msg);
     } else if (msg.op === 'nak') {
+      this.hooks.trace?.('DHCP: Received a NAK, the address asked for is refused');
       this.state = 'idle';
       this.hooks.cancel(this.timer);
       this.hooks.failed();

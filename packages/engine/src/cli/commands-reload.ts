@@ -132,30 +132,84 @@ function configRegister(text: string): number {
   return parseInt(text, 16);
 }
 
+function routerHardware(d: IosDevice): string[] {
+  return [
+    `${d.platform} (revision 1.0) with 491520K/32768K bytes of memory.`,
+    `Processor board ID ${d.serialNumber}`,
+    ...portInventory(d),
+    '1 terminal line',
+    'DRAM configuration is 64 bits wide with parity disabled.',
+    '255K bytes of non-volatile configuration memory.',
+    '250880K bytes of ATA System CompactFlash 0 (Read/Write)',
+    ...(d.kind === 'router'
+      ? [
+          '',
+          'License UDI:',
+          '',
+          '-------------------------------------------------',
+          'Device#   PID                   SN',
+          '-------------------------------------------------',
+          `*0        ${d.partNumber.padEnd(22)}${d.serialNumber}`,
+          '',
+          "Technology Package License Information for Module:'c2900'",
+          '',
+          '-----------------------------------------------------------------',
+          'Technology    Technology-package           Technology-package',
+          '              Current       Type           Next reboot',
+          '------------------------------------------------------------------',
+          ...LICENSES.map(([tech, pkg]) => `${tech.padEnd(14)}${pkg.padEnd(14)}${'Permanent'.padEnd(15)}${pkg}`),
+        ]
+      : []),
+  ];
+}
+
+/** The technology packages of a router: this one has them all. */
+export const LICENSES: readonly [technology: string, pkg: string][] = [['ipbase', 'ipbasek9'], ['security', 'securityk9'], ['uc', 'uck9'], ['data', 'datak9']];
+
+function switchHardware(d: Switch): string[] {
+  const ports = d.interfaces.filter((i) => i.kind === 'physical').length;
+  const [processor, memory] = d.stack ? ['MIPS', '4194304K'] : ['PowerPC405', '65536K'];
+  return [
+    `${d.platform} (${processor}) processor with ${memory} bytes of memory.`,
+    `Processor board ID ${d.serialNumber}`,
+    `Last reset from ${d.lastReloadReason === 'power-on' ? 'power-on' : 'reload'}`,
+    `${d.interfaces.filter((i) => i.kind === 'svi').length} Virtual Ethernet interface`,
+    ...portInventory(d),
+    'The password-recovery mechanism is enabled.',
+    '',
+    `${d.stack ? '2048K' : '64K'} bytes of flash-simulated non-volatile configuration memory.`,
+    `Base ethernet MAC Address       : ${d.bridgeMac}`,
+    `Model number                    : ${d.partNumber}`,
+    `System serial number            : ${d.serialNumber}`,
+    ...(d.stack
+      ? stackVersion(d)
+      : ['', 'Switch Ports Model              SW Version            SW Image', '------ ----- -----              ----------            ----------', `*${'1'.padStart(5)} ${String(ports).padEnd(5)} ${d.partNumber.padEnd(18)} ${d.softwareVersion.padEnd(21)} C2960-LANBASEK9-M`]),
+  ];
+}
+
 /** `show version`: software, uptime, why it last reloaded, the image and the configuration register. */
 function showVersion(d: IosDevice): string {
   const now = d.network?.scheduler.now ?? 0;
   const uptime = Math.max(60_000, now - d.bootedAt);
   const register = IosDevice.register(d.configRegister);
   const next = d.nextConfigRegister !== d.configRegister ? ` (will be ${IosDevice.register(d.nextConfigRegister)} at next reload)` : '';
+  const stack = d instanceof Switch && d.stack !== undefined;
   return [
     d.software,
     'Technical Support: http://www.cisco.com/techsupport',
-    'Copyright (c) 1986-2016 by Cisco Systems, Inc.',
+    'Copyright (c) 1986-2018 by Cisco Systems, Inc.',
     '',
-    'ROM: System Bootstrap, Version 15.0(1r)M15, RELEASE SOFTWARE (fc1)',
+    ...(d instanceof Switch
+      ? [`ROM: ${stack ? 'IOS-XE ROMMON' : 'Bootstrap program is C2960 boot loader'}`, `BOOTLDR: ${stack ? 'CAT3K_CAA Boot Loader (CAT3K_CAA-HBOOT-M) Version 1.2, RELEASE SOFTWARE (P)' : 'C2960 Boot Loader (C2960-HBOOT-M) Version 12.2(53r)SEY3, RELEASE SOFTWARE (fc1)'}`]
+      : ['ROM: System Bootstrap, Version 15.0(1r)M15, RELEASE SOFTWARE (fc1)']),
     '',
     `${d.hostname} uptime is ${span(uptime).replace(/,? and \d+ seconds?$/, '').replace(/^\d+ seconds?$/, '1 minute')}`,
     `System returned to ROM by ${d.lastReloadReason === 'power-on' ? 'power-on' : 'reload'}`,
     `System image file is "flash:${d.bootImage ?? d.imageName}"`,
+    ...(d instanceof Router ? ['Last reload type: Normal Reload'] : []),
     `Last reload reason: ${d.lastReloadReason === 'power-on' ? 'PowerOn' : d.lastReloadReason}`,
     '',
-    `${d.platform} (revision 1.0) with 491520K/32768K bytes of memory.`,
-    ...portInventory(d),
-    ...(d instanceof Switch ? [`Base ethernet MAC Address       : ${d.bridgeMac}`] : []),
-    '255K bytes of non-volatile configuration memory.',
-    `${d instanceof Router ? '250880K' : '65536K'} bytes of flash memory.`,
-    ...(d instanceof Switch ? stackVersion(d) : []),
+    ...(d instanceof Switch ? switchHardware(d) : routerHardware(d)),
     '',
     `Configuration register is ${register}${next}`,
   ].join('\n');

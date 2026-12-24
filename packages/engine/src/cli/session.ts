@@ -1,6 +1,6 @@
 import { pkiCommands } from './commands-pki';
 import { requireIos } from './common';
-import { NoSuchCommand } from '../core/input-error';
+import { NoSuchCommand, complaint, guarded } from '../core/input-error';
 import { maskToPrefix, isValidIp, parsePrefix, networkAddress } from '../core/addressing';
 import { isValidIpv6, normaliseIpv6 } from '../core/ipv6';
 import type { Interface } from '../devices/device';
@@ -41,7 +41,8 @@ import { SYSTEM_COMMANDS, type TerminalSettings } from './commands-system';
 import { VOICE_COMMANDS } from './commands-voice';
 import { DNS_COMMANDS, resolveHost, unknownWord } from './commands-dns';
 import { telnet } from './commands-services';
-import { Interaction, type Shell } from './remote';
+import { Interaction, type Shell, type VtyPlace } from './remote';
+import { SESSION_COMMANDS, leave, resume } from './commands-session';
 import { completeLine, continuations, matchingKeywords, previousKeyword, type GrammarEntry, resolveKeyword } from './completion';
 
 export type { Shell } from './remote';
@@ -238,6 +239,8 @@ export interface CliOptions {
   user?: string;
   /** Typed by the simulator itself (boot, configure replace): not recorded by the change logger. */
   internal?: boolean;
+  /** The VTY line and the address of a telnet or SSH session. */
+  place?: VtyPlace;
 }
 
 /** A command line with its abbreviated keywords written out ("int g0/1" → "interface g0/1"). */
@@ -298,6 +301,8 @@ export class CliSession implements Shell, Session {
   readonly terminal: TerminalSettings = { length: 24, width: 80, monitor: false, historySize: 10 };
   readonly remote: boolean;
   readonly user: string;
+  /** The VTY line of a telnet or SSH session, and the address it comes from. */
+  readonly place?: VtyPlace;
   /** This session's number in `show archive log config`. */
   readonly sessionId = ++sessionCounter;
   private readonly internal: boolean;
@@ -314,7 +319,9 @@ export class CliSession implements Shell, Session {
     options: CliOptions = {},
   ) {
     this.remote = options.remote ?? false;
-    this.user = this.remote ? `${options.user ?? 'unknown'}@vty0` : 'console@console';
+    this.place = options.place;
+    this.user = this.remote ? `${options.user ?? 'unknown'}@vty${options.place?.vty ?? 0}` : 'console@console';
+    this.io.idleLimit = () => Number((device instanceof IosDevice && device.setting(this.remote ? 'line vty' : 'line con', 'session-timeout')) || 0) * 60_000;
     this.internal = options.internal ?? false;
     this.seenBoot = device instanceof IosDevice ? device.bootCount : 0;
     this.seenLog = this.logSeq;
@@ -437,7 +444,60 @@ export class CliSession implements Shell, Session {
     const late = this.messages(this.logSeq);
     const logged = [...this.backlog, ...late];
     this.backlog = [];
-    return [this.io.drain(), ...logged].filter(Boolean).join('\n');
+    const said = this.said.splice(0);
+    return [this.io.drain(), ...said, ...logged, this.idledOut()].filter(Boolean).join('\n');
+  }
+
+  /** Messages from other lines, waiting for this terminal. */
+  private readonly said: string[] = [];
+  tell(text: string): void {
+    if (this.io.remote) this.io.remote.shell.tell?.(text);
+    else this.said.push(text);
+  }
+
+  /** The device ends this session (`clear line`, `exec-timeout`), or its terminal is gone. */
+  hangUp(text?: string): void {
+    this.io.hangUp();
+    if (text) this.said.push(text);
+    this.closed = true;
+  }
+
+  hosts(): string[] {
+    return this.io.connections.map((c) => c.host);
+  }
+
+  get composing(): boolean {
+    return this.io.remote ? Boolean(this.io.remote.shell.composing) : Boolean(this.io.pending?.compose);
+  }
+
+  /** Ctrl+Shift+6, then x: leaves the session in front open and comes back here. */
+  suspend(): boolean {
+    return this.io.suspend();
+  }
+
+  /** Somebody is at the console: `show users` and `exec-timeout` go by the last line typed. */
+  private atConsole(): void {
+    const d = this.device;
+    if (this.remote || this.internal || !(d instanceof IosDevice)) return;
+    const now = d.network?.scheduler.now ?? 0;
+    d.terminals.console = { since: d.terminals.console?.since ?? now, lastInput: now, tell: (text) => this.tell(text), hangUp: () => void (this.kicked = true) };
+  }
+
+  private kicked = false;
+  /** `exec-timeout` on the console. The factory's ten minutes are not enforced: nobody left this terminal, it may just be behind another window. */
+  private idledOut(): string {
+    const d = this.device;
+    if (this.remote || !(d instanceof IosDevice) || this.io.active) return '';
+    const [m, sec] = d.mgmt.console.execTimeout ?? [0, 0];
+    const limit = (m * 60 + sec) * 1000;
+    const quiet = (d.network?.scheduler.now ?? 0) - (d.terminals.console?.lastInput ?? Infinity);
+    if (!this.kicked && !(limit && quiet >= limit)) return '';
+    this.kicked = false;
+    if (this.mode === 'user' && this.level === undefined && !d.consoleLoginRequired) return '';
+    this.resetContext();
+    this.io.hangUp();
+    d.terminals.console = undefined;
+    return this.logOut() || `\n${d.hostname} con0 is now available\n\n\nPress RETURN to get started.\n`;
   }
 
   /**
@@ -511,6 +571,7 @@ export class CliSession implements Shell, Session {
     const d = this.device;
     this.mode = 'user';
     this.level = this.view = undefined;
+    if (d instanceof IosDevice) d.terminals.console = undefined;
     if (!(d instanceof IosDevice) || !d.consoleLoginRequired) return;
     if (d.aaa.newModel) d.aaa.account('stop', undefined);
     this.consoleLogin(d);
@@ -534,8 +595,8 @@ export class CliSession implements Shell, Session {
     return this.io.instantHelp;
   }
 
-  spawn(device: IosDevice, privilege: number, user?: string): Shell {
-    return new CliSession(device, { remote: true, privilege, user });
+  spawn(device: IosDevice, privilege: number, user?: string, place?: VtyPlace): Shell {
+    return new CliSession(device, { remote: true, privilege, user, place });
   }
 
   execute(line: string): string {
@@ -546,11 +607,19 @@ export class CliSession implements Shell, Session {
     const reason = this.reloadRequested;
     if (reason === undefined || !(this.device instanceof IosDevice)) return out;
     this.reloadRequested = undefined;
-    const by = this.remote ? 'vty0' : 'console';
+    const by = this.remote ? `vty${this.place?.vty ?? 0}` : 'console';
     this.device.reload(reason);
     this.device.network?.converge();
     const notice = `%SYS-5-RELOAD: Reload requested by ${by}. Reload Reason: ${reason}.`;
     return [out, notice, this.afterBoot()].filter(Boolean).join('\n');
+  }
+
+  /** `admin on vty0 (10.0.0.5)`, as log messages name whoever is here. */
+  private get who(): string {
+    if (!this.remote) return 'console';
+    const name = this.user.split('@')[0]!;
+    const line = `vty${this.place?.vty ?? 0}${this.place ? ` (${this.place.from})` : ''}`;
+    return name === 'unknown' && this.place ? line : `${name} on ${line}`;
   }
 
   onJob?: (job: ShellJob) => void;
@@ -568,10 +637,12 @@ export class CliSession implements Shell, Session {
   }
 
   private run(line: string): string {
+    this.atConsole();
     if (this.io.active) {
       const from = this.logSeq;
       const remote = this.io.remote !== undefined;
-      const out = this.io.execute(line);
+      // An answer that makes no sense ends the command that asked.
+      const out = guarded(() => this.io.execute(line));
       this.device.network?.converge();
       // Inside a telnet or SSH session, the far device prints its own messages.
       return remote ? out : [out, ...this.messages(from)].filter(Boolean).join('\n');
@@ -583,7 +654,8 @@ export class CliSession implements Shell, Session {
       if (alias && !line.trimEnd().endsWith('?')) line = line.replace(word!, alias);
     }
     const input = line.trim();
-    if (!input) return '';
+    // Enter on an empty line goes back to the session that was suspended last.
+    if (!input) return this.io.connections.length && EXEC.includes(this.mode) ? resume(this, this.io.connections.at(-1)!) : '';
     if (!input.endsWith('?')) {
       this.history.push(input);
       if (this.history.length > 256) this.history.shift();
@@ -644,8 +716,9 @@ export class CliSession implements Shell, Session {
     }
     if (match === 'ambiguous') return `% Ambiguous command:  "${input}"`;
     // A firewall does not take a mistyped word for a host name.
-    if (!match && !(this.device instanceof Firewall) && EXEC.includes(this.mode) && words.length === 1 && !this.startsCommand(words[0]!)) {
-      const out = unknownWord(this, words[0]!, telnet);
+    const preferred = this.device instanceof IosDevice ? this.device.setting(this.remote ? 'line vty' : 'line con', 'transport preferred') : undefined;
+    if (!match && !(this.device instanceof Firewall) && preferred !== 'none' && EXEC.includes(this.mode) && words.length === 1 && !this.startsCommand(words[0]!)) {
+      const out = preferred === 'ssh' ? this.run(`ssh -l ${this.remote ? this.user.split('@')[0] : this.device.hostname} ${words[0]}`) : unknownWord(this, words[0]!, telnet);
       this.device.network?.converge();
       return out;
     }
@@ -682,7 +755,7 @@ export class CliSession implements Shell, Session {
         const at = blamed(err as Error, line);
         if (at !== undefined) outputs.push(this.markAt(line, at, typedIn));
         else if (message === INVALID || message.startsWith('Invalid IPv4 address')) outputs.push(this.markAt(line, lead + faultyArgument(syntax, line.trimStart(), negated), typedIn));
-        else outputs.push(`% ${message}`);
+        else outputs.push(complaint(err));
       }
       if (this.mode !== 'config-if-range') break;
     }
@@ -695,7 +768,7 @@ export class CliSession implements Shell, Session {
     // Let routing protocols react, then show the console messages this device logged meanwhile.
     this.device.network?.converge();
     if (record && !this.internal && CONFIG_MODES.includes(typedIn) && !CONFIG_MODES.includes(this.mode)) {
-      record.log.push(`%SYS-5-CONFIG_I: Configured from console by ${this.remote ? `${this.user.split('@')[0]} on vty0` : 'console'}`);
+      record.log.push(`%SYS-5-CONFIG_I: Configured from console by ${this.who}`);
     }
     return [out, ...this.messages(from)].filter(Boolean).join('\n');
   }
@@ -1170,13 +1243,9 @@ export const COMMANDS: Command[] = [
     else if (s.mode === 'config-router-af-if' || s.mode === 'config-router-af-topo') s.mode = 'config-router-eigrp-af';
     else if (s.mode !== 'config' && CONFIG_MODES.includes(s.mode)) s.mode = 'config';
     else if (s.mode === 'config') s.mode = 'privileged';
-    else if (s.remote) s.closed = true;
-    else return s.logOut();
+    else return leave(s, () => (s.remote ? void (s.closed = true) : s.logOut()));
   } },
-  { syntax: 'logout', modes: EXEC, help: 'Exit from the EXEC', run: (s) => {
-    if (s.remote) s.closed = true;
-    else return s.logOut();
-  } },
+  { syntax: 'logout', modes: EXEC, help: 'Exit from the EXEC', run: (s) => leave(s, () => (s.remote ? void (s.closed = true) : s.logOut())) },
   { syntax: 'end', modes: CONFIG_MODES, help: 'Exit to privileged EXEC mode', run: (s) => void (s.mode = 'privileged') },
   { syntax: 'hostname <name>', modes: ['config'], help: 'Set system name', run: (s, [name]) => {
     const net = s.device.network;
@@ -1410,6 +1479,7 @@ export const COMMANDS: Command[] = [
   ...TCP_COMMANDS,
   ...ARCHIVE_COMMANDS,
   ...SYSTEM_COMMANDS,
+  ...SESSION_COMMANDS,
   ...pkiCommands('pki', (s) => requireIos(s).pki, () => undefined),
 ];
 COMMANDS.push(...vrfForms(COMMANDS));

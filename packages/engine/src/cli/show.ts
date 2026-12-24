@@ -134,7 +134,7 @@ export function showArp(d: IpDevice): string {
   const now = d.network?.scheduler.now ?? 0;
   const rows: [ip: string, age: string, mac: string, iface: string][] = [];
   for (const i of d.ipInterfaces()) if (i.kind !== 'loopback') rows.push([i.ip!.address, '-', i.mac, i.name]);
-  for (const [ip, e] of d.arpTable) rows.push([ip, e.static ? '-' : String(Math.floor((now - e.learnedAt) / 60_000)), e.mac, e.iface.name]);
+  for (const [ip, e] of [...d.arpTable]) if (d.arpEntry(ip)) rows.push([ip, e.static ? '-' : String(Math.floor((now - e.learnedAt) / 60_000)), e.mac, e.iface.name]);
   const ipNum = (ip: string) => ip.split('.').reduce((a, p) => a * 256 + Number(p), 0);
   rows.sort((a, b) => ipNum(a[0]) - ipNum(b[0]));
   return [
@@ -143,16 +143,37 @@ export function showArp(d: IpDevice): string {
   ].join('\n');
 }
 
+/** The FDDI and Token Ring VLANs that every Catalyst lists. They carry nothing and cannot be removed. */
+export const LEGACY_VLANS: readonly { id: number; name: string; type: string; stp: string }[] = [
+  { id: 1002, name: 'fddi-default', type: 'fddi', stp: '-' },
+  { id: 1003, name: 'token-ring-default', type: 'tr', stp: '-' },
+  { id: 1004, name: 'fddinet-default', type: 'fdnet', stp: 'ieee' },
+  { id: 1005, name: 'trnet-default', type: 'trnet', stp: 'ibm' },
+];
+
+const VLAN_HEADER = ['VLAN Name                             Status    Ports', '---- -------------------------------- --------- -------------------------------'];
+const PORTS_PER_LINE = 4;
+
+/** One VLAN of `show vlan`: four ports to a line, the next ones under the first. */
+export function vlanRow(id: number, name: string, status: string, ports: string[]): string {
+  const lines: string[] = [];
+  for (let k = 0; k < ports.length; k += PORTS_PER_LINE) lines.push(ports.slice(k, k + PORTS_PER_LINE).join(', '));
+  return `${String(id).padEnd(5)}${name.padEnd(33)}${status.padEnd(10)}${lines.join(`\n${' '.repeat(48)}`)}`;
+}
+
+export function vlanStatus(sw: Switch, id: number): string {
+  const info = sw.vlanInfo.get(id);
+  return info?.shutdown ? `${info.suspended ? 'sus' : 'act'}/lshut` : info?.suspended ? 'suspended' : 'active';
+}
+
 export function showVlanBrief(sw: Switch): string {
-  const rows = [...sw.vlans.entries()].sort(([a], [b]) => a - b).map(([id, name]) => {
+  const ports = [...sw.ports.filter((i) => !i.channelGroup), ...sw.portChannels].filter((i) => !i.routed && i.mode === 'access');
+  const rows: [number, string][] = [
     // Bundled members are listed as their port-channel.
-    const ports = [...sw.ports.filter((i) => !i.channelGroup), ...sw.portChannels]
-      .filter((i) => !i.routed && i.mode === 'access' && i.accessVlan === id)
-      .map((i) => shortName(i.name))
-      .join(', ');
-    return `${String(id).padEnd(5)}${name.padEnd(33)}active    ${ports}`;
-  });
-  return ['VLAN Name                             Status    Ports', '---- -------------------------------- --------- -------------------------------', ...rows].join('\n');
+    ...[...sw.vlans].map(([id, name]): [number, string] => [id, vlanRow(id, name, vlanStatus(sw, id), ports.filter((i) => i.accessVlan === id).map((i) => shortName(i.name)))]),
+    ...LEGACY_VLANS.filter((v) => !sw.vlans.has(v.id)).map((v): [number, string] => [v.id, vlanRow(v.id, v.name, 'act/unsup', [])]),
+  ];
+  return [...VLAN_HEADER, ...rows.sort(([a], [b]) => a - b).map(([, row]) => row)].join('\n');
 }
 
 export function showMacTable(sw: Switch): string {
@@ -174,20 +195,22 @@ export function formatVlanList(vlans: Iterable<number>): string {
   return parts.join(',') || 'none';
 }
 
-export function showTrunks(sw: Switch): string {
-  const trunks = [...sw.ports.filter((i) => !i.channelGroup), ...sw.portChannels].filter((i) => !i.routed && i.mode === 'trunk');
-  const allowed = (i: Interface) => (i.allowedVlans === 'all' ? '1-4094' : formatVlanList(i.allowedVlans));
-  const active = (i: Interface) => formatVlanList([...sw.vlans.keys()].filter((v) => sw.carriesVlan(i, v)));
-  const pad = (i: Interface) => shortName(i.name).padEnd(12);
+/** `show interfaces trunk` (the ports that are trunking now) and `show interfaces <name> trunk` (that port, whatever it does). */
+export function showTrunks(sw: Switch, only?: Interface): string {
+  const trunks = only ? [only] : [...sw.ports.filter((i) => !i.channelGroup), ...sw.portChannels].filter((i) => !i.routed && i.mode === 'trunk' && i.isUp);
+  if (!trunks.length) return '';
+  const trunking = (i: Interface) => !i.routed && i.mode === 'trunk' && i.isUp;
+  const mode = (i: Interface) => i.dtp ?? (i.mode === 'trunk' ? 'on' : 'off');
+  const allowed = (i: Interface) => (i.mode !== 'trunk' ? String(i.accessVlan) : i.allowedVlans === 'all' ? '1-4094' : formatVlanList(i.allowedVlans));
+  const active = (i: Interface) => [...sw.vlans.keys()].filter((v) => sw.carriesVlan(i, v));
+  const forwarding = (i: Interface) => (i.isUp ? active(i).filter((v) => sw.stp.forwarding(i, v)) : []);
+  const part = (title: string, of: (i: Interface) => string) => ['', `Port        ${title}`, ...trunks.map((i) => `${shortName(i.name).padEnd(12)}${of(i)}`)];
   return [
     'Port        Mode             Encapsulation  Status        Native vlan',
-    ...trunks.map((i) => `${pad(i)}on               802.1q         ${(i.isUp ? 'trunking' : 'not-trunking').padEnd(14)}${i.nativeVlan}`),
-    '',
-    'Port        Vlans allowed on trunk',
-    ...trunks.map((i) => `${pad(i)}${allowed(i)}`),
-    '',
-    'Port        Vlans allowed and active in management domain',
-    ...trunks.map((i) => `${pad(i)}${active(i)}`),
+    ...trunks.map((i) => `${shortName(i.name).padEnd(12)}${mode(i).padEnd(17)}802.1q         ${(trunking(i) ? 'trunking' : 'not-trunking').padEnd(14)}${i.nativeVlan}`),
+    ...part('Vlans allowed on trunk', allowed),
+    ...part('Vlans allowed and active in management domain', (i) => formatVlanList(active(i))),
+    ...part('Vlans in spanning tree forwarding state and not pruned', (i) => formatVlanList(forwarding(i))),
   ].join('\n');
 }
 

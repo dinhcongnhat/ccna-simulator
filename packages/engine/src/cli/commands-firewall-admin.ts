@@ -241,7 +241,7 @@ export const FIREWALL_ADMIN_COMMANDS: Command[] = [
   { syntax: 'show aaa-server', modes: EXEC, help: 'Servers and their counters', run: (s) => showServers(fw(s)) },
   { syntax: 'show aaa-server <group>', modes: EXEC, help: 'Servers of one group', run: (s, [g]) => showServers(fw(s), groupOf(s, g!).name) },
   { syntax: 'clear aaa-server statistics', modes: PRIV, help: 'Reset the counters', run: (s) => {
-    for (const x of fw(s).aaa.servers.values()) Object.assign(x.stats, { requests: 0, accepts: 0, rejects: 0, timeouts: 0 });
+    for (const x of fw(s).aaa.servers.values()) Object.assign(x.stats, { requests: 0, accepts: 0, rejects: 0, timeouts: 0, retransmits: 0 });
   } },
   { syntax: 'aaa authentication <access> console <servers...>', modes: ['config'], help: 'ssh | telnet | serial | http | enable, then server groups and LOCAL: who checks these logins', choices: ['LOCAL'], run: (s, [k, t]) => {
     const kind = CONSOLES.find((x) => abbrev(k, x));

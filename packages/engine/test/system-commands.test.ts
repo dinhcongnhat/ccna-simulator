@@ -28,7 +28,7 @@ describe('terminal and session commands', () => {
     const cli = session(r);
     expect(cli.execute('show processes cpu')).toContain('CPU utilization for five seconds');
     expect(cli.execute('show memory statistics')).toContain('Processor');
-    expect(cli.execute('show inventory')).toContain('PID: ISR4331');
+    expect(cli.execute('show inventory')).toContain('PID: CISCO2911/K9');
     expect(cli.execute('show license')).toContain('ipbasek9');
     expect(cli.execute('show protocols')).toContain('Internet Protocol routing is enabled');
     expect(cli.execute('show line')).toContain('VTY');

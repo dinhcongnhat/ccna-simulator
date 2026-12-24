@@ -82,7 +82,8 @@ describe('switch trunk commands', () => {
       switchport trunk allowed vlan 10,20
       switchport trunk allowed vlan add 30
       switchport trunk native vlan 99`);
-    expect(ios(sw, 'show interfaces trunk')).toMatch(/Gi0\/8\s+10,20,30/);
+    // Without a cable the port does not trunk yet, so only asking for it by name shows it.
+    expect(ios(sw, 'show interfaces g0/8 trunk')).toMatch(/Gi0\/8\s+10,20,30/);
     expect(ios(sw, 'show interfaces g0/8 switchport')).toContain('Trunking VLANs Enabled: 10,20,30');
     expect(ios(sw, 'show running-config')).toContain('interface GigabitEthernet0/8\n switchport trunk native vlan 99\n switchport trunk allowed vlan 10,20,30\n switchport mode trunk');
   });

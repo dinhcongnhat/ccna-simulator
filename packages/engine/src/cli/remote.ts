@@ -4,6 +4,7 @@ import type { ConnectResult, IpDevice } from '../devices/ip-device';
 import type { Tcb } from '../core/tcp';
 import type { ShellJob } from './job';
 import type { Transport } from '../services/management';
+import type { VtySession } from '../services/terminals';
 
 /** Anything a terminal can drive: the IOS CLI, the PC command prompt, or a login prompt. */
 export interface Shell {
@@ -32,6 +33,16 @@ export interface Shell {
   drain?(): string;
   /** The terminal's Break key (Ctrl+Break). */
   sendBreak?(): string;
+  /** Ctrl+Shift+6, then x: back to the device the session was opened from, which stays connected. False when there is none. */
+  suspend?(): boolean;
+  /** True while lines of text are being taken down, up to Ctrl+Z (`send`). */
+  readonly composing?: boolean;
+  /** The device ends this session, or the terminal is gone. */
+  hangUp?(text?: string): void;
+  /** Prints a line on this terminal the next time it is looked at. */
+  tell?(text: string): void;
+  /** The hosts this session has connections to. */
+  hosts?(): string[];
 }
 
 /** A question the shell is waiting on, such as `Password:`. The next line typed is the answer. */
@@ -40,11 +51,31 @@ export interface Pending {
   masked?: boolean;
   /** Keep leading spaces (lines of a file being typed in). */
   raw?: boolean;
+  /** Lines of text up to Ctrl+Z. */
+  compose?: boolean;
   answer(line: string): string;
 }
 
+/** Which VTY line a session is on and where it comes from. */
+export interface VtyPlace {
+  vty: number;
+  from: string;
+}
+
 /** Opens the CLI of the device logged into, at user EXEC or (privilege 15) privileged EXEC. */
-export type OpenSession = (device: IosDevice, privilege: number, user?: string) => Shell;
+export type OpenSession = (device: IosDevice, privilege: number, user?: string, place?: VtyPlace) => Shell;
+
+/** A telnet or SSH session this terminal opened. */
+export interface RemoteSession {
+  shell: Shell;
+  host: string;
+  protocol?: Transport;
+  /** AAA accounting stop, and the VTY line is free again. */
+  onClose?: () => void;
+  link?: SessionLink;
+  /** Its line on the far device. */
+  vty?: VtySession;
+}
 
 /**
  * The TCP connection under a Telnet or SSH session. Every line typed travels to the server as a
@@ -98,10 +129,14 @@ export class SessionLink {
  */
 export class Interaction {
   pending?: Pending;
-  /** A telnet or SSH session; `onClose` runs when it ends (AAA accounting stop). */
-  remote?: { shell: Shell; host: string; onClose?: () => void; link?: SessionLink };
+  /** The telnet or SSH session in front; `onClose` runs when it ends. */
+  remote?: RemoteSession;
+  /** Every session this terminal has open, by connection number (from 1); the suspended ones too. */
+  readonly connections: RemoteSession[] = [];
   /** The connection under a login that has not finished yet. */
   link?: SessionLink;
+  /** `session-timeout` of the line this terminal is on, in milliseconds; 0 is never. */
+  idleLimit: () => number = () => 0;
 
   get active(): boolean {
     return this.pending !== undefined || this.remote !== undefined;
@@ -129,30 +164,92 @@ export class Interaction {
     return this.remote ? this.remote.shell.complete?.(line) : undefined;
   }
 
-  ask(prompt: string, answer: (line: string) => string, masked = false, raw = false): void {
-    this.pending = { prompt, masked, raw, answer };
+  ask(prompt: string, answer: (line: string) => string, masked = false, raw = false, compose = false): void {
+    this.pending = { prompt, masked, raw, compose, answer };
   }
 
-  /** Ends the remote session: the far end closes the connection. */
-  private endRemote(): void {
-    this.remote?.onClose?.();
-    this.remote?.link?.closeFromServer();
+  /** Puts a session in front; it keeps its connection number until it ends. */
+  open(session: RemoteSession): void {
+    this.remote = session;
+    this.connections.push(session);
+  }
+
+  /** Ends a session: the far end closes the connection. */
+  private end(session: RemoteSession | undefined): void {
+    if (!session) return;
+    session.onClose?.();
+    session.link?.closeFromServer();
+    const at = this.connections.indexOf(session);
+    if (at >= 0) this.connections.splice(at, 1);
+    if (this.remote === session) this.remote = undefined;
+  }
+
+  /** The sessions behind this terminal that are not in front. */
+  get suspended(): RemoteSession[] {
+    return this.connections.filter((c) => c !== this.remote);
+  }
+
+  /** Ctrl+Shift+6, then x. */
+  suspend(): boolean {
+    if (!this.remote) return false;
     this.remote = undefined;
+    return true;
   }
 
-  /** A telnet or SSH session whose far end went away on its own (the device reloaded). */
+  /** Puts a suspended session in front again. */
+  resume(session: RemoteSession): void {
+    const at = this.connections.indexOf(session);
+    if (at < 0) return;
+    this.remote = session;
+  }
+
+  /** Ends one session from this side. */
+  disconnect(session: RemoteSession): void {
+    session.shell.hangUp?.();
+    this.end(session);
+  }
+
+  /** This terminal is gone, and with it every session it opened. */
+  hangUp(): void {
+    for (const c of [...this.connections]) this.disconnect(c);
+    this.pending = undefined;
+    this.link?.closeFromServer();
+    this.link = undefined;
+  }
+
+  /** What happened to the sessions on their own: the far end reloaded, cleared the line or gave up waiting. */
   drain(): string {
-    if (!this.remote) return '';
-    const { shell, host } = this.remote;
+    const out: string[] = [];
+    for (const c of this.suspended) {
+      if (!c.shell.closed) continue;
+      this.end(c);
+      out.push(`[Connection to ${c.host} closed by foreign host]`);
+    }
+    const front = this.remote;
+    if (!front) return out.join('\n');
+    const { shell, host, vty, link } = front;
     const inner = shell.drain?.() ?? '';
-    if (!shell.closed) return inner;
-    this.endRemote();
-    return [inner, `[Connection to ${host} closed by foreign host]`].filter(Boolean).join('\n');
+    if (inner) out.push(inner);
+    if (shell.closed) {
+      this.end(front);
+      out.push(`[Connection to ${host} closed by foreign host]`);
+    } else {
+      const limit = this.idleLimit();
+      if (limit && vty && (link?.client.network?.scheduler.now ?? 0) - vty.lastInput >= limit) {
+        this.disconnect(front);
+        out.push(`[Connection to ${host} idle too long; timed out]`);
+      }
+    }
+    return out.join('\n');
   }
 
   execute(line: string): string {
+    // It ended while nobody looked: the line typed is lost with it.
+    if (this.remote?.shell.closed) return this.drain();
     if (this.remote) {
-      const { shell, host, link } = this.remote;
+      const front = this.remote;
+      const { shell, host, link, vty } = front;
+      if (vty) vty.lastInput = link?.client.network?.scheduler.now ?? vty.lastInput;
       link?.typed(line);
       const out = shell.execute(line);
       if (!shell.closed) {
@@ -160,7 +257,7 @@ export class Interaction {
         return out;
       }
       link?.printed(out);
-      this.endRemote();
+      this.end(front);
       return [out, `\n[Connection to ${host} closed by foreign host]`].filter(Boolean).join('\n');
     }
     const p = this.pending!;
@@ -205,22 +302,44 @@ export function beginLogin(io: Interaction, from: IpDevice, host: string, protoc
   if (!target) return refuse(`${lead}${closed.trimStart()}`);
   const mgmt = target.mgmt;
   if (target.loginGuard.blocks(target.network?.scheduler.now ?? 0, (acl) => target.lets(acl, conn?.conn?.local ?? '0.0.0.0'))) return refuse(`${lead}% Connection refused by remote host`);
+  const trace = (line: string) => protocol === 'ssh' && target.debug.event('ip ssh', line);
+  trace('SSH0: starting SSH control process\nSSH0: sent protocol version id SSH-2.0-Cisco-1.25\nSSH0: protocol version id is - SSH-2.0-Cisco-1.25');
   const finish = (user: string | undefined, password: string | undefined): string => {
     const result = target.login('vty', protocol, user, password, conn?.conn?.local);
+    trace(`SSH2 0: Using method = password\n${result.ok ? `SSH2 0: authentication successful for ${user ?? ''}` : `SSH2 0: password authentication failed for ${user ?? ''}`}`);
     const logins = target.extras.loginLog;
     const where = `[user: ${user ?? ''}] [Source: ${conn?.conn?.local ?? 'UNKNOWN'}] [localport: ${protocol === 'ssh' ? 22 : 23}]`;
     if (result.ok && logins.success) target.log.push(`%SEC_LOGIN-5-LOGIN_SUCCESS: Login Success ${where} at ${target.ntp.format(target.ntp.time)}`);
     if (!result.ok && logins.failure) target.log.push(`%SEC_LOGIN-4-LOGIN_FAILED: Login failed ${where} [Reason: Login Authentication Failed] at ${target.ntp.format(target.ntp.time)}`);
     if (!result.ok) return `${result.reason}\n${closed}`;
-    const onClose = target.aaa.newModel ? () => target.aaa.account('stop', user) : undefined;
-    io.remote = { shell: open(target, result.privilege, user), host, onClose, link };
+    const lines = target.terminals;
+    const vty = lines.free(mgmt.vtyLast) ?? mgmt.vtyLast;
+    const source = conn?.conn?.local ?? 'unknown';
+    const shell = open(target, result.privilege, user, { vty, from: source });
+    const clock = target.network?.scheduler.now ?? 0;
+    let over = false;
+    const onClose = () => {
+      if (over) return;
+      over = true;
+      lines.remove(place);
+      trace('SSH0: Session terminated normally');
+      if (target.aaa.newModel) target.aaa.account('stop', user);
+    };
+    const hangUp = (text?: string) => {
+      shell.hangUp?.(text);
+      onClose();
+    };
+    const place: VtySession = { vty, user, from: source, protocol, since: clock, lastInput: clock, hangUp, tell: (text) => shell.tell?.(text), hosts: () => shell.hosts?.() ?? [] };
+    lines.add(place);
+    io.open({ shell, host, protocol, onClose, link, vty: place });
     io.link = undefined;
-    const auto = user !== undefined ? mgmt.users.get(user)?.autocommand : undefined;
+    const auto = (user !== undefined ? mgmt.users.get(user)?.autocommand : undefined) ?? target.setting('line vty', 'autocommand');
     if (auto && result.ok) {
-      const out = io.remote.shell.execute(auto);
+      const out = shell.execute(auto);
+      io.connections.pop();
       io.remote = undefined;
       link?.closeFromServer();
-      onClose?.();
+      onClose();
       return `${out}${closed}`;
     }
     return '';
@@ -228,8 +347,9 @@ export function beginLogin(io: Interaction, from: IpDevice, host: string, protoc
   const steps = target.loginPrompts('vty', protocol);
   const lineOnly = !target.aaa.newModel && mgmt.vty.login === 'line';
   if (protocol === 'telnet' && lineOnly && mgmt.vty.password === undefined) return refuse(`${lead}Password required, but none set\n${closed}`);
-  /** SSH asks again after a wrong or empty password, three times in all. */
-  const askPassword = (user: string | undefined, left = protocol === 'ssh' ? 3 : 1): void =>
+  /** SSH asks again after a wrong or empty password, three times in all unless `ip ssh authentication-retries` says otherwise. */
+  const tries = protocol === 'ssh' ? Math.max(1, Number(target.setting('', 'ip ssh authentication-retries') ?? 3)) : 1;
+  const askPassword = (user: string | undefined, left = tries): void =>
     io.ask(
       'Password: ',
       (pw) => {

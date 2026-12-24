@@ -1,8 +1,9 @@
 import { iosIpv6, ipv6Network, isValidIpv6, normaliseIpv6, parseIpv6Prefix } from '../core/ipv6';
 import type { Interface, InterfaceDhcp6, Ipv6InterfaceConfig } from '../devices/device';
 import type { IpDevice } from '../devices/ip-device';
+import { RA_INTERVAL, RA_LIFETIME } from '../ipv6/stack';
 import { showDhcp6Binding, showDhcp6Interface, showDhcp6Pool, type Dhcp6Pool } from '../services/dhcp6';
-import { CONFIG_MODES, EXEC, IF_MODES, INVALID, iface, int, requireL3, type Command, type Mode, type Session, wrong } from './common';
+import { CONFIG_MODES, EXEC, IF_MODES, INVALID, abbrev, iface, int, requireL3, type Command, type Mode, type Session, wrong } from './common';
 
 /** DHCP for IPv6 (server, relay, client, prefix delegation), autoconfiguration, and what router advertisements say. */
 
@@ -63,6 +64,38 @@ export const DHCP6_COMMANDS: Command[] = [
   ...['no ipv6 nd ra suppress', 'no ipv6 nd ra suppress all'].map((syntax): Command => ({ syntax, modes: IF_MODES, help: 'Send router advertisements', run: (s) => nd(s, { suppress: undefined }) })),
   { syntax: 'ipv6 nd prefix <prefix> no-autoconfig', modes: IF_MODES, help: 'Hosts build no address from this prefix (or "default": from any)', run: (s, [t]) => nd(s, { noAuto: [...new Set([...(v6(s).nd?.noAuto ?? []), noAuto(t!)])] }) },
   { syntax: 'no ipv6 nd prefix <prefix> no-autoconfig', modes: IF_MODES, help: 'Hosts may use the prefix again', run: (s, [t]) => nd(s, { noAuto: v6(s).nd?.noAuto?.filter((x) => x !== noAuto(t!)) }) },
+
+  { syntax: 'ipv6 nd prefix <prefix> no-advertise', modes: IF_MODES, help: 'Leave this prefix (or "default": every one) out of the advertisements', run: (s, [t]) => nd(s, { hidden: [...new Set([...(v6(s).nd?.hidden ?? []), noAuto(t!)])] }) },
+  { syntax: 'no ipv6 nd prefix <prefix> no-advertise', modes: IF_MODES, help: 'Advertise it again', run: (s, [t]) => nd(s, { hidden: v6(s).nd?.hidden?.filter((x) => x !== noAuto(t!)) }) },
+  { syntax: 'ipv6 nd ra lifetime <0-9000>', modes: IF_MODES, help: 'Seconds hosts may use us as default router; 0: not at all', run: (s, [n]) => nd(s, { lifetime: int(n, 0, 9000) }) },
+  { syntax: 'ipv6 nd ra interval <4-1800>', modes: IF_MODES, help: 'Seconds between advertisements, as `show ipv6 interface` gives them', run: (s, [n]) => nd(s, { interval: int(n, 4, 1800) }) },
+  { syntax: 'ipv6 nd router-preference <preference>', modes: IF_MODES, help: 'high | medium | low: which of several routers hosts choose', choices: ['high', 'medium', 'low'], run: (s, [w]) => {
+    const p = (['high', 'medium', 'low'] as const).find((x) => abbrev(w, x));
+    if (!p) throw wrong(w);
+    nd(s, { preference: p === 'medium' ? undefined : p });
+  } },
+  { syntax: 'ipv6 nd reachable-time <0-3600000>', modes: IF_MODES, help: 'Milliseconds a neighbor counts as reachable; hosts are told', run: (s, [n]) => nd(s, { reachable: int(n, 0, 3_600_000) || undefined }) },
+  { syntax: 'ipv6 nd ns-interval <1000-3600000>', modes: IF_MODES, help: 'Milliseconds between two solicitations; hosts are told', run: (s, [n]) => nd(s, { retransmit: int(n, 1000, 3_600_000) }) },
+  { syntax: 'ipv6 nd dad attempts <0-600>', modes: IF_MODES, help: 'How often to ask whether an address is taken; 0: not at all', run: (s, [n]) => nd(s, { dad: int(n, 0, 600) }) },
+  ...([['ra lifetime', 'lifetime'], ['ra interval', 'interval'], ['router-preference', 'preference'], ['reachable-time', 'reachable'], ['ns-interval', 'retransmit'], ['dad attempts', 'dad']] as const).map(([words, key]): Command => ({ syntax: `no ipv6 nd ${words}`, modes: IF_MODES, help: 'The usual value', run: (s) => nd(s, { [key]: undefined }) })),
+
+  // ---- the IPv6 side of an interface
+  { syntax: 'ipv6 mtu <1280-9216>', modes: IF_MODES, help: 'Largest IPv6 packet of this interface; hosts are told', run: (s, [n]) => void (v6(s).mtu = int(n, 1280, 9216)) },
+  { syntax: 'no ipv6 mtu', modes: IF_MODES, help: 'As the interface has it', run: (s) => void (v6(s).mtu = undefined) },
+  { syntax: 'ipv6 unnumbered <name...>', modes: IF_MODES, help: 'No address here: our packets carry the one of another interface', run: (s, [n]) => {
+    const lender = requireL3(s).iface(n!.replace(/\s+/g, ''));
+    if (lender === iface(s)) throw new Error('% Cannot use an unnumbered interface: it is this one');
+    v6(s).unnumbered = lender.name;
+  } },
+  { syntax: 'no ipv6 unnumbered', modes: IF_MODES, help: 'An address of its own again', run: (s) => void (v6(s).unnumbered = undefined) },
+  { syntax: 'ipv6 verify unicast source reachable-via <mode>', modes: IF_MODES, help: 'rx | any: drop packets whose source is not reachable (out of this interface)', choices: ['rx', 'any'], run: (s, [w]) => {
+    const mode = (['rx', 'any'] as const).find((x) => abbrev(w, x));
+    if (!mode) throw wrong(w);
+    v6(s).verify = { mode, drops: 0 };
+  } },
+  ...['no ipv6 verify unicast source reachable-via', 'no ipv6 verify unicast source reachable-via <mode>'].map((syntax): Command => ({ syntax, modes: IF_MODES, help: 'Do not check sources', run: (s) => void (v6(s).verify = undefined) })),
+  { syntax: 'ipv6 unreachables', modes: IF_MODES, help: 'Tell senders that a packet could not be delivered (default)', run: (s) => void (v6(s).unreachables = undefined) },
+  { syntax: 'no ipv6 unreachables', modes: IF_MODES, help: 'Drop silently', run: (s) => void (v6(s).unreachables = false) },
 
   // ---- server
   { syntax: 'ipv6 dhcp pool <name>', modes: CONFIG_MODES, help: 'DHCPv6 pool: addresses, DNS, prefixes to delegate', run: (s, [name]) => {
@@ -132,6 +165,17 @@ export function dhcp6InterfaceConfig(i: Interface): string[] {
     ...(c?.nd?.managed ? [' ipv6 nd managed-config-flag'] : []),
     ...(c?.nd?.other ? [' ipv6 nd other-config-flag'] : []),
     ...(c?.nd?.suppress ? [' ipv6 nd ra suppress'] : []),
+    ...(c?.nd?.hidden ?? []).map((x) => ` ipv6 nd prefix ${x === 'default' ? x : x.replace(/^[^/]+/, (a) => iosIpv6(a))} no-advertise`),
+    ...(c?.nd?.dad !== undefined && c.nd.dad !== 1 ? [` ipv6 nd dad attempts ${c.nd.dad}`] : []),
+    ...(c?.nd?.retransmit ? [` ipv6 nd ns-interval ${c.nd.retransmit}`] : []),
+    ...(c?.nd?.reachable ? [` ipv6 nd reachable-time ${c.nd.reachable}`] : []),
+    ...(c?.nd?.lifetime !== undefined && c.nd.lifetime !== RA_LIFETIME ? [` ipv6 nd ra lifetime ${c.nd.lifetime}`] : []),
+    ...(c?.nd?.interval !== undefined && c.nd.interval !== RA_INTERVAL ? [` ipv6 nd ra interval ${c.nd.interval}`] : []),
+    ...(c?.nd?.preference ? [` ipv6 nd router-preference ${c.nd.preference[0]!.toUpperCase()}${c.nd.preference.slice(1)}`] : []),
+    ...(c?.mtu ? [` ipv6 mtu ${c.mtu}`] : []),
+    ...(c?.unnumbered ? [` ipv6 unnumbered ${c.unnumbered}`] : []),
+    ...(c?.verify ? [` ipv6 verify unicast source reachable-via ${c.verify.mode}`] : []),
+    ...(c?.unreachables === false ? [' no ipv6 unreachables'] : []),
     ...(d?.server ? [` ipv6 dhcp server ${d.server}`] : []),
     ...(d?.relay ?? []).map((x) => ` ipv6 dhcp relay destination ${iosIpv6(x)}`),
     ...(d?.prefixName ? [` ipv6 dhcp client pd ${d.prefixName}`] : []),

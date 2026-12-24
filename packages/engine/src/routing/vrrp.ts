@@ -26,6 +26,7 @@ export interface VrrpHooks {
   log: string[];
   now(): number;
   send(iface: Interface, msg: VrrpMessage, srcMac: MacAddress): void;
+  debug?(line: string): void;
 }
 
 /** VRRP uses 0000.5e00.01XX, with the group number (1-255) in the last byte. */
@@ -93,6 +94,7 @@ export class Vrrp {
       const next = this.elect(st);
       if (next === st.state) continue;
       this.hooks.log.push(`%VRRP-6-STATECHANGE: ${shortName(st.iface.name)} Grp ${st.config.group} state ${st.state} -> ${next}`);
+      this.hooks.debug?.(`VRRP: Grp ${st.config.group} Event - ${next === 'Master' ? 'Master down timer expired' : next === 'Backup' ? 'Advert higher or equal priority' : 'shutdown'}`);
       st.state = next;
       st.changes++;
       st.lastChange = this.hooks.now();

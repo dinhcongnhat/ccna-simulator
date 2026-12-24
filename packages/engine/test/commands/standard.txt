@@ -1,0 +1,1899 @@
+== router # show
+show version
+show running-config
+show startup-config
+show ip interface brief
+show ip interface
+show interfaces
+show interfaces description
+show interfaces status
+show interfaces summary
+show controllers
+show protocols
+show ip protocols
+show ip route
+show ip route connected
+show ip route static
+show ip route ospf
+show ip route summary
+show ip cef
+show ip cef detail
+show adjacency
+show arp
+show ip arp
+show cdp
+show cdp neighbors
+show cdp neighbors detail
+show cdp interface
+show cdp traffic
+show cdp entry *
+show lldp
+show lldp neighbors
+show lldp neighbors detail
+show lldp interface
+show lldp traffic
+show ip ospf
+show ip ospf neighbor
+show ip ospf neighbor detail
+show ip ospf interface
+show ip ospf interface brief
+show ip ospf database
+show ip ospf database router
+show ip ospf database network
+show ip ospf database summary
+show ip ospf database external
+show ip ospf border-routers
+show ip ospf virtual-links
+show ip ospf traffic
+show ip ospf statistics
+show ip ospf events
+show ipv6 interface brief
+show ipv6 interface
+show ipv6 route
+show ipv6 route summary
+show ipv6 neighbors
+show ipv6 protocols
+show ipv6 ospf neighbor
+show ipv6 routers
+show ipv6 traffic
+show ip nat translations
+show ip nat translations verbose
+show ip nat statistics
+show ip dhcp binding
+show ip dhcp pool
+show ip dhcp conflict
+show ip dhcp server statistics
+show ip dhcp database
+show dhcp lease
+show dhcp server
+show access-lists
+show ip access-lists
+show ipv6 access-list
+show standby
+show standby brief
+show vrrp
+show vrrp brief
+show glbp
+show glbp brief
+show ntp status
+show ntp associations
+show ntp associations detail
+show clock
+show clock detail
+show logging
+show snmp
+show snmp community
+show snmp user
+show snmp group
+show snmp host
+show snmp view
+show snmp engineID
+show users
+show sessions
+show line
+show line vty 0 4
+show privilege
+show history
+show terminal
+show flash
+show flash:
+show file systems
+show memory
+show memory statistics
+show processes
+show processes cpu
+show processes cpu sorted
+show processes cpu history
+show processes memory
+show inventory
+show license
+show license summary
+show license udi
+show license all
+show boot
+show bootvar
+show environment
+show environment all
+show platform
+show diag
+show redundancy
+show tech-support
+show reload
+show ip ssh
+show ssh
+show crypto key mypubkey rsa
+show control-plane host open-ports
+show tcp brief
+show tcp brief all
+show tcp
+show udp
+show ip sockets
+show ip traffic
+show hosts
+show aaa servers
+show aaa sessions
+show radius statistics
+show tacacs
+show policy-map
+show policy-map interface
+show class-map
+show queueing
+show ip eigrp neighbors
+show ip eigrp topology
+show ip eigrp topology all-links
+show ip eigrp interfaces
+show ip eigrp traffic
+show ip bgp
+show ip bgp summary
+show ip bgp neighbors
+show ip rip database
+show route-map
+show ip prefix-list
+show key chain
+show track
+show ip sla summary
+show ip sla statistics
+show ip sla configuration
+show archive
+show configuration
+show vlans
+show ppp all
+show ppp multilink
+show ip flow export
+show ip cache flow
+show flow monitor
+show flow exporter
+show flow interface
+show parser view
+show login
+show login failures
+show banner motd
+show aliases
+show netconf-yang status
+show platform software status control-processor brief
+show ip http server status
+show ip http server all
+show buffers
+show stacks
+show debugging
+show ip mroute
+show ip igmp groups
+show ip igmp interface
+show ip pim neighbor
+show ip pim interface
+show ip pim rp mapping
+show crypto isakmp sa
+show crypto ipsec sa
+show crypto map
+show crypto session
+show vrf
+show ip vrf
+show bfd neighbors
+show object-group
+show time-range
+show ip local pool
+show ip nbar protocol-discovery
+show run | section interface
+show run | begin line
+show running-config all
+show running-config linenum
+show controllers serial
+show frame-relay map
+show call-home
+show ip admission cache
+show zone security
+show zone-pair security
+show mpls ldp neighbor
+show mpls forwarding-table
+show isis neighbors
+show dmvpn
+show ip nhrp
+show lisp
+show bgp ipv4 unicast summary
+show bgp summary
+show telemetry ietf subscription all
+
+== router # exec
+ping 1.1.1.1
+ping 1.1.1.1 repeat 2
+ping 1.1.1.1 source gi0/0
+ping 1.1.1.1 size 1500 df-bit
+ping ipv6 ::1
+ping vrf X 1.1.1.1
+traceroute 1.1.1.1
+traceroute 1.1.1.1 source gi0/0
+telnet 1.1.1.1
+ssh -l admin 1.1.1.1
+ssh -v 2 -l admin 1.1.1.1
+clock set 10:00:00 1 Jan 2026
+clear counters
+clear counters gi0/0
+clear ip nat translation *
+clear ip dhcp binding *
+clear ip dhcp conflict *
+clear arp-cache
+clear arp
+clear ip arp 10.0.0.1
+clear ip route *
+clear ip ospf process
+clear ip bgp *
+clear ip bgp * soft
+clear ip eigrp neighbors
+clear access-list counters
+clear ip access-list counters
+clear logging
+clear line vty 0
+clear line 1
+clear cdp table
+clear cdp counters
+clear lldp table
+clear ip cache
+clear interface gi0/0
+clear ipv6 neighbors
+clear crypto isakmp
+clear crypto sa
+debug ip ospf adj
+debug ip ospf hello
+debug ip ospf events
+debug ip ospf packet
+debug ip packet
+debug ip icmp
+debug ip nat
+debug ip routing
+debug ip dhcp server events
+debug ip dhcp server packet
+debug eigrp packets
+debug ip eigrp
+debug ip bgp
+debug standby
+debug arp
+debug ip ssh
+debug ppp negotiation
+debug ppp authentication
+debug aaa authentication
+debug radius
+debug ntp all
+debug crypto isakmp
+debug ip rip
+undebug all
+u all
+no debug all
+terminal length 0
+terminal width 132
+terminal monitor
+terminal no monitor
+terminal history size 50
+term len 0
+enable 15
+copy running-config startup-config
+copy run start
+copy running-config tftp:
+copy running-config flash:x.cfg
+copy flash:x.cfg running-config
+copy tftp://10.0.0.1/x flash:
+write
+write memory
+wr
+write erase
+write terminal
+erase startup-config
+erase nvram:
+dir
+dir flash:
+dir nvram:
+dir all
+more flash:x.cfg
+delete flash:x.cfg
+delete /force flash:x.cfg
+rename flash:a flash:b
+mkdir flash:d
+rmdir flash:d
+pwd
+cd flash:
+verify /md5 flash:x
+reload in 5
+reload cancel
+reload at 10:00
+configure replace flash:x.cfg
+configure memory
+archive config
+setup
+send * hello
+send log hello
+who
+where
+resume 1
+disconnect 1
+lock
+name-connection
+show run | redirect flash:x
+show ip int br | ex unassigned
+show run | i hostname
+show run | count interface
+show run | tee flash:y
+test aaa group radius bob pw legacy
+tclsh
+monitor capture X interface gi0/0 both
+monitor capture X start
+monitor capture X stop
+show monitor capture X
+
+== router (config)#
+interface range gi0/0 - 1
+interface gi0/0.10
+interface loopback 0
+interface tunnel 0
+interface port-channel 1
+interface null 0
+default interface gi0/0
+router ospfv3 1
+ip source-route
+ip classless
+ntp source gi0/0
+logging source-interface gi0/0
+snmp-server trap-source gi0/0
+ip tftp source-interface gi0/0
+ip radius source-interface gi0/0
+ip tacacs source-interface gi0/0
+ip ftp username x
+ip domain round-robin
+ip dns server
+ip http client source-interface gi0/0
+no logging console
+no service timestamps
+service compress-config
+service nagle
+no ip gratuitous-arps
+ip arp proxy disable
+arp 10.0.0.9 0011.2233.4455 arpa
+control-plane
+ip access-list resequence E 10 10
+ip access-list log-update threshold 1
+ip sla responder
+ip sla reaction-configuration 1 react timeout threshold-type immediate
+no ip sla schedule 1
+ip local policy route-map X
+ip multicast-routing
+vrf definition A
+ip vrf B
+redundancy
+hw-module slot 1
+voice-port 0/0/0
+boot-start-marker
+boot-end-marker
+license boot level securityk9
+license accept end user agreement
+banner incoming #x#
+multilink bundle-name authenticated
+call-home
+file prompt quiet
+exception memory
+diagnostic bootup level minimal
+platform punt-keepalive disable-kernel-core
+warm-reboot
+ip igmp snooping
+mpls ip
+mpls label protocol ldp
+key config-key password-encrypt abc12345
+password encryption aes
+secure boot-image
+secure boot-config
+ip inspect name X tcp
+zone security IN
+ip ips name X
+ip admission name X proxy http
+frf
+frame-relay switching
+
+== router (config)# interface tunnel 0
+ip address 172.16.0.1 255.255.255.252
+tunnel source gi0/0
+tunnel destination 1.2.3.4
+tunnel mode gre ip
+tunnel mode gre multipoint
+tunnel mode ipsec ipv4
+tunnel mode ipv6ip
+tunnel mode ipv6ip 6to4
+tunnel mode ipv6ip isatap
+tunnel mode ipip
+tunnel key 1
+tunnel path-mtu-discovery
+tunnel protection ipsec profile P
+keepalive 10 3
+ip mtu 1400
+ip nhrp network-id 1
+ip nhrp map multicast dynamic
+ip nhrp nhs 172.16.0.2
+ip tcp adjust-mss 1360
+tunnel vrf A
+bandwidth 1000
+
+== router (config)# interface gi0/0.10
+encapsulation dot1Q 10
+encapsulation dot1Q 99 native
+encapsulation isl 10
+ip address 10.0.10.1 255.255.255.0
+ip helper-address 10.0.0.9
+standby 1 ip 10.0.10.254
+ip access-group 100 in
+ip nat inside
+ipv6 address 2001:db8::1/64
+shutdown
+bandwidth 1000
+
+== router (config)# interface port-channel 1
+ip address 10.9.0.1 255.255.255.0
+load-interval 30
+no shutdown
+description X
+
+== router (config)# interface null 0
+no ip unreachables
+
+== router (config)# interface gi0/0
+logging event link-status
+arp timeout 300
+ip virtual-reassembly
+pppoe enable
+pppoe-client dial-pool-number 1
+ip rsvp bandwidth
+channel-group 1
+ip nat enable
+ipv6 nd dad attempts 3
+ipv6 nd reachable-time 30000
+ipv6 nd ns-interval 1000
+ipv6 mtu 1400
+ipv6 unnumbered lo0
+ipv6 verify unicast source reachable-via rx
+ipv6 redirects
+no ipv6 unreachables
+standby 1 preempt delay reload 60
+standby delay minimum 30
+standby use-bia
+vrrp 1 track 1 decrement 10
+vrrp 1 authentication md5 key-string x
+vrrp 1 description X
+glbp 1 timers 1 3
+glbp 1 weighting track 1
+glbp 1 authentication md5 key-string x
+vrf forwarding A
+ip vrf forwarding A
+zone-member security IN
+ip inspect X in
+ip dhcp relay information trusted
+ip dhcp client lease 1
+ip bootp server
+service-policy type inspect X
+mpls ip
+ip router isis
+isis metric 10
+ip ospf database-filter all out
+ip ospf flood-reduction
+ip ospf demand-circuit
+ip ospf resync-timeout 60
+ip rip v2-broadcast
+ip pim dense-mode
+ip igmp join-group 239.1.1.1
+ip accounting
+ip route-cache
+no ip route-cache
+ip address 10.0.0.1 /24
+no switchport
+switchport
+
+== router (config)# router ospf 1
+area 2 nssa default-information-originate
+area 2 nssa no-redistribution
+area 0 authentication
+area 1 nssa translate type7 always
+default-metric 20
+domain-id 1.1.1.1
+graceful-restart
+ignore lsa mospf
+ispf
+max-lsa 1000
+queue-depth hello 100
+timers pacing flood 33
+timers throttle lsa all 0 5000 5000
+ttl-security all-interfaces
+capability vrf-lite
+redistribute rip subnets
+redistribute static metric 10 subnets
+redistribute maximum-prefix 100
+distance 110 1.1.1.1 0.0.0.0
+distance ospf intra-area 110 inter-area 110 external 200
+area 1 virtual-link 2.2.2.2 authentication message-digest
+area 1 sham-link 1.1.1.1 2.2.2.2
+summary-address 10.0.0.0 255.0.0.0 not-advertise
+compatible rfc1583
+adjacency stagger 1 1
+discard-route external 254
+
+== router (config)# ipv6 router ospf 1
+router-id 1.1.1.1
+passive-interface gi0/0
+default-information originate
+area 1 stub
+area 1 range 2001:db8::/32
+redistribute static
+auto-cost reference-bandwidth 1000
+
+== router (config)# router ospfv3 1
+router-id 1.1.1.1
+address-family ipv6 unicast
+address-family ipv4 unicast
+passive-interface default
+
+== router (config)# router eigrp 1
+network 10.0.0.0
+network 10.0.0.0 0.0.0.255
+no auto-summary
+eigrp router-id 1.1.1.1
+passive-interface gi0/0
+passive-interface default
+redistribute static
+redistribute ospf 1 metric 10000 100 255 1 1500
+redistribute connected
+variance 2
+maximum-paths 4
+metric weights 0 1 0 1 0 0
+eigrp stub connected summary
+eigrp stub receive-only
+eigrp log-neighbor-changes
+distance eigrp 90 170
+default-metric 10000 100 255 1 1500
+neighbor 10.0.0.2 gi0/0
+traffic-share balanced
+timers active-time 3
+distribute-list 10 in
+distribute-list prefix P out
+offset-list 10 in 100 gi0/0
+metric maximum-hops 100
+shutdown
+bfd all-interfaces
+
+== router (config)# router eigrp NAMED > address-family ipv4 unicast autonomous-system 1
+network 10.0.0.0
+eigrp router-id 1.1.1.1
+eigrp stub connected
+af-interface default
+af-interface gi0/0
+topology base
+metric rib-scale 128
+neighbor 10.0.0.2 gi0/0
+shutdown
+
+== router (config)# router eigrp NAMED > address-family ipv4 unicast autonomous-system 1 > af-interface gi0/0
+hello-interval 5
+hold-time 15
+passive-interface
+authentication mode md5
+authentication mode hmac-sha-256 abc
+authentication key-chain K
+summary-address 10.0.0.0 255.0.0.0
+no split-horizon
+bandwidth-percent 50
+bfd
+
+== router (config)# router rip
+version 2
+network 10.0.0.0
+no auto-summary
+passive-interface gi0/0
+passive-interface default
+default-information originate
+redistribute static metric 1
+redistribute connected
+timers basic 30 180 180 240
+distance 110
+maximum-paths 4
+neighbor 10.0.0.2
+offset-list 10 in 2
+distribute-list 10 in
+default-metric 2
+validate-update-source
+flash-update-threshold 10
+output-delay 10
+
+== router (config)# router bgp 65001 > neighbor 10.0.0.2 remote-as 65002
+bgp router-id 1.1.1.1
+bgp log-neighbor-changes
+no bgp default ipv4-unicast
+neighbor 10.0.0.2 description X
+neighbor 10.0.0.2 update-source lo0
+neighbor 10.0.0.2 ebgp-multihop 2
+neighbor 10.0.0.2 next-hop-self
+neighbor 10.0.0.2 password abc
+neighbor 10.0.0.2 timers 10 30
+neighbor 10.0.0.2 shutdown
+neighbor 10.0.0.2 soft-reconfiguration inbound
+neighbor 10.0.0.2 route-map X in
+neighbor 10.0.0.2 prefix-list P out
+neighbor 10.0.0.2 distribute-list 10 in
+neighbor 10.0.0.2 filter-list 1 in
+neighbor 10.0.0.2 send-community
+neighbor 10.0.0.2 send-community both
+neighbor 10.0.0.2 maximum-prefix 100
+neighbor 10.0.0.2 default-originate
+neighbor 10.0.0.2 route-reflector-client
+neighbor 10.0.0.2 weight 100
+neighbor 10.0.0.2 local-as 65010
+neighbor 10.0.0.2 remove-private-as
+neighbor 10.0.0.2 allowas-in
+neighbor 10.0.0.2 fall-over bfd
+neighbor 10.0.0.2 ttl-security hops 1
+neighbor 10.0.0.2 disable-connected-check
+neighbor PG peer-group
+neighbor 10.0.0.2 peer-group PG
+neighbor 10.0.0.2 advertisement-interval 5
+neighbor 10.0.0.2 activate
+network 10.0.0.0 mask 255.255.255.0
+network 10.0.0.0
+aggregate-address 10.0.0.0 255.0.0.0 summary-only
+aggregate-address 10.0.0.0 255.0.0.0 as-set
+redistribute ospf 1
+redistribute connected
+maximum-paths 2
+maximum-paths ibgp 2
+bgp bestpath as-path multipath-relax
+bgp bestpath med always
+bgp always-compare-med
+bgp deterministic-med
+bgp dampening
+bgp cluster-id 1
+bgp confederation identifier 100
+bgp confederation peers 65002
+bgp default local-preference 200
+bgp graceful-restart
+timers bgp 10 30
+distance bgp 20 200 200
+no synchronization
+no auto-summary
+address-family ipv4
+address-family ipv4 unicast
+address-family ipv6
+address-family vpnv4
+table-map X
+
+== router (config)# ipv6 access-list V6
+permit tcp any any eq 80
+permit ipv6 any any
+deny icmp any any
+sequence 5 permit icmp any any nd-na
+permit icmp any any nd-ns
+remark X
+permit udp any host 2001:db8::1 eq 53
+
+== router (config)# ip access-list extended E
+permit tcp any any eq 443
+15 deny udp any any eq 53
+permit tcp any any gt 1023
+permit tcp any any neq 25
+permit tcp any any range 80 443
+permit tcp any any established
+permit tcp any any syn
+permit tcp any any ack
+permit icmp any any echo
+permit icmp any any unreachable
+permit icmp any any 8
+permit igmp any any
+permit eigrp any any
+permit pim any any
+permit ahp any any
+permit 89 any any
+permit ip object-group A object-group B
+permit object-group SV any any
+permit ip any any dscp ef
+permit ip any any precedence 5
+permit ip any any tos 4
+permit ip any any fragments
+permit ip any any time-range T
+permit tcp any any eq ftp ssh www
+permit udp any any eq bootps
+deny ip any any log
+no 10
+remark X
+evaluate X
+permit tcp any any reflect X
+
+== router (config)# time-range T
+periodic weekdays 8:00 to 17:00
+periodic Monday Friday 8:00 to 17:00
+absolute start 00:00 1 January 2025
+
+== router (config)# object-group network A
+host 10.0.0.1
+10.0.0.0 255.255.255.0
+range 10.0.0.1 10.0.0.9
+group-object B
+description X
+any
+
+== router (config)# object-group service SV
+tcp eq 80
+tcp range 80 90
+udp eq 53
+icmp echo
+tcp-udp eq 53
+group-object B
+
+== router (config)# ip nat pool P 203.0.113.10 203.0.113.20 netmask 255.255.255.0
+ip nat inside source static 10.0.0.5 203.0.113.5
+ip nat inside source static tcp 10.0.0.5 80 203.0.113.5 8080
+ip nat inside source static tcp 10.0.0.5 80 interface gi0/0 8080
+ip nat inside source static tcp 10.0.0.5 80 203.0.113.5 8080 extendable
+ip nat inside source static network 10.0.0.0 203.0.113.0 /24
+ip nat pool P2 203.0.113.10 203.0.113.20 prefix-length 24
+ip nat inside source list 10 pool P
+ip nat inside source list 10 pool P overload
+ip nat inside source list 10 interface gi0/0 overload
+ip nat inside source route-map X interface gi0/0 overload
+ip nat inside destination list 10 pool P
+ip nat outside source static 1.1.1.1 2.2.2.2
+ip nat outside source list 10 pool P
+ip nat translation timeout 60
+ip nat translation tcp-timeout 60
+ip nat translation udp-timeout 60
+ip nat translation max-entries 100
+ip nat log translations syslog
+ip nat service ftp
+
+== router (config)# ip dhcp pool LAN
+network 10.0.0.0 255.255.255.0
+network 10.0.0.0 /24
+default-router 10.0.0.1
+dns-server 8.8.8.8 1.1.1.1
+domain-name a.local
+lease 7
+lease 0 12
+lease infinite
+option 43 hex f104
+option 43 ip 10.0.0.9
+option 150 ip 10.0.0.9
+option 66 ascii x
+netbios-name-server 10.0.0.1
+netbios-node-type h-node
+next-server 10.0.0.1
+bootfile x
+import all
+utilization mark high 80
+class C
+update arp
+vrf A
+
+== router (config)# ip dhcp pool H
+host 10.0.0.50 255.255.255.0
+client-identifier 0100.1122.3344.55
+hardware-address 0011.2233.4455
+client-name x
+
+== router (config)#
+ip dhcp excluded-address 10.0.0.1
+ip dhcp excluded-address 10.0.0.1 10.0.0.10
+ip dhcp relay information option
+ip dhcp relay information trust-all
+ip dhcp ping packets 2
+ip dhcp ping timeout 500
+no ip dhcp conflict logging
+ip dhcp bootp ignore
+service dhcp
+no service dhcp
+ipv6 dhcp pool P
+ip prefix-list P seq 5 permit 10.0.0.0/8 le 24
+ip prefix-list P permit 0.0.0.0/0
+ip prefix-list P description X
+ipv6 prefix-list P6 permit ::/0 le 64
+ip as-path access-list 1 permit ^$
+ip community-list standard C permit 1:1
+ip flow-export destination 10.0.0.9 2055
+ip flow-export version 9
+ip flow-export source gi0/0
+ip flow-top-talkers
+netconf-yang
+restconf
+flow record FR
+flow exporter FE
+flow monitor M
+crypto isakmp policy 10
+crypto isakmp key abc address 1.2.3.4
+crypto ikev2 proposal P
+crypto ipsec transform-set TS esp-aes 256 esp-sha256-hmac
+crypto ipsec profile P
+crypto ipsec security-association lifetime seconds 3600
+crypto map M 10 ipsec-isakmp
+crypto pki trustpoint T
+event manager applet E
+class-map match-any VOICE
+class-map match-all V2
+policy-map P
+ip nbar custom x
+
+== router (config)# route-map X permit 10
+match ip address 10
+match ip address prefix-list P
+match ip next-hop 10
+match interface gi0/0
+match tag 5
+match metric 10
+match community 1
+match as-path 1
+match length 100 200
+match route-type internal
+set ip next-hop 10.0.0.2
+set ip next-hop verify-availability 10.0.0.2 10 track 1
+set ip next-hop recursive 10.0.0.2
+set ip default next-hop 10.0.0.2
+set interface null0
+set metric 10
+set metric +10
+set metric-type type-1
+set tag 5
+set local-preference 200
+set weight 100
+set as-path prepend 65001 65001
+set community 1:1 additive
+set community no-export
+set origin igp
+set ip precedence 5
+set ip dscp ef
+continue 20
+description X
+
+== router (config)# class-map match-any VOICE
+match dscp ef
+match ip dscp ef
+match ip dscp af41 af42
+match precedence 5
+match access-group 100
+match access-group name E
+match protocol http
+match protocol rtp
+match protocol attribute category x
+match cos 5
+match any
+match vlan 10
+match input-interface gi0/0
+match not dscp ef
+match class-map X
+description X
+
+== router (config)# policy-map P > class VOICE
+priority
+priority percent 20
+priority 1000
+priority level 1
+bandwidth 1000
+bandwidth percent 30
+bandwidth remaining percent 30
+set dscp ef
+set ip dscp ef
+set cos 5
+set precedence 5
+police 1000000
+police 1000000 10000 exceed-action drop
+police cir 1000000 bc 10000 conform-action transmit exceed-action drop
+police cir percent 10
+police rate 1000000
+shape average 1000000
+shape average percent 50
+shape peak 1000000
+queue-limit 64 packets
+queue-limit 64
+random-detect
+random-detect dscp-based
+random-detect dscp ef 10 20
+random-detect ecn
+fair-queue
+drop
+service-policy CHILD
+
+== router (config)# ip sla 1
+icmp-echo 10.0.0.1
+udp-jitter 10.0.0.1 5000
+tcp-connect 10.0.0.1 80
+http get http://10.0.0.1
+dns a.local name-server 10.0.0.1
+path-echo 10.0.0.1
+
+== router (config)# track 1 ip route 10.0.0.0 255.255.255.0 reachability
+delay down 5 up 10
+
+== router (config)#
+track 3 interface gi0/0 ip routing
+track 4 list boolean and
+track 5 list threshold weight
+
+== router (config)# event manager applet E
+event syslog pattern X
+event timer watchdog time 60
+event none
+event track 1 state down
+action 1.0 cli command enable
+action 1.0 syslog msg hi
+action 1.0 wait 5
+
+== router (config)# key chain K > key 1
+key-string abc
+accept-lifetime 00:00:00 Jan 1 2020 infinite
+accept-lifetime 00:00:00 1 Jan 2020 infinite
+send-lifetime 00:00:00 Jan 1 2020 infinite
+cryptographic-algorithm hmac-sha-256
+
+== router (config)# line vty 0 4
+login authentication default
+authorization exec default
+no login
+exec-timeout 0 0
+exec-timeout 5
+location X
+no exec
+escape-character 3
+length 0
+width 100
+logout-warning 10
+rotary 1
+autocommand show version
+no activation-character
+monitor
+notify
+access-class 10 out
+ipv6 access-class V6 in
+privilege level 1
+databits 8
+parity none
+modem InOut
+flowcontrol hardware
+refuse-message #x#
+
+== router (config)# control-plane
+service-policy input P
+
+== router (config)# parser view V > secret cisco
+commands exec include show version
+commands exec include all show
+commands configure include interface
+
+== router (config)# flow record FR
+match ipv4 source address
+match ipv4 destination address
+match ipv4 protocol
+match transport source-port
+match interface input
+collect counter bytes
+collect counter packets
+collect timestamp sys-uptime first
+
+== router (config)# flow exporter FE
+destination 10.0.0.9
+transport udp 2055
+source gi0/0
+export-protocol netflow-v9
+template data timeout 60
+
+== router (config)# flow monitor M
+record FR
+record netflow ipv4 original-input
+exporter FE
+cache timeout active 60
+cache timeout inactive 15
+
+== router (config)# archive
+path flash:cfg
+write-memory
+time-period 60
+maximum 5
+log config
+
+== router (config)# ipv6 router ospf 1
+<- ipv6 unicast-routing
+router-id 1.1.1.1
+passive-interface gi0/0
+default-information originate
+area 1 stub
+area 1 range 2001:db8::/32
+redistribute static
+auto-cost reference-bandwidth 1000
+
+== router (config)# router ospfv3 1
+<- ipv6 unicast-routing
+router-id 1.1.1.1
+address-family ipv6 unicast
+passive-interface default
+
+== router (config)# interface gi0/0
+<- ipv6 unicast-routing
+<- interface gi0/0
+<- ipv6 address 2001:db8::1/64
+ospfv3 1 ipv6 area 0
+ipv6 ospf 1 area 0
+ipv6 nd ra lifetime 1800
+ipv6 nd ra interval 30
+ipv6 nd router-preference high
+ipv6 nd prefix default no-advertise
+ipv6 nd dad attempts 3
+
+== router (config)# class-map match-any V3
+<- class-map match-any VOICE
+<- match dscp ef
+<- policy-map CHILD
+<- class class-default
+match dscp ef
+match precedence 5
+match ip precedence 5
+match cos 5
+match vlan 10
+match input-interface gi0/0
+match not dscp ef
+match class-map VOICE
+description X
+match protocol http
+match any
+
+== router (config)# policy-map P > class VOICE
+<- class-map match-any VOICE
+<- match dscp ef
+<- policy-map CHILD
+<- class class-default
+priority
+priority percent 20
+priority 1000
+priority level 1
+bandwidth 1000
+bandwidth percent 30
+bandwidth remaining percent 30
+set dscp ef
+set ip dscp ef
+set cos 5
+set precedence 5
+police 1000000
+police 1000000 10000 exceed-action drop
+police cir 1000000 bc 10000 conform-action transmit exceed-action drop
+police cir percent 10
+police rate 1000000
+shape average 1000000
+shape average percent 50
+shape peak 1000000
+queue-limit 64 packets
+queue-limit 64
+random-detect
+random-detect dscp-based
+random-detect dscp ef 10 20
+random-detect ecn
+fair-queue
+drop
+service-policy CHILD
+
+== router (config)# line vty 0 4
+<- aaa new-model
+login authentication default
+authorization exec default
+location X
+logout-warning 10
+autocommand show version
+no activation-character
+access-class 10 out
+databits 8
+parity none
+stopbits 1
+
+== router (config)#
+<- interface loopback 0
+ntp source loopback 0
+logging source-interface loopback 0
+snmp-server trap-source loopback 0
+interface port-channel 1
+interface port-channel1
+interface null 0
+interface null0
+
+== switch (config)# interface gi0/1
+ip dhcp snooping trust
+switchport port-security violation shutdown vlan
+switchport voice vlan dot1p
+ip igmp snooping tcn flood
+spanning-tree portfast edge trunk
+
+== switch (config)#
+interface port-channel 1
+interface null 0
+ip igmp snooping querier
+ip igmp snooping vlan 10 immediate-leave
+errdisable recovery cause all
+errdisable recovery cause udld
+mac address-table notification mac-move
+spanning-tree vlan 1-10 priority 8192
+vlan 10,20
+no vlan 20
+switch 1 priority 15
+switch 1 renumber 2
+device-tracking policy P
+ipv6 nd raguard policy P
+ip device tracking
+aaa new-model
+ip dhcp pool X
+
+== switch # show
+show vlan
+show vlan brief
+show vlan id 1
+show vlan name default
+show vlan summary
+show vlan internal usage
+show vlan private-vlan
+show mac address-table
+show mac address-table dynamic
+show mac address-table static
+show mac address-table count
+show mac address-table aging-time
+show mac address-table interface gi0/1
+show mac address-table vlan 1
+show mac address-table address aaaa.bbbb.cccc
+show mac-address-table
+show interfaces trunk
+show interfaces switchport
+show interfaces gi0/1 switchport
+show interfaces gi0/1 trunk
+show interfaces gi0/1 status
+show interfaces status
+show interfaces status err-disabled
+show interfaces counters
+show interfaces counters errors
+show interfaces gi0/1 capabilities
+show interfaces transceiver
+show interfaces transceiver detail
+show interfaces vlan 1
+show spanning-tree
+show spanning-tree summary
+show spanning-tree summary totals
+show spanning-tree root
+show spanning-tree bridge
+show spanning-tree detail
+show spanning-tree vlan 1
+show spanning-tree vlan 1 detail
+show spanning-tree interface gi0/1
+show spanning-tree interface gi0/1 detail
+show spanning-tree interface gi0/1 portfast
+show spanning-tree blockedports
+show spanning-tree inconsistentports
+show spanning-tree active
+show spanning-tree mst
+show spanning-tree mst configuration
+show etherchannel
+show etherchannel summary
+show etherchannel detail
+show etherchannel port-channel
+show etherchannel port
+show etherchannel protocol
+show etherchannel load-balance
+show etherchannel 1 summary
+show lacp neighbor
+show lacp internal
+show lacp counters
+show lacp sys-id
+show pagp neighbor
+show pagp internal
+show vtp status
+show vtp password
+show vtp counters
+show dtp
+show dtp interface gi0/1
+show port-security
+show port-security address
+show port-security interface gi0/1
+show ip dhcp snooping
+show ip dhcp snooping binding
+show ip dhcp snooping statistics
+show ip dhcp snooping database
+show ip arp inspection
+show ip arp inspection vlan 1
+show ip arp inspection interfaces
+show ip arp inspection statistics
+show ip verify source
+show ip source binding
+show storm-control
+show storm-control broadcast
+show errdisable recovery
+show errdisable detect
+show errdisable flap-values
+show power inline
+show power inline gi0/1
+show power inline consumption
+show monitor
+show monitor session 1
+show monitor session all
+show sdm prefer
+show mls qos
+show mls qos interface gi0/1
+show mls qos maps
+show auto qos
+show udld
+show udld neighbors
+show udld gi0/1
+show switch
+show switch detail
+show switch stack-ports
+show dot1x
+show dot1x all
+show authentication sessions
+show ip igmp snooping
+show ip igmp snooping groups
+show ip igmp snooping mrouter
+show ipv6 mld snooping
+show device-tracking database
+show env all
+show env temperature
+show env fan
+show env power
+show cable-diagnostics tdr interface gi0/1
+show boot
+show ip default-gateway
+show controllers ethernet-controller gi0/1
+show interfaces gi0/1 counters
+show vlan access-map
+show vlan filter
+show system mtu
+show rep topology
+show platform tcam utilization
+show l2protocol-tunnel
+show macro auto
+show ip device tracking all
+show ip redirects
+show spanning-tree pathcost method
+show spanning-tree backbonefast
+show spanning-tree uplinkfast
+show interfaces gi0/1 pruning
+show vtp interface
+
+== switch # exec
+clear mac address-table dynamic
+clear mac address-table dynamic interface gi0/1
+clear port-security all
+clear port-security sticky
+clear spanning-tree detected-protocols
+clear spanning-tree counters
+clear vtp counters
+clear ip dhcp snooping binding *
+clear ip arp inspection statistics
+clear lacp counters
+clear errdisable interface gi0/1 vlan
+clear authentication sessions
+clear pagp counters
+debug spanning-tree events
+debug sw-vlan vtp events
+debug etherchannel
+debug dot1x all
+test cable-diagnostics tdr interface gi0/1
+delete vlan.dat
+delete flash:vlan.dat
+vlan database
+udld reset
+macro trace x
+set cdp
+
+== switch (config)#
+vlan 10
+vlan 20,30-32
+vtp mode transparent
+vtp mode server
+vtp mode client
+vtp mode off
+vtp domain X
+vtp password abc
+vtp version 2
+vtp version 3
+vtp pruning
+spanning-tree mode rapid-pvst
+spanning-tree mode pvst
+spanning-tree mode mst
+spanning-tree vlan 10 root primary
+spanning-tree vlan 10 root secondary
+spanning-tree vlan 10 priority 4096
+spanning-tree vlan 10 hello-time 2
+spanning-tree vlan 10 forward-time 15
+spanning-tree vlan 10 max-age 20
+spanning-tree portfast default
+spanning-tree portfast edge default
+spanning-tree portfast bpduguard default
+spanning-tree portfast bpdufilter default
+spanning-tree loopguard default
+spanning-tree extend system-id
+spanning-tree uplinkfast
+spanning-tree backbonefast
+spanning-tree pathcost method long
+spanning-tree mst 1 priority 4096
+spanning-tree mst configuration
+errdisable recovery cause bpduguard
+errdisable recovery cause psecure-violation
+errdisable recovery interval 30
+errdisable detect cause all
+mac address-table aging-time 300
+mac address-table static 0011.2233.4455 vlan 10 interface gi0/1
+mac address-table notification change
+mac address-table learning vlan 10
+ip dhcp snooping
+ip dhcp snooping vlan 10
+ip dhcp snooping vlan 10,20
+no ip dhcp snooping information option
+ip dhcp snooping verify mac-address
+ip dhcp snooping database flash:db
+ip arp inspection vlan 10
+ip arp inspection validate src-mac dst-mac ip
+ip arp inspection filter A vlan 10
+ip arp inspection log-buffer entries 64
+arp access-list A
+ip source binding 0011.2233.4455 vlan 10 10.0.0.5 interface gi0/1
+port-channel load-balance src-dst-ip
+lacp system-priority 100
+udld enable
+udld aggressive
+udld message time 15
+mls qos
+mls qos map cos-dscp 0 8 16 24 32 46 48 56
+auto qos srnd4
+monitor session 1 source interface gi0/1
+monitor session 1 source interface gi0/1 both
+monitor session 1 source vlan 10
+monitor session 1 destination interface gi0/2
+monitor session 2 source remote vlan 99
+monitor session 1 destination remote vlan 99
+ip routing
+ip default-gateway 10.0.0.1
+sdm prefer lanbase-routing
+system mtu 1500
+system mtu jumbo 9000
+vlan access-map V 10
+vlan filter V vlan-list 10
+mac access-list extended M
+ip igmp snooping
+ip igmp snooping vlan 10 querier
+vlan internal allocation policy ascending
+vlan dot1q tag native
+dot1x system-auth-control
+lldp run
+no cdp run
+power inline consumption default 15400
+snmp-server enable traps vlancreate
+stack-mac persistent timer 0
+switch 1 priority 15
+switch 1 provision ws-c3750
+archive
+interface gi0/1
+interface range gi0/1 - 4
+interface range gi0/1 - 2 , gi0/5
+interface range gi0/1-3
+interface vlan 10
+interface port-channel 1
+
+== switch (config)# vlan 10
+name SALES
+state active
+state suspend
+shutdown
+no shutdown
+
+== switch (config)# vlan 20,30-32
+private-vlan primary
+private-vlan community
+private-vlan association 31
+remote-span
+
+== switch (config)# spanning-tree mst configuration
+name X
+revision 1
+instance 1 vlan 10,20
+
+== switch (config)# arp access-list A
+permit ip host 10.0.0.1 mac host 0011.2233.4455
+
+== switch (config)# vlan access-map V 10
+match ip address 100
+action drop
+action forward
+
+== switch (config)# mac access-list extended M
+permit any any
+
+== switch (config)# interface gi0/1
+switchport
+switchport mode access
+switchport mode trunk
+switchport mode dynamic auto
+switchport mode dynamic desirable
+switchport mode dot1q-tunnel
+switchport mode private-vlan host
+switchport access vlan 10
+switchport access vlan name SALES
+switchport voice vlan 20
+switchport voice vlan dot1p
+switchport trunk encapsulation dot1q
+switchport trunk native vlan 99
+switchport trunk allowed vlan 10,20
+switchport trunk allowed vlan add 30
+switchport trunk allowed vlan remove 30
+switchport trunk allowed vlan except 30
+switchport trunk allowed vlan all
+switchport trunk allowed vlan none
+switchport trunk pruning vlan 10
+switchport nonegotiate
+switchport protected
+switchport block unicast
+switchport block multicast
+switchport host
+switchport priority extend cos 0
+switchport port-security
+switchport port-security maximum 2
+switchport port-security maximum 2 vlan access
+switchport port-security mac-address sticky
+switchport port-security mac-address 0011.2233.4455
+switchport port-security violation restrict
+switchport port-security violation shutdown vlan
+switchport port-security violation protect
+switchport port-security aging time 10
+switchport port-security aging type inactivity
+switchport port-security aging static
+spanning-tree portfast
+spanning-tree portfast edge
+spanning-tree portfast trunk
+spanning-tree portfast disable
+spanning-tree bpduguard enable
+spanning-tree bpdufilter enable
+spanning-tree guard root
+spanning-tree guard loop
+spanning-tree guard none
+spanning-tree cost 10
+spanning-tree vlan 10 cost 10
+spanning-tree vlan 10 port-priority 64
+spanning-tree port-priority 64
+spanning-tree link-type point-to-point
+spanning-tree mst 1 cost 10
+storm-control broadcast level 5
+storm-control broadcast level 5 3
+storm-control broadcast level pps 100
+storm-control multicast level 10
+storm-control action trap
+storm-control action shutdown
+channel-group 1 mode active
+channel-group 1 mode passive
+channel-protocol lacp
+lacp port-priority 100
+lacp rate fast
+pagp port-priority 100
+no channel-group
+ip dhcp snooping trust
+ip dhcp snooping limit rate 10
+ip arp inspection trust
+ip arp inspection limit rate 15
+ip verify source
+ip verify source port-security
+power inline auto
+power inline never
+power inline static max 15400
+power inline auto max 15400
+power inline police
+authentication port-control auto
+authentication host-mode multi-auth
+authentication order dot1x mab
+authentication event fail action authorize vlan 99
+authentication periodic
+dot1x pae authenticator
+mab
+mls qos trust cos
+mls qos trust dscp
+mls qos trust device cisco-phone
+auto qos voip cisco-phone
+auto qos trust
+srr-queue bandwidth share 10 10 60 20
+priority-queue out
+mdix auto
+udld port
+udld port aggressive
+lldp med-tlv-select network-policy
+l2protocol-tunnel cdp
+mac access-group M in
+ip access-group 100 in
+switchport backup interface gi0/2
+cdp enable
+load-interval 30
+description X
+speed 100
+duplex full
+flowcontrol receive desired
+macro apply cisco-desktop
+macro description X
+device-tracking
+no switchport
+ip address 10.0.0.1 255.255.255.0
+
+== switch (config)# interface range gi0/1 - 4
+switchport mode access
+
+== switch (config)# interface range gi0/1 - 2 , gi0/5
+switchport access vlan 10
+
+== switch (config)# interface vlan 10
+ip address 10.0.10.1 255.255.255.0
+ip helper-address 10.0.0.9
+standby 1 ip 10.0.10.254
+no autostate
+shutdown
+
+== switch (config)# interface port-channel 1
+switchport mode trunk
+lacp max-bundle 4
+port-channel min-links 1
+
+== firewall (config)#
+show version
+show interface ip brief
+show nameif
+show route
+show conn
+show conn count
+show xlate
+show nat
+show nat detail
+show access-list
+show running-config
+show running-config access-list
+show running-config nat
+show running-config object
+show run interface
+show failover
+show failover state
+show crypto ikev1 sa
+show crypto ikev2 sa
+show crypto ipsec sa
+show vpn-sessiondb
+show vpn-sessiondb anyconnect
+show logging
+show cpu usage
+show memory
+show blocks
+show arp
+show dhcpd binding
+show service-policy
+show threat-detection rate
+show local-host
+show asp drop
+show perfmon
+show traffic
+show capture
+show uptime
+show clock
+show mode
+show firewall
+show activation-key
+show inventory
+packet-tracer input inside tcp 10.0.0.5 1234 8.8.8.8 80
+packet-tracer input inside icmp 10.0.0.5 8 0 8.8.8.8
+capture C interface inside match ip any any
+no capture C
+clear conn
+clear xlate
+hostname FW
+domain-name a.local
+enable password cisco
+passwd cisco
+username admin password cisco123 privilege 15
+aaa authentication ssh console LOCAL
+aaa authentication http console LOCAL
+ssh 10.0.0.0 255.255.255.0 inside
+ssh timeout 10
+http server enable
+http 10.0.0.0 255.255.255.0 inside
+telnet 10.0.0.0 255.255.255.0 inside
+crypto key generate rsa modulus 2048
+route outside 0.0.0.0 0.0.0.0 203.0.113.1
+route outside 0 0 203.0.113.1 1 track 1
+object network LAN
+object service WEB
+object-group network G
+object-group service S tcp
+access-list OUT extended permit tcp any host 10.0.0.5 eq 80
+access-list OUT extended permit tcp any object LAN eq www
+access-list OUT remark X
+access-group OUT in interface outside
+access-group OUT global
+nat (inside,outside) source dynamic any interface
+nat (inside,outside) source static LAN LAN destination static LAN LAN no-proxy-arp route-lookup
+same-security-traffic permit inter-interface
+same-security-traffic permit intra-interface
+dhcpd address 10.0.0.10-10.0.0.50 inside
+dhcpd dns 8.8.8.8
+dhcpd enable inside
+dhcprelay server 10.0.0.9 inside
+logging enable
+logging buffered informational
+logging host inside 10.0.0.5
+logging trap warnings
+ntp server 10.0.0.1
+snmp-server host inside 10.0.0.5 community public
+mtu outside 1500
+icmp permit any inside
+timeout conn 1:00:00
+sla monitor 1
+track 1 rtr 1 reachability
+class-map inspection_default
+policy-map global_policy
+service-policy global_policy global
+crypto ikev2 policy 1
+crypto ikev2 enable outside
+crypto ikev1 policy 10
+crypto map M 1 match address VPN
+crypto map M 1 set peer 1.2.3.4
+crypto map M interface outside
+tunnel-group 1.2.3.4 type ipsec-l2l
+group-policy GP internal
+ip local pool POOL 10.9.0.1-10.9.0.50 mask 255.255.255.0
+webvpn
+failover lan unit primary
+failover lan interface FO GigabitEthernet0/7
+failover
+router ospf 1
+router eigrp 1
+router bgp 65001
+write memory
+reload cancel
+
+== firewall (config)# interface gi0/0
+nameif outside
+security-level 0
+ip address 203.0.113.2 255.255.255.0
+ip address 203.0.113.2 255.255.255.0 standby 203.0.113.3
+ip address dhcp setroute
+no shutdown
+description X
+vlan 10
+channel-group 1 mode active
+management-only
+speed 1000
+duplex full
+ipv6 address 2001:db8::1/64
+ospf cost 10
+ip verify reverse-path interface outside
+policy-route route-map X
+
+== wlc >
+show sysinfo
+show ap summary
+show ap config general AP1
+show ap join stats summary all
+show client summary
+show client detail 00:11:22:33:44:55
+show wlan summary
+show wlan 1
+show interface summary
+show interface detailed management
+show port summary
+show radius summary
+show mobility summary
+show rf-profile summary
+show advanced 802.11a summary
+show 802.11a
+show run-config
+show run-config commands
+show time
+show traplog
+show msglog
+show inventory
+show boot
+show cdp neighbors detail
+show network summary
+show acl summary
+show dhcp summary
+show certificate summary
+show country
+config wlan create 2 GUEST GUEST
+config wlan enable 2
+config wlan disable 2
+config wlan security wpa enable 2
+config wlan security wpa akm psk enable 2
+config wlan security wpa akm psk set-key ascii cisco123 2
+config wlan interface 2 management
+config wlan broadcast-ssid enable 2
+config wlan delete 2
+config interface create staff 10
+config interface address dynamic-interface staff 10.0.10.2 255.255.255.0 10.0.10.1
+config interface vlan staff 10
+config interface port staff 1
+config interface dhcp dynamic-interface staff primary 10.0.10.1
+config radius auth add 1 10.0.0.9 1812 ascii abc
+config ap name HQ-AP AP1
+config ap reset AP1
+config 802.11a channel global auto
+config 802.11b disable network
+config network telnet enable
+config network ssh enable
+config network webmode enable
+config network secureweb enable
+config mgmtuser add bob pass123 read-write
+config time ntp server 1 10.0.0.1
+config prompt X
+ping 10.0.0.1
+save config
+clear stats port 1
+reset system
+help
+?
+
+== ap #
+enable
+show version
+show ip interface brief
+show capwap client config
+show capwap client rcb
+show capwap ip config
+show interfaces dot11Radio 0
+show dot11 associations
+show running-config
+show cdp neighbors
+show lldp neighbors
+show inventory
+show logging
+show clock
+capwap ap ip address 10.0.0.5 255.255.255.0
+capwap ap ip default-gateway 10.0.0.1
+capwap ap controller ip address 10.0.0.9
+capwap ap hostname AP9
+capwap ap primary-base WLC 10.0.0.9
+ping 10.0.0.1
+debug capwap console cli
+reload
+
+== pc >
+ipconfig
+ipconfig /all
+ipconfig /release
+ipconfig /renew
+ipconfig /flushdns
+ipconfig /displaydns
+ipconfig /registerdns
+ping 1.1.1.1
+ping -n 2 1.1.1.1
+ping -t 1.1.1.1
+ping -l 1000 -f 1.1.1.1
+ping -6 ::1
+ping -a 1.1.1.1
+tracert 1.1.1.1
+tracert -d 1.1.1.1
+pathping 1.1.1.1
+arp -a
+arp -d *
+arp -s 10.0.0.1 00-11-22-33-44-55
+nslookup a.local
+nslookup
+exit
+netstat -an
+netstat -rn
+netstat -ano
+netstat -e
+route print
+route add 10.0.0.0 mask 255.0.0.0 10.0.0.1
+route delete 10.0.0.0
+hostname
+whoami
+ver
+systeminfo
+netsh interface ip show config
+netsh interface ipv4 set address name=Ethernet static 10.0.0.5 255.255.255.0 10.0.0.1
+netsh interface ip set address name="Ethernet" dhcp
+netsh interface ip set dns name=Ethernet static 8.8.8.8
+netsh wlan show interfaces
+netsh wlan show networks
+getmac
+getmac /v
+net use
+net view
+net user
+ssh admin@1.1.1.1
+telnet 1.1.1.1
+ftp 1.1.1.1
+tftp -i 1.1.1.1 get x
+curl http://1.1.1.1
+dir
+cd ..
+type x.txt
+mkdir d
+copy a b
+del a
+ren a b
+cls
+echo hi
+tasklist
+taskkill /im x
+shutdown /r
+set
+date /t
+time /t
+help
+nbtstat -a 1.1.1.1
+Test-NetConnection 1.1.1.1
+Get-NetIPAddress
+Get-NetIPConfiguration
+Resolve-DnsName a.local
+clear
+ip a
+ifconfig
+
+== server $
+ip a
+ip addr
+ip address show
+ip link
+ip route
+ip r
+ip neigh
+ifconfig
+ping -c 2 1.1.1.1
+traceroute 1.1.1.1
+tracepath 1.1.1.1
+nslookup a.local
+dig a.local
+host a.local
+netstat -tulpn
+ss -tulpn
+ss -an
+hostname
+hostnamectl
+uname -a
+systemctl status nginx
+systemctl restart nginx
+service nginx status
+cat /etc/hosts
+cat /etc/resolv.conf
+cat /etc/os-release
+ls
+ls -la
+cd /etc
+pwd
+tail /var/log/syslog
+journalctl
+tcpdump -i eth0
+curl http://1.1.1.1
+wget http://1.1.1.1
+ssh admin@1.1.1.1
+ps aux
+top
+df -h
+free -m
+uptime
+whoami
+id
+sudo su
+arp -a
+arp -n
+route -n
+ufw status
+iptables -L
+nmcli device status
+nmcli con show
+ip addr add 10.0.0.5/24 dev eth0
+ip link set eth0 up
+ip route add default via 10.0.0.1
+help
+clear
+echo hi
+grep x /etc/hosts
+man ip
+date
+exit

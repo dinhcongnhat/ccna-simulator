@@ -126,7 +126,7 @@ export const OPS_COMMANDS: Command[] = [
     { syntax: 'hold-queue <0-65535> <in|out>', modes: IF, help: 'Size of the hold queue' },
     { syntax: 'negotiation auto', modes: IF, help: 'Negotiate speed and duplex', on: true },
     { syntax: 'media-type <rj45|sfp|auto-select>', modes: IF, help: 'Connector of a combo port' },
-    { syntax: 'arp timeout <0-2147483>', modes: IF, help: 'Seconds an ARP entry is kept' },
+    { syntax: 'arp timeout <0-2147483>', modes: IF, help: 'Seconds an ARP entry is kept (14400 by default)', real: true },
     { syntax: 'ip redirects', modes: IF, help: 'Tell hosts about a better gateway', on: true },
     { syntax: 'ip directed-broadcast', modes: IF, help: 'Pass broadcasts for this subnet' },
     { syntax: 'ip mask-reply', modes: IF, help: 'Answer address mask requests' },

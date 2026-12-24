@@ -39,6 +39,7 @@ export interface HsrpHooks {
   now(): number;
   findIface(name: string): { isUp: boolean } | undefined;
   send(iface: Interface, msg: HsrpMessage, srcMac: MacAddress): void;
+  debug?(line: string): void;
 }
 
 export const HSRP_DEFAULT_PRIORITY = 100;
@@ -135,6 +136,7 @@ export class Hsrp {
       const next = this.elect(st);
       if (next !== st.state) {
         this.logChange(st, st.state, next);
+        this.hooks.debug?.(`HSRP: ${shortName(st.iface.name)} Grp ${st.config.group} ${st.state} -> ${next}, active ${st.active ?? 'unknown'}`);
         st.state = next;
         st.changes++;
         st.lastChange = this.hooks.now();

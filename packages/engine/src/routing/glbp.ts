@@ -45,6 +45,7 @@ export interface GlbpHooks {
   log: string[];
   now(): number;
   send(iface: Interface, msg: GlbpMessage, srcMac: MacAddress): void;
+  debug?(line: string): void;
 }
 
 /** GLBP virtual MACs are 0007.b400.XXYY: XX is the group, YY the forwarder number. */
@@ -127,6 +128,7 @@ export class Glbp {
     for (const st of this.groups()) {
       const next = this.elect(st);
       if (next !== st.state) {
+        this.hooks.debug?.(`GLBP: ${shortName(st.iface.name)} ${st.config.group} ${st.state} -> ${next}`);
         if (next !== 'Listen' && !(next === 'Init' && st.state === 'Listen')) {
           const from = st.state === 'Init' || st.state === 'Listen' ? 'Speak' : st.state;
           this.hooks.log.push(`%GLBP-6-STATECHANGE: ${st.iface.name} Grp ${st.config.group} state ${from} -> ${next}`);

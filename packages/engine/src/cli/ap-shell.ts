@@ -1,5 +1,6 @@
 import { isValidIp, parsePrefix, prefixToMask } from '../core/addressing';
 import { parseOption43, type LightweightAp } from '../devices/ap';
+import { guarded } from '../core/input-error';
 import { hostShow } from './host-commands';
 import { Interaction, type Shell } from './remote';
 
@@ -31,7 +32,7 @@ export class ApShell implements Shell {
   }
 
   execute(line: string): string {
-    const out = this.run(line.trim().replace(/\s+/g, ' '));
+    const out = guarded(() => this.run(line.trim().replace(/\s+/g, ' ')));
     this.ap.network?.converge();
     return out;
   }

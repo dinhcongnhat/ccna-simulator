@@ -426,7 +426,7 @@ Branch `feature/production-v3`, local commits only. The owner approved the plan 
 
 - **Diagrams no longer blink (`d7400c1`).** Both diagrams rebuilt every device on every drag step without its measured size, so React Flow hid them all to measure them again: 60 of 60 steps, in the Sandbox and in the Data Center. `useCanvas.ts` now keeps unchanged nodes and always passes `measured`. `academy-steady-canvas.spec.ts` drags 60 steps at normal and 4× slower CPU and expects 0 hidden devices; the released build fails it 3 of 3 times.
 - **Navbar (`5801e35`).** No AI and no sign-up button; the theme button stands beside the language. The AI opens from lessons, questions, labs, the Sandbox CLI bar and the Data Center menu. Measured at 16 widths from 320 to 1920, four views, both languages: no overflow.
-- **Logo (`b213680` and the 3D room).** Lit sign on top of every rack, front and rear; plate on the 2D cabinet; wallpaper of PCs, their thumbnails and the monitors in the room. One source: `scripts/build-brand.mjs`.
+- **Logo (`b213680` and the 3D room).** Lit sign on top of every rack, front and rear; plate on the 2D cabinet; wallpaper of PCs, their thumbnails and the monitors in the room. One source: `scripts/render-brand.mjs`.
 - **3D room rewritten (`features/rack/room3d/`).** Open rack with a lit sign and light lines, U numbers on the rails, cables in the side channels (`computeCableWaypointsMm`, never outside the frame), selection as a thin outline. The camera keeps its fixed angle. A picked device is dragged to another unit, rack or the desk; a cable is pulled from port to port; Esc cancels, ↑/↓ and Del work, everything can be undone. *Hiện FPS* in the display menu.
 
 | One rack, as the site opens | Released | Now |

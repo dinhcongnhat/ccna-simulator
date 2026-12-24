@@ -141,6 +141,10 @@ export interface TransferResult {
 /** The TCP port each file transfer protocol uses (SCP and SFTP both run inside SSH). */
 export const TRANSFER_PORTS: Record<Exclude<TransferProtocol, 'tftp'>, number> = { ftp: 21, scp: 22, sftp: 22 };
 
+/** What a device starts traffic for, when a command can say which address that comes from. */
+export type SourceService = 'radius' | 'tacacs' | 'tftp' | 'ftp' | 'ssh' | 'telnet' | 'http' | 'dns' | 'trap';
+const SERVICE_PORTS: Record<number, SourceService> = { 21: 'ftp', 22: 'ssh', 23: 'telnet', 80: 'http', 443: 'http' };
+
 export interface ArpEntry {
   mac: MacAddress;
   iface: Interface;
@@ -828,7 +832,7 @@ export abstract class IpDevice extends Device {
   /** MTU of the interface packets to `dst` leave by. */
   private pathMtu(dst: Ipv4Address): number {
     const out = isV6(dst) ? this.ipv6.lookup(dst)?.iface : this.ownsIp(dst) ? undefined : this.lookup(dst)?.iface;
-    return ipMtu(out);
+    return Math.min(ipMtu(out), (isV6(dst) && out?.ipv6?.mtu) || Infinity);
   }
 
   /** Probes with rising TTL until the destination answers, it is unreachable, or `maxHops` is hit. */
@@ -870,7 +874,7 @@ export abstract class IpDevice extends Device {
    * schedule until it gives up (`timeout`). The result fills in as the topology runs; close an
    * open connection with `tcpClose` when done with it.
    */
-  connect(dst: string, port: number, giveUpMs?: number): ConnectResult {
+  connect(dst: string, port: number, giveUpMs?: number, service: SourceService | undefined = SERVICE_PORTS[port]): ConnectResult {
     if (isV6(dst)) dst = normaliseIpv6(dst);
     else ipToInt(dst);
     const srcPort = this.nextPort++;
@@ -880,8 +884,8 @@ export abstract class IpDevice extends Device {
       const started = this.now;
       let local: Ipv4Address | undefined;
       const syn = (src: Ipv4Address): IpPacket => {
-        local = src;
-        return { kind: 'tcp', ttl: this.initialTtl, ...this.tcp.open(src, srcPort, dst, port) };
+        local = (service && this.sourceFor(service, dst)) ?? src;
+        return { kind: 'tcp', ttl: this.initialTtl, ...this.tcp.open(local, srcPort, dst, port) };
       };
       const drop = () => {
         const t = local && this.tcp.find(local, srcPort, dst, port);
@@ -952,7 +956,7 @@ export abstract class IpDevice extends Device {
     const srcPort = this.nextPort++;
     if (req.protocol === 'tftp') {
       const tftp: TftpMessage = { op: req.op === 'get' ? 'rrq' : 'wrq', id, file: req.file, data: req.data };
-      if (!this.originate(dst, (src) => ({ kind: 'udp', src, dst, ttl: this.initialTtl, srcPort, dstPort: 69, tftp }))) return { status: 'no-route' };
+      if (!this.originate(dst, (src) => ({ kind: 'udp', src: this.sourceFor('tftp', dst) ?? src, dst, ttl: this.initialTtl, srcPort, dstPort: 69, tftp }))) return { status: 'no-route' };
     } else {
       const port = TRANSFER_PORTS[req.protocol];
       const conn = this.connect(dst, port);
@@ -961,7 +965,7 @@ export abstract class IpDevice extends Device {
       if (conn.status === 'refused') return { status: 'refused' };
       if (conn.status !== 'open') return { status: 'timeout' };
       const transfer: TransferMessage = { protocol: req.protocol, op: req.op, id, file: req.file, data: req.data, username: req.username, password: req.password };
-      this.originate(dst, (src) => ({ kind: 'tcp', src, dst, ttl: this.initialTtl, srcPort: conn.localPort, dstPort: port, flags: 'psh', transfer }));
+      this.originate(dst, (src) => ({ kind: 'tcp', src: conn.conn?.local ?? src, dst, ttl: this.initialTtl, srcPort: conn.localPort, dstPort: port, flags: 'psh', transfer }));
       this.network?.run();
       this.tcpClose(conn);
     }
@@ -988,12 +992,13 @@ export abstract class IpDevice extends Device {
       for (const i of out) this.transmitL3(i, BROADCAST_MAC, { kind: 'udp', src: i.ip!.address, dst: server, ttl: this.initialTtl, srcPort, dstPort: 53, dns });
       this.network?.run();
     } else {
-      const ask = () => this.originate(server, (src) => ({ kind: 'udp', src, dst: server, ttl: this.initialTtl, srcPort, dstPort: 53, dns }));
+      const ask = () => this.originate(server, (src) => ({ kind: 'udp', src: this.sourceFor('dns', server) ?? src, dst: server, ttl: this.initialTtl, srcPort, dstPort: 53, dns }));
       if (!ask()) return { status: 'no-route' };
       this.network?.run();
       // The first question may be lost (a tunnel being negotiated): ask again a second later, twice.
-      for (let again = 0; again < DNS_RETRIES && !this.dnsReplies.has(id); again++) {
-        this.schedule(1000, 'dns retry', () => void ask());
+      const { retries, waitMs } = this.dnsPatience;
+      for (let again = 0; again < retries && !this.dnsReplies.has(id); again++) {
+        this.schedule(waitMs, 'dns retry', () => void ask());
         this.network?.run();
       }
     }
@@ -1036,6 +1041,16 @@ export abstract class IpDevice extends Device {
   /** Sends a traffic generator probe as if it were this host's own traffic (marked with the host's DSCP unless set). */
   sendFlowProbe(dst: Ipv4Address, build: (src: Ipv4Address) => IpPacket): boolean {
     return this.originate(dst, build);
+  }
+
+  /** The address a service of this device speaks from, when a command names the interface; otherwise the one the packet leaves from. */
+  protected sourceFor(_service: SourceService, _dst: string): string | undefined {
+    return undefined;
+  }
+
+  /** How often and after how long an unanswered DNS question is asked again. */
+  protected get dnsPatience(): { retries: number; waitMs: number } {
+    return { retries: DNS_RETRIES, waitMs: 1000 };
   }
 
   /** Sends a locally generated packet, sourced from the exit interface. Returns false when there is no route at all. */
@@ -1300,7 +1315,7 @@ export abstract class IpDevice extends Device {
   protected tooLong(p: IpPacket, iface: Interface): number | undefined {
     const size = p.kind === 'icmp' ? (p.df ? (p.bytes ?? 0) + 28 : 0) : p.kind === 'tcp' && p.segment ? tcpPacketSize(p) : 0;
     if (size <= 576) return size > ipMtu(iface) ? ipMtu(iface) : undefined;
-    const mtu = this.linkMtu(iface, p);
+    const mtu = Math.min(this.linkMtu(iface, p), (isV6(p.dst) && iface.ipv6?.mtu) || Infinity);
     return size > mtu ? mtu : undefined;
   }
 
@@ -1336,19 +1351,34 @@ export abstract class IpDevice extends Device {
       return iface.overlay.sendTo(p, arpTarget);
     }
     if (isPointToPoint(iface)) return this.transmitL3(iface, BROADCAST_MAC, p);
-    const entry = this.arpTable.get(arpTarget);
+    const known = this.arpTable.has(arpTarget);
+    const entry = this.arpEntry(arpTarget);
     if (entry && entry.iface === iface) return this.transmitIp(iface, entry.mac, p, path);
 
     // Protocols with their own retransmission (RADIUS, SNMP, CAPWAP, DNS, TFTP, and TCP once the SYN is through)
     // survive the dropped first packet on IOS, so they wait for ARP here instead of modeling retries.
     // A SYN is dropped like a ping, and the connection retransmits it.
-    const hold = this.queueDuringArp || p.kind === 'pim' || (p.kind === 'tcp' && p.flags !== 'syn' && p.flow === undefined) || (p.kind === 'udp' && (p.dhcp?.op === 'release' || (p.syslog ?? p.radius ?? p.snmp ?? p.capwap ?? p.tftp ?? p.dns ?? p.ike) !== undefined));
+    // An entry that just ran out is asked for again, and nothing is lost if the neighbor is still there.
+    const hold = (known && !entry) || this.queueDuringArp || p.kind === 'pim' || (p.kind === 'tcp' && p.flags !== 'syn' && p.flow === undefined) || (p.kind === 'udp' && (p.dhcp?.op === 'release' || (p.syslog ?? p.radius ?? p.snmp ?? p.capwap ?? p.tftp ?? p.dns ?? p.ike) !== undefined));
     this.askArp(iface, arpTarget, hold ? p : undefined);
   }
 
   /** Hands an IP packet to the link; a label switching router may put labels in front. */
   protected transmitIp(iface: Interface, mac: MacAddress, p: IpPacket, _path: Resolved): void {
     this.transmitL3(iface, mac, p);
+  }
+
+  /** How long an ARP entry learned on this interface lasts, in ms. */
+  protected arpLifetime(_iface: Interface): number {
+    return Infinity;
+  }
+
+  /** What the ARP table says about an address. An entry past its time is gone. */
+  arpEntry(ip: Ipv4Address): ArpEntry | undefined {
+    const e = this.arpTable.get(ip);
+    if (!e || e.static || this.now - e.learnedAt < this.arpLifetime(e.iface)) return e;
+    this.arpTable.delete(ip);
+    return undefined;
   }
 
   /** Finds a neighbor's MAC address; `held` waits for it. */

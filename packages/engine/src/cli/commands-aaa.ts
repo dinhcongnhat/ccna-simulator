@@ -56,7 +56,7 @@ function showAaaServers(s: Session): string {
         head,
         `     State: current ${dead ? 'DEAD' : 'UP'}, duration 0s, previous duration 0s`,
         `     Dead: total time 0s, count ${dead ? 1 : 0}`,
-        `     Authen: request ${t.requests}, timeouts ${t.timeouts}, failover ${t.timeouts}, retransmission 0`,
+        `     Authen: request ${t.requests}, timeouts ${t.timeouts}, failover ${t.timeouts}, retransmission ${t.retransmits}`,
         `             Response: accept ${t.accepts}, reject ${t.rejects}, challenge 0`,
         `             Response: unexpected 0, server error 0, incorrect 0, time 0ms`,
       ].join('\n');

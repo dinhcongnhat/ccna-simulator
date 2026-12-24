@@ -1,5 +1,5 @@
 import type { Terminal } from '@xterm/xterm';
-import type { Shell, ShellJob } from '@ccna-sim/engine';
+import { complaint, type Shell, type ShellJob } from '@ccna-sim/engine';
 
 /**
  * One console window: the screen of a shell, the line being typed, and the command that is running.
@@ -18,7 +18,7 @@ const MORE = ' --More-- ';
  * the first part, pauses, then prints the rest, so the wait is felt without lasting the real 30 seconds.
  */
 const SLOW_OUTPUTS: { pattern: RegExp; pauseMs: number }[] = [
-  { pattern: /^(Translating "[^"\n]*"\.\.\.domain server \([^\n]*\))\n(% (?:Unknown command|Unrecognized host)[\s\S]*)$/, pauseMs: 1500 },
+  { pattern: /^(Translating "[^"\n]*"\.\.\.domain server \([^\n]*\))\n((?:% (?:Unknown command|Unrecognized host)|\?Invalid host)[\s\S]*)$/, pauseMs: 1500 },
   { pattern: /^([\s\S]*Trying [^\n]*\.\.\. ?)\n(% Connection timed out[\s\S]*)$/, pauseMs: 3000 },
 ];
 
@@ -184,18 +184,38 @@ export class ConsoleSession {
       if (where) this.hint({ line: line.trim(), prompt, where });
     };
     if (!shell.start) {
-      this.output(shell.execute(line));
+      this.output(this.guard(() => shell.execute(line)));
       return;
     }
-    this.job = shell.start(line);
+    try {
+      this.job = shell.start(line);
+    } catch (err) {
+      this.output(complaint(err));
+      return;
+    }
     this.step();
+  }
+
+  /** An error the device did not expect is printed; the prompt always comes back. */
+  private guard(run: () => string): string {
+    try {
+      return run();
+    } catch (err) {
+      return complaint(err);
+    }
   }
 
   private step(): void {
     this.timer = undefined;
     const job = this.job;
     if (!job) return;
-    const { text, waitMs, done } = job.next();
+    let part: ReturnType<ShellJob['next']>;
+    try {
+      part = job.next();
+    } catch (err) {
+      part = { text: complaint(err), waitMs: 0, done: true };
+    }
+    const { text, waitMs, done } = part;
     if (done) {
       this.job = undefined;
       // Output of a finished command is paged; a ping's last lines just print.

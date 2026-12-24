@@ -10,7 +10,10 @@ export function sectionOf(s: Session): string | undefined {
   if (m === 'config') return '';
   if (m === 'config-if' || m === 'config-if-range' || m === 'config-subif') return `interface ${s.currentInterface!.name}`;
   if (m === 'config-vlan') return `vlan ${s.currentVlan}`;
-  if (m === 'config-line') return s.device instanceof IosDevice && s.currentLine === s.device.mgmt.console ? 'line con' : 'line vty';
+  if (m === 'config-line') {
+    const mgmt = s.device instanceof IosDevice ? s.device.mgmt : undefined;
+    return s.currentLine === mgmt?.console ? 'line con' : s.currentLine === mgmt?.aux ? 'line aux' : 'line vty';
+  }
   if (m === 'config-router') return `router ospf ${s.currentOspf!.pid}`;
   if (m === 'config-rtr') return `ipv6 router ospf ${s.currentOspf!.pid}`;
   if (m === 'config-router-rip') return 'router rip';
@@ -20,6 +23,9 @@ export function sectionOf(s: Session): string | undefined {
   if (m === 'config-ip-sla') return `${s.device.kind === 'firewall' ? 'sla monitor' : 'ip sla'} ${s.currentName}`;
   if (m === 'dhcp-config') return `ip dhcp pool ${s.currentPool!.name}`;
   if (m === 'config-pmap') return `policy-map ${s.currentPolicyMap!.name}`;
+  if (m === 'config-radius-server') return `radius server ${s.currentAaaServer!.name}`;
+  if (m === 'config-server-tacacs') return `tacacs server ${s.currentAaaServer!.name}`;
+  if (m === 'config-sg-radius' || m === 'config-sg-tacacs+') return `aaa group server ${s.currentAaaGroup!.protocol} ${s.currentAaaGroup!.name}`;
   return undefined;
 }
 
@@ -42,6 +48,8 @@ export interface Knob {
   on?: boolean;
   /** How many leading words name the setting; by default all keywords before the first argument. */
   key?: number;
+  /** The simulation reads the kept line (`IosDevice.setting`), so it has its effect. */
+  real?: boolean;
 }
 
 /** Commands that check a setting and keep it. */
@@ -49,11 +57,12 @@ export function knobs(list: Knob[]): Command[] {
   // Two forms of one setting share their `no` form.
   const seen = new Set<string>();
   const once = (c: Command) => !seen.has(`${c.modes} ${c.syntax}`) && !!seen.add(`${c.modes} ${c.syntax}`);
-  return list.flatMap(({ syntax, modes, help, on, key }): Command[] => {
+  return list.flatMap(({ syntax, modes, help, on, key, real }): Command[] => {
     const tokens = syntax.split(' ');
     const firstArg = tokens.findIndex((t) => t.startsWith('<'));
     const words = key ?? (firstArg < 0 ? tokens.length : firstArg);
-    const text = `${help} ${KEPT_MARK}`;
+    const mark = real ? '' : ` ${KEPT_MARK}`;
+    const text = `${help}${mark}`;
     const last = tokens.at(-1)!;
     const choices = last.includes('|') ? { choices: last.slice(1, -1).split('|') } : {};
     const full = (args: string[]) => {
@@ -72,7 +81,7 @@ export function knobs(list: Knob[]): Command[] {
       if (on) kept.unset(p.section, p.key);
       else kept.set(p.section, p.key, p.line);
     } };
-    const undo = (form: string): Command => ({ syntax: `no ${form}`, modes, help: on ? `Turn it off: ${help.toLowerCase()} ${KEPT_MARK}` : `Remove: ${help.toLowerCase()}`, run: (s, args) => {
+    const undo = (form: string): Command => ({ syntax: `no ${form}`, modes, help: on ? `Turn it off: ${help.toLowerCase()}${mark}` : `Remove: ${help.toLowerCase()}`, run: (s, args) => {
       const { kept } = requireIos(s);
       const section = sectionOf(s);
       if (section === undefined) throw new Error(INVALID);

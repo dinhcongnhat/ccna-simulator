@@ -70,6 +70,8 @@ export interface BundleHost {
   matches(member: Interface, po: Interface): boolean;
   /** The port-channel went up or down. */
   changed(po: Interface): void;
+  /** A line for `debug etherchannel`. */
+  debug?(line: string): void;
 }
 
 /** The port-channels of one device: who is a member, what the far end said, and which links carry traffic. */
@@ -205,7 +207,11 @@ export class Bundles {
         m.bundled = false;
         this.flags.set(m, 's');
       }
-      if (before.some((b, k) => b !== this.members(po)[k]?.bundled)) changed = true;
+      this.members(po).forEach((m, k) => {
+        if (!!before[k] === !!m.bundled) return;
+        changed = true;
+        this.host.debug?.(m.bundled ? `FEC: Bndl msg to PM for port ${shortName(m.name)} to Agport ${shortName(po.name)}` : `FEC: Un-Bndl msg to PM for port ${shortName(m.name)} from ${shortName(po.name)}`);
+      });
       this.up.set(po, po.isUp);
       if (po.isUp !== wasUp) this.host.changed(po);
     }

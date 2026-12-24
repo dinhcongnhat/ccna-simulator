@@ -132,6 +132,10 @@ export class Switch extends L3Device {
   vlanDatDeleted?: string;
   readonly platform: string = 'cisco WS-C2960-24TT-L';
   readonly software: string = 'Cisco IOS Software, C2960 Software (C2960-LANBASEK9-M), Version 15.0(2)SE4, RELEASE SOFTWARE (fc1)';
+  override get imageName(): string {
+    return this.stack ? 'cat3k_caa-universalk9.SPA.03.07.05.E.152-3.E5.bin' : super.imageName;
+  }
+
   readonly snooping: DhcpSnooping = { enabled: false, vlans: new Set(), option82: true, bindings: [] };
   /** `ip source binding ...`: static entries for IP Source Guard. */
   readonly staticBindings: SourceBinding[] = [];
@@ -237,6 +241,7 @@ export class Switch extends L3Device {
     system: () => this.bridgeMac,
     send: (port, frame) => this.sendOut(port, frame),
     matches: sameL2,
+    debug: (line) => this.debug.event('etherchannel', line),
     changed: (po) => {
       this.reportLinks();
       // MACs learned on the members or the old bundle are no longer valid.

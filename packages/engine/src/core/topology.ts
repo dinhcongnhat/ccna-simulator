@@ -182,6 +182,7 @@ export class Topology {
     const bytes = frameBytes(frame);
     from.counters.out++;
     from.counters.outBytes += bytes;
+    from.counters.lastOut = this.scheduler.now;
     if (isGroup(frame.dst)) from.counters.outGroup++;
     from.device.watchFrame?.('out', from, frame);
     if (this.scheduler.pending >= MAX_IN_FLIGHT) return void to.counters.lost++;
@@ -198,6 +199,7 @@ export class Topology {
       if (this.trace.length > TRACE_LIMIT + 1000) this.trace.splice(0, this.trace.length - TRACE_LIMIT);
       to.counters.in++;
       to.counters.inBytes += bytes;
+      to.counters.lastIn = this.scheduler.now;
       if (isGroup(frame.dst)) to.counters.inGroup++;
       to.device.watchFrame?.('in', to, frame);
       // Radio receivers learn who sent the frame; a cable already says that.

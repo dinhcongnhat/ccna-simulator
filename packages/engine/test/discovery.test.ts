@@ -32,7 +32,7 @@ describe('CDP and LLDP', () => {
 
   it('discovers directly connected routers and switches with CDP by default', () => {
     const show = ios(t.sw1, 'show cdp neighbors');
-    expect(show).toMatch(/R1\s+Gig 0\/1\s+\d+\s+R B S I\s+ISR4331\s+Gig 0\/0/);
+    expect(show).toMatch(/R1\s+Gig 0\/1\s+\d+\s+R B S I\s+CISCO2911\s+Gig 0\/0/);
     expect(show).toMatch(/SW2\s+Gig 0\/2\s+\d+\s+S I\s+WS-C2960-\s+Gig 0\/2/);
     expect(show).toContain('Total cdp entries displayed : 2');
     // PCs do not run CDP, and CDP never crosses a switch.

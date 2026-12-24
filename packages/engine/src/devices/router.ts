@@ -37,8 +37,8 @@ export interface BbaGroup {
 export class Router extends L3Device {
   readonly kind: 'router' | 'firewall' = 'router';
   readonly defaultHostname: string = 'Router';
-  readonly platform: string = 'cisco ISR4331';
-  readonly software: string = 'Cisco IOS Software, ISR Software (X86_64_LINUX_IOSD-UNIVERSALK9-M), Version 15.2(4)M, RELEASE SOFTWARE (fc1)';
+  readonly platform: string = 'Cisco CISCO2911/K9';
+  readonly software: string = 'Cisco IOS Software, C2900 Software (C2900-UNIVERSALK9-M), Version 15.7(3)M3, RELEASE SOFTWARE (fc2)';
   readonly cme = new Cme(this);
   protected override get listeningPorts() {
     return this.cme.enabled && this.cme.source ? [...super.listeningPorts,2000] : super.listeningPorts;

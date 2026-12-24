@@ -3,8 +3,7 @@ import type { DiscoveryPdu } from '../core/frames';
 import { shortName, type Interface } from '../devices/device';
 
 /** CDP sends every 60 seconds and neighbors keep an entry for 180; LLDP uses 30 and 120. */
-export const CDP_HOLDTIME = 180;
-export const LLDP_HOLDTIME = 120;
+export const DISCOVERY_TIMERS = { cdp: { interval: 60, holdtime: 180 }, lldp: { interval: 30, holdtime: 120 } } as const;
 
 export interface DiscoveryNeighbor {
   local: Interface;
@@ -20,6 +19,15 @@ export interface DiscoveryHooks {
   advertise(port: Interface, kind: 'cdp' | 'lldp'): DiscoveryPdu;
   send(port: Interface, pdu: DiscoveryPdu): void;
   now(): number;
+  /** `cdp timer`, `cdp holdtime` and the LLDP ones, in seconds. */
+  timers(kind: 'cdp' | 'lldp'): { interval: number; holdtime: number };
+}
+
+/** Advertisements sent, received and neighbors forgotten: `show cdp traffic`. */
+export interface DiscoveryTraffic {
+  sent: number;
+  received: number;
+  aged: number;
 }
 
 /**
@@ -30,23 +38,44 @@ export interface DiscoveryHooks {
 export class Discovery {
   cdpEnabled = true;
   lldpEnabled = false;
+  readonly traffic: Record<'cdp' | 'lldp', DiscoveryTraffic> = { cdp: { sent: 0, received: 0, aged: 0 }, lldp: { sent: 0, received: 0, aged: 0 } };
   private readonly table = new Map<string, DiscoveryNeighbor>();
   private heard = new Set<string>();
 
   constructor(private readonly hooks: DiscoveryHooks) {}
 
+  timers(kind: 'cdp' | 'lldp'): { interval: number; holdtime: number } {
+    return this.hooks.timers(kind);
+  }
+
+  private advertise(port: Interface, kind: 'cdp' | 'lldp'): void {
+    this.traffic[kind].sent++;
+    this.hooks.send(port, this.hooks.advertise(port, kind));
+  }
+
+  /** `clear cdp counters`, `clear lldp counters`. */
+  clearCounters(kind: 'cdp' | 'lldp'): void {
+    this.traffic[kind] = { sent: 0, received: 0, aged: 0 };
+  }
+
+  /** `clear cdp table`, `clear lldp table`: neighbors come back with their next advertisement. */
+  clearTable(kind: 'cdp' | 'lldp'): void {
+    for (const [key, n] of [...this.table]) if (n.pdu.kind === kind) this.table.delete(key);
+  }
+
   tick(): void {
     this.heard = new Set();
     for (const port of this.hooks.ports()) {
       if (!port.isUp) continue;
-      if (this.cdpEnabled && port.cdp !== false) this.hooks.send(port, this.hooks.advertise(port, 'cdp'));
-      if (this.lldpEnabled && port.lldp?.transmit !== false) this.hooks.send(port, this.hooks.advertise(port, 'lldp'));
+      if (this.cdpEnabled && port.cdp !== false) this.advertise(port, 'cdp');
+      if (this.lldpEnabled && port.lldp?.transmit !== false) this.advertise(port, 'lldp');
     }
   }
 
   receive(port: Interface, pdu: DiscoveryPdu): void {
     if (pdu.kind === 'cdp' && (!this.cdpEnabled || port.cdp === false)) return;
     if (pdu.kind === 'lldp' && (!this.lldpEnabled || port.lldp?.receive === false)) return;
+    this.traffic[pdu.kind].received++;
     const key = `${pdu.kind}|${port.name}|${pdu.deviceId}|${pdu.portId}`;
     this.table.set(key, { local: port, pdu, heardAt: this.hooks.now() });
     this.heard.add(key);
@@ -54,7 +83,11 @@ export class Discovery {
 
   /** Forgets neighbors not heard this round. Neighbor tables never change another protocol, so this reports no change. */
   settle(): boolean {
-    for (const key of [...this.table.keys()]) if (!this.heard.has(key)) this.table.delete(key);
+    for (const [key, n] of [...this.table]) {
+      if (this.heard.has(key)) continue;
+      this.table.delete(key);
+      this.traffic[n.pdu.kind].aged++;
+    }
     return false;
   }
 
@@ -78,7 +111,20 @@ function remaining(n: DiscoveryNeighbor, now: number): number {
 
 export function showCdp(d: Discovery): string {
   if (!d.cdpEnabled) return '% CDP is not enabled';
-  return ['Global CDP information:', '\tSending CDP packets every 60 seconds', `\tSending a holdtime value of ${CDP_HOLDTIME} seconds`, '\tSending CDPv2 advertisements is  enabled'].join('\n');
+  const { interval, holdtime } = d.timers('cdp');
+  return ['Global CDP information:', `\tSending CDP packets every ${interval} seconds`, `\tSending a holdtime value of ${holdtime} seconds`, '\tSending CDPv2 advertisements is  enabled'].join('\n');
+}
+
+export function showCdpTraffic(d: Discovery): string {
+  if (!d.cdpEnabled) return '% CDP is not enabled';
+  const t = d.traffic.cdp;
+  return ['CDP counters :', `\tTotal packets output: ${t.sent}, Input: ${t.received}`, '\tHdr syntax: 0, Chksum error: 0, Encaps failed: 0', '\tNo memory: 0, Invalid packet: 0, ', '\tCDP version 1 advertisements output: 0, Input: 0', `\tCDP version 2 advertisements output: ${t.sent}, Input: ${t.received}`].join('\n');
+}
+
+export function showLldpTraffic(d: Discovery): string {
+  if (!d.lldpEnabled) return '% LLDP is not enabled';
+  const t = d.traffic.lldp;
+  return ['LLDP traffic statistics:', `    Total frames out: ${t.sent}`, `    Total entries aged: ${t.aged}`, `    Total frames in: ${t.received}`, '    Total frames received in error: 0', '    Total frames discarded: 0', '    Total TLVs discarded: 0', '    Total TLVs unrecognized: 0'].join('\n');
 }
 
 export function showCdpNeighbors(d: Discovery, now: number, detail = false, only = '*'): string {
@@ -113,7 +159,7 @@ export function showCdpNeighbors(d: Discovery, now: number, detail = false, only
   const rows = all.map((n) => {
     const p = n.pdu;
     const id = p.deviceId.length > 16 ? `${p.deviceId}\n${' '.repeat(17)}` : p.deviceId.padEnd(17);
-    const platform = p.platform.replace(/^cisco /, '').slice(0, 9);
+    const platform = p.platform.replace(/^cisco /i, '').slice(0, 9);
     return `${id}${cdpPort(n.local.name).padEnd(18)}${String(remaining(n, now)).padEnd(11)}${p.capabilities.join(' ').padStart(10)}  ${platform.padEnd(10)}${cdpPort(p.portId)}`;
   });
   return [
@@ -130,11 +176,12 @@ export function showCdpNeighbors(d: Discovery, now: number, detail = false, only
 
 export function showLldp(d: Discovery): string {
   if (!d.lldpEnabled) return '% LLDP is not enabled';
+  const { interval, holdtime } = d.timers('lldp');
   return [
     'Global LLDP Information:',
     '    Status: ACTIVE',
-    '    LLDP advertisements are sent every 30 seconds',
-    `    LLDP hold time advertised is ${LLDP_HOLDTIME} seconds`,
+    `    LLDP advertisements are sent every ${interval} seconds`,
+    `    LLDP hold time advertised is ${holdtime} seconds`,
     '    LLDP interface reinitialisation delay is 2 seconds',
   ].join('\n');
 }

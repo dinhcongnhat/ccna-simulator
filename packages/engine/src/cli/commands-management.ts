@@ -2,7 +2,7 @@ import { mayOpen } from './commands-services';
 import type { Interface } from '../devices/device';
 import { interfaceStatus } from './show';
 import { isValidIp } from '../core/addressing';
-import { CDP_HOLDTIME, showCdp, showCdpNeighbors, showLldp, showLldpNeighbors, type Discovery } from '../services/discovery';
+import { showCdp, showCdpNeighbors, showLldp, showLldpNeighbors, type Discovery } from '../services/discovery';
 import { decodeType7, fromMd5Crypt, type Transport } from '../services/management';
 import { parseClockSet } from '../services/ntp';
 import { L3Device } from '../devices/l3-device';
@@ -119,14 +119,16 @@ function keyName(s: Session): string {
 }
 
 function showIpSsh(s: Session): string {
-  const mgmt = requireIos(s).mgmt;
+  const d = requireIos(s);
+  const { mgmt } = d;
+  const limits = `Authentication timeout: ${d.setting('', 'ip ssh time-out') ?? 120} secs; Authentication retries: ${d.setting('', 'ip ssh authentication-retries') ?? 3}`;
   if (!mgmt.sshEnabled) {
-    return [`SSH Disabled - version ${mgmt.sshVersionLabel}`, '%Please create RSA keys to enable SSH (and of atleast 768 bits for SSH v2).', 'Authentication timeout: 120 secs; Authentication retries: 3'].join('\n');
+    return [`SSH Disabled - version ${mgmt.sshVersionLabel}`, '%Please create RSA keys to enable SSH (and of atleast 768 bits for SSH v2).', limits].join('\n');
   }
   return [
     `SSH Enabled - version ${mgmt.sshVersionLabel}`,
     'Authentication methods:publickey,keyboard-interactive,password',
-    'Authentication timeout: 120 secs; Authentication retries: 3',
+    limits,
     'Minimum expected Diffie Hellman key size : 1024 bits',
     `IOS Keys in SECSH format(ssh-rsa, base64 encoded): ${mgmt.rsaModulus}-bit key`,
   ].join('\n');
@@ -136,11 +138,12 @@ const wired = (ports: Interface[]) => ports.filter((i) => i.kind === 'physical')
 
 function showCdpInterface(d: Discovery, ports: Interface[]): string {
   if (!d.cdpEnabled) return '% CDP is not enabled';
+  const { interval, holdtime } = d.timers('cdp');
   return wired(ports)
     .filter((i) => i.cdp !== false)
     .flatMap((i) => {
       const { status, protocol } = interfaceStatus(i);
-      return [`${i.name} is ${status}, line protocol is ${protocol}`, '  Encapsulation ARPA', '  Sending CDP packets every 60 seconds', `  Holdtime is ${CDP_HOLDTIME} seconds`];
+      return [`${i.name} is ${status}, line protocol is ${protocol}`, '  Encapsulation ARPA', `  Sending CDP packets every ${interval} seconds`, `  Holdtime is ${holdtime} seconds`];
     })
     .join('\n');
 }
@@ -289,7 +292,7 @@ export const MANAGEMENT_COMMANDS: Command[] = [
     mayOpen(s, 'ssh');
     const r = d.connect(host, 22);
     d.network?.run();
-    if (r.status === 'open') return resolved.banner + beginLogin(s.io, d, host, 'ssh', user, (dev, prio, u) => s.spawn(dev, prio, u), r);
+    if (r.status === 'open') return resolved.banner + beginLogin(s.io, d, host, 'ssh', user, (dev, prio, u, place) => s.spawn(dev, prio, u, place), r);
     if (r.status === 'refused') return '% Connection refused by remote host';
     if (r.status === 'timeout') return '% Connection timed out; remote host not responding';
     return '% Destination unreachable; gateway or host down';

@@ -1,5 +1,6 @@
 import { showSpan } from './commands-switch-show';
 import { stackInventory } from './commands-stack';
+import { LICENSES } from './commands-reload';
 import { shortName, type Interface } from '../devices/device';
 import { PORT_TYPES, cageOf } from '../devices/ports';
 import { hardwareName } from './commands-qos';
@@ -11,7 +12,7 @@ import { Switch } from '../devices/switch';
 import { parseBanner, syslogLevel, type BannerKind, type SpanDirection, type VtpMode } from '../services/system-extras';
 import { EXEC, INVALID, abbrev, iface, int, ip, requireIos, requireSwitch, vlanId, type Command, type Session, wrong } from './common';
 import { showInterfaceDetail } from './commands-qos';
-import { formatVlanList, runningConfig, showInterfacesSwitchport, showVlanBrief } from './show';
+import { LEGACY_VLANS, formatVlanList, runningConfig, showInterfacesSwitchport, showVlanBrief, vlanRow, vlanStatus } from './show';
 
 /**
  * Everyday IOS commands outside any one protocol: terminal settings, command history, banners,
@@ -48,18 +49,6 @@ function physical(s: Session): Interface {
 function switchPort(s: Session): Interface {
   requireSwitch(s);
   return physical(s);
-}
-
-function now(s: Session): number {
-  return s.device.network?.scheduler.now ?? 0;
-}
-
-function idle(ms: number): string {
-  const sec = Math.floor(ms / 1000);
-  const h = String(Math.floor(sec / 3600)).padStart(2, '0');
-  const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
-  const ss = String(sec % 60).padStart(2, '0');
-  return `${h}:${m}:${ss}`;
 }
 
 /** Cisco dotted MAC (`0000.1111.2222`), also accepting colon or dash separated forms. */
@@ -100,13 +89,6 @@ function showRunningInterface(d: IosDevice, i: Interface): string {
 function showHistory(s: Session): string {
   const t = term(s);
   return t.history.slice(-t.terminal.historySize).map((h) => `  ${h}`).join('\n');
-}
-
-function showUsers(s: Session): string {
-  const d = requireIos(s);
-  const rows = [`${s.remote ? ' ' : '*'}  0 con 0                idle                 ${idle(0)}`];
-  if (s.remote) rows.push(`*  2 vty 0     ${s.user.split('@')[0]?.padEnd(12) ?? ''}idle                 ${idle(0)} ${d.hostname}`);
-  return ['    Line       User       Host(s)              Idle       Location', ...rows, '', '  Interface    User               Mode         Idle     Peer Address'].join('\n');
 }
 
 function showTerminal(s: Session): string {
@@ -187,11 +169,11 @@ function optics(d: IosDevice) {
 }
 
 function showInventory(d: IosDevice): string {
-  const pid = d.platform.replace(/^cisco\s+/i, '');
-  const sn = `FTX${d.id.replace(/\D/g, '').padStart(4, '0')}A1B2`;
+  const pid = d.partNumber;
+  const sn = d.serialNumber;
   if (d instanceof Switch && d.stack) return [...stackInventory(d, sn), ...optics(d)].join('\n');
   return [
-    `NAME: "${d instanceof Switch ? '1' : 'Chassis'}", DESCR: "${d instanceof Switch ? 'Catalyst 2960 Series Switch' : 'Cisco ISR4331 Chassis'}"`,
+    `NAME: "${d instanceof Switch ? '1' : 'Chassis'}", DESCR: "${d instanceof Switch ? pid : `${pid} chassis`}"`,
     `PID: ${pid.padEnd(19)}, VID: V01  , SN: ${sn}`,
     ...optics(d),
   ].join('\n');
@@ -199,26 +181,14 @@ function showInventory(d: IosDevice): string {
 
 function showLicense(d: IosDevice): string {
   if (!(d instanceof Router)) throw new Error(INVALID);
-  return [
-    'Index 1 Feature: appxk9',
+  return LICENSES.flatMap(([, pkg], k) => [
+    `Index ${k + 1} Feature: ${pkg}`,
     '        Period left: Life time',
     '        License Type: Permanent',
     '        License State: Active, In Use',
     '        License Count: Non-Counted',
     '        License Priority: Medium',
-    'Index 2 Feature: securityk9',
-    '        Period left: Life time',
-    '        License Type: Permanent',
-    '        License State: Active, In Use',
-    '        License Count: Non-Counted',
-    '        License Priority: Medium',
-    'Index 3 Feature: ipbasek9',
-    '        Period left: Life time',
-    '        License Type: Permanent',
-    '        License State: Active, In Use',
-    '        License Count: Non-Counted',
-    '        License Priority: Medium',
-  ].join('\n');
+  ]).join('\n');
 }
 
 function showProtocols(d: IosDevice): string {
@@ -229,13 +199,6 @@ function showProtocols(d: IosDevice): string {
     if (i.ip) out.push(`  Internet address is ${i.ip.address}/${i.ip.prefix}`);
   }
   return out.join('\n');
-}
-
-function showLine(d: IosDevice): string {
-  const vtyLast = d.mgmt.vtyLast;
-  const rows = ['   Tty Typ     Tx/Rx    A Modem  Roty AccO AccI   Uses   Noise  Overruns   Int', '*    0 CTY              -    -      -    -    -      0       0     0/0       -'];
-  for (let n = 0; n <= vtyLast; n++) rows.push(`${String(n + 2).padStart(6)} VTY              -    -      -    -    -      0       0     0/0       -`);
-  return rows.join('\n');
 }
 
 function showCryptoKey(d: IosDevice): string {
@@ -256,8 +219,8 @@ function showCryptoKey(d: IosDevice): string {
 
 function showVlanFull(sw: Switch): string {
   const brief = showVlanBrief(sw).split('\n');
-  const ids = [...sw.vlans.keys()].sort((a, b) => a - b);
-  const typeRows = ids.map((id) => `${String(id).padEnd(5)}enet  ${String(100000 + id).padEnd(10)} 1500  -      -      -        -    -        0      0`);
+  const ids = [...new Set([...sw.vlans.keys(), ...LEGACY_VLANS.map((v) => v.id)])].sort((a, b) => a - b);
+  const typeRows = ids.map((id) => vlanTypeRow(sw, id));
   return [
     ...brief,
     '',
@@ -267,29 +230,35 @@ function showVlanFull(sw: Switch): string {
     '',
     'Remote SPAN VLANs',
     '------------------------------------------------------------------------------',
-    '',
+    [...sw.vlanInfo].some(([, v]) => v.remoteSpan) ? formatVlanList([...sw.vlanInfo].filter(([, v]) => v.remoteSpan).map(([id]) => id)) : '',
     '',
     'Primary Secondary Type              Ports',
     '------- --------- ----------------- ------------------------------------------',
   ].join('\n');
 }
 
+/** Type, SAID and MTU of a VLAN, as the second table of `show vlan` has them. */
+function vlanTypeRow(sw: Switch, id: number): string {
+  const old = sw.vlans.has(id) ? undefined : LEGACY_VLANS.find((v) => v.id === id);
+  const mtu = sw.vlanInfo.get(id)?.mtu ?? 1500;
+  return `${String(id).padEnd(5)}${(old?.type ?? 'enet').padEnd(6)}${String(100000 + id).padEnd(11)}${String(mtu).padEnd(6)}-      -      -        ${(old?.stp ?? '-').padEnd(5)}-        0      0`;
+}
+
 function showVlanOne(sw: Switch, id: number): string {
-  const name = sw.vlans.get(id);
+  const name = sw.vlans.get(id) ?? LEGACY_VLANS.find((v) => v.id === id)?.name;
   if (name === undefined) return `VLAN id ${id} not found in current VLAN database`;
   const ports = [...sw.ports.filter((i) => !i.channelGroup), ...sw.portChannels]
     .filter((i) => !i.routed)
-    .filter((i) => (i.mode === 'access' && i.accessVlan === id) || (i.mode === 'trunk' && (i.allowedVlans === 'all' || i.allowedVlans.has(id))))
-    .map((i) => shortName(i.name))
-    .join(', ');
+    .filter((i) => (i.mode === 'access' && i.accessVlan === id) || (sw.vlans.has(id) && i.mode === 'trunk' && (i.allowedVlans === 'all' || i.allowedVlans.has(id))))
+    .map((i) => shortName(i.name));
   return [
     'VLAN Name                             Status    Ports',
     '---- -------------------------------- --------- -------------------------------',
-    `${String(id).padEnd(5)}${name.padEnd(33)}active    ${ports}`,
+    vlanRow(id, name, sw.vlans.has(id) ? vlanStatus(sw, id) : 'act/unsup', ports),
     '',
     'VLAN Type  SAID       MTU   Parent RingNo BridgeNo Stp  BrdgMode Trans1 Trans2',
     '---- ----- ---------- ----- ------ ------ -------- ---- -------- ------ ------',
-    `${String(id).padEnd(5)}enet  ${String(100000 + id).padEnd(10)} 1500  -      -      -        -    -        0      0`,
+    vlanTypeRow(sw, id),
   ].join('\n');
 }
 
@@ -411,10 +380,7 @@ export const SYSTEM_COMMANDS: Command[] = [
   { syntax: 'terminal history size <lines>', modes: EXEC, help: 'Set history buffer size', run: (s, [n]) => void (term(s).terminal.historySize = int(n, 0, 256)) },
   { syntax: 'show history', modes: EXEC, help: 'Display the session command history', run: (s) => showHistory(s) },
   { syntax: 'show terminal', modes: EXEC, help: 'Display terminal configuration parameters', run: (s) => showTerminal(s) },
-  { syntax: 'show users', modes: EXEC, help: 'Display information about terminal lines', run: (s) => showUsers(s) },
-  { syntax: 'show sessions', modes: EXEC, help: 'Information about Telnet connections', run: () => '% No connections open' },
   { syntax: 'show privilege', modes: EXEC, help: 'Show current privilege level', run: (s) => (s.view !== undefined ? `Currently in View Context with view '${s.view}'` : `Current privilege level is ${s.level ?? (s.mode === 'user' ? 1 : 15)}`) },
-  { syntax: 'show line', modes: EXEC, help: 'TTY line information', run: (s) => showLine(requireIos(s)) },
 
   // --- platform -----------------------------------------------------------
   { syntax: 'show processes cpu', modes: EXEC, help: 'Show CPU use per process', run: (s) => showProcessesCpu(requireIos(s)) },

@@ -45,7 +45,9 @@ export function createArchive(d: IosDevice): string | undefined {
   } else {
     const loc = parseLocation(name);
     if (loc.kind !== 'remote' || !loc.host || !loc.file) return `%Error opening ${name} (Bad file name)`;
-    const r = d.transfer(loc.host, { protocol: loc.protocol, op: 'put', file: loc.file, data: text, username: loc.username ?? d.ftpLogin.username ?? (loc.protocol === 'ftp' ? 'anonymous' : d.hostname), password: loc.password ?? d.ftpLogin.password });
+    const { address } = d.resolveHost(loc.host);
+    if (!address) return `%Error opening ${name} (Invalid IP address or hostname)`;
+    const r = d.transfer(address, { protocol: loc.protocol, op: 'put', file: loc.file, data: text, username: loc.username ?? d.ftpLogin.username ?? (loc.protocol === 'ftp' ? 'anonymous' : d.hostname), password: loc.password ?? d.ftpLogin.password });
     if (r.status !== 'ok') return `%Error opening ${name} (${r.status === 'timeout' ? 'Timed out' : r.status === 'login-failed' ? 'Incorrect Login/Password' : 'Connection refused by remote host'})`;
   }
   const old = a.add(name);
@@ -59,7 +61,9 @@ function readConfig(d: IosDevice, word: string): { text: string } | { error: str
   const loc = parseLocation(word);
   if (loc.kind === 'remote') {
     if (!loc.host || !loc.file) return { error: `%Error opening ${word} (Bad file name)` };
-    const r = d.transfer(loc.host, { protocol: loc.protocol, op: 'get', file: loc.file, username: loc.username ?? d.ftpLogin.username ?? (loc.protocol === 'ftp' ? 'anonymous' : d.hostname), password: loc.password ?? d.ftpLogin.password });
+    const { address } = d.resolveHost(loc.host);
+    if (!address) return { error: `%Error opening ${word} (Invalid IP address or hostname)` };
+    const r = d.transfer(address, { protocol: loc.protocol, op: 'get', file: loc.file, username: loc.username ?? d.ftpLogin.username ?? (loc.protocol === 'ftp' ? 'anonymous' : d.hostname), password: loc.password ?? d.ftpLogin.password });
     if (r.status !== 'ok') return { error: `%Error opening ${word} (${r.status === 'not-found' ? 'No such file or directory' : 'Timed out'})` };
     return { text: r.data ?? '' };
   }

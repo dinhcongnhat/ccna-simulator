@@ -5,6 +5,7 @@ import type { TransferProtocol, TransferResult } from '../devices/ip-device';
 import { EXEC, INVALID, abbrev, requireIos, type Command, type Session, wrong } from './common';
 import type { Shell } from './remote';
 import { runningConfig } from './show';
+import { resolveHost } from './commands-dns';
 
 /**
  * Files on IOS: the startup config, flash, and `copy` to and from TFTP, FTP, SCP and SFTP
@@ -21,6 +22,8 @@ interface Question {
   prompt: string;
   def?: string;
   masked?: boolean;
+  /** Looks at the answer before the next question: text to print, or an error that ends the command. */
+  check?: (answer: string) => { text?: string } | { error: string };
 }
 
 /** The IOS image every device boots, as `dir flash:` lists it: name, size, and flash size. */
@@ -85,15 +88,37 @@ function askAll(s: Session, questions: Question[], done: (answers: string[]) => 
     if (!q) return;
     const prompt = q.masked ? 'Password: ' : `${q.prompt} [${q.def ?? ''}]? `;
     s.io.ask(prompt, (line) => {
-      answers.push(line || q.def || '');
+      const answer = line || q.def || '';
+      const said = q.check?.(answer) ?? {};
+      if ('error' in said) return said.error;
+      answers.push(answer);
       if (answers.length < questions.length) {
         next();
-        return '';
+        return said.text ?? '';
       }
-      return done(answers);
+      return [said.text, done(answers)].filter(Boolean).join('\n');
     }, q.masked);
   };
   next();
+}
+
+/** "Address or name of remote host": a name is looked up at once, before the next question. */
+function askHost(s: Session, def: string | undefined): { question: Question; address: () => string } {
+  let address = '';
+  return {
+    address: () => address,
+    question: {
+      prompt: 'Address or name of remote host',
+      def,
+      check: (host) => {
+        if (!host) return {};
+        const r = resolveHost(s, host, '?Invalid host address or name\n%Error parsing filename (Invalid IP address or hostname)');
+        if ('error' in r) return r;
+        address = r.address;
+        return { text: r.banner.trimEnd() };
+      },
+    },
+  };
 }
 
 function copied(bytes: number): string {
@@ -166,7 +191,8 @@ function copy(s: Session, srcWord: string, dstWord: string): string {
     // Upload: a local file to the server.
     const local = readLocal(d, src);
     if (typeof local === 'string') return local;
-    const questions: Question[] = [{ prompt: 'Address or name of remote host', def: dst.host }];
+    const remote = askHost(s, dst.host);
+    const questions: Question[] = [remote.question];
     if (secure(dst.protocol)) questions.push({ prompt: 'Destination username', def: dst.username ?? d.hostname });
     questions.push({ prompt: 'Destination filename', def: dst.file ?? local.name ?? defaultConfigName(d) });
     if (secure(dst.protocol) && dst.password === undefined) questions.push({ prompt: 'Password', masked: true });
@@ -175,9 +201,9 @@ function copy(s: Session, srcWord: string, dstWord: string): string {
       const username = secure(dst.protocol) ? answers[1] : (dst.username ?? d.ftpLogin.username ?? 'anonymous');
       const file = answers[secure(dst.protocol) ? 2 : 1]!;
       const password = secure(dst.protocol) ? (dst.password ?? answers[3]) : (dst.password ?? d.ftpLogin.password);
-      if (!host || !file) return '%Error parsing filename (Bad file name)';
+      if (!file || !host) return '%Error parsing filename (Bad file name)';
       const where = url(dst.protocol, host, file, username);
-      const r = d.transfer(host, { protocol: dst.protocol, op: 'put', file, data: local.data, username, password });
+      const r = d.transfer(remote.address(), { protocol: dst.protocol, op: 'put', file, data: local.data, username, password });
       if (r.status !== 'ok') return `%Error opening ${where} (${FAILURES[r.status](dst.protocol)})`;
       const progress = dst.protocol === 'tftp' ? '!!' : `Writing ${file} !`;
       return `${progress}\n${copied(local.data.length)}`;
@@ -187,7 +213,8 @@ function copy(s: Session, srcWord: string, dstWord: string): string {
 
   // Download: a file from the server into running-config, startup-config or flash.
   if (src.kind !== 'remote') throw new Error(INVALID);
-  const questions: Question[] = [{ prompt: 'Address or name of remote host', def: src.host }];
+  const remote = askHost(s, src.host);
+  const questions: Question[] = [remote.question];
   if (secure(src.protocol)) questions.push({ prompt: 'Source username', def: src.username ?? d.hostname });
   questions.push({ prompt: 'Source filename', def: src.file });
   questions.push({ prompt: 'Destination filename', def: dst.kind === 'flash' ? (dst.file ?? src.file) : dst.kind === 'running' ? 'running-config' : 'startup-config' });
@@ -199,14 +226,14 @@ function copy(s: Session, srcWord: string, dstWord: string): string {
     const file = answers[1 + off]!;
     const target = answers[2 + off] || file;
     const password = secure(src.protocol) ? (src.password ?? answers[3 + off]) : (src.password ?? d.ftpLogin.password);
-    if (!host || !file) return '%Error parsing filename (Bad file name)';
+    if (!file || !host) return '%Error parsing filename (Bad file name)';
     const where = url(src.protocol, host, file, username);
-    const r = d.transfer(host, { protocol: src.protocol, op: 'get', file, username, password });
+    const r = d.transfer(remote.address(), { protocol: src.protocol, op: 'get', file, username, password });
     if (r.status !== 'ok') return `%Error opening ${where} (${FAILURES[r.status](src.protocol)})`;
     const data = r.data ?? '';
-    const via = d.lookup(host)?.iface.name;
+    const via = d.lookup(remote.address())?.iface.name;
     const out = writeLocal(s, d, dst, target, data, where);
-    return [`Accessing ${where}...`, `Loading ${file} from ${host} (via ${via}): !`, `[OK - ${data.length} bytes]`, '', copied(data.length), out].filter((l, k) => l || k === 3).join('\n');
+    return [`Accessing ${where}...`, `Loading ${file} from ${remote.address()} (via ${via}): !`, `[OK - ${data.length} bytes]`, '', copied(data.length), out].filter((l, k) => l || k === 3).join('\n');
   });
   return '';
 }

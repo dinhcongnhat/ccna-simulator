@@ -1,5 +1,5 @@
 import { classfulPrefix, intToIp, ipToInt, isValidIp, networkAddress, prefixToMask } from '../core/addressing';
-import { newCounters, peerUp, shortName, type Interface } from '../devices/device';
+import { clearCounters, peerUp, shortName, type Interface } from '../devices/device';
 import { cageOf, opticsFor } from '../devices/ports';
 import type { IosDevice } from '../devices/ios-device';
 import type { IpDevice, Route } from '../devices/ip-device';
@@ -141,7 +141,7 @@ function capabilities(d: IosDevice, name?: string): string {
   return list
     .map((i) => [
       i.name,
-      `  Model:                 ${d.platform.replace(/^cisco /, '')}`,
+      `  Model:                 ${d.partNumber}`,
       `  Type:                  ${i.media === 'fiber' ? (i.transceiver?.type ?? 'Not Present') : '10/100/1000BaseTX'}`,
       `  Speed:                 ${i.media === 'fiber' ? [...new Set(opticsFor(cageOf(i)!).map((o) => o.module.mbps))].sort((a, b) => a - b).join(',') : '10,100,1000,auto'}`,
       '  Duplex:                half,full,auto',
@@ -335,8 +335,7 @@ export const EXTRA_COMMANDS: Command[] = [
     const i = interfaceArg(s, n!);
     s.io.ask(`Clear "show interface" counters on this interface [confirm]`, (a) => {
       if (a !== '' && !'yes'.startsWith(a.toLowerCase())) return '';
-      i.counters = newCounters();
-      i.queueStats = undefined;
+      clearCounters(i);
       s.device.log.push(`%CLEAR-5-COUNTERS: Clear counter on interface ${i.name} by ${s.remote ? 'vty0' : 'console'}`);
       return '';
     });

@@ -1,4 +1,5 @@
 import { fingerprint } from '../security/pki';
+import { guarded } from '../core/input-error';
 import { DriveCommands } from './pc-files';
 import { isValidIp, networkAddress, parsePrefix, prefixToMask } from '../core/addressing';
 import { isLinkLocal, isValidIpv6, normaliseIpv6, parseIpv6Prefix } from '../core/ipv6';
@@ -118,6 +119,20 @@ export class PcShell implements Shell {
     return this.io.drain();
   }
 
+  /** The telnet client here has no escape sequence: Ctrl+Shift+6 and x go to the device logged into, which may have gone further. */
+  suspend(): boolean {
+    return this.io.remote?.shell.suspend?.() ?? false;
+  }
+
+  get composing(): boolean {
+    return Boolean(this.io.remote?.shell.composing);
+  }
+
+  /** The window was closed: so are its connections. */
+  hangUp(): void {
+    this.io.hangUp();
+  }
+
   /** Commands typed in this window, for `show history`. */
   readonly history: string[] = [];
 
@@ -126,7 +141,7 @@ export class PcShell implements Shell {
       this.history.push(line.trim());
       if (this.history.length > 256) this.history.shift();
     }
-    const out = this.io.active ? this.io.execute(line) : this.lookup ? this.lookupCommand(line.trim()) : this.run(line);
+    const out = guarded(() => (this.io.active ? this.io.execute(line) : this.lookup ? this.lookupCommand(line.trim()) : this.run(line)));
     this.pc.network?.converge();
     return out;
   }
@@ -586,7 +601,7 @@ export class PcShell implements Shell {
   }
 
   private login(host: string, protocol: 'ssh' | 'telnet', user: string | undefined, conn: ConnectResult): string {
-    return beginLogin(this.io, this.pc, host, protocol, user, (device, privilege, name) => new CliSession(device, { remote: true, privilege, user: name }), conn);
+    return beginLogin(this.io, this.pc, host, protocol, user, (device, privilege, name, place) => new CliSession(device, { remote: true, privilege, user: name, place }), conn);
   }
 
   protected curl(args: string[]): string {

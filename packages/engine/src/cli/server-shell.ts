@@ -629,7 +629,7 @@ export class ServerShell extends PcShell {
       if (typeof opened === 'string') return opened;
       const { target, session } = opened;
       const link = new SessionLink(this.server, r, 'ssh');
-      this.io.remote = { shell: new NetconfShell((text) => this.send(target, session, text)), host, onClose: () => target.netconf.close(session), link };
+      this.io.open({ shell: new NetconfShell((text) => this.send(target, session, text)), host, onClose: () => target.netconf.close(session), link });
       return `${serverHello(session)}\n${EOM}`;
     }, true);
     return '';
@@ -697,8 +697,9 @@ function facts(d: IosDevice): Record<string, unknown> {
   }
   return {
     ansible_net_hostname: d.hostname,
-    ansible_net_model: d.platform,
-    ansible_net_version: /Version ([^,]+)/.exec(d.software)?.[1] ?? '',
+    ansible_net_model: d.partNumber,
+    ansible_net_serialnum: d.serialNumber,
+    ansible_net_version: d.softwareVersion,
     ansible_net_system: 'ios',
     ansible_net_all_ipv4_addresses: d.interfaces.flatMap((i) => (i.ip ? [i.ip.address] : [])),
     ansible_net_interfaces: interfaces,

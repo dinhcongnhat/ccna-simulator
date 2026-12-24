@@ -7,9 +7,10 @@ import { Debug, type DebugFlag } from '../services/debug';
 import { BROADCAST_MAC, isValidIp } from '../core/addressing';
 import { CDP_MAC, LLDP_MAC, type DiscoveryPdu, type DnsMessage, type DnsRecord, type Frame, type SnmpMessage, type TcpPacket, type UdpPacket } from '../core/frames';
 import { IosDnsConfig, addressFromReverse, canonicalName } from '../services/dns';
-import { Aaa, type AaaContext } from '../services/aaa';
+import { AAA_TIMEOUT_MS, Aaa, type AaaContext, type AaaPatience, type AaaServer } from '../services/aaa';
 import { ConfigArchive, type RevertTimer } from '../services/archive';
-import { CDP_HOLDTIME, Discovery, LLDP_HOLDTIME, advertisedAddress } from '../services/discovery';
+import { DISCOVERY_TIMERS, Discovery, advertisedAddress } from '../services/discovery';
+import { Terminals } from '../services/terminals';
 import { Management, type LoginResult, type Transport } from '../services/management';
 import { NetconfServer, NETCONF_PORT } from '../services/netconf';
 import { NtpClock } from '../services/ntp';
@@ -20,7 +21,7 @@ import { buildMib } from '../services/snmp-mib';
 import { duplexOf, peerUp, sampleLoad, rebuildInPlace, type Device, type Interface } from './device';
 import { layoutOf, type PortPlan } from './ports';
 import { CpuMeter } from '../services/cpu';
-import { IpDevice, LIMITED_BROADCAST, type SynTiming } from './ip-device';
+import { IpDevice, LIMITED_BROADCAST, type SourceService, type SynTiming } from './ip-device';
 
 /** `ip http server`, `ip http secure-server` and `restconf`. */
 export interface HttpConfig {
@@ -32,6 +33,21 @@ export interface HttpConfig {
 }
 
 let trapRequestId = 7000;
+
+const DEFAULT_ARP_TIMEOUT = 4 * 60 * 60;
+
+/** The commands that say which interface a service of the device speaks from. */
+const SOURCE_SETTINGS: Record<SourceService, string[]> = {
+  radius: ['ip radius source-interface'],
+  tacacs: ['ip tacacs source-interface'],
+  tftp: ['ip tftp source-interface'],
+  ftp: ['ip ftp source-interface'],
+  ssh: ['ip ssh source-interface'],
+  telnet: ['ip telnet source-interface'],
+  http: ['ip http client source-interface'],
+  dns: ['ip domain lookup source-interface'],
+  trap: ['snmp-server trap-source', 'snmp-server source-interface traps'],
+};
 
 /** Load the startup-config (0x2102); 0x2142 sets bit 6 and boots ignoring it, for password recovery. */
 export const DEFAULT_CONFIG_REGISTER = 0x2102;
@@ -133,6 +149,8 @@ export abstract class IosDevice extends IpDevice {
   /** Load from the frames this device really handled. */
   readonly cpu: CpuMeter = new CpuMeter(this, 20_000);
   readonly mgmt = new Management();
+  /** Who is on the console and the VTY lines. */
+  readonly terminals = new Terminals();
   readonly privileges = new Privileges();
   readonly loginGuard = new LoginGuard();
   readonly captures = new EmbeddedCaptures(() => this.now);
@@ -215,11 +233,15 @@ export abstract class IosDevice extends IpDevice {
     this.aaa = new Aaa({
       users: this.mgmt.users,
       enablePassword: () => this.mgmt.enableRequired,
-      sendRadius: (server, port, radius) =>
-        this.originate(server.address!, (src) => ({ kind: 'udp', src, dst: server.address!, ttl: 255, srcPort: port === server.acctPort ? 21646 : 21645, dstPort: port, radius })),
-      sendTacacs: (server, tacacs) => this.originate(server.address!, (src) => ({ kind: 'tcp', src, dst: server.address!, ttl: 255, srcPort: 30049, dstPort: 49, flags: 'psh', tacacs })),
+      sendRadius: (server, port, radius, group) =>
+        this.originate(server.address!, (src) => ({ kind: 'udp', src: this.sourceOn(group && this.setting(`aaa group server radius ${group}`, 'ip radius source-interface'), server.address!) ?? this.sourceFor('radius', server.address!) ?? src, dst: server.address!, ttl: 255, srcPort: port === server.acctPort ? 21646 : 21645, dstPort: port, radius })),
+      sendTacacs: (server, tacacs) => this.originate(server.address!, (src) => ({ kind: 'tcp', src: this.sourceFor('tacacs', server.address!) ?? src, dst: server.address!, ttl: 255, srcPort: 30049, dstPort: 49, flags: 'psh', tacacs })),
       schedule: (ms, label, run) => this.schedule(ms, label, run),
       cancel: (e) => this.cancel(e),
+      now: () => this.now,
+      patience: (server, group) => this.aaaPatience(server, group),
+      debug: (flag, line) => this.debug.event(flag, line),
+      log: (line) => void this.log.push(line),
     });
     this.snmp = new SnmpAgent({ mib: () => buildMib(this), aclPermits: (acl, src) => this.standardAclPermits(acl, src) });
     this.discovery = new Discovery({
@@ -227,6 +249,7 @@ export abstract class IosDevice extends IpDevice {
       advertise: (port, kind) => this.advertise(port, kind),
       send: (port, pdu) => this.send(port, { src: port.mac, dst: pdu.kind === 'cdp' ? CDP_MAC : LLDP_MAC, payload: pdu }),
       now: () => this.now,
+      timers: (kind) => ({ interval: Number(this.setting('', `${kind} timer`) ?? DISCOVERY_TIMERS[kind].interval), holdtime: Number(this.setting('', `${kind} holdtime`) ?? DISCOVERY_TIMERS[kind].holdtime) }),
     });
     this.ntp = new NtpClock({
       now: () => this.now,
@@ -242,6 +265,55 @@ export abstract class IosDevice extends IpDevice {
       for (const l of lines) this.automation.logged(l);
       return this.log.length;
     };
+  }
+
+  /** The argument of a setting kept as text: 600 for `arp timeout 600`. `section` is '' for global configuration. */
+  setting(section: string, key: string): string | undefined {
+    const line = this.kept.get(section, key);
+    return line === undefined || line.startsWith('no ') ? undefined : line.slice(key.length).trim();
+  }
+
+  /** The address of an interface named in a command, in the family of `dst`, while the interface is up. */
+  private sourceOn(name: string | undefined, dst: string): string | undefined {
+    const i = name ? this.findIface(name) : undefined;
+    if (!i?.isUp) return undefined;
+    return dst.includes(':') ? this.ipv6.globals(i)[0]?.address : i.ip?.address;
+  }
+
+  /** `ip tftp source-interface Loopback0` and the like. */
+  protected override sourceFor(service: SourceService, dst: string): string | undefined {
+    return this.sourceOn(SOURCE_SETTINGS[service].map((key) => this.setting('', key)).find((name) => name !== undefined), dst);
+  }
+
+  /** `ip domain timeout` and `ip domain retry`. */
+  protected override get dnsPatience(): { retries: number; waitMs: number } {
+    const usual = super.dnsPatience;
+    return { retries: Number(this.setting('', 'ip domain retry') ?? usual.retries), waitMs: Number(this.setting('', 'ip domain timeout') ?? usual.waitMs / 1000) * 1000 };
+  }
+
+  /** How long a RADIUS or TACACS+ server gets: its own setting, the global one, or 5 seconds and 3 more tries (RADIUS). */
+  private aaaPatience(server: AaaServer, group: string | undefined): AaaPatience {
+    if (this.kind === 'firewall') {
+      const { timeout = 10, retry = 10 } = server.waits ?? {};
+      return { timeoutMs: Math.min(timeout, retry) * 1000, retransmits: server.protocol === 'radius' ? Math.max(0, Math.ceil(timeout / retry) - 1) : 0, deadMs: 0 };
+    }
+    const word = server.protocol === 'radius' ? 'radius' : 'tacacs';
+    const read = (key: string) => (server.legacy ? undefined : this.setting(`${word} server ${server.name}`, key)) ?? this.setting('', `${word}-server ${key}`);
+    const dead = (group && this.setting(`aaa group server radius ${group}`, 'deadtime')) ?? this.setting('', 'radius-server deadtime');
+    return {
+      timeoutMs: Number(read('timeout') ?? AAA_TIMEOUT_MS / 1000) * 1000,
+      retransmits: server.protocol === 'radius' ? Number(read('retransmit') ?? 3) : 0,
+      deadMs: server.protocol === 'radius' ? Number(dead ?? 0) * 60_000 : 0,
+    };
+  }
+
+  /** `arp timeout <seconds>`: four hours by default, and 0 keeps entries for good. */
+  arpTimeout(iface: Interface): number {
+    return Number(this.setting(`interface ${iface.name}`, 'arp timeout') ?? DEFAULT_ARP_TIMEOUT);
+  }
+
+  protected override arpLifetime(iface: Interface): number {
+    return this.arpTimeout(iface) * 1000 || Infinity;
   }
 
   protected override pkiLog(line: string): void {
@@ -316,7 +388,7 @@ export abstract class IosDevice extends IpDevice {
       voiceVlan: kind === 'cdp' ? port.voiceVlan : undefined,
       nativeVlan: kind === 'cdp' ? this.nativeVlanOf(port) : undefined,
       duplex: kind === 'cdp' ? duplexOf(port) : undefined,
-      holdtime: kind === 'cdp' ? CDP_HOLDTIME : LLDP_HOLDTIME,
+      holdtime: this.discovery.timers(kind).holdtime,
       version: this.software,
       chassisId: this.interfaces[0]!.mac,
     };
@@ -324,6 +396,12 @@ export abstract class IosDevice extends IpDevice {
 
   protected override get synTiming(): SynTiming {
     return { rto: 2_000, giveUpMs: this.synWaitSeconds * 1000 };
+  }
+
+  /** With somebody on every VTY line, a further telnet or SSH connection is refused. */
+  protected override acceptsConnection(p: TcpPacket): boolean {
+    if ((p.dstPort === 22 || p.dstPort === 23) && this.terminals.free(this.mgmt.vtyLast) === undefined) return false;
+    return super.acceptsConnection(p);
   }
 
   protected override get listeningPorts(): readonly number[] {
@@ -504,7 +582,7 @@ export abstract class IosDevice extends IpDevice {
     for (const h of this.snmp.hosts) {
       const security = h.version === '3' ? { user: h.name, ...(this.snmp.userKeys(h.name) ?? { level: 'noAuthNoPriv' as const }) } : { community: h.name };
       const snmp: SnmpMessage = { version: h.version, pdu: 'trap', requestId: ++trapRequestId, varbinds, ...security };
-      if (this.originate(h.address, (src) => ({ kind: 'udp', src, dst: h.address, ttl: 255, srcPort: 161, dstPort: 162, snmp }))) this.snmp.stats.traps++;
+      if (this.originate(h.address, (src) => ({ kind: 'udp', src: this.sourceFor('trap', h.address) ?? src, dst: h.address, ttl: 255, srcPort: 161, dstPort: 162, snmp }))) this.snmp.stats.traps++;
     }
   }
 
@@ -623,6 +701,9 @@ export abstract class IosDevice extends IpDevice {
     for (const i of this.interfaces) if (i.kind === 'physical' || i.kind === 'dialer' || i.kind === 'virtual-access') sampleLoad(i.counters, this.now);
     this.cpu.sample(this.now);
     const acted = this.automation.due();
+    // `exec-timeout`: ten minutes on a VTY line unless set, five on a firewall; 0 0 is never.
+    const [m, s] = this.mgmt.vty.execTimeout ?? [this.kind === 'firewall' ? 5 : 10, 0];
+    this.terminals.expire(this.now, (m * 60 + s) * 1000);
     const fired = (IosDevice.onTimers?.(this) ?? false) || acted;
     const due = this.scheduledReload;
     if (!due || this.now < due.at) return fired;
@@ -719,6 +800,21 @@ export abstract class IosDevice extends IpDevice {
     return this.kind === 'switch' ? 'c2960-lanbasek9-mz.150-2.SE4.bin' : 'c2900-universalk9-mz.SPA.157-3.M3.bin';
   }
 
+  /** The part number on the chassis: CISCO2911/K9. */
+  get partNumber(): string {
+    return this.platform.replace(/^cisco\s+/i, '');
+  }
+
+  /** The serial number on the chassis, always the same for the same device. */
+  get serialNumber(): string {
+    return `FTX${this.id.replace(/\D/g, '').padStart(4, '0')}A1B2`;
+  }
+
+  /** 15.7(3)M3. */
+  get softwareVersion(): string {
+    return /Version ([^,]+)/.exec(this.software)?.[1] ?? '';
+  }
+
   private bootBanner(loadErrors: string[]): string[] {
     return [
       'System Bootstrap, Version 15.0(1r)M15, RELEASE SOFTWARE (fc1)',
@@ -733,7 +829,7 @@ export abstract class IosDevice extends IpDevice {
       this.software,
       'Copyright (c) 1986-2016 by Cisco Systems, Inc.',
       '',
-      `${this.platform} processor with 491520K/32768K bytes of memory.`,
+      `${this.platform} processor with ${this.kind === 'switch' ? '65536K' : '491520K/32768K'} bytes of memory.`,
       ...portInventory(this),
       '255K bytes of non-volatile configuration memory.',
       '',

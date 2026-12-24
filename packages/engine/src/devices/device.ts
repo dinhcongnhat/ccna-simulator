@@ -162,7 +162,27 @@ export interface Ipv6InterfaceConfig {
     noAuto?: string[];
     /** Prefixes for a dial-up user, which are not ours. */
     extra?: { prefix: Ipv6Address; length: number }[];
+    /** `ipv6 nd prefix <prefix> no-advertise` (or `default`): not in our advertisements. */
+    hidden?: string[];
+    /** `ipv6 nd ra lifetime` in seconds (0: not a default router) and `ipv6 nd ra interval`. */
+    lifetime?: number;
+    interval?: number;
+    /** `ipv6 nd router-preference`: which of several routers hosts choose. */
+    preference?: 'high' | 'low';
+    /** `ipv6 nd reachable-time` and `ipv6 nd ns-interval`, in milliseconds; both are advertised. */
+    reachable?: number;
+    retransmit?: number;
+    /** `ipv6 nd dad attempts`: 0 uses addresses unchecked. */
+    dad?: number;
   };
+  /** `ipv6 unnumbered <interface>`: packets of ours leave with the address of that interface. */
+  unnumbered?: string;
+  /** `ipv6 mtu`. */
+  mtu?: number;
+  /** `ipv6 verify unicast source reachable-via rx|any`. */
+  verify?: { mode: 'rx' | 'any'; drops: number };
+  /** `no ipv6 unreachables` sets this to false. */
+  unreachables?: boolean;
 }
 
 /** `ipv6 dhcp server|relay|client` and `ipv6 address dhcp`. */
@@ -408,6 +428,10 @@ export interface PortCounters {
   lateCollisions?: number;
   /** Load over the last 30 seconds, for `show interfaces`. */
   load?: PortLoad;
+  /** When the last frame came in and went out, and when `clear counters` last ran. */
+  lastIn?: number;
+  lastOut?: number;
+  clearedAt?: number;
 }
 
 export interface PortLoad {
@@ -435,6 +459,13 @@ export function sampleLoad(c: PortCounters, now: number): void {
 
 export function newCounters(): PortCounters {
   return { in: 0, out: 0, inBytes: 0, outBytes: 0, inGroup: 0, outGroup: 0, lost: 0 };
+}
+
+/** `clear counters`: the numbers start again, but not the time since the last frame. */
+export function clearCounters(i: Interface): void {
+  const { lastIn, lastOut } = i.counters;
+  i.counters = { ...newCounters(), lastIn, lastOut, clearedAt: i.device.network?.scheduler.now ?? 0 };
+  i.queueStats = undefined;
 }
 
 /** What traffic generator runs did to an interface's output queue. */
