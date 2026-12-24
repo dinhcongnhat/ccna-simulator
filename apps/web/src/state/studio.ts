@@ -481,7 +481,7 @@ export const useStudio = create<StudioState>((set, get) => {
             status: (r.status === 'pass' ? 'pass' : 'fail') as 'pass' | 'fail',
             earned: r.status === 'pass' ? perObj : 0,
             max: perObj,
-            observed: r.detail ?? (r.status === 'pass' ? 'Verified on live engine' : 'Not yet satisfied'),
+            observed: r.detail ?? (r.status === 'pass' ? say('Đúng trên mô phỏng', 'Verified on the live simulation') : say('Chưa đạt', 'Not yet satisfied')),
             hint: r.objective.hint,
           }));
           const earnedPoints = Math.round(normalized.reduce((s, r) => s + r.earned, 0));
@@ -508,7 +508,7 @@ export const useStudio = create<StudioState>((set, get) => {
           projection: runtime.getProjection(),
           gradingBusy: false,
           objectivesOpen: true,
-          statusNotice: `Graded: ${report.earnedPoints}/${report.maxPoints} pts (${report.passed ? 'PASS' : 'INCOMPLETE'}).`,
+          statusNotice: say(`Kết quả chấm: ${report.earnedPoints}/${report.maxPoints} điểm (${report.passed ? 'đạt' : 'chưa đạt'}).`, `Graded: ${report.earnedPoints}/${report.maxPoints} pts (${report.passed ? 'PASS' : 'INCOMPLETE'}).`),
         });
         return report;
       } finally {
@@ -541,7 +541,7 @@ export const useStudio = create<StudioState>((set, get) => {
         saveStatus: 'saved',
         lastSavedAt: draft.updatedAt,
         lastError: undefined,
-        statusNotice: `Restored draft "${draft.title}" (rev ${loaded.projection.revision}).`,
+        statusNotice: say(`Đã mở lại bản nháp "${draft.title}".`, `Draft "${draft.title}" is open again.`),
       });
       return true;
     },
@@ -588,7 +588,7 @@ export const useStudio = create<StudioState>((set, get) => {
         selectedPortRef: undefined,
         gradeReport: undefined,
         lastError: undefined,
-        statusNotice: 'Loaded 42U Rack Vertical Slice demo.',
+        statusNotice: say('Đã đặt lại tủ rack mẫu.', 'The sample rack is back.'),
       });
       scheduleAutosave();
     },
@@ -627,7 +627,7 @@ export const useStudio = create<StudioState>((set, get) => {
         selectedPortRef: undefined,
         gradeReport: undefined,
         lastError: undefined,
-        statusNotice: `Đã nạp bài Lab "${lab.title}" vào tủ Rack 42U 3D (${proj.devices.length} thiết bị).`,
+        statusNotice: say(`Đã đặt bài lab "${lab.title}" vào tủ rack (${proj.devices.length} thiết bị).`, `Lab "${lab.title}" is in the rack (${proj.devices.length} devices).`),
       });
       return true;
     },

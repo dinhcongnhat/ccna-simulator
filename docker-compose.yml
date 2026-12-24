@@ -1,11 +1,19 @@
+# The logs of a container stop growing at 50 MB.
+x-logging: &logs
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
 services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    logging: *logs
     environment:
       POSTGRES_DB: network_academy
       POSTGRES_USER: academy
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_in_production}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (openssl rand -hex 24)}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -21,10 +29,18 @@ services:
       context: .
       dockerfile: deploy/Dockerfile.grader
     restart: unless-stopped
+    logging: *logs
+    healthcheck:
+      # Not node: its fetch refuses port 4190, which belongs to a mail protocol.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4190/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     environment:
       GRADER_HOST: 0.0.0.0
       GRADER_PORT: 4190
-      GRADER_SHARED_SECRET: ${GRADER_SHARED_SECRET:-internal_grader_secret_change_me}
+      GRADER_SHARED_SECRET: ${GRADER_SHARED_SECRET:?Set GRADER_SHARED_SECRET in .env (openssl rand -hex 32)}
       GRADER_MAX_CONCURRENT: 4
     networks:
       - internal
@@ -34,6 +50,14 @@ services:
       context: .
       dockerfile: deploy/Dockerfile.api
     restart: unless-stopped
+    logging: *logs
+    # The image has neither curl nor wget. "healthy" means that the database answers as well.
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/5080 && printf 'GET /api/v1/health HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && grep -q '\"status\":\"healthy\"' <&3"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
     depends_on:
       postgres:
         condition: service_healthy
@@ -42,11 +66,11 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://0.0.0.0:5080
-      ACADEMY_DB_CONNECTION: Host=postgres;Port=5432;Database=network_academy;Username=academy;Password=${POSTGRES_PASSWORD:-change_me_in_production}
+      ACADEMY_DB_CONNECTION: Host=postgres;Port=5432;Database=network_academy;Username=academy;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (openssl rand -hex 24)}
       # Required: the API refuses to start without a random secret of 32+ characters.
       ACADEMY_JWT_SECRET: ${ACADEMY_JWT_SECRET:?Set ACADEMY_JWT_SECRET in .env (openssl rand -base64 48)}
       GRADER_BASE_URL: http://grader:4190
-      GRADER_SHARED_SECRET: ${GRADER_SHARED_SECRET:-internal_grader_secret_change_me}
+      GRADER_SHARED_SECRET: ${GRADER_SHARED_SECRET:?Set GRADER_SHARED_SECRET in .env (openssl rand -hex 32)}
       ACADEMY_CORS_ORIGINS: ${ACADEMY_CORS_ORIGINS:-http://localhost:8080}
       # Public origin users open (used for OAuth redirects and password-reset links).
       ACADEMY_PUBLIC_URL: ${ACADEMY_PUBLIC_URL:-http://localhost:8080}
@@ -87,6 +111,13 @@ services:
         VITE_LEGAL_ENTITY: ${VITE_LEGAL_ENTITY:-OneNetLab}
         VITE_TERMS_VERSION: ${ACADEMY_TERMS_VERSION:-2026-12-21}
     restart: unless-stopped
+    logging: *logs
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     depends_on:
       - api
     ports:

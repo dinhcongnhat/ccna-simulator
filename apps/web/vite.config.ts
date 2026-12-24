@@ -34,6 +34,8 @@ export default defineConfig({
         codeSplitting: {
           includeDependenciesRecursively: false,
           groups: [
+            // 430 KB of translated questions: only for the pages that show questions, not for whatever shares a chunk with them.
+            { name: 'question-text', test: /academy[\\/]question(I18n\.ts|Translations\.json)/, priority: 4 },
             { name: 'lab-catalog', test: /packages[\\/]engine[\\/]src[\\/]labs[\\/]catalog[\\/]/, priority: 2 },
             { name: 'assessments', test: /packages[\\/]engine[\\/]src[\\/](exam|pbq)[\\/]/, priority: 2 },
             { name: 'simulation', test: /packages[\\/]engine[\\/]src[\\/]/ },

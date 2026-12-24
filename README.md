@@ -120,7 +120,8 @@ docker compose up --build
 Khi nâng cấp, API chạy `SchemaUpgrader` để bổ sung `Users.SecurityStamp` và `OAuthGrants`. Các JWT cũ thiếu claim `security_stamp` sẽ bị từ chối. Người dùng phải đăng nhập lại sau khi đổi hoặc đặt lại mật khẩu. Các instance cần cùng PostgreSQL, cấu hình JWT và Google OAuth. State kèm PKCE hết hạn sau 10 phút, mã đổi token dùng một lần hết hạn sau 2 phút. Hãy bắt đầu lại các lượt đăng nhập đang dở khi nâng cấp. Cơ sở dữ liệu InMemory chỉ phục vụ phát triển và kiểm thử cục bộ.
 
 1. **Bí mật bắt buộc** trong `.env`: `ACADEMY_JWT_SECRET` (≥ 32 ký tự ngẫu nhiên — `openssl rand -base64 48`),
-   `POSTGRES_PASSWORD`, `GRADER_SHARED_SECRET`. Thiếu `ACADEMY_JWT_SECRET` thì `docker compose` dừng ngay.
+   `POSTGRES_PASSWORD`, `GRADER_SHARED_SECRET`. Thiếu một trong ba thì `docker compose` dừng ngay.
+   Phát hành, quay lại bản cũ và sao lưu hằng ngày: xem [`deploy/README.md`](deploy/README.md).
 2. **Địa chỉ công khai**: `ACADEMY_PUBLIC_URL=https://<tên-miền>` và `ACADEMY_CORS_ORIGINS` cùng giá trị.
    Xem [cấu hình onenetlab.com, HTTPS và DDNS](docs/implementation/DOMAIN_DDNS.md) khi vận hành máy chủ hiện tại.
 3. **Quản trị viên đầu tiên**: đặt `ACADEMY_SEED_ADMIN_EMAIL` + `ACADEMY_SEED_ADMIN_PASSWORD` (≥ 12 ký tự).

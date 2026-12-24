@@ -1,0 +1,10 @@
+[Unit]
+Description=Copy the OneNetLab database every night
+
+[Timer]
+OnCalendar=*-*-* 19:30:00 UTC
+RandomizedDelaySec=5min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,29 @@
+.part-stopped {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 120px;
+  height: 100%;
+  padding: 16px;
+  text-align: center;
+  color: var(--text, inherit);
+}
+.part-stopped.whole-page { min-height: 100vh; }
+.part-stopped p { margin: 0; }
+.part-stopped > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
+.part-stopped.floating {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  margin: auto;
+  width: min(420px, calc(100vw - 32px));
+  height: max-content;
+  border: 1px solid var(--border, #8884);
+  border-radius: 10px;
+  background: var(--panel, Canvas);
+  box-shadow: 0 12px 40px #0006;
+}

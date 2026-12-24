@@ -1,0 +1,58 @@
+#!/bin/bash
+# Runs the images of a prepared release on a copy of the production data, in a network of their own with
+# no way out, and checks them. Production is not touched. Usage: check-release.sh <release folder>
+set -euo pipefail
+b=${1:?Usage: check-release.sh <release folder>}
+tag=$(cat "$b/tag")
+net=onl-check-$$
+docker network create --internal "$net" >/dev/null
+trap 'docker rm -fv "$net-web" "$net-api" "$net-grader" "$net-db" >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null' EXIT
+export POSTGRES_PASSWORD=$(openssl rand -hex 20)
+export ACADEMY_JWT_SECRET=$(openssl rand -hex 48)
+export GRADER_SHARED_SECRET=$(openssl rand -hex 32)
+export ACADEMY_DB_CONNECTION="Host=postgres;Port=5432;Database=network_academy;Username=academy;Password=$POSTGRES_PASSWORD"
+docker run -d --network "$net" --name "$net-db" --network-alias postgres --tmpfs /var/lib/postgresql/data:rw -e POSTGRES_PASSWORD -e POSTGRES_USER=academy -e POSTGRES_DB=network_academy postgres:16-alpine >/dev/null
+for i in $(seq 1 40);do docker exec "$net-db" pg_isready -h 127.0.0.1 -U academy -d network_academy >/dev/null 2>&1 && break; sleep 1;done
+docker exec -i "$net-db" pg_restore --no-owner --no-acl -U academy -d network_academy -e <"$b/academy.dump"
+echo "Database restored to isolated memory."
+counts(){ docker exec "$net-db" psql -U academy -d network_academy -At -c 'SELECT (SELECT count(*) FROM "Users"),(SELECT count(*) FROM "UserLabs"),(SELECT count(*) FROM "ExamAttempts"),(SELECT count(*) FROM "Questions")'; }
+before=$(counts)
+docker run -d --network "$net" --name "$net-grader" --network-alias grader -e GRADER_SHARED_SECRET -e GRADER_HOST=0.0.0.0 "network-academy-grader:$tag" >/dev/null
+docker run -d --network "$net" --name "$net-api" --network-alias api -e ACADEMY_DB_CONNECTION -e ACADEMY_JWT_SECRET -e ASPNETCORE_ENVIRONMENT=Production -e ASPNETCORE_URLS=http://0.0.0.0:5080 -e GRADER_SHARED_SECRET -e GRADER_BASE_URL=http://grader:4190 -e ACADEMY_PUBLIC_URL=https://onenetlab.com -e ACADEMY_CORS_ORIGINS=https://onenetlab.com -e GOOGLE_CLIENT_ID=local-test.apps.googleusercontent.com -e GOOGLE_CLIENT_SECRET=local-test-only "network-academy-api:$tag" >/dev/null
+docker run -d --network "$net" --name "$net-web" --network-alias web "network-academy-web:$tag" >/dev/null
+docker exec "$net-web" nginx -t
+for i in $(seq 1 24); do docker exec "$net-web" wget -q -O /dev/null http://127.0.0.1/api/v1/health && break; sleep 1;done
+test "$before" = "$(counts)" && echo "Account, lab, exam, question counts preserved." || exit 1
+docker run --rm -i --network "$net" node:22-alpine node --input-type=module <<'NODE'
+import assert from 'node:assert/strict';
+const get=(path,headers={})=>fetch('http://web'+path,{redirect:'manual',headers});
+const health=await (await get('/api/v1/health')).json()
+assert.equal(health.status,'healthy');assert.equal(health.grader,'online')
+assert.match(await (await get('/')).text(),/OneNetLab/)
+for (const asset of new Set((await (await get('/')).text()).match(/assets\/[\w.-]+\.(?:js|css)/g))) {
+  const file=await get('/'+asset,{'accept-encoding':'gzip'})
+  assert.equal(file.status,200,asset);assert.equal(file.headers.get('cache-control'),'public, max-age=31536000, immutable',asset)
+  assert.equal(file.headers.get('content-encoding'),'gzip',asset)
+}
+assert.equal((await get('/')).headers.get('cache-control'),'no-cache')
+for (const [path,status] of [['/labs',200],['/en/labs/router-basics',200],['/sitemap.xml',200],['/robots.txt',200],['/boot.js',200],['/og.png',200],['/terms',200],['/no-such-page',404]]) assert.equal((await get(path)).status,status,path)
+assert.match(await (await get('/en/labs')).text(),/<html lang="en"/)
+const templates=await (await get('/api/v1/exams/templates')).json()
+assert.deepEqual(templates.map(t=>t.count),[20,100])
+const providers=await (await get('/api/v1/auth/providers')).json();assert.equal(providers.google,true)
+const start=await get('/api/v1/auth/google/start?returnTo=%23%2Fcourses')
+assert.equal(start.status,302)
+const url=new URL(start.headers.get('location'))
+assert.equal(url.origin,'https://accounts.google.com')
+assert.equal(url.searchParams.get('redirect_uri'),'https://onenetlab.com/api/v1/auth/google/callback')
+assert.equal(url.searchParams.get('code_challenge_method'),'S256')
+assert.equal(url.searchParams.get('scope'),'openid email profile')
+assert.equal(url.searchParams.has('client_secret'),false)
+const cookie=start.headers.get('set-cookie')
+assert.match(cookie,/secure/i)
+const cancel=await get('/api/v1/auth/google/callback?error=access_denied&state='+encodeURIComponent(url.searchParams.get('state')),{cookie:cookie.split(';')[0]})
+assert.equal(cancel.status,302)
+assert.equal(cancel.headers.get('location'),'https://onenetlab.com/#/login?error=google_cancelled&next=%23%2Fcourses')
+console.log('Web, API, grader, exam templates, Google redirect, PKCE and cancellation verified on restored DB.')
+NODE
+date -u +%FT%TZ >"$b/checked"

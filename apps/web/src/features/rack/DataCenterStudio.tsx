@@ -9,6 +9,8 @@ import { createPortal } from 'react-dom';
 import { LABS } from '@ccna-sim/engine';
 import { DEVICE_PROFILES } from '@ccna-sim/device-catalog';
 import { DeviceTerminal } from '../../components/DeviceTerminal';
+import { ErrorBoundary } from '../../components/ErrorBoundary';
+import { exportRoom } from '../../state/exportWork';
 import type { SerialLine } from '../devices/pc/Putty';
 import { DeviceConfigModal } from '../../components/DeviceConfigModal';
 import { DeviceConfigView } from '../../components/DeviceConfigView';
@@ -191,17 +193,6 @@ export function DataCenterStudio() {
     );
   });
 
-  const handleExport = () => {
-    const json = exportSnapshotJson();
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${runtime.sessionId}-rev${projection.revision}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   const handleImportFile = async (file: File) => {
     const text = await file.text();
     importSnapshotJson(text);
@@ -328,7 +319,7 @@ export function DataCenterStudio() {
                 {saveStatus === 'saved' ? t(locale, 'saved') : saveStatus === 'saving' ? t(locale, 'saving') : t(locale, 'unsaved')}
               </span>
             </button>
-            <button type="button" onClick={run(handleExport)}>
+            <button type="button" onClick={run(exportRoom)}>
               {t(locale, 'exportJson')}
             </button>
             <button type="button" onClick={run(() => importInputRef.current?.click())}>
@@ -512,6 +503,7 @@ export function DataCenterStudio() {
           {viewMode === 'logical-2d' && <StudioLogical2DCanvas media={cableTool.active ? cableTool.media : 'auto'} />}
           {viewMode === 'rack-2d' && <Rack2DElevation openPorts={candidates} />}
           {viewMode === 'rack-3d' && (
+            <ErrorBoundary area={['Phòng máy 3D', 'The 3D room']} onExport={exportRoom} instead={{ label: ['Xem tủ 2D', 'Open the 2D rack'], run: () => setViewMode('rack-2d') }}>
             <Suspense
               fallback={
                 <div className="r3d-loading" role="status" aria-busy="true">
@@ -521,6 +513,7 @@ export function DataCenterStudio() {
             >
               <Rack3DCanvas compatiblePortKeys={candidates} />
             </Suspense>
+            </ErrorBoundary>
           )}
 
           {/* Everything the studio says floats over the picture, so nothing in it moves. */}
@@ -756,6 +749,7 @@ export function DataCenterStudio() {
       </section>}
 
       {guiProjected && guiEngineDevice && (
+        <ErrorBoundary floating area={['Cửa sổ thiết bị', 'The device window']} resetKey={guiProjected.id} onExport={exportRoom}>
         <DeviceConfigModal
           key={guiProjected.id}
           startDesktop={guiDesktop}
@@ -781,6 +775,7 @@ export function DataCenterStudio() {
           onChanged={touchFromExternalCli}
           onClose={() => openGuiConfig(undefined)}
         />
+        </ErrorBoundary>
       )}
 
       <HeldCable />

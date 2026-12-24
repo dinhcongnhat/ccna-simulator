@@ -1,0 +1,17 @@
+[Unit]
+Description=Copy the OneNetLab database and prove that the copy restores
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/onenetlab/backup/backup.sh
+TimeoutStartSec=10min
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/backups/onenetlab
+ProtectHome=read-only
+LimitCORE=0

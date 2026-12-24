@@ -20,8 +20,11 @@ import './styles/library.css';
 import './styles/pages.css';
 import { useAuth } from './state/auth';
 import { useUiPrefs } from './i18n/locale';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { isAccountPage } from './routes';
 import { describeView, readPath, setDocumentText } from './seo/pages';
 
+const AccountPages = lazy(() => import('./features/auth/AccountPages').then((m) => ({ default: m.AccountPages })));
 const App = lazy(() => import('./App').then((m) => ({ default: m.App })));
 
 function subscribeHash(update: () => void) {
@@ -87,7 +90,7 @@ function Entry() {
           </div>
         }
       >
-        <App hash={hash} />
+        {isAccountPage(hash) ? <AccountPages hash={hash} /> : <App hash={hash} />}
       </Suspense>
     </>
   );
@@ -95,6 +98,7 @@ function Entry() {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    <ErrorBoundary page area={['Trang web', 'The page']}>
     <Suspense
       fallback={
         <div role="status" className="route-progress">
@@ -104,5 +108,6 @@ createRoot(document.getElementById('root')!).render(
     >
       <Entry />
     </Suspense>
+    </ErrorBoundary>
   </StrictMode>,
 );

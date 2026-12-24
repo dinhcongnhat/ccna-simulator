@@ -1,6 +1,6 @@
 import type { Pbq } from '@ccna-sim/engine';
 import { useUiPrefs } from '../../i18n/locale';
-import { fingerprint } from '../../features/academy/questionI18n';
+import { fingerprint } from '../../features/academy/fingerprint';
 import vietnamese from './pbqVi.json';
 
 const VI = vietnamese as unknown as Record<string, { h: string; t: Record<string, string> }>;

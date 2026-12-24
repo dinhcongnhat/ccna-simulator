@@ -10,7 +10,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const vite = await createServer({ root, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error' });
 const { PBQ_BANK } = await vite.ssrLoadModule('@ccna-sim/engine');
 const { pbqStrings } = await vite.ssrLoadModule('/src/components/pbq/pbqI18n.ts');
-const { fingerprint } = await vite.ssrLoadModule('/src/features/academy/questionI18n.ts');
+const { fingerprint } = await vite.ssrLoadModule('/src/features/academy/fingerprint.ts');
 await vite.close();
 
 if (process.argv.includes('--list')) {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { PBQ_BANK, QUESTION_BANK } from '@ccna-sim/engine';
 import { FULL_CCNA_QUESTION_BANK } from '../src/features/academy/curriculumData';
-import { localizeExamQuestion, localizeQuestion, localizeServerQuestion, fingerprint } from '../src/features/academy/questionI18n';
+import { localizeExamQuestion, localizeQuestion, localizeServerQuestion } from '../src/features/academy/questionI18n';
+import { fingerprint } from '../src/features/academy/fingerprint';
 import translations from '../src/features/academy/questionTranslations.json';
 import { pbqStrings } from '../src/components/pbq/pbqI18n';
 import pbqVi from '../src/components/pbq/pbqVi.json';

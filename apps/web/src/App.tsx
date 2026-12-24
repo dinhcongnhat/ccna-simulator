@@ -31,12 +31,13 @@ import { useAuth } from './state/auth';
 import { findAnyLab } from './state/customContent';
 import { DashboardView } from './features/academy/DashboardView';
 import { AiTutorDrawer } from './features/academy/AiTutorDrawer';
-import { LoginView, OAuthCallbackView, ResetPasswordView, type AuthMode } from './features/auth/LoginView';
 import { AccountView } from './features/auth/AccountView';
-import { LegalView } from './features/legal/LegalView';
 import { MyLabsView } from './features/mylab/MyLabsView';
 import { MyLabWorkspace } from './features/mylab/MyLabWorkspace';
 import { t, useUiPrefs } from './i18n/locale';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { exportCanvas, exportRoom } from './state/exportWork';
+import { parseHash } from './routes';
 
 const QuestionBankView = lazy(() => import('./features/academy/QuestionBankView').then(m => ({ default: m.QuestionBankView })));
 const ExamView = lazy(() => import('./components/ExamView').then(m => ({ default: m.ExamView })));
@@ -44,74 +45,6 @@ const PbqView = lazy(() => import('./components/pbq/PbqView').then(m => ({ defau
 const DataCenterStudio = lazy(() => import('./features/rack/DataCenterStudio').then(m => ({ default: m.DataCenterStudio })));
 const AuthoringView = lazy(() => import('./features/academy/AuthoringView').then(m => ({ default: m.AuthoringView })));
 const AdminView = lazy(() => import('./features/academy/AdminView').then(m => ({ default: m.AdminView })));
-
-type Route =
-  | { view: 'login'; mode: AuthMode; error?: string; next: string }
-  | { view: 'oauth'; code: string; next: string }
-  | { view: 'reset'; token: string }
-  | { view: 'legal'; doc: 'terms' | 'privacy' }
-  | { view: 'mylabs' }
-  | { view: 'mylab'; id: string }
-  | { view: 'account' }
-  | { view: 'sandbox' }
-  | { view: 'catalog' }
-  | { view: 'courses'; stage?: string }
-  | { view: 'history' }
-  | { view: 'mixed'; id: string }
-  | { view: 'lab'; id: string }
-  | { view: 'exam' }
-  | { view: 'pbq' }
-  | { view: 'datacenter' }
-  | { view: 'dashboard' }
-  | { view: 'questions' }
-  | { view: 'authoring' }
-  | { view: 'admin' };
-
-/** Only in-app hash routes may be used as a post-login destination (no open redirects). */
-function safeNext(value: string | null): string {
-  return value && /^#\/[\w\-/?=&%.]*$/.test(value) && !/^#\/(login|register|forgot-password|auth|reset-password)\b/.test(value)
-    ? value
-    : '#/dashboard';
-}
-
-function parseHash(hash: string): Route {
-  const q = new URLSearchParams(hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '');
-  const auth = /^#\/(login|register|forgot-password)\b/.exec(hash);
-  if (auth)
-    return {
-      view: 'login',
-      mode: auth[1] === 'register' ? 'register' : auth[1] === 'forgot-password' ? 'forgot' : 'login',
-      error: q.get('error') ?? undefined,
-      next: safeNext(q.get('next')),
-    };
-  if (/^#\/auth\/callback\b/.test(hash))
-    return {
-      view: 'oauth',
-      code: q.get('code') ?? '',
-      next: safeNext(q.get('next')),
-    };
-  if (/^#\/reset-password\b/.test(hash)) return { view: 'reset', token: q.get('token') ?? '' };
-  if (/^#\/terms\b/.test(hash)) return { view: 'legal', doc: 'terms' };
-  if (/^#\/privacy\b/.test(hash)) return { view: 'legal', doc: 'privacy' };
-  if (/^#\/account\b/.test(hash)) return { view: 'account' };
-  const my = /^#\/my-labs(?:\/([\w-]+))?/.exec(hash);
-  if (my) return my[1] ? { view: 'mylab', id: my[1] } : { view: 'mylabs' };
-  if (/^#\/datacenter\b/.test(hash)) return { view: 'datacenter' };
-  if (/^#\/dashboard\b/.test(hash) || /^#\/overview\b/.test(hash)) return { view: 'dashboard' };
-  const course = /^#\/courses(?:\/([\w-]+))?/.exec(hash);
-  if (course) return { view:'courses',stage:course[1] };
-  if (/^#\/history\b/.test(hash)) return { view:'history' };
-  const mixed = /^#\/exam\/([a-f0-9-]+)$/i.exec(hash);
-  if (mixed) return {view:'mixed',id:mixed[1]!};
-  if (/^#\/questions\b/.test(hash)) return { view: 'questions' };
-  if (/^#\/authoring\b/.test(hash)) return { view: 'authoring' };
-  if (/^#\/admin\b/.test(hash)) return { view: 'admin' };
-  if (/^#\/exam\b/.test(hash)) return { view: 'exam' };
-  if (/^#\/pbq\b/.test(hash)) return { view: 'pbq' };
-  const m = /^#\/labs(?:\/([\w-]+))?/.exec(hash);
-  if (!m) return { view: 'sandbox' };
-  return m[1] ? { view: 'lab', id: m[1] } : { view: 'catalog' };
-}
 
 function go(hash: string) {
   window.location.hash = hash;
@@ -216,42 +149,6 @@ export function App({ hash }: { hash: string }) {
   }, [route.view, isActiveTimedExam, setRouteAndExamLock]);
 
 
-  // Full-screen account pages: sign-in/registration, OAuth hand-off, password reset, legal.
-  if (route.view === 'login') {
-    return (
-      <div className="layout login">
-        <LoginView
-          key={route.mode}
-          initialMode={route.mode}
-          oauthError={route.error}
-          returnTo={route.next}
-          onSuccess={() => go(route.next)}
-        />
-      </div>
-    );
-  }
-  if (route.view === 'oauth') {
-    return (
-      <div className="layout login">
-        <OAuthCallbackView code={route.code} next={route.next} onFailed={(err) => window.location.replace(`#/login?error=${err}&next=${encodeURIComponent(route.next)}`)} />
-      </div>
-    );
-  }
-  if (route.view === 'reset') {
-    return (
-      <div className="layout login">
-        <ResetPasswordView token={route.token} onDone={() => go('#/login')} />
-      </div>
-    );
-  }
-  if (route.view === 'legal') {
-    return (
-      <div className="layout login">
-        <LegalView doc={route.doc} />
-      </div>
-    );
-  }
-
   const labPassed = labResults.filter((r) => r.status === 'pass').length;
 
   return (
@@ -290,6 +187,7 @@ export function App({ hash }: { hash: string }) {
         {route.view==='mylab' && <div ref={setContextBar} className="work-context"/>}
         {inLab && <progress className="work-progress" value={labPassed} max={labResults.length||1} aria-label={vi?'Tiến độ':'Progress'}/>}
       </div>
+      <ErrorBoundary area={['Trang này', 'This page']} resetKey={hash} onExport={route.view === 'datacenter' ? exportRoom : isUpstreamCanvas ? exportCanvas : undefined}>
       {route.view === 'datacenter' ? (
         <main id="main-content" className="catalog-wrap" style={{ overflow: 'hidden' }}>
           <DataCenterStudio />
@@ -356,7 +254,9 @@ export function App({ hash }: { hash: string }) {
         <>
           {inLab && !labCollapsed && (
             <aside className="lab-panel">
-              <LabPanel onBack={() => go(labHome)} onOpen={(id) => go(`#/labs/${id}`)} onCollapse={() => {setLabCollapsed(true);setMobile('canvas')}} />
+              <ErrorBoundary area={['Đề bài', 'The briefing']} resetKey={hash}>
+                <LabPanel onBack={() => go(labHome)} onOpen={(id) => go(`#/labs/${id}`)} onCollapse={() => {setLabCollapsed(true);setMobile('canvas')}} />
+              </ErrorBoundary>
             </aside>
           )}
           <main id="main-content" className="canvas">
@@ -402,7 +302,7 @@ export function App({ hash }: { hash: string }) {
                 onOpenGui={openDesktop}
               />
             </div>
-            {capture.open && <CapturePanel canEdit={!inLab} />}
+            {capture.open && <ErrorBoundary area={['Bảng bắt gói', 'The capture panel']}><CapturePanel canEdit={!inLab} /></ErrorBoundary>}
           </main>
 
           {!consoleCollapsed && (
@@ -495,9 +395,9 @@ export function App({ hash }: { hash: string }) {
                     </button>
                   </div>
                   {guiModalDevice===selected ? null : consoleMode === 'gui' ? (
-                    <DeviceConfigView key={`inline-gui-${selected.id}`} device={selected} variant="panel" onChanged={() => touch()} />
+                    <ErrorBoundary area={['Bảng cấu hình', 'The configuration panel']} resetKey={selected.id} onExport={exportCanvas}><DeviceConfigView key={`inline-gui-${selected.id}`} device={selected} variant="panel" onChanged={() => touch()} /></ErrorBoundary>
                   ) : selected instanceof WirelessController && gui ? (
-                    <WlcPanel wlc={selected} />
+                    <ErrorBoundary area={['Web GUI', 'The web GUI']} resetKey={selected.id}><WlcPanel wlc={selected} /></ErrorBoundary>
                   ) : (
                     <div className="terminal-shell">
                       <div className="terminal-frame">
@@ -531,13 +431,15 @@ export function App({ hash }: { hash: string }) {
         </>
       )}
 
+      </ErrorBoundary>
+
       {isUpstreamCanvas && <nav className="mobile-panes">
         {inLab&&<button aria-pressed={mobile==='brief'} onClick={()=>{setLabCollapsed(false);setMobile('brief')}}>{vi?'Đề bài':'Tasks'}</button>}
         <button aria-pressed={mobile==='canvas'} onClick={()=>setMobile('canvas')}>{vi?'Sơ đồ':'Topology'}</button>
         <button aria-pressed={mobile==='cli'&&consoleMode==='cli'} onClick={()=>{setConsoleCollapsed(false);setConsoleMode('cli');setMobile('cli')}}>CLI</button>
         <button aria-pressed={mobile==='cli'&&consoleMode==='gui'} onClick={()=>{setConsoleCollapsed(false);setConsoleMode('gui');setMobile('cli')}}>{vi?'Cấu hình':'Config'}</button>
       </nav>}
-      {guiModalDevice && <DeviceConfigModal key={guiModalDevice.id} device={guiModalDevice} startDesktop={modal?.desktop} initialApp={modal?.app} onChanged={touch} onClose={() => setModal(undefined)} />}
+      {guiModalDevice && <ErrorBoundary floating area={['Cửa sổ thiết bị', 'The device window']} resetKey={guiModalDevice.id} onExport={exportCanvas}><DeviceConfigModal key={guiModalDevice.id} device={guiModalDevice} startDesktop={modal?.desktop} initialApp={modal?.app} onChanged={touch} onClose={() => setModal(undefined)} /></ErrorBoundary>}
 
       <SaveCustomLabModal
         open={saveLabOpen}
@@ -547,7 +449,7 @@ export function App({ hash }: { hash: string }) {
       />
 
       <ConnectPortsModal />
-      {!isActiveTimedExam && <AiTutorDrawer />}
+      {!isActiveTimedExam && <ErrorBoundary area={['Trợ lý AI', 'The AI assistant']} resetKey={hash}><AiTutorDrawer /></ErrorBoundary>}
     </div>
   );
 }

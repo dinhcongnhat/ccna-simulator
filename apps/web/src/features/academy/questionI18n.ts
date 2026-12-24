@@ -1,6 +1,7 @@
 import type { ExamQuestion } from '@ccna-sim/engine';
 import type { ImportQuestionItem } from '@ccna-sim/contracts';
 import type { Locale } from '../../i18n/locale';
+import { fingerprint } from './fingerprint';
 import translations from './questionTranslations.json';
 
 /** One translated question. Every original stays in its own file; this holds the other language only. */
@@ -19,12 +20,6 @@ interface Translation {
 
 const VIETNAMESE = /[ăâđêôơưạ-ỹàáãéìíòóõùúýĩũ]/i;
 const BANK = translations as unknown as Record<string, Translation>;
-
-export function fingerprint(text: string): string {
-  let h = 5381;
-  for (let i = 0; i < text.length; i++) h = (Math.imul(h, 33) ^ text.charCodeAt(i)) >>> 0;
-  return h.toString(36);
-}
 
 const prefixed = (stem: string, translated: string, locale: Locale) => {
   const number = /^\[Câu (\d+)\]/.exec(stem)?.[1];

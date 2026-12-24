@@ -5,6 +5,7 @@ import type { Device, Shell } from '@ccna-sim/engine';
 import { useSimClock } from '../state/clock';
 import { useNetwork } from '../state/network';
 import { useUiPrefs } from '../i18n/locale';
+import { ErrorBoundary } from './ErrorBoundary';
 import { ConsoleSession, type ModeHint } from './consoleSession';
 
 /** `R1(config-if)#` to `R1(config)#`. */
@@ -87,7 +88,15 @@ function greeting(device: Device): string[] {
  * By default it uses the sandbox or lab network's shell; the PBQ trainer and the Data Center pass their own
  * `shell` and `onCommand`.
  */
-export function DeviceTerminal({ device, shell: own, onCommand, onProgress }: { device: Device; shell?: Shell; onCommand?: () => void; /** After every step of a command that takes time, such as each ping. */ onProgress?: () => void }) {
+export function DeviceTerminal(props: Parameters<typeof TerminalScreen>[0]) {
+  return (
+    <ErrorBoundary area={['Terminal', 'The terminal']} resetKey={props.device.id}>
+      <TerminalScreen {...props} />
+    </ErrorBoundary>
+  );
+}
+
+function TerminalScreen({ device, shell: own, onCommand, onProgress }: { device: Device; shell?: Shell; onCommand?: () => void; /** After every step of a command that takes time, such as each ping. */ onProgress?: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const open = useRef<ConsoleSession>(undefined);
   const [hint, setHint] = useState<ModeHint>();
