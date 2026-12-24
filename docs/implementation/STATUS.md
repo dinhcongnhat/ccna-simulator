@@ -418,7 +418,7 @@ MSDP, IPv6 multicast, IPv6 over the MPLS VPN, two stacks after a split, NAT on L
 - After: counts unchanged, API healthy, grading online, public pages and the 404 checked, eight screens opened in Chromium with no console errors. No real account was signed in.
 - Rollback: `bash /var/backups/onenetlab/production-20261223T161128Z-YuA8/switch.sh --rollback`.
 
-## Production v3 · in progress · started 2026-12-23
+## Production v3 · released 2026-12-24 · started 2026-12-23
 
 Branch `feature/production-v3`, local commits only. The owner approved the plan and **one** release at the end, on condition that every final check passes.
 
@@ -448,3 +448,12 @@ Branch `feature/production-v3`, local commits only. The owner approved the plan 
 - **Less to download.** Sign-in, password and legal pages are a bundle of their own (`AccountPages.tsx`, 13 KB) and fetch neither the simulator nor the terminal, before about 1.4 MB compressed. The translated questions (144 KB) load only with the pages that show questions.
 - **Operations.** `docker compose` stops without a database password or grader secret instead of using a known one; every container has a health check and at most 50 MB of log. Assets have one `Cache-Control` and are served from files compressed at build time. `deploy/release/` holds the scripts that prepare, check, switch and roll back a release; `deploy/backup/` copies the database every night, restores each copy in isolation before keeping it, and keeps 14. See `deploy/README.md`.
 - **Final checks.** Typecheck passed. Engine 1,768, web 1,869, small packages 87, `dotnet test` 28/28. Playwright chromium and upstream-en: 162/163 in the full run; the one failure expected the old header height (49 px) in `academy-library.spec.ts`, which the compact navbar made 47 px. Its number was corrected and the file passed 10/10. After that run only the Sandbox tool bar changed (CSS: it was 14 px too wide at 1280 px); the Sandbox, navbar and steady-canvas files passed again, 27/27.
+
+## Production release · 2026-12-24 01:54 UTC
+
+- Released web, API and grader of commit `6c01465` to https://onenetlab.com, as approved with the plan. PostgreSQL was not restarted.
+- Before: database dump that restores, previous images tagged `before-production-20261224t015146z-rrjt`, `check-release.sh` passed on a restored copy without network. It failed once on its own new rule, which asked for compression of a file under 1 KB; the rule was corrected, the images were not changed.
+- After: accounts, labs, attempts and questions unchanged; all four containers healthy; eight screens opened on the live site without a console error; a device dragged 60 steps in the Sandbox with none hidden; a command typed on R1. No real account was signed in.
+- The nightly backup is installed (`onenetlab-backup.timer`, about 19:30 UTC) and its first copy was made and restored.
+- Rollback: `deploy/release/switch.sh /var/backups/onenetlab/production-20261224T015146Z-rRJt --rollback`.
+- Open: 3D frame rate on a real graphics card, SMTP, support address, Cloudflare token (also readable on the command line of `cloudflared`), backups on another machine.
