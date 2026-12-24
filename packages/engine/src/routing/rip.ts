@@ -109,7 +109,7 @@ export class RipProcess {
 
   private transmit(i: Interface, msg: RipMessage, to?: Ipv4Address): void {
     const mode = this.authOf(i);
-    this.host.sendRip(i, mode && msg.version === 2 ? { ...msg, auth: signWith(mode, this.host.keyChain(i.rip!.keyChain!)) } : msg, to);
+    this.host.sendRip(i, mode && msg.version === 2 ? { ...msg, auth: signWith(mode, this.host.keyChain(i.rip!.keyChain!, 'send')) } : msg, to);
   }
 
   /** The versions an interface sends: `ip rip send version`, or what the process says. */

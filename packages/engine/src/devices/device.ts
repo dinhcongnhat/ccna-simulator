@@ -78,7 +78,7 @@ export type ErrDisableReason = 'link-state' | 'security-violation' | 'bpduguard'
 
 export type ChannelMode = 'on' | 'active' | 'passive' | 'desirable' | 'auto';
 
-export type ViolationMode = 'shutdown' | 'restrict' | 'protect';
+export type ViolationMode = 'shutdown' | 'restrict' | 'protect' | 'shutdown vlan';
 
 export interface SecureMac {
   mac: MacAddress;
@@ -103,6 +103,8 @@ export interface PortSecurityConfig {
   aging?: { minutes?: number; inactivity?: boolean; statics?: boolean };
   /** `maximum <n> vlan access|voice`. */
   vlanMax?: { access?: number; voice?: number };
+  /** `violation shutdown vlan`: the VLANs a violation closed on this port. */
+  shutVlans?: Set<number>;
 }
 
 /** Per-port spanning tree settings. */
@@ -513,6 +515,11 @@ export interface VrrpGroupConfig {
   /** On by default in VRRP, unlike HSRP. */
   preempt: boolean;
   description?: string;
+  /** `vrrp <g> track <object> decrement <n>`. */
+  tracks?: { object: number; decrement: number }[];
+  auth?: { md5: boolean; key: string };
+  /** `vrrp <g> timers advertise <s>`; every member must say the same. */
+  advertise?: number;
 }
 
 export type GlbpLoadBalancing = 'round-robin' | 'weighted' | 'host-dependent';
@@ -525,6 +532,13 @@ export interface GlbpGroupConfig {
   preempt: boolean;
   weighting: number;
   loadBalancing: GlbpLoadBalancing;
+  /** `weighting <max> lower <n> upper <n>`: below the lower threshold the router stops forwarding, above the upper one it starts again. */
+  lower?: number;
+  upper?: number;
+  tracks?: { object: number; decrement: number }[];
+  auth?: { md5: boolean; key: string };
+  /** `timers <hello> <hold>` in seconds. */
+  timers?: { hello: number; hold: number };
 }
 
 /** One storm-control threshold: a percentage of the link, or packets per second. */
@@ -557,6 +571,8 @@ export interface HsrpGroupConfig {
   name?: string;
   /** `preempt delay minimum <s>`. */
   preemptDelay?: number;
+  /** `preempt delay reload <s>`: the same after a reload, which every start of a simulation is. */
+  preemptReload?: number;
 }
 
 export interface HsrpInterfaceConfig {
@@ -583,6 +599,8 @@ export interface InterfaceEigrpConfig {
   /** `ip summary-address eigrp <as> <network> <mask> [distance]`. */
   summaries?: { network: string; prefix: number; ad?: number }[];
   authMode?: 'md5';
+  /** `authentication mode hmac-sha-256 <password>` (named mode). */
+  shaKey?: string;
   keyChain?: string;
   /** `no ip split-horizon eigrp <as>`, `no ip next-hop-self eigrp <as>`. */
   splitHorizon?: false;

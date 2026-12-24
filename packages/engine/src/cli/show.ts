@@ -12,9 +12,10 @@ import type { IpDevice, PingResult, Route, TracerouteResult } from '../devices/i
 import { L3Device } from '../devices/l3-device';
 import { Router } from '../devices/router';
 import { observeConfig, observeInterfaceConfig } from './commands-observe';
-import { campusConfig, campusPortConfig, flexConfig, vlanDetailConfig } from './commands-campus';
+import { campusConfig, campusPortConfig, flexConfig, lacpLines, vlanDetailConfig } from './commands-campus';
 import { ospfConfig } from '../routing/ospf';
 import { natConfig } from '../services/nat';
+import { keyLifeLines } from './commands-config-more';
 import { groupLines, policyInterfaceConfig } from './commands-policy';
 import { matchClauses, setClauses } from './commands-routing';
 import { formatAclEntry } from '../services/acl';
@@ -425,7 +426,8 @@ export function runningConfig(d: Device & IpDevice): string {
       if (i.privateMapping) out.push(` private-vlan mapping ${formatVlanList(i.privateMapping)}`);
       if (i.alwaysUp) out.push(' no autostate');
       out.push(...ipv6InterfaceConfig(i), ...dhcp6InterfaceConfig(i));
-      if (i.routed && i.channelGroup) out.push(` channel-group ${i.channelGroup.id} mode ${i.channelGroup.mode}`);
+      if ((i.routed || d.kind === 'router') && i.channelGroup) out.push(` channel-group ${i.channelGroup.id} mode ${i.channelGroup.mode}`);
+      if (d.kind === 'router') out.push(...lacpLines(i));
     }
     out.push(...interfaceExtrasConfig(d, i));
     for (const h of i.helpers ?? []) out.push(` ip helper-address ${h}`);
@@ -486,7 +488,7 @@ export function runningConfig(d: Device & IpDevice): string {
         const n = g.group === 0 ? '' : ` ${g.group}`;
         out.push(` standby${n} ip${g.vip ? ` ${g.vip}` : ''}`);
         if (g.priority !== 100) out.push(` standby${n} priority ${g.priority}`);
-        if (g.preempt) out.push(` standby${n} preempt${g.preemptDelay ? ` delay minimum ${g.preemptDelay}` : ''}`);
+        if (g.preempt) out.push(` standby${n} preempt${g.preemptDelay || g.preemptReload ? ' delay' : ''}${g.preemptDelay ? ` minimum ${g.preemptDelay}` : ''}${g.preemptReload ? ` reload ${g.preemptReload}` : ''}`);
         if (g.timers) out.push(` standby${n} timers ${[g.timers.hello, g.timers.hold].map((t) => (t % 1000 || t < 1000 ? `msec ${t}` : t / 1000)).join(' ')}`);
         if (g.auth) out.push(` standby${n} authentication ${g.auth.md5 ? 'md5 key-string ' : ''}${g.auth.key}`);
         if (g.name) out.push(` standby${n} name ${g.name}`);
@@ -498,12 +500,18 @@ export function runningConfig(d: Device & IpDevice): string {
       if (g.vip) out.push(` vrrp ${g.group} ip ${g.vip}`);
       if (g.priority !== 100) out.push(` vrrp ${g.group} priority ${g.priority}`);
       if (!g.preempt) out.push(` no vrrp ${g.group} preempt`);
+      if (g.advertise) out.push(` vrrp ${g.group} timers advertise ${g.advertise}`);
+      if (g.auth) out.push(` vrrp ${g.group} authentication ${g.auth.md5 ? 'md5 key-string ' : 'text '}${g.auth.key}`);
+      for (const t of g.tracks ?? []) out.push(` vrrp ${g.group} track ${t.object} decrement ${t.decrement}`);
     }
     for (const g of i.glbp ?? []) {
       out.push(` glbp ${g.group} ip${g.vip ? ` ${g.vip}` : ''}`);
       if (g.priority !== 100) out.push(` glbp ${g.group} priority ${g.priority}`);
       if (g.preempt) out.push(` glbp ${g.group} preempt`);
-      if (g.weighting !== 100) out.push(` glbp ${g.group} weighting ${g.weighting}`);
+      if (g.timers) out.push(` glbp ${g.group} timers ${g.timers.hello} ${g.timers.hold}`);
+      if (g.auth) out.push(` glbp ${g.group} authentication ${g.auth.md5 ? 'md5 key-string ' : 'text '}${g.auth.key}`);
+      if (g.weighting !== 100 || g.lower !== undefined || g.upper !== undefined) out.push(` glbp ${g.group} weighting ${g.weighting}${g.lower !== undefined ? ` lower ${g.lower}` : ''}${g.upper !== undefined ? ` upper ${g.upper}` : ''}`);
+      for (const t of g.tracks ?? []) out.push(` glbp ${g.group} weighting track ${t.object} decrement ${t.decrement}`);
       if (g.loadBalancing !== 'round-robin') out.push(` glbp ${g.group} load-balancing ${g.loadBalancing}`);
     }
     if (i.cdp === false) out.push(' no cdp enable');
@@ -560,9 +568,10 @@ export function runningConfig(d: Device & IpDevice): string {
       for (const c of setClauses(e)) out.push(` set ${c}`);
     }
     for (const [name, es] of d.communityLists) for (const e of es) out.push(`ip community-list ${/^\d+$/.test(name) ? '' : e.expanded ? 'expanded ' : 'standard '}${name} ${e.action} ${e.values.join(' ')}`);
+    if (d.kind === 'router' && (d as Router).bundles.systemPriority !== 32_768) out.push(`lacp system-priority ${(d as Router).bundles.systemPriority}`);
     for (const [name, keys] of d.keyChains) {
       out.push('!', `key chain ${name}`);
-      for (const [id, text] of keys) out.push(` key ${id}`, ...(text ? [`  key-string ${text}`] : []));
+      for (const [id, text] of keys) out.push(` key ${id}`, ...(text ? [`  key-string ${text}`] : []), ...keyLifeLines(d.keyLives.get(`${name}|${id}`)));
     }
     if (!(d instanceof Firewall)) for (const [n, g] of d.objectGroups) out.push('!', `object-group ${g.kind} ${n}`, ...(g.description ? [` description ${g.description}`] : []), ...groupLines(g).map((l) => ` ${l}`));
     for (const acl of d.acls.values()) {

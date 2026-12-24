@@ -42,10 +42,10 @@ interface ModelOption extends Model {
 
 const MODELS: Record<'router' | 'firewall' | 'switch' | 'l3switch' | 'server', ModelOption[]> = {
   router: [
-    { label: 'ISR 4331', detail: '3 × RJ45 1G', ports: 3 },
+    { label: 'Router 3 GE', detail: '3 × RJ45 1G', ports: 3 },
     { label: 'Router 3 GE + SFP', detail: '3 × RJ45 1G + 2 × SFP 1G', ports: 5 },
-    { label: 'ISR 4351', detail: '4 × RJ45 1G', ports: 4 },
-    { label: 'ISR 4451 + NIM', detail: '8 × RJ45 1G', ports: 8 },
+    { label: 'Router 4 GE', detail: '4 × RJ45 1G', ports: 4 },
+    { label: 'Router 8 GE', detail: '8 × RJ45 1G', ports: 8 },
     { label: 'WAN Router 10G', detail: '4 × RJ45 1G + 4 × SFP+ 10G', ports: '4ge+4sfp+' },
     { label: 'WAN Router 100G', detail: '4 × RJ45 1G + 4 × SFP+ 10G + 2 × QSFP28 100G', ports: '4ge+4sfp++2qsfp28' },
   ],

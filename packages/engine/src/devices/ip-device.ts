@@ -262,6 +262,11 @@ export abstract class IpDevice extends Device {
   defaultGateway?: Ipv4Address;
   /** Answer ARP for remote addresses we have a route to (IOS default on routed interfaces). */
   proxyArp = true;
+  /** `ip arp proxy disable`: no interface answers for others. */
+  protected get noProxyArp(): boolean {
+    return false;
+  }
+
   /** The DSCP this host's applications mark their own traffic with (a softphone marks EF). */
   marking?: number;
 
@@ -558,7 +563,7 @@ export abstract class IpDevice extends Device {
   }
 
   /** A QoS service policy on packets forwarded out of `iface`. */
-  protected qosOut(_iface: Interface, p: IpPacket): IpPacket | undefined {
+  protected qosOut(_iface: Interface, p: IpPacket, _from?: Interface): IpPacket | undefined {
     return p;
   }
 
@@ -1299,7 +1304,7 @@ export abstract class IpDevice extends Device {
     if (!out) return;
     if (!this.permits(path.iface, 'out', out)) return this.icmpError('unreachable', p, ingress, 'admin');
     if (out.flow !== undefined) flowTrace.hop(path.iface, 'output', out);
-    const queued = this.qosOut(path.iface, out);
+    const queued = this.qosOut(path.iface, out, ingress);
     if (queued) {
       this.ipStats.forwarded++;
       this.output(queued, path, false);
@@ -1440,7 +1445,7 @@ export abstract class IpDevice extends Device {
   }
 
   private shouldProxy(iface: Interface, target: Ipv4Address): boolean {
-    if (!this.forwarding || !this.proxyArp || iface.proxyArp === false) return false;
+    if (!this.forwarding || !this.proxyArp || iface.proxyArp === false || this.noProxyArp) return false;
     const ip = iface.ip!;
     if ([ip, ...(iface.secondary ?? [])].some((x) => sameSubnet(target, x.address, x.prefix))) return iface.localProxyArp === true;
     const path = this.lookup(target);

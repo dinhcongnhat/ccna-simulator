@@ -9,6 +9,8 @@ import { NhrpPort, type NhrpConfig } from './nhrp';
 /** `interface Tunnel<n>`: packets of one network carried inside packets of another. */
 export interface TunnelConfig {
   mode: 'gre' | 'ipip' | 'ipsec';
+  /** `tunnel mode ipv6ip`: the packet inside is IPv6 only. */
+  six?: boolean;
   /** An interface or an address of ours. */
   source?: string;
   destination?: Ipv4Address;
@@ -234,7 +236,7 @@ export class Tunnels {
     i.counters.out++;
     if (t.mode !== 'gre' && p.kind === 'isis') return;
     if (t.mode === 'ipsec') return this.host.seal(i, p as IpPacket | Ipv6Packet);
-    if (t.mode === 'ipip' && isIpv6Packet(p)) return;
+    if (t.mode === 'ipip' && isIpv6Packet(p) !== !!t.six) return;
     const dscp = 'dscp' in p ? p.dscp : undefined;
     const outside = { src: own, dst: t.destination, ttl: 255, ...(dscp ? { dscp } : {}), inner: p };
     this.host.launch(t.mode === 'ipip' ? { kind: 'ipip', ...outside, inner: p as IpPacket | Ipv6Packet } : { kind: 'gre', ...outside, ...(t.key !== undefined ? { key: t.key } : {}) }, t.vrf);

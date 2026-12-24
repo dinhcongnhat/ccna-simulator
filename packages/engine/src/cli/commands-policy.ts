@@ -516,6 +516,7 @@ const MAP_COMMANDS: Command[] = [
     const [first, ...more] = words(v).map((x) => ip(x));
     Object.assign(entry(s).set, { nextHop: first, moreHops: more.length ? more : undefined });
   } },
+  { syntax: 'set ip next-hop recursive <ip>', modes: MAP, help: 'A next hop that is not a neighbor; the routing table leads to it', run: (s, [a]) => void (entry(s).set.recursive = ip(a)) },
   { syntax: 'set ip next-hop verify-availability', modes: MAP, help: 'Use the next hop only while it answers', run: (s) => void (entry(s).set.verify = true) },
   { syntax: 'set ip next-hop verify-availability <ip> <1-65535> track <1-1000>', modes: MAP, help: 'A next hop that is used while a track object is up', run: (s, [a, q, t]) => {
     const e = entry(s).set;

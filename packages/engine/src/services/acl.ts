@@ -35,7 +35,7 @@ export interface PortMatch {
   ports: number[];
 }
 
-export type AclProtocol = 'ip' | 'icmp' | 'tcp' | 'udp' | 'ospf' | 'eigrp' | 'esp' | 'gre' | 'ipip' | 'igmp' | 'pim' | 'ipv6' | 'group';
+export type AclProtocol = 'ip' | 'icmp' | 'tcp' | 'udp' | 'ospf' | 'eigrp' | 'esp' | 'gre' | 'ipip' | 'igmp' | 'pim' | 'ahp' | 'ipv6' | 'group';
 
 /** The flags of a TCP header an entry can ask for. */
 export const TCP_FLAGS = ['syn', 'ack', 'fin', 'rst', 'psh', 'urg'] as const;
@@ -52,6 +52,8 @@ export interface AclEntry {
   icmpType?: string;
   /** TCP `established`: matches everything but the opening SYN. */
   established?: boolean;
+  /** `tos <0-15>`: the four bits after the precedence. */
+  tos?: number;
   log?: boolean;
   /** `log-input`: the same, with the interface the packet came in by. */
   logInput?: boolean;
@@ -140,9 +142,17 @@ const ICMP_MESSAGES: Record<string, { type: string; code?: string }> = {
 };
 const ICMP_BY_NUMBER: Record<string, string> = { '0': 'echo-reply', '3': 'unreachable', '4': 'source-quench', '5': 'redirect', '8': 'echo', '11': 'time-exceeded', '12': 'parameter-problem' };
 const ICMP_CODES: Record<string, string> = { '0': 'net-unreachable', '1': 'host-unreachable', '3': 'port-unreachable', '4': 'packet-too-big', '13': 'administratively-prohibited' };
-const PROTOCOL_NUMBERS: Record<string, AclProtocol> = { '1': 'icmp', '2': 'igmp', '4': 'ipip', '6': 'tcp', '17': 'udp', '47': 'gre', '50': 'esp', '88': 'eigrp', '89': 'ospf', '103': 'pim' };
+const PROTOCOL_NUMBERS: Record<string, AclProtocol> = { '1': 'icmp', '2': 'igmp', '4': 'ipip', '6': 'tcp', '17': 'udp', '47': 'gre', '50': 'esp', '51': 'ahp', '88': 'eigrp', '89': 'ospf', '103': 'pim' };
 export const DSCP_NAMES: Record<string, number> = { default: 0, cs1: 8, af11: 10, af12: 12, af13: 14, cs2: 16, af21: 18, af22: 20, af23: 22, cs3: 24, af31: 26, af32: 28, af33: 30, cs4: 32, af41: 34, af42: 36, af43: 38, cs5: 40, ef: 46, cs6: 48, cs7: 56 };
 export const PRECEDENCE_NAMES = ['routine', 'priority', 'immediate', 'flash', 'flash-override', 'critical', 'internet', 'network'];
+
+const TOS_NAMES: Record<string, number> = { normal: 0, 'min-monetary-cost': 1, 'max-reliability': 2, 'max-throughput': 4, 'min-delay': 8 };
+
+function parseTos(word: string): number {
+  const n = TOS_NAMES[word.toLowerCase()] ?? (/^\d+$/.test(word) ? Number(word) : -1);
+  if (n < 0 || n > 15) throw wrong(word);
+  return n;
+}
 
 /** A DSCP or precedence, by name or number. */
 export function parseMarking(word: string, what: 'dscp' | 'precedence'): number {
@@ -246,7 +256,7 @@ export function parseAclEntry(type: Acl['type'], words: string[], seq: number): 
     if (!w.done) throw wrong(w.peek());
     return { seq, action, protocol: 'ip', src, log, matches: 0 };
   }
-  const known = ['icmp', 'tcp', 'udp', 'ospf', 'eigrp', ...(six ? ['ipv6', 'esp'] : ['ip', 'esp', 'gre', 'ipip', 'igmp', 'pim'])];
+  const known = ['icmp', 'tcp', 'udp', 'ospf', 'eigrp', ...(six ? ['ipv6', 'esp'] : ['ip', 'esp', 'gre', 'ipip', 'igmp', 'pim', 'ahp'])];
   // `permit 2001:db8::/64 any` and `permit any any` leave out the protocol: any IPv6.
   const service = !six && (w.peek() ?? '').length > 2 && 'object-group'.startsWith(w.peek()!) ? (w.next(), w.next()) : undefined;
   const bare = six && !known.includes(w.peek() ?? 'ipv6');
@@ -265,6 +275,7 @@ export function parseAclEntry(type: Acl['type'], words: string[], seq: number): 
     else if (k === 'log-input') entry.log = entry.logInput = true;
     else if (k === 'dscp') entry.dscp = parseMarking(w.next(), 'dscp');
     else if (k === 'precedence' && !six) entry.precedence = parseMarking(w.next(), 'precedence');
+    else if (k === 'tos' && !six) entry.tos = parseTos(w.next());
     else if (k === 'fragments') entry.fragments = true;
     else if (protocol === 'tcp' && (TCP_FLAGS as readonly string[]).includes(k)) (entry.flags ??= []).push(k);
     else if (protocol === 'icmp' && !six && ICMP_BY_NUMBER[k] && !entry.icmpType) entry.icmpType = k === '3' && ICMP_CODES[w.peek() ?? ''] ? ICMP_CODES[w.next()]! : ICMP_BY_NUMBER[k];
@@ -332,6 +343,7 @@ function entryMatches(e: AclEntry, p: IpPacket, groups?: Acl['groups']): boolean
   if (e.fragments) return false;
   if (e.dscp !== undefined && (p.dscp ?? 0) !== e.dscp) return false;
   if (e.precedence !== undefined && (p.dscp ?? 0) >> 3 !== e.precedence) return false;
+  if (e.tos !== undefined && ((p.dscp ?? 0) & 7) << 1 !== e.tos) return false;
   if (e.flags && !(p.kind === 'tcp' && e.flags.some((f) => (f === 'ack' ? p.flags !== 'syn' && p.flags !== 'rst' : p.flags.split('-').includes(f))))) return false;
   if (e.service !== undefined) return serviceMatches(groups, e.service, p);
   if (e.protocol !== 'ip' && e.protocol !== 'ipv6' && e.protocol !== p.kind) return false;
@@ -396,6 +408,7 @@ export function formatAclEntry(e: AclEntry, type: Acl['type'], forConfig = false
   if (e.flags) parts.push(...e.flags);
   if (e.dscp !== undefined) parts.push(`dscp ${markingName(e.dscp, 'dscp')}`);
   if (e.precedence !== undefined) parts.push(`precedence ${markingName(e.precedence, 'precedence')}`);
+  if (e.tos !== undefined) parts.push(`tos ${Object.entries(TOS_NAMES).find(([, v]) => v === e.tos)?.[0] ?? e.tos}`);
   if (e.fragments) parts.push('fragments');
   if (e.log) parts.push(e.logInput ? 'log-input' : 'log');
   if (e.timeRange) parts.push(`time-range ${e.timeRange}`);

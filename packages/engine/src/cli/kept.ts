@@ -35,7 +35,7 @@ export function checked(name: string, value: string): string {
   if (range) return String(int(value, Number(range[1]), Number(range[2])));
   if (!name.includes('|')) return value;
   const words = name.slice(1, -1).split('|');
-  const hit = words.find((w) => w === value.toLowerCase()) ?? words.find((w) => abbrev(value, w));
+  const hit = words.find((w) => w.toLowerCase() === value.toLowerCase()) ?? words.find((w) => abbrev(value, w));
   if (!hit) throw new Error(INVALID);
   return hit;
 }

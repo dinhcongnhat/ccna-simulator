@@ -191,6 +191,8 @@ export interface Session {
   reloadRequested?: string;
   /** Privilege level; unset is 1 in user EXEC and 15 in privileged EXEC. */
   level?: number;
+  /** The folder in flash this session is in (`cd`). */
+  cwd?: string;
   /** The parser view this session is in. */
   view?: string;
   /** Who typed into this session, for the configuration change logger (`console`, or a VTY user). */
@@ -340,6 +342,15 @@ export function requireSwitch(s: Session): Switch {
   if (!(s.device instanceof Switch)) throw new NoSuchCommand();
   return s.device;
 }
+
+/** A device with port-channels: a switch, or a router (a firewall has commands of its own). */
+export function bundling(s: Session): Switch | Router {
+  if (!(s.device instanceof Switch) && s.device.kind !== 'router') throw new NoSuchCommand();
+  return s.device as Switch | Router;
+}
+
+/** The address a device names itself with in LACP and PAgP. */
+export const bundleMac = (d: Device): string => (d instanceof Switch ? d.bridgeMac : (d.interfaces[0]?.mac ?? ''));
 
 /** A router, a firewall or a switch: whatever can route, filter and stand in for a gateway. */
 export function requireL3(s: Session): L3Device {

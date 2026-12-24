@@ -1,6 +1,8 @@
 import { isValidIp, parsePrefix, prefixToMask } from '../core/addressing';
 import { WirelessController, wlanSecurity, type Wlan } from '../devices/wlc';
 import { guarded, isFault } from '../core/input-error';
+import { LightweightAp } from '../devices/ap';
+import { WEB_EPOCH } from '../services/http';
 import { completeLine } from './completion';
 import { Interaction, type Shell } from './remote';
 import { showArp } from './show';
@@ -12,6 +14,9 @@ interface WlcCommand {
   help: string;
   run(shell: WlcShell, args: string[]): string | void;
 }
+
+/** `Name......... value`, as the controller lines its answers up. */
+const dots = (label: string, value: string): string => `${label.padEnd(49, '.')} ${value}`;
 
 const INCORRECT = 'Incorrect input! Use \'help\' to list commands.';
 
@@ -53,7 +58,58 @@ const COMMANDS: WlcCommand[] = [
   { syntax: 'show port summary', help: 'Physical ports', run: (sh) => ['Port  Admin    Physical  Link', ...sh.wlc.interfaces.filter((i) => i.kind === 'physical').map((i, k) => `${String(k + 1).padEnd(6)}${(i.adminUp ? 'Enable' : 'Disable').padEnd(9)}${i.isUp ? 'Auto      Up' : 'Auto      Down'}`)].join('\n') },
   { syntax: 'show msglog', help: 'Controller event log', run: (sh) => sh.wlc.msglog.join('\n') || 'No messages.' },
   { syntax: 'show run-config commands', help: 'The configuration as commands', run: (sh) => sh.config().join('\n') },
+  { syntax: 'show run-config', help: 'The whole configuration, by part', run: (sh) => [sh.sysinfo(), sh.interfaceSummary(), sh.wlanSummary(), sh.apSummary(), sh.radiusSummary()].join('\n\n') },
+  { syntax: 'show ap config general <ap>', help: 'One access point in detail', run: (sh, [ap]) => sh.apDetail(ap!) },
+  { syntax: 'show ap join stats summary all', help: 'When each access point joined', run: (sh) => sh.joinStats() },
+  { syntax: 'show ap join stats summary <ap>', help: 'When one access point joined', run: (sh, [ap]) => sh.joinStats(ap) },
+  { syntax: 'show client detail <mac>', help: 'One wireless client in detail', run: (sh, [mac]) => sh.clientDetail(mac!) },
+  { syntax: 'show interface detailed <name>', help: 'One controller interface in detail', run: (sh, [name]) => sh.interfaceDetail(name!) },
+  { syntax: 'show 802.11a', help: 'The 5 GHz network', run: (sh) => sh.band('a') },
+  { syntax: 'show 802.11b', help: 'The 2.4 GHz network', run: (sh) => sh.band('b') },
+  { syntax: 'show country', help: 'Regulatory domain the channels come from', run: () => ['Configured Country............................. US  - United States', 'Configured Country Codes', '    US  - United States......................... 802.11a / 802.11b / 802.11g'].join('\n') },
+  { syntax: 'show time', help: 'Clock of the controller', run: (sh) => [`Time............................................. ${sh.clock()}`, '', 'Timezone delta................................... 0:0', '', 'NTP Servers', ...(sh.wlc.ntpServers.size ? [...sh.wlc.ntpServers].map(([n, a]) => `    ${String(n).padEnd(6)}${a}`) : ['    none'])].join('\n') },
+  { syntax: 'show traplog', help: 'Events the controller would report by SNMP', run: (sh) => [`Number of Traps Since Last Reset ................ ${sh.wlc.msglog.length}`, '', 'Log Trap', '--- --------------------------------------------------------------', ...sh.wlc.msglog.map((m, k) => `${String(k).padStart(3)} ${m}`)].join('\n') },
+  { syntax: 'show inventory', help: 'What the controller is', run: (sh) => [`Burned-in MAC Address............................ ${sh.wlc.port.mac}`, 'Maximum number of APs supported.................. 150', 'NAME: "Chassis"    , DESCR: "OneNetLab wireless controller"', `PID: ONL-WLC,  VID: V01,  SN: ${sh.wlc.port.mac.replaceAll('.', '').toUpperCase()}`].join('\n') },
+  { syntax: 'show boot', help: 'Software images', run: () => 'Primary Boot Image............................... 8.10.185.0 (default) (active)' },
+  { syntax: 'show network summary', help: 'Management access and network settings', run: (sh) => {
+    const { access } = sh.wlc;
+    const line = (n: string, on: boolean) => `${n.padEnd(49, '.')} ${on ? 'Enable' : 'Disable'}`;
+    return [line('Web Mode', access.webmode), line('Secure Web Mode', access.secureweb), line('Secure Shell (ssh)', access.ssh), line('Telnet', access.telnet), line('802.11a Network', !sh.wlc.bandsOff[1]), line('802.11b Network', !sh.wlc.bandsOff[0])].join('\n');
+  } },
+  { syntax: 'show mgmtuser', help: 'Management accounts', run: (sh) => ['User Name                 Permissions', '------------------------- ------------', ...[...sh.wlc.mgmtUsers].map(([n, u]) => `${n.padEnd(26)}${u.readWrite ? 'read-write' : 'read-only'}`)].join('\n') },
   // ---- system and interfaces
+  { syntax: 'config prompt <text>', help: 'Prompt of this command line', run: (sh, [t]) => void (sh.wlc.promptName = t) },
+  { syntax: 'config interface port <name> <port>', help: 'Physical port of an interface (this controller has one)', run: (sh, [name, port]) => {
+    if (sh.wlc.findIface(name!)?.kind !== 'subinterface') throw new Error(`Request failed - interface ${name} does not exist.`);
+    if (port !== '1') throw new Error('Incorrect input! This controller has port 1 only.');
+  } },
+  ...(['telnet', 'ssh', 'webmode', 'secureweb'] as const).map((w): WlcCommand => ({ syntax: `config network ${w} <state>`, help: `enable|disable ${w} for management (stored in the configuration; no effect in the simulation)`, run: (sh, [st]) => void (sh.wlc.access[w] = onOff(st)) })),
+  { syntax: 'config mgmtuser add <name> <password> <permission>', help: 'Management account, read-write or read-only (stored in the configuration; no effect in the simulation)', run: (sh, [name, password, p]) => {
+    if (p !== 'read-write' && p !== 'read-only') throw new Error(INCORRECT);
+    if (sh.wlc.mgmtUsers.has(name!)) throw new Error('Request failed - the user name is in use.');
+    sh.wlc.mgmtUsers.set(name!, { password: password!, readWrite: p === 'read-write' });
+  } },
+  { syntax: 'config mgmtuser delete <name>', help: 'Remove a management account', run: (sh, [name]) => {
+    if (!sh.wlc.mgmtUsers.delete(name!)) throw new Error(`Request failed - user ${name} does not exist.`);
+  } },
+  { syntax: 'config time ntp server <index> <ip>', help: 'NTP server; 0.0.0.0 removes it (stored in the configuration; no effect in the simulation)', run: (sh, [n, a]) => {
+    const index = Number(n);
+    if (!Number.isInteger(index) || index < 1 || index > 3) throw new Error(INCORRECT);
+    if (ip(a) === '0.0.0.0') sh.wlc.ntpServers.delete(index);
+    else sh.wlc.ntpServers.set(index, a!);
+  } },
+  { syntax: 'clear stats port <port>', help: 'Set the counters of the port to zero', run: (sh, [p]) => {
+    if (p !== '1') throw new Error(INCORRECT);
+    const { counters } = sh.wlc.port;
+    for (const k of Object.keys(counters) as (keyof typeof counters)[]) if (typeof counters[k] === 'number') (counters[k] as number) = 0;
+  } },
+  { syntax: 'reset system', help: 'Restart: every access point and client joins again', run: (sh) => {
+    sh.io.ask('Are you sure you would like to reset the system? (y/N) ', (a) => {
+      if (!/^y/i.test(a.trim())) return 'System not restarted!';
+      sh.wlc.restart();
+      return 'System will now restart!';
+    });
+  } },
   { syntax: 'config sysname <name>', help: 'Controller name', run: (sh, [name]) => void (sh.wlc.hostname = name!) },
   { syntax: 'config interface address management <ip> <mask> <gateway>', help: 'Management address', run: (sh, [a, m, g]) => sh.wlc.setInterfaceAddress('management', ip(a), parsePrefix(m!), ip(g)) },
   { syntax: 'config interface vlan <name> <vlan>', help: 'VLAN of an interface (0 = untagged)', run: (sh, [name, v]) => {
@@ -77,6 +133,7 @@ const COMMANDS: WlcCommand[] = [
     if (!sh.wlc.findIface(w.interface)?.ip) throw new Error(`Request failed - interface ${w.interface} has no address.`);
     w.enabled = true;
   } },
+  { syntax: 'config wlan broadcast-ssid <state> <id>', help: 'enable|disable: name the network in beacons, or hide it', run: (sh, [st, id]) => void (sh.disabledWlan(id).hidden = !onOff(st) || undefined) },
   { syntax: 'config wlan disable <id>', help: 'Stop a WLAN', run: (sh, [id]) => sh.wlc.disableWlan(sh.wlan(id)) },
   { syntax: 'config wlan interface <id> <name>', help: 'Map a WLAN to an interface (its VLAN)', run: (sh, [id, name]) => {
     const w = sh.disabledWlan(id);
@@ -116,6 +173,20 @@ const COMMANDS: WlcCommand[] = [
   { syntax: 'config 802.11b channel ap <ap> <channel>', help: '2.4 GHz channel (1-11) or global (DCA)', run: (sh, [ap, ch]) => sh.setChannel('b', ap!, ch!) },
   { syntax: 'config 802.11a channel ap <ap> <channel>', help: '5 GHz channel (36-165) or global (DCA)', run: (sh, [ap, ch]) => sh.setChannel('a', ap!, ch!) },
   { syntax: 'config 802.11b channel global auto', help: 'Run DCA again for every AP not set by hand', run: (sh) => sh.wlc.rerunDca() },
+  { syntax: 'config 802.11a channel global auto', help: 'Run DCA again for every AP not set by hand', run: (sh) => sh.wlc.rerunDca() },
+  { syntax: 'config 802.11b enable network', help: 'Switch the 2.4 GHz network on', run: (sh) => void (sh.wlc.bandsOff[0] = false) },
+  { syntax: 'config 802.11b disable network', help: 'Switch the 2.4 GHz network off on every access point', run: (sh) => void (sh.wlc.bandsOff[0] = true) },
+  { syntax: 'config 802.11a enable network', help: 'Switch the 5 GHz network on', run: (sh) => void (sh.wlc.bandsOff[1] = false) },
+  { syntax: 'config 802.11a disable network', help: 'Switch the 5 GHz network off on every access point', run: (sh) => void (sh.wlc.bandsOff[1] = true) },
+  // ---- access points
+  { syntax: 'config ap name <new> <ap>', help: 'Rename an access point', run: (sh, [to, from]) => sh.wlc.renameAp(from!, to!) },
+  { syntax: 'config ap reset <ap>', help: 'Restart an access point', run: (sh, [name]) => {
+    const ap = sh.apDevice(name!);
+    sh.io.ask('Would you like to reset it now? (y/n) ', (a) => {
+      if (/^y/i.test(a.trim())) ap.restart('reset by the controller');
+      return '';
+    });
+  } },
   // ---- clients and tools
   { syntax: 'config client deauthenticate <mac>', help: 'Disconnect a client', run: (sh, [mac]) => {
     if (!sh.wlc.deauthenticate(mac!.toLowerCase())) throw new Error(`Request failed - client ${mac} not found.`);
@@ -147,11 +218,11 @@ export class WlcShell implements Shell {
   constructor(readonly wlc: WirelessController) {}
 
   get prompt(): string {
-    return this.io.prompt ?? `(${this.wlc.hostname}) >`;
+    return this.io.prompt ?? `(${this.wlc.promptName ?? this.wlc.hostname}) >`;
   }
 
   execute(line: string): string {
-    const out = guarded(() => this.run(line.trim()));
+    const out = guarded(() => (this.io.active ? this.io.execute(line) : this.run(line.trim())));
     this.wlc.network?.converge();
     return out;
   }
@@ -212,7 +283,97 @@ export class WlcShell implements Shell {
     return `Send count=3, Receive count=${ok} from ${dst}`;
   }
 
+  apDevice(name: string): LightweightAp {
+    const ap = this.wlc.aps.has(name) ? [...(this.wlc.network?.devices.values() ?? [])].find((d): d is LightweightAp => d instanceof LightweightAp && d.hostname === name) : undefined;
+    if (!ap) throw new Error(`Request failed - AP ${name} is not joined.`);
+    return ap;
+  }
+
+  clock(at = this.wlc.network?.scheduler.now ?? 0): string {
+    // "Thu, 01 Jan 2026 00:00:00 GMT" -> "Thu Jan 01 00:00:00 2026"
+    const [day, date, month, year, time] = new Date(WEB_EPOCH + at).toUTCString().replace(',', '').split(' ');
+    return `${day} ${month} ${date} ${time} ${year}`;
+  }
+
   // ---------------------------------------------------------------- show output
+
+  apDetail(name: string): string {
+    const ap = this.apDevice(name);
+    const row = dots;
+    const [b, a] = this.wlc.channelsFor(name);
+    return [
+      row('Cisco AP Name', name),
+      row('MAC Address', ap.nic.mac),
+      row('IP Address Configuration', ap.dhcp ? 'DHCP' : 'Static IP assigned'),
+      row('IP Address', ap.nic.ip?.address ?? '0.0.0.0'),
+      row('IP NetMask', ap.nic.ip ? prefixToMask(ap.nic.ip.prefix) : '0.0.0.0'),
+      row('Gateway IP Addr', ap.defaultGateway ?? '0.0.0.0'),
+      row('Primary Cisco Switch Name', ap.primaryBase?.name ?? 'Not Configured'),
+      row('Primary Cisco Switch IP Address', ap.primaryBase?.address ?? 'Not Configured'),
+      row('Administrative State', 'ADMIN_ENABLED'),
+      row('Operation State', 'REGISTERED'),
+      row('AP Mode', 'Local'),
+      row('S/W  Version', '8.10.185.0'),
+      row('802.11b radio', `${ap.radios[0].isUp ? 'up' : 'down'}, channel ${b}`),
+      row('802.11a radio', `${ap.radios[1].isUp ? 'up' : 'down'}, channel ${a}`),
+      row('Number of clients', String([...this.wlc.clients.values()].filter((c) => c.ap === name).length)),
+    ].join('\n');
+  }
+
+  joinStats(only?: string): string {
+    const rows = [...this.wlc.aps.values()].filter((a) => only === undefined || a.name === only);
+    if (only !== undefined && !rows.length) throw new Error(`Request failed - AP ${only} is not joined.`);
+    return [dots('Number of APs', String(rows.length)), '', 'AP Name             IP Address       Status    Joined at', '------------------  ---------------  --------  ------------------------', ...rows.map((a) => `${a.name.padEnd(20)}${a.address.padEnd(17)}Joined    ${this.clock(a.joinedAt)}`)].join('\n');
+  }
+
+  clientDetail(mac: string): string {
+    const hex = mac.toLowerCase().replace(/[^0-9a-f]/g, '');
+    const c = [...this.wlc.clients.values()].find((x) => x.mac.replaceAll('.', '') === hex);
+    if (hex.length !== 12) throw new Error(INCORRECT);
+    if (!c) return 'Client not found.';
+    const w = this.wlc.wlans.get(c.wlan)!;
+    const vlan = this.wlc.vlanOf(w);
+    return [
+      dots('Client MAC Address', c.mac),
+      dots('Client Username', c.username ?? 'N/A'),
+      dots('AP Name', c.ap),
+      dots('Client State', c.state === 'RUN' ? 'Associated' : 'Probing'),
+      dots('Wireless LAN Id', String(c.wlan)),
+      dots('Wireless LAN Network Name (SSID)', w.ssid),
+      dots('BSSID', c.bssid),
+      dots('IP Address', c.ip ?? 'Unknown'),
+      dots('Policy Manager State', c.state),
+      dots('Security', SECURITY_NAMES[c.security]),
+      dots('Interface', w.interface),
+      dots('VLAN', vlan === 0 ? 'untagged' : String(vlan ?? 'unknown')),
+    ].join('\n');
+  }
+
+  interfaceDetail(name: string): string {
+    const i = this.wlc.wlcInterfaces().find((x) => x.name === name);
+    if (!i) throw new Error(`Request failed - interface ${name} does not exist.`);
+    return [
+      dots('Interface Name', i.name),
+      dots('MAC Address', this.wlc.port.mac),
+      dots('IP Address', i.address ?? '0.0.0.0'),
+      dots('IP Netmask', i.prefix === undefined ? '0.0.0.0' : prefixToMask(i.prefix)),
+      dots('IP Gateway', i.gateway ?? '0.0.0.0'),
+      dots('VLAN', i.vlan === 0 ? 'untagged' : String(i.vlan)),
+      dots('Physical Port', '1'),
+      dots('AP Manager', i.name === 'management' ? 'Yes' : 'No'),
+      dots('WLANs on it', [...this.wlc.wlans.values()].filter((w) => w.interface === i.name).map((w) => w.id).join(', ') || 'none'),
+    ].join('\n');
+  }
+
+  band(b: 'a' | 'b'): string {
+    const k = b === 'b' ? 0 : 1;
+    return [
+      dots(`802.11${b} Network`, this.wlc.bandsOff[k] ? 'Disabled' : 'Enabled'),
+      dots('Channel Assignment', [...this.wlc.radioConfig.values()].some((c) => c[b] !== undefined) ? 'DCA, with some set by hand' : 'DCA (automatic)'),
+      dots('Access points', String(this.wlc.aps.size)),
+      ...[...this.wlc.aps.keys()].map((ap) => dots(`  ${ap}`, `channel ${this.wlc.channelsFor(ap)[k]}`)),
+    ].join('\n');
+  }
 
   sysinfo(): string {
     const m = this.wlc.management;
@@ -254,6 +415,7 @@ export class WlcShell implements Shell {
       `Profile Name..................................... ${w.profile}`,
       `Network Name (SSID).............................. ${w.ssid}`,
       `Status........................................... ${yes(w.enabled)}`,
+      `Broadcast SSID................................... ${yes(!w.hidden)}`,
       `Interface........................................ ${w.interface}`,
       `VLAN............................................. ${this.wlc.vlanOf(w) === 0 ? 'untagged' : this.wlc.vlanOf(w) ?? 'unknown'}`,
       'Security',
@@ -320,7 +482,13 @@ export class WlcShell implements Shell {
   /** The interactive CLI always masks keys. Lab definitions need simulated keys for replay. */
   config(options: { forLabReplay?: boolean } = {}): string[] {
     const w = this.wlc;
-    const out = [`config sysname ${w.hostname}`];
+    const out = [`config sysname ${w.hostname}`, ...(w.promptName === undefined ? [] : [`config prompt ${w.promptName}`])];
+    const factory = { telnet: false, ssh: true, webmode: false, secureweb: true };
+    for (const k of Object.keys(factory) as (keyof typeof factory)[]) if (w.access[k] !== factory[k]) out.push(`config network ${k} ${w.access[k] ? 'enable' : 'disable'}`);
+    for (const [n, u] of w.mgmtUsers) out.push(`config mgmtuser add ${n} ${options.forLabReplay ? u.password : '****'} ${u.readWrite ? 'read-write' : 'read-only'}`);
+    for (const [n, a] of w.ntpServers) out.push(`config time ntp server ${n} ${a}`);
+    if (w.bandsOff[0]) out.push('config 802.11b disable network');
+    if (w.bandsOff[1]) out.push('config 802.11a disable network');
     for (const i of w.wlcInterfaces()) {
       if (i.name !== 'management') out.push(`config interface create ${i.name} ${i.vlan}`);
       else if (i.vlan !== 0) out.push(`config interface vlan management ${i.vlan}`);
@@ -339,6 +507,7 @@ export class WlcShell implements Shell {
         if (wl.akm.sae) out.push(`config wlan security wpa akm sae enable ${wl.id}`);
         if (wl.psk) out.push(`config wlan security wpa akm psk set-key ascii ${options.forLabReplay ? wl.psk : '****'} ${wl.id}`);
       }
+      if (wl.hidden) out.push(`config wlan broadcast-ssid disable ${wl.id}`);
       for (const r of wl.radius) out.push(`config wlan radius_server auth add ${wl.id} ${r}`);
       if (wl.enabled) out.push(`config wlan enable ${wl.id}`);
     }

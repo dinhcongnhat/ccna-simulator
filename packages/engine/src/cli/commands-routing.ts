@@ -1,5 +1,5 @@
 import { Firewall } from '../devices/firewall';
-import { classfulPrefix, ipToInt, isValidIp, networkAddress, parsePrefix } from '../core/addressing';
+import { classfulPrefix, intToIp, ipToInt, isValidIp, networkAddress, parsePrefix } from '../core/addressing';
 import type { BgpNeighbor, BgpProcess, BgpTable, PeerFamily } from '../routing/bgp';
 import { STUB_KINDS, type EigrpProcess, type KValues } from '../routing/eigrp';
 import type { InterfaceEigrpConfig, InterfaceRipConfig } from '../devices/device';
@@ -573,7 +573,7 @@ export const ROUTING_COMMANDS: Command[] = [
   } },
   { syntax: 'no bgp default ipv4-unicast', modes: BGP, help: 'New neighbors are not active for IPv4 until told', run: (s) => void (bgp(s).ipv4Default = false) },
   { syntax: 'bgp default ipv4-unicast', modes: BGP, help: 'New neighbors are active for IPv4', run: (s) => void (bgp(s).ipv4Default = true) },
-  { syntax: 'bgp cluster-id <ip>', modes: BGP, help: 'Configure Route-Reflector Cluster-id', run: (s, [a]) => void (bgp(s).clusterId = ip(a)) },
+  { syntax: 'bgp cluster-id <ip>', modes: BGP, help: 'Configure Route-Reflector Cluster-id', run: (s, [a]) => void (bgp(s).clusterId = /^\d+$/.test(a!) ? intToIp(int(a, 1, 4_294_967_295)) : ip(a)) },
   { syntax: 'no bgp cluster-id', modes: BGP, help: 'Use the router ID', run: (s) => void (bgp(s).clusterId = undefined) },
   { syntax: 'maximum-paths <1-32>', modes: FAMILY, help: 'Forward packets over multiple external paths', run: (s, [n]) => void (familyOf(s).maximumPaths = int(n, 1, 32)) },
   { syntax: 'no maximum-paths', modes: FAMILY, help: 'The best path only', run: (s) => void (familyOf(s).maximumPaths = 1) },
@@ -832,13 +832,13 @@ function enterMap(s: Session, name: string, action: 'permit' | 'deny', seq: numb
 /** What `no set ...` takes away, longest words first. */
 const SET_KEYS: [string, (keyof RouteMapEntry['set'])[]][] = [
   ['metric-type', ['metricType']], ['metric', ['metric', 'metricStep']], ['local-preference', ['localPref']], ['weight', ['weight']], ['as-path', ['prepend']], ['comm-list', ['dropCommunities']],
-  ['ip next-hop verify-availability', ['verify', 'tracked']], ['ip next-hop', ['nextHop', 'moreHops']], ['ip default next-hop', ['defaultNextHops']], ['ip dscp', ['dscp']], ['ip precedence', ['precedence']], ['ip df', ['df']],
+  ['ip next-hop recursive', ['recursive']], ['ip next-hop verify-availability', ['verify', 'tracked']], ['ip next-hop', ['nextHop', 'moreHops']], ['ip default next-hop', ['defaultNextHops']], ['ip dscp', ['dscp']], ['ip precedence', ['precedence']], ['ip df', ['df']],
   ['ip', ['nextHop', 'moreHops']], ['ipv6', ['nextHop']], ['origin', ['origin']], ['community', ['communities', 'additive']], ['tag', ['tag']], ['interface', ['interfaces']], ['default interface', ['defaultInterface']], ['vrf', ['vrf']], ['global', ['vrf']],
 ];
 
 /** The `set` lines of a route map entry, as they are typed. */
 export function setClauses(e: RouteMapEntry): string[] {
-  const { metric, metricStep, metricType, localPref, weight, prepend, nextHop, moreHops, origin, communities, additive, tag, dropCommunities, tracked, verify, interfaces, vrf, defaultNextHops, defaultInterface, dscp, precedence, df } = e.set;
+  const { metric, metricStep, metricType, localPref, weight, prepend, nextHop, moreHops, origin, communities, additive, tag, dropCommunities, tracked, verify, interfaces, vrf, defaultNextHops, defaultInterface, dscp, precedence, df, recursive } = e.set;
   return [
     ...(communities ? [`community ${communities.join(' ')}${additive ? ' additive' : ''}`] : []),
     ...(dropCommunities !== undefined ? [`comm-list ${dropCommunities} delete`] : []),
@@ -853,6 +853,7 @@ export function setClauses(e: RouteMapEntry): string[] {
     ...(df !== undefined ? [`ip df ${df}`] : []),
     ...(tracked ?? []).map((t) => `ip next-hop verify-availability ${t.ip} ${t.seq} track ${t.track}`),
     ...(nextHop ? [`${nextHop.includes(':') ? 'ipv6' : 'ip'} next-hop ${[nextHop, ...(moreHops ?? [])].join(' ')}`] : []),
+    ...(recursive ? [`ip next-hop recursive ${recursive}`] : []),
     ...(verify ? ['ip next-hop verify-availability'] : []),
     ...(interfaces ?? []).map((i) => `interface ${i}`),
     ...(vrf !== undefined ? [vrf === 'global' ? 'global' : `vrf ${vrf}`] : []),

@@ -14,6 +14,7 @@ import { packetBytes } from '../services/qos';
 import { displayIfName, normaliseIfName, shortName, type Interface } from './device';
 import { ipMtu, type Resolved, type StaticRoute } from './ip-device';
 import { L3Device } from './l3-device';
+import { Bundles, type ChannelView } from '../switching/etherchannel';
 import { Pppoe, PPPOE_MTU, type PppoeClientSpec, type PppoeServerSpec, type PppSession } from '../services/pppoe';
 import type { AaaMethod } from '../services/aaa';
 import { parseLayout, portNames, setPortType, type PortPlan, type PortType } from './ports';
@@ -402,13 +403,16 @@ export class Router extends L3Device {
   }
 
   override tick(): void {
+    // A firewall runs its port-channels itself, before its failover.
+    if (this.kind === 'router') this.tickSwitching();
     super.tick();
     this.pppoe.tick();
   }
 
   override settle(): boolean {
+    const bundles = this.kind === 'router' && this.settleSwitching();
     const ppp = this.pppoe.settle();
-    return super.settle() || ppp;
+    return super.settle() || ppp || bundles;
   }
 
   get forwarding(): boolean {
@@ -422,9 +426,11 @@ export class Router extends L3Device {
     const sub = /^(.+)\.(\d+)$/.exec(canonical);
     if (sub) {
       const parent = this.findIface(sub[1]!);
-      if (!parent || parent.kind !== 'physical') throw new Error(`Invalid interface ${name}`);
+      if (!parent || (parent.kind !== 'physical' && parent.kind !== 'port-channel')) throw new Error(`Invalid interface ${name}`);
       return this.addSubinterface(displayIfName(canonical), parent);
     }
+    const po = /^port-channel(\d+)$/.exec(canonical);
+    if (po) return this.createPortChannel(Number(po[1]));
     if (/^loopback\d+$/.test(canonical)) return this.addInterface(displayIfName(canonical), true, 'loopback', (i) => i.adminUp);
     if (this.kind === 'router' && /^dialer\d+$/.test(canonical)) return this.addInterface(displayIfName(canonical), true, 'dialer', (i) => i.adminUp);
     if (this.kind === 'router' && /^tunnel\d+$/.test(canonical)) {
@@ -437,6 +443,85 @@ export class Router extends L3Device {
     throw new Error(`Invalid interface ${name}`);
   }
 
+  // ---------------------------------------------------------------- port-channels
+
+  /** `channel-group <n> mode ...`: ports that work as one, with LACP or without. */
+  readonly bundles: Bundles = new Bundles({
+    interfaces: this.interfaces,
+    system: () => this.interfaces[0]!.mac,
+    send: (port, frame) => super.send(port, frame),
+    // A member has no settings of its own on a routed port-channel.
+    matches: () => true,
+    changed: () => this.reportLinks(),
+    debug: (line) => this.debug.event('etherchannel', line),
+  });
+  private bundlesSettled = false;
+
+  protected createPortChannel(id: number): Interface {
+    if (id < 1 || id > 64) throw new Error('Invalid port-channel number');
+    return this.addInterface(`Port-channel${id}`, true, 'port-channel', (i) => i.adminUp && this.bundles.working(i).length > 0);
+  }
+
+  /** `channel-group <id> mode <mode>`. */
+  joinChannel(port: Interface, id: number, mode: 'on' | 'active' | 'passive'): string | undefined {
+    if (this.kind === 'router' && port.ip) throw new Error(`Command rejected: ${port.name} has an IP address; put it on the port-channel instead`);
+    if (this.interfaces.some((i) => i.parent === port)) throw new Error(`${port.name} has sub-interfaces; put them on the port-channel instead`);
+    this.bundles.check(port, id, mode);
+    const known = this.bundles.find(id);
+    const po = known ?? this.createPortChannel(id);
+    port.channelGroup = { id, mode };
+    port.bundled = false;
+    this.bundlesSettled = false;
+    this.shareMacs();
+    if (known) return undefined;
+    return this.kind === 'router' ? `Creating a port-channel interface ${po.name}` : `INFO: ${po.name} was created; give it the name and address (interface ${po.name})`;
+  }
+
+  leaveChannel(port: Interface): void {
+    this.bundles.leave(port);
+    this.shareMacs();
+  }
+
+  channels(): ChannelView[] {
+    return this.bundles.views();
+  }
+
+  /** A port-channel uses the address of its first member, and sub-interfaces that of the port they are on. */
+  protected shareMacs(): void {
+    for (const po of this.bundles.channels) {
+      const first = this.bundles.members(po)[0];
+      if (first) po.mac = first.mac;
+    }
+    for (const i of this.interfaces) if (i.parent) i.mac = i.parent.mac;
+  }
+
+  protected override send(out: Interface, frame: Frame): void {
+    if (out.kind === 'port-channel') return this.bundles.carry(out, frame);
+    super.send(out, frame);
+  }
+
+  override receive(on: Interface, frame: Frame): void {
+    const p = frame.payload;
+    if (p.kind === 'lacp' || p.kind === 'pagp') return this.bundles.hear(on, p);
+    if (!on.channelGroup) return this.receiveWire(on, frame);
+    if (this.receiveDiscovery(on, frame) || !on.bundled) return;
+    this.receiveWire(this.bundles.logicalOf(on), frame);
+  }
+
+  override get switchingReady(): boolean {
+    return this.bundlesSettled || !this.bundles.channels.length;
+  }
+
+  override tickSwitching(): void {
+    this.bundles.tick();
+  }
+
+  override settleSwitching(): boolean {
+    const changed = this.bundles.settle();
+    this.bundlesSettled = !changed;
+    return changed;
+  }
+
   protected addSubinterface(name: string, parent: Interface): Interface {
     const iface = this.addInterface(name, true, 'subinterface', (i) => i.adminUp && i.parent!.isUp && i.encapVlan !== undefined);
     iface.parent = parent;
@@ -444,7 +529,8 @@ export class Router extends L3Device {
     return iface;
   }
 
-  receive(on: Interface, frame: Frame): void {
+  /** A frame off a wire or a port-channel, sub-interfaces told apart by their tag. */
+  private receiveWire(on: Interface, frame: Frame): void {
     if (this.receiveDiscovery(on, frame)) return;
     const subs = this.interfaces.filter((i) => i.parent === on && i.isUp);
     let target: Interface | undefined;

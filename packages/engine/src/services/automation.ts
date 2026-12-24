@@ -76,6 +76,14 @@ export function cronMatches(entry: string, clock: number): boolean {
 const HISTORY = 50;
 const QUEUE = 20;
 
+/** Where a waiting applet goes on, and with what. */
+interface Paused {
+  at: number;
+  vars: Vars;
+  branches: boolean[];
+  shell?: { execute(line: string): string };
+}
+
 export class Automation {
   readonly applets = new Map<string, Applet>();
   readonly environment = new Map<string, string>();
@@ -85,6 +93,8 @@ export class Automation {
   private queue: Waiting[] = [];
   private lastMinute?: number;
   private running = false;
+  /** Applets in the middle of `action <label> wait <seconds>`. */
+  private sleeping: { until: number; applet: Applet; paused: Paused }[] = [];
 
   constructor(private readonly host: AutomationHost) {}
 
@@ -140,6 +150,9 @@ export class Automation {
       if (k.recurring && k.every) while (k.next <= now) k.next += k.every;
       else this.occurrences.delete(k.name);
     }
+    const awake = this.sleeping.filter((w) => w.until <= now);
+    this.sleeping = this.sleeping.filter((w) => w.until > now);
+    for (const w of awake) if (this.applets.get(w.applet.name) === w.applet) this.run(w.applet, {}, w.paused), (ran = true);
     const work = this.queue;
     this.queue = [];
     for (const w of work) this.run(w.applet, w.vars), (ran = true);
@@ -152,20 +165,23 @@ export class Automation {
   }
 
   /** Runs an applet from its first action to its last. */
-  run(a: Applet, vars: Vars): Vars {
-    a.lastRun = this.host.now();
-    this.history.push({ at: this.host.clock(), name: a.name, event: vars._event_type_string ?? 'none' });
+  run(a: Applet, vars: Vars, paused?: Paused): Vars {
+    if (!paused) {
+      a.lastRun = this.host.now();
+      this.history.push({ at: this.host.clock(), name: a.name, event: vars._event_type_string ?? 'none' });
+    }
     if (this.history.length > HISTORY) this.history.shift();
-    const all: Vars = { ...Object.fromEntries(this.environment), _event_pub_time: String(Math.floor(this.host.clock() / 1000)), _event_id: String(this.history.length), ...vars };
+    const all: Vars = paused?.vars ?? { ...Object.fromEntries(this.environment), _event_pub_time: String(Math.floor(this.host.clock() / 1000)), _event_id: String(this.history.length), ...vars };
     const fill = (t: string) => t.replace(/\$\{?([A-Za-z_]\w*)\}?/g, (whole, name: string) => all[name] ?? whole);
     const lines = [...a.actions].sort(([x], [y]) => compareLabels(x, y)).map(([, line]) => line);
     // One entry for each open `if`: whether its branch runs.
-    const branches: boolean[] = [];
-    let shell: { execute(line: string): string } | undefined;
+    const branches: boolean[] = paused?.branches ?? [];
+    let shell: { execute(line: string): string } | undefined = paused?.shell;
     const nested = this.running;
     this.running = true;
     try {
-      for (const line of lines) {
+      for (let n = paused?.at ?? 0; n < lines.length; n++) {
+        const line = lines[n]!;
         const [verb = '', ...raw] = split(line);
         const w = raw.map(fill);
         if (verb === 'if') {
@@ -222,6 +238,9 @@ export class Automation {
           case 'puts':
             this.host.log(`%HA_EM-6-LOG: ${a.name}: ${w.join(' ')}`);
             break;
+          case 'wait':
+            this.sleeping.push({ until: this.host.now() + Math.max(0, Number(w[0]) || 0) * 1000, applet: a, paused: { at: n + 1, vars: all, branches, shell } });
+            return all;
           case 'reload':
             this.host.reload(`EEM policy ${a.name}`);
             return all;
@@ -247,7 +266,7 @@ export class Automation {
 }
 
 const LEVELS = ['emergencies', 'alerts', 'critical', 'errors', 'warnings', 'notifications', 'informational', 'debugging'];
-export const ACTIONS = ['syslog', 'cli', 'mail', 'set', 'append', 'increment', 'decrement', 'regexp', 'info', 'puts', 'reload', 'exit', 'if', 'else', 'end'];
+export const ACTIONS = ['syslog', 'cli', 'mail', 'set', 'append', 'increment', 'decrement', 'regexp', 'info', 'puts', 'wait', 'reload', 'exit', 'if', 'else', 'end'];
 
 function safeMatch(pattern: string, text: string): RegExpExecArray | null {
   try {

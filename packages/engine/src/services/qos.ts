@@ -1,6 +1,6 @@
 import { tcpBytes } from '../core/tcp';
 import type { IpPacket } from '../core/frames';
-import type { Interface } from '../devices/device';
+import { portSpeedMbps, type Interface } from '../devices/device';
 import { dscpName } from './dscp';
 
 /** One `match` line in a class map. */
@@ -9,13 +9,18 @@ export type ClassMatch =
   | { kind: 'dscp'; values: number[] }
   | { kind: 'precedence'; values: number[] }
   | { kind: 'access-group'; acl: string }
-  | { kind: 'protocol'; protocol: string };
+  | { kind: 'protocol'; protocol: string }
+  | { kind: 'input-interface'; name: string }
+  | { kind: 'vlan'; values: number[] }
+  | { kind: 'class-map'; name: string }
+  | { kind: 'not'; match: ClassMatch };
 
 export interface ClassMap {
   name: string;
   /** `match-all` (every line must match) or `match-any`. IOS defaults to match-all. */
   matchAll: boolean;
   matches: ClassMatch[];
+  description?: string;
 }
 
 export interface Rate {
@@ -27,12 +32,18 @@ export interface Rate {
 export interface PolicyClass {
   name: string;
   setDscp?: number;
-  priority?: Rate;
+  /** `priority` alone is strict and unlimited; `priority level <1-2>` ranks two of them. */
+  priority?: Rate & { level?: 1 | 2 };
   bandwidth?: Rate & { remaining?: boolean };
   /** Single-rate policer in bits per second; exceeding traffic is dropped or re-marked. */
-  police?: { cir: number; exceed: 'drop' | 'transmit' | { dscp: number } };
+  police?: { cir: number; percent?: number; bc?: number; conform?: PoliceAction; exceed: PoliceAction };
   /** `shape average <bps>`: holds the class to this rate, queuing (delaying) the excess instead of dropping it. */
   shape?: number;
+  /** `shape average percent <n>`: that share of the link. `shape peak`: twice the rate, as IOS sizes Be like Bc. */
+  shapePercent?: number;
+  shapePeak?: boolean;
+  /** `drop`: nothing of this class gets through. */
+  drop?: boolean;
   fairQueue?: boolean;
   /** `queue-limit <n> packets`: how deep the class queue may grow before tail drop (IOS default 64). */
   queueLimit?: number;
@@ -42,10 +53,28 @@ export interface PolicyClass {
   child?: string;
 }
 
+export type PoliceAction = 'drop' | 'transmit' | { dscp: number };
+
+/** The bucket of a policer in bytes: what was typed, or CIR/32 and at least 1500, as IOS sizes it. */
+export const burstOf = (p: { cir: number; bc?: number }): number => p.bc ?? Math.max(1500, p.cir / 8 / 32);
+
+/** A class with its percentages turned into bits per second of the link it is used on. */
+export function resolved(c: PolicyClass, linkBps: number): PolicyClass {
+  if (c.shapePercent === undefined && !c.shapePeak && c.police?.percent === undefined) return c;
+  const shape = c.shapePercent !== undefined ? (linkBps * c.shapePercent) / 100 : c.shape;
+  return {
+    ...c,
+    ...(shape !== undefined ? { shape: c.shapePeak ? shape * 2 : shape } : {}),
+    ...(c.police?.percent !== undefined ? { police: { ...c.police, cir: Math.max(8000, Math.round((linkBps * c.police.percent) / 100)) } } : {}),
+  };
+}
+
 export interface RandomDetect {
   dscpBased: boolean;
   /** `random-detect dscp|precedence <value> <min> <max> [<denominator>]` overrides, by DSCP or precedence. */
   thresholds: Record<number, WredThreshold>;
+  /** `random-detect ecn`: kept in the configuration; hosts here do not speak ECN, so packets are dropped as without it. */
+  ecn?: boolean;
 }
 
 export interface WredCounters {
@@ -111,6 +140,11 @@ export interface QosHooks {
   now(): number;
 }
 
+/** Kbps of an interface, for percentages: its `bandwidth`, or the port speed. */
+export function linkKbps(i: Interface): number {
+  return i.bandwidth ?? (i.kind === 'tunnel' ? 100 : portSpeedMbps(i) * 1000);
+}
+
 export const CLASS_DEFAULT = 'class-default';
 
 /** Approximate sizes, used for byte counters and policing: IOS pings are 100 bytes, more when asked for. */
@@ -155,8 +189,24 @@ export class Qos {
 
   constructor(private readonly hooks: QosHooks) {}
 
-  private matches(m: ClassMatch, p: IpPacket): boolean {
+  private hits(cm: ClassMap, p: IpPacket, from?: Interface, seen: string[] = []): boolean {
+    if (!cm.matches.length || seen.includes(cm.name)) return false;
+    const test = (m: ClassMatch) => this.matches(m, p, from, [...seen, cm.name]);
+    return cm.matchAll ? cm.matches.every(test) : cm.matches.some(test);
+  }
+
+  private matches(m: ClassMatch, p: IpPacket, from: Interface | undefined, seen: string[]): boolean {
     switch (m.kind) {
+      case 'not':
+        return !this.matches(m.match, p, from, seen);
+      case 'class-map': {
+        const other = this.classMaps.get(m.name);
+        return other !== undefined && this.hits(other, p, from, seen);
+      }
+      case 'input-interface':
+        return from?.name === m.name;
+      case 'vlan':
+        return from !== undefined && m.values.includes(from.encapVlan ?? from.vlan ?? (from.mode === 'access' ? from.accessVlan : -1));
       case 'any':
         return true;
       case 'dscp':
@@ -171,13 +221,11 @@ export class Qos {
   }
 
   /** The class a packet falls into under a policy: the first that matches, else class-default. */
-  classify(policy: PolicyMap, p: IpPacket): PolicyClass {
+  classify(policy: PolicyMap, p: IpPacket, from?: Interface): PolicyClass {
     for (const c of policy.classes) {
       if (c.name === CLASS_DEFAULT) continue;
       const cm = this.classMaps.get(c.name);
-      if (!cm || !cm.matches.length) continue;
-      const hit = cm.matchAll ? cm.matches.every((m) => this.matches(m, p)) : cm.matches.some((m) => this.matches(m, p));
-      if (hit) return c;
+      if (cm && this.hits(cm, p, from)) return c;
     }
     return policy.classes.find((c) => c.name === CLASS_DEFAULT) ?? { name: CLASS_DEFAULT };
   }
@@ -196,43 +244,43 @@ export class Qos {
    * Runs the interface's service policy for one direction on a packet. Returns the packet, possibly
    * re-marked, or `undefined` when a policer drops it.
    */
-  apply(iface: Interface, dir: 'input' | 'output', p: IpPacket): IpPacket | undefined {
+  apply(iface: Interface, dir: 'input' | 'output', p: IpPacket, from: Interface | undefined = dir === 'input' ? iface : undefined): IpPacket | undefined {
     const name = iface.servicePolicy?.[dir];
     const policy = name ? this.policyMaps.get(name) : undefined;
-    return policy ? this.applyPolicy(policy, iface, dir, p, '') : p;
+    return policy ? this.applyPolicy(policy, iface, dir, p, '', from) : p;
   }
 
-  private applyPolicy(policy: PolicyMap, iface: Interface, dir: 'input' | 'output', p: IpPacket, parent: string): IpPacket | undefined {
-    const cls = this.classify(policy, p);
+  private applyPolicy(policy: PolicyMap, iface: Interface, dir: 'input' | 'output', p: IpPacket, parent: string, from: Interface | undefined): IpPacket | undefined {
+    const cls = resolved(this.classify(policy, p, from), iface.kind ? linkKbps(iface) * 1000 : 0);
     const child = cls.child ? this.policyMaps.get(cls.child) : undefined;
     const key = parent + cls.name;
     // A traffic generator probe only traces the path and markings; the queuing model does the counting.
     if (p.flow !== undefined) {
       const marked = cls.setDscp !== undefined ? { ...p, dscp: cls.setDscp } : p;
-      return child ? this.applyPolicy(child, iface, dir, marked, `${key}/`) : marked;
+      return child ? this.applyPolicy(child, iface, dir, marked, `${key}/`, from) : marked;
     }
     const c = this.counter(iface, dir, key);
     const bytes = packetBytes(p);
     c.packets++;
     c.bytes += bytes;
+    if (cls.drop) return void c.exceeded++;
     let out = cls.setDscp !== undefined ? { ...p, dscp: cls.setDscp } : p;
     if (cls.police) {
-      // Single token bucket: refills at CIR, holding at most Bc = CIR/32 bytes (at least 1500), as IOS sizes it.
-      const bc = Math.max(1500, cls.police.cir / 8 / 32);
+      // Single token bucket: refills at CIR, holding at most Bc bytes.
+      const bc = burstOf(cls.police);
       const now = this.hooks.now();
       c.tokens = Math.min(bc, (c.tokens ?? bc) + ((now - (c.refilledAt ?? now)) / 1000) * (cls.police.cir / 8));
       c.refilledAt = now;
-      if (c.tokens >= bytes) {
+      const fits = c.tokens >= bytes;
+      if (fits) {
         c.tokens -= bytes;
         c.conformed++;
-      } else {
-        c.exceeded++;
-        const exceed = cls.police.exceed;
-        if (exceed === 'drop') return undefined;
-        if (exceed !== 'transmit') out = { ...out, dscp: exceed.dscp };
-      }
+      } else c.exceeded++;
+      const action = fits ? (cls.police.conform ?? 'transmit') : cls.police.exceed;
+      if (action === 'drop') return undefined;
+      if (action !== 'transmit') out = { ...out, dscp: action.dscp };
     }
-    return child ? this.applyPolicy(child, iface, dir, out, `${key}/`) : out;
+    return child ? this.applyPolicy(child, iface, dir, out, `${key}/`, from) : out;
   }
 
   /** Kbps a class reserves on a link of `linkKbps`, for the admission check. */
@@ -249,13 +297,14 @@ export class Qos {
   admission(policy: PolicyMap, iface: Interface, dir: 'input' | 'output', linkKbps: number): string | undefined {
     if (dir === 'input') {
       for (const pm of this.withChildren(policy)) {
-        const queued = pm.classes.find((c) => c.priority || c.bandwidth || c.fairQueue || c.shape || c.queueLimit || c.randomDetect);
+        const queued = pm.classes.find((c) => c.priority || c.bandwidth || c.fairQueue || c.shape || c.shapePercent || c.queueLimit || c.randomDetect);
         if (queued) return `Queueing (priority, bandwidth, fair-queue, shape) is not supported in the input direction (class ${queued.name})`;
       }
       return undefined;
     }
     let used = 0;
-    for (const c of policy.classes) {
+    for (const raw of policy.classes) {
+      const c = resolved(raw, linkKbps * 1000);
       const want = Qos.reserved(c, linkKbps);
       if (used + want > linkKbps) return `I/f ${iface.name} class ${c.name} requested bandwidth ${want} (kbps), available only ${linkKbps - used} (kbps)`;
       used += want;
@@ -292,7 +341,7 @@ export class Qos {
   config(): string[] {
     const out: string[] = [];
     for (const cm of this.classMaps.values()) {
-      out.push(`class-map match-${cm.matchAll ? 'all' : 'any'} ${cm.name}`, ...cm.matches.map((m) => ` match ${formatMatch(m)}`), '!');
+      out.push(`class-map match-${cm.matchAll ? 'all' : 'any'} ${cm.name}`, ...(cm.description ? [` description ${cm.description}`] : []), ...cm.matches.map((m) => ` match ${formatMatch(m)}`), '!');
     }
     for (const pm of this.policyMaps.values()) {
       out.push(`policy-map ${pm.name}`);
@@ -315,6 +364,14 @@ export function formatMatch(m: ClassMatch): string {
       return /^\d+$/.test(m.acl) ? `access-group ${m.acl}` : `access-group name ${m.acl}`;
     case 'protocol':
       return `protocol ${m.protocol}`;
+    case 'input-interface':
+      return `input-interface ${m.name}`;
+    case 'vlan':
+      return `vlan ${m.values.join(' ')}`;
+    case 'class-map':
+      return `class-map ${m.name}`;
+    case 'not':
+      return `not ${formatMatch(m.match)}`;
   }
 }
 
@@ -322,15 +379,18 @@ function rate(r: Rate & { remaining?: boolean }): string {
   return r.percent !== undefined ? `${r.remaining ? 'remaining ' : ''}percent ${r.percent}` : String(r.kbps);
 }
 
+const actionName = (a: PoliceAction): string => (typeof a === 'string' ? a : `set-dscp-transmit ${dscpName(a.dscp)}`);
+
 /** The commands under `class <name>` in a policy map, as the running config shows them. */
 export function actionLines(c: PolicyClass): string[] {
   const out: string[] = [];
-  if (c.priority) out.push(`priority ${rate(c.priority)}`);
+  if (c.drop) out.push('drop');
+  if (c.priority) out.push(['priority', c.priority.level && `level ${c.priority.level}`, (c.priority.kbps ?? c.priority.percent) !== undefined && rate(c.priority)].filter(Boolean).join(' '));
   if (c.bandwidth) out.push(`bandwidth ${rate(c.bandwidth)}`);
-  if (c.shape !== undefined) out.push(`shape average ${c.shape}`);
+  if (c.shapePercent !== undefined || c.shape !== undefined) out.push(`shape ${c.shapePeak ? 'peak' : 'average'} ${c.shapePercent !== undefined ? `percent ${c.shapePercent}` : c.shape}`);
   if (c.police) {
-    const ex = c.police.exceed;
-    out.push(`police ${c.police.cir} conform-action transmit exceed-action ${ex === 'drop' ? 'drop' : ex === 'transmit' ? 'transmit' : `set-dscp-transmit ${dscpName(ex.dscp)}`}`);
+    const p = c.police;
+    out.push(`police ${p.percent !== undefined ? `cir percent ${p.percent}` : p.cir}${p.bc !== undefined ? ` bc ${p.bc}`.replace(p.percent === undefined ? ' bc' : /$^/, '') : ''} conform-action ${actionName(p.conform ?? 'transmit')} exceed-action ${actionName(p.exceed)}`);
   }
   if (c.setDscp !== undefined) out.push(`set dscp ${dscpName(c.setDscp)}`);
   if (c.fairQueue) out.push('fair-queue');
@@ -338,6 +398,7 @@ export function actionLines(c: PolicyClass): string[] {
   if (c.randomDetect) {
     const rd = c.randomDetect;
     out.push(rd.dscpBased ? 'random-detect dscp-based' : 'random-detect');
+    if (rd.ecn) out.push('random-detect ecn');
     for (const [k, t] of Object.entries(rd.thresholds)) out.push(`random-detect ${rd.dscpBased ? `dscp ${dscpName(Number(k))}` : `precedence ${k}`} ${t.min} ${t.max} ${t.denom}`);
   }
   if (c.child) out.push(`service-policy ${c.child}`);
@@ -390,14 +451,13 @@ export function showPolicyMapInterface(q: Qos, ifaces: Interface[], linkKbps: (i
 
 function policeLines(c: PolicyClass, k: ClassCounters): string[] {
   const p = c.police!;
-  const ex = p.exceed;
   return [
     'police:',
-    `    cir ${p.cir} bps, bc ${Math.max(1500, Math.round(p.cir / 8 / 32))} bytes`,
+    `    cir ${p.cir} bps, bc ${Math.round(burstOf(p))} bytes`,
     `  conformed ${k.conformed} packets; actions:`,
-    '    transmit',
+    `    ${actionName(p.conform ?? 'transmit')}`,
     `  exceeded ${k.exceeded} packets; actions:`,
-    `    ${ex === 'drop' ? 'drop' : ex === 'transmit' ? 'transmit' : `set-dscp-transmit ${dscpName(ex.dscp)}`}`,
+    `    ${actionName(p.exceed)}`,
   ];
 }
 
@@ -407,7 +467,8 @@ function policyBlock(q: Qos, i: Interface, dir: 'input' | 'output', pm: PolicyMa
   const out: string[] = [];
   seen.add(pm.name);
   const classes = pm.classes.some((c) => c.name === CLASS_DEFAULT) ? pm.classes : [...pm.classes, { name: CLASS_DEFAULT }];
-  for (const c of classes) {
+  for (const raw of classes) {
+    const c = resolved(raw, kbps * 1000);
     const cm = q.classMaps.get(c.name);
     const k = q.counter(i, dir, parent + c.name);
     const child = c.child && !seen.has(c.child) ? q.policyMaps.get(c.child) : undefined;
@@ -423,8 +484,8 @@ function policyBlock(q: Qos, i: Interface, dir: 'input' | 'output', pm: PolicyMa
       lines.push(
         '  Priority: Strict, b/w exceed drops: ' + (o?.priorityDrops ?? 0),
         '',
-        '  Priority Level: 1',
-        `  Priority: ${c.priority.percent !== undefined ? `${c.priority.percent}% (${reserved} kbps)` : `${reserved} (kbps)`}, burst bytes ${Math.round(reserved * 25)}`,
+        `  Priority Level: ${c.priority.level ?? 1}`,
+        c.priority.kbps === undefined && c.priority.percent === undefined ? '  Priority: Strict' : `  Priority: ${c.priority.percent !== undefined ? `${c.priority.percent}% (${reserved} kbps)` : `${reserved} (kbps)`}, burst bytes ${Math.round(reserved * 25)}`,
       );
     }
     // Every leaf class of an output policy has its own queue.
@@ -438,7 +499,8 @@ function policyBlock(q: Qos, i: Interface, dir: 'input' | 'output', pm: PolicyMa
       if (c.bandwidth) lines.push(`  bandwidth ${rate(c.bandwidth)}${c.bandwidth.remaining ? '' : ` (${Qos.reserved(c, kbps)} kbps)`}`);
       if (c.fairQueue) lines.push('  Flow Based Fair Queueing');
     }
-    if (c.shape !== undefined) lines.push(`  shape (average) cir ${c.shape}, bc ${Math.round(c.shape / 250)}, be ${Math.round(c.shape / 250)}`, `  target shape rate ${c.shape}`);
+    if (c.drop) lines.push('  drop');
+    if (c.shape !== undefined) lines.push(`  shape (${c.shapePeak ? 'peak' : 'average'}) cir ${c.shapePeak ? c.shape / 2 : c.shape}, bc ${Math.round(c.shape / 250)}, be ${Math.round(c.shape / 250)}`, `  target shape rate ${c.shape}`);
     if (c.randomDetect) lines.push(...wredLines(c.randomDetect, k));
     if (c.police) lines.push(...policeLines(c, k).map((l) => `  ${l}`));
     if (c.setDscp !== undefined) lines.push('  QoS Set', `    dscp ${dscpName(c.setDscp)}`, `      Packets marked ${k.packets}`);

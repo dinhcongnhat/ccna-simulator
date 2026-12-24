@@ -31,6 +31,8 @@ export interface HsrpGroupStatus {
   learnedTimers?: { hello: number; hold: number };
   /** Since when this router could take over, for `preempt delay`. */
   readySince?: number;
+  /** When this router was last active; not yet since it started when missing. */
+  lastActive?: number;
 }
 
 export interface HsrpHooks {
@@ -180,9 +182,9 @@ export class Hsrp {
     else {
       const ready = st.config.preempt && outranks(me, bestActive);
       st.readySince = ready ? (st.readySince ?? this.hooks.now()) : undefined;
-      next = ready && this.hooks.now() - st.readySince! >= (st.config.preemptDelay ?? 0) * 1000 ? 'Active' : backup();
+      next = ready && this.hooks.now() - st.readySince! >= Math.max(st.config.preemptDelay ?? 0, st.lastActive === undefined ? (st.config.preemptReload ?? 0) : 0) * 1000 ? 'Active' : backup();
     }
-    if (next === 'Active') st.readySince = undefined;
+    if (next === 'Active') [st.readySince, st.lastActive] = [undefined, this.hooks.now()];
 
     st.active = next === 'Active' ? 'local' : bestActive?.ip;
     const standbyPeer = others.filter((p) => p.state === 'standby').sort((a, b) => (outranks(a, b) ? -1 : 1))[0];
@@ -263,7 +265,7 @@ export function showStandby(h: Hsrp, now: number): string {
       `    Local virtual MAC address is ${mac} (v${version} default)`,
       `  Hello time ${seconds(timers.hello)}, hold time ${seconds(timers.hold)}`,
       ...(st.config.auth ? [st.config.auth.md5 ? '  Authentication MD5, key-string' : `  Authentication text, string "${st.config.auth.key}"`] : []),
-      `  Preemption ${st.config.preempt ? `enabled${st.config.preemptDelay ? `, delay min ${st.config.preemptDelay} secs` : ''}` : 'disabled'}`,
+      `  Preemption ${st.config.preempt ? `enabled${st.config.preemptDelay ? `, delay min ${st.config.preemptDelay} secs` : ''}${st.config.preemptReload ? `, delay reload ${st.config.preemptReload} secs` : ''}` : 'disabled'}`,
       `  Active router is ${st.active === 'local' ? 'local' : st.active ?? 'unknown'}`,
       `  Standby router is ${st.standby === 'local' ? 'local' : st.standby ? `${st.standby}, priority ${st.standbyPriority}` : 'unknown'}`,
       `  Priority ${prio} (configured ${st.config.priority})`,

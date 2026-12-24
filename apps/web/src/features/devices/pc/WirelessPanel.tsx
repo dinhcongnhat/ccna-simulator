@@ -16,7 +16,8 @@ export function WirelessPanel({ pc, isVi, notify }: HostProps) {
   const scanWifi = () => {
     if (!pc?.wifi) return;
     const found = pc.wifi.scanAll().map((b) => ({
-      ssid: b.wlan.ssid,
+      // A hidden network is seen, but not by name: that has to be typed.
+      ssid: b.wlan.hidden ? '' : b.wlan.ssid,
       security: b.wlan.security,
       apName: b.apName,
       channel: b.channel,
@@ -140,13 +141,14 @@ export function WirelessPanel({ pc, isVi, notify }: HostProps) {
               <button
                 key={`${n.ssid}-${idx}`}
                 type="button"
+                data-testid="wifi-network"
                 style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
                 onClick={() => {
                   setWifiSsid(n.ssid);
                   setWifiAuthMode(n.security === 'open' ? 'open' : n.security === 'wpa2-enterprise' ? 'enterprise' : 'psk');
                 }}
               >
-                <strong>{n.ssid}</strong>
+                <strong>{n.ssid || (isVi ? 'Mạng ẩn' : 'Hidden network')}</strong>
                 <span className="muted small">
                   {n.apName} · {signal(n.channel)} · {n.security}
                 </span>

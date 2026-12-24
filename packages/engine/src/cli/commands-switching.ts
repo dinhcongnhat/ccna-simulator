@@ -2,7 +2,7 @@ import type { ChannelMode, Interface, PortSecurityConfig, ViolationMode } from '
 import type { Switch } from '../devices/switch';
 import { showEtherchannelSummary } from '../switching/etherchannel';
 import { DEFAULT_BRIDGE_PRIORITY, compareBridge, showSpanningTree, showSpanningTreeSummary, showSpanningTreeVlan } from '../switching/stp';
-import { EXEC, INVALID, L2_IF_MODES, abbrev, iface, int, parseVlanList, requireSwitch, vlanId, type Command, type Session, wrong } from './common';
+import { EXEC, INVALID, L2_IF_MODES, abbrev, bundling, iface, int, parseVlanList, requireRouter, requireSwitch, vlanId, type Command, type Session, wrong } from './common';
 import { showDhcpSnooping, showDhcpSnoopingBinding, showInterfacesStatus, showPortSecurity, showPortSecurityAddress, showPortSecurityInterface } from './show-switching';
 
 /** Commands for spanning tree, EtherChannel and port security (Catalyst switches only). */
@@ -131,12 +131,17 @@ export const SWITCHING_COMMANDS: Command[] = [
 
   // EtherChannel
   { syntax: 'channel-group <n> mode <mode>', modes: L2_IF_MODES, help: 'on | active | passive | desirable | auto', choices: ['on', 'active', 'passive', 'desirable', 'auto'], run: (s, [n, mode]) => {
-    const { sw, i } = port(s);
     const m = CHANNEL_MODES.find((x) => abbrev(mode, x));
     if (!m) throw new Error(INVALID);
+    if (s.device.kind === 'router') {
+      if (m === 'desirable' || m === 'auto') throw wrong(mode!); // PAgP is a switch protocol
+      return requireRouter(s).joinChannel(iface(s), int(n, 1, 64), m);
+    }
+    const { sw, i } = port(s);
     return sw.joinChannel(i, int(n, 1, 48), m);
   } },
   { syntax: 'no channel-group', modes: L2_IF_MODES, help: 'Leave the EtherChannel', run: (s) => {
+    if (s.device.kind === 'router') return requireRouter(s).leaveChannel(iface(s));
     const { sw, i } = port(s);
     sw.leaveChannel(i);
   } },
@@ -219,7 +224,7 @@ export const SWITCHING_COMMANDS: Command[] = [
   { syntax: 'show spanning-tree', modes: EXEC, help: 'Spanning tree state for every VLAN', run: (s) => showSpanningTree(requireSwitch(s).stp) },
   { syntax: 'show spanning-tree vlan <id>', modes: EXEC, help: 'Spanning tree for one VLAN', run: (s, [id]) => showSpanningTreeVlan(requireSwitch(s).stp, vlanId(id)) },
   { syntax: 'show spanning-tree summary', modes: EXEC, help: 'Mode, root bridge and port counts', run: (s) => showSpanningTreeSummary(requireSwitch(s).stp) },
-  { syntax: 'show etherchannel summary', modes: EXEC, help: 'EtherChannels and their member ports', run: (s) => showEtherchannelSummary(requireSwitch(s).channels()) },
+  { syntax: 'show etherchannel summary', modes: EXEC, help: 'EtherChannels and their member ports', run: (s) => showEtherchannelSummary(bundling(s).channels(), s.device.kind === 'router') },
   { syntax: 'show port-security', modes: EXEC, help: 'Port security on every port', run: (s) => showPortSecurity(requireSwitch(s)) },
   { syntax: 'show port-security interface <name>', modes: EXEC, help: 'Port security on one port', run: (s, [name]) => showPortSecurityInterface(requireSwitch(s).iface(name!)) },
   { syntax: 'show port-security address', modes: EXEC, help: 'Secure MAC addresses', run: (s) => showPortSecurityAddress(requireSwitch(s)) },

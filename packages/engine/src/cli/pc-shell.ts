@@ -7,6 +7,7 @@ import type { Device } from '../devices/device';
 import { IpDevice, type ConnectResult } from '../devices/ip-device';
 import { Pc } from '../devices/pc';
 import { CliSession } from './session';
+import { windowsTool } from './windows-tools';
 import { mcastCommand } from './pc-multicast';
 import { finished, runToEnd, type ShellJob } from './job';
 import { pathping, windowsPingJob, windowsTraceJob, type WindowsPing } from './ping';
@@ -31,7 +32,11 @@ Options:
 
 const PC_HELP = `Available commands:
   show ?                                 OneNetLab utility: show arp, ip, ip route, interfaces, dns, dhcp ...
-  hostname | ver | systeminfo | tasklist | getmac [/v] | cls
+  hostname | whoami | ver | systeminfo | tasklist | taskkill /PID <n> | getmac [/v] | set | date /t | time /t | cls
+  shutdown /r                            Restart this computer
+  ftp <host> | tftp -i <host> get|put <file>   Copy files with a server
+  nbtstat -n | -a <host>                 NetBIOS names
+  Test-NetConnection <host> [-Port n] | Resolve-DnsName <name> | Get-NetIPAddress | Get-NetIPConfiguration   (PowerShell)
   route print | route add <net> mask <mask> <gateway> | route delete <net>
   dir | cd | md | rd | type | echo text > file | copy | move | ren | del
   net share | net view \\\\host | net use Z: \\\\host\\share | net use Z: /delete
@@ -93,6 +98,9 @@ Wi-Fi (laptops):
 export class PcShell implements Shell {
   readonly io = new Interaction();
   private lookup?: { type?: DnsType; server?: string };
+
+  /** `set`. */
+  private readonly env = new Map([['OS', 'Windows_NT'], ['PATH', 'C:\\Windows\\system32;C:\\Windows'], ['USERNAME', 'Admin'], ['HOMEDRIVE', 'C:'], ['TEMP', 'C:\\Temp']]);
 
   private readonly drive: DriveCommands;
   constructor(readonly pc: Pc) { this.drive=new DriveCommands(pc.shares); }
@@ -157,6 +165,7 @@ export class PcShell implements Shell {
       case 'hostname':
         return this.pc.hostname;
       case 'cls':
+      case 'clear':
         return '\x1b[2J\x1b[H\x1b[3J';
       case 'getmac':
         return getMac(this.pc, args.some((a) => /^[-/]v$/i.test(a)));
@@ -216,8 +225,15 @@ export class PcShell implements Shell {
       case 'traffic':
         return trafficCommand(this.pc, args);
       default:
-        return (this.pc.hasDesktop ? this.drive.run(line) : undefined) ?? `'${line.trim().split(/\s+/)[0]}' is not recognized as an internal or external command,\noperable program or batch file.`;
+        return (this.windows ? windowsTool({ pc: this.pc, io: this.io, drive: this.drive, env: this.env, host: (n) => this.host(n) }, cmd.toLowerCase(), args) : undefined) ?? (this.pc.hasDesktop ? this.drive.run(line) : undefined) ?? this.unknown(cmd);
     }
+  }
+
+  /** Whether this prompt is a Windows one. */
+  protected readonly windows: boolean = true;
+
+  protected unknown(cmd: string): string {
+    return `'${cmd}' is not recognized as an internal or external command,\noperable program or batch file.`;
   }
 
   private ipconfigCommand(args: string[]): string {
@@ -298,9 +314,10 @@ export class PcShell implements Shell {
   private networks(): string {
     const seen = new Map<string, { auth: string; cipher: string; bssids: string[] }>();
     for (const b of this.pc.wifi!.scanAll()) {
-      const entry = seen.get(b.wlan.ssid) ?? { ...SECURITY_LABEL[b.wlan.security], bssids: [] };
+      const name = b.wlan.hidden ? '' : b.wlan.ssid;
+      const entry = seen.get(name) ?? { ...SECURITY_LABEL[b.wlan.security], bssids: [] };
       entry.bssids.push(`${b.radio.mac} (${b.apName}, channel ${b.channel})`);
-      seen.set(b.wlan.ssid, entry);
+      seen.set(name, entry);
     }
     const lines = ['', `Interface name : ${this.pc.nic.name}`, `There are ${seen.size} networks currently visible.`];
     let n = 0;
@@ -541,7 +558,7 @@ export class PcShell implements Shell {
   }
 
   /** Hands a job to the terminal when it can show output as it arrives; otherwise runs it to the end. */
-  private launch(job: ShellJob, endless = false): string {
+  protected launch(job: ShellJob, endless = false): string {
     if (this.onJob) {
       this.onJob(job);
       return '';

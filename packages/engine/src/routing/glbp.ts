@@ -16,6 +16,7 @@ interface Peer {
   weighting: number;
   vip?: Ipv4Address;
   forwarders?: GlbpForwarder[];
+  idle?: boolean;
 }
 
 /** One GLBP group on one interface, as this router sees it. */
@@ -38,6 +39,11 @@ export interface GlbpGroupStatus {
   /** Next forwarder to hand out (round robin), and how many ARP replies each got (weighted). */
   cursor: number;
   handedOut: Map<number, number>;
+  /** The weighting fell below the lower threshold and has not come back above the upper one. */
+  idle?: boolean;
+  badAuth?: string;
+  /** Timers of the active gateway, for members without their own. */
+  learnedTimers?: { hello: number; hold: number };
 }
 
 export interface GlbpHooks {
@@ -46,6 +52,8 @@ export interface GlbpHooks {
   now(): number;
   send(iface: Interface, msg: GlbpMessage, srcMac: MacAddress): void;
   debug?(line: string): void;
+  /** Whether a track object is up. */
+  trackUp?(object: number): boolean;
 }
 
 /** GLBP virtual MACs are 0007.b400.XXYY: XX is the group, YY the forwarder number. */
@@ -93,6 +101,22 @@ export class Glbp {
     return st.config.vip ?? st.learnedVip;
   }
 
+  tracked(object: number): boolean {
+    return this.hooks.trackUp?.(object) ?? true;
+  }
+
+  /** The weighting less what every tracked object that is down takes away. */
+  weight(st: GlbpGroupStatus): number {
+    return Math.max(0, st.config.weighting - (st.config.tracks ?? []).reduce((sum, t) => sum + (this.hooks.trackUp?.(t.object) === false ? t.decrement : 0), 0));
+  }
+
+  /** Whether the thresholds of `weighting <n> lower <n> upper <n>` let this router forward. */
+  private judge(st: GlbpGroupStatus): void {
+    const w = this.weight(st);
+    if (w < (st.config.lower ?? 1)) st.idle = true;
+    else if (w >= (st.config.upper ?? st.config.weighting) || st.config.lower === undefined) st.idle = false;
+  }
+
   /** Forwarders this router answers for right now. */
   owned(st: GlbpGroupStatus): GlbpForwarder[] {
     const me = st.iface.ip?.address;
@@ -103,11 +127,15 @@ export class Glbp {
     for (const st of this.groups()) {
       st.heard.clear();
       if (!st.iface.isUp || !st.iface.ip) continue;
+      this.judge(st);
       const msg: GlbpMessage = {
         group: st.config.group,
         priority: st.config.priority,
         state: WIRE_STATE[st.state],
-        weighting: st.config.weighting,
+        weighting: this.weight(st),
+        ...(st.idle ? { idle: true } : {}),
+        ...(st.config.auth ? { auth: st.config.auth } : {}),
+        ...(st.config.timers ? { timers: st.config.timers } : {}),
         vip: this.vip(st),
         forwarders: st.state === 'Active' ? st.forwarders.map((f) => ({ ...f })) : undefined,
       };
@@ -120,7 +148,15 @@ export class Glbp {
 
   receive(iface: Interface, msg: GlbpMessage, src: Ipv4Address): void {
     const st = this.groups().find((g) => g.iface === iface && g.config.group === msg.group);
-    st?.heard.set(src, { ip: src, priority: msg.priority, state: msg.state, weighting: msg.weighting, vip: msg.vip, forwarders: msg.forwarders });
+    if (!st) return;
+    if (st.config.auth?.key !== msg.auth?.key || st.config.auth?.md5 !== msg.auth?.md5) {
+      if (st.badAuth !== src) this.hooks.log.push(`%GLBP-4-BADAUTH: Bad authentication received from ${src}, group ${msg.group}`);
+      st.badAuth = src;
+      return;
+    }
+    st.badAuth = undefined;
+    if (msg.state === 'active') st.learnedTimers = msg.timers;
+    st.heard.set(src, { ...(msg.idle ? { idle: true } : {}), ip: src, priority: msg.priority, state: msg.state, weighting: msg.weighting, vip: msg.vip, forwarders: msg.forwarders });
   }
 
   settle(): boolean {
@@ -187,8 +223,11 @@ export class Glbp {
     const before = JSON.stringify(st.forwarders);
     const me = st.iface.ip?.address;
     if (st.state === 'Active' && me) {
-      const alive = new Set([me, ...st.heard.keys()]);
-      const table = st.forwarders.map((f) => ({ ...f, owner: alive.has(f.primary) ? f.primary : alive.has(f.owner) ? f.owner : me }));
+      this.judge(st);
+      const able = [...(st.idle ? [] : [me]), ...[...st.heard.values()].filter((p) => !p.idle).map((p) => p.ip)];
+      const alive = new Set(able);
+      const spare = able[0] ?? me;
+      const table = st.forwarders.map((f) => ({ ...f, owner: alive.has(f.primary) ? f.primary : alive.has(f.owner) ? f.owner : spare }));
       const members = [me, ...[...st.heard.keys()].sort((a, b) => ipToInt(a) - ipToInt(b))];
       for (const m of members) {
         if (table.length >= GLBP_MAX_FORWARDERS || table.some((f) => f.primary === m)) continue;
@@ -241,7 +280,7 @@ export class Glbp {
     if (st.config.loadBalancing === 'host-dependent') {
       chosen = list[parseInt(requester.replace(/\./g, '').slice(-4), 16) % list.length]!;
     } else if (st.config.loadBalancing === 'weighted') {
-      const weight = (f: GlbpForwarder) => (f.owner === st.iface.ip?.address ? st.config.weighting : (st.heard.get(f.owner)?.weighting ?? GLBP_DEFAULT_WEIGHTING)) || 1;
+      const weight = (f: GlbpForwarder) => (f.owner === st.iface.ip?.address ? this.weight(st) : (st.heard.get(f.owner)?.weighting ?? GLBP_DEFAULT_WEIGHTING)) || 1;
       chosen = [...list].sort((a, b) => (st.handedOut.get(a.number) ?? 0) / weight(a) - (st.handedOut.get(b.number) ?? 0) / weight(b))[0]!;
     } else {
       chosen = list[st.cursor++ % list.length]!;
@@ -297,13 +336,15 @@ export function showGlbp(g: Glbp, now: number): string {
       `  State is ${st.state}`,
       `    ${st.changes} state change${st.changes === 1 ? '' : 's'}, last state change ${ago(now - st.lastChange)}`,
       `  Virtual IP address is ${g.vip(st) ?? 'unknown'}`,
-      '  Hello time 3 sec, hold time 10 sec',
+      `  Hello time ${(st.config.timers ?? st.learnedTimers)?.hello ?? 3} sec, hold time ${(st.config.timers ?? st.learnedTimers)?.hold ?? 10} sec`,
       '  Redirect time 600 sec, forwarder time-out 14400 sec',
       `  Preemption ${st.config.preempt ? 'enabled, min delay 0 sec' : 'disabled'}`,
       `  Active is ${who(st.active)}`,
       `  Standby is ${st.standby === 'local' ? 'local' : st.standby ? `${st.standby}, priority ${st.standbyPriority}` : 'unknown'}`,
       `  Priority ${st.config.priority} (${st.config.priority === GLBP_DEFAULT_PRIORITY ? 'default' : 'configured'})`,
-      `  Weighting ${st.config.weighting} (${st.config.weighting === GLBP_DEFAULT_WEIGHTING ? 'default 100' : 'configured'}), thresholds: lower 1, upper ${st.config.weighting}`,
+      ...(st.config.auth ? [st.config.auth.md5 ? '  Authentication MD5, key-string' : `  Authentication text, string "${st.config.auth.key}"`] : []),
+      `  Weighting ${g.weight(st)} (${st.config.weighting === GLBP_DEFAULT_WEIGHTING ? 'default 100' : `configured ${st.config.weighting}`})${st.idle ? ', low' : ''}, thresholds: lower ${st.config.lower ?? 1}, upper ${st.config.upper ?? st.config.weighting}`,
+      ...(st.config.tracks ?? []).map((t) => `    Track object ${t.object} state ${g.tracked(t.object) ? 'Up' : 'Down'} decrement ${t.decrement}`),
       `  Load balancing: ${st.config.loadBalancing}`,
       '  Group members:',
       ...members.map((m) => `    ${m}${m === me ? ' (local)' : ''}`),

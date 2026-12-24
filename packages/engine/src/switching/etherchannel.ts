@@ -85,7 +85,24 @@ export class Bundles {
   private readonly flags = new Map<Interface, MemberFlag>();
   private readonly up = new Map<Interface, boolean>();
 
+  /** Negotiation frames per member, for `show lacp counters`. */
+  private readonly frames = new Map<Interface, { sent: number; received: number }>();
+
   constructor(private readonly host: BundleHost) {}
+
+  counters(port: Interface): { sent: number; received: number } {
+    return this.frames.get(port) ?? { sent: 0, received: 0 };
+  }
+
+  clearCounters(kind: 'lacp' | 'pagp'): void {
+    for (const p of [...this.frames.keys()]) if (!p.channelGroup || channelProtocol(p.channelGroup.mode) === kind) this.frames.delete(p);
+  }
+
+  private count(port: Interface, what: 'sent' | 'received'): void {
+    const n = this.frames.get(port) ?? { sent: 0, received: 0 };
+    n[what]++;
+    this.frames.set(port, n);
+  }
 
   get channels(): Interface[] {
     return this.host.interfaces.filter((i) => i.kind === 'port-channel');
@@ -145,6 +162,7 @@ export class Bundles {
 
   hear(on: Interface, p: ChannelPdu): void {
     if (!on.channelGroup) return;
+    this.count(on, 'received');
     this.heard.set(on, p);
     this.last.set(on, p);
   }
@@ -169,6 +187,7 @@ export class Bundles {
       // A suspended member stays quiet, so the far end does not bundle a link this end will not use.
       if (!cg || cg.mode === 'on' || !p.isUp || this.flags.get(p) === 's') continue;
       const kind = channelProtocol(cg.mode) as 'lacp' | 'pagp';
+      this.count(p, 'sent');
       this.host.send(p, { src: p.mac, dst: SLOW_PROTOCOLS_MAC, payload: { kind, mode: cg.mode as ChannelPdu['mode'], system: this.host.system(), group: cg.id, priority: p.lacp?.priority ?? 32768, fast: p.lacp?.fast } });
     }
   }
@@ -219,11 +238,11 @@ export class Bundles {
   }
 }
 
-export function showEtherchannelSummary(channels: ChannelView[]): string {
+export function showEtherchannelSummary(channels: ChannelView[], routed = false): string {
   const proto: Record<ChannelProtocol, string> = { lacp: 'LACP', pagp: 'PAgP', on: '-' };
   const rows = channels.map((c) => {
     const ports = c.members.map((m) => `${shortName(m.port.name)}(${m.flag})`.padEnd(12)).join('');
-    return `${String(c.id).padEnd(7)}${`Po${c.id}(S${c.po.isUp ? 'U' : 'D'})`.padEnd(16)}${proto[c.protocol].padEnd(10)}${ports.trimEnd()}`;
+    return `${String(c.id).padEnd(7)}${`Po${c.id}(${routed || c.po.routed ? 'R' : 'S'}${c.po.isUp ? 'U' : 'D'})`.padEnd(16)}${proto[c.protocol].padEnd(10)}${ports.trimEnd()}`;
   });
   return [
     'Flags:  D - down        P - bundled in port-channel',

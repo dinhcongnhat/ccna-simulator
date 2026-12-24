@@ -24,7 +24,7 @@ export function showInterfacesStatus(sw: Switch, onlyErrDisabled = false): strin
   return ['Port      Name               Status       Vlan       Duplex Speed  Type', ...rows].join('\n');
 }
 
-const ACTION: Record<PortSecurityConfig['violation'], string> = { shutdown: 'Shutdown', restrict: 'Restrict', protect: 'Protect' };
+const ACTION: Record<PortSecurityConfig['violation'], string> = { shutdown: 'Shutdown', restrict: 'Restrict', protect: 'Protect', 'shutdown vlan': 'Shutdown Vlan' };
 
 export function showPortSecurity(sw: Switch): string {
   const secured = sw.ports.filter((p) => p.portSecurity?.enabled);

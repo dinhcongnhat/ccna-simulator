@@ -77,3 +77,14 @@ The command list with its limits is generated from the source: [docs/COMMANDS.md
 | QoS classes on switches, path MTU | simulated | path-mtu.test.ts, qos.test.ts. service-policy on physical switch ports. TCP learns the path MTU, and stalls when unreachables are off. |
 | Checks for authored exercises | implemented | network-checks.test.ts, firewall.spec.ts. The checks of the built-in labs, chosen from a list or read from the running network. |
 | Controller, AP, phone, camera and printer windows | simulated | camera.test.ts, network-services.spec.ts, firewall.spec.ts. Cameras answer on the RTSP port, no video stream. |
+
+## Production v3 (2026-12-24, branch `feature/production-v3`)
+
+| Area | Support | Evidence / limits |
+|---|---|---|
+| Standard command list, 7 kinds of device | simulated / partial | ios-coverage.test.ts reads test/commands/standard.txt (1,695 commands). It proves that a command is taken at the right place, not parity with a Cisco release. Left-out commands have a reason; stored-only commands are marked in COMMANDS.md. |
+| Forms and command line on every active model | verified simulation | every-model.test.ts, config-model.test.ts. Every port of every router, switch and firewall model, both ways. PCs, servers, printers, cameras, phones and the AP: address set by the form's call, read on the command line. WLC: WLANs. |
+| Key chains with lifetimes | simulated | config-more.test.ts. RIP, EIGRP and IS-IS choose the key by the device clock. |
+| VRRP and GLBP tracking, timers, authentication | simulated | config-more.test.ts, fhrp.test.ts. |
+| Server shell | simulated subset | host-tools.test.ts. Folders, pipes, services that exist in the simulator, tcpdump. No packages, no scripts, nothing runs on the host. |
+| Leaving and resuming a remote session | implemented | console-session.test.ts. Ctrl+Shift+6 then x, `resume`, `disconnect`, `where`. |

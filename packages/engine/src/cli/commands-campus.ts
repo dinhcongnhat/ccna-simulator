@@ -4,7 +4,7 @@ import type { SpanDirection } from '../services/system-extras';
 import { LOAD_BALANCE } from '../switching/etherchannel';
 import { MAC_ACL_TYPES, macEntryText, type AccessMapEntry, type MacAcl, type MacAclEntry, type MacMatch } from '../switching/filters';
 import { DEFAULT_PORT_PRIORITY, mstVlans, showInconsistentPorts, showMst, showMstRegion, type StpTimers } from '../switching/stp';
-import { EXEC, INVALID, L2_IF_MODES, abbrev, iface, int, parseVlanList, requireSwitch, vlanId, wrong, type Command, type Mode, type Session } from './common';
+import { EXEC, INVALID, L2_IF_MODES, abbrev, bundleMac, bundling, iface, int, parseVlanList, requireSwitch, vlanId, wrong, type Command, type Mode, type Session } from './common';
 import { knobs } from './kept';
 import { authPortConfig } from './commands-dot1x';
 import { formatVlanList } from './show';
@@ -179,6 +179,7 @@ const STP_COMMANDS: Command[] = [
       return `${stp.label(t).padEnd(17)}${`${id.priority} (${id.priority - t},${String(t).padStart(4)}) ${id.mac}`.padEnd(34)}${String(x.hello).padStart(4)}  ${String(x.maxAge).padStart(4)}  ${String(x.forward).padStart(3)}  ${stp.mst ? 'mstp' : stp.mode === 'rapid-pvst' ? 'rstp' : 'ieee'}`;
     })].join('\n');
   } },
+  { syntax: 'clear spanning-tree counters', modes: ['privileged'], help: 'Zero the counters', run: (s) => void requireSwitch(s) },
   { syntax: 'clear spanning-tree detected-protocols', modes: ['privileged'], help: 'Look again at who is behind the ports', run: (s) => requireSwitch(s).stp.forget() },
   ...knobs([
     { syntax: 'spanning-tree extend system-id', modes: CONFIG, help: 'The VLAN is part of the bridge priority', on: true },
@@ -639,31 +640,39 @@ function rspan(s: Session, v: string | undefined): number {
 
 // ---------------------------------------------------------------- EtherChannel
 
+/** A port of a switch or a router that is, or can be, in a port-channel. */
+function bundled(s: Session): Interface {
+  bundling(s);
+  const i = iface(s);
+  if (i.kind !== 'physical' && i.kind !== 'port-channel') throw new Error(INVALID);
+  return i;
+}
+
 const channelCommands: Command[] = [
-  { syntax: 'port-channel load-balance <method>', modes: CONFIG, help: LOAD_BALANCE.join(' | '), choices: [...LOAD_BALANCE], run: (s, [m]) => void (requireSwitch(s).bundles.method = one(m, LOAD_BALANCE)) },
-  { syntax: 'no port-channel load-balance', modes: CONFIG, help: 'By source MAC address', run: (s) => void (requireSwitch(s).bundles.method = 'src-mac') },
-  { syntax: 'lacp system-priority <0-65535>', modes: CONFIG, help: 'Which switch decides', run: (s, [n]) => void (requireSwitch(s).bundles.systemPriority = int(n, 0, 65_535)) },
-  { syntax: 'no lacp system-priority', modes: CONFIG, help: '32768', run: (s) => void (requireSwitch(s).bundles.systemPriority = 32_768) },
-  { syntax: 'lacp port-priority <0-65535>', modes: PORT, help: 'Lower ports carry traffic first', run: (s, [n]) => void ((port(s).i.lacp ??= {}).priority = int(n, 0, 65_535)) },
-  { syntax: 'no lacp port-priority', modes: PORT, help: '32768', run: (s) => void delete port(s).i.lacp?.priority },
-  { syntax: 'lacp rate <rate>', modes: PORT, help: 'normal (30 seconds) | fast (1 second)', choices: ['normal', 'fast'], run: (s, [r]) => void ((port(s).i.lacp ??= {}).fast = one(r, ['normal', 'fast']) === 'fast' || undefined) },
-  { syntax: 'no lacp rate', modes: PORT, help: 'Every 30 seconds', run: (s) => void delete port(s).i.lacp?.fast },
+  { syntax: 'port-channel load-balance <method>', modes: CONFIG, help: LOAD_BALANCE.join(' | '), choices: [...LOAD_BALANCE], run: (s, [m]) => void (bundling(s).bundles.method = one(m, LOAD_BALANCE)) },
+  { syntax: 'no port-channel load-balance', modes: CONFIG, help: 'By source MAC address', run: (s) => void (bundling(s).bundles.method = 'src-mac') },
+  { syntax: 'lacp system-priority <0-65535>', modes: CONFIG, help: 'Which switch decides', run: (s, [n]) => void (bundling(s).bundles.systemPriority = int(n, 0, 65_535)) },
+  { syntax: 'no lacp system-priority', modes: CONFIG, help: '32768', run: (s) => void (bundling(s).bundles.systemPriority = 32_768) },
+  { syntax: 'lacp port-priority <0-65535>', modes: PORT, help: 'Lower ports carry traffic first', run: (s, [n]) => void ((bundled(s).lacp ??= {}).priority = int(n, 0, 65_535)) },
+  { syntax: 'no lacp port-priority', modes: PORT, help: '32768', run: (s) => void delete bundled(s).lacp?.priority },
+  { syntax: 'lacp rate <rate>', modes: PORT, help: 'normal (30 seconds) | fast (1 second)', choices: ['normal', 'fast'], run: (s, [r]) => void ((bundled(s).lacp ??= {}).fast = one(r, ['normal', 'fast']) === 'fast' || undefined) },
+  { syntax: 'no lacp rate', modes: PORT, help: 'Every 30 seconds', run: (s) => void delete bundled(s).lacp?.fast },
   ...([['port-channel min-links <1-8>', 'minLinks', 'Fewer working links than this take the channel down'], ['lacp max-bundle <1-8>', 'maxBundle', 'Links that carry traffic; the others stand by']] as const).flatMap(([syntax, key, help]): Command[] => [
     { syntax, modes: PORT, help, run: (s, [n]) => {
-      const { i } = port(s);
+      const i = bundled(s);
       if (i.kind !== 'port-channel') throw new Error(INVALID);
       (i.lacp ??= {})[key] = int(n, 1, 8);
     } },
-    { syntax: `no ${syntax.replace(/ <.*/, '')}`, modes: PORT, help: 'Default', run: (s) => void delete port(s).i.lacp?.[key] },
+    { syntax: `no ${syntax.replace(/ <.*/, '')}`, modes: PORT, help: 'Default', run: (s) => void delete bundled(s).lacp?.[key] },
   ]),
   { syntax: 'channel-protocol <protocol>', modes: PORT, help: 'lacp | pagp', choices: ['lacp', 'pagp'], run: (s, [p]) => {
-    const { i } = port(s);
+    const i = bundled(s);
     const want = one(p, ['lacp', 'pagp']);
     const mode = i.channelGroup?.mode;
     if (mode && (want === 'lacp') !== (mode === 'active' || mode === 'passive')) throw new Error(`Command rejected: the channel mode ${mode} is not one of ${want.toUpperCase()}`);
   } },
   { syntax: 'show etherchannel load-balance', modes: EXEC, help: 'How frames are spread', run: (s) => {
-    const m = requireSwitch(s).bundles.method;
+    const m = bundling(s).bundles.method;
     const name = m.replace(/-/g, ' ').replace(/\b(mac|ip)\b/, (x) => x.toUpperCase()).replace(/^src dst/, 'src XOR dst');
     return ['EtherChannel Load-Balancing Configuration:', `        ${m}`, '', 'EtherChannel Load-Balancing Addresses Used Per-Protocol:', `Non-IP: ${m.endsWith('ip') ? name.replace('IP', 'MAC') : name} address`, `  IPv4: ${name} address`, `  IPv6: ${name} address`].join('\n');
   } },
@@ -673,17 +682,16 @@ const channelCommands: Command[] = [
     if (!syntax.endsWith('detail')) return text.split('\n').filter((l) => !/^\d+ /.test(l) || l.startsWith(`${id} `)).join('\n');
     return text.split(/\n(?=Group: )/).find((g) => g.startsWith(`Group: ${id}\n`)) ?? `Channel group ${id} is not configured`;
   } })),
-  { syntax: 'show lacp sys-id', modes: EXEC, help: 'Our LACP system identifier', run: (s) => `${requireSwitch(s).bundles.systemPriority}, ${requireSwitch(s).bridgeMac}` },
+  { syntax: 'show lacp sys-id', modes: EXEC, help: 'Our LACP system identifier', run: (s) => `${bundling(s).bundles.systemPriority}, ${bundleMac(s.device)}` },
   { syntax: 'show lacp internal', modes: EXEC, help: 'Our side of every LACP port', run: (s) => {
-    const sw = requireSwitch(s);
+    const sw = bundling(s);
     return ['Flags:  S - Device is requesting Slow LACPDUs', '        F - Device is requesting Fast LACPDUs', '        A - Device is in Active mode       P - Device is in Passive mode', ...sw.channels().filter((c) => c.protocol === 'lacp').flatMap((c) => ['', `Channel group ${c.id}`, '                            LACP port     Admin     Oper    Port        Port', 'Port      Flags   State     Priority      Key       Key     Number      State', ...c.members.map(({ port: p, flag: f }) => `${shortName(p.name).padEnd(10)}${`${p.lacp?.fast ? 'F' : 'S'}${p.channelGroup!.mode === 'passive' ? 'P' : 'A'}`.padEnd(8)}${(f === 'P' ? 'bndl' : f === 'H' ? 'hot-sby' : f === 's' ? 'susp' : f === 'I' ? 'indep' : 'down').padEnd(10)}${String(p.lacp?.priority ?? 32_768).padEnd(14)}0x${c.id.toString(16).padEnd(8)}0x${c.id.toString(16).padEnd(6)}0x${(256 + Number(/(\d+)$/.exec(p.name)![1])).toString(16).toUpperCase().padEnd(10)}0x${f === 'P' ? '3D' : '5'}`)])].join('\n');
   } },
-  { syntax: 'clear lacp counters', modes: ['privileged'], help: 'Zero the LACP counters', run: () => undefined },
 ];
 
 // ---------------------------------------------------------------- errdisable, cables, platform
 
-const CAUSES = [...ERR_RECOVERY_CAUSES, 'link-state', 'udld', 'gbic-invalid', 'loopback'];
+const CAUSES = [...ERR_RECOVERY_CAUSES, 'link-state', 'gbic-invalid', 'loopback'];
 
 const operationCommands: Command[] = [
   { syntax: 'errdisable detect cause <cause>', modes: CONFIG, help: `Shut a port for this: ${ERR_RECOVERY_CAUSES.join(' | ')} | all`, run: (s, [c]) => {
@@ -803,6 +811,7 @@ export function campusConfig(sw: Switch): string[] {
   if (sw.tagNative) out.push('vlan dot1q tag native');
   for (const g of [...sw.linkStateGroups].sort((a, b) => a - b)) out.push(`link state track ${g}`);
   if (sw.bundles.method !== 'src-mac') out.push(`port-channel load-balance ${sw.bundles.method}`);
+  for (const v of [...sw.noLearning].sort((x, y) => x - y)) out.push(`no mac address-table learning vlan ${v}`);
   if (sw.bundles.systemPriority !== 32_768) out.push(`lacp system-priority ${sw.bundles.systemPriority}`);
   if (sw.macAging !== 300) out.push(`mac address-table aging-time ${sw.macAging}`);
   for (const [v, n] of sw.vlanAging) out.push(`mac address-table aging-time ${n} vlan ${v}`);
@@ -853,10 +862,7 @@ export function campusPortConfig(i: Interface): string[] {
     if (t.cost !== undefined) out.push(` spanning-tree ${k} cost ${t.cost}`);
     if (t.priority !== undefined) out.push(` spanning-tree ${k} port-priority ${t.priority}`);
   }
-  if (i.lacp?.priority !== undefined) out.push(` lacp port-priority ${i.lacp.priority}`);
-  if (i.lacp?.fast) out.push(' lacp rate fast');
-  if (i.lacp?.minLinks) out.push(` port-channel min-links ${i.lacp.minLinks}`);
-  if (i.lacp?.maxBundle) out.push(` lacp max-bundle ${i.lacp.maxBundle}`);
+  out.push(...lacpLines(i));
   if (i.linkState) out.push(` link state group ${i.linkState.group} ${i.linkState.side}`);
   if (i.macAccessGroup) out.push(` mac access-group ${i.macAccessGroup} in`);
   if (i.dhcp6Guard) out.push(` ipv6 dhcp guard attach-policy ${i.dhcp6Guard}`);
@@ -878,3 +884,9 @@ const backupLines = ({ flexBackup: b }: Interface): string[] => (b ? [` switchpo
 /** A physical port is always there, so its line can stand with the others of the interface. */
 const physicalBackup = (sw: Switch, p: Interface): boolean => sw.ports.some((x) => x.name === p.flexBackup?.name);
 
+
+/** Running-config lines of a port's own LACP settings. */
+export function lacpLines(i: Interface): string[] {
+  const { priority, fast, minLinks, maxBundle } = i.lacp ?? {};
+  return [...(priority !== undefined ? [` lacp port-priority ${priority}`] : []), ...(fast ? [' lacp rate fast'] : []), ...(minLinks ? [` port-channel min-links ${minLinks}`] : []), ...(maxBundle ? [` lacp max-bundle ${maxBundle}`] : [])];
+}

@@ -54,7 +54,7 @@ export interface ErrRecovery {
 }
 
 /** Causes `errdisable recovery cause` accepts, in the order `show errdisable recovery` lists them. */
-export const ERR_RECOVERY_CAUSES = ['arp-inspection', 'bpduguard', 'channel-misconfig', 'dhcp-rate-limit', 'link-flap', 'psecure-violation', 'security-violation', 'storm-control'];
+export const ERR_RECOVERY_CAUSES = ['arp-inspection', 'bpduguard', 'channel-misconfig', 'dhcp-rate-limit', 'link-flap', 'psecure-violation', 'security-violation', 'storm-control', 'udld'];
 
 /** What a VLAN has beside its name. */
 export interface VlanInfo {
@@ -678,7 +678,7 @@ export class Switch extends L3Device {
     if (p.kind === 'arp' && this.dai.enabled(vlan) && !(ingress.arpInspection?.trust ?? on.arpInspection?.trust) && !this.dai.inspect(on, vlan, frame, p)) return;
     if (isIpv4(p) && !sourceGuardAllows(this, ingress, vlan, frame, p)) return;
 
-    if (this.deviceTracking) this.see(ingress, vlan, frame);
+    if (this.deviceTracking || this.kept.get(`interface ${ingress.name}`, 'device-tracking')) this.see(ingress, vlan, frame);
 
     let out: Frame | undefined = this.trustBoundary(on, ingress, frame);
     if (p.kind === 'udp' && p.dhcp && this.snoopingOn(vlan)) {
@@ -826,7 +826,10 @@ export class Switch extends L3Device {
       this.log.push(`%PORT_SECURITY-2-PSECURE_VIOLATION: Security violation occurred, caused by MAC address ${frame.src} on port ${port.name}.`);
       return false;
     }
-    this.errDisable(port, 'psecure-violation');
+    if (ps.violation === 'shutdown vlan') {
+      (ps.shutVlans ??= new Set()).add(vlan);
+      this.log.push(`%PM-4-ERR_DISABLE_VLAN: psecure-violation error detected on ${shortName(port.name)}, vlan ${vlan}. Putting the vlan in err-disable state.`);
+    } else this.errDisable(port, 'psecure-violation');
     this.log.push(`%PORT_SECURITY-2-PSECURE_VIOLATION: Security violation occurred, caused by MAC address ${frame.src} on port ${port.name}.`);
     return false;
   }
@@ -872,6 +875,7 @@ export class Switch extends L3Device {
 
   /** Spanning tree, or the active port of a backup pair, which spanning tree leaves alone. */
   passes(port: Interface, vlan: number): boolean {
+    if (port.portSecurity?.shutVlans?.has(vlan)) return false;
     const pair = this.flexPair(port);
     if (!pair) return this.stp.forwarding(port, vlan);
     return (this.flexActive.get(pair.first.name)?.backup ?? false) === (port === pair.second);
@@ -914,6 +918,7 @@ export class Switch extends L3Device {
       const up = !g || g.side === 'upstream' || !this.linkStateGroups.has(g.group) || all.some((u) => u.linkState?.group === g.group && u.linkState.side === 'upstream' && u.isUp);
       if (up === (p.errDisabled !== 'link-state')) continue;
       if (up) p.errDisabled = undefined;
+      if (up) p.portSecurity?.shutVlans?.clear();
       else if (!p.errDisabled) p.errDisabled = 'link-state';
       else continue;
       changed = true;
@@ -1033,7 +1038,11 @@ export class Switch extends L3Device {
     return seconds === 0 || this.now - e.learnedAt < seconds * 1000;
   }
 
+  /** `no mac address-table learning vlan <n>`. */
+  readonly noLearning = new Set<number>();
+
   private learn(vlan: number, mac: MacAddress, port: Interface): void {
+    if (this.noLearning.has(vlan)) return;
     const existing = this.macTable.find((e) => e.vlan === vlan && e.mac === mac);
     if (existing) {
       if (existing.port !== port) this.moved(existing, port);
@@ -1053,7 +1062,7 @@ export class Switch extends L3Device {
     this.log.push(`%SW_MATM-4-MACFLAP_NOTIF: Host ${entry.mac} in vlan ${entry.vlan} is flapping between port ${shortName(entry.port.name)} and port ${shortName(to.name)}`);
   }
 
-  private flushMacs(match: (e: MacTableEntry) => boolean): void {
+  flushMacs(match: (e: MacTableEntry) => boolean): void {
     for (let k = this.macTable.length - 1; k >= 0; k--) if (match(this.macTable[k]!)) this.macTable.splice(k, 1);
   }
 
@@ -1259,6 +1268,7 @@ export class Switch extends L3Device {
     for (const { port, reason, secondsLeft } of this.recoveryTimers()) {
       if (secondsLeft > 0) continue;
       port.errDisabled = undefined;
+      port.portSecurity?.shutVlans?.clear();
       this.errDisabledAt.delete(port);
       this.log.push(`%PM-4-ERR_RECOVER: Attempting to recover from ${reason} err-disable state on ${shortName(port.name)}`);
       changed = true;

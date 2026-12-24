@@ -48,6 +48,18 @@ export class DriveCommands {
   private write(path: string, file: SharedFile): ShareReply {
     return path.startsWith('\\\\') ? this.disk.request(path, { op: 'write', ...file }) : this.disk.save(file, false, path);
   }
+  /** The text of a file, for a program that sends it away. */
+  readText(name: string): string | undefined {
+    const file = this.read(this.path(name));
+    return file.ok ? file.file?.content : undefined;
+  }
+  /** Saves what a program fetched; returns the problem when it cannot. */
+  saveText(name: string, content: string): string | undefined {
+    const path = this.path(name);
+    const file = { name: leaf(path), content };
+    const reply = path.startsWith('\\\\') ? this.write(parentDir(path), file) : this.disk.save(file, true, parentDir(path));
+    return reply.ok ? undefined : status(reply);
+  }
   run(line: string): string | undefined {
     const args = (line.trim().match(/"[^"]*"|[^\s]+/g) ?? []).map((s) => s.replace(/^"|"$/g, ''));
     const cmd = args.shift()?.toLowerCase() ?? '';

@@ -221,6 +221,8 @@ export interface WlanAdvert {
   id: number;
   ssid: string;
   security: WlanSecurity;
+  /** Not named in beacons (`config wlan broadcast-ssid disable`): a client has to know it. */
+  hidden?: boolean;
 }
 
 export interface CapwapMessage {
@@ -232,6 +234,8 @@ export interface CapwapMessage {
   /** Join and echo responses: the WLANs to beacon and the radio channels (2.4 GHz, 5 GHz) to use. */
   wlans?: WlanAdvert[];
   channels?: [number, number];
+  /** The same: whether the 2.4 GHz and the 5 GHz network are switched off. */
+  bandsOff?: [boolean, boolean];
   /** Data: the wireless client the frame is from or to, and the 802.11 or Ethernet frame itself. */
   client?: MacAddress;
   inner?: Frame;
@@ -288,6 +292,7 @@ export interface VrrpMessage {
   vip: Ipv4Address;
   /** Advertisement interval in seconds. */
   interval: number;
+  auth?: { md5: boolean; key: string };
 }
 
 /**
@@ -301,6 +306,11 @@ export interface GlbpMessage {
   weighting: number;
   vip?: Ipv4Address;
   forwarders?: GlbpForwarder[];
+  /** Its weighting fell below the lower threshold: it forwards for nobody. */
+  idle?: boolean;
+  auth?: { md5: boolean; key: string };
+  /** Hello and hold time in seconds; members take those of the active gateway. */
+  timers?: { hello: number; hold: number };
 }
 
 export interface GlbpForwarder {

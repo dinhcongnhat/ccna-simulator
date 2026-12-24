@@ -58,6 +58,8 @@ export interface RouteMapEntry {
     moreHops?: Ipv4Address[];
     /** `set ip next-hop verify-availability <ip> <seq> track <n>`. */
     tracked?: { ip: Ipv4Address; seq: number; track: number }[];
+    /** `set ip next-hop recursive <ip>`: an address further away, reached as the routing table says. */
+    recursive?: Ipv4Address;
     /** `set ip next-hop verify-availability`: the next hop must be a neighbor we can reach now. */
     verify?: boolean;
     interfaces?: string[];
@@ -214,8 +216,8 @@ export interface RoutingHost {
   /** Routes the given `redistribute` lines offer, after their route maps. */
   offered(sources: Iterable<Redistribution>): OfferedRoute[];
   report(key: string, message: string): void;
-  /** The keys of a key chain, by number. */
-  keyChain(name: string): Map<number, string> | undefined;
+  /** The keys of a key chain that may be used now, by number. */
+  keyChain(name: string, use?: 'accept' | 'send'): Map<number, string> | undefined;
   /** A line for a `debug` command. */
   debug?(flag: DebugFlag, line: string): void;
 }

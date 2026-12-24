@@ -1,4 +1,4 @@
-import type { EapolFrame, Frame, HsrpMessage, IpPacket, Ipv6Packet, NtpMessage, PppoePacket, RadiusMessage, TacacsMessage, UdpPacket } from '../core/frames';
+import type { EapolFrame, Frame, HsrpMessage, IpPacket, Ipv6Packet, NtpMessage, PppoePacket, RadiusMessage, TacacsMessage, UdpPacket, VrrpMessage } from '../core/frames';
 import { iosIpv6 } from '../core/ipv6';
 import { packetBytes } from './qos';
 import { shortName, type Interface } from '../devices/device';
@@ -145,7 +145,7 @@ export class Debug {
       const rows = r.routes.map((x) => (recv ? `      ${x.network}/${x.prefix} via ${x.nextHop ?? '0.0.0.0'} in ${x.metric} hops${x.metric >= 16 ? ' (inaccessible)' : ''}` : `      ${x.network}/${x.prefix} via ${x.nextHop ?? '0.0.0.0'}, metric ${x.metric}, tag 0`));
       return this.event('ip rip', [recv ? `RIP: received v2 update from ${p.src} on ${name}` : `RIP: sending v2 update to ${p.dst} via ${name} (${p.src})`, ...(recv ? [] : ['RIP: build update entries']), ...rows].join('\n'));
     }
-    if (p.kind === 'vrrp' && (recv || this.env.owns(p.src))) return this.event('vrrp', recv ? `VRRP: Grp ${p.vrrp.group} Advertisement priority ${p.vrrp.priority}, ipaddr ${p.src}` : `VRRP: Grp ${p.vrrp.group} sending Advertisement checksum ${(p.vrrp.group * 257 + p.vrrp.priority).toString(16).toUpperCase()}`);
+    if (p.kind === 'vrrp' && (recv || this.env.owns(p.src))) return this.event('vrrp', recv ? `VRRP: Grp ${p.vrrp.group} Advertisement priority ${p.vrrp.priority}, ipaddr ${p.src}` : `VRRP: Grp ${p.vrrp.group} sending Advertisement checksum ${vrrpChecksum(p.vrrp)}`);
     if (p.kind === 'udp') this.services(recv, name, p, mine);
     if (p.kind === 'tcp' && p.tacacs && (recv ? mine : this.env.owns(p.src))) return this.tacacs(recv, recv ? p.src : p.dst, p.tacacs);
     if (p.kind === 'udp' && p.dhcp) {
@@ -249,4 +249,15 @@ function unreachableWord(code: string | undefined): string {
 
 function packetLength(p: IpPacket): number {
   return p.kind === 'icmp' ? 28 + (p.bytes ?? 32) : p.kind === 'tcp' ? 40 + (p.data?.text.length ?? 0) : 48;
+}
+
+/** The checksum in a VRRPv2 advertisement (RFC 3768): the one's complement sum over its 16-bit words. */
+export function vrrpChecksum(m: VrrpMessage): string {
+  const text = m.auth && !m.auth.md5 ? m.auth.key.slice(0, 8).padEnd(8, '\0') : '\0'.repeat(8);
+  const vip = m.vip.split('.').map(Number);
+  const bytes = [0x21, m.group, m.priority, 1, m.auth ? (m.auth.md5 ? 254 : 1) : 0, m.interval, 0, 0, ...vip, ...[...text].map((c) => c.charCodeAt(0) & 0xff)];
+  let sum = 0;
+  for (let k = 0; k < bytes.length; k += 2) sum += (bytes[k]! << 8) + bytes[k + 1]!;
+  while (sum > 0xffff) sum = (sum & 0xffff) + (sum >>> 16);
+  return (~sum & 0xffff).toString(16).toUpperCase().padStart(4, '0');
 }

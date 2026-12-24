@@ -171,8 +171,8 @@ export class ConsoleSession {
   private enter(): void {
     const { line, shell } = this;
     this.erase();
-    this.print(`${shell.prompt}${shell.masked ? '' : line}\n`);
-    if (line.trim() && !shell.masked && this.history.at(-1) !== line) this.history.push(line);
+    this.print(`${shell.prompt}${shell.masked ? '' : line.replace('\u001a', '^Z')}\n`);
+    if (line.trim() && !shell.masked && !shell.composing && this.history.at(-1) !== line) this.history.push(line);
     if (this.history.length > MAX_HISTORY) this.history.shift();
     this.historyAt = this.history.length;
     this.line = '';
@@ -322,8 +322,11 @@ export class ConsoleSession {
         const key = this.queue.shift()!;
         // CR LF is one Enter: the second half must not answer the next question, such as a password.
         const pair = key === '\n' && this.lastKey === '\r';
+        const escape = this.lastKey === '\u001e' && key.toLowerCase() === 'x';
         this.lastKey = key;
         if (pair) continue;
+        // Ctrl+Shift+6, then x: back to the device this telnet or SSH session was opened from.
+        if (escape && !this.paged && this.leave()) continue;
         if (this.paged) this.more(key);
         else this.key(key);
       }
@@ -415,8 +418,25 @@ export class ConsoleSession {
     this.edit(line.slice(0, at) + k + line.slice(at), at + k.length);
   }
 
+  /** Puts the telnet or SSH session in front aside; the device it came from shows its prompt again. */
+  private leave(): boolean {
+    const old = `${this.shell.prompt}${this.shell.masked ? '' : this.line}`;
+    if (!this.shell.suspend?.()) return false;
+    this.erase();
+    this.print(`${old}\n\n`);
+    this.line = '';
+    this.at = 0;
+    this.ready();
+    return true;
+  }
+
   /** Ctrl+C and Ctrl+Z: drop the line, and leave configuration mode like `end`. */
   private abandon(z: boolean): void {
+    if (z && this.shell.composing) {
+      // Ctrl+Z ends the text of `send` and the like, with what is on the line.
+      this.line += '\u001a';
+      return this.enter();
+    }
     this.erase();
     this.print(`${this.shell.prompt}${this.shell.masked ? '' : this.line}${z ? '^Z' : '^C'}\n`);
     this.line = '';

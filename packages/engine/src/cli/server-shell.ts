@@ -11,6 +11,7 @@ import { CLIENT_HELLO, EOM, NETCONF_PORT, netconfMessage, rpc, serverHello, type
 import { restconf } from '../services/restconf';
 import { MIB2_ROOT, compareOid, formatVarbind, resolveOid, translateOid } from '../services/snmp';
 import { PcShell } from './pc-shell';
+import { HOME, absolute, filtered, linuxTool, pipeline, readFile, tcpdump } from './linux-tools';
 import { linuxSs } from './commands-tcp';
 import { configFile } from './commands-files';
 import { SessionLink, deviceAt, type Shell } from './remote';
@@ -41,7 +42,12 @@ const SERVER_HELP = `Server commands (the PC commands work too: ping, traceroute
   ansible-playbook -i <inventory> <playbook.yml>        Run a playbook
   adduser <name> <password> | deluser <name>            File server account (opens FTP 21, SCP/SFTP 22)
   cat /var/log/xferlog                                  Files sent and received (TFTP is always on)
-  ls | cat <file>                                       Files on the server
+  ls [-l] | cat | head | tail | grep <text> <file> | rm | cd | pwd   Files on the server; also: command | grep <text>
+  echo <text> > <file>                                  Write a line to a file (>> appends)
+  systemctl status|start|stop|restart <service>         Services: nginx bind9 isc-dhcp-server rsyslog chrony vsftpd tac_plus
+  dig [@server] <name> [type] | host <name>             Ask a DNS server
+  tcpdump [-c n] [icmp|arp|tcp|udp] [host ip] [port n]  Packets on eth0 as they pass (Ctrl+C stops)
+  ps | kill <pid> | uptime | date | hostnamectl | nmcli | man <command>
   cat > <file> <<EOF ... EOF                            Write a file (or use the Files tab); >> appends
   named-checkzone <zone> <file>                         DNS server: check a zone file (<zone>.zone or db.<zone>)
   rndc reload                                           DNS server: load every zone and report
@@ -119,8 +125,16 @@ export class ServerShell extends PcShell {
     super(server);
   }
 
+  /** The folder this prompt is in. */
+  private folder = HOME;
+  protected override readonly windows = false;
+
+  protected override unknown(cmd: string): string {
+    return `-bash: ${cmd}: command not found`;
+  }
+
   override get prompt(): string {
-    return this.io.prompt ?? `root@${this.server.hostname}:~# `;
+    return this.io.prompt ?? `root@${this.server.hostname}:${this.folder.replace(/^\/root(?=\/|$)/, '~')}# `;
   }
 
   protected override pingJob(host: { address: string; name?: string }, o: WindowsPing): ShellJob {
@@ -134,8 +148,13 @@ export class ServerShell extends PcShell {
   protected override run(line: string): string {
     const heredoc = /^cat\s*(>>?)\s*(\S+)(?:\s*<<\s*['"]?(\w+)['"]?)?\s*$/.exec(line.trim());
     if (heredoc) return this.writeFile(heredoc[2]!, heredoc[3] ?? 'EOF', heredoc[1] === '>>');
+    const piped = pipeline(line);
+    if (piped) return filtered(this.run(piped.first), piped.filters);
+    const saved = /^echo\s+(.*?)\s*(>>?)\s*(\S+)$/.exec(line.trim());
+    if (saved) return this.echoTo(splitArgs(saved[1]!).join(' '), saved[3]!, saved[2] === '>>');
     const args = splitArgs(line.trim());
     const [cmd = '', ...rest] = args;
+    if (cmd === 'sudo') return this.run(line.trim().replace(/^sudo\s*(-i$)?/, '') || 'su');
     switch (cmd) {
       case 'ping':
         return super.run(line.replace(/\s-c\s/, ' -n ').replace(/\s-s\s/, ' -l ').replace(/\s-W\s*(\d+)/, (_, s) => ` -w ${Number(s) * 1000}`).replace(/\s-M\s+do\b/, ' -f').replace(/^ping -t (\d+)/, 'ping -i $1'));
@@ -164,10 +183,29 @@ export class ServerShell extends PcShell {
       case 'deluser':
       case 'userdel':
         return this.server.fileUsers.delete(rest[0] ?? '') ? `User ${rest[0]} removed.` : `${cmd}: user '${rest[0] ?? ''}' does not exist`;
-      case 'ls':
-        return [...this.server.files.keys()].sort().join('  ');
+      case 'cd': {
+        const to = absolute(this.folder, rest[0] ?? HOME);
+        const seen = linuxTool(this.server, this.folder, 'ls', [to], SERVER_HELP) ?? '';
+        if (seen.startsWith('ls: cannot')) return `-bash: cd: ${rest[0]}: No such file or directory`;
+        if (readFile(this.server, to) !== undefined) return `-bash: cd: ${rest[0]}: Not a directory`;
+        this.folder = to;
+        return '';
+      }
+      case 'rm': {
+        const names = rest.filter((a) => !a.startsWith('-'));
+        if (!names.length) return 'rm: missing operand';
+        return names.filter((n) => !this.server.files.delete(absolute(this.folder, n).replace(/^\/root\//, ''))).map((n) => `rm: cannot remove '${n}': ${readFile(this.server, absolute(this.folder, n)) === undefined ? 'No such file or directory' : 'Permission denied'}`).join('\n');
+      }
+      case 'echo':
+        return rest.join(' ');
+      case 'tracepath':
+        return super.run(line.replace(/^\s*tracepath/, 'traceroute'));
+      case 'tcpdump': {
+        const job = tcpdump(this.server, rest);
+        return typeof job === 'string' ? job : this.launch(job, true);
+      }
       case 'cat':
-        return this.cat(rest[0]);
+        return rest.length > 1 ? rest.map((f) => this.cat(f)).join('\n') : this.cat(rest[0]);
       case 'named-checkzone':
         return this.checkZone(rest);
       case 'rndc':
@@ -198,8 +236,17 @@ export class ServerShell extends PcShell {
       case 'vim':
         return `${cmd}: edit files in the Files tab of this server's panel, then run them from here.`;
       default:
-        return super.run(line);
+        return linuxTool(this.server, this.folder, cmd, rest, SERVER_HELP) ?? super.run(line);
     }
+  }
+
+  /** `echo text > file`. */
+  private echoTo(text: string, path: string, append: boolean): string {
+    const to = absolute(this.folder, path);
+    if (!to.startsWith(`${HOME}/`)) return `-bash: ${path}: Permission denied`;
+    const name = to.slice(HOME.length + 1);
+    this.server.files.set(name, `${append ? (this.server.files.get(name) ?? '') : ''}${text}\n`);
+    return '';
   }
 
   // ---------------------------------------------------------------- files
@@ -294,12 +341,7 @@ export class ServerShell extends PcShell {
 
   private cat(path: string | undefined): string {
     if (!path) return 'cat: missing operand';
-    if (path === '/var/log/syslog') return this.server.syslogLog.join('\n');
-    if (path === '/var/log/snmptrapd.log') return this.server.trapLog.join('\n');
-    if (path === '/var/log/aaa.log') return this.server.aaa.log.join('\n');
-    if (path === '/var/log/xferlog') return this.server.transferLog.join('\n');
-    if (path === '/var/log/named.log') return this.server.queryLog.join('\n');
-    const f = this.server.files.get(path.replace(/^(\/root\/|\.\/)/, ''));
+    const f = readFile(this.server, absolute(this.folder, path));
     return f ?? `cat: ${path}: No such file or directory`;
   }
 

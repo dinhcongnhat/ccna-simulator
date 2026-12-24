@@ -9,7 +9,8 @@ import { L3Device } from '../devices/l3-device';
 import { Router } from '../devices/router';
 import { Switch } from '../devices/switch';
 import { parseDscp } from '../services/dscp';
-import { CLASS_DEFAULT, QOS_PROTOCOLS, interfacesWithPolicy, showClassMap, showPolicyMap, showPolicyMapInterface, type ClassMatch, type PolicyClass, type Rate } from '../services/qos';
+import { CLASS_DEFAULT, QOS_PROTOCOLS, interfacesWithPolicy, linkKbps, showClassMap, showPolicyMap, showPolicyMapInterface, type ClassMatch, type PoliceAction, type PolicyClass, type Rate } from '../services/qos';
+import { KEPT_MARK } from './kept';
 import { EXEC, IF_MODES, INVALID, L2_IF_MODES, abbrev, iface, int, requireIos, requireSwitch, type Command, type Session } from './common';
 
 /**
@@ -23,12 +24,9 @@ function requireQos(s: Session): L3Device {
   return s.device;
 }
 
-/** Kbps of an interface, for percentages: its `bandwidth`, or the port speed. */
-export function linkKbps(i: Interface): number {
-  return i.bandwidth ?? (i.kind === 'tunnel' ? 100 : portSpeedMbps(i) * 1000);
-}
+export { linkKbps };
 
-function matchLine(words: string[]): ClassMatch {
+function matchLine(words: string[], s: Session): ClassMatch {
   const [kw, ...rest] = words;
   if (abbrev(kw, 'any') && !rest.length) return { kind: 'any' };
   if (abbrev(kw, 'dscp') && rest.length) return { kind: 'dscp', values: rest.map(parseDscp) };
@@ -40,6 +38,15 @@ function matchLine(words: string[]): ClassMatch {
     const protocol = QOS_PROTOCOLS.find((p) => p === rest[0]!.toLowerCase());
     if (protocol) return { kind: 'protocol', protocol };
   }
+  if (abbrev(kw, 'precedence') && rest.length) return { kind: 'precedence', values: rest.map((v) => int(v, 0, 7)) };
+  if (abbrev(kw, 'not') && rest.length) return { kind: 'not', match: matchLine(rest, s) };
+  if (abbrev(kw, 'vlan') && rest.length) return { kind: 'vlan', values: rest.map((v) => int(v, 1, 4094)) };
+  if (abbrev(kw, 'class-map') && rest.length === 1) {
+    if (!requireQos(s).qos.classMaps.has(rest[0]!)) throw new Error(`class-map ${rest[0]} not configured`);
+    if (rest[0] === s.currentClassMap!.name) throw new Error('A class-map cannot match itself');
+    return { kind: 'class-map', name: rest[0]! };
+  }
+  if (abbrev(kw, 'input-interface') && rest.length) return { kind: 'input-interface', name: requireQos(s).iface(rest.join('')).name };
   throw new Error(INVALID);
 }
 
@@ -62,20 +69,33 @@ function parseRate(words: string[], allowRemaining: boolean): Rate & { remaining
 
 /** `police [cir] <bps> [conform-action transmit] [exceed-action drop|transmit|set-dscp-transmit <dscp>]`. */
 function parsePolice(words: string[]): NonNullable<PolicyClass['police']> {
-  const w = abbrev(words[0], 'cir') ? words.slice(1) : words;
-  const cir = int(w[0], 8000, 10_000_000_000);
-  let exceed: NonNullable<PolicyClass['police']>['exceed'] = 'drop';
-  for (let k = 1; k < w.length; k++) {
-    if (abbrev(w[k], 'conform-action') && abbrev(w[k + 1], 'transmit')) k++;
+  let w = words[0] !== undefined && /^(c|cir|rate)$/i.test(words[0]) ? words.slice(1) : words;
+  const percent = abbrev(w[0], 'percent') ? int(w[1], 1, 100) : undefined;
+  // `police rate <n> bps` says the unit.
+  if (percent === undefined && abbrev(words[0], 'rate') && abbrev(w[1], 'bps')) w = [w[0]!, ...w.slice(2)];
+  const cir = percent === undefined ? int(w[0], 8000, 10_000_000_000) : 0;
+  let exceed: PoliceAction = 'drop';
+  let conform: PoliceAction | undefined;
+  let bc: number | undefined;
+  const action = (k: number): [PoliceAction, number] => {
+    const a = w[k];
+    if (abbrev(a, 'drop')) return ['drop', k];
+    if (abbrev(a, 'transmit')) return ['transmit', k];
+    if (abbrev(a, 'set-dscp-transmit')) return [{ dscp: parseDscp(w[k + 1]) }, k + 1];
+    if (abbrev(a, 'set-prec-transmit')) return [{ dscp: int(w[k + 1], 0, 7) << 3 }, k + 1];
+    throw new Error(INVALID);
+  };
+  for (let k = percent === undefined ? 1 : 2; k < w.length; k++) {
+    // The burst sizes: `police <bps> <bc> [<be>]`, or named `bc <bytes>` and `be <bytes>`.
+    if (/^\d+$/.test(w[k]!)) bc ??= int(w[k], 1000, 512_000_000);
+    else if (w[k]!.toLowerCase() === 'bc' || abbrev(w[k], 'burst')) bc = int(w[++k], 1000, 512_000_000);
+    else if (w[k]!.toLowerCase() === 'be') int(w[++k], 1000, 512_000_000);
+    else if (abbrev(w[k], 'conform-action')) [conform, k] = action(k + 1);
     else if (abbrev(w[k], 'exceed-action')) {
-      const a = w[++k];
-      if (abbrev(a, 'drop')) exceed = 'drop';
-      else if (abbrev(a, 'set-dscp-transmit')) exceed = { dscp: parseDscp(w[++k]) };
-      else if (abbrev(a, 'transmit')) exceed = 'transmit';
-      else throw new Error(INVALID);
+      [exceed, k] = action(k + 1);
     } else throw new Error(INVALID);
   }
-  return { cir, exceed };
+  return { cir, exceed, ...(percent !== undefined ? { percent } : {}), ...(bc !== undefined ? { bc } : {}), ...(conform !== undefined && conform !== 'transmit' ? { conform } : {}) };
 }
 
 /** `service-policy input|output <name>`: the policy must exist and fit the interface. */
@@ -246,6 +266,13 @@ function wredThreshold(s: Session, dscpBased: boolean, value: string, min: strin
   c.randomDetect!.thresholds[key] = { min: lo, max: hi, denom: denom === undefined ? 10 : int(denom, 1, 65535) };
 }
 
+function shape(s: Session, to: Pick<PolicyClass, 'shape' | 'shapePercent' | 'shapePeak'>): void {
+  changeClass(s, (c) => {
+    for (const k of ['shape', 'shapePercent', 'shapePeak'] as const) delete c[k];
+    Object.assign(c, to);
+  });
+}
+
 /** `service-policy <child>` in a class: the child must exist and must not loop back to this policy. */
 function setChild(s: Session, name: string): void {
   const r = requireQos(s);
@@ -282,13 +309,15 @@ export const QOS_COMMANDS: Command[] = [
     if (users.length) throw new Error(`Class-map ${name} is being used by policy-map ${users[0]}`);
     r.qos.classMaps.delete(name);
   } },
-  { syntax: 'match <args...>', modes: ['config-cmap'], help: 'dscp <values> | ip precedence <values> | access-group [name] <acl> | protocol <name> | any', run: (s, [args]) => {
-    const m = matchLine(args!.split(/\s+/));
+  { syntax: 'match <args...>', modes: ['config-cmap'], help: 'dscp <values> | precedence <0-7> | access-group [name] <acl> | protocol <name> | vlan <id> | input-interface <name> | class-map <name> | not <match> | any', run: (s, [args]) => {
+    const m = matchLine(args!.split(/\s+/), s);
     const cm = s.currentClassMap!;
     if (!cm.matches.some((x) => sameMatch(x, m))) cm.matches.push(m);
   } },
+  { syntax: 'description <text...>', modes: ['config-cmap'], help: 'What this class is for', run: (s, [t]) => void (s.currentClassMap!.description = t) },
+  { syntax: 'no description', modes: ['config-cmap'], help: 'Remove the description', run: (s) => void delete s.currentClassMap!.description },
   { syntax: 'no match <args...>', modes: ['config-cmap'], help: 'Remove a match line', run: (s, [args]) => {
-    const m = matchLine(args!.split(/\s+/));
+    const m = matchLine(args!.split(/\s+/), s);
     const cm = s.currentClassMap!;
     cm.matches = cm.matches.filter((x) => !sameMatch(x, m));
   } },
@@ -334,12 +363,30 @@ export const QOS_COMMANDS: Command[] = [
   { syntax: 'set dscp <value>', modes: PMAP_C, help: 'Mark the class: ef | af11-af43 | cs1-cs7 | default | 0-63', run: (s, [v]) => void (policyClass(s).setDscp = parseDscp(v)) },
   { syntax: 'set ip dscp <value>', modes: PMAP_C, help: 'Mark the class with a DSCP', run: (s, [v]) => void (policyClass(s).setDscp = parseDscp(v)) },
   { syntax: 'set ip precedence <value>', modes: PMAP_C, help: 'Mark the class with an IP precedence (0-7)', run: (s, [v]) => void (policyClass(s).setDscp = int(v, 0, 7) << 3) },
+  { syntax: 'set precedence <value>', modes: PMAP_C, help: 'Mark the class with an IP precedence (0-7)', run: (s, [v]) => void (policyClass(s).setDscp = int(v, 0, 7) << 3) },
   { syntax: 'no set <args...>', modes: PMAP_C, help: 'Stop marking', run: (s) => void (policyClass(s).setDscp = undefined) },
   { syntax: 'priority <args...>', modes: PMAP_C, help: '<kbps> | percent <n>: low-latency queue (LLQ)', run: (s, [args]) => {
     const rate = parseRate(args!.split(/\s+/), false);
     if (policyClass(s).bandwidth) throw new Error('Cannot configure priority and bandwidth in the same class');
     changeClass(s, (c) => (c.priority = rate));
   } },
+  { syntax: 'priority', modes: PMAP_C, help: 'Low-latency queue without a limit', run: (s) => {
+    if (policyClass(s).bandwidth) throw new Error('Cannot configure priority and bandwidth in the same class');
+    changeClass(s, (c) => (c.priority = {}));
+  } },
+  { syntax: 'priority level <1-2>', modes: PMAP_C, help: 'Two low-latency queues: level 1 goes first', run: (s, [l]) => {
+    if (policyClass(s).bandwidth) throw new Error('Cannot configure priority and bandwidth in the same class');
+    const level = int(l, 1, 2) as 1 | 2;
+    changeClass(s, (c) => (c.priority = { level }));
+  } },
+  { syntax: 'priority level <1-2> <args...>', modes: PMAP_C, help: '<kbps> | percent <n>', run: (s, [l, args]) => {
+    const level = int(l, 1, 2) as 1 | 2;
+    const rate = parseRate(args!.split(/\s+/), false);
+    if (policyClass(s).bandwidth) throw new Error('Cannot configure priority and bandwidth in the same class');
+    changeClass(s, (c) => (c.priority = { ...rate, level }));
+  } },
+  { syntax: 'drop', modes: PMAP_C, help: 'Drop every packet of the class', run: (s) => void (policyClass(s).drop = true) },
+  { syntax: 'no drop', modes: PMAP_C, help: 'Let the class through', run: (s) => void delete policyClass(s).drop },
   { syntax: 'no priority', modes: PMAP_C, help: 'Remove the priority queue', run: (s) => void (policyClass(s).priority = undefined) },
   { syntax: 'bandwidth <args...>', modes: PMAP_C, help: '<kbps> | percent <n> | remaining percent <n>: guaranteed share (CBWFQ)', run: (s, [args]) => {
     const rate = parseRate(args!.split(/\s+/), true);
@@ -350,13 +397,23 @@ export const QOS_COMMANDS: Command[] = [
   { syntax: 'police <args...>', modes: PMAP_C, help: '[cir] <bps> [conform-action transmit] [exceed-action drop | transmit | set-dscp-transmit <dscp>]', run: (s, [args]) => void (policyClass(s).police = parsePolice(args!.split(/\s+/))) },
   { syntax: 'no police <args...>', modes: PMAP_C, help: 'Remove the policer', run: (s) => void (policyClass(s).police = undefined) },
   { syntax: 'no police', modes: PMAP_C, help: 'Remove the policer', run: (s) => void (policyClass(s).police = undefined) },
-  { syntax: 'shape average <bps>', modes: PMAP_C, help: 'Shape the class to an average rate', run: (s, [bps]) => void (policyClass(s).shape = int(bps, 8000, 10_000_000_000)) },
-  { syntax: 'no shape average <args...>', modes: PMAP_C, help: 'Remove shaping', run: (s) => void (policyClass(s).shape = undefined) },
+  { syntax: 'shape average <bps>', modes: PMAP_C, help: 'Shape the class to an average rate', run: (s, [bps]) => shape(s, { shape: int(bps, 8000, 10_000_000_000) }) },
+  { syntax: 'shape average percent <1-100>', modes: PMAP_C, help: 'Shape to a share of the link', run: (s, [n]) => shape(s, { shapePercent: int(n, 1, 100) }) },
+  { syntax: 'shape peak <bps>', modes: PMAP_C, help: 'Shape to twice this rate, using the excess burst every interval', run: (s, [bps]) => shape(s, { shape: int(bps, 8000, 10_000_000_000), shapePeak: true }) },
+  { syntax: 'shape peak percent <1-100>', modes: PMAP_C, help: 'The same as a share of the link', run: (s, [n]) => shape(s, { shapePercent: int(n, 1, 100), shapePeak: true }) },
+  { syntax: 'no shape', modes: PMAP_C, help: 'Remove shaping', run: (s) => shape(s, {}) },
+  { syntax: 'no shape peak <args...>', modes: PMAP_C, help: 'Remove shaping', run: (s) => shape(s, {}) },
+  { syntax: 'no shape average <args...>', modes: PMAP_C, help: 'Remove shaping', run: (s) => shape(s, {}) },
   { syntax: 'queue-limit <packets>', modes: PMAP_C, help: 'Class queue depth in packets before tail drop (default 64)', run: (s, [n]) => void (policyClass(s).queueLimit = int(n, 1, 8192)) },
   { syntax: 'queue-limit <packets> packets', modes: PMAP_C, help: 'Class queue depth in packets', run: (s, [n]) => void (policyClass(s).queueLimit = int(n, 1, 8192)) },
   { syntax: 'no queue-limit <args...>', modes: PMAP_C, help: 'Back to 64 packets', run: (s) => void (policyClass(s).queueLimit = undefined) },
   { syntax: 'no queue-limit', modes: PMAP_C, help: 'Back to 64 packets', run: (s) => void (policyClass(s).queueLimit = undefined) },
   { syntax: 'random-detect', modes: PMAP_C, help: 'WRED by IP precedence', run: (s) => setWred(s, false) },
+  { syntax: 'random-detect ecn', modes: PMAP_C, help: `Mark instead of drop ${KEPT_MARK}`, run: (s) => {
+    if (!policyClass(s).randomDetect) setWred(s, false);
+    policyClass(s).randomDetect!.ecn = true;
+  } },
+  { syntax: 'no random-detect ecn', modes: PMAP_C, help: 'Drop, do not mark', run: (s) => void delete policyClass(s).randomDetect?.ecn },
   { syntax: 'random-detect precedence-based', modes: PMAP_C, help: 'WRED by IP precedence', run: (s) => setWred(s, false) },
   { syntax: 'random-detect dscp-based', modes: PMAP_C, help: 'WRED by DSCP (AFx3 drops before AFx1)', run: (s) => setWred(s, true) },
   { syntax: 'random-detect dscp <value> <min> <max>', modes: PMAP_C, help: 'Thresholds in packets for one DSCP', run: (s, [v, min, max]) => wredThreshold(s, true, v!, min!, max!) },

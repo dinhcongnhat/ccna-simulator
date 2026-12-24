@@ -76,7 +76,7 @@ export const SECTIONS: Section[] = [
     id: 'ports', group: 'interfaces', only: 'switch', label: ['Cổng switch', 'Switch ports'],
     intro: ['Chọn nhiều cổng để đổi cùng lúc: chỉ những ô bạn sửa được áp dụng cho tất cả.', 'Select several ports to change them together: only the fields you edit are applied to all of them.'],
     blocks: [{
-      id: 'port', label: ['Cổng', 'Port'], header: 'interface {name}', keys: [NAME_IF('GigabitEthernet0/1', '(?:[A-Za-z]*Ethernet|Port-channel)[\\d/]+')], multi: true,
+      id: 'port', label: ['Cổng', 'Port'], header: 'interface {name}', keys: [NAME_IF('GigabitEthernet0/1', '(?:[A-Za-z]*(?:Ethernet|GigE)|Port-channel)[\\d/]+')], multi: true,
       items: [
         ENABLED,
         DESCRIPTION,

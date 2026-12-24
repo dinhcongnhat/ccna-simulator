@@ -120,10 +120,10 @@ export const TUNNEL_COMMANDS: Command[] = [
     tunnel(s).destination = ip(a);
   } },
   { syntax: 'no tunnel destination', modes: IF_MODES, help: 'No destination', run: (s) => void delete tunnel(s).destination },
-  { syntax: 'tunnel mode gre ip', modes: IF_MODES, help: 'GRE over IPv4 (default): carries IPv4, IPv6 and routing protocols', run: (s) => void Object.assign(tunnel(s), { mode: 'gre', multipoint: undefined }) },
-  { syntax: 'tunnel mode ipip', modes: IF_MODES, help: 'IPv4 right inside IPv4', run: (s) => void Object.assign(tunnel(s), { mode: 'ipip', multipoint: undefined }) },
+  { syntax: 'tunnel mode gre ip', modes: IF_MODES, help: 'GRE over IPv4 (default): carries IPv4, IPv6 and routing protocols', run: (s) => void Object.assign(tunnel(s), { mode: 'gre', six: undefined, multipoint: undefined }) },
+  { syntax: 'tunnel mode ipip', modes: IF_MODES, help: 'IPv4 right inside IPv4', run: (s) => void Object.assign(tunnel(s), { mode: 'ipip', six: undefined, multipoint: undefined }) },
   { syntax: 'tunnel mode ipsec ipv4', modes: IF_MODES, help: 'IPsec without GRE (a virtual tunnel interface)', run: (s) => void Object.assign(tunnel(s), { mode: 'ipsec', multipoint: undefined }) },
-  { syntax: 'no tunnel mode', modes: IF_MODES, help: 'Back to GRE', run: (s) => void Object.assign(tunnel(s), { mode: 'gre', multipoint: undefined }) },
+  { syntax: 'no tunnel mode', modes: IF_MODES, help: 'Back to GRE', run: (s) => void Object.assign(tunnel(s), { mode: 'gre', six: undefined, multipoint: undefined }) },
   { syntax: 'tunnel key <0-4294967295>', modes: IF_MODES, help: 'Tells tunnels between the same two addresses apart; the same at both ends', run: (s, [n]) => void (tunnel(s).key = int(n, 0, 4_294_967_295)) },
   { syntax: 'no tunnel key', modes: IF_MODES, help: 'No key', run: (s) => void delete tunnel(s).key },
   { syntax: 'tunnel vrf <vrf>', modes: IF_MODES, help: 'VRF the packets outside the tunnel travel in', run: (s, [v]) => {
@@ -503,7 +503,7 @@ export function tunnelDetail(i: Interface): string[] {
   return [
     `  Keepalive ${t.keepalive ? `set (${t.keepalive.period} sec), retries ${t.keepalive.retries}` : 'not set'}`,
     `  Tunnel source ${d.tunnels.addressOf(i) ?? 'UNKNOWN'}${from && t.source === from.name ? ` (${shortName(from.name)})` : ''}, destination ${t.destination ?? 'UNKNOWN'}${t.vrf ? `, fvrf ${t.vrf}` : ''}`,
-    `  Tunnel protocol/transport ${t.mode === 'gre' ? 'GRE/IP' : t.mode === 'ipip' ? 'IP/IP' : 'IPSEC/IP'}`,
+    `  Tunnel protocol/transport ${t.mode === 'gre' ? 'GRE/IP' : t.six ? 'IPv6/IP' : t.mode === 'ipip' ? 'IP/IP' : 'IPSEC/IP'}`,
     ...(t.mode === 'gre' ? [`    ${t.key === undefined ? 'Key disabled' : `Key 0x${t.key.toString(16).toUpperCase()}`}, sequencing disabled`] : []),
     '  Tunnel TTL 255',
     `  Tunnel transport MTU ${d.tunnels.mtuOf(i)} bytes`,
@@ -518,7 +518,7 @@ export function tunnelConfig(i: Interface): string[] {
     ...(t ? [
       ...(t.keepalive ? [` keepalive ${t.keepalive.period} ${t.keepalive.retries}`] : []),
       ...(t.source ? [` tunnel source ${t.source}`] : []),
-      ...(t.mode === 'ipsec' ? [' tunnel mode ipsec ipv4'] : t.mode === 'ipip' ? [' tunnel mode ipip'] : []),
+      ...(t.mode === 'ipsec' ? [' tunnel mode ipsec ipv4'] : t.mode === 'ipip' ? [t.six ? ' tunnel mode ipv6ip' : ' tunnel mode ipip'] : []),
       ...(t.multipoint ? [' tunnel mode gre multipoint'] : []),
       ...(t.destination ? [` tunnel destination ${t.destination}`] : []),
       ...(t.key !== undefined ? [` tunnel key ${t.key}`] : []),

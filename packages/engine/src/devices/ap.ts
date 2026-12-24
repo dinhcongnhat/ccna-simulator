@@ -46,6 +46,8 @@ export class LightweightAp extends Pc implements Beaconing {
   wlans: WlanAdvert[] = [];
   /** Channels on the 2.4 GHz and 5 GHz radios, set by the controller. */
   channels: [number, number] = [1, 36];
+  /** The networks the controller switched off: 2.4 GHz, 5 GHz. */
+  bandsOff: [boolean, boolean] = [false, false];
   /** Associated stations: the client radio, and which of our radios it talks to. */
   readonly stations = new Map<MacAddress, { peer: Interface; radio: Interface }>();
   /** Controllers that answered discovery this round. */
@@ -57,7 +59,7 @@ export class LightweightAp extends Pc implements Beaconing {
 
   constructor(hostname: string) {
     super(hostname, { nicName: 'GigabitEthernet0' });
-    const up = (i: Interface) => i.adminUp && this.controller !== undefined;
+    const up = (i: Interface) => i.adminUp && this.controller !== undefined && !this.bandsOff[i.name.endsWith('0') ? 0 : 1];
     this.radios = [this.addInterface('Dot11Radio0', true, 'radio', up), this.addInterface('Dot11Radio1', true, 'radio', up)];
     // Lightweight APs boot as DHCP clients.
     this.dhcp = true;
@@ -130,6 +132,17 @@ export class LightweightAp extends Pc implements Beaconing {
     this.transmitL3(this.nic, BROADCAST_MAC, this.capwapPacket(LIMITED_BROADCAST, { type: 'discovery-request', apName: this.hostname }));
   }
 
+  /** A restart: out of the controller, and through DHCP and discovery again. */
+  restart(why = 'restarted'): void {
+    this.leaveController(why);
+    this.arpTable.clear();
+    if (this.dhcp) {
+      this.nic.ip = undefined;
+      this.defaultGateway = undefined;
+    }
+    this.changed = true;
+  }
+
   private leaveController(why: string): void {
     if (!this.controller) return;
     this.log.push(`%CAPWAP-3-ERRORLOG: Lost connection to controller ${this.controller.name} (${why}). Go join a capwap controller`);
@@ -197,10 +210,17 @@ export class LightweightAp extends Pc implements Beaconing {
 
   /** Takes the controller's WLANs and channels; a change means another round, so clients can react. */
   private apply(c: CapwapMessage): void {
-    const before = JSON.stringify([this.wlans, this.channels]);
+    const before = JSON.stringify([this.wlans, this.channels, this.bandsOff]);
     if (c.wlans) this.wlans = c.wlans;
     if (c.channels) this.channels = c.channels;
-    if (JSON.stringify([this.wlans, this.channels]) !== before) this.changed = true;
+    this.bandsOff = c.bandsOff ?? [false, false];
+    if (JSON.stringify([this.wlans, this.channels, this.bandsOff]) === before) return;
+    this.changed = true;
+    for (const [mac, s] of this.stations) {
+      if (s.radio.isUp) continue;
+      this.network?.transmitAir(s.radio, s.peer, `air:${this.id}`, { src: s.radio.mac, dst: mac, payload: { kind: 'dot11', subtype: 'deauth', reason: 'The radio was switched off.' } });
+      this.stations.delete(mac);
+    }
   }
 
   override receive(on: Interface, frame: Frame, from?: Interface): void {

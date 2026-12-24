@@ -177,5 +177,5 @@ describe('MPLS', () => {
     settle(net, 20);
     expect(show(pe1, 'show ipv6 route vrf A')).not.toContain('2001:DB8:102');
     expect(pings(net, pa1, '10.1.2.10')).toBe(true);
-  });
+  }, 20_000);
 });

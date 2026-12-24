@@ -241,15 +241,15 @@ export class IsisProcess {
 
   // ---------------------------------------------------------------- authentication
 
-  private helloAuth(i: Interface): { mode: 'text' | 'md5'; chain?: Map<number, string> } | undefined {
+  private helloAuth(i: Interface, use: 'accept' | 'send' = 'accept'): { mode: 'text' | 'md5'; chain?: Map<number, string> } | undefined {
     const c = i.isis;
-    if (c?.keyChain !== undefined) return { mode: c.authMode ?? 'text', chain: this.host.keyChain(c.keyChain) };
+    if (c?.keyChain !== undefined) return { mode: c.authMode ?? 'text', chain: this.host.keyChain(c.keyChain, use) };
     return c?.password === undefined ? undefined : { mode: 'text', chain: new Map([[0, c.password]]) };
   }
 
-  private levelAuth(level: IsisLevel): { mode: 'text' | 'md5'; chain?: Map<number, string> } | undefined {
+  private levelAuth(level: IsisLevel, use: 'accept' | 'send' = 'accept'): { mode: 'text' | 'md5'; chain?: Map<number, string> } | undefined {
     const a = { ...this.auth[0], ...this.auth[level] };
-    if (a.keyChain !== undefined) return { mode: a.mode ?? 'text', chain: this.host.keyChain(a.keyChain) };
+    if (a.keyChain !== undefined) return { mode: a.mode ?? 'text', chain: this.host.keyChain(a.keyChain, use) };
     const password = this.passwords[level];
     return password === undefined ? undefined : { mode: 'text', chain: new Map([[0, password]]) };
   }
@@ -272,7 +272,7 @@ export class IsisProcess {
         type: 'hello' as const, system: this.system, areas: this.areas, hold: (i.isis?.hello ?? 10) * (i.isis?.multiplier ?? 3),
         mtu: i.isis?.noPadding ? 0 : (i.mtu ?? 1500),
         ...(i.isis?.ip === this.tag && i.ip ? { ip: i.ip.address, prefix: i.ip.prefix } : {}), ...(six ? { ip6: six.linkLocal } : {}),
-        ...IsisProcess.sign(this.helloAuth(i)),
+        ...IsisProcess.sign(this.helloAuth(i, 'send')),
       };
       if (this.p2p(i)) {
         this.host.sendIsis(i, levels[0] === 1 ? ISIS_L1_MAC : ISIS_L2_MAC, { ...base, lan: false, levels, priority: 0, heard: [...new Set(levels.flatMap((l) => this.neighborsOn(i, l, false)).map((a) => a.system))] });
@@ -354,7 +354,7 @@ export class IsisProcess {
   }
 
   private emit(i: Interface, pdu: IsisPdu & { level: IsisLevel }): void {
-    this.host.sendIsis(i, macOf(pdu.level), { ...pdu, ...IsisProcess.sign(this.levelAuth(pdu.level)) } as IsisPdu);
+    this.host.sendIsis(i, macOf(pdu.level), { ...pdu, ...IsisProcess.sign(this.levelAuth(pdu.level, 'send')) } as IsisPdu);
   }
 
   private sendLsp(i: Interface, level: IsisLevel, id: string): void {

@@ -88,16 +88,6 @@ export class Firewall extends Router {
   static sharedConfig?: (d: Firewall) => string;
   static applyShared?: (d: Firewall, text: string) => void;
 
-  /** `channel-group <n> mode ...`: ports that work as one, with LACP or without. */
-  readonly bundles: Bundles = new Bundles({
-    interfaces: this.interfaces,
-    system: () => this.interfaces[0]!.mac,
-    send: (port, frame) => super.send(port, frame),
-    // A member has no settings of its own on a firewall.
-    matches: () => true,
-    changed: () => this.reportLinks(),
-  });
-  private bundlesSettled = false;
   readonly management: ManagementRule[] = [];
   readonly icmpRules: IcmpRule[] = [];
   /** Names, DHCP, console logins and which messages are logged. */
@@ -315,69 +305,12 @@ export class Firewall extends Router {
     return po ? this.createPortChannel(Number(po[1])) : super.configureInterface(name);
   }
 
-  private createPortChannel(id: number): Interface {
-    if (id < 1 || id > 48) throw new Error('Invalid port-channel number');
-    return this.addInterface(`Port-channel${id}`, true, 'port-channel', (i) => i.adminUp && this.bundles.working(i).length > 0);
-  }
-
   /** `channel-group <id> mode <mode>`. */
-  joinChannel(port: Interface, id: number, mode: 'on' | 'active' | 'passive'): string | undefined {
+  override joinChannel(port: Interface, id: number, mode: 'on' | 'active' | 'passive'): string | undefined {
     if (port.nameif || port.ip || port.pppoe?.client || port.dhcpClient) throw new Error(`${port.name} is in use${port.nameif ? ` as "${port.nameif}"` : ''}; a member of a port-channel has no name or address of its own (no nameif, no ip address)`);
     if (this.interfaces.some((i) => i.parent === port)) throw new Error(`${port.name} has sub-interfaces; put them on the port-channel instead`);
     if (this.failover.link?.iface === port.name) throw new Error('This interface is the failover link');
-    this.bundles.check(port, id, mode);
-    const known = this.bundles.find(id);
-    const po = known ?? this.createPortChannel(id);
-    port.channelGroup = { id, mode };
-    port.bundled = false;
-    this.bundlesSettled = false;
-    this.shareMacs();
-    return known ? undefined : `INFO: ${po.name} was created; give it the name and address (interface ${po.name})`;
-  }
-
-  leaveChannel(port: Interface): void {
-    this.bundles.leave(port);
-    this.shareMacs();
-  }
-
-  channels(): ChannelView[] {
-    return this.bundles.views();
-  }
-
-  /** A port-channel uses the address of its first member, and sub-interfaces that of the port they are on. */
-  private shareMacs(): void {
-    for (const po of this.bundles.channels) {
-      const first = this.bundles.members(po)[0];
-      if (first) po.mac = first.mac;
-    }
-    for (const i of this.interfaces) if (i.parent) i.mac = i.parent.mac;
-  }
-
-  protected override send(out: Interface, frame: Frame): void {
-    if (out.kind === 'port-channel') return this.bundles.carry(out, frame);
-    super.send(out, frame);
-  }
-
-  override receive(on: Interface, frame: Frame): void {
-    const p = frame.payload;
-    if (p.kind === 'lacp' || p.kind === 'pagp') return this.bundles.hear(on, p);
-    if (!on.channelGroup) return super.receive(on, frame);
-    if (this.receiveDiscovery(on, frame) || !on.bundled) return;
-    super.receive(this.bundles.logicalOf(on), frame);
-  }
-
-  override get switchingReady(): boolean {
-    return this.bundlesSettled || !this.bundles.channels.length;
-  }
-
-  override tickSwitching(): void {
-    this.bundles.tick();
-  }
-
-  override settleSwitching(): boolean {
-    const changed = this.bundles.settle();
-    this.bundlesSettled = !changed;
-    return changed;
+    return super.joinChannel(port, id, mode);
   }
 
   // ---------------------------------------------------------------- packets

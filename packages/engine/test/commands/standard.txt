@@ -6,7 +6,7 @@ show ip interface brief
 show ip interface
 show interfaces
 show interfaces description
-show interfaces status
+show interfaces status -- a command of switches; a router has it only with a switch module
 show interfaces summary
 show controllers
 show protocols
@@ -114,9 +114,9 @@ show boot
 show bootvar
 show environment
 show environment all
-show platform
+show platform -- about the hardware modules of IOS XE
 show diag
-show redundancy
+show redundancy -- one supervisor; nothing stands by
 show tech-support
 show reload
 show ip ssh
@@ -137,7 +137,7 @@ show tacacs
 show policy-map
 show policy-map interface
 show class-map
-show queueing
+show queueing -- replaced by show policy-map interface
 show ip eigrp neighbors
 show ip eigrp topology
 show ip eigrp topology all-links
@@ -170,11 +170,11 @@ show login failures
 show banner motd
 show aliases
 show netconf-yang status
-show platform software status control-processor brief
+show platform software status control-processor brief -- about the processors of IOS XE hardware
 show ip http server status
 show ip http server all
-show buffers
-show stacks
+show buffers -- memory of real hardware is not simulated
+show stacks -- memory of real hardware is not simulated
 show debugging
 show ip mroute
 show ip igmp groups
@@ -192,15 +192,15 @@ show bfd neighbors
 show object-group
 show time-range
 show ip local pool
-show ip nbar protocol-discovery
+show ip nbar protocol-discovery -- traffic is not classified by application
 show run | section interface
 show run | begin line
 show running-config all
 show running-config linenum
-show controllers serial
-show frame-relay map
-show call-home
-show ip admission cache
+show controllers serial -- no serial ports
+show frame-relay map -- no serial ports, and out of the CCNA
+show call-home -- reports to the maker of real hardware
+show ip admission cache -- web login at the router is not simulated
 show zone security
 show zone-pair security
 show mpls ldp neighbor
@@ -208,10 +208,10 @@ show mpls forwarding-table
 show isis neighbors
 show dmvpn
 show ip nhrp
-show lisp
+show lisp -- LISP is not simulated
 show bgp ipv4 unicast summary
 show bgp summary
-show telemetry ietf subscription all
+show telemetry ietf subscription all -- model-driven telemetry is not simulated
 
 == router # exec
 ping 1.1.1.1
@@ -247,7 +247,7 @@ clear line 1
 clear cdp table
 clear cdp counters
 clear lldp table
-clear ip cache
+clear ip cache -- gone since CEF; clear ip route does the work
 clear interface gi0/0
 clear ipv6 neighbors
 clear crypto isakmp
@@ -317,8 +317,8 @@ reload at 10:00
 configure replace flash:x.cfg
 configure memory
 archive config
-setup
-send * hello
+setup -- the setup dialog is not offered; configure terminal does the same
+send *
 send log hello
 who
 where
@@ -343,8 +343,6 @@ interface range gi0/0 - 1
 interface gi0/0.10
 interface loopback 0
 interface tunnel 0
-interface port-channel 1
-interface null 0
 default interface gi0/0
 router ospfv3 1
 ip source-route
@@ -376,34 +374,34 @@ ip local policy route-map X
 ip multicast-routing
 vrf definition A
 ip vrf B
-redundancy
-hw-module slot 1
-voice-port 0/0/0
+redundancy -- one supervisor; nothing stands by
+hw-module slot 1 -- no hardware modules
+voice-port 0/0/0 -- no analog voice ports
 boot-start-marker
 boot-end-marker
 license boot level securityk9
 license accept end user agreement
-banner incoming #x#
+banner incoming #x# -- for reverse telnet, which has no lines here
 multilink bundle-name authenticated
-call-home
+call-home -- reports to the maker of real hardware
 file prompt quiet
-exception memory
-diagnostic bootup level minimal
-platform punt-keepalive disable-kernel-core
+exception memory -- memory of real hardware is not simulated
+diagnostic bootup level minimal -- hardware is not simulated
+platform punt-keepalive disable-kernel-core -- hardware is not simulated
 warm-reboot
-ip igmp snooping
+ip igmp snooping -- a command of switches
 mpls ip
 mpls label protocol ldp
-key config-key password-encrypt abc12345
-password encryption aes
-secure boot-image
-secure boot-config
-ip inspect name X tcp
+key config-key password-encrypt abc12345 -- type 6 passwords are not simulated
+password encryption aes -- type 6 passwords are not simulated
+secure boot-image -- image protection in real flash is not simulated
+secure boot-config -- image protection in real flash is not simulated
+ip inspect name X tcp -- the older firewall; zone-based policy does this work
 zone security IN
-ip ips name X
-ip admission name X proxy http
-frf
-frame-relay switching
+ip ips name X -- intrusion prevention is not simulated
+ip admission name X proxy http -- web login at the router is not simulated
+frf -- no serial ports, and out of the CCNA
+frame-relay switching -- no serial ports, and out of the CCNA
 
 == router (config)# interface tunnel 0
 ip address 172.16.0.1 255.255.255.252
@@ -413,8 +411,8 @@ tunnel mode gre ip
 tunnel mode gre multipoint
 tunnel mode ipsec ipv4
 tunnel mode ipv6ip
-tunnel mode ipv6ip 6to4
-tunnel mode ipv6ip isatap
+tunnel mode ipv6ip 6to4 -- withdrawn (RFC 7526); a manual ipv6ip tunnel works
+tunnel mode ipv6ip isatap -- withdrawn from the exam; a manual ipv6ip tunnel works
 tunnel mode ipip
 tunnel key 1
 tunnel path-mtu-discovery
@@ -431,7 +429,7 @@ bandwidth 1000
 == router (config)# interface gi0/0.10
 encapsulation dot1Q 10
 encapsulation dot1Q 99 native
-encapsulation isl 10
+encapsulation isl 10 -- the platform supports 802.1Q only, as real ones do
 ip address 10.0.10.1 255.255.255.0
 ip helper-address 10.0.0.9
 standby 1 ip 10.0.10.254
@@ -447,19 +445,16 @@ load-interval 30
 no shutdown
 description X
 
-== router (config)# interface null 0
-no ip unreachables
-
 == router (config)# interface gi0/0
+<- interface loopback 0
 logging event link-status
 arp timeout 300
 ip virtual-reassembly
 pppoe enable
 pppoe-client dial-pool-number 1
-ip rsvp bandwidth
+ip rsvp bandwidth -- RSVP is not simulated
 channel-group 1
-ip nat enable
-ipv6 nd dad attempts 3
+ip nat enable -- NAT virtual interface; use ip nat inside and outside
 ipv6 nd reachable-time 30000
 ipv6 nd ns-interval 1000
 ipv6 mtu 1400
@@ -479,11 +474,11 @@ glbp 1 authentication md5 key-string x
 vrf forwarding A
 ip vrf forwarding A
 zone-member security IN
-ip inspect X in
+ip inspect X in -- the older firewall; zone-based policy does this work
 ip dhcp relay information trusted
 ip dhcp client lease 1
 ip bootp server
-service-policy type inspect X
+service-policy type inspect X -- an inspect policy goes on a zone pair
 mpls ip
 ip router isis
 isis metric 10
@@ -498,8 +493,8 @@ ip accounting
 ip route-cache
 no ip route-cache
 ip address 10.0.0.1 /24
-no switchport
-switchport
+no switchport -- a router port is always routed
+switchport -- a router port is always routed
 
 == router (config)# router ospf 1
 area 2 nssa default-information-originate
@@ -509,7 +504,7 @@ area 1 nssa translate type7 always
 default-metric 20
 domain-id 1.1.1.1
 graceful-restart
-ignore lsa mospf
+ignore lsa mospf -- multicast OSPF is gone from IOS
 ispf
 max-lsa 1000
 queue-depth hello 100
@@ -523,26 +518,14 @@ redistribute maximum-prefix 100
 distance 110 1.1.1.1 0.0.0.0
 distance ospf intra-area 110 inter-area 110 external 200
 area 1 virtual-link 2.2.2.2 authentication message-digest
-area 1 sham-link 1.1.1.1 2.2.2.2
+area 1 sham-link 1.1.1.1 2.2.2.2 -- sham links are not simulated
 summary-address 10.0.0.0 255.0.0.0 not-advertise
 compatible rfc1583
 adjacency stagger 1 1
 discard-route external 254
 
-== router (config)# ipv6 router ospf 1
-router-id 1.1.1.1
-passive-interface gi0/0
-default-information originate
-area 1 stub
-area 1 range 2001:db8::/32
-redistribute static
-auto-cost reference-bandwidth 1000
-
 == router (config)# router ospfv3 1
-router-id 1.1.1.1
-address-family ipv6 unicast
-address-family ipv4 unicast
-passive-interface default
+address-family ipv4 unicast -- OSPFv3 carries IPv6 only here; use router ospf for IPv4
 
 == router (config)# router eigrp 1
 network 10.0.0.0
@@ -579,7 +562,7 @@ eigrp stub connected
 af-interface default
 af-interface gi0/0
 topology base
-metric rib-scale 128
+metric rib-scale 128 -- metrics here are the classic 32-bit ones
 neighbor 10.0.0.2 gi0/0
 shutdown
 
@@ -592,8 +575,8 @@ authentication mode hmac-sha-256 abc
 authentication key-chain K
 summary-address 10.0.0.0 255.0.0.0
 no split-horizon
-bandwidth-percent 50
-bfd
+bandwidth-percent 50 -- routing traffic takes no bandwidth in the simulation
+bfd -- BFD is offered for OSPF and BGP
 
 == router (config)# router rip
 version 2
@@ -616,6 +599,7 @@ flash-update-threshold 10
 output-delay 10
 
 == router (config)# router bgp 65001 > neighbor 10.0.0.2 remote-as 65002
+<- interface loopback 0
 bgp router-id 1.1.1.1
 bgp log-neighbor-changes
 no bgp default ipv4-unicast
@@ -656,7 +640,6 @@ redistribute connected
 maximum-paths 2
 maximum-paths ibgp 2
 bgp bestpath as-path multipath-relax
-bgp bestpath med always
 bgp always-compare-med
 bgp deterministic-med
 bgp dampening
@@ -713,8 +696,8 @@ permit udp any any eq bootps
 deny ip any any log
 no 10
 remark X
-evaluate X
-permit tcp any any reflect X
+evaluate X -- reflexive lists are not simulated; zone-based policy does this work
+permit tcp any any reflect X -- reflexive lists are not simulated; zone-based policy does this work
 
 == router (config)# time-range T
 periodic weekdays 8:00 to 17:00
@@ -826,7 +809,7 @@ event manager applet E
 class-map match-any VOICE
 class-map match-all V2
 policy-map P
-ip nbar custom x
+ip nbar custom x -- traffic is not classified by application
 
 == router (config)# route-map X permit 10
 match ip address 10
@@ -868,8 +851,8 @@ match access-group 100
 match access-group name E
 match protocol http
 match protocol rtp
-match protocol attribute category x
-match cos 5
+match protocol attribute category x -- traffic is not classified by application
+match cos 5 -- frames carry a VLAN tag without its priority bits
 match any
 match vlan 10
 match input-interface gi0/0
@@ -877,43 +860,13 @@ match not dscp ef
 match class-map X
 description X
 
-== router (config)# policy-map P > class VOICE
-priority
-priority percent 20
-priority 1000
-priority level 1
-bandwidth 1000
-bandwidth percent 30
-bandwidth remaining percent 30
-set dscp ef
-set ip dscp ef
-set cos 5
-set precedence 5
-police 1000000
-police 1000000 10000 exceed-action drop
-police cir 1000000 bc 10000 conform-action transmit exceed-action drop
-police cir percent 10
-police rate 1000000
-shape average 1000000
-shape average percent 50
-shape peak 1000000
-queue-limit 64 packets
-queue-limit 64
-random-detect
-random-detect dscp-based
-random-detect dscp ef 10 20
-random-detect ecn
-fair-queue
-drop
-service-policy CHILD
-
 == router (config)# ip sla 1
 icmp-echo 10.0.0.1
 udp-jitter 10.0.0.1 5000
 tcp-connect 10.0.0.1 80
 http get http://10.0.0.1
 dns a.local name-server 10.0.0.1
-path-echo 10.0.0.1
+path-echo 10.0.0.1 -- icmp-echo and traceroute give the same facts
 
 == router (config)# track 1 ip route 10.0.0.0 255.255.255.0 reachability
 delay down 5 up 10
@@ -940,27 +893,18 @@ send-lifetime 00:00:00 Jan 1 2020 infinite
 cryptographic-algorithm hmac-sha-256
 
 == router (config)# line vty 0 4
-login authentication default
-authorization exec default
 no login
 exec-timeout 0 0
 exec-timeout 5
-location X
 no exec
 escape-character 3
 length 0
 width 100
-logout-warning 10
 rotary 1
-autocommand show version
-no activation-character
 monitor
 notify
-access-class 10 out
 ipv6 access-class V6 in
 privilege level 1
-databits 8
-parity none
 modem InOut
 flowcontrol hardware
 refuse-message #x#
@@ -969,6 +913,7 @@ refuse-message #x#
 service-policy input P
 
 == router (config)# parser view V > secret cisco
+<- aaa new-model
 commands exec include show version
 commands exec include all show
 commands configure include interface
@@ -1021,6 +966,7 @@ address-family ipv6 unicast
 passive-interface default
 
 == router (config)# interface gi0/0
+<- interface loopback 0
 <- ipv6 unicast-routing
 <- interface gi0/0
 <- ipv6 address 2001:db8::1/64
@@ -1040,7 +986,7 @@ ipv6 nd dad attempts 3
 match dscp ef
 match precedence 5
 match ip precedence 5
-match cos 5
+match cos 5 -- frames carry a VLAN tag without its priority bits
 match vlan 10
 match input-interface gi0/0
 match not dscp ef
@@ -1063,7 +1009,7 @@ bandwidth percent 30
 bandwidth remaining percent 30
 set dscp ef
 set ip dscp ef
-set cos 5
+set cos 5 -- frames carry a VLAN tag without its priority bits
 set precedence 5
 police 1000000
 police 1000000 10000 exceed-action drop
@@ -1103,8 +1049,8 @@ logging source-interface loopback 0
 snmp-server trap-source loopback 0
 interface port-channel 1
 interface port-channel1
-interface null 0
-interface null0
+interface null 0 -- a route to Null0 works; the interface has no settings of its own
+interface null0 -- a route to Null0 works; the interface has no settings of its own
 
 == switch (config)# interface gi0/1
 ip dhcp snooping trust
@@ -1115,7 +1061,7 @@ spanning-tree portfast edge trunk
 
 == switch (config)#
 interface port-channel 1
-interface null 0
+interface null 0 -- a route to Null0 works; the interface has no settings of its own
 ip igmp snooping querier
 ip igmp snooping vlan 10 immediate-leave
 errdisable recovery cause all
@@ -1124,9 +1070,9 @@ mac address-table notification mac-move
 spanning-tree vlan 1-10 priority 8192
 vlan 10,20
 no vlan 20
-switch 1 priority 15
-switch 1 renumber 2
-device-tracking policy P
+switch 1 priority 15 -- this model does not stack
+switch 1 renumber 2 -- this model does not stack
+device-tracking policy P -- tracking is on or off, without policies
 ipv6 nd raguard policy P
 ip device tracking
 aaa new-model
@@ -1229,9 +1175,9 @@ show auto qos
 show udld
 show udld neighbors
 show udld gi0/1
-show switch
-show switch detail
-show switch stack-ports
+show switch -- this model does not stack
+show switch detail -- this model does not stack
+show switch stack-ports -- this model does not stack
 show dot1x
 show dot1x all
 show authentication sessions
@@ -1252,10 +1198,10 @@ show interfaces gi0/1 counters
 show vlan access-map
 show vlan filter
 show system mtu
-show rep topology
+show rep topology -- Resilient Ethernet Protocol is not simulated
 show platform tcam utilization
-show l2protocol-tunnel
-show macro auto
+show l2protocol-tunnel -- layer 2 protocol tunneling is not simulated
+show macro auto -- smart port macros are not simulated
 show ip device tracking all
 show ip redirects
 show spanning-tree pathcost method
@@ -1285,10 +1231,10 @@ debug dot1x all
 test cable-diagnostics tdr interface gi0/1
 delete vlan.dat
 delete flash:vlan.dat
-vlan database
+vlan database -- gone from IOS; use vlan <id> in configuration mode
 udld reset
-macro trace x
-set cdp
+macro trace x -- smart port macros are not simulated
+set cdp -- a CatOS command
 
 == switch (config)#
 vlan 10
@@ -1373,9 +1319,9 @@ lldp run
 no cdp run
 power inline consumption default 15400
 snmp-server enable traps vlancreate
-stack-mac persistent timer 0
-switch 1 priority 15
-switch 1 provision ws-c3750
+stack-mac persistent timer 0 -- this model does not stack
+switch 1 priority 15 -- this model does not stack
+switch 1 provision ws-c3750 -- this model does not stack
 archive
 interface gi0/1
 interface range gi0/1 - 4
@@ -1518,7 +1464,7 @@ description X
 speed 100
 duplex full
 flowcontrol receive desired
-macro apply cisco-desktop
+macro apply cisco-desktop -- smart port macros are not simulated
 macro description X
 device-tracking
 no switchport
@@ -1663,7 +1609,7 @@ ip address 203.0.113.2 255.255.255.0 standby 203.0.113.3
 ip address dhcp setroute
 no shutdown
 description X
-vlan 10
+vlan 10 -- belongs to a sub-interface; interface gi0/0.10 works
 channel-group 1 mode active
 management-only
 speed 1000
@@ -1686,8 +1632,8 @@ show interface summary
 show interface detailed management
 show port summary
 show radius summary
-show mobility summary
-show rf-profile summary
+show mobility summary -- one controller; clients do not roam between controllers
+show rf-profile summary -- channels are set per access point or by DCA, without profiles
 show advanced 802.11a summary
 show 802.11a
 show run-config
@@ -1697,11 +1643,11 @@ show traplog
 show msglog
 show inventory
 show boot
-show cdp neighbors detail
+show cdp neighbors detail -- the controller does not listen to CDP; the switch shows its neighbors
 show network summary
-show acl summary
-show dhcp summary
-show certificate summary
+show acl summary -- filter wireless clients on the switch or router of their VLAN
+show dhcp summary -- the controller has no DHCP server; use one on a router, switch or server
+show certificate summary -- the access points join without certificates
 show country
 config wlan create 2 GUEST GUEST
 config wlan enable 2
@@ -1716,7 +1662,7 @@ config interface create staff 10
 config interface address dynamic-interface staff 10.0.10.2 255.255.255.0 10.0.10.1
 config interface vlan staff 10
 config interface port staff 1
-config interface dhcp dynamic-interface staff primary 10.0.10.1
+config interface dhcp dynamic-interface staff primary 10.0.10.1 -- clients are bridged to their VLAN, where ip helper-address relays
 config radius auth add 1 10.0.0.9 1812 ascii abc
 config ap name HQ-AP AP1
 config ap reset AP1
@@ -1746,8 +1692,8 @@ show capwap ip config
 show interfaces dot11Radio 0
 show dot11 associations
 show running-config
-show cdp neighbors
-show lldp neighbors
+show cdp neighbors -- the access point does not listen to CDP; the switch shows its neighbors
+show lldp neighbors -- the access point does not listen to LLDP; the switch shows its neighbors
 show inventory
 show logging
 show clock
@@ -1832,8 +1778,8 @@ Get-NetIPAddress
 Get-NetIPConfiguration
 Resolve-DnsName a.local
 clear
-ip a
-ifconfig
+ip a -- a Linux command; use ipconfig
+ifconfig -- a Linux command; use ipconfig
 
 == server $
 ip a
@@ -1873,9 +1819,9 @@ curl http://1.1.1.1
 wget http://1.1.1.1
 ssh admin@1.1.1.1
 ps aux
-top
-df -h
-free -m
+top -- processor and memory load are not simulated; ps lists what runs
+df -h -- disk size is not simulated
+free -m -- memory is not simulated
 uptime
 whoami
 id

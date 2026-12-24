@@ -6,6 +6,7 @@ import { EXEC, INVALID, abbrev, requireIos, type Command, type Session, wrong } 
 import type { Shell } from './remote';
 import { runningConfig } from './show';
 import { resolveHost } from './commands-dns';
+import { pathOf } from './commands-exec-more';
 
 /**
  * Files on IOS: the startup config, flash, and `copy` to and from TFTP, FTP, SCP and SFTP
@@ -129,7 +130,7 @@ function url(protocol: TransferProtocol, host: string, file: string, username?: 
   return `${protocol}://${protocol === 'scp' || protocol === 'sftp' ? `${username}@` : ''}${host}/${file}`;
 }
 
-const FAILURES: Record<Exclude<TransferResult['status'], 'ok'>, (p: TransferProtocol) => string> = {
+export const FAILED: Record<Exclude<TransferResult['status'], 'ok'>, (p: TransferProtocol) => string> = {
   timeout: () => 'Timed out',
   'no-route': () => 'No route to host',
   refused: () => 'Connection refused by remote host',
@@ -204,7 +205,7 @@ function copy(s: Session, srcWord: string, dstWord: string): string {
       if (!file || !host) return '%Error parsing filename (Bad file name)';
       const where = url(dst.protocol, host, file, username);
       const r = d.transfer(remote.address(), { protocol: dst.protocol, op: 'put', file, data: local.data, username, password });
-      if (r.status !== 'ok') return `%Error opening ${where} (${FAILURES[r.status](dst.protocol)})`;
+      if (r.status !== 'ok') return `%Error opening ${where} (${FAILED[r.status](dst.protocol)})`;
       const progress = dst.protocol === 'tftp' ? '!!' : `Writing ${file} !`;
       return `${progress}\n${copied(local.data.length)}`;
     });
@@ -229,7 +230,7 @@ function copy(s: Session, srcWord: string, dstWord: string): string {
     if (!file || !host) return '%Error parsing filename (Bad file name)';
     const where = url(src.protocol, host, file, username);
     const r = d.transfer(remote.address(), { protocol: src.protocol, op: 'get', file, username, password });
-    if (r.status !== 'ok') return `%Error opening ${where} (${FAILURES[r.status](src.protocol)})`;
+    if (r.status !== 'ok') return `%Error opening ${where} (${FAILED[r.status](src.protocol)})`;
     const data = r.data ?? '';
     const via = d.lookup(remote.address())?.iface.name;
     const out = writeLocal(s, d, dst, target, data, where);
@@ -256,23 +257,25 @@ function vlanDat(d: IosDevice): [string, number][] {
   return d instanceof Switch && d.hasVlanDat ? [['vlan.dat', 616 + 100 * d.vlans.size]] : [];
 }
 
-function dir(d: IosDevice): string {
+function dir(d: IosDevice, folder = ''): string {
   const img = flashImage(d);
   const files = [[img.name, img.size] as const, ...vlanDat(d), ...[...d.flash].map(([n, data]) => [n, data.length] as const)];
+  const inside = folder ? `${folder}/` : '';
+  const listed = files.filter(([n]) => n.startsWith(inside) && n !== inside).map(([n, size]) => [n.slice(inside.length), size] as const);
+  const folders = new Set(listed.filter(([n]) => n.includes('/')).map(([n]) => n.split('/')[0]!));
   const used = files.reduce((sum, [, size]) => sum + size, 0);
   return [
-    'Directory of flash:/',
+    `Directory of flash:/${folder}`,
     '',
-    ...files.map(([name, size], k) => `${String(k + 1).padStart(5)}  -rw-  ${String(size).padStart(10)}  <no date>  ${name}`),
+    ...[...listed.filter(([n]) => !n.includes('/')), ...[...folders].map((n) => [n, 0] as const)].map(([name, size], k) => `${String(k + 1).padStart(5)}  ${folders.has(name) ? 'd' : '-'}rw${folders.has(name) ? 'x' : '-'}  ${String(size).padStart(10)}  <no date>  ${name}`),
     '',
     `${img.total} bytes total (${img.total - used} bytes free)`,
   ].join('\n');
 }
 
-function flashFile(word: string | undefined): string {
-  const m = /^flash\d?:\/?(.+)$/i.exec(word ?? '');
-  if (!m) throw new Error(INVALID);
-  return m[1]!;
+function flashFile(s: Session, word: string | undefined): string {
+  if (/^flash\d?:\/?$/i.test(word ?? '')) throw new Error(INVALID);
+  return pathOf(s, word!);
 }
 
 export const FILE_COMMANDS: Command[] = [
@@ -288,23 +291,25 @@ export const FILE_COMMANDS: Command[] = [
     const saved = requireIos(s).startupConfig;
     return saved === undefined ? 'startup-config is not present' : `Using ${saved.length} out of 262136 bytes\n${saved.trimEnd()}`;
   } },
-  { syntax: 'dir', modes: EXEC, help: 'Files in flash', run: (s) => dir(requireIos(s)) },
-  { syntax: 'dir <filesystem>', modes: EXEC, help: 'flash:', run: (s, [fs]) => {
-    if (!/^flash\d?:\/?$/i.test(fs!)) throw new Error(INVALID);
-    return dir(requireIos(s));
+  { syntax: 'dir', modes: EXEC, help: 'Files in flash', run: (s) => dir(requireIos(s), s.cwd) },
+  { syntax: 'dir <filesystem>', modes: EXEC, help: 'flash:[folder]', run: (s, [fs]) => {
+    const d = requireIos(s);
+    const folder = /^flash\d?:$/i.test(fs!) ? '' : pathOf(s, fs!);
+    if (folder && ![...d.flash.keys()].some((f) => f.startsWith(`${folder}/`))) return `%Error opening flash:/${folder} (No such file or directory)`;
+    return dir(d, folder);
   } },
   { syntax: 'show flash:', modes: EXEC, help: 'Files in flash', run: (s) => dir(requireIos(s)) },
   { syntax: 'show flash', modes: EXEC, help: 'Files in flash', run: (s) => dir(requireIos(s)) },
   { syntax: 'more <file>', modes: ['privileged'], help: 'flash:<file>: show a file', run: (s, [file]) => {
     const d = requireIos(s);
-    const name = flashFile(file);
+    const name = flashFile(s, file);
     const data = d.flash.get(name);
     if (data === undefined) return `%Error opening flash:${name} (No such file or directory)`;
     return data.trimEnd();
   } },
   { syntax: 'delete <file>', modes: ['privileged'], help: 'flash:<file>: delete a file', run: (s, [file]) => {
     const d = requireIos(s);
-    const name = flashFile(file);
+    const name = flashFile(s, file);
     if (name === flashImage(d).name) return `%Error deleting flash:${name} (Permission denied)`;
     if (d instanceof Switch && name === 'vlan.dat' && d.hasVlanDat) {
       // The VLANs stay in memory until the next reload; only the file goes.

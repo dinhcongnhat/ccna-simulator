@@ -2,7 +2,7 @@ import { sameSubnet } from '../core/addressing';
 import type { GlbpGroupConfig, GlbpLoadBalancing, Interface, VrrpGroupConfig } from '../devices/device';
 import { GLBP_DEFAULT_PRIORITY, GLBP_DEFAULT_WEIGHTING, showGlbp, showGlbpBrief } from '../routing/glbp';
 import { VRRP_DEFAULT_PRIORITY, showVrrp, showVrrpBrief } from '../routing/vrrp';
-import { EXEC, INVALID, abbrev, iface, int, ip, requireL3, type Command, type Session } from './common';
+import { EXEC, INVALID, abbrev, iface, int, ip, requireL3, wrong, type Command, type Session } from './common';
 
 /** VRRP and GLBP: `vrrp` and `glbp` on router interfaces and sub-interfaces (HSRP is in commands-hsrp). */
 
@@ -20,6 +20,27 @@ function checkVip(i: Interface, vip: string, group: number): string {
   if (!i.ip || !sameSubnet(ip(vip), i.ip.address, i.ip.prefix)) throw new Error(`Address ${vip} in group ${group} not within a subnet on this interface`);
   return vip;
 }
+
+/** `authentication <string> | text <string> | md5 key-string [0] <key>`. */
+function authOf(args: string[]): { md5: boolean; key: string } {
+  const md5 = abbrev(args[0], 'md5');
+  if (md5 && !abbrev(args[1], 'key-string')) throw args[1] === undefined ? new Error('Incomplete command.') : wrong(args[1]);
+  let words = md5 ? args.slice(2) : abbrev(args[0], 'text') && args[1] !== undefined ? args.slice(1) : args;
+  if (words.length > 1 && words[0] === '0') words = words.slice(1);
+  if (!words[0]) throw new Error('Incomplete command.');
+  if (words.length > 1) throw wrong(words[1]!);
+  if (!md5 && words[0].length > 8) throw new Error('Authentication string is longer than 8 characters');
+  return { md5, key: words[0] };
+}
+
+/** `track <object> [decrement <n>]`. */
+function trackOf(had: { object: number; decrement: number }[] | undefined, args: string[], max: number): { object: number; decrement: number }[] {
+  const object = int(args[0], 1, 1000);
+  if (args[1] !== undefined && !abbrev(args[1], 'decrement')) throw wrong(args[1]);
+  return [...(had ?? []).filter((t) => t.object !== object), { object, decrement: args[1] === undefined ? 10 : int(args[2], 1, max) }];
+}
+
+const without = (had: { object: number; decrement: number }[] | undefined, word: string | undefined) => (word === undefined ? undefined : had?.filter((t) => t.object !== Number(word)));
 
 // ---------------------------------------------------------------- VRRP
 
@@ -47,6 +68,9 @@ function vrrp(s: Session, rest: string, remove: boolean): void {
     else if (abbrev(kw, 'priority')) g.priority = VRRP_DEFAULT_PRIORITY;
     else if (abbrev(kw, 'preempt')) g.preempt = false;
     else if (abbrev(kw, 'description')) g.description = undefined;
+    else if (abbrev(kw, 'track')) g.tracks = without(g.tracks, args[0]);
+    else if (abbrev(kw, 'authentication')) g.auth = undefined;
+    else if (abbrev(kw, 'timers')) g.advertise = undefined;
     else throw new Error(INVALID);
     return;
   }
@@ -56,6 +80,13 @@ function vrrp(s: Session, rest: string, remove: boolean): void {
   } else if (abbrev(kw, 'priority')) vrrpGroup(i, n).priority = int(args[0], 1, 254);
   else if (abbrev(kw, 'preempt')) vrrpGroup(i, n).preempt = true;
   else if (abbrev(kw, 'description') && args.length) vrrpGroup(i, n).description = args.join(' ');
+  else if (abbrev(kw, 'track')) {
+    const tracks = trackOf(i.vrrp?.find((g) => g.group === n)?.tracks, args, 254);
+    vrrpGroup(i, n).tracks = tracks;
+  } else if (abbrev(kw, 'authentication')) {
+    const auth = authOf(args);
+    vrrpGroup(i, n).auth = auth;
+  } else if (abbrev(kw, 'timers') && abbrev(args[0], 'advertise')) vrrpGroup(i, n).advertise = int(args[1], 1, 255);
   else throw new Error(INVALID);
 }
 
@@ -86,10 +117,13 @@ function glbp(s: Session, rest: string, remove: boolean): void {
     if (abbrev(kw, 'ip')) g.vip = undefined;
     else if (abbrev(kw, 'priority')) g.priority = GLBP_DEFAULT_PRIORITY;
     else if (abbrev(kw, 'preempt')) g.preempt = false;
-    else if (abbrev(kw, 'weighting')) g.weighting = GLBP_DEFAULT_WEIGHTING;
+    else if (abbrev(kw, 'weighting') && abbrev(args[0], 'track')) g.tracks = without(g.tracks, args[1]);
+    else if (abbrev(kw, 'weighting')) [g.weighting, g.lower, g.upper] = [GLBP_DEFAULT_WEIGHTING, undefined, undefined];
+    else if (abbrev(kw, 'authentication')) g.auth = undefined;
+    else if (abbrev(kw, 'timers')) g.timers = undefined;
     else if (abbrev(kw, 'load-balancing')) g.loadBalancing = 'round-robin';
     else throw new Error(INVALID);
-    if (g.vip === undefined && g.priority === GLBP_DEFAULT_PRIORITY && !g.preempt && g.weighting === GLBP_DEFAULT_WEIGHTING && g.loadBalancing === 'round-robin') i.glbp = i.glbp!.filter((x) => x !== g);
+    if (g.vip === undefined && g.priority === GLBP_DEFAULT_PRIORITY && !g.preempt && g.weighting === GLBP_DEFAULT_WEIGHTING && g.loadBalancing === 'round-robin' && !g.auth && !g.timers && !g.tracks?.length) i.glbp = i.glbp!.filter((x) => x !== g);
     return;
   }
   if (abbrev(kw, 'ip')) {
@@ -99,7 +133,26 @@ function glbp(s: Session, rest: string, remove: boolean): void {
     if (vip) g.vip = vip;
   } else if (abbrev(kw, 'priority')) glbpGroup(i, n).priority = int(args[0], 1, 255);
   else if (abbrev(kw, 'preempt')) glbpGroup(i, n).preempt = true;
-  else if (abbrev(kw, 'weighting')) glbpGroup(i, n).weighting = int(args[0], 1, 254);
+  else if (abbrev(kw, 'weighting') && abbrev(args[0], 'track')) {
+    const tracks = trackOf(i.glbp?.find((g) => g.group === n)?.tracks, args.slice(1), 254);
+    glbpGroup(i, n).tracks = tracks;
+  } else if (abbrev(kw, 'weighting')) {
+    const weighting = int(args[0], 1, 254);
+    let [lower, upper]: (number | undefined)[] = [];
+    for (let k = 1; k < args.length; k += 2) {
+      if (abbrev(args[k], 'lower')) lower = int(args[k + 1], 1, weighting);
+      else if (abbrev(args[k], 'upper')) upper = int(args[k + 1], lower ?? 1, weighting);
+      else throw wrong(args[k]!);
+    }
+    Object.assign(glbpGroup(i, n), { weighting, lower, upper });
+  } else if (abbrev(kw, 'authentication')) {
+    const auth = authOf(args);
+    glbpGroup(i, n).auth = auth;
+  } else if (abbrev(kw, 'timers')) {
+    const [hello, hold] = [int(args[0], 1, 60), int(args[1], 1, 180)];
+    if (hold <= hello) throw new Error('Hold time must be greater than hello time');
+    glbpGroup(i, n).timers = { hello, hold };
+  }
   else if (abbrev(kw, 'load-balancing')) {
     const mode = LOAD_BALANCING.find((m) => abbrev(args[0], m));
     if (!mode) throw new Error(INVALID);
@@ -108,11 +161,11 @@ function glbp(s: Session, rest: string, remove: boolean): void {
 }
 
 export const FHRP_COMMANDS: Command[] = [
-  { syntax: 'vrrp <args...>', modes: FHRP_MODES, help: '<group> ip <vip> | priority <n> | preempt | description <text>', run: (s, [rest]) => vrrp(s, rest!, false) },
+  { syntax: 'vrrp <args...>', modes: FHRP_MODES, help: '<group> ip <vip> | priority <n> | preempt | track <object> decrement <n> | authentication [md5 key-string] <key> | timers advertise <s> | description <text>', run: (s, [rest]) => vrrp(s, rest!, false) },
   { syntax: 'no vrrp <args...>', modes: FHRP_MODES, help: 'Remove a VRRP group or setting', run: (s, [rest]) => vrrp(s, rest!, true) },
   { syntax: 'show vrrp', modes: EXEC, help: 'VRRP groups in detail', run: (s) => showVrrp(requireL3(s).vrrp) },
   { syntax: 'show vrrp brief', modes: EXEC, help: 'One line per VRRP group', run: (s) => showVrrpBrief(requireL3(s).vrrp) },
-  { syntax: 'glbp <args...>', modes: FHRP_MODES, help: '<group> ip [vip] | priority <n> | preempt | weighting <n> | load-balancing <mode>', run: (s, [rest]) => glbp(s, rest!, false) },
+  { syntax: 'glbp <args...>', modes: FHRP_MODES, help: '<group> ip [vip] | priority <n> | preempt | weighting <n> [lower <n> upper <n>] | weighting track <object> decrement <n> | authentication [md5 key-string] <key> | timers <hello> <hold> | load-balancing <mode>', run: (s, [rest]) => glbp(s, rest!, false) },
   { syntax: 'no glbp <args...>', modes: FHRP_MODES, help: 'Remove a GLBP group or setting', run: (s, [rest]) => glbp(s, rest!, true) },
   { syntax: 'show glbp', modes: EXEC, help: 'GLBP groups and forwarders in detail', run: (s) => {
     const r = requireL3(s);

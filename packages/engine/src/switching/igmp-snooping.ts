@@ -30,6 +30,8 @@ export class IgmpSnooping {
   readonly off = new Set<number>();
   /** `ip igmp snooping querier`. */
   querier = false;
+  /** `ip igmp snooping vlan <n> querier`. */
+  readonly querierIn = new Set<number>();
   /** `vlan|group`. */
   readonly groups = new Map<string, SnoopedGroup>();
   /** Per VLAN: ports a multicast router is behind, and when it was last heard. `Infinity`: configured. */
@@ -73,7 +75,7 @@ export class IgmpSnooping {
   /** Whether somebody asks the hosts of a VLAN what they want. */
   private querying(vlan: number): boolean {
     const q = this.heard.get(vlan);
-    return !!q && this.env.now() - q.last < SNOOP_AGE_MS && (!!q.port || this.querier);
+    return !!q && this.env.now() - q.last < SNOOP_AGE_MS && (!!q.port || this.querier || this.querierIn.size > 0);
   }
 
   private age(): void {
@@ -129,8 +131,9 @@ export class IgmpSnooping {
   }
 
   tick(): void {
-    if (!this.enabled || !this.querier) return;
+    if (!this.enabled || (!this.querier && !this.querierIn.size)) return;
     for (const vlan of this.env.vlans()) {
+      if (!this.querier && !this.querierIn.has(vlan)) continue;
       const [own, other] = [this.env.address(vlan), this.heard.get(vlan)];
       if (!own || !this.on(vlan) || (other?.port && this.env.now() - other.last < SNOOP_AGE_MS)) continue;
       this.heard.set(vlan, { ip: own, last: this.env.now(), version: 2 });
@@ -145,6 +148,7 @@ export class IgmpSnooping {
       ...(this.enabled === !this.six ? [] : [this.six ? word : `no ${word}`]),
       ...[...this.off].sort((a, b) => a - b).map((v) => `no ${word} vlan ${v}`),
       ...(this.querier ? [`${word} querier`] : []),
+      ...[...this.querierIn].sort((a, b) => a - b).map((v) => `${word} vlan ${v} querier`),
       ...[...this.routers].flatMap(([v, ports]) => [...ports].filter(([, r]) => r.how === 'static').map(([i]) => `${word} vlan ${v} mrouter interface ${i.name}`)),
       ...[...this.groups].flatMap(([k, g]) => [...g.statics].map((i) => `${word} vlan ${k.split('|')[0]} static ${this.six ? k.split('|')[1]!.toUpperCase() : k.split('|')[1]} interface ${i.name}`)),
     ];

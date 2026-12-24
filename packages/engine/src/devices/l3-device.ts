@@ -60,6 +60,7 @@ import { Nat } from '../services/nat';
 import { inTimeRange, type TimeRange } from '../services/time-range';
 import { Bfd } from '../services/bfd';
 import { CLASSIC, Netflow } from '../services/netflow';
+import { usableKeys, type KeyLife } from '../services/key-chains';
 import { Tracking, type SlaProbe, type SlaResult } from '../services/tracking';
 import type { IpPool } from '../services/ip-pool';
 import type { Interface } from './device';
@@ -117,6 +118,8 @@ export abstract class L3Device extends IosDevice {
   readonly communityLists = new Map<string, { action: 'permit' | 'deny'; values: string[]; expanded?: boolean }[]>();
   /** `key chain <name>`: passwords by key number, for RIP and EIGRP. */
   readonly keyChains = new Map<string, Map<number, string>>();
+  /** `accept-lifetime`, `send-lifetime` and the algorithm of a key, by `<chain>|<key>`. */
+  readonly keyLives = new Map<string, KeyLife>();
   private readonly reportedOnce = new Set<string>();
   /** `ip as-path access-list`. */
   readonly asPathLists = new Map<string, AsPathEntry[]>();
@@ -243,6 +246,7 @@ export abstract class L3Device extends IosDevice {
     log: this.log,
     now: () => this.now,
     debug: (line) => this.debug.event('vrrp', line),
+    trackUp: (n) => this.tracking.isUp(n),
     send: (iface, vrrp, srcMac) => {
       if (!iface.ip) return;
       this.transmitL3(iface, VRRP_MAC, { kind: 'vrrp', src: iface.ip.address, dst: VRRP_GROUP, ttl: 255, vrrp }, srcMac);
@@ -253,6 +257,7 @@ export abstract class L3Device extends IosDevice {
     log: this.log,
     now: () => this.now,
     debug: (line) => this.debug.event('glbp', line),
+    trackUp: (n) => this.tracking.isUp(n),
     send: (iface, glbp, srcMac) => {
       if (!iface.ip) return;
       this.transmitL3(iface, HSRP_V2_MAC, { kind: 'udp', src: iface.ip.address, dst: GLBP_GROUP, ttl: 255, srcPort: 3222, dstPort: 3222, glbp }, srcMac);
@@ -455,6 +460,8 @@ export abstract class L3Device extends IosDevice {
     };
     for (const t of set.tracked ?? []) if (this.tracking.isUp(t.track) && near(t.ip)) return near(t.ip);
     for (const h of [...(set.nextHop ? [set.nextHop] : []), ...(set.moreHops ?? [])]) if (near(h) && (!set.verify || this.arpTable.has(h))) return near(h);
+    const far = set.recursive === undefined ? undefined : this.lookup(set.recursive);
+    if (far && far.route.prefix > 0) return far.route.code === 'C' ? { ...far, arpTarget: set.recursive! } : far;
     for (const n of set.interfaces ?? []) if (via(n)) return via(n);
     if (set.vrf !== undefined) return (set.vrf === 'global' ? this : this.vrfs.get(set.vrf))?.lookup(dst);
     const known = this.lookup(dst);
@@ -584,9 +591,9 @@ export abstract class L3Device extends IosDevice {
     return this.qos.apply(iface, 'input', p);
   }
 
-  protected override qosOut(iface: Interface, p: IpPacket): IpPacket | undefined {
+  protected override qosOut(iface: Interface, p: IpPacket, from?: Interface): IpPacket | undefined {
     if (iface.netflow) this.flowSeen(iface, 'output', p);
-    return this.qos.apply(iface, 'output', p);
+    return this.qos.apply(iface, 'output', p, from);
   }
 
   protected override handleGroup(iface: Interface, p: IpPacket): void {
@@ -913,7 +920,7 @@ export abstract class L3Device extends IosDevice {
       table: () => (six ? this.ipv6.routingTable() : this.routingTable()),
       offered: (sources) => this.offered(sources, six),
       permits: (f, network, prefix, facts) => this.listPermits(f, network, prefix, facts),
-      keyChain: (name) => this.keyChains.get(name),
+      keyChain: (name, use = 'accept') => usableKeys(name, this.keyChains.get(name), this.keyLives, use, this.ntp.time),
       report: (key, message) => {
         if (this.reportedOnce.has(key)) return;
         this.reportedOnce.add(key);

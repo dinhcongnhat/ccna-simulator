@@ -514,13 +514,18 @@ export const SYSTEM_COMMANDS: Command[] = [
   { syntax: 'switchport voice vlan <vlan>', modes: PORT_MODES, help: 'Voice VLAN for an attached IP phone', run: (s, [v]) => {
     const p = switchPort(s);
     p.voiceVlan = vlanId(v);
+    requireSwitch(s).kept.unset(`interface ${p.name}`, 'switchport voice vlan');
     const sw = requireSwitch(s);
     if (!sw.vlans.has(p.voiceVlan)) {
       sw.vlans.set(p.voiceVlan, `VLAN${String(p.voiceVlan).padStart(4, '0')}`);
       return `% Voice VLAN does not exist. Creating vlan ${p.voiceVlan}`;
     }
   } },
-  { syntax: 'no switchport voice vlan', modes: PORT_MODES, help: 'Remove the voice VLAN', run: (s) => void (switchPort(s).voiceVlan = undefined) },
+  { syntax: 'no switchport voice vlan', modes: PORT_MODES, help: 'Remove the voice VLAN', run: (s) => {
+    const p = switchPort(s);
+    p.voiceVlan = undefined;
+    requireSwitch(s).kept.unset(`interface ${p.name}`, 'switchport voice vlan');
+  } },
   { syntax: 'switchport trunk encapsulation <type>', modes: PORT_MODES, help: 'Trunking encapsulation when interface is in trunking mode', choices: ['dot1q', 'negotiate'], run: (s, [t]) => {
     const p = switchPort(s);
     if (abbrev(t, 'dot1q')) p.trunkEncapsulation = 'dot1q';

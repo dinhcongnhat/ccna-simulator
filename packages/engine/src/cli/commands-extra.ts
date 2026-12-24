@@ -9,7 +9,7 @@ import type { Lsa } from '../core/frames';
 import { Switch } from '../devices/switch';
 import { showOspfInterfaceBrief, type OspfNeighbor, type OspfProcess } from '../routing/ospf';
 import { showSpanningTreeOf } from '../switching/stp';
-import { EXEC, INVALID, requireIos, requireIp, requireL3, requireRouter, requireSwitch, wrong, type Command, type Session } from './common';
+import { EXEC, INVALID, bundleMac, bundling, requireIos, requireIp, requireL3, requireRouter, requireSwitch, wrong, type Command, type Session } from './common';
 import { runningConfig, showArp, showIpIntBrief, showIpRoute } from './show';
 import { flashImage } from './commands-files';
 import { showInterfaceDetail } from './commands-qos';
@@ -257,12 +257,12 @@ function stpInterface(sw: Switch, i: Interface): string {
   return rows.length ? ['Vlan                Role Sts Cost      Prio.Nbr Type', '------------------- ---- --- --------- -------- --------------------------------', ...rows].join('\n') : `no spanning tree info available for ${i.name}`;
 }
 
-function etherchannelDetail(sw: Switch): string {
+function etherchannelDetail(sw: Switch | Router): string {
   const flags = { P: 'Bndl', s: 'Suspend', D: 'Down', I: 'Indep' } as Record<string, string>;
   return sw.channels().map((c) => [
     `Group: ${c.id}`,
     '----------',
-    `Group state = ${c.po.isUp ? 'L2' : 'Down'}`,
+    `Group state = ${!c.po.isUp ? 'Down' : c.po.routed || sw.kind === 'router' ? 'L3' : 'L2'}`,
     `Ports: ${c.members.length}   Maxports = 8`,
     `Port-channels: 1 Max Port-channels = 1`,
     `Protocol:   ${c.protocol === 'on' ? '-' : c.protocol.toUpperCase()}`,
@@ -271,18 +271,18 @@ function etherchannelDetail(sw: Switch): string {
   ].join('\n')).join('\n') || 'No EtherChannel is configured.';
 }
 
-function portChannelInfo(sw: Switch): string {
+function portChannelInfo(sw: Switch | Router): string {
   return ['                Channel-group listing:', '                ----------------------', '', ...sw.channels().flatMap((c) => [`Group: ${c.id}`, '----------', '                Port-channels in the group:', '                ---------------------------', '', `Port-channel: Po${c.id}${c.protocol === 'on' ? '' : `    (Primary Aggregator)`}`, '------------', '', `Port state          = Port-channel Ag-${c.po.isUp ? 'Inuse' : 'Not-Inuse'}`, `Protocol            =   ${c.protocol === 'on' ? '-' : c.protocol.toUpperCase()}`, '', 'Ports in the Port-channel:', '', 'Index   Load   Port     EC state        No of bits', '------+------+------+------------------+-----------', ...c.members.map(({ port }, k) => `  ${k}     00     ${shortName(port.name).padEnd(9)}${port.channelGroup!.mode.padEnd(19)}0`), ''])].join('\n');
 }
 
-function channelNeighbors(sw: Switch, kind: 'lacp' | 'pagp'): string {
+function channelNeighbors(sw: Switch | Router, kind: 'lacp' | 'pagp'): string {
   const out = [`Flags:  ${kind === 'lacp' ? 'S - Device is requesting Slow LACPDUs   F - Device is requesting Fast LACPDUs\n        A - Device is in Active mode         P - Device is in Passive mode' : 'S - Device is sending Slow hello.  C - Device is in Consistent state.'}`, ''];
   for (const c of sw.channels().filter((x) => x.protocol === kind)) {
     out.push(`Channel group ${c.id} neighbors`, '', "Port      Flags   Partner's system ID    Partner's port", '--------- ------- ---------------------- ---------------');
     for (const { port, flag } of c.members) {
       const far = port.link && (port.link.a === port ? port.link.b : port.link.a);
-      if (flag !== 'P' || !(far?.device instanceof Switch)) continue;
-      out.push(`${shortName(port.name).padEnd(10)}${(far.channelGroup?.mode === 'passive' ? 'SP' : 'SA').padEnd(8)}${far.device.stp.bridgeId(1).mac.padEnd(23)}${shortName(far.name)}`);
+      if (flag !== 'P' || !far?.channelGroup) continue;
+      out.push(`${shortName(port.name).padEnd(10)}${(far.channelGroup.mode === 'passive' ? 'SP' : 'SA').padEnd(8)}${bundleMac(far.device).padEnd(23)}${shortName(far.name)}`);
     }
     out.push('');
   }
@@ -388,9 +388,9 @@ export const EXTRA_COMMANDS: Command[] = [
   { syntax: 'show spanning-tree detail', modes: EXEC, help: 'Detailed information', run: (s) => stpDetail(requireSwitch(s)) },
   { syntax: 'show spanning-tree interface <name>', modes: EXEC, help: 'Spanning tree on one port', run: (s, [n]) => stpInterface(requireSwitch(s), interfaceArg(s, n!)) },
   { syntax: 'show spanning-tree interface <name> detail', modes: EXEC, help: 'Detailed information', run: (s, [n]) => stpDetail(requireSwitch(s), interfaceArg(s, n!)) },
-  { syntax: 'show etherchannel detail', modes: EXEC, help: 'Detail of every channel group', run: (s) => etherchannelDetail(requireSwitch(s)) },
-  { syntax: 'show etherchannel port-channel', modes: EXEC, help: 'Port-channel information', run: (s) => portChannelInfo(requireSwitch(s)) },
-  { syntax: 'show lacp neighbor', modes: EXEC, help: 'Partners heard over LACP', run: (s) => channelNeighbors(requireSwitch(s), 'lacp') },
+  { syntax: 'show etherchannel detail', modes: EXEC, help: 'Detail of every channel group', run: (s) => etherchannelDetail(bundling(s)) },
+  { syntax: 'show etherchannel port-channel', modes: EXEC, help: 'Port-channel information', run: (s) => portChannelInfo(bundling(s)) },
+  { syntax: 'show lacp neighbor', modes: EXEC, help: 'Partners heard over LACP', run: (s) => channelNeighbors(bundling(s), 'lacp') },
   { syntax: 'show pagp neighbor', modes: EXEC, help: 'Partners heard over PAgP', run: (s) => channelNeighbors(requireSwitch(s), 'pagp') },
   { syntax: 'clear mac address-table dynamic', modes: ['privileged'], help: 'Clear learned addresses', run: (s) => void (requireSwitch(s).macTable.length = 0) },
 

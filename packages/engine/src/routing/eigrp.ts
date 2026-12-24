@@ -252,10 +252,15 @@ export class EigrpProcess {
     return this.tuning(i).hold ?? 15;
   }
 
+  /** The keys of an interface: a key chain, or the one password of `hmac-sha-256`. */
+  private chainOf(conf: InterfaceEigrpConfig | undefined, use: 'accept' | 'send'): Map<number, string> | undefined {
+    return conf?.shaKey !== undefined ? new Map([[0, `hmac-sha-256|${conf.shaKey}`]]) : this.host.keyChain(conf?.keyChain ?? '', use);
+  }
+
   private send(i: Interface, msg: Omit<EigrpMessage, 'as' | 'k' | 'routerId'>, to?: EigrpNeighbor): void {
     this.sent[msg.opcode]++;
     const conf = this.tuning(i);
-    const auth = conf?.authMode ? { auth: signWith('md5', this.host.keyChain(conf.keyChain ?? '')) } : {};
+    const auth = conf?.authMode ? { auth: signWith('md5', this.chainOf(conf, 'send')) } : {};
     const full = { ...msg, ...auth, as: this.as, k: this.k, routerId: this.routerId };
     const known = to ? [] : this.staticOn(i);
     if (known.length) for (const ip of known) this.host.sendEigrp(i, full, { ip, mac: '' });
@@ -270,7 +275,7 @@ export class EigrpProcess {
     if (!sameSubnet(src, iface.ip!.address, iface.ip!.prefix)) return this.host.report(`eigrp-subnet${src}`, `%DUAL-6-NBRINFO: ${where} is blocked: not on common subnet (${iface.ip!.address}/${iface.ip!.prefix})`);
     if (msg.k.join() !== this.k.join()) return this.host.report(`eigrp-k${src}${msg.k.join()}`, `%DUAL-5-NBRCHANGE: ${where} is down: K-value mismatch`);
     const conf = this.tuning(iface);
-    if (!signedBy(conf?.authMode, this.host.keyChain(conf?.keyChain ?? ''), msg.auth)) {
+    if (!signedBy(conf?.authMode, this.chainOf(conf, 'accept'), msg.auth)) {
       const known = this.neighborTable.get(src);
       if (known) this.drop(known, 'Auth failure');
       return;
@@ -573,7 +578,7 @@ export class EigrpProcess {
     const tuned = (c: InterfaceEigrpConfig) => [
       ...(c.hello !== undefined ? [`hello-interval ${c.hello}`] : []),
       ...(c.hold !== undefined ? [`hold-time ${c.hold}`] : []),
-      ...(c.authMode ? [`authentication mode ${c.authMode}`] : []),
+      ...(c.authMode ? [`authentication mode ${c.shaKey !== undefined ? `hmac-sha-256 ${c.shaKey}` : c.authMode}`] : []),
       ...(c.keyChain ? [`authentication key-chain ${c.keyChain}`] : []),
       ...(c.summaries ?? []).map((x) => `summary-address ${this.v6 ? `${x.network}/${x.prefix}` : `${x.network} ${prefixToMask(x.prefix)}`}`),
     ];

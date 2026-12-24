@@ -21,6 +21,8 @@ export interface Wlan {
   akm: { psk: boolean; sae: boolean; dot1x: boolean };
   /** The WPA2/WPA3-Personal passphrase. */
   psk?: string;
+  /** `config wlan broadcast-ssid disable`: beacons do not name the network. */
+  hidden?: boolean;
   /** RADIUS server indexes for 802.1X; none means every configured server. */
   radius: number[];
 }
@@ -90,6 +92,14 @@ export class WirelessController extends IpDevice {
   /** Per-AP static channels, kept across rejoins. */
   readonly radioConfig = new Map<string, ApRadioConfig>();
   readonly aaa: Aaa;
+  /** `config prompt`. */
+  promptName?: string;
+  /** `config 802.11b|a disable network`: 2.4 GHz, 5 GHz. */
+  bandsOff: [boolean, boolean] = [false, false];
+  /** Management access and accounts, kept as configured. */
+  readonly access = { telnet: false, ssh: true, webmode: false, secureweb: true };
+  readonly mgmtUsers = new Map<string, { password: string; readWrite: boolean }>();
+  readonly ntpServers = new Map<number, Ipv4Address>();
   /** Event log, like `show msglog`. */
   readonly msglog: string[] = [];
   private changed = false;
@@ -182,7 +192,7 @@ export class WirelessController extends IpDevice {
     const out: WlanAdvert[] = [];
     for (const w of this.wlans.values()) {
       const security = wlanSecurity(w);
-      if (w.enabled && typeof security === 'string') out.push({ id: w.id, ssid: w.ssid, security });
+      if (w.enabled && typeof security === 'string') out.push({ id: w.id, ssid: w.ssid, security, ...(w.hidden ? { hidden: true } : {}) });
     }
     return out;
   }
@@ -240,6 +250,39 @@ export class WirelessController extends IpDevice {
   /** 2.4 GHz channels overlap unless they are 5 apart (1, 6, 11). */
   static overlaps24(a: number, b: number): boolean {
     return Math.abs(a - b) < 5;
+  }
+
+  private off(): { bandsOff?: [boolean, boolean] } {
+    return this.bandsOff.some(Boolean) ? { bandsOff: [...this.bandsOff] } : {};
+  }
+
+  /** `config ap name <new> <old>`. */
+  renameAp(from: string, to: string): void {
+    const ap = this.aps.get(from);
+    const device = [...(this.network?.devices.values() ?? [])].find((d) => d.kind === 'ap' && d.hostname === from);
+    if (!ap || !device) throw new Error(`Request failed - AP ${from} is not joined.`);
+    if ([...this.network!.devices.values()].some((d) => d.hostname === to)) throw new Error(`Request failed - the name ${to} is in use.`);
+    device.hostname = to;
+    this.aps.delete(from);
+    this.aps.set(to, { ...ap, name: to });
+    for (const m of [this.radioConfig, this.assigned] as Map<string, unknown>[]) {
+      if (!m.has(from)) continue;
+      m.set(to, m.get(from));
+      m.delete(from);
+    }
+    for (const c of this.clients.values()) if (c.ap === from) c.ap = to;
+    this.event(`AP ${from} renamed to ${to}`);
+  }
+
+  /** `reset system`: every access point and client has to join again. */
+  restart(): void {
+    this.msglog.length = 0;
+    this.aps.clear();
+    this.clients.clear();
+    this.assigned.clear();
+    this.arpTable.clear();
+    this.event('System restarted');
+    this.changed = true;
   }
 
   // ---------------------------------------------------------------- rounds
@@ -321,13 +364,13 @@ export class WirelessController extends IpDevice {
         this.aps.set(name, { name, address: p.src, heard: true, joinedAt: this.now });
         this.event(`AP ${name} (${p.src}) joined`);
         this.changed = true;
-        return this.capwap(p.src, { type: 'join-response', wlcName: this.hostname, wlans: this.adverts(), channels: this.channelsFor(name) });
+        return this.capwap(p.src, { type: 'join-response', wlcName: this.hostname, wlans: this.adverts(), channels: this.channelsFor(name), ...this.off() });
       }
       case 'echo-request': {
         const ap = this.aps.get(c.apName ?? '');
         if (!ap || ap.address !== p.src) return;
         ap.heard = true;
-        return this.capwap(p.src, { type: 'echo-response', wlcName: this.hostname, wlans: this.adverts(), channels: this.channelsFor(ap.name) });
+        return this.capwap(p.src, { type: 'echo-response', wlcName: this.hostname, wlans: this.adverts(), channels: this.channelsFor(ap.name), ...this.off() });
       }
       case 'data': {
         const ap = this.aps.get(c.apName ?? '');

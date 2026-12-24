@@ -1,6 +1,6 @@
 import type { IpPacket } from '../core/frames';
 import type { Interface } from '../devices/device';
-import { CLASS_DEFAULT, DEFAULT_QUEUE_LIMIT, Qos, wredThreshold, type ClassCounters, type PolicyClass, type PolicyMap } from './qos';
+import { CLASS_DEFAULT, DEFAULT_QUEUE_LIMIT, Qos, burstOf, resolved, wredThreshold, type ClassCounters, type PolicyClass, type PolicyMap } from './qos';
 
 /**
  * A fluid model of router output queues, stepped in fixed ticks. Traffic moves as chunks of bytes
@@ -74,7 +74,7 @@ export class ClassState {
     /** Counter key: the class name, prefixed by its parent class for a child policy ("class-default/VOICE"). */
     readonly key: string,
   ) {
-    if (cls.police) this.policeTokens = policeBucket(cls.police.cir);
+    if (cls.police) this.policeTokens = burstOf(cls.police);
     if (cls.shape) this.shapeTokens = bytesPerTick(cls.shape);
   }
 
@@ -84,7 +84,7 @@ export class ClassState {
 
   /** Refills the policer and shaper token buckets for a new tick. */
   refill(): void {
-    if (this.cls.police) this.policeTokens = Math.min(policeBucket(this.cls.police.cir), this.policeTokens + bytesPerTick(this.cls.police.cir));
+    if (this.cls.police) this.policeTokens = Math.min(burstOf(this.cls.police), this.policeTokens + bytesPerTick(this.cls.police.cir));
     if (this.cls.shape) this.shapeTokens = bytesPerTick(this.cls.shape);
     this.child?.classes.forEach((c) => c.refill());
   }
@@ -110,7 +110,8 @@ export class PolicyNode {
   ) {
     seen.add(policy.name);
     const classes = policy.classes.some((c) => c.name === CLASS_DEFAULT) ? policy.classes : [...policy.classes, { name: CLASS_DEFAULT }];
-    this.classes = classes.map((c) => {
+    this.classes = classes.map((raw) => {
+      const c = resolved(raw, rateBps);
       const st = new ClassState(c, parent + c.name);
       const child = c.child && !seen.has(c.child) ? qos.policyMaps.get(c.child) : undefined;
       if (child) st.child = new PolicyNode(qos, child, c.shape ?? rateBps, `${st.key}/`, new Set(seen));
@@ -118,9 +119,9 @@ export class PolicyNode {
     });
   }
 
-  classify(p: IpPacket): ClassState {
+  classify(p: IpPacket, from?: Interface): ClassState {
     const policy: PolicyMap = { name: '', classes: this.classes.map((c) => c.cls) };
-    const cls = this.qos.classify(policy, p);
+    const cls = this.qos.classify(policy, p, from);
     return this.classes.find((c) => c.cls === cls) ?? this.classes.at(-1)!;
   }
 
@@ -152,11 +153,6 @@ export class PolicyNode {
 
 export function bytesPerTick(bps: number): number {
   return (bps / 8) * (TICK_MS / 1000);
-}
-
-/** IOS sizes a single-rate policer's committed burst at CIR/32 bytes, at least 1500. */
-function policeBucket(cir: number): number {
-  return Math.max(1500, cir / 8 / 32);
 }
 
 function split(c: Chunk, fraction: number): Chunk {
@@ -207,7 +203,7 @@ export class Stage {
   private admitTo(node: PolicyNode, chunks: Chunk[], tick: number): Chunk[] {
     const groups = new Map<ClassState, Chunk[]>();
     for (const c of chunks) {
-      const st = node.classify(this.packetOf(c));
+      const st = node.classify(this.packetOf(c), this.dir === 'input' ? this.iface : undefined);
       groups.set(st, [...(groups.get(st) ?? []), c]);
     }
     const passed: Chunk[] = [];
@@ -216,6 +212,14 @@ export class Stage {
       for (const c of group) {
         st.stats.offeredBytes += c.bytes;
         st.stats.offeredPkts += pkts(c);
+      }
+      if (st.cls.drop) {
+        for (const c of kept) {
+          st.stats.dropBytes += c.bytes;
+          st.stats.dropPkts += pkts(c);
+          this.noteLoss(c);
+        }
+        continue;
       }
       if (st.cls.police) kept = this.police(st, kept);
       if (st.cls.setDscp !== undefined) kept = kept.map((c) => (c.dscp === undefined ? c : { ...c, dscp: st.cls.setDscp }));
@@ -239,7 +243,14 @@ export class Stage {
       const over = split(c, 1 - ratio);
       st.stats.conformPkts += pkts(ok);
       st.stats.exceedPkts += pkts(over);
-      if (ok.bytes > EPSILON) out.push(ok);
+      if (ok.bytes > EPSILON) {
+        const does = police.conform ?? 'transmit';
+        if (does === 'drop') {
+          st.stats.dropBytes += ok.bytes;
+          st.stats.dropPkts += pkts(ok);
+          this.noteLoss(ok);
+        } else out.push(does === 'transmit' ? ok : { ...ok, dscp: does.dscp });
+      }
       if (over.bytes <= EPSILON) continue;
       if (police.exceed === 'drop') {
         st.stats.dropBytes += over.bytes;
@@ -338,14 +349,15 @@ export class Stage {
   }
 
   private serveNode(node: PolicyNode, budget: number, tick: number, out: Chunk[]): number {
-    const priority = node.classes.filter((c) => c.cls.priority);
+    const priority = node.classes.filter((c) => c.cls.priority).sort((a, b) => (a.cls.priority!.level ?? 1) - (b.cls.priority!.level ?? 1));
     const others = node.classes.filter((c) => !c.cls.priority);
     const congested = node.demand() > budget + EPSILON;
     let remaining = budget;
     let sent = 0;
     // LLQ: the priority queue goes first, held to its rate while the link is congested.
     for (const c of priority) {
-      const cap = congested ? bytesPerTick(Qos.reserved(c.cls, node.rateBps / 1000) * 1000) : Infinity;
+      const { kbps, percent } = c.cls.priority!;
+      const cap = congested && (kbps ?? percent) !== undefined ? bytesPerTick(Qos.reserved(c.cls, node.rateBps / 1000) * 1000) : Infinity;
       const n = this.dequeue(c, Math.min(c.demand(), cap, remaining), tick, out);
       remaining -= n;
       sent += n;

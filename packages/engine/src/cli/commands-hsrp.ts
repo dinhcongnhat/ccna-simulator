@@ -54,7 +54,7 @@ function standby(s: Session, rest: string, remove: boolean): string | void {
     if (!g) return;
     if (abbrev(kw, 'ip')) g.vip = undefined;
     else if (abbrev(kw, 'priority')) g.priority = HSRP_DEFAULT_PRIORITY;
-    else if (abbrev(kw, 'preempt')) [g.preempt, g.preemptDelay] = [args.length ? g.preempt : false, undefined];
+    else if (abbrev(kw, 'preempt')) [g.preempt, g.preemptDelay, g.preemptReload] = [args.length ? g.preempt : false, undefined, undefined];
     else if (abbrev(kw, 'authentication')) g.auth = undefined;
     else if (abbrev(kw, 'timers')) g.timers = undefined;
     else if (abbrev(kw, 'name')) g.name = undefined;
@@ -79,15 +79,22 @@ function standby(s: Session, rest: string, remove: boolean): string | void {
   if (abbrev(kw, 'priority')) return void (group(i, n, true)!.priority = int(args[0], 0, 255));
   if (abbrev(kw, 'preempt')) {
     let delay: number | undefined;
+    let reload: number | undefined;
     if (args.length) {
       if (!abbrev(args[0], 'delay')) throw wrong(args[0]!);
-      const rest = args.slice(1).filter((x) => !abbrev(x, 'minimum'));
-      delay = int(rest[0], 0, 3600);
-      if (rest.length > 1) throw wrong(rest[1]!);
+      const rest = args.slice(1);
+      if (!rest.length) throw new Error('Incomplete command.');
+      while (rest.length) {
+        const word = /^\d+$/.test(rest[0]!) ? 'minimum' : rest.shift()!;
+        if (abbrev(word, 'minimum')) delay = int(rest.shift(), 0, 3600);
+        else if (abbrev(word, 'reload')) reload = int(rest.shift(), 0, 3600);
+        else throw wrong(word);
+      }
     }
     const g = group(i, n, true)!;
     g.preempt = true;
     if (delay !== undefined) g.preemptDelay = delay || undefined;
+    if (reload !== undefined) g.preemptReload = reload || undefined;
     return;
   }
   if (abbrev(kw, 'authentication')) {
@@ -127,7 +134,7 @@ function standby(s: Session, rest: string, remove: boolean): string | void {
 }
 
 export const HSRP_COMMANDS: Command[] = [
-  { syntax: 'standby <args...>', modes: HSRP_MODES, help: '[group] ip <vip> | priority <n> | preempt [delay minimum <s>] | timers [msec] <hello> [msec] <hold> | authentication [md5 key-string] <key> | name <name> | track <if> [decrement n] | version 1|2', run: (s, [rest]) => standby(s, rest!, false) },
+  { syntax: 'standby <args...>', modes: HSRP_MODES, help: '[group] ip <vip> | priority <n> | preempt [delay minimum <s> reload <s>] | timers [msec] <hello> [msec] <hold> | authentication [md5 key-string] <key> | name <name> | track <if> [decrement n] | version 1|2', run: (s, [rest]) => standby(s, rest!, false) },
   { syntax: 'no standby <args...>', modes: HSRP_MODES, help: 'Remove an HSRP group or setting', run: (s, [rest]) => standby(s, rest!, true) },
   { syntax: 'show standby', modes: EXEC, help: 'HSRP groups in detail', run: (s) => {
     const r = requireL3(s);

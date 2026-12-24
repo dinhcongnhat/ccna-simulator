@@ -273,6 +273,10 @@ export abstract class IosDevice extends IpDevice {
     return line === undefined || line.startsWith('no ') ? undefined : line.slice(key.length).trim();
   }
 
+  protected override get noProxyArp(): boolean {
+    return this.kept.get('', 'ip arp proxy disable') === 'ip arp proxy disable';
+  }
+
   /** The address of an interface named in a command, in the family of `dst`, while the interface is up. */
   private sourceOn(name: string | undefined, dst: string): string | undefined {
     const i = name ? this.findIface(name) : undefined;

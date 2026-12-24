@@ -47,14 +47,27 @@ export function systemInfo(pc: Pc): string {
   return ['', ...out].join('\n');
 }
 
+export interface HostProcess {
+  image: string;
+  pid: number;
+  /** Ends it, with its effect; missing on what the system needs. */
+  stop?: () => void;
+}
+
 /** Processes that really run something here: one per service that listens or talks. */
+export function hostProcesses(pc: Pc, linux = false): HostProcess[] {
+  const rows: HostProcess[] = linux ? [{ image: '/sbin/init', pid: 1 }] : [{ image: 'System', pid: 4 }, { image: 'svchost.exe (DNS Client)', pid: 1208 }];
+  if (pc.dhcp) rows.push(linux ? { image: 'dhclient eth0', pid: 640 } : { image: 'svchost.exe (DHCP Client)', pid: 1216 });
+  const names: Record<number, [string, string]> = { 80: ['httpd.exe (HTTP)', 'nginx: http'], 443: ['httpd.exe (HTTPS)', 'nginx: https'], 445: ['System (SMB)', 'smbd'], 21: ['ftpd.exe', 'vsftpd'], 22: ['sshd.exe', 'sshd'], 53: ['named.exe', 'named'], 49: ['tacacsd.exe', 'tac_plus'], 631: ['spoolsv.exe (IPP)', 'cupsd'], 9100: ['spoolsv.exe (JetDirect)', 'cupsd'] };
+  const stops: Record<number, () => void> = { 80: () => (pc.httpEnabled = false), 443: () => (pc.httpsEnabled = false) };
+  for (const port of [...new Set(pc.tcpListening)].sort((a, b) => a - b)) rows.push({ image: names[port]?.[linux ? 1 : 0] ?? `service (TCP ${port})`, pid: 2000 + port, stop: stops[port] });
+  pc.flows.forEach((f, k) => rows.push({ image: `trafgen${linux ? '' : '.exe'} (${f.name})`, pid: 3000 + k, stop: () => void pc.flows.splice(pc.flows.indexOf(f), 1) }));
+  return rows;
+}
+
+/** `tasklist`. */
 export function taskList(pc: Pc): string {
-  const rows: [string, number][] = [['System', 4], ['svchost.exe (DNS Client)', 1208]];
-  if (pc.dhcp) rows.push(['svchost.exe (DHCP Client)', 1216]);
-  const names: Record<number, string> = { 80: 'httpd.exe (HTTP)', 443: 'httpd.exe (HTTPS)', 445: 'System (SMB)', 21: 'ftpd.exe', 22: 'sshd.exe', 53: 'named.exe', 49: 'tacacsd.exe', 631: 'spoolsv.exe (IPP)', 9100: 'spoolsv.exe (JetDirect)' };
-  for (const port of [...new Set(pc.tcpListening)].sort((a, b) => a - b)) rows.push([names[port] ?? `service (TCP ${port})`, 2000 + port]);
-  for (const f of pc.flows) rows.push([`trafgen.exe (${f.name})`, 3000 + pc.flows.indexOf(f)]);
-  return ['', 'Image Name                     PID Session Name', '========================= ======== ================', ...rows.map(([n, id]) => `${n.padEnd(26)}${String(id).padStart(8)} Services`)].join('\n');
+  return ['', 'Image Name                     PID Session Name', '========================= ======== ================', ...hostProcesses(pc).map(({ image, pid }) => `${image.padEnd(26)}${String(pid).padStart(8)} Services`)].join('\n');
 }
 
 export function routePrint(pc: Pc): string {

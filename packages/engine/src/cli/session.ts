@@ -64,6 +64,9 @@ import { OBSERVE_COMMANDS } from './commands-observe';
 import { DMVPN_COMMANDS } from './commands-dmvpn';
 import { MANAGE_COMMANDS, mayRun, privilegeName } from './commands-manage';
 import { TRACKING_COMMANDS } from './commands-tracking';
+import { CONFIG_MORE_COMMANDS } from './commands-config-more';
+import { SHOW_MORE_COMMANDS } from './commands-show-more';
+import { EXEC_MORE_COMMANDS, writeOutput } from './commands-exec-more';
 import { EXTRA_COMMANDS, routeEntry, showIpInterfaceFull } from './commands-extra';
 import { ROUTING_COMMANDS } from './commands-routing';
 import { Vrf } from '../devices/vrf';
@@ -670,6 +673,10 @@ export class CliSession implements Shell, Session {
       // Up-arrow history keeps the line as typed.
       this.history.length = Math.max(0, seen);
       if (isCliError(out)) return out;
+      // `| redirect <url>`, `| tee <url>` and `| append <url>` put the output in a file.
+      const [verb, ...to] = input.slice(pipe + 2).trim().split(/\s+/);
+      const into = verb && this.device instanceof IosDevice ? (['redirect', 'tee', 'append'] as const).find((w) => w.startsWith(verb.toLowerCase()) && verb.length > 1) : undefined;
+      if (into && to.length === 1) return guarded(() => [into === 'tee' ? out : '', writeOutput(this, to[0]!, out, into === 'append')].filter(Boolean).join('\n'));
       const kept = applyFilter(out, input.slice(pipe + 2));
       return kept ?? (input.slice(pipe + 2).trim().split(/\s+/).filter(Boolean).length < 2 ? '% Incomplete command.' : this.markAt(line, line.indexOf(' |') + 2));
     }
@@ -889,7 +896,7 @@ export class CliSession implements Shell, Session {
         // `<1-255>` in the middle of a line: a word there belongs to another command.
         if (i < tokens.length - 1 && /^<\d+-\d+>$/.test(tok) && !/^\d+$/.test(w)) return false;
         if (tok.startsWith('<')) return args.push(w), true;
-        return tok.startsWith(w.toLowerCase());
+        return tok.toLowerCase().startsWith(w.toLowerCase());
       });
       if (ok) hits.push({ cmd, args });
     }
@@ -908,6 +915,8 @@ export class CliSession implements Shell, Session {
     // A command that starts with a free argument (ACL lines: "10 permit ...") only matches as a last resort.
     const keyworded = hits.filter((h) => !h.cmd.syntax.replace(/^no /, '').startsWith('<'));
     if (hits.length > 1 && keyworded.length) hits = keyworded;
+    // One letter stands for a command only when no other command starts with it.
+    if (words.length === 1 && words[0]!.length === 1 && hits.some((h) => !h.cmd.syntax.startsWith('<') && h.cmd.syntax !== words[0]) && new Set(candidates.map((c) => c.syntax.split(' ')[0]!).filter((w) => w.startsWith(words[0]!.toLowerCase()))).size > 1) return 'ambiguous';
     if (hits.length > 1) {
       // Prefer the command that matched more keywords ("mac-address sticky" over "mac-address <mac>"),
       // then the one whose keywords were typed in full ("ip" over "ipv6", "show vlan" over "show version").
@@ -1005,7 +1014,7 @@ let onFirewalls: Command[] | undefined;
 const LAYER3 = /^(no )?(ip (nat|policy|verify unicast|proxy-arp|local-proxy-arp|ospf|summary-address|hello-interval|hold-time|authentication|rip|helper-address|dhcp relay|address dhcp)|ipv6 (address|enable|ospf|nd (?!raguard))|standby|vrrp|glbp)/;
 const layer2 = (d: Device, i: Interface): boolean => d instanceof Switch && !i.routed && (i.kind === 'physical' || i.kind === 'port-channel');
 
-const SWITCH_ONLY = /^(show |clear |debug |undebug )?(ip igmp snooping|ipv6 mld snooping|ip arp inspection|arp access-list|ip verify source|ip source binding|ip dhcp snooping|errdisable|storm-control|ipv6 nd raguard|device-role|mls qos|switchport|port-security|vlan|vtp|mac address-table|interfaces (<\S+ )?(status|trunk|switchport)|spanning-tree|etherchannel|channel-group|lacp|pagp|interfaces? port-channel|monitor|power inline|ip routing|ip default-gateway|authentication (?:port-control|host-mode|order|priority|violation|open|periodic|timer|event|sessions|mac-move|critical|control-direction)|mab|dot1x|private-vlan|mac access-list|mac access-group|vlan access-map|link state|sdm|udld|device-tracking|ip device tracking|define interface-range|l2protocol-tunnel|remote-span|ipv6 dhcp guard|access-map|auto qos)/;
+const SWITCH_ONLY = /^(show |clear |debug |undebug )?(ip igmp snooping|ipv6 mld snooping|ip arp inspection|arp access-list|ip verify source|ip source binding|ip dhcp snooping|errdisable|storm-control|ipv6 nd raguard|device-role|mls qos|switchport|port-security|vlan|vtp|mac address-table|interfaces (<\S+ )?(status|trunk|switchport)|spanning-tree|pagp|monitor|power inline|ip routing|ip default-gateway|authentication (?:port-control|host-mode|order|priority|violation|open|periodic|timer|event|sessions|mac-move|critical|control-direction)|mab|dot1x|private-vlan|mac-address-table|interfaces <type> <number> (status|trunk)|interfaces .*pruning|env all|system mtu|controllers ethernet-controller|ip redirects|mac access-list|mac access-group|vlan access-map|link state|sdm|udld|device-tracking|ip device tracking|define interface-range|l2protocol-tunnel|remote-span|ipv6 dhcp guard|access-map|auto qos)/;
 const ROUTER_ONLY = /^(show |clear |debug |undebug )?(zone|zone-pair|zone-member|parameter-map|policy-firewall|ip inspect|mpls|ip bgp vpnv4 all|bgp vpnv6|tunnel|keepalive|crypto (?:isakmp|ipsec|map|ikev2|session|sa)|(?:class-map|policy-map|service-policy) type|encapsulation|ephone|telephony-service|ppp|pppoe|pppoe-client|bba-group|dialer|dialer-group|peer default|ip unnumbered|ip address negotiated|ip local pool|aaa authentication ppp)/;
 const ROUTER_MODES: Mode[] = ['config-cmap-inspect', 'config-pmap-inspect', 'config-pmap-c-inspect', 'config-sec-zone', 'config-sec-zone-pair', 'config-profile', 'config-subif', 'config-ephone', 'config-ephone-dn', 'config-telephony', 'config-bba-group', 'config-isakmp', 'config-crypto-map', 'ipsec-profile', 'cfg-crypto-trans', 'config-ikev2-proposal', 'config-ikev2-keyring', 'config-ikev2-keyring-peer', 'config-ikev2-profile'];
 /** Whether help and completion offer a command on a switch or on a router. */
@@ -1081,6 +1090,7 @@ function setAdmin(s: Session, up: boolean): void {
   i.adminUp = up;
   // `shutdown` clears an err-disabled state, so `no shutdown` afterwards brings the port back.
   if (!up) i.errDisabled = undefined;
+  if (!up) i.portSecurity?.shutVlans?.clear();
   d?.reportLinks();
 }
 
@@ -1264,7 +1274,7 @@ export const COMMANDS: Command[] = [
     if (i.kind === 'virtual-access') throw new Error(`${i.name} belongs to a dial-up user; end the session instead (clear pppoe all)`);
     if (i.kind === 'port-channel') {
       if (s.device instanceof Switch) for (const m of s.device.members(i)) s.device.leaveChannel(m);
-      if (s.device instanceof Firewall) for (const m of s.device.bundles.members(i)) s.device.leaveChannel(m);
+      if (s.device instanceof Router) for (const m of s.device.bundles.members(i)) s.device.leaveChannel(m);
     }
     s.device.interfaces.splice(s.device.interfaces.indexOf(i), 1);
     if (s.currentInterface === i) s.currentInterface = undefined;
@@ -1435,6 +1445,9 @@ export const COMMANDS: Command[] = [
     return showIpRoute(requireIp(s), codes[key]);
   } },
   ...EXTRA_COMMANDS,
+  ...CONFIG_MORE_COMMANDS,
+  ...SHOW_MORE_COMMANDS,
+  ...EXEC_MORE_COMMANDS,
   { syntax: 'show ip route', modes: EXEC, help: 'IP routing table', run: (s) => showIpRoute(requireIp(s)) },
   { syntax: 'show ip arp', modes: EXEC, help: 'ARP table', run: (s) => showArp(requireIp(s)) },
   { syntax: 'show arp', modes: EXEC, help: 'ARP table', run: (s) => showArp(requireIp(s)) },

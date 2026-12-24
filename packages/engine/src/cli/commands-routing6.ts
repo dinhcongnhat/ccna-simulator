@@ -215,8 +215,13 @@ export const ROUTING6_COMMANDS: Command[] = [
   { syntax: 'no hello-interval', modes: AF_IF, help: 'Default hello time', run: (s) => perInterface(s, { hello: undefined }) },
   { syntax: 'hold-time <seconds>', modes: AF_IF, help: 'EIGRP hold time', run: (s, [n]) => perInterface(s, { hold: int(n, 1, 65535) }) },
   { syntax: 'no hold-time', modes: AF_IF, help: 'Default hold time', run: (s) => perInterface(s, { hold: undefined }) },
-  { syntax: 'authentication mode md5', modes: AF_IF, help: 'Keyed message digest', run: (s) => perInterface(s, { authMode: 'md5' }) },
-  { syntax: 'no authentication mode', modes: AF_IF, help: 'No authentication', run: (s) => perInterface(s, { authMode: undefined }) },
+  { syntax: 'authentication mode md5', modes: AF_IF, help: 'Keyed message digest', run: (s) => perInterface(s, { authMode: 'md5', shaKey: undefined }) },
+  { syntax: 'authentication mode hmac-sha-256 <password>', modes: AF_IF, help: 'HMAC-SHA-256 with this password', run: (s, [k]) => perInterface(s, { authMode: 'md5', shaKey: k }) },
+  { syntax: 'authentication mode hmac-sha-256 <0-7> <password>', modes: AF_IF, help: '0: the password as it is', run: (s, [t, k]) => {
+    if (t !== '0') throw new Error('Only an unencrypted password (type 0) can be typed here');
+    perInterface(s, { authMode: 'md5', shaKey: k });
+  } },
+  { syntax: 'no authentication mode', modes: AF_IF, help: 'No authentication', run: (s) => perInterface(s, { authMode: undefined, shaKey: undefined }) },
   { syntax: 'authentication key-chain <chain>', modes: AF_IF, help: 'Key chain with the authentication keys', run: (s, [c]) => perInterface(s, { keyChain: c }) },
   { syntax: 'no authentication key-chain', modes: AF_IF, help: 'Remove the key chain', run: (s) => perInterface(s, { keyChain: undefined }) },
   { syntax: 'summary-address <network>', modes: AF_IF, help: 'Summarize, as X:X::/n', run: (s, [n]) => summary6(s, n, undefined, true) },

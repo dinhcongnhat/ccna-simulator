@@ -1,5 +1,6 @@
 import { isValidIp, parsePrefix, prefixToMask } from '../core/addressing';
 import { parseOption43, type LightweightAp } from '../devices/ap';
+import { WEB_EPOCH } from '../services/http';
 import { guarded } from '../core/input-error';
 import { hostShow } from './host-commands';
 import { Interaction, type Shell } from './remote';
@@ -16,6 +17,11 @@ const AP_HELP = `Lightweight AP commands:
   capwap ap primary-base <wlc-name> <wlc-ip>   Prime the controller to join
   clear capwap ap ip address                   Back to DHCP
   clear capwap ap primary-base                 Forget the primed controller
+  capwap ap controller ip address <wlc-ip>     The controller to join, by address
+  capwap ap hostname <name>                    Name of this AP
+  show capwap client config                    What this AP is configured with
+  show interfaces dot11Radio <0|1> | running-config | inventory | clock
+  reload                                       Restart: through DHCP and discovery again
   ping <ip>                                    Ping from the AP`;
 
 const INVALID = '% Invalid input detected at \'^\' marker.';
@@ -28,11 +34,11 @@ export class ApShell implements Shell {
   constructor(readonly ap: LightweightAp) {}
 
   get prompt(): string {
-    return `${this.ap.hostname}#`;
+    return this.io.prompt ?? `${this.ap.hostname}#`;
   }
 
   execute(line: string): string {
-    const out = guarded(() => this.run(line.trim().replace(/\s+/g, ' ')));
+    const out = guarded(() => (this.io.active ? this.io.execute(line) : this.run(line.trim().replace(/\s+/g, ' '))));
     this.ap.network?.converge();
     return out;
   }
@@ -43,6 +49,37 @@ export class ApShell implements Shell {
     const w = line.split(' ');
     if (!line) return '';
     if (lower === '?' || lower === 'help') return AP_HELP;
+    // The console of this AP is always privileged, and takes its `capwap ap` settings without the unlock command.
+    if (/^en(able)?$/.test(lower) || lower === 'debug capwap console cli') return '';
+    if (lower === 'show capwap client config') return this.config().join('\n');
+    if (/^sh(ow)? run(ning-config)?$/.test(lower)) return ['Building configuration...', '', `hostname ${ap.hostname}`, '!', 'interface Dot11Radio0', ' no ip address', '!', 'interface Dot11Radio1', ' no ip address', '!', 'interface GigabitEthernet0', ap.dhcp ? ' ip address dhcp' : ` ip address ${ap.nic.ip?.address ?? '0.0.0.0'} ${prefixToMask(ap.nic.ip?.prefix ?? 0)}`, '!', ...(ap.defaultGateway && !ap.dhcp ? [`ip default-gateway ${ap.defaultGateway}`] : []), 'end'].join('\n');
+    if (/^sh(ow)? inv(entory)?$/.test(lower)) return ['NAME: "AP", DESCR: "OneNetLab lightweight access point"', `PID: ONL-AP            , VID: V01, SN: ${ap.nic.mac.replaceAll('.', '').toUpperCase()}`].join('\n');
+    if (/^sh(ow)? clock$/.test(lower)) return `*${new Date(WEB_EPOCH + (ap.network?.scheduler.now ?? 0)).toUTCString().replace(/^(\w+), (\d+) (\w+) (\d+) (\S+) GMT$/, '$5.000 UTC $1 $3 $2 $4')}`;
+    const air = /^sh(?:ow)? int(?:erfaces?)? dot11radio ?([01])$/.exec(lower);
+    if (air) {
+      const i = ap.radios[Number(air[1])]!;
+      const c = i.counters;
+      return [`${i.name} is ${i.isUp ? 'up' : 'down'}, line protocol is ${i.isUp ? 'up' : 'down'}`, `  Hardware is 802.11 Radio, address is ${i.mac} (bia ${i.mac})`, `  Channel ${ap.channels[Number(air[1])]}, ${[...ap.stations.values()].filter((s) => s.radio === i).length} stations`, `     ${c.in} packets input, ${c.inBytes} bytes`, `     ${c.out} packets output, ${c.outBytes} bytes`].join('\n');
+    }
+    if (/^capwap ap controller ip address /i.test(line) && w.length === 6) {
+      if (!isValidIp(w[5]!)) return INVALID;
+      ap.primaryBase = { name: '', address: w[5]! };
+      return '';
+    }
+    if (/^capwap ap hostname /i.test(line) && w.length === 4) {
+      if (!/^[A-Za-z][\w-]{0,31}$/.test(w[3]!)) return INVALID;
+      if (ap.network?.find(w[3]!)) return `% The name ${w[3]} is in use in this network`;
+      ap.hostname = w[3]!;
+      return '';
+    }
+    if (lower === 'reload') {
+      this.io.ask('Proceed with reload? [confirm]', (a) => {
+        if (a && !/^y/i.test(a)) return '';
+        ap.restart();
+        return '';
+      });
+      return '';
+    }
     if (lower === 'show capwap client rcb') return this.rcb();
     if (lower === 'show capwap ip config') return this.ipConfig();
     if (lower === 'show ip interface brief') return this.brief();
@@ -92,6 +129,22 @@ export class ApShell implements Shell {
       return `Sending 5, 100-byte ICMP Echos to ${w[1]}, timeout is 2 seconds:\n${results.map((r) => (r.success ? '!' : '.')).join('')}\nSuccess rate is ${ok * 20} percent (${ok}/5)`;
     }
     return INVALID;
+  }
+
+  /** `show capwap client config`. */
+  private config(): string[] {
+    const ap = this.ap;
+    const row = (k: string, v: string) => `${k.padEnd(28)}${v}`;
+    return [
+      row('adminState', 'ADMIN_ENABLED(1)'),
+      row('name', ap.hostname),
+      row('Static IP', ap.dhcp ? 'none (DHCP)' : `${ap.nic.ip?.address ?? '0.0.0.0'} ${ap.nic.ip ? prefixToMask(ap.nic.ip.prefix) : ''}`.trim()),
+      row('mwarName', ap.primaryBase?.name ?? ''),
+      row('mwarIPAddress', ap.primaryBase?.address ?? '0.0.0.0'),
+      row('Controller joined', ap.controller ? `${ap.controller.name} ${ap.controller.address}` : 'none'),
+      row('Number of WLANs', String(ap.wlans.length)),
+      ...[0, 1].map((n) => row(`Radio ${n} channel`, `${ap.channels[n]} (${ap.bandsOff[n] ? 'network disabled' : ap.radios[n]!.isUp ? 'up' : 'down'})`)),
+    ];
   }
 
   private rcb(): string {

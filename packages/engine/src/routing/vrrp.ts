@@ -19,6 +19,8 @@ export interface VrrpGroupStatus {
   lastChange: number;
   /** Advertisements heard this round, by sender. */
   heard: Map<Ipv4Address, VrrpMessage>;
+  /** The neighbor whose advertisements were last refused, so the log says it once. */
+  refused?: string;
 }
 
 export interface VrrpHooks {
@@ -27,7 +29,11 @@ export interface VrrpHooks {
   now(): number;
   send(iface: Interface, msg: VrrpMessage, srcMac: MacAddress): void;
   debug?(line: string): void;
+  /** Whether a track object is up. */
+  trackUp?(object: number): boolean;
 }
+
+const sameAuth = (a: { md5: boolean; key: string } | undefined, b: { md5: boolean; key: string } | undefined): boolean => a?.key === b?.key && a?.md5 === b?.md5;
 
 /** VRRP uses 0000.5e00.01XX, with the group number (1-255) in the last byte. */
 export function vrrpVirtualMac(group: number): MacAddress {
@@ -71,21 +77,37 @@ export class Vrrp {
     return st.config.vip !== undefined && st.iface.ip?.address === st.config.vip;
   }
 
+  tracked(object: number): boolean {
+    return this.hooks.trackUp?.(object) ?? true;
+  }
+
   priority(st: VrrpGroupStatus): number {
-    return this.isOwner(st) ? VRRP_OWNER_PRIORITY : st.config.priority;
+    if (this.isOwner(st)) return VRRP_OWNER_PRIORITY;
+    const lost = (st.config.tracks ?? []).reduce((sum, t) => sum + (this.hooks.trackUp?.(t.object) === false ? t.decrement : 0), 0);
+    return Math.max(1, st.config.priority - lost);
   }
 
   tick(): void {
     for (const st of this.groups()) {
       st.heard.clear();
       if (st.state !== 'Master' || !st.iface.isUp || !st.iface.ip || !st.config.vip) continue;
-      this.hooks.send(st.iface, { group: st.config.group, priority: this.priority(st), vip: st.config.vip, interval: 1 }, vrrpVirtualMac(st.config.group));
+      this.hooks.send(st.iface, { group: st.config.group, priority: this.priority(st), vip: st.config.vip, interval: st.config.advertise ?? 1, ...(st.config.auth ? { auth: st.config.auth } : {}) }, vrrpVirtualMac(st.config.group));
     }
   }
 
   receive(iface: Interface, msg: VrrpMessage, src: Ipv4Address): void {
     const st = this.groups().find((g) => g.iface === iface && g.config.group === msg.group);
-    st?.heard.set(src, msg);
+    if (!st) return;
+    const auth = sameAuth(st.config.auth, msg.auth);
+    if (!auth || msg.interval !== (st.config.advertise ?? 1)) {
+      const why = `${src}|${auth}`;
+      if (st.refused !== why && !auth) this.hooks.log.push(`%VRRP-4-BADAUTHTYPE: Bad authentication from ${src}, group ${msg.group}, type ${msg.auth ? (msg.auth.md5 ? 254 : 1) : 0}`);
+      if (st.refused !== why) this.hooks.debug?.(`VRRP: Grp ${msg.group} Advertisement from ${src} has ${auth ? `an incorrect advertisement interval ${msg.interval}` : 'failed authentication'}, ignored`);
+      st.refused = why;
+      return;
+    }
+    st.refused = undefined;
+    st.heard.set(src, msg);
   }
 
   settle(): boolean {
@@ -150,7 +172,7 @@ export function showVrrpBrief(v: Vrrp): string {
     const pre = st.config.preempt ? 'Y' : ' ';
     const prio = v.priority(st);
     // Master down interval: 3 x advertisement + skew, in milliseconds.
-    const time = 3000 + Math.round(((256 - prio) * 1000) / 256);
+    const time = (st.config.advertise ?? 1) * 3000 + Math.round(((256 - prio) * 1000) / 256);
     return `${shortName(st.iface.name).padEnd(19)}${String(st.config.group).padEnd(4)}${String(prio).padEnd(4)}${String(time).padEnd(6)}${own.padEnd(4)}${pre}  ${st.state.padEnd(8)}${(st.master?.ip ?? 'unknown').padEnd(16)}${st.config.vip ?? 'unknown'}`;
   });
   return ['Interface          Grp Pri Time  Own Pre State   Master addr     Group addr', ...rows].join('\n');
@@ -161,17 +183,20 @@ export function showVrrp(v: Vrrp): string {
   for (const st of v.groups()) {
     const prio = v.priority(st);
     const local = st.master?.ip === st.iface.ip?.address;
-    const down = (3 + (256 - prio) / 256).toFixed(3);
+    const every = `${(st.config.advertise ?? 1).toFixed(3)} sec`;
+    const down = ((st.config.advertise ?? 1) * 3 + (256 - prio) / 256).toFixed(3);
     out.push(
       `${st.iface.name} - Group ${st.config.group}${st.config.description ? `\n  ${st.config.description}` : ''}`,
       `  State is ${st.state}`,
       `  Virtual IP address is ${st.config.vip ?? 'unknown'}`,
       `  Virtual MAC address is ${vrrpVirtualMac(st.config.group)}`,
-      '  Advertisement interval is 1.000 sec',
+      `  Advertisement interval is ${every}`,
       `  Preemption ${st.config.preempt ? 'enabled' : 'disabled'}`,
-      `  Priority is ${prio}${v.isOwner(st) ? ' (IP address owner)' : ''}`,
+      `  Priority is ${prio}${v.isOwner(st) ? ' (IP address owner)' : prio !== st.config.priority ? ` (cfgd ${st.config.priority})` : ''}`,
+      ...(st.config.tracks ?? []).map((t) => `    Track object ${t.object} state ${v.tracked(t.object) ? 'Up' : 'Down'} decrement ${t.decrement}`),
+      ...(st.config.auth ? [st.config.auth.md5 ? '  Authentication MD5, key-string' : `  Authentication text, string "${st.config.auth.key}"`] : []),
       `  Master Router is ${st.master ? `${st.master.ip}${local ? ' (local)' : ''}, priority is ${st.master.priority}` : 'unknown'}`,
-      '  Master Advertisement interval is 1.000 sec',
+      `  Master Advertisement interval is ${every}`,
       `  Master Down interval is ${down} sec`,
     );
   }
