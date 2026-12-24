@@ -131,7 +131,12 @@ button:focus-visible {
   .sandbox-bar .cable-pick span { position: absolute; clip-path: inset(50%); }
   .sandbox-bar .cable-pick select { max-width: 78px; }
 }
+/* The console beside the diagram leaves 800px at a window of 1280: every tool still fits, with its name. */
 @container device-tools (max-width: 840px) {
+  .sandbox-bar .tb-group .add-device .device-icon { width: 24px; }
+  .sandbox-bar .tb-core-name { font-size: 13px; }
+}
+@container device-tools (max-width: 780px) {
   .sandbox-bar .tb-core-name { display: none; }
 }
 .sandbox-bar .tb-split-arrow {
