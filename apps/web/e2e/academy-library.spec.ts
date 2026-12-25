@@ -30,6 +30,7 @@ test('the lab library is a rack: a unit is a domain, and its labs are listed bes
 test('the question is the page: filters and the session wait behind two buttons', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 560 });
   await page.goto('./#/questions');
+  await page.getByTestId('open-pdf-bank').click();
   await expect(page.locator('.qbank-stem')).toBeInViewport();
   await expect(page.locator('.quiz-opt-row').first()).toBeInViewport();
   await expect(page.getByTestId('qbank-source-select')).toBeHidden();
@@ -125,7 +126,7 @@ test('the pages show real progress', async ({ page }) => {
 
 test('the study and the practice pages each share one row of tabs', async ({ page }) => {
   await page.goto('./#/dashboard');
-  for (const [name, hash] of [['Lộ trình', 'courses'], ['Kho Lab', 'labs'], ['My Lab', 'my-labs'], ['Tổng quan', 'dashboard']]) {
+  for (const [name, hash] of [['Lộ trình', 'courses'], ['Kho Lab', 'labs'], ['Lab của tôi', 'my-labs'], ['Tổng quan', 'dashboard']]) {
     await page.locator('.course-tabs').getByRole('button', { name, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`#/${hash}$`));
     await expect(page.locator('.course-tabs [aria-current="page"]')).toHaveText(name!);
@@ -165,7 +166,7 @@ test('history sets each attempt against the pass mark', async ({ page }) => {
 
 test('an empty My Lab offers three ways to begin', async ({ page }) => {
   await page.goto('./#/my-labs');
-  await page.locator('.mylab-start').getByRole('button', { name: /Từ Sandbox/ }).click();
+  await page.locator('.mylab-start').getByRole('button', { name: /Từ mô phỏng/ }).click();
   await expect(page.locator('.mylab-source.active input')).toHaveValue('sandbox');
   await page.getByTestId('mylab-create-submit').click();
   await expect(page.locator('.device-node')).toHaveCount(18);

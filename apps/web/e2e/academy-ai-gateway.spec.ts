@@ -70,6 +70,7 @@ test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Pro
 
     // 1. Open Question Bank (246 processed PDF questions + 495 total) and test custom session count (30/50/100/custom) & recreated SVG topology
     await page.goto('/#/questions');
+    await page.getByTestId('open-pdf-bank').click();
     await expect(page.getByTestId('question-bank-view')).toBeVisible();
     await expect(page.getByTestId('qbank-session-counter')).toContainText('246');
 
@@ -200,4 +201,51 @@ test.describe('Network Academy — BYOK Multi-Provider LLM Gateway & Harness Pro
     await expect(page.getByTestId('studio-objectives-panel')).toContainText('Rack 3D: Run single-area OSPF');
     await expect(page.getByTestId('studio-objectives-panel')).toContainText('R1 has router ID 1.1.1.1');
   });
+});
+
+test('Nori displays the first chunk before completion and can stop and resume with a new turn', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('academy:byok:profiles:v1', JSON.stringify([{
+      id: 'stub', label: 'Test', providerId: 'openai', apiKey: 'stub', model: 'test',
+      transport: 'proxy', temperature: 0.2, maxTokens: 512,
+    }]));
+    const original = window.fetch;
+    window.fetch = async (url, options) => {
+      if (!String(url).endsWith('/llm/chat')) return original(url, options);
+      if (new Headers(options?.headers).get('Accept') !== 'text/event-stream') throw Error('Missing stream request');
+      return new Response(new ReadableStream({
+        start(controller) {
+          const send = (data: string) => controller.enqueue(new TextEncoder().encode('data: ' + data + '\n\n'));
+          send('{"choices":[{"delta":{"content":"Kiểm tra "}}]}');
+          options?.signal?.addEventListener('abort', () => {
+            document.body.dataset.stopped = 'true';
+            controller.error(new DOMException('Stopped', 'AbortError'));
+          });
+          window.addEventListener('finish-stream', () => {
+            if (options?.signal?.aborted) return;
+            send('{"choices":[{"delta":{"content":"**VLAN**"}}]}');
+            send('[DONE]');
+            controller.close();
+          }, { once: true });
+        },
+      }), { headers: { 'Content-Type': 'text/event-stream' } });
+    };
+  });
+  await page.goto('./#/questions');
+  await page.getByTestId('open-pdf-bank').click();
+  await page.getByTestId('qbank-ai-explain-btn').click();
+  const drawer = page.getByTestId('ai-tutor-drawer');
+  await expect(drawer.getByTestId('ai-stream')).toContainText('Kiểm tra');
+  await drawer.getByRole('button', { name: 'Dừng', exact: true }).click();
+  await expect(page.locator('body')).toHaveAttribute('data-stopped', 'true');
+  await expect(drawer.getByTestId('ai-stream')).toHaveCount(0);
+  await drawer.getByRole('button', { name: 'Mở rộng' }).click();
+  const input = drawer.getByLabel('Nhập câu hỏi cho trợ lý AI');
+  await input.fill('VLAN');
+  await input.press('Shift+Enter');
+  await input.press('Enter');
+  await expect(drawer.getByTestId('ai-stream')).toContainText('Kiểm tra');
+  await page.evaluate(() => window.dispatchEvent(new Event('finish-stream')));
+  await expect(drawer.getByTestId('ai-msg-assistant').last().locator('strong')).toContainText('VLAN');
+  await expect(drawer.getByTestId('ai-stream')).toHaveCount(0);
 });

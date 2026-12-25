@@ -143,7 +143,7 @@ export function pageForHash(hash: string): PageId | undefined {
 
 const PRIVATE: [RegExp, string, string][] = [
   [/^#\/dashboard/, 'Tổng quan học tập', 'Learning overview'],
-  [/^#\/my-labs/, 'My Lab', 'My Lab'],
+  [/^#\/my-labs/, 'Lab của tôi', 'My Lab'],
   [/^#\/history/, 'Lịch sử thi', 'Exam history'],
   [/^#\/exam\//, 'Bài thi', 'Exam'],
   [/^#\/account/, 'Tài khoản', 'Account'],

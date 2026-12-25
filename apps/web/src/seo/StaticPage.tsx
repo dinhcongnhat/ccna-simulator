@@ -140,7 +140,7 @@ export function StaticPage({ id, lab, locale }: { id: PageId; lab?: LabDefinitio
     <div className="cnet-home">
       <SiteHeader view={lab ? 'lab' : id} />
       <main className="home-wrap static-page">
-        <nav aria-label="Breadcrumb">
+        <nav aria-label={vi ? 'Đường dẫn' : 'Breadcrumb'}>
           <a href={pagePath(locale, '')}>OneNetLab</a>
           {lab && (
             <>

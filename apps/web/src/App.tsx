@@ -260,7 +260,7 @@ export function App({ hash }: { hash: string }) {
             </aside>
           )}
           <main id="main-content" className="canvas">
-            <h1 className="sr-only">{inLab ? labText(run.lab, locale).title : route.view === 'mylab' ? 'My Lab' : 'Sandbox'}</h1>
+            <h1 className="sr-only">{inLab ? labText(run.lab, locale).title : t(locale, route.view === 'mylab' ? 'navPersonal' : 'navStudio')}</h1>
             {route.view === 'sandbox' && (
               <SandboxToolbar
                 onSave={() => setSaveLabOpen(true)}
@@ -376,7 +376,7 @@ export function App({ hash }: { hash: string }) {
                         className="btn-xs"
                         onClick={askAi}
                       >
-                        <Glyph name="ai" size={15}/> AI
+                        <img src="./nori.svg" width="24" height="24" alt="" /> AI
                       </button>
                     )}
                     {!inLab && (

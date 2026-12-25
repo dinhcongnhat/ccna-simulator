@@ -1,3 +1,5 @@
+import { useLabSteps } from '../features/academy/LabDesk';
+import { schedule, assess } from '../features/academy/labTasks';
 import { useUiPrefs } from '../i18n/locale';
 import { MixedTemplates } from '../features/academy/MixedExam';
 import { useEffect, useState } from 'react';
@@ -80,7 +82,7 @@ function Setup() {
             <Glyph name="play" size={20} /> {facts(quick.questions)}
           </span>
           <h2>{vi ? 'Đề nhanh' : 'Quick exam'}</h2>
-          <p>{vi ? 'Kiểm tra lại kiến thức trong một lượt ngắn' : 'A short check of what you know'}</p>
+          <p>{vi ? '20 câu lý thuyết xen kẽ 2 lab CLI' : '20 questions with 2 CLI labs'}</p>
           <button className="btn-primary" onClick={() => start({ questions: quick.questions })}>
             {vi ? 'Bắt đầu thi' : 'Start exam'}
           </button>
@@ -90,7 +92,7 @@ function Setup() {
             <Glyph name="list" size={20} /> {facts(full.questions)}
           </span>
           <h2>{vi ? 'Đề đầy đủ' : 'Full exam'}</h2>
-          <p>{vi ? 'Độ dài và áp lực thời gian như thi thật' : 'The length and pace of the real thing'}</p>
+          <p>{vi ? '100 câu lý thuyết xen kẽ 3 lab CLI' : '100 questions with 3 CLI labs'}</p>
           <button onClick={() => start({ questions: full.questions })}>{vi ? 'Thi đề đầy đủ' : 'Start full exam'}</button>
         </section>
         <MixedTemplates />
@@ -184,7 +186,8 @@ function Setup() {
 
 function Running() {
   const vi = useVi();
-  const { exam, answers, flagged, current, startedAt, choose, toggleFlag, goTo, finish, leave } = useExam();
+  const { exam, answers, flagged, current, startedAt, choose, toggleFlag, goTo, finish, leave, labs, saveLab } = useExam();
+  const steps = useLabSteps(exam?.items.length??0,current,goTo,{logs:labs,save:saveLab});
   const [now, setNow] = useState(() => Date.now());
   const left = exam ? exam.seconds - (now - startedAt) / 1000 : 0;
 
@@ -215,6 +218,7 @@ function Running() {
   return (
     <div className="exam-run">
       <div className="exam-bar">
+        <b>CCNA</b>
         <span>
           {vi ? 'Câu' : 'Question'} <strong>{current + 1}</strong> {vi ? '/' : 'of'} {exam.items.length}
         </span>
@@ -229,8 +233,11 @@ function Running() {
         </button>
       </div>
 
-      <div className="exam-body">
+      <progress className="assessment-progress" max={exam.items.length} value={answered}/>
+      {steps.toolbar}
+      {steps.desk ?? <div className="exam-body">
         <article className="question-card">
+          <div className="item-domain"><Glyph name="list" size={17}/> {vi ? DOMAINS_VI[item.question.domain] : DOMAINS[item.question.domain]} · {multi ? vi?'Nhiều đáp án':'Multiple answers' : vi?'Một đáp án':'Single answer'}</div>
           <p className="prompt">{q.prompt}</p>
           {item.question.exhibit && <pre className="exhibit">{item.question.exhibit}</pre>}
           {multi && <p className="muted small">{vi ? 'Chọn' : 'Choose'} {item.answer.length}.</p>}
@@ -254,7 +261,7 @@ function Running() {
                 {vi ? 'Nộp bài' : 'Finish exam'}
               </button>
             ) : (
-              <button className="primary" onClick={() => goTo(current + 1)}>
+              <button className="primary" onClick={steps.advance}>
                 {vi ? 'Câu sau' : 'Next'}
               </button>
             )}
@@ -273,14 +280,14 @@ function Running() {
             </button>
           ))}
         </nav>
-      </div>
+      </div>}
     </div>
   );
 }
 
 function Results() {
   const vi = useVi();
-  const { exam, answers, result, startedAt, finishedAt, start, leave } = useExam();
+  const { exam, answers, result, startedAt, finishedAt, start, leave, labs } = useExam();
   const [all, setAll] = useState(false);
   if (!exam || !result) return null;
   const practise = labsToPractise(exam, result.missed);
@@ -310,6 +317,13 @@ function Results() {
         </div>
       </div>
 
+      <section>
+        <h3>{vi?'Lab CLI · tính riêng ngoài điểm lý thuyết':'CLI labs · separate from theory score'}</h3>
+        {schedule(exam.items.length).map(({task})=>{
+          const marks=labs[task.id]?.length ? assess(task,labs[task.id]!) : undefined;
+          return <p key={task.id}>{task.title} · {marks ? marks.filter(Boolean).length+'/'+marks.length : vi?'Chưa làm':'Not attempted'}</p>;
+        })}
+      </section>
       <section>
         <h3>{vi ? 'Theo chủ đề' : 'By domain'}</h3>
         <table className="domain-scores">
@@ -418,7 +432,7 @@ function Results() {
                       );
                     }}
                   >
-                    <span aria-hidden="true">✨</span> {vi ? 'Giải thích AI' : 'AI Explain'}
+                    <img src="./nori.svg" width="24" height="24" alt="" /> {vi ? 'Giải thích AI' : 'AI Explain'}
                   </button>
                 </p>
               </li>

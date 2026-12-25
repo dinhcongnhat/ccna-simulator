@@ -16,3 +16,6 @@ coverage
 *.log
 *.pdf
 .DS_Store
+
+apps/web/ccna-preview
+**/__pycache__

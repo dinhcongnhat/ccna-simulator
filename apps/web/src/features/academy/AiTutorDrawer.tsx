@@ -1,3 +1,4 @@
+import './nori.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   LLM_PROVIDERS,
@@ -23,11 +24,11 @@ function explainErrorCode(code: LlmErrorCode, rawMsg: string, locale: 'vi' | 'en
       case 'RATE_LIMITED':
         return `API Key của bạn đã chạm giới hạn tần suất / quota của nhà cung cấp (${rawMsg}). Hãy thử lại sau vài giây hoặc đổi model/provider.`;
       case 'MODEL_NOT_FOUND':
-        return `Không tìm thấy Model ID này trên provider (${rawMsg}). Kiểm tra lại tên model trong tab Cài đặt API Key.`;
+        return `Không tìm thấy Model ID này trên provider (${rawMsg}). Kiểm tra lại tên model trong tab Kết nối AI.`;
       case 'CORS_BLOCKED':
         return `Trình duyệt bị chặn CORS khi gọi trực tiếp provider này. Hãy chọn Transport "Auto (Proxy → Direct)" khi Backend API đang chạy, hoặc dùng OpenRouter / Gemini / Groq / OpenAI.`;
       case 'MISSING_API_KEY':
-        return 'Bạn chưa nhập API Key cho nhà cung cấp này. Mở tab Cài đặt API Key để nhập key của bạn.';
+        return 'Bạn chưa nhập API Key cho nhà cung cấp này. Mở tab Kết nối AI để nhập key của bạn.';
       case 'EXAM_LOCKED':
         return 'Trợ lý AI bị khóa nghiêm ngặt trong phiên Thi thử đang diễn ra.';
       default:
@@ -68,6 +69,7 @@ export function AiTutorDrawer() {
     pinnedContext,
     messages,
     busy,
+    streamText,
     lastError,
     setDrawerOpen,
     setDrawerTab,
@@ -120,11 +122,13 @@ export function AiTutorDrawer() {
 
   const messagesRef = useRef<HTMLDivElement>(null);
 
+  const [expanded, setExpanded] = useState(false);
+  const follow = useRef(true);
   useEffect(() => {
-    // Only the list moves: scrollIntoView would also push the drawer's own title out of sight.
     const list = messagesRef.current;
-    list?.scrollTo({ top: list.scrollHeight, behavior: 'smooth' });
-  }, [messages.length, busy]);
+    if (!drawerOpen || messages.at(-1)?.role === 'user' && !streamText) follow.current = true;
+    if (list && follow.current) list.scrollTop = list.scrollHeight;
+  }, [messages.length, busy, streamText, drawerOpen, drawerTab, expanded]);
 
   const currentContext = useMemo(() => {
     void dcFile;
@@ -135,6 +139,8 @@ export function AiTutorDrawer() {
   }, [dcFile, topoFile, activeQuestion, activeLesson, pinnedContext, activeRoute, resolveCurrentContext]);
 
   const activeProfile = profiles.find((p) => p.id === activeProfileId) ?? profiles[0] ?? null;
+  const connected = activeProfile && (activeProfile.apiKey.trim() || !getProviderDefinition(activeProfile.providerId).apiKeyRequired);
+  const vi = locale === 'vi';
   const selectedProviderDef = getProviderDefinition(formProviderId);
 
   const previewHarness = useMemo(
@@ -269,22 +275,26 @@ export function AiTutorDrawer() {
 
   return (
     <aside
-      className="tutor-drawer ai-gw-drawer"
+      className="tutor-drawer ai-gw-drawer nori" data-expanded={expanded}
       aria-label={locale === 'vi' ? 'Trợ lý AI & LLM API Gateway' : 'AI Tutor & LLM API Gateway'}
       data-testid="ai-tutor-drawer"
     >
       {/* Header */}
       <div className="ai-gw-head">
+        <img src="./nori.svg" alt="" width="54" height="54" />
         <div className="ai-gw-title-wrap">
-          <strong>{locale === 'vi' ? 'Trợ lý AI' : 'AI Tutor'}</strong>
-          <span className={`ai-status-dot ${activeProfile ? 'ready' : 'offline'}`}>
-            {activeProfile
-              ? `${getProviderDefinition(activeProfile.providerId).shortName} · ${activeProfile.model}`
-              : locale === 'vi'
-                ? 'Chưa gắn API Key'
-                : 'No API Key'}
+          <strong>Nori <small>{vi ? 'Trợ lý AI' : 'AI Tutor'}</small></strong>
+          <span className={connected ? 'ai-status-dot ready' : 'ai-status-dot'}>
+            {connected && activeProfile ? activeProfile.model : vi ? 'Chẩn đoán cục bộ' : 'Local diagnostics'}
           </span>
         </div>
+        <button type="button" className="nori-expand" aria-pressed={expanded}
+          aria-label={expanded ? (vi ? 'Thu nhỏ' : 'Restore') : (vi ? 'Mở rộng' : 'Expand')}
+          onClick={() => setExpanded(!expanded)}>
+          <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" fill="none" aria-hidden="true">
+            <path d={expanded ? 'M9 3v6H3m18 6h-6v6M3 15h6v6m12-12h-6V3' : 'M3 9V3h6m6 0h6v6m0 6v6h-6M9 21H3v-6'}/>
+          </svg>
+        </button>
         <button
           type="button"
           className="btn-xs"
@@ -309,7 +319,7 @@ export function AiTutorDrawer() {
       ) : (
         <>
           {/* 3-Tab Switcher */}
-          <div className="ai-gw-tabs" role="tablist" aria-label="AI Gateway sections">
+          <div className="ai-gw-tabs" role="tablist" aria-label={vi ? 'Các mục trợ lý AI' : 'AI Gateway sections'}>
             <button
               type="button"
               role="tab"
@@ -318,7 +328,7 @@ export function AiTutorDrawer() {
               data-testid="ai-tab-chat"
               onClick={() => setDrawerTab('chat')}
             >
-              {locale === 'vi' ? 'Trợ lý AI' : 'AI Tutor'}
+              {vi ? 'Trò chuyện' : 'Chat'}
             </button>
             <button
               type="button"
@@ -328,7 +338,7 @@ export function AiTutorDrawer() {
               data-testid="ai-tab-gateway"
               onClick={() => setDrawerTab('gateway')}
             >
-              {locale === 'vi' ? `Cài đặt API Key (${profiles.length})` : `API Gateway (${profiles.length})`}
+              {vi ? 'Kết nối AI' : 'API Gateway'}
             </button>
             <button
               type="button"
@@ -341,7 +351,7 @@ export function AiTutorDrawer() {
                 setDrawerTab('context');
               }}
             >
-              {locale === 'vi' ? 'Context File' : 'Context File'}
+              {vi ? 'Ngữ cảnh' : 'Context'}
             </button>
           </div>
 
@@ -412,14 +422,14 @@ export function AiTutorDrawer() {
                     </>
                   ) : currentContext.kind === 'question' ? (
                     <>
-                      <span className="tag">Domain {currentContext.question.domainTag}</span>
+                      <span className="tag">{vi ? 'Chủ đề' : 'Domain'} {currentContext.question.domainTag}</span>
                       <strong className="ai-ctx-title">
-                        {locale === 'vi' ? 'Ngữ cảnh Câu hỏi' : 'Question Context'}: {currentContext.question.questionId}
+                        {locale === 'vi' ? 'Câu hỏi' : 'Question'}: {currentContext.question.questionId}
                       </strong>
                     </>
                   ) : currentContext.kind === 'lesson' ? (
                     <>
-                      <span className="tag">Domain {currentContext.lesson.domainTag}</span>
+                      <span className="tag">{vi ? 'Chủ đề' : 'Domain'} {currentContext.lesson.domainTag}</span>
                       <strong className="ai-ctx-title">{currentContext.lesson.title}</strong>
                     </>
                   ) : (
@@ -521,21 +531,17 @@ export function AiTutorDrawer() {
               </div>
 
               {/* Conversation Messages */}
-              <div className="tutor-messages ai-gw-messages" aria-live="polite" ref={messagesRef}>
+              <div className="tutor-messages ai-gw-messages" aria-live="polite" aria-busy={busy} ref={messagesRef}
+                onScroll={e => {
+                  const el = e.currentTarget;
+                  follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 56;
+                }}>
                 {messages.length === 0 ? (
                   <div className="ai-empty-state">
+                    <img src="./nori.svg" alt="" width="76" height="76" />
+                    <strong>{vi ? 'Bạn muốn tìm hiểu gì?' : 'How can I help?'}</strong>
                     <p className="small muted">
-                      {currentContext.kind === 'lab'
-                        ? locale === 'vi'
-                          ? 'Hệ thống tự động sinh tệp ngữ cảnh mạng (Topology, Cáp, Patch Panel, PDU, running-config, VLAN, Route, Mục tiêu Lab) mỗi khi bạn thao tác. Bấm nút phân tích nhanh ở trên hoặc đặt câu hỏi bên dưới!'
-                          : 'Your live Network Context File (topology, cables, patch paths, PDU, running-config, VLANs, routes, objectives) updates automatically. Pick a quick action above or ask anything below.'
-                        : currentContext.kind === 'question'
-                          ? locale === 'vi'
-                            ? 'AI đã tự động nhận diện câu hỏi trắc nghiệm đang mở. Bấm "✨ Giải thích chi tiết đáp án" hoặc hỏi trực tiếp thắc mắc của bạn.'
-                            : 'AI is anchored to this question. Click "Explain Answer in Detail" or ask a follow-up.'
-                          : locale === 'vi'
-                            ? 'Mở một bài Lab hoặc Câu hỏi trắc nghiệm và bấm biểu tượng ✨ AI, hoặc gắn API Key tại tab "Cài đặt API Key" (hỗ trợ 17 nhà cung cấp).'
-                            : 'Open any Lab or Question and click ✨ AI, or configure your own API key in the API Gateway tab (17 providers supported).'}
+                      {vi ? 'Hỏi về bài đang mở hoặc chọn một gợi ý ở trên.' : 'Ask about this activity or choose a suggestion above.'}
                     </p>
                   </div>
                 ) : (
@@ -547,7 +553,8 @@ export function AiTutorDrawer() {
                       {m.role === 'assistant' ? (
                         <>
                           <div className="ai-msg-meta">
-                            <span>{m.providerName}</span>
+                            <img src="./nori.svg" alt="" width="28" height="28" /><b>Nori</b>
+                            <span>{m.interrupted ? (vi ? 'Đã ngắt' : 'Interrupted') : m.isOfflineFallback ? (vi ? 'Cục bộ' : 'Local') : m.providerName}</span>
                             {m.model && <code>{m.model}</code>}
                             {m.transportUsed && m.transportUsed !== 'offline' && (
                               <span className="tag">{m.transportUsed}</span>
@@ -563,7 +570,7 @@ export function AiTutorDrawer() {
                                 className="btn-xs btn-primary"
                                 onClick={() => setDrawerTab('gateway')}
                               >
-                                {locale === 'vi' ? 'Cấu hình API Key ngay →' : 'Configure API Key →'}
+                                {locale === 'vi' ? 'Kết nối AI →' : 'Configure API Key →'}
                               </button>
                             </div>
                           )}
@@ -576,16 +583,12 @@ export function AiTutorDrawer() {
                 )}
 
                 {busy && (
-                  <div className="ai-loading-box" role="status" aria-busy="true">
-                    <span>
-                      {locale === 'vi'
-                        ? `Đang gửi Context File tới ${activeProfile?.label ?? 'LLM'}…`
-                        : `Sending live context to ${activeProfile?.label ?? 'LLM'}…`}
-                    </span>
-                    <button type="button" className="btn-xs" onClick={abortInFlight}>
-                      {locale === 'vi' ? 'Dừng' : 'Stop'}
-                    </button>
-                  </div>
+                  <article className="tutor-msg role-assistant nori-stream" data-testid="ai-stream">
+                    <div className="ai-msg-meta"><img src="./nori.svg" alt="" width="28" height="28" /><b>Nori</b>
+                      <span role="status">{streamText ? (vi ? 'Đang trả lời…' : 'Responding…') : (vi ? 'Đang phân tích…' : 'Analyzing…')}</span>
+                    </div>
+                    <div className="nori-live">{streamText}</div>
+                  </article>
                 )}
 
                 {lastError && (
@@ -596,7 +599,7 @@ export function AiTutorDrawer() {
                         {locale === 'vi' ? '↻ Thử lại' : '↻ Retry'}
                       </button>
                       <button type="button" className="btn-xs btn-primary" onClick={() => setDrawerTab('gateway')}>
-                        {locale === 'vi' ? 'Mở Cài đặt API Key' : 'Open API Gateway'}
+                        {locale === 'vi' ? 'Mở kết nối AI' : 'Open API Gateway'}
                       </button>
                     </div>
                   </div>
@@ -604,22 +607,20 @@ export function AiTutorDrawer() {
               </div>
 
               {/* Chat Input Form */}
-              <form className="ai-chat-form" onSubmit={(e) => void handleChatSubmit(e)}>
+              <form className="ai-chat-form" onSubmit={(e) => { follow.current = true; void handleChatSubmit(e); }}>
                 <label htmlFor="tutor-q" className="sr-only">
                   {locale === 'vi' ? 'Nhập câu hỏi cho trợ lý AI' : 'Ask AI tutor'}
                 </label>
-                <input
+                <textarea
                   id="tutor-q"
-                  type="text"
-                  placeholder={
-                    currentContext.kind === 'lab'
-                      ? locale === 'vi'
-                        ? 'Hỏi: Vì sao PC1 không ping được PC2? R1 thiếu lệnh gì?…'
-                        : 'Ask: Why does PC1 fail to ping PC2? What is missing on R1?…'
-                      : locale === 'vi'
-                        ? 'Nhập câu hỏi về CCNA hoặc đáp án này…'
-                        : 'Ask a follow-up question…'
-                  }
+                  rows={1}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      if (!busy && questionInput.trim()) e.currentTarget.form?.requestSubmit();
+                    }
+                  }}
+                  placeholder={vi ? 'Hỏi Nori về bài này…' : 'Ask Nori about this…'}
                   value={questionInput}
                   onChange={(e) => setQuestionInput(e.target.value)}
                 />
@@ -631,12 +632,18 @@ export function AiTutorDrawer() {
                     title={locale === 'vi' ? 'Xóa hội thoại' : 'Clear chat'}
                     onClick={clearMessages}
                   >
-                    🗑
+                    <svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="1.7" fill="none" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3m-10 0 2 15h10l2-15M10 10v7m4-7v7"/></svg>
                   </button>
                 )}
-                <button type="submit" className="btn-primary btn-sm" disabled={busy || !questionInput.trim()}>
-                  {busy ? '…' : locale === 'vi' ? 'Gửi' : 'Send'}
-                </button>
+                {busy ? (
+                  <button key="stop" type="button" className="btn-primary btn-sm" onClick={abortInFlight}>
+                    {vi ? 'Dừng' : 'Stop'}
+                  </button>
+                ) : (
+                  <button key="send" type="submit" className="btn-primary btn-sm" disabled={!questionInput.trim()} aria-label={vi ? 'Gửi' : 'Send'}>
+                    <svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" fill="none" aria-hidden="true"><path d="M12 21V4m-8 8 8-8 8 8"/></svg>
+                  </button>
+                )}
               </form>
             </div>
           )}
@@ -647,11 +654,11 @@ export function AiTutorDrawer() {
           {drawerTab === 'gateway' && (
             <div className="ai-gw-tab-panel ai-gw-scroll" data-testid="ai-gateway-settings">
               <div className="ai-security-note">
-                <strong>{locale === 'vi' ? '🔐 Mô hình BYOK — Không cố định API Key trên Server' : '🔐 Bring Your Own Key (BYOK) Architecture'}</strong>
+                <strong>{locale === 'vi' ? 'Dùng khóa API của bạn' : 'Use your own API key'}</strong>
                 <p className="small muted">
                   {locale === 'vi'
-                    ? 'API Key chỉ lưu cục bộ trên trình duyệt của bạn. Khi gọi qua Backend Proxy (vượt CORS cho Claude/DeepSeek/xAI...), key chỉ truyền qua header tạm thời X-LLM-API-Key — không bao giờ lưu vào CSDL hay file log.'
-                    : 'Your API key stays strictly in your browser. When proxied to bypass CORS, it is forwarded transiently via X-LLM-API-Key header and never stored or logged.'}
+                    ? 'Khóa được lưu trong trình duyệt. Nếu chọn kết nối qua máy chủ, mỗi yêu cầu sẽ gửi kèm khóa để chuyển tiếp đến nhà cung cấp AI.'
+                    : 'Your browser stores the key. With the proxy enabled, each request includes the key for forwarding to your AI provider.'}
                 </p>
               </div>
 
@@ -714,7 +721,7 @@ export function AiTutorDrawer() {
                               type="button"
                               className="btn-xs"
                               aria-label={`Copy model ID ${p.model}`}
-                              title={locale === 'vi' ? 'Copy tên Model ID' : 'Copy Model ID'}
+                              title={locale === 'vi' ? 'Sao chép mã mô hình' : 'Copy Model ID'}
                               onClick={() => void handleCopyModelId(p.model)}
                             >
                               {copiedModelId === p.model ? '✓' : '📋'}
@@ -761,7 +768,7 @@ export function AiTutorDrawer() {
               <form className="ai-provider-form" onSubmit={handleSaveProfile}>
                 <div className="ai-form-field">
                   <label htmlFor="llm-provider-select">
-                    {locale === 'vi' ? 'Nhà cung cấp LLM (17 Providers)' : 'LLM Provider (17 Providers)'}
+                    {locale === 'vi' ? 'Nhà cung cấp AI' : 'AI provider'}
                   </label>
                   <select
                     id="llm-provider-select"
@@ -838,8 +845,8 @@ export function AiTutorDrawer() {
                 <div className="ai-form-field">
                   <label htmlFor="llm-model-input">
                     {locale === 'vi'
-                      ? 'Model ID (tự do dán tên model mới nhất hoặc chọn gợi ý bên dưới)'
-                      : 'Model ID (paste any frontier model ID or pick below)'}
+                      ? 'Mã mô hình (Model ID)'
+                      : 'Model ID'}
                   </label>
                   <div className="ai-key-input-row">
                     <input
@@ -860,8 +867,8 @@ export function AiTutorDrawer() {
                       type="button"
                       className="btn-xs"
                       data-testid="llm-copy-model-btn"
-                      aria-label={locale === 'vi' ? 'Copy tên Model ID' : 'Copy Model ID'}
-                      title={locale === 'vi' ? 'Copy tên Model ID' : 'Copy Model ID'}
+                      aria-label={locale === 'vi' ? 'Sao chép mã mô hình' : 'Copy Model ID'}
+                      title={locale === 'vi' ? 'Sao chép mã mô hình' : 'Copy Model ID'}
                       onClick={() => void handleCopyModelId(formModel)}
                     >
                       {copiedModelId === formModel.trim() && formModel.trim() ? '✓' : '📋'}
@@ -1059,12 +1066,12 @@ export function AiTutorDrawer() {
             <div className="ai-gw-tab-panel" data-testid="ai-context-inspector">
               <p className="small muted">
                 {locale === 'vi'
-                  ? 'Tệp ngữ cảnh này được hệ thống tự động sinh từ engine thật mỗi khi bạn nối cáp, lắp Rack, chỉnh PDU hoặc gõ lệnh CLI — giúp AI đọc chính xác 100% mà không cần xử lý ảnh.'
-                  : 'Auto-compiled live from the simulation engine whenever you cable ports, mount rack gear, flip PDU outlets, or run CLI commands — giving LLMs 100% factual ground truth without slow image parsing.'}
+                  ? 'Xem dữ liệu bài học, câu hỏi hoặc cấu hình mạng mà Nori dùng khi bạn đặt câu hỏi.'
+                  : 'Inspect the lesson, question or network configuration Nori uses when you ask a question.'}
               </p>
 
               <div className="ai-ctx-toolbar">
-                <div className="ai-pedagogy-toggle" role="group" aria-label="Context file format">
+                <div className="ai-pedagogy-toggle" role="group" aria-label={vi ? 'Định dạng ngữ cảnh' : 'Context file format'}>
                   <button
                     type="button"
                     className={`btn-xs ${contextViewMode === 'markdown' ? 'active' : ''}`}
@@ -1077,23 +1084,23 @@ export function AiTutorDrawer() {
                     className={`btn-xs ${contextViewMode === 'json' ? 'active' : ''}`}
                     onClick={() => setContextViewMode('json')}
                   >
-                    JSON File
+                    JSON
                   </button>
                   <button
                     type="button"
                     className={`btn-xs ${contextViewMode === 'harness' ? 'active' : ''}`}
                     onClick={() => setContextViewMode('harness')}
                   >
-                    Harness Prompt
+                    {vi ? 'Lời nhắc' : 'Prompt'}
                   </button>
                 </div>
 
                 <div className="insp-btn-row">
-                  <button type="button" className="btn-xs" onClick={handleRefreshContext}>
+                  <button type="button" className="btn-xs" aria-label={vi ? 'Làm mới' : 'Refresh'} onClick={handleRefreshContext}>
                     ↻
                   </button>
                   <button type="button" className="btn-xs" onClick={() => void handleCopyContext()}>
-                    {copiedContext ? 'Copied ✓' : 'Copy'}
+                    {copiedContext ? (vi ? 'Đã sao chép' : 'Copied') : (vi ? 'Sao chép' : 'Copy')}
                   </button>
                   {currentContext.kind === 'lab' && (
                     <button

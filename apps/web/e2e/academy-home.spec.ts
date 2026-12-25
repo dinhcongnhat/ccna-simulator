@@ -108,7 +108,7 @@ test('the hero changes every four seconds without controls, swiping, or moving t
   const slide = page.locator('.home-slides img[data-active=true]');
   const banner = page.locator('.home-banner');
   await expect(page.locator('.home-slides')).toHaveAttribute('data-running', 'true');
-  await expect(banner.locator('button')).toHaveCount(0);
+  await expect(banner.locator('.home-slides button')).toHaveCount(0);
   await expect(page.locator('h1 .onl-letter').first()).toHaveCSS('animation-name', 'letter-in');
   await page.locator('.home-slides img').evaluateAll((images) => Promise.all(images.map((img) => (img as HTMLImageElement).decode())));
   await banner.dispatchEvent('touchstart', { touches: [{ identifier: 1, clientX: 280, clientY: 320 }] });
@@ -184,4 +184,21 @@ test('the OAuth policy links open standalone documents and keep the existing has
       await expect(page).toHaveTitle(title + ' · OneNetLab');
     }
   }
+});
+
+test('the console can pause and the exam guide compares both exam lengths', async ({ page }) => {
+  await page.goto('./');
+  const lines = page.locator('.cli-lines');
+  await expect(lines).toContainText('ip address');
+  await page.getByRole('button', { name: 'Tạm dừng gõ lệnh' }).click();
+  const before = await lines.textContent();
+  await page.waitForTimeout(300);
+  expect(await lines.textContent()).toBe(before);
+  await page.getByRole('button', { name: 'Tiếp tục gõ lệnh' }).click();
+  await expect.poll(() => lines.textContent()).not.toBe(before);
+  await expect(page.locator('.mock-facts')).toContainText('120');
+  await page.locator('.mock-options button').first().click();
+  await expect(page.locator('.mock-facts')).toContainText('24');
+  await page.locator('.mock-preview a').click();
+  await expect(page.getByTestId('exam-cards')).toBeVisible();
 });

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const VIEWS = { home: './#/home', courses: './#/courses', sandbox: './#/', datacenter: './#/datacenter' };
-const WIDTHS = [320, 360, 390, 430, 768, 900, 1021, 1191, 1280, 1920];
+const WIDTHS = [320, 360, 390, 376, 430, 441, 768, 900, 1021, 1191, 1280, 1920];
 
 /** Buttons and links of the header that can be seen, with their place. */
 const controls = (page: Page) =>
@@ -75,4 +75,54 @@ test('the tutor opens whole on a low screen, and its title stays while messages 
   expect(head.y).toBeGreaterThanOrEqual(bar.y + bar.height);
   await expect(drawer.getByRole('button', { name: 'Đóng bảng Trợ lý AI' })).toBeInViewport({ ratio: 1 });
   await expect(input).toBeInViewport({ ratio: 1 });
+});
+
+test('navigation is centered in both languages and follows the selected theme', async ({ page }) => {
+  await page.goto('./#/exam');
+  const header = page.locator('.home-header');
+  const tabs = page.locator('.course-tabs');
+  await expect(tabs).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await expect(header).toHaveCSS('background-color', 'rgb(4, 13, 28)');
+  await page.getByTestId('theme-toggle').click();
+  await expect(header).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  const links = page.locator('#home-nav a:not(.home-mobile-only)');
+  for (const vi of [true, false]) {
+    if (!vi) await page.getByTestId('locale-toggle').click();
+    await expect(links).toHaveText(vi
+      ? ['Lộ trình CCNA', 'Kho Lab', 'Luyện & Thi', 'Mô phỏng', 'Trung tâm dữ liệu']
+      : ['CCNA path', 'Labs', 'Practice & exams', 'Sandbox', 'Data Center']);
+    await expect(tabs.getByRole('button')).toHaveText(vi
+      ? ['Kho câu hỏi', 'Thực hành PBQ', 'Thi thử', 'Lịch sử']
+      : ['Questions', 'PBQ', 'Exam', 'History']);
+    for (const width of [1440, 1191, 1021, 390, 320]) {
+      await page.setViewportSize({ width, height: 760 });
+      if (width < 1021) {
+        await page.locator('.home-menu').click();
+        await expect(page.locator('#home-nav')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+        await page.keyboard.press('Escape');
+      } else {
+        const box = (await page.locator('#home-nav').boundingBox())!;
+        expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThan(1);
+      }
+      const first = (await tabs.locator('button').first().boundingBox())!;
+      const last = (await tabs.locator('button').last().boundingBox())!;
+      expect(Math.abs(first.x + last.x + last.width - width)).toBeLessThan(2);
+    }
+  }
+  await page.reload();
+  await expect(header).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(page.getByTestId('locale-toggle')).toHaveText('EN');
+  await page.getByTestId('theme-toggle').click();
+  await expect(header).toHaveCSS('background-color', 'rgb(4, 13, 28)');
+});
+
+test('a language change from an English address survives reload', async ({ page }) => {
+  await page.goto('./en/labs');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await page.getByTestId('locale-toggle').click();
+  await expect(page).toHaveURL(/\/labs$/);
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
+  await expect(page.locator('#home-nav a[aria-current]')).toHaveText('Kho Lab');
 });

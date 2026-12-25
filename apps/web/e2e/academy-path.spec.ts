@@ -24,7 +24,7 @@ test('public learning path, device tabs, state retained on navigation and sandbo
 test('mobile navigation, path quiz and catalog fit a 375px screen', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('./#/dashboard');
-  const menu = page.getByRole('button', { name: 'Menu' });
+  const menu = page.getByRole('button', { name: 'Danh mục' });
   await menu.click();
   await expect(page.locator('#home-nav > a:not(.home-mobile-only)')).toHaveCount(5);
   const nav = await page.locator('#home-nav').boundingBox();

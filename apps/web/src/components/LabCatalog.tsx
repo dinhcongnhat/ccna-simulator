@@ -1,3 +1,4 @@
+import { Library } from '../features/academy/Documents';
 import { Diagram } from './pbq/bodies';
 import { pathLabs } from '../features/academy/pathLabs';
 import { pathStages } from '../features/academy/pathStages';
@@ -194,6 +195,7 @@ export function LabCatalog({
         </label>
       </div>
 
+      <Library labs />
       <div className="library-bar">
         <div className="dc-segmented" role="tablist" aria-label={isVi ? 'Chọn bộ bài Lab' : 'Select lab track'}>
           {(
@@ -260,7 +262,7 @@ export function LabCatalog({
         <Popover label={isVi ? 'Lab của tôi' : 'My labs'} icon="plus" testId="lab-add-btn" iconOnly>
           {onCreateInSandbox && (
             <button type="button" data-testid="create-personal-lab-btn" onClick={onCreateInSandbox}>
-              {isVi ? 'Tạo lab trong Sandbox' : 'Create a lab in Sandbox'}
+              {isVi ? 'Tạo lab trong mô phỏng' : 'Create a lab in Sandbox'}
             </button>
           )}
           <button type="button" onClick={() => importRef.current?.click()}>
@@ -285,7 +287,7 @@ export function LabCatalog({
           <p className="muted" style={{ margin: 0 }}>
             {track === 'my-labs'
               ? isVi
-                ? 'Chọn “Lưu Lab” trong Sandbox để tạo lab cá nhân.'
+                ? 'Chọn “Lưu Lab” trong mô phỏng để tạo lab cá nhân.'
                 : 'No personal labs yet. Build any topology in Sandbox and click "Save as Lab"!'
               : isVi
                 ? `Không tìm thấy bài Lab nào khớp "${query}".`
@@ -293,7 +295,7 @@ export function LabCatalog({
           </p>
           {track === 'my-labs' && onCreateInSandbox && (
             <button type="button" className="btn-primary btn-sm" onClick={onCreateInSandbox}>
-              {isVi ? 'Mở Sandbox để thiết kế Lab ngay →' : 'Design Lab in Sandbox →'}
+              {isVi ? 'Mở mô phỏng để thiết kế Lab ngay →' : 'Design Lab in Sandbox →'}
             </button>
           )}
         </div>
@@ -349,7 +351,7 @@ export function LabCatalog({
                           </button>
                         )}
                         {onOpen3D && (
-                          <button type="button" aria-label={isVi ? 'Mở trong Data Center 3D' : 'Open in the 3D data center'} title={isVi ? 'Mở trong Data Center 3D' : 'Open in the 3D data center'} onClick={() => onOpen3D(lab.id)}>
+                          <button type="button" aria-label={isVi ? 'Mở trong trung tâm dữ liệu 3D' : 'Open in the 3D data center'} title={isVi ? 'Mở trong trung tâm dữ liệu 3D' : 'Open in the 3D data center'} onClick={() => onOpen3D(lab.id)}>
                             <Glyph name="cube" size={15} />
                           </button>
                         )}

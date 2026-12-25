@@ -317,3 +317,46 @@ describe('@ccna-sim/ai-gateway', () => {
     }
   });
 });
+
+describe('streamed chat', () => {
+  const profile: LlmProviderProfile = {
+    id: 'test', label: 'test', model: 'test', providerId: 'openai', apiKey: 'stub',
+    transport: 'auto', temperature: 0.2, maxTokens: 512,
+  };
+  const base = { profile, systemPrompt: 'sys', messages: [{ role: 'user' as const, content: 'hello' }] };
+  const response = (data: string) => new Response(new ReadableStream({
+    start(controller) {
+      for (const byte of new TextEncoder().encode(data)) controller.enqueue(Uint8Array.of(byte));
+      controller.close();
+    },
+  }), { headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } });
+
+  it.each([
+    ['openai', '{"choices":[{"delta":{"content":"Chào"}}]}', '[DONE]'],
+    ['anthropic', '{"type":"content_block_delta","delta":{"type":"text_delta","text":"Chào"}}', '{"type":"message_stop"}'],
+    ['gemini', '{"candidates":[{"content":{"parts":[{"thought":true,"text":"hidden"},{"text":"Chào"}]}}]}', '{"candidates":[{"finishReason":"STOP"}]}'],
+  ] as const)('streams %s with fragmented CRLF and Vietnamese text', async (providerId, chunk, end) => {
+    const parts: string[] = [];
+    const result = await callLlmGateway({
+      ...base, profile: { ...profile, providerId }, onDelta: text => parts.push(text),
+      fetchImpl: async (url, opts) => {
+        expect(new Headers(opts?.headers).get('Accept')).toBe('text/event-stream');
+        if (providerId === 'gemini') expect(String(url)).toContain(':streamGenerateContent?alt=sse');
+        else expect(JSON.parse(String(opts?.body)).stream).toBe(true);
+        return response(`: keepalive\r\n\r\ndata: ${chunk}\r\n\r\ndata: ${end}\n\n`);
+      },
+    });
+    expect(parts).toEqual(['Chào']);
+    expect(result).toMatchObject({ ok: true, answer: 'Chào' });
+  });
+
+  it('does not replay a partial proxy response on a second transport', async () => {
+    let calls = 0;
+    const result = await callLlmGateway({
+      ...base, proxyBaseUrl: '/api/v1', onDelta: () => {},
+      fetchImpl: async () => { calls++; return response('data: {"choices":[{"delta":{"content":"hi"}}]}\n\n'); },
+    });
+    expect(result.ok).toBe(false);
+    expect(calls).toBe(1);
+  });
+});

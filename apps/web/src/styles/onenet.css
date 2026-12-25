@@ -383,14 +383,6 @@
   padding-inline: 0;
 }
 @media (max-width: 680px) {
-  .course-tabs:not(.study-tools) {
-    gap: 0;
-    justify-content: space-between;
-  }
-  .course-tabs:not(.study-tools) button {
-    font-size: clamp(10px, 3.1vw, 13px);
-    padding-inline: 2px;
-  }
   .catalog-wrap .pbq-page :is(.pbq-card, .pbq-setup) {
     padding: 14px;
     min-width: 0;

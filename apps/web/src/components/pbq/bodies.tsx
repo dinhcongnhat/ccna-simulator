@@ -345,6 +345,7 @@ function specIcon(d: LabPbq['topology']['devices'][number]): IconKind {
 
 /** The lab topology as a diagram: click a device to open its console. */
 export function Diagram({ q, active, onPick, preview=false }: { preview?:boolean; q: Pick<LabPbq,'topology'>; active: string; onPick: (hostname: string) => void }) {
+  const vi = useVi();
   const at = new Map(q.topology.devices.map((d) => [d.hostname, d.at]));
   const kinds = new Map(q.topology.devices.map((d) => [d.hostname, d.kind]));
   const xs = q.topology.devices.map((d) => d.at[0]);
@@ -355,7 +356,7 @@ export function Diagram({ q, active, onPick, preview=false }: { preview?:boolean
   const w = Math.max(...xs) - minX + pad;
   const h = Math.max(...ys) - minY + pad;
   return (
-    <svg className="pbq-diagram" viewBox={`${minX} ${minY} ${w} ${h}`} role="group" aria-label="Topology">
+    <svg className="pbq-diagram" viewBox={`${minX} ${minY} ${w} ${h}`} role="group" aria-label={vi ? 'Sơ đồ mạng' : 'Topology'}>
       {q.topology.links.map(([l, r, fitted]) => {
         const [ha, ia] = l.split(' ');
         const [hb, ib] = r.split(' ');
@@ -384,7 +385,7 @@ export function Diagram({ q, active, onPick, preview=false }: { preview?:boolean
         return (
           <g key={`${l}-${r}`}>
             <line x1={A[0]} y1={A[1]} x2={B[0]} y2={B[1]} className={`pbq-link ${cable}`}>
-              <title>{cable === 'crossover' ? 'Crossover cable' : 'Straight-through cable'}</title>
+              <title>{cable === 'crossover' ? (vi ? 'Cáp chéo' : 'Crossover cable') : (vi ? 'Cáp thẳng' : 'Straight-through cable')}</title>
             </line>
             {port(ax, ay, ia)}
             {port(bx, by, ib)}

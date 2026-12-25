@@ -451,7 +451,7 @@ export function MyLabWorkspace({ contextBar, labId, onBack }: { contextBar: HTML
     <>
       {contextBar && createPortal(<div className="mylab-ws-head">
         <button type="button" className="btn-xs" onClick={onBack}>
-          ← My Lab
+          ← {isVi ? 'Lab của tôi' : 'My Lab'}
         </button>
         {editingTitle ? (
           <input

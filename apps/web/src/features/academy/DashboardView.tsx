@@ -99,7 +99,7 @@ export function DashboardView({ onNavigate }: { onNavigate: (hash: string) => vo
             ['labs', '#/labs', isVi ? 'Kho Lab' : 'Labs', `${visibleSystemLabs.length} ${isVi ? 'lab' : 'labs'}`],
             ['questions', '#/questions', isVi ? 'Câu hỏi' : 'Questions', isVi ? '246 câu có giải thích' : '246 with explanations'],
             ['exam', '#/exam', isVi ? 'Thi thử' : 'Exams', isVi ? '20 hoặc 100 câu' : '20 or 100 questions'],
-            ['datacenter', '#/datacenter', 'Data Center', isVi ? 'Lắp rack và đấu cáp' : 'Racks and cabling'],
+            ['datacenter', '#/datacenter', isVi ? 'Trung tâm dữ liệu' : 'Data Center', isVi ? 'Lắp rack và đấu cáp' : 'Racks and cabling'],
           ] as const
         ).map(([id, href, name, about]) => (
           <a key={id} href={href} data-page={id}>

@@ -10,3 +10,6 @@ playwright-report/
 server/*/bin/
 server/*/obj/
 *.pdf
+
+/apps/web/ccna-preview/
+/tools/__pycache__/

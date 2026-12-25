@@ -1,6 +1,9 @@
+import { z } from 'zod';
+import { schedule, type Logs } from '../features/academy/labTasks';
 import { create } from 'zustand';
 import {
   QUESTION_BANK,
+  scenarios,
   buildExam,
   parseExamHistory,
   recordAttempt,
@@ -41,6 +44,7 @@ interface SavedSession {
   startedAt: number;
   answers: ExamAnswers;
   flagged: number[];
+  labs?: Logs;
 }
 
 export interface StartOptions {
@@ -50,6 +54,8 @@ export interface StartOptions {
 }
 
 interface ExamState {
+  labs: Logs;
+  saveLab: (id: string, commands: Logs[string]) => void;
   exam?: Exam;
   answers: ExamAnswers;
   flagged: Set<number>;
@@ -69,7 +75,7 @@ interface ExamState {
   clearHistory: () => void;
 }
 
-function save(s: Pick<ExamState, 'exam' | 'answers' | 'flagged' | 'startedAt'>): void {
+function save(s: Pick<ExamState, 'exam' | 'answers' | 'flagged' | 'startedAt' | 'labs'>): void {
   if (!s.exam) return write(SESSION_KEY, null);
   const session: SavedSession = {
     seed: s.exam.seed,
@@ -79,6 +85,7 @@ function save(s: Pick<ExamState, 'exam' | 'answers' | 'flagged' | 'startedAt'>):
     startedAt: s.startedAt,
     answers: s.answers,
     flagged: [...s.flagged],
+    labs: s.labs,
   };
   write(SESSION_KEY, JSON.stringify(session));
 }
@@ -87,8 +94,29 @@ function resume(): Partial<ExamState> {
   try {
     const s = JSON.parse(read(SESSION_KEY) ?? 'null') as SavedSession | null;
     if (!s || typeof s.seed !== 'number' || typeof s.startedAt !== 'number') return {};
-    const exam = buildExam(QUESTION_BANK, { questions: s.questions, seed: s.seed, domain: s.domain, seconds: s.seconds });
-    return { exam, answers: s.answers ?? {}, flagged: new Set(s.flagged ?? []), startedAt: s.startedAt, current: 0 };
+    const exam = buildExam(QUESTION_BANK, {
+      questions: s.questions,
+      seed: s.seed,
+      domain: s.domain,
+      seconds: s.seconds,
+    });
+    const labs: Logs = {};
+    for (const { task } of schedule(exam.items.length)) {
+      const devices = new Set(scenarios[task.id]!.devices.map((d) => d.key));
+      const parsed = z
+        .array(z.object({ device: z.string().refine((d) => devices.has(d)), line: z.string().max(256) }))
+        .max(500)
+        .safeParse(s.labs?.[task.id]);
+      if (parsed.success) labs[task.id] = parsed.data;
+    }
+    return {
+      exam,
+      labs,
+      answers: s.answers ?? {},
+      flagged: new Set(s.flagged ?? []),
+      startedAt: s.startedAt,
+      current: 0,
+    };
   } catch {
     return {};
   }
@@ -100,11 +128,26 @@ export const useExam = create<ExamState>((set, get) => ({
   current: 0,
   startedAt: 0,
   history: parseExamHistory(read(HISTORY_KEY)),
+  labs: {},
   ...resume(),
+  saveLab: (id, commands) => {
+    if (!get().exam || get().result) return;
+    set({ labs: { ...get().labs, [id]: commands } });
+    save(get());
+  },
 
   start: ({ questions, domain, seed }) => {
     const exam = buildExam(QUESTION_BANK, { questions, domain, seed });
-    const next = { exam, answers: {}, flagged: new Set<number>(), current: 0, startedAt: Date.now(), result: undefined, finishedAt: undefined };
+    const next = {
+      exam,
+      labs: {},
+      answers: {},
+      flagged: new Set<number>(),
+      current: 0,
+      startedAt: Date.now(),
+      result: undefined,
+      finishedAt: undefined,
+    };
     set(next);
     save(next);
   },
@@ -144,7 +187,15 @@ export const useExam = create<ExamState>((set, get) => ({
 
   leave: () => {
     write(SESSION_KEY, null);
-    set({ exam: undefined, answers: {}, flagged: new Set(), current: 0, result: undefined, finishedAt: undefined });
+    set({
+      exam: undefined,
+      labs: {},
+      answers: {},
+      flagged: new Set(),
+      current: 0,
+      result: undefined,
+      finishedAt: undefined,
+    });
   },
 
   clearHistory: () => {

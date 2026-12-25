@@ -183,7 +183,7 @@ function CreateLabDialog({ from, onClose, onCreated }: { from: Source; onClose: 
                 ],
                 [
                   'sandbox',
-                  isVi ? 'Sandbox hiện tại' : 'Current sandbox',
+                  isVi ? 'Mô phỏng hiện tại' : 'Current sandbox',
                   isVi
                     ? `Sao chép ${sandboxDevices} thiết bị cùng cấu hình đang có`
                     : `Copy the ${sandboxDevices} devices and their configuration`,
@@ -382,7 +382,7 @@ export function MyLabsView({ onOpen }: { onOpen: (id: string) => void }) {
 
   return (
     <div className="mylab-page">
-      <PageBanner art="topology" title="My Lab" about={isVi ? 'Lab của riêng bạn, tự lưu và khôi phục được bản cũ' : 'Your own labs, saved as you work, with every version kept'}>
+      <PageBanner art="topology" title={isVi ? 'Lab của tôi' : 'My Lab'} about={isVi ? 'Lab của riêng bạn, tự lưu và khôi phục được bản cũ' : 'Your own labs, saved as you work, with every version kept'}>
         <button type="button" className="btn-primary" onClick={() => setCreating('blank')} data-testid="mylab-new">
           <Glyph name="plus" /> {isVi ? 'Lab mới' : 'New lab'}
         </button>
@@ -471,7 +471,7 @@ export function MyLabsView({ onOpen }: { onOpen: (id: string) => void }) {
             {(
               [
                 ['blank', 'plus', isVi ? 'Sơ đồ trống' : 'Empty canvas', isVi ? 'Tự thêm thiết bị và nối cáp' : 'Add devices and cables yourself'],
-                ['sandbox', 'copy', isVi ? 'Từ Sandbox' : 'From the Sandbox', isVi ? 'Lấy sơ đồ và cấu hình đang có' : 'Take its diagram and configuration'],
+                ['sandbox', 'copy', isVi ? 'Từ mô phỏng' : 'From the Sandbox', isVi ? 'Lấy sơ đồ và cấu hình đang có' : 'Take its diagram and configuration'],
                 ['template', 'site', isVi ? 'Từ bài lab mẫu' : 'From a lab', isVi ? 'Dùng sơ đồ của một bài trong Kho Lab' : 'Use the diagram of a catalogue lab'],
               ] as const
             ).map(([source, icon, title, about]) => (

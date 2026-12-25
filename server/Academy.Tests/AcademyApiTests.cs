@@ -53,6 +53,14 @@ public sealed class FakeLlmUpstreamHandler : HttpMessageHandler
         LastBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
         var url = request.RequestUri?.ToString() ?? string.Empty;
 
+        if (LastBody?.Contains("\"stream\":true") == true || url.Contains(":streamGenerateContent?alt=sse"))
+        {
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("data: [DONE]\n\n", System.Text.Encoding.UTF8, "text/event-stream")
+            };
+        }
+
         // Simulate upstream error echoing key to verify redaction!
         if (request.Headers.TryGetValues("Authorization", out var authVals) && authVals.Any(v => v.Contains("BADKEY")))
         {
@@ -413,6 +421,27 @@ public sealed class AcademyApiTests : IClassFixture<AcademyFactory>
         var subJson = await subResp.Content.ReadFromJsonAsync<JsonElement>();
         Assert.True(subJson.GetProperty("passed").GetBoolean());
         Assert.Equal(100, subJson.GetProperty("earnedPoints").GetDouble());
+    }
+
+    [Theory]
+    [InlineData("openai")]
+    [InlineData("anthropic")]
+    [InlineData("gemini")]
+    public async Task Chat_Requests_And_Forwards_Event_Stream(string provider)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/llm/chat")
+        {
+            Content = JsonContent.Create(new LlmChatProxyRequest(
+                provider, "test", null, "practice", "sys", [new LlmMessageDto("user", "hi")]
+            ))
+        };
+        request.Headers.Accept.ParseAdd("text/event-stream");
+        request.Headers.Add("X-LLM-API-Key", "mock");
+        using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.Equal("no", response.Headers.GetValues("X-Accel-Buffering").Single());
+        Assert.Equal("data: [DONE]\n\n", await response.Content.ReadAsStringAsync());
     }
 
     [Fact]

@@ -1,0 +1,196 @@
+.doc-library,
+.doc-reader {
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--text);
+  background: var(--panel);
+  min-width: 0;
+}
+.doc-library {
+  margin: 14px 0;
+}
+.doc-library summary {
+  font-weight: 700;
+  cursor: pointer;
+}
+.doc-library summary svg {
+  vertical-align: middle;
+  margin-right: 10px;
+}
+.doc-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0;
+}
+.doc-tools button,
+.doc-tools select {
+  min-width: 40px;
+  min-height: 40px;
+}
+.doc-tools button[aria-pressed='true'] {
+  background: var(--accent);
+  color: white;
+  opacity: 1;
+}
+.doc-tools input {
+  margin-left: auto;
+  max-width: 100%;
+}
+.doc-grid,
+.doc-links {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+}
+.doc-grid button {
+  display: grid;
+  align-content: start;
+  text-align: left;
+  gap: 6px;
+  border-radius: 12px;
+  padding: 16px;
+}
+.doc-grid button:hover {
+  background: var(--accent-soft);
+}
+.doc-grid strong {
+  font-size: 16px;
+}
+.doc-grid small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.doc-grid svg,
+.doc-library svg {
+  color: var(--accent);
+}
+.doc-folders button {
+  padding: 22px;
+  gap: 10px;
+}
+.doc-links a {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  padding: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.doc-links svg {
+  flex-shrink: 0;
+}
+.doc-library h3 {
+  margin: 18px 0 8px;
+}
+.doc-reader {
+  width: min(96vw, 135vh, 1450px);
+  max-height: 96dvh;
+  margin: auto;
+  padding: 0 14px;
+}
+.doc-reader::backdrop {
+  background: #071932aa;
+}
+.doc-reader .doc-tools {
+  justify-content: center;
+}
+.doc-reader strong {
+  margin-right: auto;
+}
+.doc-canvas,
+.doc-scan {
+  overflow: auto;
+  background: white;
+}
+.doc-canvas {
+  max-height: 70dvh;
+}
+.doc-canvas canvas {
+  display: block;
+  transform-origin: left center;
+  max-width: none;
+}
+.doc-practice {
+  max-width: 1050px;
+}
+.doc-scan {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.doc-scan img {
+  display: block;
+  width: 100%;
+  min-width: 660px;
+  max-width: none;
+}
+@media (max-width: 600px) {
+  .doc-tools {
+    gap: 6px;
+  }
+  .doc-tools input {
+    width: 100%;
+  }
+  .doc-folders button {
+    padding: 14px;
+  }
+  .doc-reader {
+    padding: 0 6px;
+  }
+  .doc-tools button {
+    padding: 6px 9px;
+  }
+}
+.doc-text {
+  background: var(--panel);
+  padding: clamp(12px, 2vw, 26px);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.doc-text h2 {
+  font-size: clamp(17px, 1.6vw, 21px);
+  margin: 0 0 18px;
+  line-height: 1.5;
+}
+.doc-text button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+  font-size: 16px;
+  padding: 12px;
+  margin: 8px 0;
+  border-radius: 10px;
+}
+.doc-text button span {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.doc-text button b {
+  background: var(--surface-subtle);
+  border-radius: 8px;
+  padding: 7px 12px;
+  color: var(--accent);
+}
+.doc-text button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.doc-text button:disabled {
+  opacity: 1;
+}
+.doc-text summary {
+  margin-top: 16px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 14px;
+}
+.doc-practice .doc-tools {
+  margin: 4px 0;
+}

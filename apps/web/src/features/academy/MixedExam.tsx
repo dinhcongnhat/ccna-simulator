@@ -1,16 +1,16 @@
 import { Glyph } from '../../components/Glyph';
 import { PageBanner } from '../../components/PageBanner';
 import { brandText } from '../../components/BrandLogo';
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { ExamConsole, PASS_SCORE, type ConsoleAction } from '@ccna-sim/engine';
+import { useState, useEffect, useRef } from 'react';
+import { PASS_SCORE, type ConsoleAction } from '@ccna-sim/engine';
 import { apiClient } from '../../services/apiClient';
 import { useUiPrefs } from '../../i18n/locale';
 import { LanguageSwitch } from '../../components/LanguageSwitch';
 import { useAuth } from '../../state/auth';
 import { useExam } from '../../state/exam';
 import { usePbq } from '../../state/pbq';
-import { Diagram } from '../../components/pbq/bodies';
-import { DeviceTerminal } from '../../components/DeviceTerminal';
+import { LabDesk } from './LabDesk';
+
 import '../../components/pbq/pbq.css';
 
 type Attempt = {
@@ -276,45 +276,6 @@ function Review({ result }: { result: Result }) {
   );
 }
 
-function ConsoleItem({
-  item,
-  initial,
-  onEdit,
-  locked,
-}: {
-  item: Item;
-  initial: ConsoleAction[];
-  onEdit: (commands: ConsoleAction[]) => void;
-  locked: boolean;
-}) {
-  const [session] = useState(() => new ExamConsole(item.lab, initial));
-  const devices = session.spec.devices;
-  const [active, pick] = useState(devices[0]!);
-  const listener = useRef(onEdit);
-  listener.current = onEdit;
-  const record = useCallback(() => listener.current(session.log.slice()), [session]);
-  return (
-    <div className="mixed-console">
-      <div className="console-targets" role="tablist">
-        {devices.map((d) => (
-          <button key={d.key} role="tab" aria-selected={active === d} onClick={() => pick(d)}>
-            {d.hostname}
-          </button>
-        ))}
-      </div>
-      <div className="mixed-term" inert={locked}>
-        <DeviceTerminal
-          key={active.key}
-          device={session.run.device(active.hostname)}
-          shell={session.shells.get(active.key)}
-          onCommand={record}
-        />
-      </div>
-      <Diagram q={{ topology: session.spec }} active={active.hostname} onPick={(n) => pick(devices.find((d) => d.hostname === n)!)} />
-    </div>
-  );
-}
-
 function Live({ initial, onUpdate }: { initial: Session; onUpdate: (data: Session | Result) => void }) {
   const vi = useVi();
   const { item, attempt, current, forwardOnly } = initial;
@@ -463,7 +424,13 @@ function Live({ initial, onUpdate }: { initial: Session; onUpdate: (data: Sessio
           {error} {left > 0 && <button onClick={() => void flush()}>{vi ? 'Thử lưu lại' : 'Retry save'}</button>}
         </div>
       )}
-      <div className={item.lab ? 'console-split' : ''}>
+      <progress className="assessment-progress" value={current+1} max={attempt.maxScore}/>
+      {item.lab ? <LabDesk id={item.lab} locked={locked} initial={answer.commands} onEdit={commands=>edit({commands})}>
+        <section className="exam-task">
+          {vi && !item.promptVi && <h2>{item.vi}</h2>}
+          <div className="exam-prompt">{(vi && item.promptVi) || item.prompt}</div>
+        </section>
+      </LabDesk> : (
         <section className="exam-task">
           {vi && !item.promptVi && <h2>{item.vi}</h2>}
           <div className="exam-prompt" lang={vi && item.promptVi ? 'vi' : 'en'}>
@@ -516,8 +483,7 @@ function Live({ initial, onUpdate }: { initial: Session; onUpdate: (data: Sessio
             </p>
           )}
         </section>
-        {item.lab && <ConsoleItem item={item} locked={locked} initial={answer.commands} onEdit={(commands) => edit({ commands })} />}
-      </div>
+      )}
       <div className="attempt-actions">
         {forwardOnly ? (
           <span>{vi ? 'Chỉ đi tiếp' : 'Forward only'}</span>

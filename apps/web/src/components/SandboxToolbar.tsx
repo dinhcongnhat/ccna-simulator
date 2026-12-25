@@ -216,7 +216,7 @@ export function SandboxToolbar({
         <div id={actionId} popover="auto" className="tb-menu" onClick={(e) => e.currentTarget.hidePopover()}>
           {onAskAi && (
             <button type="button" data-testid="sandbox-ask-ai" onClick={onAskAi}>
-              {isVi ? 'Hỏi AI về sơ đồ này' : 'Ask AI about this diagram'}
+              <img src="./nori.svg" width="24" height="24" alt="" /> {isVi ? 'Hỏi AI về sơ đồ này' : 'Ask AI about this diagram'}
             </button>
           )}
           {onLoadDemo && (

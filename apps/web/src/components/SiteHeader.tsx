@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BrandMark, BrandName } from './BrandLogo';
 import { Glyph } from './Glyph';
-import { useUiPrefs } from '../i18n/locale';
+import { t, useUiPrefs } from '../i18n/locale';
 import { readPath } from '../seo/pages';
 import { useAuth } from '../state/auth';
 import { UserMenu } from './UserMenu';
@@ -34,6 +34,7 @@ export function SiteHeader({ view = 'home', tools }: { view?: string; tools?: Re
   const next = view === 'home' ? '' : '?next=' + encodeURIComponent(location.hash || readPath(location.pathname).hash);
   const current: Record<string, string> = {
     courses: '#/courses',
+    labs: '#/labs',
     catalog: '#/labs',
     lab: '#/labs',
     mylab: '#/labs',
@@ -53,11 +54,11 @@ export function SiteHeader({ view = 'home', tools }: { view?: string; tools?: Re
   }, [open]);
   const menu = useRef<HTMLButtonElement>(null);
   const links = [
-    ['#/courses', vi ? 'Lộ trình CCNA' : 'CCNA path'],
-    ['#/labs', vi ? 'Kho Lab' : 'Labs'],
-    ['#/questions', vi ? 'Luyện & Thi' : 'Practice & exams'],
-    ['#/', 'Sandbox'],
-    ['#/datacenter', 'Data Center'],
+    ['#/courses', t(locale, 'navPath')],
+    ['#/labs', t(locale, 'navLabs')],
+    ['#/questions', t(locale, 'navPractice')],
+    ['#/', t(locale, 'navStudio')],
+    ['#/datacenter', t(locale, 'navDatacenter')],
   ];
   return (
     <header
@@ -76,8 +77,8 @@ export function SiteHeader({ view = 'home', tools }: { view?: string; tools?: Re
         <Brand />
         {/* The studio puts its own tools here, so there is one bar and not two. */}
         {view === 'datacenter' && <div className="bar-slot" data-bar-slot />}
-        <button type="button" className="home-menu" ref={menu} aria-label="Menu" aria-expanded={open} aria-controls="home-nav" onClick={() => setOpen(!open)}>
-          <span>Menu</span> <Glyph name={open ? 'close' : 'menu'} size={17} />
+        <button type="button" className="home-menu" ref={menu} aria-label={t(locale, 'navMenu')} aria-expanded={open} aria-controls="home-nav" onClick={() => setOpen(!open)}>
+          <span>{t(locale, 'navMenu')}</span> <Glyph name={open ? 'close' : 'menu'} size={17} />
         </button>
         <nav id="home-nav" aria-label={vi ? 'Điều hướng chính' : 'Main navigation'} data-open={open} onClick={() => setOpen(false)}>
           {links.map(([href, name]) => (
@@ -98,8 +99,8 @@ export function SiteHeader({ view = 'home', tools }: { view?: string; tools?: Re
               type="button"
               className="site-locale"
               data-testid="locale-toggle"
-              aria-label={vi ? 'Switch to English' : 'Chuyển sang tiếng Việt'}
-              title={vi ? 'Switch to English' : 'Chuyển sang tiếng Việt'}
+              aria-label={vi ? 'Chuyển sang tiếng Anh' : 'Switch to Vietnamese'}
+              title={vi ? 'Chuyển sang tiếng Anh' : 'Switch to Vietnamese'}
               onClick={() => setLocale(vi ? 'en' : 'vi')}
             >
               <Glyph name="browser" size={17} />
@@ -119,7 +120,7 @@ export function SiteHeader({ view = 'home', tools }: { view?: string; tools?: Re
           {signedIn ? (
             <>
               <a className="home-btn site-overview" href="#/dashboard">
-                {vi ? 'Tổng quan' : 'Overview'}
+                {t(locale, 'navOverview')}
               </a>
               <UserMenu
                 onNavigate={(hash) => {

@@ -5,7 +5,7 @@ const study: Link[] = [
   ['dashboard', '#/dashboard', 'Tổng quan', 'Overview'],
   ['courses', '#/courses', 'Lộ trình', 'Path'],
   ['catalog', '#/labs', 'Kho Lab', 'Labs'],
-  ['mylabs', '#/my-labs', 'My Lab', 'My Lab'],
+  ['mylabs', '#/my-labs', 'Lab của tôi', 'My Lab'],
 ];
 const practice: Link[] = [
   ['questions', '#/questions', 'Kho câu hỏi', 'Questions'],

@@ -201,7 +201,7 @@ export function ServerExamPanel() {
                             )
                           }
                         >
-                          <span aria-hidden="true">✨</span> {locale === 'vi' ? 'Giải thích AI' : 'AI Explain'}
+                          <img src="./nori.svg" width="24" height="24" alt="" /> {locale === 'vi' ? 'Giải thích AI' : 'AI Explain'}
                         </button>
                       )}
                     </div>

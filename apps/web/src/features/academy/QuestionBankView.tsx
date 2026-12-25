@@ -1,3 +1,5 @@
+import { useLabSteps } from './LabDesk';
+import { Folders } from './Documents';
 import { useEffect, useMemo, useState } from 'react';
 import { findLab } from '@ccna-sim/engine';
 import {
@@ -118,6 +120,11 @@ const DOMAINS = {
 };
 
 export function QuestionBankView() {
+  const [source, enter] = useState<SourceFilter>();
+  return source ? <Bank source={source} close={() => enter(undefined)}/> : <Folders enter={enter}/>;
+}
+
+function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
   const locale = useUiPrefs((s) => s.locale);
   const { adminQuestions, deletedQuestionIds } = useCustomContent();
   const [importedQuestions, setImportedQuestions] = useState<ImportQuestionItem[]>([]);
@@ -134,7 +141,7 @@ export function QuestionBankView() {
   }, [adminQuestions, importedQuestions, deletedQuestionIds]);
   const setQuestions = setImportedQuestions;
   const [searchQuery, setSearchQuery] = useState('');
-  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('pdf-246');
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>(source);
   const [domainFilter, setDomainFilter] = useState('all');
   const [difficultyFilter, setDifficultyFilter] = useState('all');
   const [onlyMistakes, setOnlyMistakes] = useState(false);
@@ -210,6 +217,7 @@ export function QuestionBankView() {
 
   const safeIndex = Math.min(activeIndex, Math.max(0, filtered.length - 1));
   const active = filtered[safeIndex];
+  const labs = useLabSteps(filtered.length,safeIndex,setActiveIndex);
   /** What is read on screen. Answers are kept and marked with the original strings, so a change of language keeps them. */
   const shown = useMemo(() => active && localizeQuestion(active, locale), [active, locale]);
   const jumpWindowSize = 20;
@@ -236,6 +244,7 @@ export function QuestionBankView() {
   }, [active?.externalId]);
 
   const startPracticeSession = (count: number | null, shouldShuffle = shuffleSession) => {
+    labs.reset();
     setSessionLimit(count);
     setShuffleSession(shouldShuffle);
     setSessionSeed((s) => s + 1);
@@ -452,9 +461,9 @@ export function QuestionBankView() {
   const topoCount = useMemo(() => questions.filter((q) => Boolean(q.topology)).length, [questions]);
 
   return (
-    <div className="academy-page" data-testid="question-bank-view">
+    <div className="academy-page bank-running" data-testid="question-bank-view">
       <div className="library-head">
-        <h1>{vi ? 'Ngân hàng câu hỏi CCNA' : 'CCNA Question Bank'}</h1>
+        <button onClick={close}>{vi ? '← Kho đề' : '← Folders'}</button>
       <div className="library-bar qbank-bar">
         <LanguageSwitch compact />
         <progress className="sr-only" value={sessionAnsweredCount} max={Math.max(1, filtered.length)} aria-label={vi ? 'Tiến độ' : 'Progress'} />
@@ -668,7 +677,8 @@ export function QuestionBankView() {
         </section>
       )}
 
-      {!active || !shown ? (
+      {labs.toolbar}
+      {labs.desk ? labs.desk : !active || !shown ? (
         <div className="panel-card">
           <p className="muted">
             {locale === 'vi'
@@ -684,7 +694,7 @@ export function QuestionBankView() {
               {[active.domainTag, levels[active.difficulty], active.type === 'multi-choice' && active.correctChoiceIds.length > 1 ? (vi ? `Chọn ${active.correctChoiceIds.length} đáp án` : `Choose ${active.correctChoiceIds.length}`) : kinds[active.type]].join(' · ')}
             </span>
             <button type="button" className="btn-icon" data-testid="qbank-ai-explain-btn" aria-label={vi ? 'Giải thích câu hỏi này bằng AI' : 'Explain this question with AI'} title={vi ? 'Giải thích bằng AI' : 'Explain with AI'} onClick={() => handleAskAiQuestion('explain-question')}>
-              <Glyph name="ai" size={17} />
+              <img src="./nori.svg" width="24" height="24" alt="" />
             </button>
             <button
               type="button"
@@ -880,7 +890,7 @@ export function QuestionBankView() {
               <button
                 type="button"
                 disabled={safeIndex >= filtered.length - 1}
-                onClick={() => setActiveIndex((i) => Math.min(filtered.length - 1, i + 1))}
+                onClick={labs.advance}
               >
                 {locale === 'vi' ? 'Câu sau' : 'Next'} →
               </button>

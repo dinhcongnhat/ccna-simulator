@@ -59,7 +59,8 @@ test.describe('OneNetLab Login Page, Uniform Theme, Centered Navbar & Real-Time 
     expect(await links()).toEqual(menu);
     await page.getByRole('button',{name:'Switch to light theme'}).click();
     await expect(page.locator('aside.console')).toHaveCSS('background-color','rgb(255, 255, 255)');
-    expect(await color()).toBe(home);
+    expect(await color()).toBe('rgb(255, 255, 255)');
+    expect(await color()).not.toBe(home);
   });
 
   test('supports collapsible lab briefing panel and real-time bidirectional GUI <-> CLI sync for STP & Host/Router', async ({ page }) => {

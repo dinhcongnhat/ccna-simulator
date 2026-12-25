@@ -22,6 +22,7 @@ export interface UnifiedLlmCallInput {
   /** Optional custom fetch implementation for unit testing. */
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
+  onDelta?: (text: string) => void;
 }
 
 export interface BuiltProviderHttpRequest {
@@ -267,6 +268,54 @@ function extractApiErrorMessage(rawText: string): string {
   return rawText;
 }
 
+// Providers split both event boundaries and UTF-8 characters across HTTP chunks.
+async function readCompletion(response: Response, input: UnifiedLlmCallInput, transportUsed: 'direct' | 'proxy', start: number): Promise<LlmGatewayResult> {
+  const { providerId, model } = input.profile;
+  const reader = response.body?.getReader();
+  const decoder = new TextDecoder();
+  let pending = '';
+  let answer = '';
+  let bytes = 0;
+  let finished = false;
+  function consume(event: string) {
+    const data = event.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n').trim();
+    if (!data) return;
+    if (data === '[DONE]') { finished = true; return; }
+    const frame = JSON.parse(data);
+    if (frame.error || frame.type === 'error') throw new Error();
+    const choice = frame.choices?.[0];
+    const candidate = frame.candidates?.[0];
+    const delta = choice?.delta?.content ??
+      (frame.delta?.type === 'text_delta' ? frame.delta.text : undefined) ??
+      candidate?.content?.parts?.filter((p: { thought?: boolean }) => !p.thought).map((p: { text?: string }) => p.text).join('');
+    if (typeof delta === 'string' && delta) {
+      answer += delta;
+      input.onDelta?.(delta);
+    }
+    if (choice?.finish_reason || frame.type === 'message_stop' || candidate?.finishReason) finished = true;
+  }
+  try {
+    if (!reader) throw new Error();
+    while (!finished) {
+      const { value, done } = await reader.read();
+      bytes += value?.length ?? 0;
+      if (bytes > 4 * 1024 * 1024 || input.signal?.aborted) throw new Error();
+      const events = (pending + decoder.decode(value, { stream: !done })).split(/\r?\n\r?\n/);
+      pending = events.pop() ?? '';
+      for (const event of events) consume(event);
+      if (done) { consume(pending); break; }
+    }
+    if (!finished || !answer.trim()) throw new Error();
+    return { ok: true, providerId, providerName: getProviderDefinition(providerId).name, model,
+      transportUsed, answer, latencyMs: Math.max(1, Date.now() - start) };
+  } catch {
+    // Do not retry partial completions or expose raw provider errors.
+    return { ok: false, code: 'UPSTREAM_ERROR', status: response.status, providerId, message: 'Incomplete AI response.' };
+  } finally {
+    void reader?.cancel().catch(() => {});
+  }
+}
+
 /**
  * Executes an LLM completion directly against the provider's HTTPS/localhost endpoint.
  */
@@ -318,6 +367,11 @@ export async function callLlmDirect(input: UnifiedLlmCallInput): Promise<LlmGate
   }
 
   const built = buildProviderHttpRequest(profile, systemPrompt, messages);
+  if (input.onDelta) {
+    built.headers.Accept = 'text/event-stream';
+    if (def.protocol === 'google-gemini') built.url = built.url.replace(/:generateContent$/, ':streamGenerateContent?alt=sse');
+    else built.body.stream = true;
+  }
   const t0 = Date.now();
   try {
     const resp = await fetchFn(built.url, {
@@ -326,6 +380,9 @@ export async function callLlmDirect(input: UnifiedLlmCallInput): Promise<LlmGate
       body: JSON.stringify(built.body),
       signal,
     });
+    if (resp.ok && input.onDelta && resp.headers.get('content-type')?.includes('text/event-stream')) {
+      return readCompletion(resp, input, 'direct', t0);
+    }
     const latencyMs = Math.max(1, Date.now() - t0);
     const rawText = await resp.text();
     if (!resp.ok) {
@@ -406,6 +463,7 @@ export async function callLlmViaProxy(input: UnifiedLlmCallInput): Promise<LlmGa
   if (profile.apiKey.trim()) {
     headers['X-LLM-API-Key'] = profile.apiKey.trim();
   }
+  if (input.onDelta) headers.Accept = 'text/event-stream';
   if (input.academyAuthToken) {
     headers['Authorization'] = `Bearer ${input.academyAuthToken}`;
   }
@@ -427,6 +485,9 @@ export async function callLlmViaProxy(input: UnifiedLlmCallInput): Promise<LlmGa
       }),
       signal,
     });
+    if (resp.ok && input.onDelta && resp.headers.get('content-type')?.includes('text/event-stream')) {
+      return readCompletion(resp, input, 'proxy', t0);
+    }
     const latencyMs = Math.max(1, Date.now() - t0);
     const rawText = await resp.text();
     if (!resp.ok) {
@@ -492,7 +553,7 @@ export async function callLlmGateway(input: UnifiedLlmCallInput): Promise<LlmGat
   // Auto mode: prefer stateless Backend Proxy (solves CORS for Claude/DeepSeek/xAI/etc.);
   // if backend API is not running locally (network error / 404 / 502 / 503), fall back to direct fetch.
   const proxyRes = await callLlmViaProxy(input);
-  if (proxyRes.ok) return proxyRes;
+  if (proxyRes.ok || input.signal?.aborted) return proxyRes;
   if (
     proxyRes.code === 'EXAM_LOCKED' ||
     proxyRes.code === 'AUTH_INVALID' ||

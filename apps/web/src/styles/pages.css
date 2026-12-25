@@ -3,6 +3,7 @@
 
 /* ---- section tabs */
 .course-tabs {
+  justify-content: safe center;
   gap: 4px;
   padding-block: 10px 0;
   border: 0;
@@ -1077,11 +1078,10 @@
     order: 3;
     flex-basis: 100%;
   }
-  .course-tabs.course-tabs {
+  .course-tabs {
     gap: 2px;
-    justify-content: flex-start;
   }
-  .course-tabs.course-tabs button {
+  .course-tabs button {
     padding: 6px 11px;
     font-size: 13px;
   }
@@ -1145,5 +1145,16 @@
   .rack-unit,
   .study-links a::before {
     transition: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .course-tabs {
+    gap: 0;
+    padding-inline: 4px;
+  }
+  .course-tabs button {
+    padding-inline: 5px;
+    font-size: clamp(11px, 3.3vw, 13px);
   }
 }

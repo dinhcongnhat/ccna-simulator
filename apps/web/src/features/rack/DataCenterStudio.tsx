@@ -307,7 +307,7 @@ export function DataCenterStudio() {
                 useAiGateway.getState().triggerContextAsk({ kind: 'lab', file }, 'diagnose-lab');
               })}
             >
-              {isVi ? 'Hỏi AI về bài này' : 'Ask AI about this lab'}
+              <img src="./nori.svg" width="24" height="24" alt="" /> {isVi ? 'Hỏi AI về bài này' : 'Ask AI about this lab'}
             </button>
             <button type="button" data-testid="dc-ai-context-btn" onClick={run(() => useAiGateway.getState().openContextInspector())}>
               {isVi ? 'Xem ngữ cảnh AI' : 'AI context'}

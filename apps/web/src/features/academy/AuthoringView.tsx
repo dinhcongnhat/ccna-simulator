@@ -181,7 +181,7 @@ export function AuthoringView({ onNavigate }: { onNavigate: (hash: string) => vo
           </p>
         </div>
         <button type="button" onClick={() => onNavigate('#/datacenter')}>
-          {locale === 'vi' ? 'Mở Data Center' : 'Open Studio'}
+          {locale === 'vi' ? 'Mở trung tâm dữ liệu' : 'Open Studio'}
         </button>
       </div>
 

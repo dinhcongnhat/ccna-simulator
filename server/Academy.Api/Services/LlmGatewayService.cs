@@ -40,7 +40,8 @@ public interface ILlmGatewayService
     Task<LlmGatewayExecutionResult> ExecuteAsync(
         LlmChatProxyRequest request,
         string? apiKey,
-        CancellationToken ct = default
+        CancellationToken ct = default,
+        Func<Stream, CancellationToken, Task>? relay = null
     );
     Task<LlmModelsExecutionResult> ListModelsAsync(
         LlmModelsProxyRequest request,
@@ -189,7 +190,8 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
     public async Task<LlmGatewayExecutionResult> ExecuteAsync(
         LlmChatProxyRequest request,
         string? apiKey,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Func<Stream, CancellationToken, Task>? relay = null)
     {
         if (string.Equals(request.Mode, "exam", StringComparison.OrdinalIgnoreCase))
         {
@@ -229,14 +231,23 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
         var temperature = Math.Clamp(request.Temperature, 0.0, 1.5);
         var baseUrl = rawBaseUrl.TrimEnd('/');
 
-        using var httpReq = BuildUpstreamRequest(spec, baseUrl, model, trimmedKey, request.SystemPrompt, request.Messages, temperature, maxTokens);
+        using var httpReq = BuildUpstreamRequest(spec, baseUrl, model, trimmedKey, request.SystemPrompt, request.Messages, temperature, maxTokens, relay is not null);
         var sw = Stopwatch.StartNew();
 
         try
         {
-            using var resp = await _http.SendAsync(httpReq, HttpCompletionOption.ResponseContentRead, ct);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromMinutes(2));
+            using var resp = await _http.SendAsync(httpReq, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            if (resp.IsSuccessStatusCode && relay is not null &&
+                resp.Content.Headers.ContentType?.MediaType?.Equals("text/event-stream", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                await using var source = await resp.Content.ReadAsStreamAsync(timeout.Token);
+                await relay(source, timeout.Token);
+                return new(true, 200, null, null, null);
+            }
+            var rawBody = await resp.Content.ReadAsStringAsync(timeout.Token);
             sw.Stop();
-            var rawBody = await resp.Content.ReadAsStringAsync(ct);
 
             if (!resp.IsSuccessStatusCode)
             {
@@ -293,11 +304,11 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
         string systemPrompt,
         List<LlmMessageDto> messages,
         double temperature,
-        int maxTokens)
+        int maxTokens, bool stream)
     {
         if (spec.Protocol == "google-gemini")
         {
-            var url = $"{baseUrl}/models/{Uri.EscapeDataString(model)}:generateContent";
+            var url = $"{baseUrl}/models/{Uri.EscapeDataString(model)}:{(stream ? "streamGenerateContent?alt=sse" : "generateContent")}";
             var payload = new
             {
                 systemInstruction = new { parts = new[] { new { text = systemPrompt } } },
@@ -326,6 +337,7 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
             var payload = new
             {
                 model,
+                stream,
                 max_tokens = maxTokens,
                 temperature,
                 system = systemPrompt,
@@ -372,6 +384,7 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
             ["model"] = model,
             ["messages"] = openAiMessages
         };
+        if (stream) bodyDict["stream"] = true;
         if (isReasoningOpenAi)
         {
             bodyDict["max_completion_tokens"] = maxTokens;

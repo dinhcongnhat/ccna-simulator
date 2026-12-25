@@ -864,7 +864,29 @@ api.MapPost("/llm/chat", async (
     CancellationToken ct) =>
 {
     var apiKey = httpRequest.Headers["X-LLM-API-Key"].FirstOrDefault();
-    var res = await gateway.ExecuteAsync(req, apiKey, ct);
+    var response = httpRequest.HttpContext.Response;
+    async Task Relay(Stream source, CancellationToken token)
+    {
+        response.ContentType = "text/event-stream";
+        response.Headers.CacheControl = "no-store";
+        response.Headers["X-Accel-Buffering"] = "no";
+        var buffer = new byte[8192];
+        var total = 0;
+        int count;
+        while ((count = await source.ReadAsync(buffer, token)) > 0)
+        {
+            total += count;
+            if (total > 4 * 1024 * 1024) throw new InvalidDataException("Stream limit exceeded.");
+            await response.Body.WriteAsync(buffer.AsMemory(0, count), token);
+            await response.Body.FlushAsync(token);
+        }
+        if (total == 0) throw new InvalidDataException("Empty stream.");
+    }
+
+    var stream = httpRequest.GetTypedHeaders().Accept?.Any(t => t.MediaType == "text/event-stream" && t.Quality != 0) == true;
+    var res = await gateway.ExecuteAsync(req, apiKey, ct, stream ? Relay : null);
+    // Truncated streams are detected by the client via the missing completion event.
+    if (response.HasStarted) return Results.Empty;
     if (!res.Ok)
     {
         return Results.Json(

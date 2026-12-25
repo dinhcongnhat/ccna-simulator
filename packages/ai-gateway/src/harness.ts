@@ -309,33 +309,25 @@ export function generateOfflineGroundedResponse(
   context: AiActiveContext,
   language: AiLanguage,
 ): string {
-  const banner =
-    language === 'vi'
-      ? '> **Chế độ chẩn đoán cục bộ (chưa gắn API Key)** — Để AI phân tích sâu toàn bộ câu lệnh và giải thích chi tiết, hãy mở tab **Cài đặt API Key** và nhập key OpenAI, Gemini, Claude, OpenRouter, Groq, DeepInfra, TogetherAI hoặc Ollama.\n\n'
-      : '> **Local Grounded Diagnostic Mode (No API Key configured)** — Open the **API Gateway** tab to plug in your own OpenAI, Gemini, Claude, OpenRouter, Groq, DeepInfra, TogetherAI, or local Ollama key for full LLM coaching.\n\n';
-
   if (context.kind === 'question') {
     const q = context.question;
     if (q.isChecked && q.officialExplanation) {
       return (
-        banner +
         (language === 'vi'
           ? `**Câu hỏi (${q.domainTag}):** ${q.stem}\n\n**Đáp án xác nhận:** ${q.correctAnswerSummary ?? '(Xem thẻ câu hỏi)'}\n\n**Giải thích chuẩn giáo trình:** ${q.officialExplanation}`
           : `**Question (${q.domainTag}):** ${q.stem}\n\n**Verified Answer:** ${q.correctAnswerSummary ?? '(See card)'}\n\n**Curriculum Explanation:** ${q.officialExplanation}`)
       );
     }
     return (
-      banner +
       (language === 'vi'
-        ? `**Câu hỏi (${q.domainTag} · ${q.type}):** Bạn chưa bấm kiểm tra đáp án. Hãy nhập API Key ở tab **Cài đặt API Key** để AI phân tích câu hỏi và từng phương án chi tiết theo Harness Prompt.`
-        : `**Question (${q.domainTag} · ${q.type}):** Plug in an API key in the **API Gateway** tab to generate a full step-by-step CCNA breakdown for this question.`)
+        ? 'Chọn đáp án rồi bấm **Kiểm tra** để xem lời giải. Để hỏi thêm về từng lựa chọn, hãy kết nối Nori với nhà cung cấp AI của bạn.'
+        : 'Choose an answer and select **Check** to see the explanation. Connect your AI provider to discuss each option with Nori.')
     );
   }
 
   if (context.kind === 'lab') {
     const f: NetworkContextFile = context.file;
     const lines: string[] = [
-      banner,
       language === 'vi'
         ? `### Ảnh chụp Context File hiện tại: ${f.labTitle} (rev ${f.revision})`
         : `### Live Context File Snapshot: ${f.labTitle} (rev ${f.revision})`,
@@ -362,9 +354,8 @@ export function generateOfflineGroundedResponse(
   }
 
   return (
-    banner +
-    (language === 'vi'
-      ? 'Hãy mở một **Câu hỏi trắc nghiệm** hoặc **Bài Lab (Data Center 3D / 84 Labs)** và cấu hình API Key ở tab **Cài đặt API Key** để trợ lý AI phân tích trực tiếp theo ngữ cảnh.'
-      : 'Open any **Question** or **Lab (Data Center 3D / 84 Labs)** and configure your API key in the **API Gateway** tab for full context-aware analysis.')
+    language === 'vi'
+      ? 'Kết nối AI để hỏi Nori về bài đang học. Bạn cũng có thể mở một lab để kiểm tra cổng và kết nối ngay trên trình duyệt.'
+      : 'Connect your AI provider to ask Nori about this lesson. You can also open a lab to check ports and links locally.'
   );
 }

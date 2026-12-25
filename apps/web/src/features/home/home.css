@@ -721,3 +721,60 @@
     margin-top: -50px;
   }
 }
+
+.home-stage { justify-content: space-between; }
+.home-intro .home-summary { max-width: 490px; margin-top: 18px; color: #c2d4ed; text-wrap: pretty; font-size: clamp(14px,1.18vw,18px); }
+.home-intro .home-actions { margin-top: 26px; }
+.cli-demo {
+  width: 47%; max-width: 565px; container-type: inline-size; text-align: left;
+  border: 1px solid #599ac49c; border-radius: 18px; overflow: hidden; color: #edf8ff;
+  background: #041022f5; box-shadow: 0 30px 70px #0009, 0 0 48px #008cff26;
+  font: 500 14px/1.5 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+}
+.cli-title { display: flex; gap: 10px; align-items: center; padding-inline: 4%; height: 48px; background: #11243e; border-bottom: 1px solid #25405a; }
+.cli-title > svg { color: var(--ice); }
+.cli-title span { margin-left: auto; color: #96bddc; font: 500 12px 'Cnet Home', sans-serif; }
+.cli-title button { height: 32px; width: 32px; border-radius: 8px; background: #ffffff0d; }
+.cli-map { display: block; width: 100%; background: radial-gradient(#4f84b142 .85px,transparent 1px) 0 0/14px 14px,#07192f; border-bottom: 1px solid #25405a; }
+.cli-lines { padding: 4.5%; height: calc(15em + 9cqw); font-size: min(15px,2.83cqw); line-height: 1.85; }
+.cli-lines b { color: var(--ice); font-weight: 500; }
+.cli-lines .cli-ok { color: #57ecc1; }
+.cli-lines > div:last-child::after { content: ''; display: inline-block; width: .58em; height: 1.08em; vertical-align: middle; background: #76edff; }
+@media (prefers-reduced-motion: no-preference) {
+  .cli-demo[data-play=true] .cli-packet { animation: cli-transfer 2.4s linear infinite; }
+  .cli-demo[data-play=true] .cli-lines > div:last-child::after { animation: cli-blink .8s steps(2) infinite; }
+}
+@keyframes cli-transfer { to { stroke-dashoffset: -166; } }
+@keyframes cli-blink { 50% { opacity: .2; } }
+.exam-guide { display: grid; grid-template-columns: 1fr 1fr; gap: 8%; align-items: center; padding: clamp(48px,6vw,92px) 0; border-bottom: 1px solid var(--border); }
+.exam-guide small { font-weight: 700; color: var(--accent-hover); letter-spacing: .14em; }
+.exam-guide h2 { margin: 8px 0 18px; }
+.exam-guide h3 { font-weight: 600; font-size: 19px; line-height: 1.45; }
+.exam-guide p { font-size: 15px; line-height: 1.6; color: var(--muted); margin-top: 5px; }
+:root .exam-guide > div:first-child a { display: flex; gap: 20px; padding: 21px 0; }
+:root .exam-guide > div:first-child a:hover { color: var(--accent-hover); }
+.exam-guide a + a { border-top: 1px solid var(--border); }
+.exam-guide a > span { align-self: flex-start; font: 600 15px/1.9 monospace; color: var(--accent-hover); }
+.exam-guide a svg { flex-shrink: 0; margin-left: auto; }
+.mock-preview { padding: clamp(20px,3vw,38px); background: linear-gradient(145deg, #102c50,#061328 70%); color: white; border: 1px solid #294666; border-radius: 22px; }
+.mock-options { display: flex; padding: 4px; background: #051125; border: 1px solid #274366; border-radius: 12px; }
+.mock-options button { flex: 1; padding: 9px 4px; font-weight: 600; font-size: 15px; border-radius: 8px; color: #adc8e7; }
+.mock-options button[aria-pressed=true] { background: #193c62; color: white; }
+.mock-facts { display: flex; text-align: center; margin: 30px 0 22px; }
+.mock-facts span { flex: 1; color: #c8d8eb; font-size: 14px; }
+.mock-facts span + span { border-left: 1px solid #274366; }
+.mock-facts strong { display: block; font-size: clamp(30px,3.5vw,48px); line-height: 1.2; color: var(--ice); }
+.mock-preview p { color: #bdd2eb; }
+.mock-preview .home-btn { margin: 20px 0 24px; }
+.mock-tutor { display: flex; align-items: center; gap: 18px; border-top: 1px solid #274366; padding-top: 22px; }
+.mock-tutor p { font-size: 14px; }
+@media (max-width: 780px) {
+  .home-stage { gap: 36px; padding-block: 40px; }
+  .cli-demo { width: 100%; }
+  .exam-guide { grid-template-columns: 1fr; gap: 16px; }
+  .home-intro .home-summary { margin-inline: auto; }
+  .mock-tutor { align-items: flex-start; gap: 10px; }
+  .mock-tutor img { width: 46px; height: auto; }
+  .mock-options button { font-size: 13px; }
+  .mock-facts span { font-size: 12px; }
+}

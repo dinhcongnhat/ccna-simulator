@@ -51,6 +51,7 @@ export interface AiChatEntry {
   usage?: LlmUsageStats;
   errorCode?: LlmErrorCode;
   isOfflineFallback?: boolean;
+  interrupted?: boolean;
 }
 
 interface StoredPrefs {
@@ -143,12 +144,13 @@ interface AiGatewayState {
   topologyContextFile: NetworkContextFile | null;
   activeQuestion: QuestionContextPayload | null;
   activeLesson: LessonContextPayload | null;
-  /** Explicit target pinned when user clicks ✨ AI icon on a specific question/item. */
+  /** Explicit target pinned when user clicks AI icon on a specific question/item. */
   pinnedContext: AiActiveContext | null;
 
   // Chat state
   messages: AiChatEntry[];
   busy: boolean;
+  streamText: string;
   lastCompiledPrompt: CompiledHarnessPrompt | null;
   lastError: { code: LlmErrorCode; message: string } | null;
   lastUserInput: { query: string; quickAction?: AiQuickAction; context: AiActiveContext } | null;
@@ -215,6 +217,7 @@ export const useAiGateway = create<AiGatewayState>((set, get) => ({
 
   messages: [],
   busy: false,
+  streamText: '',
   lastCompiledPrompt: null,
   lastError: null,
   lastUserInput: null,
@@ -236,6 +239,7 @@ export const useAiGateway = create<AiGatewayState>((set, get) => ({
   setDrawerTab: (drawerTab) => set({ drawerTab }),
 
   setRouteAndExamLock: (routeView, examLocked) => {
+    if (examLocked || get().activeRoute !== routeView) get().abortInFlight();
     const prevRoute = get().activeRoute;
     const routeChanged = prevRoute !== routeView;
     set((s) => ({
@@ -392,10 +396,15 @@ export const useAiGateway = create<AiGatewayState>((set, get) => ({
   abortInFlight: () => {
     inFlightController?.abort();
     inFlightController = null;
-    set({ busy: false });
+    set(s => ({
+      busy: false, streamText: '',
+      messages: s.streamText ? [...s.messages, {
+        id: `partial-${Date.now()}`, role: 'assistant', text: s.streamText, createdAt: Date.now(), interrupted: true,
+      }] : s.messages,
+    }));
   },
 
-  clearMessages: () => set({ messages: [], lastError: null }),
+  clearMessages: () => { get().abortInFlight(); set({ messages: [], lastError: null }); },
 
   openContextInspector: (explicitContext) => {
     if (get().examLocked) return;
@@ -411,6 +420,7 @@ export const useAiGateway = create<AiGatewayState>((set, get) => ({
 
   triggerContextAsk: (context, quickAction, customQuery) => {
     if (get().examLocked) return;
+    get().abortInFlight();
     set({
       pinnedContext: context.kind === 'lab' ? null : context,
       drawerOpen: true,
@@ -427,6 +437,7 @@ export const useAiGateway = create<AiGatewayState>((set, get) => ({
 
   sendMessage: async (rawQuery, quickAction, explicitContext) => {
     const state = get();
+    if (state.busy) return;
     if (state.examLocked) {
       set({
         lastError: {
@@ -458,25 +469,26 @@ export const useAiGateway = create<AiGatewayState>((set, get) => ({
 
     const displayUserText =
       rawQuery.trim() ||
-      (quickAction === 'explain-question'
+      (quickAction === 'explain-lesson' ? (locale === 'vi' ? 'Tóm tắt bài học và các lệnh chính' : 'Summarize the lesson and key commands')
+        : quickAction === 'explain-question'
         ? locale === 'vi'
-          ? '✨ Giải thích chi tiết câu hỏi này'
-          : '✨ Explain this question in detail'
+          ? 'Giải thích chi tiết câu hỏi này'
+          : 'Explain this question in detail'
         : quickAction === 'hint-question'
           ? locale === 'vi'
-            ? '💡 Gợi ý tư duy (chưa lộ đáp án)'
-            : '💡 Give me a Socratic hint'
+            ? 'Gợi ý tư duy (chưa lộ đáp án)'
+            : 'Give me a Socratic hint'
           : quickAction === 'check-layer1'
             ? locale === 'vi'
-              ? '🔌 Kiểm tra Layer 1 (Nguồn, Cáp, Patch Panel, Shutdown)'
-              : '🔌 Audit Layer 1 (Power, Cabling, Patch Panel, Shutdown)'
+              ? 'Kiểm tra Layer 1 (Nguồn, Cáp, Patch Panel, Shutdown)'
+              : 'Audit Layer 1 (Power, Cabling, Patch Panel, Shutdown)'
             : quickAction === 'next-commands'
               ? locale === 'vi'
-                ? '⌨️ Tôi cần cấu hình lệnh gì tiếp theo?'
-                : '⌨️ What commands should I configure next?'
+                ? 'Tôi cần cấu hình lệnh gì tiếp theo?'
+                : 'What commands should I configure next?'
               : locale === 'vi'
-                ? '🔍 Phân tích lỗi sai & hướng dẫn cấu hình bài Lab'
-                : '🔍 Diagnose my lab & show next steps');
+                ? 'Phân tích lỗi sai & hướng dẫn cấu hình bài Lab'
+                : 'Diagnose my lab & show next steps');
 
     const userEntry: AiChatEntry = {
       id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -492,6 +504,7 @@ export const useAiGateway = create<AiGatewayState>((set, get) => ({
     set((s) => ({
       messages: [...s.messages, userEntry],
       busy: true,
+      streamText: '',
       lastError: null,
       lastCompiledPrompt: compiled,
       lastUserInput: { query: rawQuery, quickAction, context },
@@ -524,12 +537,13 @@ export const useAiGateway = create<AiGatewayState>((set, get) => ({
     // Build compact recent conversation history (last 4 turns max to save tokens) + latest harness userMessage
     const priorHistory: LlmChatMessage[] = get()
       .messages.slice(-5, -1)
-      .filter((m) => !m.isOfflineFallback)
+      .filter((m) => !m.isOfflineFallback && !m.interrupted)
       .map((m) => ({ role: m.role, content: m.text }));
     const llmMessages: LlmChatMessage[] = [...priorHistory, { role: 'user', content: compiled.userMessage }];
 
     inFlightController?.abort();
-    inFlightController = new AbortController();
+    const controller = new AbortController();
+    inFlightController = controller;
 
     const result = await callLlmGateway({
       profile: activeProfile,
@@ -538,12 +552,16 @@ export const useAiGateway = create<AiGatewayState>((set, get) => ({
       mode: context.kind === 'question' && context.question.source === 'exam-review' ? 'review' : 'practice',
       proxyBaseUrl: API_BASE,
       academyAuthToken: apiClient.getToken(),
-      signal: inFlightController.signal,
+      signal: controller.signal,
+      onDelta: delta => {
+        if (inFlightController === controller) set(s => ({ streamText: s.streamText + delta }));
+      },
     });
 
+    if (inFlightController !== controller) return;
     inFlightController = null;
-
     if (!result.ok) {
+      get().abortInFlight();
       set({
         busy: false,
         lastError: { code: result.code, message: result.message },
@@ -553,6 +571,7 @@ export const useAiGateway = create<AiGatewayState>((set, get) => ({
 
     set((s) => ({
       busy: false,
+      streamText: '',
       lastError: null,
       messages: [
         ...s.messages,

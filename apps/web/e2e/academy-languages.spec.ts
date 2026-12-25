@@ -6,6 +6,7 @@ const vietnamese = (page: Page) => page.getByTestId('lang-vi').first().click();
 
 test('a bank question, its answers and its explanation change language and keep the chosen answer', async ({ page }) => {
   await page.goto('./#/questions');
+  await page.getByTestId('open-pdf-bank').click();
   const card = page.getByTestId('question-bank-view');
   await expect(card).toContainText('xác thực đa yếu tố');
   await card.getByRole('radio').nth(1).check();
@@ -26,6 +27,7 @@ test('a bank question, its answers and its explanation change language and keep 
 
 test('every source in the bank has an English and a Vietnamese explanation', async ({ page }) => {
   await page.goto('./#/questions');
+  await page.getByTestId('open-pdf-bank').click();
   const source = page.getByTestId('qbank-source-select');
   const box = page.getByTestId('qbank-explanation-box');
   for (const value of ['pdf-246', 'academy', 'blueprint']) {

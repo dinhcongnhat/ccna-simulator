@@ -2,7 +2,7 @@ import { Brand, SiteHeader } from '../../components/SiteHeader';
 import { useEffect, useRef, useState } from 'react';
 import { BrandName, brandText } from '../../components/BrandLogo';
 import { Glyph } from '../../components/Glyph';
-import { useUiPrefs } from '../../i18n/locale';
+import { t, useUiPrefs } from '../../i18n/locale';
 import { useAuth } from '../../state/auth';
 import { HeroSlider } from './HeroSlider';
 import './fonts.css';
@@ -26,6 +26,52 @@ function Arrow() {
   );
 }
 
+function ExamGuide({ vi }: { vi: boolean }) {
+  const [full, setFull] = useState(true);
+  const features = [
+    ['#/questions', vi ? '246 câu hỏi song ngữ' : '246 bilingual questions',
+      vi ? 'Lọc theo chủ đề và độ khó. Luyện 30, 50, 100 câu hoặc tự chọn số lượng.' : 'Filter by topic and difficulty. Practise 30, 50, 100 questions or set your own target.'],
+    ['#/pbq', vi ? 'Bài tập tương tác PBQ' : 'Interactive PBQs',
+      vi ? 'Ghép cặp, kéo thả và điền khuyết. Mỗi phần làm đúng được tính điểm riêng.' : 'Match items, drag and drop, and fill in blanks. Get partial credit for each correct step.'],
+    ['#/history', vi ? 'Lịch sử và kết quả' : 'History and results',
+      vi ? 'Xem lại từng lần thi, tìm chủ đề cần ôn và thực hành lại những phần còn yếu.' : 'Review previous attempts, identify gaps and revisit topics that need more practice.'],
+  ];
+  return (
+    <section className="home-wrap exam-guide">
+      <div>
+        <small>CCNA 200-301</small>
+        <h2>{vi ? 'Kho đề và thi thử' : 'Practice and mock exams'}</h2>
+        {features.map(([href, title, copy], i) => (
+          <a href={href} key={href}>
+            <span>0{i + 1}</span>
+            <div><h3>{title}</h3><p>{copy}</p></div>
+            <Arrow />
+          </a>
+        ))}
+      </div>
+      <div className="mock-preview">
+        <div className="mock-options">
+          {[false, true].map(long => <button key={String(long)} type="button" aria-pressed={full === long} onClick={() => setFull(long)}>
+            {long ? (vi ? 'Đề đầy đủ' : 'Full exam') : (vi ? 'Đề nhanh' : 'Quick exam')}
+          </button>)}
+        </div>
+        <div className="mock-facts" aria-live="polite">
+          <span><strong>{full ? 100 : 20}</strong>{vi ? 'Câu hỏi' : 'Questions'}</span>
+          <span><strong>{full ? 3 : 2}</strong>Lab CLI</span>
+          <span><strong>{full ? 120 : 24}</strong>{vi ? 'Phút' : 'Minutes'}</span>
+        </div>
+        <p>{vi ? 'Cấu hình thiết bị xen kẽ câu hỏi lý thuyết. Xem điểm lab riêng khi nộp bài hoặc đăng nhập để thi đề kết hợp có tự động lưu.' : 'Configure devices between questions. Review separate lab scores on submission or sign in for mixed exams with autosave.'}</p>
+        <a className="home-btn" href="#/exam">{vi ? 'Chọn đề thi' : 'Choose an exam'} <Arrow /></a>
+        <div className="mock-tutor">
+          <img src="./nori.svg" width="60" height="60" alt="" />
+          <div><h3>{vi ? 'Ôn bài cùng Nori AI' : 'Study with Nori AI'}</h3>
+          <p>{vi ? 'Kết nối API riêng để hỏi về đáp án và lỗi cấu hình khi luyện tập hoặc sau khi thi. AI tắt trong giờ thi.' : 'Connect your own API to discuss answers and configuration errors in practice or review. AI is off during timed exams.'}</p></div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function Hero({ vi }: { vi: boolean }) {
   const highlights = [
     [
@@ -41,11 +87,12 @@ function Hero({ vi }: { vi: boolean }) {
       vi ? '100 câu hỏi' : '100 questions',
       vi ? 'Thi thử 120 phút' : '120-minute mock exam',
     ],
-    ['#/datacenter', 'M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5', 'Data Center', vi ? 'Tủ rack 2D và 3D' : '2D and 3D racks'],
+    ['#/datacenter', 'M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5', t(vi ? 'vi' : 'en', 'navDatacenter'), vi ? 'Tủ rack 2D và 3D' : '2D and 3D racks'],
   ];
   return (
     <section className="home-hero">
       <HeroSlider vi={vi}>
+        <p className="home-summary">{vi ? 'Luyện 246 câu hỏi song ngữ, thực hành 157 lab và thi thử CCNA với bài cấu hình CLI xen kẽ.' : 'Practise 246 bilingual questions, explore 157 labs and take timed CCNA exams with hands-on CLI tasks.'}</p>
         <div className="home-actions">
           <a className="home-btn" href="#/labs/sl-dev-cli-001">
             {vi ? 'Bắt đầu lab đầu tiên' : 'Start your first lab'}
@@ -53,7 +100,7 @@ function Hero({ vi }: { vi: boolean }) {
           </a>
           <a className="home-btn home-outline" href="#/">
             <Glyph name="cli" size={21} />
-            {vi ? 'Mở Sandbox' : 'Open Sandbox'}
+            {vi ? 'Mở mô phỏng' : 'Open Sandbox'}
           </a>
         </div>
         <div className="home-notes">
@@ -101,11 +148,11 @@ function Tour({ vi }: { vi: boolean }) {
     {
       id: 'sandbox',
       icon: 'ip',
-      label: 'Sandbox',
+      label: t(vi ? 'vi' : 'en', 'navStudio'),
       href: '#/',
-      action: vi ? 'Mở Sandbox' : 'Open Sandbox',
+      action: vi ? 'Mở mô phỏng' : 'Open Sandbox',
       text: vi
-        ? 'Kéo thiết bị vào sơ đồ, nối cáp và mở máy tính ảo để thử ping giữa hai mạng. Lưu thiết kế vào My Lab để tiếp tục sau.'
+        ? 'Kéo thiết bị vào sơ đồ, nối cáp và mở máy tính ảo để thử ping giữa hai mạng. Lưu thiết kế vào Lab của tôi để tiếp tục sau.'
         : 'Drag devices onto the canvas, cable them together and ping across networks from a virtual PC. Save your design in My Lab.',
     },
     {
@@ -212,7 +259,7 @@ function Faq({ vi }: { vi: boolean }) {
         ],
         [
           'Khi nào tôi cần đăng nhập?',
-          'Bạn có thể thử Sandbox và làm lab với tư cách khách. Đăng nhập để lưu My Lab vào tài khoản, làm đề thi kết hợp trắc nghiệm với console và xem lại kết quả thi đó.',
+          'Bạn có thể thử mô phỏng và làm lab với tư cách khách. Đăng nhập để lưu lab cá nhân vào tài khoản, làm đề thi kết hợp trắc nghiệm với console và xem lại kết quả thi đó.',
         ],
         [
           'OneNetLab có phải kỳ thi CCNA chính thức không?',
@@ -262,7 +309,7 @@ export function Footer({ vi, signedIn }: { vi: boolean; signedIn: boolean }) {
       links: [
         ['#/courses', vi ? 'Lộ trình CCNA' : 'CCNA path'],
         ['#/labs', vi ? 'Kho Lab' : 'Labs'],
-        ['#/my-labs', 'My Lab'],
+        ['#/my-labs', t(vi ? 'vi' : 'en', 'navPersonal')],
       ],
     },
     {
@@ -278,8 +325,8 @@ export function Footer({ vi, signedIn }: { vi: boolean; signedIn: boolean }) {
       title: vi ? 'Không gian làm việc' : 'Workspace',
       links: [
         ['#/dashboard', vi ? 'Tổng quan' : 'Overview'],
-        ['#/', 'Sandbox'],
-        ['#/datacenter', 'Data Center'],
+        ['#/', t(vi ? 'vi' : 'en', 'navStudio')],
+        ['#/datacenter', t(vi ? 'vi' : 'en', 'navDatacenter')],
         signedIn ? ['#/account', vi ? 'Tài khoản' : 'Account'] : ['#/login', vi ? 'Đăng nhập' : 'Sign in'],
       ],
     },
@@ -325,6 +372,7 @@ export function Home() {
       <SiteHeader />
       <main>
         <Hero vi={vi} />
+        <ExamGuide vi={vi} />
         <Tour vi={vi} />
         <section className="home-dc">
           <img loading="lazy" src="./home/data-center.webp" alt="" width="1672" height="941" />
@@ -332,12 +380,12 @@ export function Home() {
             <h2>{vi ? 'Từ sơ đồ đến tủ rack' : 'From diagram to rack'}</h2>
             <p>
               {vi
-                ? 'Vào Data Center để bố trí thiết bị theo từng vị trí U, nối cáp giữa các cổng và kiểm tra mặt trước, mặt sau của tủ ở chế độ 2D hoặc 3D.'
+                ? 'Vào trung tâm dữ liệu để bố trí thiết bị theo từng vị trí U, nối cáp giữa các cổng và kiểm tra mặt trước, mặt sau của tủ ở chế độ 2D hoặc 3D.'
                 : 'Step into the Data Center to place devices by rack unit, cable individual ports and inspect the front and rear of each rack in 2D or 3D.'}
             </p>
             <a className="home-btn home-outline" href="#/datacenter">
               <Glyph name="cube" size={20} />
-              {vi ? 'Mở Data Center' : 'Open Data Center'}
+              {vi ? 'Mở trung tâm dữ liệu' : 'Open Data Center'}
             </a>
           </div>
         </section>

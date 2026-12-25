@@ -56,6 +56,7 @@ export function UserMenu({ onNavigate }: { onNavigate: (hash: string) => void })
         type="button"
         className="user-menu-trigger"
         data-testid="header-login-btn"
+        aria-label={isVi ? `Tài khoản của ${user.displayName}` : `Account for ${user.displayName}`}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
@@ -74,7 +75,7 @@ export function UserMenu({ onNavigate }: { onNavigate: (hash: string) => void })
           </div>
           <button type="button" role="menuitem" onClick={() => pick('#/dashboard')}>{isVi?'Tổng quan':'Overview'}</button>
           <button type="button" role="menuitem" onClick={() => pick('#/my-labs')}>
-            My Lab
+            {t(locale, 'navPersonal')}
           </button>
           <button type="button" role="menuitem" onClick={() => pick('#/account')}>
             {isVi ? 'Tài khoản' : 'Account'}

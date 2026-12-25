@@ -100,3 +100,15 @@ User authorized production on onenetlab.com. HEAD 577903844e030e02dfebf3fa855876
 
 ## OneNetLab navigation, lab usability and language parity · 2026-12-23
 HEAD 577903844e030e02dfebf3fa855876b0687d6a5f, 129 working-tree entries before UI changes. Existing package-lock.json installation, no dependency changes. Read the academy integration contract and reviewed engine exports, app routes and tests. In apps/web, npm test -- test/path.test.ts passed 72/72. Home used its own header, app routes used two alternate headers and default light surfaces. The 70 translated path briefings pointed to card summaries. The 87 engine lab sheets did not use the Vietnamese catalog metadata.
+
+## CCNA Documents · 2026-12-25
+Clean a3a1ba9689c3d292eba45733862d06a5a5d6ddb2, Node 22.24.0, existing npm lockfile and workspace install. Before edits `npm run typecheck` passed across workspaces. Reviewed MASTER_PROMPT, academy-01…07, engine src/index.ts, App routes, academy-library and language specs. No changes to engine, CLI or assessment grading. Existing bank opens pdf-246 directly.
+
+## Inline assessment labs · 2026-12-25
+Same HEAD and lockfile with the local CCNA Documents changes retained. Inspected engine exam/console.ts, labs/checks.ts, mixed grader tests and local exam session, navigation and browser tests. Existing web build and 14 library/language browser tests passed before this slice.
+
+## Navigation · 2026-12-25
+HEAD a3a1ba9689c3d292eba45733862d06a5a5d6ddb2. Retained local library and assessment work with its passing build and tests. Inspected SiteHeader, Navigation, UserMenu, the shared locale store, boot script, Data Center toolbar and the existing header, path and language specs. The original header used fixed dark colors and an auto right margin for the links. cnetlab-gui-login explicitly expected a dark header after light mode was selected.
+
+## Tutor and homepage · 2026-12-25
+HEAD a3a1ba9689c3d292eba45733862d06a5a5d6ddb2. Retained the library, CLI assessments and navigation changes and the previous navigation build and browser baseline. Reviewed AiTutorDrawer, aiGateway store, provider adapters, API service, home slider, release scripts and Playwright suites. Both HTTP paths previously read the full JSON response. The four Compose services were healthy before preparation.

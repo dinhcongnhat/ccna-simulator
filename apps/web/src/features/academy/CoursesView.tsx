@@ -165,7 +165,7 @@ export function CoursesView({ onNavigate }: { onNavigate: (hash: string) => void
                   )
                 }
               >
-                <span aria-hidden="true">✨</span>
+                <img src="./nori.svg" width="24" height="24" alt="" />
                 {locale === 'vi' ? 'Hỏi AI về bài học' : 'Ask AI'}
               </button>
               <button
@@ -228,7 +228,7 @@ export function CoursesView({ onNavigate }: { onNavigate: (hash: string) => void
               )}
               {lesson.linkedDatacenter && (
                 <button type="button" className="btn-sm" onClick={() => onNavigate('#/datacenter')}>
-                  {locale === 'vi' ? 'Mở Data Center Rack 3D' : 'Open Data Center 3D'}
+                  {locale === 'vi' ? 'Mở tủ rack 3D trong trung tâm dữ liệu' : 'Open Data Center 3D'}
                 </button>
               )}
             </div>
@@ -299,7 +299,7 @@ export function CoursesView({ onNavigate }: { onNavigate: (hash: string) => void
                   )
                 }
               >
-                <span aria-hidden="true">✨</span>
+                <img src="./nori.svg" width="24" height="24" alt="" />
                 {locale === 'vi' ? 'Giải thích bằng AI' : 'AI Explain'}
               </button>
             </div>

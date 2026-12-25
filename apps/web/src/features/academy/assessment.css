@@ -1,0 +1,396 @@
+/* Timed assessments and inline CLI activities */
+.catalog-wrap .exam-run,
+.catalog-wrap .doc-practice,
+.catalog-wrap .live-exam {
+  max-width: 1280px;
+  min-width: 0;
+}
+.catalog-wrap :is(.exam-bar, .attempt-bar, .doc-practice > .doc-tools:first-child, .bank-running > .library-head) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  background: #135171;
+  color: #fff;
+  border: 0;
+  border-radius: 12px 12px 0 0;
+  padding: 12px 18px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.catalog-wrap :is(.exam-bar, .attempt-bar, .doc-practice > .doc-tools:first-child) :is(.muted, .link, strong) {
+  color: #fff;
+}
+.exam-run .exam-bar > b {
+  letter-spacing: 0.08em;
+  padding-right: 16px;
+  border-right: 1px solid #ffffff58;
+}
+.catalog-wrap :is(.exam-bar, .attempt-bar) [role='timer'] {
+  font: 700 19px var(--font-mono);
+  background: #082f49;
+  color: white;
+  border-radius: 6px;
+  padding: 7px 13px;
+}
+.catalog-wrap .exam-bar .timer.low {
+  color: #ffd389;
+}
+.catalog-wrap .assessment-progress {
+  display: block;
+  appearance: none;
+  width: 100%;
+  border: none;
+  height: 4px;
+  background: #bad6e5;
+  accent-color: #04c5d3;
+}
+.assessment-progress::-webkit-progress-bar {
+  background: #bad6e5;
+}
+.assessment-progress::-webkit-progress-value {
+  background: #04c5d3;
+}
+.assessment-labs,
+.desk-tabs,
+.step-foot,
+.desk-left footer,
+.map-tools,
+.item-domain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.assessment-labs {
+  padding: 7px 14px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  overflow: auto;
+  flex-shrink: 0;
+}
+.assessment-labs svg,
+.desk-tabs svg {
+  flex: none;
+  color: var(--accent);
+}
+.assessment-labs button,
+.desk-tabs button {
+  flex: none;
+  border: 0;
+  background: transparent;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.assessment-labs button[aria-pressed='true'],
+.assessment-labs button:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.exam-run .exam-body {
+  grid-template-columns: minmax(0, 1fr) 246px;
+  gap: 20px;
+}
+.exam-run .question-card,
+.live-exam > .exam-task {
+  padding: clamp(18px, 2vw, 30px);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.live-exam > .exam-task {
+  margin: 18px auto;
+}
+.item-domain {
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 14px;
+  margin-bottom: 18px;
+}
+.exam-run .question-card .prompt,
+.live-exam .exam-prompt,
+.bank-running .qbank-ask .qbank-stem {
+  font-size: clamp(17px, 1.5vw, 21px);
+  line-height: 1.55;
+  font-weight: 600;
+  margin-bottom: 18px;
+}
+.exam-run .options {
+  display: grid;
+  gap: 10px;
+  counter-reset: option;
+}
+.exam-run .options label,
+.live-exam .answer-choice {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  line-height: 1.5;
+  padding: 13px 16px;
+  cursor: pointer;
+  border-radius: 9px;
+  background: var(--bg);
+  counter-increment: option;
+}
+.exam-run .options label:before {
+  content: counter(option, upper-alpha);
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  height: 32px;
+  background: var(--panel);
+  color: var(--accent);
+  font-weight: 700;
+  border-radius: 6px;
+}
+.exam-run .options label.on:before {
+  background: #096b94;
+  color: white;
+}
+.exam-run .options label input {
+  order: 2;
+  margin-left: auto;
+  accent-color: #0985b4;
+}
+.exam-run .options label:is(.on, :hover),
+.live-exam .answer-choice:has(:checked) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.exam-run .question-grid {
+  background: var(--panel);
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  gap: 6px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  max-height: 60vh;
+  overflow: auto;
+}
+.exam-run .question-grid button {
+  min-height: 36px;
+  padding: 2px;
+}
+.exam-run .question-grid button.current {
+  background: #10688e;
+  color: #fff;
+}
+.exam-run .question-nav {
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border);
+  padding-top: 17px;
+}
+.exam-run .question-nav button {
+  min-height: 40px;
+}
+.lab-desk {
+  display: grid;
+  grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+  height: clamp(390px, calc(100dvh - 332px), 820px);
+  gap: 8px;
+  margin: 12px 0;
+}
+.desk-left,
+.desk-right {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.desk-tabs {
+  flex: none;
+  overflow-x: auto;
+  gap: 2px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+.desk-tabs button {
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  min-height: 43px;
+}
+.desk-tabs button[aria-pressed='true'] {
+  border-color: #ed963f;
+  background: var(--panel);
+}
+.desk-info {
+  overflow: auto;
+  flex: 1;
+}
+.desk-map {
+  padding: 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.map-tools {
+  gap: 4px;
+}
+.map-tools button {
+  font-size: 13px;
+  min-width: 32px;
+  padding: 4px 8px;
+}
+.map-scroll {
+  overflow: auto;
+  max-height: 32vh;
+}
+.desk-map .pbq-diagram {
+  display: block;
+  max-height: none;
+  border: 0;
+  min-height: 100px;
+}
+.desk-copy {
+  padding: 16px 20px;
+  line-height: 1.55;
+  font-size: 14px;
+}
+.desk-copy h3,
+.desk-copy p {
+  margin: 0 0 8px;
+}
+.desk-copy ul {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.desk-copy li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 6px 0;
+  font-weight: 500;
+}
+.desk-copy li b {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 6px;
+  min-width: 24px;
+  text-align: center;
+}
+.desk-copy .exam-prompt {
+  font-size: 15px;
+  font-weight: 400;
+}
+.desk-left footer,
+.step-foot {
+  flex: none;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-top: 1px solid var(--border);
+}
+.desk-right .mixed-term {
+  display: flex;
+  min-height: 0;
+  height: auto;
+  flex: 1;
+  background: #101826;
+}
+.desk-right .terminal-wrap {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.step-foot {
+  background: #135171;
+  color: white;
+  border-radius: 0 0 10px 10px;
+  font-size: 14px;
+}
+.doc-practice > .doc-tools:first-child span {
+  margin-left: auto;
+}
+.catalog-wrap .doc-practice,
+.catalog-wrap .bank-running {
+  gap: 12px;
+}
+@media (max-width: 850px) {
+  .exam-run .exam-body,
+  .lab-desk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .exam-run .question-grid {
+    grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
+  }
+  .lab-desk {
+    height: auto;
+    grid-template-rows: auto 360px;
+  }
+  .desk-info {
+    max-height: 44vh;
+  }
+  .desk-tabs {
+    padding: 0 3px;
+  }
+  .desk-tabs button {
+    padding: 6px 9px;
+  }
+  .step-foot strong {
+    order: -1;
+    width: 100%;
+  }
+  .catalog-wrap :is(.exam-bar, .attempt-bar, .doc-practice > .doc-tools:first-child, .bank-running > .library-head) {
+    gap: 8px;
+    padding: 10px;
+    font-size: 13px;
+    position: static;
+  }
+  .exam-run .options label {
+    padding: 10px;
+    gap: 8px;
+  }
+}
+.assessment-labs button small {
+  color: var(--muted);
+  font-weight: 400;
+  margin-left: 5px;
+}
+.assessment-labs button {
+  padding: 6px 10px;
+  background: var(--surface-subtle);
+  border-radius: 6px;
+}
+.assessment-labs button[aria-pressed='true'] {
+  box-shadow: inset 0 -2px #ed963f;
+}
+.catalog-wrap .bank-running:has(.lab-desk),
+.catalog-wrap .doc-practice:has(.lab-desk) {
+  gap: 4px;
+}
+.catalog-wrap .bank-running .qbank-score {
+  color: white;
+}
+.catalog-wrap .doc-practice > .doc-tools:first-child {
+  min-height: 56px;
+}
+@media (max-width: 650px) {
+  .assessment-labs {
+    padding: 6px;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .assessment-labs button {
+    font-size: 12px;
+    padding: 6px;
+  }
+  .assessment-labs button small {
+    display: none;
+  }
+  .desk-info {
+    max-height: 32vh;
+  }
+  .desk-left footer {
+    padding: 6px 10px;
+  }
+  .desk-left footer button {
+    min-height: 34px;
+  }
+  .desk-right .mixed-term {
+    min-height: 250px;
+  }
+}

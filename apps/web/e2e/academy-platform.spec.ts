@@ -24,6 +24,7 @@ test.describe('Network Academy Platform Modules, Admin Gate & Multi-Module Admin
 
     // 3. Question Bank: staged JSON import with duplicate detection & copyright check
     await page.goto('./#/questions');
+    await page.getByTestId('open-pdf-bank').click();
     await expect(page.getByTestId('question-bank-view')).toBeVisible();
     await page.getByTestId('session-btn').click();
     await page.getByRole('button', { name: /Nhập câu hỏi JSON/ }).click();

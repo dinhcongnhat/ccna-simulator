@@ -16,11 +16,11 @@
   white-space: nowrap;
 }
 .bar-slot .dc-toolbar .segmented-control {
-  background: #ffffff0f;
-  border-color: #ffffff24;
+  background: var(--nav-hover);
+  border-color: var(--nav-line);
 }
 .bar-slot .dc-toolbar .segmented-control button {
-  color: #d9e5f6;
+  color: var(--nav-text);
   min-height: 28px;
   padding: 3px 14px;
 }
@@ -35,13 +35,13 @@
   line-height: 1;
 }
 .bar-slot .dc-toolbar .btn-icon {
-  color: #d9e5f6;
+  color: var(--nav-text);
   background: transparent;
   border-color: transparent;
 }
 .bar-slot .dc-toolbar .btn-icon:hover:not(:disabled),
 .bar-slot .dc-toolbar .btn-icon[aria-expanded='true'] {
-  background: #ffffff1c;
+  background: var(--nav-hover);
 }
 .bar-slot .dc-toolbar .btn-icon:disabled {
   opacity: 0.38;

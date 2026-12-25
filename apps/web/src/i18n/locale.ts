@@ -50,6 +50,13 @@ export const useUiPrefs = create<UiPrefsState>((set) => ({
     }
     if (typeof document !== 'undefined') {
       document.documentElement.lang = locale;
+      // An explicit /en address wins on reload. Keep the same page when switching back to Vietnamese.
+      const { pathname, search, hash } = window.location;
+      const route = readPath(pathname);
+      if (locale === 'vi' && route.locale === 'en') {
+        const path = pathname.slice(route.root.length).replace(/^en(?:\.html|\/|$)/, '');
+        window.history.replaceState(window.history.state, '', route.root + path + search + hash);
+      }
     }
     set({ locale });
   },
@@ -73,13 +80,17 @@ const MESSAGES = {
     brandSub: 'Virtual Network Lab',
     skipToContent: 'Chuyển tới nội dung chính',
     navOverview: 'Tổng quan',
+    navPath: 'Lộ trình CCNA',
+    navPractice: 'Luyện & Thi',
+    navPersonal: 'Lab của tôi',
+    navMenu: 'Danh mục',
     navCourses: 'Giáo trình',
     navQuestions: 'Câu hỏi',
     navExam: 'Thi thử',
     navPbq: 'PBQ',
     navLabs: 'Kho Lab',
-    navStudio: 'Sandbox',
-    navDatacenter: 'Data Center',
+    navStudio: 'Mô phỏng',
+    navDatacenter: 'Trung tâm dữ liệu',
     navAuthoring: 'Soạn Lab',
     navAdmin: 'Quản trị',
     viewLogical2d: 'Sơ đồ',
@@ -130,6 +141,10 @@ const MESSAGES = {
     brandSub: 'Virtual Network Lab',
     skipToContent: 'Skip to main content',
     navOverview: 'Overview',
+    navPath: 'CCNA path',
+    navPractice: 'Practice & exams',
+    navPersonal: 'My Lab',
+    navMenu: 'Menu',
     navCourses: 'Courses',
     navQuestions: 'Questions',
     navExam: 'Exam',

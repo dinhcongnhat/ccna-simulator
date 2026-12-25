@@ -27,6 +27,7 @@ const noChunkCycles = (): Plugin => ({
 // `base` is relative so static bundle builds work under subpaths as well as root domains.
 export default defineConfig({
   plugins: [react(), noChunkCycles()],
+  optimizeDeps: { include: ['pdfjs-dist'] },
   base: './',
   build: {
     rolldownOptions: {

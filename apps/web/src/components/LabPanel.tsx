@@ -330,7 +330,7 @@ export function LabPanel({ onBack, onOpen, onCollapse }: { onBack: () => void; o
               useAiGateway.getState().triggerContextAsk({ kind: 'lab', file }, 'diagnose-lab');
             }}
           >
-            {isVi ? 'Nhờ AI phân tích' : 'AI Diagnose'}
+            <img src="./nori.svg" width="24" height="24" alt="" /> {isVi ? 'Nhờ AI phân tích' : 'AI Diagnose'}
           </button>
           <button type="button" onClick={() => useAiGateway.getState().openContextInspector()}>
             {isVi ? 'Dữ liệu gửi AI' : 'Context file'}

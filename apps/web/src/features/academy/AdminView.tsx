@@ -753,7 +753,7 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
                 </button>
                 {onNavigate && (
                   <button type="button" className="btn-sm" onClick={() => onNavigate('#/')}>
-                    {isVi ? 'Thiết kế trên Sandbox →' : 'Design in Sandbox →'}
+                    {isVi ? 'Thiết kế trong mô phỏng →' : 'Design in Sandbox →'}
                   </button>
                 )}
               </div>

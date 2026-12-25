@@ -1,0 +1,84 @@
+.tutor-drawer.ai-gw-drawer.nori {
+  width: min(490px, calc(100vw - 24px));
+  border-radius: 20px;
+  padding: 0 16px 16px;
+  box-shadow: 0 20px 72px #020f2540, 0 2px 10px #06143318;
+  gap: 12px;
+  color: var(--text);
+  --nori-blue: #205be2;
+}
+.nori[data-expanded=true].tutor-drawer.ai-gw-drawer {
+  width: min(900px, calc(100vw - 24px));
+  inset: 12px;
+  margin-inline: auto;
+  max-height: none;
+  box-shadow: 0 0 0 100vmax #02112b77;
+}
+.nori .ai-gw-head {
+  background: radial-gradient(ellipse at 12% 120%, #185191, transparent 58%), linear-gradient(115deg,#071a36,#092451);
+  color: white;
+  margin: 0 -16px;
+  padding: 12px 16px;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+}
+.nori .ai-gw-title-wrap { flex: 1; min-width: 0; overflow: hidden; }
+.nori .ai-gw-title-wrap strong { color: white; font-size: 20px; line-height: 1.4; }
+.nori .ai-gw-title-wrap small { font-size: 13px; color: #bde8ff; font-weight: 500; margin-left: 4px; }
+.nori .ai-status-dot { color: #cae4ff; font-weight: 500; font-size: 12px; line-height: 1.6; white-space: nowrap; }
+.nori .ai-status-dot::before { background: #b7cff5; }
+.nori .ai-status-dot.ready::before { background: #4dfbc9; }
+.nori .ai-gw-head button { color: white; border: 1px solid #ffffff30; background: #ffffff0c; border-radius: 9px; padding: 0; width: 34px; height: 34px; display:grid; place-items:center; }
+.nori .ai-gw-head button:hover { background: #ffffff28; }
+.nori .ai-gw-tabs { background: var(--bg); border: 1px solid var(--border); border-radius: 11px; padding: 3px; }
+.nori .ai-gw-tabs button { background: transparent; border: 0; padding: 8px 2px; font-size: 13px; border-radius: 8px; }
+.nori .ai-gw-tabs button.active { background: var(--panel); color: var(--accent-hover); box-shadow: 0 1px 5px #051f4926; }
+.nori .ai-compact-select { min-width: 0; }
+.nori .ai-context-card { border-radius: 12px; padding: 10px 12px; }
+.nori .ai-ctx-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nori .ai-quick-chips { gap: 5px; }
+.nori .ai-quick-chips button { border-radius: 16px; background: var(--panel); font-size: 12px; }
+.nori .tutor-messages { padding: 6px 5px 6px 0; gap: 16px; scrollbar-width: thin; overscroll-behavior: contain; }
+.nori .tutor-msg { font-size: 14px; line-height: 1.6; flex-shrink: 0; }
+.nori .tutor-msg.role-user { background: var(--nori-blue); border-radius: 15px 15px 3px 15px; padding: 10px 14px; white-space: pre-wrap; }
+.nori .role-user .ai-msg-meta { color: #deebff; }
+.nori .tutor-msg.role-assistant { background: none; border: 0; padding: 0 4px; }
+.nori .ai-msg-meta { font-size: 12px; gap: 7px; }
+.nori .ai-msg-meta b { color: var(--text); font-size: 15px; }
+.nori .ai-msg-meta code { max-width: 100%; overflow-wrap: anywhere; }
+.nori .ai-empty-state { margin: auto; display: grid; justify-items: center; gap: 6px; background: none; border: 0; text-align: center; max-width: 310px; }
+.nori .ai-empty-state p { margin: 0; }
+.nori .ai-chat-form { border: 1px solid var(--border); background: var(--bg); border-radius: 15px; padding: 6px; margin: 2px; }
+.nori .ai-chat-form:focus-within { outline: 2px solid var(--accent); }
+.nori .ai-chat-form textarea {
+  flex: 1; min-width: 0; min-height: 38px; max-height: min(120px,15vh); field-sizing: content;
+  padding: 8px; font: inherit; font-size: 14px; line-height: 1.55; border: 0; outline: 0; background: transparent;
+  color: inherit; box-shadow: none; resize: none;
+}
+.nori .ai-chat-form button { height: 36px; min-width: 36px; border-radius: 10px; }
+.nori .ai-chat-form .btn-primary { color: white; background: var(--nori-blue); }
+.nori-live { white-space: pre-wrap; }
+.nori-live::after { content: ''; display:inline-block; width: 7px; height: 1em; background: var(--accent); vertical-align: middle; animation: nori-blink .8s infinite alternate; }
+@keyframes nori-blink { to { opacity: .25; } }
+@media (max-width: 560px), (max-height: 700px) {
+  .tutor-drawer.ai-gw-drawer.nori { padding: 0 10px 9px; gap: 6px; }
+  .nori .ai-gw-head { margin-inline: -10px; padding: 6px 10px; gap: 6px; }
+  .nori .ai-gw-head img { width: 42px; height: 42px; }
+  .nori .ai-context-card { padding: 6px 8px; }
+  .nori .ai-gw-tabs button { font-size: 12px; padding-block: 5px; }
+  .nori .ai-quick-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+  .nori .ai-quick-chips button { flex-shrink: 0; }
+  .nori .ai-ctx-stem-preview { -webkit-line-clamp: 1; }
+}
+@media (max-width: 560px) {
+  .tutor-drawer.ai-gw-drawer.nori { width: auto; max-height: none; inset: 6px; }
+  .nori button.nori-expand { display: none; }
+}
+@media (max-height: 500px) {
+  .nori .ai-context-card, .nori .ai-gw-control-bar { display: none; }
+}
+.nori .ai-gw-title-wrap { flex-direction: column; align-items: flex-start; }
+.nori .ai-status-dot { max-width: 100%; overflow: hidden; }
+.nori .ai-gw-scroll { overflow-wrap: anywhere; }
+.nori .ai-gw-scroll :is(input, select, pre) { min-width: 0; max-width: 100%; }

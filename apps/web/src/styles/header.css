@@ -1,13 +1,23 @@
-/* The site header. Links follow the brand and keep their place; the right side holds what this screen adds,
-   then language and appearance side by side, then the account. */
+/* Header colors are local so the dark home artwork and footer keep their own palette. */
+:root[data-theme='light'] .home-header {
+  --nav-bg: var(--panel);
+  --nav-text: var(--text);
+  --nav-line: var(--border);
+  --nav-hover: #edf4ff;
+  --ice: #1556cf;
+}
 .home-header {
+  --nav-bg: var(--ink);
+  --nav-text: #d9e5f6;
+  --nav-line: #29374a;
+  --nav-hover: #163150;
   --mark: 66px;
   --word: 122px;
   position: relative;
   z-index: 3;
-  background: var(--ink);
-  color: #d9e5f6;
-  border-bottom: 1px solid #ffffff1c;
+  background: var(--nav-bg);
+  color: var(--nav-text);
+  border-bottom: 1px solid var(--nav-line);
 }
 .home-header .home-wrap {
   display: flex;
@@ -18,6 +28,22 @@
   font-size: 14px;
   font-weight: 600;
   white-space: nowrap;
+}
+/* Equal side tracks keep the links centered even as account controls change width. */
+@media (min-width: 1021px) {
+  .home-header:not(.tight) .home-wrap {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  .home-header .home-brand {
+    justify-self: start;
+  }
+  .home-account {
+    justify-self: end;
+  }
+}
+:root .cnet-home .home-header .home-brand {
+  color: var(--text);
 }
 .home-header .home-brand > .onl-mark {
   width: var(--mark);
@@ -30,7 +56,6 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-right: auto;
 }
 .home-header nav a {
   position: relative;
@@ -38,9 +63,9 @@
   border-radius: 8px;
 }
 :root .home-header nav a:hover {
-  background: #ffffff12;
+  background: var(--nav-hover);
 }
-.home-header nav a[aria-current] {
+:root .home-header nav a[aria-current] {
   color: var(--ice);
 }
 .home-header nav a[aria-current]::after {
@@ -73,16 +98,25 @@
   border-radius: 9px;
 }
 .home-header .site-tool[aria-pressed='true'] {
-  background: #163150;
+  background: var(--nav-hover);
   color: var(--ice);
 }
 .site-prefs {
   display: flex;
-  border: 1px solid #ffffff26;
+  border: 1px solid var(--nav-line);
   border-radius: 9px;
 }
+.home-header .site-prefs button:first-child {
+  border-radius: 8px 0 0 8px;
+}
+.home-header .site-prefs button:last-child {
+  border-radius: 0 8px 8px 0;
+}
+.home-header :is(.site-prefs button, .site-tool, .home-menu, .user-menu-trigger):hover {
+  background: var(--nav-hover);
+}
 .site-prefs button + button {
-  border-left: 1px solid #ffffff26;
+  border-left: 1px solid var(--nav-line);
 }
 :root .home-account .home-btn {
   min-height: 36px;
@@ -150,8 +184,8 @@
   top: 100%;
   right: 0;
   padding: 10px 14px 14px;
-  background: var(--ink);
-  border: 1px solid #29374a;
+  background: var(--nav-bg);
+  border: 1px solid var(--nav-line);
   border-top: 0;
   border-radius: 0 0 12px 12px;
   box-shadow: 0 12px 24px #0006;
@@ -180,9 +214,22 @@
   .home-header nav a[aria-current]::after {
     inset-inline: 8px;
   }
+}
+@media (max-width: 1279px) {
   /* The account menu has it as well. */
   :root .home-account .site-overview {
     display: none;
+  }
+}
+@media (min-width: 1021px) and (max-width: 1120px) {
+  .home-header nav a {
+    padding-inline: 6px;
+  }
+  .home-header .home-account {
+    gap: 6px;
+  }
+  :root .home-header .home-account .home-btn {
+    padding-inline: 10px;
   }
 }
 @media (max-width: 1020px) {
@@ -200,10 +247,12 @@
     top: 100%;
     inset-inline: 0;
     margin: 0;
+    max-height: calc(100dvh - 90px);
+    overflow-y: auto;
     padding: 10px 4% 18px;
-    background: var(--ink);
+    background: var(--nav-bg);
     border: 0;
-    border-top: 1px solid #29374a;
+    border-top: 1px solid var(--nav-line);
     border-radius: 0;
     box-shadow: 0 12px 16px #00132f1c;
   }
@@ -211,6 +260,7 @@
     display: grid;
   }
   .home-header nav a {
+    justify-content: center;
     padding-block: 11px;
     font-size: 15px;
   }
@@ -256,7 +306,7 @@
     right: 4vw;
   }
 }
-@media (max-width: 440px) {
+@media (max-width: 470px) {
   .home-header:is(.compact, :not(.compact)) {
     --mark: 36px;
     --word: 82px;
@@ -275,7 +325,11 @@
     display: none;
   }
 }
-/* The logo alone still says whose site this is. */
+@media (max-width: 399px) {
+  .home-header:has(.site-tool) .home-brand .onl-wordmark {
+    display: none;
+  }
+}
 @media (max-width: 375px) {
   .home-header:is(.compact, :not(.compact)) {
     --mark: 48px;

@@ -6,7 +6,7 @@ export function LoginIntro({ vi }: { vi: boolean }) {
   const links = [
     ['#/courses', vi ? 'Lộ trình CCNA' : 'CCNA path', vi ? '8 chặng' : '8 stages'],
     ['#/labs', vi ? 'Kho Lab' : 'Lab library', vi ? '157 bài lab' : '157 labs'],
-    ['#/', 'Sandbox', vi ? 'Thực hành tự do' : 'Open practice'],
+    ['#/', vi ? 'Mô phỏng' : 'Sandbox', vi ? 'Thực hành tự do' : 'Open practice'],
   ];
   return (
     <div className="login-intro">

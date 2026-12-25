@@ -194,7 +194,7 @@ export function AccountView({ onNavigate }: { onNavigate: (hash: string) => void
         <h2>{isVi ? 'Khác' : 'More'}</h2>
         <div className="account-links">
           <button type="button" className="btn-sm" onClick={() => onNavigate('#/my-labs')}>
-            My Lab
+            {isVi ? 'Lab của tôi' : 'My Lab'}
           </button>
           <a className="btn-sm" href="#/terms">
             {isVi ? 'Điều khoản sử dụng' : 'Terms of Use'}

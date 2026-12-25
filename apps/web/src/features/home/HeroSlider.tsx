@@ -1,3 +1,4 @@
+import { ConsoleDemo } from './ConsoleDemo';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BrandName } from '../../components/BrandLogo';
 
@@ -99,6 +100,7 @@ export function HeroSlider({ children, vi }: { children: ReactNode; vi: boolean 
           </div>
           {children}
         </div>
+        <ConsoleDemo running={running} vi={vi} />
       </div>
     </div>
   );
