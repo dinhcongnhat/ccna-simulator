@@ -34,7 +34,13 @@ for (const asset of new Set((await (await get('/')).text()).match(/assets\/[\w.-
   assert.equal(file.status,200,asset);assert.equal(file.headers.get('cache-control'),'public, max-age=31536000, immutable',asset)
   if((await file.arrayBuffer()).byteLength>1024)assert.equal(file.headers.get('content-encoding'),'gzip',asset)
 }
-assert.equal((await get('/')).headers.get('cache-control'),'no-cache')
+const homeHeaders = (await get('/')).headers
+assert.equal(homeHeaders.get('cache-control'),'no-cache')
+const connections = homeHeaders.get('content-security-policy').match(/connect-src ([^;]+)/)[1].split(' ')
+assert.ok(connections.includes("'self'") && connections.includes('https://api.openai.com/v1/'))
+assert.ok(connections.includes('http://127.0.0.1:11434/v1/'))
+assert.ok(!connections.some(url => url.includes('*') || url === 'https:'))
+assert.match((await get('/nori.svg')).headers.get('content-type'),/image\/svg\+xml/)
 for (const [path,status] of [['/labs',200],['/en/labs/router-basics',200],['/sitemap.xml',200],['/robots.txt',200],['/boot.js',200],['/og.png',200],['/terms',200],['/no-such-page',404]]) assert.equal((await get(path)).status,status,path)
 assert.match(await (await get('/en/labs')).text(),/<html lang="en"/)
 const templates=await (await get('/api/v1/exams/templates')).json()
