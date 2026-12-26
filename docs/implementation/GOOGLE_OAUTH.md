@@ -27,6 +27,17 @@ Trong **Clients**, tạo OAuth client loại **Web application**. OneNetLab xử
 
 URI phải khớp cả giao thức, tên miền, cổng và đường dẫn. Giữ nguyên chữ thường, bỏ dấu gạch chéo cuối và không thêm `#`. Xem [hướng dẫn OAuth cho ứng dụng web của Google](https://developers.google.com/identity/protocols/oauth2/web-server).
 
+### Khi Google báo chưa xác minh quyền sở hữu trang chủ
+
+Theo [yêu cầu xác minh thương hiệu của Google](https://developers.google.com/identity/protocols/oauth2/production-readiness/brand-verification), hãy dùng tài khoản Google có vai trò Owner hoặc Editor trong dự án OAuth và có quyền sở hữu tên miền đã xác minh trong Search Console.
+
+1. Đăng nhập [Google Search Console](https://search.google.com/search-console/welcome) bằng tài khoản đó. Chọn thêm tài sản loại **Domain**, nhập `onenetlab.com`.
+2. Sao chép bản ghi TXT mà Search Console cấp. Trong Cloudflare, vào mục DNS của `onenetlab.com` và thêm bản ghi TXT mới, tên `@`, nội dung là toàn bộ chuỗi `google-site-verification=…` đã sao chép. Giữ nguyên các bản ghi khác. Không dùng Client ID hoặc Client secret làm bản ghi DNS.
+3. Quay lại Search Console, bấm **Verify**. Nếu Google chưa tìm thấy bản ghi, kiểm tra thời gian cập nhật DNS theo [hướng dẫn Search Console](https://support.google.com/webmasters/answer/9008080). Giữ bản ghi sau khi xác minh thành công.
+4. Theo thông báo của Google Auth Platform cho dự án này, đợi 24 giờ sau khi xác minh thành công rồi chọn **I have fixed the issues** và **Proceed** để yêu cầu xét duyệt lại.
+
+Nếu đã có người sở hữu được xác minh, kiểm tra tài khoản trong phần quản lý người dùng và quyền của tài sản trước khi thêm bản ghi. Nút đăng nhập có thể xuất hiện trước khi Google duyệt thương hiệu.
+
 ## 2. Cấu hình API
 
 Trong `network-academy/.env`, điền Client ID và Client secret vào hai dòng tương ứng. Giữ các biến khác của hệ thống. Ví dụ cho tên miền hiện tại

@@ -186,3 +186,27 @@ test('all three textbook terms are discoverable on mobile and a guest returns to
   await books.last().click();
   await expect(page).toHaveURL(/#\/login\?next=%23%2Ftextbooks%2FENSA_Module_14.pdf$/);
 });
+
+test('home covers open their matching term, search spans the library and layout survives reload', async ({page})=>{
+  await page.goto('./');
+  for(const [index,code] of ['ITN','SRWE','ENSA'].entries()){
+    await page.locator('.home-library .book-terms a').nth(index).click();
+    await expect(page.locator('.book-terms button[aria-pressed=true]')).toHaveAccessibleName(new RegExp(code));
+    await expect(page.locator('.book-node').first()).toContainText(code);
+    if(index<2) await page.goBack();
+  }
+  const search=page.getByRole('searchbox');
+  await search.fill('mang may tinh ngay nay');
+  await expect(page.locator('.book-node')).toHaveCount(1);
+  await expect(page.locator('.book-node')).toHaveAttribute('href',/ITN_Module_1.pdf$/);
+  await search.fill('zzzzz');
+  await page.getByRole('button',{name:'Xóa tìm kiếm'}).click();
+  await expect(page.locator('.book-node')).toHaveCount(14);
+  await page.getByRole('button',{name:'Danh sách',exact:true}).click();
+  await page.reload();
+  await expect(page.locator('.book-network')).toHaveAttribute('data-view','list');
+  await page.getByTestId('locale-toggle').click();
+  await expect(page.locator('.book-section h2')).toHaveText('Enterprise Networking, Security and Automation');
+  await page.getByRole('button',{name:'Grid',exact:true}).click();
+  await expect(page.locator('.book-network')).toHaveAttribute('data-view','grid');
+});

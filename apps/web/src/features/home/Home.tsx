@@ -1,9 +1,10 @@
 import { Brand, SiteHeader } from '../../components/SiteHeader';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { BrandName, brandText } from '../../components/BrandLogo';
 import { Glyph } from '../../components/Glyph';
 import { t, useUiPrefs } from '../../i18n/locale';
 import { useAuth } from '../../state/auth';
+import { TermShelf, librarySize } from '../../components/TermShelf';
 import { HeroSlider } from './HeroSlider';
 import './fonts.css';
 import './home.css';
@@ -72,27 +73,42 @@ function ExamGuide({ vi }: { vi: boolean }) {
   );
 }
 
+function LibraryGuide({ vi }: {vi:boolean}) {
+  return <section className="home-library">
+    <div className="home-wrap">
+      <div>
+        <h2>{vi ? 'Giáo trình CCNA' : 'CCNA textbooks'}</h2>
+        <p>{librarySize(vi)}</p>
+        <p>{vi ? 'Chọn bìa sách để xem từng học phần. Đăng nhập để đọc, phóng to sơ đồ và tiếp tục đúng trang trên thiết bị khác.' :
+          'Select a cover to browse its modules. Sign in to read, zoom into diagrams and pick up on the same page on another device.'}</p>
+        <a className="home-btn home-outline" href="#/textbooks"><Glyph name="book" size={20}/>{vi?'Mở thư viện':'Open library'} <Arrow/></a>
+      </div>
+      <TermShelf vi={vi}/>
+    </div>
+  </section>
+}
+
 function Hero({ vi }: { vi: boolean }) {
   const highlights = [
     [
       '#/courses',
       'M3 5c3-1 6-1 9 1 3-2 6-2 9-1v14c-3-1-6-1-9 1-3-2-6-2-9-1zM12 6v14',
-      vi ? '8 chặng CCNA' : '8 CCNA stages',
+      vi ? '8 chặng học' : '8 stages',
       vi ? 'Lộ trình từng bước' : 'Step-by-step path',
     ],
     ['#/labs', 'M2 4h20v16H2zM6 9l3 3-3 3m6 0h5', vi ? '157 bài lab' : '157 labs', vi ? 'Thực hành với CLI' : 'Hands-on CLI practice'],
     [
-      '#/exam',
+      '#/questions',
       'M19.5 14a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM10 2h4m-2 0v4m0 8 3-3m3-3 2-2',
-      vi ? '100 câu hỏi' : '100 questions',
-      vi ? 'Thi thử 120 phút' : '120-minute mock exam',
+      vi ? '246 câu hỏi' : '246 questions',
+      vi ? 'Luyện đề song ngữ' : 'Bilingual practice',
     ],
     ['#/datacenter', 'M12 2 3 7v10l9 5 9-5V7ZM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5', t(vi ? 'vi' : 'en', 'navDatacenter'), vi ? 'Tủ rack 2D và 3D' : '2D and 3D racks'],
   ];
   return (
     <section className="home-hero">
       <HeroSlider vi={vi}>
-        <p className="home-summary">{vi ? 'Luyện 246 câu hỏi song ngữ, thực hành 157 lab và thi thử CCNA với bài cấu hình CLI xen kẽ.' : 'Practise 246 bilingual questions, explore 157 labs and take timed CCNA exams with hands-on CLI tasks.'}</p>
+        <p className="home-summary">{vi ? 'Học CCNA ngay trên trình duyệt. Đọc giáo trình, cấu hình router và switch trong lab rồi thử sức với đề thi có chấm điểm.' : 'Learn CCNA in your browser. Read the textbooks, configure routers and switches in guided labs, then try a scored mock exam.'}</p>
         <div className="home-actions">
           <a className="home-btn" href="#/labs/sl-dev-cli-001">
             {vi ? 'Bắt đầu lab đầu tiên' : 'Start your first lab'}
@@ -103,16 +119,11 @@ function Hero({ vi }: { vi: boolean }) {
             {vi ? 'Mở mô phỏng' : 'Open Sandbox'}
           </a>
         </div>
-        <div className="home-notes">
-          {(vi ? ['Không cần cài đặt', 'Không cần tài khoản'] : ['No installation', 'No account required']).map((note) => (
-            <span key={note}>
-              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                <path d="m2 8 4 4 8-8" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              {note}
-            </span>
-          ))}
-        </div>
+        <a className="home-library-link" href="#/textbooks">
+          <Glyph name="book" size={20}/>
+          {vi ? 'Giáo trình CCNA · 3 kỳ' : 'CCNA textbooks · 3 terms'}
+          <Glyph name="chevron" size={15}/>
+        </a>
       </HeroSlider>
       <div className="home-wrap">
         <div className="home-highlights">
@@ -259,7 +270,7 @@ function Faq({ vi }: { vi: boolean }) {
         ],
         [
           'Khi nào tôi cần đăng nhập?',
-          'Bạn có thể thử mô phỏng và làm lab với tư cách khách. Đăng nhập để lưu lab cá nhân vào tài khoản, làm đề thi kết hợp trắc nghiệm với console và xem lại kết quả thi đó.',
+          'Bạn có thể thử mô phỏng và làm lab với tư cách khách. Đăng nhập để đọc giáo trình, đồng bộ tiến độ, lưu lab cá nhân và thi đề kết hợp trắc nghiệm với console.',
         ],
         [
           'OneNetLab có phải kỳ thi CCNA chính thức không?',
@@ -277,7 +288,7 @@ function Faq({ vi }: { vi: boolean }) {
         ],
         [
           'When do I need to sign in?',
-          'You can use Sandbox and practice labs as a guest. Sign in to save My Lab projects to your account, take mixed exams with console tasks and review those results.',
+          'You can use Sandbox and practice labs as a guest. Sign in to read textbooks, sync progress, save projects and take mixed exams with console tasks.',
         ],
         [
           'Is this an official CCNA exam?',
@@ -308,6 +319,7 @@ export function Footer({ vi, signedIn }: { vi: boolean; signedIn: boolean }) {
       title: vi ? 'Học & Lab' : 'Learn & labs',
       links: [
         ['#/courses', vi ? 'Lộ trình CCNA' : 'CCNA path'],
+        ['#/textbooks', vi ? 'Giáo trình' : 'Textbooks'],
         ['#/labs', vi ? 'Kho Lab' : 'Labs'],
         ['#/my-labs', t(vi ? 'vi' : 'en', 'navPersonal')],
       ],
@@ -372,6 +384,7 @@ export function Home() {
       <SiteHeader />
       <main>
         <Hero vi={vi} />
+        <LibraryGuide vi={vi} />
         <ExamGuide vi={vi} />
         <Tour vi={vi} />
         <section className="home-dc">

@@ -1,4 +1,7 @@
 const paths = {
+  book: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14',
+  search:'M17 17l5 5M19 10.5a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0Z',
+  check:'M4 12l5 5L20 6',
   scan:'M4 6V3h4m8 0h4v3M4 18v3h4m8 0h4v-3M2 12h20M7 9V6h10v3m0 6v3H7v-3',
   office:'M6 9V3h12v6M6 18H2V9h20v9h-4M6 14h12v8H6zM17 12h1M9 17h6',
   computer: 'M3 3h17a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM2 12h19M12 16v5M7 21h10',
