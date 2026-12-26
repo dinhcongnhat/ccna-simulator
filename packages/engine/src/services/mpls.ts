@@ -18,6 +18,11 @@ const FIRST_LABEL = 16;
 /** Rounds without a hello before a neighbor is given up. */
 const HOLD_ROUNDS = 4;
 
+/** Hellos in a row that must miss a mapping before all of them are said again. */
+const LOST_AFTER = 2;
+/** And how often: whatever keeps them from getting through (an access list) does not go away by itself. */
+const REPEATS = 3;
+
 export interface LdpPeer {
   id: Ipv4Address;
   transport: Ipv4Address;
@@ -33,6 +38,11 @@ export interface LdpPeer {
   /** What we told it. */
   told: Map<string, number>;
   toldAddresses: string;
+  /** Mappings of this session: said, heard, and for how many hellos it has been missing some of ours. */
+  said: number;
+  got: number;
+  behind: number;
+  repeats: number;
   sent: number;
   received: number;
 }
@@ -118,7 +128,8 @@ export class Mpls {
     }
     const id = this.routerId;
     const transport = id;
-    for (const i of this.links) this.host.hello(i, { type: 'hello', id, transport });
+    const got = Object.fromEntries([...this.peers.values()].filter((p) => p.state === 'Operational').map((p) => [p.id, p.got]));
+    for (const i of this.links) this.host.hello(i, { type: 'hello', id, transport, ...(Object.keys(got).length ? { got } : {}) });
     for (const p of [...this.peers.values()]) {
       for (const [i, h] of p.heard) if (this.round - h.round > HOLD_ROUNDS || !i.isUp || !i.mpls) p.heard.delete(i);
       if (!p.heard.size) {
@@ -146,17 +157,26 @@ export class Mpls {
   private drop(p: LdpPeer, why: string): void {
     if (p.state === 'Operational') this.host.log(`%LDP-5-NBRCHG: LDP Neighbor ${p.id}:0 (1) is DOWN (${why})`);
     this.release(p);
-    Object.assign(p, { state: 'Nonexistent', labels: new Map(), addresses: new Set(), told: new Map(), toldAddresses: '' });
+    Object.assign(p, { state: 'Nonexistent', labels: new Map(), addresses: new Set(), told: new Map(), toldAddresses: '', said: 0, got: 0, behind: 0, repeats: 0 });
     this.changed = true;
   }
 
   heardHello(i: Interface, from: Ipv4Address, m: LdpMessage): void {
     if (m.type !== 'hello' || !this.enabled || !i.mpls || m.id === this.routerId) return;
     let p = this.peers.get(m.id);
-    if (!p) this.peers.set(m.id, (p = { id: m.id, transport: m.transport, heard: new Map(), state: 'Nonexistent', since: 0, tries: 0, labels: new Map(), addresses: new Set(), told: new Map(), toldAddresses: '', sent: 0, received: 0 }));
+    if (!p) this.peers.set(m.id, (p = { id: m.id, transport: m.transport, heard: new Map(), state: 'Nonexistent', since: 0, tries: 0, labels: new Map(), addresses: new Set(), told: new Map(), toldAddresses: '', said: 0, got: 0, behind: 0, repeats: 0, sent: 0, received: 0 }));
     if (!p.heard.has(i)) this.changed = true;
     p.heard.set(i, { round: this.round, from });
     p.transport = m.transport;
+    const got = m.got?.[this.routerId];
+    if (p.state !== 'Operational' || got === undefined || got >= p.said) {
+      p.behind = 0;
+      if (got !== undefined) p.repeats = 0;
+    } else if (p.repeats < REPEATS) {
+      // It misses a mapping: the segment was lost on the way, and the simulated TCP does not repeat data.
+      p.behind++;
+      this.changed = true;
+    }
   }
 
   /** Whether a connection from this address is an LDP neighbor's. */
@@ -196,10 +216,13 @@ export class Mpls {
     p.received++;
     if (m.type === 'init') {
       p.state = 'Operational';
+      p.got = 0;
       p.since = this.host.now();
       p.tries = 0;
       this.host.log(`%LDP-5-NBRCHG: LDP Neighbor ${p.id}:0 (1) is UP`);
     } else if (m.type === 'mapping') {
+      p.got = m.all ? 1 : p.got + 1;
+      if (m.all) p.labels.clear();
       for (const w of m.withdrawn) p.labels.delete(prefixKey(w));
       for (const x of m.labels) p.labels.set(prefixKey(x), x.label);
       if (m.addresses) p.addresses = new Set(m.addresses);
@@ -216,13 +239,16 @@ export class Mpls {
     const addresses = this.host.interfaces.filter((i) => i.ip && i.isUp).map((i) => i.ip!.address);
     let sent = false;
     for (const p of up) {
+      const all = p.behind >= LOST_AFTER;
+      if (all) Object.assign(p, { told: new Map(), toldAddresses: '', said: 0, behind: 0, repeats: p.repeats + 1 });
       const labels = [...want].filter(([k, v]) => p.told.get(k) !== v.label).map(([, v]) => v);
       const withdrawn = [...p.told.keys()].filter((k) => !want.has(k)).map((k) => ({ network: k.split('/')[0]!, prefix: Number(k.split('/')[1]) }));
       const moved = p.toldAddresses !== addresses.join();
       if (!labels.length && !withdrawn.length && !moved) continue;
       p.told = new Map([...want].map(([k, v]) => [k, v.label]));
       p.toldAddresses = addresses.join();
-      this.say(p, { type: 'mapping', labels, withdrawn, ...(moved ? { addresses } : {}) });
+      p.said++;
+      this.say(p, { type: 'mapping', ...(all ? { all } : {}), labels, withdrawn, ...(moved ? { addresses } : {}) });
       sent = true;
     }
     return was || sent;

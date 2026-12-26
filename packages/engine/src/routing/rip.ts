@@ -217,7 +217,8 @@ export class RipProcess {
     this.local = local;
 
     const offers = new Map<string, { network: Ipv4Address; prefix: number; metric: number; gateways: Gateway[]; tag?: number }>();
-    for (const { gw, routes } of this.heard.values()) {
+    // In a fixed order: which update came in first must not look like a change of an equal-cost route.
+    for (const [, { gw, routes }] of [...this.heard].sort(([a], [b]) => (a < b ? -1 : 1))) {
       if (!this.enabled(gw.iface)) continue;
       for (const r of routes) {
         const key = prefixKey(r);

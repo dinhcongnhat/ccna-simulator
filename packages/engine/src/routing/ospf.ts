@@ -647,7 +647,7 @@ export class OspfProcess {
       if (n.state === 'INIT' || !this.adjacent(oi, n)) return;
       // Databases are not exchanged between interfaces that disagree about the MTU.
       if (msg.mtu !== undefined && !oi.virtual && !oi.iface.ospf?.mtuIgnore && msg.mtu !== ipMtu(oi.iface)) return this.refuse(oi.iface, 'mtu');
-      this.dropWithdrawn(msg.routerId, lsas, oi);
+      this.dropWithdrawn(msg.routerId, lsas, oi, msg.at);
       this.install(lsas, n);
       // Answer every DBD until we are FULL: ours may have been dropped before they were ready.
       if (!n.sentDbd || n.state !== 'FULL') this.sendDbd(oi, n);
@@ -735,7 +735,7 @@ export class OspfProcess {
 
   private sendDbd(oi: OspfInterface, n: OspfNeighbor): void {
     n.sentDbd = true;
-    this.transmit(oi, { type: 'dbd', routerId: this.routerId!, area: oi.area, ...(oi.virtual || oi.iface.ospf?.mtuIgnore ? {} : { mtu: ipMtu(oi.iface) }), lsas: [...this.lsdb.values()].filter((l) => this.crosses(l, oi)) }, { ip: n.address, mac: n.mac });
+    this.transmit(oi, { type: 'dbd', routerId: this.routerId!, area: oi.area, ...(oi.virtual || oi.iface.ospf?.mtuIgnore ? {} : { mtu: ipMtu(oi.iface) }), at: this.host.clock, lsas: [...this.lsdb.values()].filter((l) => this.crosses(l, oi)) }, { ip: n.address, mac: n.mac });
   }
 
   /** End of a round: expire silent neighbors, elect, form adjacencies, originate LSAs and run SPF. */
@@ -853,11 +853,12 @@ export class OspfProcess {
   /**
    * A neighbor's database description lists every LSA it originated, so any of its LSAs we hold
    * that it no longer lists were withdrawn while we could not hear it. Real OSPF ages them out.
+   * One made after the list was (it came in over a faster link) is news, not a leftover.
    */
-  private dropWithdrawn(advRouter: Ipv4Address, lsas: Lsa[], oi: OspfInterface): void {
+  private dropWithdrawn(advRouter: Ipv4Address, lsas: Lsa[], oi: OspfInterface, at = Infinity): void {
     const listed = new Set(lsas.map((l) => this.key(l)));
     for (const [k, l] of this.lsdb) {
-      if (l.advRouter === advRouter && this.crosses(l, oi) && !listed.has(k)) {
+      if (l.advRouter === advRouter && l.originatedAt < at && this.crosses(l, oi) && !listed.has(k)) {
         this.lsdb.delete(k);
         this.flushed.set(k, l.seq);
         this.changedLsa('Remove', l);
@@ -1195,8 +1196,11 @@ export class OspfProcess {
     const out: AreaTree = { area, nets: new Map(), routers: new Map(), own: [] };
     for (const oi of this.ifaces.values()) {
       if (oi.area !== area || oi.virtual) continue;
-      const host = this.networkType(oi.iface) === 'loopback';
-      for (const { address, prefix } of netsOf(oi.iface)) out.own.push({ network: host ? address : networkAddress(address, prefix), prefix: host ? 32 : prefix, cost: this.cost(oi.iface), hops: [] });
+      const type = this.networkType(oi.iface);
+      // A loopback and a point-to-multipoint interface are known by their address alone (RFC 2328, 12.4.1.4).
+      const spot = !this.v6 && type === 'point-to-multipoint' && !oi.passive;
+      const host = type === 'loopback' || spot;
+      for (const { address, prefix } of netsOf(oi.iface)) out.own.push({ network: host ? address : networkAddress(address, prefix), prefix: host ? (this.v6 ? 128 : 32) : prefix, cost: spot ? 0 : this.v6 && type === 'loopback' ? 0 : this.cost(oi.iface), hops: [] });
     }
     for (const v of done.values()) {
       if (v.key === `R:${rid}`) continue;

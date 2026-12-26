@@ -1,0 +1,860 @@
+{
+ "id": "ccie-ospf-mpls",
+ "title": "CCIE demo · OSPF, MPLS, RIPv2, EIGRP",
+ "domain": "3.0",
+ "blueprint": [
+  "3.0"
+ ],
+ "difficulty": 3,
+ "kind": "guided",
+ "summary": "OSPFv2/v3 · Virtual link · MPLS LDP · RIPv2/RIPng · EIGRP · EtherChannel · IPv4 + IPv6",
+ "briefing": "Mô hình 6 router, 4 switch, 3 backbone. OSPF chia bốn vùng 0, 15, 17, 28; vùng 0 phía SW1–SW2 và R1 nối về backbone bằng virtual link. R4, R5, R6 chia sẻ tuyến giữa RIP, EIGRP và OSPF, có gắn tag để không lặp vòng. Từ PC1 thử tracert 178.1.3.100, sau đó shutdown Gi0/3 trên R3 rồi chạy lại để xem đường dự phòng.",
+ "topology": {
+  "devices": [
+   {
+    "hostname": "R1",
+    "kind": "router",
+    "at": [
+     110,
+     200
+    ],
+    "ports": 4,
+    "config": "conf t\nservice timestamps debug datetime msec\nservice timestamps log datetime msec\nhostname R1\nno ip domain lookup\nipv6 unicast-routing\ninterface GigabitEthernet0/0\ndescription VLAN 1\nip address 178.1.1.1 255.255.255.0\nipv6 address 2001:FF:1::1/64\nipv6 ospf 1 area 15\nip ospf 1 area 15\nno shutdown\ninterface GigabitEthernet0/1\ndescription VLAN 17 - SW1\nip address 178.1.17.1 255.255.255.0\nipv6 address 2001:FF:17::1/64\nipv6 ospf 1 area 17\nip ospf 1 area 17\nno shutdown\ninterface GigabitEthernet0/2\ndescription S0/0/0 - DLCI 105 to R5, 104 to R4\nip address 178.1.0.1 255.255.255.0\nipv6 address 2001:FF::1/64\nip access-group PVC-LEFT in\nmpls ip\nbandwidth 1544\nipv6 ospf 1 area 15\nip ospf 1 area 15\nip ospf network point-to-multipoint\nno shutdown\ninterface GigabitEthernet0/3\nno ip address\nshutdown\ninterface Loopback0\nip address 150.1.1.1 255.255.255.255\nipv6 address 2001:150:1:1::1/128\nipv6 ospf 1 area 15\nip ospf 1 area 15\nno shutdown\nrouter ospf 1\nrouter-id 150.1.1.1\narea 15 virtual-link 150.1.5.5\nipv6 router ospf 1\nrouter-id 150.1.1.1\narea 15 virtual-link 150.1.5.5\nip access-list extended PVC-LEFT\nremark No PVC to these routers\n10 deny ospf host 178.1.0.3 any\n20 deny udp host 178.1.0.3 any eq 646\n30 permit ip any any\nmpls ldp router-id Loopback0\nline con 0\nline vty 0 4\nend"
+   },
+   {
+    "hostname": "R2",
+    "kind": "router",
+    "at": [
+     860,
+     190
+    ],
+    "ports": 4,
+    "config": "conf t\nservice timestamps debug datetime msec\nservice timestamps log datetime msec\nhostname R2\nno ip domain lookup\nipv6 unicast-routing\ninterface GigabitEthernet0/0\ndescription VLAN 2\nip address 178.1.2.2 255.255.255.0\nipv6 address 2001:FF:2::2/64\nipv6 ospf 1 area 0\nip ospf 1 area 0\nno shutdown\ninterface GigabitEthernet0/1\ndescription VLAN 28 - SW2\nip address 178.1.28.2 255.255.255.0\nipv6 address 2001:FF:28::2/64\nipv6 ospf 1 area 28\nip ospf 1 area 28\nno shutdown\ninterface GigabitEthernet0/2\ndescription S0/0/0 - DLCI 213 to R3, 205 to R5\nip address 178.1.255.2 255.255.255.0\nipv6 address 2001:FF:255::2/64\nip access-group PVC-RIGHT in\nmpls ip\nbandwidth 1544\nipv6 ospf 1 area 0\nip ospf 1 area 0\nip ospf network point-to-multipoint\nno shutdown\ninterface GigabitEthernet0/3\nno ip address\nshutdown\ninterface Loopback0\nip address 150.1.2.2 255.255.255.255\nipv6 address 2001:150:1:2::2/128\nipv6 ospf 1 area 0\nip ospf 1 area 0\nno shutdown\nrouter ospf 1\nrouter-id 150.1.2.2\narea 28 virtual-link 150.1.8.8\nipv6 router ospf 1\nrouter-id 150.1.2.2\narea 28 virtual-link 150.1.8.8\nip access-list extended PVC-RIGHT\nremark No PVC to these routers\n10 deny ospf host 178.1.255.6 any\n20 deny udp host 178.1.255.6 any eq 646\n30 permit ip any any\nmpls ldp router-id Loopback0\nline con 0\nline vty 0 4\nend"
+   },
+   {
+    "hostname": "R3",
+    "kind": "router",
+    "at": [
+     490,
+     200
+    ],
+    "ports": 4,
+    "config": "conf t\nservice timestamps debug datetime msec\nservice timestamps log datetime msec\nhostname R3\nno ip domain lookup\nipv6 unicast-routing\ninterface GigabitEthernet0/0\ndescription VLAN 39 - SW3\nip address 178.1.39.3 255.255.255.0\nipv6 address 2001:FF:39::3/64\nipv6 ospf 1 area 0\nip ospf 1 area 0\nno shutdown\ninterface GigabitEthernet0/1\ndescription VLAN 3\nip address 178.1.3.3 255.255.255.0\nipv6 address 2001:FF:3::3/64\nipv6 ospf 1 area 0\nip ospf 1 area 0\nno shutdown\ninterface GigabitEthernet0/2\ndescription S0/0/0 - DLCI 304 to R4\nip address 178.1.0.3 255.255.255.0\nipv6 address 2001:FF::3/64\nip access-group PVC-LEFT in\nmpls ip\nbandwidth 1544\nipv6 ospf 1 area 15\nip ospf 1 area 15\nip ospf network point-to-multipoint\nno shutdown\ninterface GigabitEthernet0/3\ndescription S0/0/1 - DLCI 312 to R2, 316 to R6\nip address 178.1.255.3 255.255.255.0\nipv6 address 2001:FF:255::3/64\nip access-group PVC-RIGHT in\nmpls ip\nbandwidth 1544\nipv6 ospf 1 area 0\nip ospf 1 area 0\nip ospf network point-to-multipoint\nno shutdown\ninterface Loopback0\nip address 150.1.3.3 255.255.255.255\nipv6 address 2001:150:1:3::3/128\nipv6 ospf 1 area 0\nip ospf 1 area 0\nno shutdown\nrouter ospf 1\nrouter-id 150.1.3.3\nipv6 router ospf 1\nrouter-id 150.1.3.3\nip access-list extended PVC-LEFT\nremark No PVC to these routers\n10 deny ospf host 178.1.0.1 any\n20 deny udp host 178.1.0.1 any eq 646\n30 deny ospf host 178.1.0.5 any\n40 deny udp host 178.1.0.5 any eq 646\n50 permit ip any any\nip access-list extended PVC-RIGHT\nremark No PVC to these routers\n10 deny ospf host 178.1.255.5 any\n20 deny udp host 178.1.255.5 any eq 646\n30 permit ip any any\nmpls ldp router-id Loopback0\nline con 0\nline vty 0 4\nend"
+   },
+   {
+    "hostname": "R4",
+    "kind": "router",
+    "at": [
+     110,
+     800
+    ],
+    "ports": 4,
+    "config": "conf t\nservice timestamps debug datetime msec\nservice timestamps log datetime msec\nhostname R4\nno ip domain lookup\nipv6 unicast-routing\ninterface GigabitEthernet0/0\ndescription VLAN 45 - BB2, RIPv2\nip address 192.10.1.4 255.255.255.0\nipv6 address 2001:192:10:1::4/64\nipv6 rip RIP enable\nno shutdown\ninterface GigabitEthernet0/1\nno ip address\nshutdown\ninterface GigabitEthernet0/2\ndescription S0/0/0 - DLCI 401 to R1, 403 to R3\nip address 178.1.0.4 255.255.255.0\nipv6 address 2001:FF::4/64\nip access-group PVC-LEFT in\nmpls ip\nbandwidth 1544\nipv6 ospf 1 area 15\nip ospf 1 area 15\nip ospf network point-to-multipoint\nno shutdown\ninterface GigabitEthernet0/3\ndescription S0/1/0 - R5\nip address 178.1.54.4 255.255.255.0\nipv6 address 2001:FF:54::4/64\nbandwidth 1544\nipv6 ospf 1 area 15\nipv6 ospf network point-to-point\nip ospf 1 area 15\nip ospf network point-to-point\nno shutdown\ninterface Loopback0\nip address 150.1.4.4 255.255.255.255\nipv6 address 2001:150:1:4::4/128\nipv6 ospf 1 area 15\nip ospf 1 area 15\nno shutdown\nrouter ospf 1\nrouter-id 150.1.4.4\ndistance ospf external 130\nredistribute rip subnets route-map RIP-TO-OSPF\nrouter rip\nversion 2\nredistribute ospf 1 metric 3 route-map OSPF-TO-RIP\ndistribute-list prefix NO-DEFAULT in\nnetwork 192.10.1.0\ndefault-information originate\nno auto-summary\nipv6 router ospf 1\nrouter-id 150.1.4.4\ndistance ospf external 130\nredistribute rip RIP include-connected route-map RIP-TO-OSPF\nipv6 router rip RIP\nredistribute ospf 1 metric 3 include-connected route-map OSPF-TO-RIP\nredistribute static metric 1\nipv6 route ::/0 Null0 254\nip prefix-list NO-DEFAULT seq 5 deny 0.0.0.0/0\nip prefix-list NO-DEFAULT seq 10 permit 0.0.0.0/0 le 32\nroute-map RIP-TO-OSPF permit 10\nset tag 120\nroute-map OSPF-TO-RIP deny 10\nmatch tag 90 120\nroute-map OSPF-TO-RIP permit 20\nset metric 3\nip access-list extended PVC-LEFT\nremark No PVC to these routers\n10 deny ospf host 178.1.0.5 any\n20 deny udp host 178.1.0.5 any eq 646\n30 permit ip any any\nmpls ldp router-id Loopback0\nline con 0\nline vty 0 4\nend"
+   },
+   {
+    "hostname": "R5",
+    "kind": "router",
+    "at": [
+     490,
+     800
+    ],
+    "ports": 8,
+    "config": "conf t\nservice timestamps debug datetime msec\nservice timestamps log datetime msec\nhostname R5\nno ip domain lookup\nipv6 unicast-routing\ninterface GigabitEthernet0/0\ndescription VLAN 50 - SW4\nip address 178.1.50.5 255.255.255.0\nipv6 address 2001:FF:50::5/64\nipv6 ospf 1 area 0\nip ospf 1 area 0\nno shutdown\ninterface GigabitEthernet0/1\ndescription Trunk - VLAN 45 and 56\nno ip address\nno shutdown\ninterface GigabitEthernet0/2\ndescription S0/0/0 - both clouds\nno ip address\nno shutdown\ninterface GigabitEthernet0/3\ndescription S0/1/0 - R4\nip address 178.1.54.5 255.255.255.0\nipv6 address 2001:FF:54::5/64\nbandwidth 1544\nipv6 ospf 1 area 15\nipv6 ospf network point-to-point\nip ospf 1 area 15\nip ospf network point-to-point\nno shutdown\ninterface GigabitEthernet0/4\ndescription S0/1/1 - R6\nip address 178.1.56.5 255.255.255.0\nipv6 address 2001:FF:56::5/64\nbandwidth 1544\nipv6 ospf 1 area 0\nipv6 ospf network point-to-point\nip ospf 1 area 0\nip ospf network point-to-point\nno shutdown\ninterface GigabitEthernet0/5\nno ip address\nshutdown\ninterface GigabitEthernet0/6\nno ip address\nshutdown\ninterface GigabitEthernet0/7\nno ip address\nshutdown\ninterface Loopback0\nip address 150.1.5.5 255.255.255.255\nipv6 address 2001:150:1:5::5/128\nipv6 ospf 1 area 0\nip ospf 1 area 0\nno shutdown\ninterface GigabitEthernet0/1.45\ndescription VLAN 45 - BB2, RIPv2\nencapsulation dot1Q 45\nip address 192.10.1.5 255.255.255.0\nipv6 address 2001:192:10:1::5/64\nipv6 rip RIP enable\nno shutdown\ninterface GigabitEthernet0/1.56\ndescription VLAN 56 - BB3, RIPv2\nencapsulation dot1Q 56\nip address 204.12.1.5 255.255.255.0\nipv6 address 2001:204:12:1::5/64\nipv6 rip RIP enable\nno shutdown\ninterface GigabitEthernet0/2.501\ndescription S0/0/0.501 - DLCI 501 to R1\nencapsulation dot1Q 501\nip address 178.1.0.5 255.255.255.0\nipv6 address 2001:FF::5/64\nip access-group PVC-LEFT in\nmpls ip\nbandwidth 1544\nipv6 ospf 1 area 15\nip ospf 1 area 15\nip ospf network point-to-multipoint\nno shutdown\ninterface GigabitEthernet0/2.502\ndescription S0/0/0.502 - DLCI 502 to R2\nencapsulation dot1Q 502\nip address 178.1.255.5 255.255.255.0\nipv6 address 2001:FF:255::5/64\nip access-group PVC-RIGHT in\nmpls ip\nbandwidth 1544\nipv6 ospf 1 area 0\nip ospf 1 area 0\nip ospf network point-to-multipoint\nno shutdown\nrouter ospf 1\nrouter-id 150.1.5.5\ndistance ospf external 130\narea 15 virtual-link 150.1.1.1\nredistribute rip subnets route-map RIP-TO-OSPF\nrouter rip\nversion 2\nredistribute ospf 1 metric 3 route-map OSPF-TO-RIP\ndistribute-list prefix NO-DEFAULT in\nnetwork 192.10.1.0\nnetwork 204.12.1.0\ndefault-information originate\nno auto-summary\nipv6 router ospf 1\nrouter-id 150.1.5.5\ndistance ospf external 130\narea 15 virtual-link 150.1.1.1\nredistribute rip RIP include-connected route-map RIP-TO-OSPF\nipv6 router rip RIP\nredistribute ospf 1 metric 3 include-connected route-map OSPF-TO-RIP\nredistribute static metric 1\nipv6 route ::/0 Null0 254\nip prefix-list NO-DEFAULT seq 5 deny 0.0.0.0/0\nip prefix-list NO-DEFAULT seq 10 permit 0.0.0.0/0 le 32\nroute-map RIP-TO-OSPF permit 10\nset tag 120\nroute-map OSPF-TO-RIP deny 10\nmatch tag 90 120\nroute-map OSPF-TO-RIP permit 20\nset metric 3\nip access-list extended PVC-LEFT\nremark No PVC to these routers\n10 deny ospf host 178.1.0.3 any\n20 deny udp host 178.1.0.3 any eq 646\n30 deny ospf host 178.1.0.4 any\n40 deny udp host 178.1.0.4 any eq 646\n50 permit ip any any\nip access-list extended PVC-RIGHT\nremark No PVC to these routers\n10 deny ospf host 178.1.255.3 any\n20 deny udp host 178.1.255.3 any eq 646\n30 deny ospf host 178.1.255.6 any\n40 deny udp host 178.1.255.6 any eq 646\n50 permit ip any any\nmpls ldp router-id Loopback0\nline con 0\nline vty 0 4\nend"
+   },
+   {
+    "hostname": "R6",
+    "kind": "router",
+    "at": [
+     870,
+     810
+    ],
+    "ports": 8,
+    "config": "conf t\nservice timestamps debug datetime msec\nservice timestamps log datetime msec\nhostname R6\nno ip domain lookup\nipv6 unicast-routing\ninterface GigabitEthernet0/0\ndescription VLAN 56 - BB3, RIPv2\nip address 204.12.1.6 255.255.255.0\nipv6 address 2001:204:12:1::6/64\nipv6 rip RIP enable\nno shutdown\ninterface GigabitEthernet0/1\nno ip address\nshutdown\ninterface GigabitEthernet0/2\ndescription S0/0/0 - BB1\nno ip address\nno shutdown\ninterface GigabitEthernet0/3\ndescription S0/0/1 - DLCI 613 to R3\nip address 178.1.255.6 255.255.255.0\nipv6 address 2001:FF:255::6/64\nip access-group PVC-RIGHT in\nmpls ip\nbandwidth 1544\nipv6 ospf 1 area 0\nip ospf 1 area 0\nip ospf network point-to-multipoint\nno shutdown\ninterface GigabitEthernet0/4\ndescription S0/1/1 - R5\nip address 178.1.56.6 255.255.255.0\nipv6 address 2001:FF:56::6/64\nbandwidth 1544\nipv6 ospf 1 area 0\nipv6 ospf network point-to-point\nip ospf 1 area 0\nip ospf network point-to-point\nno shutdown\ninterface GigabitEthernet0/5\nno ip address\nshutdown\ninterface GigabitEthernet0/6\nno ip address\nshutdown\ninterface GigabitEthernet0/7\nno ip address\nshutdown\ninterface Loopback0\nip address 150.1.6.6 255.255.255.255\nipv6 address 2001:150:1:6::6/128\nipv6 ospf 1 area 0\nip ospf 1 area 0\nno shutdown\ninterface GigabitEthernet0/2.100\ndescription S0/0/0.100 - DLCI 100 to BB1\nencapsulation dot1Q 100\nip address 54.1.2.6 255.255.255.0\nipv6 address 2001:54:1:2::6/64\nbandwidth 1544\nipv6 eigrp 10\nno shutdown\nrouter eigrp 10\nnetwork 54.1.2.0 0.0.0.255\nredistribute ospf 1 metric 1544 2000 255 1 1500\nredistribute rip metric 1544 2000 255 1 1500\neigrp router-id 150.1.6.6\nrouter ospf 1\nrouter-id 150.1.6.6\ndistance ospf external 130\nredistribute rip subnets route-map RIP-TO-OSPF\nredistribute eigrp 10 subnets route-map EIGRP-TO-OSPF\nrouter rip\nversion 2\nredistribute ospf 1 metric 3 route-map OSPF-TO-RIP\ndistribute-list prefix NO-DEFAULT in\nnetwork 204.12.1.0\ndefault-information originate\nno auto-summary\nipv6 router ospf 1\nrouter-id 150.1.6.6\ndistance ospf external 130\nredistribute rip RIP include-connected route-map RIP-TO-OSPF\nredistribute eigrp 10 include-connected route-map EIGRP-TO-OSPF\nipv6 router eigrp 10\nredistribute ospf 1 metric 1544 2000 255 1 1500 include-connected\nredistribute rip RIP metric 1544 2000 255 1 1500 include-connected\neigrp router-id 150.1.6.6\nipv6 router rip RIP\nredistribute ospf 1 metric 3 include-connected route-map OSPF-TO-RIP\nredistribute static metric 1\nipv6 route ::/0 Null0 254\nip prefix-list NO-DEFAULT seq 5 deny 0.0.0.0/0\nip prefix-list NO-DEFAULT seq 10 permit 0.0.0.0/0 le 32\nroute-map RIP-TO-OSPF permit 10\nset tag 120\nroute-map OSPF-TO-RIP deny 10\nmatch tag 90 120\nroute-map OSPF-TO-RIP permit 20\nset metric 3\nroute-map EIGRP-TO-OSPF permit 10\nset tag 90\nip access-list extended PVC-RIGHT\nremark No PVC to these routers\n10 deny ospf host 178.1.255.2 any\n20 deny udp host 178.1.255.2 any eq 646\n30 deny ospf host 178.1.255.5 any\n40 deny udp host 178.1.255.5 any eq 646\n50 permit ip any any\nmpls ldp router-id Loopback0\nline con 0\nline vty 0 4\nend"
+   },
+   {
+    "hostname": "BB1",
+    "kind": "router",
+    "at": [
+     1060,
+     600
+    ],
+    "config": "conf t\nservice timestamps debug datetime msec\nservice timestamps log datetime msec\nhostname BB1\nno ip domain lookup\nipv6 unicast-routing\ninterface GigabitEthernet0/0\ndescription DLCI 100 - R6\nip address 54.1.2.254 255.255.255.0\nipv6 address 2001:54:1:2::254/64\nbandwidth 1544\nipv6 eigrp 10\nno shutdown\ninterface GigabitEthernet0/1\nno ip address\nshutdown\ninterface GigabitEthernet0/2\nno ip address\nshutdown\ninterface Loopback1\nip address 200.0.0.1 255.255.255.0\nipv6 address 2001:200::1/64\nipv6 eigrp 10\nno shutdown\ninterface Loopback2\nip address 200.0.1.1 255.255.255.0\nipv6 address 2001:200:0:1::1/64\nipv6 eigrp 10\nno shutdown\nrouter eigrp 10\nnetwork 54.1.2.0 0.0.0.255\nnetwork 200.0.0.0 0.0.1.255\neigrp router-id 200.0.0.1\nipv6 router eigrp 10\neigrp router-id 200.0.0.1\nline con 0\nline vty 0 4\nend"
+   },
+   {
+    "hostname": "BB2",
+    "kind": "router",
+    "at": [
+     300,
+     960
+    ],
+    "config": "conf t\nservice timestamps debug datetime msec\nservice timestamps log datetime msec\nhostname BB2\nno ip domain lookup\nipv6 unicast-routing\ninterface GigabitEthernet0/0\nip address 192.10.1.254 255.255.255.0\nipv6 address 2001:192:10:1::254/64\nipv6 rip RIP enable\nno shutdown\ninterface GigabitEthernet0/1\nno ip address\nshutdown\ninterface GigabitEthernet0/2\nno ip address\nshutdown\ninterface Loopback1\nip address 222.22.2.1 255.255.255.0\nipv6 address 2001:222:22:2::1/64\nipv6 rip RIP enable\nno shutdown\ninterface Loopback2\nip address 220.20.3.1 255.255.255.0\nipv6 address 2001:220:20:3::1/64\nipv6 rip RIP enable\nno shutdown\nrouter rip\nversion 2\nnetwork 192.10.1.0\nnetwork 222.22.2.0\nnetwork 220.20.3.0\nno auto-summary\nipv6 router rip RIP\nline con 0\nline vty 0 4\nend"
+   },
+   {
+    "hostname": "BB3",
+    "kind": "router",
+    "at": [
+     680,
+     960
+    ],
+    "config": "conf t\nservice timestamps debug datetime msec\nservice timestamps log datetime msec\nhostname BB3\nno ip domain lookup\nipv6 unicast-routing\ninterface GigabitEthernet0/0\nip address 204.12.1.254 255.255.255.0\nipv6 address 2001:204:12:1::254/64\nipv6 rip RIP enable\nno shutdown\ninterface GigabitEthernet0/1\nno ip address\nshutdown\ninterface GigabitEthernet0/2\nno ip address\nshutdown\ninterface Loopback1\nip address 30.0.0.1 255.255.0.0\nipv6 address 2001:30::1/64\nipv6 rip RIP enable\nno shutdown\ninterface Loopback2\nip address 31.0.0.1 255.255.0.0\nipv6 address 2001:31::1/64\nipv6 rip RIP enable\nno shutdown\nrouter rip\nversion 2\nnetwork 204.12.1.0\nnetwork 30.0.0.0\nnetwork 31.0.0.0\nno auto-summary\nipv6 router rip RIP\nline con 0\nline vty 0 4\nend"
+   },
+   {
+    "hostname": "SW1",
+    "kind": "switch",
+    "at": [
+     300,
+     30
+    ],
+    "ports": 24,
+    "config": "conf t\nservice timestamps debug datetime msec\nservice timestamps log datetime msec\nhostname SW1\nno ip domain lookup\nipv6 unicast-routing\nspanning-tree mode pvst\nip routing\nvlan 17\ninterface GigabitEthernet0/1\ndescription R1\nswitchport access vlan 17\nswitchport mode access\nspanning-tree portfast\nno shutdown\ninterface GigabitEthernet0/2\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/3\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/4\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/5\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/6\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/7\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/8\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/9\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/10\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/11\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/12\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/13\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/14\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/15\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/16\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/17\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/18\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/19\ndescription Po12 - SW2\nno switchport\nno ip address\nchannel-group 12 mode active\nno shutdown\ninterface GigabitEthernet0/20\ndescription Po12 - SW2\nno switchport\nno ip address\nchannel-group 12 mode active\nno shutdown\ninterface GigabitEthernet0/21\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/22\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/23\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/24\nswitchport mode access\nno shutdown\ninterface Vlan1\nno ip address\nshutdown\ninterface Loopback0\nip address 150.1.7.7 255.255.255.255\nipv6 address 2001:150:1:7::7/128\nipv6 ospf 1 area 17\nip ospf 1 area 17\nno shutdown\ninterface Vlan17\nip address 178.1.17.7 255.255.255.0\nipv6 address 2001:FF:17::7/64\nipv6 ospf 1 area 17\nip ospf 1 area 17\nno shutdown\ninterface Port-channel12\ndescription Po12 - SW2\nno switchport\nip address 178.1.78.7 255.255.255.0\nipv6 address 2001:FF:78::7/64\nipv6 ospf 1 area 0\nip ospf 1 area 0\nno shutdown\nrouter ospf 1\nrouter-id 150.1.7.7\nipv6 router ospf 1\nrouter-id 150.1.7.7\nline con 0\nline vty 0 4\nend"
+   },
+   {
+    "hostname": "SW2",
+    "kind": "switch",
+    "at": [
+     680,
+     30
+    ],
+    "ports": 24,
+    "config": "conf t\nservice timestamps debug datetime msec\nservice timestamps log datetime msec\nhostname SW2\nno ip domain lookup\nipv6 unicast-routing\nspanning-tree mode pvst\nip routing\nvlan 28\ninterface GigabitEthernet0/1\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/2\ndescription R2\nswitchport access vlan 28\nswitchport mode access\nspanning-tree portfast\nno shutdown\ninterface GigabitEthernet0/3\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/4\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/5\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/6\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/7\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/8\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/9\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/10\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/11\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/12\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/13\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/14\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/15\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/16\ndescription Po12 - SW1\nno switchport\nno ip address\nchannel-group 12 mode active\nno shutdown\ninterface GigabitEthernet0/17\ndescription Po12 - SW1\nno switchport\nno ip address\nchannel-group 12 mode active\nno shutdown\ninterface GigabitEthernet0/18\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/19\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/20\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/21\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/22\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/23\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/24\nswitchport mode access\nno shutdown\ninterface Vlan1\nno ip address\nshutdown\ninterface Loopback0\nip address 150.1.8.8 255.255.255.255\nipv6 address 2001:150:1:8::8/128\nipv6 ospf 1 area 28\nip ospf 1 area 28\nno shutdown\ninterface Vlan28\nip address 178.1.28.8 255.255.255.0\nipv6 address 2001:FF:28::8/64\nipv6 ospf 1 area 28\nip ospf 1 area 28\nno shutdown\ninterface Port-channel12\ndescription Po12 - SW1\nno switchport\nip address 178.1.78.8 255.255.255.0\nipv6 address 2001:FF:78::8/64\nipv6 ospf 1 area 0\nip ospf 1 area 0\nno shutdown\nrouter ospf 1\nrouter-id 150.1.8.8\narea 28 virtual-link 150.1.2.2\nipv6 router ospf 1\nrouter-id 150.1.8.8\narea 28 virtual-link 150.1.2.2\nline con 0\nline vty 0 4\nend"
+   },
+   {
+    "hostname": "SW3",
+    "kind": "switch",
+    "at": [
+     490,
+     330
+    ],
+    "ports": 24,
+    "config": "conf t\nservice timestamps debug datetime msec\nservice timestamps log datetime msec\nhostname SW3\nno ip domain lookup\nipv6 unicast-routing\nspanning-tree mode pvst\nip routing\nvlan 39\ninterface GigabitEthernet0/1\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/2\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/3\ndescription R3\nswitchport access vlan 39\nswitchport mode access\nspanning-tree portfast\nno shutdown\ninterface GigabitEthernet0/4\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/5\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/6\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/7\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/8\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/9\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/10\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/11\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/12\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/13\ndescription Po3 - SW4\nno switchport\nno ip address\nchannel-group 3 mode active\nno shutdown\ninterface GigabitEthernet0/14\ndescription Po3 - SW4\nno switchport\nno ip address\nchannel-group 3 mode active\nno shutdown\ninterface GigabitEthernet0/15\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/16\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/17\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/18\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/19\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/20\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/21\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/22\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/23\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/24\nswitchport mode access\nno shutdown\ninterface Vlan1\nno ip address\nshutdown\ninterface Loopback0\nip address 150.1.9.9 255.255.255.255\nipv6 address 2001:150:1:9::9/128\nipv6 ospf 1 area 0\nip ospf 1 area 0\nno shutdown\ninterface Vlan39\nip address 178.1.39.9 255.255.255.0\nipv6 address 2001:FF:39::9/64\nipv6 ospf 1 area 0\nip ospf 1 area 0\nno shutdown\ninterface Port-channel3\ndescription Po3 - SW4\nno switchport\nip address 178.1.30.9 255.255.255.0\nipv6 address 2001:FF:30::9/64\nipv6 ospf 1 area 0\nip ospf 1 area 0\nno shutdown\nrouter ospf 1\nrouter-id 150.1.9.9\nipv6 router ospf 1\nrouter-id 150.1.9.9\nline con 0\nline vty 0 4\nend"
+   },
+   {
+    "hostname": "SW4",
+    "kind": "switch",
+    "at": [
+     490,
+     480
+    ],
+    "ports": 24,
+    "config": "conf t\nservice timestamps debug datetime msec\nservice timestamps log datetime msec\nhostname SW4\nno ip domain lookup\nipv6 unicast-routing\nspanning-tree mode pvst\nip routing\nvlan 45\nvlan 50\nvlan 56\ninterface GigabitEthernet0/1\ndescription R5 F0/1\nswitchport trunk encapsulation dot1q\nswitchport trunk allowed vlan 45,56\nswitchport mode trunk\nno shutdown\ninterface GigabitEthernet0/2\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/3\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/4\ndescription R4\nswitchport access vlan 45\nswitchport mode access\nspanning-tree portfast\nno shutdown\ninterface GigabitEthernet0/5\ndescription R5 F0/0\nswitchport access vlan 50\nswitchport mode access\nspanning-tree portfast\nno shutdown\ninterface GigabitEthernet0/6\ndescription R6\nswitchport access vlan 56\nswitchport mode access\nspanning-tree portfast\nno shutdown\ninterface GigabitEthernet0/7\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/8\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/9\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/10\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/11\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/12\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/13\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/14\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/15\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/16\ndescription Po3 - SW3\nno switchport\nno ip address\nchannel-group 3 mode active\nno shutdown\ninterface GigabitEthernet0/17\ndescription Po3 - SW3\nno switchport\nno ip address\nchannel-group 3 mode active\nno shutdown\ninterface GigabitEthernet0/18\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/19\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/20\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/21\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/22\ndescription BB2\nswitchport access vlan 45\nswitchport mode access\nspanning-tree portfast\nno shutdown\ninterface GigabitEthernet0/23\ndescription BB3\nswitchport access vlan 56\nswitchport mode access\nspanning-tree portfast\nno shutdown\ninterface GigabitEthernet0/24\nswitchport mode access\nno shutdown\ninterface Vlan1\nno ip address\nshutdown\ninterface Loopback0\nip address 150.1.10.10 255.255.255.255\nipv6 address 2001:150:1:10::10/128\nipv6 ospf 1 area 0\nip ospf 1 area 0\nno shutdown\ninterface Vlan50\nip address 178.1.50.10 255.255.255.0\nipv6 address 2001:FF:50::10/64\nipv6 ospf 1 area 0\nip ospf 1 area 0\nno shutdown\ninterface Port-channel3\ndescription Po3 - SW3\nno switchport\nip address 178.1.30.10 255.255.255.0\nipv6 address 2001:FF:30::10/64\nipv6 ospf 1 area 0\nip ospf 1 area 0\nno shutdown\nrouter ospf 1\nrouter-id 150.1.10.10\nipv6 router ospf 1\nrouter-id 150.1.10.10\nline con 0\nline vty 0 4\nend"
+   },
+   {
+    "hostname": "FR-LEFT",
+    "kind": "switch",
+    "at": [
+     120,
+     610
+    ],
+    "ports": 24,
+    "config": "conf t\nservice timestamps debug datetime msec\nservice timestamps log datetime msec\nhostname FR-LEFT\nno ip domain lookup\nspanning-tree mode pvst\nvlan 501\nname CLOUD-LEFT\nvlan 502\nname CLOUD-RIGHT\ninterface GigabitEthernet0/1\ndescription R1 S0/0/0 - DLCI 104 105\nswitchport access vlan 501\nswitchport mode access\nspanning-tree portfast\nno shutdown\ninterface GigabitEthernet0/2\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/3\ndescription R3 S0/0/0 - DLCI 304\nswitchport access vlan 501\nswitchport mode access\nspanning-tree portfast\nno shutdown\ninterface GigabitEthernet0/4\ndescription R4 S0/0/0 - DLCI 401 403\nswitchport access vlan 501\nswitchport mode access\nspanning-tree portfast\nno shutdown\ninterface GigabitEthernet0/5\ndescription R5 S0/0/0 - DLCI 501 502\nswitchport trunk encapsulation dot1q\nswitchport trunk allowed vlan 501,502\nswitchport mode trunk\nno shutdown\ninterface GigabitEthernet0/6\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/7\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/8\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/9\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/10\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/11\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/12\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/13\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/14\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/15\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/16\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/17\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/18\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/19\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/20\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/21\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/22\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/23\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/24\ndescription FR-RIGHT\nswitchport trunk encapsulation dot1q\nswitchport trunk allowed vlan 502\nswitchport mode trunk\nno shutdown\ninterface Vlan1\nno ip address\nshutdown\nline con 0\nline vty 0 4\nend"
+   },
+   {
+    "hostname": "FR-RIGHT",
+    "kind": "switch",
+    "at": [
+     870,
+     600
+    ],
+    "ports": 24,
+    "config": "conf t\nservice timestamps debug datetime msec\nservice timestamps log datetime msec\nhostname FR-RIGHT\nno ip domain lookup\nspanning-tree mode pvst\nvlan 100\nname BB1-R6\nvlan 502\nname CLOUD-RIGHT\ninterface GigabitEthernet0/1\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/2\ndescription R2 S0/0/0 - DLCI 205 213\nswitchport access vlan 502\nswitchport mode access\nspanning-tree portfast\nno shutdown\ninterface GigabitEthernet0/3\ndescription R3 S0/0/1 - DLCI 312 316\nswitchport access vlan 502\nswitchport mode access\nspanning-tree portfast\nno shutdown\ninterface GigabitEthernet0/4\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/5\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/6\ndescription R6 S0/0/1 - DLCI 613\nswitchport access vlan 502\nswitchport mode access\nspanning-tree portfast\nno shutdown\ninterface GigabitEthernet0/7\ndescription R6 S0/0/0 - DLCI 100\nswitchport trunk encapsulation dot1q\nswitchport trunk allowed vlan 100\nswitchport mode trunk\nno shutdown\ninterface GigabitEthernet0/8\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/9\ndescription BB1\nswitchport access vlan 100\nswitchport mode access\nspanning-tree portfast\nno shutdown\ninterface GigabitEthernet0/10\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/11\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/12\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/13\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/14\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/15\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/16\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/17\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/18\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/19\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/20\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/21\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/22\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/23\nswitchport mode access\nno shutdown\ninterface GigabitEthernet0/24\ndescription FR-LEFT\nswitchport trunk encapsulation dot1q\nswitchport trunk allowed vlan 502\nswitchport mode trunk\nno shutdown\ninterface Vlan1\nno ip address\nshutdown\nline con 0\nline vty 0 4\nend"
+   },
+   {
+    "hostname": "PC1",
+    "kind": "pc",
+    "at": [
+     -80,
+     200
+    ],
+    "share": {
+     "folder": "Public",
+     "writable": false,
+     "enabled": false,
+     "files": [],
+     "directories": [],
+     "drives": []
+    },
+    "web": {
+     "http": true,
+     "https": true,
+     "sites": [
+      [
+       "*",
+       {
+        "title": "PC1",
+        "maintenance": false,
+        "certificate": {
+         "cn": "PC1",
+         "issuer": "PC1",
+         "expires": 1798761600000,
+         "san": []
+        },
+        "files": [
+         [
+          "/index.html",
+          {
+           "contentType": "text/html",
+           "body": "<h1>Intranet</h1><p>Welcome to the lab.</p><a href=\"/login.html\">Sign in</a>"
+          }
+         ],
+         [
+          "/login.html",
+          {
+           "contentType": "text/html",
+           "body": "<h1>Sign in</h1><p>Static training page</p><a href=\"/\">Home</a>"
+          }
+         ],
+         [
+          "/404.html",
+          {
+           "contentType": "text/html",
+           "body": "<h1>Page not found</h1><a href=\"/\">Home</a>"
+          }
+         ]
+        ]
+       }
+      ]
+     ]
+    },
+    "ip": "178.1.1.100/24",
+    "gateway": "178.1.1.1",
+    "ipv6": "2001:ff:1::100/64",
+    "gateway6": "2001:ff:1::1"
+   },
+   {
+    "hostname": "PC2",
+    "kind": "pc",
+    "at": [
+     1060,
+     190
+    ],
+    "share": {
+     "folder": "Public",
+     "writable": false,
+     "enabled": false,
+     "files": [],
+     "directories": [],
+     "drives": []
+    },
+    "web": {
+     "http": true,
+     "https": true,
+     "sites": [
+      [
+       "*",
+       {
+        "title": "PC2",
+        "maintenance": false,
+        "certificate": {
+         "cn": "PC2",
+         "issuer": "PC2",
+         "expires": 1798761600000,
+         "san": []
+        },
+        "files": [
+         [
+          "/index.html",
+          {
+           "contentType": "text/html",
+           "body": "<h1>Intranet</h1><p>Welcome to the lab.</p><a href=\"/login.html\">Sign in</a>"
+          }
+         ],
+         [
+          "/login.html",
+          {
+           "contentType": "text/html",
+           "body": "<h1>Sign in</h1><p>Static training page</p><a href=\"/\">Home</a>"
+          }
+         ],
+         [
+          "/404.html",
+          {
+           "contentType": "text/html",
+           "body": "<h1>Page not found</h1><a href=\"/\">Home</a>"
+          }
+         ]
+        ]
+       }
+      ]
+     ]
+    },
+    "ip": "178.1.2.100/24",
+    "gateway": "178.1.2.2",
+    "ipv6": "2001:ff:2::100/64",
+    "gateway6": "2001:ff:2::2"
+   },
+   {
+    "hostname": "PC3",
+    "kind": "pc",
+    "at": [
+     690,
+     200
+    ],
+    "share": {
+     "folder": "Public",
+     "writable": false,
+     "enabled": false,
+     "files": [],
+     "directories": [],
+     "drives": []
+    },
+    "web": {
+     "http": true,
+     "https": true,
+     "sites": [
+      [
+       "*",
+       {
+        "title": "PC3",
+        "maintenance": false,
+        "certificate": {
+         "cn": "PC3",
+         "issuer": "PC3",
+         "expires": 1798761600000,
+         "san": []
+        },
+        "files": [
+         [
+          "/index.html",
+          {
+           "contentType": "text/html",
+           "body": "<h1>Intranet</h1><p>Welcome to the lab.</p><a href=\"/login.html\">Sign in</a>"
+          }
+         ],
+         [
+          "/login.html",
+          {
+           "contentType": "text/html",
+           "body": "<h1>Sign in</h1><p>Static training page</p><a href=\"/\">Home</a>"
+          }
+         ],
+         [
+          "/404.html",
+          {
+           "contentType": "text/html",
+           "body": "<h1>Page not found</h1><a href=\"/\">Home</a>"
+          }
+         ]
+        ]
+       }
+      ]
+     ]
+    },
+    "ip": "178.1.3.100/24",
+    "gateway": "178.1.3.3",
+    "ipv6": "2001:ff:3::100/64",
+    "gateway6": "2001:ff:3::3"
+   }
+  ],
+  "links": [
+   [
+    "R1 Gi0/0",
+    "PC1 Eth0",
+    "crossover"
+   ],
+   [
+    "R2 Gi0/0",
+    "PC2 Eth0",
+    "crossover"
+   ],
+   [
+    "R3 Gi0/1",
+    "PC3 Eth0",
+    "crossover"
+   ],
+   [
+    "R1 Gi0/1",
+    "SW1 Gi0/1",
+    "straight"
+   ],
+   [
+    "R2 Gi0/1",
+    "SW2 Gi0/2",
+    "straight"
+   ],
+   [
+    "SW1 Gi0/19",
+    "SW2 Gi0/16",
+    "crossover"
+   ],
+   [
+    "SW1 Gi0/20",
+    "SW2 Gi0/17",
+    "crossover"
+   ],
+   [
+    "R3 Gi0/0",
+    "SW3 Gi0/3",
+    "straight"
+   ],
+   [
+    "SW3 Gi0/13",
+    "SW4 Gi0/16",
+    "crossover"
+   ],
+   [
+    "SW3 Gi0/14",
+    "SW4 Gi0/17",
+    "crossover"
+   ],
+   [
+    "SW4 Gi0/5",
+    "R5 Gi0/0",
+    "straight"
+   ],
+   [
+    "SW4 Gi0/1",
+    "R5 Gi0/1",
+    "straight"
+   ],
+   [
+    "SW4 Gi0/4",
+    "R4 Gi0/0",
+    "straight"
+   ],
+   [
+    "SW4 Gi0/6",
+    "R6 Gi0/0",
+    "straight"
+   ],
+   [
+    "SW4 Gi0/22",
+    "BB2 Gi0/0",
+    "straight"
+   ],
+   [
+    "SW4 Gi0/23",
+    "BB3 Gi0/0",
+    "straight"
+   ],
+   [
+    "R1 Gi0/2",
+    "FR-LEFT Gi0/1",
+    "straight"
+   ],
+   [
+    "R2 Gi0/2",
+    "FR-RIGHT Gi0/2",
+    "straight"
+   ],
+   [
+    "R3 Gi0/2",
+    "FR-LEFT Gi0/3",
+    "straight"
+   ],
+   [
+    "R4 Gi0/2",
+    "FR-LEFT Gi0/4",
+    "straight"
+   ],
+   [
+    "R5 Gi0/2",
+    "FR-LEFT Gi0/5",
+    "straight"
+   ],
+   [
+    "R6 Gi0/2",
+    "FR-RIGHT Gi0/7",
+    "straight"
+   ],
+   [
+    "R3 Gi0/3",
+    "FR-RIGHT Gi0/3",
+    "straight"
+   ],
+   [
+    "R6 Gi0/3",
+    "FR-RIGHT Gi0/6",
+    "straight"
+   ],
+   [
+    "BB1 Gi0/0",
+    "FR-RIGHT Gi0/9",
+    "straight"
+   ],
+   [
+    "FR-LEFT Gi0/24",
+    "FR-RIGHT Gi0/24",
+    "crossover"
+   ],
+   [
+    "R4 Gi0/3",
+    "R5 Gi0/3",
+    "crossover"
+   ],
+   [
+    "R5 Gi0/4",
+    "R6 Gi0/4",
+    "crossover"
+   ]
+  ],
+  "annotations": [
+   {
+    "id": "z1",
+    "type": "zone",
+    "at": [
+     265,
+     -25
+    ],
+    "size": [
+     170,
+     150
+    ],
+    "color": "#22c55e",
+    "opacity": 0.12,
+    "title": "OSPF area 17",
+    "shape": "rect",
+    "border": "dashed"
+   },
+   {
+    "id": "z2",
+    "type": "zone",
+    "at": [
+     645,
+     -25
+    ],
+    "size": [
+     170,
+     150
+    ],
+    "color": "#f59e0b",
+    "opacity": 0.12,
+    "title": "OSPF area 28",
+    "shape": "rect",
+    "border": "dashed"
+   },
+   {
+    "id": "z3",
+    "type": "zone",
+    "at": [
+     55,
+     555
+    ],
+    "size": [
+     225,
+     150
+    ],
+    "color": "#a855f7",
+    "opacity": 0.12,
+    "title": "MPLS + OSPF area 15",
+    "shape": "rect",
+    "border": "dashed"
+   },
+   {
+    "id": "z4",
+    "type": "zone",
+    "at": [
+     790,
+     545
+    ],
+    "size": [
+     225,
+     150
+    ],
+    "color": "#3b82f6",
+    "opacity": 0.12,
+    "title": "MPLS + OSPF area 0",
+    "shape": "rect",
+    "border": "dashed"
+   },
+   {
+    "id": "z5",
+    "type": "zone",
+    "at": [
+     265,
+     905
+    ],
+    "size": [
+     170,
+     150
+    ],
+    "color": "#ef4444",
+    "opacity": 0.12,
+    "title": "RIPv2 · VLAN 45",
+    "shape": "rect",
+    "border": "dashed"
+   },
+   {
+    "id": "z6",
+    "type": "zone",
+    "at": [
+     645,
+     905
+    ],
+    "size": [
+     170,
+     150
+    ],
+    "color": "#ef4444",
+    "opacity": 0.12,
+    "title": "RIPv2 · VLAN 56",
+    "shape": "rect",
+    "border": "dashed"
+   },
+   {
+    "id": "z7",
+    "type": "zone",
+    "at": [
+     1035,
+     545
+    ],
+    "size": [
+     150,
+     150
+    ],
+    "color": "#14b8a6",
+    "opacity": 0.12,
+    "title": "EIGRP 10",
+    "shape": "rect",
+    "border": "dashed"
+   },
+   {
+    "id": "n1",
+    "type": "note",
+    "at": [
+     1040,
+     770
+    ],
+    "size": [
+     250,
+     170
+    ],
+    "color": "#fbbf24",
+    "opacity": 0.95,
+    "fontSize": 13,
+    "text": "Serial / Frame Relay → Ethernet\nDLCI = VLAN 501 · 502 · 100\nS0/0/0 → Gi0/2 (R1–R6)\nS0/0/1 → Gi0/3 (R3, R6)\nS0/1/0 → Gi0/3 (R4, R5)\nS0/1/1 → Gi0/4 (R5, R6)"
+   }
+  ]
+ },
+ "objectives": [
+  {
+   "text": "R1 · OSPF ↔ SW1, area 17",
+   "check": {
+    "type": "ospfNeighbor",
+    "device": "R1",
+    "neighbor": "150.1.7.7",
+    "state": "FULL"
+   }
+  },
+  {
+   "text": "R1 · OSPF ↔ R5, DLCI 105",
+   "check": {
+    "type": "ospfNeighbor",
+    "device": "R1",
+    "neighbor": "150.1.5.5",
+    "state": "FULL"
+   }
+  },
+  {
+   "text": "R1 · OSPF ↔ R4, DLCI 104",
+   "check": {
+    "type": "ospfNeighbor",
+    "device": "R1",
+    "neighbor": "150.1.4.4",
+    "state": "FULL"
+   }
+  },
+  {
+   "text": "R3 · OSPF ↔ R4, DLCI 304",
+   "check": {
+    "type": "ospfNeighbor",
+    "device": "R3",
+    "neighbor": "150.1.4.4",
+    "state": "FULL"
+   }
+  },
+  {
+   "text": "R3 · OSPF ↔ R2, DLCI 312",
+   "check": {
+    "type": "ospfNeighbor",
+    "device": "R3",
+    "neighbor": "150.1.2.2",
+    "state": "FULL"
+   }
+  },
+  {
+   "text": "R3 · OSPF ↔ R6, DLCI 316",
+   "check": {
+    "type": "ospfNeighbor",
+    "device": "R3",
+    "neighbor": "150.1.6.6",
+    "state": "FULL"
+   }
+  },
+  {
+   "text": "R2 · OSPF ↔ R5, DLCI 205",
+   "check": {
+    "type": "ospfNeighbor",
+    "device": "R2",
+    "neighbor": "150.1.5.5",
+    "state": "FULL"
+   }
+  },
+  {
+   "text": "R2 · OSPF ↔ SW2, area 28",
+   "check": {
+    "type": "ospfNeighbor",
+    "device": "R2",
+    "neighbor": "150.1.8.8",
+    "state": "FULL"
+   }
+  },
+  {
+   "text": "SW1 · OSPF ↔ SW2, Po12",
+   "check": {
+    "type": "ospfNeighbor",
+    "device": "SW1",
+    "neighbor": "150.1.8.8",
+    "state": "FULL"
+   }
+  },
+  {
+   "text": "SW3 · OSPF ↔ SW4, Po3",
+   "check": {
+    "type": "ospfNeighbor",
+    "device": "SW3",
+    "neighbor": "150.1.10.10",
+    "state": "FULL"
+   }
+  },
+  {
+   "text": "R4 · OSPF ↔ R5, S0/1/0",
+   "check": {
+    "type": "ospfNeighbor",
+    "device": "R4",
+    "neighbor": "150.1.5.5",
+    "state": "FULL"
+   }
+  },
+  {
+   "text": "R5 · OSPF ↔ R6, S0/1/1",
+   "check": {
+    "type": "ospfNeighbor",
+    "device": "R5",
+    "neighbor": "150.1.6.6",
+    "state": "FULL"
+   }
+  },
+  {
+   "text": "SW1 · Po12: 2 × LACP",
+   "check": {
+    "type": "etherchannel",
+    "device": "SW1",
+    "group": 12,
+    "bundled": 2,
+    "protocol": "lacp"
+   }
+  },
+  {
+   "text": "SW3 · Po3: 2 × LACP",
+   "check": {
+    "type": "etherchannel",
+    "device": "SW3",
+    "group": 3,
+    "bundled": 2,
+    "protocol": "lacp"
+   }
+  },
+  {
+   "text": "R6 · EIGRP 10 ↔ BB1",
+   "check": {
+    "type": "eigrpNeighbor",
+    "device": "R6",
+    "as": 10,
+    "neighbor": "54.1.2.254"
+   }
+  },
+  {
+   "text": "R4 · RIPv2 ← BB2",
+   "check": {
+    "type": "route",
+    "device": "R4",
+    "network": "222.22.2.0",
+    "prefix": 24,
+    "code": "R"
+   }
+  },
+  {
+   "text": "R5 · RIPv2 ← BB3",
+   "check": {
+    "type": "route",
+    "device": "R5",
+    "network": "30.0.0.0",
+    "prefix": 16,
+    "code": "R"
+   }
+  },
+  {
+   "text": "PC1 → 178.1.2.100",
+   "check": {
+    "type": "ping",
+    "from": "PC1",
+    "to": "178.1.2.100",
+    "expect": "success"
+   }
+  },
+  {
+   "text": "PC1 → 178.1.3.100",
+   "check": {
+    "type": "ping",
+    "from": "PC1",
+    "to": "178.1.3.100",
+    "expect": "success"
+   }
+  },
+  {
+   "text": "PC1 → 200.0.0.1",
+   "check": {
+    "type": "ping",
+    "from": "PC1",
+    "to": "200.0.0.1",
+    "expect": "success"
+   }
+  },
+  {
+   "text": "PC2 → 222.22.2.1",
+   "check": {
+    "type": "ping",
+    "from": "PC2",
+    "to": "222.22.2.1",
+    "expect": "success"
+   }
+  },
+  {
+   "text": "PC3 → 30.0.0.1",
+   "check": {
+    "type": "ping",
+    "from": "PC3",
+    "to": "30.0.0.1",
+    "expect": "success"
+   }
+  },
+  {
+   "text": "PC1 → 2001:ff:2::100",
+   "check": {
+    "type": "ping",
+    "from": "PC1",
+    "to": "2001:ff:2::100",
+    "expect": "success"
+   }
+  },
+  {
+   "text": "PC2 → 2001:200::1",
+   "check": {
+    "type": "ping",
+    "from": "PC2",
+    "to": "2001:200::1",
+    "expect": "success"
+   }
+  },
+  {
+   "text": "PC3 → 2001:222:22:2::1",
+   "check": {
+    "type": "ping",
+    "from": "PC3",
+    "to": "2001:222:22:2::1",
+    "expect": "success"
+   }
+  }
+ ],
+ "solution": {}
+}

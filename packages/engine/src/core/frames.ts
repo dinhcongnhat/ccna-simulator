@@ -609,6 +609,8 @@ export interface OspfDbd {
   auth?: OspfAuth;
   /** Database descriptions: the IP MTU of the sending interface. */
   mtu?: number;
+  /** Database descriptions: when the list was made. On a slow link it arrives after newer LSAs did elsewhere. */
+  at?: number;
   lsas: Lsa[];
 }
 
@@ -1212,6 +1214,6 @@ export type MsdpMessage = { type: 'keepalive' } | { type: 'sa'; rp: Ipv4Address;
 
 /** LDP: hellos to all routers on a link (UDP 646), then a session (TCP 646) that hands out labels. */
 export type LdpMessage =
-  | { type: 'hello'; id: Ipv4Address; transport: Ipv4Address }
+  | { type: 'hello'; id: Ipv4Address; transport: Ipv4Address; /** Mappings heard in this session, by neighbor: a lost one is sent again, as TCP would. */ got?: Record<Ipv4Address, number> }
   | { type: 'init'; id: Ipv4Address }
-  | { type: 'mapping'; labels: { network: Ipv4Address; prefix: number; label: number }[]; withdrawn: { network: Ipv4Address; prefix: number }[]; addresses?: Ipv4Address[] };
+  | { type: 'mapping'; /** Everything there is, in place of what was said before. */ all?: boolean; labels: { network: Ipv4Address; prefix: number; label: number }[]; withdrawn: { network: Ipv4Address; prefix: number }[]; addresses?: Ipv4Address[] };
