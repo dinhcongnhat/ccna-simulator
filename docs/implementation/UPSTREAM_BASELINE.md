@@ -127,3 +127,6 @@ Clean HEAD 0701d25, existing lockfile and same academy documentation/engine base
 
 ## Scrollbars · 2026-12-26
 Clean HEAD 40f9658, same checked-in lockfile, documentation and engine baseline as the textbook reader release. Reviewed the global style imports, legal navigation and its active-section tracking, reader themes, simulator and AI scroll styles, xterm theme API and existing Playwright checks. In apps/web, `npm run typecheck` passed. The policy index and several panels use browser-specific thin controls alongside an unstyled window scrollbar.
+
+## Legal header theme · 2026-12-26
+Clean HEAD 78f092a. Same lockfile, documentation and engine baseline as the scrollbar release. Reviewed LegalView, BrandLogo, theme boot script, common header and legal styles. The policy header and both controls override theme variables with fixed dark colors. In apps/web, `npm run typecheck` passed.

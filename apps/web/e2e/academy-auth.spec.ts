@@ -124,3 +124,47 @@ test('mobile policy index opens, navigates to the contact section and folds away
   await expect(page.locator('.legal-page section h2').last()).toBeInViewport();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`legal header, wordmark and controls follow the saved ${theme} theme`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem('academy:appearance', value), theme);
+    const light = theme === 'light';
+    const bar = page.locator('.legal-topbar');
+    for (const path of ['./privacy', './terms']) {
+      await page.goto(path);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+      const { ink, background, controlFill, hoverFill } = await page.evaluate((light) => {
+        const style = getComputedStyle(document.documentElement);
+        const swatch = document.createElement('span');
+        function color(token: string) {
+          swatch.style.color = style.getPropertyValue(token);
+          return swatch.style.color;
+        }
+        return {
+          ink: color('--text'),
+          background: color(light ? '--panel' : '--bg'),
+          controlFill: color('--surface-subtle'),
+          hoverFill: color('--accent-soft'),
+        };
+      }, light);
+      await expect(bar).toHaveCSS('background-color', background);
+      await expect(bar.locator('.onl-letter').first()).toHaveCSS('fill', ink);
+      await expect(bar.locator('.btn-sm')).toHaveCount(2);
+      for (const control of await bar.locator('.btn-sm').all()) {
+        await expect(control).toHaveCSS('background-color', controlFill);
+        await expect(control).toHaveCSS('color', ink);
+        await control.hover();
+        await expect(control).toHaveCSS('background-color', hoverFill);
+        await expect(control).toHaveCSS('color', ink);
+        await page.mouse.move(2, 250);
+      }
+      await bar.locator('button').click();
+      await expect(bar.locator('a.btn-sm')).toHaveCSS('color', ink);
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.reload();
+      await expect(bar.locator('a.btn-sm')).toBeVisible();
+      expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await page.setViewportSize({ width: 1280, height: 540 });
+    }
+  });
+}
