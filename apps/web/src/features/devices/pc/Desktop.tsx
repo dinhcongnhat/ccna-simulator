@@ -4,6 +4,7 @@ import { DeviceConfigView } from '../../../components/DeviceConfigView';
 import { DeviceIcon, iconKindOf } from '../../../components/DeviceIcon';
 import { Glyph } from '../../../components/Glyph';
 import { useUiPrefs } from '../../../i18n/locale';
+import { CameraApp } from '../camera/CameraApp';
 import {OfficePanel} from '../printer/OfficePanel';
 import { SharedFolders } from './SharedFolders';
 import { remoteState } from './RemotePanels';
@@ -16,6 +17,7 @@ const titles = {
   putty: ['PuTTY', 'PuTTY'],
   files: ['Chia sẻ tệp', 'Share Folder'],
   browser: ['Trình duyệt', 'Browser'],
+  camera: ['Camera', 'Camera'],
   office:['In & quét','Print & Scan'],
   tools: ['Chẩn đoán', 'Diagnostics'],
   site: ['Web Server', 'Web Server'],
@@ -246,7 +248,7 @@ export function Desktop({
               <Glyph name="close" />
             </button>
           </header>
-          {id === 'putty' ? serial && <Putty line={serial} vi={vi} /> : id==='office'? <OfficePanel key={printId} draft={printDraft} pc={pc} vi={vi} onChanged={onChanged}/>:id === 'files' || id === 'computer' ? (
+          {id === 'putty' ? serial && <Putty line={serial} vi={vi} /> : id === 'camera' ? <CameraApp pc={pc} vi={vi} active={app === id} onChanged={onChanged} /> : id==='office'? <OfficePanel key={printId} draft={printDraft} pc={pc} vi={vi} onChanged={onChanged}/>:id === 'files' || id === 'computer' ? (
             <SharedFolders print={print} startHome={id==='computer'} pc={pc} vi={vi} onChanged={onChanged} />
           ) : (
             (id !== 'cli' || app === id) && (

@@ -26,7 +26,7 @@ export class Solid {
   }
   /** A box with soft edges, which catch the light. */
   soft(size: V3, at: V3, color: string, radius = 0.004, turn?: { rx?: number; ry?: number; rz?: number }): this {
-    return this.add(new RoundedBoxGeometry(...size, 2, Math.min(radius, ...size.map((s) => s / 2.01))), at, color, turn);
+    return this.add(new RoundedBoxGeometry(...size, 3, Math.min(radius, ...size.map((s) => s / 2.01))), at, color, turn);
   }
   /** A cylinder or a cone, standing up unless turned. */
   round(top: number, bottom: number, height: number, at: V3, color: string, turn?: { rx?: number; rz?: number }, sides = 28): this {

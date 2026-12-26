@@ -8,8 +8,9 @@ import type { CameraHandle } from '../RoomCamera';
 import type { Carry } from './gpu';
 import { carried, rackAt, type Grab } from './hand';
 import { AIM_M, DESK_AIM_M, nearestSocket, pick, rackSpotUnder, type Hit, type PickScene, type Ray } from './pick';
-import { hand, useHand, type DeskSlot, type Slot } from './state';
+import { hand, useHand, type AnySlot } from './state';
 import { deskPlaceAt } from './desk';
+import { polePlaceAt } from './pole';
 import type { BenchLayout } from '@ccna-sim/lab-domain';
 import type { V3 } from './wire';
 
@@ -32,9 +33,9 @@ export interface Act {
   nothing(): void;
   menu(target: MenuTarget): void;
   /** A place was chosen for the device that waits for one. */
-  place(slot: Slot | DeskSlot): void;
+  place(slot: AnySlot): void;
   /** A device was let go over a place. False when it does not fit there. */
-  drop(id: Id, slot: Slot | DeskSlot): boolean;
+  drop(id: Id, slot: AnySlot): boolean;
 }
 
 /** Everything the pointer needs to know, as it is at this moment. */
@@ -52,6 +53,8 @@ export interface Now {
   moving?: Id;
   /** The desk, when it is in the picture. */
   desk?: BenchLayout;
+  /** The camera poles, when they are. */
+  poles?: BenchLayout;
   act: Act;
 }
 
@@ -86,7 +89,7 @@ function aim(now: Now, x: number, y: number, pulling = false): Hit | undefined {
 }
 
 /** The place under the pointer, for a device that is not in the hand itself. */
-export function slotAt(now: Pick<Now, 'scene' | 'camera' | 'canvas' | 'desk'>, x: number, y: number): Slot | DeskSlot | undefined {
+export function slotAt(now: Pick<Now, 'scene' | 'camera' | 'canvas' | 'desk'>, x: number, y: number): AnySlot | undefined {
   const ray = rayAt(now, x, y);
   const spot = rackSpotUnder(now.scene.racks, ray);
   if (!spot) {
@@ -238,9 +241,13 @@ export function listen(el: HTMLElement, read: () => Now | undefined): () => void
     now.view.draw();
   }
 
-  function slotFor(now: Now, grab: Grab, at: V3): Slot | DeskSlot | undefined {
+  function slotFor(now: Now, grab: Grab, at: V3): AnySlot | undefined {
     const { device } = deviceOf(now, grab.id) ?? {};
     if (!device) return undefined;
+    if (device.aim) {
+      const pole = now.poles && polePlaceAt(now.poles, at[0], at[1]);
+      return pole === undefined ? undefined : { pole };
+    }
     const spot = device.rackMountable ? rackAt(now.scene.racks, at, device.heightU) : undefined;
     if (!spot) {
       const desk = now.desk && deskPlaceAt(now.desk, at[0], at[1]);
@@ -250,7 +257,7 @@ export function listen(el: HTMLElement, read: () => Now | undefined): () => void
     const startU = Math.max(1, Math.min(spot.rack.units - device.heightU + 1, Math.round(spot.startU)));
     const mountFace = device.placement?.mountFace ?? (grab.out[0] * Math.sin((spot.rack.rotationDeg * Math.PI) / 180) + grab.out[2] * Math.cos((spot.rack.rotationDeg * Math.PI) / 180) >= 0 ? 'front' : 'rear');
     const before = useHand.getState().slot;
-    if (before && !('desk' in before) && before.rackId === rackId && before.startU === startU && before.mountFace === mountFace) return before;
+    if (before && 'rackId' in before && before.rackId === rackId && before.startU === startU && before.mountFace === mountFace) return before;
     return { rackId, label: spot.rack.label, startU, mountFace, land: landing(rackId, startU, mountFace) };
   }
 

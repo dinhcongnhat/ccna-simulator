@@ -55,7 +55,8 @@ export interface TcpData {
   vpn?: VpnControl;
   shareReply?: import('../services/shares').ShareReply;
   officeReply?: import('../services/office').OfficeReply;
-  app: 'ipp' | 'escl' | 'jetdirect' | 'share' | 'sccp' | 'telnet' | 'ssh' | 'http' | 'https';
+  cameraReply?: import('../services/camera').CameraReply;
+  app: 'ipp' | 'escl' | 'jetdirect' | 'rtsp' | 'share' | 'sccp' | 'telnet' | 'ssh' | 'http' | 'https';
   text: string;
 }
 

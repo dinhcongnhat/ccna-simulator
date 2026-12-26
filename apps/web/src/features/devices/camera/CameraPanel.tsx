@@ -1,12 +1,38 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { CameraAim } from '@ccna-sim/engine';
 import { type HostProps } from '../shared';
+import { CameraScreen } from './CameraScreen';
 
-export function CameraPanel({ pc, isVi, notify, ipForm }: HostProps & { ipForm: React.ReactNode }) {
+
+export function CameraPanel({ pc, isVi, notify, ipForm, live, onChanged }: HostProps & { ipForm: React.ReactNode; /** There is room for the picture. */ live: boolean; onChanged: () => void }) {
   const [camLoc, setCamLoc] = useState(() => pc?.cameraConfig?.location ?? 'Main Entrance');
   const [camRes, setCamRes] = useState<'720p' | '1080p' | '4K'>(() => pc?.cameraConfig?.resolution ?? '1080p');
   const [camRtsp, setCamRtsp] = useState(() => String(pc?.cameraConfig?.rtspPort ?? 554));
   const [camPath, setCamPath] = useState(() => pc?.cameraConfig?.streamPath ?? '/stream1');
   const [camMotion, setCamMotion] = useState(() => pc?.cameraConfig?.motionDetect ?? true);
+  const stream = pc.camera.stream;
+  const [, redraw] = useState(0);
+  // The lab hears of a new direction once the hand rests.
+  const settle = useRef(0);
+  const changed = useRef(onChanged);
+  changed.current = onChanged;
+  const aim = (next: CameraAim) => {
+    pc.aimCamera(next);
+    redraw((n) => n + 1);
+    window.clearTimeout(settle.current);
+    settle.current = window.setTimeout(() => {
+      settle.current = 0;
+      changed.current();
+    }, 500);
+  };
+  useEffect(
+    () => () => {
+      if (!settle.current) return;
+      window.clearTimeout(settle.current);
+      changed.current();
+    },
+    [],
+  );
   const applyCameraMeta = (e: React.FormEvent) => {
     e.preventDefault();
     if (!pc) return;
@@ -27,25 +53,20 @@ export function CameraPanel({ pc, isVi, notify, ipForm }: HostProps & { ipForm: 
 
   return (
     <>
-      <div className="devcfg-camera-feed" data-testid="camera-status-card">
-        <div className="devcfg-section-head">
-          <div>
-            <strong style={{ color: '#fff', fontSize: 'var(--fs-base)' }}>
-              {camLoc} — {pc.hostname}
-            </strong>
-            <div style={{ color: '#9db4d3', fontSize: 'var(--fs-sm)', fontFamily: 'var(--font-mono)' }}>
-              rtsp://{pc.nic.ip?.address ?? '0.0.0.0'}:{camRtsp}
-              {camPath}
-            </div>
-          </div>
-          <span className="devcfg-camera-badge">
-            {camRes} · {!pc.nic.isUp ? (isVi ? 'Chưa nối cáp' : 'No link') : pc.nic.ip ? (isVi ? 'Đang phát' : 'Streaming') : isVi ? 'Chưa có IP' : 'No IP'}
+      <div className="cam-page" data-testid="camera-status-card">
+        {live &&
+          (stream && pc.powered && pc.network ? (
+            <CameraScreen network={pc.network} stream={stream} vi={isVi} onAim={aim} />
+          ) : (
+            <p className="cam-off">{isVi ? 'Đã tắt nguồn' : 'Powered off'}</p>
+          ))}
+        <div className="cam-facts">
+          <span>
+            rtsp://{pc.nic.ip?.address ?? '0.0.0.0'}:{pc.cameraConfig?.rtspPort}
+            {pc.cameraConfig?.streamPath}
           </span>
-        </div>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: 'var(--fs-sm)', color: '#cbd5e1' }}>
-          <span>RTSP {pc.cameraConfig?.rtspPort} · HTTP {pc.httpEnabled ? 80 : '—'}</span>
-          <span>MAC: {pc.nic.mac}</span>
-          <span>{camMotion ? (isVi ? 'Phát hiện chuyển động: BẬT' : 'Motion: ON') : isVi ? 'Chuyển động: TẮT' : 'Motion: OFF'}</span>
+          <span>{!pc.nic.isUp ? (isVi ? 'Chưa nối cáp' : 'No link') : pc.nic.ip ? (isVi ? 'Đang phát' : 'Streaming') : isVi ? 'Chưa có IP' : 'No IP'}</span>
+          <span>{pc.nic.mac}</span>
         </div>
       </div>
 

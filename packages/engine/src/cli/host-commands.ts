@@ -285,7 +285,7 @@ const TOPICS: ShowTopic[] = [
     name: 'camera',
     help: 'Stream settings',
     when: (pc) => pc.isCamera,
-    run: (pc) => fields([['Location', pc.cameraConfig?.location], ['Resolution', pc.cameraConfig?.resolution], ['RTSP', pc.cameraConfig && `rtsp://${pc.nic.ip?.address ?? '0.0.0.0'}:${pc.cameraConfig.rtspPort}${pc.cameraConfig.streamPath}`], ['Motion detection', pc.cameraConfig?.motionDetect ? 'on' : 'off']]),
+    run: (pc) => fields([['Location', pc.cameraConfig?.location], ['Resolution', pc.cameraConfig?.resolution], ['RTSP', pc.cameraConfig && `rtsp://${pc.nic.ip?.address ?? '0.0.0.0'}:${pc.cameraConfig.rtspPort}${pc.cameraConfig.streamPath}`], ['Motion detection', pc.cameraConfig?.motionDetect ? 'on' : 'off'], ['Direction', `pan ${pc.cameraAim.pan}, tilt ${pc.cameraAim.tilt}, zoom ${pc.cameraAim.zoom}x`]]),
   },
   {
     name: 'printer',

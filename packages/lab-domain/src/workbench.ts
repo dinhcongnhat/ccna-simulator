@@ -258,10 +258,14 @@ export function planDesk(state: PhysicalTopology, deviceId: Id, index: number): 
   const placement = state.placements.find((p) => p.deviceId === deviceId);
   if (placement?.locked) return { ok: false, error: { code: 'DEVICE_LOCKED', message: 'Placement is locked. Unlock it before moving.' } };
   const after = placement ? { ...state, placements: state.placements.filter((p) => p !== placement) } : state;
-  const now = [...benchLayout(after).slots.keys()];
-  const order = now.filter((id) => id !== deviceId);
-  order.splice(Math.max(0, Math.min(order.length, index)), 0, deviceId);
-  const same = !placement && order.every((id, i) => id === now[i]);
+  const { slots, poles } = benchLayout(after);
+  const [desk, hung] = [[...slots.keys()], [...poles.keys()]];
+  // Cameras have an order of their own, on their poles.
+  const now = poles.has(deviceId) ? hung : desk;
+  const mine = now.filter((id) => id !== deviceId);
+  mine.splice(Math.max(0, Math.min(mine.length, index)), 0, deviceId);
+  const same = !placement && mine.every((id, i) => id === now[i]);
+  const order = poles.has(deviceId) ? [...desk, ...mine] : [...mine, ...hung];
   return {
     ok: true,
     commands: [

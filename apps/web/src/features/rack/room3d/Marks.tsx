@@ -7,7 +7,8 @@ import { Boxes, Labels, Outlines, type Box, type Group, type Label, type Outline
 import { faced, useRoomKit } from './Stage';
 import { deskPlace } from './desk';
 import { GEAR_WIDTH, gearHeight, portKey, rackFrame, socketSize, toRoom, yawOf, type Placed } from './scene';
-import { onDesk, useHand } from './state';
+import { onDesk, onPole, useHand } from './state';
+import { polePlace } from './pole';
 
 /** What is drawn over the room to say what is picked, what fits, and where something would go. */
 
@@ -42,7 +43,9 @@ export const Marks = memo(function Marks({ places, compatible, yaw }: { places: 
         out.push({ ...base, size, middle: [0, 0, faced(p.yaw, yaw) * (m(p.device.depthMm) / 2 + 0.0026)] });
       } else {
         const { middle, size } = models.of(p).bounds;
-        out.push({ ...base, size: [size[0] + 0.02, size[2] + 0.02], middle: [middle[0], -0.0425, middle[2]], flat: true });
+        // What hangs on a pole gets its frame around it, not on a desk.
+        if (p.device.aim) out.push({ ...base, size: [size[0] + 0.012, size[1] + 0.012], middle: [middle[0], middle[1], 0.05] });
+        else out.push({ ...base, size: [size[0] + 0.02, size[2] + 0.02], middle: [middle[0], -0.0425, middle[2]], flat: true });
       }
     }
     return out;
@@ -71,7 +74,8 @@ export const Marks = memo(function Marks({ places, compatible, yaw }: { places: 
           bars.push({ ...place, boxes: [1, -1].flatMap((side) => [1, -1].map((face): Box => [side * (GEAR_WIDTH / 2 + 0.006), 0, face * z, 0.006, gearHeight(device.heightU) - 0.004, 0.003, FITS])) });
         } else {
           const { middle, size } = models.of(p).bounds;
-          frames.push({ ...place, size: [size[0] + 0.02, size[2] + 0.02], middle: [middle[0], -0.042, middle[2]], flat: true, color: FITS });
+          if (device.aim) frames.push({ ...place, size: [size[0] + 0.012, size[1] + 0.012], middle: [middle[0], middle[1], 0.05], color: FITS });
+          else frames.push({ ...place, size: [size[0] + 0.02, size[2] + 0.02], middle: [middle[0], -0.042, middle[2]], flat: true, color: FITS });
         }
         for (const x of fits) add(socketFrame(p, x.id, FITS));
       }
@@ -112,6 +116,10 @@ export const Landing = memo(function Landing({ racks, layout }: { racks: readonl
       const place = { id: '-slot', at: [x, y + 0.0016, z] as const, yaw: 0, scale: 1 };
       // From the front the board is nearly edge on: the bar on its edge is what one sees.
       return { frames: [{ ...place, middle: [0, 0, 0], size: [w, d], color: FITS, flat: true }], fills: [], bars: [{ ...place, boxes: [[0, -0.012, d / 2 + 0.024, w, 0.016, 0.004, FITS]] }] };
+    }
+    if (onPole(slot)) {
+      const place = { id: '-slot', at: polePlace(layout, slot.pole), yaw: 0, scale: 1 };
+      return { frames: [{ ...place, middle: [0, 0, 0.06], size: [0.17, 0.2], color: FITS }], fills: [{ ...place, boxes: [[0, 0, 0.03, 0.16, 0.19, 0.002, FITS]] }], bars: [] };
     }
     const rack = slot && racks.find((r) => r.id === slot.rackId);
     if (!slot || !rack) return { frames: [], fills: [], bars: [] };

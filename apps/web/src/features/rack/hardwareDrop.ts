@@ -1,6 +1,6 @@
 import type { DragEvent } from 'react';
 import { getDeviceProfile } from '@ccna-sim/device-catalog';
-import { benchLayout, checkSlot, planShift, planSwap, unitRange } from '@ccna-sim/lab-domain';
+import { benchLayout, checkSlot, hangs, planShift, planSwap, unitRange } from '@ccna-sim/lab-domain';
 import type { BasicCommand, DomainError, Id, MountFace } from '@ccna-sim/contracts';
 import { useStudio } from '../../state/studio';
 import { putOnDesk, shift, unmount } from './actions';
@@ -41,6 +41,9 @@ export interface Landing {
 export function lift(deviceId?: Id) {
   dragged = deviceId ? { deviceId } : undefined;
 }
+
+/** What is being dragged goes on a pole, wherever it is dropped. */
+export const draggingCamera = () => dragged !== undefined && 'profileId' in dragged && hangs(dragged.profileId);
 
 /** Where the dragged hardware would land if dropped on this U, and whether it may. */
 export function landing(rackId: Id, u: number, mountFace: MountFace): Landing | undefined {

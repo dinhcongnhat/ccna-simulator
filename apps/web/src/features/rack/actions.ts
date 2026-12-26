@@ -1,4 +1,5 @@
 import type { BasicCommand, DomainError, Id, PortRef } from '@ccna-sim/contracts';
+import { Pc } from '@ccna-sim/engine';
 import { planCable, planDesk, planDuplicate, planNudge, planReplug, planShift, planWithoutRacks, benchLayout, RACK_ONLY } from '@ccna-sim/lab-domain';
 import { useStudio } from '../../state/studio';
 import { useUiPrefs } from '../../i18n/locale';
@@ -44,9 +45,10 @@ export function putOnDesk(id: Id, index: number): boolean {
   const plan = planDesk(studio().runtime.currentPhysical, id, index);
   return plan.ok && !plan.commands.length ? true : follow(plan);
 }
-/** One place to the left or the right on the desk. */
+/** One place to the left or the right on the desk; for a camera, up or down its pole. */
 export function stepOnDesk(id: Id, by: 1 | -1): boolean {
-  const at = [...benchLayout(studio().runtime.currentPhysical).slots.keys()].indexOf(id);
+  const { slots, poles } = benchLayout(studio().runtime.currentPhysical);
+  const at = [...(poles.has(id) ? poles : slots).keys()].indexOf(id);
   return at + by >= 0 && putOnDesk(id, at + by);
 }
 
@@ -173,4 +175,11 @@ export function openConsole(id: Id) {
   studio().selectDevice(id);
   studio().openDock('terminal');
   requestAnimationFrame(() => document.querySelector<HTMLElement>('.dc-terminal-wrap textarea')?.focus());
+}
+/** Turns a camera by this many degrees, less when it is zoomed in. */
+export function turnCamera(id: Id, pan: number, tilt: number) {
+  const camera = studio().runtime.engineAdapter.getEngineDevice(id);
+  if (!(camera instanceof Pc)) return;
+  const { pan: p, tilt: t, zoom } = camera.cameraAim;
+  if (camera.aimCamera({ pan: p + pan / zoom, tilt: t + tilt / zoom })) studio().touchFromExternalCli();
 }

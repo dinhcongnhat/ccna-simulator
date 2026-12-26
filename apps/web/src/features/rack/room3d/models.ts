@@ -2,6 +2,7 @@ import type * as THREE from 'three';
 import type { ProjectedDevice } from '@ccna-sim/contracts';
 import type { Lamp } from './gpu';
 import type { Bounds, Placed } from './scene';
+import { HEAD } from './pole';
 import { Solid } from './solid';
 
 /**
@@ -11,6 +12,8 @@ import { Solid } from './solid';
  */
 export interface Model {
   solid: THREE.BufferGeometry;
+  /** What turns by itself: the head of a camera, around its joint. */
+  head?: THREE.BufferGeometry;
   /** For the pointer. */
   bounds: Bounds;
   /** The lit part of a computer: opens it. The turn is around the x axis. */
@@ -20,8 +23,8 @@ export interface Model {
 }
 
 const FLOOR = -0.043;
-const BLACK = '#12171f';
-const GREY = '#2b3440';
+const BLACK = '#171d27';
+const GREY = '#364251';
 const METAL = '#98a5b4';
 const WHITE = '#eef2f6';
 
@@ -47,13 +50,13 @@ function pc(): Model {
   s.soft([0.112, 0.006, 0.074], [mx, FLOOR + 0.003, mz], METAL, 0.003);
   // Keyboard and mouse.
   s.soft([0.17, 0.007, 0.06], [mx - 0.012, FLOOR + 0.0035, 0.088], GREY, 0.003);
-  keys(s, mx - 0.012, FLOOR + 0.0082, 0.088, 0.162, 0.052, 4, 14, '#46525f');
+  keys(s, mx - 0.012, FLOOR + 0.0082, 0.088, 0.162, 0.052, 4, 14, '#5b6878');
   s.soft([0.022, 0.011, 0.036], [0.034, FLOOR + 0.0055, 0.09], GREY, 0.0055);
   // Tower with an air inlet, and the plate its sockets are in.
-  s.soft([0.078, 0.165, 0.186], [0.095, FLOOR + 0.0855, -0.024], '#1c232d', 0.005);
+  s.soft([0.078, 0.165, 0.186], [0.095, FLOOR + 0.0855, -0.024], '#2c3644', 0.005);
   s.soft([0.068, 0.092, 0.003], [0.095, FLOOR + 0.113, 0.0695], '#0c1016', 0.0014);
-  for (let i = 0; i < 9; i++) s.box([0.056, 0.0022, 0.0012], [0.095, FLOOR + 0.079 + i * 0.0085, 0.0715], '#39444f');
-  s.soft([0.068, 0.032, 0.003], [0.095, -0.024, 0.0695], '#39444f', 0.0014);
+  for (let i = 0; i < 9; i++) s.box([0.056, 0.0022, 0.0012], [0.095, FLOOR + 0.079 + i * 0.0085, 0.0715], '#4a5767');
+  s.soft([0.068, 0.032, 0.003], [0.095, -0.024, 0.0695], '#4a5767', 0.0014);
   return {
     solid: s.build(),
     bounds: { middle: [-0.03, 0.068, 0], size: [0.33, 0.225, 0.236] },
@@ -103,16 +106,43 @@ function scanner(): Model {
   return { solid: s.build(), bounds: { middle: [0, 0.03, 0], size: [0.28, 0.17, 0.25] }, lamps: [[0.1, FLOOR + 0.055, 0.11, '#5dff9a', 0.012]] };
 }
 
+/** On its pole: the box with its sockets, and an arm. The head is a piece of its own, for it turns. */
 function camera(): Model {
   const s = new Solid();
-  s.round(0.042, 0.048, 0.008, [0, FLOOR + 0.004, -0.03], GREY);
-  s.soft([0.034, 0.028, 0.034], [0, FLOOR + 0.0145, 0.009], GREY, 0.003);
-  s.round(0.009, 0.009, 0.075, [0, FLOOR + 0.045, -0.03], METAL);
-  s.round(0.036, 0.036, 0.12, [0, 0.055, 0.004], WHITE, { rx: Math.PI / 2 }, 36);
-  s.round(0.039, 0.039, 0.03, [0, 0.055, 0.055], '#d5dde6', { rx: Math.PI / 2 }, 36);
-  s.round(0.033, 0.033, 0.004, [0, 0.055, 0.0705], BLACK, { rx: Math.PI / 2 }, 36);
-  s.round(0.017, 0.02, 0.008, [0, 0.055, 0.075], '#1d3a66', { rx: Math.PI / 2 }, 28);
-  return { solid: s.build(), bounds: { middle: [0, 0.03, 0], size: [0.11, 0.15, 0.17] }, lamps: [[0.024, 0.073, 0.0735, '#4fd8ff', 0.012]] };
+  const [px, py, pz] = HEAD;
+  s.soft([0.086, 0.056, 0.026], [0.0125, -0.03, 0.0122], WHITE, 0.006);
+  s.soft([0.074, 0.04, 0.002], [0.0125, -0.0305, 0.0252], '#d5dde6', 0.001);
+  for (const x of [-0.026, 0.051]) s.round(0.0021, 0.0021, 0.0016, [x, -0.0075, 0.0255], METAL, { rx: Math.PI / 2 }, 12);
+  // Clamps around the tube.
+  for (const y of [-0.05, -0.012, 0.05]) s.round(0.0252, 0.0252, 0.009, [0, y, pz], '#8b96a3', undefined, 40);
+  s.soft([0.02, 0.03, 0.012], [0, 0.046, 0.004], WHITE, 0.003);
+  // The arm, and the joint the head hangs from.
+  s.round(0.0092, 0.0092, -px, [px / 2, 0.05, pz], WHITE, { rz: Math.PI / 2 }, 28);
+  s.round(0.0135, 0.0135, 0.022, [px, 0.05, pz], '#d5dde6', undefined, 32);
+  s.round(0.0085, 0.0085, 0.05 - py - 0.02, [px, (0.05 + py) / 2 + 0.008, pz], METAL, undefined, 24);
+  // The lead from the box into the head.
+  s.round(0.0024, 0.0024, 0.036, [-0.032, 0.012, 0.004], BLACK, { rz: 0.75 }, 12);
+  return { solid: s.build(), head: cameraHead(), bounds: { middle: [-0.036, 0.004, 0.006], size: [0.2, 0.13, 0.17] }, lamps: [[0.043, -0.0115, 0.0268, '#5dff9a', 0.009]] };
+}
+
+/** The part that turns, around the joint; its glass looks along z. */
+function cameraHead(): THREE.BufferGeometry {
+  const s = new Solid();
+  const flat = { rx: Math.PI / 2 };
+  s.soft([0.02, 0.012, 0.034], [0, 0.0285, -0.004], '#d5dde6', 0.004);
+  s.round(0.0255, 0.0255, 0.098, [0, 0, 0.006], WHITE, flat, 48);
+  s.round(0.0255, 0.018, 0.016, [0, 0, -0.051], '#d5dde6', flat, 48);
+  s.round(0.0272, 0.0272, 0.012, [0, 0, 0.05], '#c5ced8', flat, 48);
+  s.round(0.0235, 0.0235, 0.003, [0, 0, 0.0565], BLACK, flat, 48);
+  s.round(0.0115, 0.0135, 0.007, [0, 0, 0.059], '#0a0e14', flat, 40);
+  s.round(0.0085, 0.0095, 0.003, [0, 0, 0.0632], '#28508c', flat, 36);
+  s.round(0.0035, 0.004, 0.0012, [-0.0025, 0.003, 0.0648], '#8fc2ff', flat, 20);
+  // The ring of lamps for the dark.
+  for (let i = 0; i < 10; i++) s.round(0.0021, 0.0021, 0.0016, [Math.cos((i * Math.PI) / 5) * 0.0186, Math.sin((i * Math.PI) / 5) * 0.0186, 0.0586], '#7a2733', flat, 10);
+  // A roof against sun and rain.
+  s.soft([0.058, 0.0028, 0.126], [0, 0.0292, 0.013], WHITE, 0.0014);
+  for (const x of [-1, 1]) s.soft([0.0028, 0.013, 0.126], [x * 0.0288, 0.0235, 0.013], WHITE, 0.0014);
+  return s.build();
 }
 
 function phone(): Model {
@@ -156,7 +186,7 @@ export class Models {
     return model;
   }
   dispose(): void {
-    for (const m of this.made.values()) m.solid.dispose();
+    for (const m of this.made.values()) [m.solid, m.head].forEach((g) => g?.dispose());
     this.made.clear();
   }
 }

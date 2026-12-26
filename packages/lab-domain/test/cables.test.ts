@@ -4,6 +4,7 @@ import { portsOf } from '@ccna-sim/device-catalog';
 import {
   BENCH,
   RACK_SIGN_MM,
+  SWAG_MM,
   benchLayout,
   cableLanes,
   computeCableWaypointsMm,
@@ -91,7 +92,7 @@ describe('the way of a cable', () => {
     }
   });
 
-  it('leaves a cabinet only over the roof to another one, and at the height of the basket to the desk', () => {
+  it('leaves a cabinet only over the roof to another one, and hangs over to the desk beside it', () => {
     const top = ladderHeightMm(state.racks);
     for (const end of [...ports('sw3'), ...ports('sw4')]) {
       const other = end.deviceId === 'sw3' ? 'b' : 'short';
@@ -108,8 +109,27 @@ describe('the way of a cable', () => {
     expect(between.length).toBeGreaterThan(0);
     for (const p of between) {
       expect(p[1]).toBeLessThan(BENCH.surfaceMm - BENCH.boardMm);
-      expect(p[1]).toBeGreaterThan(BENCH.surfaceMm - BENCH.boardMm - 40);
+      expect(p[1]).toBeGreaterThan(BENCH.surfaceMm - BENCH.boardMm - 40 - SWAG_MM.most);
     }
+    const lowest = Math.min(...between.map((p) => p[1]));
+    expect(lowest).toBeLessThan(BENCH.surfaceMm - BENCH.boardMm - SWAG_MM.least);
+  });
+
+  it('has some length to spare: a loop under the lower device, a belly between neighbours', () => {
+    const [up, down] = [ports('r1')[0]!, ports('sw1')[0]!];
+    const socket = (ref: PortRef) => portWorldAnchorMm(state, ref)!.positionMm[1];
+    const loops = Array.from({ length: 15 }, (_, lane) => socket(down) - Math.min(...wire(state, up, down, lane).map((p) => p[1])));
+    // Out over the top of the device first, so below its socket there is less of the loop to see.
+    expect(Math.min(...loops)).toBeGreaterThan(12);
+    // No two cords are cut to the same length.
+    expect(Math.max(...loops) - Math.min(...loops)).toBeGreaterThan(25);
+    // The other way round it is the same cable.
+    expect(Math.min(...wire(state, down, up, 4).map((p) => p[1]))).toBeCloseTo(Math.min(...wire(state, up, down, 4).map((p) => p[1])), 1);
+    const row = portsOfDevice(state, 'sw1').filter((p) => p.role === 'network' && p.supported);
+    const [first, next, farther] = [row[0]!, row[1]!, row.filter((p) => p.anchorMm[1] === row[0]!.anchorMm[1])[6]!].map((p) => at('sw1', p.id));
+    const belly = (b: PortRef) => Math.min(socket(first!), socket(b)) - Math.min(...wire(state, first!, b, 4).map((p) => p[1]));
+    expect(belly(farther!)).toBeGreaterThan(20);
+    expect(belly(farther!)).toBeGreaterThan(belly(next!));
   });
 
   it('goes over cabinets that stand between it and the desk, never through them', () => {

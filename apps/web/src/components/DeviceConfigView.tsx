@@ -485,7 +485,7 @@ function HostConfigView({
         )}
 
         {/* ==================== CAMERA & IP TAB ==================== */}
-        {tab === 'camera' && pc && <CameraPanel key={pc.id} pc={pc} isVi={isVi} notify={notify} ipForm={<>{identity}{ipForm}</>} />}
+        {tab === 'camera' && pc && <CameraPanel key={pc.id} pc={pc} isVi={isVi} notify={notify} live={variant === 'modal'} onChanged={onChanged} ipForm={<>{identity}{ipForm}</>} />}
 
         {/* ==================== LAPTOP WI-FI TAB ==================== */}
         {tab === 'vpn' && pc && <VpnPanel key={pc.id} pc={pc} isVi={isVi} notify={notify} />}

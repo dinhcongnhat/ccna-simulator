@@ -116,6 +116,7 @@ export function captureDevice(dev: Device): DeviceSpec {
       spec.printerSettings={...dev.printerConfig};
     }
     if (dev.office.address) spec.officeAddress=dev.office.address;
+    if (dev.camera.list.length) spec.cameras = [...dev.camera.list];
     if (dev.isVoip) {
       spec.voip = true;
       spec.mac = dev.nic.mac;
@@ -216,6 +217,7 @@ export function configureDevice(d: Device, spec: Partial<DeviceSpec>): void {
   if (d instanceof Pc && spec.printerSettings) d.office.restore(spec.printerSettings);
   if (d instanceof Pc && spec.cameraSettings) d.configureCamera(spec.cameraSettings);
   if (d instanceof Pc && spec.officeAddress) d.office.restoreTarget(spec.officeAddress);
+  if (d instanceof Pc && spec.cameras) d.camera.restore(spec.cameras);
   if (d instanceof LightweightAp && spec.primaryBase && typeof spec.primaryBase.name==='string' && spec.primaryBase.name.length<=64 && typeof spec.primaryBase.address==='string' && isValidIp(spec.primaryBase.address)) d.primaryBase={...spec.primaryBase};
   if (d instanceof Pc && spec.share) d.shares.restore(spec.share);
   if (d instanceof Pc && spec.web) d.web.restore(spec.web);

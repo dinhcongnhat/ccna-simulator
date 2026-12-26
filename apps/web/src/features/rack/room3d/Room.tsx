@@ -7,7 +7,8 @@ import { useStudio } from '../../../state/studio';
 import type { PlugLook } from './hardware';
 import { looseRoute } from './hand';
 import { Landing, Marks, Names } from './Marks';
-import { Cabinets, Cables, Desk, Devices, LooseCables, RoomKitProvider, Surroundings, faced, rendererName, useRoomKit, type RoomKit } from './Stage';
+import { Cabinets, Cables, Desk, Devices, LooseCables, Poles, RoomKitProvider, Sight, Surroundings, faced, useRoomKit, type RoomKit } from './Stage';
+import { rendererName } from './renderer';
 import { placeOf, type Placed } from './scene';
 import { useHand } from './state';
 import type { V3 } from './wire';
@@ -20,6 +21,8 @@ export interface RoomProps {
   cables: readonly CableSegment[];
   layout: BenchLayout;
   deskShown: boolean;
+  /** The camera poles are in the picture. */
+  polesShown: boolean;
   /** Left, right, back and front of what stands in the room. */
   area: readonly [number, number, number, number];
   /** Direction to the viewer, around the vertical axis. */
@@ -46,10 +49,12 @@ export const Room = memo(function Room({ onKit, ...props }: RoomProps) {
 
 const NONE: ReadonlySet<string> = new Set();
 
-function Stage({ racks, devices, places, cables, layout, deskShown, area, yaw, activeId, compatible, dark, high, jump, near }: Omit<RoomProps, 'onKit'>) {
+function Stage({ racks, devices, places, cables, layout, deskShown, polesShown, area, yaw, activeId, compatible, dark, high, jump, near }: Omit<RoomProps, 'onKit'>) {
   const { carry } = useRoomKit();
   const picked = useStudio((s) => s.selectedCableId);
   const pulled = useStudio((s) => s.cableTool.moving);
+  const chosen = useStudio((s) => s.selectedDeviceId);
+  const watcher = places.find((p) => p.device.id === chosen && p.device.aim && p.device.powered);
   const held = useHand((s) => s.held);
   const gliding = useGlide(places, held, jump);
 
@@ -82,10 +87,12 @@ function Stage({ racks, devices, places, cables, layout, deskShown, area, yaw, a
     <>
       <Surroundings dark={dark} high={high} area={area} facing={faced(0, yaw)} />
       <Cabinets racks={racks} devices={devices} activeId={activeId} yaw={yaw} high={high} dark={dark} />
-      <Desk layout={deskShown ? layout : undefined} racks={racks} cables={drawn} dark={dark} high={high} />
+      <Desk layout={deskShown ? layout : undefined} racks={racks} devices={devices} cables={drawn} dark={dark} high={high} />
+      {polesShown && <Poles layout={layout} dark={dark} high={high} />}
       <Devices places={places} plugs={plugs} pulled={out} high={high} near={near} />
       <Cables cables={drawn} pickedId={picked} loose={looseIds} high={high} />
       {loose.length > 0 && <LooseCables cables={loose} route={route} />}
+      {watcher && <Sight place={watcher} />}
       <Marks places={places} compatible={compatible} yaw={yaw} />
       <Landing racks={racks} layout={layout} />
       <Names places={places} cables={drawn} dark={dark} />

@@ -8,8 +8,8 @@ import { Solid } from './solid';
 
 /** The cabinet: an open frame of black steel with a line of light down both posts and a lit sign on the roof. */
 
-const STEEL = '#1a212b';
-const EDGE = '#262f3b';
+const STEEL = '#28323f';
+const EDGE = '#354151';
 const DARK = '#0b0f15';
 const PIT = '#05070a';
 /** The colours of the name, from the top of the light line to its foot. */
@@ -43,13 +43,18 @@ export function cabinetSolid(rack: Rack): THREE.BufferGeometry {
   for (const z of both) s.box([w * 0.62, 0.012, 0.002], [0, 0.06, z * (d / 2)], PIT);
   if (closed) {
     for (const x of both) {
-      s.box([0.003, h - 0.11, d - 0.054], [x * (w / 2 - 0.0045), h / 2 + 0.006, 0], '#141a22');
+      s.box([0.003, h - 0.11, d - 0.054], [x * (w / 2 - 0.0045), h / 2 + 0.006, 0], '#202a36');
       for (const f of [0.36, 0.68]) s.box([0.0016, 0.005, d - 0.07], [x * (w / 2 - 0.0026), h * f, 0], PIT);
       for (const f of [0.2, 0.52, 0.84]) s.soft([0.006, 0.05, 0.016], [x * (w / 2 - 0.002), h * f, d / 2 - 0.09], '#323d4b', 0.003);
     }
     // Nothing closes the front or the back; looking in, the far side is dark. Each sheet is seen from inside only.
-    s.sheet(open * 2, mount, [0, middle, -d / 2 + 0.02], '#101722', { bottom: '#070a10' });
-    s.sheet(open * 2, mount, [0, middle, d / 2 - 0.02], '#101722', { ry: Math.PI, bottom: '#070a10' });
+    for (const z of both) {
+      const ry = z > 0 ? Math.PI : 0;
+      s.sheet(open * 2, mount, [0, middle, z * (d / 2 - 0.02)], '#131b27', { ry, bottom: '#090d14' });
+      // The ribs of the door over there. Finer or brighter ones shimmer while the picture moves.
+      for (let i = 0; i < 9; i++) s.sheet(0.024, mount - 0.09, [(i - 4) * ((open * 2 - 0.07) / 8), middle, z * (d / 2 - 0.0215)], '#1b2533', { ry, bottom: '#0e141d' });
+      for (const f of [0.04, 0.5, 0.96]) s.sheet(open * 2 - 0.02, 0.03, [0, floor + mount * f, z * (d / 2 - 0.0225)], '#364557', { ry, bottom: '#263242' });
+    }
   } else {
     for (const x of both) for (const y of [floor + 0.012, h * 0.5, ceiling - 0.012]) s.soft([0.014, 0.024, d - 0.05], [x * (w / 2 - 0.01), y, 0], STEEL, 0.003);
   }

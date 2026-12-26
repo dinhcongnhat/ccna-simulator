@@ -113,7 +113,8 @@ export const Rack2DElevation = memo(function Rack2DElevation({ openPorts }: { op
   const natural = projection.racks.length * CABINET_PX + (projection.racks.length - 1) * 22;
   const scale = all && fit && width ? Math.floor(Math.min(1, Math.max(0.7, width / natural)) * 100) / 100 : 1;
   // In the order they stand on the desk.
-  const spots = [...benchLayout(useStudio.getState().runtime.currentPhysical).slots.keys()];
+  const { slots, poles } = benchLayout(useStudio.getState().runtime.currentPhysical);
+  const spots = [...slots.keys(), ...poles.keys()];
   const loose = projection.devices.filter((d) => !d.placement).sort((a, b) => spots.indexOf(a.id) - spots.indexOf(b.id));
   const selected = projection.devices.find((d) => d.id === selectedDeviceId);
   const zoomed = projection.devices.find((d) => d.id === s.portZoomId);

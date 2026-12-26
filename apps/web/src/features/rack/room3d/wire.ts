@@ -20,11 +20,14 @@ export function roundPath(corners: readonly V3[], radius: number, steps = 5): V3
     const [back, on] = [sub(a, p), sub(b, p)];
     const [far, near] = [Math.hypot(...back), Math.hypot(...on)];
     if (far < 1e-6 || near < 1e-6) continue;
-    const cut = Math.min(radius, far / 2, near / 2);
+    const turn = Math.PI - Math.acos(Math.max(-1, Math.min(1, dot(unit(back), unit(on)))));
+    if (turn < 0.012) continue; // straight on
+    // A slight turn is drawn out as long as there is room for it, in as few pieces as it needs.
+    const cut = Math.min(turn < 0.5 ? Math.max(radius, 0.06) : radius, far / 2, near / 2);
+    const pieces = Math.min(steps, Math.max(1, Math.ceil((steps * turn) / 1.2)));
     const [from, to] = [along(p, unit(back), cut), along(p, unit(on), cut)];
-    if (dot(unit(back), unit(on)) < -0.9995) continue; // straight on
-    for (let k = 0; k <= steps; k++) {
-      const t = k / steps;
+    for (let k = 0; k <= pieces; k++) {
+      const t = k / pieces;
       const [u, v, w] = [(1 - t) ** 2, 2 * t * (1 - t), t * t];
       out.push([from[0] * u + p[0] * v + to[0] * w, from[1] * u + p[1] * v + to[1] * w, from[2] * u + p[2] * v + to[2] * w]);
     }
@@ -32,6 +35,61 @@ export function roundPath(corners: readonly V3[], radius: number, steps = 5): V3
   out.push(corners.at(-1)!);
   return out;
 }
+
+/** A number of its own for every cable, from its name. */
+export function seedOf(id: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619) >>> 0;
+  return hash;
+}
+/** Always the same row of numbers from 0 to 1 for the same seed. */
+function rolls(seed: number): () => number {
+  let s = seed || 1;
+  return () => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    return (s >>> 0) / 4294967296;
+  };
+}
+
+/** How far a cable strays from its way, in metres: little enough to stay in its channel and its tray. */
+const STRAY = { side: 0.0055, sag: 0.0095, supported: 0.004 } as const;
+/**
+ * The way of a cable as a real one lies: long pieces wander a little and give way to their weight.
+ * The first and the last piece stay straight, for a plug holds them. The same seed, the same shape.
+ */
+export function loosen(corners: readonly V3[], seed: number): V3[] {
+  const roll = rolls(seed);
+  const out: V3[] = [corners[0]!];
+  for (let i = 1; i < corners.length; i++) {
+    const [a, b] = [corners[i - 1]!, corners[i]!];
+    const d = sub(b, a);
+    const long = Math.hypot(...d);
+    const waves = [roll(), roll(), roll(), roll()] as const;
+    if (i > 1 && i < corners.length - 1 && long > 0.13) {
+      const dir = unit(d);
+      const lying = Math.abs(dir[1]) < 0.4;
+      const across = lying ? unit(cross(dir, [0, 1, 0])) : ([1, 0, 0] as const);
+      const other = lying ? ([0, 1, 0] as const) : unit(cross(dir, across));
+      const pieces = Math.min(14, Math.max(3, Math.round(long / 0.12)));
+      const wide = Math.min(STRAY.side, long * 0.024);
+      // Along a row of devices it gives way; what lies in a tray or on a ladder is held up.
+      const sag = lying && Math.abs(dir[0]) > 0.7 ? (long < 0.6 ? Math.min(STRAY.sag, long * 0.024) : STRAY.supported) * (0.55 + 0.45 * waves[2]) : 0;
+      const turns = Math.max(1, long / 0.55);
+      for (let k = 1; k < pieces; k++) {
+        const t = k / pieces;
+        const free = Math.min(1, 4 * t * (1 - t) * 1.4);
+        const p = along(along(a, d, t), across, free * wide * Math.sin((waves[0] + t * turns * (0.8 + waves[1] * 0.5)) * Math.PI * 2));
+        out.push(lying ? [p[0], p[1] - 4 * t * (1 - t) * sag, p[2]] : along(p, other, free * wide * Math.sin((waves[3] + t * turns * (0.7 + waves[2] * 0.6)) * Math.PI * 2)));
+      }
+    }
+    out.push(b);
+  }
+  return out;
+}
+/** The line a cable takes through the room (metres), from the corners of its way in millimetres. */
+export const cableLine = (route: readonly V3[], media: string, seed: number): V3[] => roundPath(loosen(toMetres(route), seed), bendRadius(media), 7);
 
 export interface Tube {
   position: Float32Array;
@@ -105,4 +163,4 @@ export function cableRadius(media: string): number {
   return media === 'power' ? 0.0046 : media === 'sfp-dac' ? 0.0034 : media.startsWith('fiber') ? 0.0019 : media === 'console' ? 0.0026 : 0.003;
 }
 /** How tight a cable may bend: glass least of all. */
-export const bendRadius = (media: string) => (media === 'power' ? 0.03 : media.startsWith('fiber') ? 0.024 : 0.02);
+export const bendRadius = (media: string) => (media === 'power' ? 0.036 : media.startsWith('fiber') ? 0.03 : 0.028);

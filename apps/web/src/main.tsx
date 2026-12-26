@@ -15,6 +15,7 @@ import { SiteHeader } from './components/SiteHeader';
 import { Home } from './features/home/Home';
 import './styles/onenet.css';
 import './styles/room.css';
+import './styles/camera.css';
 import './styles/header.css';
 import './styles/library.css';
 import './styles/pages.css';

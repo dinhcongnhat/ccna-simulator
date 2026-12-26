@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { joinTubes, roundPath, tubeOf, type V3 } from '../src/features/rack/room3d/wire';
+import { cableLine, joinTubes, loosen, roundPath, seedOf, tubeOf, type V3 } from '../src/features/rack/room3d/wire';
 
 const corners: V3[] = [[0, 0, 0], [0, 0, 0.03], [0.2, 0.02, 0.03], [0.2, 1, 0.03], [0.21, 1, -0.4]];
 const minus = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -56,5 +56,61 @@ describe('a cable drawn as a tube', () => {
     expect(Math.min(...all.index.slice(a.index.length))).toBe(a.position.length / 3);
     expect([...all.color.slice(0, 3)]).toEqual([1, 0, 0]);
     expect([...all.color.slice(-3)]).toEqual([0, 0, 1]);
+  });
+});
+
+describe('a cable that is not stiff', () => {
+  const way: V3[] = [[0, 1, 0], [0, 1, 0.03], [0.02, 1.02, 0.03], [0.4, 1.02, 0.03], [0.4, 0.1, 0.03], [0.39, 0.1, 0.03], [0.1, 0.1, 0.03], [0.1, 0.12, 0]];
+  const seeds = Array.from({ length: 40 }, (_, i) => seedOf(`cable-${i}`));
+  /** How far a point is from the way as planned. */
+  const off = (p: V3) =>
+    Math.min(
+      ...way.slice(1).map((b, i) => {
+        const a = way[i]!;
+        const d = minus(b, a);
+        const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1] + (p[2] - a[2]) * d[2]) / long(d) ** 2));
+        return long(minus(p, [a[0] + d[0] * t, a[1] + d[1] * t, a[2] + d[2] * t]));
+      }),
+    );
+
+  it('strays from its way, but never far enough to leave its channel', () => {
+    for (const seed of seeds) {
+      const line = loosen(way, seed);
+      const most = Math.max(...line.map(off));
+      expect(most).toBeGreaterThan(0.002);
+      expect(most).toBeLessThan(0.0125);
+    }
+  });
+
+  it('goes straight into both sockets', () => {
+    for (const seed of seeds) {
+      const line = loosen(way, seed);
+      expect(line.slice(0, 2)).toEqual(way.slice(0, 2));
+      expect(line.slice(-2)).toEqual(way.slice(-2));
+    }
+  });
+
+  it('gives way downwards along a row of devices', () => {
+    const middle = seeds.map((seed) => Math.min(...loosen(way, seed).filter((p) => p[0] > 0.1 && p[0] < 0.3 && p[1] > 0.5).map((p) => p[1])));
+    for (const y of middle) expect(y).toBeLessThan(1.02 - 0.003);
+  });
+
+  it('has the same shape every time, and another one for every cable', () => {
+    const mm = way.map((p) => p.map((v) => v * 1000) as unknown as V3);
+    expect(cableLine(mm, 'copper-straight', seeds[0]!)).toEqual(cableLine(mm, 'copper-straight', seeds[0]!));
+    expect(new Set(seeds.map((seed) => JSON.stringify(cableLine(mm, 'copper-straight', seed)))).size).toBe(seeds.length);
+  });
+
+  it('bends softly everywhere', () => {
+    const mm = way.map((p) => p.map((v) => v * 1000) as unknown as V3);
+    for (const seed of seeds) {
+      const path = cableLine(mm, 'copper-straight', seed);
+      for (let i = 2; i < path.length; i++) {
+        const [u, v] = [minus(path[i - 1]!, path[i - 2]!), minus(path[i]!, path[i - 1]!)];
+        if (long(u) < 1e-5 || long(v) < 1e-5) continue;
+        const cos = (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (long(u) * long(v));
+        expect((Math.acos(Math.min(1, cos)) * 180) / Math.PI).toBeLessThan(28);
+      }
+    }
   });
 });

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CableSegment, PhysicalTopology, Rack } from '@ccna-sim/contracts';
+import type { CableSegment, ProjectedDevice, Rack } from '@ccna-sim/contracts';
 import { BENCH, DESK_TRAY, ladderHeightMm, rackTotalHeightMm, type BenchLayout } from '@ccna-sim/lab-domain';
 import type { Box } from './gpu';
 import { Solid } from './solid';
@@ -7,8 +7,8 @@ import { Solid } from './solid';
 /** The desk with its shelves, and what carries the cables between it and the racks. Measures in metres. */
 
 const m = (mm: number) => mm / 1000;
-const STEEL = '#222b36';
-const LIGHTER = '#3b4756';
+const STEEL = '#303b49';
+const LIGHTER = '#4b5969';
 
 export const deskSpan = (layout: BenchLayout) => ({ left: m(layout.leftMm), right: m(layout.leftMm + layout.columns * BENCH.pitchMm), back: m(layout.zMm - BENCH.backMm), front: m(layout.zMm + BENCH.frontMm) });
 
@@ -41,7 +41,7 @@ export function deskFrame(layout: BenchLayout): THREE.BufferGeometry {
     s.soft([0.04, 0.034, front - back - 0.11], [x, top - 0.018, z0 - 0.015], STEEL, 0.004);
     if (layout.tiers > 1) s.soft([0.036, high - top, 0.036], [x, (top + high) / 2, back + 0.03], STEEL, 0.004);
   }
-  s.box([w - 0.08, top * 0.46, 0.01], [x0, top * 0.7, back + 0.07], '#1a222d');
+  s.box([w - 0.08, top * 0.46, 0.01], [x0, top * 0.7, back + 0.07], '#273241');
   for (let tier = 0; tier < layout.tiers; tier++) {
     const y = m(BENCH.surfaceMm + tier * BENCH.tierMm - BENCH.boardMm - DESK_TRAY.belowMm) - 0.008;
     const z = front - m(DESK_TRAY.fromEdgeMm) - 0.026;
@@ -69,26 +69,17 @@ export function deskBoards(layout: BenchLayout): THREE.BufferGeometry {
   return g;
 }
 
-/** The tray from a rack to the desk and the ladder over the row, where cables really use them. */
-export function cableways(state: Pick<PhysicalTopology, 'placements'>, racks: readonly Rack[], cables: readonly Pick<CableSegment, 'a' | 'b'>[], layout: BenchLayout): Box[] {
-  const rackOf = new Map(state.placements.map((p) => [p.deviceId, p.rackId]));
+/** The ladder over the row, where cables really use it. Next to a rack they just hang over to the desk. */
+export function cableways(devices: readonly ProjectedDevice[], racks: readonly Rack[], cables: readonly Pick<CableSegment, 'a' | 'b'>[]): Box[] {
+  const rackOf = new Map(devices.flatMap((d) => (d.placement ? [[d.id, d.placement.rackId] as const] : [])));
   const last = racks.reduce<Rack | undefined>((best, r) => (!best || r.positionMm[0] > best.positionMm[0] ? r : best), undefined);
   if (!last) return [];
   const out: Box[] = [];
-  const span = deskSpan(layout);
-  let toDesk = false;
   let over = false;
   for (const { a, b } of cables) {
     const [p, q] = [rackOf.get(a.deviceId), rackOf.get(b.deviceId)];
     if (p && q) over ||= p !== q;
-    else if (p ?? q) (p ?? q) === last.id ? (toDesk = true) : (over = true);
-  }
-  if (toDesk && layout.slots.size) {
-    const [x0, x1] = [m(last.positionMm[0] + last.widthMm / 2), span.left + 0.02];
-    const y = m(BENCH.surfaceMm - BENCH.boardMm - DESK_TRAY.belowMm) - 0.008;
-    const z = m(last.positionMm[2] + last.depthMm / 2) - 0.055;
-    out.push([(x0 + x1) / 2, y, z, x1 - x0, 0.003, 0.1, LIGHTER]);
-    for (const side of [-1, 1]) out.push([(x0 + x1) / 2, y + 0.007, z + side * 0.05, x1 - x0, 0.017, 0.003, LIGHTER]);
+    else if (p ?? q) over ||= (p ?? q) !== last.id;
   }
   if (over) {
     const row = racks.filter((r) => Math.abs(r.positionMm[2] - last.positionMm[2]) < 300);

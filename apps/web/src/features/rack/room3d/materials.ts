@@ -68,7 +68,8 @@ export function makeSurfaces(glow: THREE.Texture, ready: () => void): Surfaces {
   const seeThrough = { transparent: true, depthWrite: false } as const;
   const least = { value: 0 };
   const s = {
-    painted: new THREE.MeshStandardMaterial({ vertexColors: true }),
+    // Some of its sheets are seen from one side only; the light goes by the same side, or they would keep it out.
+    painted: new THREE.MeshStandardMaterial({ vertexColors: true, shadowSide: THREE.FrontSide }),
     metal: new THREE.MeshStandardMaterial(),
     detail: new THREE.MeshStandardMaterial({ transparent: true }),
     glass: new THREE.MeshStandardMaterial({ transparent: true, opacity: 0.45, roughness: 0.15, metalness: 0, depthWrite: false }),

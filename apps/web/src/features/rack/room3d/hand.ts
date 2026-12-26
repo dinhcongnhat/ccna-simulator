@@ -97,7 +97,7 @@ export function looseRoute(
     return { p, out: p.map((v, i) => v + anchor.normal[i]! * 42) as Vec3Mm };
   });
   if (!a || !b) return [];
-  const drop = Math.min(180, 30 + Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1]) * 0.12);
-  const sag = (k: number): Vec3Mm => [a.out[0] + (b.out[0] - a.out[0]) * k, a.out[1] + (b.out[1] - a.out[1]) * k - drop, a.out[2] + (b.out[2] - a.out[2]) * k];
-  return [a.p, a.out, sag(0.3), sag(0.7), b.out, b.p];
+  const drop = Math.min(260, 40 + Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1]) * 0.16);
+  const sag = (k: number): Vec3Mm => [a.out[0] + (b.out[0] - a.out[0]) * k, a.out[1] + (b.out[1] - a.out[1]) * k - 4 * drop * k * (1 - k), a.out[2] + (b.out[2] - a.out[2]) * k];
+  return [a.p, a.out, ...[0.12, 0.25, 0.38, 0.5, 0.62, 0.75, 0.88].map(sag), b.out, b.p];
 }

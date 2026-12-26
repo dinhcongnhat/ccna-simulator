@@ -84,6 +84,8 @@ export interface ProjectedDevice {
   consoleConnected: boolean;
   consolePeerId?: Id;
   subtitle?: string;
+  /** Cameras only: which way it looks, in degrees, and how close. */
+  aim?: { pan: number; tilt: number; zoom: number };
   ports: ProjectedPort[];
 }
 

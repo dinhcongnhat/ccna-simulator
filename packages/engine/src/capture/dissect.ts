@@ -78,7 +78,7 @@ export function protocolOf(p: Packet): string {
 /** PIM message types: the number, and Wireshark's name. */
 const PIM_TYPES: Record<PimMessage['type'], [number, string]> = { hello: [0, 'Hello'], register: [1, 'Register'], 'register-stop': [2, 'Register-stop'], 'join-prune': [3, 'Join/Prune'], bootstrap: [4, 'Bootstrap'], assert: [5, 'Assert'], graft: [6, 'Graft'], 'rp-advertise': [8, 'Candidate-RP-Advertisement'] };
 
-const APP_PROTOCOL: Record<TcpData['app'], string> = { ipp:'IPP',escl:'eSCL',jetdirect:'JetDirect',share: 'File Share', sccp:'SCCP', telnet: 'TELNET', ssh: 'SSHv2', http: 'HTTP', https: 'TLSv1.2' };
+const APP_PROTOCOL: Record<TcpData['app'], string> = { ipp:'IPP',escl:'eSCL',jetdirect:'JetDirect',rtsp: 'RTSP',share: 'File Share', sccp:'SCCP', telnet: 'TELNET', ssh: 'SSHv2', http: 'HTTP', https: 'TLSv1.2' };
 
 /** Flag names as Wireshark lists them, and the flags byte. */
 const TCP_FLAGS: Record<TcpFlags, [string, number]> = {
@@ -117,7 +117,7 @@ function appInfo(p: TcpPacket, d: TcpData): string {
       return `Telnet Data: ${printable(d.text) || '(Enter)'}`;
     case 'ssh':
       return `${toServer ? 'Client' : 'Server'}: Encrypted packet (len=${d.text.length + 36})`;
-    case 'http':
+    case 'http': case 'rtsp':
       return d.text.split('\r\n')[0]!;
     case 'https':
       return d.tls ?? 'Application Data';
@@ -589,6 +589,7 @@ function transport(p: IpPacket): Layer[] {
         ] });
       }
       else if(d?.app==='ipp'||d?.app==='escl'||d?.app==='jetdirect') layers.push({title:APP_PROTOCOL[d.app],fields:[['Operation',appInfo(p,d)]]});
+      else if (d?.app === 'rtsp') layers.push({ title: 'Real Time Streaming Protocol', fields: d.text.split('\r\n').filter(Boolean).map((line): [string, string] => ['', printable(line)]) });
       else if (d?.app === 'share') layers.push({ title: 'Simulated File Share', fields: [['Message', appInfo(p, d)]] });
       else if (d?.app === 'http') layers.push({ title: 'Hypertext Transfer Protocol', fields: d.text.split('\r\n').filter(Boolean).map((line): [string, string] => ['', printable(line)]) });
       else if (d?.tls) layers.push({ title: 'Transport Layer Security', fields: [['Handshake', d.tls], ['Record', printable(d.text)]] });

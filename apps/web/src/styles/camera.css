@@ -1,0 +1,319 @@
+/* The camera application of a computer, and the picture on the camera's own page. */
+.app-camera {
+  --top: #fb7185;
+  --bottom: #9f1239;
+}
+.pc-window:has(.cam-app):not([hidden]) {
+  inset: 2.5% 2.5% calc(2.5% + 47px);
+}
+.cam-app {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+}
+.cam-bar {
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+.cam-bar input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+}
+.cam-bar button {
+  white-space: nowrap;
+}
+.cam-error {
+  margin: 0;
+  padding: 8px 14px;
+  font-size: var(--fs-sm);
+  color: #b42318;
+  background: #fff1f0;
+  border-bottom: 1px solid #ffc9c4;
+}
+:root[data-theme='dark'] .cam-error {
+  color: #ffb4ab;
+  background: #3a1418;
+  border-color: #6d2229;
+}
+.cam-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  align-content: start;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+  padding: 14px;
+  overflow-y: auto;
+}
+.cam-row {
+  position: relative;
+}
+.cam-row > button:first-child {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 1px 11px;
+  width: 100%;
+  min-height: 58px;
+  padding: 9px 34px 9px 13px;
+  text-align: left;
+  border-radius: 12px;
+}
+.cam-row > button:first-child svg {
+  grid-row: span 2;
+}
+.cam-row strong,
+.cam-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cam-row strong:last-child {
+  grid-row: span 2;
+}
+.cam-row span {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+.cam-row .btn-icon {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  padding: 6px;
+  border: 0;
+  background: none;
+  transform: translateY(-50%);
+}
+.cam-empty {
+  display: grid;
+  grid-column: 1 / -1;
+  justify-items: center;
+  gap: 10px;
+  margin: 8% 0 0;
+  color: var(--muted);
+}
+
+/* ---- the picture */
+.cam-screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  color: #fff;
+  background: #04080f;
+  outline-offset: -3px;
+}
+.cam-picture {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+  touch-action: none;
+}
+.cam-picture:active {
+  cursor: grabbing;
+}
+.cam-canvas {
+  position: absolute;
+  inset: 0;
+}
+/* The lens is a little darker towards its rim. */
+.cam-canvas::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 66%, #0004 100%);
+}
+.cam-none {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  color: #9db4d3;
+}
+.cam-top,
+.cam-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  text-shadow: 0 1px 3px #000c;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.cam-top {
+  top: 0;
+  padding-bottom: 22px;
+  background: linear-gradient(#000a, transparent);
+}
+.cam-top > span:not(.cam-live, .cam-gap) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #d3deec;
+}
+.cam-gap {
+  flex: 1;
+}
+.cam-bottom {
+  right: auto;
+  bottom: 0;
+}
+.cam-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 8px;
+  font-weight: 700;
+  border-radius: 5px;
+  background: #d3183fd9;
+  text-shadow: none;
+}
+.cam-live::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fff;
+  /* Two steps, not a fade: every step has the whole window put together again. */
+  animation: cam-live 1.6s step-end infinite;
+}
+@keyframes cam-live {
+  50% {
+    opacity: 0.25;
+  }
+}
+.cam-ptz {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: grid;
+  grid-template: 'in up full' 34px 'left . right' 34px 'out down .' 34px / 34px 34px 34px;
+  gap: 2px;
+  padding: 5px;
+  border-radius: 16px;
+  background: #071222cc;
+  border: 1px solid #ffffff24;
+}
+.cam-ptz button {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 0;
+  color: #fff;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+}
+.cam-ptz button:hover:not(:disabled) {
+  background: #ffffff2b;
+}
+.cam-ptz button:disabled {
+  opacity: 0.35;
+}
+.cam-up {
+  grid-area: up;
+}
+.cam-left {
+  grid-area: left;
+}
+.cam-right {
+  grid-area: right;
+}
+.cam-down {
+  grid-area: down;
+}
+.cam-in {
+  grid-area: in;
+}
+.cam-out {
+  grid-area: out;
+}
+.cam-full {
+  grid-area: full;
+}
+.cam-up svg {
+  transform: rotate(-90deg);
+}
+.cam-down svg {
+  transform: rotate(90deg);
+}
+.cam-left svg {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cam-live::before {
+    animation: none;
+  }
+}
+
+/* ---- on the page of the camera itself */
+.cam-page {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.cam-page .cam-screen {
+  flex: none;
+  aspect-ratio: 16 / 9;
+  max-height: min(400px, 52vh);
+}
+.cam-page .cam-off {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 8px;
+  height: 150px;
+  color: #9db4d3;
+  background: #04080f;
+}
+.cam-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding: 9px 13px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  background: var(--panel);
+}
+
+/* ---- on the card in the room */
+.r3d-actions:has(.r3d-aim) {
+  max-width: 330px;
+}
+.r3d-aim {
+  display: inline-flex;
+}
+.r3d-actions .r3d-aim button {
+  min-width: 30px;
+  padding: 3px;
+  border-radius: 0;
+}
+.r3d-actions .r3d-aim button + button {
+  margin-left: -1px;
+}
+.r3d-actions .r3d-aim button:first-child {
+  border-radius: 8px 0 0 8px;
+}
+.r3d-actions .r3d-aim button:last-child {
+  border-radius: 0 8px 8px 0;
+}
+.r3d-aim .cam-right svg {
+  transform: none;
+}

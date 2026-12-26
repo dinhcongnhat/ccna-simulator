@@ -107,7 +107,14 @@ export function RackMenu({ target, onClose, onZoom }: { target: MenuTarget; onCl
                   { id: 'lock', text: (device.placement.locked ? (vi ? 'Mở khóa vị trí' : 'Unlock position') : vi ? 'Khóa vị trí' : 'Lock position') + many, run: () => setLock(ids, !device.placement!.locked) },
                   { id: 'unmount', text: (vi ? 'Đặt lên bàn' : 'Put on the desk') + many, run: () => unmount(ids) },
                 ]
-              : ids.length === 1
+              : device.aim
+                ? ids.length === 1
+                  ? [
+                      { id: 'left', text: vi ? 'Lên cao hơn' : 'Move up the pole', keep: true, run: () => stepOnDesk(device.id, -1) },
+                      { id: 'right', text: vi ? 'Xuống thấp hơn' : 'Move down the pole', keep: true, run: () => stepOnDesk(device.id, 1) },
+                    ]
+                  : []
+                : ids.length === 1
                 ? [
                     { id: 'left', text: vi ? 'Sang trái trên bàn' : 'Move left on the desk', keep: true, run: () => stepOnDesk(device.id, -1) },
                     { id: 'right', text: vi ? 'Sang phải trên bàn' : 'Move right on the desk', keep: true, run: () => stepOnDesk(device.id, 1) },

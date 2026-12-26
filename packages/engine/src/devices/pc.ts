@@ -1,6 +1,7 @@
 import { EAPOL_MAC, type EapolFrame } from '../core/frames';
 import type { Ipv6StaticRoute } from '../ipv6/stack';
 import { isV6, toIpv6 } from '../ipv6/convert';
+import { CameraService, DEFAULT_CAMERA_AIM, cameraAim, type CameraAim } from '../services/camera';
 import { OfficeService } from '../services/office';
 import { FolderShare } from '../services/shares';
 import { Handset } from '../services/cme';
@@ -52,6 +53,8 @@ export interface CameraSettings {
   httpPort: number;
   motionDetect: boolean;
   streamPath: string;
+  /** Which way it looks. Left out, it hangs as it was mounted. */
+  aim?: CameraAim;
 }
 
 export interface PrinterSettings {
@@ -115,6 +118,7 @@ export class Pc extends IpDevice {
     this.remote.pppoe.receive(ether, frame, p);
   }
   readonly office = new OfficeService(this);
+  readonly camera = new CameraService(this);
   readonly shares = new FolderShare(this);
   readonly web = new HttpService(this);
   httpEnabled = true;
@@ -127,6 +131,7 @@ export class Pc extends IpDevice {
   protected override applicationData(conn: Tcb, data: TcpData) {
     if (this.remote.tcpData(conn, data)) return;
     if (data.app === 'ipp'||data.app === 'escl'||data.app === 'jetdirect') this.office.receive(conn,data);
+    if (data.app === 'rtsp') this.camera.receive(conn, data);
     if (data.app === 'share') this.shares.receive(conn, data);
     if (data.app === 'sccp') this.phone?.receive(conn,data,this.now);
     if (data.app === 'http' || data.app === 'https') this.web.receive(conn, data);
@@ -135,13 +140,25 @@ export class Pc extends IpDevice {
   /** Settings of an IP camera. Throws on a port or path a camera would refuse. */
   configureCamera(next: CameraSettings): void {
     if (!this.isCamera) throw new Error(`${this.hostname} is not a camera`);
-    const { location, resolution, rtspPort, httpPort, motionDetect, streamPath } = next;
+    const { location, resolution, rtspPort, httpPort, motionDetect, streamPath, aim = this.cameraConfig?.aim } = next;
     const port = (n: unknown) => Number.isInteger(n) && (n as number) >= 1 && (n as number) <= 65535;
     if (!port(rtspPort) || !port(httpPort) || [80, 443].includes(rtspPort)) throw new Error('Invalid RTSP port');
     if (!['720p', '1080p', '4K'].includes(resolution)) throw new Error('Invalid resolution');
     if (typeof streamPath !== 'string' || !/^\/[\w./-]{1,63}$/.test(streamPath)) throw new Error('Invalid stream path');
     if (typeof location !== 'string' || location.length > 80) throw new Error('Invalid location');
-    this.cameraConfig = { location, resolution, rtspPort, httpPort, motionDetect: Boolean(motionDetect), streamPath };
+    const turned = aim && cameraAim(aim);
+    if (aim && !turned) throw new Error('Invalid direction');
+    this.cameraConfig = { location, resolution, rtspPort, httpPort, motionDetect: Boolean(motionDetect), streamPath, ...(turned ? { aim: turned } : {}) };
+  }
+  get cameraAim(): CameraAim {
+    return this.cameraConfig?.aim ?? DEFAULT_CAMERA_AIM;
+  }
+  /** Turns the camera. False when that is no direction. */
+  aimCamera(aim: Partial<CameraAim>): boolean {
+    const next = cameraAim(aim, this.cameraAim);
+    if (!this.cameraConfig || !next) return false;
+    this.cameraConfig = { ...this.cameraConfig, aim: next };
+    return true;
   }
 
   protected override get listeningPorts(): readonly number[] {

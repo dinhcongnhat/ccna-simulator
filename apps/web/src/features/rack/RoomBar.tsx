@@ -2,12 +2,12 @@ import type { ProjectedDevice, Rack } from '@ccna-sim/contracts';
 import { useStudio } from '../../state/studio';
 import { t, useUiPrefs } from '../../i18n/locale';
 import { Glyph } from '../../components/Glyph';
-import { openConsole } from './actions';
+import { openConsole, turnCamera } from './actions';
 import { useHand } from './room3d/state';
 
 /** Where the camera can stand. `rack` shows the equipment of the picked rack, `cabinet` all of it. */
 export interface RoomView {
-  kind: 'room' | 'rack' | 'cabinet' | 'bench' | 'device' | 'screen';
+  kind: 'room' | 'rack' | 'cabinet' | 'bench' | 'poles' | 'device' | 'screen';
   id?: string;
 }
 
@@ -20,6 +20,7 @@ export function RoomBar({
   racks,
   activeRackId,
   hasBench,
+  hasPoles,
   go,
   onRemoveRack,
   onZoom,
@@ -28,6 +29,7 @@ export function RoomBar({
   racks: Rack[];
   activeRackId?: string;
   hasBench: boolean;
+  hasPoles: boolean;
   go: (view: RoomView) => void;
   /** Asks whether the rack looked at may go. */
   onRemoveRack: (x: number, y: number) => void;
@@ -71,6 +73,11 @@ export function RoomBar({
       {hasBench && racks.length > 0 && (
         <button type="button" data-testid="r3d-bench" className={view.kind === 'bench' ? 'active' : ''} aria-pressed={view.kind === 'bench'} onClick={() => go({ kind: 'bench' })}>
           {vi ? 'Bàn máy' : 'Desk'}
+        </button>
+      )}
+      {hasPoles && (
+        <button type="button" data-testid="r3d-poles" className={view.kind === 'poles' ? 'active' : ''} aria-pressed={view.kind === 'poles'} onClick={() => go({ kind: 'poles' })}>
+          Camera
         </button>
       )}
       <button
@@ -250,7 +257,7 @@ export function RoomActions({
           </>
         ) : (
           <button type="button" className="btn-primary" data-testid="r3d-open" disabled={!device.powered} onClick={onScreen}>
-            {computer ? (vi ? 'Mở màn hình' : 'Open screen') : vi ? 'Mở thiết bị' : 'Open device'}
+            {computer ? (vi ? 'Mở màn hình' : 'Open screen') : device.aim ? (vi ? 'Xem hình' : 'Live view') : vi ? 'Mở thiết bị' : 'Open device'}
           </button>
         )}
         {computer &&
@@ -264,6 +271,15 @@ export function RoomActions({
               <Glyph name="cable" size={15} /> {vi ? 'Cáp console' : 'Console cable'}
             </button>
           ))}
+        {device.aim && (
+          <span className="r3d-aim" role="group" aria-label={vi ? 'Xoay camera' : 'Turn the camera'}>
+            {([['left', vi ? 'Quay trái' : 'Turn left', -10, 0], ['up', vi ? 'Ngẩng lên' : 'Tilt up', 0, -6], ['down', vi ? 'Cúi xuống' : 'Tilt down', 0, 6], ['right', vi ? 'Quay phải' : 'Turn right', 10, 0]] as const).map(([way, label, pan, tilt]) => (
+              <button key={way} type="button" className={`cam-${way}`} data-testid={`r3d-aim-${way}`} aria-label={label} title={label} disabled={!device.powered} onClick={() => turnCamera(device.id, pan, tilt)}>
+                <Glyph name="chevron" size={15} />
+              </button>
+            ))}
+          </span>
+        )}
         {!near && (
           <button type="button" className="btn-icon" data-testid="r3d-near" aria-label={vi ? 'Lại sát các cổng' : 'Go close to its ports'} title={vi ? 'Lại sát các cổng (bấm đúp)' : 'Go close to its ports (double-click)'} onClick={onNear}>
             <Glyph name="scan" size={15} />

@@ -4,7 +4,9 @@ import {
   opticOf,
   typeOfPort,
   Pc,
+  type Device,
   type LabDefinition,
+  type Topology,
 } from '@ccna-sim/engine';
 import {
   RackLabFixtureSchema,
@@ -196,7 +198,28 @@ export function loadRackLabFixture(rawFixture: unknown): LoadedRackLab {
  * so legacy labs work identically in Logical 2D AND immediately gain 3D Rack / 2D Rack Elevation support!
  */
 export function wrapUpstreamLabRun(run: LabRun): { physical: PhysicalTopology; adapter: EngineAdapter } {
-  const adapter = new EngineAdapter(run.topology);
+  return furnish(
+    run.topology,
+    run.lab.topology.devices.map((spec) => {
+      const device = run.device(spec.hostname);
+      return { device, id: spec.hostname.toLowerCase().replace(/[^a-z0-9_-]/g, '_'), at: run.positions.get(device.id) ?? { x: spec.at[0], y: spec.at[1] } };
+    }),
+  );
+}
+
+/**
+ * A room for a network that has none, such as one drawn in the sandbox: what fits a rack is in one, the rest
+ * stands on the desk. For looking at only. The ids of the room are the ids of the devices.
+ */
+export function roomOfTopology(topology: Topology): { physical: PhysicalTopology; adapter: EngineAdapter } {
+  return furnish(
+    topology,
+    [...topology.devices.values()].map((device, i) => ({ device, id: device.id, at: { x: (i % 6) * 160, y: Math.floor(i / 6) * 140 } })),
+  );
+}
+
+function furnish(topology: Topology, items: readonly { device: Device; id: string; at: { x: number; y: number } }[]): { physical: PhysicalTopology; adapter: EngineAdapter } {
+  const adapter = new EngineAdapter(topology);
   const devices: PhysicalDevice[] = [];
   const placements: PhysicalTopology['placements'] = [];
   let nextU = 40;
@@ -206,9 +229,7 @@ export function wrapUpstreamLabRun(run: LabRun): { physical: PhysicalTopology; a
   const engineIdToAcademyId = new Map<string, string>();
   const engineIfaceToPortId = new Map<string, string>();
 
-  for (const spec of run.lab.topology.devices) {
-    const eng = run.device(spec.hostname);
-    const academyId = spec.hostname.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+  for (const { device: eng, id: academyId, at: pos } of items) {
     const kind =
       eng instanceof Pc && eng.isCamera
         ? 'camera'
@@ -235,7 +256,6 @@ export function wrapUpstreamLabRun(run: LabRun): { physical: PhysicalTopology; a
       }
     });
 
-    const pos = run.positions.get(eng.id) ?? { x: spec.at[0], y: spec.at[1] };
     devices.push({
       id: academyId,
       hostname: eng.hostname,
@@ -268,7 +288,7 @@ export function wrapUpstreamLabRun(run: LabRun): { physical: PhysicalTopology; a
 
   // Synthesize virtual direct physical cables matching every existing upstream link
   const cables: PhysicalTopology['cables'] = [];
-  run.topology.links.forEach((link, idx) => {
+  topology.links.forEach((link, idx) => {
     const aDevId = engineIdToAcademyId.get(link.a.device.id);
     const bDevId = engineIdToAcademyId.get(link.b.device.id);
     const aPortId = engineIfaceToPortId.get(`${link.a.device.id}::${link.a.name}`);

@@ -731,6 +731,7 @@ export class EngineAdapter {
         consoleConnected: Boolean(conLink),
         consolePeerId: conLink ? (conLink.hostDeviceId === pdev.id ? conLink.targetDeviceId : conLink.hostDeviceId) : undefined,
         subtitle: computeSubtitle(engineDev, pwr.powered),
+        ...(engineDev instanceof Pc && engineDev.isCamera ? { aim: engineDev.cameraAim } : {}),
         ports,
       };
     });

@@ -7,9 +7,9 @@ import { BENCH, mmToMeters, portWorldAnchorMm } from '@ccna-sim/lab-domain';
 import { useStudio } from '../../state/studio';
 import { t, useUiPrefs } from '../../i18n/locale';
 import { useShared } from '../../components/canvas/useCanvas';
-import { nudge, openConsole } from './actions';
+import { nudge, openConsole, putOnDesk } from './actions';
 import { cableLooks, relatedCables } from './cableLook';
-import { dropHardware, hardwareOver, lift, settle } from './hardwareDrop';
+import { draggingCamera, dropHardware, hardwareOver, lift, settle } from './hardwareDrop';
 import { explain } from './messages';
 import { room3d } from './plugHint';
 import { RackMenu, type MenuTarget } from './RackMenu';
@@ -19,34 +19,17 @@ import { deskSpan } from './room3d/desk';
 import type { PickScene } from './room3d/pick';
 import { listen, slotAt, type Act, type Now } from './room3d/pointer';
 import { BesideDevice, Pace, Room } from './room3d/Room';
-import { hand, onDesk, useHand } from './room3d/state';
+import { poleSpan } from './room3d/pole';
+import { hand, onDesk, onPole, useHand } from './room3d/state';
 import { placeOf } from './room3d/scene';
-import { lineOf, rendererName, type RoomKit } from './room3d/Stage';
-import { planRoom, shotOf, spotOf } from './room3d/views';
-import { cableRadius } from './room3d/wire';
-
-/** Safe WebGL capability probe so GPU-less environments gracefully fall back to Rack 2D (A13). */
-export function detectWebGL(): boolean {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
-  if ((window as unknown as { __DISABLE_WEBGL_TEST__?: boolean }).__DISABLE_WEBGL_TEST__) return false;
-  try {
-    const canvas = document.createElement('canvas');
-    const gl = (canvas.getContext('webgl2') || canvas.getContext('webgl') || canvas.getContext('experimental-webgl')) as WebGLRenderingContext | null;
-    if (gl) bySoftware ??= SOFTWARE.test(rendererName(gl));
-    // Browsers allow only a few at a time.
-    gl?.getExtension('WEBGL_lose_context')?.loseContext();
-    return Boolean(gl);
-  } catch {
-    return false;
-  }
-}
-const SOFTWARE = /swiftshader|llvmpipe|softpipe|software|basic render/i;
-/** There is no graphics card: the processor draws, so it gets the simple picture from the start. */
-let bySoftware: boolean | undefined;
+import { lineOf, type RoomKit } from './room3d/Stage';
+import { areaOf, planRoom, shotOf, spotOf } from './room3d/views';
+import { cableRadius, seedOf } from './room3d/wire';
+import { detectWebGL, drawnByProcessor } from './webgl';
 
 // Handed to the canvas once: a new object would set the renderer up again.
 const EYE = { fov: CAMERA_FOV, near: 0.05, far: 90, position: [0.35, 1.35, 4] as [number, number, number] };
-const SHARP: [number, number] = [1, 1.75];
+const SHARP: [number, number] = [1, 2];
 /** While a panel is being pulled larger the picture waits, or it would be drawn anew at every step. */
 const RESIZE = { scroll: false, debounce: { scroll: 50, resize: 80 } };
 /** Slower than this twice in a row, and the room is drawn in the simple way. */
@@ -56,7 +39,7 @@ const SLOW_FPS = 22;
 export default function Rack3DCanvas({ compatiblePortKeys }: { compatiblePortKeys: Set<string> }) {
   const [webglAvailable] = useState(() => {
     const available = detectWebGL();
-    if (bySoftware && !useHand.getState().chosen) queueMicrotask(() => useStudio.getState().setLowQuality(true));
+    if (drawnByProcessor() && !useHand.getState().chosen) queueMicrotask(() => useStudio.getState().setLowQuality(true));
     return available;
   });
   const webglLost = useStudio((s) => s.webglLost);
@@ -110,7 +93,7 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open }: { compatible: 
   const [menu, setMenu] = useState<MenuTarget>();
   const [busy, setBusy] = useState(false);
   /** Drawn by the processor: the camera and the devices jump instead of gliding. */
-  const software = Boolean(bySoftware);
+  const software = drawnByProcessor();
   const compatible = useShared([...open].sort());
   const compatibleKeys = useMemo(() => new Set(compatible), [compatible]);
 
@@ -155,16 +138,16 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open }: { compatible: 
   // The lab hands out the same objects as long as nothing on them changed.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const room = useMemo(() => planRoom(projection, state, selectedRackId, rackFace), [projection, selectedRackId, rackFace]);
-  const { active, yaw, layout, hasDesk, deskShown } = room;
+  const { active, yaw, layout, hasDesk, deskShown, polesShown } = room;
   const racks = useShared(room.racks);
   const places = useShared(
     useMemo(() => {
       const shown = new Set(room.racks.map((r) => r.id));
-      return projection.devices.filter((d) => (d.placement ? shown.has(d.placement.rackId) : deskShown)).map((d) => placeOf(runtime.currentPhysical, projection.racks, d));
+      return projection.devices.filter((d) => (d.placement ? shown.has(d.placement.rackId) : d.aim ? polesShown : deskShown)).map((d) => placeOf(runtime.currentPhysical, projection.racks, d));
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [projection, room, deskShown]),
+    }, [projection, room, deskShown, polesShown]),
   );
-  const desk = useStable(layout, (l) => [l.leftMm, l.zMm, l.columns, l.tiers, l.slots.size].join());
+  const desk = useStable(layout, (l) => [l.leftMm, l.zMm, l.columns, l.tiers, l.slots.size, l.poles.size, l.poleMm.x, l.poleMm.z].join());
   const cables = useShared(
     useMemo(() => {
       if (hideCables) return [];
@@ -178,18 +161,18 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open }: { compatible: 
     (): PickScene => ({
       racks,
       places,
-      cables: cables.filter((c) => c.id !== cableTool.moving?.cableId).map((c) => ({ id: c.id, a: c.a, b: c.b, path: lineOf(c.routeWaypoints, c.media), radius: cableRadius(c.media) })),
+      cables: cables.filter((c) => c.id !== cableTool.moving?.cableId).map((c) => ({ id: c.id, a: c.a, b: c.b, path: lineOf(c.routeWaypoints, c.media, seedOf(c.id)), radius: cableRadius(c.media) })),
       model: (p) => kit.current?.models.of(p),
     }),
     [racks, places, cables, cableTool.moving],
   );
-  const area = useShared(areaOf(room.racks, deskShown ? deskSpan(layout) : undefined));
+  const area = useShared(areaOf(room.racks, deskShown ? deskSpan(layout) : undefined, polesShown ? poleSpan(layout) : undefined));
 
   // The camera follows when the row it looks at gets longer or shorter while all of it is in view.
   const outline = [...room.box.min.toArray(), ...room.box.max.toArray()].map((v) => v.toFixed(2)).join();
   const shot: Shot = {
     ...shotOf(room, projection, state, view, rackFace),
-    key: [view.kind, view.id ?? '', view.n, rackFace, active?.id ?? '', view.kind === 'room' || view.kind === 'bench' ? outline : ''].join('|'),
+    key: [view.kind, view.id ?? '', view.n, rackFace, active?.id ?? '', view.kind === 'room' || view.kind === 'bench' || view.kind === 'poles' ? outline : ''].join('|'),
   };
   const size = room.box.getSize(new THREE.Vector3());
   const reach = Math.max(size.x / 2 / 0.36 / 1.1, size.y / 2 / 0.36) * 1.5;
@@ -232,7 +215,8 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open }: { compatible: 
     const others = projection.devices.filter((d) => d.id !== owner && d.ports.some((p) => open.has(`${d.id}::${p.id}`)));
     const here = others.filter((d) => d.placement?.rackId === active?.id && d.placement);
     if (here.length) go({ kind: 'rack' });
-    else if (others.length && others.every((d) => !d.placement)) go({ kind: 'bench' });
+    else if (others.length && others.every((d) => d.aim)) go({ kind: 'poles' });
+    else if (others.length && others.every((d) => !d.placement && !d.aim)) go({ kind: 'bench' });
     else go({ kind: 'room' });
     // Only when another first end is picked.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -348,6 +332,7 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open }: { compatible: 
     },
     menu: setMenu,
     place: (slot) => {
+      if (onPole(slot)) return;
       if (onDesk(slot)) {
         if (!moving || !settle(moving.id, slot)) return;
         fromHere.current = true;
@@ -363,7 +348,7 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open }: { compatible: 
     },
     drop: (id, slot) => {
       fromHere.current = true;
-      const done = onDesk(slot) ? settle(id, slot) : settle(id, { rackId: slot.rackId, startU: slot.land && !slot.land.error ? slot.land.startU : slot.startU, mountFace: slot.mountFace }, slot.land);
+      const done = onPole(slot) ? putOnDesk(id, slot.pole) : onDesk(slot) ? settle(id, slot) : settle(id, { rackId: slot.rackId, startU: slot.land && !slot.land.error ? slot.land.startU : slot.startU, mountFace: slot.mountFace }, slot.land);
       fromHere.current = done;
       // Close up, the camera goes along; from farther away everything stays in view.
       if (done && viewNow.current.kind === 'device') go({ kind: 'device', id });
@@ -374,7 +359,7 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open }: { compatible: 
   now.current = () => {
     const { camera, gl } = root.current ?? {};
     if (!camera || !gl || !handle.current || !kit.current) return undefined;
-    return { scene, camera: camera as THREE.PerspectiveCamera, canvas: gl.domElement, view: handle.current, carry: kit.current.carry, compatible: compatibleKeys, yaw, moving: moving?.id, desk: deskShown ? layout : undefined, act };
+    return { scene, camera: camera as THREE.PerspectiveCamera, canvas: gl.domElement, view: handle.current, carry: kit.current.carry, compatible: compatibleKeys, yaw, moving: moving?.id, desk: deskShown ? layout : undefined, poles: polesShown ? layout : undefined, act };
   };
   useEffect(() => listen(box.current!, () => now.current()), []);
 
@@ -413,7 +398,7 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open }: { compatible: 
   const spot = chosen && spotOf(room, projection, state, chosen);
   const home = chosen?.placement && projection.racks.find((r) => r.id === chosen.placement!.rackId);
   const side = spot && new THREE.Vector3(Math.cos(spot.yaw), 0, -Math.sin(spot.yaw)).multiplyScalar(home ? mmToMeters(home.widthMm / 2) : 0.25);
-  const showCard = Boolean(chosen && spot && (home ? racks.some((r) => r.id === home.id) : deskShown)) && !cableTool.active && !moving && view.kind !== 'screen';
+  const showCard = Boolean(chosen && spot && (home ? racks.some((r) => r.id === home.id) : chosen.aim ? polesShown : deskShown)) && !cableTool.active && !moving && view.kind !== 'screen';
 
   return (
     <div
@@ -423,22 +408,22 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open }: { compatible: 
       aria-busy={busy}
       onDragOver={(e) => {
         const at = now.current();
-        if (at && hardwareOver(e)) hand.slot(slotAt(at, e.clientX, e.clientY));
+        if (at && hardwareOver(e)) hand.slot(draggingCamera() ? { pole: layout.poles.size } : slotAt(at, e.clientX, e.clientY));
       }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hand.slot(undefined);
       }}
       onDrop={(e) => {
         const at = now.current();
-        const slot = at && slotAt(at, e.clientX, e.clientY);
+        const slot = at && !draggingCamera() ? slotAt(at, e.clientX, e.clientY) : undefined;
         hand.slot(undefined);
         fromHere.current = true;
         if (onDesk(slot)) dropHardware(e, undefined, undefined, slot.desk);
-        else dropHardware(e, slot && { rackId: slot.rackId, startU: slot.startU, mountFace: slot.mountFace });
+        else if (!onPole(slot)) dropHardware(e, slot && { rackId: slot.rackId, startU: slot.startU, mountFace: slot.mountFace });
       }}
     >
       <SlotHint vi={vi} />
-      <RoomBar view={view} racks={projection.racks} activeRackId={active?.id} hasBench={hasDesk} go={go} onRemoveRack={(x, y) => active && setMenu({ x, y, rackId: active.id, ask: 'remove' })} onZoom={(f) => handle.current?.zoom(f)} />
+      <RoomBar view={view} racks={projection.racks} activeRackId={active?.id} hasBench={hasDesk} hasPoles={polesShown} go={go} onRemoveRack={(x, y) => active && setMenu({ x, y, rackId: active.id, ask: 'remove' })} onZoom={(f) => handle.current?.zoom(f)} />
       <FloorMap
         racks={projection.racks}
         activeRackId={active?.id}
@@ -470,7 +455,7 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open }: { compatible: 
         />
       )}
 
-      <Canvas frameloop="demand" dpr={lowQuality ? 1 : SHARP} shadows={false} camera={EYE} gl={renderer} resize={RESIZE} onCreated={onCreated}>
+      <Canvas frameloop="demand" dpr={lowQuality ? 1 : SHARP} shadows="percentage" camera={EYE} gl={renderer} resize={RESIZE} onCreated={onCreated}>
         <Room
           racks={racks}
           devices={projection.devices}
@@ -478,6 +463,7 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open }: { compatible: 
           cables={cables}
           layout={desk}
           deskShown={deskShown}
+          polesShown={polesShown}
           area={area}
           yaw={yaw}
           activeId={active?.id}
@@ -504,18 +490,11 @@ function useStable<T>(value: T, key: (value: T) => string): T {
   return last.current;
 }
 
-function areaOf(racks: SessionProjection['racks'], desk?: { left: number; right: number; back: number; front: number }): [number, number, number, number] {
-  const m = mmToMeters;
-  const spots = [...racks.map((r) => ({ left: m(r.positionMm[0] - r.widthMm / 2), right: m(r.positionMm[0] + r.widthMm / 2), back: m(r.positionMm[2] - r.depthMm / 2), front: m(r.positionMm[2] + r.depthMm / 2) })), ...(desk ? [desk] : [])];
-  if (!spots.length) return [-1, 1, -0.5, 0.5];
-  const round = (v: number) => Math.round(v * 100) / 100;
-  return [round(Math.min(...spots.map((s) => s.left))), round(Math.max(...spots.map((s) => s.right))), round(Math.min(...spots.map((s) => s.back))), round(Math.max(...spots.map((s) => s.front)))];
-}
-
 /** Which rack and units the thing in the hand would take, and why not. */
 function SlotHint({ vi }: { vi: boolean }) {
   const slot = useHand((s) => s.slot);
   if (!slot) return null;
+  if (onPole(slot)) return <div className="rack-slot-hint" role="status">{vi ? 'Lắp lên cột' : 'Mount on the pole'}</div>;
   if (onDesk(slot)) return <div className="rack-slot-hint" role="status">{vi ? 'Đặt lên bàn' : 'Put on the desk'}</div>;
   const { label, startU, land } = slot;
   return (

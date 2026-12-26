@@ -71,6 +71,8 @@ export interface LabDeviceSpec {
   /** The logging buffer of a saved lab, oldest first, put back when it is opened again. */
   log?: string[];
   officeAddress?: string;
+  /** Computers only: the cameras their camera application remembers. */
+  cameras?: string[];
   primaryBase?: import('../devices/ap').ApController;
   /** PCs only: an IP Phone (VoIP) end host. */
   voip?: boolean;

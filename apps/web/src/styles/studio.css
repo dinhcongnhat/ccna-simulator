@@ -520,6 +520,15 @@ dialog.devcfg-backdrop::backdrop {
 .pc-window-head button:first-of-type {
   margin-right: -6px;
 }
+/* Icons go on in a new column, so a low window shows all of them. */
+@container screen (min-width: 551px) {
+  .pc-shortcuts {
+    grid-template: repeat(auto-fill, 88px) / none;
+    grid-auto-flow: column;
+    grid-auto-columns: 98px;
+    padding: 16px 24px;
+  }
+}
 @container screen (max-width:550px) {
   .pc-shortcuts {
     grid-template-columns: repeat(2, 86px);

@@ -1,9 +1,10 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { V3 } from './wire';
 
 /**
@@ -65,6 +66,8 @@ export class Carry {
 export interface Kit {
   carry: Carry;
   box: THREE.BufferGeometry;
+  /** A box with its edges taken off, for small parts seen from close by. */
+  bevel: THREE.BufferGeometry;
   plane: THREE.BufferGeometry;
   /** A soft round light. */
   glow: THREE.Texture;
@@ -73,6 +76,7 @@ export interface Kit {
 
 export function makeKit(): Kit {
   const box = new THREE.BoxGeometry();
+  const bevel = new RoundedBoxGeometry(1, 1, 1, 1, 0.11);
   const plane = new THREE.PlaneGeometry();
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
@@ -85,14 +89,25 @@ export function makeKit(): Kit {
   return {
     carry: new Carry(),
     box,
+    bevel,
     plane,
     glow,
-    dispose: () => [box, plane, glow].forEach((x) => x.dispose()),
+    dispose: () => [box, bevel, plane, glow].forEach((x) => x.dispose()),
   };
 }
 
 export const KitContext = createContext<Kit>(null as unknown as Kit);
 export const useKit = () => useContext(KitContext);
+
+/** Asks for a new picture because something in the room changed: its shadows are drawn anew as well. A camera that only moves keeps them. */
+export function useRedraw(): () => void {
+  const gl = useThree((s) => s.gl);
+  const invalidate = useThree((s) => s.invalidate);
+  return useCallback(() => {
+    gl.shadowMap.needsUpdate = true;
+    invalidate();
+  }, [gl, invalidate]);
+}
 
 /** Something for the graphics card that lives as long as what it was made from. */
 export function useOwned<T extends { dispose(): void }>(make: () => T, deps: unknown[]): T {
@@ -136,14 +151,16 @@ export interface BoxesProps {
   order?: number;
   /** Also drawn upside down under the floor, which lets a little of it through. */
   mirrored?: boolean;
+  /** Stands in the light: throws a shadow, and others fall on it. */
+  solid?: boolean;
   /** Gives access to the drawn object, for switching it on and off by distance. */
   handle?: React.RefObject<THREE.InstancedMesh | null>;
 }
 
 /** Any number of boxes, or of another shape, in one call. */
-export function Boxes({ groups, material, shape, order = 0, mirrored = false, handle }: BoxesProps) {
+export function Boxes({ groups, material, shape, order = 0, mirrored = false, solid = false, handle }: BoxesProps) {
   const kit = useKit();
-  const invalidate = useThree((s) => s.invalidate);
+  const invalidate = useRedraw();
   const geometry = shape ?? kit.box;
   const count = groups.reduce((sum, g) => sum + g.boxes.length, 0);
   const capacity = useCapacity(count);
@@ -170,6 +187,7 @@ export function Boxes({ groups, material, shape, order = 0, mirrored = false, ha
     [mesh, twin],
   );
 
+  mesh.castShadow = mesh.receiveShadow = solid;
   useLayoutEffect(() => {
     const place = mesh.instanceMatrix.array as Float32Array;
     const paint = mesh.instanceColor!.array as Float32Array;

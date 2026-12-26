@@ -38,6 +38,8 @@ export function resolveDevicePortSpec(device: PhysicalDevice, portId: string) {
 
 /** The desk beside the racks: everything stands in one row facing the viewer, with shelves above it, so nothing hides anything. */
 export const BENCH = { surfaceMm: 737, pitchMm: 640, tierMm: 560, gapMm: 460, maxColumns: 10, backMm: 330, frontMm: 270, boardMm: 32 } as const;
+/** Cameras hang on poles to the right of the desk, a little in front of it, so they look at the fronts of everything. */
+export const POLE = { perPole: 3, topMm: 1880, stepMm: 430, radiusMm: 36, heightMm: 2060, gapMm: 430, pitchMm: 640, frontMm: 560, baseMm: 300 } as const;
 /** Desk devices are drawn and wired larger than their catalog size: they are what people click most. */
 const DESK_SCALE = 1.6;
 /** Height of a device's own origin above what it stands on. */
@@ -50,7 +52,18 @@ export interface BenchLayout {
   columns: number;
   tiers: number;
   slots: Map<string, { column: number; tier: number }>;
+  /** The first pole, and which camera hangs where: level 0 is the highest. */
+  poleMm: { x: number; z: number };
+  poles: Map<string, { pole: number; level: number }>;
 }
+
+/** Cameras are mounted on a pole, everything else that is not in a rack stands on the desk. */
+export const hangs = (profileId: string) => getDeviceProfile(profileId)?.category === 'camera';
+/** Without a rack the desk is where everything goes, so it is there from the start. */
+const deskStands = (state: Pick<PhysicalTopology, 'racks'>, slots: BenchLayout['slots']) => slots.size > 0 || !state.racks.length;
+/** The foot of a pole. */
+export const poleFootMm = (layout: Pick<BenchLayout, 'poleMm'>, pole: number): Vec3Mm => [layout.poleMm.x + pole * POLE.pitchMm, 0, layout.poleMm.z];
+export const poleCount = (layout: Pick<BenchLayout, 'poles'>) => Math.ceil(layout.poles.size / POLE.perPole);
 
 const layouts = new WeakMap<PhysicalTopology, BenchLayout>();
 
@@ -59,7 +72,8 @@ export function benchLayout(state: PhysicalTopology): BenchLayout {
   const known = layouts.get(state);
   if (known) return known;
   const mounted = new Set(state.placements.map((p) => p.deviceId));
-  const loose = state.devices.filter((d) => !mounted.has(d.id));
+  const all = state.devices.filter((d) => !mounted.has(d.id));
+  const loose = all.filter((d) => !hangs(d.profileId));
   const isComputer = (d: PhysicalDevice) => ['pc', 'laptop'].includes(getDeviceProfile(d.profileId)?.category ?? '');
   const computers = loose.filter(isComputer);
   const columns = Math.min(BENCH.maxColumns, Math.max(2, computers.length, Math.ceil(loose.length / 2)));
@@ -69,29 +83,44 @@ export function benchLayout(state: PhysicalTopology): BenchLayout {
   const row = [...computers, ...loose.filter((d) => !isComputer(d))];
   if (put.size) row.sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)));
   row.forEach((d, i) => slots.set(d.id, { column: i % columns, tier: Math.floor(i / columns) }));
+  const poles: BenchLayout['poles'] = new Map();
+  const cameras = all.filter((d) => hangs(d.profileId));
+  if (put.size) cameras.sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)));
+  cameras.forEach((d, i) => poles.set(d.id, { pole: Math.floor(i / POLE.perPole), level: i % POLE.perPole }));
   const right = state.racks.length ? Math.max(...state.racks.map((r) => r.positionMm[0] + r.widthMm / 2)) : -BENCH.gapMm;
   const first = state.racks[0];
-  const layout = {
-    leftMm: right + BENCH.gapMm,
-    // The front edge of the desk lines up with the front doors.
-    zMm: first ? first.positionMm[2] + first.depthMm / 2 - BENCH.frontMm : 0,
+  const leftMm = right + BENCH.gapMm;
+  // The front edge of the desk lines up with the front doors.
+  const zMm = first ? first.positionMm[2] + first.depthMm / 2 - BENCH.frontMm : 0;
+  const deskRight = deskStands(state, slots) ? leftMm + columns * BENCH.pitchMm : right;
+  const layout: BenchLayout = {
+    leftMm,
+    zMm,
     columns,
     tiers: Math.max(1, Math.ceil(loose.length / columns)),
     slots,
+    poleMm: { x: deskRight + POLE.gapMm, z: zMm + BENCH.frontMm + POLE.frontMm },
+    poles,
   };
   layouts.set(state, layout);
   return layout;
 }
 
 /** How a device's own drawing (mm around its origin) sits at its place on the desk. */
-export function benchPose(profile: { rackMountable: boolean; heightU: number; depthMm: number } | undefined): { scale: number; offsetMm: Vec3Mm } {
+export function benchPose(profile: { rackMountable: boolean; heightU: number; depthMm: number; category?: string } | undefined): { scale: number; offsetMm: Vec3Mm } {
   if (profile?.rackMountable) return { scale: 1, offsetMm: [0, (profile.heightU * UNIT_HEIGHT_MM) / 2 - STAND_MM, BENCH.frontMm - 20 - profile.depthMm / 2] };
+  if (profile?.category === 'camera') return { scale: DESK_SCALE, offsetMm: [0, 0, 0] };
   return { scale: DESK_SCALE, offsetMm: [0, STAND_MM * (DESK_SCALE - 1), 0] };
 }
 
 /** Where a device that is not in a rack (PC, printer, AP, a router still to be mounted) stands, in mm. */
 export function externalDeviceWorldPositionMm(state: PhysicalTopology, deviceId: string): Vec3Mm {
   const layout = benchLayout(state);
+  const hung = layout.poles.get(deviceId);
+  if (hung) {
+    const [x, , z] = poleFootMm(layout, hung.pole);
+    return [x, POLE.topMm - hung.level * POLE.stepMm, z + POLE.radiusMm];
+  }
   const { column, tier } = layout.slots.get(deviceId) ?? { column: 0, tier: 0 };
   return [layout.leftMm + BENCH.pitchMm * (column + 0.5), BENCH.surfaceMm + tier * BENCH.tierMm + STAND_MM, layout.zMm];
 }
@@ -159,6 +188,8 @@ const CHANNEL = { insetMm: 40, across: 3, acrossMm: 6.5, deep: 5, deepMm: 6.5, f
 const LANES = CHANNEL.across * CHANNEL.deep;
 /** The basket under the front edge of the desk, which reaches to the cabinet beside it. */
 export const DESK_TRAY = { belowMm: 24, fromEdgeMm: 40 } as const;
+/** How far the cords hang through between a cabinet and the desk beside it. */
+export const SWAG_MM = { least: 46, most: 150 } as const;
 /** Height of the ladder that joins the cabinets of a row: clear of the sign of the tallest. */
 export function ladderHeightMm(racks: readonly Rack[]): number {
   return Math.max(0, ...racks.map((r) => rackTotalHeightMm(r.units))) + RACK_SIGN_MM + 40;
@@ -172,6 +203,8 @@ interface Lane {
   out: number;
   /** Below the edge of the device it follows. */
   edge: number;
+  /** How much longer than needed it is, from 0 to 1: nobody cuts a cord to the millimetre. */
+  slack: number;
 }
 function laneOf(n: number): Lane {
   // More cables than lanes: the next ones lie almost on top, never exactly, or the surfaces would flicker.
@@ -181,7 +214,24 @@ function laneOf(n: number): Lane {
     z: CHANNEL.fromRailMm + (Math.floor(n / CHANNEL.across) % CHANNEL.deep) * CHANNEL.deepMm + Math.floor(again / 4) * 0.8,
     out: 28 + (n % 4) * 4,
     edge: (n % 3) * 2 + again * 0.1,
+    slack: ((n * 7) % LANES) / (LANES - 1),
   };
+}
+
+/** A cord that hangs between two points, `drop` below the line between them, without the points themselves. */
+function hang(a: Vec3Mm, b: Vec3Mm, drop: number, pieces = 6): Vec3Mm[] {
+  return Array.from({ length: pieces - 1 }, (_, i) => {
+    const t = (i + 1) / pieces;
+    const [x, y, z] = [0, 1, 2].map((k) => a[k]! + (b[k]! - a[k]!) * t) as Vec3Mm;
+    return [x, y - 4 * drop * t * (1 - t), z];
+  });
+}
+/** Lowest a spare loop may hang over the floor of a cabinet. */
+const LOOP_FLOOR_MM = 46;
+/** The spare length of a cord hangs as a loop in the channel, under the lower of its two devices: how deep, and how wide towards the front or the back. */
+function loopOf(low: number, apart: number, lane: Lane): { deep: number; wide: number } {
+  const deep = Math.max(0, Math.min((26 + lane.slack * 52) * Math.min(1, apart / 130), low - LOOP_FLOOR_MM));
+  return { deep, wide: (lane.z > 28 ? -1 : 1) * 22 * Math.min(1, deep / 24) };
 }
 
 /** A lane for every cable. It hardly depends on the others, so plugging one does not move the rest. */
@@ -228,7 +278,9 @@ function toChannel(end: Anchor, side: 1 | -1, goesUp: boolean, lane: Lane): Vec3
   const run = center + (up ? 1 : -1) * ((heightU * UNIT_HEIGHT_MM) / 2 - 3.5 - lane.edge);
   const z = at[2] + outward * lane.out;
   const x = side * (rack.widthMm / 2 - CHANNEL.insetMm + lane.x);
-  return [at, [at[0], at[1], z], [at[0] + side * 14, run, z], [x - side * 12, run, z], [x, run, at[2] + outward * lane.z]];
+  // It leaves the socket in a slope, not around a corner.
+  const slope = Math.min(18 + lane.slack * 34, Math.max(14, Math.abs(x - at[0]) * 0.4));
+  return [at, [at[0], at[1], z], [at[0] + side * slope, run, z], [x - side * 30, run, z], [x, run, at[2] + outward * lane.z]];
 }
 
 /** From a socket on the desk over the edge of the board into the basket under it. */
@@ -243,13 +295,28 @@ function toTray(state: PhysicalTopology, ref: PortRef, end: Anchor, lane: Lane):
   const drop = edge + s * (11 + lane.edge * 2);
   const path: Vec3Mm[] = [[x, y, z], [x, y, z + s * 26]];
   // Lies on the desk from the device to the edge, when there is any desk between them.
-  if (s * (edge - z) > 70) path.push([x, surface + 5, z + s * 50], [x, surface + 5, edge - s * 6]);
+  const deep = s * (edge - z);
+  // It lies in a bend, to the side it was dropped on.
+  const aside = (lane.slack - 0.5) * Math.min(64, deep * 0.36);
+  if (deep > 70) path.push([x, surface + 5, z + s * 50], [x + aside, surface + 5, z + s * (50 + (deep - 56) * 0.45)], [x + aside * 0.3, surface + 5, edge - s * 6]);
   const y0 = trayY(tier, lane);
   const z0 = edge - s * (DESK_TRAY.fromEdgeMm + lane.z);
   path.push([x, Math.min(y, surface - 4), drop], [x, y0, drop], [x - 24, y0, z0]);
   return { path, trayY: y0, trayZ: z0 };
 }
 const trayY = (tier: number, lane: Lane) => BENCH.surfaceMm + tier * BENCH.tierMm - BENCH.boardMm - DESK_TRAY.belowMm + lane.x * 0.8;
+
+/** From a camera to the side of its pole and down to the floor. */
+function downPole(state: PhysicalTopology, ref: PortRef, end: Anchor, lane: Lane): Vec3Mm[] {
+  const layout = benchLayout(state);
+  const [px, , pz] = poleFootMm(layout, layout.poles.get(ref.deviceId)!.pole);
+  const [x, y, z] = end.positionMm;
+  const side = px + POLE.radiusMm + 5 + (lane.x % 6.5);
+  const at = pz + (lane.z - 28) * 0.7;
+  return [[x, y, z], [x, y, z + 26], [x + (side - x) * 0.45, y - 62 - lane.slack * 26, z + 30], [side, y - 150 - lane.slack * 30, at], [side, 74, at], [side - 4, FLOOR_MM, pz - 90]];
+}
+/** Height at which a cable lies on the floor. */
+const FLOOR_MM = 12;
 
 /** Leaves out points that lie on top of the one before. */
 const tidy = (path: Vec3Mm[]): Vec3Mm[] =>
@@ -277,16 +344,29 @@ export function computeCableWaypointsMm(state: PhysicalTopology, cable: Pick<Cab
       const outward = frame.in([a.positionMm[0] + a.normal[0], 0, a.positionMm[2] + a.normal[2]])[2] >= from[2] ? 1 : -1;
       const z = from[2] + outward * lane.out;
       const quarter = (to[0] - from[0]) / 4;
-      const low = Math.min(from[1], to[1]) - 13 - lane.edge;
-      // One above the other there is nothing to hang: it goes straight from the one to the other.
-      const slack: Vec3Mm[] = Math.abs(from[1] - to[1]) < 20 ? [[from[0] + quarter, low, z + outward * 4], [to[0] - quarter, low, z + outward * 4]] : [];
-      return tidy([from, [from[0], from[1], z] as Vec3Mm, ...slack, [to[0], to[1], z] as Vec3Mm, to].map(frame.out));
+      const [p, q]: [Vec3Mm, Vec3Mm] = [[from[0], from[1], z], [to[0], to[1], z]];
+      const bow = 6 + lane.slack * 8;
+      // Side by side it hangs, the deeper the farther apart. One above the other the spare length stands out to the side and the front.
+      const slack: Vec3Mm[] =
+        Math.abs(from[1] - to[1]) < 20
+          ? hang(p, q, 12 + Math.abs(to[0] - from[0]) * (0.1 + lane.slack * 0.08) + lane.edge)
+          : [[from[0] + quarter + bow, (from[1] * 2 + to[1]) / 3, z + outward * 9], [to[0] - quarter + bow, (from[1] + to[1] * 2) / 3, z + outward * 9]];
+      return tidy([from, p, ...slack, q, to].map(frame.out));
     }
     const side = from[0] + to[0] >= 0 ? 1 : -1;
     const start = toChannel(a, side, to[1] > from[1], lane);
     const end = toChannel(b, side, from[1] > to[1], lane);
     const [p, q] = [start.at(-1)!, end.at(-1)!];
-    return tidy([...start, [p[0], q[1], p[2]] as Vec3Mm, ...end.reverse()].map(frame.out));
+    const { deep, wide: open } = loopOf(Math.min(p[1], q[1]), Math.abs(p[1] - q[1]), lane);
+    const lower = q[1] <= p[1] ? end : start;
+    // Away from the rail, whether it is the one in front or the one at the back.
+    const wide = open * (lower.at(-1)![2] >= lower[0]![2] ? 1 : -1);
+    const low = Math.min(p[1], q[1]) - deep;
+    const way: Vec3Mm[] =
+      q[1] <= p[1]
+        ? [...start, [p[0], low, p[2]], [q[0], low, q[2] + wide], [q[0], q[1], q[2] + wide], ...end.slice(0, -1).reverse()]
+        : [...start.slice(0, -1), [p[0], p[1], p[2] + wide], [p[0], low, p[2] + wide], [p[0], low, p[2]], [p[0], q[1], p[2]], ...end.reverse()];
+    return tidy(way.map(frame.out));
   }
 
   const top = ladderHeightMm(state.racks) + lane.x;
@@ -302,6 +382,8 @@ export function computeCableWaypointsMm(state: PhysicalTopology, cable: Pick<Cab
   }
 
   const layout = benchLayout(state);
+  const onPole = (ref: PortRef) => layout.poles.has(ref.deviceId);
+  if (onPole(cable.a) || onPole(cable.b)) return tidy(poleRoute(state, cable, a, b, lane, top));
   // Along the leg of the desk to the basket of another shelf, or to the one at the back.
   const leg = layout.leftMm - 22 - lane.x;
   if (!a.rack && !b.rack) {
@@ -328,16 +410,67 @@ export function computeCableWaypointsMm(state: PhysicalTopology, cable: Pick<Cab
   const between: Vec3Mm[] = [];
   if (nextToDesk) {
     const low = trayY(0, lane);
-    const [x, , z] = frame.out([side * (rack.widthMm / 2 + 30), low, last[2]]);
-    between.push(frame.out([last[0], low, last[2]]), [x, low, z], [leg, low, trayZ]);
+    const out = frame.out([side * (rack.widthMm / 2 + 24), low, last[2]]);
+    const desk0: Vec3Mm = [leg, low, trayZ];
+    // Nothing carries it across the gap: it hangs, each cord as deep as it is long.
+    between.push(frame.out([last[0], low, last[2]]), out, ...hang(out, desk0, SWAG_MM.least + lane.slack * (SWAG_MM.most - SWAG_MM.least), 8), desk0);
   } else {
     // Other cabinets stand in between: over them, and down beside the desk.
     const over = frame.out([last[0], top, last[2]]);
-    between.push(over, [leg, top, over[2]], [leg, top, trayZ]);
+    // It comes down free, so it does not hang quite straight.
+    const bow = 10 + lane.slack * 26;
+    between.push(over, [leg, top, over[2]], [leg, top, trayZ], [leg - bow, top * 0.72 + desk.trayY * 0.28, trayZ + bow * 0.5], [leg - bow * 0.4, top * 0.36 + desk.trayY * 0.64, trayZ - bow * 0.3]);
   }
   between.push([leg, desk.trayY, desk.trayZ]);
   const path = [...start.map(frame.out), ...between, ...desk.path.reverse()];
   return tidy(a.rack ? path : path.reverse());
+}
+
+/** The way of a cable with a camera at one end or both: down the pole, over the floor in front of the desk, and up again where it is needed. */
+function poleRoute(state: PhysicalTopology, cable: Pick<CableSegment, 'a' | 'b'>, a: Anchor, b: Anchor, lane: Lane, top: number): Vec3Mm[] {
+  const layout = benchLayout(state);
+  const hung = layout.poles.get(cable.a.deviceId);
+  if (!hung) return poleRoute(state, { a: cable.b, b: cable.a }, b, a, lane, top).reverse();
+  const start = downPole(state, cable.a, a, lane);
+  const other = layout.poles.get(cable.b.deviceId);
+  if (other) {
+    const end = downPole(state, cable.b, b, lane);
+    // On one pole they meet halfway down.
+    if (other.pole === hung.pole) {
+      const low = Math.min(start[3]![1], end[3]![1]) - 60;
+      const turn = (path: Vec3Mm[], z: number): Vec3Mm[] => [...path.slice(0, 4), [path[3]![0], low, z]];
+      const z = start[3]![2];
+      return [...turn(start, z - 12), ...turn(end, z + 12).reverse()];
+    }
+    return [...start, ...end.reverse()];
+  }
+  const floorZ = layout.zMm + BENCH.frontMm - 14 - lane.x;
+  // It lies on the floor in a wide bend, as it was thrown down.
+  const bend = 40 + lane.slack * 120;
+  const down = start.at(-1)!;
+  const over = (x: number): Vec3Mm[] => (Math.abs(down[0] - x) > 500 ? [[down[0] + (x - down[0]) * 0.3, FLOOR_MM, floorZ + bend], [down[0] + (x - down[0]) * 0.72, FLOOR_MM, floorZ + bend * 0.25]] : []);
+  if (!b.rack) {
+    // Up the right leg of the desk into the basket of its shelf.
+    const desk = toTray(state, cable.b, b, lane);
+    const leg = layout.leftMm + layout.columns * BENCH.pitchMm + 14 + lane.x;
+    return [...start, [leg, FLOOR_MM, floorZ + 30], [leg, 90, desk.trayZ], [leg, desk.trayY, desk.trayZ], ...desk.path.reverse()];
+  }
+  const rack = b.rack;
+  const frame = frameOf(rack);
+  const side = (layout.leftMm - rack.positionMm[0]) * Math.cos((rack.rotationDeg * Math.PI) / 180) >= 0 ? 1 : -1;
+  const end = toChannel(b, side, b.positionMm[1] < 300, lane);
+  const last = end.at(-1)!;
+  const right = Math.max(...state.racks.map((r) => r.positionMm[0] + r.widthMm / 2));
+  const next = right - (rack.positionMm[0] + rack.widthMm / 2) < 1;
+  if (next) {
+    // In through the foot of the cabinet, at the front of its side.
+    const low = 210 + lane.slack * 60;
+    const at = frame.out([side * (rack.widthMm / 2 + 16), low, last[2]]);
+    return [...start, ...over(at[0]), [at[0] + 40, FLOOR_MM, at[2]], [at[0], 80, at[2]], at, frame.out([last[0], low, last[2]]), ...end.reverse().map(frame.out)];
+  }
+  const up = frame.out([last[0], top, last[2]]);
+  const riser = right + 26 + lane.x;
+  return [...start, ...over(riser), [riser, FLOOR_MM, up[2]], [riser, top, up[2]], up, ...end.reverse().map(frame.out)];
 }
 
 /** Estimates cable path length in meters from waypoint polyline (informative only). */
