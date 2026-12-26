@@ -99,6 +99,11 @@ test('a camera hangs on a pole in the room, and stays turned the way it was left
   await expect(at('r3d-poles')).toBeVisible();
   await at('r3d-poles').click();
   await expect(at('r3d-actions')).toBeVisible();
+  // From afar the card has one button more; all of them stand in one row.
+  await at('r3d-room').click();
+  const tops = await at('r3d-actions').locator('button').evaluateAll((all) => all.map((b) => Math.round(b.getBoundingClientRect().top)));
+  expect(tops.length).toBe(8);
+  expect(new Set(tops).size).toBe(1);
   await at('r3d-aim-left').click();
   await at('r3d-aim-down').click();
   await at('r3d-open').click();

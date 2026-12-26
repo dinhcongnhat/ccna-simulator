@@ -420,6 +420,11 @@
   min-width: 30px;
   padding: 3px 5px;
 }
+/* The small buttons stay together: when there is no room for all of them, none is left behind on its own. */
+.r3d-tools {
+  display: inline-flex;
+  gap: 5px;
+}
 .r3d-device-line {
   display: inline-flex;
   align-items: center;

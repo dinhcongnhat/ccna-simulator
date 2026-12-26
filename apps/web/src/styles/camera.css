@@ -295,7 +295,7 @@
 
 /* ---- on the card in the room */
 .r3d-actions:has(.r3d-aim) {
-  max-width: 330px;
+  max-width: 380px;
 }
 .r3d-aim {
   display: inline-flex;

@@ -280,39 +280,41 @@ export function RoomActions({
             ))}
           </span>
         )}
-        {!near && (
-          <button type="button" className="btn-icon" data-testid="r3d-near" aria-label={vi ? 'Lại sát các cổng' : 'Go close to its ports'} title={vi ? 'Lại sát các cổng (bấm đúp)' : 'Go close to its ports (double-click)'} onClick={onNear}>
-            <Glyph name="scan" size={15} />
+        <span className="r3d-tools">
+          {!near && (
+            <button type="button" className="btn-icon" data-testid="r3d-near" aria-label={vi ? 'Lại sát các cổng' : 'Go close to its ports'} title={vi ? 'Lại sát các cổng (bấm đúp)' : 'Go close to its ports (double-click)'} onClick={onNear}>
+              <Glyph name="scan" size={15} />
+            </button>
+          )}
+          {device.rackMountable && projection.racks.length > 0 && (
+            <button
+              type="button"
+              className="btn-icon"
+              data-testid="r3d-move"
+              disabled={device.placement?.locked}
+              aria-label={device.placement ? (vi ? 'Chuyển chỗ' : 'Move') : vi ? 'Lắp vào tủ' : 'Mount in a rack'}
+              title={device.placement ? (vi ? 'Chuyển chỗ' : 'Move') : vi ? 'Lắp vào tủ' : 'Mount in a rack'}
+              onClick={() => startMove(device.id)}
+            >
+              <Glyph name="move" size={15} />
+            </button>
+          )}
+          <button type="button" className="btn-icon" data-testid="r3d-details" aria-label={vi ? 'Chi tiết' : 'Details'} title={vi ? 'Chi tiết' : 'Details'} onClick={() => setInspectorOpen(true)}>
+            <Glyph name="sliders" size={15} />
           </button>
-        )}
-        {device.rackMountable && projection.racks.length > 0 && (
           <button
             type="button"
             className="btn-icon"
-            data-testid="r3d-move"
-            disabled={device.placement?.locked}
-            aria-label={device.placement ? (vi ? 'Chuyển chỗ' : 'Move') : vi ? 'Lắp vào tủ' : 'Mount in a rack'}
-            title={device.placement ? (vi ? 'Chuyển chỗ' : 'Move') : vi ? 'Lắp vào tủ' : 'Mount in a rack'}
-            onClick={() => startMove(device.id)}
+            aria-label={vi ? 'Thao tác khác' : 'More actions'}
+            title={vi ? 'Thao tác khác' : 'More actions'}
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              onMenu(r.left, r.bottom + 6);
+            }}
           >
-            <Glyph name="move" size={15} />
+            <Glyph name="more" size={15} />
           </button>
-        )}
-        <button type="button" className="btn-icon" data-testid="r3d-details" aria-label={vi ? 'Chi tiết' : 'Details'} title={vi ? 'Chi tiết' : 'Details'} onClick={() => setInspectorOpen(true)}>
-          <Glyph name="sliders" size={15} />
-        </button>
-        <button
-          type="button"
-          className="btn-icon"
-          aria-label={vi ? 'Thao tác khác' : 'More actions'}
-          title={vi ? 'Thao tác khác' : 'More actions'}
-          onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            onMenu(r.left, r.bottom + 6);
-          }}
-        >
-          <Glyph name="more" size={15} />
-        </button>
+        </span>
       </div>
     </div>
   );
