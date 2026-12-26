@@ -1,7 +1,7 @@
 import {useUiPrefs} from '../i18n/locale';
 import { MonitorButton } from "../features/devices/pc/Desktop";
 import {deviceMime,readDeviceDrop} from "./SandboxToolbar";
-import { memo, useCallback, useEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
   Background,
@@ -19,13 +19,18 @@ import {
   LightweightAp,
   Pc,
   Switch,
+  PORT_TYPES,
+  Router,
   WirelessController,
   shortName,
+  typeOfPort,
   type CableType,
   type Device,
   type Interface,
 } from "@ccna-sim/engine";
-import { useNetwork } from "../state/network";
+import { cablePorts, takesCable, useNetwork } from "../state/network";
+import { AddModule } from "./ConnectPortsModal";
+import { CableInHand, PortCard, useCardKeys } from "./canvas/PortCard";
 import { conditionsLabel } from "./LinkConditionsForm";
 import { DeviceIcon, ICON_LABEL, iconChoices, iconKindOf, badgeOf, type IconKind } from "./DeviceIcon";
 import { AnnotationPanel, annotationNodes, annotationTypes, zoneAt, type AnnotationNode } from "./canvas/Annotations";
@@ -130,6 +135,9 @@ export const TopologyCanvas = memo(function TopologyCanvas({ onOpenGui, readOnly
     removeDevice,
     move,
     openCapture,
+    cable,
+    connectPorts,
+    addPorts,
   } = useNetwork(
     useShallow((s) => ({
       topology: s.topology,
@@ -146,6 +154,9 @@ export const TopologyCanvas = memo(function TopologyCanvas({ onOpenGui, readOnly
       removeDevice: s.removeDevice,
       move: s.move,
       openCapture: s.openCapture,
+      cable: s.cable,
+      connectPorts: s.connectPorts,
+      addPorts: s.addPorts,
     })),
   );
 
@@ -321,6 +332,20 @@ export const TopologyCanvas = memo(function TopologyCanvas({ onOpenGui, readOnly
   const nodes = useShared(fresh.nodes);
   const edges = useShared(fresh.edges);
 
+  // Cabling: a click on a device shows its ports, a port gives a cable, and the next device takes its other end.
+  const [work, setWork] = useState<{ open?: string; from?: { id: string; port: string } }>({});
+  const source = work.from && topology.devices.get(work.from.id)?.interfaces.find((i) => i.name === work.from!.port && !i.link);
+  const opened = readOnly || !work.open ? undefined : topology.devices.get(work.open);
+  const closeCard = () => setWork((w) => ({ from: w.from }));
+  const letGo = () => setWork({});
+  useCardKeys(Boolean(opened), Boolean(source), closeCard, letGo);
+  const far = opened && source && opened !== source.device ? source : undefined;
+  const pickPort = (port: string) => {
+    if (!opened) return;
+    if (!far) setWork({ from: { id: opened.id, port } });
+    else if (connectPorts(far.device.id, far.name, opened.id, port)) letGo();
+  };
+
   const alone = picked.size === 1 ? topology.devices.get([...picked][0]!) : undefined;
   return (
     <ReactFlow
@@ -342,14 +367,21 @@ export const TopologyCanvas = memo(function TopologyCanvas({ onOpenGui, readOnly
       edgeTypes={edgeTypes}
       connectionMode={ConnectionMode.Loose}
       onNodeClick={(_, n) => {
-        if (n.type === "device") select(n.id);
-      }}
-      onNodeDoubleClick={(_, n) => {
         if (n.type !== "device") return;
+        if (!readOnly) setWork((w) => ({ from: source && w.from, open: n.id }));
+        // With a cable in hand it is the port that is wanted, not another console.
+        if (!source) select(n.id);
+      }}
+      onNodeDragStart={closeCard}
+      onNodeDoubleClick={(_, n) => {
+        if (n.type !== "device" || source) return;
+        closeCard();
         select(n.id);
         onOpenGui?.(n.id);
       }}
       onPaneClick={(e) => {
+        closeCard();
+        if (source) return;
         const p = canvas.current?.screenToFlowPosition({ x: e.clientX, y: e.clientY });
         const zone = p && zoneAt(view.annotations, p.x, p.y);
         if (zone) view.pick([zone.id]);
@@ -365,8 +397,9 @@ export const TopologyCanvas = memo(function TopologyCanvas({ onOpenGui, readOnly
         if (gone.size) setAnnotations(annotations.filter((a) => !gone.has(a.id)));
         for (const n of ns) if (n.type === "device") removeDevice(n.id);
       }}
+      className={source ? "cabling" : undefined}
       onEdgeClick={(_, e) =>
-        openCapture(
+        !source && openCapture(
           e.id.startsWith("air:")
             ? e.id.split(":").slice(0, 2).join(":")
             : e.id,
@@ -408,6 +441,41 @@ export const TopologyCanvas = memo(function TopologyCanvas({ onOpenGui, readOnly
         </span>
         </details>
       </Panel>
+      {source && rects.has(source.device.id) && <CableInHand from={rects.get(source.device.id)!} to={far && rects.get(opened!.id)} />}
+      {source && (
+        <Panel position="top-center" className="cable-hint">
+          <span role="status">
+            <b>{source.device.hostname} {shortName(source.name)}</b> → {far ? (vi ? "chọn cổng để cắm" : "choose the port") : vi ? "bấm thiết bị cần nối" : "click the other device"}
+          </span>
+          <button type="button" data-testid="cable-let-go" onClick={letGo}>{vi ? "Bỏ dây" : "Let go"} <kbd>Esc</kbd></button>
+        </Panel>
+      )}
+      {opened && (
+        <PortCard
+          key={opened.id}
+          id={opened.id}
+          name={opened.hostname}
+          icon={<DeviceIcon kind={iconKindOf(opened)} size={20} />}
+          rects={rects}
+          second={Boolean(far)}
+          vi={vi}
+          ports={cablePorts(opened).map(({ iface, peer }) => ({
+            id: iface.name,
+            label: shortName(iface.name),
+            group: PORT_TYPES[typeOfPort(iface)].label,
+            peer,
+            fits: takesCable(iface, cable, far),
+            title: iface.name,
+          }))}
+          onPick={pickPort}
+          onDrop={(id) => setWork((w) => ({ ...w, open: id }))}
+          onClose={closeCard}
+        >
+          {(opened instanceof Switch || opened instanceof Router) && !cablePorts(opened).some((p) => takesCable(p.iface, cable, far)) && (
+            <AddModule device={opened} onAdd={(count, type) => addPorts(opened.id, count, type)} />
+          )}
+        </PortCard>
+      )}
     </ReactFlow>
   );
 });

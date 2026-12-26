@@ -22,7 +22,8 @@ import { edgeTypes, type CableEdge } from '../../components/canvas/CableEdge';
 import { facing, layoutCables, type CableInput, type CableShape } from '../../components/canvas/cableLayout';
 import { canvasFit, useCanvas, useShared } from '../../components/canvas/useCanvas';
 import { cableTargets } from '@ccna-sim/lab-domain';
-import { useStudio, type CableChoice } from '../../state/studio';
+import { openPorts, useStudio, type CableChoice } from '../../state/studio';
+import { CableInHand, PortCard, useCardKeys } from '../../components/canvas/PortCard';
 import { connect } from './actions';
 import { useUiPrefs } from '../../i18n/locale';
 
@@ -72,6 +73,7 @@ export const StudioLogical2DCanvas = memo(function StudioLogical2DCanvas({media}
     selectCable,
     openGuiConfig,
     dispatch,
+    cableTool,
   } = useStudio(
     useShallow((s) => ({
       runtime: s.runtime,
@@ -81,6 +83,7 @@ export const StudioLogical2DCanvas = memo(function StudioLogical2DCanvas({media}
       selectCable: s.selectCable,
       openGuiConfig: s.openGuiConfig,
       dispatch: s.dispatch,
+      cableTool: s.cableTool,
     })),
   );
 
@@ -170,6 +173,39 @@ export const StudioLogical2DCanvas = memo(function StudioLogical2DCanvas({media}
   const edges = useShared(fresh.edges);
   const alone = picked.size === 1 ? activeDevices.find((d) => picked.has(d.id)) : undefined;
 
+  // Cabling: a click on a device shows its ports, a port gives a cable, and the next device takes its other end.
+  const [openId, setOpenId] = useState<string>();
+  const opened = activeDevices.find((d) => d.id === openId);
+  const source = cableTool.active ? cableTool.source : undefined;
+  const closeCard = () => setOpenId(undefined);
+  const { holdCable, startCableTool, stopCableTool, clickPortInCableMode } = useStudio.getState();
+  // Without a card Esc belongs to the studio, which puts the cable away.
+  useCardKeys(Boolean(opened), false, closeCard, stopCableTool);
+  const far = opened && source && opened.id !== source.deviceId ? source : undefined;
+  const candidates = useMemo(() => openPorts({ runtime, projection, cableTool }), [runtime, projection, cableTool]);
+  const ports = opened?.ports
+    .filter((p) => (cableTool.active && media !== 'auto' ? p.media.includes(media) : p.role === 'network'))
+    .map((p) => ({
+      id: p.id,
+      label: p.label,
+      group: p.cage ? p.cage.toUpperCase() : p.role === 'network' ? 'RJ45' : p.role,
+      peer: p.cabled ? (p.peerSummary ?? '') || p.label : undefined,
+      fits: p.supported && !p.cabled && (!far || candidates.has(`${opened.id}::${p.id}`)),
+      title: p.unsupportedReason ?? p.nativeName ?? p.label,
+    }));
+  const pickPort = (portId: string) => {
+    if (!opened) return;
+    const ref = { deviceId: opened.id, portId };
+    if (far) {
+      if (clickPortInCableMode(ref)?.ok) closeCard();
+      return;
+    }
+    // Another port of the same device: the cable starts there instead.
+    if (!cableTool.active || cableTool.held) holdCable(ref);
+    else startCableTool(media, cableTool.repeat, ref);
+    closeCard();
+  };
+
   const handleEdgeDeleteRequest = (link: ProjectedLogicalLink) => {
     if (link.isWirelessAir || link.segmentIds.length === 0) return;
     if (link.segmentIds.length === 1) {
@@ -196,14 +232,21 @@ export const StudioLogical2DCanvas = memo(function StudioLogical2DCanvas({media}
         edgeTypes={edgeTypes}
         connectionMode={ConnectionMode.Loose}
         onNodeClick={(_, n) => {
-          if (n.type === 'studioDevice') selectDevice(n.id);
-        }}
-        onNodeDoubleClick={(_, n) => {
           if (n.type !== 'studioDevice') return;
+          setOpenId(n.id);
+          if (!source) selectDevice(n.id);
+        }}
+        onNodeDragStart={closeCard}
+        className={source ? 'cabling' : undefined}
+        onNodeDoubleClick={(_, n) => {
+          if (n.type !== 'studioDevice' || source) return;
+          closeCard();
           selectDevice(n.id);
           openGuiConfig(n.id,true);
         }}
         onPaneClick={(e) => {
+          closeCard();
+          if (source) return;
           const p = project.current?.({ x: e.clientX, y: e.clientY });
           const zone = p && zoneAt(view.annotations, p.x, p.y);
           if (zone) return view.pick([zone.id]);
@@ -275,6 +318,22 @@ export const StudioLogical2DCanvas = memo(function StudioLogical2DCanvas({media}
           </span>
           </details>
         </Panel>
+        {source && rects.has(source.deviceId) && <CableInHand from={rects.get(source.deviceId)!} to={far && rects.get(opened!.id)} />}
+        {opened && ports && (
+          <PortCard
+            key={opened.id}
+            id={opened.id}
+            name={opened.hostname}
+            icon={<ProjectedIcon device={opened} size={20} />}
+            rects={rects}
+            second={Boolean(far)}
+            vi={locale === 'vi'}
+            ports={ports}
+            onPick={pickPort}
+            onDrop={setOpenId}
+            onClose={closeCard}
+          />
+        )}
       </ReactFlow>
 
       {/* A19: Explicit multi-segment path disconnect confirmation dialog */}

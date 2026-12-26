@@ -261,6 +261,13 @@
   top: 12px;
   bottom: auto;
 }
+@media (min-width: 961px) {
+  /* On the diagram the lowest devices stand where the bar would be. */
+  [data-view='logical-2d'] .dc-float {
+    top: 12px;
+    bottom: auto;
+  }
+}
 .dc-float button,
 .dc-float select,
 .dc-float label {

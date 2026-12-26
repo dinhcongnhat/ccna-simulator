@@ -35,6 +35,28 @@ function pickPair(a: Device, b: Device, cable: Cable): [string | undefined, stri
   return best ? [best[0].name, best[1].name] : [(copper[0] ?? fa[0])?.name, (copper[1] ?? fb[0])?.name];
 }
 
+/** Plugs an expansion module into a switch or router. */
+export function AddModule({ device, onAdd }: { device: Device; onAdd: (count: number, type: PortType) => void }) {
+  const isVi = useUiPrefs((s) => s.locale) === 'vi';
+  const modules = modulesFor(device);
+  const [module, setModule] = useState(0);
+  if (!modules.length) return null;
+  return (
+    <div className="port-pick-add">
+      <select aria-label={isVi ? 'Module mở rộng' : 'Expansion module'} value={module} onChange={(e) => setModule(Number(e.target.value))}>
+        {modules.map((m, k) => (
+          <option key={m[1]} value={k}>
+            {moduleLabel(m)}
+          </option>
+        ))}
+      </select>
+      <button type="button" className="btn-xs" onClick={() => onAdd(...modules[module]!)}>
+        + {isVi ? 'Lắp thêm' : 'Add'}
+      </button>
+    </div>
+  );
+}
+
 function PortColumn({
   device,
   value,
@@ -51,8 +73,6 @@ function PortColumn({
   const free = ports.filter((p) => !p.iface.link).length;
   const laptop = device instanceof Pc && device.isLaptop;
   const expandable = device instanceof Switch || device instanceof Router;
-  const modules = modulesFor(device);
-  const [module, setModule] = useState(0);
   const chosen = ports.find((p) => p.iface.name === value)?.iface;
   const cage = chosen && cageOf(chosen);
   const groups = Object.keys(PORT_TYPES).flatMap((t) => {
@@ -106,20 +126,7 @@ function PortColumn({
           <OpticSelect cage={cage} value={opticOf(chosen)} name={shortName(chosen.name)} onChange={(optic) => useNetwork.getState().setOptic(chosen, optic)} />
         </label>
       )}
-      {expandable && onAddPorts && (
-        <div className="port-pick-add">
-          <select aria-label={isVi ? 'Module mở rộng' : 'Expansion module'} value={module} onChange={(e) => setModule(Number(e.target.value))}>
-            {modules.map((m, k) => (
-              <option key={m[1]} value={k}>
-                {moduleLabel(m)}
-              </option>
-            ))}
-          </select>
-          <button type="button" className="btn-xs" onClick={() => onAddPorts(...modules[module]!)}>
-            + {isVi ? 'Lắp thêm' : 'Add'}
-          </button>
-        </div>
-      )}
+      {expandable && onAddPorts && <AddModule device={device} onAdd={onAddPorts} />}
     </fieldset>
   );
 }

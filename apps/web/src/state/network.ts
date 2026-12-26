@@ -78,6 +78,14 @@ function fitModules(a: Interface, b: Interface, cable: 'auto' | CableType): void
   else fitPair(a, b, fiber);
 }
 
+/** Whether a free port takes this cable, and with `from` whether the cable then reaches from there. Modules are at hand. */
+export function takesCable(port: Interface, cable: 'auto' | CableType, from?: Interface): boolean {
+  if (port.link || port === from) return false;
+  if (cable !== 'sfp-dac' && !cable.startsWith('fiber-')) return true;
+  const [cage, other] = [cageOf(port), from && cageOf(from)];
+  return Boolean(cage) && (!from || Boolean(other)) && (cable !== 'sfp-dac' || !other || sameFormFactor(cage!, other));
+}
+
 /** Below what is drawn so far, the first place in reading order that covers no other device. */
 function freeSpot(positions: Map<string, XY>): XY {
   for (let k = 0; ; k++) {

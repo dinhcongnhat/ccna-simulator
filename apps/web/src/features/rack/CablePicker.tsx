@@ -33,15 +33,15 @@ export function CableBar({ vi, diagram, list, repeat, onRepeat }: { vi: boolean;
     <div className="cable-bar" role="group" aria-label={vi ? 'Đấu cáp' : 'Cabling'} data-testid="cable-bar">
       <Glyph name="cable" size={17} />
       <span role="status" aria-live="polite">
-        {diagram ? (
-          vi ? 'Kéo từ thiết bị này sang thiết bị kia' : 'Drag from one device to another'
-        ) : source ? (
+        {source ? (
           <>
             <b>
               {device?.hostname} {port?.nativeName ?? port?.label}
             </b>{' '}
-            → {vi ? 'bấm một cổng đang sáng' : 'click a lit port'}
+            → {diagram ? (vi ? 'bấm thiết bị cần nối' : 'click the other device') : vi ? 'bấm một cổng đang sáng' : 'click a lit port'}
           </>
+        ) : diagram ? (
+          vi ? 'Bấm thiết bị rồi chọn cổng' : 'Click a device, then its port'
         ) : vi ? (
           'Bấm cổng thứ nhất'
         ) : (

@@ -22,7 +22,7 @@ function socketAt(ref: PortRef) {
 
 /** The cable in the hand: drawn from its plugged end to the pointer, with what the port under it would take. */
 export function HeldCable() {
-  const { cableTool, runtime, projection } = useStudio();
+  const { cableTool, runtime, projection, viewMode } = useStudio();
   const vi = useUiPrefs((s) => s.locale) === 'vi';
   const source = cableTool.active ? cableTool.source : undefined;
   const pointer = useRef({ x: 0, y: 0, mouse: false });
@@ -63,7 +63,8 @@ export function HeldCable() {
     };
   }, [source, cableTool.moving, runtime, projection.revision, vi]);
 
-  if (!source || !pointer.current.mouse) return null;
+  // The diagram draws it from device to device.
+  if (!source || !pointer.current.mouse || viewMode === 'logical-2d') return null;
   // Over a socket the end jumps in, as the plug would.
   const { x, y } = (over && room3d.over && room3d.where?.(over.ref)) ?? pointer.current;
   const from = socketAt(source);
@@ -83,12 +84,13 @@ export function HeldCable() {
 
 /** What is in the hand and the ways out, floating over the picture so nothing moves. */
 export function HeldBar() {
-  const { cableTool, projection, lastError, stopCableTool } = useStudio();
+  const { cableTool, projection, lastError, stopCableTool, viewMode } = useStudio();
   const vi = useUiPrefs((s) => s.locale) === 'vi';
   const { source, moving } = cableTool;
   // While the button is down the cable itself says it all, and nothing may cover the ports.
   const pulling = useHand((s) => s.pulling);
   if (!cableTool.active || !cableTool.held || !source || pulling) return null;
+  const next = viewMode === 'logical-2d' ? (vi ? 'Bấm thiết bị cần nối.' : 'Click the other device.') : vi ? 'Bấm vào cổng muốn cắm.' : 'Click the port to plug it into.';
   const name = (ref: PortRef) => {
     const d = projection.devices.find((x) => x.id === ref.deviceId);
     const p = d?.ports.find((x) => x.id === ref.portId);
@@ -103,11 +105,11 @@ export function HeldBar() {
         ) : moving ? (
           <>
             {vi ? 'Đang cầm đầu dây rút từ' : 'Holding the plug from'} <b>{name(moving.from)}</b>
-            {vi ? ', đầu kia ở' : ', other end in'} <b>{name(source)}</b>. {vi ? 'Bấm vào cổng muốn cắm.' : 'Click the port to plug it into.'}
+            {vi ? ', đầu kia ở' : ', other end in'} <b>{name(source)}</b>. {next}
           </>
         ) : (
           <>
-            {vi ? 'Đang kéo dây mới từ' : 'New cable from'} <b>{name(source)}</b>. {vi ? 'Bấm vào cổng muốn cắm.' : 'Click the port to plug it into.'}
+            {vi ? 'Đang kéo dây mới từ' : 'New cable from'} <b>{name(source)}</b>. {next}
           </>
         )}
       </span>

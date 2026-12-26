@@ -1,3 +1,4 @@
+import ccieLab from '../../../../../docs/examples/ccie-ospf-mpls.cnetlab.json';
 import fullLab from '../../../../../docs/examples/kiem-thu-tong-hop.cnetlab.json';
 import fullAnswerLab from '../../../../../docs/examples/kiem-thu-tong-hop-dap-an.cnetlab.json';
 import branchesLab from '../../../../../docs/examples/three-branches.cnetlab.json';
@@ -18,7 +19,7 @@ import { Glyph } from '../../components/Glyph';
 import { PageBanner } from '../../components/PageBanner';
 import type { UserLabSummary } from '../../services/apiClient';
 
-const starters = { full: fullLab, 'full-answer': fullAnswerLab, operations: operationsLab, security: securityLab, enterprise: enterpriseLab, branches: branchesLab, hardware: hardwareLab, office: officeLab };
+const starters = { full: fullLab, 'full-answer': fullAnswerLab, ccie: ccieLab, operations: operationsLab, security: securityLab, enterprise: enterpriseLab, branches: branchesLab, hardware: hardwareLab, office: officeLab };
 type Source = keyof typeof starters | 'blank' | 'sandbox' | 'template' | 'file';
 
 export function relativeTime(iso: string | null | undefined, isVi: boolean): string {
@@ -127,7 +128,7 @@ function CreateLabDialog({ from, onClose, onCreated }: { from: Source; onClose: 
     setBusy(true);
     const res = await myLabsRepo.create({
       title: name,
-      description: description || (source === 'security' || source === 'enterprise' || source === 'branches' ? starters[source].summary : ''),
+      description: description || (source === 'ccie' || source === 'security' || source === 'enterprise' || source === 'branches' ? starters[source].summary : ''),
       tags,
       definitionJson: JSON.stringify(def),
     });
@@ -194,6 +195,9 @@ function CreateLabDialog({ from, onClose, onCreated }: { from: Source; onClose: 
                 ],
                 [
                   'full-answer', fullAnswerLab.title, isVi ? 'Cùng mạng đó, đã cấu hình xong · Dùng để so sánh và thử sự cố' : 'The same network, already configured · To compare with, and to break',
+                ],
+                [
+                  'ccie', ccieLab.title, isVi ? '18 thiết bị · 25 mục tiêu · Virtual link · LDP · RIPng · EtherChannel · IPv4 + IPv6' : '18 devices · 25 objectives · Virtual link · LDP · RIPng · EtherChannel · IPv4 + IPv6',
                 ],
                 [
                   'operations', operationsLab.title, isVi ? '22 thiết bị · Hai đường Internet · PPPoE · VPN từ nhà · Lõi 100G · IPS' : '22 devices · Two Internet lines · PPPoE · VPN from home · 100G core · IPS',
