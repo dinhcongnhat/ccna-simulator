@@ -1,5 +1,5 @@
 import type { BasicCommand, DomainError, Id, PortRef } from '@ccna-sim/contracts';
-import { planCable, planDuplicate, planNudge, planReplug, planShift } from '@ccna-sim/lab-domain';
+import { planCable, planDesk, planDuplicate, planNudge, planReplug, planShift, planWithoutRacks, benchLayout, RACK_ONLY } from '@ccna-sim/lab-domain';
 import { useStudio } from '../../state/studio';
 import { useUiPrefs } from '../../i18n/locale';
 import { fittedNote } from './messages';
@@ -39,6 +39,16 @@ export const setLock = (ids: Id[], locked: boolean) =>
       .map((deviceId) => ({ type: 'device.lockPlacement', deviceId, locked })),
   );
 export const unmount = (ids: Id[]) => send(mounted(ids).map((deviceId) => ({ type: 'device.unplace', deviceId })));
+/** Puts a device at a place on the desk. True when it stands there now. */
+export function putOnDesk(id: Id, index: number): boolean {
+  const plan = planDesk(studio().runtime.currentPhysical, id, index);
+  return plan.ok && !plan.commands.length ? true : follow(plan);
+}
+/** One place to the left or the right on the desk. */
+export function stepOnDesk(id: Id, by: 1 | -1): boolean {
+  const at = [...benchLayout(studio().runtime.currentPhysical).slots.keys()].indexOf(id);
+  return at + by >= 0 && putOnDesk(id, at + by);
+}
 
 export function duplicate(id: Id, configured = false) {
   const copy = newId(device(id)?.category.slice(0, 3) ?? 'dev');
@@ -122,6 +132,17 @@ export function addRack(units = 42) {
     },
   ]);
   if (done) studio().selectRack(rackId);
+  return done;
+}
+
+/** Takes racks away, all of them unless some are named. What was in them stands on the desk afterwards. */
+export function removeRacks(ids?: Id[]): boolean {
+  const { runtime, projection } = studio();
+  const gone = ids ?? projection.racks.map((r) => r.id);
+  const count = projection.devices.filter((d) => d.placement && gone.includes(d.placement.rackId) && !RACK_ONLY.includes(d.category)).length;
+  const done = send(planWithoutRacks(runtime.currentPhysical, gone));
+  const vi = useUiPrefs.getState().locale === 'vi';
+  if (done && count) useStudio.setState({ statusNotice: vi ? `Đã kê ${count} thiết bị lên bàn. Ctrl+Z để lấy lại tủ.` : `${count} devices are on the desk. Ctrl+Z brings the rack back.` });
   return done;
 }
 

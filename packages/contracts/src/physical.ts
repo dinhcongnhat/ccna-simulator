@@ -13,7 +13,8 @@ export const SAFETY_LIMITS = {
   MAX_CLI_LINE_LENGTH: 2_048,
   MAX_EVENT_BUDGET: 10_000,
   MAX_TRACE_RETURN: 500,
-  MAX_IMPORT_BYTES: 2 * 1024 * 1024, // 2 MiB
+  /** A lab with the files on its computers (10 MB, LAB_CAPACITY in the engine). The API and nginx allow as much. */
+  MAX_IMPORT_BYTES: 16 * 1024 * 1024,
   MIN_RACK_U: 4,
   MAX_RACK_U: 52,
   STANDARD_19_INCH_MM: 482.6,
@@ -270,6 +271,8 @@ export const PhysicalTopologySchema = z.object({
   requireConsoleCable: z.boolean().default(false),
   requirePhysicalPower: z.boolean().default(false),
   annotations: z.array(AnnotationSchema).max(200).optional(),
+  /** Who stands where on the desk, from the left, a shelf at a time. Who is not named comes after. */
+  deskOrder: z.array(IdSchema).max(SAFETY_LIMITS.MAX_DEVICES).optional(),
 });
 export type PhysicalTopology = z.infer<typeof PhysicalTopologySchema>;
 

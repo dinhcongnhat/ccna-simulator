@@ -47,6 +47,10 @@
 /* Unified Form Controls */
 select,
 option,
+input:not([type]),
+input[type='date'],
+input[type='tel'],
+input[type='url'],
 input[type='text'],
 input[type='email'],
 input[type='password'],

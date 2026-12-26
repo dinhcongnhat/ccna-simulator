@@ -629,7 +629,7 @@ api.MapGet("/lab-sessions/{id:guid}", async (Guid id, ClaimsPrincipal principal,
 
 api.MapPut("/lab-sessions/{clientSessionKey}/snapshot", async (string clientSessionKey, SaveSnapshotRequest req, ClaimsPrincipal principal, AcademyDbContext db) =>
 {
-    if (req.SnapshotJson.Length > 2 * 1024 * 1024)
+    if (req.SnapshotJson.Length > MyLabEndpoints.MaxDefinitionBytes)
     {
         return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
     }

@@ -79,14 +79,16 @@ export const RackCables = memo(function RackCables({
 
   const measure = useCallback(() => {
     const root = stage.current;
-    const view = scroller.current;
-    const slots = [...(view?.querySelectorAll<HTMLElement>('.r2d-slots') ?? [])];
-    if (!root || !view || !slots.length) return setWires([]);
+    const slots = [...(scroller.current?.querySelectorAll<HTMLElement>('.r2d-slots') ?? [])];
+    // Without racks the desk takes their place, with ducts along its edges.
+    const alone = !slots.length;
+    const view = alone ? bench.current : scroller.current;
+    if (!root || !view) return setWires([]);
     const o = root.getBoundingClientRect();
     const v = view.getBoundingClientRect();
     const b = bench.current?.getBoundingClientRect();
     /** The ducts of each cabinet, left and right of its devices. */
-    const cabinets = slots.map((el) => {
+    const cabinets = alone ? [{ left: v.left - o.left + 22, right: v.right - o.left - 2 }] : slots.map((el) => {
       const s = el.getBoundingClientRect();
       const style = getComputedStyle(el);
       const num = parseFloat(style.getPropertyValue('--u-num')) * scale || 34;
@@ -116,7 +118,7 @@ export const RackCables = memo(function RackCables({
       }
       const r = el.getBoundingClientRect();
       const up = el.dataset.exit === 'up';
-      const onBench = b && el.closest('.r2d-bench');
+      const onBench = !alone && b && el.closest('.r2d-bench');
       const area = (el.closest('.r2d-block') ?? el).getBoundingClientRect();
       const nudge = (n % 3) * 2;
       const y = (up ? area.top - 3 - nudge : area.bottom + 3 + nudge) - o.top;
@@ -127,6 +129,7 @@ export const RackCables = memo(function RackCables({
       }
       const x = r.left + r.width / 2 - o.left;
       const mid = (r.top + r.bottom) / 2 - o.top;
+      if (alone) return { cab: 0, x, portY, y };
       return mid < top || mid > bottom ? { cab, y: mid < top ? top : bottom } : { cab, x, portY, y };
     };
 
@@ -163,6 +166,12 @@ export const RackCables = memo(function RackCables({
       drawn
         .sort((p, q) => q.span - p.span)
         .map((w, i) => {
+          const [a, z] = w.ends;
+          // Side by side on the desk: straight along the gap under them.
+          if (alone && a.x !== undefined && z.x !== undefined && Math.abs(a.y - z.y) < 40) {
+            const y = Math.max(a.y, z.y) + 3 + laneIn(`row${Math.round(Math.max(a.y, z.y) / 40)}`, a.x, z.x, i) * 3;
+            return { id: w.id, d: rounded([[a.x, a.portY!], [a.x, y], [z.x, y], [z.x, z.portY!]]), lane: `M${a.x} ${y}H${z.x}`, dots: [a, z].map((e) => ({ x: e.x!, y: e.portY! })) };
+          }
           const ductX = (k: 0 | 1, to: number) => {
             const cab = cabinets[w.cabs[k]]!;
             const lane = laneIn(`${w.cabs[k]}${w.sides[k]}`, w.ends[k].y, to, i);

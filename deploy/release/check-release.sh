@@ -48,6 +48,13 @@ assert.ok(!connections.some(url => url.includes('*') || url === 'https:'))
 assert.match((await get('/nori.svg')).headers.get('content-type'),/image\/svg\+xml/)
 for (const [path,status] of [['/labs',200],['/en/labs/router-basics',200],['/sitemap.xml',200],['/robots.txt',200],['/boot.js',200],['/og.png',200],['/terms',200],['/no-such-page',404]]) assert.equal((await get(path)).status,status,path)
 assert.match(await (await get('/en/labs')).text(),/<html lang="en"/)
+// Pages of the lab are shown in a frame that has no network and no account, whatever address it asks for.
+for (const path of ['/page-frame.html','/some/page.html?x=1','/labs','/api/v1/health']) {
+  const frame=await get(path,{'sec-fetch-dest':'iframe'})
+  assert.equal(frame.status,200,path)
+  assert.match(frame.headers.get('content-security-policy'),/^sandbox allow-scripts allow-forms; default-src 'none'/,path)
+  assert.match(await frame.text(),/function harness/,path)
+}
 const templates=await (await get('/api/v1/exams/templates')).json()
 assert.deepEqual(templates.map(t=>t.count),[20,100])
 const book='/api/v1/textbooks/'

@@ -566,3 +566,31 @@
     display: none;
   }
 }
+
+/* ---- a room without racks: only the desk */
+.dc-catalog-to {
+  margin: 8px 8px 0;
+}
+.dc-catalog-to button {
+  flex: 1;
+}
+.dc-empty-room {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  top: 28%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+}
+.r2d-stage.no-rack .r2d-scroll {
+  display: none;
+}
+.r2d-stage.no-rack .r2d-bench {
+  flex: 1;
+  max-height: none;
+  align-content: flex-start;
+  border-top: 0;
+  gap: 26px 10px;
+  padding: 14px 40px 64px 58px;
+}

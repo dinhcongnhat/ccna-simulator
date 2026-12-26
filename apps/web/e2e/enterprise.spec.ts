@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { webPage } from './helpers';
 
 test('creates Enterprise HQ, uses the Wi-Fi portal and VLAN printer, then grades the restored configuration', async ({ page }) => {
   const id = (x: string) => page.getByTestId(x);
@@ -15,7 +16,7 @@ test('creates Enterprise HQ, uses the Wi-Fi portal and VLAN printer, then grades
   await id('pc-app-browser').click();
   await id('web-url').fill('https://portal.corp.lab');
   await id('web-url').press('Enter');
-  await expect(id('web-page').getByText('Cổng nội bộ')).toBeVisible();
+  await expect(webPage(page).getByText('Cổng nội bộ')).toBeVisible();
   await id('devcfg-close-btn').click();
   await pc('PC2').click();
   await id('pc-app-office').click();

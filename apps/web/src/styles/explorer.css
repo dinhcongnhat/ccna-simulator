@@ -527,3 +527,118 @@
 .explorer-tools [data-testid='file-print'] {
   margin-left: auto;
 }
+
+/* ---- a page of the lab in its own frame */
+.lab-page {
+  position: relative;
+  height: 100%;
+  min-height: inherit;
+  display: flex;
+  flex-direction: column;
+}
+.lab-page > iframe {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  background: white;
+  color-scheme: light;
+}
+.lab-page > pre {
+  margin: 0;
+  padding: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 14px/1.6 var(--font-mono);
+}
+.lab-page > img {
+  max-width: 100%;
+  margin: auto;
+}
+.lab-page-notes {
+  flex: none;
+  max-height: 40%;
+  overflow: auto;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: #78350f;
+  background: #fef3c7;
+  border-top: 1px solid #fcd34d;
+}
+.lab-page-notes summary {
+  cursor: pointer;
+}
+.lab-page-notes ul {
+  margin: 4px 0;
+  padding-left: 18px;
+}
+.web-viewport:has(> .lab-page) {
+  padding: 0;
+  overflow: auto;
+}
+.web-browser .web-viewport:has(iframe) {
+  height: 400px;
+}
+.pc-window .web-browser .web-viewport:has(iframe) {
+  height: auto;
+}
+.page-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+.page-preview > button {
+  align-self: flex-start;
+}
+.page-preview > .file-preview {
+  flex: 1;
+}
+
+/* ---- the browser fills its window: the page matters, not what is around it */
+.pc-window:has(.web-browser):not([hidden]) {
+  inset: 2.5% 2.5% calc(2.5% + 47px);
+}
+.pc-window .devcfg-body:has(> .web-browser) {
+  padding: 0;
+}
+.pc-window .devcfg-body:has(> .web-browser) > .devcfg-feedback {
+  display: none;
+}
+.pc-window .web-browser {
+  padding: 8px 10px;
+  gap: 6px;
+  border: 0;
+  border-radius: 0;
+}
+.web-browser summary {
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.web-browser summary strong {
+  margin-right: 8px;
+  font-size: 13px;
+  color: var(--text);
+}
+/* a short screen shows the drives without scrolling */
+@media (max-height: 700px) {
+  .explorer-home h3 {
+    margin: 2px 0 4px;
+  }
+  .explorer-places,
+  .explorer-drives {
+    gap: 2px 7px;
+    margin-bottom: 8px;
+  }
+  .explorer-places button,
+  .explorer-drives button {
+    min-height: 44px;
+    padding: 4px 8px;
+  }
+  .explorer-side button {
+    min-height: 27px;
+  }
+}

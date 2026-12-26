@@ -19,3 +19,8 @@ export async function typeLines(page: Page, ...lines: string[]) {
     await page.keyboard.press('Enter');
   }
 }
+
+/** The page shown by the browser of a lab PC: it runs in a frame of its own. */
+export const webPage = (page: Page) => page.getByTestId('web-page').frameLocator('iframe');
+/** The preview next to the source of a page. */
+export const pagePreview = (page: Page) => page.getByTestId('file-preview').frameLocator('iframe');

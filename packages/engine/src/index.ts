@@ -84,6 +84,7 @@ export * from './cli/commands-archive';
 export * from './pbq';
 
 export * from './services/shares';
+export * from './services/files';
 export * from './services/office';
 
 export * from './devices/firewall';

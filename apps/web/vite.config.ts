@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -24,9 +25,28 @@ const noChunkCycles = (): Plugin => ({
   },
 });
 
+/** Frames get the empty page of the simulated browser at whatever address they ask for, as nginx does it (deploy/nginx.conf). */
+const labFrame = (): Plugin => {
+  type Server = { middlewares: { use(f: (req: { url?: string; headers: Record<string, unknown> }, res: { setHeader(name: string, value: string): void }, next: () => void) => void): unknown } };
+  const use = (headers: [string, string][]) => (server: Server) =>
+    void server.middlewares.use((req, res, next) => {
+      if (req.headers['sec-fetch-dest'] === 'iframe') req.url = '/page-frame.html';
+      else for (const [name, value] of headers) res.setHeader(name, value);
+      next();
+    });
+  return {
+    name: 'lab-frame',
+    configureServer: use([]),
+    // The built site is tried with the policy it has in production.
+    configurePreviewServer: (server) => use(productionHeaders())(server as Server),
+  };
+};
+const productionHeaders = (): [string, string][] =>
+  [...readFileSync(new URL('../../deploy/security-headers.conf', import.meta.url), 'utf8').matchAll(/^add_header (\S+) "(.+)" always;$/gm)].map((m): [string, string] => [m[1]!, m[2]!]).filter(([name]) => name !== 'Strict-Transport-Security');
+
 // `base` is relative so static bundle builds work under subpaths as well as root domains.
 export default defineConfig({
-  plugins: [react(), noChunkCycles()],
+  plugins: [react(), noChunkCycles(), labFrame()],
   optimizeDeps: { include: ['pdfjs-dist'] },
   base: './',
   build: {

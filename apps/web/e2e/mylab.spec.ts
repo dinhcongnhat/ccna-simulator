@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { webPage } from './helpers';
 
 test.describe('My Lab (guest, browser storage)', () => {
   test('creates a private lab, autosaves edits, keeps versions and restores the sandbox afterwards', async ({ page }) => {
@@ -56,7 +57,7 @@ test('an imported Enterprise WLAN still carries web traffic after saving and rel
   await page.getByTestId('devcfg-tab-browser').click();
   await page.getByTestId('web-url').fill('http://192.168.10.100');
   await page.getByTestId('web-url').press('Enter');
-  await expect(page.getByTestId('web-page')).toContainText('Welcome to OneNetLab Server');
+  await expect(webPage(page).locator('body')).toContainText('Welcome to OneNetLab Server');
 });
 
 test('a file that is no lab is refused with the reason, and nothing is created', async ({ page }) => {

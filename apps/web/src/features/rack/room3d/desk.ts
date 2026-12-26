@@ -12,6 +12,19 @@ const LIGHTER = '#3b4756';
 
 export const deskSpan = (layout: BenchLayout) => ({ left: m(layout.leftMm), right: m(layout.leftMm + layout.columns * BENCH.pitchMm), back: m(layout.zMm - BENCH.backMm), front: m(layout.zMm + BENCH.frontMm) });
 
+/** The middle of the board at a place on the desk, and which place a point of the room belongs to. */
+export function deskPlace(layout: BenchLayout, index: number): [x: number, y: number, z: number] {
+  const [column, tier] = [index % layout.columns, Math.min(layout.tiers - 1, Math.floor(index / layout.columns))];
+  return [m(layout.leftMm + BENCH.pitchMm * (column + 0.5)), m(BENCH.surfaceMm + tier * BENCH.tierMm), m(layout.zMm + (BENCH.frontMm - BENCH.backMm) / 2)];
+}
+export function deskPlaceAt(layout: BenchLayout, x: number, y: number): number | undefined {
+  const { left, right } = deskSpan(layout);
+  if (x < left - 0.2 || x > right + 0.2 || y < 0) return undefined;
+  const column = Math.max(0, Math.min(layout.columns - 1, Math.floor((x - left) / m(BENCH.pitchMm))));
+  const tier = Math.max(0, Math.min(layout.tiers - 1, Math.floor((y - m(BENCH.surfaceMm) + 0.05) / m(BENCH.tierMm))));
+  return Math.min(layout.slots.size, tier * layout.columns + column);
+}
+
 /** Legs, uprights, baskets and the panel at the back. */
 export function deskFrame(layout: BenchLayout): THREE.BufferGeometry {
   const { left, right, back, front } = deskSpan(layout);

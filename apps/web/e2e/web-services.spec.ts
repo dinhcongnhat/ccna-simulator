@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openDevice, typeLines } from './helpers';
+import { openDevice, typeLines, webPage } from './helpers';
 
 test('edits remote HTML, resolves DNS and navigates only inside the simulated browser', async ({ page }) => {
   const requests: string[] = [];
@@ -32,10 +32,12 @@ test('edits remote HTML, resolves DNS and navigates only inside the simulated br
     await page.getByTestId('web-url').press('Enter');
   };
   await go('http://www.ccna.lab');
-  const view = page.getByTestId('web-page');
+  const view = webPage(page);
   await expect(view.getByText('Lab portal')).toBeVisible();
+  // Its script runs, inside the frame of the page only.
+  await view.getByRole('button', { name: 'OK' }).click();
   await expect(view.locator('h1')).toHaveCSS('color', 'rgb(0, 136, 119)');
-  await expect(view.locator('script,img[src]')).toHaveCount(0);
+  await expect(view.locator('img')).toHaveJSProperty('naturalWidth', 0);
   await view.getByText('Open login').click();
   await expect(view.getByText('Sign in')).toBeVisible();
   await page.getByRole('button', { name: 'Back', exact: true }).click();

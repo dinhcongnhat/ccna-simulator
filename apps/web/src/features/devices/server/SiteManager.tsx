@@ -1,6 +1,7 @@
 import { Preview } from '../browser/Preview';
 import { useState } from 'react';
-import { createSite, HTML, type WebFile } from '@ccna-sim/engine';
+import { createSite, HTML, LAB_CAPACITY, SITE_FILES, TEXT_LIMIT, WEB_TYPES, isDataFile, labUsage, type WebFile } from '@ccna-sim/engine';
+import { siteLoader } from '../browser/sources';
 import type { HostProps } from '../shared';
 
 export function SiteManager({ pc, isVi, notify }: HostProps) {
@@ -12,6 +13,7 @@ export function SiteManager({ pc, isVi, notify }: HostProps) {
   const [file, setFile] = useState<WebFile>(() => site.files.get(path) ?? { body: '', contentType: HTML });
   const [cert, setCert] = useState(site.certificate);
   const [title, setTitle] = useState(site.title);
+  const base = `http://${name === '*' ? 'site.lab' : name}/`;
   function select(host: string, page = '/index.html') {
     const next = sites.get(host)!;
     setName(host);
@@ -35,9 +37,11 @@ export function SiteManager({ pc, isVi, notify }: HostProps) {
       !/^\/[^\s?#]*$/.test(path) ||
       !cert.cn.trim() ||
       !Number.isFinite(cert.expires) ||
-      (!site.files.has(path) && site.files.size >= 128)
+      (!site.files.has(path) && site.files.size >= SITE_FILES)
     )
       return notify(isVi ? 'Kiểm tra đường dẫn và chứng chỉ' : 'Check path and certificate');
+    if (labUsage(pc) + file.body.length - (site.files.get(path)?.body.length ?? 0) > LAB_CAPACITY)
+      return notify(isVi ? 'Bài lab đã chứa tối đa 10 MB tệp.' : 'The lab holds 10 MB of files at most.');
     site.files.set(path, file);
     site.title = title;
     site.certificate = { ...cert, issuer: cert.cn };
@@ -141,7 +145,7 @@ export function SiteManager({ pc, isVi, notify }: HostProps) {
         <label className="devcfg-field">
           Content-Type
           <select value={file.contentType} onChange={(e) => setFile({ ...file, contentType: e.target.value })}>
-            {[HTML, 'text/plain', 'text/css', 'image/png', 'image/jpeg', 'image/webp'].map((t) => (
+            {WEB_TYPES.map((t) => (
               <option key={t}>{t}</option>
             ))}
           </select>
@@ -161,14 +165,14 @@ export function SiteManager({ pc, isVi, notify }: HostProps) {
           <textarea
             data-testid="web-body"
             rows={7}
-            maxLength={65536}
+            maxLength={isDataFile(file.body) ? undefined : TEXT_LIMIT}
             value={file.body}
             onChange={(e) => setFile({ ...file, body: e.target.value })}
           />
         </label>
         <div className="devcfg-field">
           {isVi ? 'Xem trước' : 'Live preview'}
-          <Preview body={file.body} contentType={file.contentType} />
+          <Preview body={file.body} contentType={file.contentType} url={base + (/^\/[^\s]*$/.test(path) ? path : '/').slice(1)} load={siteLoader(site, base)} vi={isVi} />
         </div>
       </div>
       <div className="web-actions">

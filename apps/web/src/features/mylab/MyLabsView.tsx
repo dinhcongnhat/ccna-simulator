@@ -9,6 +9,7 @@ import officeLab from '../../../../../docs/examples/office-network.cnetlab.json'
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { LABS, type LabDefinition } from '@ccna-sim/engine';
 import { useAuth } from '../../state/auth';
+import { SAFETY_LIMITS } from '@ccna-sim/contracts';
 import { labFileName, myLabsRepo, readLabFile, useMyLabs } from '../../state/myLabs';
 import { useNetwork } from '../../state/network';
 import { snapshotTopologyToLabDefinition } from '../../state/customContent';
@@ -256,7 +257,7 @@ function CreateLabDialog({ from, onClose, onCreated }: { from: Source; onClose: 
                 onChange={async (e) => {
                   const f = e.target.files?.[0];
                   if (!f) return;
-                  if (f.size > 2 * 1024 * 1024) return setError(isVi ? 'File vượt quá 2 MB.' : 'File is larger than 2 MB.');
+                  if (f.size > SAFETY_LIMITS.MAX_IMPORT_BYTES) return setError(isVi ? 'File vượt quá 16 MB.' : 'File is larger than 16 MB.');
                   setFileName(f.name);
                   setFileJson(await f.text());
                   if (!title) setTitle(f.name.replace(/\.(?:(?:onenetlab|cnetlab)\.)?json$/i, ''));
@@ -365,7 +366,9 @@ export function MyLabsView({ onOpen }: { onOpen: (id: string) => void }) {
 
   useEffect(() => {
     void refresh();
-    setLocalCount(user ? myLabsRepo.localCount() : 0);
+    let here = true;
+    void (user ? myLabsRepo.localCount() : Promise.resolve(0)).then((n) => here && setLocalCount(n));
+    return () => void (here = false);
   }, [refresh, user]);
 
   const shown = useMemo(() => {
@@ -415,7 +418,7 @@ export function MyLabsView({ onOpen }: { onOpen: (id: string) => void }) {
               setMigrating(true);
               const r = await myLabsRepo.migrateLocalToAccount();
               setMigrating(false);
-              setLocalCount(myLabsRepo.localCount());
+              setLocalCount(await myLabsRepo.localCount());
               setNotice(
                 isVi
                   ? `Đã chuyển ${r.moved} lab lên tài khoản${r.failed ? `, ${r.failed} lỗi` : ''}.`

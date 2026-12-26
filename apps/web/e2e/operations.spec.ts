@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { webPage } from './helpers';
 
 const id = (page: Page, x: string) => page.getByTestId(x);
 const node = (page: Page, name: string) => page.locator('.react-flow__node', { has: page.locator('.name', { hasText: new RegExp(`^${name}$`) }) });
@@ -50,7 +51,7 @@ test('a worker at home connects with the VPN app, the firewall sees the user and
   await id(page, 'pc-app-browser').click();
   await id(page, 'web-url').fill('http://file.congty.lab');
   await id(page, 'web-url').press('Enter');
-  await expect(id(page, 'web-page').getByText('Cổng nội bộ')).toBeVisible();
+  await expect(webPage(page).getByText('Cổng nội bộ')).toBeVisible();
   await id(page, 'devcfg-close-btn').click();
 
   await configure(page, 'FW-HCM');
@@ -149,7 +150,7 @@ test('the firewall reads HTTPS once the computer trusts the company CA, and peop
   await id(page, 'web-url').fill('https://198.51.100.10');
   await id(page, 'web-url').press('Enter');
   await id(page, 'web-trust-ca').click();
-  await expect(id(page, 'web-page').getByText('www.internet.lab')).toBeVisible();
+  await expect(webPage(page).getByText('www.internet.lab')).toBeVisible();
   await expect(id(page, 'web-trust-ca')).toHaveCount(0);
   await id(page, 'devcfg-close-btn').click();
 

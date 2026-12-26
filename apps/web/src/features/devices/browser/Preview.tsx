@@ -1,6 +1,8 @@
 import { applyInline, pageStyles } from './pageStyles';
 import DOMPurify from 'dompurify';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { Load } from './assemble';
+import { openPage } from './pageFrame';
 import type { Pc } from '@ccna-sim/engine';
 
 export function localUrl(link: string, base: string) {
@@ -14,7 +16,7 @@ export function localUrl(link: string, base: string) {
 
 const raster = /^data:image\/(png|jpeg|gif|webp);base64,[a-z\d+/]+=*$/i;
 type Navigation = { pc: Pc; url: string; go: (link: string) => void };
-/** Shared static renderer for the simulated browser, Explorer and the site editor. */
+/** Static renderer for paper: no scripts, nothing to click, laid out where it can be measured. Windows use pageFrame.ts. */
 export function renderPage(body: string, contentType: string, nav?: Navigation) {
   const host = document.createElement('div');
   host.className = 'lab-document';
@@ -146,7 +148,8 @@ export function renderPage(body: string, contentType: string, nav?: Navigation) 
   page.append(content);
   return host;
 }
-export function Preview({ body, contentType = 'text/html' }: { body: string; contentType?: string }) {
+/** A document on paper. */
+export function PaperPreview({ body, contentType = 'text/html' }: { body: string; contentType?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = ref.current!;
@@ -154,4 +157,34 @@ export function Preview({ body, contentType = 'text/html' }: { body: string; con
     return () => clearTimeout(timer);
   }, [body, contentType]);
   return <div className="web-viewport file-preview" ref={ref} data-testid="file-preview" />;
+}
+
+/** A page that is being written, as the browser of the lab will show it. `load` finds the files next to it. */
+export function Preview({ body, contentType = 'text/html', url, load, vi }: { body: string; contentType?: string; url: string; load: Load; vi: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const files = useRef(load);
+  files.current = load;
+  /** A link of the page was followed: another file is shown until the way back is taken. */
+  const [at, setAt] = useState<{ url: string }>();
+  useEffect(() => setAt(undefined), [url]);
+  const away = at && at.url.split(/[?#]/)[0] !== url ? at.url : undefined;
+  useEffect(() => {
+    const el = ref.current!;
+    const show = () => {
+      const page = away === undefined ? { body, contentType } : (files.current(away) ?? { body: '404', contentType: 'text/plain' });
+      el.replaceChildren(openPage(page, { url: at?.url ?? url, load: (u) => files.current(u), go: (to) => setAt({ url: to }), vi }));
+    };
+    const timer = setTimeout(show, 250);
+    return () => clearTimeout(timer);
+  }, [body, contentType, url, at, away, vi]);
+  return (
+    <div className="page-preview">
+      {away !== undefined && (
+        <button type="button" onClick={() => setAt(undefined)}>
+          ← {new URL(away).pathname}
+        </button>
+      )}
+      <div className="web-viewport file-preview" ref={ref} data-testid="file-preview" />
+    </div>
+  );
 }

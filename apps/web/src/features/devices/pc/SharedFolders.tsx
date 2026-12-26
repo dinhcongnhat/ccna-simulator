@@ -1,4 +1,4 @@
-import {readLocalFile} from './localFile';
+import { readLocalFile } from './localFile';
 import { useState, useRef } from 'react';
 import {
   PUBLIC_DIR,
@@ -23,7 +23,8 @@ const errors: Record<ShareError, [string, string]> = {
   missing: ['Không tìm thấy tệp hoặc thư mục.', 'File or folder not found.'],
   readonly: ['Thư mục chỉ cho phép đọc.', 'Read-only folder.'],
   invalid: ['Kiểm tra tên tệp, tên chia sẻ hoặc kích thước.', 'Check the name, share alias or file size.'],
-  limit: ['Ổ đĩa đầy hoặc quá giới hạn tệp.', 'Disk full or file limit reached.'],
+  limit: ['Ổ đĩa đầy hoặc thư mục quá nhiều tệp.', 'Disk full or too many files in the folder.'],
+  quota: ['Bài lab đã chứa tối đa 10 MB tệp. Xóa bớt tệp trên các máy.', 'The lab holds 10 MB of files at most. Delete some on any computer.'],
   exists: ['Tên đã tồn tại.', 'File already exists.'],
   nonempty: ['Thư mục chưa trống.', 'Directory is not empty.'],
 };
@@ -35,6 +36,7 @@ const showPath = (path: string) => (path === net ? '' : path.length === 2 ? path
 export function SharedFolders({ pc, vi, onChanged, print, startHome = false }: { print?:(file:SharedFile)=>void; pc: Pc; vi: boolean; onChanged: () => void; startHome?: boolean }) {
   const disk = pc.shares;
   const picker = useRef<HTMLInputElement>(null);
+  const folderPicker = useRef<HTMLInputElement>(null);
   const initial = startHome ? home : PUBLIC_DIR;
   const [location, setLocation] = useState(initial);
   const [address, setAddress] = useState(initial);
@@ -61,7 +63,7 @@ export function SharedFolders({ pc, vi, onChanged, print, startHome = false }: {
     const reply = disk.request(path, req);
     onChanged();
     if (!reply.ok) {
-      if (!['exists', 'limit'].includes(reply.error)) {
+      if (!['exists', 'limit', 'quota'].includes(reply.error)) {
         setResult(undefined);
         setEdit(undefined);
       }
@@ -152,18 +154,40 @@ export function SharedFolders({ pc, vi, onChanged, print, startHome = false }: {
     if (!reply.ok) return error(reply.error);
     changed();
   }
+  const tooLarge = vi ? 'Tối đa 1 MB văn bản, hoặc 2 MB ảnh, phông chữ, âm thanh, video.' : 'At most 1 MB of text, or a 2 MB picture, font, sound or video.';
   async function importFile(file: File) {
     try {
-      const content=await readLocalFile(file);
+      const content = await readLocalFile(file);
       setEdit({ file: { name: file.name, content } });
       setMessage(vi ? 'Bản xem trước · Bấm Lưu để nhập tệp.' : 'Preview · Select Save to import.');
     } catch {
-      setMessage(
-        vi
-          ? 'Tối đa 4096 ký tự văn bản, 16384 ký tự HTML hoặc ảnh 32 KB.'
-          : 'Limit: 4096 text characters, 16384 HTML characters or a 32 KB image.',
-      );
+      setMessage(tooLarge);
     }
+  }
+  /** Several files, or a folder with what is in it, are saved right away. */
+  async function importMany(chosen: File[]) {
+    let done = 0;
+    const left: string[] = [];
+    let full: ShareError | undefined;
+    for (const file of chosen.slice(0, 500)) {
+      const parts = (file.webkitRelativePath || file.name).split('/');
+      const name = parts.pop()!;
+      if (parts.some((p) => p.startsWith('.') || p === 'node_modules') || name.startsWith('.')) continue;
+      const content = await readLocalFile(file).catch(() => undefined);
+      let target = location;
+      for (const p of parts) {
+        const next = target + '\\' + p;
+        if (!disk.resolve(next)) disk.mkdir(next);
+        target = next;
+      }
+      const reply = content === undefined ? undefined : disk.save({ name, content }, true, target);
+      if (reply?.ok) done++;
+      else left.push(name);
+      if (reply && !reply.ok && (reply.error === 'limit' || reply.error === 'quota')) full = reply.error;
+    }
+    setEdit(undefined);
+    const skipped = left.length ? (vi ? ` · bỏ qua ${left.length}: ` : ` · ${left.length} left out: `) + left.slice(0, 3).join(', ') + (left.length > 3 ? '…' : '') : '';
+    changed((vi ? `Đã nhập ${done} tệp` : `${done} files imported`) + skipped + (left.length ? '. ' + (full ? errors[full][vi ? 0 : 1] : tooLarge) : ''));
   }
   const files = remote ? result?.names : dir?.files.map((f) => f.name);
   const folders = remote ? result?.folders : dir?.folders;
@@ -299,16 +323,37 @@ export function SharedFolders({ pc, vi, onChanged, print, startHome = false }: {
                     data-testid="file-import"
                     ref={picker}
                     hidden
-                    accept=".txt,.json,.csv,.html,.htm,.md,.css,.log,.png,.jpg,.jpeg,.gif,.webp"
+                    multiple
+                    accept=".txt,.json,.csv,.html,.htm,.md,.css,.js,.mjs,.xml,.svg,.log,.png,.jpg,.jpeg,.gif,.webp,.avif,.ico,.woff,.woff2,.ttf,.otf,.mp3,.wav,.ogg,.mp4,.webm"
                     onChange={(e) => {
-                      const chosen = e.target.files?.[0];
+                      const chosen = [...(e.target.files ?? [])];
                       e.target.value = '';
-                      if (chosen) void importFile(chosen);
+                      if (chosen.length === 1) void importFile(chosen[0]!);
+                      else if (chosen.length) void importMany(chosen);
+                    }}
+                  />
+                  <input
+                    type="file"
+                    data-testid="folder-import"
+                    ref={(el) => {
+                      folderPicker.current = el;
+                      el?.setAttribute('webkitdirectory', '');
+                    }}
+                    hidden
+                    multiple
+                    onChange={(e) => {
+                      const chosen = [...(e.target.files ?? [])];
+                      e.target.value = '';
+                      if (chosen.length) void importMany(chosen);
                     }}
                   />
                   <button onClick={() => picker.current?.click()}>
                     <Glyph name="upload" size={15} />
-                    {vi ? 'Mở tệp' : 'Open file'}
+                    {vi ? 'Mở tệp' : 'Open files'}
+                  </button>
+                  <button onClick={() => folderPicker.current?.click()} title={vi ? 'Nhập cả thư mục trang web từ máy của bạn' : 'Bring in a whole web site folder from your computer'}>
+                    <Glyph name="upload" size={15} />
+                    {vi ? 'Mở thư mục' : 'Open folder'}
                   </button>
                   {clip && (
                     <button onClick={paste} title={clip.name}>
@@ -482,6 +527,7 @@ export function SharedFolders({ pc, vi, onChanged, print, startHome = false }: {
                       pc={pc}
                       vi={vi}
                       remote={remote}
+                      folder={remote ? local : location}
                       original={edit.original}
                       initial={edit.file}
                       save={save}

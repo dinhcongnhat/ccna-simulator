@@ -22,7 +22,8 @@ import { Rack2DElevation } from './Rack2DElevation';
 import { StudioLogical2DCanvas } from './StudioLogical2DCanvas';
 import { StudioInspector } from './StudioInspector';
 import { RackGeneratorModal } from './RackGeneratorModal';
-import { addRack, unplugSelection, connect } from './actions';
+import { addRack, removeRacks, unplugSelection, connect } from './actions';
+import { RACK_ONLY } from '@ccna-sim/lab-domain';
 import { DockHandle } from './DockHandle';
 import { explain } from './messages';
 
@@ -73,6 +74,9 @@ export function DataCenterStudio() {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [catalogPinned, setCatalogPinned] = useState(false);
   const [catalogQuery, setCatalogQuery] = useState('');
+  /** Where new gear goes in 3D, when there is a rack to put it in. */
+  const [toDesk, setToDesk] = useState(false);
+  const hasRacks = projection.racks.length > 0;
   const [dragging, setDragging] = useState(false);
   const [rackGenOpen, setRackGenOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -184,6 +188,7 @@ export function DataCenterStudio() {
   };
 
   const filteredCatalog = DEVICE_PROFILES.filter((p) => {
+    if (!hasRacks && RACK_ONLY.includes(p.category)) return false;
     const q = catalogQuery.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -292,6 +297,11 @@ export function DataCenterStudio() {
             <button type="button" data-testid="open-rack-generator" onClick={run(() => setRackGenOpen(true))}>
               {t(locale, 'rackGenerator')}
             </button>
+            {hasRacks && (
+              <button type="button" data-testid="dc-no-racks" onClick={run(() => removeRacks())}>
+                {isVi ? 'Dùng bàn, bỏ tủ rack' : 'Use a desk, no racks'}
+              </button>
+            )}
             <button type="button" onClick={run(() => dispatch({ type: 'layout.autoArrange', seed: 42, respectLocked: true }))}>
               {t(locale, 'autoArrange')}
             </button>
@@ -435,6 +445,15 @@ export function DataCenterStudio() {
                 <Glyph name="pin" size={16} />
               </button>
             </div>
+            {hasRacks && viewMode === 'rack-3d' && (
+              <div className="segmented-control dc-catalog-to" role="group" aria-label={isVi ? 'Đặt thiết bị vào' : 'Put devices in'}>
+                {[false, true].map((desk) => (
+                  <button key={String(desk)} type="button" data-testid={desk ? 'catalog-to-desk' : 'catalog-to-rack'} aria-pressed={toDesk === desk} className={toDesk === desk ? 'active' : ''} onClick={() => setToDesk(desk)}>
+                    {desk ? (isVi ? 'Lên bàn' : 'On the desk') : isVi ? 'Vào tủ' : 'In a rack'}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="dc-catalog-list">
               {!catalogQuery && (
                 <button
@@ -481,7 +500,7 @@ export function DataCenterStudio() {
                     if (!res.ok) return;
                     placed();
                     // In 3D the next click says which rack and unit it goes into.
-                    if (viewMode === 'rack-3d' && profile.rackMountable) startMove(id);
+                    if (viewMode === 'rack-3d' && hasRacks && !toDesk && profile.rackMountable) startMove(id);
                     selectDevice(id);
                   }}
                 >
@@ -489,7 +508,7 @@ export function DataCenterStudio() {
                   <span className="dc-cat-text">
                     <strong>{(isVi ? profile.displayNameVi : profile.displayName).replace(/\s*\(.*\)$/, '').replace(/\s+\d+U$/, '')}</strong>
                     <small>
-                      {profile.rackMountable ? `${profile.heightU}U` : isVi ? 'Ngoài tủ' : 'External'} ·{' '}
+                      {profile.rackMountable ? `${profile.heightU}U` : isVi ? 'Để bàn' : 'Desktop'} ·{' '}
                       {profile.ports.filter((p) => p.supported && p.role === 'network').length || profile.ports.filter((p) => p.supported).length} {isVi ? 'cổng' : 'ports'}
                     </small>
                   </span>
@@ -514,6 +533,17 @@ export function DataCenterStudio() {
               <Rack3DCanvas compatiblePortKeys={candidates} />
             </Suspense>
             </ErrorBoundary>
+          )}
+
+          {!hasRacks && !projection.devices.length && !catalogOpen && viewMode !== 'logical-2d' && (
+            <div className="dc-empty-room">
+              <button type="button" className="btn-primary" data-testid="empty-add-device" onClick={() => setCatalogOpen(true)}>
+                {isVi ? 'Thêm thiết bị' : 'Add devices'}
+              </button>
+              <button type="button" onClick={() => addRack()}>
+                {isVi ? 'Thêm tủ rack' : 'Add a rack'}
+              </button>
+            </div>
           )}
 
           {/* Everything the studio says floats over the picture, so nothing in it moves. */}

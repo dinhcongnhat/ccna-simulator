@@ -78,3 +78,16 @@ it('round trips a site, disabled listener and certificate without sharing live s
   expect(client.web.fetch('http://www.onenetlab.local/saved').error).toContain('refused');
   expect(() => server.web.restore({ ...data, sites: [] })).toThrow('Invalid web configuration');
 });
+
+it('finds the index of a folder and names with spaces or accents', () => {
+  const { server, client } = setup();
+  const { files } = server.web.defaultSite;
+  files.set('/docs/index.html', { body: 'docs', contentType: 'text/html' });
+  files.set('/%E1%BA%A3nh%201.svg', { body: '<svg/>', contentType: 'image/svg+xml' });
+  const get = (path: string) => client.web.fetch('http://10.0.0.2' + path).response;
+  expect(get('/docs/')?.body).toBe('docs');
+  expect(get('/docs')?.body).toBe('docs');
+  expect(get('/%E1%BA%A3nh%201.svg')?.body).toBe('<svg/>');
+  expect(get('/%zz')?.status).toBe(404);
+  expect(get('/nothing/')?.status).toBe(404);
+});

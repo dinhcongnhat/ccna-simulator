@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>Page</title>
+<!-- Shows a page of the simulated network inside a sandboxed frame. It has no way to this site, to the visitor's account or to
+     the Internet: whatever it needs is asked from the app, which answers from the lab. nginx sends the same policy as a header. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob:; style-src 'unsafe-inline' data: blob:; img-src data: blob:; font-src data: blob:; media-src data: blob:; connect-src data: blob:; worker-src blob: data:; form-action 'none'">
+<script>
+/** Runs first in every page: gives it what the sandbox takes away, out of the lab. Must not use anything from outside itself. */
+function harness(init) {
+  const app = window.parent;
+  const post = (m) => app.postMessage(m, '*');
+  document.currentScript.remove();
+  const NativeResponse = Response;
+  const base = () => document.baseURI;
+  const absolute = (u) => {
+    try {
+      return new URL(u, base()).href;
+    } catch {
+      return String(u);
+    }
+  };
+  const own = /^(?:data:|blob:|about:|javascript:|#|$)/i;
+
+  // The page has the address it has in the lab, so relative links, the query and routers work.
+  try {
+    history.replaceState(null, '', init.path);
+  } catch {
+    const b = document.createElement('base');
+    b.href = init.path;
+    document.head.append(b);
+  }
+  for (const name of ['pushState', 'replaceState']) {
+    const native = history[name].bind(history);
+    history[name] = (...a) => {
+      try {
+        native(...a);
+      } catch {
+        /* another origin: stay where we are */
+      }
+    };
+  }
+
+  // ---- asking the lab
+  const waiting = new Map();
+  let asked = 0;
+  addEventListener('message', (e) => {
+    if (e.source !== app || !e.data || !e.data.lab) return;
+    e.stopImmediatePropagation();
+    if (e.data.lab === 'ping') return post({ lab: 'pong' });
+    const done = waiting.get(e.data.id);
+    waiting.delete(e.data.id);
+    if (done) done(e.data);
+  });
+  const ask = (url, as) =>
+    new Promise((done) => {
+      waiting.set(++asked, done);
+      post({ lab: 'ask', id: asked, url: absolute(url), as });
+    });
+
+  // ---- storage and cookies, kept by the app for this site of the lab
+  const storage = (kind) => {
+    const data = Object.assign(Object.create(null), init[kind]);
+    const save = () => post({ lab: 'store', kind, data: { ...data } });
+    const api = {
+      getItem: (k) => (k in data ? data[k] : null),
+      setItem(k, v) {
+        data[k] = String(v);
+        save();
+      },
+      removeItem(k) {
+        delete data[k];
+        save();
+      },
+      clear() {
+        for (const k of Object.keys(data)) delete data[k];
+        save();
+      },
+      key: (i) => Object.keys(data)[i] ?? null,
+    };
+    return new Proxy(api, {
+      get: (t, k) => (k === 'length' ? Object.keys(data).length : k in t ? t[k] : data[k]),
+      set: (t, k, v) => (t.setItem(k, v), true),
+      deleteProperty: (t, k) => (t.removeItem(k), true),
+      has: (t, k) => k in data,
+      ownKeys: () => Object.keys(data),
+      getOwnPropertyDescriptor: (t, k) => (k in data ? { value: data[k], enumerable: true, configurable: true, writable: true } : undefined),
+    });
+  };
+  for (const kind of ['localStorage', 'sessionStorage']) Object.defineProperty(window, kind, { configurable: true, value: storage(kind) });
+  const jar = new Map(Object.entries(init.cookies || {}));
+  Object.defineProperty(document, 'cookie', {
+    configurable: true,
+    get: () => [...jar].map(([k, v]) => k + '=' + v).join('; '),
+    set(text) {
+      const [pair, ...rest] = String(text).split(';');
+      const at = pair.indexOf('=');
+      const name = pair.slice(0, at < 0 ? 0 : at).trim();
+      const expires = rest.map((r) => /^\s*expires=(.*)$/i.exec(r)?.[1]).find(Boolean);
+      const old = rest.some((r) => /^\s*max-age=\s*(?:0|-\d+)\s*$/i.test(r)) || (expires && Date.parse(expires) < Date.now());
+      if (old) jar.delete(name);
+      else jar.set(name, pair.slice(at + 1).trim());
+      post({ lab: 'store', kind: 'cookies', data: Object.fromEntries(jar) });
+    },
+  });
+
+  // ---- fetch and XMLHttpRequest
+  const bytes = (body) => {
+    const data = /^data:[^,]*;base64,/.exec(body);
+    return data ? Uint8Array.from(atob(body.slice(data[0].length)), (c) => c.charCodeAt(0)) : body;
+  };
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = async (input, options = {}) => {
+    const raw = input instanceof Request ? input.url : String(input);
+    if (/^(?:data|blob):/i.test(raw)) return nativeFetch(input, options);
+    const method = (options.method || input.method || 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD') post({ lab: 'method', method });
+    const r = await ask(raw, 'raw');
+    if (!r.status) throw new TypeError('Failed to fetch');
+    const response = new NativeResponse(method === 'HEAD' ? null : bytes(r.body), { status: r.status, headers: { 'Content-Type': r.type } });
+    Object.defineProperty(response, 'url', { value: absolute(raw) });
+    return response;
+  };
+  class LabRequest extends EventTarget {
+    readyState = 0;
+    status = 0;
+    statusText = '';
+    responseText = '';
+    response = '';
+    responseType = '';
+    responseURL = '';
+    responseXML = null;
+    timeout = 0;
+    withCredentials = false;
+    upload = new EventTarget();
+    #url = '';
+    #method = 'GET';
+    #type = '';
+    #run = 0;
+    #fire(type) {
+      const e = new ProgressEvent(type);
+      this.dispatchEvent(e);
+      if (typeof this['on' + type] === 'function') this['on' + type](e);
+    }
+    #state(n) {
+      this.readyState = n;
+      this.#fire('readystatechange');
+    }
+    open(method, url) {
+      this.#run++;
+      [this.#method, this.#url] = [String(method).toUpperCase(), String(url)];
+      this.#state(1);
+    }
+    setRequestHeader() {}
+    overrideMimeType(type) {
+      this.#type = type;
+    }
+    getResponseHeader(name) {
+      return /^content-type$/i.test(name) && this.status ? this.#type : null;
+    }
+    getAllResponseHeaders() {
+      return this.status ? 'content-type: ' + this.#type + '\r\n' : '';
+    }
+    abort() {
+      this.#run++;
+    }
+    async send() {
+      const run = this.#run;
+      try {
+        const r = await window.fetch(this.#url, { method: this.#method });
+        const kind = this.responseType;
+        const text = !kind || kind === 'text' || kind === 'json' || kind === 'document' ? await r.clone().text() : '';
+        const body = kind === 'blob' ? await r.blob() : kind === 'arraybuffer' ? await r.arrayBuffer() : text;
+        if (run !== this.#run) return;
+        this.#type ||= r.headers.get('Content-Type') || '';
+        [this.status, this.statusText, this.responseURL] = [r.status, r.status === 200 ? 'OK' : '', r.url];
+        if (!kind || kind === 'text') this.responseText = text;
+        if (/xml|html/.test(this.#type) && (!kind || kind === 'document')) this.responseXML = new DOMParser().parseFromString(text, /xml/.test(this.#type) ? 'text/xml' : 'text/html');
+        let parsed = body;
+        if (kind === 'json') {
+          try {
+            parsed = JSON.parse(text);
+          } catch {
+            parsed = null;
+          }
+        }
+        this.response = kind === 'document' ? this.responseXML : parsed;
+        this.#state(2);
+        this.#state(3);
+        this.#state(4);
+        this.#fire('load');
+      } catch {
+        if (run !== this.#run) return;
+        this.#state(4);
+        this.#fire('error');
+      }
+      this.#fire('loadend');
+    }
+  }
+  ['UNSENT', 'OPENED', 'HEADERS_RECEIVED', 'LOADING', 'DONE'].forEach((n, i) => (LabRequest[n] = LabRequest.prototype[n] = i));
+  window.XMLHttpRequest = LabRequest;
+
+  // ---- pictures, scripts and styles that a script puts into the page
+  const read = Element.prototype.getAttribute;
+  const write = Element.prototype.setAttribute;
+  const SRC = 'data-lab-src';
+  const slot = (el) => (/^(?:IMG|SCRIPT|SOURCE|AUDIO|VIDEO)$/.test(el.tagName) ? 'src' : el.tagName === 'LINK' ? 'href' : '');
+  const swap = (el, value, put) => {
+    if (own.test(value)) {
+      el.removeAttribute(SRC);
+      return put(value);
+    }
+    write.call(el, SRC, value);
+    void ask(value, el.tagName === 'SCRIPT' ? (el.type === 'module' ? 'module' : 'script') : 'asset').then((r) => {
+      if (read.call(el, SRC) === value) put(r.url || 'data:,');
+    });
+  };
+  for (const [type, name] of [[HTMLImageElement, 'src'], [HTMLScriptElement, 'src'], [HTMLSourceElement, 'src'], [HTMLMediaElement, 'src'], [HTMLLinkElement, 'href']]) {
+    const native = Object.getOwnPropertyDescriptor(type.prototype, name);
+    Object.defineProperty(type.prototype, name, {
+      ...native,
+      get() {
+        const wanted = read.call(this, SRC);
+        return wanted === null ? native.get.call(this) : absolute(wanted);
+      },
+      set(v) {
+        swap(this, String(v), (x) => native.set.call(this, x));
+      },
+    });
+  }
+  Element.prototype.setAttribute = function (name, value) {
+    const n = String(name).toLowerCase();
+    if (n && n === slot(this)) swap(this, String(value), (x) => write.call(this, n, x));
+    else write.call(this, name, value);
+  };
+  Element.prototype.getAttribute = function (name) {
+    const n = String(name).toLowerCase();
+    return (n && n === slot(this) ? read.call(this, SRC) : null) ?? read.call(this, name);
+  };
+  const outside = /url\(\s*(["']?)(?!data:|blob:|#)([^"')]+)\1\s*\)/i;
+  const look = (el) => {
+    if (el.nodeType !== 1) return;
+    const name = slot(el);
+    const value = name && name !== 'href' ? read.call(el, name) : name && /stylesheet/i.test(el.rel) ? read.call(el, 'href') : null;
+    if (value && !own.test(value) && !el.hasAttribute(SRC)) swap(el, value, (x) => write.call(el, name, x));
+    const style = read.call(el, 'style');
+    const hit = style && outside.exec(style);
+    if (hit) {
+      void ask(hit[2], 'asset').then((r) => {
+        const now = read.call(el, 'style');
+        if (now) write.call(el, 'style', now.replaceAll(hit[0], r.url ? 'url("' + r.url + '")' : 'none'));
+      });
+    }
+  };
+  new MutationObserver((list) => {
+    for (const m of list) {
+      if (m.type === 'attributes') look(m.target);
+      else
+        for (const n of m.addedNodes) {
+          look(n);
+          if (n.firstElementChild) n.querySelectorAll('img,source,audio,video,link,[style*="url("]').forEach(look);
+        }
+    }
+  }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+
+  // ---- going somewhere
+  const go = (url) => {
+    if (!/^(?:mailto|tel|sms|data|blob):/i.test(url)) post({ lab: 'go', url: absolute(url) });
+  };
+  addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.button) return;
+    const a = e.composedPath().find((n) => n.nodeType === 1 && /^(?:a|area)$/i.test(n.tagName) && (n.hasAttribute('href') || n.hasAttribute('xlink:href')));
+    if (!a) return;
+    const href = (read.call(a, 'href') ?? read.call(a, 'xlink:href')).trim();
+    if (/^javascript:/i.test(href)) return;
+    e.preventDefault();
+    if (href.startsWith('#')) {
+      if (href === '#' || href === '#top') scrollTo(0, 0);
+      if (href !== '#') location.hash = href;
+    } else go(href);
+  });
+  const submit = (form, button) => {
+    const action = new URL(button?.getAttribute('formaction') || read.call(form, 'action') || location.href, base());
+    if ((button?.getAttribute('formmethod') || read.call(form, 'method') || 'get').toLowerCase() === 'get') {
+      const data = new FormData(form, button?.name ? button : undefined);
+      action.search = new URLSearchParams([...data].filter(([, v]) => typeof v === 'string')).toString();
+    } else post({ lab: 'method', method: 'POST' });
+    go(action.href);
+  };
+  addEventListener('submit', (e) => {
+    if (e.defaultPrevented) return;
+    e.preventDefault();
+    if (e.target.method !== 'dialog') submit(e.target, e.submitter);
+    else e.target.closest('dialog')?.close(e.submitter?.value);
+  });
+  HTMLFormElement.prototype.submit = function () {
+    submit(this);
+  };
+  window.open = (url) => {
+    if (url) go(url);
+    return null;
+  };
+
+  // ---- alert(): browsers refuse the real one in a frame like this
+  const messages = [];
+  let box;
+  const next = () => {
+    if (box || !messages.length || !document.documentElement) return;
+    box = document.createElement('div');
+    const root = box.attachShadow({ mode: 'open' });
+    const panel = document.createElement('dialog');
+    const words = document.createElement('p');
+    const ok = document.createElement('button');
+    panel.style.cssText = 'max-width:min(420px,80vw);padding:16px;border:1px solid #cbd5e1;border-radius:10px;font:15px/1.5 system-ui,sans-serif;color:#0f172a;background:#fff;box-shadow:0 12px 40px #0004';
+    words.style.cssText = 'margin:0 0 12px;white-space:pre-wrap;overflow-wrap:anywhere';
+    ok.style.cssText = 'display:block;margin-left:auto;padding:6px 18px;border:0;border-radius:6px;background:#2563eb;color:#fff;font:inherit;cursor:pointer';
+    words.textContent = messages.shift();
+    ok.textContent = 'OK';
+    ok.onclick = () => panel.close();
+    panel.onclose = () => {
+      box.remove();
+      box = undefined;
+      next();
+    };
+    panel.append(words, ok);
+    root.append(panel);
+    document.documentElement.append(box);
+    panel.showModal();
+  };
+  window.alert = (text = '') => {
+    if (messages.push(String(text).slice(0, 2000)) > 20) messages.length = 20;
+    next();
+  };
+  window.print = () => {};
+
+  // ---- what went wrong
+  let told = 0;
+  const tell = (text) => ++told <= 5 && post({ lab: 'error', text: String(text).slice(0, 300) });
+  addEventListener('error', (e) => e.message && tell(e.message));
+  addEventListener('unhandledrejection', (e) => tell(e.reason?.message ?? e.reason));
+  document.addEventListener('securitypolicyviolation', (e) => /^https?:/.test(e.blockedURI) && !e.blockedURI.startsWith(location.protocol + '//' + location.host) && post({ lab: 'blocked', url: e.blockedURI }));
+  post({ lab: 'alive' });
+}
+
+addEventListener('message', function first(e) {
+  if (e.source !== parent || !e.data) return;
+  if (e.data.lab === 'ping') return parent.postMessage({ lab: 'pong' }, '*');
+  if (e.data.lab !== 'page') return;
+  removeEventListener('message', first);
+  const { doctype, html, init } = e.data;
+  document.open();
+  document.write(doctype + '<script>(' + harness + ')(' + JSON.stringify(init).replace(/</g, '\\u003c') + ')<\/script><style>:where(html){font-family:system-ui,sans-serif}</style>' + html);
+  document.close();
+});
+// Served at any address a frame asks for, so a script that sends the page elsewhere ends up here again and says where to.
+parent.postMessage({ lab: 'ready', url: location.href }, '*');
+</script>

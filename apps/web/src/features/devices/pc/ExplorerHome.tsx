@@ -57,7 +57,7 @@ export function ExplorerHome({
                 <strong>{name}</strong>
                 <progress max={DRIVE_CAPACITY} value={used} />
                 <small>
-                  {Math.floor((DRIVE_CAPACITY - used) / 1024)} KB {vi ? 'trống trên' : 'free of'} {DRIVE_CAPACITY / 1024} KB
+                  {((DRIVE_CAPACITY - used) / 1048576).toLocaleString(vi ? 'vi' : 'en', { maximumFractionDigits: 1 })} MB {vi ? 'trống trên' : 'free of'} {DRIVE_CAPACITY / 1048576} MB
                 </small>
               </span>
             </button>

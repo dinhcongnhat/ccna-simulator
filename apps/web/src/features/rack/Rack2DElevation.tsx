@@ -1,3 +1,4 @@
+import { benchLayout } from '@ccna-sim/lab-domain';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { ProjectedDevice, ProjectedPort } from '@ccna-sim/contracts';
@@ -111,7 +112,9 @@ export const Rack2DElevation = memo(function Rack2DElevation({ openPorts }: { op
   }, []);
   const natural = projection.racks.length * CABINET_PX + (projection.racks.length - 1) * 22;
   const scale = all && fit && width ? Math.floor(Math.min(1, Math.max(0.7, width / natural)) * 100) / 100 : 1;
-  const loose = projection.devices.filter((d) => !d.placement);
+  // In the order they stand on the desk.
+  const spots = [...benchLayout(useStudio.getState().runtime.currentPhysical).slots.keys()];
+  const loose = projection.devices.filter((d) => !d.placement).sort((a, b) => spots.indexOf(a.id) - spots.indexOf(b.id));
   const selected = projection.devices.find((d) => d.id === selectedDeviceId);
   const zoomed = projection.devices.find((d) => d.id === s.portZoomId);
   const picked = projection.devices.filter((d) => selectedIds.includes(d.id));
@@ -463,21 +466,27 @@ export const Rack2DElevation = memo(function Rack2DElevation({ openPorts }: { op
           <strong>
             {picked.length} {vi ? 'thiết bị' : 'devices'}
           </strong>
-          <button type="button" aria-label={vi ? 'Lên 1U' : 'Up 1U'} data-testid="group-up" onClick={() => nudge(selectedIds, 1)}>
-            ↑
-          </button>
-          <button type="button" aria-label={vi ? 'Xuống 1U' : 'Down 1U'} data-testid="group-down" onClick={() => nudge(selectedIds, -1)}>
-            ↓
-          </button>
+          {rack && (
+            <>
+              <button type="button" aria-label={vi ? 'Lên 1U' : 'Up 1U'} data-testid="group-up" onClick={() => nudge(selectedIds, 1)}>
+                ↑
+              </button>
+              <button type="button" aria-label={vi ? 'Xuống 1U' : 'Down 1U'} data-testid="group-down" onClick={() => nudge(selectedIds, -1)}>
+                ↓
+              </button>
+            </>
+          )}
           <button type="button" data-testid="group-power" onClick={() => setPower(selectedIds, !picked.some((d) => d.powerSwitchOn))}>
             {picked.some((d) => d.powerSwitchOn) ? (vi ? 'Tắt nguồn' : 'Power off') : vi ? 'Bật nguồn' : 'Power on'}
           </button>
           <button type="button" data-testid="group-lock" onClick={() => setLock(selectedIds, !picked.some((d) => d.placement?.locked))}>
             {picked.some((d) => d.placement?.locked) ? (vi ? 'Mở khóa' : 'Unlock') : vi ? 'Khóa' : 'Lock'}
           </button>
-          <button type="button" onClick={() => unmount(selectedIds)}>
-            {vi ? 'Tháo' : 'Unmount'}
-          </button>
+          {rack && (
+            <button type="button" onClick={() => unmount(selectedIds)}>
+              {vi ? 'Tháo' : 'Unmount'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -490,13 +499,9 @@ export const Rack2DElevation = memo(function Rack2DElevation({ openPorts }: { op
         </div>
       )}
 
-      <div className={`r2d-stage${drag || cableTool.held ? ' plugging' : ''}`} ref={stage}>
+      <div className={`r2d-stage${drag || cableTool.held ? ' plugging' : ''}${rack ? '' : ' no-rack'}`} ref={stage}>
         <section className="r2d-scroll" ref={scroller} aria-label={rack && !all ? `${rack.label} elevation` : 'Rack elevation'}>
-          {!rack ? (
-            <div className="academy-empty">
-              <p>{vi ? 'Chưa có tủ nào. Bấm "Tạo Rack" để bắt đầu.' : 'No racks yet. Use Rack Generator to create one.'}</p>
-            </div>
-          ) : (
+          {rack && (
             <div className={`r2d-cabinets${all ? ' many' : ''}`} style={scale < 1 ? { zoom: scale } : undefined}>
               {all && <div className="r2d-tray" aria-hidden="true" />}
               {cabinets.map(({ rack: r, used, rows }) => (
@@ -612,7 +617,7 @@ export const Rack2DElevation = memo(function Rack2DElevation({ openPorts }: { op
         <section
           className={`r2d-bench${benchDrop ? ' over' : ''}`}
           ref={bench}
-          aria-label={vi ? 'Thiết bị ngoài tủ' : 'Workbench'}
+          aria-label={vi ? 'Bàn máy' : 'Desk'}
           onDragOver={(e) => hardwareOver(e) && setBenchDrop(true)}
           onDragLeave={() => setBenchDrop(false)}
           onDrop={(e) => {
@@ -621,7 +626,7 @@ export const Rack2DElevation = memo(function Rack2DElevation({ openPorts }: { op
           }}
         >
           <h3 className={loose.length ? undefined : 'flat'}>
-            {vi ? 'Ngoài tủ' : 'Bench'} ({loose.length})
+            {vi ? 'Bàn máy' : 'Desk'} ({loose.length})
           </h3>
           {loose.map((d) => (
             <div key={d.id} data-bench={d.id} className={`r2d-bench-card${selectedIds.includes(d.id) ? ' selected' : ''}`}>
@@ -632,7 +637,7 @@ export const Rack2DElevation = memo(function Rack2DElevation({ openPorts }: { op
               </div>
             </div>
           ))}
-          {!loose.length && <p>{vi ? 'Kéo PC hoặc thiết bị để bàn vào đây.' : 'Drag PCs and desktop devices here.'}</p>}
+          {!loose.length && <p>{vi ? 'Kéo thiết bị vào đây.' : 'Drag devices here.'}</p>}
         </section>
 
         <RackCables

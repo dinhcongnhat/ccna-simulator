@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="vi" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>Shop OneNet</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="https://cdn.outside.invalid/bootstrap.css">
+  <style>.hero{background-image:url('img/logo.svg');background-repeat:no-repeat}</style>
+  <script>document.documentElement.className = 'js'</script>
+  <script defer src="js/app.js"></script>
+  <script type="module" src="js/main.mjs"></script>
+</head>
+<body class="home">
+  <nav><ul><li><a href="#products">Products</a></li><li><a href="about.html?from=home">About</a></li><li><a href="docs/">Docs</a></li></ul></nav>
+  <main class="grid">
+    <section class="card hero"><h1>Shop OneNet</h1><img id="bulb" src="img/off.svg" alt="lamp" onclick="toggle()"></section>
+    <section class="card"><svg id="chart" viewBox="0 0 100 40" width="200" height="80"><defs><linearGradient id="g"><stop stop-color="#08f"/></linearGradient></defs><rect fill="url(#g)" width="60" height="20"/></svg></section>
+    <section class="card" id="products"><ul id="list"></ul><button id="add">Add</button> <output id="cart">0</output></section>
+  </main>
+  <form id="search" action="about.html"><input name="q" value="router 1"><select name="kind"><option>new</option></select><button>Search</button></form>
+  <p id="module"></p><p id="xhr"></p><p id="inline"></p>
+  <template id="row"><li class="item"></li></template>
+  <canvas id="c" width="20" height="20"></canvas>
+  <video controls poster="img/logo.svg"></video>
+</body>
+</html>

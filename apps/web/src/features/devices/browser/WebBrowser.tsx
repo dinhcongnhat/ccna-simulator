@@ -1,14 +1,19 @@
-import { renderPage, localUrl } from './Preview';
+import { localUrl } from './Preview';
+import { openPage } from './pageFrame';
+import { labLoader } from './sources';
 import { USER_DIR, fingerprint } from '@ccna-sim/engine';
 import { Glyph } from '../../../components/Glyph';
 import { useRef, useState } from 'react';
 import type { WebResult } from '@ccna-sim/engine';
 import type { HostProps } from '../shared';
 
+const sameHost = (a: string, b: string) => new URL(a).host === new URL(b).host;
+
 export function WebBrowser({ pc, isVi, notify }: HostProps) {
   const [download, setDownload] = useState('');
   const [address, setAddress] = useState('');
   const [result, setResult] = useState<WebResult>();
+  const [title, setTitle] = useState('');
   const viewport = useRef<HTMLDivElement>(null);
   const history = useRef<string[]>([]);
   const index = useRef(-1);
@@ -24,7 +29,10 @@ export function WebBrowser({ pc, isVi, notify }: HostProps) {
     setResult(r);
     setDownload('');
     const page = r.response;
-    viewport.current?.replaceChildren(...(page ? [renderPage(page.body, page.contentType, { pc, url: r.url, go: (link) => open(link) })] : []));
+    setTitle('');
+    viewport.current?.replaceChildren(
+      ...(page ? [openPage(page, { url: r.url, load: labLoader(pc, r.url, insecure), go: (link) => open(link, undefined, insecure && sameHost(link, r.url)), vi: isVi, owner: pc, onTitle: setTitle })] : []),
+    );
     notify(r.error ?? r.response?.headers.split('\r\n')[0] ?? url);
   }
   const move = (i: number) => open(history.current[i]!, i);
@@ -68,46 +76,41 @@ export function WebBrowser({ pc, isVi, notify }: HostProps) {
         <button className="btn-primary" type="submit">
           {isVi ? 'Mở' : 'Go'}
         </button>
+        {pc.hasDesktop && result?.response?.status === 200 && (
+          <button
+            type="button"
+            data-testid="web-download"
+            onClick={() => {
+              const page = result.response!;
+              const raw = result.url
+                .split(/[?#]/)[0]!
+                .replace(/^https?:\/\/[^/]+/i, '')
+                .split('/')
+                .pop();
+              const name = raw || (page.contentType === 'text/html' ? 'index.html' : 'page.txt');
+              const reply = pc.shares.save({ name, content: page.body }, false, USER_DIR + '\\Downloads');
+              const msg = reply.ok
+                ? 'Downloads · ' + name
+                : reply.error === 'exists'
+                  ? isVi
+                    ? 'Tệp đã tồn tại'
+                    : 'File already exists'
+                  : isVi
+                    ? 'Kiểm tra tên hoặc kích thước tệp'
+                    : 'Check filename or file size';
+              setDownload(msg);
+              notify(msg);
+            }}
+          >
+            <Glyph name="download" size={15} /> {isVi ? 'Tải về' : 'Download'}
+          </button>
+        )}
       </form>
-      {result?.response && (
-        <div className="web-actions">
-          <strong>{result.response.title}</strong>
-          {pc.hasDesktop && result.response.status === 200 && (
-            <button
-              type="button"
-              data-testid="web-download"
-              onClick={() => {
-                const page = result.response!;
-                const raw = result.url
-                  .split(/[?#]/)[0]!
-                  .replace(/^https?:\/\/[^/]+/i, '')
-                  .split('/')
-                  .pop();
-                const name = raw || (page.contentType === 'text/html' ? 'index.html' : 'page.txt');
-                const reply = pc.shares.save({ name, content: page.body }, false, USER_DIR + '\\Downloads');
-                const msg = reply.ok
-                  ? 'Downloads · ' + name
-                  : reply.error === 'exists'
-                    ? isVi
-                      ? 'Tệp đã tồn tại'
-                      : 'File already exists'
-                    : isVi
-                      ? 'Kiểm tra tên hoặc kích thước tệp'
-                      : 'Check filename or file size';
-                setDownload(msg);
-                notify(msg);
-              }}
-            >
-              <Glyph name="download" size={15} /> {isVi ? 'Tải về' : 'Download'}
-            </button>
-          )}
-          {download && <small>{download}</small>}
-        </div>
-      )}
+      {download && <small role="status">{download}</small>}
       {result && (
         <details>
           <summary>
-            {isVi ? 'Chi tiết kết nối' : 'Connection details'} · {result.response?.status} · {Math.round(result.elapsedMs * 10) / 10} ms
+            {result.response && <strong>{title || result.response.title}</strong>} {isVi ? 'Chi tiết kết nối' : 'Connection details'} · {result.response?.status} · {Math.round(result.elapsedMs * 10) / 10} ms
           </summary>
           <p>
             {result.ip} · {result.url}

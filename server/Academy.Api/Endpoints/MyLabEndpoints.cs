@@ -18,7 +18,13 @@ public static class MyLabEndpoints
     public const int MaxLabsPerUser = 200;
     public const int MaxVersionsPerLab = 50;
     public const int MaxActivitiesPerLab = 300;
-    public const int MaxDefinitionBytes = 2 * 1024 * 1024;
+    /// <summary>As much as the app lets a lab grow to (MAX_IMPORT_BYTES in packages/contracts).</summary>
+    public const int MaxDefinitionBytes = 16 * 1024 * 1024;
+    /// <summary>Older versions of a lab go once all of them together are larger than this. The newest always stays.</summary>
+    public const long MaxVersionCharsPerLab = 64L * 1024 * 1024;
+    /// <summary>All labs of an account together. Only asked when a large lab is saved: small ones cannot reach it.</summary>
+    public const long MaxCharsPerUser = 300L * 1024 * 1024;
+    private const int LargeLab = 1024 * 1024;
 
     private static readonly HashSet<string> ActivityKinds = new(StringComparer.Ordinal)
     {
@@ -29,7 +35,7 @@ public static class MyLabEndpoints
     private static (bool Ok, string? Error, int Devices, int Links) Inspect(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return (false, "Thiếu nội dung lab.", 0, 0);
-        if (System.Text.Encoding.UTF8.GetByteCount(json) > MaxDefinitionBytes) return (false, "Lab vượt quá 2 MB.", 0, 0);
+        if (System.Text.Encoding.UTF8.GetByteCount(json) > MaxDefinitionBytes) return (false, "Lab vượt quá 16 MB.", 0, 0);
         try
         {
             using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = 64 });
@@ -55,9 +61,6 @@ public static class MyLabEndpoints
         var t = ContentSanitizer.SanitizeText(text ?? string.Empty).Trim();
         return t.Length > max ? t[..max] : t;
     }
-
-    private static UserLabSummaryDto Summary(UserLab l) =>
-        new(l.Id, l.Title, l.Description, l.Tags, l.DeviceCount, l.LinkCount, l.Revision, l.CreatedAtUtc, l.UpdatedAtUtc, l.LastOpenedAtUtc);
 
     private static UserLabDetailDto Detail(UserLab l) =>
         new(l.Id, l.Title, l.Description, l.Tags, l.DefinitionJson, l.DeviceCount, l.LinkCount, l.Revision, l.CreatedAtUtc, l.UpdatedAtUtc, l.LastOpenedAtUtc);
@@ -96,15 +99,27 @@ public static class MyLabEndpoints
             LinkCount = lab.LinkCount,
         });
         await db.SaveChangesAsync(ct);
-        var count = await db.UserLabVersions.CountAsync(v => v.UserLabId == lab.Id, ct);
-        if (count > MaxVersionsPerLab)
+        // Only their sizes are read: the versions themselves can be megabytes each.
+        var kept = await db.UserLabVersions.Where(v => v.UserLabId == lab.Id).OrderByDescending(v => v.Revision)
+            .Select(v => new { v.Id, Size = (long)v.DefinitionJson.Length }).ToListAsync(ct);
+        long total = 0;
+        var stale = kept.Where((v, i) => (total += v.Size) > MaxVersionCharsPerLab && i > 0 || i >= MaxVersionsPerLab).ToList();
+        if (stale.Count > 0)
         {
-            var stale = await db.UserLabVersions.Where(v => v.UserLabId == lab.Id)
-                .OrderBy(v => v.Revision).Take(count - MaxVersionsPerLab).ToListAsync(ct);
-            db.UserLabVersions.RemoveRange(stale);
+            foreach (var v in stale) db.UserLabVersions.Remove(new UserLabVersion { Id = v.Id });
             await db.SaveChangesAsync(ct);
         }
     }
+
+    /// <summary>Whether an account has room for a lab of this size, next to its other labs.</summary>
+    private static async Task<bool> HasRoomAsync(AcademyDbContext db, Guid owner, Guid? except, int size, CancellationToken ct)
+    {
+        if (size <= LargeLab) return true;
+        var used = await db.UserLabs.Where(l => l.OwnerUserId == owner && l.Id != except).SumAsync(l => (long)l.DefinitionJson.Length, ct);
+        return used + size <= MaxCharsPerUser;
+    }
+
+    private static IResult NoRoom() => Results.BadRequest(new { message = "Tài khoản đã hết 300 MB chỗ lưu lab. Hãy xóa bớt lab hoặc tệp lớn." });
 
     public static void MapMyLabEndpoints(this RouteGroupBuilder api)
     {
@@ -114,9 +129,12 @@ public static class MyLabEndpoints
         {
             var uid = AccountEndpoints.UserId(p);
             if (uid is null) return Results.Unauthorized();
+            // Without the labs themselves: a list of them would be megabytes for nothing.
             var labs = await db.UserLabs.Where(l => l.OwnerUserId == uid).AsNoTracking()
-                .OrderByDescending(l => l.UpdatedAtUtc).ToListAsync(ct);
-            return Results.Ok(labs.Select(Summary));
+                .OrderByDescending(l => l.UpdatedAtUtc)
+                .Select(l => new UserLabSummaryDto(l.Id, l.Title, l.Description, l.Tags, l.DeviceCount, l.LinkCount, l.Revision, l.CreatedAtUtc, l.UpdatedAtUtc, l.LastOpenedAtUtc))
+                .ToListAsync(ct);
+            return Results.Ok(labs);
         });
 
         g.MapPost("", async (CreateUserLabRequest req, ClaimsPrincipal p, AcademyDbContext db, CancellationToken ct) =>
@@ -129,6 +147,7 @@ public static class MyLabEndpoints
             if (title.Length == 0) return Results.BadRequest(new { message = "Tên lab không được để trống." });
             if (await db.UserLabs.CountAsync(l => l.OwnerUserId == uid, ct) >= MaxLabsPerUser)
                 return Results.BadRequest(new { message = $"Mỗi tài khoản tối đa {MaxLabsPerUser} lab." });
+            if (!await HasRoomAsync(db, uid.Value, null, req.DefinitionJson.Length, ct)) return NoRoom();
 
             var lab = new UserLab
             {
@@ -153,7 +172,7 @@ public static class MyLabEndpoints
             return lab is null ? Results.NotFound() : Results.Ok(Detail(lab));
         });
 
-        g.MapPut("/{id:guid}", async (Guid id, UpdateUserLabRequest req, ClaimsPrincipal p, AcademyDbContext db, CancellationToken ct) =>
+        g.MapPut("/{id:guid}", async (Guid id, UpdateUserLabRequest req, ClaimsPrincipal p, AcademyDbContext db, CancellationToken ct, bool echo = true) =>
         {
             var lab = await OwnedAsync(db, p, id, ct);
             if (lab is null) return Results.NotFound();
@@ -171,6 +190,7 @@ public static class MyLabEndpoints
             {
                 var check = Inspect(req.DefinitionJson);
                 if (!check.Ok) return Results.BadRequest(new { message = check.Error });
+                if (!await HasRoomAsync(db, lab.OwnerUserId, lab.Id, req.DefinitionJson.Length, ct)) return NoRoom();
                 lab.DefinitionJson = req.DefinitionJson;
                 lab.DeviceCount = check.Devices;
                 lab.LinkCount = check.Links;
@@ -186,7 +206,8 @@ public static class MyLabEndpoints
             {
                 await LogAsync(db, lab.Id, "renamed", $"Đổi tên thành \"{lab.Title}\".", ct);
             }
-            return Results.Ok(Detail(lab));
+            // Who saves a lab every few seconds has it already.
+            return Results.Ok(echo ? Detail(lab) : Detail(lab) with { DefinitionJson = string.Empty });
         });
 
         g.MapDelete("/{id:guid}", async (Guid id, ClaimsPrincipal p, AcademyDbContext db, CancellationToken ct) =>
@@ -206,6 +227,7 @@ public static class MyLabEndpoints
             if (lab is null) return Results.NotFound();
             if (await db.UserLabs.CountAsync(l => l.OwnerUserId == lab.OwnerUserId, ct) >= MaxLabsPerUser)
                 return Results.BadRequest(new { message = $"Mỗi tài khoản tối đa {MaxLabsPerUser} lab." });
+            if (!await HasRoomAsync(db, lab.OwnerUserId, null, lab.DefinitionJson.Length, ct)) return NoRoom();
             var copy = new UserLab
             {
                 OwnerUserId = lab.OwnerUserId,

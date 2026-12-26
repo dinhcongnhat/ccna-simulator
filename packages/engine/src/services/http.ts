@@ -5,6 +5,7 @@ import type { TcpData } from '../core/frames';
 import type { Pc } from '../devices/pc';
 import { chainProblem, commonName, encodeCertificate, decodeCertificate, fingerprint, type Certificate, type PkiSnapshot } from '../security/pki';
 import { TlsSession } from '../security/tls-session';
+import { fitsFile } from './files';
 
 export interface SiteCertificate {
   cn: string;
@@ -40,6 +41,7 @@ export interface WebConfig {
 
 export const WEB_EPOCH = Date.UTC(2026, 0, 1);
 export const HTML = 'text/html';
+export const SITE_FILES = 256;
 export function createSite(host: string): WebSite {
   return {
     title: host,
@@ -73,8 +75,23 @@ export interface WebResult {
   request?: string;
 }
 
+/** The file behind an address: as it is written, with its escapes undone, or the index of a folder. */
+export function siteFile(site: WebSite, path: string): WebFile | undefined {
+  let plain = path;
+  try {
+    plain = decodeURIComponent(path);
+  } catch {
+    /* not an escape: the path as it is */
+  }
+  for (const p of path === plain ? [path] : [path, plain, encodeURI(plain)]) {
+    const file = site.files.get(p) ?? site.files.get(p.replace(/\/?$/, '/index.html'));
+    if (file) return file;
+  }
+  return undefined;
+}
+
 function response(site: WebSite, path: string, head: boolean): WebResponse {
-  const file = site.files.get(path === '/' ? '/index.html' : path);
+  const file = siteFile(site, path);
   const status = site.maintenance ? 503 : !file ? 404 : file.forbidden ? 403 : file.redirect ? 301 : 200;
   const page = status === 200 ? file : site.files.get('/' + status + '.html');
   const body = page?.body ?? reasons[status];
@@ -151,6 +168,13 @@ export class HttpService {
     return problem;
   }
 
+  /** Characters in the pages of all sites. */
+  get size(): number {
+    let used = 0;
+    for (const site of this.sites.values()) for (const file of site.files.values()) used += file.body.length;
+    return used;
+  }
+
   /** Save only authored content. Connections and DNS cache belong to the running session. */
   snapshot(): WebConfig {
     return {
@@ -184,7 +208,7 @@ export class HttpService {
         typeof site.title !== 'string' ||
         typeof site.maintenance !== 'boolean' ||
         !Array.isArray(site.files) ||
-        site.files.length > 128 ||
+        site.files.length > SITE_FILES ||
         typeof cert?.cn !== 'string' ||
         typeof cert.issuer !== 'string' ||
         !Array.isArray(cert.san) ||
@@ -197,7 +221,7 @@ export class HttpService {
         if (
           !/^\/[^\s?#]+$/.test(path) ||
           typeof file.body !== 'string' ||
-          file.body.length > 65536 ||
+          !fitsFile(file.body) ||
           typeof file.contentType !== 'string' ||
           (file.redirect !== undefined && typeof file.redirect !== 'string')
         )

@@ -2,7 +2,8 @@ import { isValidIp } from '../core/addressing';
 import type { TcpData } from '../core/frames';
 import type { Tcb } from '../core/tcp';
 import type { Pc, PrinterSettings } from '../devices/pc';
-import { USER_DIR, fileLimit, isRasterFile, type SharedFile } from './shares';
+import { DATA_LIMIT, FOLDER_FILES, TEXT_LIMIT, isRasterFile } from './files';
+import { USER_DIR, type SharedFile } from './shares';
 
 type PrintRequest = {
   op: 'print';
@@ -61,7 +62,7 @@ const fail = (error: Extract<OfficeReply, { ok: false }>['error']): OfficeReply 
 const ports = { ipp: 631, jetdirect: 9100, escl: 80 };
 const protocol = (a: OfficeAction) => (a.op === 'scan' ? 'escl' : a.op === 'print' && a.raw ? 'jetdirect' : 'ipp');
 const validText = (s: unknown, n: number): s is string => typeof s === 'string' && s.length <= n;
-const validDocument = (s: unknown): s is string => validText(s, 4096) || (validText(s, 44000) && isRasterFile(s));
+const validDocument = (s: unknown): s is string => validText(s, 4096) || (validText(s, DATA_LIMIT) && isRasterFile(s));
 const validTarget = (s: string) => validText(s, 253) && /^[A-Za-z0-9.-]+$/.test(s);
 
 /** Bounded simulation of IPP / raw printing and eSCL over the lab's TCP stack.
@@ -137,10 +138,10 @@ export class OfficeService {
       const { file, copies, duplex, raw = false, landscape = false, monochrome = false } = a;
       if (
         !file ||
-        !validText(file.name, 48) ||
+        !validText(file.name, 80) ||
         !file.name.trim() ||
-        !validText(file.content, 44000) ||
-        (file.content.length > fileLimit(file.name) && !isRasterFile(file.content)) ||
+        !validText(file.content, DATA_LIMIT) ||
+        (file.content.length > TEXT_LIMIT && !isRasterFile(file.content)) ||
         !Number.isInteger(copies) ||
         copies < 1 ||
         copies > 20 ||
@@ -191,7 +192,7 @@ export class OfficeService {
       if (t.remotePort === port && d.officeReply) this.replies.set(t, d.officeReply);
       return;
     }
-    if (t.localPort !== port || !this.host.isPrinter || d.text.length > 100000) return;
+    if (t.localPort !== port || !this.host.isPrinter || d.text.length > 3 * DATA_LIMIT) return;
     let reply: OfficeReply;
     try {
       const a: OfficeAction = JSON.parse(d.text);
@@ -234,7 +235,7 @@ export class OfficeService {
       if (action.op === 'scan') {
         if (!validDocument(r.scan)) return fail('invalid');
         const dir = USER_DIR + '\\' + (action.folder ?? 'Documents');
-        for (let i = 1; i <= 33; i++) {
+        for (let i = 1; i <= FOLDER_FILES + 1; i++) {
           const extension = isRasterFile(r.scan) ? r.scan.slice(11, r.scan.indexOf(';')) : 'txt';
           const name = (action.prefix?.trim() ?? 'Scan') + '-' + String(i).padStart(3, '0') + '.' + extension;
           const saved = this.host.shares.save({ name, content: r.scan }, false, dir);

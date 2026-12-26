@@ -14,6 +14,7 @@ function status(reply: ShareReply) {
     invalid: 'Invalid name or file size.',
     exists: 'A file or directory already exists.',
     limit: 'Not enough storage.',
+    quota: 'The lab cannot hold more files: all computers together are at their limit.',
     nonempty: 'The directory is not empty.',
   }[reply.error];
 }

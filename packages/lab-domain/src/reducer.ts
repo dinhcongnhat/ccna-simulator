@@ -405,6 +405,12 @@ export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCo
       return { ok: true, state: recomputeAllCableWaypoints(next), mutatesEngine: false, undoable: true };
     }
 
+    case 'desk.arrange': {
+      const known = new Set(state.devices.map((d) => d.id));
+      const deskOrder = [...new Set(command.order)].filter((id) => known.has(id));
+      return { ok: true, state: recomputeAllCableWaypoints({ ...state, deskOrder }), mutatesEngine: false, undoable: true };
+    }
+
     case 'device.lockPlacement': {
       const existing = state.placements.find((p) => p.deviceId === command.deviceId);
       if (!existing) {

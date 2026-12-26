@@ -9,37 +9,82 @@ import {
   type UserLabVersion,
 } from '../services/apiClient';
 import { useAuth } from './auth';
+import { academyDb, type GuestLab } from '../storage/academyDb';
 
 /**
  * My Lab storage. Signed-in users keep their labs on the server (private to them, synced across
- * devices); guests keep them in this browser's localStorage with the same operations, and can
+ * devices); guests keep them in this browser's IndexedDB with the same operations, and can
  * move them into their account after signing in.
  */
 
-const LOCAL_KEY = 'cnetlab:my-labs:v1';
+/** Where guests' labs were before: localStorage holds 5 MB in all, too little for labs with files. */
+const OLD_KEY = 'cnetlab:my-labs:v1';
 const LOCAL_MAX_VERSIONS = 20;
 const LOCAL_MAX_ACTIVITY = 100;
+/** Older versions of a lab go once all of them together are larger than this. */
+const LOCAL_MAX_CHARS = 60_000_000;
+const FULL = 'Bộ nhớ trình duyệt đã đầy: hãy xóa bớt lab hoặc đăng nhập để lưu trên máy chủ.';
 
-interface LocalLab extends UserLabDetail {
-  versions: (UserLabVersion & { definitionJson: string })[];
-  activity: UserLabActivity[];
+/** One change at a time, in every tab of the browser: each reads a lab, changes it and writes it back. */
+let queue: Promise<unknown> = Promise.resolve();
+function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const run = () => (navigator.locks ? navigator.locks.request('onenetlab:guest-labs', work) as Promise<T> : work());
+  const turn = queue.then(run, run);
+  queue = turn.catch(() => {});
+  return turn;
 }
 
-function readLocal(): LocalLab[] {
-  try {
-    const raw = localStorage.getItem(LOCAL_KEY);
-    return raw ? (JSON.parse(raw) as LocalLab[]) : [];
-  } catch {
-    return [];
-  }
-}
+type OldLab = Omit<GuestLab, 'versions'> & { versions: (UserLabVersion & { definitionJson: string })[] };
+let moved: Promise<void> | undefined;
+/** Labs saved by an earlier release are taken over once. Their old copy stays a month, for a release that has to be taken back. */
+const MOVED_KEY = 'cnetlab:my-labs:moved';
+const MONTH = 30 * 86_400_000;
+const ready = () =>
+  (moved ??= (async () => {
+    const raw = localStorage.getItem(OLD_KEY);
+    if (!raw) return;
+    const since = Number(localStorage.getItem(MOVED_KEY));
+    if (since) {
+      if (Date.now() - since > MONTH) localStorage.removeItem(OLD_KEY);
+      return;
+    }
+    let labs: OldLab[];
+    try {
+      labs = JSON.parse(raw) as OldLab[];
+    } catch {
+      return;
+    }
+    await academyDb.transaction('rw', academyDb.guestLabs, academyDb.guestLabVersions, async () => {
+      for (const { versions, ...lab } of labs) {
+        if (await academyDb.guestLabs.get(lab.id)) continue;
+        await academyDb.guestLabs.put({ ...lab, versions: versions.map(({ definitionJson: _, ...v }) => (void _, v)) });
+        await academyDb.guestLabVersions.bulkPut(versions.map((v) => ({ labId: lab.id, revision: v.revision, size: v.definitionJson.length, definitionJson: v.definitionJson })));
+      }
+    });
+    localStorage.setItem(MOVED_KEY, String(Date.now()));
+  })().catch((e: unknown) => {
+    moved = undefined;
+    throw e;
+  }));
 
-function writeLocal(labs: LocalLab[]): string | null {
+/** Writes a lab, and with `version` what it is now as a version of it. */
+async function write(lab: GuestLab, version = false): Promise<string | null> {
   try {
-    localStorage.setItem(LOCAL_KEY, JSON.stringify(labs));
+    await academyDb.transaction('rw', academyDb.guestLabs, academyDb.guestLabVersions, async () => {
+      if (version) {
+        await academyDb.guestLabVersions.put({ labId: lab.id, revision: lab.revision, size: lab.definitionJson.length, definitionJson: lab.definitionJson });
+        const sizes = new Map<number, number>();
+        await academyDb.guestLabVersions.where('labId').equals(lab.id).each((v) => void sizes.set(v.revision, v.size));
+        let total = 0;
+        const kept = lab.versions.filter((v, i) => i < LOCAL_MAX_VERSIONS && ((total += sizes.get(v.revision) ?? 0) <= LOCAL_MAX_CHARS || i === 0));
+        lab.versions = kept;
+        await academyDb.guestLabVersions.bulkDelete([...sizes.keys()].filter((r) => !kept.some((v) => v.revision === r)).map((r): [string, number] => [lab.id, r]));
+      }
+      await academyDb.guestLabs.put(lab);
+    });
     return null;
   } catch {
-    return 'Bộ nhớ trình duyệt đã đầy: hãy xóa bớt lab hoặc đăng nhập để lưu trên máy chủ.';
+    return FULL;
   }
 }
 
@@ -147,186 +192,131 @@ export function parseDefinition(json: string): LabDefinition | null {
   }
 }
 
-const local = {
-  list(): ApiResult<UserLabSummary[]> {
-    return ok(
-      readLocal()
-        .sort((a, b) => b.updatedAtUtc.localeCompare(a.updatedAtUtc))
-        .map(summary),
-    );
-  },
-  get(id: string): ApiResult<UserLabDetail> {
-    const lab = readLocal().find((l) => l.id === id);
-    return lab ? ok(lab) : fail('Không tìm thấy lab.', 404);
-  },
-  create(
-    p: {
-      title: string;
-      description?: string;
-      tags?: string;
-      definitionJson: string;
-    },
-    note = 'Tạo lab',
-    kind = 'created',
-  ): ApiResult<UserLabDetail> {
-    if (!parseDefinition(p.definitionJson)) return fail('Định dạng lab không hợp lệ.');
-    const labs = readLocal();
-    const t = now();
-    const c = counts(p.definitionJson);
-    const lab: LocalLab = {
-      id: `local-${crypto.randomUUID()}`,
-      title: p.title.trim().slice(0, 160) || 'My Lab',
-      description: (p.description ?? '').slice(0, 2000),
-      tags: (p.tags ?? '').slice(0, 400),
-      definitionJson: p.definitionJson,
-      ...c,
-      revision: 1,
-      createdAtUtc: t,
-      updatedAtUtc: t,
-      lastOpenedAtUtc: null,
-      versions: [
-        {
-          revision: 1,
-          note,
-          ...c,
-          createdAtUtc: t,
-          definitionJson: p.definitionJson,
-        },
-      ],
-      activity: [
-        {
-          kind,
-          summary: `${note} "${p.title}" (${c.deviceCount} thiết bị, ${c.linkCount} kết nối).`,
-          createdAtUtc: t,
-        },
-      ],
-    };
-    labs.push(lab);
-    const err = writeLocal(labs);
-    return err ? fail(err, 507) : ok(lab);
-  },
-  update(
-    id: string,
-    p: {
-      title?: string;
-      description?: string;
-      tags?: string;
-      definitionJson?: string;
-      createVersion?: boolean;
-      note?: string;
-    },
-  ): ApiResult<UserLabDetail> {
-    const labs = readLocal();
-    const lab = labs.find((l) => l.id === id);
-    if (!lab) return fail('Không tìm thấy lab.', 404);
-    const t = now();
-    if (p.title !== undefined) {
-      if (p.title.trim() && p.title.trim() !== lab.title)
-        lab.activity.unshift({
-          kind: 'renamed',
-          summary: `Đổi tên thành "${p.title.trim()}".`,
-          createdAtUtc: t,
-        });
-      lab.title = p.title.trim().slice(0, 160) || lab.title;
-    }
-    if (p.description !== undefined) lab.description = p.description.slice(0, 2000);
-    if (p.tags !== undefined) lab.tags = p.tags.slice(0, 400);
-    if (p.definitionJson !== undefined) {
-      if (!parseDefinition(p.definitionJson)) return fail('Định dạng lab không hợp lệ.');
-      lab.definitionJson = p.definitionJson;
-      Object.assign(lab, counts(p.definitionJson));
-    }
-    lab.updatedAtUtc = t;
-    if (p.createVersion) {
-      lab.revision += 1;
-      const note = p.note?.trim() || `Phiên bản ${lab.revision}`;
-      lab.versions.unshift({
-        revision: lab.revision,
-        note,
-        deviceCount: lab.deviceCount,
-        linkCount: lab.linkCount,
-        createdAtUtc: t,
-        definitionJson: lab.definitionJson,
-      });
-      lab.versions = lab.versions.slice(0, LOCAL_MAX_VERSIONS);
-      lab.activity.unshift({
-        kind: 'version',
-        summary: `Lưu phiên bản ${lab.revision}: ${note}.`,
-        createdAtUtc: t,
-      });
-    }
-    lab.activity = lab.activity.slice(0, LOCAL_MAX_ACTIVITY);
-    const err = writeLocal(labs);
-    return err ? fail(err, 507) : ok(lab);
-  },
-  remove(id: string): ApiResult<void> {
-    writeLocal(readLocal().filter((l) => l.id !== id));
-    return ok(undefined);
-  },
-  duplicate(id: string): ApiResult<UserLabDetail> {
-    const src = readLocal().find((l) => l.id === id);
-    if (!src) return fail('Không tìm thấy lab.', 404);
-    return local.create(
-      {
-        title: `${src.title} (bản sao)`,
-        description: src.description,
-        tags: src.tags,
-        definitionJson: src.definitionJson,
-      },
-      'Nhân bản',
-      'duplicated',
-    );
-  },
-  versions(id: string): ApiResult<UserLabVersion[]> {
-    const lab = readLocal().find((l) => l.id === id);
-    return lab ? ok(lab.versions.map(({ definitionJson: _d, ...v }) => (void _d, v))) : fail('Không tìm thấy lab.', 404);
-  },
-  version(
-    id: string,
-    revision: number,
-  ): ApiResult<{
-    revision: number;
-    note: string;
-    definitionJson: string;
-    createdAtUtc: string;
-  }> {
-    const v = readLocal()
-      .find((l) => l.id === id)
-      ?.versions.find((x) => x.revision === revision);
-    return v
-      ? ok({
-          revision: v.revision,
-          note: v.note,
-          definitionJson: v.definitionJson,
-          createdAtUtc: v.createdAtUtc,
-        })
-      : fail('Không tìm thấy phiên bản.', 404);
-  },
-  restore(id: string, revision: number): ApiResult<UserLabDetail> {
-    const v = local.version(id, revision);
-    if (!v.ok) return v;
-    const res = local.update(id, {
-      definitionJson: v.data.definitionJson,
-      createVersion: true,
-      note: `Khôi phục từ phiên bản ${revision}`,
+const missing = <T>() => fail<T>('Không tìm thấy lab.', 404);
+const blocked = <T>() => fail<T>('Trình duyệt không cho lưu lab (chế độ riêng tư hoặc đã chặn bộ nhớ). Hãy đăng nhập để lưu trên máy chủ.', 507);
+/** Does something with the labs of this browser, after those of an earlier release came over. */
+async function withLabs<T>(work: () => Promise<ApiResult<T>>): Promise<ApiResult<T>> {
+  try {
+    return await inTurn(async () => {
+      await ready();
+      return work();
     });
-    if (res.ok) local.log(id, 'restored', `Khôi phục phiên bản ${revision}.`);
-    return res.ok ? local.get(id) : res;
+  } catch {
+    return blocked();
+  }
+}
+const labOf = (id: string) => academyDb.guestLabs.get(id);
+
+const local = {
+  list: () =>
+    withLabs<UserLabSummary[]>(async () => {
+      const all: UserLabSummary[] = [];
+      await academyDb.guestLabs.each((l) => void all.push(summary(l)));
+      return ok(all.sort((a, b) => b.updatedAtUtc.localeCompare(a.updatedAtUtc)));
+    }),
+  get: (id: string) =>
+    withLabs<UserLabDetail>(async () => {
+      const lab = await labOf(id);
+      return lab ? ok(lab) : missing();
+    }),
+  create(p: { title: string; description?: string; tags?: string; definitionJson: string }, note = 'Tạo lab', kind = 'created'): Promise<ApiResult<UserLabDetail>> {
+    return withLabs<UserLabDetail>(async () => {
+      if (!parseDefinition(p.definitionJson)) return fail('Định dạng lab không hợp lệ.');
+      const t = now();
+      const c = counts(p.definitionJson);
+      const lab: GuestLab = {
+        id: `local-${crypto.randomUUID()}`,
+        title: p.title.trim().slice(0, 160) || 'My Lab',
+        description: (p.description ?? '').slice(0, 2000),
+        tags: (p.tags ?? '').slice(0, 400),
+        definitionJson: p.definitionJson,
+        ...c,
+        revision: 1,
+        createdAtUtc: t,
+        updatedAtUtc: t,
+        lastOpenedAtUtc: null,
+        versions: [{ revision: 1, note, ...c, createdAtUtc: t }],
+        activity: [{ kind, summary: `${note} "${p.title}" (${c.deviceCount} thiết bị, ${c.linkCount} kết nối).`, createdAtUtc: t }],
+      };
+      const err = await write(lab, true);
+      return err ? fail(err, 507) : ok(lab);
+    });
   },
-  activity(id: string): ApiResult<UserLabActivity[]> {
-    const lab = readLocal().find((l) => l.id === id);
-    return lab ? ok(lab.activity) : fail('Không tìm thấy lab.', 404);
+  update(id: string, p: { title?: string; description?: string; tags?: string; definitionJson?: string; createVersion?: boolean; note?: string }): Promise<ApiResult<UserLabDetail>> {
+    return withLabs<UserLabDetail>(async () => {
+      const lab = await labOf(id);
+      if (!lab) return missing();
+      const t = now();
+      if (p.title !== undefined) {
+        if (p.title.trim() && p.title.trim() !== lab.title) lab.activity.unshift({ kind: 'renamed', summary: `Đổi tên thành "${p.title.trim()}".`, createdAtUtc: t });
+        lab.title = p.title.trim().slice(0, 160) || lab.title;
+      }
+      if (p.description !== undefined) lab.description = p.description.slice(0, 2000);
+      if (p.tags !== undefined) lab.tags = p.tags.slice(0, 400);
+      if (p.definitionJson !== undefined) {
+        if (!parseDefinition(p.definitionJson)) return fail('Định dạng lab không hợp lệ.');
+        lab.definitionJson = p.definitionJson;
+        Object.assign(lab, counts(p.definitionJson));
+      }
+      lab.updatedAtUtc = t;
+      if (p.createVersion) {
+        lab.revision += 1;
+        const note = p.note?.trim() || `Phiên bản ${lab.revision}`;
+        lab.versions.unshift({ revision: lab.revision, note, deviceCount: lab.deviceCount, linkCount: lab.linkCount, createdAtUtc: t });
+        lab.activity.unshift({ kind: 'version', summary: `Lưu phiên bản ${lab.revision}: ${note}.`, createdAtUtc: t });
+      }
+      lab.activity = lab.activity.slice(0, LOCAL_MAX_ACTIVITY);
+      const err = await write(lab, p.createVersion);
+      return err ? fail(err, 507) : ok(lab);
+    });
   },
-  log(id: string, kind: string, text: string): ApiResult<void> {
-    const labs = readLocal();
-    const lab = labs.find((l) => l.id === id);
-    if (!lab) return fail('Không tìm thấy lab.', 404);
-    if (kind === 'opened') lab.lastOpenedAtUtc = now();
-    lab.activity.unshift({ kind, summary: text, createdAtUtc: now() });
-    lab.activity = lab.activity.slice(0, LOCAL_MAX_ACTIVITY);
-    writeLocal(labs);
-    return ok(undefined);
+  remove: (id: string) =>
+    withLabs<void>(async () => {
+      await academyDb.transaction('rw', academyDb.guestLabs, academyDb.guestLabVersions, async () => {
+        await academyDb.guestLabVersions.where('labId').equals(id).delete();
+        await academyDb.guestLabs.delete(id);
+      });
+      return ok(undefined);
+    }),
+  async duplicate(id: string): Promise<ApiResult<UserLabDetail>> {
+    const src = await local.get(id);
+    if (!src.ok) return src;
+    const { title, description, tags, definitionJson } = src.data;
+    return local.create({ title: `${title} (bản sao)`, description, tags, definitionJson }, 'Nhân bản', 'duplicated');
   },
+  versions: (id: string) =>
+    withLabs<UserLabVersion[]>(async () => {
+      const lab = await labOf(id);
+      return lab ? ok(lab.versions) : missing();
+    }),
+  version: (id: string, revision: number) =>
+    withLabs<{ revision: number; note: string; definitionJson: string; createdAtUtc: string }>(async () => {
+      const v = (await labOf(id))?.versions.find((x) => x.revision === revision);
+      const kept = await academyDb.guestLabVersions.get([id, revision]);
+      return v && kept ? ok({ revision, note: v.note, definitionJson: kept.definitionJson, createdAtUtc: v.createdAtUtc }) : fail('Không tìm thấy phiên bản.', 404);
+    }),
+  async restore(id: string, revision: number): Promise<ApiResult<UserLabDetail>> {
+    const v = await local.version(id, revision);
+    if (!v.ok) return v;
+    const res = await local.update(id, { definitionJson: v.data.definitionJson, createVersion: true, note: `Khôi phục từ phiên bản ${revision}` });
+    if (!res.ok) return res;
+    await local.log(id, 'restored', `Khôi phục phiên bản ${revision}.`);
+    return local.get(id);
+  },
+  activity: (id: string) =>
+    withLabs<UserLabActivity[]>(async () => {
+      const lab = await labOf(id);
+      return lab ? ok(lab.activity) : missing();
+    }),
+  log: (id: string, kind: string, text: string) =>
+    withLabs<void>(async () => {
+      const lab = await labOf(id);
+      if (!lab) return missing();
+      if (kind === 'opened') lab.lastOpenedAtUtc = now();
+      lab.activity = [{ kind, summary: text, createdAtUtc: now() }, ...lab.activity].slice(0, LOCAL_MAX_ACTIVITY);
+      await write(lab);
+      return ok(undefined);
+    }),
 };
 
 /** Which store a lab id belongs to: local ids are prefixed, server ids are GUIDs. */
@@ -349,14 +339,20 @@ export const myLabsRepo = {
   log: async (id: string, kind: string, text: string) =>
     isLocalId(id) ? local.log(id, kind, text) : apiClient.addMyLabActivity(id, kind, text),
   /** Labs saved in this browser before signing in. */
-  localCount: () => readLocal().length,
+  localCount: async () => {
+    const labs = await local.list();
+    return labs.ok ? labs.data.length : 0;
+  },
   /** Copies every browser-local lab into the signed-in account, then removes the local copies. */
   async migrateLocalToAccount(): Promise<{ moved: number; failed: number }> {
     if (!signedIn()) return { moved: 0, failed: 0 };
     let moved = 0;
     let failed = 0;
-    const remaining: LocalLab[] = [];
-    for (const lab of readLocal()) {
+    const labs = await local.list();
+    for (const { id } of labs.ok ? labs.data : []) {
+      const one = await local.get(id);
+      if (!one.ok) continue;
+      const lab = one.data;
       const res = await apiClient.createMyLab({
         title: lab.title,
         description: lab.description,
@@ -365,13 +361,12 @@ export const myLabsRepo = {
       });
       if (res.ok) {
         moved++;
+        await local.remove(id);
         await apiClient.addMyLabActivity(res.data.id, 'imported', 'Chuyển từ bộ nhớ trình duyệt lên tài khoản.');
       } else {
         failed++;
-        remaining.push(lab);
       }
     }
-    writeLocal(remaining);
     return { moved, failed };
   },
 };

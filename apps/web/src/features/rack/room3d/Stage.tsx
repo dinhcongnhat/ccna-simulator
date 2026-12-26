@@ -229,7 +229,7 @@ export const Desk = memo(function Desk({ layout, racks, cables, dark, high }: { 
   return (
     <>
       <Boxes groups={ways} material={surfaces.metal} />
-      {layout && layout.slots.size > 0 && <DeskBody layout={layout} dark={dark} high={high} surfaces={surfaces} plane={plane} />}
+      {layout && <DeskBody layout={layout} dark={dark} high={high} surfaces={surfaces} plane={plane} />}
     </>
   );
 });

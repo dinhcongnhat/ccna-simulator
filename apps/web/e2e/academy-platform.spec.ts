@@ -61,6 +61,7 @@ test.describe('Network Academy Platform Modules, Admin Gate & Multi-Module Admin
       { id: 'admin-1', email: 'admin@network-academy.local', displayName: 'Academy Admin', role: 'admin', createdAtUtc: '2026-01-01T00:00:00Z' },
     ];
     await page.route('**/api/v1/exams/history', route => route.fulfill({json: []}));
+    await page.route('**/api/v1/me/progress', route => route.fulfill({json: []}));
     await page.route('**/api/v1/auth/login', async (route) => {
       await route.fulfill({
         status: 200,

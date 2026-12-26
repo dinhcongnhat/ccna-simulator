@@ -39,7 +39,8 @@ export function planRoom(projection: SessionProjection, state: PhysicalTopology,
   const racks = projection.racks.filter((r) => !inTheWay(r.positionMm[2]));
   const layout = benchLayout(state);
   const deskZ = projection.racks[0]?.positionMm[2] ?? 0;
-  const hasDesk = layout.slots.size > 0;
+  // Without a rack the desk is where everything goes, so it stands there from the start.
+  const hasDesk = layout.slots.size > 0 || !projection.racks.length;
   const room: Room = { active, yaw, toEye, racks, layout, hasDesk, deskShown: hasDesk && !inTheWay(deskZ), box: new THREE.Box3() };
 
   for (const r of racks) {

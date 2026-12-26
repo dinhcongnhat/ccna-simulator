@@ -1,0 +1,5 @@
+<!doctype html><title>About us</title><h1>About</h1><p id="query"></p><p id="cookie"></p><button onclick="alert('Welcome!')">Greet</button><button id="home" onclick="location.href='index.html'">Home by script</button><button id="out" onclick="location.href='https://outside.invalid/'">Leave</button>
+<script>
+  query.textContent = new URLSearchParams(location.search).toString();
+  document.getElementById('cookie').textContent = document.cookie + ' cart=' + localStorage.cart;
+</script>

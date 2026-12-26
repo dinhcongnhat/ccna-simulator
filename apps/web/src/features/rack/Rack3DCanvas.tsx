@@ -19,7 +19,7 @@ import { deskSpan } from './room3d/desk';
 import type { PickScene } from './room3d/pick';
 import { listen, slotAt, type Act, type Now } from './room3d/pointer';
 import { BesideDevice, Pace, Room } from './room3d/Room';
-import { hand, useHand } from './room3d/state';
+import { hand, onDesk, useHand } from './room3d/state';
 import { placeOf } from './room3d/scene';
 import { lineOf, rendererName, type RoomKit } from './room3d/Stage';
 import { planRoom, shotOf, spotOf } from './room3d/views';
@@ -210,10 +210,11 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open }: { compatible: 
     if (changed && !here && selectedDeviceId && !useStudio.getState().movingId) go({ kind: 'device', id: selectedDeviceId });
   }, [selectedDeviceId, spotKey, go]);
 
-  // A new rack: step back and show where it stands.
+  // Another rack: step back and show where it stands.
   const rackCount = useRef(projection.racks.length);
   useEffect(() => {
-    if (projection.racks.length > rackCount.current) {
+    // One less, or none: the same, so the desk is seen with what came out of it.
+    if (projection.racks.length !== rackCount.current) {
       if (!terminalOpen) selectDevice(undefined);
       go({ kind: 'room' });
     }
@@ -346,7 +347,14 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open }: { compatible: 
       if (!terminalOpen && !cableTool.active) selectDevice(undefined);
     },
     menu: setMenu,
-    place: ({ rackId, startU, mountFace, land }) => {
+    place: (slot) => {
+      if (onDesk(slot)) {
+        if (!moving || !settle(moving.id, slot)) return;
+        fromHere.current = true;
+        startMove(undefined);
+        return go({ kind: 'device', id: moving.id });
+      }
+      const { rackId, startU, mountFace, land } = slot;
       if (!moving || !settle(moving.id, { rackId, startU: land && !land.error ? land.startU : startU, mountFace }, land)) return;
       fromHere.current = true;
       startMove(undefined);
@@ -355,7 +363,7 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open }: { compatible: 
     },
     drop: (id, slot) => {
       fromHere.current = true;
-      const done = slot === 'desk' ? settle(id) : settle(id, { rackId: slot.rackId, startU: slot.land && !slot.land.error ? slot.land.startU : slot.startU, mountFace: slot.mountFace }, slot.land);
+      const done = onDesk(slot) ? settle(id, slot) : settle(id, { rackId: slot.rackId, startU: slot.land && !slot.land.error ? slot.land.startU : slot.startU, mountFace: slot.mountFace }, slot.land);
       fromHere.current = done;
       // Close up, the camera goes along; from farther away everything stays in view.
       if (done && viewNow.current.kind === 'device') go({ kind: 'device', id });
@@ -366,7 +374,7 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open }: { compatible: 
   now.current = () => {
     const { camera, gl } = root.current ?? {};
     if (!camera || !gl || !handle.current || !kit.current) return undefined;
-    return { scene, camera: camera as THREE.PerspectiveCamera, canvas: gl.domElement, view: handle.current, carry: kit.current.carry, compatible: compatibleKeys, yaw, moving: moving?.id, desk: deskShown ? deskSpan(layout) : undefined, act };
+    return { scene, camera: camera as THREE.PerspectiveCamera, canvas: gl.domElement, view: handle.current, carry: kit.current.carry, compatible: compatibleKeys, yaw, moving: moving?.id, desk: deskShown ? layout : undefined, act };
   };
   useEffect(() => listen(box.current!, () => now.current()), []);
 
@@ -425,11 +433,12 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open }: { compatible: 
         const slot = at && slotAt(at, e.clientX, e.clientY);
         hand.slot(undefined);
         fromHere.current = true;
-        dropHardware(e, slot && { rackId: slot.rackId, startU: slot.startU, mountFace: slot.mountFace });
+        if (onDesk(slot)) dropHardware(e, undefined, undefined, slot.desk);
+        else dropHardware(e, slot && { rackId: slot.rackId, startU: slot.startU, mountFace: slot.mountFace });
       }}
     >
       <SlotHint vi={vi} />
-      <RoomBar view={view} racks={projection.racks} activeRackId={active?.id} hasBench={hasDesk} go={go} onZoom={(f) => handle.current?.zoom(f)} />
+      <RoomBar view={view} racks={projection.racks} activeRackId={active?.id} hasBench={hasDesk} go={go} onRemoveRack={(x, y) => active && setMenu({ x, y, rackId: active.id, ask: 'remove' })} onZoom={(f) => handle.current?.zoom(f)} />
       <FloorMap
         racks={projection.racks}
         activeRackId={active?.id}
@@ -454,7 +463,8 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open }: { compatible: 
           onScreen={() => chosen && openScreen(chosen.id)}
           onMenu={(x, y) => chosen && setMenu({ x, y, deviceId: chosen.id })}
           onUnplace={() => {
-            if (moving && settle(moving.id)) go({ kind: 'bench' });
+            // New from the catalog, it stands there already.
+            if (moving && (!moving.placement || settle(moving.id))) go({ kind: 'bench' });
             startMove(undefined);
           }}
         />
@@ -506,7 +516,7 @@ function areaOf(racks: SessionProjection['racks'], desk?: { left: number; right:
 function SlotHint({ vi }: { vi: boolean }) {
   const slot = useHand((s) => s.slot);
   if (!slot) return null;
-  if (slot === 'desk') return <div className="rack-slot-hint" role="status">{vi ? 'Đặt lên bàn' : 'Put on the desk'}</div>;
+  if (onDesk(slot)) return <div className="rack-slot-hint" role="status">{vi ? 'Đặt lên bàn' : 'Put on the desk'}</div>;
   const { label, startU, land } = slot;
   return (
     <div className="rack-slot-hint" role="status">

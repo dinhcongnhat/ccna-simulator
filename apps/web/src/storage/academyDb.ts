@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type { LabSnapshotV1 } from '@ccna-sim/contracts';
+import type { UserLabActivity, UserLabDetail, UserLabVersion } from '../services/apiClient';
 
 export interface SavedLabDraft {
   sessionId: string;
@@ -41,7 +42,21 @@ export interface LocalAuthoredTemplate {
   updatedAt: number;
 }
 
+/** A lab of a visitor without an account. What it was in earlier versions is kept apart, so saving stays quick. */
+export interface GuestLab extends UserLabDetail {
+  versions: UserLabVersion[];
+  activity: UserLabActivity[];
+}
+export interface GuestLabVersion {
+  labId: string;
+  revision: number;
+  size: number;
+  definitionJson: string;
+}
+
 class NetworkAcademyDB extends Dexie {
+  guestLabs!: Table<GuestLab, string>;
+  guestLabVersions!: Table<GuestLabVersion, [string, number]>;
   labDrafts!: Table<SavedLabDraft, string>;
   lessonProgress!: Table<LessonProgressRecord, string>;
   spacedReviews!: Table<SpacedReviewRecord, string>;
@@ -55,6 +70,7 @@ class NetworkAcademyDB extends Dexie {
       spacedReviews: 'questionId, domainTag, dueAt',
       authoredTemplates: 'id, status, updatedAt',
     });
+    this.version(2).stores({ guestLabs: 'id', guestLabVersions: '[labId+revision], labId' });
   }
 }
 

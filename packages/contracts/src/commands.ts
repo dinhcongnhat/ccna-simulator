@@ -128,6 +128,11 @@ export const BasicCommandSchema = z.discriminatedUnion('type', [
     deviceId: IdSchema,
   }),
   z.object({
+    /** Puts what stands on the desk in this order, from the left, a shelf at a time. */
+    type: z.literal('desk.arrange'),
+    order: z.array(IdSchema).max(SAFETY_LIMITS.MAX_DEVICES),
+  }),
+  z.object({
     type: z.literal('device.lockPlacement'),
     deviceId: IdSchema,
     locked: z.boolean(),
@@ -194,7 +199,7 @@ export const BasicCommandSchema = z.discriminatedUnion('type', [
      */
     type: z.literal('device.configure'),
     deviceId: IdSchema,
-    spec: z.record(z.string(), z.unknown()).refine((v) => JSON.stringify(v).length <= 400_000, 'Configuration is too large.'),
+    spec: z.record(z.string(), z.unknown()).refine((v) => JSON.stringify(v).length <= SAFETY_LIMITS.MAX_IMPORT_BYTES, 'Configuration is too large.'),
   }),
   z.object({
     type: z.literal('cli.execute'),

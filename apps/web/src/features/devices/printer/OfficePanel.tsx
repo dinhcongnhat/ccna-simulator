@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { printPages, printSheets, Pc, USER_DIR, PUBLIC_DIR, isRasterFile, type OfficeReply, type SharedFile } from '@ccna-sim/engine';
 import { Glyph } from '../../../components/Glyph';
-import { Preview } from '../browser/Preview';
+import { PaperPreview } from '../browser/Preview';
 
 const errors = {
   address: ['Không tìm thấy địa chỉ IP hoặc tên DNS.', 'Check the address or DNS name.'],
@@ -34,7 +34,7 @@ export function Paper({ file, landscape = false, mono = false }: { file: SharedF
   return (
     <div className={'office-paper' + (landscape ? ' wide' : '') + (mono ? ' mono' : '')}>
       <div className="paper-frame" ref={ref}>
-        <Preview
+        <PaperPreview
           body={file.content}
           contentType={isRasterFile(file.content) ? 'image/png' : /\.html?$/i.test(file.name) ? 'text/html' : 'text/plain'}
         />

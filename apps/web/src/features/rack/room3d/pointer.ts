@@ -8,7 +8,9 @@ import type { CameraHandle } from '../RoomCamera';
 import type { Carry } from './gpu';
 import { carried, rackAt, type Grab } from './hand';
 import { AIM_M, DESK_AIM_M, nearestSocket, pick, rackSpotUnder, type Hit, type PickScene, type Ray } from './pick';
-import { hand, useHand, type Slot } from './state';
+import { hand, useHand, type DeskSlot, type Slot } from './state';
+import { deskPlaceAt } from './desk';
+import type { BenchLayout } from '@ccna-sim/lab-domain';
 import type { V3 } from './wire';
 
 /**
@@ -30,9 +32,9 @@ export interface Act {
   nothing(): void;
   menu(target: MenuTarget): void;
   /** A place was chosen for the device that waits for one. */
-  place(slot: Slot): void;
+  place(slot: Slot | DeskSlot): void;
   /** A device was let go over a place. False when it does not fit there. */
-  drop(id: Id, slot: Slot | 'desk'): boolean;
+  drop(id: Id, slot: Slot | DeskSlot): boolean;
 }
 
 /** Everything the pointer needs to know, as it is at this moment. */
@@ -48,7 +50,8 @@ export interface Now {
   yaw: number;
   /** A device that waits for a click on its new place. */
   moving?: Id;
-  desk?: { left: number; right: number };
+  /** The desk, when it is in the picture. */
+  desk?: BenchLayout;
   act: Act;
 }
 
@@ -83,14 +86,21 @@ function aim(now: Now, x: number, y: number, pulling = false): Hit | undefined {
 }
 
 /** The place under the pointer, for a device that is not in the hand itself. */
-export function slotAt(now: Pick<Now, 'scene' | 'camera' | 'canvas'>, x: number, y: number): Slot | undefined {
-  const spot = rackSpotUnder(now.scene.racks, rayAt(now, x, y));
-  if (!spot) return undefined;
+export function slotAt(now: Pick<Now, 'scene' | 'camera' | 'canvas' | 'desk'>, x: number, y: number): Slot | DeskSlot | undefined {
+  const ray = rayAt(now, x, y);
+  const spot = rackSpotUnder(now.scene.racks, ray);
+  if (!spot) {
+    // Where the pointer meets the upright plane through the middle of the desk.
+    const far = now.desk && (now.desk.zMm / 1000 - ray.from[2]) / ray.to[2];
+    const desk = far && far > 0 ? deskPlaceAt(now.desk!, ray.from[0] + ray.to[0] * far, ray.from[1] + ray.to[1] * far) : undefined;
+    return desk === undefined ? undefined : { desk };
+  }
   const [rackId, startU, mountFace] = [spot.rack.id, Math.floor(spot.u), spot.mountFace];
   return { rackId, label: spot.rack.label, startU, mountFace, land: landing(rackId, startU, mountFace) };
 }
 
-const movable = (d?: ProjectedDevice) => Boolean(d?.rackMountable && !d.placement?.locked);
+/** What stands on the desk can be put elsewhere on it, whether or not it fits a rack. */
+const movable = (d?: ProjectedDevice) => Boolean(d && !d.placement?.locked);
 
 export function listen(el: HTMLElement, read: () => Now | undefined): () => void {
   const studio = useStudio.getState;
@@ -228,16 +238,19 @@ export function listen(el: HTMLElement, read: () => Now | undefined): () => void
     now.view.draw();
   }
 
-  function slotFor(now: Now, grab: Grab, at: V3): Slot | 'desk' | undefined {
+  function slotFor(now: Now, grab: Grab, at: V3): Slot | DeskSlot | undefined {
     const { device } = deviceOf(now, grab.id) ?? {};
     if (!device) return undefined;
-    const spot = rackAt(now.scene.racks, at, device.heightU);
-    if (!spot) return device.placement && now.desk && at[0] > now.desk.left - 0.2 && at[0] < now.desk.right + 0.2 ? 'desk' : undefined;
+    const spot = device.rackMountable ? rackAt(now.scene.racks, at, device.heightU) : undefined;
+    if (!spot) {
+      const desk = now.desk && deskPlaceAt(now.desk, at[0], at[1]);
+      return desk === undefined ? undefined : { desk };
+    }
     const rackId = spot.rack.id;
     const startU = Math.max(1, Math.min(spot.rack.units - device.heightU + 1, Math.round(spot.startU)));
     const mountFace = device.placement?.mountFace ?? (grab.out[0] * Math.sin((spot.rack.rotationDeg * Math.PI) / 180) + grab.out[2] * Math.cos((spot.rack.rotationDeg * Math.PI) / 180) >= 0 ? 'front' : 'rear');
     const before = useHand.getState().slot;
-    if (typeof before === 'object' && before.rackId === rackId && before.startU === startU && before.mountFace === mountFace) return before;
+    if (before && !('desk' in before) && before.rackId === rackId && before.startU === startU && before.mountFace === mountFace) return before;
     return { rackId, label: spot.rack.label, startU, mountFace, land: landing(rackId, startU, mountFace) };
   }
 

@@ -1,0 +1,9 @@
+@import "base.css";
+:root { --brand: rgb(0, 136, 119); }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.card { position: relative; animation: rise 0.2s ease both; }
+.card h1 { color: var(--brand); }
+.card::after { content: "★"; position: absolute; right: 4px; top: 0; }
+nav ul { display: flex; list-style: none; & a:hover { text-decoration: none; } }
+@keyframes rise { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (max-width: 300px) { .grid { grid-template-columns: 1fr; } }

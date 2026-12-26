@@ -11,10 +11,15 @@ export interface Slot {
   startU: number;
   land?: Landing;
 }
+/** A place on the desk, counted from the left, a shelf at a time. */
+export interface DeskSlot {
+  desk: number;
+}
+export const onDesk = (slot?: Slot | DeskSlot): slot is DeskSlot => slot !== undefined && 'desk' in slot;
 interface HandState {
   over?: { deviceId: Id; portId?: Id };
   /** Where the thing in the hand would go. */
-  slot?: Slot | 'desk';
+  slot?: Slot | DeskSlot;
   /** Devices in the hand. */
   held?: ReadonlySet<Id>;
   /** A cable is being pulled with the button down. */
@@ -27,7 +32,7 @@ interface HandState {
 export const useHand = create<HandState>(() => ({ pulling: false, pace: false, chosen: false }));
 
 const sameSlot = (a: HandState['slot'], b: HandState['slot']) =>
-  a === b || (typeof a === 'object' && typeof b === 'object' && a.rackId === b.rackId && a.startU === b.startU && a.mountFace === b.mountFace && a.land?.startU === b.land?.startU && a.land?.error?.code === b.land?.error?.code && a.land?.swapWith === b.land?.swapWith);
+  a === b || (onDesk(a) ? onDesk(b) && a.desk === b.desk : a !== undefined && b !== undefined && !onDesk(b) && a.rackId === b.rackId && a.startU === b.startU && a.mountFace === b.mountFace && a.land?.startU === b.land?.startU && a.land?.error?.code === b.land?.error?.code && a.land?.swapWith === b.land?.swapWith);
 
 /** Only a real change is told on: the pointer moves far more often than what it is on. */
 export const hand = {

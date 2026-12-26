@@ -14,7 +14,7 @@ import type {
   PortSpec,
 } from '@ccna-sim/contracts';
 import { getDeviceProfile, portsOf } from '@ccna-sim/device-catalog';
-import { resolveDevicePortSpec } from './geometry';
+import { benchLayout, resolveDevicePortSpec } from './geometry';
 import { CAGE_RATES, cageOfPort, jointOf, moduleFor, opticIn, rateOf, sameCageSize, type Joint } from './optics';
 import { portKey } from './path-resolver';
 import { occupiedUnitsOf, validateCableConnect, validateRackPlacement, type ValidationResult } from './validation';
@@ -233,6 +233,42 @@ export function planSwap(state: PhysicalTopology, a: Id, b: Id): Plan | undefine
     if (!validateRackPlacement(lifted, { ...at, deviceId }).ok) return undefined;
   }
   return { ok: true, commands: [{ type: 'device.unplace', deviceId: a }, place(b, pa), place(a, pb)] };
+}
+
+/** What only makes sense inside a cabinet. */
+export const RACK_ONLY: readonly string[] = ['cable-manager', 'blank-panel'];
+
+/**
+ * Takes cabinets away. What was in them goes to the desk with its cables and configuration; what
+ * only belongs in a cabinet, and has no ports, goes with it.
+ */
+export function planWithoutRacks(state: PhysicalTopology, rackIds: readonly Id[] = state.racks.map((r) => r.id)): BasicCommand[] {
+  const extras = state.placements.filter((p) => {
+    const device = state.devices.find((d) => d.id === p.deviceId);
+    return rackIds.includes(p.rackId) && RACK_ONLY.includes(getDeviceProfile(device?.profileId ?? '')?.category ?? '');
+  });
+  return [
+    ...extras.map((p): BasicCommand => ({ type: 'device.remove', deviceId: p.deviceId })),
+    ...rackIds.map((rackId): BasicCommand => ({ type: 'rack.delete', rackId })),
+  ];
+}
+
+/** Puts a device at a place on the desk (counted from the left, a shelf at a time), taking it out of its rack first. */
+export function planDesk(state: PhysicalTopology, deviceId: Id, index: number): Plan {
+  const placement = state.placements.find((p) => p.deviceId === deviceId);
+  if (placement?.locked) return { ok: false, error: { code: 'DEVICE_LOCKED', message: 'Placement is locked. Unlock it before moving.' } };
+  const after = placement ? { ...state, placements: state.placements.filter((p) => p !== placement) } : state;
+  const now = [...benchLayout(after).slots.keys()];
+  const order = now.filter((id) => id !== deviceId);
+  order.splice(Math.max(0, Math.min(order.length, index)), 0, deviceId);
+  const same = !placement && order.every((id, i) => id === now[i]);
+  return {
+    ok: true,
+    commands: [
+      ...(placement ? [{ type: 'device.unplace', deviceId } as const] : []),
+      ...(same ? [] : [{ type: 'desk.arrange', order } as const]),
+    ],
+  };
 }
 
 /** The free slot nearest to `near` that this device fits in. */

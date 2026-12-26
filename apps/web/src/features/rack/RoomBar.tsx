@@ -21,6 +21,7 @@ export function RoomBar({
   activeRackId,
   hasBench,
   go,
+  onRemoveRack,
   onZoom,
 }: {
   view: RoomView;
@@ -28,6 +29,8 @@ export function RoomBar({
   activeRackId?: string;
   hasBench: boolean;
   go: (view: RoomView) => void;
+  /** Asks whether the rack looked at may go. */
+  onRemoveRack: (x: number, y: number) => void;
   onZoom: (factor: number) => void;
 }) {
   const locale = useUiPrefs((s) => s.locale);
@@ -42,7 +45,7 @@ export function RoomBar({
   return (
     <div className="r3d-overlay-bar" role="toolbar" aria-label={vi ? 'Điều khiển góc nhìn 3D' : '3D view controls'}>
       <button type="button" data-testid="r3d-room" className={view.kind === 'room' ? 'active' : ''} aria-pressed={view.kind === 'room'} title="Esc" onClick={() => go({ kind: 'room' })}>
-        {vi ? 'Toàn phòng' : 'Whole room'}
+        {racks.length ? (vi ? 'Toàn phòng' : 'Whole room') : vi ? 'Bàn máy' : 'Desk'}
       </button>
       {racks.length <= MAX_BUTTONS ? (
         racks.map((r) => {
@@ -65,7 +68,7 @@ export function RoomBar({
           ))}
         </select>
       )}
-      {hasBench && (
+      {hasBench && racks.length > 0 && (
         <button type="button" data-testid="r3d-bench" className={view.kind === 'bench' ? 'active' : ''} aria-pressed={view.kind === 'bench'} onClick={() => go({ kind: 'bench' })}>
           {vi ? 'Bàn máy' : 'Desk'}
         </button>
@@ -75,11 +78,25 @@ export function RoomBar({
         data-testid="r3d-face"
         aria-pressed={rackFace === 'rear'}
         className={rackFace === 'rear' ? 'active' : ''}
-        title={vi ? 'Xem mặt kia của tủ' : 'See the other side of the racks'}
+        title={racks.length ? (vi ? 'Xem mặt kia của tủ' : 'See the other side of the racks') : vi ? 'Xem từ phía sau' : 'See it from behind'}
         onClick={() => setRackFace(rackFace === 'front' ? 'rear' : 'front')}
       >
         <Glyph name="flip" size={15} /> {t(locale, rackFace === 'front' ? 'rearView' : 'frontView')}
       </button>
+      {atRack && racks.length > 0 && (
+        <button
+          type="button"
+          data-testid="r3d-remove-rack"
+          aria-haspopup="dialog"
+          title={vi ? 'Bỏ tủ, kê thiết bị lên bàn' : 'Remove the rack, its devices go on the desk'}
+          onClick={(e) => {
+            const at = e.currentTarget.getBoundingClientRect();
+            onRemoveRack(at.left, at.top - 168);
+          }}
+        >
+          <Glyph name="trash" size={15} /> {vi ? 'Bỏ tủ' : 'Remove rack'}
+        </button>
+      )}
       <span className="r3d-bar-sep" aria-hidden="true" />
       <button type="button" className="btn-icon" aria-label={vi ? 'Thu nhỏ' : 'Zoom out'} title="−" onClick={() => onZoom(1.4)}>
         <Glyph name="minus" size={15} />
@@ -202,11 +219,9 @@ export function RoomActions({
     return (
       <div className="r3d-moving" role="status" data-testid="r3d-moving">
         <span>{vi ? <>Bấm vào ô U trong tủ để đặt <b>{device.hostname}</b></> : <>Click a rack unit to put <b>{device.hostname}</b> there</>}</span>
-        {device.placement && (
-          <button type="button" onClick={onUnplace}>
-            {vi ? 'Đặt lên bàn' : 'Put on the desk'}
-          </button>
-        )}
+        <button type="button" data-testid="r3d-to-desk" onClick={onUnplace}>
+          {device.placement ? (vi ? 'Đặt lên bàn' : 'Put on the desk') : vi ? 'Để trên bàn' : 'Leave on the desk'}
+        </button>
         <button type="button" onClick={() => startMove(undefined)}>
           {vi ? 'Hủy' : 'Cancel'} <kbd>Esc</kbd>
         </button>
@@ -254,7 +269,7 @@ export function RoomActions({
             <Glyph name="scan" size={15} />
           </button>
         )}
-        {device.rackMountable && (
+        {device.rackMountable && projection.racks.length > 0 && (
           <button
             type="button"
             className="btn-icon"

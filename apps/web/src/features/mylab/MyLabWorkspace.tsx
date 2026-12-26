@@ -259,6 +259,8 @@ export function MyLabWorkspace({ contextBar, labId, onBack }: { contextBar: HTML
   const [titleDraft, setTitleDraft] = useState('');
   const baseline = useRef<{ version: number } | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  /** The save that is on its way: the next one waits for it, so an older lab never replaces a newer one. */
+  const under = useRef<Promise<unknown>>(Promise.resolve());
   const labRef = useRef<UserLabDetail | null>(null);
   const objectivesRef = useRef<Objective[]>([]);
   /** The sandbox canvas the user had before opening this lab; put back when they leave. */
@@ -331,19 +333,21 @@ export function MyLabWorkspace({ contextBar, labId, onBack }: { contextBar: HTML
     if (!current) return false;
     window.clearTimeout(timer.current);
     setSaveState('saving');
-    const res = await myLabsRepo.update(current.id, {
-      definitionJson: snapshot(current, objectivesRef.current),
-      ...opts,
-    });
+    // Taken now: what changes while it is on its way is saved after it.
+    const taken = useNetwork.getState().version;
+    const definitionJson = snapshot(current, objectivesRef.current);
+    const sending = under.current.then(() => myLabsRepo.update(current.id, { definitionJson, ...opts }));
+    under.current = sending.catch(() => {});
+    const res = await sending;
     if (!res.ok) {
       setSaveState('error');
       setError(res.message);
       return false;
     }
     setLab(res.data);
-    setSaveState('saved');
+    setSaveState(useNetwork.getState().version === taken ? 'saved' : 'dirty');
     setLastSaved(res.data.updatedAtUtc);
-    baseline.current = { version: useNetwork.getState().version };
+    if (baseline.current) baseline.current = { version: taken };
     if (opts.createVersion) setHistoryKey((k) => k + 1);
     return true;
   }, []);

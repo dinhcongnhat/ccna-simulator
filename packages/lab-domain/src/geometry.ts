@@ -54,7 +54,7 @@ export interface BenchLayout {
 
 const layouts = new WeakMap<PhysicalTopology, BenchLayout>();
 
-/** Who stands where: computers on the desk, the rest beside them while there is room, then on the shelves. */
+/** Who stands where: as they were put; else computers on the desk, the rest beside them while there is room, then on the shelves. */
 export function benchLayout(state: PhysicalTopology): BenchLayout {
   const known = layouts.get(state);
   if (known) return known;
@@ -64,7 +64,11 @@ export function benchLayout(state: PhysicalTopology): BenchLayout {
   const computers = loose.filter(isComputer);
   const columns = Math.min(BENCH.maxColumns, Math.max(2, computers.length, Math.ceil(loose.length / 2)));
   const slots: BenchLayout['slots'] = new Map();
-  [...computers, ...loose.filter((d) => !isComputer(d))].forEach((d, i) => slots.set(d.id, { column: i % columns, tier: Math.floor(i / columns) }));
+  const put = new Map(state.deskOrder?.map((id, i) => [id, i]));
+  const rank = (d: PhysicalDevice) => put.get(d.id) ?? Infinity;
+  const row = [...computers, ...loose.filter((d) => !isComputer(d))];
+  if (put.size) row.sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)));
+  row.forEach((d, i) => slots.set(d.id, { column: i % columns, tier: Math.floor(i / columns) }));
   const right = state.racks.length ? Math.max(...state.racks.map((r) => r.positionMm[0] + r.widthMm / 2)) : -BENCH.gapMm;
   const first = state.racks[0];
   const layout = {

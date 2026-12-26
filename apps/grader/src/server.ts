@@ -68,7 +68,7 @@ export function createGraderHttpServer() {
 
       req.on('data', (chunk: Buffer) => {
         totalBytes += chunk.length;
-        if (totalBytes > SAFETY_LIMITS.MAX_IMPORT_BYTES + 65_536) {
+        if (totalBytes > SAFETY_LIMITS.MAX_IMPORT_BYTES * 1.5) {
           aborted = true;
           inFlight--;
           send(413, { ok: false, code: 'PAYLOAD_TOO_LARGE', message: 'Grader request exceeds max body size.' });

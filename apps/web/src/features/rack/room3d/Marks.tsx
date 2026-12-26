@@ -1,13 +1,13 @@
 import { memo, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { CableSegment, Id, PortRef, ProjectedDevice, Rack } from '@ccna-sim/contracts';
-import { UNIT_HEIGHT_MM, mmToMeters as m, placementCenterYMm, type BenchLayout } from '@ccna-sim/lab-domain';
+import { BENCH, UNIT_HEIGHT_MM, mmToMeters as m, placementCenterYMm, type BenchLayout } from '@ccna-sim/lab-domain';
 import { useStudio } from '../../../state/studio';
 import { Boxes, Labels, Outlines, type Box, type Group, type Label, type Outline } from './gpu';
 import { faced, useRoomKit } from './Stage';
-import { deskSpan } from './desk';
+import { deskPlace } from './desk';
 import { GEAR_WIDTH, gearHeight, portKey, rackFrame, socketSize, toRoom, yawOf, type Placed } from './scene';
-import { useHand } from './state';
+import { onDesk, useHand } from './state';
 
 /** What is drawn over the room to say what is picked, what fits, and where something would go. */
 
@@ -106,10 +106,12 @@ export const Landing = memo(function Landing({ racks, layout }: { racks: readonl
   const { surfaces } = useRoomKit();
   const slot = useHand((s) => s.slot);
   const { frames, fills, bars } = useMemo((): Record<'fills' | 'bars', Group[]> & { frames: Outline[] } => {
-    if (slot === 'desk') {
-      const { left, right, back, front } = deskSpan(layout);
-      const at = [(left + right) / 2, 0.7385, (back + front) / 2] as const;
-      return { frames: [{ id: '-slot', at, yaw: 0, scale: 1, middle: [0, 0, 0], size: [right - left, front - back], color: FITS, flat: true }], fills: [], bars: [] };
+    if (onDesk(slot)) {
+      const [x, y, z] = deskPlace(layout, slot.desk);
+      const [w, d] = [m(BENCH.pitchMm) - 0.05, m(BENCH.backMm + BENCH.frontMm) - 0.04];
+      const place = { id: '-slot', at: [x, y + 0.0016, z] as const, yaw: 0, scale: 1 };
+      // From the front the board is nearly edge on: the bar on its edge is what one sees.
+      return { frames: [{ ...place, middle: [0, 0, 0], size: [w, d], color: FITS, flat: true }], fills: [], bars: [{ ...place, boxes: [[0, -0.012, d / 2 + 0.024, w, 0.016, 0.004, FITS]] }] };
     }
     const rack = slot && racks.find((r) => r.id === slot.rackId);
     if (!slot || !rack) return { frames: [], fills: [], bars: [] };

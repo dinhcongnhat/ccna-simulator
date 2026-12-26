@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Id, PortRef } from '@ccna-sim/contracts';
 import { modulesFor } from '@ccna-sim/device-catalog';
+import { RACK_ONLY } from '@ccna-sim/lab-domain';
 import { opticsFor, type Cage, type Optic } from '@ccna-sim/engine';
 import { useStudio } from '../../state/studio';
 import { useUiPrefs } from '../../i18n/locale';
-import { addModule, addRack, cableAt, cablesOf, duplicate, farEnd, goToPort, nudge, openConsole, remove, removeModule, setLock, setPower, unmount, unplug } from './actions';
+import { addModule, addRack, cableAt, cablesOf, duplicate, farEnd, goToPort, nudge, openConsole, remove, removeModule, removeRacks, setLock, setPower, stepOnDesk, unmount, unplug } from './actions';
 import { moduleName } from './messages';
 
-export type MenuTarget = { x: number; y: number; ask?: 'module' } & ({ deviceId: Id } | { port: PortRef } | { cableId: Id } | { rackId: Id });
+export type MenuTarget = { x: number; y: number; ask?: 'module' | 'remove' } & ({ deviceId: Id } | { port: PortRef } | { cableId: Id } | { rackId: Id });
 type Item = { id: string; text: string; run: () => void; keep?: boolean; danger?: boolean; hint?: string } | '-';
 
 /** The menu of a device, a port, a cable or a cabinet. Right click, long press, or the ⋯ button open it. */
@@ -104,9 +105,14 @@ export function RackMenu({ target, onClose, onZoom }: { target: MenuTarget; onCl
                   { id: 'up', text: (vi ? 'Lên một bậc' : 'Move up') + many, hint: '↑', keep: true, run: () => nudge(ids, 1) },
                   { id: 'down', text: (vi ? 'Xuống một bậc' : 'Move down') + many, hint: '↓', keep: true, run: () => nudge(ids, -1) },
                   { id: 'lock', text: (device.placement.locked ? (vi ? 'Mở khóa vị trí' : 'Unlock position') : vi ? 'Khóa vị trí' : 'Lock position') + many, run: () => setLock(ids, !device.placement!.locked) },
-                  { id: 'unmount', text: (vi ? 'Tháo khỏi tủ' : 'Take out of the rack') + many, run: () => unmount(ids) },
+                  { id: 'unmount', text: (vi ? 'Đặt lên bàn' : 'Put on the desk') + many, run: () => unmount(ids) },
                 ]
-              : []),
+              : ids.length === 1
+                ? [
+                    { id: 'left', text: vi ? 'Sang trái trên bàn' : 'Move left on the desk', keep: true, run: () => stepOnDesk(device.id, -1) },
+                    { id: 'right', text: vi ? 'Sang phải trên bàn' : 'Move right on the desk', keep: true, run: () => stepOnDesk(device.id, 1) },
+                  ]
+                : []),
             ...(cablesOf(ids).length ? [{ id: 'unplug-all', text: (vi ? 'Rút hết cáp' : 'Unplug every cable') + ` (${cablesOf(ids).length})`, run: () => unplug(cablesOf(ids)) }] : []),
             '-' as const,
             { id: 'rename', text: vi ? 'Đổi tên…' : 'Rename…', keep: true, run: () => { setText(device.hostname); setAsk('name'); } },
@@ -121,7 +127,7 @@ export function RackMenu({ target, onClose, onZoom }: { target: MenuTarget; onCl
               { id: 'rack-remove', text: vi ? 'Bỏ tủ này…' : 'Remove this rack…', keep: true, danger: true, run: () => setAsk('remove') },
             ]
           : [];
-  const inRack = rack ? projection.devices.filter((d) => d.placement?.rackId === rack.id).length : 0;
+  const inRack = rack ? projection.devices.filter((d) => d.placement?.rackId === rack.id && !RACK_ONLY.includes(d.category)).length : 0;
   const choices: { id: string; text: string; on?: boolean; run: () => boolean }[] =
     ask === 'optic' && socket && port
       ? [
@@ -181,13 +187,13 @@ export function RackMenu({ target, onClose, onZoom }: { target: MenuTarget; onCl
           <p>
             {inRack
               ? vi
-                ? `Bỏ tủ này? ${inRack} thiết bị sẽ chuyển ra ngoài tủ, dây và cấu hình giữ nguyên. Có thể hoàn tác.`
-                : `Remove this rack? Its ${inRack} devices go to the bench with their cables and configuration. This can be undone.`
+                ? `Bỏ ${rack.label}? ${inRack} thiết bị sẽ được kê lên bàn, dây và cấu hình giữ nguyên. Có thể hoàn tác.`
+                : `Remove ${rack.label}? Its ${inRack} devices go on the desk with their cables and configuration. This can be undone.`
               : vi
                 ? 'Bỏ tủ trống này?'
                 : 'Remove this empty rack?'}
           </p>
-          <button type="button" className="btn-danger" data-testid="rack-menu-confirm" onClick={() => { dispatch({ type: 'rack.delete', rackId: rack.id }); onClose(); }}>
+          <button type="button" className="btn-danger" data-testid="rack-menu-confirm" onClick={() => { removeRacks([rack.id]); onClose(); }}>
             {vi ? 'Bỏ tủ' : 'Remove'}
           </button>
           <button type="button" onClick={onClose}>{vi ? 'Hủy' : 'Cancel'}</button>

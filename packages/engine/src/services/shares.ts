@@ -2,18 +2,18 @@ import { isValidIp } from '../core/addressing';
 import type { Tcb } from '../core/tcp';
 import type { TcpData } from '../core/frames';
 import type { Pc } from '../devices/pc';
+import { DRIVE_CAPACITY, FOLDER_FILES, FOLDERS, LAB_CAPACITY, fitsFile } from './files';
 
 export const PUBLIC_DIR = 'C:\\Public';
 export const USER_DIR = 'C:\\Users\\Student';
 export const USER_FOLDERS = ['Desktop', 'Documents', 'Downloads', 'Pictures', 'Music', 'Videos'];
 const defaults = ['C:', 'D:', PUBLIC_DIR, 'C:\\Users', USER_DIR, ...USER_FOLDERS.map((name) => USER_DIR + '\\' + name)];
-export const DRIVE_CAPACITY = 256 * 1024;
 export type SharedFile = { name: string; content: string };
 type Permissions = { enabled: boolean; writable: boolean; folder: string };
 type Directory = Permissions & { files: SharedFile[] };
 export type ShareConfig = Directory & { directories?: [string, Directory][]; drives?: [string, string][] };
 export type ShareRequest = { op: 'view' } | { op: 'list' } | { op: 'read'; name: string } | ({ op: 'write' } & SharedFile);
-export type ShareError = 'address' | 'offline' | 'closed' | 'readonly' | 'missing' | 'invalid' | 'limit' | 'exists' | 'nonempty';
+export type ShareError = 'address' | 'offline' | 'closed' | 'readonly' | 'missing' | 'invalid' | 'limit' | 'quota' | 'exists' | 'nonempty';
 export type ShareReply =
   { ok: false; error: ShareError } | { ok: true; names: string[]; writable: boolean; file?: SharedFile; folders?: string[] };
 type Listing = Extract<ShareReply, { ok: true }>;
@@ -21,17 +21,17 @@ const fail = (error: ShareError): ShareReply => ({ ok: false, error });
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const valid = (s: string) =>
   typeof s === 'string' &&
-  /^[\p{L}\p{M}\p{N}_ .()-]{1,48}$/u.test(s) &&
+  /^[\p{L}\p{M}\p{N}_ .()@+,=~![\]-]{1,80}$/u.test(s) &&
   s.trim() === s &&
   !s.endsWith('.') &&
   !/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(s);
-export const fileLimit = (name: string) => (/\.html?$/i.test(name) ? 16384 : 4096);
-export const isRasterFile = (content: string) => /^data:image\/(png|jpeg|webp|gif);base64,[a-z\d+/]+=*$/i.test(content);
 const validFile = (f: SharedFile) =>
   f &&
   valid(f.name) &&
   typeof f.content === 'string' &&
-  (f.content.length <= fileLimit(f.name) || (f.content.length <= 44000 && isRasterFile(f.content)));
+  fitsFile(f.content);
+/** The longest message between two computers: a file, written as JSON. */
+const MOST_SENT = 8 * 1024 * 1024;
 export function leaf(path: string) {
   return path.slice(path.lastIndexOf('\\') + 1);
 }
@@ -60,6 +60,12 @@ function empty(path: string): Directory {
 }
 function clone(d: Directory): Directory {
   return { folder: d.folder, writable: d.writable, enabled: d.enabled, files: d.files.map(({ name, content }) => ({ name, content })) };
+}
+/** Characters in the files and web pages of all computers of the lab. */
+export function labUsage(host: Pc): number {
+  let used = 0;
+  for (const d of host.network?.devices.values() ?? [host]) if ('shares' in d) used += (d as Pc).shares.size + (d as Pc).web.size;
+  return used;
 }
 const listing = (d: Directory): Listing => ({ ok: true, names: d.files.map((f) => f.name), writable: d.writable });
 /** A bounded virtual disk. Only explicitly shared directories answer requests over simulated TCP. */
@@ -91,6 +97,10 @@ export class FolderShare {
     for (const [p, d] of this.dirs) if (p.startsWith(drive.toUpperCase())) for (const f of d.files) used += f.content.length;
     return used;
   }
+  /** Characters on both drives. */
+  get size() {
+    return this.usage('C:') + this.usage('D:');
+  }
   snapshot(): ShareConfig {
     const directories: [string, Directory][] = [];
     for (const [path, d] of this.dirs) {
@@ -103,14 +113,14 @@ export class FolderShare {
     if (!this.host.hasDesktop || !config) return false;
     const dirs = config.directories ?? [],
       drives = config.drives ?? [];
-    if (!Array.isArray(dirs) || dirs.length > 64 || !Array.isArray(drives) || drives.length > 22) return false;
+    if (!Array.isArray(dirs) || dirs.length > FOLDERS || !Array.isArray(drives) || drives.length > 22) return false;
     // Rebuild off to the side so a malformed import never partially replaces a disk.
     const disk = new FolderShare(this.host);
     const seen = new Set<string>();
     for (const entry of [[PUBLIC_DIR, config] as [string, Directory], ...dirs]) {
       if (!Array.isArray(entry) || entry.length !== 2) return false;
       const [path, d] = entry;
-      if (typeof path !== 'string' || path.length > 400 || seen.has(path.toLowerCase()) || !d || !Array.isArray(d.files) || d.files.length > 32)
+      if (typeof path !== 'string' || path.length > 400 || seen.has(path.toLowerCase()) || !d || !Array.isArray(d.files) || d.files.length > FOLDER_FILES)
         return false;
       seen.add(path.toLowerCase());
       if (!disk.dirs.has(path) && !disk.mkdir(path).ok) return false;
@@ -148,7 +158,7 @@ export class FolderShare {
       name = leaf(path);
     if (!parent || !valid(name) || path.split('\\').length > 8) return fail('invalid');
     if (this.resolve(path) || this.dirs.get(parent)!.files.some((f) => same(f.name, name))) return fail('exists');
-    if (this.dirs.size >= 64) return fail('limit');
+    if (this.dirs.size >= FOLDERS) return fail('limit');
     const actual = parent + '\\' + name;
     this.dirs.set(actual, empty(actual));
     return listing(this.dirs.get(actual)!);
@@ -175,11 +185,9 @@ export class FolderShare {
     if (!d) return fail('missing');
     const existing = d.files.find((item) => same(item.name, f.name));
     if ((existing && !overwrite) || this.resolve(path + '\\' + f.name)) return fail('exists');
-    if (
-      (!existing && d.files.length >= 32) ||
-      this.usage(path.slice(0, 2)) + f.content.length - (existing?.content.length ?? 0) > DRIVE_CAPACITY
-    )
-      return fail('limit');
+    const more = f.content.length - (existing?.content.length ?? 0);
+    if ((!existing && d.files.length >= FOLDER_FILES) || this.usage(path.slice(0, 2)) + more > DRIVE_CAPACITY) return fail('limit');
+    if (more > 0 && this.host.shares === this && labUsage(this.host) + more > LAB_CAPACITY) return fail('quota');
     if (existing) existing.content = f.content;
     else d.files.push({ name: f.name, content: f.content });
     return listing(d);
@@ -227,7 +235,7 @@ export class FolderShare {
       if (t.remotePort === 445 && data.shareReply) this.replies.set(t, data.shareReply);
       return;
     }
-    if (t.localPort !== 445 || data.text.length > 100000) return;
+    if (t.localPort !== 445 || data.text.length > MOST_SENT) return;
     let reply: ShareReply;
     try {
       const { folder, ...req } = JSON.parse(data.text);

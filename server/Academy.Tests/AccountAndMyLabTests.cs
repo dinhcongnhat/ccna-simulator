@@ -340,4 +340,34 @@ public sealed class AccountAndMyLabTests : IClassFixture<AcademyFactory>
         var fresh = (await login.Content.ReadFromJsonAsync<AuthResponse>())!;
         Assert.Equal(HttpStatusCode.OK, (await _client.SendAsync(Authed(HttpMethod.Get, "/api/v1/auth/me", fresh.Token))).StatusCode);
     }
+
+    [Fact]
+    public async Task Labs_With_Files_On_Their_Computers_Are_Kept_Up_To_16_MB_And_Old_Versions_Make_Room()
+    {
+        var me = await RegisterAsync("files@test.local");
+        string Lab(int megabytes) => LabJson.Replace("\"objectives\":[]", $"\"objectives\":[],\"briefing\":\"{new string('a', megabytes * 1024 * 1024)}\"");
+
+        var tooLarge = await _client.SendAsync(Authed(HttpMethod.Post, "/api/v1/my-labs", me.Token, new CreateUserLabRequest("Large", null, null, Lab(16))));
+        Assert.Equal(HttpStatusCode.BadRequest, tooLarge.StatusCode);
+        Assert.Contains("16 MB", await tooLarge.Content.ReadAsStringAsync());
+
+        var created = await _client.SendAsync(Authed(HttpMethod.Post, "/api/v1/my-labs", me.Token, new CreateUserLabRequest("Files", null, null, Lab(15))));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var lab = (await created.Content.ReadFromJsonAsync<UserLabDetailDto>())!;
+
+        for (var i = 0; i < 4; i++)
+        {
+            var saved = await _client.SendAsync(Authed(HttpMethod.Put, $"/api/v1/my-labs/{lab.Id}?echo=false", me.Token, new UpdateUserLabRequest(null, null, null, Lab(15), CreateVersion: true)));
+            Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+            // What was just sent does not come back.
+            Assert.True(saved.Content.Headers.ContentLength < 2000);
+        }
+        var versions = (await (await _client.SendAsync(Authed(HttpMethod.Get, $"/api/v1/my-labs/{lab.Id}/versions", me.Token))).Content.ReadFromJsonAsync<List<UserLabVersionDto>>())!;
+        Assert.Equal(new[] { 5, 4, 3, 2 }, versions.Select(v => v.Revision));
+
+        var list = await _client.SendAsync(Authed(HttpMethod.Get, "/api/v1/my-labs", me.Token));
+        Assert.True((await list.Content.ReadAsByteArrayAsync()).Length < 2000);
+        var whole = (await (await _client.SendAsync(Authed(HttpMethod.Get, $"/api/v1/my-labs/{lab.Id}", me.Token))).Content.ReadFromJsonAsync<UserLabDetailDto>())!;
+        Assert.True(whole.DefinitionJson.Length > 15 * 1024 * 1024);
+    }
 }

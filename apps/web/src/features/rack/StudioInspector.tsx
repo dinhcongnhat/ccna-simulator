@@ -162,7 +162,7 @@ export function StudioInspector() {
                 <dl className="insp-dl">
                   <dt>{locale === 'vi' ? 'Kích thước' : 'Chassis'}</dt>
                   <dd>
-                    {device.rackMountable ? `${device.heightU}U` : locale === 'vi' ? 'Ngoài tủ (Bench)' : 'External (Bench)'} ·{' '}
+                    {device.rackMountable ? `${device.heightU}U` : locale === 'vi' ? 'Để bàn' : 'Desktop'} ·{' '}
                     {device.widthMm}×{device.depthMm}mm
                   </dd>
                   <dt>{locale === 'vi' ? 'Nguồn điện' : 'Power'}</dt>
@@ -186,7 +186,7 @@ export function StudioInspector() {
                         · <strong>U{device.placement.startU}</strong> ({device.placement.mountFace})
                       </p>
                     ) : (
-                      <p className="muted small">{locale === 'vi' ? 'Chưa lắp vào tủ.' : 'Not mounted in a rack.'}</p>
+                      <p className="muted small">{locale === 'vi' ? 'Đang ở trên bàn.' : 'It stands on the desk.'}</p>
                     )}
 
                     <form

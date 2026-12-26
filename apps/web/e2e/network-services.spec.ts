@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { openDevice, terminal, typeLines } from './helpers';
+import { openDevice, terminal, typeLines, webPage } from './helpers';
 import type { LabTopology } from '@ccna-sim/engine';
 
 async function loadLab(page: Page, topology: LabTopology) {
@@ -131,7 +131,7 @@ test('enterprise WLAN uses RADIUS, DHCP and routed web service', async ({ page }
   await page.getByTestId('devcfg-tab-browser').click();
   await page.getByTestId('web-url').fill('http://192.168.10.100');
   await page.getByTestId('web-url').press('Enter');
-  await expect(page.getByTestId('web-page')).toContainText('Welcome to OneNetLab Server');
+  await expect(webPage(page).locator('body')).toContainText('Welcome to OneNetLab Server');
   await page.getByTestId('panel-mode-cli').click();
   await openDevice(page, 'R1');
   await typeLines(

@@ -35,6 +35,7 @@ const paths = {
   site: 'M3 3h18v7H3zM3 14h18v7H3zM6 6.5h1m-1 11h1',
   vpn: 'M12 2 4 5v6q0 7 8 11 8-4 8-11V5ZM9 11V9a3 3 0 0 1 6 0v2M8 11h8v6H8z',
   dial: 'M3 14h18v7H3zM6 17.5h1m3 0h1M12 14V9M8 6q4-4 8 0M5.5 3.5q6.5-6 13 0',
+  power: 'M12 2v10M6.3 6.3a8 8 0 1 0 11.4 0',
   wifi: 'M2 8q10-9 20 0M5 12q7-7 14 0M8 16q4-4 8 0M12 20h.01',
   close: 'M6 6l12 12M6 18 18 6',
   minimize: 'M5 16h14',

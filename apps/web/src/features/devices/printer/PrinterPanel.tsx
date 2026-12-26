@@ -113,7 +113,7 @@ export function PrinterPanel({ pc, isVi: vi, notify, ipForm }: HostProps & { ipF
             <span>{service.document ? t('Có tài liệu', 'Loaded') : t('Trống', 'Empty')}</span>
           </div>
           <label className="devcfg-field">
-            {vi ? 'Ảnh hoặc tệp TXT' : 'Choose image or text'} · 32 KB
+            {vi ? 'Ảnh hoặc tệp TXT' : 'Choose image or text'} · 2 MB
             <input
               type="file"
               data-testid="scanner-file"
@@ -128,7 +128,7 @@ export function PrinterPanel({ pc, isVi: vi, notify, ipForm }: HostProps & { ipF
                   setPaper(data);
                 } catch {
                   notify(
-                    vi ? 'Chọn ảnh tối đa 32 KB hoặc văn bản 4096 ký tự.' : 'Choose an image up to 32 KB or text up to 4096 characters.',
+                    vi ? 'Chọn ảnh tối đa 2 MB hoặc văn bản 4096 ký tự.' : 'Choose an image up to 2 MB or text up to 4096 characters.',
                   );
                 }
               }}

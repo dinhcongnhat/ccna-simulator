@@ -258,7 +258,11 @@ class AcademyApiClient {
     id: string,
     payload: { title?: string; description?: string; tags?: string; definitionJson?: string; createVersion?: boolean; note?: string },
   ) {
-    return this.request<UserLabDetail>(`/my-labs/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(payload) });
+    // The lab that was just sent does not come back with the answer.
+    const { definitionJson } = payload;
+    return this.request<UserLabDetail>(`/my-labs/${encodeURIComponent(id)}${definitionJson === undefined ? '' : '?echo=false'}`, { method: 'PUT', body: JSON.stringify(payload) }).then(
+      (res) => (res.ok && definitionJson !== undefined ? { ...res, data: { ...res.data, definitionJson } } : res),
+    );
   }
 
   deleteMyLab(id: string) {

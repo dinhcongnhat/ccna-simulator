@@ -100,8 +100,9 @@ export function DeviceConfigModal({
               </button>
             )}
             {onTogglePower && (
-              <button type="button" className="btn-xs" onClick={onTogglePower}>
-                {powered ? '⏻ Power ON' : '⏻ Power OFF'}
+              <button type="button" className="btn-xs pc-mode" onClick={onTogglePower} title={powered ? (vi ? 'Tắt nguồn' : 'Power off') : vi ? 'Bật nguồn' : 'Power on'} aria-pressed={powered}>
+                <Glyph name="power" />
+                {powered ? (vi ? 'Đang bật' : 'Power ON') : vi ? 'Đã tắt' : 'Power OFF'}
               </button>
             )}
             <button type="button" className="devcfg-close" data-testid="devcfg-close-btn" aria-label="Close configuration" onClick={onClose}>
@@ -114,7 +115,7 @@ export function DeviceConfigModal({
           powered ? (
             <Desktop pc={pc} shell={shell} initialApp={initialApp} serial={serial} onChanged={onChanged} onRename={onRename} />
           ) : (
-            <div className="pc-off">Power off</div>
+            <div className="pc-off">{vi ? 'Đã tắt nguồn' : 'Powered off'}</div>
           )
         ) : (
           <DeviceConfigView device={device} shell={shell} variant="modal" onRename={onRename} onChanged={onChanged} />
