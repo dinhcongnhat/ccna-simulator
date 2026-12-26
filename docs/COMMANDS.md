@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-OneNetLab có 4008 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 447 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+OneNetLab có 4008 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 446 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -3315,7 +3315,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `mac address-table notification mac-move` | S | có | Report addresses that move (stored in the configuration; no effect in the simulation) |
 | `mac address-table static <mac> vlan <vlan>` | S | có | Remove a static MAC address entry |
 | `mac address-table static <mac> vlan <vlan> drop` | S |  | Drop everything from and to this address |
-| `mac address-table static <mac> vlan <vlan> interface <name...>` | S |  | Static MAC address entry |
+| `mac address-table static <mac> vlan <vlan> interface <name...>` | S | có | Static MAC address entry |
 | `memory free low-watermark processor` | R, S | có | Remove: warn when memory runs low |
 | `memory free low-watermark processor <1-4294967295>` | R, S | có | Warn when memory runs low (stored in the configuration; no effect in the simulation) |
 | `memory reserve critical` | R, S | có | Remove: memory kept for logging |
@@ -3402,7 +3402,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `security passwords min-length <length>` | R, S, F |  | Minimum length of passwords |
 | `service compress-config` | R, S | có | Compress the startup configuration (stored in the configuration; no effect in the simulation) |
 | `service config` | R, S | có | Load the configuration from the network (stored in the configuration; no effect in the simulation) |
-| `service dhcp` | R, S | có | DHCP server and relay (stored in the configuration; no effect in the simulation) |
+| `service dhcp` | R, S | có | DHCP server and relay |
 | `service finger` | R, S | có | Answer finger (stored in the configuration; no effect in the simulation) |
 | `service internal` | R, S | có | Internal commands (stored in the configuration; no effect in the simulation) |
 | `service nagle` | R, S | có | Gather small TCP packets (stored in the configuration; no effect in the simulation) |

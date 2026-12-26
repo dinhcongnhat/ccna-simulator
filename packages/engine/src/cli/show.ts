@@ -50,7 +50,7 @@ export function interfaceStatus(i: Interface): { status: string; protocol: strin
 export function showIpIntBrief(d: Device): string {
   const rows = d.interfaces.map((i) => {
     const { status, protocol } = interfaceStatus(i);
-    const method = i.ppp?.negotiated || i.pppoe?.client ? 'IPCP' : i.ppp?.unnumbered ? 'unset' : i.ip ? 'manual' : 'unset';
+    const method = i.ppp?.negotiated || i.pppoe?.client ? 'IPCP' : i.dhcpClient ? 'DHCP' : i.ppp?.unnumbered ? 'unset' : i.ip ? 'manual' : 'unset';
     return `${i.name.padEnd(23)}${(i.ip?.address ?? 'unassigned').padEnd(16)}YES ${method.padEnd(7)}${status.padEnd(22)}${protocol}`;
   });
   return ['Interface              IP-Address      OK? Method Status                Protocol', ...rows].join('\n');
@@ -492,7 +492,7 @@ export function runningConfig(d: Device & IpDevice): string {
         if (g.timers) out.push(` standby${n} timers ${[g.timers.hello, g.timers.hold].map((t) => (t % 1000 || t < 1000 ? `msec ${t}` : t / 1000)).join(' ')}`);
         if (g.auth) out.push(` standby${n} authentication ${g.auth.md5 ? 'md5 key-string ' : ''}${g.auth.key}`);
         if (g.name) out.push(` standby${n} name ${g.name}`);
-        for (const t of g.tracks) out.push(` standby${n} track ${t.iface}${t.decrement !== 10 ? ` ${t.decrement}` : ''}`);
+        for (const t of g.tracks) out.push(` standby${n} track ${t.iface}${t.decrement !== 10 ? `${/^\d+$/.test(t.iface) ? ' decrement' : ''} ${t.decrement}` : ''}`);
       }
     }
     for (const g of i.vrrp ?? []) {

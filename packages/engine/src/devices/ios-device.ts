@@ -120,11 +120,16 @@ function carrier(i: Interface): boolean {
 }
 
 export abstract class IosDevice extends IpDevice {
+  /** `no service dhcp`: neither server nor relay. */
+  protected get dhcpOff(): boolean {
+    return this.kept.get('', 'service dhcp') !== undefined;
+  }
+
   /** DHCP relay is shared by router interfaces and routed switch SVIs.
    * Transit unicasts (including RELEASE) still follow the normal IP forwarding path. */
   protected override handleDhcp(iface: Interface, p: UdpPacket): boolean {
     const msg = p.dhcp;
-    if (!this.forwarding || !iface.ip || !msg || p.dstPort !== 67) return false;
+    if (!this.forwarding || !iface.ip || !msg || p.dstPort !== 67 || this.dhcpOff) return false;
     if (msg.op === 'offer' || msg.op === 'ack' || msg.op === 'nak') {
       if (!msg.giaddr || !this.ownsIp(p.dst)) return false;
       const out = this.interfaces.find((i) => i.ip?.address === msg.giaddr && i.isUp);

@@ -233,7 +233,7 @@ export function showTrack(t: Tracking, now: number, routes: (id: number) => stri
     .map((o) => [
       `Track ${o.id}`,
       `  ${o.iface !== undefined ? 'Interface' : o.sla !== undefined ? 'IP SLA' : o.route ? 'IP route' : 'List'} ${trackTitle(o).replace(/^(interface|ip sla|ip route|list) /, '')}`,
-      `  Reachability is ${o.up ? 'Up' : 'Down'}`,
+      `  ${o.iface === undefined ? 'Reachability' : o.ipRouting ? 'IP routing' : 'Line protocol'} is ${o.up ? 'Up' : 'Down'}`,
       `    ${o.changes} change${o.changes === 1 ? '' : 's'}, last change ${uptime(now - o.since)}`,
       ...(o.delay ? [`  Delay${o.delay.up !== undefined ? ` up ${o.delay.up} secs` : ''}${o.delay.up !== undefined && o.delay.down !== undefined ? ',' : ''}${o.delay.down !== undefined ? ` down ${o.delay.down} secs` : ''}`] : []),
       ...(o.list?.members ?? []).map((m) => `    object ${m.id} ${t.tracks.get(m.id)?.up ? 'Up' : 'Down'}${m.not ? ' (negated)' : ''}${m.weight !== undefined ? ` weight ${m.weight}` : ''}`),

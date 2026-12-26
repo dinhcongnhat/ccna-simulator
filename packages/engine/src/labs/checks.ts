@@ -262,6 +262,8 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       if (!p || !oi) return fail(`OSPF is not running on ${i.name}`);
       if (check.passive !== undefined && oi.passive !== check.passive) return fail(`${i.name} is ${oi.passive ? '' : 'not '}passive`);
       if (check.priority !== undefined && p.priority(i) !== check.priority) return fail(`${i.name} has OSPF priority ${p.priority(i)}`);
+      if (check.area !== undefined && oi.area !== check.area) return fail(`${i.name} is in area ${oi.area}`);
+      if (check.cost !== undefined && p.cost(i) !== check.cost) return fail(`${i.name} has OSPF cost ${p.cost(i)}`);
       const role = p.interfaceState(oi);
       if (check.role && role !== check.role) return fail(`${i.name} is ${role}`);
       return ok;
@@ -1039,8 +1041,12 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
       return check.mapped === undefined || v.out?.src === check.mapped ? ok : fail(`${what} leaves from ${v.out?.src ?? check.from}`);
     }
     case 'vpnTunnel': {
-      const d = firewallOf(device(check.device));
-      return d.vpn.reaches(check.peer) ? ok : fail(`${d.hostname} has no tunnel up to ${check.peer}`);
+      const d = device(check.device);
+      if (d instanceof Router && !(d instanceof Firewall)) {
+        const up = [...d.ipsec.tunnels.values()].some((t) => t.peer === check.peer && t.state === 'up');
+        return up ? ok : fail(`${d.hostname} has no tunnel up to ${check.peer}`);
+      }
+      return firewallOf(d).vpn.reaches(check.peer) ? ok : fail(`${d.hostname} has no tunnel up to ${check.peer}`);
     }
     case 'pppoeSession': {
       const d = device(check.device);

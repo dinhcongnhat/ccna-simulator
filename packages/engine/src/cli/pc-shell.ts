@@ -431,7 +431,10 @@ export class PcShell implements Shell {
     if (first && /^\/?auto/i.test(first)) {
       pc.autoconfigureIpv6();
       pc.network?.run();
-      if (!pc.ipv6.globals(pc.nic).length) return 'No router advertisement received. Only the link-local address is configured.';
+      // The advertisement may send the PC to DHCPv6 instead: ask now, not at the next round.
+      pc.dhcp6.tick();
+      pc.network?.run();
+      if (!pc.ipv6.globals(pc.nic).length) return pc.gateway6 ? 'A router answered, but no DHCPv6 server gave an address. Only the link-local address is configured.' : 'No router advertisement received. Only the link-local address is configured.';
     } else if (first) {
       let parsed: { address: string; prefix: number };
       try {

@@ -5,6 +5,7 @@ import { isValidIp, ipToInt, networkAddress, parsePrefix } from '../core/address
 import { showDhcpBinding, showDhcpPool } from '../services/dhcp';
 import type { SnmpMessage, SnmpVarbind } from '../core/frames';
 import type { IosDevice } from '../devices/ios-device';
+import type { Nat } from '../services/nat';
 import type { Server } from '../devices/server';
 import { runPlaybook, type Connector, type NetworkConnection } from '../services/ansible';
 import { CLIENT_HELLO, EOM, NETCONF_PORT, netconfMessage, rpc, serverHello, type NetconfSession } from '../services/netconf';
@@ -80,6 +81,8 @@ interface SnmpOptions {
 
 function snmpOptions(args: string[]): SnmpOptions | string {
   const o: SnmpOptions = { version: '3', level: 'noAuthNoPriv', numeric: false, rest: [] };
+  // net-snmp also takes the version glued to its flag: -v2c.
+  args = args.flatMap((a) => (/^-v(1|2c|3)$/.test(a) ? ['-v', a.slice(2)] : [a]));
   for (let k = 0; k < args.length; k++) {
     const a = args[k]!;
     const val = () => args[++k];
@@ -516,9 +519,9 @@ export class ServerShell extends PcShell {
     if (!m || !isValidIp(m[2]!)) return super.curl(args);
     const [, scheme, host, portText, path = '/'] = m;
     const target = deviceAt(this.server, host!);
-    // Plain web servers (PCs) keep the simple behaviour.
-    if (!target) return super.curl(args);
     const port = portText ? Number(portText) : scheme!.toLowerCase() === 'https' ? 443 : 80;
+    // Plain web servers (PCs) keep the simple behaviour, also behind a port the router forwards.
+    if (!target || (target as { nat?: Nat }).nat?.statics.some((e) => e.globalPort === port)) return super.curl(args);
     const r = this.connect(host!, port);
     if (r.status === 'refused') return `curl: (7) Failed to connect to ${host} port ${port} after ${r.elapsedMs ?? 0} ms: Connection refused`;
     if (r.status === 'unreachable' || r.status === 'no-route') return `curl: (7) Failed to connect to ${host} port ${port} after ${r.elapsedMs ?? 0} ms: No route to host`;

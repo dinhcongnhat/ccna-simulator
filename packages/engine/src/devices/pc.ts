@@ -281,7 +281,7 @@ export class Pc extends IpDevice {
     }
     // Windows runs IPv6 out of the box: a link-local address, and no global one until configured.
     this.nic.ipv6 = { enabled: true, addresses: [] };
-    this.client = new DhcpClient(this.nic.mac, {
+    this.client = new DhcpClient(() => this.nic.mac, {
       send: (msg) => this.broadcast({ kind: 'udp', src: '0.0.0.0', dst: LIMITED_BROADCAST, ttl: 128, srcPort: 68, dstPort: 67, dhcp: msg }),
       bound: (ack) => {
         this.nic.ip = { address: ack.yiaddr!, prefix: ack.prefix ?? 24 };
@@ -358,6 +358,8 @@ export class Pc extends IpDevice {
   /** SLAAC: ask for a router advertisement and build addresses from its /64 prefixes with EUI-64. */
   autoconfigureIpv6(): void {
     const v6 = this.nic.ipv6!;
+    // The address below goes away, so must the lease it came from: DHCPv6 then asks again.
+    this.dhcp6.release(this.nic);
     v6.autoconfig = true;
     v6.addresses = v6.addresses.filter((a) => a.slaac);
     this.ipv6.gateway = undefined;

@@ -355,7 +355,7 @@ export const MANAGE_COMMANDS: Command[] = [
     { syntax: 'service pad', modes: ['config'], help: 'X.25 pad commands', on: true },
     { syntax: 'service config', modes: ['config'], help: 'Load the configuration from the network' },
     { syntax: 'service compress-config', modes: ['config'], help: 'Compress the startup configuration' },
-    { syntax: 'service dhcp', modes: ['config'], help: 'DHCP server and relay', on: true },
+    { syntax: 'service dhcp', modes: ['config'], help: 'DHCP server and relay', on: true, real: true },
     { syntax: 'service nagle', modes: ['config'], help: 'Gather small TCP packets' },
     { syntax: 'service finger', modes: ['config'], help: 'Answer finger' },
     { syntax: 'service unsupported-transceiver', modes: ['config'], help: 'Accept third-party modules' },

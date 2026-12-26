@@ -559,12 +559,12 @@ export const SYSTEM_COMMANDS: Command[] = [
     if (at >= 0) list.splice(at, 1, entry);
     else list.push(entry);
   } },
-  { syntax: 'no mac address-table static <mac> vlan <vlan>', modes: ['config'], help: 'Remove a static MAC address entry', run: (s, [mac, v]) => {
+  ...['no mac address-table static <mac> vlan <vlan>', 'no mac address-table static <mac> vlan <vlan> interface <name...>'].map((syntax): Command => ({ syntax, modes: ['config'], help: 'Remove a static MAC address entry', run: (s, [mac, v]) => {
     const list = requireSwitch(s).extras.staticMacs;
     const m = ciscoMac(mac);
     const at = list.findIndex((e) => e.mac === m && e.vlan === vlanId(v));
     if (at >= 0) list.splice(at, 1);
-  } },
+  } })),
   { syntax: 'show mac address-table dynamic', modes: EXEC, help: 'Dynamic MAC address entries', run: (s) => macRows(requireSwitch(s), (e) => e.type === 'DYNAMIC') },
   { syntax: 'show mac address-table static', modes: EXEC, help: 'Static MAC address entries', run: (s) => macRows(requireSwitch(s), (e) => e.type === 'STATIC') },
   { syntax: 'show mac address-table vlan <vlan>', modes: EXEC, help: 'MAC entries in one VLAN', run: (s, [v]) => {

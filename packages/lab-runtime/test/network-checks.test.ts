@@ -25,7 +25,9 @@ describe('network checks in graded labs', () => {
     // The core switch of the kit runs OSPF: a check a router-only grader used to refuse.
     expect(grade({ type: 'ospfNeighbor', device: 'core-core1', neighbor: '10.102.255.1' })).toMatch(/^pass/);
     expect(grade({ type: 'eigrpNeighbor', device: 'core-r1', as: 10, neighbor: '10.102.0.2' })).toMatch(/^fail: EIGRP 10 is not running/);
-    expect(grade({ type: 'vpnTunnel', device: 'core-r1', peer: '192.0.2.1' })).toMatch(/not a firewall/);
+    // A router ends IPsec tunnels as well as a firewall does; a switch does not.
+    expect(grade({ type: 'vpnTunnel', device: 'core-r1', peer: '192.0.2.1' })).toMatch(/^fail: R2 has no tunnel up to 192\.0\.2\.1/);
+    expect(grade({ type: 'vpnTunnel', device: 'core-core1', peer: '192.0.2.1' })).toMatch(/not a firewall/);
     expect(AcademyCheckSchema.safeParse({ type: 'network', check: { type: 'quiz', question: 'x' } }).success).toBe(false);
   });
 });

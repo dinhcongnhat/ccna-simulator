@@ -1369,7 +1369,7 @@ export abstract class L3Device extends IosDevice {
     const msg = p.dhcp!;
     // Server-to-client traffic: either for our own DHCP client, or for a client behind us we relay for.
     if (p.dstPort === 68) return this.dhcpClients.get(iface)?.receive(msg) ?? false;
-    if (!iface.ip) return false;
+    if (!iface.ip || this.dhcpOff) return false;
     const toUs = this.ownsIp(p.dst);
     if (msg.op === 'offer' || msg.op === 'ack' || msg.op === 'nak') {
       return super.handleDhcp(iface, p);
@@ -1380,7 +1380,7 @@ export abstract class L3Device extends IosDevice {
     if (msg.option82 && !msg.giaddr && !iface.dhcpRelayTrusted && !this.dhcpRelayTrustAll) return true;
     // Client-to-server. Serve it if a pool covers the client's subnet, otherwise relay it.
     const via = msg.giaddr ?? iface.ip.address;
-    if (this.dhcpServer.poolFor(via) || msg.op === 'release') {
+    if (this.dhcpServer.serves(via) || msg.op === 'release') {
       const reply = this.dhcpServer.respond(msg, via, iface.ip.address, this.ownInterfaces.flatMap((i) => (i.ip ? [i.ip.address] : [])), this.now);
       if (reply) this.dhcpReply(iface, reply);
       return true;

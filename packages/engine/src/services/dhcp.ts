@@ -72,6 +72,11 @@ export class DhcpServer {
     return [...this.pools.values()].find((p) => p.network && networkAddress(address, p.prefix!) === p.network);
   }
 
+  /** A pool or a manual binding covers this subnet. */
+  serves(address: Ipv4Address): boolean {
+    return !!this.poolFor(address) || [...this.pools.values()].some((p) => p.host && networkAddress(address, p.host.prefix) === networkAddress(p.host.address, p.host.prefix));
+  }
+
   isExcluded(ip: Ipv4Address): boolean {
     const n = ipToInt(ip);
     return this.excluded.some(([lo, hi]) => n >= ipToInt(lo) && n <= ipToInt(hi));
@@ -196,9 +201,14 @@ export class DhcpClient {
   private last?: DhcpMessage;
 
   constructor(
-    private readonly mac: MacAddress,
+    /** A function when the interface's address can still change. */
+    private readonly hardware: MacAddress | (() => MacAddress),
     private readonly hooks: DhcpClientHooks,
   ) {}
+
+  private get mac(): MacAddress {
+    return typeof this.hardware === 'function' ? this.hardware() : this.hardware;
+  }
 
   start(timeoutMs = DHCP_TIMEOUT_MS): void {
     this.hooks.cancel(this.timer);

@@ -139,8 +139,8 @@ export type Check =
   | { type: 'bgpNeighbor'; device: string; neighbor: string; remoteAs?: number }
   /** The neighbor BGP chose for a prefix (`203.0.113.0/24`). */
   | { type: 'bgpBestPath'; device: string; prefix: string; via: string }
-  /** OSPF runs on the interface, optionally in a given DR role, passive state or priority. */
-  | { type: 'ospfInterface'; device: string; interface: string; role?: 'DR' | 'BDR' | 'DROTHER' | 'P2P'; passive?: boolean; priority?: number }
+  /** OSPF runs on the interface, optionally in a given DR role, passive state, area, or with this priority or cost. */
+  | { type: 'ospfInterface'; device: string; interface: string; role?: 'DR' | 'BDR' | 'DROTHER' | 'P2P'; passive?: boolean; priority?: number; area?: number; cost?: number }
   /** A PC holds a DHCP lease inside `network`, optionally with this default gateway. */
   | { type: 'dhcpLease'; device: string; network: string; prefix: number; gateway?: string }
   | { type: 'dhcpPool'; device: string; network: string; prefix: number; defaultRouter?: string }
@@ -310,7 +310,7 @@ export type Check =
    * no traffic is sent). `mapped` is the source address it leaves with, after NAT.
    */
   | { type: 'firewallPolicy'; device: string; zone: string; protocol: 'tcp' | 'udp' | 'icmp'; from: string; to: string; port?: number; expect: 'allow' | 'drop'; mapped?: string }
-  /** An IPsec tunnel to this peer is up. */
+  /** An IPsec tunnel to this peer is up, on a firewall or a router. */
   | { type: 'vpnTunnel'; device: string; peer: string }
   /** A PPPoE session is up: dialled by this router, firewall or PC, or a provider's session with this user. */
   | { type: 'pppoeSession'; device: string; user?: string }
