@@ -2,16 +2,16 @@ import books from '../features/academy/textbooks.json';
 import './termShelf.css';
 
 export const terms = [
-  { code: 'ITN', vi: 'Nhập môn mạng', en: 'Introduction to Networks' },
-  { code: 'SRWE', vi: 'Chuyển mạch, định tuyến và mạng không dây', en: 'Switching, Routing and Wireless Essentials' },
-  { code: 'ENSA', vi: 'Mạng doanh nghiệp, bảo mật và tự động hóa', en: 'Enterprise Networking, Security and Automation' },
+  { code: 'NỀN TẢNG', short: 'CORE', vi: 'Nền tảng mạng', en: 'Network foundations' },
+  { code: 'KẾT NỐI', short: 'LINK', vi: 'Chuyển mạch, định tuyến và Wi-Fi', en: 'Switching, routing and Wi-Fi' },
+  { code: 'VẬN HÀNH', short: 'SCALE', vi: 'Mạng doanh nghiệp và tự động hóa', en: 'Enterprise networks and automation' },
 ].map((item, index) => ({ ...item, number: index + 1, modules: books.filter((b) => b.term === index + 1) }));
 
 export function librarySize(vi: boolean) {
   const pages = books.reduce((n, b) => n + b.pages, 0).toLocaleString(vi ? 'vi-VN' : 'en-US');
   return vi
-    ? `3 kỳ · ${books.length} học phần · ${pages} trang tiếng Anh`
-    : `3 terms · ${books.length} modules · ${pages} pages in English`;
+    ? `3 kỳ · ${books.length} chương · ${pages} trang tiếng Việt`
+    : `3 terms · ${books.length} chapters · ${pages} pages in Vietnamese`;
 }
 
 export function TermShelf({
@@ -27,18 +27,18 @@ export function TermShelf({
 }) {
   return (
     <div className="book-terms" role="group" aria-label={vi ? 'Chọn học kỳ' : 'Choose a term'}>
-      {terms.map(({ number, code, modules, vi: local, en }) => {
+      {terms.map(({ number, code, short, modules, vi: local, en }) => {
         const name = (vi ? 'Kỳ ' : 'Term ') + number;
         const title = vi ? local : en;
-        const label = name + ' · ' + code + ' · ' + title;
+        const label = name + ' · ' + title;
         const content = (
           <>
             <span className="volume" aria-hidden="true">
               <span className="volume-face">
                 <span className="volume-series">
-                  CCNA <b>v7</b>
+                  <img src="./ONL_LOGO.png" alt="" width={54} height={18} />
                 </span>
-                <span className="volume-code">{code}</span>
+                <span className="volume-code">{vi ? code : short}</span>
                 <span className="volume-caption">{title}</span>
                 <span className="volume-index">{'0' + number}</span>
               </span>
@@ -53,7 +53,7 @@ export function TermShelf({
               <span>
                 {' '}
                 · {completed ? `${completed[number - 1]}/` : ''}
-                {modules.length} {vi ? 'học phần' : 'modules'}
+                {modules.length} {vi ? 'chương' : 'chapters'}
               </span>
             </span>
           </>

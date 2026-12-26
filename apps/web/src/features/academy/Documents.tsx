@@ -2,24 +2,20 @@ import { PageBanner } from '../../components/PageBanner';
 import { LanguageSwitch } from '../../components/LanguageSwitch';
 import { MixedTemplates } from './MixedExam';
 import { useLabSteps } from './LabDesk';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { z } from 'zod';
 import { Glyph } from '../../components/Glyph';
 import { useUiPrefs } from '../../i18n/locale';
-import titlesVi from './documentTitlesVi.json';
 import './documents.css';
 
-const Reader = lazy(() => import('./Reader'));
 const root = import.meta.env.DEV
   ? './ccna-preview/'
   : import.meta.env.VITE_CCNA_CONTENT === 'approved'
     ? './ccna-content/'
     : '';
 const file = z.string().regex(/^[a-zA-Z0-9_-]+\.[a-z0-9]+$/);
-const attachment = z.object({ file, title: z.string(), term: z.int().min(0).max(3) });
-const book = attachment.extend({ pages: z.int().positive() });
 const paper = z.object({ part: z.int(), count: z.int().positive(), graded: z.int(), file });
-const catalog = z.object({ books: book.array(), files: attachment.array(), papers: paper.array() });
+const catalog = z.object({ papers: paper.array() });
 const question = z.object({
   number: z.int(),
   illustrated: z.boolean(),
@@ -30,7 +26,7 @@ const question = z.object({
   key: z.string().array(),
 });
 const items = question.array().min(1);
-export type Book = z.infer<typeof book>;
+export type Book = { file: string; title: string; term: number; pages: number };
 type Paper = z.infer<typeof paper>;
 
 function useContent<T>(name: string, schema: z.ZodType<T>) {
@@ -53,108 +49,10 @@ function useContent<T>(name: string, schema: z.ZodType<T>) {
   return { data, error };
 }
 
-const vietnamese: Record<string, string> = titlesVi;
-const supplemental: Record<string, string> = {
-  '02. Cac Cau Lenh Co Ban Cau Hinh Router.pdf': 'Basic router configuration commands',
-  'Hack Pass Router.doc': 'Router password recovery',
-  'Hack Pass Switch.doc': 'Switch password recovery',
-};
-
-export function documentTitle(item: z.infer<typeof attachment>, vi: boolean) {
-  if ('pages' in item) {
-    const title = vietnamese[item.file];
-    const number = /^Module (\d+):/.exec(item.title)?.[1];
-    return vi && title && number ? `Học phần ${number}: ${title}` : item.title;
-  }
-  const name = item.title.replace(/^ZIP · /, '');
-  const prefix = name === item.title ? '' : 'ZIP · ';
-  const ext = name.slice(name.lastIndexOf('.'));
-  const translated = vi ? vietnamese[name] : supplemental[name] ?? (ext === '.jpg' ? 'Illustration' : undefined);
-  return prefix + (translated ? translated + ext : name.replace(/ +(?:Packet Tracer|Video Activity) - /, ' · '));
-}
-
 const useVietnamese = () => useUiPrefs((s) => s.locale === 'vi');
 
-export function Library({ labs = false }: { labs?: boolean }) {
-  const vi = useVietnamese();
-  const { data, error } = useContent('index.json', catalog);
-  const [term, select] = useState(1);
-  const [active, open] = useState<Book>();
-  const [query, search] = useState('');
-  if (!data)
-    return error && !import.meta.env.DEV ? (
-      <p role="alert">{vi ? 'Không tải được thư viện.' : 'Library unavailable.'}</p>
-    ) : null;
-  const matches = (item: z.infer<typeof attachment>) =>
-    [item.title, documentTitle(item, true), documentTitle(item, false)].some(text => text.toLowerCase().includes(query.trim().toLowerCase()));
-  const files = data.files.filter((f) => /\.pk[at]$/.test(f.file) === labs);
-  const entries = labs ? files : data.books;
-  const books = labs ? [] : data.books.filter((b) => b.term === term && matches(b));
-  const downloads = files.filter((f) => (f.term === term || !f.term) && matches(f));
-  return (
-    <details className="doc-library" open={!labs}>
-      <summary>
-        <Glyph name="files" size={21} />
-        {labs ? 'Packet Tracer' : vi ? 'Sách điện tử CCNA' : 'CCNA ebooks'} · {entries.length} {labs ? (vi ? 'bài lab' : 'labs') : (vi ? 'học phần' : 'modules')}
-      </summary>
-      <div className="doc-tools">
-        {[1, 2, 3].map((n) => (
-          <button
-            key={n}
-            aria-pressed={term === n}
-            onClick={() => {
-              select(n);
-              search('');
-            }}
-          >
-            {vi ? 'Kì' : 'Term'} {n} · {['ITN', 'SRWE', 'ENSA'][n - 1]} ({entries.filter((f) => f.term === n).length})
-          </button>
-        ))}
-        <input
-          type="search"
-          value={query}
-          aria-label={vi ? 'Tìm trong kì' : 'Search term'}
-          placeholder={vi ? 'Tìm trong kì…' : 'Search term…'}
-          onChange={(e) => search(e.target.value)}
-        />
-      </div>
-      {labs && (
-        <p className="muted">
-          {vi
-            ? 'Tải tệp và mở bằng Cisco Packet Tracer. Bản ZIP được ghi riêng khi nội dung khác.'
-            : 'Download and open in Cisco Packet Tracer. ZIP variants have distinct content.'}
-        </p>
-      )}
-      <div className="doc-grid">
-        {books.map((b) => (
-          <button key={b.file} onClick={() => open(b)}>
-            <small>
-              {documentTitle(b, vi).split(':')[0]} · {b.pages} {vi ? 'trang' : 'pages'}
-            </small>
-            <strong>{documentTitle(b, vi).split(':').slice(1).join(':')}</strong>
-          </button>
-        ))}
-      </div>
-      {!labs && downloads.length > 0 && <h3>{vi ? 'Tài liệu bổ trợ' : 'Resources'}</h3>}
-      <div className="doc-links">
-        {downloads.map((f) => (
-          <a key={f.file} download={f.title} title={f.title} href={root + f.file}>
-            <Glyph name="file" size={18} />
-            {documentTitle(f, vi)}
-          </a>
-        ))}
-      </div>
-      {!downloads.length && !books.length && <p>{vi ? 'Không có kết quả.' : 'No matches.'}</p>}
-      {active && (
-        <Suspense fallback={<p>…</p>}>
-          <Reader book={{ ...active, title: documentTitle(active, vi) }} url={root + active.file} close={() => open(undefined)} vi={vi} />
-        </Suspense>
-      )}
-    </details>
-  );
-}
-
 type Source = 'pdf-246' | 'all' | 'topology-only';
+
 export function Folders({ enter }: { enter: (source: Source) => void }) {
   const vi = useVietnamese();
   const { data, error } = useContent('index.json', catalog);

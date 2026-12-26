@@ -1,284 +1,470 @@
 [
-  {
-    "term": 1,
-    "title": "Module 1: Networking Today",
-    "pages": 60,
-    "file": "ITN_Module_1.pdf"
-  },
-  {
-    "term": 1,
-    "title": "Module 2: Basic Switch and End Device Configuration",
-    "pages": 59,
-    "file": "ITN_Module_2.pdf"
-  },
-  {
-    "term": 1,
-    "title": "Module 3: Protocols and Models",
-    "pages": 65,
-    "file": "ITN_Module_3.pdf"
-  },
-  {
-    "term": 1,
-    "title": "Module 4: Physical Layer",
-    "pages": 42,
-    "file": "ITN_Module_4.pdf"
-  },
-  {
-    "term": 1,
-    "title": "Module 5: Number Systems",
-    "pages": 20,
-    "file": "ITN_Module_5.pdf"
-  },
-  {
-    "term": 1,
-    "title": "Module 6: Data Link Layer",
-    "pages": 27,
-    "file": "ITN_Module_6.pdf"
-  },
-  {
-    "term": 1,
-    "title": "Module 7: Ethernet Switching",
-    "pages": 50,
-    "file": "ITN_Module_7.pdf"
-  },
-  {
-    "term": 1,
-    "title": "Module 8: Network Layer",
-    "pages": 38,
-    "file": "ITN_Module_8.pdf"
-  },
-  {
-    "term": 1,
-    "title": "Module 9: Address Resolution",
-    "pages": 24,
-    "file": "ITN_Module_9.pdf"
-  },
-  {
-    "term": 1,
-    "title": "Module 10: Basic Router Configuration",
-    "pages": 30,
-    "file": "ITN_Module_10.pdf"
-  },
-  {
-    "term": 1,
-    "title": "Module 11: IPv4 Addressing",
-    "pages": 58,
-    "file": "ITN_Module_11.pdf"
-  },
-  {
-    "term": 1,
-    "title": "Module 12: IPv6 Addressing",
-    "pages": 52,
-    "file": "ITN_Module_12.pdf"
-  },
-  {
-    "term": 1,
-    "title": "Module 13: ICMP",
-    "pages": 26,
-    "file": "ITN_Module_13.pdf"
-  },
-  {
-    "term": 1,
-    "title": "Module 14: Transport Layer",
-    "pages": 51,
-    "file": "ITN_Module_14.pdf"
-  },
-  {
-    "term": 1,
-    "title": "Module 15: Application Layer",
-    "pages": 35,
-    "file": "ITN_Module_15.pdf"
-  },
-  {
-    "term": 1,
-    "title": "Module 16: Network Security Fundamentals",
-    "pages": 38,
-    "file": "ITN_Module_16.pdf"
-  },
-  {
-    "term": 1,
-    "title": "Module 17: Build a Small Network",
-    "pages": 59,
-    "file": "ITN_Module_17.pdf"
-  },
-  {
-    "term": 2,
-    "title": "Module 1: Basic Device Configuration",
-    "pages": 62,
-    "file": "SRWE_Module_1.pdf"
-  },
-  {
-    "term": 2,
-    "title": "Module 2: Switching Concepts",
-    "pages": 18,
-    "file": "SRWE_Module_2.pdf"
-  },
-  {
-    "term": 2,
-    "title": "Module 3: VLANs",
-    "pages": 52,
-    "file": "SRWE_Module_3.pdf"
-  },
-  {
-    "term": 2,
-    "title": "Module 4: Inter-VLAN Routing",
-    "pages": 44,
-    "file": "SRWE_Module_4.pdf"
-  },
-  {
-    "term": 2,
-    "title": "Module 5: STP Concepts",
-    "pages": 44,
-    "file": "SRWE_Module_5.pdf"
-  },
-  {
-    "term": 2,
-    "title": "Module 6: EtherChannel",
-    "pages": 35,
-    "file": "SRWE_Module_6.pdf"
-  },
-  {
-    "term": 2,
-    "title": "Module 7: DHCPv4",
-    "pages": 33,
-    "file": "SRWE_Module_7.pdf"
-  },
-  {
-    "term": 2,
-    "title": "Module 8: SLAAC and DHCPv6",
-    "pages": 38,
-    "file": "SRWE_Module_8.pdf"
-  },
-  {
-    "term": 2,
-    "title": "Module 9: FHRP Concepts",
-    "pages": 19,
-    "file": "SRWE_Module_9.pdf"
-  },
-  {
-    "term": 2,
-    "title": "Module 10: LAN Security Concepts",
-    "pages": 41,
-    "file": "SRWE_Module_10.pdf"
-  },
-  {
-    "term": 2,
-    "title": "Module 11: Switch Security Configuration",
-    "pages": 49,
-    "file": "SRWE_Module_11.pdf"
-  },
-  {
-    "term": 2,
-    "title": "Module 12: WLAN Concepts",
-    "pages": 56,
-    "file": "SRWE_Module_12.pdf"
-  },
-  {
-    "term": 2,
-    "title": "Module 13: WLAN Configuration",
-    "pages": 66,
-    "file": "SRWE_Module_13.pdf"
-  },
-  {
-    "term": 2,
-    "title": "Module 14: Routing Concepts",
-    "pages": 57,
-    "file": "SRWE_Module_14.pdf"
-  },
-  {
-    "term": 2,
-    "title": "Module 15: IP Static Routing",
-    "pages": 44,
-    "file": "SRWE_Module_15.pdf"
-  },
-  {
-    "term": 2,
-    "title": "Module 16: Troubleshoot Static and Default Routes",
-    "pages": 17,
-    "file": "SRWE_Module_16.pdf"
-  },
-  {
-    "term": 3,
-    "title": "Module 1: Single-Area OSPFv2 Concepts",
-    "pages": 32,
-    "file": "ENSA_Module_1.pdf"
-  },
-  {
-    "term": 3,
-    "title": "Module 2: Single-Area OSPFv2 Configuration",
-    "pages": 76,
-    "file": "ENSA_Module_2.pdf"
-  },
-  {
-    "term": 3,
-    "title": "Module 3: Network Security Concepts",
-    "pages": 97,
-    "file": "ENSA_Module_3.pdf"
-  },
-  {
-    "term": 3,
-    "title": "Module 4: ACL Concepts",
-    "pages": 36,
-    "file": "ENSA_Module_4.pdf"
-  },
-  {
-    "term": 3,
-    "title": "Module 5: ACLs for IPv4 Configuration",
-    "pages": 52,
-    "file": "ENSA_Module_5.pdf"
-  },
-  {
-    "term": 3,
-    "title": "Module 6: NAT for IPv4",
-    "pages": 58,
-    "file": "ENSA_Module_6.pdf"
-  },
-  {
-    "term": 3,
-    "title": "Module 7: WAN Concepts",
-    "pages": 59,
-    "file": "ENSA_Module_7.pdf"
-  },
-  {
-    "term": 3,
-    "title": "Module 8: VPN and IPsec Concepts",
-    "pages": 34,
-    "file": "ENSA_Module_8.pdf"
-  },
-  {
-    "term": 3,
-    "title": "Module 9: QoS Concepts",
-    "pages": 58,
-    "file": "ENSA_Module_9.pdf"
-  },
-  {
-    "term": 3,
-    "title": "Module 10: Network Management",
-    "pages": 82,
-    "file": "ENSA_Module_10.pdf"
-  },
-  {
-    "term": 3,
-    "title": "Module 11: Network Design",
-    "pages": 44,
-    "file": "ENSA_Module_11.pdf"
-  },
-  {
-    "term": 3,
-    "title": "Module 12: Network Troubleshooting",
-    "pages": 55,
-    "file": "ENSA_Module_12.pdf"
-  },
-  {
-    "term": 3,
-    "title": "Module 13: Network Virtualization",
-    "pages": 49,
-    "file": "ENSA_Module_13.pdf"
-  },
-  {
-    "term": 3,
-    "title": "Module 14: Network Automation",
-    "pages": 66,
-    "file": "ENSA_Module_14.pdf"
-  }
+ {
+  "term": 1,
+  "no": 1,
+  "title": "Mạng máy tính quanh ta",
+  "en": "Networks around us",
+  "icon": "browser",
+  "pages": 48,
+  "file": "ONL-1-01.pdf"
+ },
+ {
+  "term": 1,
+  "no": 2,
+  "title": "Làm quen dòng lệnh",
+  "en": "Meeting the command line",
+  "icon": "cli",
+  "pages": 50,
+  "file": "ONL-1-02.pdf"
+ },
+ {
+  "term": 1,
+  "no": 3,
+  "title": "Cấu hình ban đầu cho switch và máy tính",
+  "en": "First configuration of switches and PCs",
+  "icon": "desktop",
+  "pages": 51,
+  "file": "ONL-1-03.pdf"
+ },
+ {
+  "term": 1,
+  "no": 4,
+  "title": "Mô hình phân lớp và hành trình một gói tin",
+  "en": "Layered models and the journey of a packet",
+  "icon": "cube",
+  "pages": 44,
+  "file": "ONL-1-04.pdf"
+ },
+ {
+  "term": 1,
+  "no": 5,
+  "title": "Lớp vật lý",
+  "en": "The physical layer",
+  "icon": "cable",
+  "pages": 43,
+  "file": "ONL-1-05.pdf"
+ },
+ {
+  "term": 1,
+  "no": 6,
+  "title": "Nhị phân và thập lục phân",
+  "en": "Binary and hexadecimal",
+  "icon": "code",
+  "pages": 36,
+  "file": "ONL-1-06.pdf"
+ },
+ {
+  "term": 1,
+  "no": 7,
+  "title": "Khung Ethernet và địa chỉ MAC",
+  "en": "Ethernet frames and MAC addresses",
+  "icon": "ip",
+  "pages": 38,
+  "file": "ONL-1-07.pdf"
+ },
+ {
+  "term": 1,
+  "no": 8,
+  "title": "Switch học và chuyển tiếp thế nào",
+  "en": "How a switch learns and forwards",
+  "icon": "site",
+  "pages": 53,
+  "file": "ONL-1-08.pdf"
+ },
+ {
+  "term": 1,
+  "no": 9,
+  "title": "Địa chỉ IPv4",
+  "en": "IPv4 addressing",
+  "icon": "ip",
+  "pages": 48,
+  "file": "ONL-1-09.pdf"
+ },
+ {
+  "term": 1,
+  "no": 10,
+  "title": "ARP và phân giải địa chỉ",
+  "en": "ARP and address resolution",
+  "icon": "target",
+  "pages": 44,
+  "file": "ONL-1-10.pdf"
+ },
+ {
+  "term": 1,
+  "no": 11,
+  "title": "Chia mạng con và VLSM",
+  "en": "Subnetting and VLSM",
+  "icon": "tree",
+  "pages": 49,
+  "file": "ONL-1-11.pdf"
+ },
+ {
+  "term": 1,
+  "no": 12,
+  "title": "Router đầu tiên của bạn",
+  "en": "Your first router",
+  "icon": "site",
+  "pages": 52,
+  "file": "ONL-1-12.pdf"
+ },
+ {
+  "term": 1,
+  "no": 13,
+  "title": "IPv6",
+  "en": "IPv6 addressing",
+  "icon": "ip",
+  "pages": 53,
+  "file": "ONL-1-13.pdf"
+ },
+ {
+  "term": 1,
+  "no": 14,
+  "title": "ICMP, ping và traceroute",
+  "en": "ICMP, ping and traceroute",
+  "icon": "target",
+  "pages": 53,
+  "file": "ONL-1-14.pdf"
+ },
+ {
+  "term": 1,
+  "no": 15,
+  "title": "TCP và UDP",
+  "en": "TCP and UDP",
+  "icon": "layers",
+  "pages": 42,
+  "file": "ONL-1-15.pdf"
+ },
+ {
+  "term": 1,
+  "no": 16,
+  "title": "Các dịch vụ ứng dụng",
+  "en": "Application services",
+  "icon": "site",
+  "pages": 43,
+  "file": "ONL-1-16.pdf"
+ },
+ {
+  "term": 1,
+  "no": 17,
+  "title": "Bảo mật thiết bị và SSH",
+  "en": "Device hardening and SSH",
+  "icon": "lock",
+  "pages": 48,
+  "file": "ONL-1-17.pdf"
+ },
+ {
+  "term": 1,
+  "no": 18,
+  "title": "Dự án mạng văn phòng nhỏ",
+  "en": "Small office network project",
+  "icon": "site",
+  "pages": 75,
+  "file": "ONL-1-18.pdf"
+ },
+ {
+  "term": 2,
+  "no": 1,
+  "title": "Quản trị switch từ xa",
+  "en": "Remote switch management",
+  "icon": "site",
+  "pages": 48,
+  "file": "ONL-2-01.pdf"
+ },
+ {
+  "term": 2,
+  "no": 2,
+  "title": "Miền xung đột và miền quảng bá",
+  "en": "Collision and broadcast domains",
+  "icon": "tree",
+  "pages": 31,
+  "file": "ONL-2-02.pdf"
+ },
+ {
+  "term": 2,
+  "no": 3,
+  "title": "VLAN",
+  "en": "Virtual LANs",
+  "icon": "tree",
+  "pages": 54,
+  "file": "ONL-2-03.pdf"
+ },
+ {
+  "term": 2,
+  "no": 4,
+  "title": "Trunk và 802.1Q",
+  "en": "Trunks and 802.1Q",
+  "icon": "tree",
+  "pages": 55,
+  "file": "ONL-2-04.pdf"
+ },
+ {
+  "term": 2,
+  "no": 5,
+  "title": "Định tuyến giữa các VLAN",
+  "en": "Inter-VLAN routing",
+  "icon": "site",
+  "pages": 59,
+  "file": "ONL-2-05.pdf"
+ },
+ {
+  "term": 2,
+  "no": 6,
+  "title": "Giao thức cây khung (STP)",
+  "en": "Spanning Tree Protocol",
+  "icon": "tree",
+  "pages": 50,
+  "file": "ONL-2-06.pdf"
+ },
+ {
+  "term": 2,
+  "no": 7,
+  "title": "Rapid PVST+, PortFast và BPDU Guard",
+  "en": "Rapid PVST+, PortFast and BPDU Guard",
+  "icon": "tree",
+  "pages": 56,
+  "file": "ONL-2-07.pdf"
+ },
+ {
+  "term": 2,
+  "no": 8,
+  "title": "EtherChannel",
+  "en": "EtherChannel",
+  "icon": "tree",
+  "pages": 62,
+  "file": "ONL-2-08.pdf"
+ },
+ {
+  "term": 2,
+  "no": 9,
+  "title": "DHCPv4",
+  "en": "DHCPv4",
+  "icon": "ip",
+  "pages": 54,
+  "file": "ONL-2-09.pdf"
+ },
+ {
+  "term": 2,
+  "no": 10,
+  "title": "SLAAC và DHCPv6",
+  "en": "SLAAC and DHCPv6",
+  "icon": "ip",
+  "pages": 54,
+  "file": "ONL-2-10.pdf"
+ },
+ {
+  "term": 2,
+  "no": 11,
+  "title": "HSRP và gateway dự phòng",
+  "en": "HSRP and backup gateways",
+  "icon": "router",
+  "pages": 53,
+  "file": "ONL-2-11.pdf"
+ },
+ {
+  "term": 2,
+  "no": 12,
+  "title": "Tấn công lớp 2",
+  "en": "Attacks on layer 2",
+  "icon": "shield",
+  "pages": 56,
+  "file": "ONL-2-12.pdf"
+ },
+ {
+  "term": 2,
+  "no": 13,
+  "title": "Port security, DHCP snooping và DAI",
+  "en": "Port security, DHCP snooping and DAI",
+  "icon": "shield",
+  "pages": 81,
+  "file": "ONL-2-13.pdf"
+ },
+ {
+  "term": 2,
+  "no": 14,
+  "title": "Nguyên lý Wi-Fi",
+  "en": "How Wi-Fi works",
+  "icon": "wifi",
+  "pages": 59,
+  "file": "ONL-2-14.pdf"
+ },
+ {
+  "term": 2,
+  "no": 15,
+  "title": "Cấu hình Wi-Fi với WLC",
+  "en": "Setting up Wi-Fi with a WLC",
+  "icon": "wifi",
+  "pages": 61,
+  "file": "ONL-2-15.pdf"
+ },
+ {
+  "term": 2,
+  "no": 16,
+  "title": "Router chọn đường",
+  "en": "How a router picks a path",
+  "icon": "router",
+  "pages": 52,
+  "file": "ONL-2-16.pdf"
+ },
+ {
+  "term": 2,
+  "no": 17,
+  "title": "Định tuyến tĩnh",
+  "en": "Static routes",
+  "icon": "router",
+  "pages": 63,
+  "file": "ONL-2-17.pdf"
+ },
+ {
+  "term": 2,
+  "no": 18,
+  "title": "Xử lý sự cố định tuyến tĩnh",
+  "en": "Fixing static route faults",
+  "icon": "search",
+  "pages": 60,
+  "file": "ONL-2-18.pdf"
+ },
+ {
+  "term": 3,
+  "no": 1,
+  "title": "OSPF hoạt động thế nào",
+  "en": "How OSPF works",
+  "icon": "router",
+  "pages": 57,
+  "file": "ONL-3-01.pdf"
+ },
+ {
+  "term": 3,
+  "no": 2,
+  "title": "Cấu hình OSPF một vùng",
+  "en": "Setting up OSPF in one area",
+  "icon": "router",
+  "pages": 54,
+  "file": "ONL-3-02.pdf"
+ },
+ {
+  "term": 3,
+  "no": 3,
+  "title": "Tinh chỉnh OSPF",
+  "en": "Fine-tuning OSPF",
+  "icon": "gauge",
+  "pages": 54,
+  "file": "ONL-3-03.pdf"
+ },
+ {
+  "term": 3,
+  "no": 4,
+  "title": "Mối đe dọa và mật mã",
+  "en": "Threats and cryptography",
+  "icon": "shield",
+  "pages": 51,
+  "file": "ONL-3-04.pdf"
+ },
+ {
+  "term": 3,
+  "no": 5,
+  "title": "ACL và mặt nạ đảo",
+  "en": "ACLs and wildcard masks",
+  "icon": "shield",
+  "pages": 49,
+  "file": "ONL-3-05.pdf"
+ },
+ {
+  "term": 3,
+  "no": 6,
+  "title": "Cấu hình ACL",
+  "en": "Writing and placing ACLs",
+  "icon": "terminal",
+  "pages": 56,
+  "file": "ONL-3-06.pdf"
+ },
+ {
+  "term": 3,
+  "no": 7,
+  "title": "NAT",
+  "en": "Network address translation",
+  "icon": "router",
+  "pages": 48,
+  "file": "ONL-3-07.pdf"
+ },
+ {
+  "term": 3,
+  "no": 8,
+  "title": "Mạng diện rộng (WAN)",
+  "en": "Wide area networks",
+  "icon": "globe",
+  "pages": 56,
+  "file": "ONL-3-08.pdf"
+ },
+ {
+  "term": 3,
+  "no": 9,
+  "title": "VPN và IPsec",
+  "en": "VPNs and IPsec tunnels",
+  "icon": "lock",
+  "pages": 56,
+  "file": "ONL-3-09.pdf"
+ },
+ {
+  "term": 3,
+  "no": 10,
+  "title": "Chất lượng dịch vụ (QoS)",
+  "en": "Quality of service",
+  "icon": "gauge",
+  "pages": 54,
+  "file": "ONL-3-10.pdf"
+ },
+ {
+  "term": 3,
+  "no": 11,
+  "title": "Quan sát mạng: CDP, NTP, syslog, SNMP",
+  "en": "Watching the network: CDP, NTP, syslog, SNMP",
+  "icon": "search",
+  "pages": 53,
+  "file": "ONL-3-11.pdf"
+ },
+ {
+  "term": 3,
+  "no": 12,
+  "title": "Tệp, sao lưu và khôi phục",
+  "en": "Files, backup and recovery",
+  "icon": "database",
+  "pages": 48,
+  "file": "ONL-3-12.pdf"
+ },
+ {
+  "term": 3,
+  "no": 13,
+  "title": "Thiết kế mạng",
+  "en": "Designing a network",
+  "icon": "layers",
+  "pages": 51,
+  "file": "ONL-3-13.pdf"
+ },
+ {
+  "term": 3,
+  "no": 14,
+  "title": "Phương pháp xử lý sự cố",
+  "en": "A method for troubleshooting",
+  "icon": "search",
+  "pages": 51,
+  "file": "ONL-3-14.pdf"
+ },
+ {
+  "term": 3,
+  "no": 15,
+  "title": "Ảo hóa, đám mây và SDN",
+  "en": "Virtualization, cloud and SDN",
+  "icon": "globe",
+  "pages": 50,
+  "file": "ONL-3-15.pdf"
+ },
+ {
+  "term": 3,
+  "no": 16,
+  "title": "Tự động hóa mạng",
+  "en": "Automating the network",
+  "icon": "terminal",
+  "pages": 58,
+  "file": "ONL-3-16.pdf"
+ }
 ]

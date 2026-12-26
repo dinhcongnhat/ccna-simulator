@@ -578,3 +578,12 @@ Branch `feature/production-v3`, local commits only. The owner approved the plan 
 - On a phone the first tap still opens the console; the ports are there when the diagram is opened again.
 - My Lab: "CCIE demo" is among the starting points.
 - Checks: web 1887, type-check and build clean, browser suite (chromium and upstream-en) 195 of 195, new academy-cabling.spec.ts and port-card.test.ts. The engine did not change after its 1786 passed.
+
+### OneNetLab's own textbooks, with a console beside the page · 2026-12-26
+- The library no longer publishes the vendor's books. 52 chapters of our own replace them: term 1 18 chapters and 870 pages, term 2 18 and 1,008, term 3 16 and 846, 2,724 pages in all (2,207 before). Text, diagrams, addresses, questions and labs are new; the vendor's material was used to compare the scope only. Vietnamese only; the catalog and the controls are bilingual.
+- Source in books/*.md, built by tools/books/build.mjs. Every command printed in a book was typed into the engine and its output compared with what the author expected; a chapter with one difference is not written. PDFs are outside the repository, in /var/lib/onenetlab/textbooks-onl-1.
+- Reader: "Mở console" opens the network of the page (features/academy/BookLab.tsx): diagram, steps, results and a console on each device. "Kiểm tra" grades it in the engine and saves the lab in the reader's progress. 95 labs.
+- Found by doing labs by hand in the reader, fixed: its consoles started at `>` while the pages are printed at `#`; the warnings of a configuration command were paged with --More--, which swallowed the first key of the next command.
+- Engine: `no service dhcp` really stops server and relay, a DHCP client follows a changed MAC, SLAAC gives up the DHCPv6 lease, HSRP `track N decrement`, `snmpget -v2c`, `curl` through static port forwarding, `vpnTunnel` checks routers as well as firewalls, `ospfInterface` checks area and cost. Tests in textbook-labs.test.ts.
+- Reading progress of the old books stays in the database and is not carried over: the chapters are others.
+- Checks: engine 1797, web 1985 (every lab of the books is replayed from its printed steps), lab-domain 41, lab-runtime 22, engine-adapter 15, ai-gateway 10, contracts 7, device-catalog 2, grader 7, `dotnet test server/Academy.Tests` 34; type-check and build clean; browser suite (chromium and upstream-en) 196 of 196. In Chromium at 1280x560 all 95 labs were done in the reader with the real PDFs, each command typed as printed, then "Kiểm tra": all passed, no console errors.

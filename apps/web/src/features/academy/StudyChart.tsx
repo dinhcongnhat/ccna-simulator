@@ -2,7 +2,7 @@ import { useLearning } from '../../state/learning';
 import { useStudy } from '../../state/study';
 import { useUiPrefs } from '../../i18n/locale';
 import { useMixedHistory } from './MixedExam';
-import { documentTitle } from './Documents';
+import { bookTitle } from './bookDesk';
 import { pathStages } from './pathStages';
 import { labText } from '../../seo/labs';
 import { findAnyLab, useCustomContent } from '../../state/customContent';
@@ -52,7 +52,7 @@ export function StudyChart() {
           <b>
             {reading.reduce((n, r) => n + r.done, 0)}/{books.length}
           </b>
-          {vi ? 'Học phần đã đọc' : 'Modules read'}
+          {vi ? 'Chương đã đọc' : 'Chapters read'}
         </span>
         <span>
           <b>
@@ -67,8 +67,8 @@ export function StudyChart() {
       </div>
       {book && recent && (
         <a className="study-next" href={'#/textbooks/' + book.file}>
-          {vi ? 'Đọc tiếp' : 'Continue'} · {documentTitle(book, vi)} · {vi ? 'trang' : 'page'} {recent.position}/{book.pages} →
-          <progress aria-label={documentTitle(book, vi)} value={recent.position} max={book.pages} />
+          {vi ? 'Đọc tiếp' : 'Continue'} · {bookTitle(book, vi)} · {vi ? 'trang' : 'page'} {recent.position}/{book.pages} →
+          <progress aria-label={bookTitle(book, vi)} value={recent.position} max={book.pages} />
         </a>
       )}
       {lab && (

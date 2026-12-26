@@ -1,4 +1,3 @@
-import { Library } from '../features/academy/Documents';
 import { Diagram } from './pbq/bodies';
 import { pathLabs } from '../features/academy/pathLabs';
 import { pathStages } from '../features/academy/pathStages';
@@ -195,7 +194,6 @@ export function LabCatalog({
         </label>
       </div>
 
-      <Library labs />
       <div className="library-bar">
         <div className="dc-segmented" role="tablist" aria-label={isVi ? 'Chọn bộ bài Lab' : 'Select lab track'}>
           {(

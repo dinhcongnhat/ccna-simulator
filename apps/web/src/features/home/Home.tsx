@@ -77,10 +77,10 @@ function LibraryGuide({ vi }: {vi:boolean}) {
   return <section className="home-library">
     <div className="home-wrap">
       <div>
-        <h2>{vi ? 'Giáo trình CCNA' : 'CCNA textbooks'}</h2>
+        <h2>{vi ? 'Giáo trình OneNetLab' : 'OneNetLab textbooks'}</h2>
         <p>{librarySize(vi)}</p>
-        <p>{vi ? 'Chọn bìa sách để xem từng học phần. Đăng nhập để đọc, phóng to sơ đồ và tiếp tục đúng trang trên thiết bị khác.' :
-          'Select a cover to browse its modules. Sign in to read, zoom into diagrams and pick up on the same page on another device.'}</p>
+        <p>{vi ? 'Vừa đọc vừa gõ lệnh: console và bài lab mở ngay cạnh trang sách, hệ thống chấm kết quả tại chỗ. Đăng nhập để đọc và lưu trang.' :
+          'Read and type side by side: a console and graded labs open next to the page. Sign in to read and keep your place.'}</p>
         <a className="home-btn home-outline" href="#/textbooks"><Glyph name="book" size={20}/>{vi?'Mở thư viện':'Open library'} <Arrow/></a>
       </div>
       <TermShelf vi={vi}/>
@@ -121,7 +121,7 @@ function Hero({ vi }: { vi: boolean }) {
         </div>
         <a className="home-library-link" href="#/textbooks">
           <Glyph name="book" size={20}/>
-          {vi ? 'Giáo trình CCNA · 3 kỳ' : 'CCNA textbooks · 3 terms'}
+          {vi ? 'Giáo trình · 3 kỳ' : 'Textbooks · 3 terms'}
           <Glyph name="chevron" size={15}/>
         </a>
       </HeroSlider>

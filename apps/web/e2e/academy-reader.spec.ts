@@ -1,13 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 
 // Exercise the real PDF worker using local test pages, without shipping course material.
-function sampleBook() {
+function sampleBook(pages = 4) {
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Count 4 /Kids [4 0 R 6 0 R 8 0 R 10 0 R] >>',
+    `<< /Type /Pages /Count ${pages} /Kids [${Array.from({ length: pages }, (_, i) => `${2 * i + 4} 0 R`).join(' ')}] >>`,
     '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
   ];
-  for (let n = 1; n <= 4; n++) {
+  for (let n = 1; n <= pages; n++) {
     const stream = 'BT /F 24 Tf 60 90 Td (Page ' + n + ') Tj ET';
     objects.push(
       '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 180] /Resources << /Font << /F 3 0 R >> >> /Contents ' +
@@ -26,7 +26,7 @@ function sampleBook() {
   return pdf + table + 'trailer\n<< /Size ' + count + ' /Root 1 0 R >>\nstartxref\n' + pdf.length + '\n%%EOF';
 }
 
-async function openReader(page: Page) {
+async function openReader(page: Page, pages?: number) {
   const writes: number[] = [];
   await page.addInitScript(() => localStorage.setItem('academy:authToken', 'local-reader-test'));
   await page.route('**/api/v1/exams/history', (route) => route.fulfill({ json: [] }));
@@ -38,10 +38,10 @@ async function openReader(page: Page) {
     if (item) writes.push(item.position);
     return route.fulfill({ json: item ?? [] });
   });
-  await page.route('**/api/v1/textbooks/ITN_Module_1.pdf', (route) =>
-    route.fulfill({ contentType: 'application/pdf', body: sampleBook() }),
+  await page.route('**/api/v1/textbooks/ONL-1-01.pdf', (route) =>
+    route.fulfill({ contentType: 'application/pdf', body: sampleBook(pages) }),
   );
-  await page.goto('./#/textbooks/ITN_Module_1.pdf');
+  await page.goto('./#/textbooks/ONL-1-01.pdf');
   const reader = page.locator('dialog.doc-reader');
   const selector = reader.locator('select');
   await expect(reader.locator('.flip-surface')).toBeVisible({ timeout: 15000 });
@@ -115,4 +115,30 @@ test('fit uses the available width and enlarges either page without losing the s
   await reader.locator('.read-restore').click();
   await expect(visible).toHaveCount(2);
   await expect.poll(fits).toBe(true);
+});
+
+test('the console beside the page runs the lab of that page and checks the work', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 560 });
+  const { reader, selector } = await openReader(page, 42);
+  const done: string[] = [];
+  page.on('request', (r) => {
+    const item = r.method() === 'PUT' && r.url().endsWith('/me/progress') ? r.postDataJSON() : undefined;
+    if (item?.kind === 'lab' && item.completed) done.push(item.resource);
+  });
+  await selector.selectOption('36');
+  await reader.locator('.read-lab').click();
+  const lab = reader.getByTestId('book-lab');
+  await expect(lab).toHaveAttribute('data-lab', '1-01-a');
+  await lab.locator('.lab-check').click();
+  await expect(lab.locator('.lab-info li[data-status=fail]').first()).toBeVisible();
+  await lab.locator('.lab-devices').getByRole('button', { name: 'PC2', exact: true }).click();
+  await lab.locator('.xterm-screen').click();
+  await page.keyboard.type('ipconfig 192.168.10.12 255.255.255.0');
+  await page.keyboard.press('Enter');
+  await lab.locator('.lab-check').click();
+  await expect(lab.locator('.lab-done')).toBeVisible();
+  await expect.poll(() => done).toEqual(['1-01-a']);
+  expect(await lab.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await reader.locator('.read-lab').click();
+  await expect(lab).toHaveCount(0);
 });

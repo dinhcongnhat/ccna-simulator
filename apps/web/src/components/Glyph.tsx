@@ -53,11 +53,21 @@ const paths = {
   pin: 'M9 3h6l-1 7 4 4H6l4-4ZM12 14v7',
   filter: 'M3 5h18l-7 8v6l-4 2v-8Z',
   rack: 'M4 2h16v20H4zM7 6h10M7 10h10M7 14h10M7 18h4',
+  replay: 'M4 4v6h6M4.7 10a8.5 8.5 0 1 1-.7 5',
   minus: 'M4 12h16',
   putty: 'M2 4h11v8H2zM5 15h5M7.5 12v3M13 12h9v7h-9zM15 22h5m-2.5-3v3M12 2l-3 6h4l-2 5',
   upload: 'M12 16V3m-6 6 6-6 6 6M4 16v5h16v-5',
   download: 'M12 3v13m-6-6 6 6 6-6M4 16v5h16v-5',
   cable: 'M5 2v4m4-4v4M3 6h8v5l-2 2H5l-2-2ZM7 13v3a5 5 0 0 0 10 0V9m-3-3h6v3h-6zM17 2v4',
+  database: 'M20 5c0 1.7-3.6 3-8 3S4 6.7 4 5s3.6-3 8-3 8 1.3 8 3ZM4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
+  gauge: 'M4.5 19a10 10 0 1 1 15 0M12 13l4-5M13.5 13.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z',
+  globe: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20M12 2q8 10 0 20M12 2q-8 10 0 20',
+  layers: 'M12 2 2 7.5 12 13l10-5.5ZM2 12l10 5.5L22 12M2 16.5 12 22l10-5.5',
+  lock: 'M5 11h14v11H5zM8 11V7a4 4 0 0 1 8 0v4M12 15v3',
+  router: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 10V5m-2 2 2-2 2 2M12 14v5m-2-2 2 2 2-2M5 12h5m-2-2 2 2-2 2M19 12h-5m2-2-2 2 2 2',
+  shield: 'M12 2 4 5v6q0 7 8 11 8-4 8-11V5ZM8 12l3 3 5-6',
+  terminal: 'M2 4h20v16H2zM6 9l3 3-3 3M12 15h5',
+  tree: 'M9 2h6v5H9zM2 17h6v5H2zM16 17h6v5h-6zM12 7v5M5 17v-5h14v5',
 };
 export function Glyph({ name, size = 17 }: { name: keyof typeof paths; size?: number }) {
   return (

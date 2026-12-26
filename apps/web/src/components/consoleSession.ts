@@ -67,6 +67,8 @@ export class ConsoleSession {
   private timer?: number;
   /** Lines held back at `--More--`. */
   private paged?: string[];
+  /** The running line configures: its warnings print in full, only what a `show` prints is paged. */
+  private configures = false;
   /** Keys typed or pasted while a command was running. */
   private queue: string[] = [];
   private pumping = false;
@@ -178,6 +180,7 @@ export class ConsoleSession {
     this.line = '';
     this.at = 0;
     const prompt = shell.prompt;
+    this.configures = /\([^)]*\)#\s*$/.test(prompt) && !/^\s*(do|sh|sho|show)\s/.test(line);
     this.hint();
     this.refused = (out) => {
       const where = /Invalid input|Unknown command|Incomplete command/.test(out) ? shell.elsewhere?.(line) : undefined;
@@ -263,7 +266,8 @@ export class ConsoleSession {
     }
     if (!out) return this.ready();
     const lines = out.split('\n');
-    const page = this.pageLength();
+    const page = this.configures ? 0 : this.pageLength();
+    this.configures = false;
     if (page && lines.length > page) {
       this.print(`${lines.slice(0, page - 1).join('\n')}\n`);
       this.paged = lines.slice(page - 1);

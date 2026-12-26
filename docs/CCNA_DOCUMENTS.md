@@ -1,19 +1,22 @@
-# Kế hoạch số hóa CCNA Documents
+# Giáo trình OneNetLab và kiểm kê CCNA Documents
 
-Ngày 26/12/2026, chủ hệ thống xác nhận cho phép học viên đăng nhập đọc giáo trình CCNA v7 cả ba kỳ sau khi tách hướng dẫn giảng viên. Truy cập **Lộ trình CCNA → Giáo trình** tại `/#/textbooks`. Khách xem danh mục. API kiểm tra phiên trước khi trả PDF. Các số liệu ở mục 1 và 2 bên dưới là kiểm kê thư mục nội bộ.
+Từ ngày 26/12/2026, thư viện **Lộ trình CCNA → Giáo trình** (`/#/textbooks`) dùng bộ sách do OneNetLab tự soạn. Sách của Cisco không còn được phát hành. Khách xem danh mục. API kiểm tra phiên trước khi trả PDF.
 
-| Bản học viên | Học phần | Số trang tiếng Anh |
+| Kỳ | Chương | Trang tiếng Việt |
 |---|---:|---:|
-| Kỳ 1 · ITN | 17 | 734 |
-| Kỳ 2 · SRWE | 16 | 675 |
-| Kỳ 3 · ENSA | 14 | 798 |
-| Tổng | 47 | 2.207 |
+| 1 · Nền tảng mạng | 18 | 870 |
+| 2 · Chuyển mạch, định tuyến và Wi-Fi | 18 | 1.008 |
+| 3 · Mạng doanh nghiệp và tự động hóa | 16 | 846 |
+| Tổng | 52 | 2.724 |
 
-Sau khi tạo bản xem trước theo mục 3, chạy `python3 tools/student_books.py /var/lib/onenetlab/textbooks-v7` cho lần tạo đầu tiên. Công cụ bỏ các trang trước bìa học viên, tạo PDF mới và đọc thử từng trang. Đối chiếu `index.json` với `apps/web/src/features/academy/textbooks.json`. Khi cập nhật, dùng thư mục phiên bản mới, kiểm tra và thay đồng thời danh mục web và biến `ACADEMY_TEXTBOOK_DIR`. Sao lưu riêng thư mục PDF. Chỉ container API gắn thư mục này ở chế độ chỉ đọc. Không bật `VITE_CCNA_CONTENT` cho luồng giáo trình.
+- Nguồn: `books/*.md`, cú pháp và nguyên tắc biên soạn trong `books/README.md`. Tài liệu của Cisco chỉ dùng để đối chiếu phạm vi. Câu chữ, hình, sơ đồ, địa chỉ, câu hỏi và lab đều viết mới.
+- Dựng sách: `node tools/books/build.mjs <thư mục ra> [1-01 …]`. Công cụ gõ từng lệnh in trong sách vào engine của học viện, so với kết quả mong đợi, làm từng lab theo các bước và chấm. Sai một chỗ thì chương đó không được xuất. Kết quả là `ONL-<kỳ>-<chương>.pdf`, `index.json` và dữ liệu console tại `apps/web/src/features/academy/books/`.
+- Khi cập nhật: dựng vào một thư mục phiên bản mới, chép `index.json` vào `apps/web/src/features/academy/textbooks.json`, đặt PDF tại `/var/lib/onenetlab/textbooks-onl-N` và đổi `ACADEMY_TEXTBOOK_DIR` cùng lúc với bản web. Chỉ container API gắn thư mục này, ở chế độ chỉ đọc.
+- `apps/web/test/textbooks.test.ts` làm lại mọi lab theo các bước đã in và kiểm tra danh mục.
 
-Danh mục và điều khiển hỗ trợ VI/EN. PDF giữ nguyên ngôn ngữ nguồn. Khi một trang hiển thị thành công, API lưu trang gần nhất và trang xa nhất vào tài khoản. Đọc đến trang cuối sẽ đánh dấu xong học phần. Hồ sơ cá nhân hiển thị biểu đồ theo từng kỳ và chặng học. Tiến độ tự học tách khỏi kết quả thi do máy chủ chấm.
+Danh mục và điều khiển hỗ trợ VI/EN. Sách viết bằng tiếng Việt. Khi một trang hiển thị thành công, API lưu trang gần nhất và trang xa nhất vào tài khoản. Đọc đến trang cuối sẽ đánh dấu xong học phần. Hồ sơ cá nhân hiển thị biểu đồ theo từng kỳ và chặng học. Tiến độ tự học tách khỏi kết quả thi do máy chủ chấm.
 
-## 1. Kiểm kê và chuẩn hóa nội bộ
+## 1. Kiểm kê thư mục nguồn (chỉ dùng nội bộ, không phát hành)
 
 | Kì | Nguồn | Ebook | Trang | Tệp Packet Tracer |
 |---|---|---:|---:|---:|

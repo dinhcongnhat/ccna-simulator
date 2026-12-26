@@ -17,6 +17,21 @@ describe('the console', () => {
     expect(wrapHelp('x'.repeat(50), 20)).toBe('x'.repeat(50));
   });
 
+  it('pages what show prints, and never the warnings of a configuration command', () => {
+    const lines: string[] = [];
+    const long = Array.from({ length: 30 }, (_, i) => `row ${i}`).join('\n');
+    const shell = { prompt: 'SW1(config-if-range)#', pageLength: 24, execute: (l: string) => (lines.push(l), long) };
+    const session = new ConsoleSession(shell as unknown as Shell, []);
+    session.input('spanning-tree portfast\rspanning-tree bpduguard enable\r');
+    expect(lines).toEqual(['spanning-tree portfast', 'spanning-tree bpduguard enable']);
+    // `do show` stops at --More--: q leaves it.
+    session.input('do show run\rqend\r');
+    expect(lines.slice(2)).toEqual(['do show run', 'end']);
+    shell.prompt = 'SW1#';
+    session.input('show run\rqexit\r');
+    expect(lines.slice(4)).toEqual(['show run', 'exit']);
+  });
+
   it('Ctrl+Shift+6 and x goes back from telnet, and Enter returns to it', () => {
     const net = new Topology();
     const [a, b] = ['R1', 'R2'].map((n) => net.add(new Router(n))) as [Router, Router];

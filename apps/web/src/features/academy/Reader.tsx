@@ -1,13 +1,16 @@
 import { apiClient } from '../../services/apiClient';
 import { track } from '../../state/learning';
 import { useAuth } from '../../state/auth';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { Book } from './Documents';
 import { Glyph } from '../../components/Glyph';
 import { PageTurn, Paper, type TurnHandle } from './PageTurn';
+import { netOf, spotAt, type BookDesk } from './bookDesk';
 import './reader.css';
+
+const BookLab = lazy(() => import('./BookLab'));
 
 GlobalWorkerOptions.workerSrc = worker;
 type Panel = 'search' | 'list' | 'bookmark' | 'settings';
@@ -115,6 +118,8 @@ export default function Reader({
   url,
   close,
   vi,
+  desk,
+  series = 'CCNA',
 }: {
   book: Book;
   initialPage?: number;
@@ -122,6 +127,9 @@ export default function Reader({
   url: string;
   close: () => void;
   vi: boolean;
+  /** Networks and labs of the book, for the console beside the page. */
+  desk?: BookDesk;
+  series?: string;
 }) {
   const t = (vn: string, en: string) => (vi ? vn : en);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -171,6 +179,13 @@ export default function Reader({
   const columns = !large && (mode === 'pairs' || (mode === 'flip' && double)) ? 2 : 1;
   const first = page - ((page - 1) % columns);
   const last = Math.min(total, first + columns - 1);
+  const spot = spotAt(desk, first, last);
+  const [bench, setBench] = useState<string>();
+  const net = desk && bench ? netOf(desk, bench) : undefined;
+  // The open console follows the page. Pages without a network keep the last one.
+  useEffect(() => {
+    if (spot) setBench((open) => open && spot.use);
+  }, [spot]);
   // Fit the whole sheet. Only use side arrows when the aspect ratio leaves room for them.
   const gutter = large ? 4 : 12;
   const availableWidth = size.width - (mode === 'flip' ? gutter : 24);
@@ -333,11 +348,12 @@ export default function Reader({
       onCancel={(e) => {
         e.preventDefault();
         if (panel) show(undefined);
+        else if (bench) setBench(undefined);
         else if (large) toggleLarge();
         else close();
       }}
       onKeyDown={(e) => {
-        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
         if (['ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) {
           e.preventDefault();
           if (e.key === 'Home') go(1);
@@ -352,9 +368,15 @@ export default function Reader({
           <span>{t('Đóng', 'Close')}</span>
         </button>
         <div className="read-title">
-          <small>OneNetLab · CCNA v7</small>
+          <small>OneNetLab · {series}</small>
           <strong title={book.title}>{book.title}</strong>
         </div>
+        {(spot || net) && (
+          <button className="read-lab" aria-pressed={!!net} onClick={() => setBench(net ? undefined : spot!.use)}>
+            <Glyph name="cli" size={18} />
+            <span>{net ? t('Đóng console', 'Close console') : t('Mở console', 'Open console')}</span>
+          </button>
+        )}
         <button
           className="read-enlarge"
           ref={largeButton}
@@ -583,6 +605,11 @@ export default function Reader({
             <progress />
           )}
         </div>
+        {net && (
+          <Suspense fallback={<progress />}>
+            <BookLab net={net} spot={spot} vi={vi} close={() => setBench(undefined)} />
+          </Suspense>
+        )}
       </div>
       <footer className="read-foot">
         <input

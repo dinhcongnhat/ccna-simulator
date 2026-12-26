@@ -1,6 +1,5 @@
 import { track, useLearning } from '../../state/learning';
 import { useAuth } from '../../state/auth';
-import { Library } from './Documents';
 import { Glyph } from '../../components/Glyph';
 import { brandText } from '../../components/BrandLogo';
 import { lazy, Suspense, useState, useEffect } from 'react';
@@ -148,7 +147,6 @@ export function LearningPath({ stage }: { stage?: string }) {
       </div>
       {!current ? (
         <>
-          <Library />
           <PathCable
             next={next?.slug}
             stages={list.map((s) => ({

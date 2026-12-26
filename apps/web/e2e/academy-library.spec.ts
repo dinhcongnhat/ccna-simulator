@@ -177,36 +177,37 @@ test('all three textbook terms are discoverable on mobile and a guest returns to
   await page.goto('./#/dashboard');
   await page.locator('.course-tabs').getByRole('button', { name: 'Giáo trình' }).click();
   const books = page.locator('.book-node');
-  for (const [i, count] of [17,16,14].entries()) {
+  for (const [i, count] of [18,18,16].entries()) {
     await page.locator('.book-terms button').nth(i).click();
     await expect(books).toHaveCount(count);
     await expect(books.last().locator('strong')).not.toBeEmpty();
   }
   await expect(page.locator('.doc-reader')).toHaveCount(0);
   await books.last().click();
-  await expect(page).toHaveURL(/#\/login\?next=%23%2Ftextbooks%2FENSA_Module_14.pdf$/);
+  await expect(page).toHaveURL(/#\/login\?next=%23%2Ftextbooks%2FONL-3-16.pdf$/);
 });
 
 test('home covers open their matching term, search spans the library and layout survives reload', async ({page})=>{
   await page.goto('./');
-  for(const [index,code] of ['ITN','SRWE','ENSA'].entries()){
+  for(const index of [0,1,2]){
+    const code='Kỳ '+(index+1);
     await page.locator('.home-library .book-terms a').nth(index).click();
     await expect(page.locator('.book-terms button[aria-pressed=true]')).toHaveAccessibleName(new RegExp(code));
     await expect(page.locator('.book-node').first()).toContainText(code);
     if(index<2) await page.goBack();
   }
   const search=page.getByRole('searchbox');
-  await search.fill('mang may tinh ngay nay');
+  await search.fill('mang may tinh quanh ta');
   await expect(page.locator('.book-node')).toHaveCount(1);
-  await expect(page.locator('.book-node')).toHaveAttribute('href',/ITN_Module_1.pdf$/);
+  await expect(page.locator('.book-node')).toHaveAttribute('href',/ONL-1-01.pdf$/);
   await search.fill('zzzzz');
   await page.getByRole('button',{name:'Xóa tìm kiếm'}).click();
-  await expect(page.locator('.book-node')).toHaveCount(14);
+  await expect(page.locator('.book-node')).toHaveCount(16);
   await page.getByRole('button',{name:'Danh sách',exact:true}).click();
   await page.reload();
   await expect(page.locator('.book-network')).toHaveAttribute('data-view','list');
   await page.getByTestId('locale-toggle').click();
-  await expect(page.locator('.book-section h2')).toHaveText('Enterprise Networking, Security and Automation');
+  await expect(page.locator('.book-section h2')).toHaveText('Enterprise networks and automation');
   await page.getByRole('button',{name:'Grid',exact:true}).click();
   await expect(page.locator('.book-network')).toHaveAttribute('data-view','grid');
 });

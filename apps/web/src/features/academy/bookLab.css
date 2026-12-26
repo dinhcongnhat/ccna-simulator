@@ -1,0 +1,180 @@
+.book-lab {
+  flex: 0 0 50%;
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(96px, 34%) auto minmax(0, 1fr);
+  background: var(--bar);
+  border-left: 1px solid var(--rule);
+}
+.book-lab > header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px 3px 14px;
+  border-bottom: 1px solid var(--rule);
+}
+.book-lab > header strong {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-reader .book-lab button {
+  min-height: 32px;
+  font-size: 13px;
+}
+.doc-reader .book-lab .lab-check {
+  background: var(--highlight);
+  color: var(--bar);
+}
+.lab-tabs {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  overflow-x: auto;
+  flex: none;
+}
+.lab-devices {
+  border-top: 1px solid var(--rule);
+  color: var(--faint);
+}
+.lab-info {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px 14px 10px;
+  font-size: 14px;
+  user-select: text;
+}
+.lab-info[data-tab='map'] {
+  overflow: hidden;
+  padding: 0 8px;
+  display: grid;
+}
+.book-lab .pbq-diagram {
+  height: 100%;
+  max-height: none;
+  min-height: 0;
+  background: transparent;
+  border: none;
+  --text: var(--ink);
+  --muted: var(--faint);
+  --panel: var(--bar);
+  --accent: var(--highlight);
+  --accent-soft: var(--hover);
+  --border: var(--rule);
+}
+.lab-info :is(p, ul, ol) {
+  margin: 4px 0 8px;
+}
+.lab-info code,
+.lab-info pre {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  background: var(--hover);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.lab-info pre {
+  flex: 1;
+  margin: 0;
+  padding: 6px 9px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.lab-info summary {
+  cursor: pointer;
+  color: var(--highlight);
+  font-weight: 600;
+  padding: 3px 0;
+}
+.lab-lines {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 0 5px;
+}
+.lab-step-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.lab-step-head b {
+  flex: 1;
+}
+.lab-step-head button:first-child svg {
+  transform: rotate(180deg);
+}
+.lab-info[data-tab='goals'] ul {
+  list-style: none;
+  padding: 0;
+}
+.lab-info li[data-status] {
+  display: flex;
+  gap: 9px;
+  padding: 4px 0;
+}
+.lab-info li[data-status] > span {
+  font-weight: 800;
+  color: var(--faint);
+}
+.lab-info li[data-status='pass'] > span,
+.lab-done {
+  color: #2fbf71;
+  font-weight: 700;
+}
+.lab-info li[data-status='fail'] > span {
+  color: #ef6a6a;
+}
+.doc-reader:not([data-tone='night']) .lab-info :is(li[data-status='pass'] > span, .lab-done) {
+  color: #17753f;
+}
+.doc-reader:not([data-tone='night']) .lab-info li[data-status='fail'] > span {
+  color: #b42318;
+}
+.lab-info small {
+  display: block;
+  color: var(--faint);
+}
+.lab-quiz {
+  display: grid;
+  gap: 4px;
+  margin-top: 4px;
+}
+.doc-reader .lab-quiz button {
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: left;
+  border-color: var(--rule);
+}
+.lab-console {
+  min-height: 0;
+  display: grid;
+  background: #081529;
+}
+.lab-console .terminal-wrap {
+  padding-left: 8px;
+  min-height: 0;
+  height: 100%;
+}
+.doc-reader .read-lab {
+  color: var(--bar);
+  background: var(--highlight);
+}
+.doc-reader .read-lab:hover:not(:disabled),
+.doc-reader .read-lab[aria-pressed='true'],
+.doc-reader .book-lab .lab-check:hover {
+  color: var(--bar);
+  background: var(--highlight);
+  filter: brightness(1.1);
+}
+@media (max-width: 840px) {
+  .read-body:has(.book-lab) {
+    flex-direction: column;
+  }
+  .book-lab {
+    flex-basis: 66%;
+    border-left: 0;
+    border-top: 1px solid var(--rule);
+  }
+}

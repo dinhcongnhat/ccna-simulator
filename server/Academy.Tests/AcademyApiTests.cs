@@ -214,7 +214,7 @@ public sealed class AcademyApiTests : IClassFixture<AcademyFactory>
     public async Task Study_Progress_Is_Account_Scoped_And_Books_Are_Protected()
     {
         const string path = "/api/v1/me/progress";
-        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/api/v1/textbooks/ITN_Module_1.pdf")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/api/v1/textbooks/ONL-1-01.pdf")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync(path)).StatusCode);
         var one = await RegisterAndAuthAsync("study-owner@test.local", "StrongPass123!", "Study owner");
         var two = await RegisterAndAuthAsync("study-other@test.local", "StrongPass123!", "Study other");

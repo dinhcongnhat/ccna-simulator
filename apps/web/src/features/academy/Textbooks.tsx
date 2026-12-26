@@ -1,62 +1,34 @@
-import { lazy, Suspense, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useUiPrefs } from '../../i18n/locale';
 import { useAuth } from '../../state/auth';
 import { useLearning } from '../../state/learning';
 import { TermShelf, terms, librarySize } from '../../components/TermShelf';
 import { Glyph } from '../../components/Glyph';
-import { documentTitle } from './Documents';
+import { bookTitle, type BookDesk } from './bookDesk';
 import books from './textbooks.json';
 import './textbooks.css';
 
 const Reader = lazy(() => import('./Reader'));
-const topics: Record<string, Parameters<typeof Glyph>[0]['name'][]> = {
-  ITN: [
-    'browser',
-    'cli',
-    'cube',
-    'cable',
-    'code',
-    'ip',
-    'site',
-    'browser',
-    'target',
-    'cli',
-    'computer',
-    'computer',
-    'tools',
-    'ip',
-    'desktop',
-    'vpn',
-    'dial',
-  ],
-  SRWE: [
-    'cli',
-    'site',
-    'ip',
-    'ip',
-    'cube',
-    'cable',
-    'computer',
-    'computer',
-    'dial',
-    'vpn',
-    'vpn',
-    'wifi',
-    'wifi',
-    'ip',
-    'cli',
-    'tools',
-  ],
-  ENSA: ['ip', 'cli', 'vpn', 'list', 'vpn', 'browser', 'browser', 'vpn', 'tools', 'site', 'ip', 'tools', 'cube', 'code'],
-};
+const desks = import.meta.glob<{ default: BookDesk }>('./books/*.json');
 const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('đ', 'd').trim();
 const url = (file: string) => '#/textbooks/' + file;
-const title = (book: (typeof books)[number], vi: boolean) => documentTitle(book, vi).replace(/^[^:]+: /, '');
+const title = (book: (typeof books)[number], vi: boolean) => (vi ? book.title : book.en);
+const deskFile = (file: string) => './books/' + file.replace(/^ONL-(\d)-(\d\d)\.pdf$/, '$1-$2') + '.json';
 export default function Textbooks({ bookId }: { bookId?: string }) {
   const vi = useUiPrefs((s) => s.locale === 'vi');
   const { loading, marks } = useLearning();
   const { user, ready } = useAuth();
   const active = books.find((b) => b.file === bookId);
+  const [desk, setDesk] = useState<{ file: string; data: BookDesk }>();
+  useEffect(() => {
+    const load = active && desks[deskFile(active.file)];
+    if (!active || !load) return;
+    let live = true;
+    void load().then(({ default: data }) => live && setDesk({ file: active.file, data }));
+    return () => {
+      live = false;
+    };
+  }, [active]);
   const started = books
     .filter((b) => marks['book:' + b.file])
     .sort((a, b) => marks['book:' + b.file]!.updatedAtUtc.localeCompare(marks['book:' + a.file]!.updatedAtUtc));
@@ -73,7 +45,7 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
   });
   const needle = normalize(query);
   const modules = needle
-    ? books.filter((b) => normalize([b.title, documentTitle(b, true), b.file.split('_')[0]].join(' ')).includes(needle))
+    ? books.filter((b) => normalize([b.title, b.en].join(' ')).includes(needle))
     : current.modules;
   const open = (file: string) => (user ? url(file) : '#/login?next=' + encodeURIComponent(url(file)));
   const target = active ?? started.find((b) => b.term === term) ?? current.modules[0]!;
@@ -91,7 +63,7 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
         <div className="shelf-copy">
           <div className="shelf-heading">
             <Glyph name="book" size={26} />
-            <h1>{vi ? 'Giáo trình CCNA' : 'CCNA textbooks'}</h1>
+            <h1>{vi ? 'Giáo trình OneNetLab' : 'OneNetLab textbooks'}</h1>
           </div>
           <p>{librarySize(vi)}</p>
           <div className="shelf-resume">
@@ -125,8 +97,7 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
         <div className="book-section">
           <h2>{needle ? (vi ? 'Kết quả trong 3 kỳ' : 'Results across 3 terms') : vi ? current.vi : current.en}</h2>
           <span aria-live="polite">
-            {!needle && <b>{current.code} · </b>}
-            {modules.length} {vi ? 'học phần' : 'modules'}
+            {modules.length} {vi ? 'chương' : 'chapters'}
             {!needle && (
               <>
                 {' '}
@@ -146,7 +117,7 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
             <Glyph name="search" size={18} />
             <input
               type="search"
-              aria-label={vi ? 'Tìm học phần' : 'Find a module'}
+              aria-label={vi ? 'Tìm chương' : 'Find a chapter'}
               placeholder={vi ? 'Tìm trong 3 kỳ…' : 'Search all terms…'}
               value={query}
               onChange={(e) => search(e.target.value)}
@@ -176,16 +147,14 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
       <div className="book-network" data-view={list ? 'list' : 'grid'}>
         {modules.map((b) => {
           const m = marks['book:' + b.file];
-          const code = terms[b.term - 1]!.code;
-          const number = b.title.match(/\d+/)![0];
           return (
             <a key={b.file} className="book-node" data-term={b.term} href={open(b.file)}>
               <span className="book-icon">
-                <Glyph name={topics[code]?.[+number - 1] ?? 'book'} size={25} />
+                <Glyph name={b.icon as Parameters<typeof Glyph>[0]['name']} size={25} />
               </span>
               <span className="module-name">
                 <small>
-                  {code} <i /> {vi ? 'Học phần' : 'Module'} {number.padStart(2, '0')}
+                  {vi ? 'Kỳ' : 'Term'} {b.term} <i /> {vi ? 'Chương' : 'Chapter'} {String(b.no).padStart(2, '0')}
                 </small>
                 <strong>{title(b, vi)}</strong>
               </span>
@@ -203,7 +172,7 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
         })}
         {!modules.length && (
           <div className="book-empty">
-            <p>{vi ? 'Không tìm thấy học phần phù hợp.' : 'No matching modules.'}</p>
+            <p>{vi ? 'Không tìm thấy chương phù hợp.' : 'No matching chapters.'}</p>
             <button onClick={() => search('')}>{vi ? 'Xóa tìm kiếm' : 'Clear search'}</button>
           </div>
         )}
@@ -212,7 +181,9 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
         <Suspense fallback={<progress />}>
           <Reader
             key={active.file + user.id}
-            book={{ ...active, title: documentTitle(active, vi) }}
+            book={{ ...active, title: bookTitle(active, vi) }}
+            desk={desk?.file === active.file ? desk.data : undefined}
+            series={(vi ? 'Giáo trình · Kỳ ' : 'Textbook · Term ') + active.term}
             vi={vi}
             url={'/api/v1/textbooks/' + active.file}
             secured
