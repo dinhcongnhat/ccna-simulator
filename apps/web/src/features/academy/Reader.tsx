@@ -34,6 +34,7 @@ function ScrollPages({
   pdf,
   width,
   height,
+  viewport,
   columns,
   page,
   seek,
@@ -45,6 +46,7 @@ function ScrollPages({
   pdf: PDFDocumentProxy;
   width: number;
   height: number;
+  viewport: number;
   columns: number;
   page: number;
   seek: number;
@@ -57,22 +59,13 @@ function ScrollPages({
   const length = Math.ceil(pdf.numPages / columns);
   const step = height + 20;
   const row = Math.floor((page - 1) / columns);
-  const [viewport, resize] = useState(600);
-  useLayoutEffect(() => {
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) resize(entry.contentRect.height);
-    });
-    observer.observe(view.current!);
-    return () => observer.disconnect();
-  }, []);
   const focus = useRef(row);
   focus.current = row;
   useLayoutEffect(() => {
     const node = view.current!;
-    resize(node.clientHeight);
     node.scrollTop = focus.current * step;
     node.scrollLeft = Math.max(0, (node.scrollWidth - node.clientWidth) / 2);
-  }, [step, seek, columns, width]);
+  }, [step, seek, columns, width, viewport]);
   const start = Math.max(0, row - 2);
   const end = Math.min(length, row + Math.ceil(viewport / step) + 2);
   return (
@@ -93,7 +86,9 @@ function ScrollPages({
         style={{
           position: 'relative',
           width: width * columns,
-          height: length * step + Math.max(0, viewport - step),
+          height: length * step,
+          // Give the final row enough scroll space before positioning it on mount.
+          minHeight: `calc(100% + ${(length - 1) * step}px)`,
           margin: 'auto',
         }}
       >
@@ -136,15 +131,19 @@ export default function Reader({
   const [ratio, aspect] = useState(16 / 9);
   const [size, resize] = useState({ width: 0, height: 0 });
   const [panel, show] = useState<Panel>();
-  const [mode, layout] = useState<Mode>(() => {
+  const [preferredMode, layout] = useState<Mode>(() => {
     const pref = read<Mode>('reader:layout', 'flip');
     return pref === 'scroll' || pref === 'pairs' ? pref : 'flip';
   });
   const [double, two] = useState(() => read<boolean>('reader:spread', false) === true);
   useEffect(() => {
-    save('reader:layout', mode);
+    save('reader:layout', preferredMode);
     save('reader:spread', double);
-  }, [mode, double]);
+  }, [preferredMode, double]);
+  const [large, setLarge] = useState(false);
+  const mode = large ? 'flip' : preferredMode;
+  const largeButton = useRef<HTMLButtonElement>(null);
+  const restoreButton = useRef<HTMLButtonElement>(null);
   const [zoom, scale] = useState(1);
   const [tone, theme] = useState<'night' | 'paper' | 'light'>(() =>
     document.documentElement.dataset.theme === 'light' ? 'paper' : 'night',
@@ -169,14 +168,25 @@ export default function Reader({
   const onReady = useCallback((n: number) => rendered((prev) => (prev.has(n) ? prev : new Set([...prev, n]))), []);
   const onError = useCallback(() => fail(true), []);
   const total = pdf?.numPages ?? book.pages;
-  const columns = mode === 'pairs' || (mode === 'flip' && double) ? 2 : 1;
+  const columns = !large && (mode === 'pairs' || (mode === 'flip' && double)) ? 2 : 1;
   const first = page - ((page - 1) % columns);
   const last = Math.min(total, first + columns - 1);
-  const width = Math.max(
-    1,
-    Math.floor(Math.min((size.width - (size.width > 760 ? 96 : 24)) / columns, (size.height - 32) * ratio) * zoom),
-  );
+  // Fit the whole sheet. Only use side arrows when the aspect ratio leaves room for them.
+  const gutter = large ? 4 : 12;
+  const availableWidth = size.width - (mode === 'flip' ? gutter : 24);
+  const availableHeight = size.height - (mode === 'flip' ? gutter : 20);
+  const width = Math.max(1, Math.floor(Math.min(availableWidth / columns, availableHeight * ratio) * zoom));
   const height = Math.max(1, Math.round(width / ratio));
+  const sideArrows = size.width - width * columns >= 96;
+  const largeLabel = t('Đọc lớn', 'Enlarge page');
+  const restoreLabel = t('Thu lại', 'Restore view');
+  function toggleLarge(n = page) {
+    if (!large) move(clamp(n, total));
+    show(undefined);
+    scale(1);
+    setLarge(!large);
+    requestAnimationFrame(() => (large ? largeButton : restoreButton).current?.focus({ preventScroll: true }));
+  }
   const saved = bookmarks.includes(page);
   const needed = panel === 'list' || panel === 'search' || panel === 'bookmark';
   const label = {
@@ -318,10 +328,12 @@ export default function Reader({
       ref={dialog}
       className="doc-reader"
       data-tone={tone}
+      data-large={large}
       aria-label={book.title}
       onCancel={(e) => {
         e.preventDefault();
         if (panel) show(undefined);
+        else if (large) toggleLarge();
         else close();
       }}
       onKeyDown={(e) => {
@@ -343,6 +355,16 @@ export default function Reader({
           <small>OneNetLab · CCNA v7</small>
           <strong title={book.title}>{book.title}</strong>
         </div>
+        <button
+          className="read-enlarge"
+          ref={largeButton}
+          onClick={() => toggleLarge()}
+          title={largeLabel}
+          aria-label={largeLabel}
+        >
+          <Glyph name="expand" size={18} />
+          <span>{largeLabel}</span>
+        </button>
         <div className="read-actions">
           {(['search', 'list', 'bookmark', 'settings'] as const).map((k) => (
             <button
@@ -402,8 +424,8 @@ export default function Reader({
                 </div>
                 <p>
                   {t(
-                    'Rê chuột vào góc, bấm hoặc kéo để lật. Trên màn hình cảm ứng, vuốt ngang. Dùng phím ← → để chuyển trang.',
-                    'Hover over a corner, then click or drag to turn. Swipe on touchscreens or use the ← → keys.',
+                    'Rê chuột vào góc, bấm hoặc kéo để lật. Trên màn hình cảm ứng, vuốt ngang. Nhấp đúp vào giữa trang để đọc lớn hoặc thu lại. Dùng phím ← → để chuyển trang.',
+                    'Hover over a corner, then click or drag to turn. Double-click the middle of a page to enlarge or restore it. Swipe on touchscreens or use the ← → keys.',
                   )}
                 </p>
                 {!secured && (
@@ -498,16 +520,32 @@ export default function Reader({
           ) : pdf && size.width > 0 ? (
             mode === 'flip' ? (
               <>
-                <div className="flip-viewport" data-pan={width * columns + 24 > size.width}>
-                  <div className="flip-center" style={{ width: width * columns + 24, height: height + 32 }}>
+                <div
+                  className="flip-viewport"
+                  data-pan={width * columns + gutter > size.width}
+                  onDoubleClick={(event) => {
+                    const target = event.target;
+                    if (!(target instanceof HTMLCanvasElement) || !target.dataset.sheet) return;
+                    const bounds = target.getBoundingClientRect();
+                    // The outer edges are reserved for page turns.
+                    if (
+                      Math.min(event.clientX - bounds.left, bounds.right - event.clientX) <
+                      Math.min(105, width * 0.21, height * 0.32)
+                    )
+                      return;
+                    toggleLarge(Number(target.dataset.sheet));
+                  }}
+                >
+                  <div className="flip-center" style={{ width: width * columns + gutter, height: height + gutter }}>
                     <PageTurn
+                      key={columns}
                       ref={flip}
                       first={first}
                       pdf={pdf}
                       width={width}
                       height={height}
                       vi={vi}
-                      spread={double}
+                      spread={columns === 2}
                       onReady={onReady}
                       onError={onError}
                       change={go}
@@ -515,12 +553,12 @@ export default function Reader({
                     />
                   </div>
                 </div>
-                {first > 1 && (
+                {sideArrows && first > 1 && (
                   <button className="read-side back" aria-label={prevLabel} onClick={() => turn(-1)}>
                     <Glyph name="chevron" size={22} />
                   </button>
                 )}
-                {last < total && (
+                {sideArrows && last < total && (
                   <button className="read-side next" aria-label={nextLabel} onClick={() => turn(1)}>
                     <Glyph name="chevron" size={22} />
                   </button>
@@ -531,6 +569,7 @@ export default function Reader({
                 pdf={pdf}
                 width={width}
                 height={height}
+                viewport={size.height}
                 columns={columns}
                 page={page}
                 seek={seek}
@@ -588,13 +627,26 @@ export default function Reader({
             <Glyph name="chevron" />
           </button>
         </div>
-        <div className="read-layout">
-          {(Object.keys(modes) as Mode[]).map((k) => (
-            <button key={k} aria-pressed={mode === k} onClick={() => layout(k)}>
-              {modes[k]}
-            </button>
-          ))}
-        </div>
+        {large ? (
+          <button
+            className="read-restore"
+            ref={restoreButton}
+            aria-label={restoreLabel}
+            title={restoreLabel}
+            onClick={() => toggleLarge()}
+          >
+            <Glyph name="shrink" size={18} />
+            <span>{restoreLabel}</span>
+          </button>
+        ) : (
+          <div className="read-layout">
+            {(Object.keys(modes) as Mode[]).map((k) => (
+              <button key={k} aria-pressed={mode === k} onClick={() => layout(k)}>
+                {modes[k]}
+              </button>
+            ))}
+          </div>
+        )}
       </footer>
     </dialog>
   );

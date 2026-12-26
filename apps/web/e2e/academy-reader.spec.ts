@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 // Exercise the real PDF worker using local test pages, without shipping course material.
 function sampleBook() {
@@ -26,7 +26,7 @@ function sampleBook() {
   return pdf + table + 'trailer\n<< /Size ' + count + ' /Root 1 0 R >>\nstartxref\n' + pdf.length + '\n%%EOF';
 }
 
-test('page previews do not advance the reading position and both layouts use the same progress', async ({ page }) => {
+async function openReader(page: Page) {
   const writes: number[] = [];
   await page.addInitScript(() => localStorage.setItem('academy:authToken', 'local-reader-test'));
   await page.route('**/api/v1/exams/history', (route) => route.fulfill({ json: [] }));
@@ -46,6 +46,11 @@ test('page previews do not advance the reading position and both layouts use the
   const selector = reader.locator('select');
   await expect(reader.locator('.flip-surface')).toBeVisible({ timeout: 15000 });
   await expect.poll(() => writes.at(-1)).toBe(1);
+  return { reader, selector, writes };
+}
+
+test('page previews do not advance the reading position and both layouts use the same progress', async ({ page }) => {
+  const { reader, selector, writes } = await openReader(page);
   const box = (await reader.locator('.flip-surface').boundingBox())!;
   const x = box.x + box.width - 8,
     y = box.y + box.height - 8;
@@ -79,4 +84,35 @@ test('page previews do not advance the reading position and both layouts use the
   }
   await page.keyboard.press('Escape');
   await expect(reader).toHaveCount(0);
+});
+
+test('fit uses the available width and enlarges either page without losing the spread', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const { reader, selector } = await openReader(page);
+  const visible = reader.locator('.flip-leaf[aria-hidden=false] canvas');
+  const width = () => visible.first().evaluate((el) => el.clientWidth);
+  const fits = () =>
+    reader.locator('.flip-viewport').evaluate((el) => el.scrollWidth === el.clientWidth && el.scrollHeight === el.clientHeight);
+  await expect.poll(width).toBeGreaterThan(1060);
+  await reader.locator('.read-actions button').last().click();
+  await reader.getByRole('button', { name: 'Hai trang', exact: true }).click();
+  await reader.locator('.panel-heading button').click();
+  await expect(visible).toHaveCount(2);
+  await expect.poll(width).toBeGreaterThan(630);
+  await expect.poll(fits).toBe(true);
+  await visible.last().dblclick();
+  await expect(selector).toHaveValue('2');
+  await expect(visible).toHaveCount(1);
+  await expect.poll(width).toBeGreaterThan(1160);
+  await expect.poll(fits).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(visible).toHaveCount(2);
+  await expect(selector).toHaveValue('2');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await reader.locator('.read-enlarge').click();
+  await expect.poll(width).toBeGreaterThan(380);
+  await expect.poll(fits).toBe(true);
+  await reader.locator('.read-restore').click();
+  await expect(visible).toHaveCount(2);
+  await expect.poll(fits).toBe(true);
 });
