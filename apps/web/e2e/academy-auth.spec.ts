@@ -11,7 +11,10 @@ test('one Google handoff returns the learner to their original page', async ({ p
   await page.route('**/api/v1/auth/google/start**', (route) => {
     const url = new URL(route.request().url());
     expect(url.searchParams.get('returnTo')).toBe('#/courses');
-    return route.fulfill({ status: 302, headers: { Location: url.origin + '/#/auth/callback?code=browser-test&next=%23%2Fcourses' } });
+    return route.fulfill({
+      status: 302,
+      headers: { Location: url.origin + '/#/auth/callback?code=browser-test&next=%23%2Fcourses' },
+    });
   });
   await page.route('**/api/v1/auth/exchange', (route) => {
     exchanges.push(route.request().postDataJSON());
@@ -71,4 +74,53 @@ test('login keeps the form first on phones and offers working console shortcuts 
   await expect(consoleLinks).toContainText('CCNA path');
   await consoleLinks.getByRole('link', { name: /CCNA path/ }).click();
   await expect(page.getByTestId('ccna-path')).toBeVisible();
+});
+
+test('login fits compact desktops at actual size with both authentication methods', async ({ page }) => {
+  await providers(page, true);
+  await page.goto('./#/login');
+  await expect(page.getByTestId('google-signin-btn')).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const [width, height] of [
+    [1280, 558],
+    [1366, 600],
+    [1024, 640],
+    [1440, 725],
+    [1920, 838],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator('.auth-footer')).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(height);
+  }
+});
+test('each policy has linked sections in both languages and supports direct navigation', async ({ page }) => {
+  for (const [doc, total] of [
+    ['terms', 11],
+    ['privacy', 12],
+  ] as const) {
+    await page.goto('./#/' + doc);
+    const links = page.locator('.legal-index a');
+    await expect(links).toHaveCount(total);
+    await links.nth(4).click();
+    await expect(page.locator('.legal-page section h2').nth(4)).toBeInViewport();
+    await page.reload();
+    await expect(page.locator('.legal-page section h2').nth(4)).toBeInViewport();
+    await page.locator('.legal-topbar button').click();
+    await expect(page.locator('.legal-index')).toContainText('Contact and requests');
+    await links.last().click();
+    await expect(page.locator('.legal-page section h2').last()).toBeInViewport();
+    await page.locator('.legal-topbar button').click();
+  }
+});
+
+test('mobile policy index opens, navigates to the contact section and folds away', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.goto('./privacy');
+  const toggle = page.locator('.legal-index button');
+  await expect(page.locator('.legal-page h1')).toBeInViewport();
+  await toggle.click();
+  await page.locator('.legal-index a').last().click();
+  await expect(page.locator('.legal-page section h2').last()).toBeInViewport();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });

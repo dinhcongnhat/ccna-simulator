@@ -10,7 +10,7 @@ COPY apps/web ./apps/web
 # Public, non-secret values baked into the bundle (legal pages / footer).
 ARG VITE_SUPPORT_EMAIL=""
 ARG VITE_LEGAL_ENTITY="OneNetLab"
-ARG VITE_TERMS_VERSION="2026-12-21"
+ARG VITE_TERMS_VERSION="2026-12-26"
 ENV VITE_SUPPORT_EMAIL=$VITE_SUPPORT_EMAIL VITE_LEGAL_ENTITY=$VITE_LEGAL_ENTITY VITE_TERMS_VERSION=$VITE_TERMS_VERSION
 RUN npm run build -w @ccna-sim/web
 RUN find apps/web/dist -type f -size +1k \( -name '*.js' -o -name '*.mjs' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.json' -o -name '*.xml' \) -exec gzip -9 -k {} +

@@ -17,7 +17,7 @@ public sealed class PlatformOptions
     public string? GoogleClientId { get; init; }
     public string? GoogleClientSecret { get; init; }
     public string GoogleRedirectUri { get; init; } = string.Empty;
-    public string TermsVersion { get; init; } = "2026-12-21";
+    public string TermsVersion { get; init; } = "2026-12-26";
     public bool AllowRegistration { get; init; } = true;
     public SmtpSettings? Smtp { get; init; }
 
@@ -56,7 +56,7 @@ public sealed class PlatformOptions
             GoogleClientId = Blank(c["GOOGLE_CLIENT_ID"]),
             GoogleClientSecret = Blank(c["GOOGLE_CLIENT_SECRET"]),
             GoogleRedirectUri = Blank(c["GOOGLE_REDIRECT_URI"]) ?? $"{publicUrl}/api/v1/auth/google/callback",
-            TermsVersion = Blank(c["ACADEMY_TERMS_VERSION"]) ?? "2026-12-21",
+            TermsVersion = Blank(c["ACADEMY_TERMS_VERSION"]) ?? "2026-12-26",
             AllowRegistration = !string.Equals(c["ACADEMY_ALLOW_REGISTRATION"], "false", StringComparison.OrdinalIgnoreCase),
             Smtp = string.IsNullOrWhiteSpace(smtpHost)
                 ? null

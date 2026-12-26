@@ -1,4 +1,5 @@
 const paths = {
+  bookmark: 'M6 3h12v18l-6-4-6 4z',
   book: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14',
   search:'M17 17l5 5M19 10.5a8.5 8.5 0 1 1-17 0 8.5 8.5 0 0 1 17 0Z',
   check:'M4 12l5 5L20 6',

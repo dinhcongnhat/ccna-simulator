@@ -1,5 +1,4 @@
-.doc-library,
-.doc-reader {
+.doc-library {
   padding: 16px;
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -87,38 +86,12 @@
 .doc-library h3 {
   margin: 18px 0 8px;
 }
-.doc-reader {
-  width: min(96vw, 135vh, 1450px);
-  max-height: 96dvh;
-  margin: auto;
-  padding: 0 14px;
-}
-.doc-reader::backdrop {
-  background: #071932aa;
-}
-.doc-reader .doc-tools {
-  justify-content: center;
-}
-.doc-reader strong {
-  margin-right: auto;
-}
-.doc-canvas,
-.doc-scan {
-  overflow: auto;
-  background: white;
-}
-.doc-canvas {
-  max-height: 70dvh;
-}
-.doc-canvas canvas {
-  display: block;
-  transform-origin: left center;
-  max-width: none;
-}
 .doc-practice {
   max-width: 1050px;
 }
 .doc-scan {
+  overflow: auto;
+  background: white;
   padding: 12px;
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -139,9 +112,7 @@
   .doc-folders button {
     padding: 14px;
   }
-  .doc-reader {
-    padding: 0 6px;
-  }
+
   .doc-tools button {
     padding: 6px 9px;
   }

@@ -118,3 +118,6 @@ HEAD a013f6612f185964909ce64b3d4a7b0a203a3499, clean tree. Existing workspace in
 
 ## Homepage and textbook shelf · 2026-12-26
 HEAD 03786a061d530cf34c4121995e853d3f46a37a94, clean tree. Retained project docs and engine review from the textbook release. Inspected Home, HeroSlider, ConsoleDemo, Textbooks, Reader, document titles, hash routes, mobile styles, production prerender and browser specs. In apps/web, `npm run typecheck` passed with the checked-in dependency versions. Existing public home lacks direct term links. The API container predates the locally configured Google values. Four containers healthy.
+
+## Login, policies and PDF reading · 2026-12-26
+Clean HEAD 553bbf8 with the existing workspace lockfile and prior academy documentation review. Inspected LoginView, LegalView, account.css, Reader, Documents, Textbooks, the PDF delivery and learning stores, tests and deployed services. All 47 student PDFs use landscape 16:9 pages. In apps/web, `npm run typecheck` passed. No public support email configured at baseline.

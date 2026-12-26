@@ -1,11 +1,117 @@
 import { apiClient } from '../../services/apiClient';
 import { track } from '../../state/learning';
-import { useEffect, useRef, useState } from 'react';
+import { useAuth } from '../../state/auth';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { Book } from './Documents';
+import { Glyph } from '../../components/Glyph';
+import { PageTurn, Paper, type TurnHandle } from './PageTurn';
+import './reader.css';
 
 GlobalWorkerOptions.workerSrc = worker;
+type Panel = 'search' | 'list' | 'bookmark' | 'settings';
+type Mode = 'flip' | 'scroll' | 'pairs';
+type PageInfo = { number: number; title: string; text: string };
+const clamp = (n: number, end: number) => Math.max(1, Math.min(n, end));
+function read<T>(key: string, fallback: T): T {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+function save(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function ScrollPages({
+  pdf,
+  width,
+  height,
+  columns,
+  page,
+  seek,
+  move,
+  preview,
+  onReady,
+  onError,
+}: {
+  pdf: PDFDocumentProxy;
+  width: number;
+  height: number;
+  columns: number;
+  page: number;
+  seek: number;
+  move: (page: number) => void;
+  preview: boolean;
+  onReady: (page: number) => void;
+  onError: (page: number) => void;
+}) {
+  const view = useRef<HTMLDivElement>(null);
+  const length = Math.ceil(pdf.numPages / columns);
+  const step = height + 20;
+  const row = Math.floor((page - 1) / columns);
+  const [viewport, resize] = useState(600);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) resize(entry.contentRect.height);
+    });
+    observer.observe(view.current!);
+    return () => observer.disconnect();
+  }, []);
+  const focus = useRef(row);
+  focus.current = row;
+  useLayoutEffect(() => {
+    const node = view.current!;
+    resize(node.clientHeight);
+    node.scrollTop = focus.current * step;
+    node.scrollLeft = Math.max(0, (node.scrollWidth - node.clientWidth) / 2);
+  }, [step, seek, columns, width]);
+  const start = Math.max(0, row - 2);
+  const end = Math.min(length, row + Math.ceil(viewport / step) + 2);
+  return (
+    <div
+      className="scroll-pages"
+      ref={view}
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        const y = el.scrollTop;
+        const current =
+          y + el.clientHeight >= el.scrollHeight - 2
+            ? length - 1
+            : Math.floor((y + Math.min(height / 2, el.clientHeight * 0.42)) / step);
+        if (current !== row) move(clamp(current * columns + 1, pdf.numPages));
+      }}
+    >
+      <div
+        style={{
+          position: 'relative',
+          width: width * columns,
+          height: length * step + Math.max(0, viewport - step),
+          margin: 'auto',
+        }}
+      >
+        {Array.from({ length: end - start }, (_, i) => i + start).map((r) => (
+          <div key={r} className="scroll-row" style={{ top: r * step + 10 }}>
+            {Array.from({ length: columns }, (_, i) => r * columns + i + 1)
+              .filter((n) => n <= pdf.numPages)
+              .map((n) => (
+                <div key={n} className="reader-paper" style={{ width, height }}>
+                  <Paper number={n} pdf={pdf} preview={preview} onReady={onReady} onError={onError} />
+                </div>
+              ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function Reader({
   book,
@@ -22,132 +128,474 @@ export default function Reader({
   close: () => void;
   vi: boolean;
 }) {
+  const t = (vn: string, en: string) => (vi ? vn : en);
   const dialog = useRef<HTMLDialogElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
+  const flip = useRef<TurnHandle>(null);
   const [pdf, load] = useState<PDFDocumentProxy>();
-  const [failed, fail] = useState(false);
-  const [zoom, enlarge] = useState(false);
-  const key = 'ebook:' + book.file;
-  const [page, setPage] = useState(() => {
-    try {
-      if (initialPage) return Math.min(book.pages, initialPage);
-      return Math.max(1, Math.min(book.pages, parseInt(localStorage.getItem(key) ?? '') || 1));
-    } catch {
-      return 1;
-    }
+  const [ratio, aspect] = useState(16 / 9);
+  const [size, resize] = useState({ width: 0, height: 0 });
+  const [panel, show] = useState<Panel>();
+  const [mode, layout] = useState<Mode>(() => {
+    const pref = read<Mode>('reader:layout', 'flip');
+    return pref === 'scroll' || pref === 'pairs' ? pref : 'flip';
   });
-  const move = (delta: number) => setPage((p) => Math.min(book.pages, Math.max(1, p + delta)));
+  const [double, two] = useState(() => read<boolean>('reader:spread', false) === true);
   useEffect(() => {
-    const modal = dialog.current!;
-    modal.showModal();
+    save('reader:layout', mode);
+    save('reader:spread', double);
+  }, [mode, double]);
+  const [zoom, scale] = useState(1);
+  const [tone, theme] = useState<'night' | 'paper' | 'light'>(() =>
+    document.documentElement.dataset.theme === 'light' ? 'paper' : 'night',
+  );
+  const [failed, fail] = useState(false);
+  const [seek, jump] = useState(0);
+  const [query, search] = useState('');
+  const [index, setIndex] = useState<PageInfo[]>([]);
+  const [indexing, busy] = useState(false);
+  const [indexFailed, setIndexFailed] = useState(false);
+  const [attempt, retry] = useState(0);
+  const key = 'ebook:' + book.file;
+  const uid = useAuth((s) => s.user?.id);
+  const pins = 'reader:pins:' + (uid ?? 'guest') + ':' + book.file;
+  const [bookmarks, mark] = useState<number[]>(() => {
+    const list = read<number[]>(pins, []);
+    return Array.isArray(list) ? list.filter((n) => Number.isInteger(n) && n >= 1 && n <= book.pages) : [];
+  });
+  const [temporary, warn] = useState(false);
+  const [page, move] = useState(() => clamp(initialPage ?? (secured ? 1 : Number(read(key, 1)) || 1), book.pages));
+  const [ready, rendered] = useState<Set<number>>(() => new Set());
+  const onReady = useCallback((n: number) => rendered((prev) => (prev.has(n) ? prev : new Set([...prev, n]))), []);
+  const onError = useCallback(() => fail(true), []);
+  const total = pdf?.numPages ?? book.pages;
+  const columns = mode === 'pairs' || (mode === 'flip' && double) ? 2 : 1;
+  const first = page - ((page - 1) % columns);
+  const last = Math.min(total, first + columns - 1);
+  const width = Math.max(
+    1,
+    Math.floor(Math.min((size.width - (size.width > 760 ? 96 : 24)) / columns, (size.height - 32) * ratio) * zoom),
+  );
+  const height = Math.max(1, Math.round(width / ratio));
+  const saved = bookmarks.includes(page);
+  const needed = panel === 'list' || panel === 'search' || panel === 'bookmark';
+  const label = {
+    search: t('Tìm', 'Search'),
+    list: t('Mục lục', 'Contents'),
+    bookmark: t('Dấu trang', 'Bookmarks'),
+    settings: t('Hiển thị', 'Display'),
+  };
+  const modes = { flip: t('Lật trang', 'Flip'), scroll: t('Cuộn', 'Scroll'), pairs: t('Cuộn 2 trang', 'Two-page scroll') };
+  const go = (n: number) => {
+    move(clamp(n, total));
+    jump((k) => k + 1);
+    if (window.innerWidth < 840) show(undefined);
+  };
+  function turn(d: 1 | -1) {
+    if (mode === 'flip' && flip.current) flip.current.turn(d);
+    else go(first + d * columns);
+  }
+  function pin() {
+    const next = saved ? bookmarks.filter((n) => n !== page) : [...bookmarks, page].sort((a, b) => a - b);
+    mark(next);
+    warn(!save(pins, next));
+  }
+  useLayoutEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) resize({ width: entry.contentRect.width, height: entry.contentRect.height });
+    });
+    observer.observe(surface.current!);
+    return () => {
+      observer.disconnect();
+      element.close();
+    };
+  }, []);
+  useEffect(() => {
+    let live = true;
     const task = getDocument({
       url,
       isEvalSupported: false,
       rangeChunkSize: 524288,
       httpHeaders: secured ? { Authorization: 'Bearer ' + apiClient.getToken() } : undefined,
     });
-    let live = true;
     task.promise
-      .then((doc) => {
-        if (live) load(doc);
+      .then(async (doc) => {
+        const firstPage = await doc.getPage(1);
+        if (!live) return;
+        const viewport = firstPage.getViewport({ scale: 1 });
+        aspect(viewport.width / viewport.height);
+        load(doc);
       })
       .catch(() => {
         if (live) fail(true);
       });
     return () => {
       live = false;
-      modal.close();
       void task.destroy();
     };
-  }, [url, secured]);
+  }, [url, secured, attempt]);
+
+  // Extract text only on request, keep it in this reader instance, yield to page paints.
   useEffect(() => {
-    if (!pdf) return;
-    let cancel: (() => void) | undefined;
+    if (!pdf || !needed || index.length === total) return;
     let live = true;
-    pdf
-      .getPage(page)
-      .then((p) => {
+    busy(true);
+    setIndexFailed(false);
+    async function collect(doc: PDFDocumentProxy) {
+      const rows = index.slice();
+      for (let number = rows.length + 1; number <= doc.numPages && live; number++) {
+        const data = await (await doc.getPage(number)).getTextContent();
         if (!live) return;
-        const el = canvas.current!;
-        const viewport = p.getViewport({ scale: 2160 / p.getViewport({ scale: 1 }).width });
-        el.width = viewport.width;
-        el.height = viewport.height;
-        const render = p.render({ canvas: el, viewport });
-        cancel = () => render.cancel();
-        return render.promise.then(() => {
-          if (!live) return;
-          el.animate(
-            [
-              { transform: 'perspective(1200px) rotateY(-32deg)', opacity: 0.4 },
-              { transform: 'none', opacity: 1 },
-            ],
-            matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 260,
-          );
-          try {
-            if (secured) track('book', book.file, page === book.pages, page);
-            else localStorage.setItem(key, String(page));
-          } catch {
-            /* Private storage disabled */
-          }
-        });
-      })
-      .catch(() => {
-        if (live) fail(true);
-      });
+        const items = data.items.flatMap((item) => ('str' in item && item.str.trim() ? [item] : []));
+        const text = items
+          .map((x) => x.str)
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const threshold = items.reduce((max, item) => Math.max(max, item.height), 0) * 0.84;
+        const large = items.filter((x) => x.height >= threshold);
+        const title = large
+          .map((item) => item.str)
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 130);
+        rows.push({ number, title, text });
+        if (number % 5 === 0 || number === doc.numPages) setIndex(rows.slice());
+        await new Promise((resolve) => setTimeout(resolve, 12));
+      }
+      if (live) busy(false);
+    }
+    void collect(pdf).catch(() => {
+      if (live) {
+        busy(false);
+        setIndexFailed(true);
+      }
+    });
     return () => {
       live = false;
-      cancel?.();
     };
-  }, [pdf, page, key, secured, book.file, book.pages]);
+  }, [pdf, needed, total]);
+  const position = last === total ? last : page;
+  const shown = ready.has(position) && !!pdf;
+  useEffect(() => {
+    if (!shown) return;
+    const commit = () => {
+      if (secured) track('book', book.file, position === total, position);
+      else save(key, position);
+    };
+    if (mode === 'flip') {
+      commit();
+      return;
+    }
+    const timer = setTimeout(commit, 180);
+    return () => clearTimeout(timer);
+  }, [position, shown, book.file, secured, total, key, mode]);
+  useLayoutEffect(() => {
+    const view = surface.current?.querySelector('.flip-viewport');
+    if (view) {
+      view.scrollLeft = (view.scrollWidth - view.clientWidth) / 2;
+      view.scrollTop = 0;
+    }
+  }, [width, first, mode, zoom, pdf]);
+  const term = query.trim().toLowerCase();
+  const rows =
+    panel === 'bookmark'
+      ? bookmarks.map((n) => index[n - 1] ?? { number: n, title: '', text: '' })
+      : panel === 'search'
+        ? term
+          ? index.filter((entry) => entry.text.toLowerCase().includes(term))
+          : []
+        : index;
+  const pinLabel = saved ? t('Bỏ dấu trang', 'Remove bookmark') : t('Đánh dấu trang', 'Bookmark page');
+  const pageLabel = t('Trang', 'Page');
+  const prevLabel = t('Trang trước', 'Previous page'),
+    nextLabel = t('Trang sau', 'Next page');
   return (
     <dialog
-      className="doc-reader"
-      aria-label={book.title}
       ref={dialog}
-      onCancel={close}
+      className="doc-reader"
+      data-tone={tone}
+      aria-label={book.title}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (panel) show(undefined);
+        else close();
+      }}
       onKeyDown={(e) => {
-        if (e.target instanceof HTMLSelectElement) return;
-        if (e.key === 'ArrowRight') move(1);
-        if (e.key === 'ArrowLeft') move(-1);
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+        if (['ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) {
+          e.preventDefault();
+          if (e.key === 'Home') go(1);
+          else if (e.key === 'End') go(total);
+          else turn(e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 1);
+        }
       }}
     >
-      <div className="doc-tools">
-        <strong>{book.title}</strong>
-        <button onClick={close}>{vi ? 'Đóng' : 'Close'} ×</button>
-      </div>
-      <div className="doc-canvas">
-        {failed ? (
-          <p>
-            {vi
-              ? 'Không tải được trang. Hãy kiểm tra kết nối và đăng nhập lại.'
-              : 'Page unavailable. Check your connection and sign in again.'}
-          </p>
-        ) : (
-          <canvas key={page} ref={canvas} style={{ width: zoom ? '180%' : '100%' }} aria-label={book.title + ' · ' + page} />
-        )}
-      </div>
-      <div className="doc-tools">
-        <button disabled={page === 1} onClick={() => move(-1)}>
-          ← {vi ? 'Trước' : 'Previous'}
+      <header className="read-bar">
+        <button onClick={close} aria-label={t('Đóng', 'Close')}>
+          <Glyph name="close" size={20} />
+          <span>{t('Đóng', 'Close')}</span>
         </button>
-        <select aria-label={vi ? 'Trang' : 'Page'} value={page} onChange={(e) => setPage(+e.target.value)}>
-          {Array.from({ length: book.pages }, (_, i) => (
-            <option key={i}>{i + 1}</option>
+        <div className="read-title">
+          <small>OneNetLab · CCNA v7</small>
+          <strong title={book.title}>{book.title}</strong>
+        </div>
+        <div className="read-actions">
+          {(['search', 'list', 'bookmark', 'settings'] as const).map((k) => (
+            <button
+              key={k}
+              aria-pressed={panel === k}
+              aria-label={label[k]}
+              title={label[k]}
+              onClick={() => show(panel === k ? undefined : k)}
+            >
+              <Glyph name={k === 'settings' ? 'sliders' : k} size={19} />
+              <span>{label[k]}</span>
+            </button>
           ))}
-        </select>{' '}
-        / {book.pages}
-        <button disabled={page === book.pages} onClick={() => move(1)}>
-          {vi ? 'Sau' : 'Next'} →
-        </button>
-        <button aria-pressed={zoom} onClick={() => enlarge(!zoom)}>
-          {zoom ? '100%' : '180%'}
-        </button>
-        {!secured && (
-          <a href={url + '#page=' + page} target="_blank" rel="noreferrer">
-            PDF ↗
-          </a>
+        </div>
+      </header>
+      <div className="read-body">
+        {panel && (
+          <aside className="read-panel" aria-label={label[panel]}>
+            <div className="panel-heading">
+              <strong>{label[panel]}</strong>
+              <button aria-label={t('Đóng bảng', 'Close panel')} onClick={() => show(undefined)}>
+                <Glyph name="close" />
+              </button>
+            </div>
+            {panel === 'settings' ? (
+              <>
+                <h3>{t('Nền đọc', 'Background')}</h3>
+                <div className="reader-options">
+                  {(['night', 'paper', 'light'] as const).map((v, i) => (
+                    <button key={v} aria-pressed={tone === v} onClick={() => theme(v)}>
+                      {vi ? ['Tối', 'Giấy', 'Sáng'][i] : ['Dark', 'Paper', 'Light'][i]}
+                    </button>
+                  ))}
+                </div>
+                <h3>{t('Bố cục', 'Layout')}</h3>
+                <div className="reader-options">
+                  {(Object.keys(modes) as Mode[]).map((k) => (
+                    <button key={k} aria-pressed={mode === k} onClick={() => layout(k)}>
+                      {modes[k]}
+                    </button>
+                  ))}
+                </div>
+                <h3>{t('Khi lật trang', 'In flip mode')}</h3>
+                <div className="reader-options">
+                  {[false, true].map((v) => (
+                    <button
+                      key={String(v)}
+                      aria-pressed={double === v}
+                      onClick={() => {
+                        two(v);
+                        layout('flip');
+                      }}
+                    >
+                      {v ? t('Hai trang', 'Two pages') : t('Một trang', 'One page')}
+                    </button>
+                  ))}
+                </div>
+                <p>
+                  {t(
+                    'Rê chuột vào góc, bấm hoặc kéo để lật. Trên màn hình cảm ứng, vuốt ngang. Dùng phím ← → để chuyển trang.',
+                    'Hover over a corner, then click or drag to turn. Swipe on touchscreens or use the ← → keys.',
+                  )}
+                </p>
+                {!secured && (
+                  <a href={url + '#page=' + page} target="_blank" rel="noreferrer">
+                    PDF ↗
+                  </a>
+                )}
+              </>
+            ) : (
+              <>
+                {panel === 'search' && (
+                  <input
+                    autoFocus
+                    type="search"
+                    value={query}
+                    onChange={(e) => search(e.target.value)}
+                    aria-label={t('Tìm trong sách', 'Search book')}
+                    placeholder={t('Tìm trong sách…', 'Search book…')}
+                  />
+                )}
+                {panel === 'bookmark' && (
+                  <>
+                    <button className="pin-action" onClick={pin}>
+                      <Glyph name="bookmark" />
+                      {pinLabel} {page}
+                    </button>
+                    <p>
+                      {temporary
+                        ? t(
+                            'Trình duyệt chặn lưu. Dấu trang chỉ giữ khi sách đang mở.',
+                            'Storage blocked. Bookmarks last until this book closes.',
+                          )
+                        : t('Dấu trang lưu trên trình duyệt này.', 'Bookmarks are saved in this browser.')}
+                    </p>
+                  </>
+                )}
+                {indexing && <progress value={index.length} max={total} />}
+                {indexFailed && <p role="alert">{t('Không thể đọc hết văn bản.', 'Some text could not be read.')}</p>}
+                {panel === 'search' && term && (
+                  <p role="status">
+                    {rows.length} {t('trang phù hợp', 'matching pages')}
+                  </p>
+                )}
+                <div className="reader-hits">
+                  {rows.map((row) => {
+                    const pos = row.text.toLowerCase().indexOf(term);
+                    return (
+                      <button
+                        key={row.number}
+                        aria-current={row.number === page ? 'page' : undefined}
+                        onClick={() => go(row.number)}
+                      >
+                        <b>{row.number}</b>
+                        <span>
+                          {row.title || pageLabel + ' ' + row.number}
+                          {panel === 'search' && pos >= 0 && (
+                            <small>
+                              {row.text.slice(Math.max(0, pos - 28), pos)}
+                              <mark>{row.text.slice(pos, pos + term.length)}</mark>
+                              {row.text.slice(pos + term.length, pos + term.length + 40)}
+                            </small>
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </aside>
         )}
+        <div className="read-surface" ref={surface}>
+          {failed ? (
+            <div className="reader-status" role="alert">
+              <p>
+                {t(
+                  'Không tải được trang. Hãy kiểm tra kết nối và phiên đăng nhập.',
+                  'Page unavailable. Check your connection and sign-in.',
+                )}
+              </p>
+              <button
+                onClick={() => {
+                  load(undefined);
+                  rendered(new Set());
+                  fail(false);
+                  retry((n) => n + 1);
+                }}
+              >
+                {t('Thử lại', 'Retry')}
+              </button>
+            </div>
+          ) : pdf && size.width > 0 ? (
+            mode === 'flip' ? (
+              <>
+                <div className="flip-viewport" data-pan={width * columns + 24 > size.width}>
+                  <div className="flip-center" style={{ width: width * columns + 24, height: height + 32 }}>
+                    <PageTurn
+                      ref={flip}
+                      first={first}
+                      pdf={pdf}
+                      width={width}
+                      height={height}
+                      vi={vi}
+                      spread={double}
+                      onReady={onReady}
+                      onError={onError}
+                      change={go}
+                      preview={!secured}
+                    />
+                  </div>
+                </div>
+                {first > 1 && (
+                  <button className="read-side back" aria-label={prevLabel} onClick={() => turn(-1)}>
+                    <Glyph name="chevron" size={22} />
+                  </button>
+                )}
+                {last < total && (
+                  <button className="read-side next" aria-label={nextLabel} onClick={() => turn(1)}>
+                    <Glyph name="chevron" size={22} />
+                  </button>
+                )}
+              </>
+            ) : (
+              <ScrollPages
+                pdf={pdf}
+                width={width}
+                height={height}
+                columns={columns}
+                page={page}
+                seek={seek}
+                move={move}
+                preview={!secured}
+                onReady={onReady}
+                onError={onError}
+              />
+            )
+          ) : (
+            <progress />
+          )}
+        </div>
       </div>
+      <footer className="read-foot">
+        <input
+          type="range"
+          aria-label={t('Chuyển nhanh đến trang', 'Jump to page')}
+          min={1}
+          max={total}
+          value={page}
+          onChange={(e) => go(+e.target.value)}
+          style={{ background: 'linear-gradient(to right,var(--highlight) ' + (page / total) * 100 + '%,var(--rule) 0)' }}
+        />
+        <div className="read-zoom">
+          <button aria-label={t('Thu nhỏ', 'Zoom out')} disabled={zoom <= 0.5} onClick={() => scale((z) => z - 0.25)}>
+            <Glyph name="minus" />
+          </button>
+          <button onClick={() => scale(1)} title={t('Vừa trang', 'Fit page')}>
+            {Math.round(zoom * 100)}%<span>{t('Vừa trang', 'Fit page')}</span>
+          </button>
+          <button aria-label={t('Phóng to', 'Zoom in')} disabled={zoom >= 3} onClick={() => scale((z) => z + 0.25)}>
+            <Glyph name="plus" />
+          </button>
+        </div>
+        <div className="read-pages">
+          <button disabled={first === 1} title={prevLabel} aria-label={prevLabel} onClick={() => turn(-1)}>
+            <Glyph name="chevron" />
+          </button>
+          <label>
+            <span>{pageLabel}</span>
+            <select aria-label={pageLabel} value={page} onChange={(e) => go(+e.target.value)}>
+              {Array.from({ length: total }, (_, i) => (
+                <option key={i} value={i + 1}>
+                  {i + 1}
+                </option>
+              ))}
+            </select>
+            {last > first && (
+              <span className="read-spread-info">{first === page ? '–' + last : '(' + first + '–' + last + ')'}</span>
+            )}{' '}
+            / {total}
+          </label>
+          <button disabled={last === total} title={nextLabel} aria-label={nextLabel} onClick={() => turn(1)}>
+            <Glyph name="chevron" />
+          </button>
+        </div>
+        <div className="read-layout">
+          {(Object.keys(modes) as Mode[]).map((k) => (
+            <button key={k} aria-pressed={mode === k} onClick={() => layout(k)}>
+              {modes[k]}
+            </button>
+          ))}
+        </div>
+      </footer>
     </dialog>
   );
 }
