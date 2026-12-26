@@ -18,6 +18,7 @@ import './styles/room.css';
 import './styles/header.css';
 import './styles/library.css';
 import './styles/pages.css';
+import './styles/scrollbars.css';
 import { useAuth } from './state/auth';
 import { useUiPrefs } from './i18n/locale';
 import { ErrorBoundary } from './components/ErrorBoundary';

@@ -124,3 +124,6 @@ Clean HEAD 553bbf8 with the existing workspace lockfile and prior academy docume
 
 ## Larger textbook pages · 2026-12-26
 Clean HEAD 0701d25, existing lockfile and same academy documentation/engine baseline as the reader release. Reviewed MASTER_PROMPT, academy learning and UI scope, Reader.tsx, PageTurn.tsx, reader.css, Glyph and the Playwright fixture. In apps/web, `npm run typecheck` passed. At 1280 × 720 the two-page sample allocates 592 px per page with a 96 px shared horizontal reserve and 32 px vertical reserve.
+
+## Scrollbars · 2026-12-26
+Clean HEAD 40f9658, same checked-in lockfile, documentation and engine baseline as the textbook reader release. Reviewed the global style imports, legal navigation and its active-section tracking, reader themes, simulator and AI scroll styles, xterm theme API and existing Playwright checks. In apps/web, `npm run typecheck` passed. The policy index and several panels use browser-specific thin controls alongside an unstyled window scrollbar.

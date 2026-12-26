@@ -345,7 +345,6 @@ dialog.devcfg-backdrop::backdrop {
   align-content: start;
   padding: 24px;
   overflow: auto;
-  scrollbar-width: thin;
 }
 .pc-shortcuts button {
   display: flex;
@@ -659,7 +658,6 @@ dialog.devcfg-backdrop::backdrop {
   gap: 3px;
   overflow-x: auto;
   min-width: 0;
-  scrollbar-width: thin;
 }
 .pc-running button {
   flex: none;

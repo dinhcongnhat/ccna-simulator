@@ -371,7 +371,6 @@ dialog .office-call {
   padding: 16px;
   font-size: 14px;
   color: var(--text);
-  scrollbar-width: thin;
 }
 .plug-panel header,
 .plug-origin,

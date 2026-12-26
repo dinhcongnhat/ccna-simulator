@@ -123,6 +123,9 @@ function TerminalScreen({ device, shell: own, onCommand, onProgress }: { device:
         foreground: '#f8fafc',
         cursor: '#0ea5e9',
         selectionBackground: 'rgba(14, 165, 233, 0.35)',
+        scrollbarSliderBackground: '#4c7092',
+        scrollbarSliderHoverBackground: '#48bde8',
+        scrollbarSliderActiveBackground: '#90e3ff',
       },
     });
     // Size the terminal to its panel so long IOS lines wrap instead of running off the edge.

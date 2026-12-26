@@ -39,7 +39,7 @@
 .nori .ai-ctx-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nori .ai-quick-chips { gap: 5px; }
 .nori .ai-quick-chips button { border-radius: 16px; background: var(--panel); font-size: 12px; }
-.nori .tutor-messages { padding: 6px 5px 6px 0; gap: 16px; scrollbar-width: thin; overscroll-behavior: contain; }
+.nori .tutor-messages { padding: 6px 5px 6px 0; gap: 16px; overscroll-behavior: contain; }
 .nori .tutor-msg { font-size: 14px; line-height: 1.6; flex-shrink: 0; }
 .nori .tutor-msg.role-user { background: var(--nori-blue); border-radius: 15px 15px 3px 15px; padding: 10px 14px; white-space: pre-wrap; }
 .nori .role-user .ai-msg-meta { color: #deebff; }
@@ -67,7 +67,7 @@
   .nori .ai-gw-head img { width: 42px; height: 42px; }
   .nori .ai-context-card { padding: 6px 8px; }
   .nori .ai-gw-tabs button { font-size: 12px; padding-block: 5px; }
-  .nori .ai-quick-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+  .nori .ai-quick-chips { flex-wrap: nowrap; overflow-x: auto; }
   .nori .ai-quick-chips button { flex-shrink: 0; }
   .nori .ai-ctx-stem-preview { -webkit-line-clamp: 1; }
 }

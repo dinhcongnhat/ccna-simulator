@@ -1,0 +1,84 @@
+/* Preserve native wheel, touch and keyboard scrolling. Let high-contrast mode
+   supply its own controls and keep the full hit area around the narrow thumb. */
+@media not (forced-colors: active) {
+  :root {
+    --scroll-thumb: #8499b3;
+    --scroll-hover: #117cb0;
+    --scroll-active: #075985;
+  }
+
+  :root[data-theme='dark'],
+  .doc-reader[data-tone='night'] {
+    --scroll-thumb: #4c7092;
+    --scroll-hover: #48bde8;
+    --scroll-active: #90e3ff;
+  }
+
+  .doc-reader[data-tone='light'] {
+    --scroll-thumb: #8094ae;
+    --scroll-hover: #176fae;
+    --scroll-active: #06477f;
+  }
+
+  .doc-reader[data-tone='paper'] {
+    --scroll-thumb: #9b8974;
+    --scroll-hover: #965329;
+    --scroll-active: #733611;
+  }
+
+  /* A non-auto scrollbar-width or scrollbar-color overrides the WebKit
+     thumb and track on browsers that implement both APIs. */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--scroll-thumb) transparent;
+    }
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-button {
+    display: none;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    min-height: 36px;
+    min-width: 36px;
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background: var(--scroll-thumb) padding-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    border-width: 2px;
+    background-color: var(--scroll-hover);
+  }
+
+  ::-webkit-scrollbar-thumb:active {
+    background-color: var(--scroll-active);
+  }
+
+  /* The policy index follows the active heading. Compact tab strips already
+     indicate the selected tab and keep their native overflow behaviour. */
+  :is(.legal-index, .course-tabs, .mobile-panes, .console-targets, .ai-quick-chips) {
+    scrollbar-width: none;
+  }
+
+  :is(.legal-index, .course-tabs, .mobile-panes, .console-targets, .ai-quick-chips)::-webkit-scrollbar {
+    display: none;
+  }
+
+  .xterm .scrollbar.vertical .slider {
+    border: 4px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+  }
+}

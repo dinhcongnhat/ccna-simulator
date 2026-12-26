@@ -1532,7 +1532,7 @@
 .legal-page section h2 {font-size:clamp(18px,1.6vw,22px);line-height:1.4}
 .legal-page section p {margin:12px 0;line-height:1.78}
 .legal-page .legal-up {font-size:13px;text-decoration:none;color:var(--accent-hover)}
-.legal-index {position:sticky;top:84px;max-height:calc(100dvh - 104px);overflow:auto;padding:4px;scrollbar-width:thin}
+.legal-index {position:sticky;top:84px;max-height:calc(100dvh - 104px);overflow:auto;padding:4px}
 .legal-index button {display:none}
 .legal-index h2 {font-size:19px;margin:0 0 16px 10px}
 .legal-index a {font-size:14px;font-weight:500;color:var(--muted);display:flex;gap:11px;padding:10px 12px;border-radius:9px;text-decoration:none;line-height:1.42}
@@ -1559,3 +1559,13 @@
  .legal-topbar .auth-brand-link .onl-wordmark {width:84px}
 }
 @media(max-width:385px){.legal-topbar .auth-brand-link .onl-wordmark{display:none}}
+
+@media (min-width: 851px) and (max-height: 820px) {
+  .legal-index h2 {
+    margin-bottom: 8px;
+  }
+  .legal-index a {
+    padding-block: clamp(4px, 4dvh - 17px, 10px);
+    line-height: 1.35;
+  }
+}
