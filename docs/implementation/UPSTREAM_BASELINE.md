@@ -112,3 +112,6 @@ HEAD a3a1ba9689c3d292eba45733862d06a5a5d6ddb2. Retained local library and assess
 
 ## Tutor and homepage · 2026-12-25
 HEAD a3a1ba9689c3d292eba45733862d06a5a5d6ddb2. Retained the library, CLI assessments and navigation changes and the previous navigation build and browser baseline. Reviewed AiTutorDrawer, aiGateway store, provider adapters, API service, home slider, release scripts and Playwright suites. Both HTTP paths previously read the full JSON response. The four Compose services were healthy before preparation.
+
+## Question bank and exam publishing · 2026-12-25
+HEAD a013f6612f185964909ce64b3d4a7b0a203a3499, clean tree. Existing workspace install with committed npm lockfile, no dependency changes. Prior MASTER_PROMPT, academy docs and engine review retained. `npm run typecheck -w @ccna-sim/web` passed. Reviewed QuestionBankView, AdminView, API roles, SchemaUpgrader, MixedExams, browser and Academy.Tests fixtures. Dark already defaults on, the practice importer and browser-only admin writes bypassed publication, and staff roles could modify server questions.

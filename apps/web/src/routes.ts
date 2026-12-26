@@ -8,6 +8,7 @@ export type Route =
   | { view: 'mylabs' }
   | { view: 'mylab'; id: string }
   | { view: 'account' }
+  | { view: 'textbooks'; bookId?: string }
   | { view: 'sandbox' }
   | { view: 'catalog' }
   | { view: 'courses'; stage?: string }
@@ -53,6 +54,8 @@ export function parseHash(hash: string): Route {
   if (my) return my[1] ? { view: 'mylab', id: my[1] } : { view: 'mylabs' };
   if (/^#\/datacenter\b/.test(hash)) return { view: 'datacenter' };
   if (/^#\/dashboard\b/.test(hash) || /^#\/overview\b/.test(hash)) return { view: 'dashboard' };
+  const books = /^#\/textbooks(?:\/([\w.-]+))?/.exec(hash);
+  if (books) return { view: 'textbooks', bookId: books[1] };
   const course = /^#\/courses(?:\/([\w-]+))?/.exec(hash);
   if (course) return { view:'courses',stage:course[1] };
   if (/^#\/history\b/.test(hash)) return { view:'history' };

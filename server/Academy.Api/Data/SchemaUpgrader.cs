@@ -90,6 +90,29 @@ public static class SchemaUpgrader
         )
         """,
         """CREATE INDEX IF NOT EXISTS "IX_UserLabActivities_UserLabId_CreatedAtUtc" ON "UserLabActivities" ("UserLabId", "CreatedAtUtc")""",
+        """
+        CREATE TABLE IF NOT EXISTS "StudyMarks" (
+            "UserId" uuid NOT NULL REFERENCES "Users" ("Id") ON DELETE CASCADE,
+            "Kind" character varying(12) NOT NULL,
+            "Resource" character varying(256) NOT NULL,
+            "Position" integer NOT NULL, "Furthest" integer NOT NULL, "Completed" boolean NOT NULL,
+            "UpdatedAtUtc" timestamp with time zone NOT NULL, PRIMARY KEY ("UserId","Kind","Resource")
+        )
+        """,
+        """ALTER TABLE "StudyMarks" ADD COLUMN IF NOT EXISTS "Bookmarked" boolean NOT NULL DEFAULT FALSE""",
+        """ALTER TABLE "StudyMarks" ADD COLUMN IF NOT EXISTS "QuizScore" integer NULL""",
+        """ALTER TABLE "ExamAttempts" ADD COLUMN IF NOT EXISTS "PaperTitle" character varying(120) NULL""",
+        """
+        CREATE TABLE IF NOT EXISTS "ExamPapers" (
+            "Id" uuid PRIMARY KEY,
+            "Title" character varying(120) NOT NULL,
+            "Minutes" integer NOT NULL,
+            "Published" boolean NOT NULL,
+            "ItemKeysJson" text NOT NULL,
+            "Revision" integer NOT NULL,
+            "UpdatedAtUtc" timestamp with time zone NOT NULL
+        )
+        """,
     ];
 
     public static async Task UpgradeAsync(AcademyDbContext db, ILogger logger, CancellationToken ct = default)

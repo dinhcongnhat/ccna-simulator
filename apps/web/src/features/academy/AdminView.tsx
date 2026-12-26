@@ -1,7 +1,7 @@
 import { brandText } from '../../components/BrandLogo';
 import { useEffect, useMemo, useState } from 'react';
 import { DOMAINS, LABS, type DomainId, type LabDefinition, type LabTopology } from '@ccna-sim/engine';
-import type { ImportQuestionItem } from '@ccna-sim/contracts';
+import { AdminBank, type Bank, type Integrations } from './AdminBank';
 import {
   apiClient,
   type AdminAnalyticsDto,
@@ -10,7 +10,6 @@ import {
 import { useAuth } from '../../state/auth';
 import { useCustomContent, type ManagedUserRecord, type StoredCustomLab } from '../../state/customContent';
 import { useUiPrefs } from '../../i18n/locale';
-import { FULL_CCNA_QUESTION_BANK } from './curriculumData';
 import { getLabVi } from './ccnaLabsVi';
 import { AuthoringView } from './AuthoringView';
 
@@ -85,17 +84,10 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
   const {
     customLabs,
     hiddenBuiltinLabIds,
-    adminQuestions,
-    deletedQuestionIds,
-    localUsers,
     saveCustomLab,
     deleteCustomLab,
     toggleCustomLabPublished,
     toggleBuiltinLabHidden,
-    upsertAdminQuestion,
-    deleteQuestion,
-    upsertLocalUser,
-    deleteLocalUser,
   } = useCustomContent();
 
   const [activeModule, setActiveModule] = useState<AdminModule>('overview');
@@ -125,23 +117,10 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
   const [newLabPingFrom, setNewLabPingFrom] = useState('PC1');
   const [newLabPingTo, setNewLabPingTo] = useState('192.168.10.5');
 
-  // ---------------- Question Management state ----------------
-  const [qSearch, setQSearch] = useState('');
-  const [qDomainFilter, setQDomainFilter] = useState('all');
-  const [showAddQ, setShowAddQ] = useState(false);
-  const [qId, setQId] = useState('');
-  const [qDomain, setQDomain] = useState('1.0');
-  const [qType, setQType] = useState<'single-choice' | 'multi-choice'>('single-choice');
-  const [qDiff, setQDiff] = useState<'beginner' | 'intermediate' | 'advanced'>('beginner');
-  const [qStem, setQStem] = useState('');
-  const [qCli, setQCli] = useState('');
-  const [qOptA, setQOptA] = useState('');
-  const [qOptB, setQOptB] = useState('');
-  const [qOptC, setQOptC] = useState('');
-  const [qOptD, setQOptD] = useState('');
-  const [qCorrect, setQCorrect] = useState<string[]>(['a']);
-  const [qExplain, setQExplain] = useState('');
-  const [qTags, setQTags] = useState('ccna, admin');
+  const [bank,setBank]=useState<Bank>();
+  const [integrations,setIntegrations]=useState<Integrations>();
+  const [addNew,setAddNew]=useState(false);
+  const allQuestions = bank?.questions ?? [];
 
   // ---------------- User Management state ----------------
   const [uSearch, setUSearch] = useState('');
@@ -152,15 +131,22 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
   const [uPass, setUPass] = useState('');
   const [uRole, setURole] = useState<ManagedUserRecord['role']>('learner');
 
-  const isAdmin = user?.role === 'admin';
+  const ready = useAuth(s=>s.ready && s.serverReachable);
+  const isAdmin = ready && user?.role === 'admin';
 
   const loadProtectedData = async () => {
     if (!apiClient.hasToken) return;
-    const [an, au, us] = await Promise.all([
+    const [an, au, us, qb, services] = await Promise.all([
       apiClient.getAdminAnalytics(),
       apiClient.getAuditEvents(),
       apiClient.getAdminUsers(),
+      apiClient.request<Bank>('/admin/bank'),
+      apiClient.request<Integrations>('/admin/integrations'),
     ]);
+    if (useAuth.getState().user?.id !== user?.id) return;
+    if (qb.ok && Array.isArray(qb.data.questions)) setBank(qb.data);
+    else { setBank(undefined); setNotice(isVi?'Không thể tải ngân hàng câu hỏi.':'Could not load the question bank.'); }
+    if (services.ok) setIntegrations(services.data);
     if (an.ok) setAnalytics(an.data);
     if (au.ok) setAuditLogs(au.data);
     if (us.ok) {
@@ -179,11 +165,12 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
 
   useEffect(() => {
     let ignore = false;
+    if (isAdmin) void loadProtectedData();
     apiClient.health().then((res) => {
       if (ignore) return;
       if (res.ok) {
         setApiHealth({ online: true, text: `Online · ${res.data.database}` });
-        if (isAdmin) void loadProtectedData();
+
       } else {
         setApiHealth({ online: false, text: isVi ? 'Chế độ cục bộ (Offline)' : 'Local mode' });
       }
@@ -230,33 +217,7 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
     });
   }, [allManagedLabs, labSearch, labSourceFilter]);
 
-  const allQuestions = useMemo(() => {
-    const del = new Set(deletedQuestionIds);
-    const seen = new Set<string>();
-    const out: (ImportQuestionItem & { isAdminAdded: boolean })[] = [];
-    for (const q of adminQuestions) {
-      if (del.has(q.externalId) || seen.has(q.externalId)) continue;
-      seen.add(q.externalId);
-      out.push({ ...q, isAdminAdded: true });
-    }
-    for (const q of FULL_CCNA_QUESTION_BANK) {
-      if (del.has(q.externalId) || seen.has(q.externalId)) continue;
-      seen.add(q.externalId);
-      out.push({ ...q, isAdminAdded: false });
-    }
-    return out;
-  }, [adminQuestions, deletedQuestionIds]);
-
-  const filteredQuestions = useMemo(() => {
-    const q = qSearch.trim().toLowerCase();
-    return allQuestions.filter((item) => {
-      if (qDomainFilter !== 'all' && item.domainTag !== qDomainFilter) return false;
-      if (!q) return true;
-      return `${item.externalId} ${item.stem} ${item.tags.join(' ')}`.toLowerCase().includes(q);
-    });
-  }, [allQuestions, qSearch, qDomainFilter]);
-
-  const managedUsers = apiUsers ?? localUsers;
+  const managedUsers = apiUsers ?? [];
   const filteredUsers = useMemo(() => {
     const q = uSearch.trim().toLowerCase();
     return managedUsers.filter((u) => {
@@ -325,66 +286,6 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
     setNotice(isVi ? `Đã xuất bản bài Lab "${definition.title}" vào Kho Lab.` : `Published lab "${definition.title}".`);
   };
 
-  const handleSaveQuestion = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!qStem.trim() || !qOptA.trim() || !qOptB.trim() || qCorrect.length === 0) {
-      setNotice(isVi ? 'Vui lòng nhập nội dung câu hỏi, tối thiểu 2 đáp án và chọn đáp án đúng.' : 'Fill stem, options, and correct answer.');
-      return;
-    }
-    const extId = qId.trim() || `adm-q-${Date.now().toString(36)}`;
-    const choices = [
-      { id: 'a', text: qOptA.trim() },
-      { id: 'b', text: qOptB.trim() },
-      ...(qOptC.trim() ? [{ id: 'c', text: qOptC.trim() }] : []),
-      ...(qOptD.trim() ? [{ id: 'd', text: qOptD.trim() }] : []),
-    ];
-    const item: ImportQuestionItem = {
-      externalId: extId,
-      type: qType,
-      language: isVi ? 'vi' : 'en',
-      domainTag: qDomain,
-      difficulty: qDiff,
-      stem: qStem.trim(),
-      cliExhibit: qCli.trim() || undefined,
-      choices,
-      correctChoiceIds: qCorrect.filter((id) => choices.some((c) => c.id === id)),
-      explanation: qExplain.trim() || (isVi ? 'Đáp án chuẩn theo giáo trình CCNA 200-301.' : 'Official CCNA 200-301 answer.'),
-      tags: qTags
-        .split(',')
-        .map((t) => t.trim())
-        .filter(Boolean),
-      references: [],
-      rightsStatus: 'admin-authored',
-      status: 'published',
-    };
-    upsertAdminQuestion(item);
-    if (apiClient.hasToken) {
-      await apiClient.createAdminQuestion({
-        externalId: item.externalId,
-        type: item.type,
-        language: item.language,
-        domainTag: item.domainTag,
-        difficulty: item.difficulty,
-        stem: item.stem,
-        cliExhibit: item.cliExhibit,
-        choices: item.choices,
-        correctChoiceIds: item.correctChoiceIds,
-        explanation: item.explanation,
-      });
-    }
-    setQId('');
-    setQStem('');
-    setQCli('');
-    setQOptA('');
-    setQOptB('');
-    setQOptC('');
-    setQOptD('');
-    setQCorrect(['a']);
-    setQExplain('');
-    setShowAddQ(false);
-    setNotice(isVi ? `Đã lưu câu hỏi ${extId} vào Ngân hàng câu hỏi.` : `Saved question ${extId}.`);
-  };
-
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanEmail = uEmail.trim().toLowerCase();
@@ -404,16 +305,7 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
         return;
       }
       await loadProtectedData();
-    } else {
-      upsertLocalUser({
-        id: `usr-${Date.now().toString(36)}`,
-        email: cleanEmail,
-        displayName: uName.trim(),
-        role: uRole,
-        active: true,
-        createdAtUtc: new Date().toISOString(),
-      });
-    }
+    } else return;
     setUEmail('');
     setUName('');
     setUPass('');
@@ -431,9 +323,6 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
       } else {
         setNotice(res.message);
       }
-    } else {
-      upsertLocalUser({ ...target, role: nextRole });
-      setNotice(`${target.email} → ${nextRole}`);
     }
   };
 
@@ -451,9 +340,6 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
       } else {
         setNotice(res.message);
       }
-    } else {
-      deleteLocalUser(target.id);
-      setNotice(`Deleted ${target.email}`);
     }
   };
 
@@ -595,9 +481,9 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
             type="button"
             data-testid="admin-nav-questions"
             className={activeModule === 'questions' ? 'active' : ''}
-            onClick={() => setActiveModule('questions')}
+            onClick={() => { setAddNew(false); setActiveModule('questions'); }}
           >
-            <span>{isVi ? 'Quản lý câu hỏi' : 'Question Bank'}</span>
+            <span>{isVi ? 'Câu hỏi và đề thi' : 'Questions & exams'}</span>
             <span className="tag num">{allQuestions.length}</span>
           </button>
           <button
@@ -646,7 +532,7 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
                 <button type="button" className="btn-primary btn-sm" onClick={() => { setActiveModule('labs'); setShowAddLab(true); }}>
                   {isVi ? '+ Thêm bài Lab' : '+ Add Lab'}
                 </button>
-                <button type="button" className="btn-active-soft btn-sm" onClick={() => { setActiveModule('questions'); setShowAddQ(true); }}>
+                <button type="button" className="btn-active-soft btn-sm" onClick={() => { setActiveModule('questions'); setAddNew(true); }}>
                   {isVi ? '+ Thêm câu hỏi' : '+ Add Question'}
                 </button>
                 <button type="button" className="btn-sm" onClick={handleExportCsv}>
@@ -676,6 +562,12 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
               </div>
             </div>
 
+            {integrations && <section className="panel-card" data-testid="integration-status">
+              <h2>{isVi?'Kết nối hệ thống':'System integrations'}</h2>
+              <p>Google OAuth · {integrations.google ? (isVi?'Đã bật':'Enabled') : integrations.error || (isVi?'Chưa cấu hình khóa':'Credentials not configured')}</p>
+              <p style={{overflowWrap:'anywhere'}}>Callback · <code>{integrations.callback}</code></p>
+              <p>{isVi?'Giáo trình':'Textbooks'} · {integrations.books}/47</p>
+            </section>}
             <div className="panel-card">
               <h2>{isVi ? 'Phân bổ nội dung theo chủ đề CCNA 200-301' : 'Content Distribution by CCNA Domain'}</h2>
               <div className="mastery-list">
@@ -922,214 +814,10 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
         )}
 
         {/* ==================== MODULE 3: QUESTION BANK MANAGEMENT ==================== */}
-        {activeModule === 'questions' && (
-          <div className="admin-module" data-testid="admin-module-questions">
-            <div className="page-header">
-              <div>
-                <h1>{isVi ? 'Quản lý câu hỏi' : 'Question Bank Management'}</h1>
-                <p className="muted">{isVi ? 'Thêm, chỉnh sửa hoặc xóa câu hỏi trắc nghiệm trong toàn bộ hệ thống.' : 'Add, edit, and remove CCNA exam questions.'}</p>
-              </div>
-              <div className="page-header-actions">
-                <button
-                  type="button"
-                  className="btn-primary btn-sm"
-                  data-testid="admin-add-question-btn"
-                  onClick={() => setShowAddQ(!showAddQ)}
-                >
-                  {isVi ? '+ Thêm câu hỏi mới' : '+ Add Question'}
-                </button>
-              </div>
-            </div>
+        {activeModule === 'questions' && (bank ?
+          <AdminBank bank={bank} initialNew={addNew} reload={loadProtectedData} /> :
+          <button onClick={()=>void loadProtectedData()}>{isVi?'Tải lại kho đề':'Reload question bank'}</button>)}
 
-            {showAddQ && (
-              <form className="panel-card" onSubmit={(e) => void handleSaveQuestion(e)} data-testid="admin-add-question-form">
-                <h2>{isVi ? 'Soạn thảo câu hỏi mới' : 'Create / Edit Question'}</h2>
-                <div className="devcfg-grid-3">
-                  <label className="devcfg-field">
-                    {isVi ? 'Mã câu hỏi (tùy chọn)' : 'External ID'}
-                    <input type="text" value={qId} onChange={(e) => setQId(e.target.value)} placeholder="adm-q-001" />
-                  </label>
-                  <label className="devcfg-field">
-                    Domain
-                    <select value={qDomain} onChange={(e) => setQDomain(e.target.value)}>
-                      <option value="1.0">1.0 Network Fundamentals</option>
-                      <option value="2.0">2.0 Network Access</option>
-                      <option value="3.0">3.0 IP Connectivity</option>
-                      <option value="4.0">4.0 IP Services</option>
-                      <option value="5.0">5.0 Security Fundamentals</option>
-                      <option value="6.0">6.0 Automation & Programmability</option>
-                    </select>
-                  </label>
-                  <label className="devcfg-field">
-                    {isVi ? 'Loại & Độ khó' : 'Type'}
-                    <select value={qType} onChange={(e) => setQType(e.target.value as 'single-choice' | 'multi-choice')}>
-                      <option value="single-choice">Một đáp án đúng</option>
-                      <option value="multi-choice">Nhiều đáp án đúng</option>
-                    </select>
-                  </label>
-                </div>
-
-                <label className="devcfg-field">
-                  {isVi ? 'Nội dung câu hỏi *' : 'Question Stem *'}
-                  <textarea
-                    rows={3}
-                    required
-                    data-testid="admin-q-stem-input"
-                    value={qStem}
-                    onChange={(e) => setQStem(e.target.value)}
-                    placeholder="VD: Giao thức DHCP sử dụng cổng UDP nào ở phía Server và Client?"
-                  />
-                </label>
-
-                <label className="devcfg-field">
-                  {isVi ? 'Đoạn lệnh CLI minh họa (tùy chọn)' : 'CLI Exhibit (optional)'}
-                  <textarea rows={2} value={qCli} onChange={(e) => setQCli(e.target.value)} placeholder="R1# show ip route ..." />
-                </label>
-
-                <div className="devcfg-grid-2">
-                  {(
-                    [
-                      ['a', qOptA, setQOptA],
-                      ['b', qOptB, setQOptB],
-                      ['c', qOptC, setQOptC],
-                      ['d', qOptD, setQOptD],
-                    ] as const
-                  ).map(([letter, val, setter]) => (
-                    <div key={letter} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <input
-                        type={qType === 'single-choice' ? 'radio' : 'checkbox'}
-                        name="admin-q-correct"
-                        checked={qCorrect.includes(letter)}
-                        onChange={(e) => {
-                          if (qType === 'single-choice') setQCorrect([letter]);
-                          else
-                            setQCorrect((prev) =>
-                              e.target.checked ? [...new Set([...prev, letter])] : prev.filter((x) => x !== letter),
-                            );
-                        }}
-                        title={`Đánh dấu đáp án ${letter.toUpperCase()} đúng`}
-                      />
-                      <input
-                        type="text"
-                        data-testid={`admin-q-opt-${letter}`}
-                        value={val}
-                        onChange={(e) => setter(e.target.value)}
-                        placeholder={`Đáp án ${letter.toUpperCase()}${letter === 'a' || letter === 'b' ? ' *' : ''}`}
-                        style={{ flex: 1 }}
-                      />
-                    </div>
-                  ))}
-                </div>
-
-                <div className="devcfg-grid-2">
-                  <label className="devcfg-field">
-                    {isVi ? 'Giải thích đáp án' : 'Official Explanation'}
-                    <input type="text" data-testid="admin-q-explain" value={qExplain} onChange={(e) => setQExplain(e.target.value)} />
-                  </label>
-                  <label className="devcfg-field">
-                    {isVi ? 'Độ khó' : 'Difficulty'}
-                    <select value={qDiff} onChange={(e) => setQDiff(e.target.value as 'beginner' | 'intermediate' | 'advanced')}>
-                      <option value="beginner">Cơ bản</option>
-                      <option value="intermediate">Trung bình</option>
-                      <option value="advanced">Nâng cao</option>
-                    </select>
-                  </label>
-                </div>
-
-                <label className="devcfg-field">
-                  Tags (cách nhau dấu phẩy)
-                  <input type="text" value={qTags} onChange={(e) => setQTags(e.target.value)} />
-                </label>
-
-                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                  <button type="button" onClick={() => setShowAddQ(false)}>{isVi ? 'Hủy' : 'Cancel'}</button>
-                  <button type="submit" className="btn-primary" data-testid="admin-q-save-btn">
-                    {isVi ? 'Lưu vào Ngân hàng câu hỏi' : 'Save Question'}
-                  </button>
-                </div>
-              </form>
-            )}
-
-            <div className="panel-card">
-              <div className="panel-head-row">
-                <input
-                  type="search"
-                  value={qSearch}
-                  onChange={(e) => setQSearch(e.target.value)}
-                  placeholder={isVi ? 'Tìm câu hỏi theo nội dung, mã, tag…' : 'Search questions…'}
-                  style={{ flex: 1, minWidth: 200 }}
-                />
-                <select value={qDomainFilter} onChange={(e) => setQDomainFilter(e.target.value)}>
-                  <option value="all">{isVi ? 'Tất cả Domain' : 'All Domains'}</option>
-                  {['1.0', '2.0', '3.0', '4.0', '5.0', '6.0'].map((d) => (
-                    <option key={d} value={d}>Domain {d}</option>
-                  ))}
-                </select>
-              </div>
-              <div style={{ overflowX: 'auto' }}>
-                <table className="academy-table">
-                  <thead>
-                    <tr>
-                      <th>Mã</th>
-                      <th>Domain</th>
-                      <th>{isVi ? 'Nội dung câu hỏi' : 'Stem'}</th>
-                      <th>{isVi ? 'Đáp án' : 'Key'}</th>
-                      <th>{isVi ? 'Thao tác' : 'Actions'}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredQuestions.slice(0, 50).map((item) => (
-                      <tr key={item.externalId}>
-                        <td>
-                          <code>{item.externalId}</code>
-                          {item.isAdminAdded && <div className="ok-text small">Admin</div>}
-                        </td>
-                        <td><span className="tag">{item.domainTag}</span></td>
-                        <td style={{ maxWidth: 420 }}>{item.stem.slice(0, 140)}{item.stem.length > 140 ? '…' : ''}</td>
-                        <td><strong>{item.correctChoiceIds.join(', ').toUpperCase() || item.numericAnswer || '—'}</strong></td>
-                        <td>
-                          <div style={{ display: 'flex', gap: 4 }}>
-                            <button
-                              type="button"
-                              className="btn-xs"
-                              onClick={() => {
-                                setQId(item.externalId);
-                                setQDomain(item.domainTag);
-                                setQType(item.type === 'multi-choice' ? 'multi-choice' : 'single-choice');
-                                setQDiff(item.difficulty);
-                                setQStem(item.stem);
-                                setQCli(item.cliExhibit ?? '');
-                                setQOptA(item.choices[0]?.text ?? '');
-                                setQOptB(item.choices[1]?.text ?? '');
-                                setQOptC(item.choices[2]?.text ?? '');
-                                setQOptD(item.choices[3]?.text ?? '');
-                                setQCorrect(item.correctChoiceIds.length ? item.correctChoiceIds : ['a']);
-                                setQExplain(item.explanation);
-                                setQTags(item.tags.join(', '));
-                                setShowAddQ(true);
-                              }}
-                            >
-                              {isVi ? 'Sửa' : 'Edit'}
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-xs"
-                              onClick={() => window.confirm(`Xóa câu hỏi ${item.externalId}?`) && deleteQuestion(item.externalId)}
-                            >
-                              ✕
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ==================== MODULE 4: USER MANAGEMENT ==================== */}
         {activeModule === 'users' && (
           <div className="admin-module" data-testid="admin-module-users">
             <div className="page-header">
@@ -1221,6 +909,7 @@ export function AdminView({ onNavigate }: { onNavigate?: (hash: string) => void 
                         <td>
                           <select
                             aria-label={`Role for ${u.email}`}
+                            disabled={user.id===u.id}
                             value={u.role}
                             onChange={(e) => void handleRoleChange(u, e.target.value as ManagedUserRecord['role'])}
                           >

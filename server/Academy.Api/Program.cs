@@ -66,10 +66,11 @@ builder.Services
             OnTokenValidated = async context =>
             {
                 var db = context.HttpContext.RequestServices.GetRequiredService<AcademyDbContext>();
+                var role = context.Principal?.FindFirstValue(ClaimTypes.Role);
                 if (!Guid.TryParse(context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ||
                     !Guid.TryParse(context.Principal?.FindFirstValue("security_stamp"), out var stamp) ||
                     !await db.Users.AsNoTracking().AnyAsync(
-                        u => u.Id == id && u.IsActive && u.SecurityStamp == stamp, context.HttpContext.RequestAborted))
+                        u => u.Id == id && u.IsActive && u.Role == role && u.SecurityStamp == stamp, context.HttpContext.RequestAborted))
                     context.Fail("Session revoked.");
             }
         };
@@ -88,19 +89,15 @@ builder.Services
 
 builder.Services.AddAuthorizationBuilder()
     .AddPolicy("AdminOnly", p => p.RequireRole("admin"))
-    .AddPolicy("StaffOnly", p => p.RequireRole("admin", "instructor", "editor"))
-    .AddPolicy("EditorOrAdmin", p => p.RequireRole("admin", "editor"))
     .AddPolicy("InstructorOrAdmin", p => p.RequireRole("admin", "instructor"));
 
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddFixedWindowLimiter("api-standard", opt =>
-    {
-        opt.Window = TimeSpan.FromMinutes(1);
-        opt.PermitLimit = 120;
-        opt.QueueLimit = 0;
-    });
+    // Reading, saving progress and taking an exam should not exhaust another learner's quota.
+    options.AddPolicy("api-standard", http => RateLimitPartition.GetFixedWindowLimiter(
+        http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 120, QueueLimit = 0 }));
     options.AddFixedWindowLimiter("grader-strict", opt =>
     {
         opt.Window = TimeSpan.FromMinutes(1);
@@ -160,15 +157,15 @@ if (string.Equals(builder.Configuration["ACADEMY_TRUST_FORWARDED_HEADERS"], "tru
     app.UseForwardedHeaders();
 }
 app.UseCors();
-app.UseRateLimiter();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 app.Use(async (ctx,next)=>{
     if ((ctx.Request.Path.StartsWithSegments("/api/v1/llm") || ctx.Request.Path.StartsWithSegments("/api/v1/tutor")) &&
         ctx.User.Identity?.IsAuthenticated==true) {
         var db=ctx.RequestServices.GetRequiredService<AcademyDbContext>();
         var uid=CurrentUserId(ctx.User);
-        if(await db.ExamAttempts.AnyAsync(a=>a.OwnerUserId==uid && MixedExams.Names.Contains(a.TemplateId) && a.Status=="in_progress")){
+        if(await db.ExamAttempts.AnyAsync(a=>a.OwnerUserId==uid && (MixedExams.Names.Contains(a.TemplateId) || a.TemplateId.StartsWith("paper-")) && a.Status=="in_progress")){
             ctx.Response.StatusCode=403;
             return;
         }
@@ -301,11 +298,11 @@ api.MapGet("/questions", async (string? domain, string? difficulty, int page, in
 
 api.MapPost("/questions/imports", async (QuestionImportRequest req, ClaimsPrincipal principal, AcademyDbContext db) =>
 {
-    if (!req.RightsConfirmedByAdmin)
+    if (req.SchemaVersion != 1 || !req.RightsConfirmedByAdmin || req.Source is not { Length: > 0 and <= 256 } || req.RightsStatus is not { Length: > 0 and <= 128 })
     {
         return Results.BadRequest(new { message = "Rights confirmation is mandatory before staging question imports." });
     }
-    if (req.Questions.Count == 0 || req.Questions.Count > 500)
+    if (req.Questions is not { Count: > 0 and <= 500 })
     {
         return Results.BadRequest(new { message = "Import batch must contain between 1 and 500 questions." });
     }
@@ -317,6 +314,7 @@ api.MapPost("/questions/imports", async (QuestionImportRequest req, ClaimsPrinci
 
     foreach (var item in req.Questions)
     {
+        if (item is null) { rejected++; continue; }
         var stem = ContentSanitizer.SanitizeText(item.Stem);
         if (string.IsNullOrWhiteSpace(stem) || string.IsNullOrWhiteSpace(item.ExternalId))
         {
@@ -324,12 +322,17 @@ api.MapPost("/questions/imports", async (QuestionImportRequest req, ClaimsPrinci
             continue;
         }
         var fp = ContentSanitizer.NormalizeFingerprint(stem);
-        if (existingExt.Contains(item.ExternalId) || existingFp.Contains(fp))
+        if (existingExt.Contains(item.ExternalId.Trim()) || existingFp.Contains(fp))
         {
             duplicates++;
             continue;
         }
-        existingExt.Add(item.ExternalId);
+        if (!ExamPublishing.Valid(item) || item.RightsStatus is not { Length: > 0 and <= 128 })
+        {
+            rejected++;
+            continue;
+        }
+        existingExt.Add(item.ExternalId.Trim());
         existingFp.Add(fp);
 
         db.Questions.Add(new Question
@@ -342,7 +345,7 @@ api.MapPost("/questions/imports", async (QuestionImportRequest req, ClaimsPrinci
             Difficulty = item.Difficulty,
             Stem = stem,
             CliExhibit = item.CliExhibit is null ? null : ContentSanitizer.SanitizeText(item.CliExhibit),
-            ChoicesJson = JsonSerializer.Serialize(item.Choices),
+            ChoicesJson = ExamPublishing.CleanChoices(item.Choices),
             CorrectChoiceIdsJson = JsonSerializer.Serialize(item.CorrectChoiceIds),
             NumericAnswer = item.NumericAnswer,
             Explanation = ContentSanitizer.SanitizeText(item.Explanation),
@@ -376,23 +379,26 @@ api.MapPost("/questions/imports", async (QuestionImportRequest req, ClaimsPrinci
         rejected,
         status = job.Status
     });
-}).RequireAuthorization("EditorOrAdmin");
+}).RequireAuthorization("AdminOnly");
 
 api.MapPost("/questions/{id:guid}/publish", async (Guid id, ClaimsPrincipal principal, AcademyDbContext db) =>
 {
     var q = await db.Questions.FindAsync(id);
     if (q is null) return Results.NotFound();
+    if (!ExamPublishing.CanGrade(q)) return Results.BadRequest(new { message = "Invalid choices or answer key." });
     q.Status = "published";
     q.Revision++;
     await db.SaveChangesAsync();
     await RecordAuditAsync(db, CurrentUserEmail(principal), "QUESTION_PUBLISHED", "Question", q.Id.ToString(), $"Published {q.ExternalId} rev {q.Revision}.");
     return Results.Ok(new { q.Id, q.Status, q.Revision });
-}).RequireAuthorization("EditorOrAdmin");
+}).RequireAuthorization("AdminOnly");
 
 // ============================================================================
 // Server-Authoritative Exam Attempts (Zero Answer Key Leakage, Server Clock, Idempotent Submit)
 // ============================================================================
 MixedExams.Map(api);
+ExamPublishing.Map(api);
+Learning.Map(api);
 api.MapPost("/exams/attempts", async (StartExamRequest req, ClaimsPrincipal principal, AcademyDbContext db) =>
 {
     var uid = CurrentUserId(principal);
@@ -751,11 +757,11 @@ api.MapGet("/admin/analytics", async (AcademyDbContext db) =>
         AvgExamScaledScore: Math.Round(avgScore, 1),
         PendingImportsCount: await db.Questions.CountAsync(q => q.Status == "needs_review")
     ));
-}).RequireAuthorization("StaffOnly");
+}).RequireAuthorization("AdminOnly");
 
 api.MapGet("/admin/audit", async (AcademyDbContext db) =>
     Results.Ok(await db.AuditEvents.OrderByDescending(a => a.CreatedAtUtc).Take(100).AsNoTracking().ToListAsync()))
-    .RequireAuthorization("StaffOnly");
+    .RequireAuthorization("AdminOnly");
 
 api.MapGet("/admin/users", async (AcademyDbContext db) =>
     Results.Ok(await db.Users
@@ -800,6 +806,9 @@ api.MapPut("/admin/users/{id:guid}/role", async (Guid id, UpdateUserRoleRequest 
     var target = await db.Users.FindAsync(id);
     if (target is null) return Results.NotFound();
     var oldRole = target.Role;
+    if (target.Id == CurrentUserId(principal) && nextRole != "admin")
+        return Results.BadRequest(new { message = "Cannot demote your own account." });
+    if (oldRole != nextRole) target.SecurityStamp = Guid.NewGuid();
     target.Role = nextRole;
     await db.SaveChangesAsync();
     await RecordAuditAsync(db, CurrentUserEmail(principal), "USER_ROLE_CHANGED", "User", target.Id.ToString(), $"{target.Email}: {oldRole} -> {nextRole}");
@@ -826,6 +835,12 @@ api.MapPost("/admin/questions", async (AdminCreateQuestionRequest req, ClaimsPri
     {
         return Results.BadRequest(new { message = "ExternalId and Stem are required." });
     }
+    if (!ExamPublishing.Valid(new QuestionImportItemDto(req.ExternalId, req.Type, req.Language, req.DomainTag,
+        req.Difficulty, req.Stem, req.CliExhibit, req.Choices, req.CorrectChoiceIds, null, req.Explanation ?? "", "admin-authored")))
+        return Results.BadRequest(new { message = "Invalid question, choices or answer key." });
+    var fingerprint = ContentSanitizer.NormalizeFingerprint(stem);
+    if (await db.Questions.AnyAsync(q => q.ExternalId == req.ExternalId.Trim() || q.StemFingerprint == fingerprint))
+        return Results.Conflict(new { message = "Question already exists." });
     var q = new Question
     {
         ExternalId = req.ExternalId.Trim(),
@@ -836,17 +851,17 @@ api.MapPost("/admin/questions", async (AdminCreateQuestionRequest req, ClaimsPri
         Difficulty = req.Difficulty,
         Stem = stem,
         CliExhibit = req.CliExhibit is null ? null : ContentSanitizer.SanitizeText(req.CliExhibit),
-        ChoicesJson = JsonSerializer.Serialize(req.Choices),
+        ChoicesJson = ExamPublishing.CleanChoices(req.Choices),
         CorrectChoiceIdsJson = JsonSerializer.Serialize(req.CorrectChoiceIds),
         Explanation = ContentSanitizer.SanitizeText(req.Explanation ?? string.Empty),
         RightsStatus = "admin-authored",
-        Status = "published"
+        Status = "needs_review"
     };
     db.Questions.Add(q);
     await db.SaveChangesAsync();
     await RecordAuditAsync(db, CurrentUserEmail(principal), "QUESTION_CREATED", "Question", q.ExternalId, $"Added {q.DomainTag} question {q.ExternalId}.");
     return Results.Created($"/api/v1/admin/questions/{q.Id}", new { q.Id, q.ExternalId, q.Status });
-}).RequireAuthorization("StaffOnly");
+}).RequireAuthorization("AdminOnly");
 
 // ============================================================================
 // Stateless BYOK Multi-Provider LLM API Gateway

@@ -49,6 +49,8 @@ services:
     build:
       context: .
       dockerfile: deploy/Dockerfile.api
+    volumes:
+      - ${ACADEMY_TEXTBOOK_DIR:-/var/lib/onenetlab/textbooks-v7}:/books:ro
     restart: unless-stopped
     logging: *logs
     # The image has neither curl nor wget. "healthy" means that the database answers as well.

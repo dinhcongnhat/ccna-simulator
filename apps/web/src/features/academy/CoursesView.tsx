@@ -1,3 +1,5 @@
+import { track, useLearning } from '../../state/learning';
+import { useAuth } from '../../state/auth';
 import { useEffect, useState } from 'react';
 import { academyDb, type LessonProgressRecord } from '../../storage/academyDb';
 import { useUiPrefs } from '../../i18n/locale';
@@ -9,12 +11,20 @@ export function CoursesView({ onNavigate }: { onNavigate: (hash: string) => void
   const [blueprint, setBlueprint] = useState<string>(BLUEPRINT_VERSIONS[0].id);
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>(ORIGINAL_LESSONS[0]!.id);
-  const [progressMap, setProgressMap] = useState<Record<string, LessonProgressRecord>>({});
+  const uid = useAuth(s => s.user?.id);
+  const marks = useLearning(s => s.marks);
+  const [localProgress, setProgressMap] = useState<Record<string, LessonProgressRecord>>({});
+  const progressMap = { ...localProgress };
+  for (const mark of Object.values(marks)) {
+    if (mark.kind === 'lesson') progressMap[mark.resource] = { bookmarked: !!mark.bookmarked, quizScore: mark.quizScore ?? undefined, lessonId: mark.resource, completed: mark.completed, updatedAt: Date.parse(mark.updatedAtUtc) };
+  }
   const [chosenQuizOption, setChosenQuizOption] = useState<string>('');
   const [quizChecked, setQuizChecked] = useState(false);
 
   useEffect(() => {
     let ignore = false;
+    setProgressMap({});
+    if (uid) return;
     academyDb.lessonProgress
       .toArray()
       .then((rows) => {
@@ -25,7 +35,7 @@ export function CoursesView({ onNavigate }: { onNavigate: (hash: string) => void
     return () => {
       ignore = true;
     };
-  }, []);
+  }, [uid]);
 
   const filtered = ORIGINAL_LESSONS.filter((l) => {
     const q = query.trim().toLowerCase();
@@ -62,7 +72,8 @@ export function CoursesView({ onNavigate }: { onNavigate: (hash: string) => void
       updatedAt: Date.now(),
       ...patch,
     };
-    await academyDb.lessonProgress.put(next).catch(() => {});
+    if (uid) track('lesson', lesson.id, next.completed, 1, { bookmarked: next.bookmarked, quizScore: next.quizScore });
+    if (!uid) await academyDb.lessonProgress.put(next).catch(() => {});
     setProgressMap((prev) => ({ ...prev, [lesson.id]: next }));
   };
 

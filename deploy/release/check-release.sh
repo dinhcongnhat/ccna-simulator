@@ -18,7 +18,7 @@ echo "Database restored to isolated memory."
 counts(){ docker exec "$net-db" psql -U academy -d network_academy -At -c 'SELECT (SELECT count(*) FROM "Users"),(SELECT count(*) FROM "UserLabs"),(SELECT count(*) FROM "ExamAttempts"),(SELECT count(*) FROM "Questions")'; }
 before=$(counts)
 docker run -d --network "$net" --name "$net-grader" --network-alias grader -e GRADER_SHARED_SECRET -e GRADER_HOST=0.0.0.0 "network-academy-grader:$tag" >/dev/null
-docker run -d --network "$net" --name "$net-api" --network-alias api -e ACADEMY_DB_CONNECTION -e ACADEMY_JWT_SECRET -e ASPNETCORE_ENVIRONMENT=Production -e ASPNETCORE_URLS=http://0.0.0.0:5080 -e GRADER_SHARED_SECRET -e GRADER_BASE_URL=http://grader:4190 -e ACADEMY_PUBLIC_URL=https://onenetlab.com -e ACADEMY_CORS_ORIGINS=https://onenetlab.com -e GOOGLE_CLIENT_ID=local-test.apps.googleusercontent.com -e GOOGLE_CLIENT_SECRET=local-test-only "network-academy-api:$tag" >/dev/null
+docker run -d --network "$net" --name "$net-api" --network-alias api -v "${ACADEMY_TEXTBOOK_DIR:-/var/lib/onenetlab/textbooks-v7}:/books:ro" -e ACADEMY_DB_CONNECTION -e ACADEMY_JWT_SECRET -e ASPNETCORE_ENVIRONMENT=Production -e ASPNETCORE_URLS=http://0.0.0.0:5080 -e GRADER_SHARED_SECRET -e GRADER_BASE_URL=http://grader:4190 -e ACADEMY_PUBLIC_URL=https://onenetlab.com -e ACADEMY_CORS_ORIGINS=https://onenetlab.com -e GOOGLE_CLIENT_ID=local-test.apps.googleusercontent.com -e GOOGLE_CLIENT_SECRET=local-test-only "network-academy-api:$tag" >/dev/null
 docker run -d --network "$net" --name "$net-web" --network-alias web "network-academy-web:$tag" >/dev/null
 docker exec "$net-web" nginx -t
 for i in $(seq 1 24); do docker exec "$net-web" wget -q -O /dev/null http://127.0.0.1/api/v1/health && break; sleep 1;done
@@ -45,6 +45,29 @@ for (const [path,status] of [['/labs',200],['/en/labs/router-basics',200],['/sit
 assert.match(await (await get('/en/labs')).text(),/<html lang="en"/)
 const templates=await (await get('/api/v1/exams/templates')).json()
 assert.deepEqual(templates.map(t=>t.count),[20,100])
+const book='/api/v1/textbooks/'
+assert.equal((await get(book+'ITN_Module_1.pdf')).status,401)
+const signup=await fetch('http://web/api/v1/auth/register',{method:'POST',headers:{'content-type':'application/json'},
+  body:JSON.stringify({email:crypto.randomUUID()+'@example.test',password:crypto.randomUUID()+'A2!',displayName:'Release check',acceptTerms:true})})
+assert.equal(signup.status,201)
+const auth={authorization:'Bearer '+(await signup.json()).token}
+assert.equal((await get(book+'index.json',auth)).status,404)
+assert.equal((await get('/api/v1/admin/bank',auth)).status,403)
+for (const [term,total] of [['ITN',17],['SRWE',16],['ENSA',14]]) {
+  for (let i=1; i<=total; i++) {
+    const file=term+'_Module_'+i+'.pdf'
+    const pdf=await get(book+file,{...auth,range:'bytes=0-4'})
+    assert.equal(pdf.status,206,file)
+    assert.match(pdf.headers.get('cache-control'),/no-store/)
+    assert.equal(await pdf.text(),'%PDF-')
+  }
+}
+const progress='/api/v1/me/progress'
+const saved=await fetch('http://web'+progress,{method:'PUT',headers:{...auth,'content-type':'application/json'},
+  body:JSON.stringify({kind:'book',resource:'ITN_Module_1.pdf',position:4,completed:false})})
+assert.equal(saved.status,200)
+assert.equal((await (await get(progress,auth)).json())[0].position,4)
+console.log('47 protected textbooks, learner permissions and reading progress verified on restored DB.')
 const providers=await (await get('/api/v1/auth/providers')).json();assert.equal(providers.google,true)
 const start=await get('/api/v1/auth/google/start?returnTo=%23%2Fcourses')
 assert.equal(start.status,302)

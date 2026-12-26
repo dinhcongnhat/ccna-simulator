@@ -39,6 +39,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { exportCanvas, exportRoom } from './state/exportWork';
 import { parseHash } from './routes';
 
+const Textbooks = lazy(() => import('./features/academy/Textbooks'));
 const QuestionBankView = lazy(() => import('./features/academy/QuestionBankView').then(m => ({ default: m.QuestionBankView })));
 const ExamView = lazy(() => import('./components/ExamView').then(m => ({ default: m.ExamView })));
 const PbqView = lazy(() => import('./components/pbq/PbqView').then(m => ({ default: m.PbqView })));
@@ -197,6 +198,11 @@ export function App({ hash }: { hash: string }) {
           <Navigation view={route.view}/>
           <DashboardView onNavigate={go} />
         </main>
+      ) : route.view === 'textbooks' ? (
+        <main id="main-content" className="catalog-wrap">
+          <Navigation view={route.view}/>
+          <Textbooks bookId={route.bookId} />
+        </main>
       ) : route.view === 'courses' ? (
         <main id="main-content" className="catalog-wrap">
           <Navigation view={route.view}/>
@@ -224,12 +230,12 @@ export function App({ hash }: { hash: string }) {
         </main>
       ) : route.view === 'pbq' ? (
         <main id="main-content" className="catalog-wrap">
-          <Navigation view={route.view}/>
+          {!isActiveTimedExam && <Navigation view={route.view}/>}
           <PbqView />
         </main>
       ) : route.view === 'exam' ? (
         <main id="main-content" className="catalog-wrap">
-          <Navigation view={route.view}/>
+          {!isActiveTimedExam && <Navigation view={route.view}/>}
           <ExamView />
         </main>
       ) : route.view === 'mylabs' ? (

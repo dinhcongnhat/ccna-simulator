@@ -390,7 +390,7 @@ export function LabCatalog({
           <button
             type="button"
             className="link"
-            onClick={() => window.confirm(isVi ? 'Xóa toàn bộ tiến độ lab đã lưu trong trình duyệt này?' : 'Forget all lab progress saved in this browser?') && forgetProgress()}
+            onClick={() => window.confirm(isVi ? 'Xóa toàn bộ tiến độ lab của bạn, kể cả trên tài khoản đang đăng nhập?' : 'Forget all lab progress, including the signed-in account?') && forgetProgress()}
           >
             {isVi ? 'Đặt lại tiến độ toàn bộ Lab' : 'Reset all progress'}
           </button>

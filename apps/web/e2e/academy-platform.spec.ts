@@ -27,7 +27,8 @@ test.describe('Network Academy Platform Modules, Admin Gate & Multi-Module Admin
     await page.getByTestId('open-pdf-bank').click();
     await expect(page.getByTestId('question-bank-view')).toBeVisible();
     await page.getByTestId('session-btn').click();
-    await page.getByRole('button', { name: /Nhập câu hỏi JSON/ }).click();
+    await expect(page.getByRole('button', { name: /Nhập câu hỏi JSON/ })).toHaveCount(0);
+    await expect(page.locator('#q-import-text')).toHaveCount(0);
     const payload = JSON.stringify({
       schemaVersion: 1,
       source: 'Original Unit Test Import',
@@ -50,11 +51,11 @@ test.describe('Network Academy Platform Modules, Admin Gate & Multi-Module Admin
         },
       ],
     });
-    await page.locator('#q-import-text').fill(payload);
-    await page.locator('.import-card input[type="checkbox"]').check();
-    await page.locator('.import-card button[type="submit"]').click();
-    await expect(page.locator('.import-card [role="status"]')).toContainText('Đã nạp 1 câu hỏi');
-
+    const questions: unknown[] = [];
+    await page.route('**/api/v1/questions/imports', route => {
+      expect(route.request().postDataJSON().rightsConfirmedByAdmin).toBe(true);
+      return route.fulfill({json:{accepted:1,duplicates:0,rejected:0}});
+    });
     // 4. Admin Portal & Authoring MUST be gated behind Admin Login when not signed in as Admin!
     const mockUsers = [
       { id: 'admin-1', email: 'admin@network-academy.local', displayName: 'Academy Admin', role: 'admin', createdAtUtc: '2026-01-01T00:00:00Z' },
@@ -72,6 +73,8 @@ test.describe('Network Academy Platform Modules, Admin Gate & Multi-Module Admin
     });
     await page.route('**/api/v1/admin/**', async (route) => {
       const url = route.request().url();
+      if (url.endsWith('/bank')) return route.fulfill({json:{questions, labs:[], papers:[]}});
+      if (url.endsWith('/questions')) questions.push({...route.request().postDataJSON(),id:'q-new',status:'needs_review'});
       if (url.includes('/analytics')) {
         return route.fulfill({
           status: 200,
@@ -139,6 +142,11 @@ test.describe('Network Academy Platform Modules, Admin Gate & Multi-Module Admin
     // 6. Module: Question Management -> add new CCNA question & verify it appears in Question Bank
     await page.getByTestId('admin-nav-questions').click();
     await expect(page.getByTestId('admin-module-questions')).toBeVisible();
+    await page.getByRole('button', { name: /Nhập câu hỏi JSON/ }).click();
+    await page.locator('#q-import-text').fill(payload);
+    await page.locator('.import-card input[type="checkbox"]').check();
+    await page.locator('.import-card button[type="submit"]').click();
+    await expect(page.getByTestId('admin-module-questions').getByRole('status')).toContainText('Chờ duyệt 1');
     await page.getByTestId('admin-add-question-btn').click();
     await page.getByTestId('admin-q-stem-input').fill('DHCP Server lắng nghe trên cổng UDP nào?');
     await page.getByTestId('admin-q-opt-a').fill('UDP 67');

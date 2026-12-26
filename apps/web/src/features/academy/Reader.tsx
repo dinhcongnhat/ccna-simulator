@@ -1,3 +1,5 @@
+import { apiClient } from '../../services/apiClient';
+import { track } from '../../state/learning';
 import { useEffect, useRef, useState } from 'react';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -7,11 +9,15 @@ GlobalWorkerOptions.workerSrc = worker;
 
 export default function Reader({
   book,
+  initialPage,
+  secured,
   url,
   close,
   vi,
 }: {
   book: Book;
+  initialPage?: number;
+  secured?: boolean;
   url: string;
   close: () => void;
   vi: boolean;
@@ -24,6 +30,7 @@ export default function Reader({
   const key = 'ebook:' + book.file;
   const [page, setPage] = useState(() => {
     try {
+      if (initialPage) return Math.min(book.pages, initialPage);
       return Math.max(1, Math.min(book.pages, parseInt(localStorage.getItem(key) ?? '') || 1));
     } catch {
       return 1;
@@ -33,7 +40,12 @@ export default function Reader({
   useEffect(() => {
     const modal = dialog.current!;
     modal.showModal();
-    const task = getDocument({ url, isEvalSupported: false });
+    const task = getDocument({
+      url,
+      isEvalSupported: false,
+      rangeChunkSize: 524288,
+      httpHeaders: secured ? { Authorization: 'Bearer ' + apiClient.getToken() } : undefined,
+    });
     let live = true;
     task.promise
       .then((doc) => {
@@ -47,7 +59,7 @@ export default function Reader({
       modal.close();
       void task.destroy();
     };
-  }, [url]);
+  }, [url, secured]);
   useEffect(() => {
     if (!pdf) return;
     let cancel: (() => void) | undefined;
@@ -72,7 +84,8 @@ export default function Reader({
             matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 260,
           );
           try {
-            localStorage.setItem(key, String(page));
+            if (secured) track('book', book.file, page === book.pages, page);
+            else localStorage.setItem(key, String(page));
           } catch {
             /* Private storage disabled */
           }
@@ -85,7 +98,7 @@ export default function Reader({
       live = false;
       cancel?.();
     };
-  }, [pdf, page, key]);
+  }, [pdf, page, key, secured, book.file, book.pages]);
   return (
     <dialog
       className="doc-reader"
@@ -104,14 +117,13 @@ export default function Reader({
       </div>
       <div className="doc-canvas">
         {failed ? (
-          <p>{vi ? 'Không đọc được trang. Hãy mở PDF.' : 'Page unavailable. Open PDF.'}</p>
+          <p>
+            {vi
+              ? 'Không tải được trang. Hãy kiểm tra kết nối và đăng nhập lại.'
+              : 'Page unavailable. Check your connection and sign in again.'}
+          </p>
         ) : (
-          <canvas
-            key={page}
-            ref={canvas}
-            style={{ width: zoom ? '180%' : '100%' }}
-            aria-label={book.title + ' · ' + page}
-          />
+          <canvas key={page} ref={canvas} style={{ width: zoom ? '180%' : '100%' }} aria-label={book.title + ' · ' + page} />
         )}
       </div>
       <div className="doc-tools">
@@ -130,9 +142,11 @@ export default function Reader({
         <button aria-pressed={zoom} onClick={() => enlarge(!zoom)}>
           {zoom ? '100%' : '180%'}
         </button>
-        <a href={url + '#page=' + page} target="_blank" rel="noreferrer">
-          PDF ↗
-        </a>
+        {!secured && (
+          <a href={url + '#page=' + page} target="_blank" rel="noreferrer">
+            PDF ↗
+          </a>
+        )}
       </div>
     </dialog>
   );

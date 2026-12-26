@@ -183,6 +183,7 @@ public sealed class ImportJob
 
 public sealed class ExamAttempt
 {
+    [MaxLength(120)] public string? PaperTitle { get; set; }
     public Guid Id { get; set; } = Guid.NewGuid();
     public Guid OwnerUserId { get; set; }
     [MaxLength(64)] public string TemplateId { get; set; } = "ccna-mock-v2";
@@ -265,4 +266,30 @@ public sealed class AuditEvent
     [MaxLength(64)] public string EntityType { get; set; } = string.Empty;
     [MaxLength(96)] public string EntityId { get; set; } = string.Empty;
     [MaxLength(400)] public string Summary { get; set; } = string.Empty;
+}
+
+public sealed class ExamPaper
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    [MaxLength(120)] public string Title { get; set; } = "";
+    public int Minutes { get; set; }
+    public bool Published { get; set; }
+    public string ItemKeysJson { get; set; } = "[]";
+    [System.ComponentModel.DataAnnotations.ConcurrencyCheck]
+    public int Revision { get; set; }
+    public DateTime UpdatedAtUtc { get; set; }
+}
+
+// Self-reported study progress, never used for exam scores.
+public sealed class StudyMark
+{
+    public Guid UserId { get; set; }
+    [MaxLength(12)] public string Kind { get; set; } = "";
+    [MaxLength(256)] public string Resource { get; set; } = "";
+    public int Position { get; set; }
+    public int Furthest { get; set; }
+    public bool Bookmarked { get; set; }
+    public int? QuizScore { get; set; }
+    public bool Completed { get; set; }
+    public DateTime UpdatedAtUtc { get; set; }
 }

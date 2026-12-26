@@ -4,6 +4,7 @@ type Link = readonly [string, string, string, string];
 const study: Link[] = [
   ['dashboard', '#/dashboard', 'Tổng quan', 'Overview'],
   ['courses', '#/courses', 'Lộ trình', 'Path'],
+  ['textbooks', '#/textbooks', 'Giáo trình', 'Textbooks'],
   ['catalog', '#/labs', 'Kho Lab', 'Labs'],
   ['mylabs', '#/my-labs', 'Lab của tôi', 'My Lab'],
 ];

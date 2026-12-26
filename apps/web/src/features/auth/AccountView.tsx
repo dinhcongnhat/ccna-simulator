@@ -1,3 +1,4 @@
+import { StudyChart } from '../academy/StudyChart';
 import { useEffect, useId, useState } from 'react';
 import { apiClient } from '../../services/apiClient';
 import { useAuth } from '../../state/auth';
@@ -102,6 +103,7 @@ export function AccountView({ onNavigate }: { onNavigate: (hash: string) => void
           </p>
         </div>
       </header>
+      <StudyChart />
 
       <section className="account-card" aria-labelledby={`${ids}-profile`}>
         <h2 id={`${ids}-profile`}>{isVi ? 'Hồ sơ' : 'Profile'}</h2>

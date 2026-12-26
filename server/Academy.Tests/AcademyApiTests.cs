@@ -211,6 +211,75 @@ public sealed class AcademyApiTests : IClassFixture<AcademyFactory>
     }
 
     [Fact]
+    public async Task Study_Progress_Is_Account_Scoped_And_Books_Are_Protected()
+    {
+        const string path = "/api/v1/me/progress";
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync("/api/v1/textbooks/ITN_Module_1.pdf")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await _client.GetAsync(path)).StatusCode);
+        var one = await RegisterAndAuthAsync("study-owner@test.local", "StrongPass123!", "Study owner");
+        var two = await RegisterAndAuthAsync("study-other@test.local", "StrongPass123!", "Study other");
+        _client.DefaultRequestHeaders.Authorization = new("Bearer", one.Token);
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.GetAsync("/api/v1/textbooks/index.json")).StatusCode);
+        foreach (var completed in new[]{ true, false })
+            (await _client.PutAsJsonAsync(path, new { kind="lab", resource="sl-dev-cli-001", completed, position=1, userId=two.User.Id })).EnsureSuccessStatusCode();
+        var data = await _client.GetFromJsonAsync<StudyMark[]>(path);
+        Assert.True(Assert.Single(data!).Completed);
+        (await _client.PutAsJsonAsync(path, new { kind="lesson", resource="intro", completed=true, position=1, bookmarked=true, quizScore=100 })).EnsureSuccessStatusCode();
+        var lesson = (await _client.GetFromJsonAsync<StudyMark[]>(path))!.Single(m => m.Kind == "lesson");
+        Assert.True(lesson.Bookmarked);
+        Assert.Equal(100, lesson.QuizScore);
+        _client.DefaultRequestHeaders.Authorization = new("Bearer", two.Token);
+        Assert.Empty((await _client.GetFromJsonAsync<StudyMark[]>(path))!);
+    }
+
+    [Fact]
+    public async Task Only_Admin_Can_Approve_And_Publish_Ordered_Exams_Without_Exposing_Keys()
+    {
+        var admin = await LoginAsync("admin@network-academy.local", "AdminDemo123!");
+        var student = await RegisterAndAuthAsync("paper@test.local", "StrongPass123!", "Paper student");
+        var teacher = await LoginAsync("instructor@network-academy.local", "InstructorDemo123!");
+        const string root = "/api/v1/";
+        var input = new AdminCreateQuestionRequest("test-ordered-1", "single-choice", "vi", "2.0", "beginner",
+            "Test ordered items", null, [new("aa","A"),new("bb","B")], ["bb"], "Private explanation");
+        foreach (var actor in new[]{student,teacher})
+        {
+            _client.DefaultRequestHeaders.Authorization = new("Bearer",actor.Token);
+            Assert.Equal(HttpStatusCode.Forbidden,(await _client.PostAsJsonAsync(root+"admin/questions",input)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden,(await _client.PostAsJsonAsync(root+"questions/imports",new {})).StatusCode);
+            foreach (var route in new[] { "bank", "integrations", "analytics", "audit", "users" })
+                Assert.Equal(HttpStatusCode.Forbidden, (await _client.GetAsync(root+"admin/"+route)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden,(await _client.PostAsJsonAsync(root+"admin/papers",new {})).StatusCode);
+        }
+        _client.DefaultRequestHeaders.Authorization = new("Bearer", admin.Token);
+        var q = await (await _client.PostAsJsonAsync(root+"admin/questions",input)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        var key = q.GetProperty("id").GetString()!;
+        var body = new { title="Test paper", minutes=25, published=true, keys=new[]{key,"exam-office"} };
+        Assert.Equal(HttpStatusCode.BadRequest,(await _client.PostAsJsonAsync(root+"admin/papers",body)).StatusCode);
+        (await _client.PostAsync(root+"questions/"+key+"/publish",null)).EnsureSuccessStatusCode();
+        var paper = await (await _client.PostAsJsonAsync(root+"admin/papers",body)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        var id = paper.GetProperty("id").GetString();
+        Assert.Equal(HttpStatusCode.Conflict,(await _client.PostAsync(root+"admin/questions/"+key+"/withdraw",null)).StatusCode);
+        _client.DefaultRequestHeaders.Authorization = new("Bearer",student.Token);
+        var catalog = await _client.GetStringAsync(root+"exams/papers");
+        Assert.Contains("Test paper",catalog);
+        Assert.DoesNotContain(key,catalog);
+        var attempt = await (await _client.PostAsJsonAsync(root+"exams/attempts",new {templateId="paper-"+id})).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(key,attempt.GetProperty("item").GetProperty("id").GetString());
+        Assert.DoesNotContain("Private explanation",attempt.ToString());
+        Assert.Equal("Test paper",attempt.GetProperty("attempt").GetProperty("paperTitle").GetString());
+        var path = root+"exams/attempts/"+attempt.GetProperty("attempt").GetProperty("id").GetString();
+        (await _client.PutAsJsonAsync(path+"/answers",new {questionId=key,selectedIds=new[]{"b"},revision=0})).EnsureSuccessStatusCode();
+        var next = await (await _client.PostAsJsonAsync(path+"/next",new {questionId=key,target=1,revision=1})).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("exam-office",next.GetProperty("item").GetProperty("lab").GetString());
+        Assert.Contains("Test paper",await _client.GetStringAsync(root+"exams/history"));
+        _client.DefaultRequestHeaders.Authorization = new("Bearer",admin.Token);
+        (await _client.PostAsJsonAsync(root+"admin/papers",new {id,revision=1,body.title,body.minutes,published=false,body.keys})).EnsureSuccessStatusCode();
+        Assert.DoesNotContain("Test paper",await _client.GetStringAsync(root+"exams/papers"));
+        _client.DefaultRequestHeaders.Authorization = new("Bearer",student.Token);
+        Assert.Contains("exam-office",await _client.GetStringAsync(path));
+    }
+
+    [Fact]
     public async Task ForwardOnlyExam_Resumes_Owned_Revision_And_Locks_Old_Item()
     {
         const string path="/api/v1/exams/attempts";

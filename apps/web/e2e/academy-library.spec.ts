@@ -126,7 +126,7 @@ test('the pages show real progress', async ({ page }) => {
 
 test('the study and the practice pages each share one row of tabs', async ({ page }) => {
   await page.goto('./#/dashboard');
-  for (const [name, hash] of [['Lộ trình', 'courses'], ['Kho Lab', 'labs'], ['Lab của tôi', 'my-labs'], ['Tổng quan', 'dashboard']]) {
+  for (const [name, hash] of [['Lộ trình', 'courses'], ['Giáo trình', 'textbooks'], ['Kho Lab', 'labs'], ['Lab của tôi', 'my-labs'], ['Tổng quan', 'dashboard']]) {
     await page.locator('.course-tabs').getByRole('button', { name, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`#/${hash}$`));
     await expect(page.locator('.course-tabs [aria-current="page"]')).toHaveText(name!);
@@ -170,4 +170,19 @@ test('an empty My Lab offers three ways to begin', async ({ page }) => {
   await expect(page.locator('.mylab-source.active input')).toHaveValue('sandbox');
   await page.getByTestId('mylab-create-submit').click();
   await expect(page.locator('.device-node')).toHaveCount(18);
+});
+
+test('all three textbook terms are discoverable on mobile and a guest returns to the chosen module after login', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('./#/dashboard');
+  await page.locator('.course-tabs').getByRole('button', { name: 'Giáo trình' }).click();
+  const books = page.locator('.book-node');
+  for (const [i, count] of [17,16,14].entries()) {
+    await page.locator('.book-terms button').nth(i).click();
+    await expect(books).toHaveCount(count);
+    await expect(books.last().locator('strong')).not.toBeEmpty();
+  }
+  await expect(page.locator('.doc-reader')).toHaveCount(0);
+  await books.last().click();
+  await expect(page).toHaveURL(/#\/login\?next=%23%2Ftextbooks%2FENSA_Module_14.pdf$/);
 });

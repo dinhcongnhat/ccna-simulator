@@ -1,0 +1,212 @@
+.textbooks .book-terms,
+.book-network {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-block: 24px;
+}
+.book-terms button,
+.book-network .book-node {
+  position: relative;
+  text-align: left;
+  min-width: 0;
+  padding: 20px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  color: var(--text);
+  display: flex;
+  gap: 14px;
+}
+.book-terms button {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  white-space: normal;
+}
+.book-terms button > span,
+.book-toolbar {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--accent-hover);
+}
+.book-terms small {
+  margin-left: auto;
+  color: var(--muted);
+}
+.book-terms strong {
+  font-size: 18px;
+  line-height: 1.35;
+  flex: 1;
+}
+.book-terms button[aria-pressed='true'],
+.book-network .book-node:hover {
+  background: linear-gradient(112deg, var(--accent-soft), var(--panel));
+  border-color: var(--accent);
+}
+.book-toolbar {
+  justify-content: space-between;
+}
+.book-toolbar h2 {
+  margin: 0;
+  color: var(--text);
+}
+.book-toolbar input {
+  width: min(100%, 310px);
+}
+.book-network {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 50px;
+  background: linear-gradient(
+    90deg,
+    transparent calc(50% - 3px),
+    #2586ef calc(50% - 3px),
+    #31d6e7 calc(50% + 3px),
+    transparent calc(50% + 3px)
+  );
+}
+:root .catalog-wrap .book-network .book-node {
+  color: var(--text);
+}
+.book-network .book-node {
+  align-items: center;
+  padding: 17px;
+  text-decoration: none;
+}
+.book-node:after {
+  content: '';
+  position: absolute;
+  background: var(--accent);
+  height: 3px;
+  width: 26px;
+  top: 50%;
+  left: 100%;
+}
+.book-node:nth-child(even):after {
+  left: auto;
+  right: 100%;
+}
+.book-node div {
+  flex: 1;
+}
+.book-node small {
+  display: block;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.book-node > span {
+  color: var(--accent-hover);
+  font-size: 14px;
+  font-weight: 600;
+}
+.book-node .book-port {
+  font: bold 17px var(--font-mono);
+  padding: 12px;
+  background: var(--accent-soft);
+  border-radius: 11px;
+}
+.textbooks progress,
+.study-chart progress {
+  display: block;
+  height: 6px;
+  width: 100%;
+  margin: 6px 0 0;
+  accent-color: var(--accent);
+}
+@media (max-width: 800px) {
+  .textbooks .book-terms {
+    gap: 7px;
+  }
+  .book-terms button {
+    padding: 12px 6px;
+    gap: 6px;
+  }
+  .book-terms button > span {
+    font-size: 12px;
+    gap: 4px;
+    justify-content: center;
+  }
+  .book-terms small {
+    flex-basis: 100%;
+    text-align: center;
+    margin: auto;
+  }
+  .book-terms button strong,
+  .book-terms svg {
+    display: none;
+  }
+  .book-network {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: 18px;
+    background: linear-gradient(to right, var(--accent) 3px, transparent 3px);
+  }
+  .book-network .book-node {
+    gap: 9px;
+    padding: 12px;
+    font-size: 14px;
+  }
+  .book-network .book-node:after {
+    left: auto;
+    right: 100%;
+    width: 18px;
+  }
+  .book-node .book-port {
+    padding: 8px;
+  }
+}
+.study-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-block: 16px;
+}
+.study-stats span {
+  background: var(--accent-soft);
+  padding: 12px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.study-stats b {
+  display: block;
+  font-size: 24px;
+  color: var(--accent-hover);
+}
+.study-chart .study-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 40%) 1fr 50px;
+  gap: 12px;
+  color: var(--text);
+  align-items: center;
+  text-decoration: none;
+  font-size: 14px;
+  padding: 8px 0;
+}
+.study-row b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.study-row:hover span {
+  text-decoration: underline;
+}
+.study-row progress {
+  margin: 0;
+}
+.study-next {
+  display: block;
+  padding: 10px 0;
+  font-weight: 600;
+}
+@media (max-width: 520px) {
+  .study-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .study-stats span {
+    padding: 8px;
+    overflow-wrap: anywhere;
+  }
+  .study-stats b {
+    font-size: 17px;
+  }
+}

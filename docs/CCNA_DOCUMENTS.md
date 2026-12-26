@@ -1,8 +1,19 @@
 # Kế hoạch số hóa CCNA Documents
 
-Bản nội bộ ngày 25/12/2026 đã nhập dữ liệu tại máy phát triển. Bản dựng mặc định chỉ chứa giao diện và kho cũ. Dữ liệu mới nằm ngoài Git để tránh đưa bản giảng viên và đáp án vào bản phát hành công khai.
+Ngày 26/12/2026, chủ hệ thống xác nhận cho phép học viên đăng nhập đọc giáo trình CCNA v7 cả ba kỳ sau khi tách hướng dẫn giảng viên. Truy cập **Lộ trình CCNA → Giáo trình** tại `/#/textbooks`. Khách xem danh mục. API kiểm tra phiên trước khi trả PDF. Các số liệu ở mục 1 và 2 bên dưới là kiểm kê thư mục nội bộ.
 
-## 1. Kiểm kê và chuẩn hóa
+| Bản học viên | Học phần | Số trang tiếng Anh |
+|---|---:|---:|
+| Kỳ 1 · ITN | 17 | 734 |
+| Kỳ 2 · SRWE | 16 | 675 |
+| Kỳ 3 · ENSA | 14 | 798 |
+| Tổng | 47 | 2.207 |
+
+Sau khi tạo bản xem trước theo mục 3, chạy `python3 tools/student_books.py /var/lib/onenetlab/textbooks-v7` cho lần tạo đầu tiên. Công cụ bỏ các trang trước bìa học viên, tạo PDF mới và đọc thử từng trang. Đối chiếu `index.json` với `apps/web/src/features/academy/textbooks.json`. Khi cập nhật, dùng thư mục phiên bản mới, kiểm tra và thay đồng thời danh mục web và biến `ACADEMY_TEXTBOOK_DIR`. Sao lưu riêng thư mục PDF. Chỉ container API gắn thư mục này ở chế độ chỉ đọc. Không bật `VITE_CCNA_CONTENT` cho luồng giáo trình.
+
+Danh mục và điều khiển hỗ trợ VI/EN. PDF giữ nguyên ngôn ngữ nguồn. Khi một trang hiển thị thành công, API lưu trang gần nhất và trang xa nhất vào tài khoản. Đọc đến trang cuối sẽ đánh dấu xong học phần. Hồ sơ cá nhân hiển thị biểu đồ theo từng kỳ và chặng học. Tiến độ tự học tách khỏi kết quả thi do máy chủ chấm.
+
+## 1. Kiểm kê và chuẩn hóa nội bộ
 
 | Kì | Nguồn | Ebook | Trang | Tệp Packet Tracer |
 |---|---|---:|---:|---:|
@@ -16,9 +27,9 @@ Bản nội bộ ngày 25/12/2026 đã nhập dữ liệu tại máy phát tri�
 - Kho Lab → Packet Tracer có 99 PKA và 7 PKT. Trong đó 101 tệp nằm ngoài ZIP. ZIP bổ sung hai tệp Skill-S1 và ba biến thể cùng tên nhưng khác nội dung. Gắn nhãn ZIP, loại bản trùng SHA-256. Kì được xác định theo thư mục nguồn, bao gồm Test Final của Kì 3. Tải về để mở bằng Packet Tracer.
 - Tài liệu bổ trợ gồm hai DOC Kì 1, một XLSX Kì 2, một PDF và một JPG dùng chung. Bỏ qua tệp khóa Office và XML phụ của OneDrive. Giữ nguyên thư mục nguồn.
 
-## 2. Kho luyện đề theo thư mục
+## 2. Kho luyện đề theo thư mục trong bản xem trước
 
-Mở Luyện & Thi → Kho câu hỏi để chọn Part. Bộ PDF 246 câu và luyện tổng hợp vẫn có thư mục riêng. Các Part giữ nguyên tiếng Anh, thứ tự và số câu. Khi rời đề, phiên làm bài này kết thúc.
+Trong môi trường nội bộ, mở Luyện & Thi → Kho câu hỏi để chọn Part. Trên website, quản trị viên dùng `/#/admin` để soạn hoặc nhập câu, duyệt, sắp xếp câu và lab, đặt thời gian và xuất bản từng đề. Kho đề chỉ hiện đề đã xuất bản. Các Part trong thư mục xem trước chưa được cấp quyền phát hành. Bộ PDF 246 câu và luyện tổng hợp vẫn có thư mục riêng. Các Part giữ nguyên tiếng Anh, thứ tự và số câu. Khi rời đề, phiên làm bài này kết thúc.
 
 | Part | Câu | Chấm theo khóa gốc | Tự đối chiếu |
 |---|---:|---:|---:|
@@ -46,7 +57,7 @@ node tools/check-ccna-documents.mjs
 
 Trình nhập tạo apps/web/ccna-preview, index.json, sources.json chứa SHA-256 nguồn và từng part-N.json. Chạy trên máy nội bộ, không mở Vite ra Internet. Khi cập nhật, tạo bản sao riêng của bộ cũ, nhập từ nguồn vào thư mục đầu ra sạch, so sánh danh sách và SHA-256. Kiểm tra lại số lượng kỳ vọng trong trình nhập và kiểm thử nếu bổ sung module hoặc đề. Chạy lại kiểm thử trước khi đổi phiên bản. Không lấy toàn bộ thư mục xem thử đưa vào bản phát hành.
 
-## 4. Các bước còn lại để phát hành
+## 4. Điều kiện phát hành tài liệu bổ sung
 
 1. Quản trị viên xác nhận quyền sử dụng từng nguồn, phiên bản và đối tượng được truy cập. Loại nội dung đề thi bảo mật và nguồn chưa đủ quyền. Giảng viên tách phần Instructor Planning Guide, đáp án lab và slide nội bộ khỏi bộ học viên. So sánh sơ đồ, phông chữ, nội dung chồng lớp và liên kết trên PDF với bản gốc.
 2. Giảng viên kiểm tra đáp án và ảnh từng câu theo số trang nguồn. Chuyển các câu kéo thả sang cặp ghép có thể chấm sau khi duyệt. Bản hiện tại dành cho luyện tập, khóa đáp án nằm trong dữ liệu trình duyệt. Muốn dùng cho thi tính điểm cần tạo phiên và chấm phía máy chủ, tách khóa khỏi dữ liệu gửi xuống.

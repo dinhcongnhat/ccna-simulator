@@ -1,3 +1,5 @@
+import { track, useLearning } from '../../state/learning';
+import { useAuth } from '../../state/auth';
 import { Library } from './Documents';
 import { Glyph } from '../../components/Glyph';
 import { brandText } from '../../components/BrandLogo';
@@ -105,16 +107,20 @@ export function LearningPath({ stage }: { stage?: string }) {
     vi = locale === 'vi';
   const progress = useStudy((s) => s.progress);
   const hidden = useCustomContent((s) => s.hiddenBuiltinLabIds);
+  const uid = useAuth(s => s.user?.id);
+  const marks = useLearning(s => s.marks);
   const [passed, setPassed] = useState<string[]>([]);
   useEffect(() => {
+    if (uid) return;
     void academyDb.lessonProgress
       .toArray()
       .then((rows) => setPassed(rows.filter((r) => r.completed).map((r) => r.lessonId)))
       .catch(() => {});
-  }, []);
+  }, [uid]);
+  const finished = (url: string) => !!marks['lesson:'+url]?.completed || (!uid && passed.includes(url));
   const units = data.units;
   const list = pathStages(locale, hidden).map(({ slug, title, labs }, i) => {
-    const done = i === 1 ? units.filter((u) => passed.includes(u.url)).length : labs.filter((l) => progress[l.id]?.completedAt).length;
+    const done = i === 1 ? units.filter((u) => finished(u.url)).length : labs.filter((l) => progress[l.id]?.completedAt).length;
     return { slug, index: i + 1, title, labs, done, total: i === 1 ? units.length : labs.length };
   });
   const current = list.find((x) => x.slug === stage);
@@ -181,16 +187,18 @@ export function LearningPath({ stage }: { stage?: string }) {
             <>
               <p>
                 {vi
-                  ? 'Đọc từng chủ đề và hoàn thành các câu hỏi để lưu tiến độ trên thiết bị này.'
-                  : 'Read each topic and answer the questions to save progress on this device.'}
+                  ? 'Đọc từng chủ đề và hoàn thành các câu hỏi để lưu tiến độ.'
+                  : 'Read each topic and answer the questions to save progress.'}
               </p>
               {units.map((unit, index) => (
                 <Unit
                   key={unit.url}
                   unit={unit}
                   index={index}
-                  done={passed.includes(unit.url)}
+                  done={finished(unit.url)}
                   complete={() => {
+                    track('lesson', unit.url, true);
+                    if (uid) return;
                     setPassed((prev) => [...new Set([...prev, unit.url])]);
                     void academyDb.lessonProgress
                       .put({ lessonId: unit.url, completed: true, bookmarked: false, updatedAt: Date.now(), quizScore: 100 })

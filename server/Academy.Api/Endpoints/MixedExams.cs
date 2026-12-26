@@ -13,7 +13,7 @@ internal static class MixedExams
 {
     internal const string Local = "mixed-cnetlab-v1", Free = "mixed-ccna-free-v1";
     internal static readonly string[] Names = [Local, Free];
-    internal static bool IsMixed(ExamAttempt a) => Names.Contains(a.TemplateId);
+    internal static bool IsMixed(ExamAttempt a) => Names.Contains(a.TemplateId) || a.TemplateId.StartsWith("paper-");
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     internal record Item(string Id, string Domain, string Prompt, string Vi, string[] Choices,
         string[] Rows, string[] Answers, string Explanation, string Lab, string Practice,
@@ -23,8 +23,10 @@ internal static class MixedExams
     internal record Move(string QuestionId, int Target, long Revision);
     private record Answer(string[] SelectedIds, Command[] Commands, bool Flagged);
     private record Session(int Current, long Revision, Dictionary<string, Answer> Saved);
-    private record Template(string Id, string Name, int Minutes, bool ForwardOnly, Item[] Items);
+    internal record Template(string Id, string Name, int Minutes, bool ForwardOnly, Item[] Items);
     private static readonly Template[] Templates = [Load(Local, "OneNetLab Mixed", 40, false, 20), Load(Free, "CCNA · SwitchLab", 120, true, 100)];
+    internal static readonly Dictionary<string, Item> LabBank = Templates.SelectMany(t => t.Items)
+        .Where(i => i.Lab != "").DistinctBy(i => i.Lab).ToDictionary(i => i.Lab);
     private static Template Load(string id, string title, int minutes, bool forward, int count)
     {
         using var file = typeof(MixedExams).Assembly.GetManifestResourceStream($"Academy.Api.Content.{id}.json");
@@ -60,6 +62,7 @@ internal static class MixedExams
     {
         a.Id,
         a.TemplateId,
+        a.PaperTitle,
         a.Status,
         a.StartedAtUtc,
         a.ExpiresAtUtc,
@@ -90,15 +93,16 @@ internal static class MixedExams
     }
     internal static async Task<IResult> Start(string id, Guid uid, AcademyDbContext db)
     {
-        var template = Templates.FirstOrDefault(t => t.Id == id);
+        var template = Templates.FirstOrDefault(t => t.Id == id) ?? await ExamPublishing.Resolve(id, db);
         if (template is null) return Results.BadRequest(new { message = "Unknown exam." });
-        var current = await db.ExamAttempts.FirstOrDefaultAsync(a => a.OwnerUserId == uid && Names.Contains(a.TemplateId) && a.Status == "in_progress");
+        var current = await db.ExamAttempts.FirstOrDefaultAsync(a => a.OwnerUserId == uid && (Names.Contains(a.TemplateId) || a.TemplateId.StartsWith("paper-")) && a.Status == "in_progress");
         if (current != null) return current.TemplateId == id ? View(current) : Results.Conflict(new { message = "Finish the active exam first." });
         var now = DateTime.UtcNow;
         var attempt = new ExamAttempt
         {
             OwnerUserId = uid,
             TemplateId = id,
+            PaperTitle = id.StartsWith("paper-") ? template.Name : null,
             StartedAtUtc = now,
             ExpiresAtUtc = now.AddMinutes(template.Minutes),
             QuestionIdsJson = JsonSerializer.Serialize(template.Items, Json),
@@ -211,8 +215,8 @@ internal static class MixedExams
         api.MapGet("/exams/history", async (ClaimsPrincipal p, AcademyDbContext db) =>
         {
             var uid = User(p);
-            var list = await db.ExamAttempts.AsNoTracking().Where(a => a.OwnerUserId == uid && Names.Contains(a.TemplateId))
-                .OrderByDescending(a => a.StartedAtUtc).Take(100).Select(a => new { a.Id, a.TemplateId, a.Status, a.StartedAtUtc, a.ExpiresAtUtc, a.SubmittedAtUtc, a.ScaledScore, a.Passed, a.MaxScore }).ToListAsync();
+            var list = await db.ExamAttempts.AsNoTracking().Where(a => a.OwnerUserId == uid && (Names.Contains(a.TemplateId) || a.TemplateId.StartsWith("paper-")))
+                .OrderByDescending(a => a.StartedAtUtc).Take(100).Select(a => new { a.Id, a.TemplateId, a.PaperTitle, a.Status, a.StartedAtUtc, a.ExpiresAtUtc, a.SubmittedAtUtc, a.ScaledScore, a.Passed, a.MaxScore }).ToListAsync();
             return Results.Ok(list);
         }).RequireAuthorization();
         var group = api.MapGroup("/exams/attempts/{id:guid}").RequireAuthorization();
@@ -253,7 +257,7 @@ internal sealed class ExamExpiry(IServiceScopeFactory scopes, ILogger<ExamExpiry
                 await using var scope = scopes.CreateAsyncScope();
                 var db = scope.ServiceProvider.GetRequiredService<AcademyDbContext>();
                 var grader = scope.ServiceProvider.GetRequiredService<IGraderClient>();
-                var expired = await db.ExamAttempts.Where(a => MixedExams.Names.Contains(a.TemplateId) && a.Status == "in_progress" && a.ExpiresAtUtc <= DateTime.UtcNow)
+                var expired = await db.ExamAttempts.Where(a => (MixedExams.Names.Contains(a.TemplateId) || a.TemplateId.StartsWith("paper-")) && a.Status == "in_progress" && a.ExpiresAtUtc <= DateTime.UtcNow)
                     .OrderBy(a => a.ExpiresAtUtc).Take(10).ToListAsync(ct);
                 foreach (var a in expired) await MixedExams.Grade(a, db, grader, ct);
             }

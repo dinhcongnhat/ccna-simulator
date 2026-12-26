@@ -394,3 +394,30 @@
     min-height: 250px;
   }
 }
+
+/* Keep the toolbar and its popovers in the same color scheme. */
+.catalog-wrap .academy-page.bank-running > .library-head {
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 14px;
+}
+.catalog-wrap .bank-running .library-head :is(.qbank-score, summary) { color:var(--text); }
+.catalog-wrap .bank-running .library-head .qbank-score { display:flex; gap:9px; align-items:center; }
+.catalog-wrap .bank-running .library-head .ok-text {color:var(--accent-hover)}
+.bank-running .library-bar {margin:0;}
+.bank-running .session-title { margin-right:auto; }
+.catalog-wrap :is(.exam-bar,.attempt-bar,.doc-tools:first-child,.page-banner) .lang-switch {
+  background:#072d47; border-color:#658098;
+}
+.catalog-wrap :is(.exam-bar,.attempt-bar,.doc-tools:first-child,.page-banner) .lang-switch button[aria-pressed=false] {
+  color:#edf7ff; background:transparent;
+}
+.catalog-wrap .page-banner .banner-actions button:not(.btn-primary),
+.catalog-wrap :is(.exam-bar,.attempt-bar) > button:not(.btn-primary,.link) {
+  background:#0d3151; border:1px solid #679ad1; color:white;
+}
+.catalog-wrap .page-banner .banner-actions button:not(.btn-primary):hover,
+.catalog-wrap :is(.exam-bar,.attempt-bar) > button:not(.btn-primary,.link):hover {background:#185581}
+.published-papers {margin-block:20px}
+.published-papers h2 {overflow-wrap:anywhere}
+.catalog-wrap .bank-home .exam-cards > section {gap:8px}
+.catalog-wrap .bank-home .exam-cards button {width:100%}

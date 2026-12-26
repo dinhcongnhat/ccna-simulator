@@ -14,7 +14,6 @@ import {
   type Objective,
   type Topology,
 } from '@ccna-sim/engine';
-import type { ImportQuestionItem } from '@ccna-sim/contracts';
 import type { XY } from './network';
 
 export interface StoredCustomLab {
@@ -39,10 +38,6 @@ export interface ManagedUserRecord {
 
 const CUSTOM_LABS_KEY = 'cnetlab:custom-labs:v1';
 const HIDDEN_BUILTIN_LABS_KEY = 'cnetlab:hidden-labs:v1';
-const ADMIN_QUESTIONS_KEY = 'cnetlab:admin-questions:v1';
-const DELETED_QUESTIONS_KEY = 'cnetlab:deleted-questions:v1';
-const LOCAL_USERS_KEY = 'cnetlab:local-users:v1';
-
 function loadJson<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key);
@@ -59,13 +54,6 @@ function saveJson(key: string, value: unknown): void {
     // ignore storage quota errors
   }
 }
-
-/**
- * Browser-only user records an offline admin adds by hand. Starts empty: earlier builds seeded
- * three sample accounts here, and those are dropped on load so no fake users are listed.
- */
-const DEFAULT_LOCAL_USERS: ManagedUserRecord[] = [];
-const isLegacySeedUser = (u: ManagedUserRecord) => u.id.startsWith('seed-') && u.email.endsWith('@network-academy.local');
 
 /** Captures the live Sandbox topology into a runnable, gradable LabDefinition. */
 export function snapshotTopologyToLabDefinition(params: {
@@ -124,30 +112,16 @@ export function snapshotTopologyToLabDefinition(params: {
 interface CustomContentState {
   customLabs: StoredCustomLab[];
   hiddenBuiltinLabIds: string[];
-  adminQuestions: ImportQuestionItem[];
-  deletedQuestionIds: string[];
-  localUsers: ManagedUserRecord[];
-
   saveCustomLab: (lab: StoredCustomLab) => void;
   deleteCustomLab: (id: string) => void;
   toggleCustomLabPublished: (id: string) => void;
   toggleBuiltinLabHidden: (id: string) => void;
 
-  upsertAdminQuestion: (q: ImportQuestionItem) => void;
-  bulkAddAdminQuestions: (items: ImportQuestionItem[]) => number;
-  deleteQuestion: (externalId: string) => void;
-
-  upsertLocalUser: (u: ManagedUserRecord) => void;
-  deleteLocalUser: (id: string) => void;
 }
 
 export const useCustomContent = create<CustomContentState>((set, get) => ({
   customLabs: loadJson<StoredCustomLab[]>(CUSTOM_LABS_KEY, []),
   hiddenBuiltinLabIds: loadJson<string[]>(HIDDEN_BUILTIN_LABS_KEY, []),
-  adminQuestions: loadJson<ImportQuestionItem[]>(ADMIN_QUESTIONS_KEY, []),
-  deletedQuestionIds: loadJson<string[]>(DELETED_QUESTIONS_KEY, []),
-  localUsers: loadJson<ManagedUserRecord[]>(LOCAL_USERS_KEY, DEFAULT_LOCAL_USERS).filter((u) => !isLegacySeedUser(u)),
-
   saveCustomLab: (lab) => {
     const next = [...get().customLabs.filter((l) => l.id !== lab.id), lab];
     saveJson(CUSTOM_LABS_KEY, next);
@@ -175,43 +149,6 @@ export const useCustomContent = create<CustomContentState>((set, get) => ({
     set({ hiddenBuiltinLabIds: next });
   },
 
-  upsertAdminQuestion: (q) => {
-    const next = [q, ...get().adminQuestions.filter((x) => x.externalId !== q.externalId)];
-    const del = get().deletedQuestionIds.filter((id) => id !== q.externalId);
-    saveJson(ADMIN_QUESTIONS_KEY, next);
-    saveJson(DELETED_QUESTIONS_KEY, del);
-    set({ adminQuestions: next, deletedQuestionIds: del });
-  },
-
-  bulkAddAdminQuestions: (items) => {
-    const existing = new Set(get().adminQuestions.map((x) => x.externalId));
-    const added = items.filter((it) => !existing.has(it.externalId));
-    if (added.length === 0) return 0;
-    const next = [...added, ...get().adminQuestions];
-    saveJson(ADMIN_QUESTIONS_KEY, next);
-    set({ adminQuestions: next });
-    return added.length;
-  },
-
-  deleteQuestion: (externalId) => {
-    const nextAdmin = get().adminQuestions.filter((x) => x.externalId !== externalId);
-    const nextDel = [...new Set([...get().deletedQuestionIds, externalId])];
-    saveJson(ADMIN_QUESTIONS_KEY, nextAdmin);
-    saveJson(DELETED_QUESTIONS_KEY, nextDel);
-    set({ adminQuestions: nextAdmin, deletedQuestionIds: nextDel });
-  },
-
-  upsertLocalUser: (u) => {
-    const next = [...get().localUsers.filter((x) => x.id !== u.id), u];
-    saveJson(LOCAL_USERS_KEY, next);
-    set({ localUsers: next });
-  },
-
-  deleteLocalUser: (id) => {
-    const next = get().localUsers.filter((x) => x.id !== id);
-    saveJson(LOCAL_USERS_KEY, next);
-    set({ localUsers: next });
-  },
 }));
 
 /** Resolves ANY lab — built-in 84 CCNA labs OR Admin-published labs OR Personal Custom labs! */

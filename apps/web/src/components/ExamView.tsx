@@ -97,6 +97,7 @@ function Setup() {
         </section>
         <MixedTemplates />
       </div>
+      <MixedTemplates papers />
       <section className="exam-weights" aria-label={vi ? 'Tỷ lệ chủ đề' : 'Domain weights'}>
         <h2>{vi ? 'Tỷ lệ chủ đề trong đề nhanh và đề đầy đủ' : 'What the quick and full exams cover'}</h2>
         <ul>

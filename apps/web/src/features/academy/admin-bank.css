@@ -1,0 +1,66 @@
+.editor-bank,
+.editor-bank .panel-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.editor-actions,
+.editor-bank .editor-line {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.editor-bank .editor-line {
+  border-top: 1px solid var(--border);
+  padding-block: 12px;
+}
+.editor-line :is(span, details, input:not([type='checkbox'])),
+.editor-actions input[type='search'] {
+  flex: 1;
+  min-width: 100px;
+}
+.editor-line summary,
+.editor-bank summary {
+  cursor: pointer;
+}
+.editor-bank small {
+  color: var(--muted);
+}
+.editor-actions button[aria-pressed='true'] {
+  color: var(--accent-hover);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.editor-bank input,
+.editor-bank select,
+.editor-bank textarea {
+  max-width: 100%;
+}
+.editor-bank input[type='number'] {
+  width: 86px;
+}
+.editor-bank pre {
+  white-space: pre-wrap;
+}
+.editor-bank textarea {
+  width: 100%;
+  padding: 12px;
+  resize: vertical;
+  min-height: 70px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.editor-bank input:not([type='checkbox'], [type='file']),
+.editor-bank select {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 9px;
+}

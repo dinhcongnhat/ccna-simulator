@@ -1,3 +1,4 @@
+import { track, useLearning, clearLabs } from './learning';
 import { create } from 'zustand';
 import {
   type Annotation,
@@ -14,11 +15,11 @@ import { useNetwork, type XY } from './network';
 import { useAuth } from './auth';
 import { findAnyLab } from './customContent';
 
-const STORAGE_KEY = 'ccna-sim:progress:v1';
+const storageKey = () => 'ccna-sim:progress:v1' + (useAuth.getState().user ? ':' + useAuth.getState().user!.id : '');
 
 function loadProgress(): ProgressStore {
   try {
-    return parseProgress(localStorage.getItem(STORAGE_KEY));
+    return parseProgress(localStorage.getItem(storageKey()));
   } catch {
     return {};
   }
@@ -26,7 +27,7 @@ function loadProgress(): ProgressStore {
 
 function saveProgress(progress: ProgressStore): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(progress));
+    localStorage.setItem(storageKey(), JSON.stringify(progress));
   } catch {
     // Private windows and blocked storage: progress lasts for this visit only.
   }
@@ -84,6 +85,7 @@ export const useStudy = create<StudyState>((set, get) => ({
     paused.delete(lab.id);
     const progress = Progress.start(get().progress, lab.id);
     saveProgress(progress);
+    track('lab', lab.id, !!progress[lab.id]?.completedAt);
     set({ run, progress, probes: new Map(), probesAt: undefined, completed: false, hints: new Set(), showSolution: false });
     net.load(run.topology, run.positions, run.annotations);
     get().regrade();
@@ -117,6 +119,7 @@ export const useStudy = create<StudyState>((set, get) => ({
     const passed = results.filter((r) => r.status === 'pass').length;
     const progress = Progress.check(get().progress, run.lab.id, passed, results.length);
     saveProgress(progress);
+    track('lab', run.lab.id, !!progress[run.lab.id]?.completedAt);
     // Pings ran on the virtual clock: redraw, but do not invalidate the probe results just taken.
     useNetwork.getState().touch(false);
     set({ results, probes, probesAt: useNetwork.getState().configVersion, progress, completed: isComplete(results) });
@@ -143,7 +146,8 @@ export const useStudy = create<StudyState>((set, get) => ({
     set({ showSolution: true, progress });
   },
 
-  forgetProgress: () => {
+  forgetProgress: async () => {
+    if (!await clearLabs()) { window.alert('Không thể xóa tiến độ / Could not reset progress'); return; }
     paused.clear();
     saveProgress({});
     set({ progress: {} });
@@ -162,3 +166,17 @@ export const useStudy = create<StudyState>((set, get) => ({
 useNetwork.subscribe((s, prev) => {
   if (s.configVersion !== prev.configVersion) useStudy.getState().regrade();
 });
+
+function restoreLabs() {
+  let progress = loadProgress();
+  for (const m of Object.values(useLearning.getState().marks)) {
+    if (m.kind !== 'lab' || !findAnyLab(m.resource)) continue;
+    const time = Date.parse(m.updatedAtUtc);
+    progress = Progress.start(progress, m.resource, time);
+    if (m.completed) progress[m.resource]!.completedAt ??= time;
+  }
+  saveProgress(progress);
+  useStudy.setState({ progress });
+}
+useAuth.subscribe((state, prev) => { if (state.user?.id !== prev.user?.id) restoreLabs(); });
+useLearning.subscribe((state, prev) => { if (prev.loading && !state.loading) restoreLabs(); });

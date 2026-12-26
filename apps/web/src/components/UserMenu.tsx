@@ -78,7 +78,7 @@ export function UserMenu({ onNavigate }: { onNavigate: (hash: string) => void })
             {t(locale, 'navPersonal')}
           </button>
           <button type="button" role="menuitem" onClick={() => pick('#/account')}>
-            {isVi ? 'Tài khoản' : 'Account'}
+            {isVi ? 'Hồ sơ cá nhân' : 'My profile'}
           </button>
           {user.role === 'admin' && (
             <button type="button" role="menuitem" onClick={() => pick('#/admin')}>

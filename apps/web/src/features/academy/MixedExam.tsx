@@ -16,6 +16,7 @@ import '../../components/pbq/pbq.css';
 type Attempt = {
   id: string;
   templateId: string;
+  paperTitle?: string;
   startedAtUtc: string;
   expiresAtUtc: string;
   status: string;
@@ -67,7 +68,7 @@ type Template = { id: string; name: string; minutes: number; count: number; labs
 const empty = (): Answer => ({ selectedIds: [], flagged: false, commands: [] });
 const base = '/exams/attempts';
 const post = (data: unknown) => ({ method: 'POST', body: JSON.stringify(data) });
-const name = (a: Attempt) => (a.templateId === 'mixed-cnetlab-v1' ? brandText('OneNetLab Mixed') : 'CCNA 100');
+const name = (a: Attempt) => a.paperTitle ?? (a.templateId === 'mixed-cnetlab-v1' ? brandText('OneNetLab Mixed') : 'CCNA 100');
 const useVi = () => useUiPrefs((s) => s.locale === 'vi');
 const changed = () => window.dispatchEvent(new Event('mixed-history'));
 
@@ -95,7 +96,7 @@ export function useMixedHistory(key = '') {
   return { history, active: history.find((a) => a.status === 'in_progress') };
 }
 
-export function MixedTemplates() {
+export function MixedTemplates({ papers = false }: { papers?: boolean } = {}) {
   const vi = useVi();
   const user = useAuth((s) => s.user);
   const { active } = useMixedHistory();
@@ -103,17 +104,17 @@ export function MixedTemplates() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    void apiClient.request<Template[]>('/exams/templates').then((r) => {
+    void apiClient.request<Template[]>(papers ? '/exams/papers' : '/exams/templates').then((r) => {
       if (r.ok && Array.isArray(r.data)) setTemplates(r.data);
       else
         setError(
           vi ? 'Máy chủ đề thi đang bận. Hai đề bên cạnh vẫn làm được.' : 'Server exams are unavailable. The other two still work.',
         );
     });
-  }, [vi]);
+  }, [vi, papers]);
   async function start(t: Template) {
     if (!user) {
-      window.location.hash = '#/login?next=%23%2Fexam';
+      window.location.hash = '#/login?next=' + encodeURIComponent(window.location.hash);
       return;
     }
     if (!window.confirm(vi ? 'Đồng hồ vẫn chạy khi bạn rời trang. Bắt đầu thi?' : 'Time runs even if you leave. Start now?')) return;
@@ -124,6 +125,22 @@ export function MixedTemplates() {
       changed();
       window.location.hash = '#/exam/' + res.data.attempt.id;
     } else setError(res.message);
+  }
+  if (papers) {
+    if (!templates.length) return null;
+    return <section className="published-papers">
+      <h2>{vi ? 'Đề thi của học viện' : 'Academy exams'}</h2>
+      {error && <p role="alert">{error}</p>}
+      <div className="exam-cards">
+        {templates.map(t => <section key={t.id}>
+          <span className="card-top"><Glyph name="files" size={20} /> {t.minutes} {vi?'phút':'min'}</span>
+          <h2>{t.name}</h2>
+          <p>{t.count-t.labs} {vi?'câu hỏi':'questions'} · {t.labs} lab CLI</p>
+          {active ? <a className="btn-primary" href={'#/exam/'+active.id}>{vi?'Tiếp tục':'Resume'} · {name(active)}</a>
+            : <button disabled={busy} onClick={()=>void start(t)}>{!user ? (vi?'Đăng nhập để thi':'Sign in to take exam') : (vi?'Vào thi':'Start')}</button>}
+        </section>)}
+      </div>
+    </section>;
   }
   return (
     <section className="exam-templates">
@@ -269,7 +286,7 @@ function Review({ result }: { result: Result }) {
             </p>
           ))}
           <p>{(vi && explanationVi) || explanation}</p>
-          {score < 1 && <a href={'#/labs/' + practice}>{vi ? 'Thực hành lại' : 'Practise in lab'} →</a>}
+          {score < 1 && practice && <a href={'#/labs/' + practice}>{vi ? 'Thực hành lại' : 'Practise in lab'} →</a>}
         </details>
       ))}
     </div>

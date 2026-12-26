@@ -34,6 +34,7 @@ export function SiteHeader({ view = 'home', tools }: { view?: string; tools?: Re
   const next = view === 'home' ? '' : '?next=' + encodeURIComponent(location.hash || readPath(location.pathname).hash);
   const current: Record<string, string> = {
     courses: '#/courses',
+    textbooks: '#/courses',
     labs: '#/labs',
     catalog: '#/labs',
     lab: '#/labs',
@@ -88,7 +89,7 @@ export function SiteHeader({ view = 'home', tools }: { view?: string; tools?: Re
           ))}
           {signedIn && (
             <a className="home-mobile-only" href="#/account">
-              {vi ? 'Tài khoản' : 'Account'}
+              {vi ? 'Hồ sơ cá nhân' : 'Profile'}
             </a>
           )}
         </nav>

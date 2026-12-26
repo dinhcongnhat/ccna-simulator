@@ -1,3 +1,6 @@
+import { PageBanner } from '../../components/PageBanner';
+import { LanguageSwitch } from '../../components/LanguageSwitch';
+import { MixedTemplates } from './MixedExam';
 import { useLabSteps } from './LabDesk';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { z } from 'zod';
@@ -57,7 +60,7 @@ const supplemental: Record<string, string> = {
   'Hack Pass Switch.doc': 'Switch password recovery',
 };
 
-function documentTitle(item: z.infer<typeof attachment>, vi: boolean) {
+export function documentTitle(item: z.infer<typeof attachment>, vi: boolean) {
   if ('pages' in item) {
     const title = vietnamese[item.file];
     const number = /^Module (\d+):/.exec(item.title)?.[1];
@@ -151,36 +154,45 @@ export function Library({ labs = false }: { labs?: boolean }) {
   );
 }
 
-type Source = 'pdf-246' | 'all';
+type Source = 'pdf-246' | 'all' | 'topology-only';
 export function Folders({ enter }: { enter: (source: Source) => void }) {
   const vi = useVietnamese();
   const { data, error } = useContent('index.json', catalog);
   const [active, select] = useState<Paper>();
   if (active) return <Practice paper={active} close={() => select(undefined)} />;
   return (
-    <div className="academy-page" data-testid="question-bank-view">
-      <h1>{vi ? 'Ngân hàng câu hỏi CCNA' : 'CCNA Question Bank'}</h1>
-      <p className="muted">{vi ? 'Chọn một thư mục để luyện tập.' : 'Choose a folder to start practicing.'}</p>
-      <div className="doc-grid doc-folders">
-        {data?.papers.map((p) => (
-          <button key={p.part} onClick={() => select(p)}>
-            <Glyph name="files" size={30} />
-            <strong>CCNA · {vi ? 'Phần' : 'Part'} {p.part}</strong>
-            <small>
-              {p.count} {vi ? 'câu' : 'questions'} · {p.count - p.graded} {vi ? 'tự đối chiếu' : 'self-review'}
-            </small>
+    <div className="exam-page bank-home" data-testid="question-bank-view">
+      <div className="exam-setup">
+        <PageBanner art="fabric" title={vi?'Kho đề CCNA':'CCNA question bank'}
+          about={vi?'Chọn bộ câu hỏi, luyện theo chủ đề hoặc cấu hình thiết bị trong lab.':'Choose a question set, practise by topic or configure devices in a lab.'}
+          corner={<LanguageSwitch compact/>}/>
+        <div className="exam-cards">
+          <section>
+            <span className="card-top"><Glyph name="files" size={20}/>246 {vi?'câu hỏi':'questions'} · VI / EN</span>
+            <h2>{vi?'Bộ đề PDF':'PDF practice'}</h2>
+            <p>{vi?'Luyện theo thứ tự, xem đáp án và giải thích từng câu.':'Work through the bank in order and review each answer.'}</p>
+            <button className="btn-primary" data-testid="open-pdf-bank" onClick={()=>enter('pdf-246')}>{vi?'Mở bộ đề':'Open set'} →</button>
+          </section>
+          <section>
+            <span className="card-top"><Glyph name="cli" size={20}/> {vi?'Phân tích mạng':'Network analysis'}</span>
+            <h2>{vi?'Câu hỏi có sơ đồ':'Topology questions'}</h2>
+            <p>{vi?'Đọc sơ đồ, lần theo kết nối và tìm nguyên nhân sự cố.':'Read topologies, trace connections and troubleshoot faults.'}</p>
+            <button onClick={()=>enter('topology-only')}>{vi?'Luyện với sơ đồ':'Practise topologies'}</button>
+          </section>
+          <section>
+            <span className="card-top"><Glyph name="list" size={20}/>30 · 50 · 100</span>
+            <h2>{vi?'Luyện tổng hợp':'Mixed practice'}</h2>
+            <p>{vi?'Chọn chủ đề, độ khó, số câu hoặc ôn lại câu đã sai.':'Filter by topic and difficulty, set a length or revisit mistakes.'}</p>
+            <button onClick={()=>enter('all')}>{vi?'Tạo phiên luyện':'Create session'}</button>
+          </section>
+        </div>
+        <MixedTemplates papers />
+        {!!data?.papers.length && <div className="doc-grid doc-folders">{data.papers.map(p=>(
+          <button key={p.part} onClick={()=>select(p)}>
+            <Glyph name="files" size={30}/><strong>CCNA · {vi?'Phần':'Part'} {p.part}</strong>
+            <small>{p.count} {vi?'câu':'questions'} · {p.count-p.graded} {vi?'tự đối chiếu':'self-review'}</small>
           </button>
-        ))}
-        <button data-testid="open-pdf-bank" onClick={() => enter('pdf-246')}>
-          <Glyph name="files" size={30} />
-          <strong>{vi ? 'Bộ đề PDF' : 'PDF practice'}</strong>
-          <small>246 {vi ? 'câu · VI và EN' : 'questions · VI and EN'}</small>
-        </button>
-        <button onClick={() => enter('all')}>
-          <Glyph name="files" size={30} />
-          <strong>{vi ? 'Luyện tổng hợp' : 'Mixed practice'}</strong>
-          <small>{vi ? 'Bộ lọc và phiên tùy chỉnh' : 'Filters and custom sessions'}</small>
-        </button>
+        ))}</div>}
       </div>
       {error && !import.meta.env.DEV && (
         <p role="alert">{vi ? 'Không tải được các đề bổ sung.' : 'Extra sets unavailable.'}</p>

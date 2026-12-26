@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 test('quick exam interleaves a graded lab and restores configuration after reload', async ({ page }) => {
   await page.goto('./#/exam');
   await page.getByRole('button', { name: 'Bắt đầu thi' }).click();
+  await expect(page.locator('.course-tabs')).toHaveCount(0);
   await page.locator('.question-grid button').nth(4).click();
   await page.locator('.question-nav .primary').click();
   const desk = page.locator('.lab-desk');

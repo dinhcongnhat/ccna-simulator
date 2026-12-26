@@ -3,16 +3,14 @@ import { Folders } from './Documents';
 import { useEffect, useMemo, useState } from 'react';
 import { findLab } from '@ccna-sim/engine';
 import {
-  QuestionImportPayloadSchema,
   type ImportQuestionItem,
   type QuestionTopologyDiagram as TopologySpec,
 } from '@ccna-sim/contracts';
 import type { QuestionContextPayload } from '@ccna-sim/ai-gateway';
 import { academyDb, recordSpacedReview, type SpacedReviewRecord } from '../../storage/academyDb';
-import { apiClient } from '../../services/apiClient';
+import { track } from '../../state/learning';
 import { useUiPrefs } from '../../i18n/locale';
 import { useAiGateway } from '../../state/aiGateway';
-import { useCustomContent } from '../../state/customContent';
 import { FULL_CCNA_QUESTION_BANK, PDF_CCNA_246_QUESTIONS } from './curriculumData';
 import { QuestionTopologyDiagram } from './QuestionTopologyDiagram';
 import { AiMarkdownBody } from './AiMarkdownBody';
@@ -22,10 +20,6 @@ import { FilterMenu, Popover } from '../../components/FilterMenu';
 import { DOMAIN_ICON } from '../../components/domainNames';
 import { Glyph } from '../../components/Glyph';
 import { getLabVi } from './ccnaLabsVi';
-
-function normalizeStemFingerprint(stem: string): string {
-  return stem.toLowerCase().replace(/[^a-z0-9\u00C0-\u024F\u1E00-\u1EFF]+/g, ' ').trim();
-}
 
 function summarizeTopologyForAi(topo?: TopologySpec): string | undefined {
   if (!topo) return undefined;
@@ -49,53 +43,6 @@ function shuffleWithSeed<T>(items: T[], seed: number): T[] {
     [arr[i], arr[j]] = [arr[j]!, arr[i]!];
   }
   return arr;
-}
-
-/** Simple CSV parser supporting quoted fields for Question Bank import staging. */
-function parseQuestionCsv(text: string): ImportQuestionItem[] {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  if (lines.length < 2) return [];
-  const header = lines[0]!.split(',').map((h) => h.trim().toLowerCase());
-  const out: ImportQuestionItem[] = [];
-
-  for (let i = 1; i < lines.length; i++) {
-    const cols = lines[i]!.match(/("([^"]|"")*"|[^,]*)/g)?.filter((_, idx, arr) => idx < arr.length - 1 || _ !== '') ?? [];
-    const cell = (name: string) => {
-      const idx = header.indexOf(name);
-      if (idx < 0) return '';
-      return (cols[idx] ?? '').replace(/^"|"$/g, '').replace(/""/g, '"').trim();
-    };
-    const stem = cell('stem');
-    if (!stem) continue;
-    const type = (cell('type') || 'single-choice') as ImportQuestionItem['type'];
-    const choices = ['a', 'b', 'c', 'd']
-      .map((id) => ({ id, text: cell(`choice_${id}`) }))
-      .filter((c) => c.text.length > 0);
-    const correctChoiceIds = cell('correct')
-      .split(/[;|]/)
-      .map((s) => s.trim().toLowerCase())
-      .filter(Boolean);
-
-    out.push({
-      externalId: cell('externalid') || `csv-${i}`,
-      type,
-      language: cell('language') === 'en' ? 'en' : 'vi',
-      domainTag: cell('domain') || '1.0',
-      difficulty: (['beginner', 'intermediate', 'advanced'].includes(cell('difficulty'))
-        ? cell('difficulty')
-        : 'beginner') as ImportQuestionItem['difficulty'],
-      stem,
-      choices,
-      correctChoiceIds,
-      numericAnswer: cell('numericanswer') || undefined,
-      explanation: cell('explanation'),
-      tags: cell('tags') ? cell('tags').split(/[;|]/).map((s) => s.trim()).filter(Boolean) : [],
-      references: [],
-      rightsStatus: cell('rightsstatus') || 'instructor-imported',
-      status: 'needs_review',
-    });
-  }
-  return out;
 }
 
 type SourceFilter = 'all' | 'pdf-246' | 'topology-only' | 'academy' | 'blueprint';
@@ -126,20 +73,7 @@ export function QuestionBankView() {
 
 function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
   const locale = useUiPrefs((s) => s.locale);
-  const { adminQuestions, deletedQuestionIds } = useCustomContent();
-  const [importedQuestions, setImportedQuestions] = useState<ImportQuestionItem[]>([]);
-  const questions = useMemo(() => {
-    const del = new Set(deletedQuestionIds);
-    const seen = new Set<string>();
-    const out: ImportQuestionItem[] = [];
-    for (const q of [...adminQuestions, ...importedQuestions, ...FULL_CCNA_QUESTION_BANK]) {
-      if (del.has(q.externalId) || seen.has(q.externalId)) continue;
-      seen.add(q.externalId);
-      out.push(q);
-    }
-    return out;
-  }, [adminQuestions, importedQuestions, deletedQuestionIds]);
-  const setQuestions = setImportedQuestions;
+  const questions = FULL_CCNA_QUESTION_BANK;
   const [searchQuery, setSearchQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>(source);
   const [domainFilter, setDomainFilter] = useState('all');
@@ -165,12 +99,6 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
   const [matchAnswers, setMatchAnswers] = useState<Record<string, string>>({});
   const [orderDraft, setOrderDraft] = useState<string[]>([]);
   const [checked, setChecked] = useState<{ correct: boolean; revealed?: boolean } | null>(null);
-
-  // Import Wizard state
-  const [showImport, setShowImport] = useState(false);
-  const [importText, setImportText] = useState('');
-  const [rightsConfirmed, setRightsConfirmed] = useState(false);
-  const [importReport, setImportReport] = useState<string | null>(null);
 
   useEffect(() => {
     let ignore = false;
@@ -343,6 +271,7 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
       isCorrect = want === got && want.length > 0;
     }
 
+    track('question', active.externalId, isCorrect);
     setChecked({ correct: isCorrect });
     setSessionResults((prev) => ({ ...prev, [active.externalId]: isCorrect }));
     const updated = await recordSpacedReview(active.externalId, active.domainTag, isCorrect);
@@ -354,88 +283,6 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
   const handleRevealStudyAnswer = () => {
     if (!active) return;
     setChecked({ correct: true, revealed: true });
-  };
-
-  const handleStageImport = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!rightsConfirmed) {
-      setImportReport(
-        locale === 'vi'
-          ? 'Bắt buộc xác nhận nguồn gốc bản quyền hợp lệ.'
-          : 'You must confirm valid content provenance.',
-      );
-      return;
-    }
-
-    const trimmed = importText.trim();
-    if (!trimmed) return;
-
-    let incoming: ImportQuestionItem[] = [];
-    let sourceLabel = 'Manual Staging Import';
-    let rightsStatus = 'instructor-verified';
-
-    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-      try {
-        const raw = JSON.parse(trimmed);
-        const parsed = QuestionImportPayloadSchema.safeParse(raw);
-        if (!parsed.success) {
-          setImportReport(`JSON schema error: ${parsed.error.issues[0]?.message ?? 'invalid payload'}`);
-          return;
-        }
-        incoming = parsed.data.questions;
-        sourceLabel = parsed.data.source;
-        rightsStatus = parsed.data.rightsStatus;
-      } catch (err) {
-        setImportReport(`Malformed JSON: ${(err as Error).message}`);
-        return;
-      }
-    } else {
-      incoming = parseQuestionCsv(trimmed);
-      if (incoming.length === 0) {
-        setImportReport('CSV parsed 0 valid rows. Expected header: externalId,type,domain,difficulty,stem,choice_a,choice_b,choice_c,choice_d,correct,explanation');
-        return;
-      }
-    }
-
-    const existingIds = new Set(questions.map((q) => q.externalId));
-    const existingStems = new Set(questions.map((q) => normalizeStemFingerprint(q.stem)));
-    const accepted: ImportQuestionItem[] = [];
-    let dupCount = 0;
-
-    for (const item of incoming) {
-      const fp = normalizeStemFingerprint(item.stem);
-      if (existingIds.has(item.externalId) || existingStems.has(fp)) {
-        dupCount++;
-        continue;
-      }
-      existingIds.add(item.externalId);
-      existingStems.add(fp);
-      accepted.push({ ...item, status: 'needs_review' });
-    }
-
-    if (accepted.length > 0) {
-      setQuestions((prev) => [...prev, ...accepted]);
-    }
-
-    let apiNote = '';
-    if (accepted.length > 0 && apiClient.hasToken) {
-      const apiRes = await apiClient.stageQuestionImport({
-        schemaVersion: 1,
-        source: sourceLabel,
-        rightsStatus,
-        rightsConfirmedByAdmin: true,
-        questions: accepted,
-      });
-      if (apiRes.ok) {
-        apiNote = ` · Synced to server staging job ${apiRes.data.importJobId}`;
-      }
-    }
-
-    setImportReport(
-      locale === 'vi'
-        ? `Đã nạp ${accepted.length} câu hỏi vào trạng thái chờ duyệt (needs_review), bỏ qua ${dupCount} câu trùng lặp.${apiNote}`
-        : `Staged ${accepted.length} question(s) as needs_review; skipped ${dupCount} duplicate(s).${apiNote}`,
-    );
   };
 
   const verdict = !checked
@@ -464,6 +311,7 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
     <div className="academy-page bank-running" data-testid="question-bank-view">
       <div className="library-head">
         <button onClick={close}>{vi ? '← Kho đề' : '← Folders'}</button>
+        <strong className="session-title">{vi ? 'Luyện tập' : 'Practice'} · {safeIndex + (filtered.length ? 1 : 0)} / {filtered.length}</strong>
       <div className="library-bar qbank-bar">
         <LanguageSwitch compact />
         <progress className="sr-only" value={sessionAnsweredCount} max={Math.max(1, filtered.length)} aria-label={vi ? 'Tiến độ' : 'Progress'} />
@@ -584,57 +432,9 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
               {showSessionSummary ? (vi ? 'Ẩn tổng kết' : 'Hide summary') : vi ? 'Tổng kết phiên' : 'Session summary'}
             </button>
           )}
-          <button type="button" onClick={() => setShowImport(!showImport)}>
-            {showImport ? (vi ? 'Đóng nhập câu hỏi' : 'Close import') : vi ? 'Nhập câu hỏi JSON / CSV' : 'Import questions (JSON / CSV)'}
-          </button>
         </Popover>
       </div>
       </div>
-
-      {/* Staged Import Wizard */}
-      {showImport && (
-        <form className="panel-card import-card" onSubmit={(e) => void handleStageImport(e)}>
-          <h2>{locale === 'vi' ? 'Nhập ngân hàng câu hỏi (JSON hoặc CSV — Chế độ Staging)' : 'Question Import Wizard (JSON / CSV Staging)'}</h2>
-          <p className="small muted">
-            {locale === 'vi'
-              ? 'Tương thích trực tiếp với schema `examples/questions.example.json`. Phát hiện trùng lặp theo externalId và nội dung câu hỏi.'
-              : 'Compatible with `examples/questions.example.json`. Detects duplicates by externalId & stem fingerprint.'}
-          </p>
-          <label htmlFor="q-import-text" className="sr-only">
-            JSON or CSV payload
-          </label>
-          <textarea
-            id="q-import-text"
-            rows={7}
-            spellCheck={false}
-            placeholder='{"schemaVersion":1,"source":"Original Lab Set","rightsStatus":"original-academy","questions":[...]}'
-            value={importText}
-            onChange={(e) => setImportText(e.target.value)}
-          />
-          <label className="policy-toggle">
-            <input
-              type="checkbox"
-              checked={rightsConfirmed}
-              onChange={(e) => setRightsConfirmed(e.target.checked)}
-            />
-            <span>
-              {locale === 'vi'
-                ? 'Tôi xác nhận nội dung này là tài liệu học tập hợp lệ.'
-                : 'I confirm this content is authorized study material.'}
-            </span>
-          </label>
-          <div className="insp-btn-row">
-            <button type="submit" className="btn-primary btn-sm">
-              {locale === 'vi' ? 'Kiểm tra & Nạp vào Staging' : 'Validate & Stage Import'}
-            </button>
-          </div>
-          {importReport && (
-            <div className="dc-alert dc-alert-info" role="status">
-              {importReport}
-            </div>
-          )}
-        </form>
-      )}
 
       {/* Optional Practice Session Summary Card */}
       {showSessionSummary && (

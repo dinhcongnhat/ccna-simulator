@@ -17,6 +17,8 @@ public sealed class AcademyDbContext : DbContext
     public DbSet<Question> Questions => Set<Question>();
     public DbSet<ImportJob> ImportJobs => Set<ImportJob>();
     public DbSet<ExamAttempt> ExamAttempts => Set<ExamAttempt>();
+    public DbSet<ExamPaper> ExamPapers => Set<ExamPaper>();
+    public DbSet<StudyMark> StudyMarks => Set<StudyMark>();
     public DbSet<LabTemplate> LabTemplates => Set<LabTemplate>();
     public DbSet<LabSession> LabSessions => Set<LabSession>();
     public DbSet<LabSubmission> LabSubmissions => Set<LabSubmission>();
@@ -29,6 +31,8 @@ public sealed class AcademyDbContext : DbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<StudyMark>().HasKey(m => new { m.UserId, m.Kind, m.Resource });
+        modelBuilder.Entity<StudyMark>().HasOne<AcademyUser>().WithMany().HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<ExamAttempt>().Property(a => a.Status).IsConcurrencyToken();
         modelBuilder.Entity<ExamAttempt>().Property(a => a.SavedAnswersJson).IsConcurrencyToken();
         modelBuilder.Entity<OAuthGrant>().HasIndex(g => g.ExpiresAtUtc);
