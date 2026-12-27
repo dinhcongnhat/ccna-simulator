@@ -20,6 +20,8 @@ export interface Shot {
   height: number;
   /** Direction towards the camera, as an angle around the vertical axis. */
   yaw: number;
+  /** Pixels on the right that something lies over: the shot stays clear of them where the screen is wide enough. */
+  covered?: number;
 }
 
 export interface CameraHandle {
@@ -32,12 +34,14 @@ export interface CameraHandle {
 }
 
 /** Where the camera stands and what it aims at: the shot fills the space above the bar. */
-function eyeOf(shot: Shot, aspect: number, screenHeight: number) {
-  const h = Math.max(1, screenHeight);
+function eyeOf(shot: Shot, size: { width: number; height: number }) {
+  const h = Math.max(1, size.height);
+  const covered = size.width > 900 ? (shot.covered ?? 0) : 0;
+  const aspect = (size.width - covered) / h;
   const free = Math.max(0.55, 1 - (BAR_PX + MARGIN_PX) / h);
   const distance = Math.max(shot.height / 2 / TAN / free, shot.width / 2 / TAN / aspect) * 1.05;
   const dir = new THREE.Vector3(0, Math.sin(TILT), Math.cos(TILT)).applyAxisAngle(new THREE.Vector3(0, 1, 0), shot.yaw);
-  const aim = shot.center.clone();
+  const aim = shot.center.clone().add(new THREE.Vector3(Math.cos(shot.yaw), 0, -Math.sin(shot.yaw)).multiplyScalar((covered / h) * distance * TAN));
   aim.y -= ((BAR_PX - MARGIN_PX) / 2 / h) * distance * TAN * 2;
   return { eye: aim.clone().addScaledVector(dir, distance), aim };
 }
@@ -79,7 +83,7 @@ export function RoomCamera({
     if (same && byHand.current) return;
     shown.current = shot.key;
     byHand.current = false;
-    const { eye: to, aim } = eyeOf(shot, size.width / Math.max(1, size.height), size.height);
+    const { eye: to, aim } = eyeOf(shot, size);
     if (first || same || slow || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       flight.current = null;
       camera.position.copy(to);

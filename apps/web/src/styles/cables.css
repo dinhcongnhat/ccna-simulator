@@ -1,0 +1,303 @@
+/* Pictures of cables, the chooser made of them, and what a cable does to the signal. */
+:root {
+  --cable-edge: #5b6778;
+}
+:root[data-theme='dark'] {
+  --cable-edge: #8fa3bd;
+}
+.cable-icon {
+  flex: none;
+  display: block;
+}
+.cable-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 2px 8px 2px 6px;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.cable-select:hover,
+.cable-select[aria-expanded='true'] {
+  border-color: var(--accent);
+}
+.cable-select > svg:last-child {
+  color: var(--muted);
+}
+.cable-list {
+  position: fixed;
+  z-index: 1200;
+  width: 332px;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  padding: 5px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+}
+.cable-list:focus {
+  outline: none;
+}
+.cable-list li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 10px 5px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.cable-list li.at {
+  background: var(--surface-subtle);
+}
+.cable-list li[aria-selected='true'] {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+.cable-list span {
+  display: grid;
+  min-width: 0;
+}
+.cable-list b {
+  font-size: 13.5px;
+  line-height: 1.3;
+}
+.cable-list small {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.port-pick-cable small {
+  font-size: 12px;
+  color: var(--muted);
+}
+@container device-tools (max-width: 1040px) {
+  .sandbox-bar .cable-select > span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
+/* How long a cable is, or what a leased circuit does */
+.link-conditions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 14px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.link-conditions fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.link-conditions legend {
+  padding: 0;
+  margin-bottom: 2px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.lc-field {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.lc-field input {
+  width: 92px;
+}
+.lc-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: #b42318;
+}
+:root[data-theme='dark'] .lc-error {
+  color: #fca5a5;
+}
+.inspector-body .link-conditions {
+  flex-direction: column;
+  align-items: stretch;
+  padding-inline: 0;
+  border: 0;
+}
+.link-conditions .btn-primary {
+  min-height: 32px;
+}
+
+.signal {
+  --ok: #15803d;
+  --warn: #b45309;
+  --bad: #be123c;
+  flex: 1 1 300px;
+  min-width: 0;
+  max-width: 460px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  background: var(--surface-subtle);
+  border-radius: 9px;
+}
+:root[data-theme='dark'] .signal {
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --bad: #fda4af;
+}
+.signal-ok {
+  --state: var(--ok);
+}
+.signal-thin {
+  --state: var(--warn);
+}
+.signal-errors,
+.signal-down {
+  --state: var(--bad);
+}
+.signal p {
+  margin: 0;
+}
+.signal-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 7px;
+}
+.signal-verdict i {
+  width: 9px;
+  height: 9px;
+  background: var(--state);
+  border-radius: 50%;
+}
+.signal-verdict b {
+  flex: 1;
+  min-width: 60%;
+}
+.signal-verdict span {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--state);
+}
+.signal-bar {
+  position: relative;
+  display: flex;
+  height: 12px;
+  margin: 7px 0 6px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ok) 20%, var(--panel));
+  border-radius: 4px;
+}
+.signal-bar span {
+  min-width: 2px;
+  background: var(--part);
+  border-right: 1px solid var(--panel);
+}
+.signal .cable {
+  --part: #2f7df6;
+}
+.signal .joint {
+  --part: #8b5cf6;
+}
+.signal .splice {
+  --part: #14a3ab;
+}
+.signal .pad {
+  --part: #94a3b8;
+}
+.signal-bar em,
+.signal-bar u {
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  background: var(--bad);
+}
+.signal-bar u {
+  width: 0;
+  background: none;
+  border-left: 2px dashed var(--warn);
+}
+.signal dl {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+.signal dl > div {
+  display: grid;
+  grid-template-columns: 92px 1fr auto;
+  gap: 8px;
+}
+.signal dt {
+  color: var(--muted);
+}
+.signal dl > div[class]:not(.total) dt::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 5px;
+  background: var(--part);
+  border-radius: 2px;
+}
+.signal dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.signal dd.sum {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.signal .total {
+  padding-top: 3px;
+  font-weight: 700;
+  border-top: 1px solid var(--border);
+}
+.signal .total .sum {
+  font-weight: 400;
+}
+.signal .signal-note {
+  margin-top: 5px;
+  color: var(--muted);
+}
+
+/* A stack joins switches into one: a broad band instead of a link. */
+.react-flow__edge.link-stack .react-flow__edge-path {
+  stroke: #0f9488;
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+/* Amber while a member still starts. */
+.react-flow__edge.link-stack.stack-joining .react-flow__edge-path {
+  stroke: #f59e0b;
+}
+.react-flow__edge.link-stack.link-down .react-flow__edge-path {
+  stroke: #ef4444;
+  stroke-dasharray: 8 7;
+}
+.stack-tag {
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 650;
+  color: #fff;
+  background: #0f766e;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.r2d-port-btn.connector-stack {
+  border-width: 2px;
+  border-color: #2dd4bf;
+}

@@ -1,3 +1,4 @@
+import { CableSelect, LINK_CABLES, type LinkCable } from './CableSelect';
 import { useId, useRef } from 'react';
 import { useNetwork, type PaletteKind } from '../state/network';
 import { useUiPrefs } from '../i18n/locale';
@@ -192,17 +193,7 @@ export function SandboxToolbar({
         ))}
       </div>
       <div className="tb-group">
-        <label className="cable-pick">
-          <span>{isVi ? 'Cáp' : 'Cable'}</span>
-          <select value={cable} onChange={(e) => setCable(e.target.value as typeof cable)}>
-            <option value="auto">Auto</option>
-            <option value="sfp-dac">SFP · DAC</option>
-            <option value="fiber-mm">{isVi ? 'Quang MM' : 'Fiber MM'} · SX/SR</option>
-            <option value="fiber-sm">{isVi ? 'Quang SM' : 'Fiber SM'} · LX/LR</option>
-            <option value="straight">RJ45 · Straight</option>
-            <option value="crossover">RJ45 · Crossover</option>
-          </select>
-        </label>
+        <CableSelect<LinkCable> options={LINK_CABLES} value={cable} vi={isVi} label={isVi ? 'Loại cáp' : 'Cable type'} testId="sandbox-cable" onChange={setCable} />
       </div>
       <div className="tb-spacer" />
       <div className="tb-group tb-actions">

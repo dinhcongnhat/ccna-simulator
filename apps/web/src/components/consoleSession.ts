@@ -45,6 +45,9 @@ export interface ModeHint {
   where: NonNullable<ReturnType<NonNullable<Shell['elsewhere']>>>;
 }
 
+/** Whether this page already said that real IOS wants `do`. */
+let toldDo = false;
+
 export class ConsoleSession {
   private term?: Terminal;
   private log = '';
@@ -185,6 +188,11 @@ export class ConsoleSession {
     this.refused = (out) => {
       const where = /Invalid input|Unknown command|Incomplete command/.test(out) ? shell.elsewhere?.(line) : undefined;
       if (where) this.hint({ line: line.trim(), prompt, where });
+      // It ran without `do`, which real IOS insists on: said once, for the exam and the machine room.
+      else if (!toldDo && !shell.masked && shell.elsewhere?.(line) === 'do') {
+        toldDo = true;
+        this.hint({ line: line.trim(), prompt, where: 'do' });
+      }
     };
     if (!shell.start) {
       this.output(this.guard(() => shell.execute(line)));

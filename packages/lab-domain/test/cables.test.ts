@@ -104,7 +104,7 @@ describe('the way of a cable', () => {
       }
     }
     const alone = run(createEmptyPhysicalTopology(), rack('a', 0), device('sw1', 'generic-switch-24'), mount('sw1', 'a', 36), device('pc1', 'generic-pc'));
-    const { leftMm } = benchLayout(alone);
+    const { leftMm } = benchLayout(alone).desks[0]!;
     const between = along(wire(alone, ports('sw1')[0]!, ports('pc1')[0]!, 7)).filter((p) => p[0] > 300 && p[0] < leftMm - 60);
     expect(between.length).toBeGreaterThan(0);
     for (const p of between) {

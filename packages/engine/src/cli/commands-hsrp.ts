@@ -136,9 +136,9 @@ function standby(s: Session, rest: string, remove: boolean): string | void {
 export const HSRP_COMMANDS: Command[] = [
   { syntax: 'standby <args...>', modes: HSRP_MODES, help: '[group] ip <vip> | priority <n> | preempt [delay minimum <s> reload <s>] | timers [msec] <hello> [msec] <hold> | authentication [md5 key-string] <key> | name <name> | track <if> [decrement n] | version 1|2', run: (s, [rest]) => standby(s, rest!, false) },
   { syntax: 'no standby <args...>', modes: HSRP_MODES, help: 'Remove an HSRP group or setting', run: (s, [rest]) => standby(s, rest!, true) },
-  { syntax: 'show standby', modes: EXEC, help: 'HSRP groups in detail', run: (s) => {
+  ...['show standby', 'show standby all'].map((syntax): Command => ({ syntax, modes: EXEC, help: 'HSRP groups in detail', run: (s) => {
     const r = requireL3(s);
     return showStandby(r.hsrp, r.network?.scheduler.now ?? 0);
-  } },
+  } })),
   { syntax: 'show standby brief', modes: EXEC, help: 'One line per HSRP group', run: (s) => showStandbyBrief(requireL3(s).hsrp) },
 ];

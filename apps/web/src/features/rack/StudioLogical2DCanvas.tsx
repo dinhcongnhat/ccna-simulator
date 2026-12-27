@@ -26,6 +26,7 @@ import { openPorts, useStudio, type CableChoice } from '../../state/studio';
 import { CableInHand, PortCard, useCardKeys } from '../../components/canvas/PortCard';
 import { connect } from './actions';
 import { useUiPrefs } from '../../i18n/locale';
+import { stackLine } from './messages';
 
 type StudioNodeData = { device: ProjectedDevice };
 type StudioNode = Node<StudioNodeData, 'studioDevice'>;
@@ -46,6 +47,7 @@ function StudioDeviceNode({ data, selected }: NodeProps<StudioNode>) {
         {d.powered && (d.category==='pc'||d.category==='laptop') && <MonitorButton name={d.hostname} open={()=>useStudio.getState().openGuiConfig(d.id,true)}/>}
       </span>
       <span className="name">{d.hostname}</span>
+      {d.stack && <span className="stack-tag" title={stackLine(d.stack, useUiPrefs.getState().locale === 'vi')}>Stack {d.stack.number}</span>}
       {d.subtitle && <span className="addr">{d.subtitle}</span>}
       {d.placement && <span className="node-rack-pill">U{d.placement.startU}</span>}
     </div>
@@ -159,8 +161,8 @@ export const StudioLogical2DCanvas = memo(function StudioLogical2DCanvas({media}
           title: `${l.sourceNativeName} ↔ ${l.targetNativeName}`,
         },
         className: [
-          l.isWirelessAir ? 'link-air' : `cable-${l.cable}`,
-          !l.up ? 'link-down' : l.blockedVlans.length > 0 ? 'link-blocked' : l.channelGroup ? 'link-up link-bundled' : 'link-up',
+          l.isWirelessAir ? 'link-air' : l.isStack ? 'link-stack' : `cable-${l.cable}`,
+          !l.up ? (l.isStack && l.sourceLight === 'blocked' ? 'stack-joining' : 'link-down') : l.blockedVlans.length > 0 ? 'link-blocked' : l.channelGroup ? 'link-up link-bundled' : 'link-up',
         ]
           .filter(Boolean)
           .join(' '),

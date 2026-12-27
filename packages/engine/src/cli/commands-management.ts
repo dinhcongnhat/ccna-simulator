@@ -181,6 +181,8 @@ export const MANAGEMENT_COMMANDS: Command[] = [
   { syntax: 'no lldp receive', modes: PORT_MODES, help: 'Ignore LLDP on this port', run: (s) => void ((physical(s).lldp ??= {}).receive = false) },
   { syntax: 'show cdp', modes: EXEC, help: 'CDP timers and state', run: (s) => showCdp(requireIos(s).discovery) },
   { syntax: 'show cdp neighbors', modes: EXEC, help: 'Directly connected Cisco devices', run: (s) => showCdpNeighbors(requireIos(s).discovery, now(s)) },
+  { syntax: 'show cdp neighbors <name>', modes: EXEC, help: 'detail | <interface>: neighbors on one port', run: (s, [n]) => showCdpNeighbors(requireIos(s).discovery, now(s), false, '*', requireIos(s).iface(n!).name) },
+  { syntax: 'show cdp neighbors <name> detail', modes: EXEC, help: 'Neighbors on one port, with addresses and version', run: (s, [n]) => showCdpNeighbors(requireIos(s).discovery, now(s), true, '*', requireIos(s).iface(n!).name) },
   { syntax: 'show cdp neighbors detail', modes: EXEC, help: 'Neighbors with addresses, platform and version', run: (s) => showCdpNeighbors(requireIos(s).discovery, now(s), true) },
   { syntax: 'show cdp entry <name>', modes: EXEC, help: '* | <device>: one neighbor in detail', choices: ['*'], run: (s, [name]) => showCdpNeighbors(requireIos(s).discovery, now(s), true, name) },
   { syntax: 'show cdp interface', modes: EXEC, help: 'Interfaces that send CDP', run: (s) => showCdpInterface(requireIos(s).discovery, requireIos(s).interfaces) },

@@ -1,7 +1,19 @@
 import { duplexOf, peerUp, portSpeedMbps, shortName, type Interface, type PortSecurityConfig } from '../devices/device';
+import { cageOf, isCopper } from '../devices/ports';
 import { ERR_RECOVERY_CAUSES, type Switch } from '../devices/switch';
 import { showBindings } from '../switching/source-guard';
 import { formatVlanList } from './show';
+
+/** What is in a port, as the last column names it: `1000BaseLX SFP`, `SFP-10GBase-LR`, `Not Present`. */
+function portType(p: Interface): string {
+  const cage = cageOf(p);
+  if (!cage) return '10/100/1000BaseTX';
+  const dac = p.link?.cable === 'sfp-dac';
+  if (!p.transceiver && !dac) return 'Not Present';
+  const name = p.transceiver ? p.transceiver.type.replace('BASE', 'Base') : `${portSpeedMbps(p) / 1000}GBase-${cage === 'qsfp28' ? 'CR4' : cage === 'sfp28' ? 'CR' : 'CX1'}`;
+  const mbps = p.transceiver?.mbps ?? portSpeedMbps(p);
+  return mbps > 1_000 ? `${mbps >= 40_000 ? 'QSFP' : 'SFP'}-${name}` : `${name.replace('-', '')} SFP`;
+}
 
 /** `show interfaces status`: one line per switchport, with err-disabled ports called out. */
 export function showInterfacesStatus(sw: Switch, onlyErrDisabled = false): string {
@@ -16,9 +28,12 @@ export function showInterfacesStatus(sw: Switch, onlyErrDisabled = false): strin
     const status = p.errDisabled ? 'err-disabled' : sw.spanner.isDestination(p) && p.isUp ? 'monitoring' : !p.adminUp ? 'disabled' : p.isUp || (p.kind === 'physical' && peerUp(p)) ? 'connected' : 'notconnect';
     const vlan = p.routed ? 'routed' : p.mode === 'trunk' ? 'trunk' : String(p.authVlan ?? p.accessVlan);
     const up = status === 'connected' || status === 'monitoring';
-    const duplex = p.duplex ?? (up ? `a-${duplexOf(p)}` : 'auto');
-    const speed = p.speed ? String(p.speed) : up ? `a-${portSpeedMbps(p)}` : 'auto';
-    const type = p.kind === 'port-channel' ? '' : '10/100/1000BaseTX';
+    // Light does not negotiate its rate: an optical port shows the one of its module.
+    const optical = p.kind === 'physical' && !isCopper(p);
+    const duplex = optical ? 'full' : (p.duplex ?? (up ? `a-${duplexOf(p)}` : 'auto'));
+    const rate = portSpeedMbps(p) >= 10_000 ? `${portSpeedMbps(p) / 1000}G` : String(portSpeedMbps(p));
+    const speed = optical ? rate : p.speed ? String(p.speed) : up ? `a-${rate}` : 'auto';
+    const type = p.kind === 'port-channel' ? '' : portType(p);
     return `${shortName(p.name).padEnd(10)}${(p.description ?? '').slice(0, 18).padEnd(19)}${status.padEnd(13)}${vlan.padEnd(11)}${duplex.padEnd(7)}${speed.padEnd(7)}${type}`.trimEnd();
   });
   return ['Port      Name               Status       Vlan       Duplex Speed  Type', ...rows].join('\n');

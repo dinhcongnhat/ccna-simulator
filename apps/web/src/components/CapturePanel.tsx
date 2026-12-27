@@ -86,7 +86,7 @@ export function CapturePanel({ canEdit }: { canEdit: boolean }) {
           ✕
         </button>
       </div>
-      {link && <LinkConditionsForm value={link.conditions} disabled={!canEdit} onApply={(c) => useNetwork.getState().setLinkConditions(link.id, c)} />}
+      {link && <LinkConditionsForm key={link.id} link={link} value={link.conditions} disabled={!canEdit} onApply={(c) => useNetwork.getState().setLinkConditions(link.id, c)} />}
       <div className="capture-body">
         <div className="capture-list">
           <table>

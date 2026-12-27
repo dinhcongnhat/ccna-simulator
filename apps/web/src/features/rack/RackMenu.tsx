@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Id, PortRef } from '@ccna-sim/contracts';
 import { modulesFor } from '@ccna-sim/device-catalog';
-import { RACK_ONLY } from '@ccna-sim/lab-domain';
+import { RACK_ONLY, roomOn, standsOf } from '@ccna-sim/lab-domain';
 import { opticsFor, type Cage, type Optic } from '@ccna-sim/engine';
 import { useStudio } from '../../state/studio';
 import { useUiPrefs } from '../../i18n/locale';
-import { addModule, addRack, cableAt, cablesOf, duplicate, farEnd, goToPort, nudge, openConsole, remove, removeModule, removeRacks, setLock, setPower, stepOnDesk, unmount, unplug } from './actions';
+import { addModule, addRack, cableAt, cablesOf, duplicate, farEnd, goToPort, nudge, openConsole, remove, removeModule, removeRacks, setLock, setPower, pileChoices, pileOf, pileOn, putOnStand, ringOf, stackUp, standName, stepOnStand, toNewStand, unmount, unpile, unplug } from './actions';
+import { opticLabel } from '../../components/OpticSelect';
 import { moduleName } from './messages';
 
 export type MenuTarget = { x: number; y: number; ask?: 'module' | 'remove' } & ({ deviceId: Id } | { port: PortRef } | { cableId: Id } | { rackId: Id });
@@ -18,7 +19,7 @@ export function RackMenu({ target, onClose, onZoom }: { target: MenuTarget; onCl
   const setPortZoom = onZoom ?? zoomPorts;
   const box = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: target.x, top: target.y });
-  const [ask, setAsk] = useState<'name' | 'label' | 'remove' | 'rack' | 'optic' | 'module' | undefined>(target.ask);
+  const [ask, setAsk] = useState<'name' | 'label' | 'remove' | 'rack' | 'optic' | 'module' | 'stand' | 'pile' | undefined>(target.ask);
   const [text, setText] = useState('');
 
   useLayoutEffect(() => {
@@ -55,6 +56,19 @@ export function RackMenu({ target, onClose, onZoom }: { target: MenuTarget; onCl
   // Acting on one of several picked devices acts on all of them.
   const ids = deviceId && selectedIds.includes(deviceId) ? selectedIds : deviceId ? [deviceId] : [];
   const many = ids.length > 1 ? ` (${ids.length})` : '';
+  const piles = device && !device.placement ? pileChoices(runtime.currentPhysical, device.id) : { onto: [], out: false };
+  /** Picked together: they go on the one that was picked first. */
+  const flat = ids.filter((id) => pileChoices(runtime.currentPhysical, id).onto.length > 0 && !projection.devices.find((d) => d.id === id)?.placement);
+  const ring = device ? ringOf(runtime.currentPhysical, device.id, ids) : [];
+  const pileItems: Item[] = [
+    ...(ids.length > 1 && flat.length === ids.length
+      ? [{ id: 'pile-all', text: (vi ? 'Xếp chồng lên nhau' : 'Pile them up') + many, run: () => pileOn(ids.slice(1), ids[0]!) }]
+      : ids.length === 1 && piles.onto.length
+        ? [{ id: 'pile', text: vi ? 'Đặt chồng lên…' : 'Put on top of…', keep: true, run: () => setAsk('pile') }]
+        : []),
+    ...(ids.length === 1 && piles.out ? [{ id: 'unpile', text: vi ? 'Lấy ra khỏi chồng' : 'Take out of the pile', run: () => unpile(device!.id) }] : []),
+    ...(ring.length ? [{ id: 'ring', text: (vi ? 'Cắm dây Stack thành vòng' : 'Join with stack cables') + ` (${ring.length})`, run: () => stackUp(ring) }] : []),
+  ];
   const labelItem: Item = {
     id: 'label',
     text: vi ? 'Dán nhãn cáp…' : 'Label cable…',
@@ -110,16 +124,19 @@ export function RackMenu({ target, onClose, onZoom }: { target: MenuTarget; onCl
               : device.aim
                 ? ids.length === 1
                   ? [
-                      { id: 'left', text: vi ? 'Lên cao hơn' : 'Move up the pole', keep: true, run: () => stepOnDesk(device.id, -1) },
-                      { id: 'right', text: vi ? 'Xuống thấp hơn' : 'Move down the pole', keep: true, run: () => stepOnDesk(device.id, 1) },
+                      { id: 'left', text: vi ? 'Lên cao hơn' : 'Move up the pole', keep: true, run: () => stepOnStand(device.id, -1) },
+                      { id: 'right', text: vi ? 'Xuống thấp hơn' : 'Move down the pole', keep: true, run: () => stepOnStand(device.id, 1) },
+                      { id: 'stand', text: vi ? 'Sang cột khác…' : 'To another pole…', keep: true, run: () => setAsk('stand') },
                     ]
                   : []
                 : ids.length === 1
                 ? [
-                    { id: 'left', text: vi ? 'Sang trái trên bàn' : 'Move left on the desk', keep: true, run: () => stepOnDesk(device.id, -1) },
-                    { id: 'right', text: vi ? 'Sang phải trên bàn' : 'Move right on the desk', keep: true, run: () => stepOnDesk(device.id, 1) },
+                    { id: 'left', text: vi ? 'Sang trái trên bàn' : 'Move left on the desk', keep: true, run: () => stepOnStand(device.id, -1) },
+                    { id: 'right', text: vi ? 'Sang phải trên bàn' : 'Move right on the desk', keep: true, run: () => stepOnStand(device.id, 1) },
+                    { id: 'stand', text: vi ? 'Sang bàn khác…' : 'To another desk…', keep: true, run: () => setAsk('stand') },
                   ]
                 : []),
+            ...pileItems,
             ...(cablesOf(ids).length ? [{ id: 'unplug-all', text: (vi ? 'Rút hết cáp' : 'Unplug every cable') + ` (${cablesOf(ids).length})`, run: () => unplug(cablesOf(ids)) }] : []),
             '-' as const,
             { id: 'rename', text: vi ? 'Đổi tên…' : 'Rename…', keep: true, run: () => { setText(device.hostname); setAsk('name'); } },
@@ -139,14 +156,29 @@ export function RackMenu({ target, onClose, onZoom }: { target: MenuTarget; onCl
     ask === 'optic' && socket && port
       ? [
           { id: 'none', text: vi ? 'Khe trống' : 'Empty cage', optic: undefined as Optic | undefined },
-          ...opticsFor((socket.cage ?? 'sfp') as Cage).map(({ optic, module }) => ({ id: optic as string, text: `${module.type} · ${module.fiber === 't' ? 'RJ45' : vi ? `quang ${module.fiber.toUpperCase()}` : `${module.fiber.toUpperCase()} fiber`}`, optic })),
+          ...opticsFor((socket.cage ?? 'sfp') as Cage).map(({ optic, module }) => ({ id: optic as string, text: opticLabel(module, vi), optic })),
         ].map(({ id, text: label, optic }) => ({ id, text: label, on: socket.optic === optic, run: () => dispatch({ type: 'device.optic', ...port, fiber: optic ?? null }).ok }))
       : ask === 'module' && device
         ? [
             ...room.map((m) => ({ id: m, text: `+ ${moduleName(m, vi)}`, run: () => addModule(device.id, m) })),
             ...(fitted.length ? [{ id: 'out', text: vi ? `Tháo module cuối (${moduleName(fitted.at(-1)!, vi)})` : `Take out the last module (${moduleName(fitted.at(-1)!, vi)})`, run: () => removeModule(device.id) }] : []),
           ]
-        : [];
+        : ask === 'stand' && device
+          ? [
+              ...standsOf(runtime.currentPhysical)
+                .filter((s) => (s.kind === 'pole') === Boolean(device.aim) && !s.items.includes(pileOf(runtime.currentPhysical, device.id)[0]!) && s.items.length < roomOn(s))
+                .map((s) => ({ id: s.id, text: standName(runtime.currentPhysical, s.id, vi), run: () => putOnStand(device.id, s.id, s.items.length) })),
+              { id: 'new', text: device.aim ? (vi ? '+ Cột mới' : '+ A new pole') : vi ? '+ Bàn mới' : '+ A new desk', run: () => toNewStand(device.id) !== undefined },
+            ]
+          : ask === 'pile' && device
+            ? piles.onto.map((id) => {
+                const row = pileOf(runtime.currentPhysical, id);
+                const name = projection.devices.find((d) => d.id === id)?.hostname ?? id;
+                return { id, text: row.length > 1 ? `${name} (${vi ? `chồng ${row.length}` : `pile of ${row.length}`})` : name, run: () => pileOn([device.id], id) };
+              })
+            : [];
+  /** A list to choose from, instead of a question. */
+  const listing = ask === 'optic' || ask === 'module' || ask === 'stand' || ask === 'pile';
 
   const move = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape' || e.key === 'Tab') {
@@ -154,7 +186,7 @@ export function RackMenu({ target, onClose, onZoom }: { target: MenuTarget; onCl
       e.stopPropagation();
       return onClose();
     }
-    if ((ask && ask !== 'optic' && ask !== 'module') || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+    if ((ask && !listing) || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
     e.preventDefault();
     e.stopPropagation();
     const all = [...box.current!.querySelectorAll<HTMLElement>('[role=menuitem]')];
@@ -166,7 +198,7 @@ export function RackMenu({ target, onClose, onZoom }: { target: MenuTarget; onCl
     <div
       ref={box}
       className="rack-menu"
-      role={ask && ask !== 'optic' && ask !== 'module' ? 'dialog' : 'menu'}
+      role={ask && !listing ? 'dialog' : 'menu'}
       aria-label={rack?.label ?? device?.hostname ?? cable?.label}
       data-testid="rack-menu"
       style={pos}
@@ -174,7 +206,7 @@ export function RackMenu({ target, onClose, onZoom }: { target: MenuTarget; onCl
       onContextMenu={(e) => e.preventDefault()}
     >
       <header>{rack ? rack.label : cable && !port ? `${nameOf(cable.a)} ↔ ${nameOf(cable.b)}` : port ? nameOf(port) : ids.length > 1 ? `${ids.length} ${vi ? 'thiết bị' : 'devices'}` : device?.hostname}</header>
-      {ask === 'optic' || ask === 'module' ? (
+      {listing ? (
         <>
           {ask === 'module' && fitted.length > 0 && (
             <p className="rack-menu-note">

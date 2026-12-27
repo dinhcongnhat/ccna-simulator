@@ -19,6 +19,7 @@ import './styles/camera.css';
 import './styles/header.css';
 import './styles/library.css';
 import './styles/pages.css';
+import './styles/cables.css';
 import './styles/scrollbars.css';
 import { useAuth } from './state/auth';
 import { useUiPrefs } from './i18n/locale';

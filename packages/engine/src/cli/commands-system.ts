@@ -164,8 +164,38 @@ function showMemory(d: IosDevice): string {
   ].join('\n');
 }
 
-function optics(d: IosDevice) {
-  return d.interfaces.filter(p=>p.media==='fiber').map(p=>p.name+' '+PORT_TYPES[cageOf(p)!].label.split(' ')[0]+' '+(p.link?.cable==='sfp-dac'?'DAC':p.transceiver?p.transceiver.type+' '+p.transceiver.wavelength+' nm '+p.transceiver.fiber.toUpperCase():'empty'));
+/** What Cisco sells the module as. */
+const MODULE_PID: Record<string, string> = {
+  '1000BASE-SX': 'GLC-SX-MMD', '1000BASE-LX': 'GLC-LH-SMD', '1000BASE-EX': 'GLC-EX-SMD', '1000BASE-ZX': 'GLC-ZX-SMD', '1000BASE-T': 'GLC-TE',
+  '10GBASE-SR': 'SFP-10G-SR', '10GBASE-LR': 'SFP-10G-LR', '10GBASE-ER': 'SFP-10G-ER', '10GBASE-ZR': 'SFP-10G-ZR', '10GBASE-T': 'SFP-10G-T-X',
+  '25GBASE-SR': 'SFP-25G-SR-S', '25GBASE-LR': 'SFP-10/25G-LR-S',
+  '40GBASE-SR4': 'QSFP-40G-SR4', '40GBASE-LR4': 'QSFP-40G-LR4', '40GBASE-ER4': 'QSFP-40G-ER4',
+  '100GBASE-SR4': 'QSFP-100G-SR4-S', '100GBASE-LR4': 'QSFP-100G-LR4-S', '100GBASE-ER4L': 'QSFP-100G-ER4L-S',
+};
+
+/** The modules in the cages, as `show inventory` lists them. */
+function optics(d: IosDevice): string[] {
+  return d.interfaces.filter((p) => p.media === 'fiber').flatMap((p) => {
+    const dac = p.link?.cable === 'sfp-dac';
+    if (!p.transceiver && !dac) return [];
+    const serial = `AVD${[...p.mac.replaceAll('.', '')].reduce((k, c) => (k * 31 + c.charCodeAt(0)) % 90_000_000, 7) + 10_000_000}`;
+    const pid = p.transceiver ? MODULE_PID[p.transceiver.type]! : { sfp: 'SFP-H10GB-CU3M', 'sfp+': 'SFP-H10GB-CU3M', sfp28: 'SFP-H25G-CU3M', qsfp28: 'QSFP-100G-CU3M' }[cageOf(p)!];
+    return ['', `NAME: "${p.name}", DESCR: "${p.transceiver ? `${p.transceiver.type.replace('BASE', 'Base')} SFP`.replace(/^(\d{2,})(.*) SFP$/, (_, g: string, rest: string) => (Number(g) < 1000 ? `${Number(g) >= 40 ? 'QSFP' : 'SFP'} ${g}${rest}` : `${g}${rest} SFP`)) : `${pid.startsWith('Q') ? 'QSFP' : 'SFP'} direct attach copper cable`}"`, `PID: ${pid.padEnd(19)}, VID: V01  , SN: ${serial}`];
+  });
+}
+
+/** `show interfaces stats`: what a device writes or reads itself goes through its processor, the rest is switched. */
+function showSwitchingPaths(ports: Interface[]): string {
+  const row = (name: string, v: number[]) => `${name.padStart(24)}${v.map((n) => String(n).padStart(11)).join('')}`;
+  return ports.flatMap((p) => {
+    const { in: pi, inBytes: bi, out: po, outBytes: bo, inGroup, outGroup } = p.counters;
+    if (!pi && !po) return [`${p.name}\nInterface ${p.name} is ${p.isUp ? 'idle' : 'disabled'}`, ''];
+    // Broadcasts and multicasts of the control plane are punted.
+    const share = (n: number, bytes: number, part: number) => (n ? Math.round((bytes * part) / n) : 0);
+    const cpu = [inGroup, share(pi, bi, inGroup), outGroup, share(po, bo, outGroup)];
+    const all = [pi, bi, po, bo];
+    return [p.name, '          Switching path    Pkts In   Chars In   Pkts Out  Chars Out', row('Processor', cpu), row('Route cache', all.map((v, k) => v - cpu[k]!)), row('Total', all), ''];
+  }).join('\n').trimEnd();
 }
 
 function showInventory(d: IosDevice): string {
@@ -391,7 +421,7 @@ export const SYSTEM_COMMANDS: Command[] = [
   { syntax: 'show processes', modes: EXEC, help: 'Active process statistics', run: (s) => showProcessesCpu(requireIos(s)) },
   { syntax: 'show memory', modes: ['privileged'], help: 'Memory statistics', run: (s) => showMemory(requireIos(s)) },
   { syntax: 'show memory statistics', modes: ['privileged'], help: 'Memory pool statistics', run: (s) => showMemory(requireIos(s)) },
-  { syntax:'show interfaces transceiver', modes:EXEC,help:'Optical module inventory',run:s=>optics(requireIos(s)).join('\n')||'No SFP ports' },
+  ...['show interfaces stats', 'show interfaces <name> stats'].map((syntax): Command => ({ syntax, modes: EXEC, help: 'Packets by switching path', run: (s, [n]) => showSwitchingPaths(n ? [requireIos(s).iface(n)] : requireIos(s).interfaces) })),
   { syntax: 'show inventory', modes: EXEC, help: 'Show the physical inventory', run: (s) => showInventory(requireIos(s)) },
   { syntax: 'show license', modes: EXEC, help: 'Show license information', run: (s) => showLicense(requireIos(s)) },
   { syntax: 'show protocols', modes: EXEC, help: 'Active network routing protocols', run: (s) => showProtocols(requireIos(s)) },

@@ -685,6 +685,8 @@
   z-index: 60;
   min-width: 220px;
   max-width: 300px;
+  max-height: calc(100dvh - 12px);
+  overflow-y: auto;
   padding: 5px;
   background: var(--panel);
   color: var(--text);
@@ -874,7 +876,7 @@
 .r3d-container[data-over='pull'] canvas {
   cursor: grabbing;
 }
-.r3d-container:is([data-over='device'], [data-over='screen'], [data-over='port'], [data-over='cable']) canvas:not(:active) {
+.r3d-container:is([data-over='device'], [data-over='screen'], [data-over='port'], [data-over='cable'], [data-over='stand']) canvas:not(:active) {
   cursor: pointer;
 }
 .r3d-container[data-over='mine'] canvas:not(:active) {

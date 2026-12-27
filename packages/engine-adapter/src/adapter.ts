@@ -9,7 +9,9 @@ import {
   WirelessController,
   createDevice, fitOptic, mediaFault, opticOf, setPortType, type PortType,
   createShell,
+  takesExecEverywhere,
   LINK_LIMITS,
+  PATCH_M,
   linkConditions,
   runningConfig,
   shortName,
@@ -43,6 +45,8 @@ import {
   resolveDevicePortSpec,
   resolvePhysicalPaths,
   resolvePowerGraph,
+  stackGroups,
+  type StackGroup,
 } from '@ccna-sim/lab-domain';
 
 export interface ProfileVerificationEntry {
@@ -148,19 +152,23 @@ export interface EngineAdapterOptions {
   powerCycleBootPolicy?: 'cold-reload-if-saved' | 'resume-running';
 }
 
-/** Adds up the conditions of cables joined through patch panels: delays add, and each one may lose the frame. */
+/** Adds up the conditions of cables joined through patch panels: delays and lengths add, every panel is one more pair of connectors, and each cable may lose the frame. */
 export function combineConditions(parts: (LinkConditions | undefined)[]): LinkConditions | undefined {
-  const sum: Required<LinkConditions> = { distanceKm: 0, extraDelayMs: 0, jitterMs: 0, lossPct: 0 };
+  const sum: Required<LinkConditions> = { distanceKm: 0, extraDelayMs: 0, jitterMs: 0, lossPct: 0, cableM: 0, couplers: 0, splices: 0, attenuatorDb: 0 };
+  const laid = parts.some((p) => p?.cableM || p?.couplers || p?.splices || p?.attenuatorDb);
   let survives = 1;
   for (const p of parts) {
+    if (laid) sum.cableM += p?.cableM ?? PATCH_M;
     if (!p) continue;
+    for (const key of ['couplers', 'splices', 'attenuatorDb'] as const) sum[key] += p[key] ?? 0;
     sum.distanceKm += p.distanceKm ?? 0;
     sum.extraDelayMs += p.extraDelayMs ?? 0;
     sum.jitterMs += p.jitterMs ?? 0;
     survives *= 1 - (p.lossPct ?? 0) / 100;
   }
   sum.lossPct = Math.round((1 - survives) * 1e6) / 1e4;
-  for (const key of ['distanceKm', 'extraDelayMs', 'jitterMs'] as const) sum[key] = Math.min(sum[key], LINK_LIMITS[key]);
+  if (laid) sum.couplers += parts.length - 1;
+  for (const key of ['distanceKm', 'extraDelayMs', 'jitterMs', 'cableM', 'couplers', 'splices', 'attenuatorDb'] as const) sum[key] = Math.min(sum[key], LINK_LIMITS[key]);
   return linkConditions(sum);
 }
 
@@ -186,8 +194,24 @@ export class EngineAdapter {
     this.options = { powerCycleBootPolicy: 'cold-reload-if-saved', ...options };
   }
 
+  /** The engine device something runs in: for a switch in a stack, the stack. */
   getEngineDevice(academyDeviceId: Id): Device | undefined {
+    return this.devicesByAcademyId.get(this.leadOf.get(academyDeviceId) ?? academyDeviceId);
+  }
+
+  /** A device by itself. While a switch is a member of a stack this keeps the settings it had before, and gets back when it leaves. */
+  ownDevice(academyDeviceId: Id): Device | undefined {
     return this.devicesByAcademyId.get(academyDeviceId);
+  }
+
+  /** The switch that leads the stack a device is in, or the device itself. */
+  leadId(academyDeviceId: Id): Id {
+    return this.leadOf.get(academyDeviceId) ?? academyDeviceId;
+  }
+
+  /** Whether a switch is part of a stack that another one leads. */
+  isStacked(academyDeviceId: Id): boolean {
+    return this.leadOf.has(academyDeviceId);
   }
 
   getAcademyDeviceId(engineDeviceId: string): Id | undefined {
@@ -201,6 +225,7 @@ export class EngineAdapter {
   /** Registers an already-constructed engine device (e.g. from upstream `LabRun`) under a stable Academy ID. */
   bindExistingDevice(academyDeviceId: Id, device: Device, modules: string[] = []): void {
     this.fitted.set(device, modules);
+    this.origin.set(device, academyDeviceId);
     this.devicesByAcademyId.set(academyDeviceId, device);
     this.academyIdByEngineId.set(device.id, academyDeviceId);
     this.lastPowerState.set(academyDeviceId, device.powered);
@@ -213,13 +238,146 @@ export class EngineAdapter {
 
   /** Resolves an Academy `(deviceId, portId)` reference to its live `@ccna-sim/engine` `Interface`. */
   resolveInterface(physicalDevice: PhysicalDevice, portId: Id): Interface | undefined {
-    const engineDev = this.devicesByAcademyId.get(physicalDevice.id);
+    const engineDev = this.getEngineDevice(physicalDevice.id);
     if (!engineDev) return undefined;
     const spec = resolveDevicePortSpec(physicalDevice, portId);
     if (!spec || spec.role !== 'network' || !spec.supported || !spec.engineInterfaceSelector) return undefined;
-    const port = resolveEngineInterfaceForSelector(engineDev, spec.engineInterfaceSelector);
+    const place = this.placeOf(physicalDevice.id);
+    const port =
+      place !== undefined && engineDev instanceof Switch
+        ? engineDev.ports.filter((p) => p.place === place)[Number(spec.engineInterfaceSelector.split(':')[1])]
+        : resolveEngineInterfaceForSelector(engineDev, spec.engineInterfaceSelector);
     // A stack that broke in two: the port works for the part that lost touch.
     return port?.lent ?? port;
+  }
+
+  // ---------------------------------------------------------------- switches joined by stack cables
+
+  /** Members of a stack that another switch leads, with that switch. */
+  private readonly leadOf = new Map<Id, Id>();
+  /** What stands in the ring of every stackable switch that leads (or stands alone). */
+  private readonly rings = new Map<Id, { members: Id[]; cables: string }>();
+  /** Whose machine an engine device was first. A stack outlives the switch it began with; when that comes back it gets it back. */
+  private readonly origin = new WeakMap<Device, Id>();
+
+  /** Which member of its stack a switch is. Undefined for everything without stack ports. */
+  private placeOf(id: Id): number | undefined {
+    const at = this.rings.get(this.leadOf.get(id) ?? id)?.members.indexOf(id);
+    return at === undefined || at < 0 ? undefined : at;
+  }
+
+  /** `to` leads the stack `from` led, with its machine. */
+  private handOver(from: Id, to: Id): void {
+    this.swapMachines(from, to);
+    for (const id of this.rings.get(to)?.members ?? []) if (id !== to) this.leadOf.set(id, to);
+    this.leadOf.delete(to);
+  }
+
+  private swapMachines(x: Id, y: Id): void {
+    const [ex, ey] = [this.devicesByAcademyId.get(x)!, this.devicesByAcademyId.get(y)!];
+    this.devicesByAcademyId.set(x, ey);
+    this.devicesByAcademyId.set(y, ex);
+    this.academyIdByEngineId.set(ey.id, x);
+    this.academyIdByEngineId.set(ex.id, y);
+    [ex.hostname, ey.hostname] = [ey.hostname, ex.hostname];
+    const [px, py] = [this.lastPowerState.get(x) ?? true, this.lastPowerState.get(y) ?? true];
+    this.lastPowerState.set(x, py);
+    this.lastPowerState.set(y, px);
+    const [ring, other] = [this.rings.get(x), this.rings.get(y)];
+    for (const [id, r] of [[x, other], [y, ring]] as const) {
+      if (r) this.rings.set(id, r);
+      else this.rings.delete(id);
+    }
+  }
+
+  /**
+   * Makes the stacks of the engine those the stack cables form. The lead's machine takes the others in
+   * as members and goes on without a break; their own machines wait outside the network, settings and
+   * all, until the last stack cable is pulled.
+   */
+  private formStacks(state: PhysicalTopology, created: ReadonlySet<Id>, survivors: ReadonlyMap<Id, Id>): void {
+    const groups = stackGroups(state);
+    const layout = (id: Id) => getDeviceProfile(state.devices.find((d) => d.id === id)!.profileId)!.engineLayout!.replace('|', '');
+    for (const g of groups) {
+      // The first switch of a stack left the lab: its machine, which knows everything, goes to who leads now.
+      const heir = g.members.find((id) => survivors.has(id));
+      if (heir && heir !== g.lead) this.handOver(heir, g.lead);
+      // It came back: so does its machine.
+      const mine = this.devicesByAcademyId.get(g.lead)!;
+      const holder = g.members.find((id) => id !== g.lead && this.origin.get(this.devicesByAcademyId.get(id)!) === g.lead);
+      if (created.has(g.lead) && holder && this.origin.get(mine) !== g.lead) this.handOver(this.leadOf.get(holder) ?? holder, g.lead);
+    }
+    const wanted = new Map(groups.map((g) => [g.lead, g]));
+    const same = (g: StackGroup) => {
+      const now = this.rings.get(g.lead);
+      return now?.members.length === g.members.length && now.members.every((id, i) => id === g.members[i]) && g.members.every((id) => id === g.lead || this.leadOf.get(id) === g.lead);
+    };
+    const changing = groups.filter((g) => !same(g));
+    // Who leaves goes first, so that no switch is in two stacks.
+    const restack = (g: StackGroup, members: Id[], cables: boolean[]) => {
+      const sw = this.devicesByAcademyId.get(g.lead);
+      if (!(sw instanceof Switch) || !sw.stack) return;
+      const now = this.rings.get(g.lead)?.members ?? [g.lead];
+      for (const id of now) if (!members.includes(id)) this.unplugAll(sw.ports.filter((p) => p.place === now.indexOf(id)));
+      sw.restack(members.map((id) => ({ from: now.includes(id) ? now.indexOf(id) : undefined, layout: layout(id) })), cables, !created.has(g.lead));
+      this.rings.set(g.lead, { members, cables: '' });
+    };
+    for (const g of changing) {
+      const now = this.rings.get(g.lead)?.members;
+      if (!now) {
+        this.rings.set(g.lead, { members: [g.lead], cables: '' });
+        continue;
+      }
+      const stay = now.filter((id) => g.members.includes(id) && (id === g.lead || this.leadOf.get(id) === g.lead));
+      if (stay.length < now.length) restack(g, stay, stay.map(() => true));
+    }
+    // A switch that led and is now a member of another stack puts its own members away.
+    for (const [id, ring] of [...this.rings]) {
+      const sw = this.devicesByAcademyId.get(id);
+      if (!(sw instanceof Switch) || !sw.stack) {
+        this.rings.delete(id);
+      } else if (!wanted.has(id)) {
+        this.unplugAll(sw.ports);
+        if (ring.members.length > 1) sw.restack([{ from: ring.members.indexOf(id), layout: layout(id) }], [false]);
+        this.rings.delete(id);
+      }
+    }
+    for (const d of state.devices) {
+      const before = this.leadOf.get(d.id);
+      const group = groups.find((g) => g.members.includes(d.id));
+      const lead = group && group.lead !== d.id ? group.lead : undefined;
+      const own = this.devicesByAcademyId.get(d.id);
+      if (!own) continue;
+      const inside = this.topology.devices.has(own.id);
+      if (before === lead && inside === !lead) continue;
+      if (lead) {
+        this.leadOf.set(d.id, lead);
+        if (inside) this.topology.remove(own);
+      } else {
+        this.leadOf.delete(d.id);
+        if (!inside) this.topology.add(own);
+      }
+      for (const key of [...this.shells.keys()]) if (key.startsWith(`${d.id}::`)) this.shells.delete(key);
+    }
+    for (const id of [...this.leadOf.keys()]) if (!state.devices.some((d) => d.id === id)) this.leadOf.delete(id);
+    for (const g of changing) if (!same(g)) restack(g, g.members, g.cables.map(Boolean));
+    for (const g of groups) {
+      const ring = this.rings.get(g.lead);
+      const cables = g.cables.map((c) => (c ? 'x' : '-')).join('');
+      const sw = this.devicesByAcademyId.get(g.lead);
+      // Only when a cable was plugged or pulled: a stack port somebody disabled on the CLI stays disabled.
+      if (!ring || ring.cables === cables || !(sw instanceof Switch)) continue;
+      ring.cables = cables;
+      sw.stack?.wire(g.cables.map(Boolean));
+    }
+  }
+
+  private unplugAll(ports: readonly Interface[]): void {
+    for (const [pathId, link] of [...this.linksByPathId]) {
+      if (!ports.includes(link.a) && !ports.includes(link.b)) continue;
+      this.topology.disconnect(link);
+      this.linksByPathId.delete(pathId);
+    }
   }
 
   /** The expansion modules an engine device has, and the ports of those that were taken out, to put back on undo. */
@@ -268,6 +426,16 @@ export class EngineAdapter {
   reconcile(state: PhysicalTopology, { bringBack = false } = {}): { ok: true; resolvedPaths: ResolvedPath[] } | { ok: false; message: string } {
     // 1. Reconcile active devices (create new, remove deleted, sync renames)
     const desiredIds = new Set(state.devices.map((d) => d.id));
+    // A stack whose first switch is taken away goes on in the hands of the next.
+    const survivors = new Map<Id, Id>();
+    for (const [id, ring] of [...this.rings]) {
+      if (desiredIds.has(id)) continue;
+      const heir = ring.members.find((m) => desiredIds.has(m));
+      if (!heir) continue;
+      this.handOver(id, heir);
+      survivors.set(heir, id);
+    }
+    const created = new Set<Id>();
     for (const [id, dev] of [...this.devicesByAcademyId.entries()]) {
       if (!desiredIds.has(id)) {
         this.topology.remove(dev);
@@ -276,6 +444,8 @@ export class EngineAdapter {
         this.devicesByAcademyId.delete(id);
         this.academyIdByEngineId.delete(dev.id);
         this.lastPowerState.delete(id);
+        this.leadOf.delete(id);
+        this.rings.delete(id);
         for (const key of [...this.shells.keys()]) {
           if (key.startsWith(`${id}::`)) this.shells.delete(key);
         }
@@ -298,9 +468,16 @@ export class EngineAdapter {
         this.devicesByAcademyId.set(pdev.id, engineDev);
         this.academyIdByEngineId.set(engineDev.id, pdev.id);
         this.lastPowerState.set(pdev.id, engineDev.powered);
+        if (!this.origin.has(engineDev)) this.origin.set(engineDev, pdev.id);
+        created.add(pdev.id);
       } else if (engineDev.hostname !== pdev.hostname) {
         engineDev.hostname = pdev.hostname;
       }
+    }
+    this.formStacks(state, created, survivors);
+    for (const pdev of state.devices) {
+      const engineDev = this.devicesByAcademyId.get(pdev.id);
+      if (!engineDev) continue;
       const pulled = this.fitModules(pdev, engineDev);
       if (pulled) return { ok: false, message: pulled };
       for (const spec of portsOf(pdev)) if (spec.connector==='sfp') {
@@ -400,13 +577,16 @@ export class EngineAdapter {
     for (const pdev of state.devices) {
       const engineDev = this.devicesByAcademyId.get(pdev.id);
       if (!engineDev) continue;
-      const pState = powerRes.devicePower.get(pdev.id);
-      const nextPowered = pState?.powered ?? true;
+      // The power supply of a member feeds that member only; the stack runs while any of them does.
+      if (this.leadOf.has(pdev.id)) continue;
+      const ring = this.rings.get(pdev.id);
+      const powers = (ring?.members ?? [pdev.id]).map((id) => powerRes.devicePower.get(id)?.powered ?? true);
+      const nextPowered = powers.some(Boolean);
       const prevPowered = this.lastPowerState.get(pdev.id) ?? engineDev.powered;
       if (engineDev instanceof Switch && engineDev.stack && nextPowered) {
         // Every member of a stack has a power supply of its own.
         const cables = powerRes.powerLinks.filter((l) => l.targetDeviceId === pdev.id);
-        const fed = engineDev.stack.members.map((m) => !cables.length || cables.some((l) => l.deliveringPower && l.targetPortId === `psu${m.place + 1}`));
+        const fed = ring ? powers : engineDev.stack.members.map((m) => !cables.length || cables.some((l) => l.deliveringPower && l.targetPortId === `psu${m.place + 1}`));
         if (prevPowered) engineDev.stack.feed(fed);
         else engineDev.stack.powerUp(fed);
       }
@@ -442,15 +622,17 @@ export class EngineAdapter {
 
   /** Gets or creates the shared CLI shell for an Academy device (shared across 2D, 3D, and Rack 2D views!). */
   shellFor(academyDeviceId: Id, sessionId = 'console'): Shell | undefined {
-    const dev = this.devicesByAcademyId.get(academyDeviceId);
-    if (!dev) return undefined;
+    const own = this.devicesByAcademyId.get(academyDeviceId);
+    const dev = this.getEngineDevice(academyDeviceId);
+    if (!own || !dev) return undefined;
     // `stack:<place>` is the console port of one member, which matters once the stack is in two parts.
-    const place = /^stack:(\d+)$/.exec(sessionId)?.[1];
+    const place = /^stack:(\d+)$/.exec(sessionId)?.[1] ?? this.placeOf(academyDeviceId);
     const unit = place !== undefined && dev instanceof Switch && dev.stack ? dev.unitOf(Number(place)) : dev;
-    const key = `${academyDeviceId}::${sessionId}${unit === dev ? '' : `::${unit.id}`}`;
+    const key = `${academyDeviceId}::${sessionId}${unit === own ? '' : `::${unit.id}`}`;
     let shell = this.shells.get(key);
     if (!shell) {
-      shell = createShell(unit);
+      // As NX-OS does: `show` in configuration mode needs no `do` here.
+      shell = takesExecEverywhere(createShell(unit));
       this.shells.set(key, shell);
     }
     return shell;
@@ -463,7 +645,7 @@ export class EngineAdapter {
     line: string,
     sessionId = 'console',
   ): { ok: true; output: string; prompt: string; masked: boolean; instantHelp: boolean; sequence: number; renamedTo?: string } | { ok: false; code: 'DEVICE_NOT_FOUND' | 'DEVICE_POWERED_OFF' | 'CONSOLE_REQUIRED'; message: string } {
-    const dev = this.devicesByAcademyId.get(academyDeviceId);
+    const dev = this.getEngineDevice(academyDeviceId);
     const pdev = state.devices.find((d) => d.id === academyDeviceId);
     if (!dev || !pdev) {
       return { ok: false, code: 'DEVICE_NOT_FOUND', message: `Device "${academyDeviceId}" has no CLI console.` };
@@ -528,7 +710,7 @@ export class EngineAdapter {
 
   /** Exports current running-config lines for IOS devices (for snapshot persistence & replay). */
   exportDeviceRunningConfig(academyDeviceId: Id): string | undefined {
-    const dev = this.devicesByAcademyId.get(academyDeviceId);
+    const dev = this.ownDevice(academyDeviceId);
     if (!dev || !(dev instanceof IosDevice)) return undefined;
     return runningConfig(dev);
   }
@@ -541,6 +723,20 @@ export class EngineAdapter {
     for (const line of commands) {
       shell.execute(line);
     }
+  }
+
+  /** What a switch is in its stack, for the views. Undefined for one that stands alone. */
+  private memberOf(id: Id): ProjectedDevice['stack'] {
+    const leadId = this.leadOf.get(id) ?? id;
+    const ring = this.rings.get(leadId);
+    const sw = this.devicesByAcademyId.get(leadId);
+    if (!ring || ring.members.length < 2 || !(sw instanceof Switch) || !sw.stack) return undefined;
+    const place = ring.members.indexOf(id);
+    const m = sw.stack.members[place]!;
+    // In a part that lost touch it has the role it got there.
+    const unit = sw.unitOf(place).stack!;
+    const seen = unit.members[place]!;
+    return { leadId, number: m.number, role: seen.role, state: unit.stateOf(seen), members: [...ring.members], ring: sw.stack.fullRing };
   }
 
   /** Builds a complete, serializable `SessionProjection` shared across 2D, 3D, Rack 2D, Inspector, and Capture. */
@@ -573,7 +769,8 @@ export class EngineAdapter {
 
     const devices: ProjectedDevice[] = state.devices.map((pdev) => {
       const profile = getDeviceProfile(pdev.profileId)!;
-      const engineDev = this.devicesByAcademyId.get(pdev.id);
+      const engineDev = this.getEngineDevice(pdev.id);
+      const member = this.memberOf(pdev.id);
       const placement = state.placements.find((p) => p.deviceId === pdev.id);
       const pwr = powerRes.devicePower.get(pdev.id) ?? {
         powered: pdev.powerSwitchOn,
@@ -620,6 +817,12 @@ export class EngineAdapter {
             led = operUp ? 'green' : attached ? 'amber' : 'off';
             statusLabel = operUp ? 'PSU Fed' : attached ? 'No Power from PDU' : 'Unplugged';
           }
+        } else if (spec.role === 'stack') {
+          const m = member && engineDev instanceof Switch ? engineDev.stack?.members[this.placeOf(pdev.id)!] : undefined;
+          const far = m && engineDev instanceof Switch ? engineDev.stack!.neighbor(m, spec.id === 'stack2' ? 2 : 1) : undefined;
+          operUp = Boolean(far);
+          led = operUp ? 'green' : attached && pwr.powered ? 'amber' : 'off';
+          statusLabel = operUp ? 'Stack Link OK' : attached ? 'Stack Link Down' : 'Stack Port Free';
         } else if (spec.role === 'console') {
           operUp = Boolean(attached) && pwr.powered;
           led = operUp ? 'green' : 'off';
@@ -706,7 +909,7 @@ export class EngineAdapter {
 
       return {
         id: pdev.id,
-        hostname: engineDev?.hostname ?? pdev.hostname,
+        hostname: this.devicesByAcademyId.get(pdev.id)?.hostname ?? pdev.hostname,
         profileId: pdev.profileId,
         category: profile.category,
         engineKind: engineDev?.kind,
@@ -731,6 +934,7 @@ export class EngineAdapter {
         consoleConnected: Boolean(conLink),
         consolePeerId: conLink ? (conLink.hostDeviceId === pdev.id ? conLink.targetDeviceId : conLink.hostDeviceId) : undefined,
         subtitle: computeSubtitle(engineDev, pwr.powered),
+        ...(member ? { stack: member } : {}),
         ...(engineDev instanceof Pc && engineDev.isCamera ? { aim: engineDev.cameraAim } : {}),
         ports,
       };
@@ -778,6 +982,34 @@ export class EngineAdapter {
         blockedVlans,
         errDisabled,
         channelGroup: po,
+      });
+    }
+
+    // Stack cables join two switches on the diagram too.
+    for (const c of state.cables) {
+      if (c.media !== 'stack') continue;
+      const ends = [c.a, c.b].map((e) => {
+        const sw = this.getEngineDevice(e.deviceId);
+        const m = sw instanceof Switch ? sw.stack?.members[this.placeOf(e.deviceId) ?? -1] : undefined;
+        return { up: Boolean(m && sw instanceof Switch && sw.stack!.neighbor(m, e.portId === 'stack2' ? 2 : 1)), boots: m?.bootsAt !== undefined };
+      });
+      const light = ends.every((e) => e.up) ? 'up' : ends.some((e) => e.boots) ? 'blocked' : 'down';
+      logicalLinks.push({
+        pathId: `stack:${c.id}`,
+        sourceDeviceId: c.a.deviceId,
+        sourcePortId: c.a.portId,
+        sourceNativeName: c.a.portId === 'stack2' ? 'Stack 2' : 'Stack 1',
+        targetDeviceId: c.b.deviceId,
+        targetPortId: c.b.portId,
+        targetNativeName: c.b.portId === 'stack2' ? 'Stack 2' : 'Stack 1',
+        cable: 'straight',
+        segmentIds: [c.id],
+        viaPatchPanels: [],
+        sourceLight: light,
+        targetLight: light,
+        up: light === 'up',
+        blockedVlans: [],
+        isStack: true,
       });
     }
 

@@ -1,4 +1,4 @@
-import type { BasicCommand, CableMedia, DomainError, SessionProjection } from '@ccna-sim/contracts';
+import type { BasicCommand, CableMedia, DomainError, ProjectedDevice, SessionProjection } from '@ccna-sim/contracts';
 import { opticsFor, type Cage } from '@ccna-sim/engine';
 
 const CABLES: Record<CableMedia, [vi: string, en: string]> = {
@@ -9,6 +9,7 @@ const CABLES: Record<CableMedia, [vi: string, en: string]> = {
   'sfp-dac': ['Cáp DAC SFP', 'SFP DAC'],
   console: ['Cáp Console', 'Console cable'],
   power: ['Dây nguồn', 'Power cord'],
+  stack: ['Cáp Stack', 'Stack cable'],
 };
 export const cableName = (media: CableMedia, vi: boolean) => CABLES[media][vi ? 0 : 1];
 
@@ -25,6 +26,15 @@ const VI: Partial<Record<DomainError['code'], string | ((m: string) => string)>>
   RACK_DEPTH_EXCEEDED: 'Thiết bị sâu hơn tủ này.',
   DEVICE_NOT_RACK_MOUNTABLE: 'Đây là thiết bị để bàn, không lắp vào tủ được.',
   DEVICE_LOCKED: 'Vị trí đang khóa. Mở khóa rồi mới di chuyển được.',
+  SPOT_TAKEN: 'Chỗ này đang có đồ khác.',
+  STAND_FULL: (m) => (m.includes('pole') ? 'Cột này đã đủ 3 camera.' : 'Bàn này đã hết chỗ.'),
+  STAND_IN_USE: (m) => (m.includes('pole') ? 'Cột còn camera. Thêm cột khác rồi mới bỏ được.' : 'Bàn còn thiết bị. Thêm bàn khác rồi mới bỏ được.'),
+  NOT_PILEABLE: 'Chỉ xếp chồng được switch, router, tường lửa và máy chủ.',
+  PILE_TOO_HIGH: 'Chồng này đã chạm kệ phía trên.',
+  STACK_PORTS: (m) => `Cáp Stack nối vòng: cắm ${/Plug (STACK \d)/.exec(m)?.[1] ?? 'STACK 2'} của máy này vào ${/into (STACK \d)/.exec(m)?.[1] ?? 'STACK 1'} của máy kia.`,
+  STACK_TOO_MANY: 'Một cụm Stack có tối đa 8 switch.',
+  STACK_TOO_FAR: 'Cáp Stack dài nhất 3 m. Đặt hai switch gần nhau hơn.',
+  STAND_NOT_FOUND: 'Bàn hoặc cột này không còn nữa.',
   PORT_OCCUPIED: (m) => {
     const slot = /Unplug the cables in module (\d+) of (.+) first/.exec(m);
     if (slot) return `Module ${slot[1]} của ${slot[2]} còn cáp. Rút cáp trước rồi tháo module.`;
@@ -36,7 +46,7 @@ const VI: Partial<Record<DomainError['code'], string | ((m: string) => string)>>
   SAME_PORT: 'Không cắm một cổng vào chính nó.',
   SAME_DEVICE: 'Hai cổng nằm trên cùng một thiết bị, nối vậy là tạo vòng lặp. Chọn cổng trên thiết bị khác.',
   WRONG_MEDIA: 'Loại cáp đang chọn không vừa hai cổng này. Chọn "Tự chọn cáp" để hệ thống tự chọn dây và lắp module giúp.',
-  ROLE_MISMATCH: 'Cổng mạng, cổng console và ổ nguồn không nối lẫn nhau được. Mạng nối với mạng, console nối với console của PC, nguồn nối với PDU.',
+  ROLE_MISMATCH: 'Hai cổng này khác loại. Mạng nối với mạng, console với console của PC, nguồn với PDU, STACK với STACK.',
   PORT_UNSUPPORTED: 'Cổng này chưa được mô phỏng.',
   PATH_LOOP: 'Nối như vậy tạo thành vòng kín qua patch panel.',
   MIXED_MEDIA_PATH: 'Đường cáp qua patch panel đang trộn hai loại cáp khác nhau.',
@@ -48,6 +58,12 @@ const VI: Partial<Record<DomainError['code'], string | ((m: string) => string)>>
 };
 
 /** The reason a rack or cable action was refused, in the language of the page. */
+/** What a switch is in the stack it belongs to: `Stack 2 · Dự phòng`. */
+export function stackLine({ number, role, state }: NonNullable<ProjectedDevice['stack']>, vi: boolean): string {
+  const as = role === 'Active' ? (vi ? 'Đang điều khiển' : 'Active') : role === 'Standby' ? (vi ? 'Dự phòng' : 'Standby') : role ? (vi ? 'Thành viên' : 'Member') : state === 'Ready' ? '' : state === 'Removed' ? (vi ? 'Mất liên lạc' : 'Unreachable') : vi ? 'Đang vào cụm' : 'Joining';
+  return [`Stack #${number}`, as].filter(Boolean).join(' · ');
+}
+
 export function explain(error: DomainError, vi: boolean): string {
   const text = vi ? VI[error.code] : undefined;
   return typeof text === 'function' ? text(error.message) : (text ?? error.message);

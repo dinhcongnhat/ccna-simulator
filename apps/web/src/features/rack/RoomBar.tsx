@@ -1,6 +1,7 @@
 import type { ProjectedDevice, Rack } from '@ccna-sim/contracts';
 import { useStudio } from '../../state/studio';
 import { t, useUiPrefs } from '../../i18n/locale';
+import { stackLine } from './messages';
 import { Glyph } from '../../components/Glyph';
 import { openConsole, turnCamera } from './actions';
 import { useHand } from './room3d/state';
@@ -19,8 +20,10 @@ export function RoomBar({
   view,
   racks,
   activeRackId,
-  hasBench,
+  desks,
   hasPoles,
+  plan,
+  onPlan,
   go,
   onRemoveRack,
   onZoom,
@@ -28,8 +31,11 @@ export function RoomBar({
   view: RoomView;
   racks: Rack[];
   activeRackId?: string;
-  hasBench: boolean;
+  desks: readonly { id: string; name: string }[];
   hasPoles: boolean;
+  /** The floor plan is open. */
+  plan: boolean;
+  onPlan: () => void;
   go: (view: RoomView) => void;
   /** Asks whether the rack looked at may go. */
   onRemoveRack: (x: number, y: number) => void;
@@ -47,7 +53,7 @@ export function RoomBar({
   return (
     <div className="r3d-overlay-bar" role="toolbar" aria-label={vi ? 'Điều khiển góc nhìn 3D' : '3D view controls'}>
       <button type="button" data-testid="r3d-room" className={view.kind === 'room' ? 'active' : ''} aria-pressed={view.kind === 'room'} title="Esc" onClick={() => go({ kind: 'room' })}>
-        {racks.length ? (vi ? 'Toàn phòng' : 'Whole room') : vi ? 'Bàn máy' : 'Desk'}
+        {racks.length || desks.length > 1 ? (vi ? 'Toàn phòng' : 'Whole room') : vi ? 'Bàn máy' : 'Desk'}
       </button>
       {racks.length <= MAX_BUTTONS ? (
         racks.map((r) => {
@@ -70,16 +76,41 @@ export function RoomBar({
           ))}
         </select>
       )}
-      {hasBench && racks.length > 0 && (
+      {desks.length === 1 && racks.length > 0 && (
         <button type="button" data-testid="r3d-bench" className={view.kind === 'bench' ? 'active' : ''} aria-pressed={view.kind === 'bench'} onClick={() => go({ kind: 'bench' })}>
           {vi ? 'Bàn máy' : 'Desk'}
         </button>
       )}
+      {desks.length > 1 &&
+        (desks.length + racks.length <= MAX_BUTTONS ? (
+          desks.map((d) => {
+            const on = view.kind === 'bench' && view.id === d.id;
+            return (
+              <button key={d.id} type="button" data-testid={`r3d-bench-${d.id}`} className={on ? 'active' : ''} aria-pressed={on} onClick={() => go({ kind: 'bench', id: d.id })}>
+                {d.name}
+              </button>
+            );
+          })
+        ) : (
+          <select data-testid="r3d-bench-select" aria-label={vi ? 'Tới bàn' : 'Go to desk'} value={view.kind === 'bench' ? (view.id ?? '') : ''} onChange={(e) => go({ kind: 'bench', id: e.target.value })}>
+            <option value="" disabled>
+              {vi ? `Tới bàn… (${desks.length})` : `Go to desk… (${desks.length})`}
+            </option>
+            {desks.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </select>
+        ))}
       {hasPoles && (
         <button type="button" data-testid="r3d-poles" className={view.kind === 'poles' ? 'active' : ''} aria-pressed={view.kind === 'poles'} onClick={() => go({ kind: 'poles' })}>
           Camera
         </button>
       )}
+      <button type="button" data-testid="r3d-plan-btn" className={plan ? 'active' : ''} aria-pressed={plan} title={vi ? 'Thêm và xếp bàn, cột camera' : 'Add and arrange desks and camera poles'} onClick={onPlan}>
+        <Glyph name="move" size={15} /> {vi ? 'Sắp xếp' : 'Arrange'}
+      </button>
       <button
         type="button"
         data-testid="r3d-face"
@@ -146,7 +177,7 @@ export function RoomBar({
 }
 
 /** The room from above: one click to any rack. Shown when there is more than one. */
-export function FloorMap({ racks, activeRackId, view, bench, onRack, onBench }: { racks: Rack[]; activeRackId?: string; view: RoomView; bench?: { left: number; right: number; back: number; front: number }; onRack: (id: string) => void; onBench: () => void }) {
+export function FloorMap({ racks, activeRackId, view, benches, onRack, onBench }: { racks: Rack[]; activeRackId?: string; view: RoomView; /** In metres. */ benches: readonly { id: string; name: string; left: number; right: number; back: number; front: number }[]; onRack: (id: string) => void; onBench: (id: string) => void }) {
   const vi = useUiPrefs((s) => s.locale) === 'vi';
   const spots = [
     ...racks.map((r) => ({
@@ -159,7 +190,7 @@ export function FloorMap({ racks, activeRackId, view, bench, onRack, onBench }: 
       on: r.id === activeRackId && view.kind !== 'bench',
       go: () => onRack(r.id),
     })),
-    ...(bench ? [{ id: '-desk', name: vi ? 'Bàn máy' : 'Desk', ...bench, on: view.kind === 'bench', go: onBench }] : []),
+    ...benches.map((d) => ({ id: d.id, name: d.name, left: d.left * 1000, right: d.right * 1000, back: d.back * 1000, front: d.front * 1000, on: view.kind === 'bench' && (view.id ?? benches[0]!.id) === d.id, go: () => onBench(d.id) })),
   ];
   if (racks.length < 2) return null;
   const x0 = Math.min(...spots.map((s) => s.left));
@@ -193,7 +224,7 @@ export function DeviceLine({ device, vi }: { device: ProjectedDevice; vi: boolea
   return (
     <small className="r3d-device-line">
       <span className={`led-dot ${device.powered ? 'led-green' : 'led-off'}`} aria-hidden="true" />
-      {[device.powered ? (vi ? 'Đang chạy' : 'Running') : vi ? 'Tắt nguồn' : 'Powered off', device.placement && `U${device.placement.startU}`, device.subtitle?.replace(/^(\d+) up$/, vi ? '$1 cổng up' : '$1 ports up')].filter(Boolean).join(' · ')}
+      {[device.powered ? (vi ? 'Đang chạy' : 'Running') : vi ? 'Tắt nguồn' : 'Powered off', device.placement && `U${device.placement.startU}`, device.stack && stackLine(device.stack, vi), device.subtitle?.replace(/^(\d+) up$/, vi ? '$1 cổng up' : '$1 ports up')].filter(Boolean).join(' · ')}
     </small>
   );
 }

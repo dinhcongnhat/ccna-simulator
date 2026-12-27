@@ -1,4 +1,4 @@
-import { IosDevice, createShell, type LabDefinition, type LabRun, type LabTopology, type Objective, type Shell } from '@ccna-sim/engine';
+import { IosDevice, createShell, takesExecEverywhere, type LabDefinition, type LabRun, type LabTopology, type Objective, type Shell } from '@ccna-sim/engine';
 
 export type Commands = [device: string, lines: string[]][];
 export interface BookNet {
@@ -41,7 +41,7 @@ export const toLab = (net: BookNet): LabDefinition => ({
 
 /** A console as the book prints it: in privileged mode, unless the first command to type there is `enable` itself. */
 export function openConsole(run: LabRun, device: string, commands: Commands): Shell {
-  const shell = createShell(run.device(device));
+  const shell = takesExecEverywhere(createShell(run.device(device)));
   const first = commands.find(([name]) => name === device)?.[1][0];
   if (run.device(device) instanceof IosDevice && /^[^\s(]+>\s*$/.test(shell.prompt) && first !== 'enable') shell.execute('enable');
   return shell;

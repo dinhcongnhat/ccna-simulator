@@ -10,6 +10,8 @@ export const SAFETY_LIMITS = {
   MAX_RACKS: 24,
   MAX_DEVICES: 120,
   MAX_CABLES: 480,
+  /** Desks and camera poles together. */
+  MAX_STANDS: 48,
   MAX_CLI_LINE_LENGTH: 2_048,
   MAX_EVENT_BUDGET: 10_000,
   MAX_TRACE_RETURN: 500,
@@ -29,7 +31,7 @@ export const IdSchema = z
 
 export type Id = z.infer<typeof IdSchema>;
 
-export const PortRoleSchema = z.enum(['network', 'passive', 'console', 'power']);
+export const PortRoleSchema = z.enum(['network', 'passive', 'console', 'power', 'stack']);
 export type PortRole = z.infer<typeof PortRoleSchema>;
 
 export const ConnectorTypeSchema = z.enum([
@@ -39,6 +41,7 @@ export const ConnectorTypeSchema = z.enum([
   'iec-c14',
   'iec-c13',
   'wifi',
+  'stack',
 ]);
 export type ConnectorType = z.infer<typeof ConnectorTypeSchema>;
 
@@ -50,6 +53,8 @@ export const CableMediaSchema = z.enum([
   'sfp-dac',
   'console',
   'power',
+  /** Joins switches with stack ports into one. */
+  'stack',
 ]);
 export type CableMedia = z.infer<typeof CableMediaSchema>;
 
@@ -74,11 +79,12 @@ export const PortRefSchema = z.object({
 });
 export type PortRef = z.infer<typeof PortRefSchema>;
 
+type OpticGrade = 'mm' | 'sm' | 'er' | 'zr' | 't';
 /** What an optical port takes. `sfp` alone is the 1G cage. */
 export const CageSchema = z.enum(['sfp', 'sfp+', 'sfp28', 'qsfp28']);
 export type CageType = z.infer<typeof CageSchema>;
-/** A module in a cage: its fiber, or `t` for an RJ45 socket, and its rate in Mb/s when that is lower than the cage's. */
-export const OpticSchema = z.string().regex(/^(mm|sm|t)(@\d{4,6})?$/) as unknown as z.ZodType<'mm' | 'sm' | 't' | `${'mm' | 'sm' | 't'}@${number}`>;
+/** A module in a cage: its fiber, `er` (40 km) or `zr` (80 km) for long single mode, or `t` for an RJ45 socket, and its rate in Mb/s when that is lower than the cage's. */
+export const OpticSchema = z.string().regex(/^(mm|sm|er|zr|t)(@\d{4,6})?$/) as unknown as z.ZodType<OpticGrade | `${OpticGrade}@${number}`>;
 export type OpticSpec = z.infer<typeof OpticSchema>;
 
 /** An expansion module of a chassis: how many ports, and which. `4sfp+` */
@@ -208,6 +214,8 @@ export const PhysicalDeviceSchema = z.object({
   portAliases: z.record(z.string(), z.string()).optional(),
   /** Expansion modules, in the order they were fitted. */
   modules: z.array(PortModuleSchema).max(16).optional(),
+  /** The switch of a stack whose configuration counts. */
+  stackLead: z.boolean().optional(),
 });
 export type PhysicalDevice = z.infer<typeof PhysicalDeviceSchema>;
 
@@ -217,6 +225,11 @@ export const LinkConditionsSchema = z.object({
   extraDelayMs: z.number().min(0).max(2_000).optional(),
   jitterMs: z.number().min(0).max(1_000).optional(),
   lossPct: z.number().min(0).max(100).optional(),
+  /** A cable laid from end to end: metres, extra pairs of connectors, splices, and an attenuator in the line. */
+  cableM: z.number().min(0).max(200_000).optional(),
+  couplers: z.number().int().min(0).max(40).optional(),
+  splices: z.number().int().min(0).max(200).optional(),
+  attenuatorDb: z.number().min(0).max(40).optional(),
 });
 export type LinkConditionsSpec = z.infer<typeof LinkConditionsSchema>;
 
@@ -262,6 +275,22 @@ export const AnnotationSchema = z.discriminatedUnion('type', [
 ]);
 export type AnnotationSpec = z.infer<typeof AnnotationSchema>;
 
+const FloorMmSchema = z.number().min(-60_000).max(60_000);
+/** A desk or a camera pole that somebody put in the room. */
+export const StandSchema = z.object({
+  id: IdSchema,
+  kind: z.enum(['desk', 'pole']),
+  /** The middle of its foot on the floor: across the room, and towards the viewer. */
+  at: z.tuple([FloorMmSchema, FloorMmSchema]),
+  /** A desk: how many places it has side by side. */
+  columns: z.number().int().min(2).max(10).optional(),
+  /** Who is on it: a desk from the left, a shelf at a time; a pole from the top down. */
+  items: z.array(IdSchema).max(SAFETY_LIMITS.MAX_DEVICES).default([]),
+  /** What lies on top of an item, from the bottom up. */
+  piles: z.record(IdSchema, z.array(IdSchema).min(1).max(SAFETY_LIMITS.MAX_DEVICES)).optional(),
+});
+export type Stand = z.infer<typeof StandSchema>;
+
 export const PhysicalTopologySchema = z.object({
   racks: z.array(RackSchema).max(SAFETY_LIMITS.MAX_RACKS),
   devices: z.array(PhysicalDeviceSchema).max(SAFETY_LIMITS.MAX_DEVICES),
@@ -273,6 +302,8 @@ export const PhysicalTopologySchema = z.object({
   annotations: z.array(AnnotationSchema).max(200).optional(),
   /** Who stands where on the desk, from the left, a shelf at a time. Who is not named comes after. */
   deskOrder: z.array(IdSchema).max(SAFETY_LIMITS.MAX_DEVICES).optional(),
+  /** The desks and poles as they were arranged by hand. Without it there is one desk beside the racks, and poles next to it as needed. */
+  stands: z.array(StandSchema).max(SAFETY_LIMITS.MAX_STANDS).optional(),
 });
 export type PhysicalTopology = z.infer<typeof PhysicalTopologySchema>;
 
@@ -289,6 +320,15 @@ export const DomainErrorCodeSchema = z.enum([
   'DEVICE_NOT_FOUND',
   'DEVICE_NOT_RACK_MOUNTABLE',
   'DEVICE_LOCKED',
+  'STAND_NOT_FOUND',
+  'STAND_FULL',
+  'STAND_IN_USE',
+  'SPOT_TAKEN',
+  'PILE_TOO_HIGH',
+  'NOT_PILEABLE',
+  'STACK_PORTS',
+  'STACK_TOO_MANY',
+  'STACK_TOO_FAR',
   'DUPLICATE_ID',
   'DUPLICATE_HOSTNAME',
   'ENDPOINT_NOT_FOUND',

@@ -2,7 +2,7 @@
 
 <!-- Tạo từ mã nguồn bởi packages/engine/test/commands-doc.test.ts. Đừng sửa tay. -->
 
-OneNetLab có 4008 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 446 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
+OneNetLab có 4016 lệnh cho router, switch và tường lửa. Lệnh trong bảng tác động lên mạng mô phỏng hoặc đọc trạng thái thật của nó. Hai ngoại lệ: các phần ghi ở mục Mô phỏng một phần, và 446 lệnh có ghi chú *(stored in the configuration; no effect in the simulation)*: máy kiểm tra cú pháp, lưu vào cấu hình và cho hiện lại, nhưng mạng mô phỏng không thay đổi vì chúng nói về phần cứng hoặc bộ đếm thời gian mà mô phỏng không có. Lệnh không có trong bảng bị từ chối với dấu `^` dưới từ sai, giống thiết bị thật.
 
 - **Thiết bị**: R là router, S là switch, F là tường lửa.
 - **`no`**: có dạng `no` để gỡ cấu hình.
@@ -111,6 +111,8 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show cdp interface` | R, S, F |  | Interfaces that send CDP |
 | `show cdp interface <name...>` | R, S, F |  | CDP on one interface |
 | `show cdp neighbors` | R, S, F |  | Directly connected Cisco devices |
+| `show cdp neighbors <name>` | R, S, F |  | detail \| <interface>: neighbors on one port |
+| `show cdp neighbors <name> detail` | R, S, F |  | Neighbors on one port, with addresses and version |
 | `show cdp neighbors detail` | R, S, F |  | Neighbors with addresses, platform and version |
 | `show cdp traffic` | R, S, F |  | CDP packets sent and received |
 | `show checksum` | F |  | Checksum of the configuration |
@@ -247,6 +249,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show interfaces <name> counters` | R, S, F |  | Octets and packets of one port |
 | `show interfaces <name> flowcontrol` | R, S, F |  | Pause frames on one port |
 | `show interfaces <name> pruning` | S |  | VLANs pruned on one trunk |
+| `show interfaces <name> stats` | R, S, F |  | Packets by switching path |
 | `show interfaces <name> status` | S |  | State of one port |
 | `show interfaces <name> switchport` | S |  | Switchport settings for one port |
 | `show interfaces <name> transceiver` | R, S, F |  | Light levels of one module |
@@ -260,12 +263,13 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show interfaces counters` | R, S, F |  | Octets and packets per port |
 | `show interfaces counters errors` | R, S, F |  | Error counters per port |
 | `show interfaces description` | R, S, F |  | Show interface description |
+| `show interfaces stats` | R, S, F |  | Packets by switching path |
 | `show interfaces status` | S |  | Port status, VLAN, speed and duplex |
 | `show interfaces status err-disabled` | S |  | Err-disabled ports and why |
 | `show interfaces summary` | R, S, F |  | One line per interface: queues and rates |
 | `show interfaces switchport` | S |  | Switchport settings for every port |
 | `show interfaces switchport backup` | S |  | FlexLink pairs |
-| `show interfaces transceiver` | R, S, F |  | Optical module inventory |
+| `show interfaces transceiver` | R, S, F |  | Light levels of every module |
 | `show interfaces transceiver detail` | R, S, F |  | Temperature, voltage and light levels of the modules |
 | `show interfaces trunk` | S |  | Trunk ports |
 | `show inventory` | R, S, F |  | Show the physical inventory |
@@ -467,10 +471,12 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show ip rip database vrf <vrf>` | R, S |  | RIP routing database, in a VRF |
 | `show ip route` | R, S, F |  | IP routing table |
 | `show ip route <filter>` | R, S, F |  | connected \| static \| rip \| eigrp \| ospf \| isis \| bgp \| <address>: connected, static, rip, eigrp, ospf, isis, bgp |
+| `show ip route <network-address> <mask>` | R, S, F |  | One network of the table |
 | `show ip route <network-address> <mask> longer-prefixes` | R, S, F |  | Routes inside a network |
 | `show ip route summary` | R, S, F |  | Summary of all routes |
 | `show ip route vrf <vrf>` | R, S |  | IP routing table, in a VRF |
 | `show ip route vrf <vrf> <filter>` | R, S |  | connected \| static \| rip \| eigrp \| ospf \| isis \| bgp \| <address>, in a VRF: connected, static, rip, eigrp, ospf, isis, bgp |
+| `show ip route vrf <vrf> <network-address> <mask>` | R, S |  | One network of the table, in a VRF |
 | `show ip route vrf <vrf> <network-address> <mask> longer-prefixes` | R, S |  | Routes inside a network, in a VRF |
 | `show ip route vrf <vrf> summary` | R, S |  | Summary of all routes, in a VRF |
 | `show ip rpf <ip>` | R, S |  | Where packets from an address should come in |
@@ -766,6 +772,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `show ssh sessions` | F |  | Who is logged in |
 | `show ssl-policy` | F |  | Policies for HTTPS and how many sessions they met |
 | `show standby` | R, S |  | HSRP groups in detail |
+| `show standby all` | R, S |  | HSRP groups in detail |
 | `show standby brief` | R, S |  | One line per HSRP group |
 | `show startup-config` | R, S, F |  | The saved configuration |
 | `show startup-config all` | F |  | The saved configuration |
@@ -1020,7 +1027,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `debug ip pim` | R, S | có | PIM joins, prunes and registers |
 | `debug ip policy` | R, S | có | Policy routing |
 | `debug ip rip` | R, S, F | có | RIP protocol transactions |
-| `debug ip routing` | S | có | Routes added to and removed from the table |
+| `debug ip routing` | R, S | có | Routes added to and removed from the table |
 | `debug ip ssh` | R, S, F | có | SSH sessions to this device |
 | `debug ip ssh client` | R, S, F | có | SSH sessions to this device |
 | `debug ipv6 icmp` | R, S, F | có | ICMPv6 |
@@ -1084,7 +1091,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `undebug ip pim` | R, S |  | PIM joins, prunes and registers |
 | `undebug ip policy` | R, S |  | Policy routing |
 | `undebug ip rip` | R, S, F |  | RIP protocol transactions |
-| `undebug ip routing` | S |  | Routes added to and removed from the table |
+| `undebug ip routing` | R, S |  | Routes added to and removed from the table |
 | `undebug ip ssh` | R, S, F |  | SSH sessions to this device |
 | `undebug ip ssh client` | R, S, F |  | SSH sessions to this device |
 | `undebug ipv6 icmp` | R, S, F |  | ICMPv6 |
@@ -1796,6 +1803,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `shun <ip>` | F | có | Drop everything from a host at once |
 | `ssh <args...>` | R, S, F |  | -l <user> <ip>: open an SSH session |
 | `switch <1-9> stack port <1-2> <enable\|disable>` | R, S |  | Enable or disable a stack port: enable, disable |
+| `systat` | R, S, F |  | Who is on the console and the VTY lines |
 | `telnet <host>` | R, S, F |  | Open a telnet connection (address or name) |
 | `telnet <host> <port>` | R, S, F |  | Open a TCP connection to a port |
 | `terminal history size <lines>` | R, S, F |  | Set history buffer size |
@@ -2278,7 +2286,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `cdp enable` | R, S, F | có | Run CDP on this port |
 | `channel-group` | R, S, F | có | Leave the EtherChannel |
 | `channel-group <1-64>` | R, S, F |  | Bundle this port into a port-channel, without a protocol |
-| `channel-group <n>` | F | có | Leave the port-channel |
+| `channel-group <n>` | R, S, F | có | Leave the EtherChannel |
 | `channel-group <n> mode <mode>` | R, S, F | có | Bundle this port into a port-channel: active \| passive (LACP) \| on |
 | `channel-protocol <protocol>` | R, S, F |  | lacp \| pagp: lacp, pagp |
 | `crypto map` | R | có | No encryption on this interface |
@@ -3168,7 +3176,7 @@ Lệnh không có trong bảng bị từ chối, không in kết quả giả.
 | `ip pim vrf <vrf> ssm range <acl>` | R, S | có | Source-specific multicast for the groups of an access list, in a VRF |
 | `ip radius source-interface` | R, S | có | Remove: address radius packets come from |
 | `ip radius source-interface <name...>` | R, S | có | Address RADIUS packets come from |
-| `ip routing` | S | có | Enable IP routing (Layer 3 switch) |
+| `ip routing` | R, S | có | Enable IP routing |
 | `ip scp server enable` | R, S | có | Take files over SSH (stored in the configuration; no effect in the simulation) |
 | `ip sla <1-2147483647>` | R, S | có | Remove a probe |
 | `ip sla enable reaction-alerts` | R, S | có | Send reactions as alerts (stored in the configuration; no effect in the simulation) |

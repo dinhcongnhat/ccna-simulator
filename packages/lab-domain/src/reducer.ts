@@ -7,10 +7,13 @@ import {
   type PhysicalDevice,
   type PhysicalTopology,
   type Rack,
+  type Stand,
 } from '@ccna-sim/contracts';
 import { getDeviceProfile, modulesFor, portsOf, resolveProfileId } from '@ccna-sim/device-catalog';
 import { cableLanes, computeCableWaypointsMm } from './geometry';
 import { planAutoArrange, planRackGeneration } from './rack-generator';
+import { withLeads } from './stacks';
+import { BENCH, benchLayout, freeFloor, hangs, inTheWay, liftOf, madeRoom, MAX_PILE_MM, pileable, pileHeightMm, roomOn, rowsOf, standsOf, withRows, withSettled } from './stands';
 import { validateCableConnect, validateRackPlacement } from './validation';
 
 export type ReduceResult =
@@ -33,6 +36,27 @@ export function createEmptyPhysicalTopology(): PhysicalTopology {
     requireConsoleCable: false,
     requirePhysicalPower: false,
   };
+}
+
+const refuse = (code: DomainError['code'], message: string): ReduceResult => ({ ok: false, error: { code, message } });
+
+/** The room with `stand` where it is wanted, unless something else is there. */
+function arranged(state: PhysicalTopology, before: readonly Stand[], stand: Stand, stands: Stand[]): ReduceResult {
+  if (inTheWay(state, before, stand)) return refuse('SPOT_TAKEN', 'Something else stands there.');
+  return { ok: true, state: recomputeAllCableWaypoints({ ...state, stands }), mutatesEngine: false, undoable: true };
+}
+
+/** Takes a device off its desk or pole, with all that lies on it. */
+function lifted(stands: readonly Stand[], id: Id): { row: Id[]; rest: Stand[] } {
+  let row = [id];
+  const rest = stands.map((s) => {
+    const rows = rowsOf(s);
+    const at = rows.findIndex((r) => r.includes(id));
+    if (at < 0) return s;
+    row = rows[at]!.splice(rows[at]!.indexOf(id));
+    return withRows(s, rows);
+  });
+  return { row, rest };
 }
 
 /** Recomputes deterministic routing waypoints for all cables after rack/placement mutations. */
@@ -85,6 +109,16 @@ function freeSpot(state: PhysicalTopology, n: number): { x: number; y: number } 
  * CLI & simulation-clock commands are handled by the runtime/engine-adapter layer.
  */
 export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCommand): ReduceResult {
+  const reduced = reduceCommand(state, command);
+  const result = reduced.ok && reduced.state !== state ? { ...reduced, state: withLeads(reduced.state) } : reduced;
+  if (!result.ok || !result.state.stands || result.state === state) return result;
+  // In a room that was arranged by hand everybody keeps the place they got.
+  const more = result.state.racks.length > state.racks.length ? madeRoom(result.state) : result.state;
+  const next = withSettled(more);
+  return next === result.state ? result : { ...result, state: recomputeAllCableWaypoints(next) };
+}
+
+function reduceCommand(state: PhysicalTopology, command: DomainCommand): ReduceResult {
   switch (command.type) {
     case 'rack.create': {
       if (state.racks.length >= SAFETY_LIMITS.MAX_RACKS) {
@@ -411,6 +445,101 @@ export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCo
       return { ok: true, state: recomputeAllCableWaypoints({ ...state, deskOrder }), mutatesEngine: false, undoable: true };
     }
 
+    case 'stand.create': {
+      const stands = standsOf(state);
+      if (stands.length >= SAFETY_LIMITS.MAX_STANDS) return refuse('LIMIT_EXCEEDED', `Maximum of ${SAFETY_LIMITS.MAX_STANDS} desks and poles reached.`);
+      if (stands.some((s) => s.id === command.standId)) return refuse('DUPLICATE_ID', `Stand ID "${command.standId}" already exists.`);
+      const columns = command.kind === 'desk' ? (command.columns ?? 4) : undefined;
+      const stand: Stand = { id: command.standId, kind: command.kind, at: command.at ?? freeFloor(state, stands, command.kind, columns), ...(columns ? { columns } : {}), items: [] };
+      return arranged(state, stands, stand, [...stands, stand]);
+    }
+
+    case 'stand.move':
+    case 'stand.resize': {
+      const stands = standsOf(state);
+      const stand = stands.find((s) => s.id === command.standId);
+      if (!stand) return refuse('STAND_NOT_FOUND', `There is no desk or pole "${command.standId}".`);
+      let next: Stand;
+      if (command.type === 'stand.move') next = { ...stand, at: command.at };
+      else {
+        if (stand.kind !== 'desk') return refuse('VALIDATION_ERROR', 'Only a desk can be made wider.');
+        // Its left edge stays, so what stands on it does not move.
+        const by = ((command.columns - (stand.columns ?? 4)) * BENCH.pitchMm) / 2;
+        next = { ...stand, columns: command.columns, at: [stand.at[0] + by, stand.at[1]] };
+      }
+      return arranged(state, stands, next, stands.map((s) => (s === stand ? next : s)));
+    }
+
+    case 'stand.remove': {
+      const stands = standsOf(state);
+      const stand = stands.find((s) => s.id === command.standId);
+      if (!stand) return refuse('STAND_NOT_FOUND', `There is no desk or pole "${command.standId}".`);
+      if (stand.items.length && !stands.some((s) => s !== stand && s.kind === stand.kind))
+        return refuse('STAND_IN_USE', `What is on it has nowhere else to go. Add another ${stand.kind} first.`);
+      return { ok: true, state: recomputeAllCableWaypoints({ ...state, stands: stands.filter((s) => s !== stand) }), mutatesEngine: false, undoable: true };
+    }
+
+    case 'stand.put': {
+      const target = state.devices.find((d) => d.id === command.deviceId);
+      if (!target) return refuse('DEVICE_NOT_FOUND', `Device "${command.deviceId}" not found.`);
+      if (state.placements.some((p) => p.deviceId === target.id)) return refuse('VALIDATION_ERROR', `${target.hostname} is in a rack.`);
+      const stands = standsOf(state);
+      const stand = stands.find((s) => s.id === command.standId);
+      if (!stand) return refuse('STAND_NOT_FOUND', `There is no desk or pole "${command.standId}".`);
+      if ((stand.kind === 'pole') !== hangs(target.profileId)) return refuse('VALIDATION_ERROR', `${target.hostname} does not go on a ${stand.kind}.`);
+      if (!stand.items.includes(target.id) && stand.items.length >= roomOn(stand)) return refuse('STAND_FULL', `This ${stand.kind} is full.`);
+      // Whoever is lifted takes along what lies on top.
+      const { row, rest } = lifted(stands, target.id);
+      const next = rest.map((s) => {
+        if (s.id !== stand.id) return s;
+        const rows = rowsOf(s);
+        rows.splice(Math.min(rows.length, command.place), 0, row);
+        return withRows(s, rows);
+      });
+      return { ok: true, state: recomputeAllCableWaypoints({ ...state, stands: next }), mutatesEngine: false, undoable: true };
+    }
+
+    case 'stand.pile': {
+      const target = state.devices.find((d) => d.id === command.deviceId);
+      const base = state.devices.find((d) => d.id === command.onto);
+      if (!target || !base) return refuse('DEVICE_NOT_FOUND', `Device "${target ? command.onto : command.deviceId}" not found.`);
+      const racked = [target, base].find((d) => state.placements.some((p) => p.deviceId === d.id));
+      if (racked) return refuse('VALIDATION_ERROR', `${racked.hostname} is in a rack.`);
+      const flat = [target, base].find((d) => !pileable(d.profileId));
+      if (flat) return refuse('NOT_PILEABLE', `${flat.hostname} cannot be part of a pile.`);
+      const { row, rest } = lifted(standsOf(state), target.id);
+      if (row.includes(base.id)) return refuse('VALIDATION_ERROR', `${base.hostname} already lies on ${target.hostname}.`);
+      const next = rest.map((s) => {
+        const rows = rowsOf(s);
+        const at = rows.findIndex((r) => r.includes(base.id));
+        if (at < 0) return s;
+        // Between the one it is put on and what lay on that.
+        rows[at]!.splice(rows[at]!.indexOf(base.id) + 1, 0, ...row);
+        return withRows(s, rows);
+      });
+      const pile = next.flatMap(rowsOf).find((r) => r.includes(base.id))!;
+      if (pileHeightMm(state, pile) > MAX_PILE_MM) return refuse('PILE_TOO_HIGH', 'This pile would reach the shelf above.');
+      return { ok: true, state: recomputeAllCableWaypoints({ ...state, stands: next }), mutatesEngine: false, undoable: true };
+    }
+
+    case 'stand.unpile': {
+      const stands = standsOf(state);
+      const home = stands.find((s) => liftOf(s, command.deviceId) !== undefined);
+      if (!home) return refuse('VALIDATION_ERROR', 'This device is not in a pile.');
+      const rows = rowsOf(home).map((r) => r.filter((id) => id !== command.deviceId));
+      // A free place beside it, or wherever there is room.
+      const next = stands.map((s) => (s === home ? withRows(s, home.items.length < roomOn(home) ? [...rows, [command.deviceId]] : rows) : s));
+      return { ok: true, state: recomputeAllCableWaypoints({ ...state, stands: next }), mutatesEngine: false, undoable: true };
+    }
+
+    case 'stand.reset': {
+      if (!state.stands) return { ok: true, state, mutatesEngine: false, undoable: false };
+      const { slots, poles } = benchLayout(state);
+      const { stands: _arranged, ...rest } = state;
+      void _arranged;
+      return { ok: true, state: recomputeAllCableWaypoints({ ...rest, deskOrder: [...slots.keys(), ...poles.keys()] }), mutatesEngine: false, undoable: true };
+    }
+
     case 'device.lockPlacement': {
       const existing = state.placements.find((p) => p.deviceId === command.deviceId);
       if (!existing) {
@@ -509,6 +638,7 @@ export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCo
         'fiber-sm': '#eab308',
         'fiber-mm': '#06b6d4',
         'sfp-dac': '#a78bfa',
+        stack: '#475569',
         console: '#0284c7',
         power: '#1e293b',
       };
@@ -540,7 +670,7 @@ export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCo
       if (!current) {
         return { ok: false, error: { code: 'CABLE_NOT_FOUND', message: `Cable "${command.cableId}" not found.` } };
       }
-      if (current.media === 'console' || current.media === 'power') {
+      if (['console', 'power', 'stack'].includes(current.media)) {
         return { ok: false, error: { code: 'WRONG_MEDIA', message: 'Only network cables have distance, delay and loss.' } };
       }
       const { conditions: _old, ...rest } = current;

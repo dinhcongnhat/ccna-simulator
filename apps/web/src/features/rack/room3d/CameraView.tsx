@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { PhysicalTopology, SessionProjection } from '@ccna-sim/contracts';
 import type { Topology } from '@ccna-sim/engine';
 import { roomOfTopology } from '@ccna-sim/engine-adapter';
-import { benchLayout } from '@ccna-sim/lab-domain';
+import { benchLayout, floorLimits, standsOf } from '@ccna-sim/lab-domain';
 import { useUiPrefs } from '../../../i18n/locale';
 import { useNetwork } from '../../../state/network';
 import { useStudio } from '../../../state/studio';
@@ -13,7 +13,7 @@ import { detectWebGL, drawnByProcessor } from '../webgl';
 import { deskSpan } from './desk';
 import { poleSpan, sightOf, type Aim } from './pole';
 import { placeOf } from './scene';
-import { Cabinets, Cables, Desk, Devices, Poles, RoomKitProvider, Surroundings } from './Stage';
+import { Cabinets, Cables, Desks, Devices, Poles, RoomKitProvider, Surroundings } from './Stage';
 import { areaOf } from './views';
 
 interface Source {
@@ -69,30 +69,36 @@ export default function CameraView({ network, deviceId, aim, resolution, label }
 
   const scene = useMemo(() => {
     const layout = benchLayout(state);
-    const deskShown = layout.slots.size > 0 || !projection.racks.length;
     const looks = cableLooks(projection, 'type', true);
+    // It is mounted so that nothing of its own pole is in the picture, whichever way it is turned.
+    const own = layout.posts.find((p) => id && p.items.includes(id));
+    const close = new Set(own?.items);
     return {
-      layout,
-      deskShown,
-      places: projection.devices.map((d) => placeOf(state, projection.racks, d)),
-      cables: projection.cables.map((c) => ({ ...c, color: looks.get(c.id)?.color ?? c.color })),
-      area: areaOf(projection.racks, deskShown ? deskSpan(layout) : undefined, poleSpan(layout)),
+      desks: layout.desks,
+      posts: layout.posts.filter((p) => p !== own),
+      walls: floorLimits(state, standsOf(state)),
+      places: projection.devices.filter((d) => !close.has(d.id)).map((d) => placeOf(state, projection.racks, d)),
+      cables: projection.cables.filter((c) => !close.has(c.a.deviceId) && !close.has(c.b.deviceId)).map((c) => ({ ...c, color: looks.get(c.id)?.color ?? c.color })),
+      area: areaOf(projection.racks, [...layout.desks.map(deskSpan), ...layout.posts.map(poleSpan)]),
     };
     // `state` is changed in place; the projection is new each time it is.
-  }, [projection, state]);
+  }, [projection, state, id]);
   const plugs = useMemo(() => new Map(scene.cables.map((c) => [c.id, { media: c.media, color: c.color }])), [scene]);
   const near = useRef(2.2);
-  const place = scene.places.find((p) => p.device.id === id);
+  const place = useMemo(() => {
+    const device = projection.devices.find((d) => d.id === id);
+    return device && placeOf(state, projection.racks, device);
+  }, [projection, state, id]);
 
   return (
     <div className="cam-canvas" ref={box} role="img" aria-label={label}>
       {works && place ? (
         <Canvas frameloop="demand" dpr={sharp} shadows="percentage" camera={START} gl={RENDERER} resize={RESIZE} onCreated={onCreated}>
           <RoomKitProvider onKit={quiet}>
-            <Surroundings dark={dark} high={high} area={scene.area} facing={1} />
+            <Surroundings dark={dark} high={high} area={scene.area} walls={scene.walls} facing={1} />
             <Cabinets racks={projection.racks} devices={projection.devices} yaw={0} high={high} dark={dark} />
-            <Desk layout={scene.deskShown ? scene.layout : undefined} racks={projection.racks} devices={projection.devices} cables={scene.cables} dark={dark} high={high} />
-            <Poles layout={scene.layout} dark={dark} high={high} />
+            <Desks desks={scene.desks} racks={projection.racks} cables={scene.cables} dark={dark} high={high} />
+            <Poles posts={scene.posts} dark={dark} high={high} />
             <Devices places={scene.places} plugs={plugs} high={high} near={near} />
             <Cables cables={scene.cables} high={high} />
           </RoomKitProvider>

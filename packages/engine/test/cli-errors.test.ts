@@ -37,7 +37,8 @@ show ~startup-confg
 show ip ~rout3
 show ip route ~osfp
 show ip route ~bogus
-show ip route 10.0.0.300 ~x
+show ip route ~10.0.0.300 x
+show ip route 10.0.0.0 ~x
 show ip ospf ~nieghbor
 show ip ospf neighbor ~deetail
 show ip ospf interface ~brif

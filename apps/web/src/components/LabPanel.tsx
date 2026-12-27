@@ -43,13 +43,10 @@ function PromptNote() {
   const vi = useUiPrefs((s) => s.locale) === 'vi';
   return (
     <p className="prompt-note" data-testid="prompt-note">
-      <code>show</code> {vi ? 'chạy ở dấu nhắc' : 'runs at the'} <code>#</code>
-      {vi ? '. Đang ở ' : ' prompt. In '}
-      <code>(config)#</code>
-      {vi ? ' thì gõ ' : ', type '}
-      <code>end</code>
-      {vi ? ' trước, hoặc dùng ' : ' first, or use '}
-      <code>do show</code>.
+      <code>show</code> {vi ? 'gõ được cả khi đang ở' : 'also runs at'} <code>(config)#</code>
+      {vi ? '. Trên thiết bị IOS thật, ở đó phải gõ ' : '. On a real IOS device you type '}
+      <code>do show</code>
+      {vi ? '.' : ' there.'}
     </p>
   );
 }

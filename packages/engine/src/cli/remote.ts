@@ -28,7 +28,7 @@ export interface Shell {
    */
   complete?(line: string): string | undefined;
   /** Where a line that was refused here would have been taken. */
-  elsewhere?(line: string): 'exec' | 'enable' | 'no-do' | 'config' | 'config-if' | 'config-line' | 'config-router' | undefined;
+  elsewhere?(line: string): 'do' | 'exec' | 'enable' | 'no-do' | 'config' | 'config-if' | 'config-line' | 'config-router' | undefined;
   /** Output that arrived on its own since the last command (a device reload, a remote session closing). */
   drain?(): string;
   /** The terminal's Break key (Ctrl+Break). */
@@ -43,6 +43,13 @@ export interface Shell {
   tell?(text: string): void;
   /** The hosts this session has connections to. */
   hosts?(): string[];
+}
+
+/** Lets a console, and those opened from it, run EXEC commands in configuration mode without `do`. */
+export function takesExecEverywhere<S extends Shell>(shell: S): S {
+  const { io } = shell as { io?: Interaction };
+  if (io) io.direct = true;
+  return shell;
 }
 
 /** A question the shell is waiting on, such as `Password:`. The next line typed is the answer. */
@@ -137,6 +144,12 @@ export class Interaction {
   link?: SessionLink;
   /** `session-timeout` of the line this terminal is on, in milliseconds; 0 is never. */
   idleLimit: () => number = () => 0;
+  /**
+   * Configuration mode takes `show`, `ping` and the like without `do`, as NX-OS and the ASA do. IOS and
+   * IOS XE refuse them, so this is off unless a console asks for it (`takesExecEverywhere`); the
+   * sessions opened from there follow.
+   */
+  direct = false;
 
   get active(): boolean {
     return this.pending !== undefined || this.remote !== undefined;
@@ -170,6 +183,7 @@ export class Interaction {
 
   /** Puts a session in front; it keeps its connection number until it ends. */
   open(session: RemoteSession): void {
+    if (this.direct) takesExecEverywhere(session.shell);
     this.remote = session;
     this.connections.push(session);
   }

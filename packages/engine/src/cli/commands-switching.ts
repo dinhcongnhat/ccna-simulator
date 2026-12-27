@@ -140,11 +140,11 @@ export const SWITCHING_COMMANDS: Command[] = [
     const { sw, i } = port(s);
     return sw.joinChannel(i, int(n, 1, 48), m);
   } },
-  { syntax: 'no channel-group', modes: L2_IF_MODES, help: 'Leave the EtherChannel', run: (s) => {
+  ...['no channel-group', 'no channel-group <n>', 'no channel-group <n> mode <mode>'].map((syntax): Command => ({ syntax, modes: L2_IF_MODES, help: 'Leave the EtherChannel', run: (s) => {
     if (s.device.kind === 'router') return requireRouter(s).leaveChannel(iface(s));
     const { sw, i } = port(s);
     sw.leaveChannel(i);
-  } },
+  } })),
 
   // Port security
   { syntax: 'switchport port-security', modes: L2_IF_MODES, help: 'Enable port security', run: (s) => void (portSecurity(s).enabled = true) },

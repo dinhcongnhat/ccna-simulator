@@ -1,5 +1,6 @@
 /** Stacks of switches: `show switch`, member numbers and priorities, stack ports, provisioning and switchover. */
-import { MAX_MEMBER_NUMBER, modelOf, type Stack, type StackMember } from '../devices/stack';
+import { layoutOf } from '../devices/ports';
+import { MAX_MEMBER_NUMBER, STACK_MODELS, modelOf, type Stack, type StackMember } from '../devices/stack';
 import type { Switch } from '../devices/switch';
 import { CONFIG_MODES, EXEC, INVALID, requireSwitch, type Command, type Mode, type Session } from './common';
 
@@ -21,6 +22,19 @@ function memberOf(s: Session, text: string): { sw: Switch; stack: Stack; m: Stac
 function numberOf(text: string, max = MAX_MEMBER_NUMBER): number {
   if (!/^\d{1,2}$/.test(text) || Number(text) < 1 || Number(text) > max) throw new Error(INVALID);
   return Number(text);
+}
+
+const stackable = (sw: Switch): boolean => Object.values(STACK_MODELS).includes(layoutOf(sw.interfaces.filter((i) => i.kind === 'physical')));
+function alone(sw: Switch): string {
+  const mac = sw.ports[0]!.mac;
+  return [
+    `Switch/Stack Mac Address : ${mac} - Local Mac Address`,
+    'Mac persistency wait time: Indefinite',
+    '                                             H/W   Current',
+    'Switch#   Role    Mac Address     Priority Version  State ',
+    '------------------------------------------------------------',
+    `*${'1'.padEnd(9)}${'Active'.padEnd(9)}${mac.padEnd(16)}${'1'.padStart(5)}      V01     Ready`,
+  ].join('\n');
 }
 
 const active = (stack: Stack): number => stack.active?.number ?? 0;
@@ -82,7 +96,7 @@ function showPortSummary(stack: Stack): string {
 }
 
 function showRing(stack: Stack): string {
-  return [`Stack Ring Speed        : ${stack.fullRing ? 480 : 240}G`, `Stack Ring Configuration: ${stack.fullRing ? 'Full' : 'Half'}`, 'Stack Ring Protocol     : StackWise'].join('\n');
+  return [`Stack Ring Speed        : ${stack.fullRing || stack.members.length === 1 ? 480 : 240}G`, `Stack Ring Configuration: ${stack.fullRing ? 'Full' : 'Half'}`, 'Stack Ring Protocol     : StackWise'].join('\n');
 }
 
 function showRedundancy(sw: Switch, stack: Stack): string {
@@ -152,7 +166,11 @@ function leave(s: Session, prompt: string, m: StackMember, stack: Stack, sw: Swi
 }
 
 export const STACK_COMMANDS: Command[] = [
-  { syntax: 'show switch', modes: EXEC, help: 'Members of the switch stack', run: (s) => showSwitch(requireStack(s).stack) },
+  { syntax: 'show switch', modes: EXEC, help: 'Members of the switch stack', run: (s) => {
+    const sw = requireSwitch(s);
+    // A switch with stack ports is a stack of one until it gets company.
+    return sw.stack || !stackable(sw) ? showSwitch(requireStack(s).stack) : alone(sw);
+  } },
   { syntax: 'show switch <1-9>', modes: EXEC, help: 'One member of the stack', run: (s, [n]) => {
     const { stack, m } = memberOf(s, n!);
     return showSwitch(stack, m);

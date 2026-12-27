@@ -41,6 +41,10 @@ function WrongPrompt({ hint, type, close }: { hint: ModeHint; type: (line: strin
           <span>{vi ? 'hoặc thoát bằng' : 'or leave with'}</span>
           {go('end')}
         </>
+      ) : where === 'do' ? (
+        <span>
+          {vi ? 'Ở đây gõ thẳng được. Trên IOS thật, đang cấu hình thì phải gõ' : 'No need for it here. On real IOS, while configuring, type'} <code>do {line}</code>
+        </span>
       ) : where === 'enable' ? (
         <>
           <span>

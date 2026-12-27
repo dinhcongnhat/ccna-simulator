@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { openPorts, useStudio, type CableChoice } from '../../state/studio';
+import { CableSelect } from '../../components/CableSelect';
 import { Glyph } from '../../components/Glyph';
 import { ProjectedIcon } from '../../components/DeviceIcon';
 
@@ -11,16 +12,7 @@ export function useRackCandidates() {
 
 const isData = (role: string) => role === 'network' || role === 'passive';
 
-const MEDIA: [CableChoice, string, string][] = [
-  ['auto', 'Tự chọn cáp', 'Automatic cable'],
-  ['copper-straight', 'RJ45 · Thẳng', 'RJ45 · Straight'],
-  ['copper-crossover', 'RJ45 · Chéo', 'RJ45 · Crossover'],
-  ['console', 'Console', 'Console'],
-  ['power', 'Dây nguồn', 'Power'],
-  ['sfp-dac', 'SFP · DAC', 'SFP · DAC'],
-  ['fiber-sm', 'Quang SM · LX', 'Fiber SM · LX'],
-  ['fiber-mm', 'Quang MM · SX', 'Fiber MM · SX'],
-];
+const MEDIA = (['auto', 'copper-straight', 'copper-crossover', 'fiber-mm', 'fiber-sm', 'sfp-dac', 'stack', 'console', 'power'] satisfies CableChoice[]).map((value) => ({ value: value as CableChoice, kind: value }));
 
 /** Shown while a cable is being run: which end is next, which cable, and the way out. */
 export function CableBar({ vi, diagram, list, repeat, onRepeat }: { vi: boolean; diagram: boolean; list?: { open: boolean; toggle: () => void }; repeat: boolean; onRepeat: (on: boolean) => void }) {
@@ -48,13 +40,7 @@ export function CableBar({ vi, diagram, list, repeat, onRepeat }: { vi: boolean;
           'Click the first port'
         )}
       </span>
-      <select id="cable-media-select" aria-label={vi ? 'Loại cáp' : 'Cable type'} value={media} onChange={(e) => startCableTool(e.target.value as CableChoice, repeat)}>
-        {MEDIA.map(([value, nameVi, nameEn]) => (
-          <option key={value} value={value}>
-            {vi ? nameVi : nameEn}
-          </option>
-        ))}
-      </select>
+      <CableSelect options={MEDIA} value={media} vi={vi} label={vi ? 'Loại cáp' : 'Cable type'} testId="cable-media" onChange={(next) => startCableTool(next, repeat)} />
       <label className="toolbar-check" title={vi ? 'Cắm xong tự lấy sợi tiếp theo' : 'Take the next cable after each one'}>
         <input
           type="checkbox"

@@ -1,8 +1,8 @@
 import type * as THREE from 'three';
 import { CAMERA_LENS_DEG } from '@ccna-sim/engine';
-import { POLE, poleCount, poleFootMm, type BenchLayout } from '@ccna-sim/lab-domain';
+import { POLE, type Pole } from '@ccna-sim/lab-domain';
 import { Solid } from './solid';
-import type { Placed } from './scene';
+import type { Bounds, Placed } from './scene';
 import { toRoom } from './scene';
 import type { V3 } from './wire';
 
@@ -13,28 +13,34 @@ const TUBE = '#c3ccd6';
 const DARK = '#38434f';
 const FOOT = '#2a333e';
 
-export const polesOf = (layout: BenchLayout): V3[] => Array.from({ length: poleCount(layout) }, (_, i) => poleFootMm(layout, i).map(m) as unknown as V3);
+export const poleFoot = (pole: Pole): V3 => [m(pole.xMm), 0, m(pole.zMm)];
 
-/** What the poles take of the room. */
-export function poleSpan(layout: BenchLayout): { left: number; right: number; back: number; front: number } | undefined {
-  const feet = polesOf(layout);
-  if (!feet.length) return undefined;
-  const half = m(POLE.baseMm) / 2;
-  return { left: feet[0]![0] - half - 0.12, right: feet.at(-1)![0] + half, back: feet[0]![2] - half, front: feet[0]![2] + half };
+/** What a pole takes of the room. */
+export function poleSpan(pole: Pole): { left: number; right: number; back: number; front: number } {
+  const [half, x, z] = [m(POLE.baseMm) / 2, m(pole.xMm), m(pole.zMm)];
+  return { left: x - half - 0.12, right: x + half, back: z - half, front: z + half };
 }
-/** The pole a point of the room is nearest to, and how high on it: the place of a camera there. */
-export function polePlaceAt(layout: BenchLayout, x: number, y: number): number | undefined {
-  const feet = polesOf(layout);
-  if (!feet.length || y < 0.5 || x < feet[0]![0] - 0.5 || x > feet.at(-1)![0] + 0.5) return undefined;
-  const pole = Math.max(0, Math.min(feet.length - 1, Math.round((x - feet[0]![0]) / m(POLE.pitchMm))));
-  const level = Math.max(0, Math.min(POLE.perPole - 1, Math.round((m(POLE.topMm) - y) / m(POLE.stepMm))));
-  return Math.min(layout.poles.size - 1, pole * POLE.perPole + level);
+/** The middle of a place on a pole, from the top down. */
+export const polePlace = (pole: Pole, place: number): V3 => [m(pole.xMm), m(POLE.topMm - Math.min(POLE.perPole - 1, place) * POLE.stepMm), m(pole.zMm + POLE.radiusMm)];
+/** The pole that somebody who looks along this ray means, and how high on it. */
+export function poleUnder(posts: readonly Pole[], from: V3, to: V3): { pole: string; place: number } | undefined {
+  let best: { pole: string; place: number; off: number } | undefined;
+  for (const pole of posts) {
+    const far = (m(pole.zMm) - from[2]) / to[2];
+    if (!(far > 0)) continue;
+    const y = from[1] + to[1] * far;
+    const off = Math.abs(from[0] + to[0] * far - m(pole.xMm));
+    if (y < 0.5 || off > 0.5 || (best && best.off <= off)) continue;
+    const level = Math.max(0, Math.min(POLE.perPole - 1, Math.round((m(POLE.topMm) - y) / m(POLE.stepMm))));
+    best = { pole: pole.id, place: Math.min(pole.items.length, level), off };
+  }
+  return best && { pole: best.pole, place: best.place };
 }
-/** The middle of a place on a pole. */
-export function polePlace(layout: BenchLayout, index: number): V3 {
-  const [x, , z] = poleFootMm(layout, Math.floor(index / POLE.perPole));
-  return [m(x), m(POLE.topMm - (index % POLE.perPole) * POLE.stepMm), m(z + POLE.radiusMm)];
-}
+/** What of it the pointer can take. A little wider than it is, for it is thin. */
+export const poleBoxes = (pole: Pole): Bounds[] => [
+  { middle: [m(pole.xMm), m(POLE.heightMm) / 2, m(pole.zMm)], size: [m(POLE.radiusMm) * 2 + 0.03, m(POLE.heightMm), m(POLE.radiusMm) * 2] },
+  { middle: [m(pole.xMm), 0.02, m(pole.zMm)], size: [m(POLE.baseMm), 0.04, m(POLE.baseMm)] },
+];
 
 /** One pole: a plate bolted to the floor, a tube with a cap, and clips for the cables down its side. */
 export function poleSolid(): THREE.BufferGeometry {
@@ -83,3 +89,6 @@ export function sightOf(place: Pick<Placed, 'at' | 'yaw' | 'scale'>, aim: Aim): 
   const pivot = toRoom(place, HEAD);
   return { eye: pivot.map((v, i) => v + to[i]! * LENS * place.scale) as unknown as V3, to, fov: (2 * Math.atan(Math.tan(rad(CAMERA_LENS_DEG) / 2) / aim.zoom) * 180) / Math.PI };
 }
+
+/** How far a camera has to turn to look from one spot of the floor (mm) to another. At 0 it looks away from the viewer, and to the right it is more. */
+export const panTo = (from: readonly [number, number], to: readonly [number, number]) => Math.round((Math.atan2(to[0] - from[0], from[1] - to[1]) * 180) / Math.PI);

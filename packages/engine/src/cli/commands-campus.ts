@@ -1,3 +1,4 @@
+import { PATCH_M } from '../core/signal';
 import { portSpeedMbps, shortName, type Interface } from '../devices/device';
 import { ERR_RECOVERY_CAUSES, Switch, type VlanInfo } from '../devices/switch';
 import type { SpanDirection } from '../services/system-extras';
@@ -715,7 +716,7 @@ const operationCommands: Command[] = [
   } },
   { syntax: 'show cable-diagnostics tdr interface <name...>', modes: EXEC, help: 'Length and state of the cable on a port', run: (s, [n]) => {
     const i = named(requireSwitch(s), n);
-    const metres = Math.round((i.link?.conditions?.distanceKm ?? 0.003) * 1000);
+    const metres = Math.round(i.link?.conditions?.cableM ?? (i.link?.conditions?.distanceKm ?? PATCH_M / 1000) * 1000);
     const state = !i.link ? 'Open' : 'Normal';
     return ['Interface Speed Local pair Pair length        Remote pair Pair status', '--------- ----- ---------- ------------------ ----------- --------------------', ...['A', 'B', 'C', 'D'].map((p, k) => `${(k ? '' : shortName(i.name)).padEnd(10)}${(k ? '' : `${portSpeedMbps(i)}M`).padEnd(6)}Pair ${p}     ${`${i.link ? metres : 0}    +/- 1  meters`.padEnd(19)}${(i.link ? `Pair ${p}` : 'N/A').padEnd(12)}${state}`)].join('\n');
   } },

@@ -160,7 +160,7 @@ export const toMetres = (path: readonly V3[]): V3[] => path.map(([x, y, z]) => [
 
 /** Thickness of a cable in metres. */
 export function cableRadius(media: string): number {
-  return media === 'power' ? 0.0046 : media === 'sfp-dac' ? 0.0034 : media.startsWith('fiber') ? 0.0019 : media === 'console' ? 0.0026 : 0.003;
+  return media === 'stack' ? 0.0062 : media === 'power' ? 0.0046 : media === 'sfp-dac' ? 0.0034 : media.startsWith('fiber') ? 0.0019 : media === 'console' ? 0.0026 : 0.003;
 }
 /** How tight a cable may bend: glass least of all. */
-export const bendRadius = (media: string) => (media === 'power' ? 0.036 : media.startsWith('fiber') ? 0.03 : 0.028);
+export const bendRadius = (media: string) => (media === 'power' || media === 'stack' ? 0.036 : media.startsWith('fiber') ? 0.03 : 0.028);

@@ -3,6 +3,7 @@ export * from './core/frames';
 export * from './core/scheduler';
 export * from './core/topology';
 export * from './core/latency';
+export * from './core/signal';
 export * from './core/tcp';
 export { complaint } from './core/input-error';
 export * from './devices/device';

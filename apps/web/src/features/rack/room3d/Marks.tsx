@@ -1,14 +1,14 @@
 import { memo, useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { CableSegment, Id, PortRef, ProjectedDevice, Rack } from '@ccna-sim/contracts';
-import { BENCH, UNIT_HEIGHT_MM, mmToMeters as m, placementCenterYMm, type BenchLayout } from '@ccna-sim/lab-domain';
+import { BENCH, UNIT_HEIGHT_MM, mmToMeters as m, placementCenterYMm, standFootprint, type Desk, type Pole } from '@ccna-sim/lab-domain';
 import { useStudio } from '../../../state/studio';
 import { Boxes, Labels, Outlines, type Box, type Group, type Label, type Outline } from './gpu';
-import { faced, useRoomKit } from './Stage';
-import { deskPlace } from './desk';
+import { faced, standKey, useRoomKit } from './Stage';
+import { deskFoot, deskPlace, deskSpan } from './desk';
 import { GEAR_WIDTH, gearHeight, portKey, rackFrame, socketSize, toRoom, yawOf, type Placed } from './scene';
 import { onDesk, onPole, useHand } from './state';
-import { polePlace } from './pole';
+import { poleFoot, polePlace } from './pole';
 
 /** What is drawn over the room to say what is picked, what fits, and where something would go. */
 
@@ -106,23 +106,34 @@ export const Marks = memo(function Marks({ places, compatible, yaw }: { places: 
 });
 
 /** The units (or the desk) that what is in the hand would take, green when it may. */
-export const Landing = memo(function Landing({ racks, layout }: { racks: readonly Rack[]; layout: BenchLayout }) {
+export const Landing = memo(function Landing({ racks, desks, posts }: { racks: readonly Rack[]; desks: readonly Desk[]; posts: readonly Pole[] }) {
   const { surfaces } = useRoomKit();
   const slot = useHand((s) => s.slot);
   const { frames, fills, bars } = useMemo((): Record<'fills' | 'bars', Group[]> & { frames: Outline[] } => {
+    const none = { frames: [], fills: [], bars: [] };
     if (onDesk(slot)) {
-      const [x, y, z] = deskPlace(layout, slot.desk);
+      const desk = desks.find((d) => d.id === slot.desk);
+      if (!desk) return none;
+      const [x, y, z] = deskPlace(desk, slot.place);
       const [w, d] = [m(BENCH.pitchMm) - 0.05, m(BENCH.backMm + BENCH.frontMm) - 0.04];
+      if (slot.onto) {
+        // On the lid of the one below.
+        const [wide, deep] = [GEAR_WIDTH, m(BENCH.backMm + BENCH.frontMm) * 0.6];
+        const lid = { id: '-slot', at: [x, y + slot.onto.high + 0.002, m(desk.zMm + BENCH.frontMm - 20) - deep / 2] as const, yaw: 0, scale: 1 };
+        return { frames: [{ ...lid, middle: [0, 0, 0], size: [wide, deep], color: FITS, flat: true }], fills: [], bars: [{ ...lid, boxes: [[0, 0.002, deep / 2 + 0.004, wide, 0.005, 0.004, FITS], ...[-1, 1].map((side): Box => [side * (wide / 2 + 0.012), 0.022, deep / 2, 0.012, 0.042, 0.004, FITS])] }] };
+      }
       const place = { id: '-slot', at: [x, y + 0.0016, z] as const, yaw: 0, scale: 1 };
       // From the front the board is nearly edge on: the bar on its edge is what one sees.
       return { frames: [{ ...place, middle: [0, 0, 0], size: [w, d], color: FITS, flat: true }], fills: [], bars: [{ ...place, boxes: [[0, -0.012, d / 2 + 0.024, w, 0.016, 0.004, FITS]] }] };
     }
     if (onPole(slot)) {
-      const place = { id: '-slot', at: polePlace(layout, slot.pole), yaw: 0, scale: 1 };
+      const pole = posts.find((p) => p.id === slot.pole);
+      if (!pole) return none;
+      const place = { id: '-slot', at: polePlace(pole, slot.place), yaw: 0, scale: 1 };
       return { frames: [{ ...place, middle: [0, 0, 0.06], size: [0.17, 0.2], color: FITS }], fills: [{ ...place, boxes: [[0, 0, 0.03, 0.16, 0.19, 0.002, FITS]] }], bars: [] };
     }
     const rack = slot && racks.find((r) => r.id === slot.rackId);
-    if (!slot || !rack) return { frames: [], fills: [], bars: [] };
+    if (!slot || !rack) return none;
     const { startU, heightU } = slot.land ?? { startU: slot.startU, heightU: 1 };
     const [w, h] = [GEAR_WIDTH, m(heightU * UNIT_HEIGHT_MM)];
     const color = slot.land?.error ? REFUSED : slot.land?.swapWith ? TRADES : FITS;
@@ -131,12 +142,44 @@ export const Landing = memo(function Landing({ racks, layout }: { racks: readonl
     // What is in the hand hides the place itself, so there is a bar on either side of it.
     const bars = [-1, 1].map((side): Box => [side * (w / 2 + 0.02), 0, z, 0.02, h - 0.002, 0.004, color]);
     return { frames: [{ ...place, middle: [0, 0, z], size: [w, h], color }], fills: [{ ...place, boxes: [[0, 0, z, w, h, 0.002, color]] }], bars: [{ ...place, boxes: bars }] };
-  }, [slot, racks, layout]);
+  }, [slot, racks, desks, posts]);
   return (
     <>
       <Boxes groups={fills} material={surfaces.spot} order={4} />
       <Boxes groups={bars} material={surfaces.lit} />
       <Outlines items={frames} width={2.4} />
+    </>
+  );
+});
+
+/** Around the foot of the picked desk or pole; under what is being put somewhere, red where something else stands. */
+export const FloorMarks = memo(function FloorMarks({ desks, posts }: { desks: readonly Desk[]; posts: readonly Pole[] }) {
+  const { surfaces } = useRoomKit();
+  const picked = useHand((s) => s.stand);
+  const floor = useHand((s) => s.floor);
+  const { frames, fills } = useMemo((): { frames: Outline[]; fills: Group[] } => {
+    const y = 0.006;
+    if (floor) {
+      const f = standFootprint(floor);
+      const color = floor.free ? FITS : REFUSED;
+      const place = { id: '-floor', at: [m(f.left + f.right) / 2, y, m(f.back + f.front) / 2] as const, yaw: 0, scale: 1 };
+      const [w, d] = [m(f.right - f.left), m(f.front - f.back)];
+      return { frames: [{ ...place, middle: [0, 0, 0], size: [w, d], color, flat: true }], fills: [{ ...place, boxes: [[0, 0, 0, w, 0.002, d, color]] }] };
+    }
+    const desk = desks.find((d) => d.id === picked);
+    const pole = posts.find((p) => p.id === picked);
+    if (desk) {
+      const { left, right, back, front } = deskSpan(desk);
+      const [x, , z] = deskFoot(desk);
+      return { frames: [{ id: standKey(desk.id), at: [x, y, z], yaw: 0, scale: 1, middle: [0, 0, (back + front) / 2 - z], size: [right - left + 0.08, front - back + 0.06], color: PICKED, flat: true }], fills: [] };
+    }
+    if (pole) return { frames: [{ id: standKey(pole.id), at: [poleFoot(pole)[0], y + 0.012, poleFoot(pole)[2]], yaw: 0, scale: 1, middle: [0, 0, 0], size: [0.38, 0.38], color: PICKED, flat: true }], fills: [] };
+    return { frames: [], fills: [] };
+  }, [desks, posts, picked, floor]);
+  return (
+    <>
+      <Boxes groups={fills} material={surfaces.spot} order={4} />
+      <Outlines items={frames} width={2.8} />
     </>
   );
 });
@@ -153,10 +196,16 @@ export const Names = memo(function Names({ places, cables, dark }: { places: rea
   const picked = useStudio((s) => s.selectedCableId);
   const items = useMemo(() => {
     const out: Label[] = [];
+    // Of a pile only the top has its name in the air, with how many lie under it; the others have theirs on the front.
+    const spot = (p: Placed) => `${p.at[0].toFixed(2)}/${p.at[2].toFixed(1)}/${Math.floor((p.at[1] - 0.7) / 0.56)}`;
+    const piles = new Map<string, Placed[]>();
+    for (const p of places) if (!p.device.placement && p.gear) piles.set(spot(p), [...(piles.get(spot(p)) ?? []), p]);
     for (const p of places) {
       if (p.device.placement) continue;
+      const under = p.gear ? (piles.get(spot(p)) ?? []).filter((x) => x !== p) : [];
+      if (under.some((x) => x.at[1] > p.at[1])) continue;
       const top = p.gear ? gearHeight(p.device.heightU) / 2 : models.of(p).bounds.middle[1] + models.of(p).bounds.size[1] / 2;
-      out.push({ id: p.device.id, at: toRoom(p, [p.gear ? 0 : models.of(p).bounds.middle[0], top, 0]), home: p.at, text: p.device.hostname, up: 17 });
+      out.push({ id: p.device.id, at: toRoom(p, [p.gear ? 0 : models.of(p).bounds.middle[0], top, 0]), home: p.at, text: under.length ? `${p.device.hostname} +${under.length}` : p.device.hostname, up: 17 });
     }
     const cable = cables.find((c) => c.id === picked);
     if (cable) {

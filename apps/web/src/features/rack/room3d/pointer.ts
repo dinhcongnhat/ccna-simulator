@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import type { Id, PortRef, ProjectedDevice } from '@ccna-sim/contracts';
+import type { Id, PortRef, ProjectedDevice, Stand } from '@ccna-sim/contracts';
 import { useStudio } from '../../../state/studio';
-import { landing, lift } from '../hardwareDrop';
+import { landing, lift, pileUnder } from '../hardwareDrop';
 import { room3d } from '../plugHint';
 import type { MenuTarget } from '../RackMenu';
 import type { CameraHandle } from '../RoomCamera';
@@ -9,9 +9,10 @@ import type { Carry } from './gpu';
 import { carried, rackAt, type Grab } from './hand';
 import { AIM_M, DESK_AIM_M, nearestSocket, pick, rackSpotUnder, type Hit, type PickScene, type Ray } from './pick';
 import { hand, useHand, type AnySlot } from './state';
-import { deskPlaceAt } from './desk';
-import { polePlaceAt } from './pole';
-import type { BenchLayout } from '@ccna-sim/lab-domain';
+import { deskFoot, deskUnder } from './desk';
+import { floorUnder } from './floor';
+import { poleFoot, poleUnder } from './pole';
+import type { Desk, Footprint, Pole } from '@ccna-sim/lab-domain';
 import type { V3 } from './wire';
 
 /**
@@ -30,6 +31,12 @@ export interface Act {
   screen(id: Id): void;
   cable(id: Id): void;
   rack(id: Id): void;
+  /** A desk or a pole was picked, or approached by a double click. */
+  stand(id: Id, near?: boolean): void;
+  /** A desk or a pole is held over this spot of the floor. */
+  holdStand(id: Id, at: Stand['at']): void;
+  /** It is let go where it is held, or put back. */
+  dropStand(put: boolean): void;
   nothing(): void;
   menu(target: MenuTarget): void;
   /** A place was chosen for the device that waits for one. */
@@ -51,10 +58,11 @@ export interface Now {
   yaw: number;
   /** A device that waits for a click on its new place. */
   moving?: Id;
-  /** The desk, when it is in the picture. */
-  desk?: BenchLayout;
-  /** The camera poles, when they are. */
-  poles?: BenchLayout;
+  /** Desks and camera poles in the picture. */
+  desks: readonly Desk[];
+  posts: readonly Pole[];
+  /** How far they may be moved. */
+  limits: Footprint;
   act: Act;
 }
 
@@ -89,17 +97,25 @@ function aim(now: Now, x: number, y: number, pulling = false): Hit | undefined {
 }
 
 /** The place under the pointer, for a device that is not in the hand itself. */
-export function slotAt(now: Pick<Now, 'scene' | 'camera' | 'canvas' | 'desk'>, x: number, y: number): AnySlot | undefined {
+export function slotAt(now: Pick<Now, 'scene' | 'camera' | 'canvas' | 'desks'>, x: number, y: number): AnySlot | undefined {
   const ray = rayAt(now, x, y);
   const spot = rackSpotUnder(now.scene.racks, ray);
-  if (!spot) {
-    // Where the pointer meets the upright plane through the middle of the desk.
-    const far = now.desk && (now.desk.zMm / 1000 - ray.from[2]) / ray.to[2];
-    const desk = far && far > 0 ? deskPlaceAt(now.desk!, ray.from[0] + ray.to[0] * far, ray.from[1] + ray.to[1] * far) : undefined;
-    return desk === undefined ? undefined : { desk };
-  }
+  if (!spot) return pileUnder(now.desks, deskUnder(now.desks, ray.from, ray.to));
   const [rackId, startU, mountFace] = [spot.rack.id, Math.floor(spot.u), spot.mountFace];
   return { rackId, label: spot.rack.label, startU, mountFace, land: landing(rackId, startU, mountFace) };
+}
+
+/** The way from the eye to a point of the room. */
+const towards = ({ camera }: Pick<Now, 'camera'>, at: V3): V3 => new THREE.Vector3(...at).sub(camera.position).normalize().toArray();
+/** Where on the screen the foot of a desk or a pole is. */
+function footOnScreen({ camera, canvas, desks, posts }: Now, id: Id): { x: number; y: number } | undefined {
+  const desk = desks.find((d) => d.id === id);
+  const at = desk ? deskFoot(desk) : posts.filter((p) => p.id === id).map(poleFoot)[0];
+  if (!at) return undefined;
+  const r = canvas.getBoundingClientRect();
+  camera.updateMatrixWorld();
+  const p = new THREE.Vector3(...at).project(camera);
+  return { x: r.left + ((p.x + 1) * r.width) / 2, y: r.top + ((1 - p.y) * r.height) / 2 };
 }
 
 /** What stands on the desk can be put elsewhere on it, whether or not it fits a rack. */
@@ -111,9 +127,9 @@ export function listen(el: HTMLElement, read: () => Now | undefined): () => void
   const deviceOf = (now: Now, id: Id) => now.scene.places.find((p) => p.device.id === id);
 
   /** The press that is going on. */
-  let press: { id: number; x: number; y: number; far: boolean; take?: { kind: 'plug'; ref: PortRef } | { kind: 'device'; id: Id; point: V3 }; ready: boolean; timer: number } | undefined;
+  let press: { id: number; x: number; y: number; far: boolean; take?: { kind: 'plug'; ref: PortRef } | { kind: 'device'; id: Id; point: V3 } | { kind: 'stand'; id: Id; dx: number; dy: number }; ready: boolean; timer: number } | undefined;
   /** What the press has turned into. */
-  let pull: { kind: 'plug'; ref: PortRef } | { kind: 'device'; grab: Grab } | undefined;
+  let pull: { kind: 'plug'; ref: PortRef } | { kind: 'device'; grab: Grab } | { kind: 'stand'; id: Id; dx: number; dy: number } | undefined;
   /** Where the last press began, and where the pointer is. */
   let from = { x: 0, y: 0 };
   let last = { x: 0, y: 0 };
@@ -141,7 +157,8 @@ export function listen(el: HTMLElement, read: () => Now | undefined): () => void
     const device = hit && 'deviceId' in hit ? deviceOf(now, hit.deviceId)?.device : undefined;
     const unfit = hit?.kind === 'port' && device?.ports.find((p) => p.id === hit.portId)?.supported === false;
     const mine = device && hit?.kind === 'device' && !studio().cableTool.active && studio().selectedIds.includes(device.id) && movable(device);
-    cursor(unfit ? 'unfit' : mine ? 'mine' : hit && hit.kind !== 'rack' ? hit.kind : '');
+    const held = hit?.kind === 'stand' && !studio().cableTool.active && useHand.getState().stand === hit.standId;
+    cursor(unfit ? 'unfit' : mine || held ? 'mine' : hit && hit.kind !== 'rack' ? hit.kind : '');
   }
   function show(now: Now, hit: Hit | undefined) {
     const over = hit && 'deviceId' in hit ? { deviceId: hit.deviceId, portId: hit.kind === 'port' ? hit.portId : undefined } : undefined;
@@ -173,6 +190,11 @@ export function listen(el: HTMLElement, read: () => Now | undefined): () => void
       const ray = rayAt(now, e.clientX, e.clientY);
       take = { kind: 'device', id: place.device.id, point: [0, 1, 2].map((i) => ray.from[i]! + ray.to[i]! * hit!.distance) as unknown as V3 };
     }
+    if (hit?.kind === 'stand' && !cableTool.active && !now.moving && useHand.getState().stand === hit.standId) {
+      // Its foot follows the pointer, as far beside it as it was when it was taken.
+      const foot = footOnScreen(now, hit.standId);
+      if (foot) take = { kind: 'stand', id: hit.standId, dx: foot.x - e.clientX, dy: foot.y - e.clientY };
+    }
     const finger = e.pointerType === 'touch';
     press = { id: e.pointerId, ...from, far: false, take, ready: !finger, timer: 0 };
     last = from;
@@ -201,14 +223,21 @@ export function listen(el: HTMLElement, read: () => Now | undefined): () => void
       pull = { kind: 'plug', ref: take!.ref };
       return cursor('pull');
     }
+    if (take!.kind === 'stand') {
+      pull = take as Extract<typeof pull, { kind: 'stand' }>;
+      return cursor('pull');
+    }
     const place = deviceOf(now, take!.id)!;
     const { selectedIds } = studio();
     const home = place.device.placement?.rackId;
     // Devices picked together in one rack go together.
-    const group = home && selectedIds.length > 1 ? now.scene.places.filter((p) => selectedIds.includes(p.device.id) && p.device.placement?.rackId === home) : [place];
+    // What lies on a device goes with it.
+    const row = home ? undefined : now.desks.flatMap((d) => d.rows).find((r) => r.includes(place.device.id));
+    const above = row?.slice(row.indexOf(place.device.id)) ?? [];
+    const group = home && selectedIds.length > 1 ? now.scene.places.filter((p) => selectedIds.includes(p.device.id) && p.device.placement?.rackId === home) : above.length > 1 ? now.scene.places.filter((p) => above.includes(p.device.id)) : [place];
     const out: V3 = [Math.sin(now.yaw), 0, Math.cos(now.yaw)];
     lift(place.device.id);
-    pull = { kind: 'device', grab: { id: place.device.id, from: new Map(group.map((p) => [p.device.id, p.at])), point: take!.point, out, lift: home ? 0.075 : 0.05 } };
+    pull = { kind: 'device', grab: { id: place.device.id, from: new Map(group.map((p) => [p.device.id, p.at])), point: (take as { point: V3 }).point, out, lift: home ? 0.075 : 0.05 } };
     now.carry.move(pull.grab.from);
     hand.hold(new Set(pull.grab.from.keys()));
     cursor('pull');
@@ -233,6 +262,10 @@ export function listen(el: HTMLElement, read: () => Now | undefined): () => void
   function follow(now: Now) {
     if (!pull || !press) return;
     if (pull.kind === 'plug') return show(now, aim(now, last.x, last.y, true));
+    if (pull.kind === 'stand') {
+      now.act.holdStand(pull.id, floorUnder(rayAt(now, last.x + pull.dx, last.y + pull.dy), now.limits));
+      return now.view.draw();
+    }
     const { grab } = pull;
     const at = carried(grab, rayAt(now, last.x, last.y), Math.min(1, Math.hypot(last.x - press.x, last.y - press.y) / 30));
     if (!at) return;
@@ -245,14 +278,10 @@ export function listen(el: HTMLElement, read: () => Now | undefined): () => void
     const { device } = deviceOf(now, grab.id) ?? {};
     if (!device) return undefined;
     if (device.aim) {
-      const pole = now.poles && polePlaceAt(now.poles, at[0], at[1]);
-      return pole === undefined ? undefined : { pole };
+      return poleUnder(now.posts, now.camera.position.toArray(), towards(now, at));
     }
     const spot = device.rackMountable ? rackAt(now.scene.racks, at, device.heightU) : undefined;
-    if (!spot) {
-      const desk = now.desk && deskPlaceAt(now.desk, at[0], at[1]);
-      return desk === undefined ? undefined : { desk };
-    }
+    if (!spot) return pileUnder(now.desks, deskUnder(now.desks, now.camera.position.toArray(), towards(now, at)));
     const rackId = spot.rack.id;
     const startU = Math.max(1, Math.min(spot.rack.units - device.heightU + 1, Math.round(spot.startU)));
     const mountFace = device.placement?.mountFace ?? (grab.out[0] * Math.sin((spot.rack.rotationDeg * Math.PI) / 180) + grab.out[2] * Math.cos((spot.rack.rotationDeg * Math.PI) / 180) >= 0 ? 'front' : 'rear');
@@ -310,6 +339,10 @@ export function listen(el: HTMLElement, read: () => Now | undefined): () => void
       }
       return;
     }
+    if (was.kind === 'stand') {
+      finish();
+      return now.act.dropStand(true);
+    }
     const { slot } = useHand.getState();
     finish();
     if (slot) now.act.drop(was.grab.id, slot);
@@ -322,6 +355,7 @@ export function listen(el: HTMLElement, read: () => Now | undefined): () => void
     const was = pull;
     finish();
     if (was?.kind === 'plug') studio().stopCableTool();
+    if (was?.kind === 'stand') read()?.act.dropStand(false);
     if (was?.kind === 'device') {
       lift(undefined);
       hand.hold(undefined);
@@ -352,6 +386,7 @@ export function listen(el: HTMLElement, read: () => Now | undefined): () => void
     if (hit.kind === 'port') return act.port({ deviceId: hit.deviceId, portId: hit.portId }, e.detail);
     if (hit.kind === 'cable') return act.cable(hit.cableId);
     if (hit.kind === 'rack') return act.rack(hit.rackId);
+    if (hit.kind === 'stand') return studio().cableTool.active ? act.nothing() : act.stand(hit.standId);
     // With a cable in the hand a click on a screen picks the computer instead of opening it.
     if (hit.kind === 'screen' && !studio().cableTool.active && deviceOf(now, hit.deviceId)?.device.powered) return e.detail < 2 ? act.screen(hit.deviceId) : undefined;
     act.device(hit.deviceId);
@@ -360,7 +395,8 @@ export function listen(el: HTMLElement, read: () => Now | undefined): () => void
     const now = read();
     if (!now || !onCanvas(e) || now.moving) return;
     const hit = aim(now, e.clientX, e.clientY);
-    if (hit?.kind === 'port') now.act.holdPort({ deviceId: hit.deviceId, portId: hit.portId });
+    if (hit?.kind === 'stand' && !studio().cableTool.active) now.act.stand(hit.standId, true);
+    else if (hit?.kind === 'port') now.act.holdPort({ deviceId: hit.deviceId, portId: hit.portId });
     else if (hit?.kind === 'device' || (hit?.kind === 'screen' && (studio().cableTool.active || !deviceOf(now, hit.deviceId)?.device.powered))) now.act.approach(hit.deviceId);
   }
   function menu(e: MouseEvent) {
@@ -375,6 +411,7 @@ export function listen(el: HTMLElement, read: () => Now | undefined): () => void
     if (hit?.kind === 'port') now.act.menu({ ...at, port: { deviceId: hit.deviceId, portId: hit.portId } });
     else if (hit?.kind === 'cable') now.act.menu({ ...at, cableId: hit.cableId });
     else if (hit?.kind === 'rack') now.act.menu({ ...at, rackId: hit.rackId });
+    else if (hit?.kind === 'stand') now.act.stand(hit.standId);
     else if (hit) now.act.menu({ ...at, deviceId: hit.deviceId });
   }
 

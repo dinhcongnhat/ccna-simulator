@@ -27,9 +27,10 @@ function clockAge(ms: number): string {
 const CODE_NAME: Record<string, string> = { C: 'connected', L: 'connected', S: 'static', O: 'ospf', R: 'rip', D: 'eigrp', B: 'bgp', I: 'isis' };
 
 /** `show ip route 10.1.1.1`: the longest match for an address, and where it came from. */
-export function routeEntry(d: IpDevice, address: string): string {
+/** The route to an address, or with `prefix` that network and no other. */
+export function routeEntry(d: IpDevice, address: string, prefix?: number): string {
   const table = d.routingTable();
-  const best = table.filter((r) => networkAddress(address, r.prefix) === r.network && (r.prefix > 0 || address === '0.0.0.0')).sort((a, b) => b.prefix - a.prefix)[0];
+  const best = table.filter((r) => (prefix === undefined || (r.prefix === prefix && r.network === address)) && networkAddress(address, r.prefix) === r.network && (r.prefix > 0 || address === '0.0.0.0')).sort((a, b) => b.prefix - a.prefix)[0];
   if (!best) {
     const major = classfulPrefix(address);
     return `% ${table.some((r) => r.prefix > 0 && networkAddress(r.network, major) === networkAddress(address, major)) ? 'Subnet' : 'Network'} not in table`;

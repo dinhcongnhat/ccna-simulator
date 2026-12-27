@@ -2,6 +2,7 @@ import { Scheduler } from './scheduler';
 import { LatencyModel, frameBytes, type LinkConditions } from './latency';
 import type { Frame } from './frames';
 import type { Device, Interface } from '../devices/device';
+import { signalErrors, signalFault } from './signal';
 import { PORT_TYPES, cageOf, isCopper, sameFormFactor } from '../devices/ports';
 
 export { fitOptic } from '../devices/ports';
@@ -53,7 +54,12 @@ export function compatibleMedia(a: Interface, b: Interface, cable: CableType): b
   return copper === isCopper(b) && (cable === 'straight' || cable === 'crossover') === copper;
 }
 
-export function mediaFault({a,b,cable}: Pick<Link,'a'|'b'|'cable'>): string|undefined {
+/** Why a cable carries nothing: the wrong plug or module, or a signal that does not get across. */
+export function mediaFault(link: Pick<Link,'a'|'b'|'cable'|'conditions'>): string|undefined {
+  return plugFault(link) ?? signalFault(link);
+}
+
+function plugFault({a,b,cable}: Pick<Link,'a'|'b'|'cable'>): string|undefined {
   const fiber=cable==='fiber-mm'||cable==='fiber-sm';
   if (!compatibleMedia(a,b,cable)) return 'Cable and port media mismatch';
   const cages = [cageOf(a), cageOf(b)] as const;
@@ -186,7 +192,7 @@ export class Topology {
     if (isGroup(frame.dst)) from.counters.outGroup++;
     from.device.watchFrame?.('out', from, frame);
     if (this.scheduler.pending >= MAX_IN_FLIGHT) return void to.counters.lost++;
-    const at = this.latency.arrival(this.scheduler.now, from, to, frame, air, air ? undefined : from.link?.conditions);
+    const at = this.latency.arrival(this.scheduler.now, from, to, frame, air, air ? undefined : from.link?.conditions, air || !from.link ? 0 : signalErrors(from.link));
     if (at === undefined) return void to.counters.lost++;
     this.scheduler.schedule(at - this.scheduler.now, `${from.fullName} -> ${to.fullName}`, () => {
       // Drop frames whose wired link was unplugged or whose endpoints went down/powered-off while in flight.

@@ -223,7 +223,7 @@ export class LabSessionRuntime {
         this.physical = {
           ...this.physical,
           devices: this.physical.devices.map((d) =>
-            d.id === command.deviceId ? { ...d, hostname: res.renamedTo! } : d,
+            d.id === this.adapter.leadId(command.deviceId) ? { ...d, hostname: res.renamedTo! } : d,
           ),
         };
       }
@@ -357,6 +357,8 @@ export class LabSessionRuntime {
     if (reduced.mutatesEngine) {
       const reconciled = this.adapter.reconcile(reduced.state);
       if (!reconciled.ok) {
+        // Whatever it had done by then is undone.
+        this.adapter.reconcile(this.physical, { bringBack: true });
         return {
           requestId,
           revision: this.revision,
@@ -413,7 +415,7 @@ export class LabSessionRuntime {
 
   /** What is configured on a device, ready for `device.configure` on another of the same kind. */
   deviceSpec(deviceId: Id): Record<string, unknown> | undefined {
-    const device = this.adapter.getEngineDevice(deviceId);
+    const device = this.adapter.ownDevice(deviceId);
     if (!device) return undefined;
     // A copy keeps its own name, address on the wire and log.
     const { hostname, kind, mac, log, ports, layout, nic, optics, icon, ...spec } = captureDevice(device);
@@ -442,7 +444,7 @@ export class LabSessionRuntime {
   exportSnapshot(): LabSnapshotV1 {
     const deviceConfigs: DeviceReplayConfig[] = [];
     for (const pdev of this.physical.devices) {
-      const eng = this.adapter.getEngineDevice(pdev.id);
+      const eng = this.adapter.ownDevice(pdev.id);
       if (!eng) continue;
       const cliCommands = [...(this.cliLogByDevice.get(pdev.id) ?? [])];
       const entry: DeviceReplayConfig = {
@@ -513,7 +515,7 @@ export class LabSessionRuntime {
     this.restoreProblems.length = 0;
     freshAdapter.topology.hold(() => {
       for (const cfg of snapshot.deviceConfigs) {
-        const eng = freshAdapter.getEngineDevice(cfg.deviceId);
+        const eng = freshAdapter.ownDevice(cfg.deviceId);
         if (!eng) continue;
         if (cfg.host && !(eng instanceof IosDevice)) {
           try {

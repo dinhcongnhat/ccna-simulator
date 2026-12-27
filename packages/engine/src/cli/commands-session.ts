@@ -191,7 +191,7 @@ export function leave(s: Session, done: () => string | void): string | void {
 const rest = (list: string | undefined): string[] => (list ?? '').split(/\s+/).filter(Boolean);
 
 export const SESSION_COMMANDS: Command[] = [
-  { syntax: 'show users', modes: EXEC, help: 'Who is on the console and the VTY lines', run: (s) => showUsers(s) },
+  ...['show users', 'systat'].map((syntax): Command => ({ syntax, modes: EXEC, help: 'Who is on the console and the VTY lines', run: (s) => showUsers(s) })),
   { syntax: 'show users all', modes: EXEC, help: 'Every line, used or not', run: (s) => showUsers(s, true) },
   { syntax: 'who', modes: EXEC, help: 'Who is on the console and the VTY lines', run: (s) => showUsers(s) },
   { syntax: 'show line', modes: EXEC, help: 'TTY line information', run: (s) => [LINE_HEADER, ...linesOf(requireIos(s)).map((l) => lineRow(s, l))].join('\n') },

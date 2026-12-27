@@ -46,7 +46,7 @@ import { SESSION_COMMANDS, leave, resume } from './commands-session';
 import { completeLine, continuations, matchingKeywords, previousKeyword, type GrammarEntry, resolveKeyword } from './completion';
 
 export type { Shell } from './remote';
-import { CONFIG_MODES, EXEC, IF_MODES, L2_IF_MODES, INVALID, abbrev, iface, int, ip, parseVlanList, requireIp, requireSwitch, vlanId, type Command, type Mode, type Session, wrong } from './common';
+import { CONFIG_MODES, EXEC, IF_MODES, L2_IF_MODES, INVALID, abbrev, iface, int, ip, parseVlanList, requireIp, requireRouter, requireSwitch, vlanId, type Command, type Mode, type Session, wrong } from './common';
 import { IPV6_COMMANDS } from './commands-ipv6';
 import { OSPF_COMMANDS } from './commands-ospf';
 import { SERVICE_COMMANDS } from './commands-services';
@@ -603,6 +603,7 @@ export class CliSession implements Shell, Session {
   }
 
   execute(line: string): string {
+    this.ranDirect = false;
     // The device reloaded while this session was idle (a timer, or a reload from another session).
     if (this.rebooted) return this.afterBoot();
     if (this.device instanceof IosDevice && this.device.inRommon && !this.remote && !this.io.active) return this.rommon(line);
@@ -714,12 +715,16 @@ export class CliSession implements Shell, Session {
       if (lent && lent !== 'ambiguous' && mayRun(this, this.device, lent.cmd, expandCommand(lent.cmd.syntax, words, negated).toLowerCase())) match = lent;
     }
     if (!match && this.execInConfig) {
-      // A firewall takes EXEC commands (show, ping, write) in configuration mode as they are, without `do`.
+      // A firewall takes EXEC commands (show, ping, write) in configuration mode as they are, without `do`; so does a console set to.
       const saved = this.mode;
       this.mode = 'privileged';
       const exec = this.match(negated ? words.slice(1) : words, negated);
       this.mode = saved;
-      if (exec) return this.asExec(line.trim(), 0);
+      if (exec === 'ambiguous' || (exec && (this.device instanceof Firewall || IN_CONFIG.test(exec.cmd.syntax)))) {
+        const out = this.asExec(line.trim(), 0);
+        this.ranDirect = !(this.device instanceof Firewall) && !this.io.remote;
+        return out;
+      }
     }
     if (match === 'ambiguous') return `% Ambiguous command:  "${input}"`;
     // A firewall does not take a mistyped word for a host name.
@@ -781,8 +786,11 @@ export class CliSession implements Shell, Session {
   }
 
   private get execInConfig(): boolean {
-    return this.device instanceof Firewall && CONFIG_MODES.includes(this.mode);
+    return (this.device instanceof Firewall || this.io.direct) && CONFIG_MODES.includes(this.mode);
   }
+
+  /** The last line was an EXEC command that IOS itself takes here only after `do`. */
+  private ranDirect = false;
 
   /** Runs an EXEC command without leaving configuration mode. */
   private asExec(line: string, columns: number): string {
@@ -791,10 +799,12 @@ export class CliSession implements Shell, Session {
     this.mode = 'privileged';
     try {
       this.doColumns = columns;
+      this.inExec = true;
       return this.execute(line);
     } finally {
       this.mode = saved;
       this.doColumns = 0;
+      this.inExec = false;
     }
   }
 
@@ -802,8 +812,9 @@ export class CliSession implements Shell, Session {
    * Where a line this prompt refused would have been taken: `exec` (type `end`, or put `do` in front),
    * `enable`, `config`, or a configuration sub-mode. The device itself says only "Invalid input".
    */
-  elsewhere(line: string): 'exec' | 'enable' | 'no-do' | 'config' | 'config-if' | 'config-line' | 'config-router' | undefined {
+  elsewhere(line: string): 'do' | 'exec' | 'enable' | 'no-do' | 'config' | 'config-if' | 'config-line' | 'config-router' | undefined {
     if (this.io.active) return (this.io.remote as Shell | undefined)?.elsewhere?.(line);
+    if (this.ranDirect) return 'do';
     const words = line.trim().split(/\s+/).filter(Boolean);
     if (!words.length || this.device instanceof Firewall) return undefined;
     const negated = words[0]!.toLowerCase() === 'no';
@@ -840,11 +851,13 @@ export class CliSession implements Shell, Session {
 
   /** Length of a `do ` in front of the line being run. */
   private doColumns = 0;
+  /** An EXEC command runs from configuration mode. */
+  private inExec = false;
 
   /** The `^` under column `at` of the typed line, then the error. */
   private markAt(line: string, at: number, typedIn = this.mode): string {
     void line;
-    const mode = this.doColumns ? this.promptMode : typedIn;
+    const mode = this.inExec ? this.promptMode : typedIn;
     return caret(`${this.device.hostname}${PROMPT_SUFFIX[mode]}`.length, at + this.doColumns);
   }
 
@@ -1000,9 +1013,9 @@ export class CliSession implements Shell, Session {
     const own = this.commands.filter((c) => c.modes.includes(mode) && this.offers(c)).flatMap(withChoices);
     if (!CONFIG_MODES.includes(mode)) return own;
     const exec = this.commands.filter((c) => c.modes.includes('privileged') && this.offers(c) && !c.syntax.startsWith('no ')).flatMap(withChoices);
-    if (this.device instanceof Firewall) {
+    if (this.device instanceof Firewall || this.io.direct) {
       const typed = new Set(own.map((c) => c.syntax));
-      own.push(...exec.filter((c) => /^(show|ping|write|copy|clear|debug|packet-tracer|capture)\b/.test(c.syntax) && !typed.has(c.syntax)));
+      own.push(...exec.filter((c) => (this.device instanceof Firewall ? /^(show|ping|write|copy|clear|debug|packet-tracer|capture)\b/ : IN_CONFIG).test(c.syntax) && !typed.has(c.syntax)));
     }
     return [...own, ...exec.map((c) => ({ syntax: `do ${c.syntax}`, help: c.help }))];
   }
@@ -1010,11 +1023,14 @@ export class CliSession implements Shell, Session {
 
 let onFirewalls: Command[] | undefined;
 
+/** What a console set to it takes in configuration mode without `do`: commands that look or save, none that leave. */
+const IN_CONFIG = /^(no )?(show|ping|traceroute|write|copy|clear|debug|undebug|dir|more|verify|terminal)\b/;
+
 /** Interface commands that mean nothing on a switchport: they need an SVI or `no switchport`. */
 const LAYER3 = /^(no )?(ip (nat|policy|verify unicast|proxy-arp|local-proxy-arp|ospf|summary-address|hello-interval|hold-time|authentication|rip|helper-address|dhcp relay|address dhcp)|ipv6 (address|enable|ospf|nd (?!raguard))|standby|vrrp|glbp)/;
 const layer2 = (d: Device, i: Interface): boolean => d instanceof Switch && !i.routed && (i.kind === 'physical' || i.kind === 'port-channel');
 
-const SWITCH_ONLY = /^(show |clear |debug |undebug )?(ip igmp snooping|ipv6 mld snooping|ip arp inspection|arp access-list|ip verify source|ip source binding|ip dhcp snooping|errdisable|storm-control|ipv6 nd raguard|device-role|mls qos|switchport|port-security|vlan|vtp|mac address-table|interfaces (<\S+ )?(status|trunk|switchport)|spanning-tree|pagp|monitor|power inline|ip routing|ip default-gateway|authentication (?:port-control|host-mode|order|priority|violation|open|periodic|timer|event|sessions|mac-move|critical|control-direction)|mab|dot1x|private-vlan|mac-address-table|interfaces <type> <number> (status|trunk)|interfaces .*pruning|env all|system mtu|controllers ethernet-controller|ip redirects|mac access-list|mac access-group|vlan access-map|link state|sdm|udld|device-tracking|ip device tracking|define interface-range|l2protocol-tunnel|remote-span|ipv6 dhcp guard|access-map|auto qos)/;
+const SWITCH_ONLY = /^(show |clear |debug |undebug )?(ip igmp snooping|ipv6 mld snooping|ip arp inspection|arp access-list|ip verify source|ip source binding|ip dhcp snooping|errdisable|storm-control|ipv6 nd raguard|device-role|mls qos|switchport|port-security|vlan|vtp|mac address-table|interfaces (<\S+ )?(status|trunk|switchport)|spanning-tree|pagp|monitor|power inline|ip default-gateway|authentication (?:port-control|host-mode|order|priority|violation|open|periodic|timer|event|sessions|mac-move|critical|control-direction)|mab|dot1x|private-vlan|mac-address-table|interfaces <type> <number> (status|trunk)|interfaces .*pruning|env all|system mtu|controllers ethernet-controller|ip redirects|mac access-list|mac access-group|vlan access-map|link state|sdm|udld|device-tracking|ip device tracking|define interface-range|l2protocol-tunnel|remote-span|ipv6 dhcp guard|access-map|auto qos)/;
 const ROUTER_ONLY = /^(show |clear |debug |undebug )?(zone|zone-pair|zone-member|parameter-map|policy-firewall|ip inspect|mpls|ip bgp vpnv4 all|bgp vpnv6|tunnel|keepalive|crypto (?:isakmp|ipsec|map|ikev2|session|sa)|(?:class-map|policy-map|service-policy) type|encapsulation|ephone|telephony-service|ppp|pppoe|pppoe-client|bba-group|dialer|dialer-group|peer default|ip unnumbered|ip address negotiated|ip local pool|aaa authentication ppp)/;
 const ROUTER_MODES: Mode[] = ['config-cmap-inspect', 'config-pmap-inspect', 'config-pmap-c-inspect', 'config-sec-zone', 'config-sec-zone-pair', 'config-profile', 'config-subif', 'config-ephone', 'config-ephone-dn', 'config-telephony', 'config-bba-group', 'config-isakmp', 'config-crypto-map', 'ipsec-profile', 'cfg-crypto-trans', 'config-ikev2-proposal', 'config-ikev2-keyring', 'config-ikev2-keyring-peer', 'config-ikev2-profile'];
 /** Whether help and completion offer a command on a switch or on a router. */
@@ -1313,7 +1329,8 @@ export const COMMANDS: Command[] = [
     const d = requireIp(s);
     d.removeStaticRoute(parseRouteTarget(d, net!, mask!, rest!));
   } },
-  { syntax: 'ip routing', modes: ['config'], help: 'Enable IP routing (Layer 3 switch)', run: (s) => void (requireSwitch(s).ipRouting = true) },
+  // A router routes from the factory.
+  { syntax: 'ip routing', modes: ['config'], help: 'Enable IP routing', run: (s) => void (s.device instanceof Switch ? (s.device.ipRouting = true) : requireRouter(s)) },
   { syntax: 'no ip routing', modes: ['config'], help: 'Disable IP routing', run: (s) => void (requireSwitch(s).ipRouting = false) },
   { syntax: 'ip default-gateway <ip>', modes: ['config'], help: 'Default gateway when not routing', run: (s, [gw]) => void (requireSwitch(s).defaultGateway = ip(gw)) },
   { syntax: 'no ip default-gateway', modes: ['config'], help: 'Remove the default gateway', run: (s) => void (requireSwitch(s).defaultGateway = undefined) },
@@ -1433,6 +1450,7 @@ export const COMMANDS: Command[] = [
     if (name && 'brief'.startsWith(name.toLowerCase())) return showIpIntBrief(s.device);
     return showIpInterfaceFull(s.device.iface(name!));
   } },
+  { syntax: 'show ip route <network-address> <mask>', modes: EXEC, help: 'One network of the table', run: (s, [net, mask]) => routeEntry(requireIp(s), ip(net), maskToPrefix(mask!)) },
   { syntax: 'show ip route <network-address> <mask> longer-prefixes', modes: EXEC, help: 'Routes inside a network', run: (s, [net, mask]) => {
     const prefix = maskToPrefix(mask!);
     return showIpRoute(requireIp(s), undefined, (r) => r.prefix >= prefix && networkAddress(r.network, prefix) === networkAddress(ip(net), prefix));

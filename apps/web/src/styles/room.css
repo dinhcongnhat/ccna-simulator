@@ -299,11 +299,7 @@
   flex: none;
   color: #22c55e;
 }
-.cable-bar select {
-  min-height: 30px;
-  padding-block: 2px;
-}
-.cable-bar button {
+.cable-bar button:not(.cable-select) {
   display: grid;
   place-items: center;
   min-width: 32px;
@@ -605,4 +601,115 @@
   border-top: 0;
   gap: 26px 10px;
   padding: 14px 40px 64px 58px;
+}
+
+/* ---- the floor plan, where desks and camera poles are arranged */
+.r3d-plan {
+  position: absolute;
+  z-index: 21;
+  top: 12px;
+  right: 12px;
+  width: calc(100% - 24px);
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+}
+.r3d-plan header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 12px;
+}
+.r3d-plan header strong {
+  margin-right: auto;
+  white-space: nowrap;
+}
+.r3d-plan header button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 3px 9px;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.r3d-plan svg:not(header svg) {
+  display: block;
+  width: 100%;
+  max-height: calc(100dvh - 210px);
+  background: var(--surface-subtle);
+  touch-action: none;
+}
+.r3d-plan text {
+  fill: var(--text);
+  text-anchor: middle;
+  dominant-baseline: middle;
+  font-weight: 600;
+  pointer-events: none;
+}
+.plan-tile {
+  stroke: var(--border);
+  opacity: 0.6;
+}
+.plan-wall {
+  fill: var(--accent);
+}
+.plan-rack rect {
+  fill: #334155;
+}
+.r3d-plan .plan-rack text {
+  fill: #fff;
+}
+.plan-stand {
+  cursor: move;
+  outline: none;
+}
+.plan-stand rect,
+.plan-stand circle {
+  fill: var(--panel);
+  stroke: var(--muted);
+  stroke-width: 1.4;
+  vector-effect: non-scaling-stroke;
+}
+.plan-stand .plan-thing {
+  fill: var(--muted);
+  stroke: none;
+}
+.plan-stand .plan-grip {
+  fill: transparent;
+  stroke: none;
+}
+.plan-sight {
+  fill: var(--accent);
+  opacity: 0.16;
+  pointer-events: none;
+}
+.plan-stand:hover > :is(rect, circle):not(.plan-thing, .plan-grip) {
+  stroke: var(--accent);
+}
+.plan-stand:is(.on, :focus-visible) > :is(rect, circle):not(.plan-thing, .plan-grip) {
+  stroke: var(--accent);
+  stroke-width: 2.6;
+}
+.plan-stand.no > :is(rect, circle):not(.plan-thing, .plan-grip) {
+  fill: color-mix(in srgb, #ef4444 22%, var(--panel));
+  stroke: #ef4444;
+}
+@media (max-width: 760px) {
+  .r3d-plan {
+    top: 8px;
+    right: 8px;
+    width: calc(100% - 16px);
+  }
+  .r3d-plan header strong {
+    font-size: var(--fs-sm);
+  }
+  .r3d-plan header button {
+    padding-inline: 6px;
+  }
+  .r3d-plan svg:not(header svg) {
+    max-height: 34dvh;
+  }
 }

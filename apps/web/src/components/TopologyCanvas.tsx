@@ -197,13 +197,16 @@ export const TopologyCanvas = memo(function TopologyCanvas({ onOpenGui, readOnly
     return () => clearTimeout(timer);
   }, [capture.open, fit]);
   const lastSize = useRef(topology.devices.size);
+  const lastTopology = useRef(topology);
   const placedByDrop = useRef(false);
   const deviceCount = topology.devices.size;
   useEffect(() => {
     // Clicks append nodes below the diagram. Keep the current viewport for precise drops.
-    if (deviceCount > lastSize.current && !placedByDrop.current) {
+    // Another network, such as a lab that has loaded, may have as many devices as the one before it.
+    if (lastTopology.current !== topology || (deviceCount > lastSize.current && !placedByDrop.current)) {
       void canvas.current?.fitView(fit);
     }
+    lastTopology.current = topology;
     lastSize.current = deviceCount;
     placedByDrop.current = false;
   }, [deviceCount, topology, fit]);

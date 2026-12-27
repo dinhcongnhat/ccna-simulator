@@ -1,7 +1,10 @@
 /** A stack of switches: who is active, the stack cables, and the power, number and priority of each member. */
 import { useState } from 'react';
-import { CliSession, createShell, MAX_MEMBER_NUMBER, modelOf, STACK_MODELS, type Shell, type Stack, type StackMember, type Switch } from '@ccna-sim/engine';
+import { CliSession, createShell, takesExecEverywhere, MAX_MEMBER_NUMBER, modelOf, STACK_MODELS, type Shell, type Stack, type StackMember, type Switch } from '@ccna-sim/engine';
+import { explain } from '../rack/messages';
 import { DeviceTerminal } from '../../components/DeviceTerminal';
+import { useStudio } from '../../state/studio';
+import { connect, setPower, unplug } from '../rack/actions';
 
 interface Props {
   device: Switch;
@@ -22,7 +25,7 @@ const MAC_TIMES: [string, [string, string]][] = [
 const consoles = new WeakMap<Switch, Shell>();
 const consoleOf = (unit: Switch): Shell => {
   let shell = consoles.get(unit);
-  if (!shell) consoles.set(unit, (shell = createShell(unit)));
+  if (!shell) consoles.set(unit, (shell = takesExecEverywhere(createShell(unit))));
   return shell;
 };
 
@@ -40,7 +43,21 @@ export function StackPanel({ device, stack, isVi, onDone }: Props) {
     setError(said?.replace(/^% ?/, '') ?? '');
     onDone(said ? L('Switch từ chối lệnh.', 'The switch refused.') : done);
   };
+  // Switches of their own in the room: their cords and stack cables are the real ones there.
+  const { projection, runtime } = useStudio();
+  const joined = projection.devices.find((d) => d.stack && runtime.engineAdapter.getEngineDevice(d.stack.leadId) === device)?.stack;
+  const alone = !joined && stack.members.length === 1;
+  const refused = () => {
+    const why = useStudio.getState().lastError;
+    if (why) setError(explain(why, isVi));
+  };
   const power = (m: StackMember) => {
+    if (joined) {
+      setError('');
+      if (setPower([joined.members[m.place]!], !m.on)) onDone(m.on ? L(`Đã tắt switch ${m.number}.`, `Switch ${m.number} is off.`) : L(`Switch ${m.number} đang khởi động.`, `Switch ${m.number} is booting.`));
+      else refused();
+      return;
+    }
     try {
       stack.setPower(m, !m.on);
       setError('');
@@ -50,6 +67,14 @@ export function StackPanel({ device, stack, isVi, onDone }: Props) {
     }
   };
   const cable = (m: StackMember) => {
+    if (joined) {
+      const [from, to] = [joined.members[m.place]!, joined.members[(m.place + 1) % joined.members.length]!];
+      const wire = projection.devices.find((d) => d.id === from)?.ports.find((p) => p.id === 'stack2')?.cableId;
+      setError('');
+      if (wire ? unplug([wire]) : connect({ deviceId: from, portId: 'stack2' }, { deviceId: to, portId: 'stack1' })) onDone(wire ? L('Đã rút cáp stack.', 'Stack cable pulled.') : L('Đã nối lại cáp stack.', 'Stack cable joined.'));
+      else refused();
+      return;
+    }
     stack.plug(m, 2, !m.cable);
     device.network?.converge();
     setError('');
@@ -70,10 +95,12 @@ export function StackPanel({ device, stack, isVi, onDone }: Props) {
     <>
       <h3>{L('Cụm stack', 'Switch stack')}</h3>
       <p className="ioscfg-intro">
-        {L('Các switch nối bằng cáp stack hoạt động như một máy. Một chiếc điều khiển, một chiếc dự phòng sẵn. Tắt thử một chiếc để xem cụm tự chuyển quyền.', 'Switches joined by stack cables act as one. One is active and one stands by. Turn one off to see the stack hand over.')}
+        {alone
+          ? L('Switch này đang chạy một mình. Cắm dây Stack ở mặt sau, từ STACK 2 sang STACK 1 của switch kế, để ghép tối đa 8 chiếc thành một.', 'This switch runs on its own. Run a stack cable at the back, from STACK 2 to STACK 1 of the next switch, to make up to 8 of them one.')
+          : L('Các switch nối bằng cáp stack hoạt động như một máy. Một chiếc điều khiển, một chiếc dự phòng sẵn. Tắt thử một chiếc để xem cụm tự chuyển quyền.', 'Switches joined by stack cables act as one. One is active and one stands by. Turn one off to see the stack hand over.')}
       </p>
       <div className="stack-ring" data-testid="stack-ring" data-full={stack.fullRing || undefined}>
-        <strong>{stack.fullRing ? L('Vòng kín, 480G', 'Full ring, 480G') : L('Vòng hở, 240G: đứt thêm một chỗ là tách cụm', 'Half ring, 240G: one more break splits the stack')}</strong>
+        <strong>{alone ? L('Chưa ghép với switch nào', 'Not joined to another switch') : stack.fullRing ? L('Vòng kín, 480G', 'Full ring, 480G') : L('Vòng hở, 240G: đứt thêm một chỗ là tách cụm', 'Half ring, 240G: one more break splits the stack')}</strong>
         {stack.members.map((m) => (
           <div key={m.place}>
             <div className="stack-member" data-role={seen(m) ?? 'gone'} data-apart={part(m) ? '' : undefined} data-testid={`stack-member-${m.place + 1}`}>
@@ -95,12 +122,12 @@ export function StackPanel({ device, stack, isVi, onDone }: Props) {
                 </select>
               </label>
               <div className="stack-buttons">
-              <button type="button" className="btn-sm" data-testid={`stack-power-${m.place + 1}`} disabled={m.on && !stack.canLose(m)} aria-pressed={m.on} onClick={() => power(m)}>{m.on ? L('Tắt nguồn', 'Power off') : L('Bật nguồn', 'Power on')}</button>
+              <button type="button" className="btn-sm" data-testid={`stack-power-${m.place + 1}`} disabled={!joined && !alone && m.on && !stack.canLose(m)} hidden={alone} aria-pressed={m.on} onClick={() => power(m)}>{m.on ? L('Tắt nguồn', 'Power off') : L('Bật nguồn', 'Power on')}</button>
               <button type="button" className="btn-sm" data-testid={`stack-reload-${m.place + 1}`} disabled={!m.role || !stack.canLose(m)} onClick={() => send(L(`Switch ${m.number} đang khởi động lại.`, `Switch ${m.number} is reloading.`), false, `reload slot ${m.number}`)}>{L('Khởi động lại', 'Reload')}</button>
               {part(m) && <button type="button" className="btn-sm" data-testid={`stack-console-${m.place + 1}`} aria-pressed={open === m.place} onClick={() => setOpen(open === m.place ? undefined : m.place)}>{L('Mở console', 'Console')}</button>}
               </div>
             </div>
-            <button
+            {!alone && <button
               type="button"
               className="stack-cable"
               data-up={Boolean(stack.neighbor(m, 2)) || undefined}
@@ -108,7 +135,7 @@ export function StackPanel({ device, stack, isVi, onDone }: Props) {
               onClick={() => cable(m)}
             >
               {m.place === last ? L('Cáp vòng về switch trên cùng', 'Cable back to the top switch') : L('Cáp stack', 'Stack cable')}: {m.cable ? (stack.neighbor(m, 2) ? L('thông', 'up') : L('không có tín hiệu', 'no signal')) : L('đã rút', 'pulled')} · {m.cable ? L('bấm để rút', 'click to pull') : L('bấm để nối', 'click to join')}
-            </button>
+            </button>}
           </div>
         ))}
       </div>

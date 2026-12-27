@@ -87,9 +87,9 @@ test('a lab shows its brief, then one step at a time, and moves on when a step p
   await expect(page.locator('.briefing')).toBeVisible();
 });
 
-test('show at the configuration prompt is refused as on IOS, and the page says where it belongs', async ({ page }) => {
+test('show runs at the configuration prompt, and the page says that real IOS wants do', async ({ page }) => {
   await page.goto('./#/labs/sl-dev-cli-006');
-  await expect(page.getByTestId('prompt-note')).toBeVisible();
+  await expect(page.getByTestId('prompt-note')).toContainText('do show');
   await page.locator('.device-node').first().click();
   const screen = page.locator('.terminal .xterm-rows');
   await page.locator('.terminal textarea').focus();
@@ -98,17 +98,18 @@ test('show at the configuration prompt is refused as on IOS, and the page says w
     await page.keyboard.press('Enter');
   };
   for (const line of ['enable', 'configure terminal', 'show vlan brief']) await type(line);
-  await expect(screen).toContainText("% Invalid input detected at '^' marker.");
-  const tip = page.getByTestId('terminal-tip');
-  await expect(tip).toContainText('Switch#');
-  await tip.getByRole('button', { name: 'do show vlan brief' }).click();
   await expect(screen).toContainText('SALES');
+  await expect(screen).not.toContainText('Invalid input');
+  const tip = page.getByTestId('terminal-tip');
+  await expect(tip).toContainText('do show vlan brief');
+  // Said once; and still in configuration mode, where do works as well.
+  await type('do show vlan brief');
+  await expect(screen).toContainText('Switch(config)#do show vlan brief');
   await expect(tip).toHaveCount(0);
-  await type('show vlan brief');
-  await tip.getByRole('button', { name: 'end', exact: true }).click();
-  await type('show vlan brief');
-  await expect(screen).toContainText('Switch#show vlan brief');
-  await expect(tip).toHaveCount(0);
+  // What is wrong at this prompt for another reason still gets its own tip.
+  await type('switchport mode access');
+  await expect(screen).toContainText('Invalid input');
+  await expect(tip).toContainText('(config-if)#');
 });
 
 test('the pages show real progress', async ({ page }) => {

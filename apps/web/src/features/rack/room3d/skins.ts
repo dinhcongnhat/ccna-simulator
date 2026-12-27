@@ -4,7 +4,7 @@ import { UNIT_HEIGHT_MM } from '@ccna-sim/lab-domain';
 import { GEAR_WIDTH, gearHeight, socketSize } from './scene';
 
 /**
- * The pictures on the hardware: faceplates, rails, headers, floor and wood. All drawn here
+ * The pictures on the hardware: faceplates, rails, headers and wood. All drawn here
  * (original, generic artwork, no vendor marks), so the room needs no downloaded assets. Sockets
  * are painted where the pointer looks for them: both go by the same anchors.
  */
@@ -14,19 +14,19 @@ const MONO = "'JetBrains Mono', ui-monospace, monospace";
 
 type Ctx = CanvasRenderingContext2D;
 
-function sheet(w: number, h: number): [HTMLCanvasElement, Ctx] {
+export function sheet(w: number, h: number): [HTMLCanvasElement, Ctx] {
   const c = document.createElement('canvas');
   c.width = Math.max(2, Math.round(w));
   c.height = Math.max(2, Math.round(h));
   return [c, c.getContext('2d')!];
 }
-function texture(c: HTMLCanvasElement, anisotropy = 4): THREE.CanvasTexture {
+export function texture(c: HTMLCanvasElement, anisotropy = 4): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = anisotropy;
   return t;
 }
-function plate(ctx: Ctx, x: number, y: number, w: number, h: number, r: number, fill: string) {
+export function plate(ctx: Ctx, x: number, y: number, w: number, h: number, r: number, fill: string) {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2)));
   ctx.fillStyle = fill;
@@ -38,7 +38,7 @@ function shade(hex: string, amount: number): string {
   return `rgb(${f((n >> 16) & 255)}, ${f((n >> 8) & 255)}, ${f(n & 255)})`;
 }
 /** The same grain every time. */
-function grain(seed: number) {
+export function grain(seed: number) {
   let s = seed;
   return () => (s = (s * 16807) % 2147483647) / 2147483647;
 }
@@ -99,13 +99,40 @@ function modelLine(device: ProjectedDevice): string {
 }
 
 export const isPassive = (d: ProjectedDevice) => d.category === 'patch-panel' || d.category === 'cable-manager' || d.category === 'blank-panel';
+/** How large the fans at the back are, in mm. */
+export const fanSize = (high: number) => Math.min(high * 0.82, 38);
+/** Where the fans are, from the middle of the device: three beside each other, or as many as fit between its rear sockets. */
+export function fanSpots(device: ProjectedDevice): number[] {
+  const wide = fanSize(gearHeight(device.heightU) * 1000) * 1.12 + 3;
+  const taken = device.ports
+    .filter((p) => p.face === 'rear')
+    .map((p) => {
+      const half = socketSize(p, true)[0] * 500 + (p.role === 'stack' ? 9 : p.role === 'power' ? 20 : 6);
+      return [p.anchorMm[0] - half, p.anchorMm[0] + half] as const;
+    })
+    .sort((a, b) => a[0] - b[0]);
+  const free = (x: number) => taken.every(([a, b]) => x + wide / 2 <= a || x - wide / 2 >= b);
+  const usual = [-76, -24, 28];
+  if (usual.every(free)) return usual;
+  const edge = device.widthMm / 2 - 8;
+  let best: readonly [number, number] = [0, 0];
+  let from = -edge;
+  for (const [a, b] of [...taken, [edge, edge] as const]) {
+    if (a - from > best[1] - best[0]) best = [from, a];
+    from = Math.max(from, b);
+  }
+  const n = Math.min(3, Math.floor((best[1] - best[0]) / wide));
+  const middle = (best[0] + best[1]) / 2;
+  return Array.from({ length: n }, (_, i) => middle + (i - (n - 1) / 2) * wide);
+}
+
 /** Lamps for power and system stand here, in mm from the middle of the front. */
 export const STATUS_LAMPS = { x: -201, power: 5.4, system: -5.4 } as const;
 
 /** Only what changes the picture: a skin is drawn again when its key does. */
 export function skinKey(d: ProjectedDevice, px: number): string {
   const ports = d.ports.map((p) => `${p.id}:${p.role}:${p.connector}:${p.cage ?? ''}:${p.face}:${p.supported}:${p.nativeName ?? p.label}:${p.anchorMm[0].toFixed(1)},${p.anchorMm[1].toFixed(1)}`);
-  return [d.category, d.hostname, d.chassisColor, d.accentColor, d.widthMm, d.heightU, px, ...ports].join('|');
+  return [d.category, d.hostname, d.stack?.number ?? '', d.chassisColor, d.accentColor, d.widthMm, d.heightU, px, ...ports].join('|');
 }
 
 /** Share of the skin taken by the front, by a band of plain metal for the sides, and by the rear. */
@@ -250,14 +277,31 @@ function paintFace(ctx: Ctx, device: ProjectedDevice, face: 'front' | 'rear', wi
     }
     if (cat !== 'cable-manager' && cat !== 'blank-panel') {
       // The name on a white sticker, as people who run a data center label their gear.
-      const x = X(cat === 'patch-panel' || cat === 'pdu' ? (cat === 'pdu' ? -half + 34 : -half + 5) : STATUS_LAMPS.x + 6);
-      const tall = mm(cat === 'patch-panel' || cat === 'pdu' ? 8.4 : 11);
+      const plain = cat !== 'patch-panel' && cat !== 'pdu';
+      let x = X(plain ? STATUS_LAMPS.x + 6 : cat === 'pdu' ? -half + 34 : -half + 5);
+      // Where the ports begin right beside the lamps, the name goes to the widest gap further on, or on the strip below them.
+      const crowded = plain && left - x < mm(34);
+      let end = left;
+      if (crowded) {
+        const cols = [...sockets].sort((a, b) => a.x - b.x);
+        let wide = mm(38);
+        let after = cols[0]!.x + cols[0]!.w / 2;
+        for (const b of cols) {
+          const gap = b.x - b.w / 2 - after;
+          if (gap > wide) [wide, x, end] = [gap, after + mm(6), b.x - b.w / 2 - mm(2)];
+          after = Math.max(after, b.x + b.w / 2);
+        }
+        if (outer - after - mm(8) > wide) [x, end] = [after + mm(6), outer - mm(6)];
+      }
+      const strip = crowded && end === left;
+      const tall = mm(strip ? 5.2 : plain ? 11 : 8.4);
       const size = Math.round(tall * 0.68);
       ctx.font = `700 ${size}px ${MONO}`;
       const roomy = high > 60;
-      const most = Math.max(mm(32), left - x - mm(4));
+      const digit = device.stack ? mm(strip ? 7 : 11) : 0;
+      const most = Math.max(mm(32), end - x - mm(4) - digit);
       const w = Math.min(most, ctx.measureText(device.hostname).width + mm(5));
-      const y = roomy ? H * 0.4 : cat === 'patch-panel' ? H - tall - mm(3) : (H - tall) / 2 + mm(1.6);
+      const y = strip ? H - tall - mm(1.3) : roomy ? H * 0.4 : cat === 'patch-panel' ? H - tall - mm(3) : (H - tall) / 2 + mm(1.6);
       plate(ctx, x, y, w, tall, mm(1), '#f4f8fc');
       ctx.save();
       ctx.beginPath();
@@ -265,7 +309,14 @@ function paintFace(ctx: Ctx, device: ProjectedDevice, face: 'front' | 'rear', wi
       ctx.clip();
       words(ctx, device.hostname, x + mm(2.5), y + tall / 2 + mm(0.2), size, '#0b1b34', { mono: true, weight: 700 });
       ctx.restore();
-      if (cat !== 'patch-panel' && cat !== 'pdu') words(ctx, modelLine(device), x, roomy ? H * 0.24 : mm(8.2), Math.max(7, mm(roomy ? 3.4 : 2.7)), 'rgba(233,240,247,0.82)', { weight: 650 });
+      if (device.stack) {
+        // The number of the member, lit in green the way real switches show it.
+        plate(ctx, x + w + mm(1.6), y, mm(strip ? 5 : 8), tall, mm(0.8), '#04080c');
+        words(ctx, String(device.stack.number), x + w + mm(strip ? 4.1 : 5.6), y + tall / 2 + mm(0.2), tall * 0.8, '#4dff88', { mono: true, weight: 800, align: 'center' });
+      }
+      const line = modelLine(device);
+      ctx.font = `650 ${Math.max(7, mm(roomy ? 3.4 : 2.7))}px ${FONT}`;
+      if (plain && !strip && ctx.measureText(line).width < Math.max(mm(34), end - x)) words(ctx, line, x, roomy ? H * 0.24 : mm(8.2), Math.max(7, mm(roomy ? 3.4 : 2.7)), 'rgba(233,240,247,0.82)', { weight: 650 });
       ctx.fillStyle = device.accentColor;
       ctx.globalAlpha = 0.9;
       ctx.fillRect(inner + mm(4), mm(1.5), outer - inner - mm(8), Math.max(1, mm(1)));
@@ -273,9 +324,17 @@ function paintFace(ctx: Ctx, device: ProjectedDevice, face: 'front' | 'rear', wi
     }
   } else {
     if (!isPassive(device) && cat !== 'pdu') {
-      const fan = Math.min(H * 0.82, mm(38));
-      for (let i = 0; i < 3; i++) {
-        const cx = X(-76 + i * 52);
+      // The case is open for the air between everything else.
+      const spots = fanSpots(device);
+      const busy = [...sockets.map((b) => [b.x - b.w / 2 - mm(b.p.role === 'power' ? 20 : 9), b.x + b.w / 2 + mm(b.p.role === 'power' ? 20 : 9)] as const), ...spots.map((x) => [X(x) - mm(24), X(x) + mm(24)] as const)].sort((a, b) => a[0] - b[0]);
+      let at = X(half) + mm(8);
+      for (const [a, b] of [...busy, [X(-half) - mm(8), 0] as const]) {
+        if (a - at > mm(13)) honeycomb(ctx, at, H * 0.24, a - at, H * 0.56, mm(1.9), 'rgba(0,0,0,0.5)');
+        at = Math.max(at, b);
+      }
+      const fan = mm(fanSize(high));
+      for (const spot of spots) {
+        const cx = X(spot);
         plate(ctx, cx - fan * 0.56, H / 2 - fan / 2 - mm(1), fan * 1.12, fan + mm(2), mm(1.5), 'rgba(0,0,0,0.45)');
         ctx.beginPath();
         ctx.arc(cx, H / 2, fan / 2, 0, Math.PI * 2);
@@ -295,9 +354,22 @@ function paintFace(ctx: Ctx, device: ProjectedDevice, face: 'front' | 'rear', wi
 
   for (const { p, x, y, w, h } of sockets) {
     if (p.role === 'power') {
+      if (!front && cat !== 'pdu') powerBay(ctx, x, H, px);
       plate(ctx, x - w / 2 - mm(2), y - h / 2 - mm(2), w + mm(4), h + mm(4), mm(2), '#04070b');
       plate(ctx, x - w / 2, y - h / 2, w, h, mm(2.4), '#11161d');
       for (const pin of [-1, 0, 1]) plate(ctx, x + pin * mm(5) - mm(0.8), y - (pin ? -mm(0.4) : mm(4)), mm(1.6), mm(4), mm(0.4), '#8b96a3');
+      continue;
+    }
+    if (p.role === 'stack') {
+      for (const side of [-1, 1]) plate(ctx, x + side * (w / 2 + mm(4)) - mm(2.6), y - mm(2.6), mm(5.2), mm(5.2), mm(2.6), '#5b6877');
+      plate(ctx, x - w / 2 - mm(1.1), y - h / 2 - mm(1.1), w + mm(2.2), h + mm(2.2), mm(1.4), '#c3ccd6');
+      plate(ctx, x - w / 2, y - h / 2, w, h, mm(0.8), '#020407');
+      for (const row of [-1, 1]) for (let i = 0; i < 22; i++) {
+        ctx.fillStyle = '#d9a441';
+        ctx.fillRect(x + mm((i - 10.5) * 1.18) - mm(0.3), y + mm(row * 1.7) - mm(0.8), mm(0.6), mm(1.6));
+      }
+      plate(ctx, x - w / 2 + mm(0.4), y - h / 2 - mm(4.4), mm(2.4), mm(1.5), mm(0.4), '#05080c');
+      words(ctx, p.label, x + mm(1.4), y - h / 2 - mm(3.6), Math.max(6, mm(2.7)), '#dbe7f2', { align: 'center', weight: 800 });
       continue;
     }
     const fiber = p.connector === 'sfp';
@@ -329,6 +401,17 @@ function paintFace(ctx: Ctx, device: ProjectedDevice, face: 'front' | 'rear', wi
       words(ctx, short, x + mm(0.8), y - h / 2 - mm(2.5), Math.max(6, mm(2.3)), 'rgba(233,240,247,0.86)', { align: 'center', weight: 650 });
     }
   }
+}
+
+/** A power supply that can be pulled out: its own plate with holes for the air, a handle and a lamp. */
+function powerBay(ctx: Ctx, x: number, H: number, px: number) {
+  const mm = (v: number) => v * px;
+  const [left, wide] = [x - mm(20), mm(40)];
+  plate(ctx, left, mm(2.4), wide, H - mm(4.8), mm(1.4), 'rgba(255,255,255,0.09)');
+  ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+  ctx.lineWidth = Math.max(1, mm(0.5));
+  ctx.stroke();
+  honeycomb(ctx, left + mm(2), mm(4), wide - mm(4), mm(6), mm(1.2), 'rgba(0,0,0,0.55)');
 }
 
 /** Numbers and holes of the rails, the left rail beside the right one, unit 1 at the bottom. */
@@ -375,28 +458,6 @@ export function paintHeaders(rows: readonly { label: string; used: string }[], w
 export const usedUnits = (rack: Rack, devices: readonly ProjectedDevice[]) => devices.reduce((sum, d) => sum + (d.placement?.rackId === rack.id ? d.placement.heightU : 0), 0);
 
 /** Raised floor: tiles of 600 mm. */
-export function paintFloor(dark: boolean): THREE.CanvasTexture {
-  const S = 512;
-  const [c, ctx] = sheet(S, S);
-  ctx.fillStyle = dark ? '#0d1828' : '#dddedf';
-  ctx.fillRect(0, 0, S, S);
-  const next = grain(3);
-  for (let i = 0; i < 5200; i++) {
-    ctx.fillStyle = dark ? `rgba(190,215,255,${(next() * 0.03).toFixed(3)})` : `rgba(20,40,70,${(next() * 0.03).toFixed(3)})`;
-    ctx.fillRect(next() * S, next() * S, 2, 2);
-  }
-  ctx.strokeStyle = dark ? 'rgba(2,6,14,0.85)' : 'rgba(80,96,118,0.4)';
-  ctx.lineWidth = 5;
-  ctx.strokeRect(0, 0, S, S);
-  ctx.strokeStyle = dark ? 'rgba(140,185,240,0.1)' : 'rgba(255,255,255,0.8)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(5, 5, S - 10, S - 10);
-  const t = texture(c, 8);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-}
-
-/** Planed wood for the desk, the grain running along it. */
 export function paintWood(dark: boolean): THREE.CanvasTexture {
   const [W, H] = [1024, 256];
   const [c, ctx] = sheet(W, H);

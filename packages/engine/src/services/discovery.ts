@@ -127,9 +127,9 @@ export function showLldpTraffic(d: Discovery): string {
   return ['LLDP traffic statistics:', `    Total frames out: ${t.sent}`, `    Total entries aged: ${t.aged}`, `    Total frames in: ${t.received}`, '    Total frames received in error: 0', '    Total frames discarded: 0', '    Total TLVs discarded: 0', '    Total TLVs unrecognized: 0'].join('\n');
 }
 
-export function showCdpNeighbors(d: Discovery, now: number, detail = false, only = '*'): string {
+export function showCdpNeighbors(d: Discovery, now: number, detail = false, only = '*', on?: string): string {
   if (!d.cdpEnabled) return '% CDP is not enabled';
-  const all = d.neighbors('cdp').filter((n) => only === '*' || n.pdu.deviceId.toLowerCase() === only.toLowerCase());
+  const all = d.neighbors('cdp').filter((n) => (only === '*' || n.pdu.deviceId.toLowerCase() === only.toLowerCase()) && (on === undefined || n.local.name === on));
   if (detail) {
     return all
       .map((n) => {

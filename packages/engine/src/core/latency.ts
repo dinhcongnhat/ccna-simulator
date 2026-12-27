@@ -17,9 +17,18 @@ export interface LinkConditions {
   jitterMs?: number;
   /** Chance of losing a user packet, in percent. Control protocols and TCP data are not dropped (see `lossFor`). */
   lossPct?: number;
+  /** A cable laid from end to end: its length in metres, and what else takes signal on the way (see `signal.ts`). */
+  cableM?: number;
+  /** Pairs of connectors besides those at the ends, as in a patch panel. */
+  couplers?: number;
+  splices?: number;
+  /** An attenuator in the line. */
+  attenuatorDb?: number;
 }
 
-export const LINK_LIMITS = { distanceKm: 40_000, extraDelayMs: 2_000, jitterMs: 1_000, lossPct: 100 } as const;
+export const LINK_LIMITS = { distanceKm: 40_000, extraDelayMs: 2_000, jitterMs: 1_000, lossPct: 100, cableM: 200_000, couplers: 40, splices: 200, attenuatorDb: 40 } as const;
+/** Things one counts. */
+const WHOLE: readonly (keyof LinkConditions)[] = ['couplers', 'splices'];
 
 /** Light in fibre (and signals in copper) covers a kilometre in about 5 microseconds. */
 export const PROPAGATION_MS_PER_KM = 0.005;
@@ -44,6 +53,7 @@ export function linkConditions(input: LinkConditions | undefined): LinkCondition
     const v = input[key];
     if (v === undefined || v === 0) continue;
     if (!Number.isFinite(v) || v < 0 || v > LINK_LIMITS[key]) throw new Error(`${key} must be between 0 and ${LINK_LIMITS[key]}`);
+    if (WHOLE.includes(key) && !Number.isInteger(v)) throw new Error(`${key} must be a whole number`);
     out[key] = v;
   }
   return Object.keys(out).length ? out : undefined;
@@ -157,7 +167,7 @@ export class LatencyModel {
   }
 
   /** Virtual time at which `frame`, sent now, reaches the far end; undefined when the link loses it. */
-  arrival(now: number, from: Interface, to: Interface, frame: Frame, air: boolean, c: LinkConditions | undefined): number | undefined {
+  arrival(now: number, from: Interface, to: Interface, frame: Frame, air: boolean, c: LinkConditions | undefined, errorPct = 0): number | undefined {
     const rnd = () => this.random.next();
     let processing = processingMs(from.device, frame) * (0.7 + 0.9 * rnd());
     // Now and then the CPU of a router or switch is busy with something else.
@@ -181,10 +191,11 @@ export class LatencyModel {
       }
     }
     const sent = start + serialisationMs(frameBytes(frame), mbps);
-    let travel = air ? AIR_ACCESS_MS * (0.5 + 1.5 * rnd()) : (c?.distanceKm ?? DEFAULT_CABLE_KM) * PROPAGATION_MS_PER_KM;
+    let travel = air ? AIR_ACCESS_MS * (0.5 + 1.5 * rnd()) : ((c?.distanceKm ?? 0) + (c?.cableM ? c.cableM / 1000 : c?.distanceKm ? 0 : DEFAULT_CABLE_KM)) * PROPAGATION_MS_PER_KM;
     travel += c?.extraDelayMs ?? 0;
     if (c?.jitterMs) travel += c.jitterMs * rnd();
-    if (c?.lossPct && rnd() * 100 < c.lossPct) {
+    const lossPct = (c?.lossPct ?? 0) + errorPct;
+    if (lossPct && rnd() * 100 < lossPct) {
       const fate = lossFor(frame.payload);
       if (fate === 'drop') {
         this.ports.set(from, { freeAt: sent, lastArrival: state.lastArrival });

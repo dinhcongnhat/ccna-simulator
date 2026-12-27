@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PhysicalTopology, Vec3Mm } from '@ccna-sim/contracts';
-import { POLE, benchLayout, computeCableWaypointsMm, createEmptyPhysicalTopology, externalDeviceWorldPositionMm, planDesk, poleCount, portWorldAnchorMm, reducePhysicalCommand } from '../src';
+import { POLE, benchLayout, computeCableWaypointsMm, createEmptyPhysicalTopology, externalDeviceWorldPositionMm, planDesk, portWorldAnchorMm, reducePhysicalCommand } from '../src';
 
 type Command = Parameters<typeof reducePhysicalCommand>[1];
 function run(state: PhysicalTopology, ...commands: Command[]): PhysicalTopology {
@@ -28,8 +28,8 @@ describe('the poles for cameras', () => {
     // Computers come first until somebody arranges the desk.
     expect([...slots.keys()]).toEqual(['pc1', 'sw2']);
     expect([...poles]).toEqual([['c1', { pole: 0, level: 0 }], ['c2', { pole: 0, level: 1 }], ['c3', { pole: 0, level: 2 }], ['c4', { pole: 1, level: 0 }]]);
-    expect(poleCount(benchLayout(office))).toBe(2);
-    expect(poleCount(benchLayout(createEmptyPhysicalTopology()))).toBe(0);
+    expect(benchLayout(office).posts.length).toBe(2);
+    expect(benchLayout(createEmptyPhysicalTopology()).posts.length).toBe(0);
   });
 
   it('stand beside the desk, clear of the rack', () => {

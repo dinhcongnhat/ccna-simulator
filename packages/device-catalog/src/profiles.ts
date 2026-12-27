@@ -918,6 +918,30 @@ insertAfter('generic-switch-24x',
   ...[2, 3, 4].map((n) => stackProfile(`generic-switch-stack-${n}`, n, { ge: 24, sfp: 4 }, `Switch Stack ${n} × 24 GE + 4 SFP+ 10G`, `Cụm switch xếp chồng ${n} × 24 GE + 4 SFP+ 10G`)),
   stackProfile('generic-switch-stack-48', 2, { ge: 48, sfp: 4 }, 'Switch Stack 2 × 48 GE + 4 SFP+ 10G', 'Cụm switch xếp chồng 2 × 48 GE + 4 SFP+ 10G'),
   stackProfile('generic-switch-stack-fiber', 2, { ge: 0, sfp: 24 }, 'Core Switch Stack 2 × 24 SFP+ 10G', 'Cụm core xếp chồng 2 × 24 SFP+ 10G'));
+/** A switch with two stack ports at the back: on its own until a stack cable joins it to the next one. */
+function stackableProfile(id: string, member: { ge: number; sfp: number }, name: string, nameVi: string): DeviceProfile {
+  const wide = member.ge > 24;
+  const uplinks = member.ge ? optics(member.ge, member.sfp, wide ? 166 : 140, 170, 'sfp+') : optics(0, member.sfp, -170, 170, 'sfp+', 0, 24);
+  const layout = [...(member.ge ? [`${member.ge}ge`] : []), `${member.sfp}sfp+`].join('+');
+  return DeviceProfileSchema.parse({
+    ...sw24, id, enginePortCount: undefined, engineLayout: `${layout}|`, accentColor: '#0f766e', estimatedWatts: 120,
+    displayName: name, displayNameVi: nameVi,
+    notes: `StackWise: join up to eight with stack cables, STACK 2 to STACK 1 of the next, and they act as one switch. Ports are named by member: ${member.ge ? 'Gi1/0/1 and Te1/1/1' : 'Te1/0/1'}.`,
+    ports: [
+      ...makeFrontEthernetPorts(member.ge, 0, { startXMm: wide ? -192 : -180, pitchMm: wide ? 14.5 : 22, zMm: 170, rows: 2, labelPrefix: 'Gi1/0/', labelBase: 1 }),
+      ...uplinks.map((p, i) => ({ ...p, label: `Te1/${member.ge ? 1 : 0}/${i + 1}` })),
+      ...switchBack,
+      ...[1, 2].map((n): PortSpec => ({
+        id: `stack${n}`, label: `STACK ${n}`, role: 'stack', connector: 'stack', media: ['stack'], face: 'rear',
+        anchorMm: [n === 1 ? -88 : -34, 0, -170], outwardNormal: [0, 0, -1], supported: true, socketCapacity: 1,
+      })),
+    ],
+  });
+}
+insertAfter('generic-switch-24x',
+  stackableProfile('generic-switch-stackable', { ge: 24, sfp: 4 }, 'Stackable Switch 24 GE + 4 SFP+ 10G', 'Switch có cổng Stack 24 GE + 4 SFP+ 10G'),
+  stackableProfile('generic-switch-stackable-48', { ge: 48, sfp: 4 }, 'Stackable Switch 48 GE + 4 SFP+ 10G', 'Switch có cổng Stack 48 GE + 4 SFP+ 10G'),
+  stackableProfile('generic-switch-stackable-fiber', { ge: 0, sfp: 24 }, 'Stackable Core Switch 24 SFP+ 10G', 'Core switch có cổng Stack 24 SFP+ 10G'));
 insertAfter('generic-router-1u', DeviceProfileSchema.parse({
   ...router,id:'generic-router-10g',enginePortCount:undefined,engineLayout:'4ge+4sfp++2qsfp28',estimatedWatts:180,
   displayName:'WAN Router 4 GE + 4 SFP+ 10G + 2 QSFP28 100G',displayNameVi:'Router WAN 4 GE + 4 SFP+ 10G + 2 QSFP28 100G',

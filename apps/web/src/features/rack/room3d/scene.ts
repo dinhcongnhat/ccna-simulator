@@ -67,6 +67,7 @@ export function boundsOf({ device, gear }: Placed, model?: Bounds): Bounds {
 export function socketSize(port: ProjectedPort, gear: boolean): [number, number] {
   if (!gear) return port.role === 'power' ? [0.022, 0.018] : [0.0205, 0.018];
   if (port.role === 'power') return [0.022, 0.015];
+  if (port.role === 'stack') return [0.032, 0.0115];
   if (port.connector === 'sfp') return [port.cage === 'qsfp28' ? 0.019 : 0.0135, 0.0095];
   return [0.0135, 0.012];
 }

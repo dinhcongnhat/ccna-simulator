@@ -1,9 +1,10 @@
-import type { BasicCommand, DomainError, Id, PortRef } from '@ccna-sim/contracts';
+import type { BasicCommand, DomainError, Id, PhysicalTopology, PortRef, Stand } from '@ccna-sim/contracts';
 import { Pc } from '@ccna-sim/engine';
-import { planCable, planDesk, planDuplicate, planNudge, planReplug, planShift, planWithoutRacks, benchLayout, RACK_ONLY } from '@ccna-sim/lab-domain';
+import { BENCH, planCable, planDuplicate, planNudge, planReplug, planShift, planStand, planWithoutRacks, benchLayout, freeFloor, hangs, isStackable, liftOf, pileable, planPile, planRing, reducePhysicalCommand, stackOf, standsOf, RACK_ONLY } from '@ccna-sim/lab-domain';
 import { useStudio } from '../../state/studio';
 import { useUiPrefs } from '../../i18n/locale';
 import { fittedNote } from './messages';
+import { panTo } from './room3d/pole';
 
 /** What the rack screen can do, shared by drag, keyboard, menus and the group bar. */
 
@@ -40,16 +41,130 @@ export const setLock = (ids: Id[], locked: boolean) =>
       .map((deviceId) => ({ type: 'device.lockPlacement', deviceId, locked })),
   );
 export const unmount = (ids: Id[]) => send(mounted(ids).map((deviceId) => ({ type: 'device.unplace', deviceId })));
-/** Puts a device at a place on the desk. True when it stands there now. */
-export function putOnDesk(id: Id, index: number): boolean {
-  const plan = planDesk(studio().runtime.currentPhysical, id, index);
+/** Puts a device at a place on a desk, or a camera on a pole. True when it is there now. */
+export function putOnStand(id: Id, standId: Id, place: number): boolean {
+  const plan = planStand(studio().runtime.currentPhysical, id, standId, place);
   return plan.ok && !plan.commands.length ? true : follow(plan);
 }
-/** One place to the left or the right on the desk; for a camera, up or down its pole. */
-export function stepOnDesk(id: Id, by: 1 | -1): boolean {
-  const { slots, poles } = benchLayout(studio().runtime.currentPhysical);
-  const at = [...(poles.has(id) ? poles : slots).keys()].indexOf(id);
-  return at + by >= 0 && putOnDesk(id, at + by);
+/** One place to the left or the right on the desks; for a camera, up or down its pole and on to the next. */
+export function stepOnStand(id: Id, by: 1 | -1): boolean {
+  const state = studio().runtime.currentPhysical;
+  const { auto, desks, posts } = benchLayout(state);
+  const row = desks.some((d) => d.rows.some((r) => r.includes(id))) ? desks : posts;
+  // One of a pile moves with the whole pile.
+  const mine = desks.flatMap((d) => d.rows).find((r) => r.includes(id))?.[0] ?? id;
+  const at = row.findIndex((s) => s.items.includes(mine));
+  if (at < 0) return false;
+  const place = row[at]!.items.indexOf(mine) + by;
+  if (place >= 0 && place < row[at]!.items.length) return putOnStand(mine, row[at]!.id, place);
+  const next = row[at + by];
+  // Among the poles that stand by themselves the last camera of one makes room for the first of the next.
+  return next !== undefined && putOnStand(mine, next.id, by > 0 ? 0 : next.items.length - (auto ? 1 : 0));
+}
+
+/** Everybody who shares a pile with this device, from the bottom up; alone when it is in none. */
+export const pileOf = (state: PhysicalTopology, id: Id): readonly Id[] => benchLayout(state).desks.flatMap((d) => d.rows).find((r) => r.includes(id)) ?? [id];
+/** How a device can be piled right now: on whom, or out of the pile it is in. */
+export function pileChoices(state: PhysicalTopology, id: Id): { onto: Id[]; out: boolean } {
+  const profileOf = (x: Id) => state.devices.find((d) => d.id === x)?.profileId ?? '';
+  if (!pileable(profileOf(id))) return { onto: [], out: false };
+  const rows = benchLayout(state).desks.flatMap((d) => d.rows);
+  const onto = rows.flatMap((r) => (r.includes(id) || !r.every((x) => pileable(profileOf(x))) ? [] : [r.at(-1)!]));
+  return { onto, out: standsOf(state).some((s) => liftOf(s, id) !== undefined) };
+}
+/** Puts devices on top of another one, the first of them lowest. True when they lie there now. */
+export function pileOn(ids: readonly Id[], onto: Id): boolean {
+  let below = onto;
+  const commands: BasicCommand[] = [];
+  let state = studio().runtime.currentPhysical;
+  for (const id of ids) {
+    const plan = planPile(state, id, below);
+    if (!plan.ok) {
+      refuse(plan.error);
+      return false;
+    }
+    for (const c of plan.commands) {
+      const next = reducePhysicalCommand(state, c);
+      if (!next.ok) {
+        refuse(next.error);
+        return false;
+      }
+      state = next.state;
+    }
+    commands.push(...plan.commands);
+    below = id;
+  }
+  return !commands.length || send(commands);
+}
+export const unpile = (deviceId: Id) => send([{ type: 'stand.unpile', deviceId }]);
+
+/** The stackable switches a ring of stack cables could join now: those picked together, or else those of one pile. */
+export function ringOf(state: PhysicalTopology, id: Id, picked: readonly Id[]): Id[] {
+  const row = picked.length > 1 && picked.includes(id) ? picked : pileOf(state, id);
+  const ids = row.filter((x) => state.devices.some((d) => d.id === x && isStackable(d)));
+  const group = stackOf(state, id);
+  const joined = ids.length > 1 && ids.every((x) => group?.members.includes(x)) && group!.cables.every(Boolean);
+  return ids.length > 1 && ids.includes(id) && !joined ? ids : [];
+}
+/** Joins switches into one with a closed ring of stack cables. */
+export const stackUp = (ids: readonly Id[]) => follow(planRing(studio().runtime.currentPhysical, ids, () => newId('stk')));
+
+/** What a desk or a pole is called: numbered from the first one that was put up. */
+export function standName(state: PhysicalTopology, id: Id, vi: boolean): string {
+  const { desks, posts } = benchLayout(state);
+  const desk = desks.findIndex((d) => d.id === id);
+  return desk >= 0 ? `${vi ? 'Bàn' : 'Desk'} ${desk + 1}` : `${vi ? 'Cột' : 'Pole'} ${posts.findIndex((p) => p.id === id) + 1}`;
+}
+/** Puts up one more desk or pole, at the end of the row unless a spot is given. */
+export function addStand(kind: Stand['kind'], at?: Stand['at']): Id | undefined {
+  const standId = newId(kind);
+  return send([{ type: 'stand.create', standId, kind, at }]) ? standId : undefined;
+}
+export const moveStand = (standId: Id, at: Stand['at']) => send([{ type: 'stand.move', standId, at }]);
+export const removeStand = (standId: Id) => send([{ type: 'stand.remove', standId }]);
+export const resetStands = () => send([{ type: 'stand.reset' }]);
+/** Makes a desk wider or narrower by one place. What stands to the right of a desk that grows is in its way. */
+export function widenDesk(standId: Id, by: 1 | -1): boolean {
+  const desk = benchLayout(studio().runtime.currentPhysical).desks.find((d) => d.id === standId);
+  return desk !== undefined && send([{ type: 'stand.resize', standId, columns: desk.columns + by }]);
+}
+/** Takes a device to a new desk, or a camera to a pole of its own. */
+export function toNewStand(id: Id): Id | undefined {
+  const state = studio().runtime.currentPhysical;
+  const kind = hangs(state.devices.find((d) => d.id === id)?.profileId ?? '') ? 'pole' : 'desk';
+  const standId = newId(kind);
+  const columns = kind === 'desk' ? 2 : undefined;
+  return send([{ type: 'stand.create', standId, kind, columns, at: freeFloor(state, standsOf(state), kind, columns) }, { type: 'stand.put', deviceId: id, standId, place: 0 }]) ? standId : undefined;
+}
+/** The commands for a new device at a place on a desk or a pole. */
+export function createOnStand(create: Extract<BasicCommand, { type: 'device.create' }>, to?: { standId: Id; place?: number }): BasicCommand[] {
+  if (!to) return [create];
+  const made = reducePhysicalCommand(studio().runtime.currentPhysical, create);
+  if (!made.ok) return [create];
+  const { desks, posts } = benchLayout(made.state);
+  const stand = [...desks, ...posts].find((s) => s.id === to.standId);
+  const plan = stand && planStand(made.state, create.deviceId, to.standId, to.place ?? stand.items.filter((id) => id !== create.deviceId).length);
+  return plan?.ok ? [create, ...plan.commands] : [create];
+}
+/** A new camera on a pole that somebody put somewhere looks at the racks and desks, not at the nearest wall. */
+export function lookIn(id: Id): void {
+  const { racks } = studio().runtime.currentPhysical;
+  const { auto, desks, posts } = benchLayout(studio().runtime.currentPhysical);
+  const pole = posts.find((p) => p.items.includes(id));
+  const camera = studio().runtime.engineAdapter.getEngineDevice(id);
+  if (auto || !pole || !(camera instanceof Pc)) return;
+  const things = [...racks.map((r) => [r.positionMm[0], r.positionMm[2]] as const), ...desks.map((d) => [d.leftMm + (d.columns * BENCH.pitchMm) / 2, d.zMm] as const)];
+  if (!things.length) return;
+  const [x, z] = [0, 1].map((i) => things.reduce((sum, t) => sum + t[i]!, 0) / things.length) as [number, number];
+  if (camera.aimCamera({ pan: panTo([pole.xMm, pole.zMm], [x, z]) })) studio().touchFromExternalCli();
+}
+/** A new device of this kind on a desk or a pole. Tells its id. */
+export function addTo(standId: Id, profileId: Id): Id | undefined {
+  const deviceId = newId(profileId.includes('camera') ? 'cam' : 'dev');
+  if (!send(createOnStand({ type: 'device.create', deviceId, profileId }, { standId }))) return undefined;
+  lookIn(deviceId);
+  studio().selectDevice(deviceId);
+  return deviceId;
 }
 
 export function duplicate(id: Id, configured = false) {

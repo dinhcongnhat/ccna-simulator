@@ -278,3 +278,77 @@ it('saves the traffic flows of a PC', () => {
   configureDevice(pc, { flows: ['V 10.0.0.2 rate 240 tcp 5001 size 200 dscp 46 burst 50 60 rtt 20'] });
   expect(captureDevice(pc).flows).toEqual(['V 10.0.0.2 rate 240 tcp 5001 size 200 dscp 46 burst 50 60 rtt 20']);
 });
+
+describe('a stackable switch that gets company', () => {
+  const ONE = '24ge+4sfp+|';
+  const layout = '24ge+4sfp+';
+  function alone() {
+    const net = new Topology();
+    const sw = net.add(new Switch('SW1', ONE));
+    const pc = net.add(new Pc('PC1'));
+    pc.configure('10.0.0.1', 24);
+    net.connect(pc.nic, sw.iface('g1/0/1'));
+    settle(net, 4);
+    return { net, sw, stack: sw.stack!, pc };
+  }
+
+  it('is a stack of one: ports named 1/0/x, stack ports down', () => {
+    const { sw } = alone();
+    expect(sw.ports).toHaveLength(28);
+    expect(sw.ports[0]!.name).toBe('GigabitEthernet1/0/1');
+    expect(show(sw, 'show switch')).toMatch(/\*1 +Active .* Ready$/);
+    expect(show(sw, 'show switch stack-ports')).toMatch(/ 1 +DOWN +DOWN/);
+    expect(show(sw, 'show switch')).not.toContain('Provisioned');
+    expect(captureDevice(sw).layout).toBe(ONE);
+    show(sw, 'write memory');
+    sw.reload();
+    expect(sw.ports).toHaveLength(28);
+    expect(roles(sw)).toEqual(['Active']);
+  });
+
+  it('takes a second switch in without a break for the first, and keeps its settings when it leaves', () => {
+    const { net, sw, stack, pc } = alone();
+    type(sw, 'vlan 30\ninterface g1/0/5\nswitchport access vlan 30');
+    const port = sw.iface('g1/0/1');
+    sw.restack([{ from: 0, layout }, { layout }], [true, true]);
+    settle(net);
+    expect(roles(sw)).toEqual(['Active', undefined]);
+    expect(stack.stateOf(stack.members[1]!)).toBe('Initializing');
+    expect(sw.iface('g1/0/1')).toBe(port);
+    settle(net, 25);
+    expect(roles(sw)).toEqual(['Active', 'Standby']);
+    expect(show(sw, 'show switch stack-ring speed')).toContain('Full');
+    const far = net.add(new Pc('PC2'));
+    far.configure('10.0.0.2', 24);
+    net.connect(far.nic, sw.iface('g2/0/1'));
+    settle(net, 4);
+    expect(pings(net, pc, '10.0.0.2')).toBe(true);
+    type(sw, 'interface g2/0/7\nswitchport access vlan 30');
+
+    sw.restack([{ from: 0, layout }], [false]);
+    settle(net);
+    expect(far.nic.link).toBeUndefined();
+    expect(sw.ports).toHaveLength(28);
+    expect(show(sw, 'show switch')).toMatch(/ 2 +Member .*Provisioned/);
+    expect(runningConfig(sw)).toMatch(/interface GigabitEthernet2\/0\/7\n switchport access vlan 30/);
+
+    sw.restack([{ from: 0, layout }, { layout }], [true, false]);
+    settle(net, 25);
+    expect(sw.iface('g2/0/7').accessVlan).toBe(30);
+    expect(show(sw, 'show switch stack-ring speed')).toContain('Half');
+    expect(sw.ports.map((p) => p.place)).toEqual([...Array(28).fill(0), ...Array(28).fill(1)]);
+  });
+
+  it('goes on under the standby when the first switch is taken out', () => {
+    const { net, sw, stack } = alone();
+    sw.restack([{ from: 0, layout }, { layout }, { layout: '48ge+4sfp+' }], [true, true, true], false);
+    settle(net, 4);
+    expect(roles(sw)).toEqual(['Active', 'Standby', 'Member']);
+    sw.restack([{ from: 1, layout }, { from: 2, layout: '48ge+4sfp+' }], [true, false]);
+    settle(net);
+    expect(roles(sw)).toEqual(['Active', 'Standby']);
+    expect(stack.members.map((m) => m.number)).toEqual([2, 3]);
+    expect(sw.iface('g3/0/48').isUp).toBe(false);
+    expect(sw.ports[0]!.name).toBe('GigabitEthernet2/0/1');
+  });
+});

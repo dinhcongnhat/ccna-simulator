@@ -84,6 +84,8 @@ export interface ProjectedDevice {
   consoleConnected: boolean;
   consolePeerId?: Id;
   subtitle?: string;
+  /** A switch joined to others by stack cables: who leads, and what this one is. */
+  stack?: { leadId: Id; number: number; role?: 'Active' | 'Standby' | 'Member'; state: string; members: Id[]; ring: boolean };
   /** Cameras only: which way it looks, in degrees, and how close. */
   aim?: { pan: number; tilt: number; zoom: number };
   ports: ProjectedPort[];
@@ -128,6 +130,8 @@ export interface ProjectedLogicalLink {
   channelGroup?: string;
   isWirelessAir?: boolean;
   wirelessLabel?: string;
+  /** A stack cable, which joins two switches into one and carries no link of its own. */
+  isStack?: boolean;
 }
 
 export interface ProjectedTraceEntry {

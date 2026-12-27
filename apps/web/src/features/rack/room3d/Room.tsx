@@ -1,13 +1,13 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import type { CableSegment, Id, PortRef, ProjectedDevice, Rack } from '@ccna-sim/contracts';
-import { cableLanes, type BenchLayout } from '@ccna-sim/lab-domain';
+import type { CableSegment, Id, PhysicalTopology, PortRef, ProjectedDevice, Rack } from '@ccna-sim/contracts';
+import { cableLanes, computeCableWaypointsMm, withStandAt, type Desk, type Footprint, type Pole } from '@ccna-sim/lab-domain';
 import { useStudio } from '../../../state/studio';
 import type { PlugLook } from './hardware';
 import { looseRoute } from './hand';
-import { Landing, Marks, Names } from './Marks';
-import { Cabinets, Cables, Desk, Devices, LooseCables, Poles, RoomKitProvider, Sight, Surroundings, faced, useRoomKit, type RoomKit } from './Stage';
+import { FloorMarks, Landing, Marks, Names } from './Marks';
+import { Cabinets, Cables, Desks, Devices, LooseCables, Poles, RoomKitProvider, Sight, Surroundings, faced, useRoomKit, type RoomKit } from './Stage';
 import { rendererName } from './renderer';
 import { placeOf, type Placed } from './scene';
 import { useHand } from './state';
@@ -19,10 +19,11 @@ export interface RoomProps {
   devices: readonly ProjectedDevice[];
   places: readonly Placed[];
   cables: readonly CableSegment[];
-  layout: BenchLayout;
-  deskShown: boolean;
-  /** The camera poles are in the picture. */
-  polesShown: boolean;
+  /** Those that are in the picture. */
+  desks: readonly Desk[];
+  posts: readonly Pole[];
+  /** The floor from wall to wall, in mm. */
+  walls: Footprint;
   /** Left, right, back and front of what stands in the room. */
   area: readonly [number, number, number, number];
   /** Direction to the viewer, around the vertical axis. */
@@ -49,7 +50,7 @@ export const Room = memo(function Room({ onKit, ...props }: RoomProps) {
 
 const NONE: ReadonlySet<string> = new Set();
 
-function Stage({ racks, devices, places, cables, layout, deskShown, polesShown, area, yaw, activeId, compatible, dark, high, jump, near }: Omit<RoomProps, 'onKit'>) {
+function Stage({ racks, devices, places, cables, desks, posts, walls, area, yaw, activeId, compatible, dark, high, jump, near }: Omit<RoomProps, 'onKit'>) {
   const { carry } = useRoomKit();
   const picked = useStudio((s) => s.selectedCableId);
   const pulled = useStudio((s) => s.cableTool.moving);
@@ -69,11 +70,19 @@ function Stage({ racks, devices, places, cables, layout, deskShown, polesShown, 
   const loose = useMemo(() => drawn.filter((c) => moving.has(c.a.deviceId) || moving.has(c.b.deviceId)), [drawn, key]);
   const looseIds = useMemo(() => new Set(loose.map((c) => c.id)), [loose]);
   const lanes = useRef<{ of: readonly CableSegment[]; lane: Map<Id, number> }>(undefined);
+  const ahead = useRef<{ key: string; from: PhysicalTopology; then: PhysicalTopology }>(undefined);
   const route = useCallback(
     (cable: CableSegment) => {
       const { runtime, projection } = useStudio.getState();
       const state = runtime.currentPhysical;
       if (lanes.current?.of !== state.cables) lanes.current = { of: state.cables, lane: cableLanes(state.cables) };
+      // With a desk or a pole in the hand the cables run as they will when it is put down there.
+      const { floor } = useHand.getState();
+      if (floor?.id) {
+        const key = `${floor.id}@${floor.at.join()}`;
+        if (ahead.current?.key !== key || ahead.current.from !== state) ahead.current = { key, from: state, then: withStandAt(state, floor.id, floor.at) };
+        return computeCableWaypointsMm(ahead.current.then, cable, lanes.current.lane.get(cable.id) ?? 0);
+      }
       const standing = (id: Id) => {
         const device = projection.devices.find((d) => d.id === id);
         return device && placeOf(state, projection.racks, device).at;
@@ -85,16 +94,17 @@ function Stage({ racks, devices, places, cables, layout, deskShown, polesShown, 
 
   return (
     <>
-      <Surroundings dark={dark} high={high} area={area} facing={faced(0, yaw)} />
+      <Surroundings dark={dark} high={high} area={area} walls={walls} facing={faced(0, yaw)} />
       <Cabinets racks={racks} devices={devices} activeId={activeId} yaw={yaw} high={high} dark={dark} />
-      <Desk layout={deskShown ? layout : undefined} racks={racks} devices={devices} cables={drawn} dark={dark} high={high} />
-      {polesShown && <Poles layout={layout} dark={dark} high={high} />}
+      <Desks desks={desks} racks={racks} cables={drawn} dark={dark} high={high} />
+      <Poles posts={posts} dark={dark} high={high} />
       <Devices places={places} plugs={plugs} pulled={out} high={high} near={near} />
       <Cables cables={drawn} pickedId={picked} loose={looseIds} high={high} />
       {loose.length > 0 && <LooseCables cables={loose} route={route} />}
       {watcher && <Sight place={watcher} />}
       <Marks places={places} compatible={compatible} yaw={yaw} />
-      <Landing racks={racks} layout={layout} />
+      <Landing racks={racks} desks={desks} posts={posts} />
+      <FloorMarks desks={desks} posts={posts} />
       <Names places={places} cables={drawn} dark={dark} />
     </>
   );
@@ -117,11 +127,19 @@ function useGlide(places: readonly Placed[], held: ReadonlySet<Id> | undefined, 
     for (const { device, at } of places) {
       const was = before.get(device.id);
       if (held?.has(device.id)) continue;
+      // What was put down with its desk is where it belongs already.
+      const now = carry.of(device.id);
+      if (seen.held?.has(device.id) && now && apart(now, at) < 0.001) continue;
       if (seen.held?.has(device.id) || (was && was !== at && apart(was, at) > 0.001)) moved.set(device.id, was ?? at);
     }
     setSeen({ places, held });
     if (moved.size && (moved.size <= GLIDE_MOST || seen.held)) setFrom(new Map([...(from ?? []), ...moved]));
   }
+
+  // Whatever else was in the hand stands in its own place again.
+  useLayoutEffect(() => {
+    if (!held) carry.drop(carry.ids().filter((id) => !from?.has(id)));
+  }, [held, places, from, carry]);
 
   const latest = useRef(places);
   latest.current = places;
@@ -185,10 +203,10 @@ export function Pace({ line }: { line: React.RefObject<HTMLElement | null> }) {
 
 const corner = new THREE.Vector3();
 /** Keeps the card of the picked device next to it on the screen while the picture moves. */
-export function BesideDevice({ card, left, right }: { card: React.RefObject<HTMLDivElement | null>; left: THREE.Vector3; right: THREE.Vector3 }) {
+export function BesideDevice({ card, left, right, covered }: { card: React.RefObject<HTMLDivElement | null>; left: THREE.Vector3; right: THREE.Vector3; /** Pixels on the right that something lies over. */ covered: number }) {
   const invalidate = useThree((s) => s.invalidate);
   const place = [...left.toArray(), ...right.toArray()].join();
-  useEffect(() => invalidate(), [place, invalidate]);
+  useEffect(() => invalidate(), [place, covered, invalidate]);
   useFrame(({ camera, size }) => {
     const el = card.current;
     if (!el) return;
@@ -203,8 +221,9 @@ export function BesideDevice({ card, left, right }: { card: React.RefObject<HTML
     el.style.visibility = useHand.getState().held || middle.x < 0 || middle.x > size.width || middle.y < 0 || middle.y > size.height ? 'hidden' : 'visible';
     const [w, h] = [el.offsetWidth, el.offsetHeight];
     const gap = 14;
+    const wide = size.width - (size.width > 900 ? covered : 0);
     // Right of the rack; left of it when there is no room; else in the corner, clear of the device.
-    const x = b.x + gap + w < size.width - 8 ? b.x + gap : a.x - gap - w > 8 ? a.x - gap - w : size.width - w - 8;
+    const x = b.x + gap + w < wide - 8 ? b.x + gap : a.x - gap - w > 8 ? Math.min(a.x - gap, wide - 8) - w : wide - w - 8;
     const y = b.y - h / 2;
     el.style.transform = `translate(${Math.round(Math.max(8, x))}px, ${Math.round(Math.max(8, Math.min(size.height - h - 62, y)))}px)`;
   });

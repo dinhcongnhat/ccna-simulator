@@ -14,9 +14,10 @@ import type {
   PortSpec,
 } from '@ccna-sim/contracts';
 import { getDeviceProfile, portsOf } from '@ccna-sim/device-catalog';
-import { benchLayout, resolveDevicePortSpec } from './geometry';
-import { CAGE_RATES, cageOfPort, jointOf, moduleFor, opticIn, rateOf, sameCageSize, type Joint } from './optics';
+import { resolveDevicePortSpec } from './geometry';
+import { CAGE_RATES, cageOfPort, gradeOf, jointOf, moduleFor, opticIn, rateOf, sameCageSize, type Joint } from './optics';
 import { portKey } from './path-resolver';
+import { POLE, benchLayout, rowsOf, standsOf } from './stands';
 import { occupiedUnitsOf, validateCableConnect, validateRackPlacement, type ValidationResult } from './validation';
 
 /** Everything the rack screen works out before it sends a command: cable choice, free slots, group moves, ready-made racks. */
@@ -54,9 +55,9 @@ const copperBetween = (a: PhysicalDevice, pa: PortSpec, b: PhysicalDevice, pb: P
  * a direct attach cable. Modules that already fit stay in.
  */
 function fitPorts(a: PhysicalDevice, pa: PortSpec, b: PhysicalDevice, pb: PortSpec, want?: CableMedia): Fit | undefined {
-  for (const role of ['console', 'power'] as const)
+  for (const role of ['console', 'power', 'stack'] as const)
     if (pa.role === role && pb.role === role) return !want || want === role ? { media: role, optics: [] } : undefined;
-  if (!isData(pa) || !isData(pb) || want === 'console' || want === 'power') return undefined;
+  if (!isData(pa) || !isData(pb) || want === 'console' || want === 'power' || want === 'stack') return undefined;
   const [ca, cb] = [cageOfPort(pa), cageOfPort(pb)];
   const [oa, ob] = [opticIn(a, pa), opticIn(b, pb)];
   const put = (d: PhysicalDevice, p: PortSpec, fiber: OpticSpec | null): OpticCommand[] =>
@@ -72,15 +73,17 @@ function fitPorts(a: PhysicalDevice, pa: PortSpec, b: PhysicalDevice, pb: PortSp
   if (want === 'sfp-dac' || (!want && !lead && sameCageSize(ca, cb)))
     return sameCageSize(ca, cb) ? { media: 'sfp-dac', optics: [...put(a, pa, null), ...put(b, pb, null)] } : undefined;
   const joint: Joint = want ? (want === 'fiber-sm' ? 'sm' : 'mm') : lead ? jointOf(lead) : 'mm';
+  // A module for long distances asks for its like across.
+  const grade = lead && jointOf(lead) === joint ? gradeOf(lead) : joint;
   // Rates to try: of the modules that are in already, then the fastest both cages have.
   const rates = [
     ...(oa && jointOf(oa) === joint ? [rateOf(oa, ca)] : []),
     ...(ob && jointOf(ob) === joint ? [rateOf(ob, cb)] : []),
     ...CAGE_RATES[ca],
   ];
-  const mbps = rates.find((r) => moduleFor(ca, joint, r) && moduleFor(cb, joint, r));
+  const mbps = rates.find((r) => moduleFor(ca, grade, r) && moduleFor(cb, grade, r));
   if (!mbps) return undefined;
-  return { media: joint === 'sm' ? 'fiber-sm' : 'fiber-mm', optics: [...put(a, pa, moduleFor(ca, joint, mbps)!), ...put(b, pb, moduleFor(cb, joint, mbps)!)] };
+  return { media: joint === 'sm' ? 'fiber-sm' : 'fiber-mm', optics: [...put(a, pa, moduleFor(ca, grade, mbps)!), ...put(b, pb, moduleFor(cb, grade, mbps)!)] };
 }
 
 /** The lab as it is with those modules in. */
@@ -275,6 +278,40 @@ export function planDesk(state: PhysicalTopology, deviceId: Id, index: number): 
   };
 }
 
+/** Puts a device at a place on this desk or pole, taking it out of its rack first. */
+export function planStand(state: PhysicalTopology, deviceId: Id, standId: Id, place: number): Plan {
+  const layout = benchLayout(state);
+  // While nobody arranged the room only the order changes, and the desk still grows with what is on it.
+  const pole = layout.posts.findIndex((p) => p.id === standId);
+  if (layout.auto && (pole >= 0 || layout.desks.some((d) => d.id === standId))) return planDesk(state, deviceId, Math.max(0, pole) * POLE.perPole + place);
+  const placement = state.placements.find((p) => p.deviceId === deviceId);
+  if (placement?.locked) return { ok: false, error: { code: 'DEVICE_LOCKED', message: 'Placement is locked. Unlock it before moving.' } };
+  const items = placement ? undefined : standsOf(state).find((s) => s.id === standId)?.items;
+  const last = (items?.length ?? 0) - 1;
+  if (items?.includes(deviceId) && items.indexOf(deviceId) === Math.min(place, last)) return { ok: true, commands: [] };
+  return { ok: true, commands: [...(placement ? [{ type: 'device.unplace', deviceId } as const] : []), { type: 'stand.put', deviceId, standId, place }] };
+}
+
+/** Puts a device (with what lies on it) on top of another one, taking it out of its rack first. */
+export function planPile(state: PhysicalTopology, deviceId: Id, onto: Id): Plan {
+  const placement = state.placements.find((p) => p.deviceId === deviceId);
+  if (placement?.locked) return { ok: false, error: { code: 'DEVICE_LOCKED', message: 'Placement is locked. Unlock it before moving.' } };
+  const row = placement ? undefined : standsOf(state).flatMap(rowsOf).find((r) => r.includes(deviceId));
+  if (row && row[row.indexOf(deviceId) - 1] === onto) return { ok: true, commands: [] };
+  return { ok: true, commands: [...(placement ? [{ type: 'device.unplace', deviceId } as const] : []), { type: 'stand.pile', deviceId, onto }] };
+}
+
+/** The stack cables still missing to close a ring through these switches, in this order. */
+export function planRing(state: PhysicalTopology, ids: readonly Id[], newId: () => Id): Plan {
+  const used = new Set(state.cables.flatMap((c) => [c.a, c.b]).map((e) => `${e.deviceId}::${e.portId}`));
+  const commands: BasicCommand[] = [];
+  ids.forEach((id, i) => {
+    const [a, b] = [{ deviceId: id, portId: 'stack2' }, { deviceId: ids[(i + 1) % ids.length]!, portId: 'stack1' }];
+    if (![a, b].some((e) => used.has(`${e.deviceId}::${e.portId}`))) commands.push({ type: 'cable.connect', cableId: newId(), a, b, media: 'stack' });
+  });
+  return { ok: true, commands };
+}
+
 /** The free slot nearest to `near` that this device fits in. */
 export function nearestSlot(
   state: PhysicalTopology,
@@ -329,7 +366,7 @@ export function planReplug(state: PhysicalTopology, cableId: Id, from: PortRef, 
     ...fit.optics,
     { type: 'cable.connect', cableId, a: other, b: to, media: fit.media, label: cable.label, ...(same ? { color: cable.color } : {}) },
   ];
-  if (cable.conditions && fit.media !== 'console' && fit.media !== 'power')
+  if (cable.conditions && !['console', 'power', 'stack'].includes(fit.media))
     commands.push({ type: 'cable.setConditions', cableId, conditions: cable.conditions });
   return { ok: true, commands };
 }

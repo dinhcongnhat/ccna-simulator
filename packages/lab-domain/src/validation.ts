@@ -8,9 +8,10 @@ import {
   type PortRef,
 } from '@ccna-sim/contracts';
 import { getDeviceProfile, portsOf } from '@ccna-sim/device-catalog';
-import { resolveDevicePortSpec } from './geometry';
+import { portWorldAnchorMm, resolveDevicePortSpec } from './geometry';
 import { mediaNow } from './optics';
 import { portKey, resolvePhysicalPaths } from './path-resolver';
+import { MAX_STACKED, STACK_CABLE_MM, stackOf } from './stacks';
 
 export type ValidationResult = { ok: true } | { ok: false; error: DomainError };
 
@@ -247,6 +248,21 @@ export function validateCableConnect(state: PhysicalTopology, cable: CableSegmen
         },
       };
     }
+    return { ok: true };
+  }
+
+  if (cable.media === 'stack') {
+    if (portA.role !== 'stack' || portB.role !== 'stack')
+      return { ok: false, error: { code: 'ROLE_MISMATCH', message: 'A stack cable joins the stack ports of two switches.' } };
+    // The ring runs from STACK 2 of one switch to STACK 1 of the next, as in the installation guides.
+    if (portA.id === portB.id)
+      return { ok: false, error: { code: 'STACK_PORTS', message: `Plug ${portA.label} of one switch into ${portA.id === 'stack1' ? 'STACK 2' : 'STACK 1'} of the other.` } };
+    const [mine, theirs] = [stackOf(state, devA.id), stackOf(state, devB.id)];
+    if (mine && theirs && mine !== theirs && mine.members.length + theirs.members.length > MAX_STACKED)
+      return { ok: false, error: { code: 'STACK_TOO_MANY', message: `A stack has at most ${MAX_STACKED} switches.` } };
+    const [from, to] = [portWorldAnchorMm(state, cable.a), portWorldAnchorMm(state, cable.b)];
+    if (from && to && Math.hypot(...from.positionMm.map((v, i) => v - to.positionMm[i]!)) > STACK_CABLE_MM)
+      return { ok: false, error: { code: 'STACK_TOO_FAR', message: 'The longest stack cable is 3 m. Move the switches closer together.' } };
     return { ok: true };
   }
 

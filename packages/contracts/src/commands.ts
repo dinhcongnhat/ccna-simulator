@@ -12,6 +12,7 @@ import {
   PowerModeSchema,
   RackFrameTypeSchema,
   SAFETY_LIMITS,
+  StandSchema,
   Vec3MmSchema,
   XYSchema,
 } from './physical';
@@ -131,6 +132,52 @@ export const BasicCommandSchema = z.discriminatedUnion('type', [
     /** Puts what stands on the desk in this order, from the left, a shelf at a time. */
     type: z.literal('desk.arrange'),
     order: z.array(IdSchema).max(SAFETY_LIMITS.MAX_DEVICES),
+  }),
+  z.object({
+    /** Puts one more desk or camera pole in the room, at a free spot when none is given. */
+    type: z.literal('stand.create'),
+    standId: IdSchema,
+    kind: StandSchema.shape.kind,
+    at: StandSchema.shape.at.optional(),
+    columns: StandSchema.shape.columns,
+  }),
+  z.object({
+    type: z.literal('stand.move'),
+    standId: IdSchema,
+    at: StandSchema.shape.at,
+  }),
+  z.object({
+    /** Makes a desk wider or narrower. */
+    type: z.literal('stand.resize'),
+    standId: IdSchema,
+    columns: z.number().int().min(2).max(10),
+  }),
+  z.object({
+    /** Takes a desk or a pole away. What was on it goes to another one. */
+    type: z.literal('stand.remove'),
+    standId: IdSchema,
+  }),
+  z.object({
+    /** Puts a device that is in no rack at a place on a desk, or a camera on a pole. */
+    type: z.literal('stand.put'),
+    deviceId: IdSchema,
+    standId: IdSchema,
+    place: z.number().int().min(0).max(SAFETY_LIMITS.MAX_DEVICES),
+  }),
+  z.object({
+    /** Lays a device on top of another one on a desk, with whatever lies on it. */
+    type: z.literal('stand.pile'),
+    deviceId: IdSchema,
+    onto: IdSchema,
+  }),
+  z.object({
+    /** Takes one device out of a pile and puts it at a free place of the same desk, or of another one. */
+    type: z.literal('stand.unpile'),
+    deviceId: IdSchema,
+  }),
+  z.object({
+    /** Back to one desk beside the racks and poles next to it. */
+    type: z.literal('stand.reset'),
   }),
   z.object({
     type: z.literal('device.lockPlacement'),

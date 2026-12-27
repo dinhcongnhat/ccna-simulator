@@ -27,7 +27,8 @@ describe('the desk beside the racks', () => {
   });
 
   it('stands to the right of the last rack, with devices a full pitch apart', () => {
-    const { leftMm, slots } = benchLayout(state);
+    const { desks: [desk], slots } = benchLayout(state);
+    const { leftMm } = desk!;
     expect(state.racks).toHaveLength(2);
     for (const r of state.racks) expect(leftMm).toBeGreaterThan(r.positionMm[0] + r.widthMm / 2);
     const row = [...slots].filter(([, s]) => s.tier === 0).map(([id]) => externalDeviceWorldPositionMm(state, id)[0]);

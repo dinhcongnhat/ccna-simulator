@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import type { PhysicalTopology, ProjectedDevice, Rack, SessionProjection } from '@ccna-sim/contracts';
-import { BENCH, POLE, RACK_SIGN_MM, UNIT_HEIGHT_MM, benchLayout, externalDeviceWorldPositionMm, mmToMeters as m, placementCenterYMm, rackTotalHeightMm, type BenchLayout } from '@ccna-sim/lab-domain';
+import { POLE, RACK_SIGN_MM, UNIT_HEIGHT_MM, benchLayout, externalDeviceWorldPositionMm, mmToMeters as m, placementCenterYMm, rackTotalHeightMm, type BenchLayout, type Desk, type Pole } from '@ccna-sim/lab-domain';
 import type { RoomView } from '../RoomBar';
 import type { Shot } from '../RoomCamera';
 import { yawOf } from './scene';
-import { deskSpan } from './desk';
-import { poleSpan, polePlace } from './pole';
+import { deskSpan, deskTop } from './desk';
+import { polePlace, poleSpan } from './pole';
 
 /** What of the room is on screen, and where the camera goes to see a rack, a device or the desk. */
 
@@ -18,10 +18,9 @@ export interface Room {
   /** Racks in the picture. One that stands between the viewer and the row looked at is left out. */
   racks: Rack[];
   layout: BenchLayout;
-  hasDesk: boolean;
-  deskShown: boolean;
-  /** There are cameras, and nothing stands between them and the viewer. */
-  polesShown: boolean;
+  /** Desks and poles in the picture: all but those that stand with a row that is left out. */
+  desks: Desk[];
+  posts: Pole[];
   /** The front of what stands in the row looked at. */
   box: THREE.Box3;
 }
@@ -40,11 +39,10 @@ export function planRoom(projection: SessionProjection, state: PhysicalTopology,
   const toEye = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
   const inTheWay = (z: number) => Boolean(active) && (z - active!.positionMm[2]) * toEye.z > ROW_MM;
   const racks = projection.racks.filter((r) => !inTheWay(r.positionMm[2]));
+  const gone = projection.racks.filter((r) => inTheWay(r.positionMm[2]));
+  const shown = (s: { zMm: number }) => !gone.some((r) => (s.zMm - r.positionMm[2]) * toEye.z > -ROW_MM);
   const layout = benchLayout(state);
-  const deskZ = projection.racks[0]?.positionMm[2] ?? 0;
-  // Without a rack the desk is where everything goes, so it stands there from the start.
-  const hasDesk = layout.slots.size > 0 || !projection.racks.length;
-  const room: Room = { active, yaw, toEye, racks, layout, hasDesk, deskShown: hasDesk && !inTheWay(deskZ), polesShown: layout.poles.size > 0 && !inTheWay(deskZ), box: new THREE.Box3() };
+  const room: Room = { active, yaw, toEye, racks, layout, desks: layout.desks.filter(shown), posts: layout.posts.filter(shown), box: new THREE.Box3() };
 
   for (const r of racks) {
     if (!active || Math.abs(r.positionMm[2] - active.positionMm[2]) >= ROW_MM) continue;
@@ -52,25 +50,28 @@ export function planRoom(projection: SessionProjection, state: PhysicalTopology,
     room.box.expandByPoint(new THREE.Vector3(at.x - wide(r), 0, at.z));
     room.box.expandByPoint(new THREE.Vector3(at.x + wide(r), highOf(r), at.z));
   }
-  if (room.deskShown && (room.box.isEmpty() || Math.abs((active?.positionMm[2] ?? deskZ) - deskZ) < ROW_MM)) {
-    const desk = deskSpan(layout);
-    room.box.expandByPoint(new THREE.Vector3(desk.left, 0, desk.front));
-    room.box.expandByPoint(new THREE.Vector3(desk.right, deskTop(layout), desk.front));
-  }
-  const poles = room.polesShown && Math.abs((active?.positionMm[2] ?? deskZ) - deskZ) < ROW_MM ? poleSpan(layout) : undefined;
-  if (poles) {
-    // It stands nearer to the viewer than the row, so it takes more of the picture than its size.
-    const z = room.box.isEmpty() ? poles.front : toEye.z > 0 ? room.box.max.z : room.box.min.z;
-    const grow = 1 + Math.max(0, ((poles.front + poles.back) / 2 - z) * toEye.z) / 3.4;
-    const [middle, high] = [m(POLE.heightMm) / 2, m(POLE.heightMm) + 0.1];
-    room.box.expandByPoint(new THREE.Vector3(poles.left, middle * (1 - grow), z));
-    room.box.expandByPoint(new THREE.Vector3(poles.right + 0.12, middle + (high - middle) * grow, z));
+  // With several rows only what stands near the row looked at counts.
+  const rows = projection.racks.some((r) => Math.abs(r.positionMm[2] - projection.racks[0]!.positionMm[2]) >= ROW_MM);
+  const near = (z: number) => !rows || Math.abs(z - active!.positionMm[2]) < 1500;
+  const stands = [
+    ...room.desks.filter((d) => near(d.zMm)).map((d) => ({ ...deskSpan(d), low: 0, top: deskTop(d) })),
+    ...room.posts.filter((p) => near(p.zMm)).map((p) => ({ ...poleSpan(p), low: 0, top: m(POLE.heightMm) + 0.1 })),
+  ];
+  if (!stands.length && room.box.isEmpty()) room.box.set(new THREE.Vector3(-1, 0, -0.5), new THREE.Vector3(1, 2, 0.5));
+  const faceZ = (s: Span) => (toEye.z > 0 ? s.front : s.back);
+  const first = stands.length ? (toEye.z > 0 ? Math.max : Math.min)(...room.desks.map((d) => faceZ(deskSpan(d))), ...(room.desks.length ? [] : stands.map(faceZ))) : 0;
+  const z = room.box.isEmpty() ? first : toEye.z > 0 ? room.box.max.z : room.box.min.z;
+  // What stands nearer to the viewer than the row takes more of the picture than its size, what stands behind it less.
+  const [left, right] = [Math.min(...stands.map((s) => s.left), room.box.min.x), Math.max(...stands.map((s) => s.right), room.box.max.x)];
+  const [middle, away] = [(left + right) / 2, Math.max(3.4, ((right - left) / 2 / 0.364 / 2) * 1.05)];
+  for (const s of stands) {
+    const grow = away / Math.max(away * 0.3, away - (faceZ(s) - z) * toEye.z);
+    for (const [x, y] of [[s.left, s.low], [s.right, s.top]] as const) room.box.expandByPoint(new THREE.Vector3(middle + (x - middle) * grow, 1 + (y - 1) * grow, z));
   }
   if (room.box.isEmpty()) room.box.set(new THREE.Vector3(-1, 0, -0.5), new THREE.Vector3(1, 2, 0.5));
   return room;
 }
 
-const deskTop = (layout: BenchLayout) => m(BENCH.surfaceMm + layout.tiers * BENCH.tierMm);
 /** The middle of the floor in front of a rack. */
 const faceOf = (room: Room, r: Rack) => point(r.positionMm).addScaledVector(room.toEye, m(r.depthMm / 2));
 
@@ -89,6 +90,14 @@ export function spotOf(room: Room, projection: SessionProjection, state: Physica
   return { center: at.addScaledVector(room.toEye, 0.15), width: 0.72, height: device.rackMountable ? 0.3 : 0.52, yaw: room.yaw };
 }
 
+/** Beside a desk or a pole, for its card: its middle, and how far it reaches to the side. */
+export function standSpot(room: Room, id: string): { center: THREE.Vector3; half: number } | undefined {
+  const [desk, pole] = [room.desks.find((d) => d.id === id), room.posts.find((p) => p.id === id)];
+  const span = desk ? deskSpan(desk) : pole && poleSpan(pole);
+  if (!span) return undefined;
+  return { center: new THREE.Vector3((span.left + span.right) / 2, desk ? 0.62 : 1.1, room.toEye.z > 0 ? span.front : span.back), half: (span.right - span.left) / 2 };
+}
+
 export function shotOf(room: Room, projection: SessionProjection, state: PhysicalTopology, view: RoomView, face: 'front' | 'rear'): Spot {
   const { active, yaw, layout } = room;
   if (view.kind === 'device' || view.kind === 'screen') {
@@ -96,16 +105,20 @@ export function shotOf(room: Room, projection: SessionProjection, state: Physica
     const spot = device && spotOf(room, projection, state, device);
     if (spot) return view.kind === 'screen' && !device.rackMountable ? { ...spot, width: 0.34, height: 0.24 } : spot;
   }
-  if (view.kind === 'bench' && room.hasDesk) {
-    const { left, right, back, front } = deskSpan(layout);
-    const [top, bottom] = [deskTop(layout), 0.6];
+  const desk = view.kind === 'bench' && (layout.desks.find((d) => d.id === view.id) ?? room.desks[0]);
+  if (desk) {
+    const { left, right, back, front } = deskSpan(desk);
+    const [top, bottom] = [deskTop(desk), 0.6];
     return { center: new THREE.Vector3((left + right) / 2, (top + bottom) / 2, face === 'rear' ? back : front), width: right - left + 0.1, height: top - bottom, yaw };
   }
-  const poles = view.kind === 'poles' && room.polesShown ? poleSpan(layout) : undefined;
-  if (poles) {
-    const lowest = polePlace(layout, Math.min(layout.poles.size, POLE.perPole) - 1)[1];
+  const posts = view.kind === 'poles' ? (view.id ? layout.posts.filter((p) => p.id === view.id) : room.posts) : [];
+  if (posts.length) {
+    const spans = posts.map(poleSpan);
+    const [left, right] = [Math.min(...spans.map((s) => s.left)), Math.max(...spans.map((s) => s.right))];
+    const lowest = Math.min(...posts.map((p) => polePlace(p, Math.max(0, p.items.length - 1))[1]));
     const [top, bottom] = [m(POLE.heightMm) + 0.12, Math.min(1.1, lowest - 0.3)];
-    return { center: new THREE.Vector3((poles.left + poles.right) / 2 - 0.05, (top + bottom) / 2, (poles.back + poles.front) / 2), width: poles.right - poles.left + 0.7, height: top - bottom, yaw };
+    const nearest = (face === 'rear' ? Math.min : Math.max)(...spans.map((s) => (s.back + s.front) / 2));
+    return { center: new THREE.Vector3((left + right) / 2 - 0.05, (top + bottom) / 2, nearest), width: right - left + 0.7, height: top - bottom, yaw };
   }
   if ((view.kind === 'rack' || view.kind === 'cabinet') && active) {
     const mounted = projection.devices.filter((d) => d.placement?.rackId === active.id).map((d) => d.placement!);
@@ -132,8 +145,8 @@ export interface Span {
   front: number;
 }
 /** Left, right, back and front of what stands in the room, rounded, so it seldom changes. */
-export function areaOf(racks: SessionProjection['racks'], ...more: (Span | undefined)[]): [number, number, number, number] {
-  const spots = [...racks.map((r) => ({ left: m(r.positionMm[0] - r.widthMm / 2), right: m(r.positionMm[0] + r.widthMm / 2), back: m(r.positionMm[2] - r.depthMm / 2), front: m(r.positionMm[2] + r.depthMm / 2) })), ...more.filter((s) => s !== undefined)];
+export function areaOf(racks: SessionProjection['racks'], more: readonly Span[]): [number, number, number, number] {
+  const spots = [...racks.map((r) => ({ left: m(r.positionMm[0] - r.widthMm / 2), right: m(r.positionMm[0] + r.widthMm / 2), back: m(r.positionMm[2] - r.depthMm / 2), front: m(r.positionMm[2] + r.depthMm / 2) })), ...more];
   if (!spots.length) return [-1, 1, -0.5, 0.5];
   const round = (v: number) => Math.round(v * 100) / 100;
   return [round(Math.min(...spots.map((s) => s.left))), round(Math.max(...spots.map((s) => s.right))), round(Math.min(...spots.map((s) => s.back))), round(Math.max(...spots.map((s) => s.front)))];

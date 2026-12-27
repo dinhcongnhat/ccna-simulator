@@ -2,14 +2,16 @@ import { ProjectedIcon } from '../../components/DeviceIcon';
 import { OpticSelect } from '../../components/OpticSelect';
 import { CAGE } from './PortButton';
 import { useState,useEffect } from 'react';
-import type { MountFace } from '@ccna-sim/contracts';
+import type { MountFace, PortRef } from '@ccna-sim/contracts';
 import { modulesFor } from '@ccna-sim/device-catalog';
 import { estimateCableLengthMeters } from '@ccna-sim/lab-domain';
 import { useStudio } from '../../state/studio';
+import { CableIcon } from '../../components/CableIcon';
 import { LinkConditionsForm } from '../../components/LinkConditionsForm';
 import { t, useUiPrefs } from '../../i18n/locale';
 import { addModule, openConsole, removeModule } from './actions';
-import { moduleName } from './messages';
+import { cableName, moduleName, stackLine } from './messages';
+import { metres } from '../../components/SignalBudget';
 
 type InspectorTab = 'overview' | 'ports' | 'wiring' | 'power';
 
@@ -30,6 +32,14 @@ export function StudioInspector() {
 
   const [tab, setTab] = useState<InspectorTab>('overview');
   const [portQuery, setPortQuery] = useState('');
+  // A cable that gets picked shows its wiring: that is where its losses are worked out.
+  useEffect(() => { if (selectedCableId) setTab('wiring'); }, [selectedCableId]);
+  /** The device and the port as they are printed on it: `SW3 Te3/1/1`. */
+  const endName = (ref: PortRef) => {
+    const d = projection.devices.find((x) => x.id === ref.deviceId);
+    const p = d?.ports.find((x) => x.id === ref.portId);
+    return `${d?.hostname ?? ref.deviceId} ${p?.nativeName ?? p?.label ?? ref.portId}`;
+  };
   const [renameDraft, setRenameDraft] = useState<string | null>(null);
   const [placeRackId, setPlaceRackId] = useState<string>('');
   const [placeU, setPlaceU] = useState<number>(10);
@@ -172,6 +182,15 @@ export function StudioInspector() {
                     </span>{' '}
                     <span className="small">{device.powerSourceSummary}</span>
                   </dd>
+                  {device.stack && (
+                    <>
+                      <dt>Stack</dt>
+                      <dd data-testid="insp-stack">
+                        {stackLine(device.stack, locale === 'vi')}{' '}
+                        <span className="small">{device.stack.ring ? (locale === 'vi' ? 'vòng kín 480G' : 'full ring, 480G') : locale === 'vi' ? 'vòng hở 240G' : 'half ring, 240G'}</span>
+                      </dd>
+                    </>
+                  )}
                   <dt>{locale === 'vi' ? 'Cáp Console' : 'Console'}</dt>
                   <dd>{device.consoleConnected ? (locale === 'vi' ? 'Đã cắm cáp Console' : 'Console cabled') : (locale === 'vi' ? 'Chưa cắm' : 'Not cabled')}</dd>
                 </dl>
@@ -439,9 +458,8 @@ export function StudioInspector() {
                   <code>{selectedCable.label || selectedCable.id}</code>
                 </h4>
                 <p className="small">
-                  {selectedCable.a.deviceId}:{selectedCable.a.portId} ↔ {selectedCable.b.deviceId}:
-                  {selectedCable.b.portId} ({selectedCable.media}) · ~
-                  {estimateCableLengthMeters(selectedCable.routeWaypoints)}m
+                  {endName(selectedCable.a)} ↔ {endName(selectedCable.b)} · {cableName(selectedCable.media, locale === 'vi')} ·{' '}
+                  {selectedCable.conditions?.cableM ? metres(selectedCable.conditions.cableM, locale === 'vi') : `≈ ${metres(estimateCableLengthMeters(selectedCable.routeWaypoints), locale === 'vi')}`}
                 </p>
                 {tracedPath ? (
                   <>
@@ -456,11 +474,13 @@ export function StudioInspector() {
                             : 'Incomplete / Dangling (No Engine Link)'
                           : tracedPath.diagnostic?.message ?? 'Invalid Path'}
                     </div>
-                    <ol className="trace-hops">
-                      {tracedPath.hops.map((hop, i) => (
-                        <li key={i}>{hop}</li>
-                      ))}
-                    </ol>
+                    {tracedPath.hops.length > 2 && (
+                      <ol className="trace-hops">
+                        {tracedPath.hops.map((hop, i) => (
+                          <li key={i}>{hop}</li>
+                        ))}
+                      </ol>
+                    )}
                   </>
                 ) : (
                   <p className="small muted">
@@ -468,11 +488,13 @@ export function StudioInspector() {
                       ? 'Console management link (isolated from IP/Ethernet data plane).'
                       : selectedCable.media === 'power'
                         ? 'Physical power feed (PDU ↔ PSU).'
+                        : selectedCable.media === 'stack'
+                          ? locale === 'vi' ? 'Cáp Stack: ghép các switch thành một.' : 'Stack cable: makes the switches act as one.'
                         : 'Direct physical cable.'}
                   </p>
                 )}
-                {selectedCable.media !== 'console' && selectedCable.media !== 'power' && (
-                  <LinkConditionsForm value={selectedCable.conditions} onApply={(conditions) => dispatch({ type: 'cable.setConditions', cableId: selectedCable.id, conditions })} />
+                {!['console', 'power', 'stack'].includes(selectedCable.media) && (
+                  <LinkConditionsForm key={selectedCable.id} link={tracedPath && useStudio.getState().runtime.engineAdapter.getEngineLink(tracedPath.pathId)} value={selectedCable.conditions} onApply={(conditions) => dispatch({ type: 'cable.setConditions', cableId: selectedCable.id, conditions })} />
                 )}
                 <button
                   type="button"
@@ -509,11 +531,12 @@ export function StudioInspector() {
                         onClick={() => selectCable(c.id)}
                       >
                         <span className="cable-swatch" style={{ background: c.color }} aria-hidden="true" />
+                        <CableIcon kind={c.media} size={40} />
                         <span className="wiring-main">
-                          <strong>{c.label || c.id}</strong>
+                          <strong>{c.label || cableName(c.media, locale === 'vi')}</strong>
                           <small>
-                            {c.a.deviceId}:{c.a.portId} ↔ {c.b.deviceId}:{c.b.portId} · {c.media}
-                            {rp ? ` · ${rp.status}` : ''}
+                            {endName(c.a)} ↔ {endName(c.b)}
+                            {rp && rp.status !== 'complete' ? ` · ${rp.status}` : ''}
                           </small>
                         </span>
                       </button>

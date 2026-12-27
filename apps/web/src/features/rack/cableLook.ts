@@ -26,6 +26,7 @@ export function cableLooks(projection: SessionProjection, by: CableColorBy, vi: 
   for (const d of projection.devices) for (const p of d.ports) if (p.cabled) ports.set(`${d.id}::${p.id}`, p);
   const links = new Map(projection.logicalLinks.map((l) => [l.pathId, l]));
   const power = new Map(projection.powerLinks.map((l) => [l.cableId, l.deliveringPower]));
+  const stacked = new Set(projection.logicalLinks.flatMap((l) => (l.isStack && l.up ? [l.pathId.replace(/^stack:/, '')] : [])));
   const up = { color: '#22c55e', label: vi ? 'Đang chạy' : 'Up' };
   const blocked = { color: '#f59e0b', label: vi ? 'STP chặn' : 'STP blocked' };
   const down = { color: '#ef4444', label: vi ? 'Không có tín hiệu' : 'Down' };
@@ -36,6 +37,7 @@ export function cableLooks(projection: SessionProjection, by: CableColorBy, vi: 
       const link = path && links.get(path.pathId);
       if (c.media === 'power') out.set(c.id, power.get(c.id) ? up : down);
       else if (c.media === 'console') out.set(c.id, other);
+      else if (c.media === 'stack') out.set(c.id, stacked.has(c.id) ? up : down);
       else if (!link?.up) out.set(c.id, down);
       else out.set(c.id, link.sourceLight === 'blocked' || link.targetLight === 'blocked' ? blocked : up);
       continue;

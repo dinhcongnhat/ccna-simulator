@@ -210,7 +210,14 @@ interface StudioState {
 
 const initialRuntime = LabSessionRuntime.createVerticalSliceDemo('datacenter-default');
 
-function noticeFor(command: DomainCommand): string | undefined {
+function noticeFor(command: DomainCommand, projection: SessionProjection): string | undefined {
+  // Whose configuration goes on is the first thing people ask about a new stack.
+  const joined = (command.type === 'batch' ? command.commands : [command]).find((c) => c.type === 'cable.connect' && c.media === 'stack');
+  if (joined?.type === 'cable.connect') {
+    const lead = projection.devices.find((d) => d.id === joined.a.deviceId)?.stack?.leadId;
+    const name = projection.devices.find((d) => d.id === lead)?.hostname;
+    return name ? say(`${name} giữ cấu hình và điều khiển cụm. Switch mới nối khởi động khoảng 20 giây rồi vào cụm.`, `${name} keeps its configuration and leads. A switch that joins starts for about 20 seconds first.`) : undefined;
+  }
   switch (command.type) {
     case 'cable.disconnect':
       return say('Đã rút cáp. Ctrl+Z để cắm lại.', 'Cable unplugged. Ctrl+Z plugs it back in.');
@@ -414,7 +421,7 @@ export const useStudio = create<StudioState>((set, get) => {
           const socket = get().projection.devices.find((d) => d.id === p.deviceId)?.ports.find((x) => x.id === p.portId);
           return nameOf(p.deviceId) + ' · ' + (socket?.nativeName ?? socket?.label ?? p.portId);
         };
-        const fitted = fittedNote(plan.commands, get().projection, useUiPrefs.getState().locale === 'vi');
+        const fitted = fittedNote(plan.commands, get().projection, useUiPrefs.getState().locale === 'vi') || get().statusNotice;
         set({
           cableTool: { ...cableTool, active: cableTool.repeat, source: undefined, moving: undefined, held: undefined },
           selectedCableId: cableId,
@@ -431,7 +438,7 @@ export const useStudio = create<StudioState>((set, get) => {
         set({
           projection: res.projection,
           lastError: undefined,
-          statusNotice: noticeFor(command),
+          statusNotice: noticeFor(command, res.projection),
         });
         scheduleAutosave();
       } else if (!res.ok) {
@@ -458,7 +465,7 @@ export const useStudio = create<StudioState>((set, get) => {
       // Sync any CLI-driven hostname rename back into physical devices
       const phys = runtime.currentPhysical;
       for (const pd of phys.devices) {
-        const eng = runtime.engineAdapter.getEngineDevice(pd.id);
+        const eng = runtime.engineAdapter.ownDevice(pd.id);
         if (eng && eng.hostname !== pd.hostname) {
           pd.hostname = eng.hostname;
         }

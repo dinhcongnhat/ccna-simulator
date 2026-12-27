@@ -45,6 +45,10 @@ export class Carry {
   of(id: string): V3 | undefined {
     return this.held.get(id);
   }
+  /** Everything that is held or on its way. */
+  ids(): string[] {
+    return [...this.held.keys()];
+  }
   get active(): boolean {
     return this.held.size > 0;
   }

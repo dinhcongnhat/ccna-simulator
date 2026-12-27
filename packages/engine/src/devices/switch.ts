@@ -15,7 +15,7 @@ import { Span } from '../switching/span';
 import { Vtp } from '../switching/vtp';
 import { displayIfName, normaliseIfName, portSpeedMbps, shortName, type ErrDisableReason, type Interface } from './device';
 import { parseLayout, portNames, setPortType, type PortPlan, type PortType } from './ports';
-import { isStackPlan, memberPorts, Stack, type SavedHalf, type StackMember } from './stack';
+import { isStackPlan, memberPorts, Stack, stackLayouts, type SavedHalf, type StackMember } from './stack';
 import { layoutOf } from './ports';
 import { IosDevice } from './ios-device';
 import { L3Device } from './l3-device';
@@ -258,7 +258,7 @@ export class Switch extends L3Device {
   constructor(hostname: string, plan: PortPlan = 8) {
     super(hostname);
     if (isStackPlan(plan)) {
-      const layouts = plan.split('|');
+      const layouts = stackLayouts(plan);
       layouts.forEach((layout, place) => {
         for (const { name, type } of memberPorts(layout, place + 1)) {
           const port = this.addInterface(name, true);
@@ -322,6 +322,23 @@ export class Switch extends L3Device {
         port.offline = true;
         return port;
       },
+      add: (name, type, place) => {
+        const port = this.addInterface(name, true);
+        setPortType(port, type);
+        port.place = place;
+        return port;
+      },
+      drop: (ports) => {
+        const gone = new Set(ports);
+        for (const p of ports) if (p.link) this.topology?.disconnect(p.link);
+        this.flushMacs((e) => gone.has(e.port));
+        for (const p of ports) this.interfaces.splice(this.interfaces.indexOf(p), 1);
+      },
+      sort: () => {
+        const rank = (i: Interface) => (i.kind === 'physical' ? i.place! : Infinity);
+        const order = [...this.interfaces].sort((a, b) => (rank(a) === rank(b) ? 0 : rank(a) - rank(b)));
+        this.interfaces.splice(0, order.length, ...order);
+      },
       cable: (place, port, up) => {
         const { whole } = this;
         if (!whole) return false;
@@ -343,6 +360,13 @@ export class Switch extends L3Device {
     });
     stack.boot();
     return stack;
+  }
+
+  /** Switches were cabled into this stack or taken out of it: see {@link Stack.become}. */
+  restack(next: { from?: number; layout: string }[], cables: boolean[], boots = true): void {
+    if (!this.stack) throw new Error(`${this.hostname} has no stack ports`);
+    for (const h of [...this.halves]) this.putAway(h);
+    this.stack.become(next, cables, boots);
   }
 
   // ---------------------------------------------------------------- a stack in two parts

@@ -91,10 +91,19 @@ test('the diagram of the data centre is cabled the same way', async ({ page }) =
 });
 
 test('the CCIE lab is among the starting points of My Lab', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 560 });
   await page.goto('./#/my-labs');
   await page.getByTestId('mylab-new').click();
   await page.locator('.mylab-source', { hasText: 'CCIE demo' }).click();
   await page.getByTestId('mylab-create-submit').click();
   await expect(page.locator('.device-node')).toHaveCount(18);
   await expect(cables(page)).toHaveCount(28);
+  // It has as many devices as the office that was on the canvas before it, and is framed all the same.
+  await expect
+    .poll(async () => {
+      const canvas = (await page.locator('.react-flow').boundingBox())!;
+      const boxes = await page.locator('.device-node').evaluateAll((all) => all.map((n) => n.getBoundingClientRect().bottom));
+      return Math.max(...boxes) <= canvas.y + canvas.height;
+    })
+    .toBe(true);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CliSession, Router, Topology, type Shell } from '@ccna-sim/engine';
+import { CliSession, Router, Topology, takesExecEverywhere, type Shell } from '@ccna-sim/engine';
 import { ConsoleSession, wrapHelp } from '../src/components/consoleSession';
 
 describe('the console', () => {
@@ -30,6 +30,19 @@ describe('the console', () => {
     shell.prompt = 'SW1#';
     session.input('show run\rqexit\r');
     expect(lines.slice(4)).toEqual(['show run', 'exit']);
+  });
+
+  it('runs show while configuring, and says once that real IOS wants do', () => {
+    const shell = takesExecEverywhere(new CliSession(new Router('R1'), { loggedIn: true, privilege: 15 }));
+    const session = new ConsoleSession(shell, []);
+    const hints: unknown[] = [];
+    session.hint = (h) => h && hints.push(h.where);
+    session.type('configure terminal');
+    session.type('show ip interface brief');
+    session.type('interface g0/0');
+    session.type('show ip route');
+    expect(shell.prompt).toBe('R1(config-if)#');
+    expect(hints).toEqual(['do']);
   });
 
   it('Ctrl+Shift+6 and x goes back from telnet, and Enter returns to it', () => {

@@ -1,3 +1,4 @@
+import { CableSelect, LINK_CABLES, cableUse, type LinkCable } from './CableSelect';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { cageOf, commonRate, opticOf, Pc, PORT_TYPES, Router, sameFormFactor, shortName, Switch, typeOfPort, type CableType, type Device, type Interface, type PortType } from '@ccna-sim/engine';
 import { OpticSelect } from './OpticSelect';
@@ -202,9 +203,6 @@ export function ConnectPortsModal() {
               {error}
             </div>
           )}
-          <div className={'wire-preview '+cableType}>
-            <i/><span>{cableType==='sfp-dac'?(isVi?'SFP trống ở cả hai đầu':'Empty SFP cages at both ends'):cableType==='fiber-sm'?'LC · SM · LX/LR':cableType==='fiber-mm'?'LC · MM · SX/SR':cableType==='auto'?'Auto':'RJ45 · '+cableType}</span><i/>
-          </div>
           <div className="port-pick-cols">
             <PortColumn device={a} value={aPort} onChange={setAPort} onAddPorts={grow(a, setAPort)} />
             <div className="port-pick-arrow" aria-hidden="true">
@@ -213,21 +211,14 @@ export function ConnectPortsModal() {
             <PortColumn device={b} value={bPort} onChange={setBPort} onAddPorts={grow(b, setBPort)} />
           </div>
           <div className="port-pick-footer">
-            <label className="devcfg-field port-pick-cable">
-              <span>{isVi ? 'Loại cáp' : 'Cable'}</span>
-              <select value={cableType} onChange={(e) => {
-                const next=e.target.value as typeof cableType;
+            <div className="devcfg-field port-pick-cable">
+              <span aria-hidden="true">{isVi ? 'Loại cáp' : 'Cable'}</span>
+              <CableSelect<LinkCable> options={LINK_CABLES} value={cableType} vi={isVi} label={isVi ? 'Loại cáp' : 'Cable'} testId="connect-cable" onChange={(next) => {
                 setCableType(next);
                 choosePair(next);
-              }}>
-                <option value="auto">{isVi ? 'Tự động (Auto-MDIX)' : 'Auto (Auto-MDIX)'}</option>
-                <option value="sfp-dac">SFP · DAC</option>
-            <option value="fiber-mm">{isVi ? 'Quang MM' : 'Fiber MM'} · SX/SR</option>
-                <option value="fiber-sm">{isVi ? 'Quang SM' : 'Fiber SM'} · LX/LR</option>
-                <option value="straight">RJ45 · {isVi ? 'Cáp thẳng (Straight-through)' : 'Straight-through'}</option>
-                <option value="crossover">RJ45 · {isVi ? 'Cáp chéo (Crossover)' : 'Crossover'}</option>
-              </select>
-            </label>
+              }} />
+              <small>{cableUse(LINK_CABLES.find((c) => c.value === cableType)!.kind, isVi)}</small>
+            </div>
             <div className="port-pick-actions">
               <button type="button" onClick={cancelConnect}>
                 {isVi ? 'Hủy' : 'Cancel'}

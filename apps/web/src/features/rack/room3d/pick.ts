@@ -19,6 +19,8 @@ export interface PickCable {
 }
 export interface PickScene {
   places: readonly Placed[];
+  /** Desks and poles, as boxes in the room. */
+  stands?: readonly { id: Id; boxes: readonly Bounds[] }[];
   racks: readonly Rack[];
   cables: readonly PickCable[];
   /** Shapes of what stands on the desk, by category. */
@@ -30,6 +32,7 @@ export type Hit = { distance: number } & (
   | { kind: 'device'; deviceId: Id }
   | { kind: 'cable'; cableId: Id }
   | { kind: 'rack'; rackId: Id }
+  | { kind: 'stand'; standId: Id }
 );
 
 /** Closer than this a socket is big enough on the screen to be aimed at; farther away a click on it means the device. */
@@ -140,6 +143,12 @@ export function pick(scene: PickScene, ray: Ray, { pixel, cables = true, anySize
   for (const rack of scene.racks) {
     const distance = rackOn(ray, rack);
     if (distance !== undefined) offer({ kind: 'rack', rackId: rack.id, distance });
+  }
+  for (const { id, boxes } of scene.stands ?? []) {
+    for (const box of boxes) {
+      const on = throughBox(ray, box);
+      if (on) offer({ kind: 'stand', standId: id, distance: on.near });
+    }
   }
   let socket: { port: ProjectedPort; deviceId: Id; distance: number } | undefined;
   for (const place of scene.places) {

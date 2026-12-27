@@ -41,7 +41,8 @@ describe('modules and cables', () => {
     expect(a.link!.cable).toBe('fiber-sm');
     expect(a.isUp).toBe(true);
     expect(cli(x, 'show interfaces hu0/1')).toMatch(/BW 100000000 Kbit[\s\S]*100Gb\/s[\s\S]*100GBASE-LR4/);
-    expect(cli(x, 'show interfaces transceiver')).toMatch(/HundredGigE0\/1 QSFP28 100GBASE-LR4 1310 nm SM/);
+    expect(cli(x, 'show interfaces transceiver')).toMatch(/^Hu0\/1 +\d/m);
+    expect(cli(x, 'show inventory')).toMatch(/NAME: "HundredGigE0\/1", DESCR: "QSFP 100GBase-LR4"\nPID: QSFP-100G-LR4-S/);
   });
 
   it('lets a 10G port talk to a 1G one with a 1G module, and says why other pairs fail', () => {
@@ -57,7 +58,7 @@ describe('modules and cables', () => {
     const q = two('1qsfp28', '1sfp+');
     q.net.connect(q.a, q.b, 'sfp-dac');
     expect(mediaFault(q.a.link!)).toMatch(/does not fit both QSFP28 100G and SFP\+ 10G/);
-    expect(opticsFor('sfp+').map((o) => o.module.type)).toEqual(['10GBASE-SR', '10GBASE-LR', '10GBASE-T', '1000BASE-SX', '1000BASE-LX', '1000BASE-T']);
+    expect(opticsFor('sfp+').map((o) => o.module.type)).toEqual(['10GBASE-SR', '10GBASE-LR', '10GBASE-ER', '10GBASE-ZR', '10GBASE-T', '1000BASE-SX', '1000BASE-LX', '1000BASE-EX', '1000BASE-ZX', '1000BASE-T']);
   });
 
   it('prefers the faster way in spanning tree, and refuses a fixed speed', () => {

@@ -23,7 +23,8 @@ describe('IOS CLI edge cases', () => {
     const r = on(new Router('R1'));
     r.run('enable', 'configure terminal');
     expect(r.run('ip ?')).toMatch(/^ {2}route /m);
-    expect(r.run('ip ?')).not.toMatch(/^ {2}routing /m);
+    expect(r.run('ip ?')).toMatch(/^ {2}routing /m);
+    expect(r.run('ip ?')).not.toMatch(/^ {2}(default-gateway|arp inspection) /m);
     expect(r.run('zzz?')).toBe('% Unrecognized command');
     const s = on(new Switch('SW1'));
     s.run('enable', 'configure terminal', 'interface g0/1');
@@ -81,7 +82,9 @@ describe('IOS CLI edge cases', () => {
   it('keeps switch-only commands off routers', () => {
     const { run } = on(new Router('R1'));
     run('enable', 'conf t');
-    expect(run('ip routing')).toMatch(/Invalid input/);
+    // A router routes already; IOS takes the line all the same.
+    expect(run('ip routing')).toBe('');
+    expect(run('ip default-gateway 10.0.0.1')).toMatch(/Invalid input/);
     expect(run('vlan 10')).toMatch(/Invalid input/);
     expect(run('do show vlan brief')).toMatch(/Invalid input/);
   });

@@ -1,10 +1,10 @@
 import { CableBar, CablePicker, useRackCandidates } from './CablePicker';
 import { HeldBar, HeldCable } from './HeldCable';
-import {hardwareDrag} from './hardwareDrop';
+import { hardwareDrag, standDrag } from './hardwareDrop';
 import {CallOverlay} from '../devices/phone/CallOverlay';
 import { DeviceIcon, type IconKind } from '../../components/DeviceIcon';
 import { Glyph } from '../../components/Glyph';
-import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LABS } from '@ccna-sim/engine';
 import { DEVICE_PROFILES } from '@ccna-sim/device-catalog';
@@ -22,8 +22,9 @@ import { Rack2DElevation } from './Rack2DElevation';
 import { StudioLogical2DCanvas } from './StudioLogical2DCanvas';
 import { StudioInspector } from './StudioInspector';
 import { RackGeneratorModal } from './RackGeneratorModal';
-import { addRack, removeRacks, unplugSelection, connect } from './actions';
-import { RACK_ONLY } from '@ccna-sim/lab-domain';
+import { addRack, addStand, connect, createOnStand, lookIn, removeRacks, standName, unplugSelection } from './actions';
+import { useHand } from './room3d/state';
+import { BENCH, POLE, RACK_ONLY, benchLayout } from '@ccna-sim/lab-domain';
 import { DockHandle } from './DockHandle';
 import { explain } from './messages';
 
@@ -74,9 +75,25 @@ export function DataCenterStudio() {
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [catalogPinned, setCatalogPinned] = useState(false);
   const [catalogQuery, setCatalogQuery] = useState('');
-  /** Where new gear goes in 3D, when there is a rack to put it in. */
-  const [toDesk, setToDesk] = useState(false);
   const hasRacks = projection.racks.length > 0;
+  /** Where new gear goes in 3D: in a rack, or on one of the desks. */
+  const [into, setInto] = useState<string>();
+  const { auto, desks, posts } = benchLayout(runtime.currentPhysical);
+  const target = desks.find((d) => d.id === into) ?? (into || (!hasRacks && desks.length > 1) ? desks[0] : undefined);
+  const toDesk = Boolean(into);
+  // The desk or the pole that was picked last is where the next things go.
+  const pickedStand = useHand((s) => s.stand);
+  const [lastPole, setLastPole] = useState<string>();
+  useEffect(() => {
+    if (pickedStand && desks.some((d) => d.id === pickedStand)) setInto(pickedStand);
+    if (pickedStand && posts.some((p) => p.id === pickedStand)) setLastPole(pickedStand);
+    // Only when another one is picked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedStand]);
+  const openCatalog = useCallback(() => {
+    setCatalogQuery('');
+    setCatalogOpen(true);
+  }, []);
   const [dragging, setDragging] = useState(false);
   const [rackGenOpen, setRackGenOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -396,6 +413,7 @@ export function DataCenterStudio() {
                 ? [
                     ['Kéo', 'di chuyển góc nhìn'],
                     ['Lăn chuột', 'phóng to, thu nhỏ'],
+                    ['Bấm bàn hoặc cột', 'chọn, rồi kéo đi'],
                     ['Bấm đúp thiết bị', 'lại sát các cổng'],
                     ['Esc', 'lùi ra một bước'],
                     ['Bấm đúp cổng', 'cầm đầu dây'],
@@ -405,6 +423,7 @@ export function DataCenterStudio() {
                 : [
                     ['Drag', 'move the view'],
                     ['Scroll', 'zoom in and out'],
+                    ['Click a desk or pole', 'pick it, then drag it'],
                     ['Double-click a device', 'go close to its ports'],
                     ['Esc', 'step back'],
                     ['Double-click a port', 'take the plug in hand'],
@@ -445,14 +464,29 @@ export function DataCenterStudio() {
                 <Glyph name="pin" size={16} />
               </button>
             </div>
-            {hasRacks && viewMode === 'rack-3d' && (
+            {viewMode === 'rack-3d' && (hasRacks || desks.length > 1) && (
+              desks.length + Number(hasRacks) > 3 ? (
+                <select className="dc-catalog-to" data-testid="catalog-to" aria-label={isVi ? 'Đặt thiết bị vào' : 'Put devices in'} value={toDesk || !hasRacks ? target?.id : ''} onChange={(e) => setInto(e.target.value || undefined)}>
+                  {hasRacks && <option value="">{isVi ? 'Vào tủ' : 'In a rack'}</option>}
+                  {desks.map((d) => (
+                    <option key={d.id} value={d.id}>{standName(runtime.currentPhysical, d.id, isVi)}</option>
+                  ))}
+                </select>
+              ) : (
               <div className="segmented-control dc-catalog-to" role="group" aria-label={isVi ? 'Đặt thiết bị vào' : 'Put devices in'}>
-                {[false, true].map((desk) => (
-                  <button key={String(desk)} type="button" data-testid={desk ? 'catalog-to-desk' : 'catalog-to-rack'} aria-pressed={toDesk === desk} className={toDesk === desk ? 'active' : ''} onClick={() => setToDesk(desk)}>
-                    {desk ? (isVi ? 'Lên bàn' : 'On the desk') : isVi ? 'Vào tủ' : 'In a rack'}
+                {[
+                  ...(hasRacks ? [{ id: undefined, testId: 'catalog-to-rack', name: isVi ? 'Vào tủ' : 'In a rack', on: !toDesk }] : []),
+                  // The first desk is there as soon as something is put on it.
+                  ...(desks.length > 1
+                    ? desks.map((d) => ({ id: d.id, testId: `catalog-to-${d.id}`, name: standName(runtime.currentPhysical, d.id, isVi), on: (toDesk || !hasRacks) && target?.id === d.id }))
+                    : [{ id: desks[0]?.id ?? 'desk-1', testId: 'catalog-to-desk', name: isVi ? 'Lên bàn' : 'On the desk', on: toDesk }]),
+                ].map((o) => (
+                  <button key={o.testId} type="button" data-testid={o.testId} aria-pressed={o.on} className={o.on ? 'active' : ''} onClick={() => setInto(o.id)}>
+                    {o.name}
                   </button>
                 ))}
               </div>
+              )
             )}
             <div className="dc-catalog-list">
               {!catalogQuery && (
@@ -473,6 +507,39 @@ export function DataCenterStudio() {
                   </span>
                 </button>
               )}
+              {!catalogQuery && viewMode === 'rack-3d' &&
+                ([['desk', isVi ? 'Bàn' : 'Desk', isVi ? 'Kê thiết bị' : 'For devices', 'desktop'], ['pole', isVi ? 'Cột camera' : 'Camera pole', isVi ? 'Tối đa 3 camera' : 'Up to 3 cameras', 'camera']] as const).map(([kind, name, note, icon]) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    draggable
+                    className="dc-catalog-item"
+                    data-testid={`r3d-add-${kind}`}
+                    onDragStart={(e) => {
+                      standDrag(e, kind);
+                      if (!catalogPinned) window.setTimeout(() => setDragging(true));
+                    }}
+                    onDragEnd={(e) => {
+                      setDragging(false);
+                      if (e.dataTransfer.dropEffect !== 'none') placed();
+                    }}
+                    onClick={() => {
+                      const id = addStand(kind);
+                      if (!id) return;
+                      placed();
+                      selectDevice(undefined);
+                      useHand.setState({ stand: id });
+                    }}
+                  >
+                    <span className="device-icon dc-rack-icon">
+                      <Glyph name={icon} size={26} />
+                    </span>
+                    <span className="dc-cat-text">
+                      <strong>{name}</strong>
+                      <small>{note}</small>
+                    </span>
+                  </button>
+                ))}
               {filteredCatalog.map((profile) => (
                 <button
                   key={profile.id}
@@ -492,12 +559,12 @@ export function DataCenterStudio() {
                   data-testid={`catalog-add-${profile.id}`}
                   onClick={() => {
                     const id = `${profile.category.slice(0, 3)}-${Date.now().toString(36).slice(-4)}`;
-                    const res = dispatch({
-                      type: 'device.create',
-                      deviceId: id,
-                      profileId: profile.id,
-                    });
-                    if (!res.ok) return;
+                    const pole = profile.category === 'camera' ? posts.find((p) => p.id === lastPole && p.items.length < POLE.perPole) : undefined;
+                    const desk = viewMode === 'rack-3d' && (toDesk || !hasRacks) && !auto && profile.category !== 'camera' && target && target.items.length < target.columns * BENCH.tiers ? target : undefined;
+                    const to = pole ?? desk;
+                    const commands = createOnStand({ type: 'device.create', deviceId: id, profileId: profile.id }, to && { standId: to.id });
+                    if (!dispatch(commands.length > 1 ? { type: 'batch', commands } : commands[0]!).ok) return;
+                    lookIn(id);
                     placed();
                     // In 3D the next click says which rack and unit it goes into.
                     if (viewMode === 'rack-3d' && hasRacks && !toDesk && profile.rackMountable) startMove(id);
@@ -530,7 +597,7 @@ export function DataCenterStudio() {
                 </div>
               }
             >
-              <Rack3DCanvas compatiblePortKeys={candidates} />
+              <Rack3DCanvas compatiblePortKeys={candidates} onCatalog={openCatalog} />
             </Suspense>
             </ErrorBoundary>
           )}

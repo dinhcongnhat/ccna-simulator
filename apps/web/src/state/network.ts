@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { cageOf, compatibleMedia, fitCopper, fitOptic, fitPair, handyCable, sameFormFactor, linkConditions, mediaFault, opticsFor, CliSession, LabRun, Router, Switch, Topology, runToEnd, createDevice, createShell, type Annotation, type CableType, type Cage, type Optic, type PortPlan, type PortType, type Device, type Interface, type LinkConditions, type Shell } from '@ccna-sim/engine';
+import { cageOf, compatibleMedia, fitCopper, fitOptic, fitPair, handyCable, sameFormFactor, linkConditions, mediaFault, opticsFor, CliSession, LabRun, Router, Switch, Topology, runToEnd, createDevice, createShell, takesExecEverywhere, type Annotation, type CableType, type Cage, type Optic, type PortPlan, type PortType, type Device, type Interface, type LinkConditions, type Shell } from '@ccna-sim/engine';
 import { useUiPrefs } from '../i18n/locale';
 import { OFFICE, officeZones, translateZones } from './officeNetwork';
 
@@ -69,11 +69,11 @@ function fitModules(a: Interface, b: Interface, cable: 'auto' | CableType): void
   const first = ma?.fiber ?? mb?.fiber;
   const fiber = cable === 'auto' ? (first === 'sm' ? 'sm' : 'mm') : cable === 'fiber-sm' ? 'sm' : 'mm';
   if (cable === 'auto' && !first && sameFormFactor(ca, cb)) return;
-  if (ma && mb && ma.fiber === fiber && mb.fiber === fiber && ma.mbps === mb.mbps) return;
+  if (ma && mb && ma.fiber === fiber && ma.type === mb.type) return;
   // A module that is in already asks for its twin across; when there is none, both ends get a new pair.
   const lead = [a, b].find((i) => i.transceiver?.fiber === fiber);
   const other = lead === a ? b : a;
-  const twin = lead && opticsFor(cageOf(other)!).find((o) => o.module.fiber === fiber && o.module.mbps === lead.transceiver!.mbps);
+  const twin = lead && opticsFor(cageOf(other)!).find((o) => o.module.type === lead.transceiver!.type);
   if (twin) fitOptic(other, twin.optic);
   else fitPair(a, b, fiber);
 }
@@ -173,7 +173,7 @@ export const useNetwork = create<NetworkState>((set, get) => ({
   shellFor: (device) => {
     const { shells } = get();
     let shell = shells.get(device.id);
-    if (!shell) shells.set(device.id, (shell = createShell(device)));
+    if (!shell) shells.set(device.id, (shell = takesExecEverywhere(createShell(device))));
     return shell;
   },
   setOptic: (iface, optic) => {

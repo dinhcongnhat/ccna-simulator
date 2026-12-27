@@ -3,16 +3,17 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { CableSegment, Id, PortRef, ProjectedDevice, Rack } from '@ccna-sim/contracts';
 import { SAFETY_LIMITS } from '@ccna-sim/contracts';
-import { mmToMeters as m, type BenchLayout } from '@ccna-sim/lab-domain';
+import { mmToMeters as m, type Desk, type Footprint, type Pole } from '@ccna-sim/lab-domain';
 import { Boxes, KitContext, Lamps, makeKit, rgb, useKit, useOwned, useRedraw, type Box, type Group, type Kit, type LampGroup } from './gpu';
 import { HEADER, SIGN, cabinetSolid, lightLines, railSheets, shapeOf, shines } from './cabinet';
-import { cableways, deskBoards, deskFrame, deskSpan } from './desk';
+import { cableways, deskBoards, deskFoot, deskFrame, deskSpan } from './desk';
 import { gearCase } from './gear';
 import { partsOf, type PlugLook } from './hardware';
+import { ceilingLights, ceilingSheet, fittings, paintCeiling, paintLabFloor, paintWall, wallSheets, wallsOf } from './lab';
 import { fitLines, makeReflections, makeSurfaces, neverThin, tune, type Surfaces } from './materials';
 import { Models, modelName } from './models';
-import { HEAD, headYaw, poleSolid, polesOf, sightOf } from './pole';
-import { paintFloor, paintHeaders, paintRails, paintSkin, paintWood, skinKey, usedUnits } from './skins';
+import { HEAD, headYaw, poleFoot, poleSolid, sightOf } from './pole';
+import { paintHeaders, paintRails, paintSkin, paintWood, skinKey, usedUnits } from './skins';
 import { gearHeight, rackFrame, yawOf, type Placed } from './scene';
 import { cableLine, cableRadius, joinTubes, seedOf, tubeOf, type Tube, type V3 } from './wire';
 
@@ -57,7 +58,7 @@ const footOf = (r: Rack): V3 => r.positionMm.map(m) as unknown as V3;
 const PIECE: Box = [0, 0, 0, 1, 1, 1, '#ffffff'];
 
 /** Light, air, floor and walls. */
-export const Surroundings = memo(function Surroundings({ dark, high, area, facing }: { dark: boolean; high: boolean; /** Left, right, back and front of what stands in the room. */ area: readonly [number, number, number, number]; /** The side the viewer is on: 1 in front, -1 behind. */ facing: 1 | -1 }) {
+export const Surroundings = memo(function Surroundings({ dark, high, area, walls: reach, facing }: { dark: boolean; high: boolean; /** Left, right, back and front of what stands in the room. */ area: readonly [number, number, number, number]; /** The floor from wall to wall, in mm. */ walls: Footprint; /** The side the viewer is on: 1 in front, -1 behind. */ facing: 1 | -1 }) {
   const { surfaces, carry } = useRoomKit();
   const { gl, scene } = useThree();
   const invalidate = useRedraw();
@@ -87,47 +88,33 @@ export const Surroundings = memo(function Surroundings({ dark, high, area, facin
     return carry.follow(() => void (gl.shadowMap.needsUpdate = true));
   }, [gl, carry]);
 
-  const tiles = useOwned(() => paintFloor(dark), [dark]);
+  const room = wallsOf(reach);
+  const size = Object.values(room);
+  const wide = room.right - room.left;
+  const tiles = useOwned(() => paintLabFloor(dark), [dark]);
   const floor = useOwned(() => {
-    const [w, d] = [x1 - x0 + 24, z1 - z0 + 24];
+    // It goes on under the viewer, who may stand outside the room.
+    const [w, d] = [wide + 16, room.front - room.back + 24];
     const g = new THREE.PlaneGeometry(w, d);
-    g.rotateX(-Math.PI / 2).translate(middle, 0, (z0 + z1) / 2);
+    g.rotateX(-Math.PI / 2).translate((room.left + room.right) / 2, 0, (room.back + room.front) / 2);
     const [p, uv] = [g.getAttribute('position'), g.getAttribute('uv')];
     // The joints lie on whole tiles of the room, however large the floor is.
-    for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / 0.6 + 0.5, -p.getZ(i) / 0.6 + 0.5);
+    for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / 2.4 + 0.125, -p.getZ(i) / 2.4 + 0.125);
     return g;
-  }, [x0, x1, z0, z1]);
-  const walls = useOwned(() => {
-    const [low, mid, top] = (dark ? ['#101e33', '#12233c', '#0a1423'] : ['#dfe6ee', '#eef2f7', '#f7f9fc']).map(rgb) as [V3, V3, V3];
-    const g = new THREE.BufferGeometry();
-    const [position, color]: [number[], number[]] = [[], []];
-    const [cove, foot, seam, edge, lamp] = (dark ? ['#1d3f66', '#0a1422', '#0b1729', '#1b3150', '#7fd0ff'] : ['#ffffff', '#c3cedb', '#d3dce6', '#ffffff', '#ffffff']).map(rgb) as [V3, V3, V3, V3, V3];
-    const levels = [[0, foot], [0.09, foot], [0.091, low], [1.5, mid], [2.2, mid], [2.62, cove], [2.63, cove], [3.3, mid], [9, top]] as const;
-    const [l, r] = [x0 - 11.5, x1 + 11.5];
-    // Each wall is seen from inside only: standing behind it, one looks through it.
-    for (const [ax, az, bx, bz] of [[l, z0 - 2.6, r, z0 - 2.6], [r, z1 + 2.6, l, z1 + 2.6], [l, z1 + 2.6, l, z0 - 2.6], [r, z0 - 2.6, r, z1 + 2.6]] as const) {
-      const long = Math.hypot(bx - ax, bz - az);
-      const [ux, uz] = [(bx - ax) / long, (bz - az) / long];
-      /** A piece of the wall, from `s` to `t` metres along it, this much in front of it. */
-      const piece = (s: number, t: number, y0: number, y1: number, c0: V3, c1: V3, out = 0) => {
-        const at = (k: number, y: number) => [ax + ux * k - uz * out, y, az + uz * k + ux * out];
-        for (const [k, y, c] of [[s, y0, c0], [t, y0, c0], [t, y1, c1], [s, y0, c0], [t, y1, c1], [s, y1, c1]] as const) {
-          position.push(...at(k, y));
-          color.push(...c);
-        }
-      };
-      for (let i = 1; i < levels.length; i++) piece(0, long, levels[i - 1]![0], levels[i]![0], levels[i - 1]![1], levels[i]![1]);
-      // Panels, and a line of light above them.
-      for (let k = (long / 2) % 1.2; k < long; k += 1.2) {
-        piece(k - 0.007, k + 0.001, 0.09, 2.55, seam, seam, 0.006);
-        piece(k + 0.001, k + 0.005, 0.09, 2.55, edge, edge, 0.006);
-      }
-      piece(0, long, 2.616, 2.634, lamp, lamp, 0.01);
-    }
-    g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
-    return g;
-  }, [x0, x1, z0, z1, dark]);
+  }, size);
+  const sheets = useOwned(() => {
+    const { long, short } = wallSheets(room);
+    return { long, short, dispose: () => [long, short].forEach((g) => g.dispose()) };
+  }, size);
+  const facingWall = useOwned(() => paintWall(wide, dark), [wide, dark]);
+  const sideWall = useOwned(() => paintWall(room.front - room.back, dark, true), [room.front, room.back, dark]);
+  const ceiling = useOwned(() => ceilingSheet(room), size);
+  const boards = useOwned(() => paintCeiling(dark), [dark]);
+  const fitted = useOwned(() => fittings(room, dark), [...size, dark]);
+  const one = useMemo(() => [still('-fittings', [PIECE])], []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const lamps = useMemo(() => [still('-lamps', ceilingLights(room, dark))], [...size, dark]);
+  useLayoutEffect(invalidate, [facingWall, sideWall, fitted, invalidate]);
   const air = dark ? '#0f1c30' : '#e4eaf1';
   return (
     <>
@@ -137,9 +124,22 @@ export const Surroundings = memo(function Surroundings({ dark, high, area, facin
       {/* The lamps stand on the viewer's side, so the face looked at is never in shadow. */}
       <Sun area={area} facing={facing} shadows={high} strength={dark ? 3.1 : 2.3} />
       <directionalLight position={[middle - 3.4, 1.6, 4 * facing]} intensity={dark ? 1.1 : 0.8} color="#cfe3ff" />
-      <mesh geometry={walls} raycast={() => {}} frustumCulled={false}>
-        <meshBasicMaterial vertexColors toneMapped={false} fog={false} />
+      {/* Drawn upside down as well: the floor lets a little of it through, like a polished one. */}
+      {(high ? [1, -1] : [1]).map((up) => (
+        <group key={up} scale={[1, up, 1]}>
+          <mesh geometry={sheets.long} raycast={() => {}} frustumCulled={false}>
+            <meshBasicMaterial map={facingWall} toneMapped={false} fog={false} />
+          </mesh>
+          <mesh geometry={sheets.short} raycast={() => {}} frustumCulled={false}>
+            <meshBasicMaterial map={sideWall} toneMapped={false} fog={false} />
+          </mesh>
+        </group>
+      ))}
+      <mesh geometry={ceiling} raycast={() => {}} frustumCulled={false}>
+        <meshBasicMaterial map={boards} toneMapped={false} fog={false} />
       </mesh>
+      <Boxes groups={one} shape={fitted} material={surfaces.painted} />
+      <Boxes groups={lamps} material={surfaces.lit} />
       <mesh geometry={floor} raycast={() => {}} renderOrder={-2} receiveShadow>
         <meshStandardMaterial map={tiles} roughness={0.62} metalness={0.05} transparent={high} opacity={high ? (dark ? 0.86 : 0.9) : 1} />
       </mesh>
@@ -275,22 +275,13 @@ function Headers({ racks, devices }: { racks: readonly Rack[]; devices: readonly
   return <mesh geometry={geometry} material={material} frustumCulled={false} raycast={() => {}} renderOrder={2} />;
 }
 
-/** The desk, its shelves, and the trays and ladder that carry the cables. */
-export const Desk = memo(function Desk({ layout, racks, devices, cables, dark, high }: { layout?: BenchLayout; racks: readonly Rack[]; devices: readonly ProjectedDevice[]; cables: readonly CableSegment[]; dark: boolean; high: boolean }) {
-  const { surfaces, plane } = useRoomKit();
-  const ways = useMemo(() => (layout ? [still('-ways', cableways(devices, racks, cables))] : []), [layout, racks, devices, cables]);
-  return (
-    <>
-      <Boxes groups={ways} material={surfaces.metal} solid />
-      {layout && <DeskBody layout={layout} dark={dark} high={high} surfaces={surfaces} plane={plane} />}
-    </>
-  );
-});
+/** Desks and poles are carried under a name of their own, so none is taken for a device. */
+export const standKey = (id: Id) => `stand:${id}`;
 
-function DeskBody({ layout, dark, high, surfaces, plane }: { layout: BenchLayout; dark: boolean; high: boolean; surfaces: Surfaces; plane: THREE.BufferGeometry }) {
-  const size = [layout.leftMm, layout.zMm, layout.columns, layout.tiers];
-  const frame = useOwned(() => deskFrame(layout), size);
-  const boards = useOwned(() => deskBoards(layout), size);
+/** The desks with their shelves, and the ladder that carries the cables over the racks. */
+export const Desks = memo(function Desks({ desks, racks, cables, dark, high }: { desks: readonly Desk[]; racks: readonly Rack[]; cables: readonly CableSegment[]; dark: boolean; high: boolean }) {
+  const { surfaces, plane } = useRoomKit();
+  const ways = useMemo(() => [still('-ways', cableways(racks, cables))], [racks, cables]);
   const wood = useOwned(() => paintWood(dark), [dark]);
   const invalidate = useRedraw();
   useLayoutEffect(() => {
@@ -299,17 +290,37 @@ function DeskBody({ layout, dark, high, surfaces, plane }: { layout: BenchLayout
     if (first) surfaces.wood.needsUpdate = true;
     invalidate();
   }, [surfaces, wood, invalidate]);
-  const one = useMemo(() => [still('-desk', [PIECE])], []);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const shade = useMemo(() => {
-    const { left, right, back, front } = deskSpan(layout);
-    return [still('-desk', [[(left + right) / 2, 0.0014, (back + front) / 2, (right - left) * 1.7, (front - back) * 2.3, 1, dark ? '#030813' : '#8b99ab', -Math.PI / 2]])];
-  }, [...size, dark]);
+  const shade = useMemo(
+    () =>
+      desks.map((d) => {
+        const { left, right, back, front } = deskSpan(d);
+        return still(standKey(d.id), [[0, 0.0014, (back + front) / 2 - m(d.zMm), (right - left) * 1.7, (front - back) * 2.3, 1, dark ? '#030813' : '#8b99ab', -Math.PI / 2]], deskFoot(d));
+      }),
+    [desks, dark],
+  );
+  const sizes = [...new Set(desks.map((d) => `${d.columns}x${d.tiers}`))];
   return (
     <>
-      <Boxes groups={one} shape={frame} material={surfaces.painted} mirrored={high} solid />
-      <Boxes groups={one} shape={boards} material={surfaces.wood} mirrored={high} solid />
+      <Boxes groups={ways} material={surfaces.metal} solid />
+      {sizes.map((size) => (
+        <DeskSize key={size} desks={desks.filter((d) => `${d.columns}x${d.tiers}` === size)} high={high} />
+      ))}
       <Boxes groups={shade} shape={plane} material={surfaces.shade} order={0} />
+    </>
+  );
+});
+
+/** All desks of one size, in one drawing. */
+function DeskSize({ desks, high }: { desks: readonly Desk[]; high: boolean }) {
+  const { surfaces } = useRoomKit();
+  const { columns, tiers } = desks[0]!;
+  const frame = useOwned(() => deskFrame({ columns, tiers }), [columns, tiers]);
+  const boards = useOwned(() => deskBoards({ columns, tiers }), [columns, tiers]);
+  const groups = useMemo(() => desks.map((d) => still(standKey(d.id), [PIECE], deskFoot(d))), [desks]);
+  return (
+    <>
+      <Boxes groups={groups} shape={frame} material={surfaces.painted} mirrored={high} solid />
+      <Boxes groups={groups} shape={boards} material={surfaces.wood} mirrored={high} solid />
     </>
   );
 }
@@ -444,14 +455,11 @@ function Heads({ places, mirrored }: { places: readonly Placed[]; mirrored: bool
 }
 
 /** The poles the cameras hang on. */
-export const Poles = memo(function Poles({ layout, dark, high }: { layout: BenchLayout; dark: boolean; high: boolean }) {
+export const Poles = memo(function Poles({ posts, dark, high }: { posts: readonly Pole[]; dark: boolean; high: boolean }) {
   const { surfaces, plane } = useRoomKit();
   const solid = useOwned(() => poleSolid(), []);
-  const key = polesOf(layout).join('|');
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const feet = useMemo(() => polesOf(layout), [key]);
-  const groups = useMemo(() => feet.map((at, i) => still(`-pole-${i}`, [PIECE], at)), [feet]);
-  const shade = useMemo(() => feet.map((at, i) => still(`-pole-${i}`, [[0, 0.0013, 0, 0.72, 0.72, 1, dark ? '#020610' : '#8b99ab', -Math.PI / 2]], at)), [feet, dark]);
+  const groups = useMemo(() => posts.map((p) => still(standKey(p.id), [PIECE], poleFoot(p))), [posts]);
+  const shade = useMemo(() => posts.map((p) => still(standKey(p.id), [[0, 0.0013, 0, 0.72, 0.72, 1, dark ? '#020610' : '#8b99ab', -Math.PI / 2]], poleFoot(p))), [posts, dark]);
   return (
     <>
       <Boxes groups={groups} shape={solid} material={surfaces.painted} mirrored={high} solid />

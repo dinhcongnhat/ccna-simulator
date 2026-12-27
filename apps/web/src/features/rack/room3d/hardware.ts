@@ -1,7 +1,7 @@
 import type { Id, ProjectedDevice, ProjectedPort } from '@ccna-sim/contracts';
 import type { Box, Lamp } from './gpu';
 import { gearHeight, socketSize } from './scene';
-import { STATUS_LAMPS, isPassive } from './skins';
+import { STATUS_LAMPS, fanSize, fanSpots, isPassive } from './skins';
 
 /** The small parts of a device that stand out of its front: socket frames, plugs, drive bays, lamps. In mm around its middle. */
 
@@ -43,6 +43,19 @@ function socket(out: Parts, p: ProjectedPort, gear: boolean, plug?: PlugLook) {
       box(0, 0, 9, 19, 13, 17, boot);
       box(0, 0, 20, 10, 9, 7, '#0a0e14');
     }
+  } else if (p.role === 'stack') {
+    // Two rows of gold in a metal shroud; the plug is a flat metal head with two thumbscrews.
+    if (plug) {
+      box(0, 0, 9, w - 1.6, h - 1.4, 17, '#c3ccd6');
+      box(0, 0, 24, w + 3, h + 3.4, 15, '#232c38');
+      box(0, h / 2 + 1.9, 24, w - 7, 0.6, 9, boot);
+      for (const side of [-1, 1]) {
+        box(side * (w / 2 + 4), 0, 20, 4.4, 4.4, 22, STEEL);
+        box(side * (w / 2 + 4), 0, 33, 6, 6, 6, '#7d8995');
+      }
+      box(0, 0, 35, 15, 12.4, 9, '#161c25');
+    } else for (const row of [-1, 1]) box(0, row * 1.6, 1.1, w - 5, 0.9, 1.2, '#d9a441');
+    for (const side of [-1, 1]) box(side * (w / 2 + 4), 0, 1.2, 5, 5, 2.4, TRIM);
   } else if (fiber) {
     if (plug?.media === 'sfp-dac') {
       box(0, 0, 7, w - 1.4, 8.4, 13, STEEL);
@@ -72,7 +85,7 @@ function socket(out: Parts, p: ProjectedPort, gear: boolean, plug?: PlugLook) {
 function lampOf(p: ProjectedPort, gear: boolean): Lamp | undefined {
   const lit = LAMP[p.led];
   const outlet = p.connector === 'iec-c13';
-  if (!lit || !(p.role === 'network' || p.role === 'passive' || outlet)) return undefined;
+  if (!lit || !(p.role === 'network' || p.role === 'stack' || p.role === 'passive' || outlet)) return undefined;
   const [w, h] = socketSize(p, true).map((v) => v * 1000) as [number, number];
   const [x, y, z] = p.anchorMm;
   return [x - (outlet ? 0 : w / 2 - 1.6), y + h / 2 + (outlet ? 4.4 : gear ? 2.2 : 3.2), z + (p.outwardNormal[2] || 1) * 2.4, lit, gear ? 7.5 : 11];
@@ -94,6 +107,19 @@ export function partsOf(device: ProjectedDevice, gear: boolean, plugs: ReadonlyM
     }
     // Folded edges catch the light.
     for (const side of [-1, 1]) out.solid.push([0, side * (high / 2 - 0.7), z + 0.9, 438, 1, 1.8, TRIM]);
+  }
+  // At the back: a frame around every fan, a handle and a latch on every power supply.
+  if (!isPassive(device) && device.category !== 'pdu') {
+    for (const x of fanSpots(device)) {
+      const wide = fanSize(high);
+      for (const side of [-1, 1]) out.solid.push([x + side * wide * 0.55, 0, -z - 1, 1.6, wide + 1.5, 2, TRIM], [x, side * wide * 0.52, -z - 1, wide * 1.1, 1.6, 2, TRIM]);
+      out.solid.push([x, 0, -z - 0.9, wide * 0.3, wide * 0.3, 1.6, DARK]);
+    }
+    for (const p of device.ports) {
+      if (p.role !== 'power' || p.face !== 'rear') continue;
+      const [x, y] = [p.anchorMm[0], p.anchorMm[1]];
+      out.solid.push([x + 17, y + 6, -z - 4, 1.8, 16, 7, STEEL], [x + 17, y - 9, -z - 1.6, 5, 4, 3, '#d8572f']);
+    }
   }
   if (device.category === 'server') {
     const pitch = device.widthMm * 0.07 + 1.5;

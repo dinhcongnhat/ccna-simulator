@@ -1,9 +1,10 @@
 import type { DragEvent } from 'react';
 import { getDeviceProfile } from '@ccna-sim/device-catalog';
-import { benchLayout, checkSlot, hangs, planShift, planSwap, unitRange } from '@ccna-sim/lab-domain';
-import type { BasicCommand, DomainError, Id, MountFace } from '@ccna-sim/contracts';
+import { checkSlot, hangs, mmToMeters, pileable, pileHeightMm, planShift, planSwap, unitRange, type Desk } from '@ccna-sim/lab-domain';
+import type { BasicCommand, DomainError, Id, MountFace, Stand } from '@ccna-sim/contracts';
 import { useStudio } from '../../state/studio';
-import { putOnDesk, shift, unmount } from './actions';
+import { createOnStand, lookIn, pileOn, putOnStand, shift, unmount } from './actions';
+import type { DeskSlot } from './room3d/state';
 
 const profileType = 'application/x-cnet-profile';
 const deviceType = 'application/x-cnet-chassis';
@@ -15,6 +16,21 @@ export function hardwareDrag(e: DragEvent, id: string, existing = false) {
   e.dataTransfer.effectAllowed = existing ? 'move' : 'copy';
   e.dataTransfer.setData(existing ? deviceType : profileType, id);
   dragged = existing ? { deviceId: id } : { profileId: id };
+}
+const standType = 'application/x-cnet-stand';
+let draggedStand: Stand['kind'] | undefined;
+/** A desk or a pole is dragged out of the catalog. */
+export function standDrag(e: DragEvent, kind: Stand['kind']) {
+  e.dataTransfer.effectAllowed = 'copy';
+  e.dataTransfer.setData(standType, kind);
+  dragged = undefined;
+  draggedStand = kind;
+}
+export function standOver(e: DragEvent): Stand['kind'] | undefined {
+  if (!draggedStand || !e.dataTransfer.types.includes(standType)) return undefined;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+  return draggedStand;
 }
 export function hardwareOver(e: DragEvent, existing = true) {
   const move = existing && e.dataTransfer.types.includes(deviceType);
@@ -44,6 +60,22 @@ export function lift(deviceId?: Id) {
 
 /** What is being dragged goes on a pole, wherever it is dropped. */
 export const draggingCamera = () => dragged !== undefined && 'profileId' in dragged && hangs(dragged.profileId);
+
+/** Held over the middle of a flat machine, another flat machine goes on top of it instead of beside it. */
+export function pileUnder(desks: readonly Desk[], spot: { desk: Id; place: number; middle: boolean } | undefined): DeskSlot | undefined {
+  if (!spot) return undefined;
+  const slot: DeskSlot = { desk: spot.desk, place: spot.place };
+  if (!spot.middle || !dragged) return slot;
+  const state = useStudio.getState().runtime.currentPhysical;
+  const profileOf = (id: Id) => state.devices.find((d) => d.id === id)?.profileId ?? '';
+  const mine = 'deviceId' in dragged ? dragged.deviceId : undefined;
+  if (!pileable(mine ? profileOf(mine) : (dragged as { profileId: Id }).profileId)) return slot;
+  // The one in the hand is gone from there, with all that lies on it.
+  const row = desks.find((d) => d.id === spot.desk)?.rows[spot.place] ?? [];
+  const left = mine && row.includes(mine) ? row.slice(0, row.indexOf(mine)) : row;
+  const top = left.at(-1);
+  return top && pileable(profileOf(top)) ? { ...slot, onto: { id: top, high: mmToMeters(pileHeightMm(state, left)) } } : slot;
+}
 
 /** Where the dragged hardware would land if dropped on this U, and whether it may. */
 export function landing(rackId: Id, u: number, mountFace: MountFace): Landing | undefined {
@@ -78,15 +110,23 @@ export function landing(rackId: Id, u: number, mountFace: MountFace): Landing | 
 }
 
 type Spot = { rackId: Id; startU: number; mountFace: MountFace };
+/** A place on a desk or a pole. */
+interface OnStand {
+  standId: Id;
+  place: number;
+  /** On top of this device. */
+  onto?: Id;
+}
+export const onStand = ({ desk, place, onto }: DeskSlot): OnStand => ({ standId: desk, place, onto: onto?.id });
 
-/** Puts a device that exists where it was dropped, or on the desk (at a place there, when one is given). False when it does not fit there. */
-export function settle(id: Id, at?: Spot | { desk: number }, land?: Landing): boolean {
+/** Puts a device that exists where it was dropped, or on a desk (at a place there, when one is given). False when it does not fit there. */
+export function settle(id: Id, at?: Spot | OnStand, land?: Landing): boolean {
   const { dispatch, selectDevice, projection, selectedIds } = useStudio.getState();
   const device = projection.devices.find((d) => d.id === id);
   if (!device) return false;
   const together = selectedIds.includes(id) && selectedIds.filter((x) => projection.devices.find((d) => d.id === x)?.placement).length > 1;
-  if (at && 'desk' in at && !together) return putOnDesk(id, at.desk);
-  if (!at || 'desk' in at) return unmount(together ? selectedIds : [id]);
+  if (at && 'standId' in at && !together) return at.onto ? pileOn([id], at.onto) : putOnStand(id, at.standId, at.place);
+  if (!at || 'standId' in at) return unmount(together ? selectedIds : [id]);
   if (!device.rackMountable) return false;
   if (land?.group) return shift(selectedIds, land.startU - device.placement!.startU);
   if (!land?.commands && at.startU === device.placement?.startU && at.rackId === device.placement.rackId && at.mountFace === device.placement.mountFace) return true;
@@ -99,26 +139,26 @@ export function dropHardware(
   e: DragEvent,
   placement?: Spot,
   logicalPosition?: { x: number; y: number },
-  /** The place on the desk it was dropped at, when it was not a rack. */
-  desk?: number,
+  /** The place on a desk or a pole it was dropped at, when it was not a rack. */
+  stand?: OnStand,
 ) {
   e.preventDefault();
-  const { dispatch, selectDevice, runtime } = useStudio.getState();
+  const { dispatch, selectDevice } = useStudio.getState();
   const id = e.dataTransfer.getData(deviceType);
   const profileId = e.dataTransfer.getData(profileType);
   const land = placement && landing(placement.rackId, placement.startU, placement.mountFace);
   dragged = undefined;
   const at = placement && { ...placement, startU: land && !land.error ? land.startU : placement.startU };
   if (id) {
-    settle(id, at ?? (desk === undefined ? undefined : { desk }), land);
+    settle(id, at ?? stand, land);
     return;
   }
   const profile = getDeviceProfile(profileId);
   if (!profile) return;
   const deviceId = profile.category.slice(0, 3) + '-' + crypto.randomUUID();
-  const create: BasicCommand = { type: 'device.create', profileId, deviceId, placement: profile.rackMountable ? at : undefined, logicalPosition };
+  const create = { type: 'device.create', profileId, deviceId, placement: profile.rackMountable ? at : undefined, logicalPosition } as const;
   // It takes the place it was dropped at; who stood there moves on by one.
-  const order = desk === undefined ? undefined : [...benchLayout(runtime.currentPhysical).slots.keys()];
-  order?.splice(desk!, 0, deviceId);
-  if (dispatch(order ? { type: 'batch', commands: [create, { type: 'desk.arrange', order }] } : create).ok) selectDevice(deviceId);
+  if (!dispatch({ type: 'batch', commands: stand?.onto ? [create, { type: 'stand.pile', deviceId, onto: stand.onto }] : createOnStand(create, stand) }).ok) return;
+  lookIn(deviceId);
+  selectDevice(deviceId);
 }

@@ -1,3 +1,4 @@
+import { DARK_DBM, launchPower, opticSpecs, signalOf } from '../core/signal';
 import { portSpeedMbps, shortName, type Interface } from '../devices/device';
 import type { Switch } from '../devices/switch';
 import type { SpanSession } from '../services/system-extras';
@@ -38,8 +39,54 @@ export function showSpan(sessions: Map<number, SpanSession>, id?: number): strin
 /** Readings of a module, always the same for the same port: a real one drifts by a hundredth or so. */
 function optic(p: Interface) {
   const n = [...p.mac].reduce((k, c) => (k * 31 + c.charCodeAt(0)) % 997, 7) / 997;
-  const lit = p.isUp;
-  return { temperature: 30 + n * 6, voltage: 3.28 + n * 0.04, current: 6 + n * 2, tx: p.adminUp ? -2.2 - n : -40, rx: lit ? -3.1 - n * 2 : -40 };
+  const link = p.link;
+  const far = link && (link.a === p ? link.b : link.a);
+  // Light arrives whether or not it is enough to bring the port up.
+  const lit = far && far.adminUp && !far.errDisabled && !far.offline && far.device.powered;
+  const rx = lit ? signalOf(link)?.rx?.[link.a === p ? 0 : 1] : undefined;
+  return { temperature: 30 + n * 6, voltage: 3.28 + n * 0.04, current: 6 + n * 2, tx: p.adminUp && !p.errDisabled ? (launchPower(p) ?? DARK_DBM) : DARK_DBM, rx: Math.max(DARK_DBM, rx ?? DARK_DBM) };
+}
+
+/** Where a module raises an alarm: outside the power its data sheet allows, with a warning a little before. */
+function limits(p: Interface) {
+  const s = opticSpecs(p.transceiver!.type)!;
+  return {
+    temperature: [75, 70, 0, -5],
+    voltage: [3.63, 3.46, 3.13, 2.97],
+    current: [18.5, 15, 4, 3],
+    tx: [s.tx[1] + 3, s.tx[1], s.tx[0], s.tx[0] - 4],
+    rx: [s.rx[1] + 3, s.rx[1], s.rx[0], s.rx[0] - 4],
+  } as const;
+}
+const flagOf = (v: number, [ha, hw, lw, la]: readonly number[]) => (v >= ha! ? '++' : v > hw! ? '+' : v <= la! ? '--' : v < lw! ? '-' : '');
+
+function transceiverDetail(ports: Interface[]): string {
+  const list = ports.filter((p) => p.media === 'fiber' && p.transceiver);
+  if (!list.length) return 'No transceivers present.';
+  const table = (title: string, unit: string, key: 'temperature' | 'voltage' | 'current' | 'tx' | 'rx', d: number) => [
+    '                                High Alarm  High Warn  Low Warn   Low Alarm',
+    `           ${title.padEnd(21)}Threshold   Threshold  Threshold  Threshold`,
+    `Port       ${unit.padEnd(21)}${unit.padEnd(12)}${unit.padEnd(11)}${unit.padEnd(11)}${unit}`,
+    '---------  -------------------  ----------  ---------  ---------  ---------',
+    ...list.map((p) => {
+      const v = optic(p)[key];
+      const t = limits(p)[key];
+      return `${shortName(p.name).padEnd(11)}${`${v.toFixed(d).padStart(8)} ${flagOf(v, t)}`.padEnd(19)}  ${t[0].toFixed(d).padStart(10)}  ${t[1].toFixed(d).padStart(9)}  ${t[2].toFixed(d).padStart(9)}  ${t[3].toFixed(d).padStart(9)}`;
+    }),
+    '',
+  ];
+  return [
+    'mA: milliamperes, dBm: decibels (milliwatts), NA or N/A: not applicable.',
+    '++ : high alarm, +  : high warning, -  : low warning, -- : low alarm.',
+    'A2D readouts (if they differ), are reported in parentheses.',
+    'The threshold values are calibrated.',
+    '',
+    ...table('Temperature', '(Celsius)', 'temperature', 1),
+    ...table('Voltage', '(Volts)', 'voltage', 2),
+    ...table('Current', '(mA)', 'current', 1),
+    ...table('Optical Transmit Power', '(dBm)', 'tx', 1).map((l) => l.replace('Optical Transmit Power', 'Transmit Power       ')),
+    ...table('Receive Power', '(dBm)', 'rx', 1),
+  ].join('\n').trimEnd();
 }
 
 const transceivers = (ports: Interface[]) => {
@@ -56,7 +103,7 @@ const transceivers = (ports: Interface[]) => {
     '---------  -----------  -------  --------  --------',
     ...list.map((p) => {
       const o = optic(p);
-      return `${shortName(p.name).padEnd(10)}${f(o.temperature, 12)}${f(o.voltage, 9, 2)}${f(o.tx, 10)}${f(o.rx, 10)}${o.rx <= -40 && p.adminUp ? '  --' : ''}`;
+      return `${shortName(p.name).padEnd(10)}${f(o.temperature, 12)}${f(o.voltage, 9, 2)}${f(o.tx, 10)}${f(o.rx, 10)}${p.adminUp && flagOf(o.rx, limits(p).rx) ? `  ${flagOf(o.rx, limits(p).rx)}` : ''}`;
     }),
   ].join('\n');
 };
@@ -89,9 +136,10 @@ function tcam(sw: Switch): string {
 const at = (sw: Switch, name: string | undefined) => sw.iface((name ?? '').replace(/\s+/g, ''));
 
 export const SWITCH_SHOW_COMMANDS: Command[] = [
-  { syntax: 'show interfaces transceiver detail', modes: EXEC, help: 'Temperature, voltage and light levels of the modules', run: (s) => transceivers(requireIos(s).interfaces) },
+  { syntax: 'show interfaces transceiver', modes: EXEC, help: 'Light levels of every module', run: (s) => transceivers(requireIos(s).interfaces) },
+  { syntax: 'show interfaces transceiver detail', modes: EXEC, help: 'Temperature, voltage and light levels of the modules', run: (s) => transceiverDetail(requireIos(s).interfaces) },
   { syntax: 'show interfaces <name> transceiver', modes: EXEC, help: 'Light levels of one module', run: (s, [n]) => transceivers([requireIos(s).iface(n!)]) },
-  { syntax: 'show interfaces <name> transceiver detail', modes: EXEC, help: 'Light levels of one module', run: (s, [n]) => transceivers([requireIos(s).iface(n!)]) },
+  { syntax: 'show interfaces <name> transceiver detail', modes: EXEC, help: 'Light levels of one module', run: (s, [n]) => transceiverDetail([requireIos(s).iface(n!)]) },
   { syntax: 'show ip dhcp snooping statistics', modes: EXEC, help: 'DHCP messages passed and dropped', run: (s) => {
     const x = requireSwitch(s).snoopStats;
     return [` Packets Forwarded                                     = ${x.forwarded}`, ` Packets Dropped                                       = ${x.dropped}`, ` Packets Dropped From untrusted ports                  = ${x.untrusted}`].join('\n');

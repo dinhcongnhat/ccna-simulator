@@ -62,7 +62,7 @@ export function resolvePhysicalPaths(state: PhysicalTopology): PhysicalPathResol
   const deviceMap = new Map<Id, PhysicalDevice>(state.devices.map((d) => [d.id, d]));
 
   // Only data-plane cables (network / passive copper or fiber) participate in the Ethernet path graph.
-  const dataCables = state.cables.filter((c) => c.media !== 'console' && c.media !== 'power');
+  const dataCables = state.cables.filter((c) => !['console', 'power', 'stack'].includes(c.media));
 
   // Map portKey -> list of attached external data cables (should be <= 1 in valid state).
   const cablesByPort = new Map<string, CableSegment[]>();

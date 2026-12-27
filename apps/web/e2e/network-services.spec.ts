@@ -160,5 +160,7 @@ test('model menu works inside the compact toolbar', async ({ page }) => {
   await page.getByTestId('model-menu-switch').click();
   await page.getByTestId('add-switch-52').click();
   await expect(page.locator('.device-node')).toHaveCount(19);
-  await bar.locator('select').selectOption('fiber-sm');
+  await page.getByTestId('sandbox-cable').click();
+  await page.getByTestId('sandbox-cable-fiber-sm').click();
+  await expect(page.getByTestId('sandbox-cable')).toContainText('ingle-mode');
 });

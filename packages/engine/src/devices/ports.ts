@@ -6,11 +6,14 @@ export type Cage = Exclude<PortType, 'ge'>;
 export type FiberMode = 'mm' | 'sm';
 /** What a module joins: a kind of fiber, or `t` for twisted pair, the module with an RJ45 socket. */
 export type ModuleMedia = FiberMode | 't';
-/** A module in a cage: what it joins, and its rate when that is lower than the cage's (`mm@1000` in a 10G cage). */
-export type Optic = ModuleMedia | `${ModuleMedia}@${number}`;
+/** The modules on offer: one for each kind of cable, and `er` (40 km) and `zr` (80 km) for long runs of single mode. */
+export type ModuleGrade = ModuleMedia | 'er' | 'zr';
+/** A module in a cage: its kind, and its rate when that is lower than the cage's (`mm@1000` in a 10G cage). */
+export type Optic = ModuleGrade | `${ModuleGrade}@${number}`;
 
 export interface Transceiver {
   type: string;
+  grade: ModuleGrade;
   fiber: ModuleMedia;
   /** nm; 0 on copper. */
   wavelength: number;
@@ -31,12 +34,13 @@ export const PORT_TYPES: Record<PortType, { prefix: string; short: string; mbps:
  */
 export const CAGE_RATES: Record<Cage, number[]> = { sfp: [1_000], 'sfp+': [10_000, 1_000], sfp28: [25_000, 10_000, 1_000], qsfp28: [100_000, 40_000, 25_000, 10_000, 1_000] };
 
-const MODULES: Record<number, Partial<Record<ModuleMedia, [type: string, wavelength: number]>>> = {
-  1_000: { mm: ['1000BASE-SX', 850], sm: ['1000BASE-LX', 1310], t: ['1000BASE-T', 0] },
-  10_000: { mm: ['10GBASE-SR', 850], sm: ['10GBASE-LR', 1310], t: ['10GBASE-T', 0] },
+const GRADES = ['mm', 'sm', 'er', 'zr', 't'] as const;
+const MODULES: Record<number, Partial<Record<ModuleGrade, [type: string, wavelength: number]>>> = {
+  1_000: { mm: ['1000BASE-SX', 850], sm: ['1000BASE-LX', 1310], er: ['1000BASE-EX', 1310], zr: ['1000BASE-ZX', 1550], t: ['1000BASE-T', 0] },
+  10_000: { mm: ['10GBASE-SR', 850], sm: ['10GBASE-LR', 1310], er: ['10GBASE-ER', 1550], zr: ['10GBASE-ZR', 1550], t: ['10GBASE-T', 0] },
   25_000: { mm: ['25GBASE-SR', 850], sm: ['25GBASE-LR', 1310] },
-  40_000: { mm: ['40GBASE-SR4', 850], sm: ['40GBASE-LR4', 1310] },
-  100_000: { mm: ['100GBASE-SR4', 850], sm: ['100GBASE-LR4', 1310] },
+  40_000: { mm: ['40GBASE-SR4', 850], sm: ['40GBASE-LR4', 1310], er: ['40GBASE-ER4', 1310] },
+  100_000: { mm: ['100GBASE-SR4', 850], sm: ['100GBASE-LR4', 1310], er: ['100GBASE-ER4L', 1310] },
 };
 
 export const cageOf = (i: Interface): Cage | undefined => (i.media === 'fiber' ? (i.cage ?? 'sfp') : undefined);
@@ -48,17 +52,17 @@ export const sameFormFactor = (a: Cage, b: Cage): boolean => isQuad(a) === isQua
 
 /** Every module that fits a cage. */
 export function opticsFor(cage: Cage): { optic: Optic; module: Transceiver }[] {
-  return CAGE_RATES[cage].flatMap((mbps, k) => (['mm', 'sm', 't'] as const).filter((m) => MODULES[mbps]![m]).map((m) => ({ optic: (k ? `${m}@${mbps}` : m) as Optic, module: moduleOf(mbps, m) })));
+  return CAGE_RATES[cage].flatMap((mbps, k) => GRADES.filter((m) => MODULES[mbps]![m]).map((m) => ({ optic: (k ? `${m}@${mbps}` : m) as Optic, module: moduleOf(mbps, m) })));
 }
 
-function moduleOf(mbps: number, fiber: ModuleMedia): Transceiver {
-  const made = MODULES[mbps]?.[fiber];
-  if (!made) throw new Error(`There is no ${mbps / 1000}G module with an RJ45 socket`);
-  return { type: made[0], fiber, wavelength: made[1], mbps };
+function moduleOf(mbps: number, grade: ModuleGrade): Transceiver {
+  const made = MODULES[mbps]?.[grade];
+  if (!made) throw new Error(`There is no ${mbps / 1000}G module ${grade === 't' ? 'with an RJ45 socket' : `for ${grade === 'zr' ? 80 : 40} km`}`);
+  return { type: made[0], grade, fiber: grade === 'er' || grade === 'zr' ? 'sm' : grade, wavelength: made[1], mbps };
 }
 
 export function isOptic(text: unknown): text is Optic {
-  return typeof text === 'string' && /^(mm|sm|t)(@\d{4,6})?$/.test(text);
+  return typeof text === 'string' && /^(mm|sm|er|zr|t)(@\d{4,6})?$/.test(text);
 }
 
 /** Puts an optical module in a cage, or takes it out. */
@@ -66,17 +70,17 @@ export function fitOptic(port: Interface, optic?: Optic): void {
   const cage = cageOf(port);
   if (!cage) throw new Error('SFP requires an optical port');
   if (!optic) return void (port.transceiver = undefined);
-  const [fiber, rate] = optic.split('@') as [ModuleMedia, string | undefined];
+  const [grade, rate] = optic.split('@') as [ModuleGrade, string | undefined];
   const mbps = rate ? Number(rate) : CAGE_RATES[cage][0]!;
   if (!CAGE_RATES[cage].includes(mbps)) throw new Error(`${PORT_TYPES[cage].label} does not take a ${mbps / 1000}G module`);
-  port.transceiver = moduleOf(mbps, fiber);
+  port.transceiver = moduleOf(mbps, grade);
 }
 
 /** How the module in a cage is written down. */
 export function opticOf(port: Interface): Optic | undefined {
   const [cage, t] = [cageOf(port), port.transceiver];
   if (!cage || !t) return undefined;
-  return t.mbps === CAGE_RATES[cage][0] ? t.fiber : `${t.fiber}@${t.mbps}`;
+  return t.mbps === CAGE_RATES[cage][0] ? t.grade : `${t.grade}@${t.mbps}`;
 }
 
 /** Puts a module with an RJ45 socket in a cage, so that it takes the same cable as any copper port. */
@@ -135,7 +139,13 @@ export const typeOfPort = (i: Interface): PortType => cageOf(i) ?? 'ge';
 export function layoutOf(ports: Interface[]): string {
   // The members of a stack each have their own, with `|` in between.
   const places = new Set(ports.map((p) => p.place));
-  if (places.size > 1) return [...places].map((k) => layoutOf(ports.filter((p) => p.place === k))).join('|');
+  if (places.size > 1) return [...places].map((k) => plainLayout(ports.filter((p) => p.place === k))).join('|');
+  const plain = plainLayout(ports);
+  // A stackable switch that is still alone.
+  return ports[0]?.place === undefined ? plain : `${plain}|`;
+}
+
+function plainLayout(ports: Interface[]): string {
   const groups: PortGroup[] = [];
   for (const p of ports) {
     const type = typeOfPort(p);

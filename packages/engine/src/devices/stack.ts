@@ -25,7 +25,7 @@ export type StackRole = 'Active' | 'Standby' | 'Member';
 
 export interface StackMember {
   /** Its place in the pile, from 0 at the top. Cables and power follow the place, never the number. */
-  readonly place: number;
+  place: number;
   number: number;
   /** `switch N renumber M`: taken up when the member next boots. */
   next?: number;
@@ -64,8 +64,9 @@ export interface SavedMember {
   apart?: SavedHalf;
 }
 
-/** `24ge+4sfp+|48ge+4sfp+`: the layouts of the members, from the top. */
+/** `24ge+4sfp+|48ge+4sfp+`: the layouts of the members, from the top. With nothing after the `|` it is a stackable switch on its own. */
 export const isStackPlan = (plan: unknown): plan is string => typeof plan === 'string' && plan.includes('|');
+export const stackLayouts = (plan: string): string[] => plan.split('|').filter(Boolean);
 
 /** Ports of a member: its own in module 0, and those of the uplink module in module 1. */
 export function memberPorts(layout: string, number: number): { name: string; type: PortType }[] {
@@ -93,6 +94,12 @@ interface StackHost {
   ports(): Interface[];
   /** Makes a port that is not in the machine. */
   spare(name: string, type: PortType): Interface;
+  /** Puts a port in the machine, for the member at a place. */
+  add(name: string, type: PortType, place: number): Interface;
+  /** Takes ports out of the machine, with the cables in them. */
+  drop(ports: Interface[]): void;
+  /** Lists the ports by the place of their member again. */
+  sort(): void;
   /** We are a part that lost touch: the cables are those of the whole. True when that was told. */
   cable(place: number, port: 1 | 2, up: boolean): boolean;
   /** Members of parts that lost touch are in reach again. True when everything had to start over with their settings. */
@@ -106,7 +113,7 @@ interface StackHost {
 }
 
 export class Stack {
-  readonly members: StackMember[];
+  members: StackMember[];
   /** Minutes until the stack takes the MAC address of a new active member; 0 is never, undefined at once. */
   macTimer: number | undefined = 0;
   /** Numbers configured for switches that are not here, with their ports. */
@@ -121,8 +128,8 @@ export class Stack {
     layouts: string[],
     private readonly host: StackHost,
   ) {
-    if (layouts.length < 2 || layouts.length > MAX_MEMBERS) throw new Error(`A stack has 2 to ${MAX_MEMBERS} switches`);
-    this.members = layouts.map((layout, place) => ({ place, number: place + 1, priority: DEFAULT_PRIORITY, on: true, fed: true, cable: true, layout }));
+    if (!layouts.length || layouts.length > MAX_MEMBERS) throw new Error(`A stack has at most ${MAX_MEMBERS} switches`);
+    this.members = layouts.map((layout, place) => ({ place, number: place + 1, priority: DEFAULT_PRIORITY, on: true, fed: true, cable: layouts.length > 1, layout }));
   }
 
   // ---------------------------------------------------------------- who is who
@@ -177,7 +184,7 @@ export class Stack {
   /** The neighbor a stack port reaches, if the cable and both switches are up. */
   neighbor(m: StackMember, port: 1 | 2): StackMember | undefined {
     const far = this.across(m, port);
-    return this.cableOf(m, port).cable && this.running(m) && this.running(far) ? far : undefined;
+    return far !== m && this.cableOf(m, port).cable && this.running(m) && this.running(far) ? far : undefined;
   }
 
   get fullRing(): boolean {
@@ -383,6 +390,70 @@ export class Stack {
     this.settle();
   }
 
+  // ---------------------------------------------------------------- switches that come and go
+
+  /**
+   * Makes these the members, in the order of the ring: one that stays says at which place it was, a
+   * new one what ports it has. What was configured on the ports of one that leaves stays behind,
+   * provisioned. `cables[k]` is the one from port 2 of the k-th member to port 1 of the next.
+   */
+  become(next: { from?: number; layout: string }[], cables: boolean[], boots: boolean): void {
+    if (!next.length || next.length > MAX_MEMBERS) throw new Error(`A stack has at most ${MAX_MEMBERS} switches`);
+    const old = this.members;
+    const ports = new Map(old.map((m) => [m, this.portsOf(m)]));
+    const macOwner = old[this.macPlace];
+    const stays = next.map((n) => (n.from === undefined ? undefined : old[n.from]));
+    const speaker = this.active?.number ?? 1;
+    for (const m of old) {
+      if (stays.includes(m)) continue;
+      const mine = ports.get(m)!;
+      this.provisioned.set(m.number, { model: modelOf(m.layout), ports: this.provisionedCopy(m, mine) });
+      this.host.drop(mine);
+      if (m.role) this.host.log(`%STACKMGR-4-SWITCH_REMOVED: ${speaker} stack-mgr: Switch ${m.number} has been removed from the stack.`);
+    }
+    const taken = new Set(stays.flatMap((m) => (m ? [m.number] : [])));
+    this.members = next.map(({ layout }, place) => {
+      const stay = stays[place];
+      if (stay) return stay;
+      const number = Array.from({ length: MAX_MEMBER_NUMBER }, (_, k) => k + 1).find((n) => !taken.has(n))!;
+      taken.add(number);
+      return { place, number, priority: DEFAULT_PRIORITY, on: true, fed: true, cable: false, layout };
+    });
+    this.members.forEach((m, place) => {
+      m.place = place;
+      m.cable = cables[place] ?? false;
+      const mine = ports.get(m);
+      if (mine) {
+        for (const p of mine) p.place = place;
+        return;
+      }
+      const waiting = this.provisioned.get(m.number);
+      this.provisioned.delete(m.number);
+      for (const { name, type } of memberPorts(m.layout, m.number)) {
+        const port = this.host.add(name, type, place);
+        configurePortLike(port, waiting?.model === modelOf(m.layout) ? waiting.ports.find((w) => w.name === name) : undefined);
+      }
+      if (boots) this.startBoot(m);
+    });
+    this.host.sort();
+    // A stack whose first switch left keeps the MAC address of the one that leads it now.
+    this.macPlace = macOwner && this.members.includes(macOwner) ? macOwner.place : (this.active ?? this.members[0]!).place;
+    this.settle();
+  }
+
+  /** Sets the cables as they are in the lab. */
+  wire(cables: boolean[]): void {
+    for (const m of this.members) if (this.members.length > 1) this.plug(m, 2, cables[m.place] ?? false);
+  }
+
+  private provisionedCopy(m: StackMember, ports: Interface[]): Interface[] {
+    return memberPorts(m.layout, m.number).map(({ name, type }, k) => {
+      const spare = this.host.spare(name, type);
+      configurePortLike(spare, ports[k]);
+      return spare;
+    });
+  }
+
   // ---------------------------------------------------------------- numbers and provisioning
 
   /** Takes up the number a member was given. One in use goes to the lowest free number instead. */
@@ -395,11 +466,7 @@ export class Stack {
     if (number === m.number) return;
     // Settings belong to the number: the old one keeps them, provisioned, and the new one's apply.
     const ports = this.portsOf(m);
-    const old = memberPorts(m.layout, m.number).map(({ name, type }, k) => {
-      const spare = this.host.spare(name, type);
-      configurePortLike(spare, ports[k]);
-      return spare;
-    });
+    const old = this.provisionedCopy(m, ports);
     const waiting = this.provisioned.get(number);
     this.provisioned.delete(number);
     this.provisioned.set(m.number, { model: modelOf(m.layout), ports: old });
