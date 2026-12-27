@@ -690,3 +690,13 @@ Checks:
 Limits: Google's answers were tested against a stand-in, as there is no property or key yet. Texts of the learning path, originals of the built-in labs and questions, WAF thresholds, Google sign-in keys and the DeepInfra key are still changed in code or `.env`. Templates of the rack-lab check tab stay in the admin's browser. A hidden lab keeps its static search page. nginx looks up the address of `api` at start: restart `web` when only `api` was recreated.
 
 Release: 001fb83 on 2026-12-27, d=/var/backups/onenetlab/production-20261227T144619Z-g1pZ. `check-release.sh` passed on the restored copy, PostgreSQL container and record counts unchanged, the first switch held. On onenetlab.com: health healthy, grader online, `/.env` and a script in the address 403, admin addresses 401 without an account, eight pages without console errors, requests and one visitor of our own counted (automated browsers are left out). The admin page was not opened with the owner's account on production. Go back with `switch.sh <d> --rollback`.
+
+## Room for whole classes: exam queue, asset files · 2026-12-27
+
+Measured on the new server with 001fb83: the fifth exam submitted in the same moment was refused (503), a class of 20 behind one address got broken pages (429), and the firewall took most of the processor time of a page view.
+
+- Grader (`apps/grader/src/turns.ts`, `server.ts`): submissions wait for their turn, first come, first served. 8 at once (`GRADER_MAX_CONCURRENT`, was 4 and fixed in `docker-compose.yml`), 300 may wait, a minute at most, 256 MB of requests in all; someone who leaves gives up the place. The API waits 90 seconds for an answer (was 15); the health check still 15. The grader has half the processor share of the other containers, so pages come first. The exam page says "Đang chấm… / Grading…".
+- `deploy/nginx.conf`: files under `/assets/` skip ModSecurity and are counted apart (500 a second, 5,000 at once, 600 connections for each address). Pages, API and sign-in keep the firewall and their limits.
+- `check-waf.sh` also covers: a class of 60 behind one address, the limit on pages, and `/assets/` as read-only files with no way out of the folder.
+
+Checks: grader 12 (5 new), `dotnet test server/Academy.Tests` 48, web 2209, type check of grader and web clean. `check-waf.sh`: 12 attacks refused, 14 ordinary requests passed, class of 60 got 2,640 of 2,640 answers, 1,000 API requests from one address gave 102 times 200, 1,500 pages 906 times 200, 90 sign-ins 41 times 200.

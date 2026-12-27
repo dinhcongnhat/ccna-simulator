@@ -329,6 +329,7 @@ function Live({ initial, onUpdate }: { initial: Session; onUpdate: (data: Sessio
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<'saved' | 'saving' | 'failed'>('saved');
   const [error, setError] = useState('');
+  const [grading, setGrading] = useState(false);
   const latest = useRef<Answer | null>(null);
   const end = useRef(performance.now() + Date.parse(attempt.expiresAtUtc) - Date.parse(initial.serverTime));
   const remaining = () => Math.max(0, Math.ceil((end.current - performance.now()) / 1000));
@@ -395,6 +396,7 @@ function Live({ initial, onUpdate }: { initial: Session; onUpdate: (data: Sessio
       setBusy(false);
       return;
     }
+    setGrading(target === undefined);
     const res = await apiClient.request<Session | Result>(
       uri + (target === undefined ? '/submit' : '/next'),
       post({ questionId: item.id, target, revision: rev.current }),
@@ -406,6 +408,7 @@ function Live({ initial, onUpdate }: { initial: Session; onUpdate: (data: Sessio
     } else {
       setError(res.message);
       setBusy(false);
+      setGrading(false);
     }
   }
   useEffect(() => {
@@ -447,17 +450,21 @@ function Live({ initial, onUpdate }: { initial: Session; onUpdate: (data: Sessio
           {name(attempt)} · {current + 1}/{attempt.maxScore}
         </b>
         <span role="status">
-          {status === 'saved'
+          {grading
             ? vi
-              ? 'Đã lưu'
-              : 'Saved'
-            : status === 'saving'
+              ? 'Đang chấm…'
+              : 'Grading…'
+            : status === 'saved'
               ? vi
-                ? 'Đang lưu…'
-                : 'Saving…'
-              : vi
-                ? 'Chưa lưu'
-                : 'Unsaved'}
+                ? 'Đã lưu'
+                : 'Saved'
+              : status === 'saving'
+                ? vi
+                  ? 'Đang lưu…'
+                  : 'Saving…'
+                : vi
+                  ? 'Chưa lưu'
+                  : 'Unsaved'}
         </span>
         <LanguageSwitch compact />
         <strong role="timer">

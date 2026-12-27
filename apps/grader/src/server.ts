@@ -1,15 +1,23 @@
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { gradeConsole } from './mixed';
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ADAPTER_REVISION, PINNED_UPSTREAM_COMMIT, SAFETY_LIMITS } from '@ccna-sim/contracts';
 import { evaluateSubmissionAuthoritatively } from './grader-service';
+import { Turns } from './turns';
 
 const PORT = Number(process.env.GRADER_PORT ?? 4190);
 const HOST = process.env.GRADER_HOST ?? '127.0.0.1';
 const SHARED_SECRET = process.env.GRADER_SHARED_SECRET ?? '';
 const MAX_CONCURRENT = Number(process.env.GRADER_MAX_CONCURRENT ?? 4);
+const MAX_BODY = SAFETY_LIMITS.MAX_IMPORT_BYTES * 1.5;
+/** All requests together, those that wait included. */
+const MAX_HELD = 256 * 1024 * 1024;
+// When time runs out, a whole class submits in the same second: they wait for their turn. The API waits longer
+// than this for an answer (HttpGraderClient).
+const turns = new Turns(MAX_CONCURRENT, 300, 60_000);
+let held = 0;
 
 // Run candidate commands in a bounded worker. The grader image is a single ESM bundle.
 if (!isMainThread && workerData?.kind === 'exam') {
@@ -34,7 +42,39 @@ async function replay(id: string, commands: unknown) {
     await worker.terminate();
   }
 }
-let inFlight = 0;
+
+async function grade(req: IncomingMessage, res: ServerResponse, send: (status: number, body: unknown) => void) {
+  const gone = new AbortController();
+  res.once('close', () => gone.abort());
+  const chunks: Buffer[] = [];
+  let size = 0;
+  try {
+    // Leaving the loop early must not close the connection: the answer still has to go out.
+    for await (const chunk of req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      held += chunk.length;
+      if (size > MAX_BODY) return send(413, { ok: false, code: 'PAYLOAD_TOO_LARGE', message: 'Grader request exceeds max body size.' });
+      if (held > MAX_HELD) return send(429, { ok: false, code: 'QUEUE_BUSY', message: 'Too much is waiting for the grader; retry shortly.' });
+      chunks.push(chunk);
+    }
+    if (!(await turns.take(gone.signal))) return send(429, { ok: false, code: 'QUEUE_BUSY', message: 'The grader is busy; retry shortly.' });
+    try {
+      const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if (typeof parsed.templateId === 'string' && parsed.templateId.startsWith('exam-') && parsed.templateVersion === 1) {
+        return send(200, { ok: true, report: await replay(parsed.templateId, JSON.parse(parsed.snapshotJson)) });
+      }
+      const outcome = evaluateSubmissionAuthoritatively(parsed);
+      send(outcome.ok ? 200 : 400, outcome);
+    } finally {
+      turns.done();
+    }
+  } catch (err) {
+    send(400, { ok: false, code: 'MALFORMED_JSON', message: (err as Error).message });
+  } finally {
+    held -= size;
+    req.resume();
+  }
+}
 
 export function createGraderHttpServer() {
   return createServer((req, res) => {
@@ -48,7 +88,8 @@ export function createGraderHttpServer() {
         status: 'ok',
         engineCommit: PINNED_UPSTREAM_COMMIT,
         adapterRevision: ADAPTER_REVISION,
-        inFlight,
+        inFlight: turns.running,
+        waiting: turns.waiting,
         maxConcurrent: MAX_CONCURRENT,
       });
     }
@@ -57,46 +98,7 @@ export function createGraderHttpServer() {
       if (SHARED_SECRET && req.headers['x-grader-secret'] !== SHARED_SECRET) {
         return send(401, { ok: false, code: 'UNAUTHORIZED', message: 'Invalid grader secret.' });
       }
-      if (inFlight >= MAX_CONCURRENT) {
-        return send(429, { ok: false, code: 'QUEUE_BUSY', message: 'Grader concurrency budget reached; retry shortly.' });
-      }
-
-      inFlight++;
-      const chunks: Buffer[] = [];
-      let totalBytes = 0;
-      let aborted = false;
-
-      req.on('data', (chunk: Buffer) => {
-        totalBytes += chunk.length;
-        if (totalBytes > SAFETY_LIMITS.MAX_IMPORT_BYTES * 1.5) {
-          aborted = true;
-          inFlight--;
-          send(413, { ok: false, code: 'PAYLOAD_TOO_LARGE', message: 'Grader request exceeds max body size.' });
-          req.destroy();
-          return;
-        }
-        chunks.push(chunk);
-      });
-
-      req.on('end', async () => {
-        if (aborted) return;
-        try {
-          const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          if (typeof parsed.templateId === 'string' && parsed.templateId.startsWith('exam-') && parsed.templateVersion === 1) {
-            return send(200, { ok: true, report: await replay(parsed.templateId, JSON.parse(parsed.snapshotJson)) });
-          }
-          const outcome = evaluateSubmissionAuthoritatively(parsed);
-          send(outcome.ok ? 200 : 400, outcome);
-        } catch (err) {
-          send(400, { ok: false, code: 'MALFORMED_JSON', message: (err as Error).message });
-        } finally {
-          inFlight--;
-        }
-      });
-
-      req.on('error', () => {
-        if (!aborted) inFlight--;
-      });
+      void grade(req, res, send);
       return;
     }
 

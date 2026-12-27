@@ -79,7 +79,28 @@ console.log('1000 requests from one address:', count(flood), '- another address 
 assert.ok((count(flood)[429] ?? 0) > 700); assert.deepEqual(count(other), { 200: 20 });
 const logins = count(await Promise.all(Array.from({ length: 90 }, () => json('/api/v1/auth/login', { email: 'a@b.co', password: 'x' }, { ip: '198.51.100.88' }))));
 console.log('90 sign-ins from one address:', logins); assert.ok(logins[429] >= 40);
-// Opening the site loads about a hundred files at once, and a class opens it together.
+// The files of the build are sent without the firewall: only files, only by reading, and no way out of the folder.
+for (const [path, want] of [['/assets/.env', [403, 404]], ['/assets/../.env', [403]], ['/assets/%2e%2e/.git/config', [403]], ['/assets/..%2f..%2f..%2fetc%2fpasswd', [400, 403]], ['/assets/', [403, 404]], ["/assets/?q=1'%20OR%20'1'='1", [403, 404]]]) {
+  const r = await ask(path); assert.ok(want.includes(r.status) && !/root:|SECRET/.test(r.text), `${path}: ${r.status}`);
+}
+const home = (await ask('/')).text;
+const asset = home.match(/\/assets\/[\w.-]+\.js/)[0];
+assert.equal((await ask(asset, { method: 'POST', body: 'x' })).status, 405);
+const sent = await ask(asset);
+assert.equal(sent.status, 200); assert.match(sent.headers['cache-control'], /immutable/); assert.ok(sent.headers['content-security-policy'] && sent.headers['x-content-type-options']);
+
+// A class of sixty opens the site in the same moment, all behind the address of their school: 40 files of the build
+// each and a few others, six at a time in every browser.
+const visit = async () => {
+  const todo = ['/', '/boot.js', '/ONL_LOGO.png', '/nori.svg', ...Array(40).fill(asset)]; const got = [];
+  await Promise.all(Array.from({ length: 6 }, async () => { for (let p; (p = todo.shift()); ) got.push(await ask(p, { ip: '198.51.100.111' }).catch(() => ({ status: 'closed' }))); }));
+  return got;
+};
+const school = count((await Promise.all(Array.from({ length: 60 }, visit))).flat());
+console.log('A class of 60 behind one address:', school); assert.deepEqual(school, { 200: 60 * 44 });
+// Pages still have a limit of their own.
+const pages = count(await Promise.all(Array.from({ length: 1500 }, () => ask('/sitemap.xml', { ip: '198.51.100.122' }).catch(() => ({ status: 'closed' })))));
+console.log('1500 pages for one address:', pages); assert.ok((pages[429] ?? 0) > 300);
 const class40 = count(await Promise.all(Array.from({ length: 90 }, () => ask('/nori.svg', { ip: '198.51.100.99' }))));
 assert.deepEqual(class40, { 200: 90 });
 // The proxy did not name the visitor: no shared limit for everybody.

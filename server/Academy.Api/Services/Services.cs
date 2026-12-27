@@ -116,7 +116,8 @@ public sealed class HttpGraderClient : IGraderClient
     {
         _http = http;
         _http.BaseAddress = new Uri(config["GRADER_BASE_URL"] ?? "http://127.0.0.1:4190");
-        _http.Timeout = TimeSpan.FromSeconds(15);
+        // A job may wait a minute for its turn in the grader and then runs for up to ten seconds.
+        _http.Timeout = TimeSpan.FromSeconds(90);
         _secret = config["GRADER_SHARED_SECRET"] ?? string.Empty;
     }
 
@@ -124,7 +125,9 @@ public sealed class HttpGraderClient : IGraderClient
     {
         try
         {
-            using var resp = await _http.GetAsync("/health", ct);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(15));
+            using var resp = await _http.GetAsync("/health", limit.Token);
             return resp.IsSuccessStatusCode ? "online" : $"error-{(int)resp.StatusCode}";
         }
         catch
