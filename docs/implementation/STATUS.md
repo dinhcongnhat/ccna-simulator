@@ -647,7 +647,7 @@ Branch `feature/production-v3`, local commits only. The owner approved the plan 
 
 ## Nori on the server, ten free questions a day, rate limits and WAF · 2026-12-27
 
-Replaces `AiTutorDrawer`, the three-tab drawer, `/llm/chat` and `/tutor/ask` that earlier sections mention. Not committed, not deployed.
+Replaces `AiTutorDrawer`, the three-tab drawer, `/llm/chat` and `/tutor/ask` that earlier sections mention. Released cd383e2 on 2026-12-27.
 
 - Server: `GET /api/v1/ai/status` and `POST /api/v1/ai/chat` (streamed). The instructions are in `Services/Ai/NoriHarness.cs` and are put together on the server; the browser sends the place, the question, the exercise data and a few recent messages. The key `DEEPINFRA_API_KEY` goes to the `api` container only. Answers do not name the model or provider.
 - Quota: ten questions a day per account, new at midnight Vietnam time, table `AiDailyUsage`. Also 400 a day per address and 1,000 for the site. A failure before the first words gives the question back. When it runs out, the panel opens the API key form and keeps the question. The learner's own key goes through the same endpoint and is neither stored nor logged; a model on the learner's own machine is called from the browser.
@@ -665,4 +665,6 @@ Checks:
 - `check-secrets.sh`: none of 6 secrets, nor the instructions, in 1,049 files, the image settings or the logs.
 - Real model, one fault put into a solved lab, the commands of Nori typed in and the lab graded again: 24 of 24 twice on the labs the instructions were tuned on; 22 of 24 on another choice of labs, 9 of which overlap (ssh-remote-access and password-recovery failed). Without the reference solution 22 of 24 and 24 of 24. 14 questions about identity, scope and injected instructions: 14 of 14.
 
-Limits: the WAF does not stop an attack that fills the line. The edge was seen to pass on the client address with a request of our own from inside the network, not yet with a visitor from outside. `check-release.sh` in its longer form has not been run whole; that happens at the release.
+Limits: the WAF does not stop an attack that fills the line. The edge was seen to pass on the client address with a request of our own from inside the network, not yet with a visitor from outside.
+
+Release: d=/var/backups/onenetlab/production-20261227T132830Z-fCq9. Two faults of the scripts came up and are fixed. `check-release.sh` asked the web server before it listened (80ebec5); afterwards every check passed on the restored copy. `switch.sh` took a page that was cut off by `grep -q` for a failure and went back to the prior version once; it now reads the whole page, and the second switch held. PostgreSQL container and record counts unchanged. On onenetlab.com: health healthy, grader online, `/.env` and a script in the address 403, chat without an account 401, the key accepted by DeepInfra from production, Nori opens in the sandbox without console errors. A question by a signed-in learner was not tried on production, so as not to add an account. All requests seen after the release came from inside the network (192.168.1.1), so the address of an outside visitor is still to be confirmed. Go back with `switch.sh <d> --rollback`.
