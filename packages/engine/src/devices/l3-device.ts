@@ -6,6 +6,7 @@ import type { Resolved } from './ip-device';
 import type { Vrf } from './vrf';
 import type { Tcb, TcpEvent } from '../core/tcp';
 import { BROADCAST_MAC, ipToInt, sameSubnet, networkAddress, prefixToMask, type Ipv4Address, type MacAddress } from '../core/addressing';
+import { packetFate } from '../core/packet-fate';
 import { Ipv6Packet,
   EIGRP_GROUP,
   EIGRP_MAC,
@@ -49,7 +50,7 @@ import { isGroupMac, isLinkGroup } from '../services/igmp';
 import { Multicast } from '../services/multicast';
 import { Msdp, MSDP_PORT } from '../services/msdp';
 import { Qos } from '../services/qos';
-import { aclLogLine, evaluateAcl, evaluateAcl6, type Acl, type AclEntry, type IosObjectGroup } from '../services/acl';
+import { aclLogLine, evaluateAcl, evaluateAcl6, formatAclEntry, matchingEntry, type Acl, type AclEntry, type IosObjectGroup } from '../services/acl';
 import type { Ipv6StaticRoute } from '../ipv6/stack';
 import { ipv6View, realOf } from '../ipv6/view';
 import { ipv6MulticastMac } from '../core/ipv6';
@@ -681,7 +682,10 @@ export abstract class L3Device extends IosDevice {
   /** Sends a packet along a path with these labels under the one the next hop wants; without that label it is lost. */
   private sendOn(path: Resolved, p: IpPacket | Ipv6Packet, below: MplsLabel[]): void {
     const stack = this.mpls.impose(path, below[0]?.ttl ?? ('ttl' in p ? p.ttl : p.hopLimit), below);
-    if (!stack) return;
+    if (!stack) {
+      const { network, prefix } = path.route;
+      return packetFate.drop(this, path.iface, p, () => `MPLS: ${path.iface.mpls ? `the next hop ${path.arpTarget} gave no label for ${network}/${prefix} (no LDP session with it, or it does not know that prefix)` : `the way to ${network}/${prefix} leaves by an interface without "mpls ip"`}, and a packet with a VPN label cannot go on without one`);
+    }
     const go = (mac: MacAddress) => (stack.length ? this.sendLabelled(path.iface, mac, p, stack) : this.transmitL3(path.iface, mac, p));
     const known = this.arpEntry(path.arpTarget);
     if (known && known.iface === path.iface) return go(known.mac);
@@ -692,12 +696,14 @@ export abstract class L3Device extends IosDevice {
   sendVpn(p: IpPacket | Ipv6Packet, { pe, label }: { pe: Ipv4Address; label: number }): void {
     const path = this.lookup(pe);
     if (path) this.sendOn(path, p, [{ label, ttl: 'ttl' in p ? p.ttl : p.hopLimit }]);
+    else packetFate.drop(this, undefined, p, `MPLS VPN: no route to the BGP next hop ${pe}`);
   }
 
   private receiveMpls(iface: Interface, frame: Frame): void {
     const [top, ...rest] = frame.mpls!;
     const p = frame.payload;
-    if (!top || !this.mpls.enabled || !iface.mpls || frame.dst !== iface.mac) return;
+    if (!top || frame.dst !== iface.mac) return;
+    if (!this.mpls.enabled || !iface.mpls) return packetFate.drop(this, iface, p, 'a packet with an MPLS label arrives on an interface without "mpls ip"');
     if (isIpv6Packet(p)) return this.receiveMpls6(iface, p, top, rest);
     if (!isIpPacket(p)) return;
     this.mpls.count(top.label, packetBytes(p));
@@ -716,7 +722,7 @@ export abstract class L3Device extends IosDevice {
     }
     if (vrf) return vrf.fromCore({ ...p, ttl: ttl + 1 });
     const path = this.mpls.routeOf(top.label);
-    if (!path) return;
+    if (!path) return packetFate.drop(this, iface, p, `MPLS: no route any more behind label ${top.label}`);
     if (rest.length) return this.sendOn(path, p, [{ ...rest[0]!, ttl: Math.min(ttl, rest[0]!.ttl) }, ...rest.slice(1)]);
     this.output({ ...p, ttl }, path, false);
   }
@@ -1274,6 +1280,13 @@ export abstract class L3Device extends IosDevice {
     const acl = name ? this.acls.get(name) : undefined;
     // An access-group pointing at an ACL that does not exist filters nothing.
     return !acl || evaluateAcl(acl, p, (e, packet) => this.logAcl(acl, e, packet, dir === 'in' ? iface.name : undefined)) === 'permit';
+  }
+
+  protected override aclDrop(iface: Interface, dir: 'in' | 'out', p: IpPacket): string {
+    const name = iface.accessGroup?.[dir] ?? '';
+    const acl = this.acls.get(name);
+    const e = acl && matchingEntry(acl, p);
+    return `ACL ${name} (${dir}) refuses it: ${acl && e ? `${e.seq} ${formatAclEntry(e, acl.type)}` : 'no line permits it, so the implicit deny at the end applies'}`;
   }
 
   protected override permits6(iface: Interface, dir: 'in' | 'out', p: Ipv6Packet): boolean {

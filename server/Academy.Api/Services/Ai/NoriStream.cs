@@ -5,7 +5,8 @@ namespace Academy.Api.Services.Ai;
 
 /// <summary>
 /// Reads the event stream of a provider (OpenAI, Gemini or Anthropic shape) and passes on the text only:
-/// no model, no provider, no reasoning.
+/// no model, no provider, no reasoning. What Nori asks of its workbench is not text for the learner: it is
+/// kept in <see cref="Request"/>.
 /// </summary>
 public sealed class NoriStream(Func<string, CancellationToken, Task> write)
 {
@@ -17,6 +18,28 @@ public sealed class NoriStream(Func<string, CancellationToken, Task> write)
     public long InputTokens { get; private set; }
     public long OutputTokens { get; private set; }
     private bool _closed;
+
+    private static readonly string[] Open = [NoriHarness.WorkbenchOpen, "```workbench"];
+    private const int MaxRequest = 12_000;
+    /// <summary>The end of the text that may be the beginning of a mark.</summary>
+    private string _held = "";
+    private readonly StringBuilder _said = new();
+    private StringBuilder? _request;
+
+    /// <summary>Everything the model wrote, for the next round of the conversation.</summary>
+    public string Said => _said.ToString();
+
+    /// <summary>What Nori wants done on the workbench, or nothing when this was the answer.</summary>
+    public string? Request
+    {
+        get
+        {
+            if (_request is null) return null;
+            var text = _request.ToString();
+            var end = text.IndexOf(NoriHarness.WorkbenchClose, StringComparison.OrdinalIgnoreCase);
+            return (end < 0 ? text : text[..end]).Trim();
+        }
+    }
 
     public async Task RelayAsync(Stream source, CancellationToken ct)
     {
@@ -68,6 +91,38 @@ public sealed class NoriStream(Func<string, CancellationToken, Task> write)
         _tail.Append(text);
         if (_tail.ToString().Contains(NoriHarness.Canary, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Withheld.");
         if (_tail.Length > 200) _tail.Remove(0, _tail.Length - 100);
+        if (_said.Length < 40_000) _said.Append(text);
+        if (_request is not null)
+        {
+            if (_request.Length < MaxRequest) _request.Append(text);
+            return;
+        }
+        var all = _held + text;
+        foreach (var mark in Open)
+        {
+            var at = all.IndexOf(mark, StringComparison.OrdinalIgnoreCase);
+            if (at < 0) continue;
+            _held = "";
+            _request = new StringBuilder(all[(at + mark.Length)..]);
+            // A sentence before it is of no use to the learner: the answer is still to come.
+            return;
+        }
+        var keep = Open.Max(mark => Enumerable.Range(1, Math.Min(mark.Length - 1, all.Length)).LastOrDefault(n => mark.StartsWith(all[^n..], StringComparison.OrdinalIgnoreCase)));
+        _held = all[^keep..];
+        await SendAsync(all[..^keep], ct);
+    }
+
+    /// <summary>The end of the text turned out not to be a mark.</summary>
+    public async Task EndAsync(CancellationToken ct)
+    {
+        var rest = _held;
+        _held = "";
+        if (_request is null) await SendAsync(rest, ct);
+    }
+
+    private async Task SendAsync(string text, CancellationToken ct)
+    {
+        if (text.Length == 0) return;
         Started = true;
         await write(text, ct);
     }

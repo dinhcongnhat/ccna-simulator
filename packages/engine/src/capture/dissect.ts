@@ -413,7 +413,7 @@ function info(p: Packet): string {
     case 'isis':
       return isisSummary(p.isis);
     case 'bpdu':
-      return `${p.mst ? `MST${p.vlan}` : 'RST'}. Root = ${p.root.priority}/${p.root.mac}  Cost = ${p.rootCost}  Port = 0x${(p.portId.priority * 256 + p.portId.number).toString(16)}`;
+      return `${p.mst ? `MST${p.vlan}` : 'RST'}.${p.tc ? ' TC' : ''} Root = ${p.root.priority}/${p.root.mac}  Cost = ${p.rootCost}  Port = 0x${(p.portId.priority * 256 + p.portId.number).toString(16)}`;
     case 'vtp':
       return `Summary Advertisement, Revision: ${p.revision}, Domain: ${p.domain}`;
     case 'lacp':
@@ -502,6 +502,7 @@ export function dissect(frame: Frame): Layer[] {
           ['Bridge Identifier', `${p.bridge.priority} / ${p.bridge.mac}`],
           ['Port identifier', `${p.portId.priority}.${p.portId.number}`],
           ['Message Age', String(p.messageAge)],
+          ...(p.tc ? [['Topology Change', 'Yes'] as [string, string]] : []),
         ],
       });
       break;

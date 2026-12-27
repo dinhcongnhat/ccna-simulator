@@ -82,7 +82,7 @@ test('visits are counted by name, once per view', async ({ page }) => {
 });
 
 test('the admin sets the limits of Nori and reads the traffic', async ({ page }) => {
-  const values: Record<string, string> = { ACADEMY_AI_ENABLED: 'true', ACADEMY_AI_MODEL: 'a/b', ACADEMY_AI_REASONING: 'low', ACADEMY_AI_MAX_TOKENS: '3000', ACADEMY_AI_TEMPERATURE: '0.2', ACADEMY_AI_DAILY_LIMIT: '10', ACADEMY_AI_DAILY_PER_IP: '400', ACADEMY_AI_DAILY_TOTAL: '1000', ACADEMY_AI_PER_MINUTE: '6', ACADEMY_ALLOW_REGISTRATION: 'true', GA4_MEASUREMENT_ID: '', GA4_PROPERTY_ID: '', GSC_SITE: '', GSC_VERIFICATION_FILE: '' };
+  const values: Record<string, string> = { ACADEMY_AI_ENABLED: 'true', ACADEMY_AI_MODEL: 'a/b', ACADEMY_AI_REASONING: 'low', ACADEMY_AI_MAX_TOKENS: '3000', ACADEMY_AI_TEMPERATURE: '0.2', ACADEMY_AI_DAILY_LIMIT: '10', ACADEMY_AI_DAILY_PER_IP: '400', ACADEMY_AI_DAILY_TOTAL: '1000', ACADEMY_AI_PER_MINUTE: '6', ACADEMY_AI_ROUNDS: '3', ACADEMY_ALLOW_REGISTRATION: 'true', GA4_MEASUREMENT_ID: '', GA4_PROPERTY_ID: '', GSC_SITE: '', GSC_VERIFICATION_FILE: '' };
   const env = { ...values };
   await signedIn(page);
   await page.route('**/api/v1/content', (r) => r.fulfill({ json: content() }));

@@ -892,10 +892,10 @@ export class CliSession implements Shell, Session {
   }
 
   private match(words: string[], negated: boolean): { cmd: Command; args: string[] } | 'ambiguous' | undefined {
-    const candidates = this.commands.filter((c) => c.modes.includes(this.mode) && c.syntax.startsWith('no ') === negated);
+    const candidates = commandsOfMode(this.commands, this.mode, negated);
     let hits: { cmd: Command; args: string[] }[] = [];
     for (const cmd of candidates) {
-      const tokens = cmd.syntax.replace(/^no /, '').split(' ');
+      const tokens = tokensOf(cmd);
       const greedy = tokens[tokens.length - 1]!.endsWith('...>');
       if (greedy ? words.length < tokens.length : tokens.length !== words.length) continue;
       const args: string[] = [];
@@ -915,12 +915,12 @@ export class CliSession implements Shell, Session {
     }
     // A keyword typed in full is that keyword: "ip address" cut short is not an abbreviated "ipv6 address".
     hits = hits.filter((h) => {
-      const tokens = h.cmd.syntax.replace(/^no /, '').split(' ');
+      const tokens = tokensOf(h.cmd);
       return tokens.every((t, i) => {
         const w = words[i]?.toLowerCase();
         if (!w || t.startsWith('<') || t === w) return true;
         return !candidates.some((c) => {
-          const other = c.syntax.replace(/^no /, '').split(' ');
+          const other = tokensOf(c);
           return other[i] === w && other.slice(0, i).every((o, k) => o === tokens[k]);
         });
       });
@@ -933,7 +933,7 @@ export class CliSession implements Shell, Session {
     if (hits.length > 1) {
       // Prefer the command that matched more keywords ("mac-address sticky" over "mac-address <mac>"),
       // then the one whose keywords were typed in full ("ip" over "ipv6", "show vlan" over "show version").
-      const tokens = (h: { cmd: Command }) => h.cmd.syntax.replace(/^no /, '').split(' ');
+      const tokens = (h: { cmd: Command }) => tokensOf(h.cmd);
       const literals = (h: { cmd: Command }) => tokens(h).filter((t) => !t.startsWith('<')).length;
       const exact = (h: { cmd: Command }) => tokens(h).filter((t, i) => !t.startsWith('<') && t === words[i]?.toLowerCase()).length;
       for (const score of [literals, exact]) {
@@ -1022,6 +1022,26 @@ export class CliSession implements Shell, Session {
 }
 
 let onFirewalls: Command[] | undefined;
+
+/** Every line typed is held against all commands of a mode: their words and their modes are worked out once. */
+const splitSyntax = new WeakMap<Command, string[]>();
+const modeLists = new WeakMap<Command[], Map<string, Command[]>>();
+
+/** The words of a command, without a leading `no`. */
+function tokensOf(cmd: Command): string[] {
+  let tokens = splitSyntax.get(cmd);
+  if (!tokens) splitSyntax.set(cmd, (tokens = cmd.syntax.replace(/^no /, '').split(' ')));
+  return tokens;
+}
+
+function commandsOfMode(all: Command[], mode: Mode, negated: boolean): Command[] {
+  let lists = modeLists.get(all);
+  if (!lists) modeLists.set(all, (lists = new Map()));
+  const key = `${negated ? 'no ' : ''}${mode}`;
+  let list = lists.get(key);
+  if (!list) lists.set(key, (list = all.filter((c) => c.modes.includes(mode) && c.syntax.startsWith('no ') === negated)));
+  return list;
+}
 
 /** What a console set to it takes in configuration mode without `do`: commands that look or save, none that leave. */
 const IN_CONFIG = /^(no )?(show|ping|traceroute|write|copy|clear|debug|undebug|dir|more|verify|terminal)\b/;

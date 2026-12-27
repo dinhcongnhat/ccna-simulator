@@ -1,5 +1,6 @@
 import { Dhcp6, DHCP6_SERVERS, fromDelegated, isDhcp6, type Dhcp6Lease } from '../services/dhcp6';
 import { flowTrace } from '../core/flow-trace';
+import { packetFate } from '../core/packet-fate';
 import {
   BROADCAST_MAC,
   ipToInt,
@@ -1094,6 +1095,7 @@ export abstract class IpDevice extends Device {
     const policed = this.policyRoute(undefined, p);
     const path = policed.path ?? this.lookup(p.dst);
     if (path) this.output(policed.p, path);
+    else packetFate.drop(this, undefined, p, () => `it has no route to ${p.dst}${this.forwarding ? '' : this.defaultGateway ? '' : ' (no default gateway)'}`);
   }
 
   // ---------------------------------------------------------------- receive path
@@ -1112,11 +1114,15 @@ export abstract class IpDevice extends Device {
     // A DHCP client has no address yet, so DHCP is the one thing an unaddressed interface takes.
     if (!iface.ip) {
       if (dhcp && this.handleDhcp(iface, p)) this.ipStats.delivered++;
+      else packetFate.drop(this, iface, p, 'the interface has no IP address');
       return;
     }
-    if (!this.permits(iface, 'in', p)) return this.icmpError('unreachable', p, iface, 'admin');
-    if (!this.sourceVerified(iface, p)) return;
-    if (!this.admits(iface, p, frame)) return;
+    if (!this.permits(iface, 'in', p)) {
+      packetFate.drop(this, iface, p, () => this.aclDrop(iface, 'in', p));
+      return this.icmpError('unreachable', p, iface, 'admin');
+    }
+    if (!this.sourceVerified(iface, p)) return packetFate.drop(this, iface, p, 'unicast RPF: the route back to the source does not use this interface');
+    if (!this.admits(iface, p, frame)) return packetFate.drop(this, iface, p, 'the zone-based firewall does not let it reach the router itself');
     if (dhcp && this.handleDhcp(iface, p)) return void this.ipStats.delivered++;
     if ((p.kind === 'ospf' && this.ownsIp(p.dst)) || p.kind === 'eigrp' || p.kind === 'vrrp' || multicast) this.ipStats.delivered++;
     if ((multicast || p.kind === 'ospf' || p.kind === 'eigrp' || p.kind === 'vrrp') && !this.polices(p)) return;
@@ -1130,10 +1136,11 @@ export abstract class IpDevice extends Device {
     if (this.intercept(iface, p, frame)) return;
     if (p.flow !== undefined && this.forwarding) flowTrace.hop(iface, 'input', p);
     const marked = this.qosIn(iface, p);
-    if (!marked) return;
+    if (!marked) return packetFate.drop(this, iface, p, 'the inbound service policy dropped it');
     const q = this.natInbound(iface, marked);
     if (this.ownsIp(q.dst) || q.dst === LIMITED_BROADCAST || this.ownsVirtualIp(q.dst)) return this.deliverLocal(q);
-    if (frame.dst === BROADCAST_MAC || !this.forwarding) return;
+    if (frame.dst === BROADCAST_MAC) return;
+    if (!this.forwarding) return packetFate.drop(this, iface, q, () => `${q.dst} is not one of its addresses and it does not route${this.kind === 'switch' ? ' (no "ip routing")' : ''}`);
     this.forward(q, iface);
   }
 
@@ -1228,8 +1235,13 @@ export abstract class IpDevice extends Device {
     return true;
   }
 
+  /** The words for a packet an ACL refused. */
+  protected aclDrop(_iface: Interface, dir: 'in' | 'out', _p: IpPacket): string {
+    return `an ACL refuses it (${dir})`;
+  }
+
   protected deliverLocal(p: IpPacket): void {
-    if (!this.polices(p)) return;
+    if (!this.polices(p)) return packetFate.drop(this, undefined, p, 'the control-plane policy dropped it');
     this.ipStats.delivered++;
     if (p.kind === 'icmp') this.ipStats.icmpIn[p.type]++;
     this.accept(p);
@@ -1290,25 +1302,33 @@ export abstract class IpDevice extends Device {
     const ttl = p.ttl - 1;
     if (ttl <= 0) {
       this.ipStats.ttlExpired++;
+      packetFate.drop(this, ingress, p, 'the TTL ran out: the packet goes round in a routing loop');
       return this.icmpError('time-exceeded', p, ingress);
     }
     const path = policed.path ?? this.lookup(p.dst);
     if (!path) {
       this.ipStats.noRoute++;
+      packetFate.drop(this, ingress, p, () => `no route to ${p.dst}`);
       return this.icmpError('unreachable', p, ingress, 'net');
     }
     const mtu = this.tooLong(p, path.iface);
-    if (mtu) return this.icmpError('unreachable', p, ingress, 'frag', mtu);
-    if (!this.crosses(ingress, path.iface, p)) return;
+    if (mtu) {
+      packetFate.drop(this, path.iface, p, () => `too long for the MTU of ${mtu} and not to be fragmented`);
+      return this.icmpError('unreachable', p, ingress, 'frag', mtu);
+    }
+    if (!this.crosses(ingress, path.iface, p)) return packetFate.drop(this, ingress, p, () => `the zone-based firewall does not allow it from ${ingress.name} (zone ${ingress.zone ?? 'none'}) to ${path.iface.name} (zone ${path.iface.zone ?? 'none'})`);
     const out = this.natOutbound(ingress, path.iface, clampMss({ ...p, ttl }, ingress, path.iface));
-    if (!out) return;
-    if (!this.permits(path.iface, 'out', out)) return this.icmpError('unreachable', p, ingress, 'admin');
+    if (!out) return packetFate.drop(this, path.iface, p, 'NAT has no free address or port left for it');
+    if (!this.permits(path.iface, 'out', out)) {
+      packetFate.drop(this, path.iface, out, () => this.aclDrop(path.iface, 'out', out));
+      return this.icmpError('unreachable', p, ingress, 'admin');
+    }
     if (out.flow !== undefined) flowTrace.hop(path.iface, 'output', out);
     const queued = this.qosOut(path.iface, out, ingress);
     if (queued) {
       this.ipStats.forwarded++;
       this.output(queued, path, false);
-    }
+    } else packetFate.drop(this, path.iface, out, 'the outbound service policy dropped it');
   }
 
   /** The largest packet that leaves by an interface whole; less where it is encrypted on the way out. */
@@ -1408,6 +1428,7 @@ export abstract class IpDevice extends Device {
       arpTarget,
       this.schedule(ARP_TIMEOUT_MS, `arp timeout ${arpTarget}`, () => {
         this.ipStats.arpFailed++;
+        packetFate.drop(this, iface, undefined, () => `no ARP reply from ${arpTarget}`, { asked: arpTarget });
         this.pendingArp.delete(arpTarget);
         this.arpTimers.delete(arpTarget);
       }),

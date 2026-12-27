@@ -357,9 +357,14 @@ function entryMatches(e: AclEntry, p: IpPacket, groups?: Acl['groups']): boolean
   return true;
 }
 
+/** The line that decides about a packet, without counting it. */
+export function matchingEntry(acl: Acl, p: IpPacket): AclEntry | undefined {
+  return acl.entries.find((x) => x.action !== 'remark' && (x.timeRange === undefined || acl.inRange?.(x.timeRange)) && entryMatches(x, p, acl.groups));
+}
+
 /** Top-down, first match wins. Counts matches like IOS. */
 function firstMatch(acl: Acl, p: IpPacket, onLog?: (e: AclEntry, p: IpPacket) => void): AclEntry | undefined {
-  const e = acl.entries.find((x) => x.action !== 'remark' && (x.timeRange === undefined || acl.inRange?.(x.timeRange)) && entryMatches(x, p, acl.groups));
+  const e = matchingEntry(acl, p);
   if (!e) return undefined;
   e.matches++;
   if (e.log) onLog?.(e, p);

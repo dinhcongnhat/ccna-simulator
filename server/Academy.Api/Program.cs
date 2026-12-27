@@ -60,6 +60,7 @@ builder.Services.AddHttpClient<IGraderClient, HttpGraderClient>();
 builder.Services.AddHttpClient<ILlmGatewayService, HttpLlmGatewayService>()
     .ConfigurePrimaryHttpMessageHandler(HttpLlmGatewayService.GuardedHandler);
 builder.Services.AddScoped<NoriQuota>();
+builder.Services.AddSingleton<NoriTurns>();
 builder.Services.AddSingleton<SiteSettings>();
 builder.Services.AddSingleton<Traffic>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<Traffic>());
@@ -111,12 +112,12 @@ builder.Services.AddRateLimiter(options =>
         var user = http.User.FindFirstValue(ClaimTypes.NameIdentifier);
         return RateLimitPartition.GetFixedWindowLimiter(
             user ?? http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = user is null && Unnamed(http) ? 3000 : http.User.IsInRole("admin") ? 600 : 120, QueueLimit = 0 }); // one admin page asks several times
+            _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = user is null ? (Unnamed(http) ? 6000 : 1200) : http.User.IsInRole("admin") ? 600 : 120, QueueLimit = 0 }); // guests of one school share an address; one admin page asks several times
     });
     // What every page asks for by itself: the content of the site and the count of the visit. A class shares an address.
     options.AddPolicy("page", http => RateLimitPartition.GetFixedWindowLimiter(
         "page:" + http.Connection.RemoteIpAddress,
-        _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = Unnamed(http) ? 6000 : 600, QueueLimit = 0 }));
+        _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = Unnamed(http) ? 12000 : 3000, QueueLimit = 0 }));
     static string Caller(HttpContext http) =>
         http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "ip:" + (http.Connection.RemoteIpAddress?.ToString() ?? "unknown");
     options.AddPolicy("grader-strict", http => RateLimitPartition.GetFixedWindowLimiter(
@@ -131,6 +132,10 @@ builder.Services.AddRateLimiter(options =>
             Caller(http) + ":" + perMinute, // a changed limit counts from now on
             _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = signedIn ? perMinute : 60, QueueLimit = 0 });
     });
+    // The further rounds of those questions, a few for each.
+    options.AddPolicy("nori-rounds", http => RateLimitPartition.GetFixedWindowLimiter(
+        "rounds:" + Caller(http),
+        _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = http.User.Identity?.IsAuthenticated == true ? 60 : 300, QueueLimit = 0 }));
     // New accounts: ACADEMY_REGISTER_RATE_LIMIT (default 50) an hour per client IP, enough for a class.
     options.AddPolicy("register", http =>
     {

@@ -203,6 +203,25 @@ describe('spanning tree', () => {
     expect(() => ios(t.sw2, 'conf t\nint g0/1\nspanning-tree guard bogus')).toThrow(/Invalid input/);
   });
 
+  it('tells the other switches about a change, so that none sends frames to a port that now blocks', () => {
+    for (const [sw, ports] of [[t.sw1, 'g0/1 - 2'], [t.sw2, 'g0/1 - 2'], [t.sw3, 'g0/1 - 2']] as const) ios(sw, `conf t\nvlan 10\nint range ${ports}\nswitchport mode trunk`);
+    for (const sw of [t.sw2, t.sw3]) ios(sw, 'conf t\nint g0/5\nswitchport mode access\nswitchport access vlan 10');
+    ios(t.sw1, 'conf t\nint g0/2\nswitchport trunk allowed vlan 1');
+    const reach = () => {
+      const results = t.pc1.ping('10.0.0.2', 2);
+      t.net.run();
+      return results.at(-1)!.success;
+    };
+    expect(reach()).toBe(true);
+    expect(role(t.sw3, 'g0/2', 10)).toBe('root');
+    const before = role(t.sw2, 'g0/2', 10);
+    ios(t.sw1, 'conf t\nint g0/2\nswitchport trunk allowed vlan 1,10');
+    // Nothing changes for SW2 itself, but the way to PC2 is another one now.
+    expect(role(t.sw2, 'g0/2', 10)).toBe(before);
+    expect(role(t.sw3, 'g0/2', 10)).toBe('alternate');
+    expect(reach()).toBe(true);
+  });
+
   it('lists nothing before any port carries a VLAN', () => {
     resetMacAllocator();
     const net = new Topology();

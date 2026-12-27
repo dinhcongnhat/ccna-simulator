@@ -9,6 +9,7 @@ const LIMITS: [name: string, vi: string, en: string, min: number, max: number, n
   ['ACADEMY_AI_DAILY_PER_IP', 'Lượt mỗi IP mỗi ngày', 'Questions per IP per day', 0, 100_000, 'Một lớp học dùng chung một IP', 'A classroom shares one IP'],
   ['ACADEMY_AI_DAILY_TOTAL', 'Lượt cả hệ thống mỗi ngày', 'Questions per day in all', 0, 1_000_000, 'Trần chi phí', 'Ceiling for the cost'],
   ['ACADEMY_AI_MAX_TOKENS', 'Token đầu ra tối đa', 'Maximum output tokens', 256, 8192, 'Mỗi câu trả lời, gồm cả phần suy nghĩ', 'Per answer, reasoning included'],
+  ['ACADEMY_AI_ROUNDS', 'Số lần thử trên bản sao', 'Trials on a copy', 0, 8, 'Trước mỗi câu trả lời; 0 là tắt', 'Before each answer; 0 is off'],
 ];
 const NAMES = [...LIMITS.map((l) => l[0]), 'ACADEMY_AI_MODEL', 'ACADEMY_AI_REASONING', 'ACADEMY_AI_TEMPERATURE'];
 

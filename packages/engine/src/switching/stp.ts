@@ -76,8 +76,8 @@ export interface StpHost {
   /** Port cost from the link speed (short method: 1 Gb/s is 4, a 2-4 Gb/s bundle is 3). */
   defaultCost(port: Interface, long: boolean): number;
   portNumber(port: Interface): number;
-  /** Forget MAC addresses in a VLAN after the topology changed (RSTP topology change flush). */
-  flushMacs(vlan: number): void;
+  /** Forget MAC addresses in a VLAN after the topology changed (RSTP topology change flush), but those of one port. */
+  flushMacs(vlan: number, except?: Interface): void;
 }
 
 interface Vector {
@@ -139,6 +139,8 @@ export class SpanningTree {
   private readonly switches = new Set<Interface>();
   private readonly boundary = new Map<Interface, 'PVST' | 'RSTP'>();
   private heard = new Map<number, Map<Interface, BpduPacket>>();
+  /** Trees whose topology changed: how many bridges further the news has to go, and the port it came in by. */
+  private news = new Map<number, { hops: number; from?: Interface }>();
   /** Ports that took part when the round began, per VLAN. */
   private readonly opened = new Map<number, Set<Interface>>();
 
@@ -284,6 +286,13 @@ export class SpanningTree {
       }
       if (!this.enabled(tree) || !this.host.carriesVlan(port, tree)) return;
     }
+    if (bpdu.tc && this.open(port, tree)) {
+      for (const v of this.vlansOf(tree)) this.host.flushMacs(v, port);
+      const known = this.news.get(tree);
+      // From two sides at once: then it goes out on every port.
+      if (bpdu.tc > 1) this.news.set(tree, { hops: Math.max(bpdu.tc - 1, known?.hops ?? 0), from: known && known.from !== port ? undefined : port });
+    }
+    if (bpdu.tcn) return;
     let perVlan = this.heard.get(tree);
     if (!perVlan) this.heard.set(tree, (perVlan = new Map()));
     perVlan.set(port, bpdu);
@@ -293,6 +302,8 @@ export class SpanningTree {
   tick(): void {
     this.heard.clear();
     this.opened.clear();
+    const { news } = this;
+    this.news = new Map();
     for (const p of [...this.switches, ...this.boundary.keys()]) {
       if (p.isUp) continue;
       this.switches.delete(p);
@@ -306,7 +317,10 @@ export class SpanningTree {
       this.opened.set(vlan, new Set(ports));
       for (const port of ports) {
         const info = st?.ports.get(port);
-        if (info && info.role !== 'designated' && !port.stp?.network) continue;
+        const change = news.get(vlan);
+        const tc = change && change.from !== port && this.open(port, vlan) ? change.hops : undefined;
+        const silent = info !== undefined && info.role !== 'designated' && !port.stp?.network;
+        if (silent && (info.role !== 'root' || tc === undefined)) continue;
         if (info?.loopInconsistent || this.filtered(port) || (this.bpduFilterDefault && this.portfast(port) && !this.switches.has(port))) continue;
         const timers = st?.timers ?? this.ownTimers(vlan);
         const bpdu: BpduPacket = {
@@ -319,6 +333,8 @@ export class SpanningTree {
           messageAge: st?.messageAge ?? 0,
           ...(timers.hello !== 2 || timers.maxAge !== 20 || timers.forward !== 15 ? { timers } : {}),
           ...(region ? { mst: region } : {}),
+          ...(tc ? { tc } : {}),
+          ...(silent ? { tcn: true } : {}),
         };
         if (!region) this.host.sendBpdu(port, bpdu, vlan);
         else if (this.boundary.get(port) !== 'PVST') this.host.sendBpdu(port, bpdu, port.mode === 'trunk' ? port.nativeVlan : port.accessVlan);
@@ -340,7 +356,7 @@ export class SpanningTree {
       changed = true;
     }
     for (const vlan of active) changed = this.compute(vlan) || changed;
-    return changed || !wasComputed;
+    return changed || !wasComputed || this.news.size > 0;
   }
 
   private compute(vlan: number): boolean {
@@ -430,7 +446,10 @@ export class SpanningTree {
         const was = prev.ports.get(p);
         return !was || was.role !== info.role || was.rootInconsistent !== info.rootInconsistent || was.loopInconsistent !== info.loopInconsistent || was.assuranceInconsistent !== info.assuranceInconsistent;
       });
-    if (changed) for (const v of this.vlansOf(vlan)) this.host.flushMacs(v);
+    if (changed) {
+      for (const v of this.vlansOf(vlan)) this.host.flushMacs(v);
+      this.news.set(vlan, { hops: MAX_AGE });
+    }
     return changed;
   }
 }

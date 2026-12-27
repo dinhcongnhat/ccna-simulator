@@ -20,6 +20,7 @@
     <EmbeddedResource Include="Content/*.json" />
     <!-- The commands of the simulator, generated from the engine: Nori suggests only these. -->
     <EmbeddedResource Include="../../docs/COMMANDS.md" LogicalName="Nori.Commands.md" />
+    <EmbeddedResource Include="../../docs/NORI_KNOWLEDGE.md" LogicalName="Nori.Knowledge.md" />
     <Content Remove="Content/*.json" />
   </ItemGroup>
 </Project>

@@ -591,6 +591,8 @@ export interface ScreenOptions {
   console?: string;
   /** The model answer by device. Only the devices of failed objectives are shown. */
   solution?: Record<string, string>;
+  /** What the workbench found by pinging on a copy of the network. */
+  measured?: string;
   /** What the learner asks: devices named in it come first. */
   question?: string;
 }
@@ -612,6 +614,7 @@ export function networkScreen(file: NetworkContextFile, options: ScreenOptions =
     head.push(`\n## Objectives (${file.stats.passedObjectives}/${file.stats.totalObjectives} passed)`);
     for (const o of file.objectives) head.push(`- [${o.status === 'pass' ? 'PASS' : o.status === 'fail' ? 'FAILED' : 'NOT TESTED YET'}] ${o.title}${o.status === 'fail' && o.observed ? ` | grader: ${o.observed}` : ''}`);
   }
+  if (options.measured) head.push(`\n## Measured (just now, on a copy of this network)\n${options.measured.slice(0, 6000)}`);
   if (file.autoFindings.length) {
     head.push('\n## Findings of the simulator');
     for (const f of file.autoFindings.slice(0, 30)) head.push(`- ${f.severity} ${LAYER[f.layer]}: ${f.message}`);

@@ -72,11 +72,11 @@ console.log('Answers stream, and the API sees the address of the visitor.');
 // One address floods the API; another one works as if nothing happened.
 const count = (all) => all.reduce((n, r) => ({ ...n, [r.status]: (n[r.status] ?? 0) + 1 }), {});
 const [flood, other] = await Promise.all([
-  Promise.all(Array.from({ length: 1000 }, () => ask('/api/v1/health', { ip: '198.51.100.66' }).catch(() => ({ status: 'closed' })))),
+  Promise.all(Array.from({ length: 3000 }, () => ask('/api/v1/health', { ip: '198.51.100.66' }).catch(() => ({ status: 'closed' })))),
   (async () => { const all = []; for (let i = 0; i < 20; i++) { all.push(await ask('/api/v1/health', { ip: '198.51.100.77' })); await new Promise((r) => setTimeout(r, 40)); } return all; })(),
 ]);
-console.log('1000 requests from one address:', count(flood), '- another address meanwhile:', count(other));
-assert.ok((count(flood)[429] ?? 0) > 700); assert.deepEqual(count(other), { 200: 20 });
+console.log('3000 requests from one address:', count(flood), '- another address meanwhile:', count(other));
+assert.ok((count(flood)[429] ?? 0) > 1500); assert.deepEqual(count(other), { 200: 20 });
 const logins = count(await Promise.all(Array.from({ length: 90 }, () => json('/api/v1/auth/login', { email: 'a@b.co', password: 'x' }, { ip: '198.51.100.88' }))));
 console.log('90 sign-ins from one address:', logins); assert.ok(logins[429] >= 40);
 // The files of the build are sent without the firewall: only files, only by reading, and no way out of the folder.
@@ -98,6 +98,12 @@ const visit = async () => {
 };
 const school = count((await Promise.all(Array.from({ length: 60 }, visit))).flat());
 console.log('A class of 60 behind one address:', school); assert.deepEqual(school, { 200: 60 * 44 });
+// The same class signed in: every page asks the API several times, all in one moment.
+const signedIn = count((await Promise.all(Array.from({ length: 60 }, () => Promise.all(['auth/me', 'progress', 'my-labs', 'exam-attempts', 'ai/status', 'site'].map((p) => ask(`/api/v1/${p}`, { ip: '198.51.100.133' })))))).flat());
+console.log('A signed-in class of 60, six API requests each at once:', signedIn); assert.deepEqual(signedIn, { 200: 360 });
+// Forty of them ask Nori, and each question comes back with what was tried.
+const nori = count((await Promise.all(Array.from({ length: 40 }, async () => [await json('/api/v1/ai/chat', { question: 'x' }, { ip: '198.51.100.144' }), await json('/api/v1/ai/chat/abc', { result: nasty }, { ip: '198.51.100.144' }), await json('/api/v1/ai/chat/abc', { result: nasty, check: true }, { ip: '198.51.100.144' })]))).flat());
+console.log('Forty questions to Nori at once, three rounds each:', nori); assert.deepEqual(nori, { 200: 120 });
 // Pages still have a limit of their own.
 const pages = count(await Promise.all(Array.from({ length: 1500 }, () => ask('/sitemap.xml', { ip: '198.51.100.122' }).catch(() => ({ status: 'closed' })))));
 console.log('1500 pages for one address:', pages); assert.ok((pages[429] ?? 0) > 300);

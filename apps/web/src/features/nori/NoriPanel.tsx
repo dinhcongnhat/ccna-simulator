@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import type { NoriPlace } from '@ccna-sim/ai-gateway';
+import type { NoriPlace, NoriStep, NoriTried } from '@ccna-sim/ai-gateway';
 import { Glyph } from '../../components/Glyph';
 import { NoriAvatar, type NoriPose } from '../../components/NoriAvatar';
 import { useUiPrefs } from '../../i18n/locale';
@@ -61,6 +61,30 @@ function errorText(code: string, detail: string, vi: boolean): string {
   }
 }
 
+/** What Nori is doing while there is nothing to read yet. */
+const STEPS: Record<NoriStep, [vi: string, en: string]> = {
+  trying: ['Đang thử trên bản sao mạng của bạn…', 'Trying it on a copy of your network…'],
+  writing: ['Đang viết câu trả lời…', 'Writing the answer…'],
+  checking: ['Đang gõ thử các lệnh…', 'Typing the commands to check them…'],
+  repairing: ['Chưa ổn, đang sửa lại…', 'Not right yet, working on it…'],
+};
+
+/** The commands of an answer were typed on a copy of the network first: what came of it. */
+function Tried({ tried, vi }: { tried: NoriTried; vi: boolean }) {
+  const { ok, before, after, pairs, renew = [] } = tried;
+  const pings = pairs === 0 ? '' : vi ? `ping thông ${before === after ? '' : `${before} → `}${after}/${pairs}` : `pings ${before === after ? '' : `${before} → `}${after}/${pairs}`;
+  const text = ok ? (vi ? 'Đã gõ thử trên bản sao' : 'Tried on a copy') : vi ? 'Đã gõ thử, còn lỗi chưa hết' : 'Tried on a copy, faults remain';
+  return (
+    <div className="nori-tried" data-ok={ok} data-testid="nori-tried">
+      <Glyph name={ok ? 'check' : 'help'} size={15} />
+      <span>
+        {[text, pings].filter(Boolean).join(': ')}
+        {renew.length > 0 && <> · {vi ? 'Chạy' : 'Run'} <code>ipconfig /renew</code> {vi ? 'trên' : 'on'} {renew.join(', ')}</>}
+      </span>
+    </div>
+  );
+}
+
 /** The column on the right. It makes room for itself, so nothing it talks about is hidden behind it. */
 export function NoriPanel() {
   const s = useNori();
@@ -90,7 +114,7 @@ export function NoriPanel() {
 function Column() {
   const vi = useUiPrefs((x) => x.locale) === 'vi';
   const s = useNori();
-  const { view, wide, messages, busy, stream, error, draft, status, useOwn } = s;
+  const { view, wide, messages, busy, stream, step, error, draft, status, useOwn } = s;
   const scene = sceneNow(s);
   const chips = (scene.chips ?? CHIPS[scene.place]).slice(0, 3);
   const list = useRef<HTMLDivElement>(null);
@@ -116,7 +140,7 @@ function Column() {
   }, [messages, stream, busy, error]);
 
   const last = messages.at(-1);
-  const pose: NoriPose = busy ? (stream ? 'speaking' : 'thinking') : error ? 'worried' : draft.trim() ? 'listening' : last?.role === 'assistant' && !last.cut ? 'happy' : 'idle';
+  const pose: NoriPose = busy ? (stream && !step ? 'speaking' : 'thinking') : error ? 'worried' : draft.trim() ? 'listening' : last?.role === 'assistant' && !last.cut ? 'happy' : 'idle';
   const send = () => {
     const text = draft.trim();
     if (!text || busy) return;
@@ -193,15 +217,16 @@ function Column() {
             {messages.map((m) => (
               <div key={m.id} className={`nori-msg ${m.role}`} data-testid={`nori-${m.role}`}>
                 {m.role === 'user' ? m.text : <AiMarkdownBody text={m.text} />}
+                {m.tried && <Tried tried={m.tried} vi={vi} />}
                 {m.cut && <small>{t('Đã dừng', 'Stopped')}</small>}
               </div>
             ))}
             {busy && (
               <div className="nori-msg assistant" data-testid="nori-stream">
-                <span role="status" className={stream ? 'sr-only' : 'nori-wait'}>
-                  {stream ? t('Đang trả lời…', 'Answering…') : t('Đang xem bài của bạn…', 'Looking at your work…')}
-                </span>
                 {stream && <AiMarkdownBody text={stream} />}
+                <span role="status" className={stream && !step ? 'sr-only' : 'nori-wait'}>
+                  {step ? t(...STEPS[step]) : stream ? t('Đang trả lời…', 'Answering…') : t('Đang xem bài của bạn…', 'Looking at your work…')}
+                </span>
               </div>
             )}
             {error && (

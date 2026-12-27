@@ -1,3 +1,4 @@
+import { packetFate } from '../core/packet-fate';
 import { Dot1x } from '../switching/dot1x';
 import { BROADCAST_MAC, type MacAddress } from '../core/addressing';
 import { isIpPacket, isIpv6Packet, STP_MAC, type BpduPacket, type Frame, type IpPacket, type Packet, type UdpPacket } from '../core/frames';
@@ -306,7 +307,7 @@ export class Switch extends L3Device {
         if (member) return (Number(member) - 1) * 64 + (module === '1' ? 52 : 0) + n;
         return (p.kind === 'port-channel' ? (this.stack ? 640 : 64) : 0) + n;
       },
-      flushMacs: (vlan) => this.flushMacs((e) => e.vlan === vlan && !this.stp.portfast(e.port)),
+      flushMacs: (vlan, except) => this.flushMacs((e) => e.vlan === vlan && e.port !== except && !this.stp.portfast(e.port)),
     });
   }
 
@@ -677,30 +678,30 @@ export class Switch extends L3Device {
     if (p.kind === 'lacp' || p.kind === 'pagp') {
       return this.bundles.hear(on, p);
     }
-    if (this.suspended(on)) return;
-    if (on.portSecurity?.enabled && !this.portSecurityAllows(on, frame)) return;
+    if (this.suspended(on)) return packetFate.drop(this, on, p, 'the port is suspended from its EtherChannel (the two ends do not match)');
+    if (on.portSecurity?.enabled && !this.portSecurityAllows(on, frame)) return packetFate.drop(this, on, p, () => `port security refuses the MAC address ${frame.src}`);
     if (p.kind === 'bpdu') return this.receiveBpdu(on, p);
     if (p.kind === 'eapol') return this.dot1x.receive(on, frame, p);
-    if (on.auth && this.dot1x.controls(on) && !this.dot1x.admits(on, frame)) return;
-    if (!this.storm.admit(on, frame)) return;
+    if (on.auth && this.dot1x.controls(on) && !this.dot1x.admits(on, frame)) return packetFate.drop(this, on, p, '802.1X has not authorized the port');
+    if (!this.storm.admit(on, frame)) return packetFate.drop(this, on, p, 'storm control dropped it');
 
     const ingress = this.logicalOf(on);
     // A routed port takes untagged frames for itself; nothing is switched through it.
     if (ingress.routed) return frame.vlan === undefined ? this.receiveL3(ingress, frame) : undefined;
     if (ingress.qinq) frame = frame.vlan === undefined ? frame : { ...frame, vlan: undefined, innerVlan: frame.vlan };
     const vlan = this.ingressVlan(ingress, frame);
-    if (vlan === undefined) return; // dropped: VLAN not allowed on this port
+    if (vlan === undefined) return packetFate.drop(this, ingress, p, () => this.refusedVlan(ingress, frame), { vlan: frame.vlan });
     if (this.vlanInfo.get(vlan)?.remoteSpan) return void this.relayRspan(vlan, ingress, frame);
-    if (!this.passes(ingress, vlan)) return; // a discarding port neither learns nor forwards
+    if (!this.passes(ingress, vlan)) return packetFate.drop(this, ingress, p, () => `spanning tree blocks the port in VLAN ${vlan}`, { vlan }); // a discarding port neither learns nor forwards
     if (p.kind === 'icmpv6' && p.type === 'ra' && this.raGuardDrops(on)) return;
-    if (p.kind === 'udp' && this.dhcp6GuardDrops(on, p as never)) return;
-    if (!this.l2.portPermits(ingress.macAccessGroup ?? on.macAccessGroup, frame)) return;
+    if (p.kind === 'udp' && this.dhcp6GuardDrops(on, p as never)) return packetFate.drop(this, on, p, 'DHCPv6 guard refuses a server on this port', { vlan });
+    if (!this.l2.portPermits(ingress.macAccessGroup ?? on.macAccessGroup, frame)) return packetFate.drop(this, on, p, 'the MAC ACL of the port refuses it', { vlan });
     if (this.extras.staticMacs.some((m) => m.port === undefined && m.vlan === vlan && (m.mac === frame.src || m.mac === frame.dst))) return;
     // A port ACL filters what comes in, whether it is switched or routed.
-    if (!this.portAcl(ingress, 'in', p)) return;
+    if (!this.portAcl(ingress, 'in', p)) return packetFate.drop(this, ingress, p, () => (isIpv4(p) ? this.aclDrop(ingress, 'in', p) : 'the IPv6 port ACL refuses it'), { vlan });
 
-    if (p.kind === 'arp' && this.dai.enabled(vlan) && !(ingress.arpInspection?.trust ?? on.arpInspection?.trust) && !this.dai.inspect(on, vlan, frame, p)) return;
-    if (isIpv4(p) && !sourceGuardAllows(this, ingress, vlan, frame, p)) return;
+    if (p.kind === 'arp' && this.dai.enabled(vlan) && !(ingress.arpInspection?.trust ?? on.arpInspection?.trust) && !this.dai.inspect(on, vlan, frame, p)) return packetFate.drop(this, on, p, () => `dynamic ARP inspection refuses the ARP of ${p.senderIp}: no DHCP snooping binding or ARP ACL for it on this untrusted port`, { vlan });
+    if (isIpv4(p) && !sourceGuardAllows(this, ingress, vlan, frame, p)) return packetFate.drop(this, on, p, () => `IP source guard refuses the address ${p.src} on this port`, { vlan });
 
     if (this.deviceTracking || this.kept.get(`interface ${ingress.name}`, 'device-tracking')) this.see(ingress, vlan, frame);
 
@@ -708,6 +709,7 @@ export class Switch extends L3Device {
     if (p.kind === 'udp' && p.dhcp && this.snoopingOn(vlan)) {
       out = this.snoop(on, ingress, vlan, frame, p);
       this.snoopStats[out ? 'forwarded' : 'dropped']++;
+      if (!out) packetFate.drop(this, on, p, () => `DHCP snooping refuses the ${p.dhcp!.op} on this untrusted port`, { vlan });
     }
     if (!out) return;
     if (on.servicePolicy?.input && isIpv4(out.payload)) {
@@ -1011,7 +1013,7 @@ export class Switch extends L3Device {
 
   /** Forwards a frame within a VLAN. `ingress` is undefined when the frame comes from our own SVI. */
   private switchFrame(vlan: number, frame: Frame, ingress: Interface | undefined): void {
-    if (!this.l2.vlanPermits(vlan, frame)) return;
+    if (!this.l2.vlanPermits(vlan, frame)) return packetFate.drop(this, ingress, frame.payload, () => `the VLAN access map of VLAN ${vlan} refuses it`, { vlan });
     const primary = this.family(vlan);
     const own = this.svi(primary);
     const svi = primary === vlan || own?.privateMapping?.includes(vlan) ? own : undefined;
@@ -1033,6 +1035,7 @@ export class Switch extends L3Device {
     const known = frame.dst === BROADCAST_MAC ? undefined : this.macLookup(vlan, frame.dst);
     if (known) {
       if (this.reaches(ingress, known.port, vlan)) this.egress(known.port, vlan, frame);
+      else if (known.port !== ingress) packetFate.drop(this, known.port, frame.payload, () => this.whyNotOut(known.port, vlan) ?? 'the ports are protected from each other', { vlan });
       return;
     }
     for (const port of this.logicalPorts()) {
@@ -1100,6 +1103,28 @@ export class Switch extends L3Device {
     if (port.mode === 'access') return frame.vlan === undefined ? dataVlan(port) : frame.vlan === port.voiceVlan && this.vlans.has(frame.vlan) ? frame.vlan : undefined;
     const vlan = frame.vlan ?? port.nativeVlan;
     return this.carriesVlan(port, vlan) ? vlan : undefined;
+  }
+
+  private refusedVlan(port: Interface, frame: Frame): string {
+    const vlan = frame.vlan ?? (port.mode === 'access' ? dataVlan(port) : port.nativeVlan);
+    if (port.mode === 'access' && frame.vlan !== undefined) return `the frame is tagged with VLAN ${frame.vlan}, but the port is an access port of VLAN ${dataVlan(port)}`;
+    return this.whyNotOut(port, vlan) ?? `the port does not take VLAN ${vlan}`;
+  }
+
+  /** Why frames of a VLAN do not leave by a port, or nothing when they do. */
+  whyNotOut(port: Interface, vlan: number): string | undefined {
+    const logical = this.logicalOf(port);
+    if (!port.adminUp || !logical.adminUp) return 'the port is shut down';
+    if (port.errDisabled ?? logical.errDisabled) return `the port is err-disabled (${port.errDisabled ?? logical.errDisabled})`;
+    if (!port.isUp || !logical.isUp) return 'the port is down';
+    if (this.suspended(port)) return 'the port is suspended from its EtherChannel (the two ends do not match)';
+    if (logical.routed) return 'the port is a routed port (no switchport)';
+    if (!this.vlans.has(vlan)) return `VLAN ${vlan} does not exist on ${this.hostname}`;
+    if (logical.mode === 'trunk' && logical.allowedVlans !== 'all' && !logical.allowedVlans.has(vlan)) return `the trunk does not allow VLAN ${vlan}`;
+    if (logical.mode === 'access' && !this.carriesVlan(logical, vlan)) return `the port is an access port of VLAN ${dataVlan(logical)}, not of VLAN ${vlan}`;
+    if (!this.delivers(logical, vlan)) return logical.auth ? '802.1X has not authorized the port' : `the port does not carry VLAN ${vlan}`;
+    if (!this.passes(logical, vlan)) return `spanning tree blocks the port in VLAN ${vlan}`;
+    return undefined;
   }
 
   carriesVlan(port: Interface, vlan: number): boolean {

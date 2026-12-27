@@ -13,6 +13,9 @@ import {
   type NoriAction,
   type NoriPlace,
   type NoriStatus,
+  type NoriStep,
+  type NoriTried,
+  type Workbench,
 } from '@ccna-sim/ai-gateway';
 import { apiClient } from '../../services/apiClient';
 import { useAuth } from '../../state/auth';
@@ -33,7 +36,14 @@ export interface NoriScene {
   place: NoriPlace;
   chips?: NoriChip[];
   /** Read when a question is sent, so it is always the state of that moment. */
-  context: (ask: { action: NoriAction; question: string }) => string | Promise<string>;
+  context: (ask: NoriAsk) => string | Promise<string>;
+}
+
+export interface NoriAsk {
+  action: NoriAction;
+  question: string;
+  /** Takes the copy of the network that the context was measured on, so that Nori goes on with the same one. */
+  onBench: (bench: Workbench) => void;
 }
 
 export interface NoriMessage {
@@ -43,6 +53,8 @@ export interface NoriMessage {
   key: string;
   /** The learner pressed Stop, or the answer broke off. */
   cut?: boolean;
+  /** What the commands of the answer did on a copy of the network. */
+  tried?: NoriTried;
 }
 
 interface Ask {
@@ -69,6 +81,8 @@ interface NoriState {
   messages: NoriMessage[];
   busy: boolean;
   stream: string;
+  /** What Nori is at while there is nothing new to read. */
+  step: NoriStep | null;
   error: { code: string; message: string } | null;
   notice: NoriNotice | null;
   /** The question that waits for a key, a sign-in or another try. */
@@ -129,6 +143,8 @@ function writeOwn({ own, ownId, useOwn, sessionOnly }: Pick<NoriState, 'own' | '
 
 const GENERAL: NoriScene = { key: 'general', place: 'general', context: () => '' };
 let turn: AbortController | null = null;
+/** Lets the browser draw what changed before a long calculation. A hidden tab draws nothing, so it does not wait for that. */
+const painted = () => new Promise<void>((go) => (document.hidden ? setTimeout(go) : requestAnimationFrame(() => setTimeout(go))));
 let ids = 0;
 
 export const sceneNow = (s: Pick<NoriState, 'pinned' | 'scenes'>): NoriScene => s.pinned ?? s.scenes.at(-1)?.get() ?? GENERAL;
@@ -145,7 +161,7 @@ const NOTICES: Record<string, NoriNotice> = {
 };
 
 export const useNori = create<NoriState>((set, get) => {
-  const message = (role: NoriMessage['role'], text: string, key: string, cut?: boolean) => set((s) => ({ messages: [...s.messages, { id: ++ids, role, text, key, cut }].slice(-60) }));
+  const message = (role: NoriMessage['role'], text: string, key: string, more?: Pick<NoriMessage, 'cut' | 'tried'>) => set((s) => ({ messages: [...s.messages, { id: ++ids, role, text, key, ...more }].slice(-60) }));
 
   /** The question goes back to waiting, and the settings say why. */
   const hold = (ask: Ask, notice: NoriNotice, error: NoriState['error'] = null) =>
@@ -162,7 +178,7 @@ export const useNori = create<NoriState>((set, get) => {
     get().stop();
     const { scene, action, question, label } = ask;
     message('user', label, scene.key);
-    set({ busy: true, stream: '', error: null, notice: null, pending: null, view: 'chat' });
+    set({ busy: true, stream: '', step: null, error: null, notice: null, pending: null, view: 'chat' });
     const me = (turn = new AbortController());
     const own = get().useOwn ? get().own.find((p) => p.id === get().ownId) : undefined;
     if (!own) {
@@ -171,8 +187,11 @@ export const useNori = create<NoriState>((set, get) => {
       if (status?.signedIn && status.remaining <= 0 && Date.parse(status.resetsAt) > Date.now()) return hold(ask, 'used-up');
     }
     let context = '';
+    let bench: Workbench | undefined;
     try {
-      context = await scene.context({ action, question });
+      // A large network takes a moment to copy and measure: the question is painted first.
+      await painted();
+      context = await scene.context({ action, question, onBench: (b) => (bench = b) });
     } catch (err) {
       // Better an answer without the screen than none.
       console.error('Nori context:', err);
@@ -191,7 +210,23 @@ export const useNori = create<NoriState>((set, get) => {
         own,
         signal: me.signal,
         onText: (t) => {
-          if (turn === me) set((s) => ({ stream: s.stream + t }));
+          if (turn === me) set((s) => ({ stream: s.stream + t, step: null }));
+        },
+        onRestart: () => {
+          if (turn === me) set({ stream: '' });
+        },
+        onStep: (step) => {
+          if (turn === me) set({ step });
+        },
+        bench: bench && {
+          run: async (script) => {
+            await painted();
+            return bench!.run(script, question);
+          },
+          verify: async (answer) => {
+            await painted();
+            return bench!.verify(answer, question);
+          },
         },
       },
     );
@@ -199,8 +234,8 @@ export const useNori = create<NoriState>((set, get) => {
     turn = null;
     const said = get().stream;
     const left = res.remaining;
-    set((s) => ({ busy: false, stream: '', status: s.status && left !== undefined ? { ...s.status, remaining: left } : s.status }));
-    if (said) message('assistant', said, scene.key, !res.ok);
+    set((s) => ({ busy: false, stream: '', step: null, status: s.status && left !== undefined ? { ...s.status, remaining: left } : s.status }));
+    if (said) message('assistant', said, scene.key, res.ok ? { tried: res.tried } : { cut: true });
     if (res.ok) return;
     const notice = NOTICES[res.code];
     if (notice && !said) {
@@ -220,6 +255,7 @@ export const useNori = create<NoriState>((set, get) => {
     messages: [],
     busy: false,
     stream: '',
+    step: null,
     error: null,
     notice: null,
     pending: null,
@@ -258,8 +294,8 @@ export const useNori = create<NoriState>((set, get) => {
       turn = null;
       const { stream, messages } = get();
       const key = messages.at(-1)?.key ?? '';
-      set({ busy: false, stream: '' });
-      if (stream) message('assistant', stream, key, true);
+      set({ busy: false, stream: '', step: null });
+      if (stream) message('assistant', stream, key, { cut: true });
     },
 
     retry: () => {

@@ -1,7 +1,7 @@
 import { appendFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { LABS, LabRun, createShell, type LabDefinition } from '@ccna-sim/engine';
-import { askNori, compileTopologyContextFile, networkScreen, type NoriQuestion } from '../src/index';
+import { Workbench, askNori, compileTopologyContextFile, networkScreen, type NoriCall, type NoriQuestion } from '../src/index';
 
 // Measures the real Nori; it costs money, so it runs only when asked to:
 //   NORI_QUALITY=http://127.0.0.1:18081/api/v1 NORI_TOKEN=<token>,<token>,... npx vitest run test/nori-quality.test.ts
@@ -50,9 +50,9 @@ function broken(lab: LabDefinition, seed: number) {
   return undefined;
 }
 
-const ask = async (q: Partial<NoriQuestion>, worker: number) => {
+const ask = async (q: Partial<NoriQuestion>, worker: number, bench?: NoriCall['bench']) => {
   let text = '';
-  const res = await askNori({ place: 'lab', action: 'ask', language: 'vi', question: '', context: '', history: [], ...q }, { apiBase: api!, token: tokens[worker], onText: (t) => (text += t) });
+  const res = await askNori({ place: 'lab', action: 'ask', language: 'vi', question: '', context: '', history: [], ...q }, { apiBase: api!, token: tokens[worker], bench, onText: (t) => (text += t), onRestart: () => (text = '') });
   return res.ok ? text : `ERROR ${res.code} ${res.message}`;
 };
 
@@ -105,9 +105,10 @@ describe.skipIf(!api)('the quality of Nori', () => {
     const results = await inTurns(chosen, async ({ lab, b: { run, slip } }, _, worker) => {
       const before = run.grade({ probes: true });
       const file = compileTopologyContextFile(run.topology, { revision: 1, run, results: before });
-      const context = networkScreen(file, { question: '', solution: blind ? undefined : lab.solution });
-      const answer = await ask({ action: 'diagnose', context }, worker);
-      const refused = follow(run, answer, 'class');
+      const bench = new Workbench({ topology: run.topology, objectives: lab.objectives, device: (name) => run.device(name) });
+      const context = networkScreen(file, { question: '', measured: bench.survey(), solution: blind ? undefined : lab.solution });
+      const answer = await ask({ action: 'diagnose', context }, worker, bench);
+      const refused = follow(run, answer, /enable (?:secret|password) (\S+)/.exec(Object.values(lab.solution).join('\n'))?.[1] ?? 'class');
       run.settle(60);
       const failed = run.grade({ probes: true }).filter((r) => r.status === 'fail').map((r) => `${r.objective.text}: ${r.detail}`);
       const what = `${slip.device}: "${slip.line.trim()}" -> "${slip.to || '(forgotten)'}"`;

@@ -436,7 +436,7 @@
 }
 .home-directory {
   display: grid;
-  grid-template-columns: 2fr 1fr 1fr 1fr;
+  grid-template-columns: 1.6fr 1fr 1fr 1fr auto;
   gap: 36px;
   padding-block: 66px;
 }
@@ -464,8 +464,12 @@
   padding-block: 26px;
   font-size: 13px;
 }
-.home-legal > span {
+.home-legal > .site-credit {
+  display: block;
   margin-right: auto;
+}
+.site-credit b {
+  font-weight: 600;
 }
 
 @media (max-width: 1190px) {
@@ -527,7 +531,7 @@
     font-size: 14px;
   }
   .home-directory {
-    grid-template-columns: 1.5fr 1fr 1fr 1fr;
+    grid-template-columns: 1.3fr 1fr 1fr 1fr auto;
     gap: 18px;
   }
 }
@@ -610,7 +614,7 @@
     padding-block: 48px;
     gap: 28px 10px;
   }
-  .home-directory > div:first-child {
+  .home-directory > div:is(:first-child, :last-child) {
     grid-column: 1/-1;
   }
   .home-directory p {
@@ -647,12 +651,12 @@
   .home-directory {
     grid-template-columns: 1fr 1fr;
   }
-  .home-directory > div:last-child {
+  .home-directory > div:nth-last-child(2) {
     grid-column: 1/-1;
     display: grid;
     grid-template-columns: 1fr 1fr;
   }
-  .home-directory > div:last-child h3 {
+  .home-directory > div:nth-last-child(2) h3 {
     grid-column: 1/-1;
   }
   .home-legal {
@@ -660,7 +664,8 @@
     gap: 12px;
     font-size: 12px;
   }
-  .home-legal > span {
+  .home-legal > span,
+  .home-legal > .site-credit {
     width: 100%;
   }
 }

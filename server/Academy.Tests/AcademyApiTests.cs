@@ -50,6 +50,8 @@ public sealed class FakeLlmUpstreamHandler : HttpMessageHandler
     /// <summary>The next answer is all thinking and no text.</summary>
     public bool SilentNext { get; set; }
     public string Answer { get; set; } = "VLAN";
+    /// <summary>The next answers one after the other, each in pieces of seven characters.</summary>
+    public Queue<string> Script { get; } = new();
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -63,6 +65,11 @@ public sealed class FakeLlmUpstreamHandler : HttpMessageHandler
             if (SilentNext) { SilentNext = false; return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"secret thoughts\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n", System.Text.Encoding.UTF8, "text/event-stream") }; }
             if (request.Headers.Authorization?.Parameter?.Contains("BADKEY") == true)
                 return new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("{\"error\":{\"message\":\"Invalid key sk-BADKEY1234567890\"}}") };
+            if (Script.TryDequeue(out var next))
+            {
+                var pieces = next.Chunk(7).Select(c => "data: " + System.Text.Json.JsonSerializer.Serialize(new { choices = new[] { new { delta = new { content = new string(c) } } } }) + "\n\n");
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(string.Concat(pieces) + "data: [DONE]\n\n", System.Text.Encoding.UTF8, "text/event-stream") };
+            }
             var events = url.EndsWith("/messages")
                 ? "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello \"}}\n\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"VLAN\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n"
                 : url.Contains(":streamGenerateContent")

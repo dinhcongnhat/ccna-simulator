@@ -1,3 +1,4 @@
+import { packetFate } from '../core/packet-fate';
 import { flowTrace } from '../core/flow-trace';
 import { BROADCAST_MAC, networkAddress, type Ipv4Address, type MacAddress } from '../core/addressing';
 import { isIpv6Packet, type Frame, type IpPacket, type Ipv6Packet, type Packet, type TcpData, type TcpPacket, type VpnControl } from '../core/frames';
@@ -8,7 +9,7 @@ import { RemoteAccess, VPN_PORT, type FromUser, type VpnUserSession } from '../s
 import { ThreatDetection } from '../security/threats';
 import type { AaaMethod } from '../services/aaa';
 import { PPPOE_MTU, type MirroredDial, type PppoeClientSpec, type PppSession } from '../services/pppoe';
-import { FirewallEngine, resets, type DropCode, type FwConn } from '../security/engine';
+import { DROP_TEXT, FirewallEngine, resets, type DropCode, type FwConn } from '../security/engine';
 import { Failover } from '../security/failover';
 import { FirewallAdmin } from '../security/admin';
 import type { Xlate } from '../security/nat';
@@ -116,6 +117,7 @@ export class Firewall extends Router {
         if (this.engine.conns.size < LIVE_REPLICATION) this.failover.replicate();
       },
       refused: (ingress, p, why) => {
+        packetFate.drop(this, ingress, isV6(p.dst) ? toIpv6(p) : p, () => DROP_TEXT[why]);
         if (SCANS.has(why)) this.threats.refused(p.src, p.dst, 'dstPort' in p ? p.dstPort : undefined, ingress.nameif ?? ingress.name);
       },
     },
@@ -318,7 +320,7 @@ export class Firewall extends Router {
   protected override receiveL3(iface: Interface, frame: Frame): void {
     const p = frame.payload;
     if (p.kind === 'udp' && p.failover) return this.failover.receive(iface, p.failover);
-    if (!iface.nameif) return;
+    if (!iface.nameif) return packetFate.drop(this, iface, p, 'the interface has no "nameif", so the firewall does not use it');
     if (this.engine.captures.list.size && isIpPayload(p)) this.engine.captures.pass(iface.nameif, isIpv6Packet(p) ? toIp(p) : p, frame);
     if (this.failover.negotiating || (this.failover.passive && isIpv6Packet(p))) return;
     if (this.failover.passive && (p.kind === 'ospf' || p.kind === 'eigrp' || (p.kind === 'udp' && p.rip))) return;
@@ -375,7 +377,7 @@ export class Firewall extends Router {
       const t = inner && this.vpn.tunnels.get(p.src);
       const tunnel = t && this.vpn.entryAt(t)?.tunnel;
       if (inner && tunnel !== undefined) this.tunnels.arrive(this.findIface(tunnel)!, isV6(inner.src) ? toIpv6(inner)! : inner);
-      else if (inner && this.siteAllows(p.src, inner)) this.pass(iface, inner, p.src);
+      else if (inner && this.siteAllows(iface, p.src, inner)) this.pass(iface, inner, p.src);
       return true;
     }
     if (p.kind === 'udp' && p.dtls && local === p.dst) {
@@ -387,7 +389,7 @@ export class Firewall extends Router {
   }
 
   /** `vpn-filter` of the group policy of another site. */
-  private siteAllows(peer: Ipv4Address, inner: IpPacket): boolean {
+  private siteAllows(iface: Interface, peer: Ipv4Address, inner: IpPacket): boolean {
     const name = this.vpn.groups.get(peer)?.policy;
     const acl = this.engine.policy.acls.get((name !== undefined && this.users.policies.get(name)?.filter) || '');
     const rule = acl && this.engine.policy.check(acl, inner);
@@ -395,6 +397,7 @@ export class Firewall extends Router {
     if (!acl || rule?.action === 'permit') return true;
     this.engine.drops.set('vpn-filter', (this.engine.drops.get('vpn-filter') ?? 0) + 1);
     this.log.push(`%FW-4-106103: vpn-filter denied ${inner.kind} for user '${peer}' ${inner.src} -> ${inner.dst}`);
+    packetFate.drop(this, iface, inner, `the vpn-filter of the group policy for ${peer} is an ACL that denies this traffic`);
     return false;
   }
 
@@ -414,6 +417,7 @@ export class Firewall extends Router {
     if (got.allowed) return this.pass(iface, got.inner, got.session.address);
     this.engine.drops.set('vpn-filter', (this.engine.drops.get('vpn-filter') ?? 0) + 1);
     this.log.push(`%FW-4-106103: vpn-filter denied ${got.inner.kind} for user '${got.session.user}' ${got.inner.src} -> ${got.inner.dst}`);
+    packetFate.drop(this, iface, got.inner, `the vpn-filter of the group policy for user ${got.session.user} is an ACL that denies this traffic`);
   }
 
   private pass(iface: Interface, p: IpPacket, vpn?: Ipv4Address): void {
@@ -458,6 +462,7 @@ export class Firewall extends Router {
     if (!sealed) {
       // The packet that wakes the tunnel is lost, as the one that triggers ARP is.
       this.engine.drops.set('vpn-down', (this.engine.drops.get('vpn-down') ?? 0) + 1);
+      packetFate.drop(this, egress, p, () => `it belongs in the VPN to ${peer}, and that tunnel is not up`);
       return this.bringUp(egress, peer);
     }
     const path = this.pathVia(egress, peer);

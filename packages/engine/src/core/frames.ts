@@ -1028,6 +1028,10 @@ export interface BpduPacket {
   messageAge: number;
   /** The timers of the root bridge, in seconds, when they are not 2, 20 and 15. */
   timers?: { hello: number; maxAge: number; forward: number };
+  /** Topology change: whoever hears it forgets the addresses it learned, and passes it on over this many bridges. */
+  tc?: number;
+  /** A notification towards the root: only the topology change counts, not the bridge it names. */
+  tcn?: boolean;
   /** Multiple spanning tree: the region of the sender. `vlan` is the instance then. */
   mst?: { name: string; revision: number; digest: string };
 }

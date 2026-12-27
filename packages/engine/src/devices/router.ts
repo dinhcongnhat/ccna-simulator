@@ -1,3 +1,4 @@
+import { packetFate } from '../core/packet-fate';
 import { Cme } from '../services/cme';
 import type { Tcb } from '../core/tcp';
 import { isIpv6Packet, type Frame, type IpPacket, type Ipv6Packet, type PppoePacket, type TcpData, type UdpPacket } from '../core/frames';
@@ -536,7 +537,7 @@ export class Router extends L3Device {
     let target: Interface | undefined;
     if (frame.vlan !== undefined) target = subs.find((i) => i.encapVlan === frame.vlan && !i.encapNative);
     else target = subs.find((i) => i.encapNative) ?? on;
-    if (!target) return; // tag with no matching sub-interface: dropped
+    if (!target) return packetFate.drop(this, on, frame.payload, () => `no subinterface has "encapsulation dot1Q ${frame.vlan}"`, { vlan: frame.vlan }); // tag with no matching sub-interface
     const { vlan: _tag, ...untagged } = frame;
     this.receiveL3(target, untagged);
   }

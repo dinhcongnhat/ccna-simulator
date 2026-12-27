@@ -1,6 +1,7 @@
 import { Brand, SiteHeader } from '../../components/SiteHeader';
 import { useRef, useState } from 'react';
 import { BrandName, brandText } from '../../components/BrandLogo';
+import { ContactMail, Credit } from '../../components/Credit';
 import { Glyph } from '../../components/Glyph';
 import { t, useUiPrefs } from '../../i18n/locale';
 import { useAuth } from '../../state/auth';
@@ -421,11 +422,16 @@ export function Footer({ vi, signedIn }: { vi: boolean; signedIn: boolean }) {
               ))}
             </div>
           ))}
+          <div>
+            <h3>{vi ? 'Liên hệ' : 'Contact'}</h3>
+            <ContactMail />
+          </div>
         </div>
         <div className="home-legal">
           <span>
             © {new Date().getFullYear()} <BrandName />
           </span>
+          <Credit />
           <a href="./terms">{vi ? 'Điều khoản sử dụng' : 'Terms of use'}</a>
           <a href="./privacy">{vi ? 'Chính sách bảo mật' : 'Privacy policy'}</a>
         </div>

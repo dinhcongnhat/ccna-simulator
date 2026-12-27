@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { LoginIntro } from './LoginIntro';
 import { BrandMark, BrandName } from '../../components/BrandLogo';
+import { ContactMail, Credit } from '../../components/Credit';
 import { apiClient } from '../../services/apiClient';
 import { useAuth } from '../../state/auth';
 import { useUiPrefs } from '../../i18n/locale';
@@ -558,6 +559,13 @@ export function LoginView({
           <span aria-hidden="true">·</span>
           <span>
             © {new Date().getFullYear()} <BrandName />
+          </span>
+        </div>
+        <div className="auth-footer-links">
+          <Credit />
+          <span aria-hidden="true">·</span>
+          <span>
+            {isVi ? 'Liên hệ' : 'Contact'}: <ContactMail />
           </span>
         </div>
         <p className="auth-footer-note">

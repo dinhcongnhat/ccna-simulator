@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dissect, Pc, Router, Topology } from '../src/index';
+import { dissect, packetFate, Pc, Router, Topology } from '../src/index';
 import { pings, roundTrip, settle, show, type } from './kit';
 
 /** A provider (PE1 - P - PE2) with two sites each of customers A and B, who use the same addresses. */
@@ -112,7 +112,24 @@ describe('MPLS', () => {
 
   it('loses VPN traffic where a link in the middle has no MPLS', () => {
     const { net, pa1 } = vpn(false);
-    expect(pings(net, pa1, '10.1.2.10')).toBe(false);
+    const drops = packetFate.watch(() => expect(pings(net, pa1, '10.1.2.10')).toBe(false));
+    expect(drops.map((d) => `${d.device.hostname}: ${d.why}`).join('\n')).toMatch(/PE1: MPLS: the way to 2\.2\.2\.2\/32 leaves by an interface without "mpls ip"/);
+  });
+
+  it('builds its sessions again when the router ID changes with the address of the loopback', () => {
+    const { net, pe1, pe2, p, pa1 } = vpn();
+    settle(net, 40);
+    expect(type(pe1, 'interface Loopback0\nip address 9.9.9.9 255.255.255.255\nrouter ospf 1\nnetwork 9.9.9.9 0.0.0.0 area 0')).toEqual([]);
+    expect(type(pe2, `router bgp 65000
+      neighbor 9.9.9.9 remote-as 65000
+      neighbor 9.9.9.9 update-source Loopback0
+      address-family vpnv4
+      neighbor 9.9.9.9 activate
+      neighbor 9.9.9.9 send-community extended`)).toEqual([]);
+    settle(net, 90);
+    expect(show(p, 'show mpls ldp neighbor')).toContain('Peer LDP Ident: 9.9.9.9:0');
+    expect(show(p, 'show mpls ldp neighbor')).not.toContain('Peer LDP Ident: 1.1.1.1:0');
+    expect(pings(net, pa1, '10.1.2.10')).toBe(true);
   });
 
   it('leaks routes between VRFs of one router by route target', () => {

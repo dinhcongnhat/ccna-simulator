@@ -234,3 +234,29 @@ test('topic links open the requested lab in the selected language', async ({ pag
   await expect(page).toHaveURL(/\/en\/labs\/ospf-single-area$/);
   await expect(page.locator('.lab-panel')).toContainText('OSPF');
 });
+
+test('the foot of a page names the author and the address to write to, in both languages and on a phone', async ({ page }) => {
+  await page.goto('./#/home');
+  const views: [address: string, width: number, height: number, contact: string][] = [
+    ['./#/home', 1280, 560, 'Liên hệ'],
+    ['./privacy', 390, 844, 'Liên hệ'],
+    ['./#/login', 1280, 560, 'Liên hệ'],
+    // The language is remembered from here on.
+    ['./en', 390, 844, 'Contact'],
+  ];
+  for (const [address, width, height, contact] of views) {
+    await page.setViewportSize({ width, height });
+    await page.goto(address);
+    const credit = page.getByTestId('site-credit').last();
+    await credit.scrollIntoViewIfNeeded();
+    await expect(credit).toBeInViewport({ ratio: 1 });
+    await expect(credit).toHaveText('OneNetLab developed by Công Nhất');
+    await expect(credit).toHaveAttribute('href', 'https://www.facebook.com/congnhat.02');
+    await expect(credit).toHaveAttribute('rel', /noopener/);
+    const mail = page.getByTestId('site-contact').last();
+    await expect(mail).toHaveText('congnhat@onenetlab.com');
+    await expect(mail).toHaveAttribute('href', 'mailto:congnhat@onenetlab.com');
+    await expect(mail.locator('xpath=ancestor::*[self::div][1]')).toContainText(contact);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), address).toBeLessThanOrEqual(0);
+  }
+});

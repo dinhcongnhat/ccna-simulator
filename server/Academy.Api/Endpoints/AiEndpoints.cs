@@ -48,11 +48,12 @@ public static class AiEndpoints
         });
 
         api.MapPost("/ai/chat", ChatAsync).RequireRateLimiting("nori").WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(256 * 1024));
+        // The next round of a question that has been counted already: it needs the id of that question.
+        api.MapPost("/ai/chat/{turn}", GoOnAsync).RequireRateLimiting("nori-rounds").WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(64 * 1024));
     }
 
-    private static async Task<IResult> ChatAsync(NoriChatRequest req, HttpContext http, NoriQuota quota, ILlmGatewayService gateway, IConfiguration config, SiteSettings settings, Traffic traffic, ILoggerFactory logs, CancellationToken ct)
+    private static async Task<IResult> ChatAsync(NoriChatRequest req, HttpContext http, NoriQuota quota, NoriTurns turns, ILlmGatewayService gateway, IConfiguration config, SiteSettings settings, Traffic traffic, ILoggerFactory logs, CancellationToken ct)
     {
-        var log = logs.CreateLogger("Nori");
         var place = req.Place ?? "";
         var action = req.Action ?? "ask";
         var language = req.Language == "en" ? "en" : "vi";
@@ -90,79 +91,157 @@ public static class AiEndpoints
                     return Refuse(429, ticket.Verdict == NoriVerdict.PersonLimit ? "TRIAL_USED_UP" : "SITE_USED_UP", "No free turns left today.");
             }
 
+            var rounds = req.Workbench && NoriHarness.MayTry(place, action) ? settings.Int("ACADEMY_AI_ROUNDS") : 0;
             var messages = NoriHarness.History(req.History);
-            messages.Add(new("user", NoriHarness.UserMessage(question, context, language)));
-            var system = NoriHarness.System(place, action, language);
-            var request = own
-                ? new LlmChatProxyRequest(req.Provider!.ProviderId ?? "", req.Provider.Model ?? "", req.Provider.BaseUrl, "practice", system, messages, 0.2, Math.Clamp(req.Provider.MaxTokens ?? 3000, 256, 8192))
-                : new LlmChatProxyRequest(Provider, settings.Get("ACADEMY_AI_MODEL"), null, "practice", system, messages, settings.Number("ACADEMY_AI_TEMPERATURE"), settings.Int("ACADEMY_AI_MAX_TOKENS"))
-                {
-                    ReasoningEffort = settings.Get("ACADEMY_AI_REASONING"),
-                };
+            messages.Add(new("user", NoriHarness.UserMessage(question, context, language, place, rounds > 0)));
+            var system = NoriHarness.System(place, action, language, rounds > 0);
+            var turn = new NoriTurn
+            {
+                Id = NoriTurns.NewId(),
+                Who = who,
+                Own = own,
+                Language = language,
+                Ticket = ticket,
+                Messages = messages,
+                RoundsLeft = rounds,
+                // Without a workbench there is nothing to come back with.
+                Repaired = rounds == 0,
+                Request = own
+                    ? new LlmChatProxyRequest(req.Provider!.ProviderId ?? "", req.Provider.Model ?? "", req.Provider.BaseUrl, "practice", system, messages, 0.2, Math.Clamp(req.Provider.MaxTokens ?? 3000, 256, 8192))
+                    : new LlmChatProxyRequest(Provider, settings.Get("ACADEMY_AI_MODEL"), null, "practice", system, messages, settings.Number("ACADEMY_AI_TEMPERATURE"), settings.Int("ACADEMY_AI_MAX_TOKENS"))
+                    {
+                        ReasoningEffort = settings.Get("ACADEMY_AI_REASONING"),
+                    },
+            };
             traffic.Add("nori", own ? "own key" : "asked");
-
-            var response = http.Response;
-            async Task Send(object data, CancellationToken token)
-            {
-                if (!response.HasStarted)
-                {
-                    response.ContentType = "text/event-stream";
-                    response.Headers.CacheControl = "no-store";
-                    response.Headers["X-Accel-Buffering"] = "no";
-                }
-                await response.WriteAsync("data: " + JsonSerializer.Serialize(data, Json) + "\n\n", token);
-                await response.Body.FlushAsync(token);
-            }
-            var stream = new NoriStream((text, token) => Send(new { t = text }, token));
-
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            limit.CancelAfter(own ? TimeSpan.FromMinutes(2) : Longest);
-            var result = await gateway.ExecuteAsync(request, own ? ownKey : systemKey, limit.Token, stream.RelayAsync);
-            // A model that thinks until its tokens run out says nothing. Once more, without thinking.
-            if (!own && result is { Ok: true, Data: null } && !stream.Started && request.ReasoningEffort != "none")
-            {
-                Count(traffic, stream);
-                stream = new NoriStream((text, token) => Send(new { t = text }, token));
-                result = await gateway.ExecuteAsync(request with { ReasoningEffort = "none" }, systemKey, limit.Token, stream.RelayAsync);
-            }
-            if (!own) Count(traffic, stream);
-            // A provider that does not stream answers in one piece.
-            if (result is { Ok: true, Data: { } whole })
-            {
-                await stream.TextAsync(whole.Answer, ct);
-                result = result with { Data = null };
-            }
-            else if (result.Ok && !stream.Finished) result = new(false, 502, "UPSTREAM_ERROR", "The answer was cut off.", null);
-            if (result.Ok && !stream.Started) result = new(false, 502, "UPSTREAM_ERROR", "The answer was empty.", null);
-
-            if (result.Ok)
-            {
-                await Send(new { done = true, remaining = Remaining(ticket) }, ct);
-                return Results.Empty;
-            }
-
-            // A learner who presses Stop keeps the turn as used, or the key could be drained for free.
-            if (!stream.Started && ticket is not null && !ct.IsCancellationRequested)
-            {
-                await quota.ReturnAsync(ticket);
-                ticket = ticket with { Used = Math.Max(0, ticket.Used - 1) };
-            }
-            if (ct.IsCancellationRequested) return Results.Empty;
-            traffic.Add("nori", own ? "own key failed" : "failed");
-            if (!own) log.LogWarning("Nori failed: {Code} {Status} {Message}", result.ErrorCode, result.StatusCode, HttpLlmGatewayService.RedactSecrets(result.ErrorMessage ?? "", systemKey));
-            // What went wrong between the site and its own provider is not the learner's business.
-            var code = own ? result.ErrorCode ?? "UPSTREAM_ERROR" : "NORI_FAILED";
-            var message = own ? result.ErrorMessage ?? "" : "Nori could not answer.";
-            if (response.HasStarted)
-            {
-                await Send(new { error = code, message, remaining = Remaining(ticket) }, ct);
-                return Results.Empty;
-            }
-            return Results.Json(new { code, message, remaining = Remaining(ticket) }, statusCode: own && result.StatusCode is >= 400 and < 600 ? result.StatusCode : 502);
+            return await AnswerAsync(turn, own ? ownKey : systemKey, http, quota, turns, gateway, traffic, logs.CreateLogger("Nori"), ct);
         }
         finally
         {
             if (single) Busy.TryRemove(who, out _);
+        }
+    }
+
+    /// <summary>The browser comes back with what the copy of the network answered.</summary>
+    private static async Task<IResult> GoOnAsync(string turn, NoriResultRequest req, HttpContext http, NoriQuota quota, NoriTurns turns, ILlmGatewayService gateway, IConfiguration config, Traffic traffic, ILoggerFactory logs, CancellationToken ct)
+    {
+        var result = (req.Result ?? "").Trim();
+        if (result.Length is 0 or > NoriHarness.MaxResult) return Refuse(400, "INVALID_REQUEST", "The result is missing or too long.");
+        var user = UserId(http.User);
+        var who = user?.ToString() ?? "ip:" + http.Connection.RemoteIpAddress;
+        if (turns.Take(turn, who) is not { } open) return Refuse(410, "TURN_OVER", "This question is over.");
+        // After an answer there is one repair; before it only the result of what Nori asked for.
+        if (req.Check != open.Answered || (req.Check && open.Repaired)) return Refuse(409, "INVALID_REQUEST", "Nothing to go on with.");
+        var key = open.Own ? http.Request.Headers["X-LLM-API-Key"].FirstOrDefault()?.Trim() : SystemKey(config);
+        var single = user is not null;
+        if (single && !Busy.TryAdd(who, 0)) return Refuse(429, "BUSY", "The last answer is still being written.");
+        try
+        {
+            if (req.Check)
+            {
+                open.Repaired = true;
+                open.RoundsLeft = 1;
+                open.Messages.Add(new("user", NoriHarness.RepairMessage(result, open.Language)));
+            }
+            else open.Messages.Add(new("user", NoriHarness.ResultMessage(result, open.RoundsLeft, open.Language)));
+            traffic.Add("nori", req.Check ? "repairs" : "rounds");
+            return await AnswerAsync(open, key, http, quota, turns, gateway, traffic, logs.CreateLogger("Nori"), ct);
+        }
+        finally
+        {
+            if (single) Busy.TryRemove(who, out _);
+        }
+    }
+
+    /// <summary>One round: the model answers the learner, or asks for something on its workbench.</summary>
+    private static async Task<IResult> AnswerAsync(NoriTurn turn, string? key, HttpContext http, NoriQuota quota, NoriTurns turns, ILlmGatewayService gateway, Traffic traffic, ILogger log, CancellationToken ct)
+    {
+        var own = turn.Own;
+        var response = http.Response;
+        async Task Send(object data, CancellationToken token)
+        {
+            if (!response.HasStarted)
+            {
+                response.ContentType = "text/event-stream";
+                response.Headers.CacheControl = "no-store";
+                response.Headers["X-Accel-Buffering"] = "no";
+            }
+            await response.WriteAsync("data: " + JsonSerializer.Serialize(data, Json) + "\n\n", token);
+            await response.Body.FlushAsync(token);
+        }
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(own ? TimeSpan.FromMinutes(2) : Longest);
+        var (stream, result) = await RunAsync(turn.Request);
+        // A model that thinks until its tokens run out says nothing. Once more, without thinking.
+        if (!own && result.Ok && stream is { Started: false, Request: null } && turn.Request.ReasoningEffort != "none")
+            (stream, result) = await RunAsync(turn.Request with { ReasoningEffort = "none" });
+        // It wants to try more than it may: it has to answer with what it knows.
+        if (result.Ok && stream.Request is not null && turn.RoundsLeft <= 0)
+        {
+            Remember(stream);
+            turn.Messages.Add(new("user", NoriHarness.ResultMessage("(not run)", 0, turn.Language)));
+            (stream, result) = await RunAsync(turn.Request);
+        }
+        if (result.Ok && !stream.Started && (stream.Request is null || turn.RoundsLeft <= 0)) result = new(false, 502, "UPSTREAM_ERROR", "The answer was empty.", null);
+
+        if (result.Ok && stream.Request is { } wanted)
+        {
+            turn.RoundsLeft--;
+            turn.Answered = false;
+            Remember(stream);
+            turns.Put(turn);
+            await Send(new { run = wanted, turn = turn.Id }, ct);
+            return Results.Empty;
+        }
+        if (result.Ok)
+        {
+            turn.Answered = true;
+            Remember(stream);
+            if (turn.Repaired) await Send(new { done = true, remaining = Remaining(turn.Ticket) }, ct);
+            else
+            {
+                turns.Put(turn);
+                await Send(new { done = true, remaining = Remaining(turn.Ticket), turn = turn.Id }, ct);
+            }
+            return Results.Empty;
+        }
+
+        // A learner who presses Stop keeps the turn as used, or the key could be drained for free.
+        if (!stream.Started && !turn.Answered && turn.Ticket is { } ticket && !ct.IsCancellationRequested)
+        {
+            await quota.ReturnAsync(ticket);
+            turn.Ticket = ticket with { Used = Math.Max(0, ticket.Used - 1) };
+        }
+        if (ct.IsCancellationRequested) return Results.Empty;
+        traffic.Add("nori", own ? "own key failed" : "failed");
+        if (!own) log.LogWarning("Nori failed: {Code} {Status} {Message}", result.ErrorCode, result.StatusCode, HttpLlmGatewayService.RedactSecrets(result.ErrorMessage ?? "", key));
+        // What went wrong between the site and its own provider is not the learner's business.
+        var code = own ? result.ErrorCode ?? "UPSTREAM_ERROR" : "NORI_FAILED";
+        var message = own ? result.ErrorMessage ?? "" : "Nori could not answer.";
+        if (response.HasStarted)
+        {
+            await Send(new { error = code, message, remaining = Remaining(turn.Ticket) }, ct);
+            return Results.Empty;
+        }
+        return Results.Json(new { code, message, remaining = Remaining(turn.Ticket) }, statusCode: own && result.StatusCode is >= 400 and < 600 ? result.StatusCode : 502);
+
+        void Remember(NoriStream said) => turn.Messages.Add(new("assistant", said.Said.Length > 12_000 ? said.Said[..12_000] : said.Said));
+
+        async Task<(NoriStream, LlmGatewayExecutionResult)> RunAsync(LlmChatProxyRequest request)
+        {
+            var into = new NoriStream((text, token) => Send(new { t = text }, token));
+            var got = await gateway.ExecuteAsync(request, key, limit.Token, into.RelayAsync);
+            if (!own) Count(traffic, into);
+            // A provider that does not stream answers in one piece.
+            if (got is { Ok: true, Data: { } whole })
+            {
+                await into.TextAsync(whole.Answer, ct);
+                got = got with { Data = null };
+            }
+            else if (got.Ok && !into.Finished && (into.Started || into.Request is not null)) got = new(false, 502, "UPSTREAM_ERROR", "The answer was cut off.", null);
+            if (got.Ok) await into.EndAsync(ct);
+            return (into, got);
         }
     }
 

@@ -49,7 +49,7 @@ test('Nori sees the lab as it is now, and names the device of each command block
   expect(body.context).toContain('FAILED');
   expect(body.context).toContain('R1');
   // Neither instructions nor the learner's data are shown or sent as something the browser wrote.
-  expect(Object.keys(body).sort()).toEqual(['action', 'context', 'history', 'language', 'place', 'question']);
+  expect(Object.keys(body).sort()).toEqual(['action', 'context', 'history', 'language', 'place', 'question', 'workbench']);
   await expect(panel).not.toContainText(/context|harness|prompt|DeepSeek/i);
 
   // A follow-up carries the conversation.
@@ -61,6 +61,38 @@ test('Nori sees the lab as it is now, and names the device of each command block
   await expect(page.getByTestId('lab-ask-nori')).toBeHidden();
   await panel.getByTestId('nori-close').click();
   await expect(page.getByTestId('lab-ask-nori')).toBeVisible();
+});
+
+test('Nori measures the network, tries commands on a copy and says what came of it, and the lab stays as it is', async ({ page }) => {
+  const wrong = 'Sai cổng.\n\n```Router\nconfigure terminal\ninterface GigabitEthernet0/0\ndescription LAN\nend\n```';
+  const right = 'Thiếu địa chỉ.\n\n```Router\nconfigure terminal\nhostname R1\ninterface GigabitEthernet0/0\nip address 192.168.1.1 255.255.255.0\nno shutdown\ninterface GigabitEthernet0/1\nip address 192.168.2.1 255.255.255.0\nno shutdown\nend\n```';
+  const { asked, results } = await serve(page, { tries: ['Router: show ip interface brief\npath PC1 192.168.1.1'], answers: [wrong, right] });
+  await page.setViewportSize({ width: 1280, height: 560 });
+  await page.goto('/#/labs/router-basics');
+  await page.getByTestId('lab-ask-nori').click();
+  await chip(page, 'diagnose').click();
+  const panel = page.getByTestId('nori-panel');
+  const badge = panel.getByTestId('nori-tried');
+  await expect(badge).toBeVisible({ timeout: 30_000 });
+  // The answer that did nothing was sent back once, and only the better one is on screen.
+  await expect(panel.getByTestId('nori-assistant')).toHaveCount(1);
+  await expect(panel.getByTestId('nori-assistant')).toContainText('Thiếu địa chỉ');
+  await expect(panel).not.toContainText(/Sai cổng|workbench|turn1/i);
+  await expect(badge).toHaveText('Đã gõ thử trên bản sao: ping thông 0 → 2/2');
+  expect(asked).toHaveLength(1);
+  expect(asked[0]!.body.workbench).toBe(true);
+  expect(asked[0]!.body.context).toContain('## Measured');
+  expect(results.map((r) => r.body.check ?? false)).toEqual([false, true]);
+  expect(results[0]!.body.result).toContain('GigabitEthernet0/0');
+  expect(results[0]!.body.result).toContain('PC1 >');
+  expect(results[1]!.body.result).toContain('Objectives:');
+  await expect(panel.getByTestId('nori-left')).toHaveText('Còn 9/10 lượt hôm nay');
+  // Another question: the network of the learner still has none of these commands.
+  await chip(page, 'diagnose').click();
+  await expect(panel.getByTestId('nori-assistant')).toHaveCount(2, { timeout: 30_000 });
+  expect(asked[1]!.body.context).toContain('0 of 2 work');
+  expect(asked[1]!.body.context).not.toContain('description LAN');
+  await fits(page);
 });
 
 test('when the free turns are used up the setup opens, and the waiting question is sent with the new key', async ({ page }) => {

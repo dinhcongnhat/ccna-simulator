@@ -71,6 +71,8 @@ export class Mpls {
   private readonly labels = new Map<string, number>();
   private next = FIRST_LABEL;
   private round = 0;
+  /** The router ID of the last hellos: sessions do not outlive it. */
+  private spokeAs?: Ipv4Address;
   /** Bytes switched, by local label. */
   readonly counters = new Map<number, number>();
   changed = false;
@@ -128,6 +130,8 @@ export class Mpls {
     }
     const id = this.routerId;
     const transport = id;
+    if (this.spokeAs !== undefined && this.spokeAs !== id) for (const p of [...this.peers.values()]) this.drop(p, 'LDP Router ID changed');
+    this.spokeAs = id;
     const got = Object.fromEntries([...this.peers.values()].filter((p) => p.state === 'Operational').map((p) => [p.id, p.got]));
     for (const i of this.links) this.host.hello(i, { type: 'hello', id, transport, ...(Object.keys(got).length ? { got } : {}) });
     for (const p of [...this.peers.values()]) {

@@ -194,8 +194,13 @@ public sealed record NoriChatRequest(
     string? Question,
     string? Context,
     List<LlmMessageDto>? History,
-    NoriProvider? Provider
+    NoriProvider? Provider,
+    /// <summary>The page can run a copy of the network for Nori to try commands on.</summary>
+    bool Workbench = false
 );
+
+/// <summary>What the copy of the network answered. <c>Check</c>: the commands of the answer were tried and did not work.</summary>
+public sealed record NoriResultRequest(string? Result, bool Check = false);
 
 /// <summary>The learner's own provider; the key travels in the X-LLM-API-Key header.</summary>
 public sealed record NoriProvider(string? ProviderId, string? Model, string? BaseUrl, int? MaxTokens);

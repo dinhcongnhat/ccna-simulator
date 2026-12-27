@@ -82,6 +82,8 @@ export class WifiClient {
   /** The profile in use, kept after a drop so the client can reconnect on its own. */
   profile?: WifiProfile;
   saved?: WifiProfile;
+  /** The profile of the last attempt that was refused. It is not tried again until somebody connects. */
+  refused?: WifiProfile;
   /** Ideal free-space estimate, assumed 15 dBm transmitter. Not a hardware reading. */
   distanceMeters = 10;
   signal(channel: number) {
@@ -118,6 +120,7 @@ export class WifiClient {
   connect(profile: WifiProfile): void {
     if (this.state !== 'disconnected') this.disconnect();
     this.saved = undefined;
+    this.refused = undefined;
     this.profile = profile;
     this.reason = undefined;
     const bss = this.hooks
@@ -210,6 +213,7 @@ export class WifiClient {
 
   /** An attempt that never connected: forget the profile so it is not retried with a bad key. */
   private fail(reason: string): void {
+    this.refused = this.profile;
     this.profile = undefined;
     this.drop(reason);
   }

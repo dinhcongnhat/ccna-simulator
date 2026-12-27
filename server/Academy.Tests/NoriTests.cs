@@ -149,6 +149,135 @@ public sealed class NoriTests : IDisposable
         Assert.DoesNotContain("BADKEY", await bad.Content.ReadAsStringAsync());
     }
 
+    private const string Try = "Let me look.\n<workbench>\npath PC1 PC2\n```SW1\nconfigure terminal\nend\n```\n</workbench>";
+
+    private Task<HttpResponseMessage> WithBenchAsync(string? token, string action = "diagnose", string place = "lab", string question = "PC1 khong ping duoc PC2") =>
+        AskAsync(token, new { place, action, language = "vi", question, context = "SW1 Gi0/1 access(vlan=1)", workbench = true });
+
+    private async Task<HttpResponseMessage> GoOnAsync(string? token, string turn, object body)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/ai/chat/" + turn) { Content = JsonContent.Create(body) };
+        if (token is not null) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await _client.SendAsync(req);
+    }
+
+    private static async Task<(string Text, JsonElement Last)> ReadAsync(HttpResponseMessage resp)
+    {
+        var frames = (await resp.Content.ReadAsStringAsync()).Split("\n\n", StringSplitOptions.RemoveEmptyEntries).Select(f => JsonDocument.Parse(f["data: ".Length..]).RootElement).ToList();
+        return (string.Concat(frames.Select(f => f.TryGetProperty("t", out var t) ? t.GetString() : "")), frames[^1]);
+    }
+
+    [Fact]
+    public async Task Nori_Tries_Commands_In_Rounds_That_Are_One_Turn_And_Repairs_An_Answer_Once()
+    {
+        var token = await SignUpAsync();
+        var model = _factory.LlmHandler;
+        foreach (var said in new[] { Try, "```workbench\nsurvey\n```", "First answer.", "Better answer." }) model.Script.Enqueue(said);
+
+        // What Nori asks of its workbench goes to the browser as a request, and never as text.
+        var (text, last) = await ReadAsync(await WithBenchAsync(token));
+        Assert.Equal("Let me look.\n", text);
+        Assert.StartsWith("path PC1 PC2\n```SW1", last.GetProperty("run").GetString());
+        Assert.DoesNotContain("workbench>", last.GetProperty("run").GetString());
+        Assert.Contains("YOUR WORKBENCH", model.LastBody);
+        var turn = last.GetProperty("turn").GetString()!;
+
+        (text, last) = await ReadAsync(await GoOnAsync(token, turn, new { result = "RESULT-ONE 1 of 2 work" }));
+        Assert.Equal("", text);
+        Assert.StartsWith("survey", last.GetProperty("run").GetString());
+        // The model sees its own request and the result in the same conversation.
+        Assert.Contains("RESULT-ONE", model.LastBody);
+        Assert.Contains("path PC1 PC2", model.LastBody);
+
+        (text, last) = await ReadAsync(await GoOnAsync(token, turn, new { result = "RESULT-TWO" }));
+        Assert.Equal("First answer.", text);
+        Assert.True(last.GetProperty("done").GetBoolean());
+        Assert.Equal(9, last.GetProperty("remaining").GetInt32());
+
+        (text, last) = await ReadAsync(await GoOnAsync(token, turn, new { result = "CHECK: still fails", check = true }));
+        Assert.Equal("Better answer.", text);
+        Assert.False(last.TryGetProperty("turn", out _));
+        Assert.Contains("CHECK: still fails", model.LastBody);
+        // One repair, and all of it was one turn.
+        Assert.Equal(HttpStatusCode.Gone, (await GoOnAsync(token, turn, new { result = "again", check = true })).StatusCode);
+        Assert.Equal(9, await RemainingAsync(token));
+    }
+
+    [Fact]
+    public async Task Only_The_One_Who_Asked_Goes_On_And_Only_With_What_Was_Asked_For()
+    {
+        var (token, other) = (await SignUpAsync(), await SignUpAsync());
+        _factory.LlmHandler.Script.Enqueue(Try);
+        var turn = (await ReadAsync(await WithBenchAsync(token))).Last.GetProperty("turn").GetString()!;
+        var asked = _factory.LlmHandler.LastBody;
+        Assert.Equal(HttpStatusCode.Gone, (await GoOnAsync(other, turn, new { result = "x" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Gone, (await GoOnAsync(null, turn, new { result = "x" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await GoOnAsync(token, turn, new { result = " " })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await GoOnAsync(token, turn, new { result = new string('a', NoriHarness.MaxResult + 1) })).StatusCode);
+        // There is no answer yet that could be repaired.
+        Assert.Equal(HttpStatusCode.Conflict, (await GoOnAsync(token, turn, new { result = "x", check = true })).StatusCode);
+        Assert.Equal(asked, _factory.LlmHandler.LastBody);
+    }
+
+    [Fact]
+    public async Task After_The_Last_Round_Nori_Has_To_Answer()
+    {
+        var token = await SignUpAsync();
+        for (var i = 0; i < 4; i++) _factory.LlmHandler.Script.Enqueue(Try);
+        _factory.LlmHandler.Script.Enqueue("The answer.");
+        var (_, last) = await ReadAsync(await WithBenchAsync(token));
+        var turn = last.GetProperty("turn").GetString()!;
+        for (var i = 0; i < 2; i++) (_, last) = await ReadAsync(await GoOnAsync(token, turn, new { result = "nothing new" }));
+        Assert.True(last.TryGetProperty("run", out _));
+        var (text, end) = await ReadAsync(await GoOnAsync(token, turn, new { result = "nothing new" }));
+        Assert.EndsWith("The answer.", text);
+        Assert.True(end.GetProperty("done").GetBoolean());
+        Assert.Empty(_factory.LlmHandler.Script);
+    }
+
+    [Theory]
+    [InlineData("lab", "hint")]
+    [InlineData("lab", "next")]
+    [InlineData("question", "ask")]
+    public async Task A_Hint_Or_A_Question_Without_A_Network_Tries_Nothing(string place, string action)
+    {
+        var token = await SignUpAsync();
+        var (_, last) = await ReadAsync(await WithBenchAsync(token, action, place));
+        Assert.False(last.TryGetProperty("turn", out _));
+        Assert.DoesNotContain("YOUR WORKBENCH", _factory.LlmHandler.LastBody);
+    }
+
+    [Fact]
+    public async Task A_Failure_On_The_Way_Gives_The_Turn_Back_But_Not_After_An_Answer()
+    {
+        var token = await SignUpAsync();
+        _factory.LlmHandler.Script.Enqueue(Try);
+        var turn = (await ReadAsync(await WithBenchAsync(token))).Last.GetProperty("turn").GetString()!;
+        _factory.LlmHandler.FailNext = true;
+        Assert.Equal(HttpStatusCode.BadGateway, (await GoOnAsync(token, turn, new { result = "x" })).StatusCode);
+        Assert.Equal(10, await RemainingAsync(token));
+
+        _factory.LlmHandler.Script.Enqueue("An answer.");
+        turn = (await ReadAsync(await WithBenchAsync(token))).Last.GetProperty("turn").GetString()!;
+        _factory.LlmHandler.FailNext = true;
+        Assert.Equal(HttpStatusCode.BadGateway, (await GoOnAsync(token, turn, new { result = "x", check = true })).StatusCode);
+        Assert.Equal(9, await RemainingAsync(token));
+    }
+
+    [Theory]
+    [InlineData("Làm sao lưu lab của mình?", "", "general", "site-")]
+    [InlineData("HSRP hai router cùng active", "", "general", "HSRP")]
+    [InlineData("R1 đang ở rommon, mình quên mật khẩu enable", "", "lab", "confreg 0x2142")]
+    [InlineData("Mình muốn báo lỗi thì liên hệ ai?", "", "general", "congnhat@onenetlab.com")]
+    public void Knowledge_Of_The_Site_And_Of_Faults_Goes_Along_Where_It_Fits(string question, string context, string place, string expected)
+    {
+        var notes = NoriKnowledge.For(question, context, place);
+        Assert.NotEmpty(notes);
+        Assert.True(notes.Length <= 5_200);
+        if (expected != "site-") Assert.Contains(expected, notes);
+        Assert.Contains(notes, NoriHarness.UserMessage(question, context, "vi", place));
+    }
+
     [Fact]
     public void A_Day_Starts_At_Midnight_In_Vietnam()
     {

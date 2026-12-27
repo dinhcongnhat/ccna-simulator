@@ -33,6 +33,7 @@ public sealed partial class SiteSettings(IConfiguration config)
         ["ACADEMY_AI_DAILY_PER_IP"] = Whole(400, 0, 100_000),
         ["ACADEMY_AI_DAILY_TOTAL"] = Whole(1000, 0, 1_000_000),
         ["ACADEMY_AI_PER_MINUTE"] = Whole(6, 1, 1000),
+        ["ACADEMY_AI_ROUNDS"] = Whole(3, 0, 8),
         ["ACADEMY_ALLOW_REGISTRATION"] = Flag(true),
         ["GA4_MEASUREMENT_ID"] = new("", v => v == "" || Measurement().IsMatch(v)),
         ["GA4_PROPERTY_ID"] = new("", v => v == "" || Digits().IsMatch(v)),

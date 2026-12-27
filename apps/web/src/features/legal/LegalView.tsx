@@ -3,11 +3,11 @@ import { useEffect, useState } from 'react';
 import { useUiPrefs } from '../../i18n/locale';
 import { ConsentChoice } from '../../components/Consent';
 import { BrandMark, BrandName, brandText } from '../../components/BrandLogo';
+import { ContactMail, Credit } from '../../components/Credit';
 
 /** Version shown on the pages; keep in step with ACADEMY_TERMS_VERSION on the API. */
 export const TERMS_VERSION = (import.meta.env.VITE_TERMS_VERSION as string | undefined) ?? '2026-12-27';
 const ENTITY = (import.meta.env.VITE_LEGAL_ENTITY as string | undefined) ?? 'OneNetLab';
-const CONTACT = import.meta.env.VITE_SUPPORT_EMAIL as string | undefined;
 
 export function LegalView({ doc }: { doc: keyof typeof policies }) {
   const vi = useUiPrefs((s) => s.locale === 'vi');
@@ -105,15 +105,7 @@ export function LegalView({ doc }: { doc: keyof typeof policies }) {
               {doc === 'privacy' && en.startsWith('Cookies') && <ConsentChoice />}
               {i === content.length - 1 && (
                 <p>
-                  {CONTACT ? (
-                    <>
-                      {vi ? 'Email hỗ trợ' : 'Support email'} · <a href={'mailto:' + CONTACT}>{CONTACT}</a>
-                    </>
-                  ) : vi ? (
-                    'Hãy gửi yêu cầu cho quản trị viên OneNetLab hoặc người phụ trách lớp để chuyển đến bộ phận quản trị.'
-                  ) : (
-                    'Contact a OneNetLab administrator directly or ask your course coordinator to forward the request.'
-                  )}
+                  {vi ? 'Email hỗ trợ' : 'Support email'} · <ContactMail />
                 </p>
               )}
               <a className="legal-up" href={'#/' + doc}>
@@ -127,6 +119,13 @@ export function LegalView({ doc }: { doc: keyof typeof policies }) {
         <span>
           © {new Date().getFullYear()} {brandText(ENTITY)}
         </span>
+        <div className="auth-footer-links">
+          <Credit />
+          <span aria-hidden="true">·</span>
+          <span>
+            {vi ? 'Liên hệ' : 'Contact'}: <ContactMail />
+          </span>
+        </div>
       </footer>
     </div>
   );

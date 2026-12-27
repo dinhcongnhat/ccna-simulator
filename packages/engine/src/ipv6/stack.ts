@@ -1,3 +1,4 @@
+import { packetFate } from '../core/packet-fate';
 import type { MacAddress } from '../core/addressing';
 import type { IcmpPacket, Frame, Icmpv6Packet, Icmpv6Type, IpPacket, Ipv6Packet } from '../core/frames';
 import { iosIpv6,
@@ -419,6 +420,7 @@ export class Ipv6Stack {
     }
     const path = this.lookup(p.dst);
     if (path && this.host.crosses(undefined, path.iface, p)) this.output(p, path);
+    else if (!path) for (const i of this.activeInterfaces().slice(0, 1)) packetFate.drop(i.device, i, p, () => `it has no IPv6 route to ${p.dst}`);
   }
 
   // ---------------------------------------------------------------- receive path
@@ -434,6 +436,7 @@ export class Ipv6Stack {
     this.stats.received++;
     if (!this.host.permits(iface, 'in', p)) {
       this.stats.denied++;
+      packetFate.drop(iface.device, iface, p, () => `the IPv6 traffic filter ${iface.trafficFilter?.in ?? ''} (in) refuses it`);
       return this.error('unreachable', p, iface, 'admin');
     }
     if (!this.verified(iface, p)) return;
@@ -446,6 +449,7 @@ export class Ipv6Stack {
     if (isIpv6Multicast(p.dst) && this.host.group(iface, toIp(p))) return;
     if (!isLinkLocal(p.dst) && !isLinkLocal(p.src) && !isIpv6Multicast(p.dst) && this.host.intercept(iface, p)) return;
     if (this.ownsOn(iface, p.dst) || this.owns(p.dst) || (isIpv6Multicast(p.dst) && this.groups(iface).includes(p.dst))) return this.deliverLocal(p, iface);
+    if (!this.host.routing() && !isIpv6Multicast(p.dst)) packetFate.drop(iface.device, iface, p, () => `${p.dst} is not one of its addresses and it does not route IPv6${iface.device.kind === 'router' || iface.device.kind === 'switch' ? ' (no "ipv6 unicast-routing")' : ''}`);
     if (!this.host.routing() || isLinkLocal(p.dst) || isLinkLocal(p.src) || isIpv6Multicast(p.dst)) return;
     this.forward(p, iface);
   }
@@ -593,16 +597,19 @@ export class Ipv6Stack {
     const hopLimit = p.hopLimit - 1;
     if (hopLimit <= 0) {
       this.stats.hopExceeded++;
+      packetFate.drop(ingress.device, ingress, p, 'the hop limit ran out: the packet goes round in a routing loop');
       return this.error('time-exceeded', p, ingress);
     }
     const path = this.lookup(p.dst);
     if (!path) {
       this.stats.noRoute++;
+      packetFate.drop(ingress.device, ingress, p, () => `no IPv6 route to ${p.dst}`);
       return this.error('unreachable', p, ingress);
     }
-    if (!this.host.crosses(ingress, path.iface, p)) return;
+    if (!this.host.crosses(ingress, path.iface, p)) return packetFate.drop(ingress.device, ingress, p, () => `the zone-based firewall does not allow it to ${path.iface.name}`);
     if (!this.host.permits(path.iface, 'out', p)) {
       this.stats.denied++;
+      packetFate.drop(path.iface.device, path.iface, p, () => `the IPv6 traffic filter ${path.iface.trafficFilter?.out ?? ''} (out) refuses it`);
       return this.error('unreachable', p, ingress, 'admin');
     }
     const mtu = this.host.tooLong(p, path.iface);
@@ -663,6 +670,8 @@ export class Ipv6Stack {
     this.pending.set(key, [{ p, transit }]);
     const group = solicitedNode(nextHop);
     this.transmit(iface, ipv6MulticastMac(group), { kind: 'icmpv6', type: 'ns', src: this.sourceFor(iface, nextHop), dst: group, hopLimit: 255, id: 0, seq: 0, target: nextHop, mac: iface.mac });
-    this.host.schedule(ND_TIMEOUT_MS, `nd timeout ${nextHop}`, () => this.pending.delete(key));
+    this.host.schedule(ND_TIMEOUT_MS, `nd timeout ${nextHop}`, () => {
+      if (this.pending.delete(key)) packetFate.drop(iface.device, iface, undefined, () => `no neighbor advertisement from ${nextHop}`, { asked: nextHop });
+    });
   }
 }

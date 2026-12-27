@@ -1,4 +1,5 @@
 import {
+  Firewall,
   IpDevice,
   L3Device,
   Pc,
@@ -7,6 +8,7 @@ import {
   normaliseIfName,
   prefixToMask,
   sameSubnet,
+  shortName,
   type Device,
   type Interface,
   type Topology,
@@ -82,6 +84,16 @@ export function networkFindings(topology: Topology, addressing: readonly Address
     }
   }
 
+  // ------------------------------------------------------------ interfaces that have an address and are shut
+  for (const d of devices) {
+    if (!d.powered || !(d instanceof L3Device)) continue;
+    for (const i of d.interfaces) {
+      // A cabled port that is shut is reported with its cable.
+      if (i.kind === 'port-channel' && !i.adminUp && d.interfaces.some((m) => m.channelGroup?.id === Number(/\d+$/.exec(i.name)?.[0]) && m.link)) add('error', 'L2-Switching', d, `${at(i)} is shut down, so the whole bundle carries nothing although its cables are plugged in.`);
+      else if (i.ip && !i.adminUp && !i.link) add('warning', 'L3-Routing', d, `${at(i)} has the address ${i.ip.address}/${i.ip.prefix} but is shut down, so ${d.hostname} neither routes nor advertises that network.`);
+    }
+  }
+
   // ------------------------------------------------------------ addresses
   const ifaces = devices.flatMap((d) => d.interfaces.filter((i) => i.ip && i.kind !== 'virtual-access'));
   const byAddress = new Map<string, Interface[]>();
@@ -138,6 +150,8 @@ export function networkFindings(topology: Topology, addressing: readonly Address
       if (!s.nextHop || s.exitInterface) continue;
       const on = r.interfaces.find((i) => i.ip && sameSubnet(i.ip.address, s.nextHop!, i.ip.prefix));
       const label = `ip route ${s.network} ${prefixToMask(s.prefix)} ${s.nextHop}`;
+      // A next hop may be reached by another route, such as the host route of a PPP link.
+      if (!on && r.routingTable().some((t) => t.prefix > 0 && !(t.network === s.network && t.prefix === s.prefix) && sameSubnet(t.network, s.nextHop!, t.prefix))) continue;
       if (!on) add('warning', 'L3-Routing', r, `${r.hostname}: the next hop of "${label}" is in none of its connected subnets.`);
       else if (!devices.some((x) => x !== r && x instanceof IpDevice && x.answersTo(s.nextHop!))) add('error', 'L3-Routing', r, `${r.hostname}: no device has the next-hop address of "${label}".`);
     }
@@ -157,6 +171,50 @@ export function networkFindings(topology: Topology, addressing: readonly Address
     }
   }
 
+  // Lines that promise something the router does not have.
+  for (const r of routers) {
+    const table = r.routingTable();
+    // The standby unit of a firewall pair has the lines, not the routes.
+    if (!table.some((t) => t.prefix === 0) && !(r instanceof Firewall && r.failover.passive)) {
+      for (const p of r.ospf.values()) if (p.defaultOriginate && !p.defaultAlways) add('error', 'L3-Routing', r, `${r.hostname} has "default-information originate" in OSPF ${p.pid}, but no default route of its own, so it advertises none: a route 0.0.0.0 0.0.0.0 to its provider is missing.`);
+    }
+    const [inside, outside] = [r.interfaces.filter((i) => i.nat === 'inside'), r.interfaces.filter((i) => i.nat === 'outside')];
+    if (inside.length && outside.length && !r.nat.configured) add('error', 'L3-Routing', r, `${r.hostname} has NAT inside (${inside.map((i) => shortName(i.name)).join(', ')}) and outside (${outside.map((i) => shortName(i.name)).join(', ')}) interfaces, but no "ip nat inside source" rule: nothing is translated.`);
+    else if (r.nat.rules.length && (!inside.length || !outside.length)) add('error', 'L3-Routing', r, `${r.hostname} has a NAT rule, but no interface is marked "ip nat ${inside.length ? 'outside' : 'inside'}".`);
+  }
+
+  // A network that its router leaves out of the protocol that carries the others.
+  for (const r of routers) {
+    const users = r.interfaces.filter((i) => i.ip && i.isUp && i.kind !== 'loopback' && devices.some((d) => d instanceof Pc && d.nic.ip && sameSubnet(d.nic.ip.address, i.ip!.address, i.ip!.prefix)));
+    const nets = (list: Interface[]) => list.map((i) => `${networkAddress(i.ip!.address, i.ip!.prefix)}/${i.ip!.prefix}`).join(', ');
+    const compare = (name: string, has: (i: Interface) => boolean) => {
+      const [inside, outside] = [users.filter(has), users.filter((i) => !has(i))];
+      if (inside.length && outside.length) add('warning', 'L3-Routing', r, `${r.hostname} advertises ${nets(inside)} in ${name}, but not its connected ${nets(outside)}: a forgotten line, or on purpose when others need not reach it.`);
+    };
+    for (const p of r.ospf.values()) compare('OSPF', (i) => p.areaFor(i) !== undefined);
+    if (r.bgp) {
+      const table = r.bgp.networks;
+      compare('BGP', (i) => table.some((n) => sameSubnet(i.ip!.address, n.network, n.prefix)));
+    }
+  }
+
+  // One group of HSRP, VRRP or GLBP has one address and one active router.
+  const groups = new Map<string, { iface: Interface; vip?: string; state: string }[]>();
+  for (const r of routers) {
+    for (const [name, list] of [['HSRP', r.hsrp.groups()], ['VRRP', r.vrrp.groups()], ['GLBP', r.glbp.groups()]] as const) {
+      for (const { iface, config, state } of list) {
+        if (!iface.ip) continue;
+        const k = `${name} group ${config.group} in ${networkAddress(iface.ip.address, iface.ip.prefix)}/${iface.ip.prefix}`;
+        groups.set(k, [...(groups.get(k) ?? []), { iface, vip: config.vip, state }]);
+      }
+    }
+  }
+  for (const [name, members] of groups) {
+    if (new Set(members.flatMap((m) => m.vip ?? [])).size > 1) add('error', 'L3-Routing', members[0]!.iface.device, `${name} has different virtual addresses: ${members.map((m) => `${at(m.iface)} ${m.vip ?? 'none'}`).join(', ')}.`);
+    const lead = members.filter((m) => /^(active|master)$/i.test(m.state) && m.iface.isUp);
+    if (lead.length > 1) add('error', 'L2-Switching', lead[0]!.iface.device, `${name} has two active routers, ${lead.map((m) => at(m.iface)).join(' and ')}: they do not hear each other, so the VLAN is cut between them or the groups differ.`);
+  }
+
   // Neighbours: interfaces of different routers in one subnet.
   const segments = new Map<string, Interface[]>();
   for (const i of ifaces) {
@@ -171,7 +229,21 @@ export function networkFindings(topology: Topology, addressing: readonly Address
         if (a.device !== b.device) neighbours(a, b, add);
       }
     }
+    // Two gateways of one network: what one does for the hosts, the other has to do as well.
+    const [helps, idle] = [group.filter((i) => i.helpers?.length), group.filter((i) => !i.helpers?.length)];
+    const shared = (i: Interface) => Boolean(i.hsrp?.groups.length || i.vrrp?.length || i.glbp?.length);
+    if (helps.length && helps.some(shared)) for (const i of idle) if (shared(i)) add('warning', 'L3-Routing', i.device, `${at(i)} has no "ip helper-address", but ${at(helps[0]!)}, the other gateway of the same network, relays DHCP to ${helps[0]!.helpers!.join(', ')}.`);
   }
+  // Interfaces that share a network but not its size.
+  const gateways = ifaces.filter((i) => i.device instanceof L3Device && i.kind !== 'loopback' && i.kind !== 'tunnel');
+  gateways.forEach((a, x) => {
+    for (const b of gateways.slice(x + 1)) {
+      if (a.device === b.device || a.ip!.prefix === b.ip!.prefix) continue;
+      const prefix = Math.min(a.ip!.prefix, b.ip!.prefix);
+      const together = vlanOf(a) !== undefined && vlanOf(a) === vlanOf(b) ? sameSubnet(a.ip!.address, b.ip!.address, prefix) : networkAddress(a.ip!.address, a.ip!.prefix) === networkAddress(b.ip!.address, b.ip!.prefix);
+      if (together) add('error', 'L3-Routing', a.ip!.prefix > b.ip!.prefix ? a.device : b.device, `Mask mismatch in one network: ${at(a)} is ${a.ip!.address}/${a.ip!.prefix}, ${at(b)} is ${b.ip!.address}/${b.ip!.prefix}.`);
+    }
+  });
   for (const r of routers) {
     for (const n of r.bgp?.neighbors.values() ?? []) {
       const peer = devices.find((x): x is L3Device => x !== r && x instanceof L3Device && x.answersTo(n.address));
@@ -201,6 +273,13 @@ function neighbours(a: Interface, b: Interface, add: (s: AiAutoFinding['severity
   } else if (da.ospf.size && db.ospf.size && (pa || pb)) {
     const [off, on] = pa ? [b, a] : [a, b];
     add('warning', 'L3-Routing', off.device, `OSPF runs on ${at(on)} but not on ${at(off)} in the same subnet: no network statement or "ip ospf area" covers it.`);
+  }
+  if (Boolean(a.mpls) !== Boolean(b.mpls)) {
+    const [on, off] = a.mpls ? [a, b] : [b, a];
+    // Towards a customer there is no MPLS; between two routers of a core there is.
+    if (off.device.interfaces.some((i) => i.mpls)) add('error', 'L3-Routing', off.device, `${at(on)} has "mpls ip", but ${at(off)} at the other end has not: no LDP session, so labelled traffic (MPLS VPN) stops here.`);
+  } else if (a.mpls && b.mpls && da.mpls.enabled && db.mpls.enabled && ![...da.mpls.peers.values()].some((p) => p.state === 'Operational' && p.heard.has(a))) {
+    add('error', 'L3-Routing', da, `No LDP session between ${at(a)} and ${at(b)} although both have "mpls ip": each needs a route to the other's LDP router ID (${da.mpls.routerId}, ${db.mpls.routerId}).`);
   }
   const [ea, eb] = [[...da.eigrp.keys()], [...db.eigrp.keys()]];
   if (ea.length && eb.length && !ea.some((as) => eb.includes(as))) add('error', 'L3-Routing', da, `EIGRP AS mismatch: ${da.hostname} runs AS ${ea.join(',')}, ${db.hostname} AS ${eb.join(',')}.`);
