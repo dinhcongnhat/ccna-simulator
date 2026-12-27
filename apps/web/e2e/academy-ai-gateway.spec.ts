@@ -267,3 +267,15 @@ test('the answer appears while it is written; Stop, another try and a new chat w
   await expect(panel.getByTestId('nori-assistant')).toHaveCount(0);
   await expect(panel.locator('.nori-hello picture')).toHaveAttribute('data-pose', 'welcome');
 });
+
+test('the number of a list stays on the line it belongs to', async ({ page }) => {
+  await serve(page, { answers: ['1. Trên SW1, cổng `GigabitEthernet0/1` đang là `switchport access vlan 20`, nên PC1 nằm sai VLAN và nhận nhầm địa chỉ.\n2. Trên R1, `interface GigabitEthernet0/0` đang tắt, nên không máy nào ra được khỏi mạng con này.'] });
+  await page.goto('/#/');
+  await page.getByTestId('sandbox-ask-ai').click();
+  const input = page.getByTestId('nori-panel').getByLabel('Câu hỏi cho Nori');
+  await input.fill('Sai ở đâu?');
+  await input.press('Enter');
+  const marks = page.getByTestId('nori-assistant').locator('.ai-md-li > :first-child');
+  await expect(marks).toHaveText(['1.', '2.']);
+  for (const mark of await marks.all()) expect(await mark.evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight || '1'))).toBeLessThan(1.5);
+});

@@ -1895,6 +1895,10 @@ header.academy-header {
   gap: 6px;
   padding-left: 4px;
 }
+.ai-md-li > :first-child {
+  flex: none;
+  white-space: nowrap;
+}
 .ai-md-quote {
   margin: 2px 0;
   padding: 6px 8px;

@@ -742,4 +742,8 @@ Checks:
 - Browser suite through the web image with the firewall: 223 of 226, no 403 or 429 in the access log. The three (a drag on the desk, navbar widths in two languages) ran out of time with four at once on four cores; alone 6 of 6 in two rounds.
 - `check-waf.sh`: 12 attacks refused, 14 ordinary requests passed, a signed-in class of 60 with six API requests each at once 360 of 360, forty questions to Nori with three rounds each 120 of 120, 3,000 requests of one address gave 2,596 times 429 while another address was served.
 
-Limits: on the largest network a trial takes one to four seconds in which the page does not react. onenetlab.com has no MX record, so mail to congnhat@onenetlab.com does not arrive until the owner sets one up.
+- On an isolated copy of the release images on the new server: signed-in classes of 30, 60 and 100 behind one address opened a lab in the same second without one refused request (100: 7.4 s; before, 36 of 60 pages were incomplete), 60 guests too. The live site answered within 0.42 s meanwhile.
+- A real browser through both new images and the real model: on a private lab of 34 devices with two faults Nori named both, tried the commands (53 to 65 of 86 pings) and answered in 26 s; asked about an undamaged network it said that nothing is wrong. It also names the author and the contact address. No console errors.
+- The number of a list in an answer broke into two lines; fixed with a test in `academy-ai-gateway.spec.ts` (10 of 10).
+
+Limits: on the largest network the page does not react for up to about three seconds while the copy is made or a trial runs. onenetlab.com has no MX record, so mail to congnhat@onenetlab.com does not arrive until the owner sets one up.
