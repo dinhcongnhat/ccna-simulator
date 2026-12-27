@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { LabRun, isComplete, type Shell } from '@ccna-sim/engine';
 import { openConsole, toLab, type BookDesk, type BookNet } from '../src/features/academy/bookDesk';
+import { edition, placeIn } from '../src/features/academy/chapters';
 import catalog from '../src/features/academy/textbooks.json';
 
 const folder = new URL('../src/features/academy/books/', import.meta.url);
@@ -10,9 +11,35 @@ const read = (file: string): BookDesk => JSON.parse(readFileSync(new URL(file, f
 
 describe('textbook catalog', () => {
   it('lists every chapter once, with its console file', () => {
-    expect(catalog.map((b) => b.file).sort()).toEqual(files.map((f) => `ONL-${f.slice(0, -5)}.pdf`));
-    expect(catalog).toHaveLength(52);
-    expect(catalog.reduce((n, b) => n + b.pages, 0)).toBeGreaterThan(2207);
+    expect([true, false].flatMap((vi) => catalog.map((b) => edition(b, vi).desk.slice(8))).sort()).toEqual(files);
+    expect(catalog).toHaveLength(56);
+    for (const pages of ['pages', 'enPages'] as const) expect(catalog.reduce((n, b) => n + b[pages], 0)).toBeGreaterThan(2207);
+  });
+  it('has the same networks, labs and checks in both languages', () => {
+    // Names and texts differ. What is built and what is graded must not.
+    const shape = (net: BookNet) => ({
+      id: net.id,
+      difficulty: net.difficulty,
+      minutes: net.minutes,
+      devices: net.topology.devices.map((d) => d.kind),
+      cables: net.topology.links.length,
+      checks: net.objectives.map((o) => o.check.type),
+      steps: (net.steps ?? []).map((s) => s.cmds.map(([, lines]) => lines.length)),
+    });
+    for (const book of catalog) {
+      const [vi, en] = [true, false].map((l) => read(edition(book, l).desk.slice(8)));
+      expect([...en!.labs, ...en!.nets].map(shape), book.file).toEqual([...vi!.labs, ...vi!.nets].map(shape));
+    }
+  });
+  it('keeps the place of a reader who changes the language', () => {
+    const book = { file: 'ONL-1-01.pdf', pages: 40, enPages: 50 };
+    const mark = (position: number, updatedAtUtc: string, completed = false) => ({ position, furthest: position, completed, updatedAtUtc });
+    const marks = { 'book:ONL-1-01.pdf': mark(20, '2026-12-27T01:00:00Z') };
+    expect(placeIn(marks, book, true)).toMatchObject({ position: 20 });
+    expect(placeIn(marks, book, false)).toMatchObject({ position: 25, completed: false });
+    const both = { ...marks, 'book:ONL-1-01-en.pdf': mark(50, '2026-12-27T02:00:00Z', true) };
+    expect(placeIn(both, book, true)).toMatchObject({ position: 40, furthest: 40, completed: true });
+    expect(placeIn({}, book, false)).toBeUndefined();
   });
   it('has a picture for every chapter icon', () => {
     const glyphs = readFileSync(new URL('../src/components/Glyph.tsx', import.meta.url), 'utf8');

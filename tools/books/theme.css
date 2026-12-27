@@ -4,7 +4,7 @@ html, body { margin: 0; padding: 0; }
 body { font: 400 17.5px/1.5 'Be Vietnam Pro', sans-serif; color: #10233f; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .k1 { --accent: #0b6fd6; --deep: #06305f; --soft: #e8f2fd; }
 .k2 { --accent: #0a8a7d; --deep: #053f3f; --soft: #e4f6f3; }
-.k3 { --accent: #6a49cf; --deep: #2a1a63; --soft: #efeafc; }
+.k3 { --accent: #c2570c; --deep: #4a2208; --soft: #fdf0e4; }
 .page { position: relative; width: 960px; height: 540px; overflow: hidden; break-after: page; background: #fff; }
 .page > h2 { position: absolute; left: 48px; right: 150px; top: 20px; height: 44px; margin: 0; font: 700 26px/44px 'Be Vietnam Pro'; letter-spacing: -.3px; color: var(--deep); white-space: nowrap; }
 .page > h2.long { font-size: 22px; } .page > h2.longer { font-size: 18.5px; }
@@ -23,7 +23,7 @@ table { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 
 th { text-align: left; background: var(--deep); color: #fff; font-weight: 600; padding: 7px 10px; }
 td { padding: 6px 10px; border-bottom: 1px solid #d5e0ec; vertical-align: top; } tbody tr:nth-child(even) td { background: #f5f9fd; }
 aside { display: flex; gap: 12px; border-left: 4px solid var(--accent); background: var(--soft); padding: 9px 14px; border-radius: 0 8px 8px 0; font-size: 15.5px; line-height: 1.45; }
-aside > b { flex: none; color: var(--accent); } aside.warn { border-color: #d9730b; background: #fff3e6; } aside.warn > b { color: #b85c00; }
+aside > b { flex: none; color: var(--accent); } aside.warn { border-color: #cf3a30; background: #fdeeed; } aside.warn > b { color: #b3261e; }
 aside.tip { border-color: #2f8f3a; background: #eaf7ec; } aside.tip > b { color: #26782f; } aside.real { border-color: #55708f; background: #eef3f8; } aside.real > b { color: #41597a; }
 .cli { border-radius: 8px; background: #081529; color: #d6e4f5; overflow: hidden; }
 .cli header { font: 600 11px/22px 'Be Vietnam Pro'; background: #14294a; color: #8fd3ff; padding: 0 12px; }
@@ -32,8 +32,8 @@ aside.tip { border-color: #2f8f3a; background: #eaf7ec; } aside.tip > b { color:
 pre.plain { font: 400 13.5px/1.45 'JetBrains Mono', monospace; background: #f3f7fb; border: 1px solid #d5e0ec; border-radius: 8px; padding: 9px 13px; white-space: pre-wrap; }
 .cols { display: grid; gap: 26px; } .cols > div > * { margin: 0 0 11px; } .cols svg, .cols figure { max-width: 100%; }
 figure { margin: 0; text-align: center; } figure svg { max-width: 100%; height: auto; } figcaption { font-size: 13px; color: #55708f; margin-top: 5px; }
-.dev { fill: #fff; stroke: var(--accent); stroke-width: 1.8; } .dl { fill: none; stroke: var(--deep); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; } .lamp { fill: #23b26d; } .bad { stroke: #c2356b; fill: #fdeaf1; }
-.lk { stroke: #7b95b3; stroke-width: 1.8; } .lk.thick { stroke-width: 4; stroke: var(--accent); } .lk.dash { stroke-dasharray: 6 5; stroke: #c2356b; } .lk.air { stroke-dasharray: 2 5; stroke: var(--accent); }
+.device-icon .ico-arrows path { fill: #fff; } .ico-bad .ico-front { fill: #c8372d !important; } .ico-bad .ico-top { fill: #f7a39c !important; }
+.lk { stroke: #7b95b3; stroke-width: 1.8; } .lk.thick { stroke-width: 4; stroke: var(--accent); } .lk.dash { stroke-dasharray: 6 5; stroke: #cf3a30; } .lk.air { stroke-dasharray: 2 5; stroke: var(--accent); }
 svg text { font-family: 'Be Vietnam Pro'; } .nm { font-size: 12px; font-weight: 700; fill: #10233f; text-anchor: middle; paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; } .sb { paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; font-size: 10.5px; fill: #41597a; text-anchor: middle; font-family: 'JetBrains Mono'; } .pt { font-size: 10px; fill: #41597a; paint-order: stroke; stroke: #fff; stroke-width: 3px; } .ll { font-size: 11px; fill: #a34f00; font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 3px; } .zone { font-size: 12px; font-weight: 700; } .tiny { font-size: 9px; font-weight: 700; text-anchor: middle; fill: var(--accent); }
 .life { stroke: #b9c9da; stroke-dasharray: 4 4; } .who { fill: var(--deep); } .wn { fill: #fff; font-size: 13px; font-weight: 600; } .nt { font-size: 12.5px; fill: #10233f; } .ar { stroke: var(--accent); stroke-width: 2; fill: none; } .ar.dash { stroke-dasharray: 6 4; } .hd { fill: var(--accent); } .nb { fill: #fff8e2; stroke: #e3c566; }
 .fields { display: grid; gap: 5px; } .frow { display: flex; gap: 4px; } .frow > div { min-width: 0; background: color-mix(in srgb, var(--c) 13%, white); border: 1.5px solid var(--c); border-radius: 6px; padding: 6px 4px; text-align: center; } .frow b { display: block; font-size: 13px; line-height: 1.25; } .frow small { display: block; font-size: 11px; color: #41597a; } .frow span { display: block; font-size: 11.5px; line-height: 1.3; color: #41597a; }

@@ -7,7 +7,7 @@ export interface CableLook {
   label: string;
 }
 
-const VLAN_COLORS = ['#3b82f6', '#f59e0b', '#10b981', '#ec4899', '#8b5cf6', '#14b8a6', '#ef4444', '#84cc16', '#f97316', '#06b6d4'];
+const VLAN_COLORS = ['#3b82f6', '#f59e0b', '#10b981', '#ec4899', '#a16207', '#14b8a6', '#ef4444', '#84cc16', '#f97316', '#06b6d4'];
 const GRAY = '#94a3b8';
 
 /**

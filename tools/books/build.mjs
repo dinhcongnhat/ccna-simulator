@@ -5,6 +5,8 @@ import { join, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { chapter } from './parse.mjs';
 import { esc, inline } from './figures.mjs';
+import { symbolCss } from './symbols.mjs';
+import { en, w } from './words.mjs';
 
 const root = resolve(import.meta.dirname, '../..'), out = resolve(process.argv[2]), only = process.argv.slice(3);
 mkdirSync(out, { recursive: true });
@@ -17,12 +19,12 @@ const LATIN = 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U
 const mono = process.env.ONL_MONO_DIR ?? join(root, 'tools/books/fonts');
 const fonts = [400, 600, 700].map((w) => range('Be Vietnam Pro', w, `${dir}latin-${w}-normal.woff2`, LATIN) + range('Be Vietnam Pro', w, `${dir}vietnamese-${w}-normal.woff2`, VN)).join('')
   + (existsSync(mono) ? readdirSync(mono).filter((f) => f.endsWith('.woff2')).map((f) => { const m = /-(\d+)-normal/.exec(f); return `@font-face{font-family:'JetBrains Mono';font-weight:${m[1]};src:url(data:font/woff2;base64,${readFileSync(join(mono, f)).toString('base64')})${/vietnamese/.test(f) ? `;unicode-range:${VN}` : ''}}`; }).join('') : '');
-const css = readFileSync(join(import.meta.dirname, 'theme.css'), 'utf8');
+const css = readFileSync(join(import.meta.dirname, 'theme.css'), 'utf8') + symbolCss;
 const logo = 'data:image/png;base64,' + b64('apps/web/public/ONL_LOGO.png');
 export const volumes = JSON.parse(readFileSync(join(root, 'books/volumes.json'), 'utf8'));
 
 /** Runs in the page: puts the blocks of each section on sheets of a fixed size, splitting lists, tables and consoles. */
-function paginate({ footer, logo }) {
+function paginate({ footer, logo, more }) {
   const main = document.querySelector('main'), sheets = [];
   const layout = (sec, zoom) => {
     const pages = [];
@@ -31,7 +33,7 @@ function paginate({ footer, logo }) {
       const p = document.createElement('div');
       p.className = 'page ' + sec.className;
       const h = document.createElement('h2');
-      h.innerHTML = sec.dataset.title + (pages.length ? ' (tiếp)' : '');
+      h.innerHTML = sec.dataset.title + (pages.length ? ` (${more})` : '');
       content = document.createElement('div');
       content.className = 'content';
       const inner = document.createElement('div');
@@ -121,8 +123,10 @@ function paginate({ footer, logo }) {
   return sheets;
 }
 
+const source = join(root, en ? 'books/en' : 'books'), tail = en ? '-en' : '';
+const inner = new RegExp(` · (${w.steps}|${w.results}|${w.after})`);
 const browser = await chromium.launch();
-const files = readdirSync(join(root, 'books')).filter((f) => /^\d-\d\d\.md$/.test(f)).map((f) => f.slice(0, -3)).filter((id) => !only.length || only.includes(id));
+const files = readdirSync(source).filter((f) => /^\d-\d\d\.md$/.test(f)).map((f) => f.slice(0, -3)).filter((id) => !only.length || only.includes(id));
 const catalogFile = join(out, 'index.json');
 const catalog = new Map((existsSync(catalogFile) ? JSON.parse(readFileSync(catalogFile, 'utf8')) : []).map((b) => [b.file, b]));
 const desk = join(root, 'apps/web/src/features/academy/books');
@@ -130,32 +134,32 @@ mkdirSync(desk, { recursive: true });
 let failed = 0;
 for (const id of files) {
   try {
-    const { meta, sections, nets, labs, questions } = chapter(readFileSync(join(root, 'books', id + '.md'), 'utf8'), id);
+    const { meta, sections, nets, labs, questions } = chapter(readFileSync(join(source, id + '.md'), 'utf8'), id);
     const [term, no] = id.split('-').map(Number), vol = volumes[term - 1];
     const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
-    const footer = `${esc(vol.vi)} · Chương ${no}. ${esc(meta.title)}`;
-    const toc = [...new Map(sections.map((s, n) => [s.title.replace(/ · (Các bước|Đối chiếu|Nhìn lại).*| (Sơ đồ và mục tiêu)$/, ''), n])).keys()];
+    const name = en ? vol.en : vol.vi, footer = `${esc(name)} · ${w.chapter} ${no}. ${esc(meta.title)}`;
+    const toc = [...new Map(sections.map((s, n) => [s.title, n])).keys()];
     const body = sections.map((s, n) => `<section class="${s.kind}" data-n="${n}" data-title="${esc(inline(s.title))}">${s.blocks.join('')}</section>`).join('');
-    await page.setContent(`<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${esc(meta.title)} · OneNetLab</title><style>${fonts}${css}</style></head><body class="k${term}"><main></main>${body}</body></html>`);
+    await page.setContent(`<!doctype html><html lang="${en ? 'en' : 'vi'}"><head><meta charset="utf-8"><title>${esc(meta.title)} · OneNetLab</title><style>${fonts}${css}</style></head><body class="k${term}"><main></main>${body}</body></html>`);
     await page.evaluate(() => document.fonts.ready.then(() => Promise.all(['400 16px "Be Vietnam Pro"', '700 16px "Be Vietnam Pro"', '400 13px "JetBrains Mono"', '700 13px "JetBrains Mono"'].map((f) => document.fonts.load(f, 'aệ')))));
-    const sheets = await page.evaluate(paginate, { footer, logo });
+    const sheets = await page.evaluate(paginate, { footer, logo, more: w.more });
     // The first pages: cover, goals, contents.
-    const front = await page.evaluate(({ meta, goals, vol, no, logo, footer, heads }) => {
+    const front = await page.evaluate(({ meta, goals, vol, no, logo, footer, heads, w }) => {
       const main = document.querySelector('main'), first = main.firstChild;
       const add = (html, cls) => { const d = document.createElement('div'); d.className = 'page ' + cls; d.innerHTML = html; main.insertBefore(d, first); return d; };
       const frame = (title, html) => add(`<h2>${title}</h2><img class="logo" src="${logo}"><div class="content">${html}</div><div class="foot"><span>${footer}</span><span class="no"></span></div>`, '');
-      add(`<img src="${logo}"><div class="brand">ONENETLAB</div><div class="vol">Kỳ ${vol.n} · ${vol.vi} · Chương ${no}</div><h1>${meta.title}</h1><div class="num">${String(no).padStart(2, '0')}</div><div class="leg">Giáo trình do OneNetLab biên soạn. Mọi khung console trong sách được chạy trên trình mô phỏng của OneNetLab.<br>CCNA, Cisco và IOS là nhãn hiệu của Cisco Systems, Inc. OneNetLab hoạt động độc lập, không liên kết với Cisco.</div>`, 'cover');
-      frame('Học xong chương này', `<p>${meta.intro}</p><ul>${goals.map((g) => `<li>${g}</li>`).join('')}</ul>`);
-      const make = (list) => frame('Trong chương này', `<ol class="toc">${list.map((h) => `<li><span>${h.title}</span><b>${h.page}</b></li>`).join('')}</ol>`);
+      add(`<img src="${logo}"><div class="brand">ONENETLAB</div><div class="vol">${w.term} ${vol.n} · ${vol.name} · ${w.chapter} ${no}</div><h1>${meta.title}</h1><div class="num">${String(no).padStart(2, '0')}</div><div class="leg">${w.legal}</div>`, 'cover');
+      frame(w.goals, `<p>${meta.intro}</p><ul>${goals.map((g) => `<li>${g}</li>`).join('')}</ul>`);
+      const make = (list) => frame(w.contents, `<ol class="toc">${list.map((h) => `<li><span>${h.title}</span><b>${h.page}</b></li>`).join('')}</ol>`);
       const per = 42, chunks = Math.ceil(heads.length / per);
       for (let k = 0; k < chunks; k++) make(heads.slice(k * per, (k + 1) * per).map((h) => ({ ...h, page: h.page + 2 + chunks })));
       const pages = [...document.querySelectorAll('.page')];
       pages.forEach((p, k) => { const n = p.querySelector('.foot .no'); if (n) n.textContent = k + 1; });
       for (const c of document.querySelectorAll('.content')) if (c.scrollHeight > c.clientHeight + 1) throw Error('Overflow: ' + c.textContent.slice(0, 80));
       return 2 + chunks;
-    }, { meta: { title: inline(meta.title), intro: inline(meta.intro ?? '') }, goals: meta.goals.map(inline), vol: { ...vol, n: term }, no, logo, footer,
-      heads: sections.map((s, n) => ({ title: inline(s.title), page: sheets.findIndex((p) => p.sec === n) + 1 })).filter((h, n) => !/ · (Các bước|Đối chiếu|Nhìn lại)|Sơ đồ và mục tiêu/.test(sections[n].title)) });
-    const file = `ONL-${term}-${String(no).padStart(2, '0')}.pdf`;
+    }, { meta: { title: inline(meta.title), intro: inline(meta.intro ?? '') }, goals: meta.goals.map(inline), vol: { name, n: term }, no, logo, footer, w: { term: w.term, chapter: w.chapter, legal: w.legal, goals: w.goals, contents: w.contents },
+      heads: sections.map((s, n) => ({ title: inline(s.title), page: sheets.findIndex((p) => p.sec === n) + 1 })).filter((h, n) => !inner.test(sections[n].title)) });
+    const file = `ONL-${term}-${String(no).padStart(2, '0')}${tail}.pdf`;
     const pdf = await page.pdf({ path: join(out, file), width: '960px', height: '540px', printBackground: true, preferCSSPageSize: true, outline: true, tagged: false });
     const pages = sheets.length + front;
     const words = await page.evaluate(() => document.body.innerText.split(/\s+/).length);
@@ -167,7 +171,7 @@ for (const id of files) {
     sheets.forEach((s, k) => { const sec = sections[s.sec]; if (!sec.use) return; const p = k + front + 1, last = spots.at(-1); if (last && last.use === sec.use && last.to === p - 1 && last.sec === s.sec && last.step === s.step) last.to = p; else spots.push({ from: p, to: p, use: sec.use, sec: s.sec, step: s.step, cmds: sec.cmds }); });
     const used = new Set(spots.map((s) => s.use));
     const strip = ({ id, title, topology, objectives, difficulty, minutes, steps }) => ({ id, title, topology, objectives, difficulty, minutes, steps });
-    writeFileSync(join(desk, id + '.json'), JSON.stringify({ labs: labs.map(strip), nets: nets.filter((n) => used.has(n.id)).map((n) => strip(n.lab)), spots: spots.map(({ sec, step, ...s }) => (labs.some((l) => l.id === s.use) ? { from: s.from, to: s.to, use: s.use, step: / · Các bước$/.test(sections[sec].title) ? step : 0 } : s)) }) + '\n');
+    writeFileSync(join(desk, `${id}${en ? '.en' : ''}.json`), JSON.stringify({ labs: labs.map(strip), nets: nets.filter((n) => used.has(n.id)).map((n) => strip(n.lab)), spots: spots.map(({ sec, step, ...s }) => (labs.some((l) => l.id === s.use) ? { from: s.from, to: s.to, use: s.use, step: sections[sec].title.endsWith(` · ${w.steps}`) ? step : 0 } : s)) }) + '\n');
     console.log(`${id} ${meta.title}: ${pages} trang, ${words} từ, ${labs.length} lab, ${nets.length} mạng mẫu, ${questions} câu hỏi, ${Math.round(pdf.length / 1024)} KB`);
   } catch (e) {
     failed++;

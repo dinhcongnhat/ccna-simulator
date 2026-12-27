@@ -301,7 +301,7 @@ export class Ipv6Stack {
 
   // ---------------------------------------------------------------- ping and traceroute
 
-  ping(dst: Ipv6Address, count = 4, timeoutMs = 2_000): PingResult[] {
+  ping(dst: Ipv6Address, count = 4, timeoutMs = 2_000, source?: Ipv6Address): PingResult[] {
     const target = normaliseIpv6(dst);
     const id = this.echoId++;
     const results: PingResult[] = Array.from({ length: count }, (_, seq) => ({ seq, success: false, status: 'pending' }));
@@ -318,7 +318,7 @@ export class Ipv6Stack {
         else result.status = reply.type === 'time-exceeded' ? 'ttl-exceeded' : 'unreachable';
         done();
       });
-      if (!this.originate(target, (src) => ({ kind: 'icmpv6', type: 'echo-request', src, dst: target, hopLimit: this.host.hopLimit, id, seq }))) {
+      if (!this.originate(target, (src) => ({ kind: 'icmpv6', type: 'echo-request', src: source ?? src, dst: target, hopLimit: this.host.hopLimit, id, seq }))) {
         this.forget(`${id}:${seq}`);
         result.status = 'no-route';
         done();

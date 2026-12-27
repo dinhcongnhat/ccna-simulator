@@ -130,8 +130,8 @@ export type Check =
   /** Every address in `via` answers a traceroute probe, in this order. */
   | { type: 'traceroute'; from: string; to: string; via: string[] }
   /** An OSPF neighbor (by router ID) in the given state, FULL by default. */
-  | { type: 'ospfNeighbor'; device: string; neighbor: string; state?: 'FULL' | '2WAY' }
-  | { type: 'ospfRouterId'; device: string; routerId: string }
+  | { type: 'ospfNeighbor'; device: string; neighbor: string; state?: 'FULL' | '2WAY'; v3?: boolean }
+  | { type: 'ospfRouterId'; device: string; routerId: string; v3?: boolean }
   /** An EIGRP neighbor that is up, or a BGP session that is established. */
   /** An IS-IS adjacency that is up, by hostname or system ID. */
   | { type: 'isisNeighbor'; device: string; neighbor: string; level?: 1 | 2 }
@@ -140,7 +140,7 @@ export type Check =
   /** The neighbor BGP chose for a prefix (`203.0.113.0/24`). */
   | { type: 'bgpBestPath'; device: string; prefix: string; via: string }
   /** OSPF runs on the interface, optionally in a given DR role, passive state, area, or with this priority or cost. */
-  | { type: 'ospfInterface'; device: string; interface: string; role?: 'DR' | 'BDR' | 'DROTHER' | 'P2P'; passive?: boolean; priority?: number; area?: number; cost?: number }
+  | { type: 'ospfInterface'; device: string; interface: string; role?: 'DR' | 'BDR' | 'DROTHER' | 'P2P'; passive?: boolean; priority?: number; area?: number; cost?: number; v3?: boolean }
   /** A PC holds a DHCP lease inside `network`, optionally with this default gateway. */
   | { type: 'dhcpLease'; device: string; network: string; prefix: number; gateway?: string }
   | { type: 'dhcpPool'; device: string; network: string; prefix: number; defaultRouter?: string }
@@ -160,7 +160,7 @@ export type Check =
   | { type: 'ipv6LinkLocal'; device: string; interface: string; address: string }
   | { type: 'ipv6Routing'; device: string }
   /** A route in the IPv6 routing table, or with `absent`, no such route. */
-  | { type: 'ipv6Route'; device: string; network: string; prefix: number; code?: 'C' | 'L' | 'S'; nextHop?: string; absent?: boolean }
+  | { type: 'ipv6Route'; device: string; network: string; prefix: number; code?: 'C' | 'L' | 'S' | 'O'; nextHop?: string; absent?: boolean }
   | { type: 'stpMode'; device: string; mode: 'pvst' | 'rapid-pvst' }
   /** The device is the root bridge for the VLAN. */
   | { type: 'stpRoot'; device: string; vlan: number }

@@ -18,7 +18,7 @@ echo "Database restored to isolated memory."
 counts(){ docker exec "$net-db" psql -U academy -d network_academy -At -c 'SELECT (SELECT count(*) FROM "Users"),(SELECT count(*) FROM "UserLabs"),(SELECT count(*) FROM "ExamAttempts"),(SELECT count(*) FROM "Questions")'; }
 before=$(counts)
 docker run -d --network "$net" --name "$net-grader" --network-alias grader -e GRADER_SHARED_SECRET -e GRADER_HOST=0.0.0.0 "network-academy-grader:$tag" >/dev/null
-docker run -d --network "$net" --name "$net-api" --network-alias api -v "${ACADEMY_TEXTBOOK_DIR:-/var/lib/onenetlab/textbooks-onl-1}:/books:ro" -e ACADEMY_DB_CONNECTION -e ACADEMY_JWT_SECRET -e ASPNETCORE_ENVIRONMENT=Production -e ASPNETCORE_URLS=http://0.0.0.0:5080 -e GRADER_SHARED_SECRET -e GRADER_BASE_URL=http://grader:4190 -e ACADEMY_PUBLIC_URL=https://onenetlab.com -e ACADEMY_CORS_ORIGINS=https://onenetlab.com -e GOOGLE_CLIENT_ID=local-test.apps.googleusercontent.com -e GOOGLE_CLIENT_SECRET=local-test-only "network-academy-api:$tag" >/dev/null
+docker run -d --network "$net" --name "$net-api" --network-alias api -v "${ACADEMY_TEXTBOOK_DIR:-/var/lib/onenetlab/textbooks-onl-2}:/books:ro" -e ACADEMY_DB_CONNECTION -e ACADEMY_JWT_SECRET -e ASPNETCORE_ENVIRONMENT=Production -e ASPNETCORE_URLS=http://0.0.0.0:5080 -e GRADER_SHARED_SECRET -e GRADER_BASE_URL=http://grader:4190 -e ACADEMY_PUBLIC_URL=https://onenetlab.com -e ACADEMY_CORS_ORIGINS=https://onenetlab.com -e GOOGLE_CLIENT_ID=local-test.apps.googleusercontent.com -e GOOGLE_CLIENT_SECRET=local-test-only "network-academy-api:$tag" >/dev/null
 docker run -d --network "$net" --name "$net-web" --network-alias web "network-academy-web:$tag" >/dev/null
 docker exec "$net-web" nginx -t
 docker exec "$net-web" sh -ec '
@@ -65,9 +65,9 @@ assert.equal(signup.status,201)
 const auth={authorization:'Bearer '+(await signup.json()).token}
 assert.equal((await get(book+'index.json',auth)).status,404)
 assert.equal((await get('/api/v1/admin/bank',auth)).status,403)
-for (const [term,total] of [[1,18],[2,18],[3,16]]) {
-  for (let i=1; i<=total; i++) {
-    const file='ONL-'+term+'-'+String(i).padStart(2,'0')+'.pdf'
+for (const [term,total] of [[1,18],[2,18],[3,20]]) {
+  for (let i=1; i<=total; i++) for (const language of ['','-en']) {
+    const file='ONL-'+term+'-'+String(i).padStart(2,'0')+language+'.pdf'
     const pdf=await get(book+file,{...auth,range:'bytes=0-4'})
     assert.equal(pdf.status,206,file)
     assert.match(pdf.headers.get('cache-control'),/no-store/)
@@ -81,7 +81,7 @@ const saved=await fetch('http://web'+progress,{method:'PUT',headers:{...auth,'co
   body:JSON.stringify({kind:'book',resource:'ONL-1-01.pdf',position:4,completed:false})})
 assert.equal(saved.status,200)
 assert.equal((await (await get(progress,auth)).json())[0].position,4)
-console.log('52 protected textbooks, learner permissions and reading progress verified on restored DB.')
+console.log('56 protected textbooks in two languages, learner permissions and reading progress verified on restored DB.')
 const providers=await (await get('/api/v1/auth/providers')).json();assert.equal(providers.google,true)
 const start=await get('/api/v1/auth/google/start?returnTo=%23%2Fcourses')
 assert.equal(start.status,302)

@@ -1,4 +1,5 @@
 import books from '../features/academy/textbooks.json';
+import { edition } from '../features/academy/chapters';
 import './termShelf.css';
 
 export const terms = [
@@ -8,10 +9,10 @@ export const terms = [
 ].map((item, index) => ({ ...item, number: index + 1, modules: books.filter((b) => b.term === index + 1) }));
 
 export function librarySize(vi: boolean) {
-  const pages = books.reduce((n, b) => n + b.pages, 0).toLocaleString(vi ? 'vi-VN' : 'en-US');
+  const pages = books.reduce((n, b) => n + edition(b, vi).pages, 0).toLocaleString(vi ? 'vi-VN' : 'en-US');
   return vi
-    ? `3 kỳ · ${books.length} chương · ${pages} trang tiếng Việt`
-    : `3 terms · ${books.length} chapters · ${pages} pages in Vietnamese`;
+    ? `3 kỳ · ${books.length} chương · ${pages} trang`
+    : `3 terms · ${books.length} chapters · ${pages} pages`;
 }
 
 export function TermShelf({

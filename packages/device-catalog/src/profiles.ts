@@ -421,7 +421,7 @@ const RAW_PROFILES: DeviceProfile[] = [
     defaultMountFace: 'front',
     estimatedWatts: 55,
     chassisColor: '#334155',
-    accentColor: '#7c3aed',
+    accentColor: '#0e7490',
     assetSource: 'procedural-original-mit',
     notes: 'Generic 1U WLC bound to verified upstream WirelessController (GigabitEthernet1).',
     ports: [
