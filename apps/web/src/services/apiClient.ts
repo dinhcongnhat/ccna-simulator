@@ -1,6 +1,6 @@
 import type { ExamQuestionClientDto, LabGradeReport, QuestionImportPayload } from '@ccna-sim/contracts';
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '/api/v1';
+export const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? '/api/v1';
 
 export interface AuthUser {
   id: string;
@@ -83,35 +83,6 @@ export interface ServerExamResultResponse {
   }[];
 }
 
-export interface AdminAnalyticsDto {
-  totalUsers: number;
-  totalLessons: number;
-  totalQuestions: number;
-  publishedLabTemplates: number;
-  examAttemptsCount: number;
-  labSubmissionsCount: number;
-  avgExamScaledScore: number;
-  pendingImportsCount: number;
-}
-
-export interface AuditEventDto {
-  id: string;
-  createdAtUtc: string;
-  actorEmail: string;
-  action: string;
-  entityType: string;
-  entityId: string;
-  summary: string;
-}
-
-export interface AdminUserDto {
-  id: string;
-  email: string;
-  displayName: string;
-  role: 'learner' | 'instructor' | 'editor' | 'admin';
-  createdAtUtc: string;
-}
-
 const TOKEN_KEY = 'academy:authToken';
 
 class AcademyApiClient {
@@ -155,6 +126,8 @@ class AcademyApiClient {
     if (this.token) {
       headers.set('Authorization', `Bearer ${this.token}`);
     }
+    // Messages of the server come in the language of the page.
+    if (typeof document !== 'undefined' && document.documentElement.lang) headers.set('Accept-Language', document.documentElement.lang);
     try {
       const resp = await fetch(`${API_BASE}${path}`, {
         ...init,
@@ -169,6 +142,9 @@ class AcademyApiClient {
           message = body.message ?? body.title ?? message;
         } catch {
           // ignore
+        }
+        if (resp.status === 429 && message === 'HTTP 429') {
+          message = document.documentElement.lang === 'en' ? 'Too many requests. Try again in a minute.' : 'Quá nhiều yêu cầu. Thử lại sau một phút.';
         }
         return { ok: false, status: resp.status, message };
       }
@@ -332,38 +308,6 @@ class AcademyApiClient {
     return this.request<{ submissionId: string; status: string; report?: LabGradeReport }>('/lab-submissions', {
       method: 'POST',
       body: JSON.stringify(payload),
-    });
-  }
-
-  getAdminAnalytics() {
-    return this.request<AdminAnalyticsDto>('/admin/analytics');
-  }
-
-  getAuditEvents() {
-    return this.request<AuditEventDto[]>('/admin/audit');
-  }
-
-  getAdminUsers() {
-    return this.request<AdminUserDto[]>('/admin/users');
-  }
-
-  createAdminUser(payload: { email: string; password: string; displayName: string; role: AuthUser['role'] }) {
-    return this.request<AdminUserDto>('/admin/users', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  }
-
-  updateAdminUserRole(userId: string, role: AuthUser['role']) {
-    return this.request<AuthUser>(`/admin/users/${encodeURIComponent(userId)}/role`, {
-      method: 'PUT',
-      body: JSON.stringify({ role }),
-    });
-  }
-
-  deleteAdminUser(userId: string) {
-    return this.request<void>(`/admin/users/${encodeURIComponent(userId)}`, {
-      method: 'DELETE',
     });
   }
 

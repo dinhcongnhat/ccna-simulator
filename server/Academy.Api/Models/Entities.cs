@@ -21,6 +21,8 @@ public sealed class AcademyUser
     [MaxLength(32)] public string? TermsVersion { get; set; }
     public DateTime? TermsAcceptedAtUtc { get; set; }
     public DateTime? LastLoginAtUtc { get; set; }
+    /// <summary>Turns a day with Nori for this person; null follows the setting of the site.</summary>
+    public int? AiDailyLimit { get; set; }
 }
 
 /// <summary>Short-lived PKCE state or exchange grant, keyed by a hash of its typed handle.</summary>
@@ -164,6 +166,8 @@ public sealed class Question
     /// <summary>draft | needs_review | published | withdrawn</summary>
     [MaxLength(32)] public string Status { get; set; } = "published";
     public int Revision { get; set; } = 1;
+    /// <summary>Shown with its answer in the practice bank. Such a question is no secret in an exam any more.</summary>
+    public bool InPractice { get; set; }
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
@@ -301,4 +305,69 @@ public sealed class AiDailyUsage
     /// <summary>The day in Vietnam.</summary>
     public DateOnly Day { get; set; }
     public int Count { get; set; }
+}
+
+/// <summary>A setting changed on the admin page. It wins over the environment variable of the same name.</summary>
+public sealed class SiteSetting
+{
+    [MaxLength(64)] public string Name { get; set; } = "";
+    /// <summary>Encrypted when the setting is a secret.</summary>
+    public string Value { get; set; } = "";
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>A lab of the public library that an administrator made.</summary>
+public sealed class SiteLab
+{
+    [MaxLength(96)] public string Id { get; set; } = "";
+    /// <summary>Engine LabDefinition.</summary>
+    public string DefinitionJson { get; set; } = "{}";
+    public bool Published { get; set; }
+    public int DeviceCount { get; set; }
+    [ConcurrencyCheck] public int Revision { get; set; }
+    [MaxLength(160)] public string AuthorEmail { get; set; } = "";
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>What an administrator changed about something that comes with the site: a lab, chapter, question or exam.</summary>
+public sealed class ContentChange
+{
+    /// <summary>lab | book | question | exam</summary>
+    [MaxLength(16)] public string Kind { get; set; } = "";
+    [MaxLength(128)] public string Key { get; set; } = "";
+    public bool Hidden { get; set; }
+    /// <summary>Another title for a chapter; empty keeps its own.</summary>
+    [MaxLength(200)] public string TitleVi { get; set; } = "";
+    [MaxLength(200)] public string TitleEn { get; set; } = "";
+}
+
+/// <summary>A PDF an administrator uploaded. It lies in the database, so the backups contain it.</summary>
+public sealed class SiteDocument
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    [MaxLength(200)] public string TitleVi { get; set; } = "";
+    [MaxLength(200)] public string TitleEn { get; set; } = "";
+    public int Term { get; set; } = 1;
+    public int Pages { get; set; }
+    public bool Published { get; set; }
+    public int Size { get; set; }
+    public byte[] Content { get; set; } = [];
+    public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>Numbers of the site by day: views, visitors, requests, turns of Nori. Never who.</summary>
+public sealed class DailyCount
+{
+    public DateOnly Day { get; set; }
+    [MaxLength(16)] public string Kind { get; set; } = "";
+    [MaxLength(100)] public string Key { get; set; } = "";
+    public long Count { get; set; }
+}
+
+/// <summary>Hashes of today's visitors, to count each once. Deleted after two days.</summary>
+public sealed class DailyVisitor
+{
+    public DateOnly Day { get; set; }
+    [MaxLength(64)] public string Hash { get; set; } = "";
 }

@@ -68,6 +68,8 @@ export default defineConfig({
             { name: 'yaml', test: /node_modules[\\/]yaml[\\/]/, priority: 3 },
             // The same for the cryptography behind VPN, TLS and certificates.
             { name: 'crypto', test: /node_modules[\\/]@noble[\\/]/, priority: 3 },
+            // Every page needs these three. Left alone they share a chunk with the helpers of the bundler, which React imports as well (a cycle).
+            { name: 'site-core', test: /apps[\\/]web[\\/]src[\\/](i18n[\\/]locale|seo[\\/]pages|services[\\/]apiClient)\.ts$/, priority: 3 },
             { name: 'validation', test: /node_modules[\\/]zod[\\/]/ },
             { name: 'topology', includeDependenciesRecursively: true, test: /node_modules[\\/](@xyflow|d3-[^/\\]+)[\\/]/ },
           ],

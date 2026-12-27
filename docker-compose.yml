@@ -88,6 +88,9 @@ services:
       ACADEMY_AI_DAILY_PER_IP: ${ACADEMY_AI_DAILY_PER_IP:-400}
       ACADEMY_AI_DAILY_TOTAL: ${ACADEMY_AI_DAILY_TOTAL:-1000}
       ACADEMY_AI_PER_MINUTE: ${ACADEMY_AI_PER_MINUTE:-6}
+      ACADEMY_AI_MAX_TOKENS: ${ACADEMY_AI_MAX_TOKENS:-3000}
+      # nginx reports every answer here (container network only).
+      ACADEMY_REQUEST_LOG_PORT: "5514"
       ACADEMY_ALLOW_REGISTRATION: ${ACADEMY_ALLOW_REGISTRATION:-true}
       ACADEMY_TERMS_VERSION: ${ACADEMY_TERMS_VERSION:-2026-12-27}
       # First administrator (created only while no active admin exists; password >= 12 chars).

@@ -286,7 +286,7 @@ export function AuthoringView({ onNavigate }: { onNavigate: (hash: string) => vo
                 className="btn-primary"
                 onClick={() => void runPublishGate(true)}
               >
-                {locale === 'vi' ? 'Kiểm chứng & Xuất bản (Publish Gate)' : 'Validate & Publish'}
+                {locale === 'vi' ? 'Kiểm chứng và lưu' : 'Validate and save'}
               </button>
               <button type="button" onClick={() => void runPublishGate(false)}>
                 {locale === 'vi' ? 'Lưu bản nháp (Draft)' : 'Save Draft'}
@@ -303,10 +303,10 @@ export function AuthoringView({ onNavigate }: { onNavigate: (hash: string) => vo
               <strong>
                 {gateReport.ok
                   ? locale === 'vi'
-                    ? 'PASS — Template đạt đủ tiêu chí và đã được xuất bản!'
-                    : 'PASS — All publish gates passed; template published!'
+                    ? 'PASS — Template đạt đủ tiêu chí, đã lưu trên trình duyệt này.'
+                    : 'PASS — All checks passed; saved in this browser.'
                   : locale === 'vi'
-                    ? 'BLOCKED — Template chưa đạt tiêu chí xuất bản (giữ ở trạng thái Draft).'
+                    ? 'BLOCKED — Template chưa đạt tiêu chí (giữ ở trạng thái Draft).'
                     : 'BLOCKED — Publish gate failed; kept in Draft.'}
               </strong>
               <ul>

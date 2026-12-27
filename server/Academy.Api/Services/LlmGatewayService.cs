@@ -385,6 +385,8 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
             ["messages"] = openAiMessages
         };
         if (stream) bodyDict["stream"] = true;
+        // Only asked of the provider of the site: others may not know the field.
+        if (stream && spec.Id == "deepinfra") bodyDict["stream_options"] = new { include_usage = true };
         if (reasoningEffort is not null) bodyDict["reasoning_effort"] = reasoningEffort;
         if (isReasoningOpenAi)
         {

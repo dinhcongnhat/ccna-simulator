@@ -5,6 +5,7 @@ import { Glyph } from '../../components/Glyph';
 import { t, useUiPrefs } from '../../i18n/locale';
 import { useAuth } from '../../state/auth';
 import { TermShelf, librarySize } from '../../components/TermShelf';
+import { useShelf } from '../academy/library';
 import { HeroSlider } from './HeroSlider';
 import { PracticeGuide } from './PracticeGuide';
 import { NoriAvatar } from '../../components/NoriAvatar';
@@ -84,11 +85,12 @@ function ExamGuide({ vi }: { vi: boolean }) {
 }
 
 function LibraryGuide({ vi }: {vi:boolean}) {
+  const shelf = useShelf();
   return <section className="home-library">
     <div className="home-wrap">
       <div>
         <h2>{vi ? 'Giáo trình OneNetLab' : 'OneNetLab textbooks'}</h2>
-        <p>{librarySize(vi)}</p>
+        <p>{librarySize(vi, shelf)}</p>
         <p>{vi ? 'Vừa đọc vừa gõ lệnh: console và bài lab mở ngay cạnh trang sách, hệ thống chấm kết quả tại chỗ. Đăng nhập để đọc và lưu trang.' :
           'Read and type side by side: a console and graded labs open next to the page. Sign in to read and keep your place.'}</p>
         <a className="home-btn home-outline" href="#/textbooks"><Glyph name="book" size={20}/>{vi?'Mở thư viện':'Open library'} <Arrow/></a>

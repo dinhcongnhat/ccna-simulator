@@ -3,12 +3,13 @@ import { QuestionImportPayloadSchema, type ImportQuestionItem } from '@ccna-sim/
 import { apiClient } from '../../services/apiClient';
 import { useUiPrefs } from '../../i18n/locale';
 import { FULL_CCNA_QUESTION_BANK } from './curriculumData';
+import { loadSite, useSite } from '../../state/site';
 import './admin-bank.css';
 
-type Question = ImportQuestionItem & { id: string };
+type Question = ImportQuestionItem & { id: string; inPractice?: boolean };
 type Paper = { id?: string; title: string; minutes: number; published: boolean; revision: number; keys: string[] };
 export type Bank = { questions: Question[]; papers: Paper[]; labs: { id: string; vi: string; en: string }[] };
-export type Integrations = { google: boolean; callback: string; error?: string; books: number };
+export type BuiltInExam = { id: string; name: unknown; minutes: number; count: number };
 const blank = (): Paper => ({ title: '', minutes: 30, published: false, revision: 0, keys: [] });
 const letters = 'abcdefghijkl';
 const csvHeader = 'externalId,type,language,domain,difficulty,stem,choice_a,choice_b,choice_c,choice_d,correct,explanation';
@@ -62,16 +63,17 @@ function csv(text: string) {
 
 export function AdminBank({
   bank,
+  exams = [],
   reload,
-  initialNew = false,
 }: {
   bank: Bank;
+  /** Exams that ship with the server: they can be closed, not changed. */
+  exams?: BuiltInExam[];
   reload: () => Promise<void>;
-  initialNew?: boolean;
 }) {
   const vi = useUiPrefs((s) => s.locale === 'vi');
   const t = (a: string, b: string) => (vi ? a : b);
-  const [mode, setMode] = useState<'bank' | 'compose' | 'new' | 'import' | 'builtin'>(initialNew ? 'new' : 'bank');
+  const [mode, setMode] = useState<'bank' | 'compose' | 'new' | 'import' | 'builtin'>('bank');
   const [busy, wait] = useState(false);
   const [notice, say] = useState('');
   const [search, filter] = useState('');
@@ -79,8 +81,12 @@ export function AdminBank({
   const [text, edit] = useState('');
   const [draft, change] = useState<Paper>(blank);
   const [source, pick] = useState<ImportQuestionItem>();
+  /** The question that is being changed; without it the form makes a new one. */
+  const [editing, target] = useState<string>();
+  const hidden = useSite((site) => site.hidden);
   const [limit, more] = useState(30);
   const panel = (tab: typeof mode) => {
+    target(undefined);
     setMode(tab);
     say('');
     filter('');
@@ -119,8 +125,8 @@ export function AdminBank({
       return;
     }
     void run(async () => {
-      const result = await apiClient.createAdminQuestion({
-        externalId: get('external') || 'adm-' + crypto.randomUUID(),
+      const body = {
+        externalId: (editing && source?.externalId) || get('external') || 'adm-' + crypto.randomUUID(),
         stem: get('stem'),
         language: get('language'),
         domainTag: get('domain'),
@@ -130,9 +136,13 @@ export function AdminBank({
         explanation: get('explanation'),
         choices,
         correctChoiceIds,
-      });
+      };
+      const result = editing
+        ? await apiClient.request('/admin/questions/' + editing, { method: 'PUT', body: JSON.stringify(body) })
+        : await apiClient.createAdminQuestion(body);
       if (!result.ok) return say(result.message);
       await reload();
+      if (editing) void loadSite(true);
       panel('bank');
       say(t('Đã lưu câu hỏi chờ duyệt.', 'Saved for review.'));
     });
@@ -169,9 +179,19 @@ export function AdminBank({
       const path = q.status === 'published' ? '/admin/questions/' + q.id + '/withdraw' : '/questions/' + q.id + '/publish';
       const res = await apiClient.request(path, { method: 'POST' });
       if (!res.ok) return say(res.message);
-      await reload();
+      await Promise.all([reload(), loadSite(true)]);
       say(t('Đã cập nhật trạng thái.', 'Status updated.'));
     });
+  const alter = (method: 'POST' | 'PUT' | 'DELETE', path: string, done: string, body?: unknown) =>
+    run(async () => {
+      const res = await apiClient.request(path, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
+      if (!res.ok) return say(res.message);
+      await Promise.all([reload(), loadSite(true)]);
+      say(done);
+    });
+  const saved = t('Đã lưu.', 'Saved.');
+  const show = (kind: 'question' | 'exam', key: string, gone: boolean) =>
+    alter('PUT', `/admin/content/${kind}/${encodeURIComponent(key)}`, saved, { hidden: gone });
   const commit = (paper: Paper) =>
     run(async () => {
       const res = await apiClient.request('/admin/papers', { method: 'POST', body: JSON.stringify(paper) });
@@ -194,9 +214,9 @@ export function AdminBank({
   const list = bank.questions.filter(
     (q) => match(q) && (mode === 'compose' ? q.status === 'published' : !state || q.status === state),
   );
-  const builtins = FULL_CCNA_QUESTION_BANK.filter(
-    (q) => match(q) && ['single-choice', 'multi-choice', 'cli-output'].includes(q.type) && !q.topology,
-  );
+  const builtins = FULL_CCNA_QUESTION_BANK.filter((q) => match(q) && (state !== 'hidden' || hidden.question?.includes(q.externalId)));
+  /** Matching, ordering and diagram questions cannot be written in this form. */
+  const writable = (q: ImportQuestionItem) => ['single-choice', 'multi-choice', 'cli-output'].includes(q.type) && !q.topology;
   const find = (
     <input
       type="search"
@@ -247,9 +267,9 @@ export function AdminBank({
         </p>
       )}
       {mode === 'new' && (
-        <form className="panel-card" key={source?.externalId} onSubmit={save} data-testid="admin-add-question-form">
+        <form className="panel-card" key={(editing ?? '') + source?.externalId} onSubmit={save} data-testid="admin-add-question-form">
           <div className="editor-actions">
-            <input name="external" maxLength={128} placeholder={t('Mã tự động', 'Automatic ID')} />
+            {editing ? <strong>{source?.externalId}</strong> : <input name="external" maxLength={128} placeholder={t('Mã tự động', 'Automatic ID')} />}
             <select name="language" defaultValue={source?.language ?? (vi ? 'vi' : 'en')}>
               <option value="vi">VI</option>
               <option value="en">EN</option>
@@ -305,6 +325,7 @@ export function AdminBank({
           <button className="btn-primary" disabled={busy} data-testid="admin-q-save-btn">
             {t('Lưu chờ duyệt', 'Save for review')}
           </button>
+          {editing && <small>{t('Câu đã sửa cần duyệt lại trước khi dùng.', 'A changed question has to be approved again.')}</small>}
         </form>
       )}
       {mode === 'import' && (
@@ -337,25 +358,51 @@ export function AdminBank({
       )}
       {mode === 'builtin' && (
         <section className="panel-card">
-          {find}
-          {builtins.slice(0, limit).map((q) => (
-            <div className="editor-line" key={q.externalId}>
-              <span>{q.stem}</span>
-              <button
-                onClick={() => {
-                  pick(q);
-                  panel('new');
-                }}
-              >
-                {t('Soạn từ mẫu', 'Use as draft')}
-              </button>
-            </div>
-          ))}
+          <div className="editor-actions">
+            {find}
+            <select value={state} aria-label={t('Lọc', 'Filter')} onChange={(e) => status(e.target.value)}>
+              <option value="">{t('Tất cả', 'All')}</option>
+              <option value="hidden">{t('Đang ẩn', 'Hidden')}</option>
+            </select>
+          </div>
+          {builtins.slice(0, limit).map((q) => {
+            const gone = !!hidden.question?.includes(q.externalId);
+            return (
+              <div className="editor-line" key={q.externalId}>
+                <span>
+                  <small>{q.externalId} · {q.domainTag}{gone && ' · ' + t('Đang ẩn', 'Hidden')}</small>
+                  <br />
+                  {q.stem}
+                </span>
+                {writable(q) && (
+                  <button
+                    onClick={() => {
+                      pick(q);
+                      panel('new');
+                    }}
+                  >
+                    {t('Soạn từ mẫu', 'Use as draft')}
+                  </button>
+                )}
+                <button disabled={busy} onClick={() => void show('question', q.externalId, !gone)}>{gone ? t('Hiện', 'Show') : t('Ẩn', 'Hide')}</button>
+              </div>
+            );
+          })}
           {pagination(builtins.length)}
         </section>
       )}
       {mode === 'compose' && (
         <>
+          {exams.map((x) => {
+            const gone = !!hidden.exam?.includes(x.id);
+            const name = x.name as string | { vi?: string; en?: string };
+            return (
+              <div key={x.id} className="editor-line panel-card" data-exam={x.id}>
+                <span><b>{typeof name === 'string' ? name : ((vi ? name.vi : name.en) ?? x.id)}</b> · {x.count} · {x.minutes} {t('phút', 'min')} · {gone ? t('Đang ẩn', 'Hidden') : t('Có sẵn', 'Built in')}</span>
+                <button disabled={busy} onClick={() => void show('exam', x.id, !gone)}>{gone ? t('Mở đề', 'Open') : t('Đóng đề', 'Close')}</button>
+              </div>
+            );
+          })}
           {bank.papers.map((p) => (
             <div key={p.id} className="editor-line panel-card">
               <span>
@@ -364,6 +411,9 @@ export function AdminBank({
               <button onClick={() => change(p)}>{t('Sửa', 'Edit')}</button>
               <button disabled={busy} onClick={() => void commit({ ...p, published: !p.published })}>
                 {p.published ? t('Gỡ đề', 'Unpublish') : t('Mở đề', 'Publish')}
+              </button>
+              <button disabled={busy} onClick={() => window.confirm(t(`Xóa đề “${p.title}”?`, `Delete “${p.title}”?`)) && void alter('DELETE', '/admin/papers/' + p.id, t('Đã xóa đề.', 'Exam deleted.'))}>
+                {t('Xóa', 'Delete')}
               </button>
             </div>
           ))}
@@ -456,6 +506,7 @@ export function AdminBank({
                       : q.status === 'withdrawn'
                         ? t('Đã gỡ', 'Withdrawn')
                         : t('Chờ duyệt', 'Pending')}
+                    {q.inPractice && ' · ' + t('Kho luyện', 'Practice')}
                   </small>
                   <br />
                   {q.stem}
@@ -468,14 +519,31 @@ export function AdminBank({
                   </p>
                 ))}
                 <p>{q.explanation}</p>
-                <button
-                  onClick={() => {
-                    pick(q);
-                    panel('new');
-                  }}
-                >
-                  {t('Tạo bản mới', 'Duplicate')}
-                </button>
+                <div className="editor-actions">
+                  <button
+                    onClick={() => {
+                      pick(q);
+                      panel('new');
+                      target(q.id);
+                    }}
+                  >
+                    {t('Sửa', 'Edit')}
+                  </button>
+                  <button
+                    onClick={() => {
+                      pick(q);
+                      panel('new');
+                    }}
+                  >
+                    {t('Tạo bản mới', 'Duplicate')}
+                  </button>
+                  <button disabled={busy} onClick={() => void alter('POST', `/admin/questions/${q.id}/practice?on=${!q.inPractice}`, saved)}>
+                    {q.inPractice ? t('Bỏ khỏi kho luyện', 'Remove from practice') : t('Đưa vào kho luyện', 'Add to practice')}
+                  </button>
+                  <button disabled={busy} onClick={() => window.confirm(t('Xóa câu hỏi này?', 'Delete this question?')) && void alter('DELETE', '/admin/questions/' + q.id, t('Đã xóa.', 'Deleted.'))}>
+                    {t('Xóa', 'Delete')}
+                  </button>
+                </div>
               </details>
               {mode === 'compose' ? (
                 add(q.id)

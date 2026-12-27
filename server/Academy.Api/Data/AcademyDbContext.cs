@@ -28,11 +28,22 @@ public sealed class AcademyDbContext : DbContext
     public DbSet<UserLab> UserLabs => Set<UserLab>();
     public DbSet<UserLabVersion> UserLabVersions => Set<UserLabVersion>();
     public DbSet<AiDailyUsage> AiDailyUsage => Set<AiDailyUsage>();
+    public DbSet<SiteSetting> SiteSettings => Set<SiteSetting>();
+    public DbSet<SiteLab> SiteLabs => Set<SiteLab>();
+    public DbSet<ContentChange> ContentChanges => Set<ContentChange>();
+    public DbSet<SiteDocument> SiteDocuments => Set<SiteDocument>();
+    public DbSet<DailyCount> DailyCounts => Set<DailyCount>();
+    public DbSet<DailyVisitor> DailyVisitors => Set<DailyVisitor>();
     public DbSet<UserLabActivity> UserLabActivities => Set<UserLabActivity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<AiDailyUsage>().HasKey(u => new { u.Subject, u.Day });
+        modelBuilder.Entity<SiteSetting>().HasKey(s => s.Name);
+        modelBuilder.Entity<ContentChange>().HasKey(c => new { c.Kind, c.Key });
+        modelBuilder.Entity<DailyCount>().HasKey(c => new { c.Day, c.Kind, c.Key });
+        modelBuilder.Entity<DailyVisitor>().HasKey(v => new { v.Day, v.Hash });
+        modelBuilder.Entity<AuditEvent>().HasIndex(a => a.CreatedAtUtc);
         modelBuilder.Entity<StudyMark>().HasKey(m => new { m.UserId, m.Kind, m.Resource });
         modelBuilder.Entity<StudyMark>().HasOne<AcademyUser>().WithMany().HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<ExamAttempt>().Property(a => a.Status).IsConcurrencyToken();

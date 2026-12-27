@@ -2,17 +2,18 @@ import { useLearning } from '../../state/learning';
 import { useStudy } from '../../state/study';
 import { useUiPrefs } from '../../i18n/locale';
 import { useMixedHistory } from './MixedExam';
-import { bookTitle, edition, placeIn } from './chapters';
+import { bookTitle, edition, placeIn, type Chapter } from './chapters';
+import { useShelf } from './library';
 import { pathStages } from './pathStages';
 import { labText } from '../../seo/labs';
 import { findAnyLab, useCustomContent } from '../../state/customContent';
 import data from './pathData.json';
-import books from './textbooks.json';
 import './textbooks.css';
 
 export function StudyChart() {
   const locale = useUiPrefs((s) => s.locale);
   const vi = locale === 'vi';
+  const books = useShelf();
   const { marks, offline, loading } = useLearning();
   const progress = useStudy((s) => s.progress);
   const hidden = useCustomContent((s) => s.hiddenBuiltinLabIds);
@@ -25,7 +26,7 @@ export function StudyChart() {
   const recent = list.find((m) => m.kind === 'book');
   const book = books.find((b) => [true, false].some((l) => edition(b, l).file === recent?.resource));
   const place = book && placeIn(marks, book, vi);
-  const read = (b: (typeof books)[number]) => placeIn(marks, b, vi)?.completed;
+  const read = (b: Chapter) => placeIn(marks, b, vi)?.completed;
   const stages = pathStages(locale, hidden).map(({ slug, title, labs }, i) => ({
     title,
     href: '#/courses/' + slug,
@@ -39,7 +40,7 @@ export function StudyChart() {
     const term = books.filter((b) => b.term === n);
     return {
       title: (vi ? 'Giáo trình kỳ ' : 'Textbooks · Term ') + n,
-      href: '#/textbooks/' + (term.find((b) => !read(b)) ?? term[0])!.file,
+      href: '#/textbooks/' + ((term.find((b) => !read(b)) ?? term[0])?.file ?? 'term-' + n),
       total: term.length,
       done: term.filter(read).length,
     };

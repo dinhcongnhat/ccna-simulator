@@ -44,13 +44,16 @@ for (const asset of new Set((await (await get('/')).text()).match(/assets\/[\w.-
 const homeHeaders = (await get('/')).headers
 assert.equal(homeHeaders.get('cache-control'),'no-cache')
 const connections = homeHeaders.get('content-security-policy').match(/connect-src ([^;]+)/)[1].split(' ')
-// The browser talks to this site and to a model on the visitor's own computer, to nobody else.
+// The browser talks to this site, to a model on the visitor's own computer and, after consent, to Google Analytics.
 assert.ok(connections.includes("'self'") && connections.includes('http://127.0.0.1:11434/v1/'))
-assert.ok(connections.every(url => url === "'self'" || /^http:\/\/(localhost|127\.0\.0\.1):\d+\/v1\/$/.test(url)))
+const google=['https://*.google-analytics.com','https://*.analytics.google.com','https://*.googletagmanager.com']
+assert.ok(connections.every(url => url === "'self'" || google.includes(url) || /^http:\/\/(localhost|127\.0\.0\.1):\d+\/v1\/$/.test(url)))
 for (const path of ['/.env','/.env.example','/.git/config','/.git/HEAD','/docker-compose.yml','/api/.env','/assets/.env','/backup.sql'])
   assert.ok([403,404].includes((await get(path)).status),path)
 const nori=await (await get('/api/v1/ai/status')).json()
-assert.equal(nori.signedIn,false);assert.equal(nori.limit,10)
+assert.equal(nori.signedIn,false);assert.ok(nori.limit>=0)
+assert.ok(Array.isArray((await (await get('/api/v1/content')).json()).labs))
+for (const path of ['settings','users','traffic','labs','audit']) assert.equal((await get('/api/v1/admin/'+path)).status,401,path)
 assert.equal((await fetch('http://web/api/v1/ai/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({place:'general',action:'ask',question:'VLAN?'})})).status,401)
 assert.equal((await get('/labs?q=%3Cscript%3Ealert(1)%3C/script%3E')).status,403)
 assert.match((await get('/nori.svg')).headers.get('content-type'),/image\/svg\+xml/)

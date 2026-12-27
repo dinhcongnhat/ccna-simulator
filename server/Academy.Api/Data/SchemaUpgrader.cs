@@ -123,6 +123,69 @@ public static class SchemaUpgrader
             PRIMARY KEY ("Subject", "Day")
         )
         """,
+
+        // --- Administration: settings, content of the site, traffic -----------------------
+        """ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "AiDailyLimit" integer NULL""",
+        """ALTER TABLE "Questions" ADD COLUMN IF NOT EXISTS "InPractice" boolean NOT NULL DEFAULT FALSE""",
+        """CREATE INDEX IF NOT EXISTS "IX_AuditEvents_CreatedAtUtc" ON "AuditEvents" ("CreatedAtUtc")""",
+        """
+        CREATE TABLE IF NOT EXISTS "SiteSettings" (
+            "Name" character varying(64) NOT NULL PRIMARY KEY,
+            "Value" text NOT NULL,
+            "UpdatedAtUtc" timestamp with time zone NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS "SiteLabs" (
+            "Id" character varying(96) NOT NULL PRIMARY KEY,
+            "DefinitionJson" text NOT NULL,
+            "Published" boolean NOT NULL,
+            "DeviceCount" integer NOT NULL,
+            "Revision" integer NOT NULL,
+            "AuthorEmail" character varying(160) NOT NULL,
+            "CreatedAtUtc" timestamp with time zone NOT NULL,
+            "UpdatedAtUtc" timestamp with time zone NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS "ContentChanges" (
+            "Kind" character varying(16) NOT NULL,
+            "Key" character varying(128) NOT NULL,
+            "Hidden" boolean NOT NULL,
+            "TitleVi" character varying(200) NOT NULL,
+            "TitleEn" character varying(200) NOT NULL,
+            PRIMARY KEY ("Kind", "Key")
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS "SiteDocuments" (
+            "Id" uuid NOT NULL PRIMARY KEY,
+            "TitleVi" character varying(200) NOT NULL,
+            "TitleEn" character varying(200) NOT NULL,
+            "Term" integer NOT NULL,
+            "Pages" integer NOT NULL,
+            "Published" boolean NOT NULL,
+            "Size" integer NOT NULL,
+            "Content" bytea NOT NULL,
+            "UpdatedAtUtc" timestamp with time zone NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS "DailyCounts" (
+            "Day" date NOT NULL,
+            "Kind" character varying(16) NOT NULL,
+            "Key" character varying(100) NOT NULL,
+            "Count" bigint NOT NULL,
+            PRIMARY KEY ("Day", "Kind", "Key")
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS "DailyVisitors" (
+            "Day" date NOT NULL,
+            "Hash" character varying(64) NOT NULL,
+            PRIMARY KEY ("Day", "Hash")
+        )
+        """,
     ];
 
     public static async Task UpgradeAsync(AcademyDbContext db, ILogger logger, CancellationToken ct = default)

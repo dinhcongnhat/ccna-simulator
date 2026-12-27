@@ -15,6 +15,8 @@ import {
   type Topology,
 } from '@ccna-sim/engine';
 import type { XY } from './network';
+import { apiClient } from '../services/apiClient';
+import { loadSite, useSite } from './site';
 
 export interface StoredCustomLab {
   id: string;
@@ -25,15 +27,6 @@ export interface StoredCustomLab {
   updatedAt: string;
   published: boolean;
   definition: LabDefinition;
-}
-
-export interface ManagedUserRecord {
-  id: string;
-  email: string;
-  displayName: string;
-  role: 'learner' | 'instructor' | 'editor' | 'admin';
-  active: boolean;
-  createdAtUtc: string;
 }
 
 const CUSTOM_LABS_KEY = 'cnetlab:custom-labs:v1';
@@ -109,53 +102,107 @@ export function snapshotTopologyToLabDefinition(params: {
   };
 }
 
-interface CustomContentState {
-  customLabs: StoredCustomLab[];
-  hiddenBuiltinLabIds: string[];
-  saveCustomLab: (lab: StoredCustomLab) => void;
-  deleteCustomLab: (id: string) => void;
-  toggleCustomLabPublished: (id: string) => void;
-  toggleBuiltinLabHidden: (id: string) => void;
-
+/** A lab on the server, as the admin page has it. */
+export interface SiteLab {
+  id: string;
+  published: boolean;
+  revision: number;
+  authorEmail: string;
+  updatedAtUtc: string;
+  definition: LabDefinition;
 }
 
-export const useCustomContent = create<CustomContentState>((set, get) => ({
-  customLabs: loadJson<StoredCustomLab[]>(CUSTOM_LABS_KEY, []),
-  hiddenBuiltinLabIds: loadJson<string[]>(HIDDEN_BUILTIN_LABS_KEY, []),
-  saveCustomLab: (lab) => {
-    const next = [...get().customLabs.filter((l) => l.id !== lab.id), lab];
-    saveJson(CUSTOM_LABS_KEY, next);
-    set({ customLabs: next });
-  },
+interface CustomContentState {
+  /** Labs of this browser, and those administrators published for everyone. */
+  customLabs: StoredCustomLab[];
+  hiddenBuiltinLabIds: string[];
+  /** The lab an administrator is changing in the Sandbox. */
+  editing?: SiteLab;
+  /** Unpublished labs an administrator opened. */
+  drafts: LabDefinition[];
+  /** Keeps a personal lab in this browser. Labs for everyone go through `saveSiteLab`. */
+  saveCustomLab: (lab: StoredCustomLab) => void;
+  deleteCustomLab: (id: string) => void;
+}
 
-  deleteCustomLab: (id) => {
-    const next = get().customLabs.filter((l) => l.id !== id);
-    saveJson(CUSTOM_LABS_KEY, next);
-    set({ customLabs: next });
-  },
+const stored = loadJson<StoredCustomLab[]>(CUSTOM_LABS_KEY, []);
+const personal = (labs: StoredCustomLab[]) => labs.filter((l) => l.scope === 'personal');
+const published = (labs: LabDefinition[]): StoredCustomLab[] =>
+  labs.map((definition) => ({ id: definition.id, scope: 'admin', ownerEmail: '', createdAt: '', updatedAt: '', published: true, definition }));
 
-  toggleCustomLabPublished: (id) => {
-    const next = get().customLabs.map((l) =>
-      l.id === id ? { ...l, published: !l.published, updatedAt: new Date().toISOString() } : l,
-    );
-    saveJson(CUSTOM_LABS_KEY, next);
-    set({ customLabs: next });
-  },
+export const useCustomContent = create<CustomContentState>((set, get) => {
+  const keep = (labs: StoredCustomLab[]) => {
+    // What an older release kept here for administrators waits until it is uploaded.
+    saveJson(CUSTOM_LABS_KEY, [...labs, ...loadJson<StoredCustomLab[]>(CUSTOM_LABS_KEY, []).filter((l) => l.scope === 'admin')]);
+    set({ customLabs: [...published(useSite.getState().labs), ...labs] });
+  };
+  return {
+    customLabs: [...published(useSite.getState().labs), ...personal(stored)],
+    hiddenBuiltinLabIds: useSite.getState().hidden.lab ?? [],
+    drafts: [],
+    saveCustomLab: (lab) => keep([...personal(get().customLabs).filter((l) => l.id !== lab.id), { ...lab, scope: 'personal' }]),
+    deleteCustomLab: (id) => keep(personal(get().customLabs).filter((l) => l.id !== id)),
+  };
+});
 
-  toggleBuiltinLabHidden: (id) => {
-    const cur = get().hiddenBuiltinLabIds;
-    const next = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
-    saveJson(HIDDEN_BUILTIN_LABS_KEY, next);
-    set({ hiddenBuiltinLabIds: next });
-  },
+useSite.subscribe((site, before) => {
+  if (site.labs !== before.labs) useCustomContent.setState((s) => ({ customLabs: [...published(site.labs), ...personal(s.customLabs)] }));
+  if (site.hidden !== before.hidden) useCustomContent.setState({ hiddenBuiltinLabIds: site.hidden.lab ?? [] });
+});
 
-}));
+/** `adm-` and the title, with a few characters that keep two labs of the same name apart. */
+export function siteLabId(title: string): string {
+  const slug = title.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replaceAll('đ', 'd').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40).replace(/-$/, '');
+  return `adm-${slug || 'lab'}-${Date.now().toString(36).slice(-4)}`;
+}
+
+/** Saves a lab for everyone. `revision` is the one that was changed, 0 for a new lab. */
+export async function saveSiteLab(definition: LabDefinition, isPublished: boolean, revision: number) {
+  const res = await apiClient.request<{ id: string; revision: number }>(`/admin/labs/${encodeURIComponent(definition.id)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ definition, published: isPublished, revision }),
+  });
+  if (res.ok) {
+    useCustomContent.setState((s) => ({ drafts: [definition, ...s.drafts.filter((d) => d.id !== definition.id)] }));
+    await loadSite(true);
+  }
+  return res;
+}
+
+/** Labs and hidden ids that an older release kept only in the browser of the administrator. */
+export function leftovers() {
+  return { labs: loadJson<StoredCustomLab[]>(CUSTOM_LABS_KEY, []).filter((l) => l.scope === 'admin'), hidden: loadJson<string[]>(HIDDEN_BUILTIN_LABS_KEY, []) };
+}
+
+/** Moves them to the server. What the server refuses stays in the browser. */
+export async function uploadLeftovers(): Promise<{ moved: number; failed: string[] }> {
+  const { labs, hidden } = leftovers();
+  const failed: string[] = [];
+  let moved = 0;
+  for (const lab of labs) {
+    const res = await saveSiteLab(lab.definition, lab.published, 0);
+    if (res.ok) {
+      moved++;
+      saveJson(CUSTOM_LABS_KEY, loadJson<StoredCustomLab[]>(CUSTOM_LABS_KEY, []).filter((l) => l.id !== lab.id));
+    } else failed.push(`${lab.definition.title}: ${res.message}`);
+  }
+  for (const id of hidden) {
+    const res = await apiClient.request(`/admin/content/lab/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ hidden: true }) });
+    if (res.ok) {
+      moved++;
+      saveJson(HIDDEN_BUILTIN_LABS_KEY, loadJson<string[]>(HIDDEN_BUILTIN_LABS_KEY, []).filter((x) => x !== id));
+    } else failed.push(`${id}: ${res.message}`);
+  }
+  await loadSite(true);
+  return { moved, failed };
+}
 
 /** Resolves ANY lab — built-in 84 CCNA labs OR Admin-published labs OR Personal Custom labs! */
 export function findAnyLab(labId: string): LabDefinition | undefined {
   const builtin = findLab(labId) ?? pathLabs[useUiPrefs.getState().locale].find(l=>l.id===labId);
   if (builtin) return builtin;
-  return useCustomContent.getState().customLabs.find((l) => l.id === labId)?.definition;
+  const { customLabs, drafts } = useCustomContent.getState();
+  return customLabs.find((l) => l.id === labId)?.definition ?? drafts.find((l) => l.id === labId);
 }
 
 /** Returns all active system labs (built-in minus hidden + Admin-published custom labs). */

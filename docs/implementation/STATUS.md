@@ -668,3 +668,23 @@ Checks:
 Limits: the WAF does not stop an attack that fills the line. The edge was seen to pass on the client address with a request of our own from inside the network, not yet with a visitor from outside.
 
 Release: d=/var/backups/onenetlab/production-20261227T132830Z-fCq9. Two faults of the scripts came up and are fixed. `check-release.sh` asked the web server before it listened (80ebec5); afterwards every check passed on the restored copy. `switch.sh` took a page that was cut off by `grep -q` for a failure and went back to the prior version once; it now reads the whole page, and the second switch held. PostgreSQL container and record counts unchanged. On onenetlab.com: health healthy, grader online, `/.env` and a script in the address 403, chat without an account 401, the key accepted by DeepInfra from production, Nori opens in the sandbox without console errors. A question by a signed-in learner was not tried on production, so as not to add an account. All requests seen after the release came from inside the network (192.168.1.1), so the address of an outside visitor is still to be confirmed. Go back with `switch.sh <d> --rollback`.
+
+## The admin page runs the site: content, people, Nori limits, traffic, Google · 2026-12-27
+
+Replaces `features/academy/AdminView.tsx`; the pages are in `apps/web/src/features/admin`, addresses `#/admin/<tab>`.
+
+- Content is on the server and reaches every visitor through `GET /api/v1/content`. Until now an admin's labs and hidden labs stayed in the admin's own browser; the page offers to move those to the server. Labs, questions, papers and PDF documents an admin adds can be created, edited, hidden and deleted. Labs, chapters, practice questions and exams that come with the code can be hidden and shown again, chapters renamed, labs copied to an editable lab. A question in a published paper cannot go to the practice bank, which shows answers.
+- People: create, edit, role, own Nori limit, lock, new password, delete with everything they stored. Learner labs and exam attempts can be opened and deleted. Every change is in the log.
+- Nori: questions per person, minute, address and site, output tokens, reasoning, temperature, model, on or off, with a test call. A value saved here wins over `.env`; an empty one goes back to it. The DeepInfra key stays in `.env` and is not shown.
+- Traffic: visitors, views, sources and devices are counted by the server without cookies or stored addresses (`POST /api/v1/visits`). nginx sends status and size of each request to `api:5514` over the private network, so 403, 429 and 5xx are counted as well.
+- Google: the GA4 tag loads after consent only, and gets the name of a view, never the address with its token. GA4 and Search Console reports are read with a service account whose key is stored encrypted and never returned.
+- An admin may make 600 API requests a minute, others 120: one admin page asks several times.
+
+Checks:
+- `dotnet test server/Academy.Tests` 48 in memory; before the last limiter test 47, also on PostgreSQL 16. A database made by the live API image gets the same columns as a new one.
+- `npm run typecheck` clean, web 2209, contracts 7, lab-domain 61, device-catalog 2, ai-gateway 10 (2 skipped), lab-runtime 28.
+- All admin tasks on a private copy through nginx, the WAF and the real model: nothing refused by mistake, no console error, no sideways scrolling at 1280x560, 1440x900 and 390x844. A 1.9 MB lab with text that looks like an attack is saved; 4.9 MB is refused (413).
+- `check-waf.sh`: 12 attacks refused, 14 ordinary requests passed. `check-secrets.sh`: none of 6 secrets in 1,059 files, image settings and logs.
+- Browser suite, three parts beside each other: 224 of 224 on the built files. After a last change to a column width, through the WAF image: 221 of 224, no 403 or 429 in the access log. The three (a drag on the desk, navbar widths, Nori in the 3D room) ran out of time while the machine was overloaded; alone, through the same image, 9 of 9 in three rounds.
+
+Limits: Google's answers were tested against a stand-in, as there is no property or key yet. Texts of the learning path, originals of the built-in labs and questions, WAF thresholds, Google sign-in keys and the DeepInfra key are still changed in code or `.env`. Templates of the rack-lab check tab stay in the admin's browser. A hidden lab keeps its static search page. nginx looks up the address of `api` at start: restart `web` when only `api` was recreated.

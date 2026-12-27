@@ -1,6 +1,9 @@
 // The home page uses this file: it must not import the engine (2 MB).
 
-/** A chapter of the catalogue. Both editions share the address, the labs and the shelf; pages differ. */
+/**
+ * A chapter of the catalogue. Both editions share the address, the labs and the shelf; pages differ.
+ * Documents added on the admin page have number 0 and one file for both languages.
+ */
 export interface Chapter {
   term: number;
   no: number;
@@ -14,11 +17,11 @@ export interface Chapter {
 type Mark = { position: number; furthest: number; completed: boolean; updatedAtUtc: string };
 
 export const bookTitle = (book: Pick<Chapter, 'no' | 'title' | 'en'>, vi: boolean) =>
-  vi ? `Chương ${book.no}. ${book.title}` : `Chapter ${book.no}. ${book.en}`;
+  !book.no ? (vi ? book.title : book.en) : vi ? `Chương ${book.no}. ${book.title}` : `Chapter ${book.no}. ${book.en}`;
 
 /** The PDF, page count and console file of a chapter in the language of the reader. */
 export const edition = (book: Pick<Chapter, 'file' | 'pages' | 'enPages'>, vi: boolean) => ({
-  file: vi ? book.file : book.file.replace('.pdf', '-en.pdf'),
+  file: vi || book.file.startsWith('doc-') ? book.file : book.file.replace('.pdf', '-en.pdf'),
   pages: vi ? book.pages : book.enPages,
   desk: './books/' + book.file.replace(/^ONL-(.*)\.pdf$/, '$1') + (vi ? '' : '.en') + '.json',
 });

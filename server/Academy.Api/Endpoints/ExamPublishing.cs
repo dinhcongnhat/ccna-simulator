@@ -82,12 +82,12 @@ internal static class ExamPublishing
             var papers = await db.ExamPapers.AsNoTracking().OrderByDescending(p => p.UpdatedAtUtc).ToListAsync();
             return new {
                 questions = questions.Select(q => new { q.Id, q.ExternalId, q.Stem, q.Status, q.Type, q.DomainTag, q.Language,
-                    q.Difficulty, q.CliExhibit, choices = Choices(q), correctChoiceIds = Correct(q), q.Explanation }),
+                    q.Difficulty, q.CliExhibit, choices = Choices(q), correctChoiceIds = Correct(q), q.Explanation, q.RightsStatus, q.InPractice }),
                 labs = MixedExams.LabBank.Values.Select(q => new { id = q.Lab, q.Vi, en = q.Prompt }),
                 papers = papers.Select(p => new { p.Id, p.Title, p.Minutes, p.Published, p.Revision, keys = Keys(p) })
             };
         });
-        admin.MapPost("/questions/{id:guid}/withdraw", async (Guid id, AcademyDbContext db, ClaimsPrincipal user) =>
+        admin.MapPost("/questions/{id:guid}/withdraw", async (Guid id, AcademyDbContext db, ClaimsPrincipal user, Microsoft.Extensions.Caching.Memory.IMemoryCache cache) =>
         {
             var q = await db.Questions.FindAsync(id);
             if (q == null) return Results.NotFound();
@@ -97,6 +97,7 @@ internal static class ExamPublishing
             q.Revision++;
             Audit(db, user, "QUESTION_WITHDRAWN", id, q.ExternalId);
             await db.SaveChangesAsync();
+            SiteEndpoints.Changed(cache);
             return Results.Ok(new { q.Id, q.Status });
         });
         admin.MapPost("/papers", async (PaperInput req, AcademyDbContext db, ClaimsPrincipal user) =>

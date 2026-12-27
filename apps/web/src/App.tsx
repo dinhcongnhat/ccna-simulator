@@ -30,7 +30,9 @@ import { useNori, useNoriContext } from './features/nori/store';
 import { canvasScene } from './features/nori/scenes';
 import { NoriPanel } from './features/nori/NoriPanel';
 import { useAuth } from './state/auth';
-import { findAnyLab } from './state/customContent';
+import { findAnyLab, useCustomContent } from './state/customContent';
+import { useSite } from './state/site';
+import { EditingStrip } from './features/admin/EditingStrip';
 import { DashboardView } from './features/academy/DashboardView';
 import { AccountView } from './features/auth/AccountView';
 import { MyLabsView } from './features/mylab/MyLabsView';
@@ -46,7 +48,7 @@ const ExamView = lazy(() => import('./components/ExamView').then(m => ({ default
 const PbqView = lazy(() => import('./components/pbq/PbqView').then(m => ({ default: m.PbqView })));
 const DataCenterStudio = lazy(() => import('./features/rack/DataCenterStudio').then(m => ({ default: m.DataCenterStudio })));
 const AuthoringView = lazy(() => import('./features/academy/AuthoringView').then(m => ({ default: m.AuthoringView })));
-const AdminView = lazy(() => import('./features/academy/AdminView').then(m => ({ default: m.AdminView })));
+const AdminView = lazy(() => import('./features/admin/AdminView').then(m => ({ default: m.AdminView })));
 
 function go(hash: string) {
   window.location.hash = hash;
@@ -109,9 +111,13 @@ export function App({ hash }: { hash: string }) {
     if (!window.location.hash || window.location.hash === '#/home') exit();
   }, [exit]);
 
+  const siteReady = useSite((s) => s.ready);
+  // An administrator may still open what learners do not see.
+  const closed = useCustomContent((s) => route.view === 'lab' && s.hiddenBuiltinLabIds.includes(route.id)) && user?.role !== 'admin';
   useEffect(() => {
     if (route.view === 'lab') {
-      if (!findAnyLab(route.id)) go('#/labs');
+      // A lab administrators added is known once their content arrived.
+      if (!findAnyLab(route.id) || closed) { if (siteReady) go('#/labs'); }
       else if (run?.lab.id !== route.id) {
         start(route.id);
         // Open a console on the first router/switch so the learner can type straight away.
@@ -122,7 +128,7 @@ export function App({ hash }: { hash: string }) {
     } else if (run) {
       exit();
     }
-  }, [route, run, start, exit]);
+  }, [route, run, start, exit, siteReady, closed]);
 
   useEffect(()=>{
     setMobile(route.view==='lab'?'brief':'canvas');
@@ -246,11 +252,11 @@ export function App({ hash }: { hash: string }) {
         </main>
       ) : route.view === 'authoring' ? (
         <main id="main-content" className="catalog-wrap">
-          {user?.role === 'admin' ? <AuthoringView onNavigate={go} /> : <AdminView onNavigate={go} />}
+          {user?.role === 'admin' ? <AuthoringView onNavigate={go} /> : <AdminView />}
         </main>
       ) : route.view === 'admin' ? (
         <main id="main-content" className="catalog-wrap">
-          <AdminView onNavigate={go} />
+          <AdminView tab={route.tab} />
         </main>
       ) : route.view === 'pbq' ? (
         <main id="main-content" className="catalog-wrap">
@@ -298,6 +304,7 @@ export function App({ hash }: { hash: string }) {
                 onClear={() => window.confirm(locale === 'vi' ? 'Xóa toàn bộ sơ đồ hiện tại?' : 'Start from an empty canvas?') && clear()}
               />
             )}
+            {route.view === 'sandbox' && user?.role === 'admin' && <EditingStrip onSave={() => setSaveLabOpen(true)} />}
             {route.view === 'mylab' && <MyLabWorkspace contextBar={contextBar} key={route.id} labId={route.id} onBack={() => go('#/my-labs')} />}
 
             {error && (
@@ -462,12 +469,10 @@ export function App({ hash }: { hash: string }) {
       </nav>}
       {guiModalDevice && <ErrorBoundary floating area={['Cửa sổ thiết bị', 'The device window']} resetKey={guiModalDevice.id} onExport={exportCanvas}><DeviceConfigModal key={guiModalDevice.id} device={guiModalDevice} startDesktop={modal?.desktop} initialApp={modal?.app} onChanged={touch} onClose={() => setModal(undefined)} /></ErrorBoundary>}
 
-      <SaveCustomLabModal
-        open={saveLabOpen}
-        defaultScope={user?.role === 'admin' ? 'admin' : 'personal'}
+      {saveLabOpen && <SaveCustomLabModal
         onClose={() => setSaveLabOpen(false)}
         onSaved={(labId) => go(`#/labs/${labId}`)}
-      />
+      />}
 
       <ConnectPortsModal />
       {!isActiveTimedExam && <ErrorBoundary floating area={['Nori', 'Nori']} resetKey={hash}><NoriPanel /></ErrorBoundary>}

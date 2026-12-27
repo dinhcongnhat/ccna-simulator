@@ -197,6 +197,10 @@ export const policies: Record<'terms' | 'privacy', Section[]> = {
         'The browser stores language, appearance, reading layout and practice data. Remembering sign-in stores the session token persistently instead of in tab storage. Google sign-in uses an HttpOnly cookie for up to ten minutes to check the login session. We do not use third-party advertising cookies.',
       ],
       [
+        'Để biết trang nào được dùng, máy chủ của chúng tôi đếm lượt xem mỗi ngày: tên trang, trang web dẫn tới, ngôn ngữ, điện thoại hay máy tính. Để không đếm một người hai lần, trình duyệt giữ một số ngẫu nhiên trong một ngày; máy chủ chỉ lưu mã băm của số đó, không gắn với tài khoản. Nếu Google Analytics được bật, nó chỉ chạy sau khi bạn đồng ý, có đặt cookie _ga và gửi tên trang đã xem, loại thiết bị và vị trí gần đúng tới Google. Bạn đổi lựa chọn ngay bên dưới khi tính năng này được bật.',
+        'To learn which pages are used, our server counts views per day: the name of the page, the referring website, the language, and phone or computer. So as not to count a person twice, the browser keeps a random number for one day; the server stores only a hash of it, not linked to an account. If Google Analytics is enabled it runs only after you agree, sets _ga cookies and sends the names of pages viewed, the device type and an approximate location to Google. When it is enabled you can change your choice right below.',
+      ],
+      [
         'Các yêu cầu có thể tạo bản ghi địa chỉ IP, thời gian truy cập, trình duyệt, đường dẫn, trạng thái phản hồi và sự kiện bảo mật. Nhật ký giúp phát hiện lạm dụng, giới hạn tần suất và chẩn đoán lỗi. Xóa dữ liệu trang web có thể làm mất tiến độ chưa đồng bộ và dấu trang trên máy.',
         'Requests may record IP address, access times, browser, URL paths, response status and security events. Logs support abuse detection, rate limiting and diagnostics. Clearing site data can remove unsynced progress and local bookmarks.',
       ],

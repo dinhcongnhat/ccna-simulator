@@ -32,7 +32,7 @@ public static class MyLabEndpoints
     };
 
     /// <summary>Checks the JSON is a lab definition with a topology, and counts its devices and links.</summary>
-    private static (bool Ok, string? Error, int Devices, int Links) Inspect(string? json)
+    internal static (bool Ok, string? Error, int Devices, int Links) Inspect(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return (false, "Thiếu nội dung lab.", 0, 0);
         if (System.Text.Encoding.UTF8.GetByteCount(json) > MaxDefinitionBytes) return (false, "Lab vượt quá 16 MB.", 0, 0);

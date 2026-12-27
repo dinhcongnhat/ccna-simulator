@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react';
 import { z } from 'zod';
 import { Glyph } from '../../components/Glyph';
 import { useUiPrefs } from '../../i18n/locale';
+import { useSite } from '../../state/site';
 import './documents.css';
 
 const root = import.meta.env.DEV
@@ -54,12 +55,13 @@ function useContent<T>(name: string, schema: z.ZodType<T>) {
 
 const useVietnamese = () => useUiPrefs((s) => s.locale === 'vi');
 
-type Source = 'pdf-246' | 'all' | 'topology-only';
+type Source = 'site' | 'pdf-246' | 'all' | 'topology-only';
 
 export function Folders({ enter }: { enter: (source: Source) => void }) {
   const vi = useVietnamese();
   const { data, error } = useContent('index.json', catalog);
   const [active, select] = useState<Paper>();
+  const added = useSite((s) => s.questions.length);
   if (active) return <Practice paper={active} close={() => select(undefined)} />;
   return (
     <div className="exam-page bank-home" data-testid="question-bank-view">
@@ -86,6 +88,12 @@ export function Folders({ enter }: { enter: (source: Source) => void }) {
             <p>{vi?'Chọn chủ đề, độ khó, số câu hoặc ôn lại câu đã sai.':'Filter by topic and difficulty, set a length or revisit mistakes.'}</p>
             <button onClick={()=>enter('all')}>{vi?'Tạo phiên luyện':'Create session'}</button>
           </section>
+          {added>0&&<section data-testid="site-questions">
+            <span className="card-top"><Glyph name="star" size={20}/>{added} {vi?'câu hỏi':'questions'}</span>
+            <h2>{vi?'Câu hỏi mới':'New questions'}</h2>
+            <p>{vi?'Do OneNetLab biên soạn thêm.':'Added by OneNetLab.'}</p>
+            <button onClick={()=>enter('site')}>{vi?'Luyện câu mới':'Practise new questions'}</button>
+          </section>}
         </div>
         <MixedTemplates papers />
         {!!data?.papers.length && <div className="doc-grid doc-folders">{data.papers.map(p=>(

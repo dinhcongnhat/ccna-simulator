@@ -52,6 +52,7 @@ test.describe('Network Academy Platform Modules, Admin Gate & Multi-Module Admin
       ],
     });
     const questions: unknown[] = [];
+    const labs: unknown[] = [];
     await page.route('**/api/v1/questions/imports', route => {
       expect(route.request().postDataJSON().rightsConfirmedByAdmin).toBe(true);
       return route.fulfill({json:{accepted:1,duplicates:0,rejected:0}});
@@ -76,6 +77,14 @@ test.describe('Network Academy Platform Modules, Admin Gate & Multi-Module Admin
       const url = route.request().url();
       if (url.endsWith('/bank')) return route.fulfill({json:{questions, labs:[], papers:[]}});
       if (url.endsWith('/questions')) questions.push({...route.request().postDataJSON(),id:'q-new',status:'needs_review'});
+      // Labs are kept by the server: what is saved comes back in the list.
+      const lab = /\/labs\/(adm-[a-z0-9-]+)$/.exec(url);
+      if (lab && route.request().method() === 'PUT') {
+        const { definition, published } = route.request().postDataJSON();
+        labs.push({ id: lab[1], definition, published, revision: 1, authorEmail: 'admin@network-academy.local', updatedAtUtc: '2026-12-27T00:00:00Z' });
+        return route.fulfill({ json: { id: lab[1], revision: 1, published } });
+      }
+      if (url.endsWith('/labs')) return route.fulfill({ json: labs });
       if (url.includes('/analytics')) {
         return route.fulfill({
           status: 200,
@@ -93,13 +102,13 @@ test.describe('Network Academy Platform Modules, Admin Gate & Multi-Module Admin
         });
       }
       if (url.includes('/audit')) {
-        return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+        return route.fulfill({ status: 200, contentType: 'application/json', body: '{"total":0,"items":[]}' });
       }
       if (url.includes('/users') && route.request().method() === 'GET') {
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify(mockUsers),
+          body: JSON.stringify({ total: mockUsers.length, items: mockUsers }),
         });
       }
       if (url.includes('/users') && route.request().method() === 'POST') {
@@ -119,7 +128,7 @@ test.describe('Network Academy Platform Modules, Admin Gate & Multi-Module Admin
     await expect(page.getByTestId('admin-auth-gate')).toBeVisible();
     await expect(page.getByTestId('admin-nav-labs')).toHaveCount(0);
 
-    // Sign in as Admin -> unlocks all 4 Admin modules!
+    // Sign in as Admin -> unlocks the admin modules!
     await page.getByTestId('admin-login-email').fill('admin@network-academy.local');
     await page.getByTestId('admin-login-password').fill('TestAdminPass123!');
     await page.getByTestId('admin-login-submit').click();

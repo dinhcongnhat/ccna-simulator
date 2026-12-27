@@ -21,7 +21,7 @@ export type Route =
   | { view: 'dashboard' }
   | { view: 'questions' }
   | { view: 'authoring' }
-  | { view: 'admin' };
+  | { view: 'admin'; tab?: string };
 
 /** Only in-app hash routes may be used as a post-login destination (no open redirects). */
 function safeNext(value: string | null): string {
@@ -63,7 +63,8 @@ export function parseHash(hash: string): Route {
   if (mixed) return {view:'mixed',id:mixed[1]!};
   if (/^#\/questions\b/.test(hash)) return { view: 'questions' };
   if (/^#\/authoring\b/.test(hash)) return { view: 'authoring' };
-  if (/^#\/admin\b/.test(hash)) return { view: 'admin' };
+  const admin = /^#\/admin(?:\/([\w-]+))?/.exec(hash);
+  if (admin) return { view: 'admin', tab: admin[1] };
   if (/^#\/exam\b/.test(hash)) return { view: 'exam' };
   if (/^#\/pbq\b/.test(hash)) return { view: 'pbq' };
   const m = /^#\/labs(?:\/([\w-]+))?/.exec(hash);

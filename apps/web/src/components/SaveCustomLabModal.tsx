@@ -2,40 +2,39 @@ import { useState } from 'react';
 import { DOMAINS, type DomainId, type LabDefinition, type Objective } from '@ccna-sim/engine';
 import { useNetwork } from '../state/network';
 import { useAuth } from '../state/auth';
-import { snapshotTopologyToLabDefinition, useCustomContent } from '../state/customContent';
+import { saveSiteLab, siteLabId, snapshotTopologyToLabDefinition, useCustomContent } from '../state/customContent';
 import { useUiPrefs } from '../i18n/locale';
 import { ObjectiveBuilder } from '../features/objectives/ObjectiveBuilder';
 
 export interface SaveCustomLabModalProps {
-  open: boolean;
-  defaultScope?: 'personal' | 'admin';
   onClose: () => void;
   onSaved?: (labId: string) => void;
 }
 
-export function SaveCustomLabModal({ open, defaultScope = 'personal', onClose, onSaved }: SaveCustomLabModalProps) {
+export function SaveCustomLabModal({ onClose, onSaved }: SaveCustomLabModalProps) {
   const locale = useUiPrefs((s) => s.locale);
   const isVi = locale === 'vi';
   const { topology, positions, annotations } = useNetwork();
   const { user } = useAuth();
   const saveCustomLab = useCustomContent((s) => s.saveCustomLab);
 
-  const [title, setTitle] = useState('');
-  const [domain, setDomain] = useState<DomainId>('2.0');
-  const [difficulty, setDifficulty] = useState<1 | 2 | 3>(1);
-  const [kind, setKind] = useState<LabDefinition['kind']>('guided');
-  const [summary, setSummary] = useState('');
-  const [briefing, setBriefing] = useState('');
-  const [scope, setScope] = useState<'personal' | 'admin'>(defaultScope);
+  const isAdmin = user?.role === 'admin';
+  // A lab of the site that is being changed keeps its address, its brief and its solution.
+  const editing = useCustomContent((s) => (isAdmin ? s.editing : undefined));
+  const old = editing?.definition;
+  const [title, setTitle] = useState(old?.title ?? '');
+  const [domain, setDomain] = useState<DomainId>(old?.domain ?? '2.0');
+  const [difficulty, setDifficulty] = useState<1 | 2 | 3>(old?.difficulty ?? 1);
+  const [kind, setKind] = useState<LabDefinition['kind']>(old?.kind ?? 'guided');
+  const [summary, setSummary] = useState(old?.summary ?? '');
+  const [briefing, setBriefing] = useState(old?.briefing ?? '');
+  const [scope, setScope] = useState<'personal' | 'admin'>(isAdmin ? 'admin' : 'personal');
+  const [busy, setBusy] = useState(false);
 
-  const [objectives, setObjectives] = useState<Objective[]>([]);
+  const [objectives, setObjectives] = useState<Objective[]>(old?.objectives ?? []);
   const [error, setError] = useState<string | null>(null);
 
-  if (!open) return null;
-
-  const isAdmin = user?.role === 'admin';
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
       setError(isVi ? 'Vui lòng nhập tên bài Lab.' : 'Please enter a lab title.');
@@ -51,7 +50,8 @@ export function SaveCustomLabModal({ open, defaultScope = 'personal', onClose, o
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '')
       .slice(0, 36);
-    const id = `${scope === 'admin' ? 'adm' : 'my'}-${slug || 'lab'}-${Date.now().toString(36).slice(-4)}`;
+    const shared = isAdmin && scope === 'admin';
+    const id = shared ? (editing?.id ?? siteLabId(title)) : `my-${slug || 'lab'}-${Date.now().toString(36).slice(-4)}`;
     const definition = snapshotTopologyToLabDefinition({
       id,
       title,
@@ -65,10 +65,20 @@ export function SaveCustomLabModal({ open, defaultScope = 'personal', onClose, o
       annotations,
       objectives,
     });
+    if (shared) {
+      if (old) Object.assign(definition, { blueprint: old.domain === domain ? old.blueprint : [domain], solution: old.solution, objectives });
+      setBusy(true);
+      const res = await saveSiteLab(definition, editing?.published ?? true, editing?.revision ?? 0);
+      setBusy(false);
+      if (!res.ok) return setError(res.message);
+      useCustomContent.setState({ editing: undefined });
+      onSaved?.(id);
+      return onClose();
+    }
     const now = new Date().toISOString();
     saveCustomLab({
       id,
-      scope: isAdmin ? scope : 'personal',
+      scope: 'personal',
       ownerEmail: user?.email ?? 'guest@onenetlab.local',
       createdAt: now,
       updatedAt: now,
@@ -103,7 +113,7 @@ export function SaveCustomLabModal({ open, defaultScope = 'personal', onClose, o
           </button>
         </div>
 
-        <form className="devcfg-body" onSubmit={handleSubmit}>
+        <form className="devcfg-body" onSubmit={(e) => void handleSubmit(e)}>
           {error && (
             <div className="dc-alert dc-alert-error" role="alert">
               {error}
@@ -151,7 +161,7 @@ export function SaveCustomLabModal({ open, defaultScope = 'personal', onClose, o
                 <option value="challenge">{isVi ? 'Thử thách' : 'Challenge'}</option>
               </select>
             </label>
-            {isAdmin && (
+            {isAdmin && !editing && (
               <label className="devcfg-field">
                 {isVi ? 'Phạm vi lưu' : 'Scope'}
                 <select value={scope} onChange={(e) => setScope(e.target.value as 'personal' | 'admin')}>
@@ -211,8 +221,8 @@ export function SaveCustomLabModal({ open, defaultScope = 'personal', onClose, o
             <button type="button" onClick={onClose}>
               {isVi ? 'Hủy' : 'Cancel'}
             </button>
-            <button type="submit" className="btn-primary" data-testid="save-custom-lab-submit">
-              {isVi ? '💾 Lưu bài Lab' : '💾 Save Lab'}
+            <button type="submit" className="btn-primary" disabled={busy} data-testid="save-custom-lab-submit">
+              {isVi ? 'Lưu bài Lab' : 'Save Lab'}
             </button>
           </div>
         </form>

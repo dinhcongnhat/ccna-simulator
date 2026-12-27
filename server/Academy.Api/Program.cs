@@ -5,6 +5,7 @@ using Academy.Api.Data;
 using Academy.Api.Endpoints;
 using Academy.Api.Models;
 using Academy.Api.Services;
+using Academy.Api.Services.Admin;
 using Academy.Api.Services.Ai;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -59,6 +60,11 @@ builder.Services.AddHttpClient<IGraderClient, HttpGraderClient>();
 builder.Services.AddHttpClient<ILlmGatewayService, HttpLlmGatewayService>()
     .ConfigurePrimaryHttpMessageHandler(HttpLlmGatewayService.GuardedHandler);
 builder.Services.AddScoped<NoriQuota>();
+builder.Services.AddSingleton<SiteSettings>();
+builder.Services.AddSingleton<Traffic>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<Traffic>());
+builder.Services.AddHostedService<RequestLog>();
+builder.Services.AddHttpClient<GoogleReports>(c => c.Timeout = TimeSpan.FromSeconds(20));
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -98,9 +104,19 @@ builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     // Reading, saving progress and taking an exam should not exhaust another learner's quota.
-    options.AddPolicy("api-standard", http => RateLimitPartition.GetFixedWindowLimiter(
-        http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 120, QueueLimit = 0 }));
+    // A private address means that the proxy did not name the visitor: all guests share that one count.
+    static bool Unnamed(HttpContext http) => http.Connection.RemoteIpAddress is not { } ip || HttpLlmGatewayService.IsBlockedIp(ip);
+    options.AddPolicy("api-standard", http =>
+    {
+        var user = http.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        return RateLimitPartition.GetFixedWindowLimiter(
+            user ?? http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = user is null && Unnamed(http) ? 3000 : http.User.IsInRole("admin") ? 600 : 120, QueueLimit = 0 }); // one admin page asks several times
+    });
+    // What every page asks for by itself: the content of the site and the count of the visit. A class shares an address.
+    options.AddPolicy("page", http => RateLimitPartition.GetFixedWindowLimiter(
+        "page:" + http.Connection.RemoteIpAddress,
+        _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = Unnamed(http) ? 6000 : 600, QueueLimit = 0 }));
     static string Caller(HttpContext http) =>
         http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "ip:" + (http.Connection.RemoteIpAddress?.ToString() ?? "unknown");
     options.AddPolicy("grader-strict", http => RateLimitPartition.GetFixedWindowLimiter(
@@ -110,10 +126,9 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("nori", http =>
     {
         var signedIn = http.User.Identity?.IsAuthenticated == true;
-        var cfg = http.RequestServices.GetRequiredService<IConfiguration>();
-        var perMinute = int.TryParse(cfg["ACADEMY_AI_PER_MINUTE"], out var n) && n > 0 ? n : 6;
+        var perMinute = http.RequestServices.GetRequiredService<SiteSettings>().Int("ACADEMY_AI_PER_MINUTE");
         return RateLimitPartition.GetFixedWindowLimiter(
-            Caller(http),
+            Caller(http) + ":" + perMinute, // a changed limit counts from now on
             _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = signedIn ? perMinute : 60, QueueLimit = 0 });
     });
     // New accounts: ACADEMY_REGISTER_RATE_LIMIT (default 50) an hour per client IP, enough for a class.
@@ -168,6 +183,7 @@ using (var scope = app.Services.CreateScope())
     await db.Database.EnsureCreatedAsync();
     await SchemaUpgrader.UpgradeAsync(db, app.Logger);
     await SeedData.EnsureSeededAsync(db, builder.Configuration, app.Environment, app.Logger);
+    await app.Services.GetRequiredService<SiteSettings>().LoadAsync(db, app.Logger);
 }
 
 if (string.Equals(builder.Configuration["ACADEMY_TRUST_FORWARDED_HEADERS"], "true", StringComparison.OrdinalIgnoreCase))
@@ -245,6 +261,8 @@ api.MapGet("/health", async (AcademyDbContext db, IGraderClient grader, Cancella
 api.MapAccountEndpoints();
 api.MapMyLabEndpoints();
 api.MapAiEndpoints();
+api.MapSiteEndpoints();
+api.MapAdminEndpoints();
 
 // ============================================================================
 // Versioned Learning Catalog (Certifications, Blueprints, Courses, Lessons, Progress)
@@ -401,7 +419,7 @@ api.MapPost("/questions/imports", async (QuestionImportRequest req, ClaimsPrinci
     });
 }).RequireAuthorization("AdminOnly");
 
-api.MapPost("/questions/{id:guid}/publish", async (Guid id, ClaimsPrincipal principal, AcademyDbContext db) =>
+api.MapPost("/questions/{id:guid}/publish", async (Guid id, ClaimsPrincipal principal, AcademyDbContext db, Microsoft.Extensions.Caching.Memory.IMemoryCache cache) =>
 {
     var q = await db.Questions.FindAsync(id);
     if (q is null) return Results.NotFound();
@@ -410,6 +428,7 @@ api.MapPost("/questions/{id:guid}/publish", async (Guid id, ClaimsPrincipal prin
     q.Revision++;
     await db.SaveChangesAsync();
     await RecordAuditAsync(db, CurrentUserEmail(principal), "QUESTION_PUBLISHED", "Question", q.Id.ToString(), $"Published {q.ExternalId} rev {q.Revision}.");
+    SiteEndpoints.Changed(cache);
     return Results.Ok(new { q.Id, q.Status, q.Revision });
 }).RequireAuthorization("AdminOnly");
 
@@ -759,94 +778,6 @@ api.MapGet("/lab-submissions/{id:guid}", async (Guid id, ClaimsPrincipal princip
     if (sub.OwnerUserId != uid && !IsAdmin(principal)) return Results.Forbid();
     return Results.Ok(sub);
 }).RequireAuthorization();
-
-// ============================================================================
-// Admin Analytics, RBAC Role Updates & Audit Log
-// ============================================================================
-api.MapGet("/admin/analytics", async (AcademyDbContext db) =>
-{
-    var submittedExams = db.ExamAttempts.Where(e => e.Status == "submitted");
-    var avgScore = await submittedExams.AnyAsync() ? await submittedExams.AverageAsync(e => (double)e.ScaledScore) : 0.0;
-    return Results.Ok(new AdminAnalyticsDto(
-        TotalUsers: await db.Users.CountAsync(),
-        TotalLessons: await db.Lessons.CountAsync(),
-        TotalQuestions: await db.Questions.CountAsync(),
-        PublishedLabTemplates: await db.LabTemplates.CountAsync(t => t.Status == "published"),
-        ExamAttemptsCount: await db.ExamAttempts.CountAsync(),
-        LabSubmissionsCount: await db.LabSubmissions.CountAsync(),
-        AvgExamScaledScore: Math.Round(avgScore, 1),
-        PendingImportsCount: await db.Questions.CountAsync(q => q.Status == "needs_review")
-    ));
-}).RequireAuthorization("AdminOnly");
-
-api.MapGet("/admin/audit", async (AcademyDbContext db) =>
-    Results.Ok(await db.AuditEvents.OrderByDescending(a => a.CreatedAtUtc).Take(100).AsNoTracking().ToListAsync()))
-    .RequireAuthorization("AdminOnly");
-
-api.MapGet("/admin/users", async (AcademyDbContext db) =>
-    Results.Ok(await db.Users
-        .OrderByDescending(u => u.CreatedAtUtc)
-        .Select(u => new AdminUserDto(u.Id, u.Email, u.DisplayName, u.Role, u.CreatedAtUtc))
-        .AsNoTracking()
-        .ToListAsync()))
-    .RequireAuthorization("AdminOnly");
-
-api.MapPost("/admin/users", async (AdminCreateUserRequest req, ClaimsPrincipal principal, AcademyDbContext db, IPasswordHasher<AcademyUser> hasher) =>
-{
-    var allowed = new[] { "learner", "instructor", "editor", "admin" };
-    var email = req.Email.Trim().ToLowerInvariant();
-    var role = req.Role.Trim().ToLowerInvariant();
-    if (!allowed.Contains(role)) return Results.BadRequest(new { message = "Invalid role." });
-    if (string.IsNullOrWhiteSpace(email) || req.Password.Length < 8)
-    {
-        return Results.BadRequest(new { message = "Valid email and password (min 8 chars) required." });
-    }
-    if (await db.Users.AnyAsync(u => u.Email == email))
-    {
-        return Results.Conflict(new { message = "An account with this email already exists." });
-    }
-    var user = new AcademyUser
-    {
-        Email = email,
-        DisplayName = ContentSanitizer.SanitizeText(req.DisplayName),
-        Role = role
-    };
-    user.PasswordHash = hasher.HashPassword(user, req.Password);
-    db.Users.Add(user);
-    await db.SaveChangesAsync();
-    await RecordAuditAsync(db, CurrentUserEmail(principal), "USER_CREATED", "User", user.Id.ToString(), $"Admin created {user.Email} ({user.Role}).");
-    return Results.Created($"/api/v1/admin/users/{user.Id}", new AdminUserDto(user.Id, user.Email, user.DisplayName, user.Role, user.CreatedAtUtc));
-}).RequireAuthorization("AdminOnly");
-
-api.MapPut("/admin/users/{id:guid}/role", async (Guid id, UpdateUserRoleRequest req, ClaimsPrincipal principal, AcademyDbContext db) =>
-{
-    var allowed = new[] { "learner", "instructor", "editor", "admin" };
-    var nextRole = req.Role.Trim().ToLowerInvariant();
-    if (!allowed.Contains(nextRole)) return Results.BadRequest(new { message = "Invalid role." });
-    var target = await db.Users.FindAsync(id);
-    if (target is null) return Results.NotFound();
-    var oldRole = target.Role;
-    if (target.Id == CurrentUserId(principal) && nextRole != "admin")
-        return Results.BadRequest(new { message = "Cannot demote your own account." });
-    if (oldRole != nextRole) target.SecurityStamp = Guid.NewGuid();
-    target.Role = nextRole;
-    await db.SaveChangesAsync();
-    await RecordAuditAsync(db, CurrentUserEmail(principal), "USER_ROLE_CHANGED", "User", target.Id.ToString(), $"{target.Email}: {oldRole} -> {nextRole}");
-    return Results.Ok(new AuthUserDto(target.Id, target.Email, target.DisplayName, target.Role));
-}).RequireAuthorization("AdminOnly");
-
-api.MapDelete("/admin/users/{id:guid}", async (Guid id, ClaimsPrincipal principal, AcademyDbContext db) =>
-{
-    var uid = CurrentUserId(principal);
-    if (uid == id) return Results.BadRequest(new { message = "Cannot delete your own admin account." });
-    var target = await db.Users.FindAsync(id);
-    if (target is null) return Results.NotFound();
-    var email = target.Email;
-    db.Users.Remove(target);
-    await db.SaveChangesAsync();
-    await RecordAuditAsync(db, CurrentUserEmail(principal), "USER_DELETED", "User", id.ToString(), $"Deleted user {email}.");
-    return Results.NoContent();
-}).RequireAuthorization("AdminOnly");
 
 api.MapPost("/admin/questions", async (AdminCreateQuestionRequest req, ClaimsPrincipal principal, AcademyDbContext db) =>
 {

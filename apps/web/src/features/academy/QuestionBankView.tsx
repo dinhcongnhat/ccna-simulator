@@ -22,6 +22,7 @@ import { FilterMenu, Popover } from '../../components/FilterMenu';
 import { DOMAIN_ICON } from '../../components/domainNames';
 import { Glyph } from '../../components/Glyph';
 import { getLabVi } from './ccnaLabsVi';
+import { useSite } from '../../state/site';
 
 function summarizeTopologyForAi(topo?: TopologySpec): string | undefined {
   if (!topo) return undefined;
@@ -47,7 +48,7 @@ function shuffleWithSeed<T>(items: T[], seed: number): T[] {
   return arr;
 }
 
-type SourceFilter = 'all' | 'pdf-246' | 'topology-only' | 'academy' | 'blueprint';
+type SourceFilter = 'all' | 'site' | 'pdf-246' | 'topology-only' | 'academy' | 'blueprint';
 
 const LEVELS = {
   vi: { beginner: 'Cơ bản', intermediate: 'Trung bình', advanced: 'Nâng cao' },
@@ -75,7 +76,9 @@ export function QuestionBankView() {
 
 function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
   const locale = useUiPrefs((s) => s.locale);
-  const questions = FULL_CCNA_QUESTION_BANK;
+  const added = useSite((s) => s.questions);
+  const hidden = useSite((s) => s.hidden.question);
+  const questions = useMemo(() => [...added, ...FULL_CCNA_QUESTION_BANK.filter((q) => !hidden?.includes(q.externalId))], [added, hidden]);
   const [searchQuery, setSearchQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>(source);
   const [domainFilter, setDomainFilter] = useState('all');
@@ -121,6 +124,7 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
     const needle = searchQuery.trim().toLowerCase();
     return questions.filter((q) => {
       if (sourceFilter === 'pdf-246' && !q.externalId.startsWith('pdf-ccna-')) return false;
+      if (sourceFilter === 'site' && !added.includes(q)) return false;
       if (sourceFilter === 'topology-only' && !q.topology) return false;
       if (sourceFilter === 'academy' && !/^(original|vi-ccna)-/.test(q.externalId)) return false;
       if (sourceFilter === 'blueprint' && !q.externalId.startsWith('ccna-')) return false;
@@ -136,7 +140,7 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
       }
       return true;
     });
-  }, [questions, searchQuery, sourceFilter, domainFilter, difficultyFilter, onlyMistakes, onlyDue, reviews]);
+  }, [questions, added, searchQuery, sourceFilter, domainFilter, difficultyFilter, onlyMistakes, onlyDue, reviews]);
 
   // Apply custom session count (30 / 50 / 100 / custom number) + optional deterministic shuffle
   const filtered = useMemo(() => {
@@ -349,6 +353,7 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
               setSessionLimit(null);
             }}
           >
+            {added.length > 0 && <option value="site">{locale === 'vi' ? 'Câu hỏi mới' : 'New questions'} ({added.length})</option>}
             <option value="pdf-246">
               {locale === 'vi'
                 ? `Bộ đề PDF luyện tập (${PDF_CCNA_246_QUESTIONS.length} câu)`

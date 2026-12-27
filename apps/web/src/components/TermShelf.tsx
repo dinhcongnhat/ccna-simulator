@@ -1,18 +1,22 @@
 import books from '../features/academy/textbooks.json';
-import { edition } from '../features/academy/chapters';
+import { edition, type Chapter } from '../features/academy/chapters';
+import { useShelf } from '../features/academy/library';
 import './termShelf.css';
 
-export const terms = [
+const TERMS = [
   { code: 'NỀN TẢNG', short: 'CORE', vi: 'Nền tảng mạng', en: 'Network foundations' },
   { code: 'KẾT NỐI', short: 'LINK', vi: 'Chuyển mạch, định tuyến và Wi-Fi', en: 'Switching, routing and Wi-Fi' },
   { code: 'VẬN HÀNH', short: 'SCALE', vi: 'Mạng doanh nghiệp và tự động hóa', en: 'Enterprise networks and automation' },
-].map((item, index) => ({ ...item, number: index + 1, modules: books.filter((b) => b.term === index + 1) }));
+];
+export const termsOf = (shelf: Chapter[]) => TERMS.map((item, index) => ({ ...item, number: index + 1, modules: shelf.filter((b) => b.term === index + 1) }));
+/** As it ships, for the static pages. */
+export const terms = termsOf(books);
 
-export function librarySize(vi: boolean) {
-  const pages = books.reduce((n, b) => n + edition(b, vi).pages, 0).toLocaleString(vi ? 'vi-VN' : 'en-US');
+export function librarySize(vi: boolean, shelf: Chapter[] = books) {
+  const pages = shelf.reduce((n, b) => n + edition(b, vi).pages, 0).toLocaleString(vi ? 'vi-VN' : 'en-US');
   return vi
-    ? `3 kỳ · ${books.length} chương · ${pages} trang`
-    : `3 terms · ${books.length} chapters · ${pages} pages`;
+    ? `3 kỳ · ${shelf.length} chương · ${pages} trang`
+    : `3 terms · ${shelf.length} chapters · ${pages} pages`;
 }
 
 export function TermShelf({
@@ -26,6 +30,7 @@ export function TermShelf({
   selected?: number;
   onSelect?: (term: number) => void;
 }) {
+  const terms = termsOf(useShelf());
   return (
     <div className="book-terms" role="group" aria-label={vi ? 'Chọn học kỳ' : 'Choose a term'}>
       {terms.map(({ number, code, short, modules, vi: local, en }) => {
@@ -46,7 +51,7 @@ export function TermShelf({
             </span>
             {completed && (
               <span aria-hidden="true" className="shelf-meter">
-                <span style={{ width: ((completed[number - 1] ?? 0) / modules.length) * 100 + '%' }} />
+                <span style={{ width: ((completed[number - 1] ?? 0) / Math.max(1, modules.length)) * 100 + '%' }} />
               </span>
             )}
             <span className="volume-label">

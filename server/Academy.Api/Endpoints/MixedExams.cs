@@ -91,10 +91,12 @@ internal static class MixedExams
             answered = items.Select(x => state.Saved.TryGetValue(x.Id, out var r) && (r.Commands.Length > 0 || r.SelectedIds.Any(v => v != "")))
         });
     }
+    internal static IEnumerable<object> BuiltIn => Templates.Select(t => new { id = t.Id, name = t.Name, minutes = t.Minutes, count = t.Items.Length });
+    private static Task<List<string>> HiddenAsync(AcademyDbContext db) => db.ContentChanges.Where(c => c.Kind == "exam" && c.Hidden).Select(c => c.Key).ToListAsync();
     internal static async Task<IResult> Start(string id, Guid uid, AcademyDbContext db)
     {
         var template = Templates.FirstOrDefault(t => t.Id == id) ?? await ExamPublishing.Resolve(id, db);
-        if (template is null) return Results.BadRequest(new { message = "Unknown exam." });
+        if (template is null || (await HiddenAsync(db)).Contains(id)) return Results.BadRequest(new { message = "Unknown exam." });
         var current = await db.ExamAttempts.FirstOrDefaultAsync(a => a.OwnerUserId == uid && (Names.Contains(a.TemplateId) || a.TemplateId.StartsWith("paper-")) && a.Status == "in_progress");
         if (current != null) return current.TemplateId == id ? View(current) : Results.Conflict(new { message = "Finish the active exam first." });
         var now = DateTime.UtcNow;
@@ -211,7 +213,7 @@ internal static class MixedExams
 
     internal static void Map(RouteGroupBuilder api)
     {
-        api.MapGet("/exams/templates", () => Templates.Select(t => new { t.Id, t.Name, t.Minutes, t.ForwardOnly, count = t.Items.Length, labs = t.Items.Count(q => q.Lab != "") }));
+        api.MapGet("/exams/templates", async (AcademyDbContext db) => { var hidden = await HiddenAsync(db); return Templates.Where(t => !hidden.Contains(t.Id)).Select(t => new { t.Id, t.Name, t.Minutes, t.ForwardOnly, count = t.Items.Length, labs = t.Items.Count(q => q.Lab != "") }); });
         api.MapGet("/exams/history", async (ClaimsPrincipal p, AcademyDbContext db) =>
         {
             var uid = User(p);

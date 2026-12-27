@@ -1,6 +1,7 @@
 import { policies } from './policies';
 import { useEffect, useState } from 'react';
 import { useUiPrefs } from '../../i18n/locale';
+import { ConsentChoice } from '../../components/Consent';
 import { BrandMark, BrandName, brandText } from '../../components/BrandLogo';
 
 /** Version shown on the pages; keep in step with ACADEMY_TERMS_VERSION on the API. */
@@ -101,6 +102,7 @@ export function LegalView({ doc }: { doc: keyof typeof policies }) {
               {paragraphs.map((pair, k) => (
                 <p key={k}>{pair[vi ? 0 : 1]}</p>
               ))}
+              {doc === 'privacy' && en.startsWith('Cookies') && <ConsentChoice />}
               {i === content.length - 1 && (
                 <p>
                   {CONTACT ? (

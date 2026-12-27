@@ -2,26 +2,28 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { useUiPrefs } from '../../i18n/locale';
 import { useAuth } from '../../state/auth';
 import { useLearning } from '../../state/learning';
-import { TermShelf, terms, librarySize } from '../../components/TermShelf';
+import { TermShelf, termsOf, librarySize } from '../../components/TermShelf';
 import { Glyph } from '../../components/Glyph';
 import type { BookDesk } from './bookDesk';
-import { bookTitle, edition, placeIn } from './chapters';
-import books from './textbooks.json';
+import { bookTitle, edition, placeIn, type Chapter } from './chapters';
+import { useShelf } from './library';
 import './textbooks.css';
 
 const Reader = lazy(() => import('./Reader'));
 const desks = import.meta.glob<{ default: BookDesk }>('./books/*.json');
 const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('đ', 'd').trim();
 const url = (file: string) => '#/textbooks/' + file;
-const title = (book: (typeof books)[number], vi: boolean) => (vi ? book.title : book.en);
+const title = (book: Chapter, vi: boolean) => (vi ? book.title : book.en);
 
 export default function Textbooks({ bookId }: { bookId?: string }) {
   const vi = useUiPrefs((s) => s.locale === 'vi');
   const { loading, marks } = useLearning();
   const { user, ready } = useAuth();
+  const books = useShelf();
+  const terms = termsOf(books);
   const active = books.find((b) => b.file === bookId);
   const opened = active && edition(active, vi);
-  const place = (b: (typeof books)[number]) => placeIn(marks, b, vi);
+  const place = (b: Chapter) => placeIn(marks, b, vi);
   const [desk, setDesk] = useState<{ file: string; data: BookDesk }>();
   useEffect(() => {
     const load = opened && desks[opened.desk];
@@ -51,9 +53,9 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
     ? books.filter((b) => normalize([b.title, b.en].join(' ')).includes(needle))
     : current.modules;
   const open = (file: string) => (user ? url(file) : '#/login?next=' + encodeURIComponent(url(file)));
-  const target = active ?? started.find((b) => b.term === term) ?? current.modules[0]!;
-  const last = place(target);
-  const size = (b: (typeof books)[number]) => edition(b, vi).pages;
+  const target = active ?? started.find((b) => b.term === term) ?? current.modules[0];
+  const last = target && place(target);
+  const size = (b: Chapter) => edition(b, vi).pages;
   const completed = terms.map((t) => t.modules.filter((b) => place(b)?.completed).length);
   const count = completed[term - 1];
   const pages = current.modules.reduce((total, b) => total + size(b), 0);
@@ -69,16 +71,16 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
             <Glyph name="book" size={26} />
             <h1>{vi ? 'Giáo trình OneNetLab' : 'OneNetLab textbooks'}</h1>
           </div>
-          <p>{librarySize(vi)}</p>
+          <p>{librarySize(vi, books)}</p>
           <div className="shelf-resume">
-            {user && last && (
+            {user && target && last && (
               <span>
                 {vi ? 'Kỳ' : 'Term'} {target.term} · {title(target, vi)}
                 <br />
                 {vi ? 'Trang' : 'Page'} {last.position}/{size(target)}
               </span>
             )}
-            <a className="btn-primary" href={open(target.file)}>
+            {target && <a className="btn-primary" href={open(target.file)}>
               <Glyph name={user ? 'book' : 'vpn'} size={18} />
               {!user
                 ? vi
@@ -92,7 +94,7 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
                     ? 'Bắt đầu đọc'
                     : 'Start reading'}
               <Glyph name="chevron" size={16} />
-            </a>
+            </a>}
           </div>
         </div>
         <TermShelf vi={vi} selected={term} onSelect={select} completed={user ? completed : undefined} />
@@ -158,7 +160,7 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
               </span>
               <span className="module-name">
                 <small>
-                  {vi ? 'Kỳ' : 'Term'} {b.term} <i /> {vi ? 'Chương' : 'Chapter'} {String(b.no).padStart(2, '0')}
+                  {vi ? 'Kỳ' : 'Term'} {b.term} <i /> {b.no ? (vi ? 'Chương ' : 'Chapter ') + String(b.no).padStart(2, '0') : vi ? 'Tài liệu' : 'Document'}
                 </small>
                 <strong>{title(b, vi)}</strong>
               </span>

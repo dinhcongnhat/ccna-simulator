@@ -14,14 +14,23 @@ public sealed class NoriStream(Func<string, CancellationToken, Task> write)
 
     public bool Started { get; private set; }
     public bool Finished { get; private set; }
+    public long InputTokens { get; private set; }
+    public long OutputTokens { get; private set; }
+    private bool _closed;
 
     public async Task RelayAsync(Stream source, CancellationToken ct)
     {
         using var reader = new StreamReader(source, Encoding.UTF8);
         var data = new StringBuilder();
         var total = 0;
-        while (!Finished && await reader.ReadLineAsync(ct) is { } line)
+        // The number of tokens may follow the last word. It is worth waiting for a moment, not longer.
+        using var end = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        while (!_closed)
         {
+            string? line;
+            try { line = await reader.ReadLineAsync(end.Token); }
+            catch (Exception ex) when (Finished && !ct.IsCancellationRequested && (ex is OperationCanceledException or IOException or HttpRequestException)) { return; }
+            if (line is null) break;
             total += line.Length;
             if (total > MaxBytes) throw new InvalidDataException("Stream limit exceeded.");
             if (line.StartsWith("data:", StringComparison.Ordinal)) data.Append(line.AsSpan(5).TrimStart());
@@ -29,6 +38,8 @@ public sealed class NoriStream(Func<string, CancellationToken, Task> write)
             {
                 await EventAsync(data.ToString(), ct);
                 data.Clear();
+                if (Finished && InputTokens > 0) return;
+                if (Finished && !_closed) end.CancelAfter(TimeSpan.FromSeconds(1));
             }
         }
         if (!Finished && data.Length > 0) await EventAsync(data.ToString(), ct);
@@ -36,10 +47,16 @@ public sealed class NoriStream(Func<string, CancellationToken, Task> write)
 
     private async Task EventAsync(string data, CancellationToken ct)
     {
-        if (data.Trim() == "[DONE]") { Finished = true; return; }
+        if (data.Trim() == "[DONE]") { Finished = _closed = true; return; }
         using var doc = JsonDocument.Parse(data);
         var root = doc.RootElement;
         if (root.TryGetProperty("error", out var err) && err.ValueKind != JsonValueKind.Null) throw new InvalidDataException("The provider reported an error.");
+        if (root.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
+        {
+            InputTokens = usage.TryGetProperty("prompt_tokens", out var i) && i.TryGetInt64(out var a) ? a : InputTokens;
+            OutputTokens = usage.TryGetProperty("completion_tokens", out var o) && o.TryGetInt64(out var b) ? b : OutputTokens;
+        }
+        if (Finished) return;
         var (text, end) = Read(root);
         if (!string.IsNullOrEmpty(text)) await TextAsync(text, ct);
         if (end) Finished = true;

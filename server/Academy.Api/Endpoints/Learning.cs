@@ -3,7 +3,9 @@ using System.Text.Json;
 using Academy.Api.Data;
 using Academy.Api.Models;
 using Academy.Api.Services;
+using Academy.Api.Services.Admin;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Academy.Api.Endpoints;
 
@@ -11,6 +13,8 @@ internal static class Learning
 {
     internal record Book(string File, int Pages);
     internal record Update(string Kind, string Resource, int Position, bool Completed, bool Bookmarked = false, int? QuizScore = null);
+    /// <summary>The chapters that come with the site, both languages.</summary>
+    internal static Dictionary<string, Book> Books { get; private set; } = [];
     static Guid Owner(ClaimsPrincipal p) => Guid.Parse(p.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
     internal static void Map(RouteGroupBuilder api)
@@ -21,15 +25,29 @@ internal static class Learning
             : [];
         var books = catalog.Where(b => b.File == Path.GetFileName(b.File) && b.File.EndsWith(".pdf") && File.Exists(Path.Combine(root, b.File)))
             .ToDictionary(b => b.File);
+        Books = books;
         api.MapGet("/admin/integrations", (PlatformOptions opt) => new
         {
             google = opt.GoogleEnabled, callback = opt.GoogleRedirectUri, error = opt.GoogleConfigurationError, books = books.Count
         }).RequireAuthorization("AdminOnly");
 
-        api.MapGet("/textbooks/{file}", (string file, HttpResponse response) =>
+        api.MapGet("/textbooks/{file}", async (string file, HttpResponse response, ClaimsPrincipal p, AcademyDbContext db, SiteSettings settings, IMemoryCache cache, CancellationToken ct) =>
         {
-            if (!books.ContainsKey(file)) return Results.NotFound();
+            var admin = p.IsInRole("admin");
             response.Headers.CacheControl = "private, no-store";
+            if (SiteEndpoints.DocumentId(file) is { } id)
+            {
+                if (!admin && !await db.SiteDocuments.AnyAsync(d => d.Id == id && d.Published, ct)) return Results.NotFound();
+                // A reader asks for a PDF piece by piece.
+                var bytes = await cache.GetOrCreateAsync("document:" + id, e =>
+                {
+                    e.SlidingExpiration = TimeSpan.FromMinutes(5);
+                    return db.SiteDocuments.AsNoTracking().Where(d => d.Id == id).Select(d => d.Content).FirstOrDefaultAsync(ct);
+                });
+                return bytes is null ? Results.NotFound() : Results.File(bytes, "application/pdf", enableRangeProcessing: true);
+            }
+            // The English edition goes with the chapter.
+            if (!books.ContainsKey(file) || !admin && (await SiteEndpoints.LoadAsync(db, settings, cache, ct)).Hidden.Contains(("book", file.Replace("-en.pdf", ".pdf")))) return Results.NotFound();
             return Results.File(Path.Combine(root, file), "application/pdf", enableRangeProcessing: true);
         }).RequireAuthorization();
 
@@ -48,11 +66,13 @@ internal static class Learning
         });
         group.MapPut("", async (Update input, AcademyDbContext db, ClaimsPrincipal p) =>
         {
+            async Task<int> PagesAsync(string file) =>
+                books.TryGetValue(file, out var b) ? b.Pages : SiteEndpoints.DocumentId(file) is { } id ? await db.SiteDocuments.Where(d => d.Id == id && d.Published).Select(d => d.Pages).FirstOrDefaultAsync() : 0;
             if (input.Kind is not ("book" or "lab" or "lesson" or "question") ||
                 input.Resource is not { Length: > 0 and <= 256 } || input.Resource.Any(char.IsControl) ||
                 input.QuizScore is < 0 or > 100 ||
                 input.Position is < 1 or > 10000 ||
-                input.Kind == "book" && (!books.TryGetValue(input.Resource, out var b) || input.Position > b.Pages))
+                input.Kind == "book" && await PagesAsync(input.Resource) is var last && input.Position > last)
                 return Results.BadRequest();
             var uid = Owner(p);
             var row = await db.StudyMarks.FindAsync(uid, input.Kind, input.Resource);
@@ -69,7 +89,7 @@ internal static class Learning
                 row.QuizScore = input.QuizScore;
             }
             row.Furthest = Math.Max(row.Furthest, input.Position);
-            row.Completed = input.Kind == "book" ? row.Furthest == books[input.Resource].Pages :
+            row.Completed = input.Kind == "book" ? row.Furthest == await PagesAsync(input.Resource) :
                 input.Completed || input.Kind == "lab" && row.Completed;
             row.UpdatedAtUtc = DateTime.UtcNow;
             try { await db.SaveChangesAsync(); }

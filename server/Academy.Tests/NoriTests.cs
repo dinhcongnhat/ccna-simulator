@@ -177,7 +177,7 @@ public sealed class NoriTests : IDisposable
         async Task<List<NoriTicket>> Take(Guid user, string ip, int times) => (await Task.WhenAll(Enumerable.Range(0, times).Select(async _ =>
         {
             await using var db = Db();
-            return await new NoriQuota(db, config).TakeAsync(user, IPAddress.Parse(ip), default);
+            return await new NoriQuota(db, config, new Academy.Api.Services.Admin.SiteSettings(config)).TakeAsync(user, IPAddress.Parse(ip), default);
         }))).ToList();
         int Allowed(List<NoriTicket> t) => t.Count(x => x.Verdict == NoriVerdict.Allowed);
 
@@ -191,7 +191,7 @@ public sealed class NoriTests : IDisposable
         Assert.Equal(3, Allowed(last));
         Assert.Contains(last, t => t.Verdict == NoriVerdict.SharedLimit);
         await using var check = Db();
-        await new NoriQuota(check, config).ReturnAsync(first.First(t => t.Verdict == NoriVerdict.Allowed));
+        await new NoriQuota(check, config, new Academy.Api.Services.Admin.SiteSettings(config)).ReturnAsync(first.First(t => t.Verdict == NoriVerdict.Allowed));
         Assert.Equal(1, Allowed(await Take(person, "203.0.113.9", 5)));
         Assert.DoesNotContain(await check.AiDailyUsage.AsNoTracking().Select(u => u.Subject).ToListAsync(), x => x.Contains("203.0"));
     }

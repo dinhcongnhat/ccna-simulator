@@ -2,6 +2,7 @@ using System.Security.Claims;
 using Academy.Api.Data;
 using Academy.Api.Models;
 using Academy.Api.Services;
+using Academy.Api.Services.Admin;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -57,13 +58,13 @@ public static class AccountEndpoints
 
     public static void MapAccountEndpoints(this RouteGroupBuilder api)
     {
-        api.MapGet("/auth/providers", (PlatformOptions opt) =>
-            Results.Ok(new AuthProvidersResponse(true, opt.GoogleEnabled, opt.PasswordResetEnabled, opt.AllowRegistration, opt.TermsVersion)));
+        api.MapGet("/auth/providers", (PlatformOptions opt, SiteSettings settings) =>
+            Results.Ok(new AuthProvidersResponse(true, opt.GoogleEnabled, opt.PasswordResetEnabled, settings.On("ACADEMY_ALLOW_REGISTRATION"), opt.TermsVersion)));
 
         // ------------------------------------------------------------------ register
-        api.MapPost("/auth/register", async (RegisterRequest req, AcademyDbContext db, IPasswordHasher<AcademyUser> hasher, AuthTokenService tokens, PlatformOptions opt) =>
+        api.MapPost("/auth/register", async (RegisterRequest req, AcademyDbContext db, IPasswordHasher<AcademyUser> hasher, AuthTokenService tokens, PlatformOptions opt, SiteSettings settings) =>
         {
-            if (!opt.AllowRegistration)
+            if (!settings.On("ACADEMY_ALLOW_REGISTRATION"))
                 return Results.Json(new { message = "Đăng ký tài khoản mới đang tạm đóng." }, statusCode: StatusCodes.Status403Forbidden);
             if (!req.AcceptTerms)
                 return Results.BadRequest(new { message = "Bạn cần đồng ý Điều khoản sử dụng và Chính sách bảo mật." });
@@ -237,6 +238,7 @@ public static class AccountEndpoints
         }).RequireRateLimiting("auth");
 
         api.MapGet("/auth/google/callback", async (
+            SiteSettings settings,
             HttpContext http, string? code, string? state, string? error,
             PlatformOptions opt, IGoogleOAuthClient google, AcademyDbContext db, CancellationToken ct) =>
         {
@@ -271,7 +273,7 @@ public static class AccountEndpoints
             var avatar = info.Picture is { Length: > 0 and <= 512 } p && p.StartsWith("https://") ? p : null;
             if (user is null)
             {
-                if (!opt.AllowRegistration) return LoginRedirect(opt, "registration_closed");
+                if (!settings.On("ACADEMY_ALLOW_REGISTRATION")) return LoginRedirect(opt, "registration_closed");
                 var name = ContentSanitizer.SanitizeText(info.Name ?? email.Split('@')[0]).Trim();
                 user = new AcademyUser
                 {
@@ -323,7 +325,7 @@ public static class AccountEndpoints
         }).RequireRateLimiting("auth");
     }
 
-    private static bool MailAddressValid(string email)
+    internal static bool MailAddressValid(string email)
     {
         if (email.Length is < 5 or > 160) return false;
         try

@@ -25,6 +25,9 @@ import { useAuth } from './state/auth';
 import { useUiPrefs } from './i18n/locale';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { isAccountPage } from './routes';
+import { Consent } from './components/Consent';
+import { countView } from './services/analytics';
+import { loadSite } from './state/site';
 import { describeView, pageForHash, readPath, setDocumentText } from './seo/pages';
 
 const AccountPages = lazy(() => import('./features/auth/AccountPages').then((m) => ({ default: m.AccountPages })));
@@ -72,13 +75,16 @@ function Entry() {
     if (!/^#\/(labs\/|terms|privacy)/.test(hash)) setDocumentText(describeView(hash, locale), locale, pageForHash(hash));
   }, [hash, locale]);
 
+  useEffect(() => void loadSite(), []);
+  useEffect(() => countView(hash, describeView(hash, locale).title, locale), [hash, locale]);
+
   // A hash route is a new page, including when it was opened from the footer.
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
   }, [hash]);
 
   // Keep the simulator, terminal and assessment bundles off the public page.
-  if (!hash || hash === '#/home') return <Home />;
+  if (!hash || hash === '#/home') return <><Home /><Consent hash={hash} /></>;
   return (
     <>
       <link
@@ -95,6 +101,7 @@ function Entry() {
       >
         {isAccountPage(hash) ? <AccountPages hash={hash} /> : <App hash={hash} />}
       </Suspense>
+      <Consent hash={hash} />
     </>
   );
 }

@@ -162,8 +162,10 @@ public sealed class AcademyFactory : WebApplicationFactory<Program>
 {
     public const string SystemKey = "site-key-for-tests-0123456789";
     private readonly string _dbName = $"AcademyTests_{Guid.NewGuid():N}";
+    private static readonly string? Real = Environment.GetEnvironmentVariable("ACADEMY_TEST_DB");
     public FakeLlmUpstreamHandler LlmHandler { get; } = new();
     public FakeGoogleClient Google { get; } = new();
+    public FakeGoogleApi GoogleApi { get; } = new();
     public CapturingEmailSender Mail { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -172,7 +174,9 @@ public sealed class AcademyFactory : WebApplicationFactory<Program>
         {
             cfg.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ACADEMY_USE_INMEMORY_DB"] = "true",
+                // With ACADEMY_TEST_DB (a PostgreSQL server without a database name) each class gets a database of its own.
+                ["ACADEMY_USE_INMEMORY_DB"] = Real is null ? "true" : "false",
+                ["ACADEMY_DB_CONNECTION"] = Real is null ? null : $"{Real};Database={_dbName.ToLowerInvariant()}",
                 ["ACADEMY_INMEMORY_DB_NAME"] = _dbName,
                 ["ACADEMY_JWT_SECRET"] = "test-suite-signing-key-minimum-32-characters-long!",
                 ["ACADEMY_LLM_SKIP_DNS_CHECK"] = "true",
@@ -193,6 +197,7 @@ public sealed class AcademyFactory : WebApplicationFactory<Program>
             services.AddSingleton<IGraderClient, StubGraderClient>();
             services.RemoveAll<IGoogleOAuthClient>();
             services.AddSingleton<IGoogleOAuthClient>(Google);
+            services.AddHttpClient<Academy.Api.Services.Admin.GoogleReports>().ConfigurePrimaryHttpMessageHandler(() => GoogleApi);
             services.RemoveAll<IEmailSender>();
             services.AddSingleton<IEmailSender>(Mail);
             services.RemoveAll<ILlmGatewayService>();
