@@ -717,3 +717,29 @@ The total is not much higher: pages and API calls still go through the firewall 
 Next: signed-in learners behind one address share the API limit of nginx (20 a second, 100 at once), and opening a page takes four API calls each. 20 in the same second are fine; of 30, three pages missed an answer, of 60, 36. Spread over about seven seconds, 60 fit. Not changed, as it is the owner's decision. The sign-in limits are as before: about 40 sign-ins a minute and 50 new accounts an hour for one address.
 
 Release: af90e52 on 2026-12-27 at 16:15 UTC, on 192.168.1.124, d=/var/backups/onenetlab/production-20261227T155422Z-fnsc. `check-release.sh` passed on the restored copy, a new copy of the database was made before the switch, the first switch held, PostgreSQL container and record counts unchanged. Seen from outside, the site was away for about 9 seconds. On onenetlab.com: health healthy, grader online with 8 places, `/.env` and a script in the address 403, `/assets/.env` 404, admin addresses 401 without an account, eight pages in a browser without console errors, 800 asset files at once for one address all 200. No exam was submitted on production, so as not to add an account; that was tried on the copy. Go back with `sudo deploy/release/switch.sh <d> --rollback`.
+
+## Nori tries before it answers, room for signed-in classes, contact and credit · 2026-12-27
+
+- Nori's workbench (`packages/ai-gateway/src/{workbench,journey,findings}.ts`): when a question is sent, the browser copies the network (`copyNetwork` in the engine), pings between hosts of every subnet, follows each packet to where it stops and says why. The model may ask for more (`path A B`, show commands, trial configuration) up to `ACADEMY_AI_ROUNDS` times (3; 0 turns it off; also on the admin page). The commands of its answer are typed on a fresh copy; if they do not repair the network the answer goes back once. The panel shows what was tried and the result. Nothing reaches the learner's own network.
+- Server: `POST /api/v1/ai/chat/{turn}` takes the result of a round (`Services/Ai/NoriTurns.cs`), a question still counts once. `docs/NORI_KNOWLEDGE.md` holds the guide to the site and how faults of each topic are found; `NoriKnowledge.cs` adds the parts a question is about.
+- Simulator: devices record why they drop a packet (`core/packet-fate.ts`). Two faults fixed: switches kept old MAC tables for up to five minutes after a change of the spanning tree, and LDP never came back after the address of the router ID changed. Commands are matched faster: copying a network of 34 devices took 1.3 s instead of 3.2 s.
+- Limits for one address in `deploy/nginx.conf`: API 60 a second with 600 at once (was 20 and 100), Nori 300 a minute with 150 at once, 400 connections. API: 1,200 requests a minute for guests of one address.
+- "OneNetLab developed by Công Nhất" and congnhat@onenetlab.com in the footers of the home page, the prerendered pages, sign-in and the legal pages (`components/Credit.tsx`), and in what Nori knows. `VITE_SUPPORT_EMAIL` names another address.
+
+Measured with the real model on working networks (2 to 34 devices) broken in one to three places, with no task and no model answer; the commands of Nori are typed in and everything that worked before is checked again (`test/nori-bench.test.ts`):
+
+| | Pings work again | Everything repaired |
+|---|---|---|
+| af90e52 (live), first 24 networks | 15 | 13 |
+| now, the same 24 | 23 | 21 |
+| now, 24 others that were not used while building it | 24 | 20 |
+
+Half of the answers took 8 s or less, nine of ten 26 s or less, the longest 193 s (34 devices, with six measurements beside each other). The second set showed three gaps (NAT rule missing at a home router, a ninth subnet not measured, no default route behind `default-information originate`) that were then closed, so it is no longer unseen. A question about a broken network took about 25,700 input and 1,800 output tokens, before 7,200 and 1,100.
+
+Checks:
+- engine 1831, web 2209, ai-gateway 27 (3 skipped, they need a live API), lab-domain 61, lab-runtime 28, engine-adapter 15, contracts 7, device-catalog 2, grader 12, `dotnet test server/Academy.Tests` 59. Type checks of all nine packages clean.
+- Graded labs with one slip (`test/nori-quality.test.ts`): 21 of 24, then the three that failed were repaired after a fix (an answer that renamed a device broke the trial); 24 other labs 22 of 24, the two repaired afterwards. Identity, scope and injected instructions 14 of 14, twice.
+- Browser suite through the web image with the firewall: 223 of 226, no 403 or 429 in the access log. The three (a drag on the desk, navbar widths in two languages) ran out of time with four at once on four cores; alone 6 of 6 in two rounds.
+- `check-waf.sh`: 12 attacks refused, 14 ordinary requests passed, a signed-in class of 60 with six API requests each at once 360 of 360, forty questions to Nori with three rounds each 120 of 120, 3,000 requests of one address gave 2,596 times 429 while another address was served.
+
+Limits: on the largest network a trial takes one to four seconds in which the page does not react. onenetlab.com has no MX record, so mail to congnhat@onenetlab.com does not arrive until the owner sets one up.

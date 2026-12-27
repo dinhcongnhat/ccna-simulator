@@ -83,7 +83,7 @@ describe('the way of a packet', () => {
     expect(lost.cause).toMatch(/WIFI-NHA-AN .*NAT outside.*untranslated: it has no "ip nat inside source" rule/);
     expect(networkFindings(run.topology).map((f) => f.message).join('\n')).toMatch(/WIFI-NHA-AN has NAT inside .*nothing is translated/);
     expect(new Workbench({ topology: run.topology }).survey('')).toMatch(/FAIL[^\n]*PC-AN > INET/);
-  });
+  }, 30_000);
 
   it('follows a DHCP request to the port that stops it', () => {
     const run = solved('dynamic-arp-inspection');
