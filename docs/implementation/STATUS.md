@@ -747,3 +747,5 @@ Checks:
 - The number of a list in an answer broke into two lines; fixed with a test in `academy-ai-gateway.spec.ts` (10 of 10).
 
 Limits: on the largest network the page does not react for up to about three seconds while the copy is made or a trial runs. onenetlab.com has no MX record, so mail to congnhat@onenetlab.com does not arrive until the owner sets one up.
+
+Release: dc21816 on 2026-12-27 at 18:34 UTC, on 192.168.1.124, d=/var/backups/onenetlab/production-20261227T181745Z-x11H. `check-release.sh` passed on the restored copy, the first switch held (24 s in all), PostgreSQL container and record counts unchanged. On the live site afterwards: 12 addresses answered as expected, eight pages in a browser without an error, credit and contact in both languages, the new limits in the running nginx. Nori was not asked with an account on the live site. Rollback: `switch.sh <d> --rollback` (af90e52).
