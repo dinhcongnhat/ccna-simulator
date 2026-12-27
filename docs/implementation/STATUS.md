@@ -700,3 +700,20 @@ Measured on the new server with 001fb83: the fifth exam submitted in the same mo
 - `check-waf.sh` also covers: a class of 60 behind one address, the limit on pages, and `/assets/` as read-only files with no way out of the folder.
 
 Checks: grader 12 (5 new), `dotnet test server/Academy.Tests` 48, web 2209, type check of grader and web clean. `check-waf.sh`: 12 attacks refused, 14 ordinary requests passed, class of 60 got 2,640 of 2,640 answers, 1,000 API requests from one address gave 102 times 200, 1,500 pages 906 times 200, 90 sign-ins 41 times 200.
+
+Browser suite through the web image with these settings: 224 of 224.
+
+Measured on the new server, on an isolated copy made of the release images, beside the live site:
+
+| | 001fb83 | af90e52 |
+|---|---|---|
+| Exams submitted in the same moment | 4 graded, the fifth refused | 60 of 60 graded, the last after 16 s (30: 11 s) |
+| Guests behind one address opening a lab together | 15, broken pages from 20 | 100 of 100, 7 s |
+| 1,600 learners at work, 95% of answers within | 0.24 s | 0.19 s |
+| 2,600 learners | 4.2 s, 0.39% errors | 1.7 s, no errors |
+
+The total is not much higher: pages and API calls still go through the firewall (about 13 ms of processor time each), and the processor is full at about 2,500 learners. Stay below 1,600.
+
+Next: signed-in learners behind one address share the API limit of nginx (20 a second, 100 at once), and opening a page takes four API calls each. 20 in the same second are fine; of 30, three pages missed an answer, of 60, 36. Spread over about seven seconds, 60 fit. Not changed, as it is the owner's decision. The sign-in limits are as before: about 40 sign-ins a minute and 50 new accounts an hour for one address.
+
+Release prepared, not live: d=/var/backups/onenetlab/production-20261227T155422Z-fnsc on 192.168.1.124, commit af90e52. `check-release.sh` passed. Put it into production with `sudo deploy/release/switch.sh <d>`, go back with `--rollback`.
