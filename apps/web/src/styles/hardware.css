@@ -215,7 +215,7 @@ dialog .office-call {
 .cable-sfp-dac,
 .wire-key.dac,
 [data-media='sfp-dac'] {
-  --wire: #9473ee;
+  --wire: #e8615a;
 }
 .wire-key {
   border-left: 12px solid var(--wire);

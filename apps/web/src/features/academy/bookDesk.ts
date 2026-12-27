@@ -50,6 +50,3 @@ export function openConsole(run: LabRun, device: string, commands: Commands): Sh
 export const spotAt = (desk: BookDesk | undefined, first: number, last: number) =>
   desk?.spots.find((s) => s.from <= last && s.to >= first);
 export const netOf = (desk: BookDesk, id: string) => [...desk.labs, ...desk.nets].find((n) => n.id === id);
-
-export const bookTitle = (book: { no: number; title: string; en: string }, vi: boolean) =>
-  vi ? `Chương ${book.no}. ${book.title}` : `Chapter ${book.no}. ${book.en}`;

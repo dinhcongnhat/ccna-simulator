@@ -5,7 +5,7 @@ import { DeviceIcon, ICON_LABEL, type IconKind } from '../DeviceIcon';
 import { isInside, rectOf } from './useCanvas';
 import type { Rect } from './cableLayout';
 
-export const COLORS = ['#2563eb', '#16a34a', '#f59e0b', '#dc2626', '#7c3aed', '#0891b2', '#db2777', '#64748b'];
+export const COLORS = ['#2563eb', '#16a34a', '#f59e0b', '#dc2626', '#a16207', '#0891b2', '#db2777', '#64748b'];
 const NOTE_COLOR = '#fde68a';
 
 const channels = (hex: string) => [1, 3, 5].map((k) => Number.parseInt(hex.slice(k, k + 2), 16));

@@ -1,3 +1,4 @@
+import { ipv6View } from '../ipv6/view';
 import { networkAddress, prefixToMask, sameSubnet } from '../core/addressing';
 import { iosIpv6, ipv6InPrefix, ipv6Network, normaliseIpv6 } from '../core/ipv6';
 import { channelProtocol } from '../switching/etherchannel';
@@ -211,7 +212,7 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
     }
     case 'ospfRouterId': {
       const r = l3Of(device(check.device));
-      const p = [...r.ospf.values()][0];
+      const p = [...(check.v3 ? r.ospf6 : r.ospf).values()][0];
       if (!p) return fail(`OSPF is not running on ${r.hostname}`);
       if (!p.routerId) return fail(`OSPF on ${r.hostname} has no router ID yet`);
       if (p.routerId === check.routerId) return ok;
@@ -221,8 +222,8 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
     case 'ospfNeighbor': {
       const r = l3Of(device(check.device));
       const want = check.state ?? 'FULL';
-      const found = [...r.ospf.values()].flatMap((p) => p.neighbors()).find(({ n }) => n.routerId === check.neighbor);
-      if (!found) return fail(`${r.hostname} has no OSPF neighbor ${check.neighbor}`);
+      const found = [...(check.v3 ? r.ospf6 : r.ospf).values()].flatMap((p) => p.neighbors()).find(({ n }) => n.routerId === check.neighbor);
+      if (!found) return fail(`${r.hostname} has no ${check.v3 ? 'OSPFv3' : 'OSPF'} neighbor ${check.neighbor}`);
       return found.n.state === want ? ok : fail(`${r.hostname} sees ${check.neighbor} in state ${found.n.state}`);
     }
     case 'isisNeighbor': {
@@ -255,9 +256,10 @@ export function evaluate(check: Check, device: DeviceLookup): CheckResult {
     }
     case 'ospfInterface': {
       const r = l3Of(device(check.device));
-      const i = findIface(r, check.interface);
-      if (!i) return fail(`${check.interface} does not exist`);
-      const p = [...r.ospf.values()].find((x) => x.ifaces.has(i));
+      const real = findIface(r, check.interface);
+      if (!real) return fail(`${check.interface} does not exist`);
+      const i = check.v3 ? ipv6View(r.ipv6, real) : real;
+      const p = [...(check.v3 ? r.ospf6 : r.ospf).values()].find((x) => x.ifaces.has(i));
       const oi = p?.ifaces.get(i);
       if (!p || !oi) return fail(`OSPF is not running on ${i.name}`);
       if (check.passive !== undefined && oi.passive !== check.passive) return fail(`${i.name} is ${oi.passive ? '' : 'not '}passive`);

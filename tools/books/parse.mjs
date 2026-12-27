@@ -1,4 +1,5 @@
 import { figure, inline, esc, readNet, drawNet } from './figures.mjs';
+import { w } from './words.mjs';
 import { Bench, definition, grade, readCheck } from './run.mjs';
 
 const cliBlock = (dev, out, cap) =>
@@ -54,7 +55,7 @@ export function chapter(source, id) {
         let text = m[2];
         k++;
         while (k < rows.length && rows[k].trim() && !/^(!|[-*|]|#|\d+\.)/.test(rows[k])) text += ' ' + rows[k++].trim();
-        const [cls, name] = { '!': ['note', 'Ghi nhớ'], w: ['warn', 'Cẩn thận'], t: ['tip', 'Mẹo'], x: ['real', 'Thực tế'] }[m[1]];
+        const [cls, name] = { '!': ['note', w.note], w: ['warn', w.warn], t: ['tip', w.tip], x: ['real', w.real] }[m[1]];
         push(`<aside class="${cls}"><b>${name}</b><span>${inline(text)}</span></aside>`);
         continue;
       }
@@ -107,7 +108,7 @@ export function chapter(source, id) {
     throw Error('Unknown block ' + info);
   };
   function quiz(rows) {
-    if (!sections.some((s) => s.kind === 'quiz')) open('Câu hỏi ôn tập', 'quiz');
+    if (!sections.some((s) => s.kind === 'quiz')) open(w.quiz, 'quiz');
     else { cur = sections.find((s) => s.kind === 'quiz'); }
     for (const q of rows.join('\n').trim().split(/\n\s*\n/)) {
       const ls = q.split('\n');
@@ -116,7 +117,7 @@ export function chapter(source, id) {
       const ask = ls.filter((l) => !/^(\*?[a-f]\) |= )/.test(l)).join(' ');
       const right = opts.map((o, k) => (o[0] === '*' ? 'ABCDEF'[k] : '')).filter(Boolean);
       if (!right.length || !why || opts.length < 3) throw Error('Quiz without key or explanation: ' + ask);
-      cur.blocks.push(`<div class="q"><p><b>Câu ${n}.</b> ${inline(ask)}${right.length > 1 ? ` <i>(chọn ${right.length})</i>` : ''}</p><ol type="A">${opts.map((o) => `<li>${inline(o.replace(/^\*?[a-f]\) /, ''))}</li>`).join('')}</ol></div>`);
+      cur.blocks.push(`<div class="q"><p><b>${w.question} ${n}.</b> ${inline(ask)}${right.length > 1 ? ` <i>(${w.choose(right.length)})</i>` : ''}</p><ol type="A">${opts.map((o) => `<li>${inline(o.replace(/^\*?[a-f]\) /, ''))}</li>`).join('')}</ol></div>`);
       answers.push(`<p class="ans"><b>${n}. ${right.join(', ')}</b> ${inline(why)}</p>`);
     }
   }
@@ -133,7 +134,7 @@ export function chapter(source, id) {
     if (fresh.complete) throw Error(`Lab ${labId} is complete before any work`);
     const no = labs.length + 1;
     open(`Lab ${no}. ${title}`, 'lab', labId);
-    add(`<div class="labmeta"><span>Mã ${labId}</span><span>Mức ${'●'.repeat(+level || 1)}${'○'.repeat(3 - (+level || 1))}</span><span>${minutes} phút</span><span class="open">Mở console ngay trên trang này</span></div>`);
+    add(`<div class="labmeta"><span>${w.id} ${labId}</span><span>${w.level} ${'●'.repeat(+level || 1)}${'○'.repeat(3 - (+level || 1))}</span><span>${minutes} ${w.minutes}</span><span class="open">${w.open}</span></div>`);
     block(story.trim().split('\n'), add);
     add(`<figure data-kind="net">${drawNet(net, { maxH: 235 })}</figure>`);
     add(`<ul class="goals split">${objectives.map((o) => `<li>${inline(o.text)}</li>`).join('')}</ul>`);
@@ -141,8 +142,8 @@ export function chapter(source, id) {
     const chunks = stepText.trim().split(/^# /m).filter((s) => s.trim());
     chunks.forEach((c, k) => {
       const [name, ...rest] = c.split('\n');
-      if (!k) open(`Lab ${no} · Các bước`, 'lab', labId);
-      add(`<h3 data-step="${k + 1}">Bước ${k + 1}. ${inline(name.trim())}</h3>`);
+      if (!k) open(`Lab ${no} · ${w.steps}`, 'lab', labId);
+      add(`<h3 data-step="${k + 1}">${w.step} ${k + 1}. ${inline(name.trim())}</h3>`);
       const step = { title: name.trim(), text: '', cmds: [] };
       let buf = [], dev;
       const flush = () => {
@@ -172,10 +173,10 @@ export function chapter(source, id) {
     bench.run.lab.objectives.forEach((o, k) => o.check.type === 'quiz' && bench.run.answers.set(k, o.check.answer));
     const { results, complete } = grade(bench);
     if (!complete) throw Error(`Lab ${labId} fails:\n` + results.filter((r) => r.status !== 'pass').map((r) => `- ${r.objective.text}: ${r.detail}`).join('\n'));
-    open(`Lab ${no} · Đối chiếu kết quả`, 'lab', labId);
-    add('<p>Bấm <b>Kiểm tra</b> trong khung console. Hệ thống đọc cấu hình bạn vừa làm, chạy phép thử trên chính mạng của bạn rồi so với các mục dưới đây.</p>');
-    add(`<table class="split check"><thead><tr><th>Mục kiểm tra</th><th>Khi chưa làm</th><th>Khi hoàn thành</th></tr></thead><tbody>${results.map((r, k) => `<tr><td>${inline(r.objective.text)}</td><td class="${fresh.results[k].status === 'pass' ? 'ok' : 'no'}">${fresh.results[k].status === 'pass' ? 'Đạt' : fresh.results[k].status === 'untested' ? 'Chưa trả lời' : 'Chưa đạt'}</td><td class="ok">Đạt</td></tr>`).join('')}</tbody></table>`);
-    if (after) { if (after.trim().length > 260) open(`Lab ${no} · Nhìn lại`, 'lab', labId); block(after.trim().split('\n'), add); }
+    open(`Lab ${no} · ${w.results}`, 'lab', labId);
+    add(`<p>${w.check}</p>`);
+    add(`<table class="split check"><thead><tr><th>${w.item}</th><th>${w.before}</th><th>${w.done}</th></tr></thead><tbody>${results.map((r, k) => `<tr><td>${inline(r.objective.text)}</td><td class="${fresh.results[k].status === 'pass' ? 'ok' : 'no'}">${fresh.results[k].status === 'pass' ? w.pass : fresh.results[k].status === 'untested' ? w.open0 : w.fail}</td><td class="ok">${w.pass}</td></tr>`).join('')}</tbody></table>`);
+    if (after) { if (after.trim().length > 260) open(`Lab ${no} · ${w.after}`, 'lab', labId); block(after.trim().split('\n'), add); }
     labs.push({ ...def, steps });
   }
   const read = (stop, push) => {
@@ -219,7 +220,7 @@ export function chapter(source, id) {
   const qi = sections.findIndex((s) => s.kind === 'quiz');
   if (qi >= 0) {
     const [q] = sections.splice(qi, 1);
-    sections.push(q, { title: 'Đáp án và giải thích', kind: 'quiz', blocks: answers, cmds: [] });
+    sections.push(q, { title: w.answers, kind: 'quiz', blocks: answers, cmds: [] });
   }
   return { meta, sections, nets, labs, questions };
 }

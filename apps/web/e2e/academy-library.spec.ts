@@ -178,14 +178,14 @@ test('all three textbook terms are discoverable on mobile and a guest returns to
   await page.goto('./#/dashboard');
   await page.locator('.course-tabs').getByRole('button', { name: 'Giáo trình' }).click();
   const books = page.locator('.book-node');
-  for (const [i, count] of [18,18,16].entries()) {
+  for (const [i, count] of [18,18,20].entries()) {
     await page.locator('.book-terms button').nth(i).click();
     await expect(books).toHaveCount(count);
     await expect(books.last().locator('strong')).not.toBeEmpty();
   }
   await expect(page.locator('.doc-reader')).toHaveCount(0);
   await books.last().click();
-  await expect(page).toHaveURL(/#\/login\?next=%23%2Ftextbooks%2FONL-3-16.pdf$/);
+  await expect(page).toHaveURL(/#\/login\?next=%23%2Ftextbooks%2FONL-3-20.pdf$/);
 });
 
 test('home covers open their matching term, search spans the library and layout survives reload', async ({page})=>{
@@ -203,7 +203,7 @@ test('home covers open their matching term, search spans the library and layout 
   await expect(page.locator('.book-node')).toHaveAttribute('href',/ONL-1-01.pdf$/);
   await search.fill('zzzzz');
   await page.getByRole('button',{name:'Xóa tìm kiếm'}).click();
-  await expect(page.locator('.book-node')).toHaveCount(16);
+  await expect(page.locator('.book-node')).toHaveCount(20);
   await page.getByRole('button',{name:'Danh sách',exact:true}).click();
   await page.reload();
   await expect(page.locator('.book-network')).toHaveAttribute('data-view','list');

@@ -4,7 +4,8 @@ import { useAuth } from '../../state/auth';
 import { useLearning } from '../../state/learning';
 import { TermShelf, terms, librarySize } from '../../components/TermShelf';
 import { Glyph } from '../../components/Glyph';
-import { bookTitle, type BookDesk } from './bookDesk';
+import type { BookDesk } from './bookDesk';
+import { bookTitle, edition, placeIn } from './chapters';
 import books from './textbooks.json';
 import './textbooks.css';
 
@@ -13,25 +14,27 @@ const desks = import.meta.glob<{ default: BookDesk }>('./books/*.json');
 const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('đ', 'd').trim();
 const url = (file: string) => '#/textbooks/' + file;
 const title = (book: (typeof books)[number], vi: boolean) => (vi ? book.title : book.en);
-const deskFile = (file: string) => './books/' + file.replace(/^ONL-(\d)-(\d\d)\.pdf$/, '$1-$2') + '.json';
+
 export default function Textbooks({ bookId }: { bookId?: string }) {
   const vi = useUiPrefs((s) => s.locale === 'vi');
   const { loading, marks } = useLearning();
   const { user, ready } = useAuth();
   const active = books.find((b) => b.file === bookId);
+  const opened = active && edition(active, vi);
+  const place = (b: (typeof books)[number]) => placeIn(marks, b, vi);
   const [desk, setDesk] = useState<{ file: string; data: BookDesk }>();
   useEffect(() => {
-    const load = active && desks[deskFile(active.file)];
-    if (!active || !load) return;
+    const load = opened && desks[opened.desk];
+    if (!opened || !load) return;
     let live = true;
-    void load().then(({ default: data }) => live && setDesk({ file: active.file, data }));
+    void load().then(({ default: data }) => live && setDesk({ file: opened.file, data }));
     return () => {
       live = false;
     };
-  }, [active]);
+  }, [opened?.file]);
   const started = books
-    .filter((b) => marks['book:' + b.file])
-    .sort((a, b) => marks['book:' + b.file]!.updatedAtUtc.localeCompare(marks['book:' + a.file]!.updatedAtUtc));
+    .filter(place)
+    .sort((a, b) => place(b)!.updatedAtUtc.localeCompare(place(a)!.updatedAtUtc));
   const recent = started[0];
   const term = active?.term ?? terms.find((t) => 'term-' + t.number === bookId)?.number ?? recent?.term ?? 1;
   const current = terms[term - 1]!;
@@ -49,10 +52,11 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
     : current.modules;
   const open = (file: string) => (user ? url(file) : '#/login?next=' + encodeURIComponent(url(file)));
   const target = active ?? started.find((b) => b.term === term) ?? current.modules[0]!;
-  const last = marks['book:' + target.file];
-  const completed = terms.map((t) => t.modules.filter((b) => marks['book:' + b.file]?.completed).length);
+  const last = place(target);
+  const size = (b: (typeof books)[number]) => edition(b, vi).pages;
+  const completed = terms.map((t) => t.modules.filter((b) => place(b)?.completed).length);
   const count = completed[term - 1];
-  const pages = current.modules.reduce((total, b) => total + b.pages, 0);
+  const pages = current.modules.reduce((total, b) => total + size(b), 0);
   const select = (n: number) => {
     search('');
     location.hash = '#/textbooks/term-' + n;
@@ -71,7 +75,7 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
               <span>
                 {vi ? 'Kỳ' : 'Term'} {target.term} · {title(target, vi)}
                 <br />
-                {vi ? 'Trang' : 'Page'} {last.position}/{target.pages}
+                {vi ? 'Trang' : 'Page'} {last.position}/{size(target)}
               </span>
             )}
             <a className="btn-primary" href={open(target.file)}>
@@ -146,7 +150,7 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
       </div>
       <div className="book-network" data-view={list ? 'list' : 'grid'}>
         {modules.map((b) => {
-          const m = marks['book:' + b.file];
+          const m = place(b);
           return (
             <a key={b.file} className="book-node" data-term={b.term} href={open(b.file)}>
               <span className="book-icon">
@@ -160,13 +164,13 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
               </span>
               <span className="module-pages">
                 <Glyph name="book" size={16} />
-                {m ? (vi ? 'Trang ' : 'Page ') + m.position + ' / ' + b.pages : b.pages + (vi ? ' trang' : ' pages')}
+                {m ? (vi ? 'Trang ' : 'Page ') + m.position + ' / ' + size(b) : size(b) + (vi ? ' trang' : ' pages')}
               </span>
               <span className="module-open">
                 {m?.completed ? (vi ? 'Đã đọc' : 'Read') : m ? (vi ? 'Đọc tiếp' : 'Resume') : ''}
                 <Glyph name={m?.completed ? 'check' : 'chevron'} size={17} />
               </span>
-              {m && <progress aria-label={title(b, vi)} value={m.furthest} max={b.pages} />}
+              {m && <progress aria-label={title(b, vi)} value={m.furthest} max={size(b)} />}
             </a>
           );
         })}
@@ -177,17 +181,17 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
           </div>
         )}
       </div>
-      {active && ready && user && !loading && (
+      {active && opened && ready && user && !loading && (
         <Suspense fallback={<progress />}>
           <Reader
-            key={active.file + user.id}
-            book={{ ...active, title: bookTitle(active, vi) }}
-            desk={desk?.file === active.file ? desk.data : undefined}
+            key={opened.file + user.id}
+            book={{ ...active, ...opened, title: bookTitle(active, vi) }}
+            desk={desk?.file === opened.file ? desk.data : undefined}
             series={(vi ? 'Giáo trình · Kỳ ' : 'Textbook · Term ') + active.term}
             vi={vi}
-            url={'/api/v1/textbooks/' + active.file}
+            url={'/api/v1/textbooks/' + opened.file}
             secured
-            initialPage={marks['book:' + active.file]?.position ?? 1}
+            initialPage={place(active)?.position ?? 1}
             close={() => {
               location.hash = '#/textbooks/term-' + active.term;
             }}

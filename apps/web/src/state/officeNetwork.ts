@@ -7,7 +7,7 @@ import type { Annotation, LabTopology } from '@ccna-sim/engine';
 const ZONES: [id: string, vi: string, en: string, at: [number, number], size: [number, number], color: string][] = [
   ['net', 'Internet', 'Internet', [-20, -50], [380, 200], '#0ea5e9'],
   ['edge', 'Biên mạng', 'Network edge', [400, -50], [360, 400], '#f59e0b'],
-  ['servers', 'Máy chủ', 'Servers', [-20, 180], [180, 630], '#8b5cf6'],
+  ['servers', 'Máy chủ', 'Servers', [-20, 180], [180, 630], '#0d9488'],
   ['branch', 'Chi nhánh', 'Branch office', [800, -50], [380, 400], '#10b981'],
   ['office', 'Văn phòng', 'Head office', [180, 380], [1000, 430], '#2563eb'],
 ];

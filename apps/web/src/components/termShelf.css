@@ -19,9 +19,9 @@
   --cloth: #03484e;
 }
 [data-term='3'] {
-  --beam: #cfacff;
-  --binder: #875ce9;
-  --cloth: #401e80;
+  --beam: #ffc58f;
+  --binder: #d5661a;
+  --cloth: #6a2d08;
 }
 :root .book-terms > button,
 :root .cnet-home .book-terms > a {
@@ -130,7 +130,7 @@
 [data-term='3'] > .volume .volume-face:before {
   background-image: url('/home/fabric-small.webp');
   background-position: 78% 50%;
-  filter: hue-rotate(54deg);
+  filter: hue-rotate(170deg);
 }
 .volume-face:after {
   background:

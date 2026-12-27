@@ -1301,7 +1301,8 @@ export const COMMANDS: Command[] = [
   { syntax: 'ping <host>', modes: EXEC, help: 'Send echo messages', run: (s, [dst]) => iosPing(s, dst!, {}) },
   { syntax: 'ping ip <host>', modes: EXEC, help: 'IP echo', run: (s, [dst]) => iosPing(s, dst!, {}) },
   { syntax: 'ping ipv6 <host>', modes: EXEC, help: 'IPv6 echo', run: (s, [dst]) => iosPing(s, dst!, {}, true) },
-  { syntax: 'ping <host> <options...>', modes: EXEC, help: 'Echo options', choices: ['repeat', 'size', 'source', 'timeout', 'df-bit'], run: (s, [dst, rest]) => iosPing(s, dst!, pingOptions(s, rest!.split(/\s+/))) },
+  { syntax: 'ping <host> <options...>', modes: EXEC, help: 'Echo options', choices: ['repeat', 'size', 'source', 'timeout', 'df-bit'], run: (s, [dst, rest]) => iosPing(s, dst!, pingOptions(s, rest!.split(/\s+/), dst!.includes(':'))) },
+  { syntax: 'ping ipv6 <host> <options...>', modes: EXEC, help: 'IPv6 echo options', choices: ['repeat', 'size', 'source', 'timeout'], run: (s, [dst, rest]) => iosPing(s, dst!, pingOptions(s, rest!.split(/\s+/), true), true) },
   { syntax: 'traceroute <host>', modes: EXEC, help: 'Trace route to destination', run: (s, [dst]) => iosTrace(s, dst!, {}) },
   { syntax: 'traceroute <host> <options...>', modes: EXEC, help: '[source <address|interface>] [probe <n>] [timeout <s>] [ttl <min> <max>] [numeric]', choices: ['source', 'numeric', 'probe', 'timeout', 'ttl'], run: (s, [dst, rest]) => {
     const w = rest!.split(/\s+/);
@@ -1526,23 +1527,30 @@ function target(s: Session, dst: string): { address: string; banner: string } | 
 }
 
 /** `repeat 10 size 1500 source lo0 timeout 1 df-bit`, in any order. */
-function pingOptions(s: Session, w: string[]): IosPing {
+function pingOptions(s: Session, w: string[], v6 = false): IosPing {
   const o: IosPing = {};
   for (let k = 0; k < w.length; k++) {
     if (abbrev(w[k], 'repeat')) o.count = int(w[++k], 1, 2_147_483_647);
     else if (abbrev(w[k], 'size')) o.size = int(w[++k], 36, 18024);
     else if (abbrev(w[k], 'timeout')) o.timeoutMs = int(w[++k], 0, 3600) * 1000;
     else if (abbrev(w[k], 'df-bit')) o.df = true;
-    else if (abbrev(w[k], 'source')) o.source = sourceAddress(s, /^[a-z-]+$/i.test(w[k + 1] ?? '') && /^\d/.test(w[k + 2] ?? '') ? `${w[(k += 2) - 1]}${w[k]}` : w[++k]);
+    else if (abbrev(w[k], 'source')) o.source = sourceAddress(s, /^[a-z-]+$/i.test(w[k + 1] ?? '') && /^\d/.test(w[k + 2] ?? '') ? `${w[(k += 2) - 1]}${w[k]}` : w[++k], v6);
     else throw new Error(INVALID_RANGE);
   }
   return o;
 }
 
 /** A source given as one of our addresses or as an interface name. */
-function sourceAddress(s: Session, word: string | undefined): string {
+function sourceAddress(s: Session, word: string | undefined, v6 = false): string {
   if (!word) throw new Error('Incomplete command.');
   const d = requireIp(s);
+  if (v6) {
+    const own = d.interfaces.filter((i) => i.isUp).flatMap((i) => d.ipv6.globals(i).map((a) => ({ i, address: a.address })));
+    const wanted = word.includes(':') ? normaliseIpv6(word) : undefined;
+    const from = wanted ? own.find((a) => a.address === wanted) : own.find((a) => a.i === d.findIface(word));
+    if (!from) throw new Error(wanted ? 'Invalid source address- IPv6 address not on any of our up interfaces' : 'Invalid source interface - Interface must be up with an IPv6 address');
+    return from.address;
+  }
   if (isValidIp(word)) {
     if (!d.ownsIp(word)) throw new Error('Invalid source address- IP address not on any of our up interfaces');
     return word;

@@ -5,7 +5,7 @@ const NODE_COLORS: Record<QuestionTopologyNode['kind'], { fill: string; stroke: 
   switch: { fill: '#ecfdf5', stroke: '#059669', badge: 'SW' },
   l3switch: { fill: '#f0fdf4', stroke: '#15803d', badge: 'L3' },
   pc: { fill: '#f8fafc', stroke: '#475569', badge: 'PC' },
-  server: { fill: '#f5f3ff', stroke: '#7c3aed', badge: 'SRV' },
+  server: { fill: '#ecfeff', stroke: '#0e7490', badge: 'SRV' },
   ap: { fill: '#fffbeb', stroke: '#d97706', badge: 'AP' },
   wlc: { fill: '#fef3c7', stroke: '#b45309', badge: 'WLC' },
   firewall: { fill: '#fef2f2', stroke: '#dc2626', badge: 'FW' },

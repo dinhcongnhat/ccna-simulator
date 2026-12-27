@@ -637,7 +637,7 @@ function reduceCommand(state: PhysicalTopology, command: DomainCommand): ReduceR
         'copper-crossover': '#d97706',
         'fiber-sm': '#eab308',
         'fiber-mm': '#06b6d4',
-        'sfp-dac': '#a78bfa',
+        'sfp-dac': '#2dd4bf',
         stack: '#475569',
         console: '#0284c7',
         power: '#1e293b',

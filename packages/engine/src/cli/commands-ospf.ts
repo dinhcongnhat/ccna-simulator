@@ -1,4 +1,4 @@
-import { isValidIp, networkAddress, parsePrefix, prefixToMask } from '../core/addressing';
+import { ipToInt, isValidIp, networkAddress, parsePrefix, prefixToMask } from '../core/addressing';
 import { parseIpv6Prefix } from '../core/ipv6';
 import type { InterfaceOspfConfig } from '../devices/device';
 import {
@@ -169,7 +169,14 @@ export const OSPF_COMMANDS: Command[] = [
   { syntax: 'network <ip> <wildcard> area <area>', modes: ['config-router'], help: 'Enable OSPF on interfaces matching the address and wildcard', run: (s, [addr, wc, a]) => {
     const p = proc(s);
     const st = { address: ip(addr), wildcard: ip(wc), area: area(a) };
-    if (!p.networks.some((n) => n.address === st.address && n.wildcard === st.wildcard)) p.networks.push(st);
+    const old = p.networks.find((n) => n.address === st.address && n.wildcard === st.wildcard);
+    if (!old) p.networks.push(st);
+    else if (old.area !== st.area) {
+      // The same statement with another area moves the network: the last command wins.
+      const bits = 32 - Math.log2(ipToInt(st.wildcard) + 1);
+      s.device.log.push(`%OSPF-6-AREACHG: ${st.address}${Number.isInteger(bits) ? `/${bits}` : ` ${st.wildcard}`} changed from area ${old.area} to area ${st.area}`);
+      old.area = st.area;
+    }
   } },
   { syntax: 'no network <ip> <wildcard> area <area>', modes: ['config-router'], help: 'Remove a network statement', run: (s, [addr, wc]) => {
     const p = proc(s);

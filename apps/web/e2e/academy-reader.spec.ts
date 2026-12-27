@@ -142,3 +142,39 @@ test('the console beside the page runs the lab of that page and checks the work'
   await reader.locator('.read-lab').click();
   await expect(lab).toHaveCount(0);
 });
+
+test('the reader opens the English book, its English lab and the place kept in Vietnamese', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 560 });
+  const writes: { kind: string; resource: string; position: number }[] = [];
+  await page.addInitScript(() => {
+    localStorage.setItem('academy:authToken', 'local-reader-test');
+    localStorage.setItem('academy:locale', 'en');
+  });
+  await page.route('**/api/v1/exams/history', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({ json: { id: 'reader', displayName: 'Reader', email: 'reader@example.test', role: 'learner' } }),
+  );
+  await page.route('**/api/v1/me/progress', (route) => {
+    const item = route.request().method() === 'PUT' ? route.request().postDataJSON() : undefined;
+    if (item) writes.push(item);
+    const kept = { kind: 'book', resource: 'ONL-1-01.pdf', position: 36, furthest: 36, completed: false, updatedAtUtc: '2026-12-27T00:00:00Z' };
+    return route.fulfill({ json: item ?? [kept] });
+  });
+  const files: string[] = [];
+  await page.route('**/api/v1/textbooks/*', (route) => {
+    files.push(route.request().url().split('/').at(-1)!);
+    return route.fulfill({ contentType: 'application/pdf', body: sampleBook(50) });
+  });
+  await page.goto('./#/textbooks/ONL-1-01.pdf');
+  const reader = page.locator('dialog.doc-reader');
+  await expect(reader.locator('.flip-surface')).toBeVisible({ timeout: 15000 });
+  await expect(reader.locator('.read-title strong')).toHaveText('Chapter 1. Networks around us');
+  expect(new Set(files)).toEqual(new Set(['ONL-1-01-en.pdf']));
+  // Page 36 of 49 in Vietnamese is page 37 of 50 in English.
+  await expect(reader.locator('select')).toHaveValue('37');
+  await expect.poll(() => writes.at(-1)).toMatchObject({ kind: 'book', resource: 'ONL-1-01-en.pdf', position: 37 });
+  await reader.locator('.read-lab').click();
+  const lab = reader.getByTestId('book-lab');
+  await expect(lab).toHaveAttribute('data-lab', '1-01-a');
+  await expect(lab).not.toContainText(/[ạảấầẩậắằặẹẻẽếềểệỉịọỏốồổộớờởợụủứừửựỳỵỷỹđ]/i);
+});

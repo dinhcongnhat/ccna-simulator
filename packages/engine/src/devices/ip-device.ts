@@ -439,7 +439,7 @@ export abstract class IpDevice extends Device {
   /** Pings an IPv4 or IPv6 address. */
   pingAny(dst: string, count = 4, timeoutMs = ICMP_TIMEOUT_MS, dscp?: number, options: PingOptions = {}): PingResult[] {
     if (!dst.includes(':')) return this.pingWith(dst, { count, timeoutMs, dscp: dscp ?? this.marking, ...options });
-    return dst.includes(':') ? this.ipv6.ping(dst, count, timeoutMs) : this.ping(dst, count, timeoutMs, dscp ?? this.marking);
+    return this.ipv6.ping(dst, count, timeoutMs, options.source);
   }
 
   /** Traceroute to an IPv4 or IPv6 address. */

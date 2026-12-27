@@ -2,7 +2,7 @@ import { useLearning } from '../../state/learning';
 import { useStudy } from '../../state/study';
 import { useUiPrefs } from '../../i18n/locale';
 import { useMixedHistory } from './MixedExam';
-import { bookTitle } from './bookDesk';
+import { bookTitle, edition, placeIn } from './chapters';
 import { pathStages } from './pathStages';
 import { labText } from '../../seo/labs';
 import { findAnyLab, useCustomContent } from '../../state/customContent';
@@ -23,7 +23,9 @@ export function StudyChart() {
   const lastLab = list.find((m) => m.kind === 'lab' && !m.completed && !hidden.includes(m.resource));
   const lab = lastLab && findAnyLab(lastLab.resource);
   const recent = list.find((m) => m.kind === 'book');
-  const book = books.find((b) => b.file === recent?.resource);
+  const book = books.find((b) => [true, false].some((l) => edition(b, l).file === recent?.resource));
+  const place = book && placeIn(marks, book, vi);
+  const read = (b: (typeof books)[number]) => placeIn(marks, b, vi)?.completed;
   const stages = pathStages(locale, hidden).map(({ slug, title, labs }, i) => ({
     title,
     href: '#/courses/' + slug,
@@ -37,9 +39,9 @@ export function StudyChart() {
     const term = books.filter((b) => b.term === n);
     return {
       title: (vi ? 'Giáo trình kỳ ' : 'Textbooks · Term ') + n,
-      href: '#/textbooks/' + (term.find((b) => !marks['book:' + b.file]?.completed) ?? term[0])!.file,
+      href: '#/textbooks/' + (term.find((b) => !read(b)) ?? term[0])!.file,
       total: term.length,
-      done: term.filter((b) => marks['book:' + b.file]?.completed).length,
+      done: term.filter(read).length,
     };
   });
   return (
@@ -65,10 +67,10 @@ export function StudyChart() {
           {vi ? 'Bài thi trực tuyến' : 'Online exams'}
         </span>
       </div>
-      {book && recent && (
+      {book && place && (
         <a className="study-next" href={'#/textbooks/' + book.file}>
-          {vi ? 'Đọc tiếp' : 'Continue'} · {bookTitle(book, vi)} · {vi ? 'trang' : 'page'} {recent.position}/{book.pages} →
-          <progress aria-label={bookTitle(book, vi)} value={recent.position} max={book.pages} />
+          {vi ? 'Đọc tiếp' : 'Continue'} · {bookTitle(book, vi)} · {vi ? 'trang' : 'page'} {place.position}/{edition(book, vi).pages} →
+          <progress aria-label={bookTitle(book, vi)} value={place.position} max={edition(book, vi).pages} />
         </a>
       )}
       {lab && (

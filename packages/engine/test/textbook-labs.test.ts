@@ -137,3 +137,56 @@ describe('checks', () => {
     expect(up()).toBe(true);
   });
 });
+
+describe('OSPFv3 in the books', () => {
+  const router = (name: string, id: string, ports: [port: string, address: string, more?: string][]): Spec => ({
+    hostname: name,
+    kind: 'router',
+    config: ['conf t', 'ipv6 unicast-routing', 'ipv6 router ospf 1', `router-id ${id}`, 'exit', ...ports.flatMap(([port, address, more]) => [`interface ${port}`, `ipv6 address ${address}/64`, 'no shutdown', more ?? 'ipv6 ospf 1 area 0'])].join('\n'),
+  });
+  const pair = () => {
+    const b = bench(
+      [
+        router('R1', '1.1.1.1', [['g0/0', '2001:db8:12::1', 'ipv6 ospf 1 area 0\nipv6 ospf priority 200'], ['g0/1', '2001:db8:1::1']]),
+        router('R2', '2.2.2.2', [['g0/0', '2001:db8:12::2'], ['g0/1', '2001:db8:2::1']]),
+        { hostname: 'PC1', kind: 'pc' },
+        { hostname: 'PC2', kind: 'pc' },
+      ],
+      [['R1 Gi0/0', 'R2 Gi0/0'], ['R1 Gi0/1', 'PC1 Eth0'], ['R2 Gi0/1', 'PC2 Eth0']],
+    );
+    b.run.settle(120);
+    return b;
+  };
+
+  it('grades neighbors, router ID, interfaces and routes of IPv6 apart from those of IPv4', () => {
+    const { on, passes } = pair();
+    expect(on('R1', 'show ipv6 ospf neighbor')).toMatch(/2\.2\.2\.2\s+1\s+FULL/);
+    expect(passes({ type: 'ospfNeighbor', device: 'R1', neighbor: '2.2.2.2', v3: true })).toBe(true);
+    expect(passes({ type: 'ospfNeighbor', device: 'R1', neighbor: '2.2.2.2' })).toBe(false);
+    expect(passes({ type: 'ospfRouterId', device: 'R1', routerId: '1.1.1.1', v3: true })).toBe(true);
+    expect(passes({ type: 'ospfRouterId', device: 'R1', routerId: '1.1.1.1' })).toBe(false);
+    expect(passes({ type: 'ospfInterface', device: 'R1', interface: 'Gi0/0', area: 0, priority: 200, v3: true })).toBe(true);
+    expect(passes({ type: 'ospfInterface', device: 'R1', interface: 'Gi0/0', area: 1, v3: true })).toBe(false);
+    expect(passes({ type: 'ipv6Route', device: 'R1', network: '2001:db8:2::', prefix: 64, code: 'O' })).toBe(true);
+  });
+
+  it('pings from the interface or address that is asked for, and only from its own', () => {
+    const { on } = pair();
+    expect(on('R1', 'ping ipv6 2001:db8:2::1 source g0/1')).toMatch(/source address of 2001:DB8:1::1[\s\S]*Success rate is (100|80) percent/i);
+    expect(on('R1', 'ping 2001:db8:2::1 source 2001:db8:1::1 repeat 3')).toMatch(/\(3\/3\)/);
+    expect(on('R1', 'ping 2001:db8:2::1 source 2001:db8:99::1')).toMatch(/Invalid source address/);
+    // R2 loses the way back to the network of the source: the plain ping still works.
+    on('R1', 'conf t\ninterface g0/1\nno ipv6 ospf 1 area 0\nend');
+    expect(on('R1', 'ping 2001:db8:2::1')).toMatch(/Success rate is (100|80) percent/);
+    expect(on('R1', 'ping 2001:db8:2::1 source g0/1')).toMatch(/Success rate is 0 percent/);
+  });
+});
+
+it('moves an OSPF network to another area when the statement is typed again', () => {
+  const { on } = bench([lan('R1', '10.0.0.1', 'exit\nrouter ospf 1\nnetwork 10.0.0.0 0.0.0.255 area 1')], []);
+  on('R1', 'conf t\nrouter ospf 1\nnetwork 10.0.0.0 0.0.0.255 area 0\nend');
+  const config = on('R1', 'show running-config');
+  expect(config).toContain('network 10.0.0.0 0.0.0.255 area 0');
+  expect(config).not.toContain('area 1');
+  expect(on('R1', 'show logging')).toContain('%OSPF-6-AREACHG: 10.0.0.0/24 changed from area 1 to area 0');
+});

@@ -107,16 +107,16 @@
 /* Kinds of port, by speed */
 .port-type { display: inline-block; margin: 6px 0 4px; padding: 1px 8px; border-radius: 99px; background: var(--surface-subtle); color: var(--muted); font-size: 12px; font-weight: 700; }
 .port-type.sfpp { background: #dbeafe; color: #1e40af; }
-.port-type.sfp28 { background: #ede9fe; color: #5b21b6; }
+.port-type.sfp28 { background: #ccfbf1; color: #115e59; }
 .port-type.qsfp28 { background: #fef3c7; color: #92400e; }
 .port-pick-groups { max-height: 280px; overflow-y: auto; }
 .port-pick-add { display: flex; gap: 6px; align-items: center; }
 .port-pick-optic { display: grid; gap: 4px; margin-top: 8px; font-size: var(--fs-sm); }
 .r2d-port-btn.cage-sfpp { border-color: #60a5fa; }
-.r2d-port-btn.cage-sfp28 { border-color: #a78bfa; }
+.r2d-port-btn.cage-sfp28 { border-color: #2dd4bf; }
 .r2d-port-btn.cage-qsfp28 { border-color: #fbbf24; }
 
-/* Firewalls are red wherever they are drawn; core switches are indigo. */
+/* Firewalls are red wherever they are drawn; core switches are deep teal. */
 [class*='ico-firewall'].device-icon .ico-top { fill: #f87171; }
 [class*='ico-firewall'].device-icon .ico-front { fill: #dc2626; }
 [class*='ico-firewall'].device-icon .ico-side { fill: #7f1d1d; }
@@ -131,11 +131,11 @@
 .device-icon .ico-lockmark { fill: #b91c1c; stroke: #b91c1c; stroke-width: 1.4; }
 .device-icon .ico-flame { fill: #f97316; stroke: #7c2d12; stroke-width: 0.8; }
 .device-icon .ico-flame-core { fill: #fde047; }
-.device-icon:is(.ico-l3switch, .ico-core-chassis, .ico-core-stack) .ico-front { fill: #4338ca; }
-.device-icon:is(.ico-l3switch, .ico-core-chassis, .ico-core-stack) .ico-top { fill: #818cf8; }
-.device-icon:is(.ico-l3switch, .ico-core-chassis, .ico-core-stack) .ico-side { fill: #1e1b4b; }
-.device-icon:is(.ico-l3switch, .ico-core-chassis, .ico-core-stack) .ico-bays { fill: #1e1b4b; }
-.device-icon:is(.ico-l3switch, .ico-core-chassis, .ico-core-stack) .ico-led { fill: #a5b4fc; }
+.device-icon:is(.ico-l3switch, .ico-core-chassis, .ico-core-stack) .ico-front { fill: #0f766e; }
+.device-icon:is(.ico-l3switch, .ico-core-chassis, .ico-core-stack) .ico-top { fill: #2dd4bf; }
+.device-icon:is(.ico-l3switch, .ico-core-chassis, .ico-core-stack) .ico-side { fill: #134e4a; }
+.device-icon:is(.ico-l3switch, .ico-core-chassis, .ico-core-stack) .ico-bays { fill: #042f2e; }
+.device-icon:is(.ico-l3switch, .ico-core-chassis, .ico-core-stack) .ico-led { fill: #99f6e4; }
 .device-icon .ico-uplink { fill: none; stroke: #facc15; stroke-width: 2.2; stroke-linecap: round; }
 
 /* The ports of a device, beside it on the diagram, and the cable taken from one of them. */
