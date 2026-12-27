@@ -25,12 +25,17 @@ apply_release(){
  done
  return 1
 }
+# Reads the whole page first: grep -q on a pipe stops early, curl then fails, and pipefail calls it an error.
+home_answers(){
+ local page
+ page=$(curl -fsS --max-time 7 http://127.0.0.1:8080/) && [[ $page == *'<title>OneNetLab'* ]]
+}
 if [[ ${2-} == --rollback ]];then apply_release "before-$tag"; exit; fi
 test -f "$b/checked" || { echo 'Run check-release.sh on this release first.'; exit 1; }
 cmp -s "$b/app.env" .env || { echo 'Configuration changed, check latest OAuth settings before launch.'; exit 1; }
 docker compose config -q
 counts >"$b/counts.before"
-if ! apply_release "$tag" || ! curl -fsS --max-time 7 http://127.0.0.1:8080/ |grep -q '<title>OneNetLab'; then
+if ! apply_release "$tag" || ! home_answers; then
  echo 'Applying prior version'
  apply_release "before-$tag"
  exit 1
