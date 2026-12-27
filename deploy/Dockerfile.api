@@ -3,6 +3,8 @@ WORKDIR /src
 COPY server/Academy.Api/Academy.Api.csproj server/Academy.Api/
 RUN dotnet restore server/Academy.Api/Academy.Api.csproj
 COPY server/Academy.Api/ server/Academy.Api/
+# The list of simulator commands Nori may suggest is built into the API.
+COPY docs/COMMANDS.md docs/COMMANDS.md
 RUN dotnet publish server/Academy.Api/Academy.Api.csproj -c Release -o /app/publish --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS runtime

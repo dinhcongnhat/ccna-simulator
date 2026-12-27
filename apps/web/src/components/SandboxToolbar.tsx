@@ -1,3 +1,4 @@
+import { AskNori } from '../features/nori/AskNori';
 import { CableSelect, LINK_CABLES, type LinkCable } from './CableSelect';
 import { useId, useRef } from 'react';
 import { useNetwork, type PaletteKind } from '../state/network';
@@ -145,14 +146,12 @@ export function SandboxToolbar({
   onSave,
   onLoadDemo,
   onClear,
-  onAskAi,
   saveLabel,
   extra,
 }: {
   onSave: () => void;
   onLoadDemo?: () => void;
   onClear: () => void;
-  onAskAi?: () => void;
   saveLabel?: string;
   extra?: React.ReactNode;
 }) {
@@ -198,6 +197,7 @@ export function SandboxToolbar({
       <div className="tb-spacer" />
       <div className="tb-group tb-actions">
         {extra}
+        <AskNori testId="sandbox-ask-ai" />
         <button type="button" className="btn-primary" data-testid="sandbox-save-lab-btn" onClick={onSave}>
           {saveLabel ?? (isVi ? 'Lưu Lab' : 'Save Lab')}
         </button>
@@ -205,11 +205,6 @@ export function SandboxToolbar({
           •••
         </button>
         <div id={actionId} popover="auto" className="tb-menu" onClick={(e) => e.currentTarget.hidePopover()}>
-          {onAskAi && (
-            <button type="button" data-testid="sandbox-ask-ai" onClick={onAskAi}>
-              <img src="./nori.svg" width="24" height="24" alt="" /> {isVi ? 'Hỏi AI về sơ đồ này' : 'Ask AI about this diagram'}
-            </button>
-          )}
           {onLoadDemo && (
             <button type="button" onClick={onLoadDemo}>
               {isVi ? 'Nạp Demo' : 'Load demo'}

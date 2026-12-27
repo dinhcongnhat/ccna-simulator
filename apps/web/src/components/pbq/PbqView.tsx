@@ -1,3 +1,6 @@
+import { AskNori } from '../../features/nori/AskNori';
+import { pbqScene } from '../../features/nori/scenes';
+import { useNoriContext } from '../../features/nori/store';
 import { useUiPrefs } from '../../i18n/locale';
 import { LanguageSwitch } from '../LanguageSwitch';
 import { getLabVi } from '../../features/academy/ccnaLabsVi';
@@ -399,6 +402,7 @@ function Runner({ s }: { s: PbqSession }) {
   const a = s.attempts[i]!;
   const checked = s.checked[i];
   const last = i === s.questions.length - 1;
+  useNoriContext(exam ? undefined : pbqScene(q, a, checked));
 
   if (exam) {
     return (
@@ -512,6 +516,7 @@ function Runner({ s }: { s: PbqSession }) {
             <button onClick={reset}>{vi ? 'Xóa trả lời' : 'Reset'}</button>
           </>
         )}
+        <AskNori testId="pbq-ask-nori" />
         <span className="sp" />
         {!last && <button onClick={() => goTo(i + 1)}>{vi ? 'Sau' : 'Next'} →</button>}
         <button onClick={finish}>{vi ? 'Kết thúc' : 'End session'}</button>
@@ -657,6 +662,7 @@ function Results({ s }: { s: PbqSession }) {
                   <div className="pbq-review-body">
                     <Marks q={q} marks={sc.marks} />
                     <Explain q={q} />
+                    <AskNori testId={`pbq-review-ai-${i}`} action="explain" label={['Nhờ Nori giải thích', 'Explain with Nori']} scene={() => pbqScene(q, s.attempts[i], sc)} />{' '}
                     <button onClick={() => startPractice([q.id], titleOf(q))}>{vi ? 'Luyện câu này' : 'Practise this question'}</button>
                   </div>
                 )}

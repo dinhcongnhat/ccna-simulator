@@ -293,3 +293,12 @@ public sealed class StudyMark
     public bool Completed { get; set; }
     public DateTime UpdatedAtUtc { get; set; }
 }
+
+/// <summary>Turns with Nori on the key of the site, by account, by hashed address ("ip:") and in total ("all").</summary>
+public sealed class AiDailyUsage
+{
+    [MaxLength(80)] public string Subject { get; set; } = "";
+    /// <summary>The day in Vietnam.</summary>
+    public DateOnly Day { get; set; }
+    public int Count { get; set; }
+}

@@ -752,12 +752,22 @@
   .pbq-hero,
   .pbq-two,
   .pbq-lab {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .pbq-stats {
     grid-template-columns: repeat(2, 1fr);
   }
   .pbq-pool {
     position: static;
+  }
+}
+
+/* A phone: the buttons take a second line instead of breaking their words. */
+@media (max-width: 640px) {
+  .pbq-foot {
+    flex-wrap: wrap;
+  }
+  .pbq-foot button {
+    white-space: nowrap;
   }
 }

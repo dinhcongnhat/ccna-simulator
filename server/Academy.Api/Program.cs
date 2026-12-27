@@ -5,6 +5,7 @@ using Academy.Api.Data;
 using Academy.Api.Endpoints;
 using Academy.Api.Models;
 using Academy.Api.Services;
+using Academy.Api.Services.Ai;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
@@ -55,7 +56,9 @@ if (string.Equals(builder.Configuration["ACADEMY_TRUST_FORWARDED_HEADERS"], "tru
 }
 builder.Services.AddSingleton<IPasswordHasher<AcademyUser>, PasswordHasher<AcademyUser>>();
 builder.Services.AddHttpClient<IGraderClient, HttpGraderClient>();
-builder.Services.AddHttpClient<ILlmGatewayService, HttpLlmGatewayService>();
+builder.Services.AddHttpClient<ILlmGatewayService, HttpLlmGatewayService>()
+    .ConfigurePrimaryHttpMessageHandler(HttpLlmGatewayService.GuardedHandler);
+builder.Services.AddScoped<NoriQuota>();
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -98,27 +101,42 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("api-standard", http => RateLimitPartition.GetFixedWindowLimiter(
         http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 120, QueueLimit = 0 }));
-    options.AddFixedWindowLimiter("grader-strict", opt =>
+    static string Caller(HttpContext http) =>
+        http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "ip:" + (http.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+    options.AddPolicy("grader-strict", http => RateLimitPartition.GetFixedWindowLimiter(
+        Caller(http),
+        _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 20, QueueLimit = 0 }));
+    // Questions to Nori: an account asks 6 a minute; guests with their own key share the limit of an address.
+    options.AddPolicy("nori", http =>
     {
-        opt.Window = TimeSpan.FromMinutes(1);
-        opt.PermitLimit = 20;
-        opt.QueueLimit = 2;
+        var signedIn = http.User.Identity?.IsAuthenticated == true;
+        var cfg = http.RequestServices.GetRequiredService<IConfiguration>();
+        var perMinute = int.TryParse(cfg["ACADEMY_AI_PER_MINUTE"], out var n) && n > 0 ? n : 6;
+        return RateLimitPartition.GetFixedWindowLimiter(
+            Caller(http),
+            _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = signedIn ? perMinute : 60, QueueLimit = 0 });
     });
-    // Sign-in, sign-up and reset requests: ACADEMY_AUTH_RATE_LIMIT (default 20) per minute per client IP.
+    // New accounts: ACADEMY_REGISTER_RATE_LIMIT (default 50) an hour per client IP, enough for a class.
+    options.AddPolicy("register", http =>
+    {
+        var cfg = http.RequestServices.GetRequiredService<IConfiguration>();
+        var perHour = int.TryParse(cfg["ACADEMY_REGISTER_RATE_LIMIT"], out var n) && n > 0 ? n : 50;
+        return RateLimitPartition.GetFixedWindowLimiter(
+            http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromHours(1), PermitLimit = perHour, QueueLimit = 0 });
+    });
+    // Sign-in, sign-up and reset requests: ACADEMY_AUTH_RATE_LIMIT (default 40) per minute per client IP.
     options.AddPolicy("auth", http =>
     {
         var cfg = http.RequestServices.GetRequiredService<IConfiguration>();
-        var authLimit = int.TryParse(cfg["ACADEMY_AUTH_RATE_LIMIT"], out var al) && al > 0 ? al : 20;
+        var authLimit = int.TryParse(cfg["ACADEMY_AUTH_RATE_LIMIT"], out var al) && al > 0 ? al : 40;
         return RateLimitPartition.GetFixedWindowLimiter(
             http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = authLimit, QueueLimit = 0 });
     });
-    options.AddFixedWindowLimiter("llm-gateway", opt =>
-    {
-        opt.Window = TimeSpan.FromMinutes(1);
-        opt.PermitLimit = 40;
-        opt.QueueLimit = 0;
-    });
+    options.AddPolicy("llm-gateway", http => RateLimitPartition.GetFixedWindowLimiter(
+        Caller(http),
+        _ => new FixedWindowRateLimiterOptions { Window = TimeSpan.FromMinutes(1), PermitLimit = 20, QueueLimit = 0 }));
 });
 
 builder.Services.AddEndpointsApiExplorer();
@@ -161,12 +179,13 @@ app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
 app.Use(async (ctx,next)=>{
-    if ((ctx.Request.Path.StartsWithSegments("/api/v1/llm") || ctx.Request.Path.StartsWithSegments("/api/v1/tutor")) &&
+    if ((ctx.Request.Path.StartsWithSegments("/api/v1/llm") || ctx.Request.Path.StartsWithSegments("/api/v1/ai")) &&
         ctx.User.Identity?.IsAuthenticated==true) {
         var db=ctx.RequestServices.GetRequiredService<AcademyDbContext>();
         var uid=CurrentUserId(ctx.User);
         if(await db.ExamAttempts.AnyAsync(a=>a.OwnerUserId==uid && (MixedExams.Names.Contains(a.TemplateId) || a.TemplateId.StartsWith("paper-")) && a.Status=="in_progress")){
             ctx.Response.StatusCode=403;
+            await ctx.Response.WriteAsJsonAsync(new { code = "EXAM_LOCKED", message = "Nori is off during an exam." });
             return;
         }
     }
@@ -225,6 +244,7 @@ api.MapGet("/health", async (AcademyDbContext db, IGraderClient grader, Cancella
 // ============================================================================
 api.MapAccountEndpoints();
 api.MapMyLabEndpoints();
+api.MapAiEndpoints();
 
 // ============================================================================
 // Versioned Learning Catalog (Certifications, Blueprints, Courses, Lessons, Progress)
@@ -864,53 +884,12 @@ api.MapPost("/admin/questions", async (AdminCreateQuestionRequest req, ClaimsPri
 }).RequireAuthorization("AdminOnly");
 
 // ============================================================================
-// Stateless BYOK Multi-Provider LLM API Gateway
-// - Users supply their own API Key in `X-LLM-API-Key` header (never stored or logged)
-// - Enforces SSRF IP/DNS protections, Exam-Mode 403 block, and rate limiting
+// Setting up one's own AI provider: the catalogue, a trial of the key, and the models it may use.
+// The key arrives in `X-LLM-API-Key` and is never stored or logged. Questions go to /ai/chat.
 // ============================================================================
 api.MapGet("/llm/providers", (ILlmGatewayService gateway) =>
     Results.Ok(new { providers = gateway.ListProviders() })
 );
-
-api.MapPost("/llm/chat", async (
-    LlmChatProxyRequest req,
-    HttpRequest httpRequest,
-    ILlmGatewayService gateway,
-    CancellationToken ct) =>
-{
-    var apiKey = httpRequest.Headers["X-LLM-API-Key"].FirstOrDefault();
-    var response = httpRequest.HttpContext.Response;
-    async Task Relay(Stream source, CancellationToken token)
-    {
-        response.ContentType = "text/event-stream";
-        response.Headers.CacheControl = "no-store";
-        response.Headers["X-Accel-Buffering"] = "no";
-        var buffer = new byte[8192];
-        var total = 0;
-        int count;
-        while ((count = await source.ReadAsync(buffer, token)) > 0)
-        {
-            total += count;
-            if (total > 4 * 1024 * 1024) throw new InvalidDataException("Stream limit exceeded.");
-            await response.Body.WriteAsync(buffer.AsMemory(0, count), token);
-            await response.Body.FlushAsync(token);
-        }
-        if (total == 0) throw new InvalidDataException("Empty stream.");
-    }
-
-    var stream = httpRequest.GetTypedHeaders().Accept?.Any(t => t.MediaType == "text/event-stream" && t.Quality != 0) == true;
-    var res = await gateway.ExecuteAsync(req, apiKey, ct, stream ? Relay : null);
-    // Truncated streams are detected by the client via the missing completion event.
-    if (response.HasStarted) return Results.Empty;
-    if (!res.Ok)
-    {
-        return Results.Json(
-            new { code = res.ErrorCode, message = res.ErrorMessage },
-            statusCode: res.StatusCode
-        );
-    }
-    return Results.Ok(res.Data);
-}).RequireRateLimiting("llm-gateway");
 
 api.MapPost("/llm/test", async (
     LlmTestProxyRequest req,
@@ -927,7 +906,7 @@ api.MapPost("/llm/test", async (
         SystemPrompt: "Reply strictly with the single word OK.",
         Messages: [new LlmMessageDto("user", "ping")],
         Temperature: 0,
-        MaxTokens: 32
+        MaxTokens: 512
     );
     var res = await gateway.ExecuteAsync(pingReq, apiKey, ct);
     if (!res.Ok)
@@ -957,25 +936,6 @@ api.MapPost("/llm/models", async (
     }
     return Results.Ok(new { ok = true, models = res.Models });
 }).RequireRateLimiting("llm-gateway");
-
-// ============================================================================
-// Optional AI Tutor Endpoint (Strictly Disabled in Exam Mode, Read-Only)
-// ============================================================================
-api.MapPost("/tutor/ask", async (TutorAskRequest req, AcademyDbContext db) =>
-{
-    if (string.Equals(req.Mode, "exam", StringComparison.OrdinalIgnoreCase))
-    {
-        return Results.StatusCode(StatusCodes.Status403Forbidden);
-    }
-    var lessons = await db.Lessons.Where(l => l.Status == "published").AsNoTracking().Take(5).ToListAsync();
-    var citations = lessons.Select(l => l.TitleVi).ToList();
-    return Results.Ok(new
-    {
-        provider = "academy-grounded-readonly",
-        answer = $"[Read-Only Tutor] Đã đọc ngữ cảnh trạng thái Lab (không thay đổi cấu hình thiết bị và không truy cập đáp án thi). Gợi ý: kiểm tra `show ip interface brief`, `show vlan brief`, `show interfaces trunk` và đối chiếu trạng thái cổng/dây cáp Patch Panel trên thiết bị liên quan tới câu hỏi: \"{ContentSanitizer.SanitizeText(req.Question)}\".",
-        citations
-    });
-}).RequireAuthorization();
 
 app.Run();
 

@@ -78,9 +78,18 @@ services:
       ACADEMY_PUBLIC_URL: ${ACADEMY_PUBLIC_URL:-http://localhost:8080}
       # Only nginx (web) reaches the API on the internal network, so its X-Forwarded-* are trusted.
       ACADEMY_TRUST_FORWARDED_HEADERS: "true"
-      ACADEMY_AUTH_RATE_LIMIT: ${ACADEMY_AUTH_RATE_LIMIT:-20}
+      ACADEMY_AUTH_RATE_LIMIT: ${ACADEMY_AUTH_RATE_LIMIT:-40}
+      ACADEMY_REGISTER_RATE_LIMIT: ${ACADEMY_REGISTER_RATE_LIMIT:-50}
+      # Nori's free turns. The key belongs to this service alone: never to web, never as VITE_*.
+      DEEPINFRA_API_KEY: ${DEEPINFRA_API_KEY:-}
+      ACADEMY_AI_MODEL: ${ACADEMY_AI_MODEL:-deepseek-ai/DeepSeek-V4.1-Flash-1214}
+      ACADEMY_AI_REASONING: ${ACADEMY_AI_REASONING:-low}
+      ACADEMY_AI_DAILY_LIMIT: ${ACADEMY_AI_DAILY_LIMIT:-10}
+      ACADEMY_AI_DAILY_PER_IP: ${ACADEMY_AI_DAILY_PER_IP:-400}
+      ACADEMY_AI_DAILY_TOTAL: ${ACADEMY_AI_DAILY_TOTAL:-1000}
+      ACADEMY_AI_PER_MINUTE: ${ACADEMY_AI_PER_MINUTE:-6}
       ACADEMY_ALLOW_REGISTRATION: ${ACADEMY_ALLOW_REGISTRATION:-true}
-      ACADEMY_TERMS_VERSION: ${ACADEMY_TERMS_VERSION:-2026-12-26}
+      ACADEMY_TERMS_VERSION: ${ACADEMY_TERMS_VERSION:-2026-12-27}
       # First administrator (created only while no active admin exists; password >= 12 chars).
       ACADEMY_SEED_ADMIN_EMAIL: ${ACADEMY_SEED_ADMIN_EMAIL:-}
       ACADEMY_SEED_ADMIN_PASSWORD: ${ACADEMY_SEED_ADMIN_PASSWORD:-}
@@ -111,7 +120,7 @@ services:
       args:
         VITE_SUPPORT_EMAIL: ${VITE_SUPPORT_EMAIL:-}
         VITE_LEGAL_ENTITY: ${VITE_LEGAL_ENTITY:-OneNetLab}
-        VITE_TERMS_VERSION: ${ACADEMY_TERMS_VERSION:-2026-12-26}
+        VITE_TERMS_VERSION: ${ACADEMY_TERMS_VERSION:-2026-12-27}
     restart: unless-stopped
     logging: *logs
     healthcheck:
@@ -122,8 +131,13 @@ services:
       start_period: 10s
     depends_on:
       - api
+    environment:
+      # DetectionOnly logs what the firewall would block without blocking it.
+      MODSEC_RULE_ENGINE: ${ACADEMY_WAF_MODE:-On}
+    # Loopback only: the tunnel and Apache on this machine forward to it. From the network, a request
+    # could name any address in X-Forwarded-For and slip past the limits.
     ports:
-      - "8080:80"
+      - "127.0.0.1:8080:80"
     networks:
       - default
 

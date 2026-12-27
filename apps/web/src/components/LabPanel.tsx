@@ -3,7 +3,8 @@ import briefingsVi from '../features/academy/briefingsVi.json';
 import { pathLabs } from '../features/academy/pathLabs';
 import { LABS, PROBE_CHECKS, type ObjectiveResult } from '@ccna-sim/engine';
 import { useStudy } from '../state/study';
-import { useAiGateway } from '../state/aiGateway';
+import { AskNori } from '../features/nori/AskNori';
+import { lettered, pickedOptions, questionScene } from '../features/nori/scenes';
 import { useUiPrefs } from '../i18n/locale';
 import { Difficulty } from './LabCatalog';
 import { Inline, RichText } from './RichText';
@@ -85,39 +86,24 @@ function Objective({ result, index, shown }: { result: ObjectiveResult; index: n
             </div>
           )}
           <div style={{ marginTop: 4 }}>
-            <button
-              type="button"
-              className="btn-xs"
-              aria-label={`Explain quiz question ${index + 1} with AI`}
-              onClick={() => {
-                const letters = ['a', 'b', 'c', 'd', 'e'];
-                useAiGateway.getState().triggerContextAsk(
-                  {
-                    kind: 'question',
-                    question: {
-                      source: 'lab-quiz',
-                      questionId: `${run?.lab.id ?? 'lab'}-quiz-${index + 1}`,
-                      type: 'single-choice',
-                      domainTag: run?.lab.domain ?? '1.0',
-                      stem: check.question,
-                      choices: check.options.map((text, idx) => ({ id: letters[idx] ?? String(idx), text })),
-                      userSelectionSummary:
-                        chosen !== undefined ? `${(letters[chosen] ?? String(chosen)).toUpperCase()}. ${check.options[chosen]}` : undefined,
-                      isChecked: chosen !== undefined,
-                      isCorrect: status === 'pass',
-                      correctAnswerSummary:
-                        status === 'pass'
-                          ? `${(letters[check.answer] ?? String(check.answer)).toUpperCase()}. ${check.options[check.answer]}`
-                          : undefined,
-                      officialExplanation: status === 'pass' ? check.explain : undefined,
-                    },
-                  },
-                  'explain-question',
-                );
-              }}
-            >
-              {vi ? 'Giải thích bằng AI' : 'AI Explain'}
-            </button>
+            <AskNori
+              testId={`quiz-ask-${index}`}
+              scene={() =>
+                questionScene({
+                  source: 'lab-quiz',
+                  questionId: `${run?.lab.id ?? 'lab'}-quiz-${index + 1}`,
+                  type: 'single-choice',
+                  domainTag: run?.lab.domain ?? '1.0',
+                  stem: check.question,
+                  choices: lettered(check.options),
+                  userSelectionSummary: chosen === undefined ? undefined : pickedOptions(check.options, [chosen]),
+                  isChecked: chosen !== undefined,
+                  isCorrect: status === 'pass',
+                  correctAnswerSummary: pickedOptions(check.options, [check.answer]),
+                  officialExplanation: check.explain,
+                })
+              }
+            />
           </div>
         </div>
       </li>
@@ -318,20 +304,8 @@ export function LabPanel({ onBack, onOpen, onCollapse }: { onBack: () => void; o
         >
           {isVi ? 'Kiểm tra bài làm' : 'Check my work'}
         </button>
+        <AskNori testId="lab-ask-nori" />
         <Popover label={isVi ? 'Thao tác khác' : 'More actions'} icon="more" testId="lab-more-btn" iconOnly>
-          <button
-            type="button"
-            data-testid="lab-panel-ai-diagnose"
-            onClick={() => {
-              const file = useAiGateway.getState().refreshTopologyContextFile();
-              useAiGateway.getState().triggerContextAsk({ kind: 'lab', file }, 'diagnose-lab');
-            }}
-          >
-            <img src="./nori.svg" width="24" height="24" alt="" /> {isVi ? 'Nhờ AI phân tích' : 'AI Diagnose'}
-          </button>
-          <button type="button" onClick={() => useAiGateway.getState().openContextInspector()}>
-            {isVi ? 'Dữ liệu gửi AI' : 'Context file'}
-          </button>
           {!showSolution && (
             <button type="button" onClick={() => window.confirm(isVi ? 'Xem lời giải mẫu?' : 'Show the model answer?') && revealSolution()}>
               {isVi ? 'Xem lời giải' : 'Show solution'}

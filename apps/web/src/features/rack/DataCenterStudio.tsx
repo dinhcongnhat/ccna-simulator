@@ -15,7 +15,9 @@ import type { SerialLine } from '../devices/pc/Putty';
 import { DeviceConfigModal } from '../../components/DeviceConfigModal';
 import { DeviceConfigView } from '../../components/DeviceConfigView';
 import { useStudio } from '../../state/studio';
-import { useAiGateway } from '../../state/aiGateway';
+import { AskNori } from '../nori/AskNori';
+import { roomScene } from '../nori/scenes';
+import { useNori, useNoriContext } from '../nori/store';
 import { t, useUiPrefs } from '../../i18n/locale';
 import { CORE_50_SET, getLabVi } from '../academy/ccnaLabsVi';
 import { Rack2DElevation } from './Rack2DElevation';
@@ -181,6 +183,8 @@ export function DataCenterStudio() {
   const activeEngineDevice = activeCliDevice ? runtime.engineAdapter.getEngineDevice(activeCliDevice.id) : undefined;
   const activeShell = activeCliDevice ? runtime.engineAdapter.shellFor(activeCliDevice.id, 'console') : undefined;
 
+  useNoriContext(roomScene(() => activeCliDevice && { name: activeCliDevice.hostname, shell: activeShell }));
+
   const guiProjected = guiConfigDeviceId ? projection.devices.find((d) => d.id === guiConfigDeviceId) : undefined;
   const guiEngineDevice = guiConfigDeviceId ? runtime.engineAdapter.getEngineDevice(guiConfigDeviceId) : undefined;
   const guiShell = guiConfigDeviceId ? runtime.engineAdapter.shellFor(guiConfigDeviceId, 'console') : undefined;
@@ -273,6 +277,7 @@ export function DataCenterStudio() {
         <span>{gradingBusy ? '…' : t(locale, 'checkObjectives')}</span>
       </button>
 
+      <AskNori testId="dc-ask-nori" />
       <div className="dc-more-wrap" ref={more}>
         <button
           type="button"
@@ -288,6 +293,10 @@ export function DataCenterStudio() {
         </button>
         {moreOpen && (
           <div className="dc-more-popover" role="group" aria-label={isVi ? 'Thêm công cụ' : 'More tools'}>
+            {/* A phone has no room for it in the bar. */}
+            <button type="button" className="dc-nori-item" data-testid="dc-nori-item" onClick={run(() => useNori.getState().show(true))}>
+              <img src="./nori.svg" width="20" height="20" alt="" /> {isVi ? 'Hỏi Nori' : 'Ask Nori'}
+            </button>
             <label className="dc-more-lab">
               {isVi ? 'Mở bài mẫu' : 'Open a sample lab'}
               <select
@@ -324,20 +333,6 @@ export function DataCenterStudio() {
             </button>
             <button type="button" onClick={run(() => dispatch({ type: 'sim.converge', maxRounds: 8 }))}>
               {t(locale, 'converge')}
-            </button>
-            <hr />
-            <button
-              type="button"
-              data-testid="dc-ai-diagnose-btn"
-              onClick={run(() => {
-                const file = useAiGateway.getState().refreshDataCenterContextFile();
-                useAiGateway.getState().triggerContextAsk({ kind: 'lab', file }, 'diagnose-lab');
-              })}
-            >
-              <img src="./nori.svg" width="24" height="24" alt="" /> {isVi ? 'Hỏi AI về bài này' : 'Ask AI about this lab'}
-            </button>
-            <button type="button" data-testid="dc-ai-context-btn" onClick={run(() => useAiGateway.getState().openContextInspector())}>
-              {isVi ? 'Xem ngữ cảnh AI' : 'AI context'}
             </button>
             <hr />
             <button type="button" onClick={() => void saveDraftNow()}>

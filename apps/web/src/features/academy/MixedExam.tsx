@@ -10,6 +10,8 @@ import { useAuth } from '../../state/auth';
 import { useExam } from '../../state/exam';
 import { usePbq } from '../../state/pbq';
 import { LabDesk } from './LabDesk';
+import { AskNori } from '../nori/AskNori';
+import { questionScene } from '../nori/scenes';
 
 import '../../components/pbq/pbq.css';
 
@@ -286,6 +288,32 @@ function Review({ result }: { result: Result }) {
             </p>
           ))}
           <p>{(vi && explanationVi) || explanation}</p>
+          <p>
+            <AskNori
+              testId={`mixed-review-ai-${i}`}
+              action="explain"
+              label={['Nhờ Nori giải thích', 'Explain with Nori']}
+              scene={() =>
+                questionScene({
+                  source: 'exam-review',
+                  questionId: item.id,
+                  type: item.lab ? 'CLI lab' : item.rows.length ? 'matching' : item.choose > 1 ? 'multi-choice' : 'single-choice',
+                  domainTag: item.domain,
+                  stem: (vi && item.promptVi) || item.prompt,
+                  choices: item.choices.map((c, j) => ({ id: String.fromCharCode(97 + j), text: vi ? (item.choicesVi?.[j] ?? c) : c })),
+                  userSelectionSummary: item.lab
+                    ? checks?.map((c) => `${c.ok ? '[PASS]' : '[FAILED]'} ${c.label}`).join('\n')
+                    : item.rows.length
+                      ? item.rows.map((r, j) => `${r} -> ${selectedIds[j] || '?'}`).join('; ')
+                      : selectedIds.join(', '),
+                  isChecked: true,
+                  isCorrect: score === 1,
+                  correctAnswerSummary: item.rows.length ? item.rows.map((r, j) => `${r} -> ${answers[j]}`).join('; ') : answers.join(', '),
+                  officialExplanation: (vi && explanationVi) || explanation,
+                })
+              }
+            />
+          </p>
           {score < 1 && practice && <a href={'#/labs/' + practice}>{vi ? 'Thực hành lại' : 'Practise in lab'} →</a>}
         </details>
       ))}

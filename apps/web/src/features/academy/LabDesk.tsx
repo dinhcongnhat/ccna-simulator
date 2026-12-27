@@ -6,6 +6,9 @@ import { DeviceTerminal } from '../../components/DeviceTerminal';
 import { Glyph } from '../../components/Glyph';
 import { assess, schedule, type Logs, type Task } from './labTasks';
 import '../../components/pbq/pbq.css';
+import { AskNori } from '../nori/AskNori';
+import { deskScene } from '../nori/scenes';
+import { useNoriContext } from '../nori/store';
 import './assessment.css';
 
 const useVi = () => useUiPrefs((s) => s.locale === 'vi');
@@ -39,6 +42,8 @@ export function LabDesk({
     mark(undefined);
     listener.current(session.log.slice());
   }, [session]);
+  // Only a practice lab has a task of its own; the ones of an exam are locked.
+  useNoriContext(task && deskScene(id, task.title, session, () => active.hostname, () => task.objectives.map(({ label }, i) => ({ label, ok: marks?.[i] }))));
   const labels = vi ? ['Sơ đồ', 'Nhiệm vụ', 'Hướng dẫn'] : ['Topology', 'Tasks', 'Guidelines'];
   return (
     <div className="lab-desk">
@@ -137,6 +142,7 @@ export function LabDesk({
             >
               {vi ? 'Chấm lab' : 'Grade lab'}
             </button>
+            <AskNori testId="desk-ask-nori" />
           </footer>
         )}
       </section>

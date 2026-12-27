@@ -4,7 +4,7 @@ import { useUiPrefs } from '../../i18n/locale';
 import { BrandMark, BrandName, brandText } from '../../components/BrandLogo';
 
 /** Version shown on the pages; keep in step with ACADEMY_TERMS_VERSION on the API. */
-export const TERMS_VERSION = (import.meta.env.VITE_TERMS_VERSION as string | undefined) ?? '2026-12-26';
+export const TERMS_VERSION = (import.meta.env.VITE_TERMS_VERSION as string | undefined) ?? '2026-12-27';
 const ENTITY = (import.meta.env.VITE_LEGAL_ENTITY as string | undefined) ?? 'OneNetLab';
 const CONTACT = import.meta.env.VITE_SUPPORT_EMAIL as string | undefined;
 

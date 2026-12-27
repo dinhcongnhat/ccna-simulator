@@ -14,6 +14,8 @@ import { useSimClock } from '../../state/clock';
 import { track } from '../../state/learning';
 import { openConsole, toLab, type BookNet, type BookSpot, type Commands } from './bookDesk';
 import '../../components/pbq/pbq.css';
+import { bookLabScene } from '../nori/scenes';
+import { useNoriContext } from '../nori/store';
 import './bookLab.css';
 
 class Bench {
@@ -84,6 +86,14 @@ export default function BookLab({ net, spot, vi, close }: { net: BookNet; spot?:
   const current = steps[step];
   const lines = useMemo((): Commands => (current ? current.cmds : (page?.cmds ?? []).map(([d, l]) => [d, [l]])), [current, page]);
   const printed = steps.length ? steps.flatMap((s) => s.cmds) : lines;
+  useNoriContext(
+    bookLabScene(net.id, live.run, () => ({
+      device: live.device,
+      shell: live.shell(live.device, printed),
+      results: live.results,
+      step: current && `${current.title}\n${current.text}\nCommands printed in the book: ${current.cmds.map(([d, l]) => `${d}: ${l.join('; ')}`).join(' | ')}`,
+    })),
+  );
   const pick = (name: string) => {
     live.device = name;
     redraw();

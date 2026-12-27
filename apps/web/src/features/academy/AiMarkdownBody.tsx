@@ -1,4 +1,5 @@
 import { Fragment, useState } from 'react';
+import { useUiPrefs } from '../../i18n/locale';
 
 interface Block {
   kind: 'code' | 'text';
@@ -8,14 +9,16 @@ interface Block {
 
 function splitCodeBlocks(markdown: string): Block[] {
   const blocks: Block[] = [];
-  const regex = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
+  // A block that is still being written is shown as code already.
+  if ((markdown.match(/^\s*```/gm)?.length ?? 0) % 2) markdown += '\n```';
+  const regex = /```([^\n`]*)\n([\s\S]*?)```/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = regex.exec(markdown)) !== null) {
     if (match.index > lastIndex) {
       blocks.push({ kind: 'text', content: markdown.slice(lastIndex, match.index) });
     }
-    blocks.push({ kind: 'code', lang: match[1] || 'cli', content: (match[2] ?? '').replace(/\n$/, '') });
+    blocks.push({ kind: 'code', lang: match[1]?.trim(), content: (match[2] ?? '').replace(/\n$/, '') });
     lastIndex = regex.lastIndex;
   }
   if (lastIndex < markdown.length) {
@@ -41,7 +44,11 @@ function renderInline(text: string) {
   });
 }
 
+/** The name after the fence is the device the commands are for. */
+const LANGUAGES = /^(|ios|cli|cisco|cisco-ios|text|txt|plaintext|bash|sh|shell|console|config)$/i;
+
 function CodeBlock({ lang, content }: { lang: string; content: string }) {
+  const vi = useUiPrefs((s) => s.locale) === 'vi';
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -57,9 +64,9 @@ function CodeBlock({ lang, content }: { lang: string; content: string }) {
   return (
     <div className="ai-code-block" translate="no">
       <div className="ai-code-head">
-        <span className="ai-code-lang">{lang}</span>
+        <span className="ai-code-lang">{LANGUAGES.test(lang) ? 'CLI' : lang}</span>
         <button type="button" className="btn-xs" onClick={() => void handleCopy()}>
-          {copied ? 'Copied ✓' : 'Copy'}
+          {copied ? (vi ? 'Đã chép ✓' : 'Copied ✓') : vi ? 'Chép' : 'Copy'}
         </button>
       </div>
       <pre>
@@ -79,9 +86,9 @@ export function AiMarkdownBody({ text }: { text: string }) {
     <div className="ai-md-body">
       {blocks.map((block, bIdx) => {
         if (block.kind === 'code') {
-          return <CodeBlock key={bIdx} lang={block.lang ?? 'ios'} content={block.content} />;
+          return <CodeBlock key={bIdx} lang={block.lang ?? ''} content={block.content} />;
         }
-        const lines = block.content.split('\n');
+        const lines = block.content.trim().split('\n');
         return (
           <div key={bIdx} className="ai-md-text">
             {lines.map((line, lIdx) => {

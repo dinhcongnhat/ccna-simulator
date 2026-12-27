@@ -6,7 +6,7 @@ import { useSimClock } from '../state/clock';
 import { useNetwork } from '../state/network';
 import { useUiPrefs } from '../i18n/locale';
 import { ErrorBoundary } from './ErrorBoundary';
-import { ConsoleSession, type ModeHint } from './consoleSession';
+import { ConsoleSession, sessions, type ModeHint } from './consoleSession';
 
 /** `R1(config-if)#` to `R1(config)#`. */
 const promptAt = (prompt: string, suffix: string) => `${prompt.replace(/(\([^)]*\))?[>#]\s*$/, '')}${suffix}`;
@@ -77,9 +77,6 @@ function WrongPrompt({ hint, type, close }: { hint: ModeHint; type: (line: strin
     </div>
   );
 }
-
-/** One session per shell: each device keeps its own screen, like separate console windows. */
-const sessions = new WeakMap<Shell, ConsoleSession>();
 
 function greeting(device: Device): string[] {
   // Like a real console line: the MOTD banner, then the exec banner, before the first prompt.

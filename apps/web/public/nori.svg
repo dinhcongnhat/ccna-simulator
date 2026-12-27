@@ -1,20 +1,227 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 208 204" stroke-linecap="round" stroke-linejoin="round">
+ <title>Nori</title>
+ <style>
+  /* A plain URL is the still icon. The selected fragment only changes this instance. */
+  .route, .joy, .concern, .voice { display: none; }
+  #thinking:target ~ .route,
+  #happy:target ~ .head .joy,
+  #speaking:target ~ .head .voice,
+  #worried:target ~ .head .concern { display: inline; }
+  #happy:target ~ .head .eyes,
+  #worried:target ~ .head .eyes,
+  #worried:target ~ .head .grin,
+  #speaking:target ~ .head .grin { display: none; }
+  #worried:target ~ .status { fill: #ff9873; }
+  .head { transform-origin: 90px 104px; }
+  .jack { transform-origin: 181px 137px; }
+  .eyes { transform-origin: 90px 94px; }
+  .wink { opacity: 0; }
+  .ear { transform-origin: 46px 66px; }
+  #thinking:target ~ .head { transform: translateY(4px) rotate(-6deg) scale(.94); }
+  #thinking:target ~ .head .gaze { transform: translate(4px,-6px); }
+  #worried:target ~ .head { transform: translateY(5px) rotate(4deg) scale(.96); }
+  #welcome:target ~ .head { transform: rotate(-4deg) scale(.97); }
+  #listening:target ~ .head { transform: translateY(4px) rotate(3deg) scale(.97); }
+  #listening:target ~ .head .gaze { transform: translateY(4px); }
+  @media (prefers-reduced-motion: no-preference) {
+   /* Greet the learner once when opening an empty conversation. */
+   #welcome:target ~ .head .right-eye { animation: close-eye 1.3s ease-in-out; }
+   #welcome:target ~ .head .wink { animation: wink 1.3s ease-in-out; }
+   #home:target ~ .head, #welcome:target ~ .head { animation: listen 5.6s ease-in-out infinite; }
+   #home:target ~ .head .gaze, #welcome:target ~ .head .gaze { animation: look 5.6s ease-in-out infinite; }
+   #home:target ~ .head .ear, #welcome:target ~ .head .ear { animation: twitch 5.6s ease-in-out infinite; }
+   #home:target ~ .head .second, #welcome:target ~ .head .second { animation-delay: .18s; }
+   #home:target ~ .jack, #welcome:target ~ .jack { animation: wag 2.8s ease-in-out infinite; }
+   #home:target ~ .head .radio path, #welcome:target ~ .head .radio path { animation: ping 2.8s ease-out infinite; }
+   #home:target ~ .head .radio path:first-child, #welcome:target ~ .head .radio path:first-child { animation-delay: .2s; }
+   #listening:target ~ .head .gaze { animation: read 3.6s ease-in-out infinite; }
+   #listening:target ~ .head .ear { animation: twitch 4s ease-in-out; }
+
+   /* The eyes and head follow the packet from one node to the next. */
+   #thinking:target ~ .route .hop { animation: hop 2.8s ease-in-out infinite; }
+   #thinking:target ~ .head { animation: ponder 2.8s ease-in-out infinite; }
+   #thinking:target ~ .head .gaze { animation: track 2.8s ease-in-out infinite; }
+   #thinking:target ~ .head .radio { opacity: .55; }
+   #thinking:target ~ .status rect { animation: activity 1.4s ease-in-out infinite; }
+   #thinking:target ~ .status rect:nth-child(2) { animation-delay: .18s; }
+   #thinking:target ~ .status rect:nth-child(3) { animation-delay: .36s; }
+   #thinking:target ~ .status rect:nth-child(4) { animation-delay: .54s; }
+
+   :target ~ .head .eyes { animation: blink 4.2s ease-in-out infinite; }
+   :target ~ .cable .packet { animation: transfer 2.8s linear infinite; }
+   #thinking:target ~ .cable .packet { animation-duration: 1.4s; }
+   #speaking:target ~ .cable .packet { animation-direction: reverse; animation-duration: 1.2s; }
+   #speaking:target ~ .head { animation: nod 1.6s ease-in-out infinite; }
+   #speaking:target ~ .head .voice { transform-origin: 90px 130px; animation: talk .9s ease-in-out infinite; }
+   #happy:target ~ .head { animation: perk .7s ease-out; }
+   #happy:target ~ .jack { animation: wag .7s ease-in-out 2; }
+   #worried:target ~ .head { animation: dip .7s ease-in-out; }
+   #worried:target ~ .cable .packet { display: none; }
+  }
+  @keyframes listen {
+   0%, 100% { transform: scale(.98); }
+   18%, 34% { transform: rotate(5deg) scale(.96); }
+   62% { transform: translateY(3px) rotate(-3deg) scale(.98); }
+  }
+  @keyframes look {
+   10%, 40% { transform: translate(7px,-2px); }
+   60%, 77% { transform: translate(-3px,2px); }
+  }
+  @keyframes read {
+   0%, 100% { transform: translate(-5px,4px); }
+   70%, 86% { transform: translate(5px,4px); }
+  }
+  @keyframes twitch {
+   0%, 4%, 12%, 76%, 85%, 100% { transform: none; }
+   8%, 80% { transform: rotate(-9deg); }
+  }
+  @keyframes wag { 50% { transform: rotate(-9deg); } }
+  @keyframes ping { 0%, 40%, 100% { opacity: 1; } 68% { opacity: .22; } }
+  @keyframes hop {
+   0%, 8%, 96%, 100% { transform: translate(0,0); }
+   23%, 31%, 73%, 81% { transform: translate(26px,-19px); }
+   46%, 58% { transform: translate(52px,0); }
+  }
+  @keyframes ponder {
+   0%, 8%, 96%, 100% { transform: translateY(5px) rotate(-7deg) scale(.93); }
+   25%, 75% { transform: translateY(5px) scale(.96); }
+   46%, 58% { transform: translateY(5px) rotate(7deg) scale(.93); }
+  }
+  @keyframes track {
+   0%, 8%, 96%, 100% { transform: translate(-7px,-4px); }
+   23%, 31%, 73%, 81% { transform: translateY(-6px); }
+   46%, 58% { transform: translate(7px,-4px); }
+  }
+  @keyframes activity { 0%, 48%, 100% { opacity: .28; } 22% { opacity: 1; } }
+  @keyframes blink { 0%, 32%, 37%, 100% { transform: scaleY(1); } 34.5% { transform: scaleY(.1); } }
+  @keyframes close-eye { 0%, 34%, 80%, 100% { opacity: 1; } 41%, 73% { opacity: 0; } }
+  @keyframes wink { 0%, 34%, 80%, 100% { opacity: 0; } 41%, 73% { opacity: 1; } }
+  @keyframes transfer { from { stroke-dashoffset: 10; } to { stroke-dashoffset: -127; } }
+  @keyframes nod { 22%, 55% { transform: translateY(4px) scale(.98); } }
+  @keyframes talk { 0%, 40%, 79%, 100% { transform: scaleY(.23); } 16%, 58%, 90% { transform: scaleY(1); } }
+  @keyframes perk { 24% { transform: translateY(5px) scale(1,.94); } 60% { transform: rotate(-4deg) scale(.97); } }
+  @keyframes dip { 45% { transform: translateY(8px) rotate(-3deg) scale(.97); } }
+ </style>
  <defs>
-  <linearGradient id="rim" x2=".3" y2="1"><stop stop-color="#a2fbff"/><stop offset=".42" stop-color="#358bf8"/><stop offset="1" stop-color="#103392"/></linearGradient>
-  <radialGradient id="shell" cx=".42" cy=".24" r=".76"><stop stop-color="#fff"/><stop offset=".68" stop-color="#e6f4ff"/><stop offset=".9" stop-color="#9dbbf0"/><stop offset="1" stop-color="#5e80c2"/></radialGradient>
-  <linearGradient id="visor" x2=".22" y2="1"><stop stop-color="#1d4776"/><stop offset=".48" stop-color="#051734"/><stop offset="1" stop-color="#112c56"/></linearGradient>
-  <filter id="glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="3"/></filter>
-  <g id="eyes" fill="#63faff"><rect x="40" y="57" width="10" height="19" rx="5"/><rect x="78" y="57" width="10" height="19" rx="5"/><path d="M57 79q7 8 14 0" fill="none" stroke="#63faff" stroke-width="3.5" stroke-linecap="round"/></g>
+  <linearGradient id="blue" x1=".3" x2=".65" y2="1">
+   <stop stop-color="#47ebff"/><stop offset=".28" stop-color="#1397ff"/>
+   <stop offset=".68" stop-color="#2951e5"/><stop offset="1" stop-color="#27218b"/>
+  </linearGradient>
+  <radialGradient id="crown" cx=".48" cy="0" r=".92">
+   <stop stop-color="#70f6ff"/><stop offset=".35" stop-color="#12a6ff"/>
+   <stop offset=".7" stop-color="#2459ee"/><stop offset="1" stop-color="#29259d"/>
+  </radialGradient>
+  <linearGradient id="ice" x2=".15" y2="1">
+   <stop stop-color="#cafbff"/><stop offset=".45" stop-color="#fff"/>
+   <stop offset=".8" stop-color="#ccedff"/><stop offset="1" stop-color="#74a5e6"/>
+  </linearGradient>
+  <linearGradient id="glass" x2=".24" y2="1">
+   <stop stop-color="#285892"/><stop offset=".5" stop-color="#061637"/><stop offset="1" stop-color="#102669"/>
+  </linearGradient>
+  <linearGradient id="light" x2="0" y2="1">
+   <stop stop-color="#fff"/><stop offset=".38" stop-color="#75fff0"/><stop offset="1" stop-color="#08caff"/>
+  </linearGradient>
+  <linearGradient id="gold" x2="0" y2="1">
+   <stop stop-color="#fff8a0"/><stop offset=".9" stop-color="#ff9c28"/>
+  </linearGradient>
+  <filter id="aura" x="-100%" y="-100%" width="300%" height="300%">
+   <feGaussianBlur stdDeviation="3.4"/>
+  </filter>
+  <g id="ear">
+   <path d="M28 84Q10 55 15 12Q16 4 24 7Q61 20 79 55Z" fill="url(#blue)" stroke="#102b65" stroke-width="3.5"/>
+   <path d="M18 27Q16 4 28 12Q56 25 66 40Q47 24 28 19Q21 16 18 27" fill="#acfaff"/>
+   <path d="M34 69Q23 50 24 21Q49 31 65 55Z" fill="url(#glass)" stroke="#77dfff" stroke-width="2.5"/>
+   <path d="M41 64V49l-7-9v-5m17 24V48" fill="none" stroke="#46ecff" stroke-width="3"/>
+   <g fill="#aafffa"><circle cx="34" cy="35" r="3.5"/><circle cx="51" cy="47" r="3"/></g>
+  </g>
+  <g id="eye">
+   <rect x="49" y="81" width="17" height="26" rx="8.5" fill="#00eaff" filter="url(#aura)"/>
+   <rect x="49" y="81" width="17" height="26" rx="8.5" fill="url(#light)"/>
+   <circle cx="54" cy="86" r="3.5" fill="#fff"/>
+  </g>
+  <g id="port">
+   <rect width="17" height="13" rx="2" fill="#040e29" stroke="#668cc9" stroke-width="1.5"/>
+   <path d="M4 2v3m3-3v3m3-3v3m3-3v3" stroke="#ffcf57" stroke-width="1.6"/>
+   <path d="M6 11h5" stroke="#3e6499" stroke-width="2"/>
+  </g>
+  <g id="paw">
+   <path d="M47 134Q26 136 23 160Q24 175 42 165L55 141" fill="url(#blue)" stroke="#102b65" stroke-width="3"/>
+   <path d="M25 152Q35 141 47 151Q55 159 48 167Q43 174 31 171Q18 168 25 152Z" fill="url(#ice)" stroke="#14377d" stroke-width="3"/>
+   <path d="M34 170l-1-6m9 5-1-6" stroke="#78a7d9" stroke-width="2.5"/>
+  </g>
+  <path id="wire" d="M112 181C165 205 195 168 182 122"/>
  </defs>
- <path d="M64 31V12" stroke="url(#rim)" stroke-width="6"/><circle cx="64" cy="10" r="7" fill="#39ebff" stroke="#1364d6" stroke-width="3"/>
- <path d="M28 126Q28 96 64 96T100 126" fill="url(#shell)"/>
- <path d="M45 110l12 14h14l12-14" fill="url(#rim)"/><path d="M58 115h12" stroke="#59ffff" stroke-width="4" stroke-linecap="round"/>
- <rect x="2" y="51" width="124" height="39" rx="14" fill="url(#rim)" stroke="#143c85" stroke-width="2"/>
- <rect x="6" y="61" width="116" height="20" rx="6" fill="#6dfcff"/>
- <path d="M12 69Q10 21 64 21t52 48q0 42-52 42T12 69Z" fill="url(#shell)" stroke="#508fe4" stroke-width="2"/>
- <path d="M27 43Q46 14 91 32" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
- <rect x="20" y="42" width="88" height="52" rx="25" fill="url(#visor)" stroke="url(#rim)" stroke-width="3"/>
- <path d="M27 60q6-15 24-14h37q-40 4-61 14" fill="#94dcff" opacity=".47"/>
- <use href="#eyes" filter="url(#glow)"/><use href="#eyes"/>
- <path d="M115 79q-1 21-26 21" fill="none" stroke="#17488b" stroke-width="4"/><rect x="79" y="96" width="15" height="8" rx="4" fill="#30e3ff" stroke="#164891" stroke-width="2"/>
+ <g id="home"/><g id="welcome"/><g id="listening"/><g id="thinking"/><g id="speaking"/><g id="happy"/><g id="worried"/>
+
+ <!-- Ethernet tail and transparent connector -->
+ <g class="cable" fill="none">
+  <use href="#wire" stroke="#11285c" stroke-width="18"/>
+  <use href="#wire" stroke="#198eff" stroke-width="12"/>
+  <use href="#wire" stroke="#5ce9ff" stroke-width="4"/>
+  <use class="packet" href="#wire" stroke="#fbffa6" stroke-width="6" stroke-dasharray="10 127" stroke-dashoffset="-54"/>
+ </g>
+ <g class="jack">
+  <g transform="rotate(8 181 137)">
+   <path d="M171 109v14l5 14h12l5-14v-14" fill="url(#blue)" stroke="#102b65" stroke-width="3"/>
+   <path d="M174 121h16m-15 6h14" stroke="#7cf4ff" stroke-width="2.5"/>
+   <path d="M168 83h28v29l-4 5h-20l-4-5Z" fill="url(#ice)" stroke="#163976" stroke-width="3"/>
+   <path d="M171 85h22v15h-22Z" fill="#473572"/>
+   <path d="M171.5 85v11m3-11v11m3-11v11m3-11v11m3-11v11m3-11v11m3-11v11m3-11v11" stroke="#ffcb52" stroke-width="2"/>
+   <path d="M176 102v9m6-9v9m6-9v9" stroke-width="4" stroke="#1ab0ef"/>
+   <path d="M172 100h20" stroke="white" stroke-width="2"/>
+  </g>
+ </g>
+
+ <!-- Haunches and switch -->
+ <path d="M48 121Q33 140 38 171L35 185Q33 199 52 199H68Q76 198 79 191H101Q104 198 112 199H128Q147 199 145 185L142 171Q147 140 132 121Z" fill="url(#blue)" stroke="#102b65" stroke-width="4"/>
+ <path d="M40 189q10-10 27 0l4 6H48q-12 0-8-6m100 0q-10-10-27 0l-4 6h23q12 0 8-6" fill="url(#ice)"/>
+ <path d="M39 157l9-18h84l9 18Z" fill="#70c6ff" stroke="#102b65" stroke-width="3"/>
+ <rect x="38" y="153" width="104" height="31" rx="8" fill="url(#glass)" stroke="#081c4b" stroke-width="3.5"/>
+ <path d="M47 154h86" stroke="#90edff" stroke-width="2"/>
+ <g transform="translate(51 164)">
+  <use href="#port"/><use href="#port" x="20"/><use href="#port" x="40"/><use href="#port" x="60"/>
+ </g>
+ <g class="status" fill="#52ffc2">
+  <rect x="52" y="157" width="9" height="4" rx="2"/><rect x="72" y="157" width="9" height="4" rx="2"/>
+  <rect x="92" y="157" width="9" height="4" rx="2"/><rect x="112" y="157" width="9" height="4" rx="2"/>
+ </g>
+ <use href="#paw"/><use href="#paw" transform="translate(180 0) scale(-1 1)"/>
+
+ <g class="head">
+  <g class="ear"><use href="#ear"/></g>
+  <g transform="translate(180 0) scale(-1 1)"><g class="ear second"><use href="#ear"/></g></g>
+  <path d="M90 40Q31 36 22 84L8 78Q7 98 19 107L6 109Q12 128 46 137Q90 160 134 137Q168 128 174 109L161 107Q173 98 172 78L158 84Q149 36 90 40Z" fill="url(#crown)" stroke="#102b65" stroke-width="4"/>
+  <path d="M27 82Q36 38 97 43Q49 42 27 82M131 53Q147 58 153 81Z" fill="#a7faff"/>
+  <path d="M10 85l23 13Q24 101 14 95M170 85l-23 13Q156 101 166 95" fill="#63ebff"/>
+  <path d="M29 86Q47 66 90 100Q133 66 151 86L165 97L151 109L169 112Q159 127 129 135Q90 155 51 135Q21 127 11 112L29 109L15 97Z" fill="url(#ice)"/>
+  <path d="M90 78C51 53 27 62 29 91Q30 113 57 117Q74 119 90 111Q106 119 123 117Q150 113 151 91C153 62 129 53 90 78Z" fill="url(#glass)" stroke="#183b88" stroke-width="3.5"/>
+  <path d="M34 84Q38 59 75 74Q47 69 34 84M106 74Q140 59 146 84Q131 69 106 74" fill="#70caff" opacity=".58"/>
+  <g class="radio" fill="none" stroke="white" stroke-width="4">
+   <path d="M75 55q15-13 30 0"/><path d="M82 61q8-7 16 0"/><circle cx="90" cy="66" r="2.5" fill="white" stroke="none"/>
+  </g>
+  <g class="gaze"><g class="eyes">
+   <use href="#eye"/><use class="right-eye" href="#eye" x="65"/>
+   <g class="wink" fill="none">
+    <path d="M109 96q13-21 25 0" stroke="#72ffef" stroke-width="7"/>
+    <path d="M121 104h9" stroke="#ff92b6" stroke-width="4"/>
+   </g>
+  </g></g>
+  <g class="joy">
+   <path d="M44 96q13-25 26 0m40 0q13-25 26 0" fill="none" stroke="#72ffef" stroke-width="8"/>
+   <path d="M46 104h11m66 0h11" stroke="#ff92b6" stroke-width="5"/>
+  </g>
+  <g class="concern" fill="none" stroke="#7ffaff">
+   <path d="M44 87l19-9m54 0 19 9" stroke-width="5"/>
+   <path d="M58 94v8m64-8v8" stroke-width="12"/>
+   <path d="M80 135q10-12 20 0" stroke="#172654" stroke-width="4"/>
+  </g>
+  <path d="M81 117Q90 114 99 117Q100 121 90 126Q80 121 81 117Z" fill="#112451"/>
+  <path class="grin" d="M75 127q6 10 15-2 9 12 15 2" fill="none" stroke="#112451" stroke-width="3.8"/>
+  <path class="voice" d="M78 127Q90 122 102 127Q100 140 90 140Q80 140 78 127" fill="#fa7fa9" stroke="#102554" stroke-width="3.5"/>
+ </g>
+ <g class="route">
+  <path d="M64 31 90 12l26 19" fill="none" stroke="#3886ff" stroke-width="5"/>
+  <g fill="#83fffb" stroke="#134baf" stroke-width="3"><circle cx="64" cy="31" r="6"/><circle cx="90" cy="12" r="7"/><circle cx="116" cy="31" r="6"/></g>
+  <circle class="hop" cx="64" cy="31" r="5" fill="#ffcf51"/>
+ </g>
 </svg>

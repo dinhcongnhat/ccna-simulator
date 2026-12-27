@@ -90,6 +90,12 @@ export class ConsoleSession {
     for (const g of greeting) this.print(`${g}\n`);
   }
 
+  /** The end of the screen as plain text. */
+  recent(chars: number): string {
+    // eslint-disable-next-line no-control-regex
+    return this.log.slice(-chars).replace(/\u001b\[[0-9;]*[A-Za-z]/g, '').replace(/\r/g, '');
+  }
+
   get busy(): boolean {
     return this.job !== undefined || this.timer !== undefined;
   }
@@ -482,3 +488,9 @@ export class ConsoleSession {
     this.paint();
   }
 }
+
+/** One session per shell: each device keeps its own screen, like separate console windows. */
+export const sessions = new WeakMap<Shell, ConsoleSession>();
+
+/** What was typed last on a console and what came back. */
+export const consoleText = (shell: Shell | undefined, chars = 2500): string => (shell && sessions.get(shell)?.recent(chars)) ?? '';

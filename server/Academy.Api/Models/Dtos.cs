@@ -186,11 +186,19 @@ public sealed record AdminCreateQuestionRequest(
     string? Explanation
 );
 
-public sealed record TutorAskRequest(
-    [Required, MaxLength(1000)] string Question,
-    [MaxLength(4000)] string ContextSummary,
-    [Required] string Mode
+/// <summary>A question to Nori. The instructions are not part of it: the server adds them.</summary>
+public sealed record NoriChatRequest(
+    string? Place,
+    string? Action,
+    string? Language,
+    string? Question,
+    string? Context,
+    List<LlmMessageDto>? History,
+    NoriProvider? Provider
 );
+
+/// <summary>The learner's own provider; the key travels in the X-LLM-API-Key header.</summary>
+public sealed record NoriProvider(string? ProviderId, string? Model, string? BaseUrl, int? MaxTokens);
 
 public sealed record LlmMessageDto(
     [Required, MaxLength(16)] string Role,
@@ -206,7 +214,11 @@ public sealed record LlmChatProxyRequest(
     [Required] List<LlmMessageDto> Messages,
     double Temperature = 0.2,
     int MaxTokens = 1400
-);
+)
+{
+    /// <summary>Only for the model of the site.</summary>
+    public string? ReasoningEffort { get; init; }
+}
 
 public sealed record LlmTestProxyRequest(
     [Required, MaxLength(40)] string ProviderId,

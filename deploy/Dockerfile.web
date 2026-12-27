@@ -10,13 +10,35 @@ COPY apps/web ./apps/web
 # Public, non-secret values baked into the bundle (legal pages / footer).
 ARG VITE_SUPPORT_EMAIL=""
 ARG VITE_LEGAL_ENTITY="OneNetLab"
-ARG VITE_TERMS_VERSION="2026-12-26"
+ARG VITE_TERMS_VERSION="2026-12-27"
 ENV VITE_SUPPORT_EMAIL=$VITE_SUPPORT_EMAIL VITE_LEGAL_ENTITY=$VITE_LEGAL_ENTITY VITE_TERMS_VERSION=$VITE_TERMS_VERSION
 RUN npm run build -w @ccna-sim/web
 RUN find apps/web/dist -type f -size +1k \( -name '*.js' -o -name '*.mjs' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.json' -o -name '*.xml' \) -exec gzip -9 -k {} +
 
-FROM nginx:1.27-alpine
+# nginx with ModSecurity and the OWASP Core Rule Set, as user nginx. Pinned to one build: raise it on purpose
+# and run deploy/release/check-waf.sh.
+FROM owasp/modsecurity-crs:4.25.3-nginx-alpine-202612220412-lts@sha256:a382a12313fd81319d83d15450288828a21ef62bfd5247d44a9f9d622a7f1c44
+USER root
+# The image is made to stand in front of another server; here nginx serves the site itself, on port 80 as before
+# (Docker lets an ordinary user open it).
+RUN rm -rf /etc/nginx/templates/conf.d/default.conf.template /etc/nginx/templates/conf.d/logging.conf.template /etc/nginx/templates/includes \
+      /docker-entrypoint.d/01-check-low-port.sh /docker-entrypoint.d/10-generate-certificate.sh /docker-entrypoint.d/10-listen-on-ipv6-by-default.sh /docker-entrypoint.d/19-ssl-redirect-port.envsh \
+      /docker-entrypoint.d/9[236]-*.sh /docker-entrypoint.d/97-*.sh
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY deploy/security-headers.conf /etc/nginx/snippets/security-headers.conf
+COPY deploy/waf/before-crs.conf /opt/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf
+# What a visitor sends is not kept: the log has the address, the path and the rule, no headers and no body.
+ENV PORT=80 \
+    SERVER_NAME=onenetlab \
+    MODSEC_RULE_ENGINE=On \
+    MODSEC_REQ_BODY_LIMIT=30000000 \
+    MODSEC_REQ_BODY_NOFILES_LIMIT=30000000 \
+    MODSEC_RESP_BODY_ACCESS=Off \
+    MODSEC_AUDIT_ENGINE=RelevantOnly \
+    MODSEC_AUDIT_LOG_PARTS=AHZ \
+    MODSEC_AUDIT_LOG_RELEVANT_STATUS=^$ \
+    ALLOWED_METHODS="GET HEAD POST PUT DELETE OPTIONS"
+USER nginx
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
 EXPOSE 80
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD wget -q -O /dev/null http://127.0.0.1/

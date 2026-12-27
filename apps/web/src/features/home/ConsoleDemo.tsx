@@ -11,25 +11,20 @@ const commands: [string, string][] = [
 const length = commands.reduce((sum, [, command]) => sum + command.length, 0);
 
 export function ConsoleDemo({ running, vi }: { running: boolean; vi: boolean }) {
-  const [paused, setPaused] = useState(false);
   const [cursor, setCursor] = useState(39);
   useEffect(() => {
-    if (!running || paused) return;
+    if (!running) return;
     const timer = window.setInterval(() => setCursor(c => c >= length + 46 ? 0 : c + 1), 72);
     return () => window.clearInterval(timer);
-  }, [running, paused]);
+  }, [running]);
   let remaining = running ? cursor : length;
   const done = remaining >= length;
   return (
-    <section className="cli-demo" aria-label={vi ? 'Minh họa cấu hình mạng' : 'Network configuration demo'} data-play={running && !paused}>
+    <section className="cli-demo" aria-label={vi ? 'Minh họa cấu hình mạng' : 'Network configuration demo'} data-play={running}>
       <div className="cli-title">
         <svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" fill="none" aria-hidden="true"><path d="m4 5 7 7-7 7m9-1h8"/></svg>
         R1 · Console
         <span>{vi ? 'Minh họa' : 'Demo'}</span>
-        {running && <button type="button" onClick={() => setPaused(!paused)}
-          aria-label={paused ? (vi ? 'Tiếp tục gõ lệnh' : 'Resume typing') : (vi ? 'Tạm dừng gõ lệnh' : 'Pause typing')}>
-          <svg width="17" height="17" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d={paused ? 'M4 2l12 7-12 7z' : 'M4 3h3v12H4zm7 0h3v12h-3z'} /></svg>
-        </button>}
       </div>
       <NetworkDemo/>
       <div className="cli-lines" aria-hidden="true">

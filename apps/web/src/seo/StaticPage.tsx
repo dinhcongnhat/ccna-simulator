@@ -1,11 +1,12 @@
-import { DOMAINS, LABS, PBQ_BANK, type LabDefinition } from '@ccna-sim/engine';
+import { DOMAINS, PBQ_BANK, type LabDefinition } from '@ccna-sim/engine';
 import { RichText } from '../components/RichText';
 import { SiteHeader } from '../components/SiteHeader';
 import pbqVi from '../components/pbq/pbqVi.json';
 import { pathStages } from '../features/academy/pathStages';
 import { Footer } from '../features/home/Home';
 import type { Locale } from '../i18n/locale';
-import { labText } from './labs';
+import { terms, librarySize } from '../components/TermShelf';
+import { labText, publicLabs } from './labs';
 import { PAGES, pagePath, type PageId } from './pages';
 
 /**
@@ -53,22 +54,30 @@ function DomainList({ vi }: { vi: boolean }) {
 function Body({ id, locale }: { id: PageId; locale: Locale }) {
   const vi = locale === 'vi';
   switch (id) {
+    case 'textbooks':
+      return (
+        <>
+          <p>{librarySize(vi)}</p>
+          {terms.map(term => (
+            <section key={term.number}>
+              <h2>{vi ? 'Kỳ' : 'Term'} {term.number} · {term[locale]}</h2>
+              <ol>
+                {term.modules.map(book => (
+                  <li key={book.file}>{vi ? book.title : book.en} · {book.pages} {vi ? 'trang' : 'pages'}</li>
+                ))}
+              </ol>
+            </section>
+          ))}
+        </>
+      );
     case 'courses':
       return pathStages(locale, []).map((stage, i) => {
-        const own = stage.labs.filter((l) => !LABS.includes(l));
         return (
           <section key={stage.slug}>
             <h2>
               {i + 1}. {stage.title}
             </h2>
-            <LabLinks labs={stage.labs.filter((l) => LABS.includes(l))} locale={locale} />
-            {own.length > 0 && (
-              <ul>
-                {own.map((l) => (
-                  <li key={l.id}>{l.title}</li>
-                ))}
-              </ul>
-            )}
+            <LabLinks labs={stage.labs} locale={locale} />
             {stage.labs.length === 0 && (
               <p>{vi ? 'Bài học ngắn kèm câu hỏi kiểm tra và thực hành trên CLI.' : 'Short lessons with a quick check and hands-on CLI practice.'}</p>
             )}
@@ -79,7 +88,7 @@ function Body({ id, locale }: { id: PageId; locale: Locale }) {
       return domains.map((d) => (
         <section key={d}>
           <h2>{vi ? DOMAINS_VI[d] : DOMAINS[d]}</h2>
-          <LabLinks labs={LABS.filter((l) => l.domain === d)} locale={locale} />
+          <LabLinks labs={publicLabs(locale).filter((l) => l.domain === d)} locale={locale} />
         </section>
       ));
     case 'questions':
@@ -181,7 +190,7 @@ export function StaticPage({ id, lab, locale }: { id: PageId; lab?: LabDefinitio
               </>
             )}
             <h2>{vi ? 'Lab liên quan' : 'Related labs'}</h2>
-            <LabLinks locale={locale} labs={LABS.filter((l) => l.domain === lab.domain && l.id !== lab.id).slice(0, 6)} />
+            <LabLinks locale={locale} labs={publicLabs(locale).filter((l) => l.domain === lab.domain && l.id !== lab.id).slice(0, 6)} />
           </>
         ) : (
           <Body id={id} locale={locale} />

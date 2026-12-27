@@ -1,3 +1,4 @@
+import { useNori } from '../features/nori/store';
 import {useUiPrefs} from '../i18n/locale';
 import { MonitorButton } from "../features/devices/pc/Desktop";
 import {deviceMime,readDeviceDrop} from "./SandboxToolbar";
@@ -196,6 +197,16 @@ export const TopologyCanvas = memo(function TopologyCanvas({ onOpenGui, readOnly
     const timer = window.setTimeout(() => void canvas.current?.fitView(fit), 120);
     return () => clearTimeout(timer);
   }, [capture.open, fit]);
+  // Nori takes its room from the side: the diagram it talks about stays whole.
+  const noriOpen = useNori((s) => s.open);
+  const noriWas = useRef(noriOpen);
+  useEffect(() => {
+    const opened = noriOpen && !noriWas.current;
+    noriWas.current = noriOpen;
+    if (!opened) return;
+    const timer = window.setTimeout(() => void canvas.current?.fitView(fit), 120);
+    return () => clearTimeout(timer);
+  }, [noriOpen, fit]);
   const lastSize = useRef(topology.devices.size);
   const lastTopology = useRef(topology);
   const placedByDrop = useRef(false);

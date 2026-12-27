@@ -269,7 +269,7 @@
   }
 }
 /* The studio's tools take a row of their own. */
-@media (max-width: 880px) {
+@media (max-width: 960px) {
   .home-header.tight .home-wrap {
     height: auto;
     flex-wrap: wrap;

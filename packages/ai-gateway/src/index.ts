@@ -1,4 +1,4 @@
 export * from './providers';
-export * from './protocol-adapter';
 export * from './context-compiler';
-export * from './harness';
+export * from './findings';
+export * from './nori-client';

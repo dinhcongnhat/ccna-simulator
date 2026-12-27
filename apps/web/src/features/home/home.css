@@ -301,7 +301,7 @@
   width: 100%;
   justify-content: flex-start;
   gap: 14px;
-  padding-block: 21px;
+  padding-block: 16px;
   text-align: left;
 }
 .home-picker h3 svg:last-child {
@@ -571,8 +571,17 @@
     gap: 32px;
   }
   .home-demo {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
     margin-top: 34px;
   }
+  .home-picker { display: contents; }
+  .home-picker > .chosen { border-bottom: 0; }
+  .home-picker > .chosen ~ div { order: 2; }
+  .home-picker > .chosen + div { border-top: 1px solid var(--border); }
+  .home-tour .home-preview { order: 1; margin-bottom: 20px; }
   .home-picker h3 button {
     padding-block: 15px;
   }
@@ -701,7 +710,6 @@
 .cli-title { display: flex; gap: 10px; align-items: center; padding-inline: 4%; height: 48px; background: #11243e; border-bottom: 1px solid #25405a; }
 .cli-title > svg { color: var(--ice); }
 .cli-title span { margin-left: auto; color: #96bddc; font: 500 12px 'Cnet Home', sans-serif; }
-.cli-title button { height: 32px; width: 32px; border-radius: 8px; background: #ffffff0d; }
 .cli-map { display: block; width: 100%; background: radial-gradient(#4f84b142 .85px,transparent 1px) 0 0/14px 14px,#07192f; border-bottom: 1px solid #25405a; }
 .cli-lines { padding: 4.5%; height: calc(14em + 8cqw); font-size: min(15px,2.83cqw); line-height: 1.7; }
 .cli-lines b { color: var(--ice); font-weight: 500; }
@@ -733,15 +741,19 @@
 .mock-facts strong { display: block; font-size: clamp(30px,3.5vw,48px); line-height: 1.2; color: var(--ice); }
 .mock-preview p { color: #bdd2eb; }
 .mock-preview .home-btn { margin: 20px 0 24px; }
-.mock-tutor { display: flex; align-items: center; gap: 18px; border-top: 1px solid #274366; padding-top: 22px; }
+:root .mock-preview .mock-tutor { display: flex; align-items: center; gap: 16px; border-top: 1px solid #274366; padding-top: 22px; }
 .mock-tutor p { font-size: 14px; }
+.mock-tutor strong { display: inline-flex; align-items: center; gap: 8px; color: #83deff; font-size: 14px; margin-top: 10px; }
+.mock-tutor .nori-avatar { flex: none; filter: drop-shadow(0 5px 14px #1b99f04a); }
+.mock-tutor img { width: clamp(78px, 8vw, 112px); height: auto; }
+.mock-tutor:hover strong { color: white; }
 @media (max-width: 780px) {
   .home-stage { gap: 36px; padding-block: 40px; }
   .cli-demo { width: 100%; }
   .exam-guide { grid-template-columns: 1fr; gap: 16px; }
   .home-intro .home-summary { margin-inline: auto; }
-  .mock-tutor { align-items: flex-start; gap: 10px; }
-  .mock-tutor img { width: 46px; height: auto; }
+  :root .mock-preview .mock-tutor { align-items: flex-start; gap: 12px; }
+  .mock-tutor img { width: 76px; }
   .mock-options button { font-size: 13px; }
   .mock-facts span { font-size: 12px; }
 }
@@ -772,4 +784,30 @@
  .home-intro .home-slogan{margin-top:18px}
  .cnet-home .home-library-link {font-size:14px}
  .home-library p{font-size:14px}
+}
+
+.practice-guide { padding: clamp(48px, 6vw, 90px) 0 0; }
+.practice-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; justify-content: space-between; margin-bottom: 36px; }
+.practice-topics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 7%; }
+.practice-topics section { display: flex; gap: 18px; padding: 26px 0; border-top: 1px solid var(--border); }
+.practice-topics section > svg { flex: none; margin-top: 3px; color: var(--accent-hover); }
+.practice-topics h3 { font-size: 20px; line-height: 1.45; }
+.practice-topics p { font-size: 15px; margin: 8px 0 12px; color: var(--muted); }
+.practice-links { display: flex; flex-wrap: wrap; gap: 0 20px; }
+:root .practice-guide a { min-height: 36px; color: var(--accent-hover); font-size: 15px; font-weight: 600; }
+:root .practice-guide a:hover { text-decoration: underline; text-underline-offset: 4px; }
+@media (min-width: 781px) {
+  .home-tour .home-preview { position: sticky; top: 90px; align-self: start; }
+}
+@media (max-width: 780px) {
+  .practice-topics { grid-template-columns: 1fr; }
+  .practice-topics section { gap: 12px; padding-block: 20px; }
+  .practice-heading { margin-bottom: 20px; }
+  .practice-topics h3 { font-size: 18px; }
+  .practice-links { column-gap: 14px; }
+}
+@media (max-width: 460px) {
+  :root .mock-preview .mock-tutor { display: block; }
+  .mock-tutor .nori-avatar { float: left; margin-right: 12px; }
+  .mock-tutor strong { display: flex; clear: both; }
 }

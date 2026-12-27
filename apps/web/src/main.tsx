@@ -25,7 +25,7 @@ import { useAuth } from './state/auth';
 import { useUiPrefs } from './i18n/locale';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { isAccountPage } from './routes';
-import { describeView, readPath, setDocumentText } from './seo/pages';
+import { describeView, pageForHash, readPath, setDocumentText } from './seo/pages';
 
 const AccountPages = lazy(() => import('./features/auth/AccountPages').then((m) => ({ default: m.AccountPages })));
 const App = lazy(() => import('./App').then((m) => ({ default: m.App })));
@@ -69,7 +69,7 @@ function Entry() {
 
   // A single lab is named by the app, which has the catalog; the legal pages name themselves.
   useEffect(() => {
-    if (!/^#\/(labs\/|terms|privacy)/.test(hash)) setDocumentText(describeView(hash, locale));
+    if (!/^#\/(labs\/|terms|privacy)/.test(hash)) setDocumentText(describeView(hash, locale), locale, pageForHash(hash));
   }, [hash, locale]);
 
   // A hash route is a new page, including when it was opened from the footer.

@@ -35,7 +35,7 @@ test('the public home opens a guest console without preloading simulator code an
 
 test('the tour switches screenshots, zooms with keyboard dismissal, and links to legal pages', async ({ page }) => {
   await page.goto('./#/home');
-  for (const id of ['path', 'lab', 'exam', 'sandbox']) {
+  for (const id of ['path', 'lab', 'exam', 'desktop', 'room', 'projects', 'sandbox']) {
     const toggle = page.locator('[aria-controls="info-' + id + '"]');
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
@@ -186,19 +186,51 @@ test('the OAuth policy links open standalone documents and keep the existing has
   }
 });
 
-test('the console can pause and the exam guide compares both exam lengths', async ({ page }) => {
+test('the console continuously repeats without playback controls', async ({ page }) => {
+  await page.clock.install();
   await page.goto('./');
-  const lines = page.locator('.cli-lines');
+  const demo = page.locator('.cli-demo');
+  await expect(demo).toHaveAttribute('data-play', 'true');
+  await expect(demo.getByRole('button')).toHaveCount(0);
+  const lines = demo.locator('.cli-lines');
   await expect(lines).toContainText('ip address');
-  await page.getByRole('button', { name: 'Tạm dừng gõ lệnh' }).click();
-  const before = await lines.textContent();
-  await page.waitForTimeout(300);
-  expect(await lines.textContent()).toBe(before);
-  await page.getByRole('button', { name: 'Tiếp tục gõ lệnh' }).click();
-  await expect.poll(() => lines.textContent()).not.toBe(before);
+  await page.clock.runFor(4200);
+  await expect(lines).toContainText('Success rate');
+  await page.clock.runFor(3800);
+  await expect(lines).not.toContainText('Success rate');
+  await page.clock.runFor(5600);
+  await expect(lines).toContainText('Success rate');
+});
+
+test('the exam guide compares both exam lengths', async ({ page }) => {
+  await page.goto('./');
   await expect(page.locator('.mock-facts')).toContainText('120');
   await page.locator('.mock-options button').first().click();
   await expect(page.locator('.mock-facts')).toContainText('24');
-  await page.locator('.mock-preview a').click();
+  await page.locator('.mock-preview a[href="#/exam"]').click();
   await expect(page.getByTestId('exam-cards')).toBeVisible();
+});
+
+test('Nori greets visitors and opens the tutor without sending a question', async ({ page }) => {
+  await page.goto('./#/home');
+  const link = page.locator('.mock-tutor');
+  await link.scrollIntoViewIfNeeded();
+  await expect(link.locator('picture')).toHaveAttribute('data-pose', 'home');
+  const avatar = link.locator('img');
+  const first = await avatar.screenshot();
+  await expect.poll(async () => (await avatar.screenshot()).equals(first)).toBe(false);
+  await link.focus();
+  await expect(link.locator('picture')).toHaveAttribute('data-pose', 'happy');
+  await link.press('Enter');
+  await expect(page.getByTestId('nori-panel')).toBeVisible();
+  await expect(page.getByTestId('nori-user')).toHaveCount(0);
+});
+
+test('topic links open the requested lab in the selected language', async ({ page }) => {
+  await page.goto('./en');
+  const links = page.locator('.practice-links a');
+  await expect(links).toHaveCount(24);
+  await links.getByText('OSPF', { exact: true }).click();
+  await expect(page).toHaveURL(/\/en\/labs\/ospf-single-area$/);
+  await expect(page.locator('.lab-panel')).toContainText('OSPF');
 });

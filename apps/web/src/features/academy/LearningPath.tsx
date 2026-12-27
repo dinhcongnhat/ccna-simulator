@@ -12,6 +12,8 @@ import { getLabVi } from './ccnaLabsVi';
 import { PathCable } from './PathCable';
 import { pathStages } from './pathStages';
 import { concepts, reading } from './foundations';
+import { AskNori } from '../nori/AskNori';
+import { useNoriContext } from '../nori/store';
 import data from './pathData.json';
 
 const topics = [
@@ -32,6 +34,15 @@ function Unit({ unit, index, done, complete }: { unit: (typeof data.units)[numbe
   const hidden = useCustomContent((s) => s.hiddenBuiltinLabIds);
   const [open, setOpen] = useState(false);
   const [picked, pick] = useState('');
+  useNoriContext(
+    open
+      ? {
+          key: `unit:${unit.url}`,
+          place: 'lesson',
+          context: () => [`# ${vi ? title : unit.title}`, vi ? note : unit.summary, ...unit.activities.flatMap((a) => [`\n## ${a.title}`, a.summary, ...a.notes])].join('\n').slice(0, 12_000),
+        }
+      : undefined,
+  );
   const [practised, setPractised] = useState(done);
   function passedCheck() {
     setPractised(true);
@@ -45,6 +56,7 @@ function Unit({ unit, index, done, complete }: { unit: (typeof data.units)[numbe
         {done ? '✓' : index + 1 + '.'} {vi ? title : unit.title}
       </summary>
       <p>{vi ? note : unit.summary}</p>
+      {open && <AskNori testId="unit-ask-nori" />}{' '}
       {related && !hidden.includes(related) && (
         <a href={'#/labs/' + related}>
           {brandText(vi ? 'Luyện chủ đề này trên console OneNetLab' : 'Related OneNetLab console exercise')} →

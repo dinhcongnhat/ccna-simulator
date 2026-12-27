@@ -21,9 +21,11 @@ for (const locale of ['vi', 'en'] as const) {
     for (const [view, url] of Object.entries(VIEWS)) {
       await page.goto(url);
       // While a view loads, the header drawn before it can still be there.
+      if (view === 'courses') await expect(page.getByTestId('ccna-path')).toBeVisible();
+      if (view === 'sandbox') await expect(page.locator('.layout.sandbox')).toBeVisible();
+      if (view === 'datacenter') await expect(page.getByTestId('grade-rack-lab-btn')).toBeVisible();
       await expect(page.locator('.home-header')).toHaveCount(1);
       await expect(page.getByTestId('header-login-btn')).toBeVisible();
-      if (view === 'datacenter') await expect(page.getByTestId('grade-rack-lab-btn')).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
       for (const width of WIDTHS) {
         await page.setViewportSize({ width, height: 560 });
@@ -57,23 +59,25 @@ test('an account can still be made from the sign-in page', async ({ page }) => {
 test('the tutor opens whole on a low screen, and its title stays while messages scroll', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 560 });
   await page.goto('./#/');
-  await page.getByRole('button', { name: 'Thao tác khác' }).click();
+  const long = `data: ${JSON.stringify({ t: 'Một dòng trả lời.\n\n'.repeat(12) })}\n\ndata: {"done":true,"remaining":5}\n\n`;
+  await page.route('**/api/v1/ai/status', (r) => r.fulfill({ json: { available: true, signedIn: true, limit: 10, remaining: 9, resetsAt: new Date(Date.now() + 1e7).toISOString() } }));
+  await page.route('**/api/v1/ai/chat', (r) => r.fulfill({ contentType: 'text/event-stream', body: long }));
   await page.getByTestId('sandbox-ask-ai').click();
-  const drawer = page.getByTestId('ai-tutor-drawer');
-  await expect(drawer).toBeVisible();
-  // A question without a key is answered with what to do first; several of them fill the list.
-  const input = drawer.getByLabel('Nhập câu hỏi cho trợ lý AI');
+  const panel = page.getByTestId('nori-panel');
+  const input = panel.getByLabel('Câu hỏi cho Nori');
   for (let i = 1; i <= 3; i++) {
     await input.fill(`Câu hỏi ${i}`);
     await page.keyboard.press('Enter');
-    await expect(drawer.getByTestId('ai-msg-assistant')).toHaveCount(i + 1);
+    await expect(panel.getByTestId('nori-assistant')).toHaveCount(i);
   }
-  await page.waitForTimeout(500);
-  expect(await drawer.evaluate((e) => e.scrollTop)).toBe(0);
-  const head = (await drawer.locator('.ai-gw-head').boundingBox())!;
+  expect(await panel.evaluate((e) => e.scrollTop)).toBe(0);
+  expect(await panel.locator('.nori-talk').evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+  // A long answer is read from its first line, right under the question.
+  await expect(panel.getByTestId('nori-user').last()).toBeInViewport({ ratio: 1 });
+  const head = (await panel.locator('.nori-head').boundingBox())!;
   const bar = (await page.locator('.home-header').boundingBox())!;
   expect(head.y).toBeGreaterThanOrEqual(bar.y + bar.height);
-  await expect(drawer.getByRole('button', { name: 'Đóng bảng Trợ lý AI' })).toBeInViewport({ ratio: 1 });
+  await expect(panel.getByTestId('nori-close')).toBeInViewport({ ratio: 1 });
   await expect(input).toBeInViewport({ ratio: 1 });
 });
 

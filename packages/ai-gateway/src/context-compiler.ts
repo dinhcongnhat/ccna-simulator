@@ -17,6 +17,7 @@ import {
 } from '@ccna-sim/engine';
 import type { LabGradeReport, SessionProjection } from '@ccna-sim/contracts';
 import type { LabSessionRuntime } from '@ccna-sim/lab-runtime';
+import { networkFindings } from './findings';
 
 export interface AiInterfaceSummary {
   name: string;
@@ -88,6 +89,8 @@ export interface AiObjectiveContext {
   status: 'pass' | 'fail' | 'untested';
   observed?: string;
   hint?: string;
+  /** What the objective checks, to see which devices it is about. */
+  about?: string;
 }
 
 export interface AiCaptureSample {
@@ -100,20 +103,14 @@ export interface AiCaptureSample {
 
 export interface AiAutoFinding {
   severity: 'error' | 'warning' | 'info';
-  layer: 'L1-Physical' | 'L2-Switching' | 'L3-Routing' | 'Objective';
+  layer: 'L1-Physical' | 'L2-Switching' | 'L3-Routing';
   device?: string;
   message: string;
 }
 
-/**
- * Deterministic, machine-readable Network Context File generated live whenever topology,
- * cables, rack state, or device CLI configurations change. Replaces expensive/imprecise
- * screenshot parsing with 100% factual ground truth from `@ccna-sim/engine`.
- */
+/** A network as Nori reads it, made from the state of the engine at the moment of the question. */
 export interface NetworkContextFile {
-  schemaVersion: 'academy-ai-context/v1';
   source: 'datacenter' | 'guided-lab' | 'sandbox';
-  generatedAtIso: string;
   revision: number;
   labId?: string;
   labTitle: string;
@@ -133,7 +130,6 @@ export interface NetworkContextFile {
     activeLinkCount: number;
     passedObjectives: number;
     totalObjectives: number;
-    estimatedTokens: number;
   };
 }
 
@@ -158,51 +154,23 @@ export interface QuestionContextPayload {
   relatedLabs?: string[];
 }
 
-export interface LessonContextPayload {
-  lessonId: string;
-  title: string;
-  domainTag: string;
-  summary: string;
-  objectives: string[];
-  cliExamples?: string[];
+/** Hides passwords and keys in IOS lines, typed or shown. */
+export function hideSecrets(text: string): string {
+  return text
+    .replace(/(\b(?:enable[ \t]+secret|secret|password)[ \t]+(?:\d+[ \t]+)?)(\S+)/gi, '$1[REDACTED]')
+    .replace(/(\bkey[ \t]+\d+[ \t]+md5[ \t]+(?:\d+[ \t]+)?|\bmessage-digest-key[ \t]+\d+[ \t]+md5[ \t]+(?:\d+[ \t]+)?|\bauthentication-key[ \t]+(?:\d+[ \t]+)?|\bpre-shared-key[ \t]+(?:local[ \t]+|remote[ \t]+)?|\bkey-string[ \t]+(?:\d+[ \t]+)?|\bcommunity[ \t]+)(\S+)/gi, '$1[REDACTED]')
+    .replace(/(^|\n)([ \t]*key[ \t]+)(?!\d+[ \t]*(?:\r?\n|$)|chain\b)(\S+)/gi, '$1$2[REDACTED]');
 }
 
-export type AiActiveContext =
-  | { kind: 'lab'; file: NetworkContextFile }
-  | { kind: 'question'; question: QuestionContextPayload }
-  | { kind: 'lesson'; lesson: LessonContextPayload }
-  | { kind: 'general'; view: string };
-
-/** Rough, conservative token estimator (works well across Vietnamese + English + CLI configs). */
-export function estimateTokens(text: string): number {
-  if (!text) return 0;
-  return Math.ceil(text.length / 3.6);
-}
-
-/**
- * Strips boilerplate lines and redacts credential secrets from IOS running-config
- * so the AI context file stays compact, fast, and safe.
- */
+/** A running-config without the lines every device has, and without secrets. */
 export function compactRunningConfig(raw: string): string {
-  const lines = raw
+  return hideSecrets(raw)
     .split('\n')
-    .map((l) =>
-      l
-        .replace(/(\b(?:enable\s+secret|secret|password)\s+(?:\d+\s+)?)(\S+)/gi, '$1[REDACTED]')
-        .replace(/(\bkey\s+\d+\s+md5\s+(?:\d+\s+)?|\bkey-string\s+(?:\d+\s+)?|\bcommunity\s+)(\S+)/gi, '$1[REDACTED]')
-        .replace(/(\bkey\s+)(?!\d+ md5 )(\S+)/gi, '$1[REDACTED]'),
-    )
     .filter((l) => {
       const t = l.trim();
-      if (!t || t === '!') return false;
-      if (t.startsWith('Building configuration')) return false;
-      if (t.startsWith('Current configuration')) return false;
-      if (t.startsWith('version ')) return false;
-      if (t.startsWith('no service ')) return false;
-      if (t === 'end') return false;
-      return true;
-    });
-  return lines.join('\n');
+      return t && t !== '!' && t !== 'end' && !/^(Building configuration|Current configuration|version |no service )/.test(t);
+    })
+    .join('\n');
 }
 
 function summarizeInterface(iface: Interface): AiInterfaceSummary {
@@ -315,7 +283,6 @@ function collectAutoFindings(
   devices: AiDeviceContext[],
   links: AiLinkContext[],
   patchPaths: AiPatchPathContext[] | undefined,
-  objectives: AiObjectiveContext[],
 ): AiAutoFinding[] {
   const findings: AiAutoFinding[] = [];
 
@@ -339,7 +306,7 @@ function collectAutoFindings(
         });
       } else if (iface.peer && iface.errDisabled) {
         findings.push({
-          severity: 'error',
+          severity: 'warning',
           layer: 'L2-Switching',
           device: d.hostname,
           message: `${d.hostname} ${iface.name} is err-disabled (${iface.errDisabled}).`,
@@ -389,16 +356,6 @@ function collectAutoFindings(
         severity: 'error',
         layer: 'L1-Physical',
         message: `Patch Panel path ${p.status.toUpperCase()}: ${p.hops.join(' → ')}${p.issue ? ` (${p.issue})` : ''}.`,
-      });
-    }
-  }
-
-  for (const obj of objectives) {
-    if (obj.status === 'fail') {
-      findings.push({
-        severity: 'error',
-        layer: 'Objective',
-        message: `Failed objective "${obj.title}": ${obj.observed ?? 'requirement not yet met'}.`,
       });
     }
   }
@@ -501,13 +458,11 @@ export function compileDataCenterContextFile(
     info: tr.summary,
   }));
 
-  const autoFindings = collectAutoFindings(devices, links, patchPaths, objectives);
+  const autoFindings = [...collectAutoFindings(devices, links, patchPaths), ...networkFindings(runtime.engineAdapter.topology)];
   const passedObjectives = objectives.filter((o) => o.status === 'pass').length;
 
   const file: NetworkContextFile = {
-    schemaVersion: 'academy-ai-context/v1',
     source: 'datacenter',
-    generatedAtIso: new Date().toISOString(),
     revision: projection.revision,
     labId: runtime.templateId ?? runtime.sessionId,
     labTitle: runtime.title,
@@ -523,15 +478,13 @@ export function compileDataCenterContextFile(
       activeLinkCount: links.length,
       passedObjectives,
       totalObjectives: objectives.length,
-      estimatedTokens: 0,
     },
   };
-  file.stats.estimatedTokens = estimateTokens(formatNetworkContextMarkdown(file));
   return file;
 }
 
 /**
- * Compiles a live Network Context File from the upstream 2D Sandbox or any of the 84 Guided CCNA Labs.
+ * Compiles a live Network Context File of the sandbox, a graded lab or a lab of one's own.
  */
 export function compileTopologyContextFile(
   topology: Topology,
@@ -542,6 +495,13 @@ export function compileTopologyContextFile(
   },
 ): NetworkContextFile {
   const { run, results } = options;
+  const addressingTable = run?.lab.addressing?.map((row) => ({
+    device: row.device,
+    iface: row.interface,
+    address: row.address,
+    gateway: row.gateway,
+    note: row.note,
+  }));
   const devices: AiDeviceContext[] = [...topology.devices.values()].map((d) =>
     buildDeviceContextFromEngine(d),
   );
@@ -566,6 +526,7 @@ export function compileTopologyContextFile(
     status: r.status,
     observed: r.detail,
     hint: r.objective.hint,
+    about: JSON.stringify(r.objective.check),
   }));
 
   const recentCaptures: AiCaptureSample[] = topology.trace.slice(-15).map((entry) => {
@@ -579,26 +540,18 @@ export function compileTopologyContextFile(
     };
   });
 
-  const autoFindings = collectAutoFindings(devices, links, undefined, objectives);
+  const autoFindings = [...collectAutoFindings(devices, links, undefined), ...networkFindings(topology, addressingTable)];
   const passedObjectives = objectives.filter((o) => o.status === 'pass').length;
 
   const file: NetworkContextFile = {
-    schemaVersion: 'academy-ai-context/v1',
     source: run ? 'guided-lab' : 'sandbox',
-    generatedAtIso: new Date().toISOString(),
     revision: options.revision,
     labId: run?.lab.id,
-    labTitle: run ? run.lab.title : '2D Network Sandbox Topology',
+    labTitle: run ? run.lab.title : 'Sandbox',
     domain: run?.lab.domain,
     blueprint: run?.lab.blueprint,
     briefing: run?.lab.briefing,
-    addressingTable: run?.lab.addressing?.map((row) => ({
-      device: row.device,
-      iface: row.interface,
-      address: row.address,
-      gateway: row.gateway,
-      note: row.note,
-    })),
+    addressingTable,
     devices,
     links,
     objectives,
@@ -609,127 +562,113 @@ export function compileTopologyContextFile(
       activeLinkCount: links.length,
       passedObjectives,
       totalObjectives: objectives.length,
-      estimatedTokens: 0,
     },
   };
-  file.stats.estimatedTokens = estimateTokens(formatNetworkContextMarkdown(file));
   return file;
 }
 
-/**
- * Formats the Network Context File into a compact, ultra-structured Markdown manifest
- * designed for high-speed, low-token, zero-hallucination LLM consumption.
- */
-export function formatNetworkContextMarkdown(file: NetworkContextFile): string {
-  const out: string[] = [];
-  out.push(`# AI NETWORK CONTEXT FILE (${file.schemaVersion})`);
-  out.push(`- Source: ${file.source} | Revision: ${file.revision} | Title: ${file.labTitle}`);
-  if (file.domain || file.blueprint?.length) {
-    out.push(`- Blueprint: Domain ${file.domain ?? 'N/A'} (${(file.blueprint ?? []).join(', ')})`);
-  }
-  if (file.briefing) {
-    out.push(`\n## Lab Briefing\n${file.briefing.slice(0, 1200)}`);
-  }
+const LAYER: Record<AiAutoFinding['layer'], string> = { 'L1-Physical': 'L1', 'L2-Switching': 'L2', 'L3-Routing': 'L3' };
 
-  if (file.addressingTable && file.addressingTable.length > 0) {
-    out.push('\n## Target Addressing Table');
-    out.push('| Device | Interface | Address | Gateway | Note |');
-    out.push('|---|---|---|---|---|');
-    for (const row of file.addressingTable) {
-      out.push(`| ${row.device} | ${row.iface} | ${row.address} | ${row.gateway ?? '-'} | ${row.note ?? ''} |`);
-    }
+function deviceText(d: AiDeviceContext): string {
+  const out = [`### ${d.hostname} (${d.kind}${d.rackLocation ? `, ${d.rackLocation}` : ''}${d.powered ? '' : ', POWERED OFF'})`];
+  for (const i of d.interfaces) {
+    const sw = i.switchMode === 'trunk' ? ` trunk native=${i.nativeVlan} allowed=${i.trunkAllowed}` : i.switchMode === 'access' ? ` access vlan=${i.accessVlan}` : '';
+    out.push(`- ${i.name}: ${i.status}/${i.protocol}${i.ip ? ` ip=${i.ip}` : ''}${i.ipv6?.length ? ` ipv6=${i.ipv6.join(',')}` : ''}${sw}${i.channelGroup ? ` channel-group=${i.channelGroup}` : ''}${i.peer ? ` to=${i.peer}` : ''}${i.errDisabled ? ` err-disabled(${i.errDisabled})` : ''}`);
   }
-
-  if (file.objectives.length > 0) {
-    out.push(`\n## Lab Objectives (${file.stats.passedObjectives}/${file.stats.totalObjectives} passed)`);
-    for (const o of file.objectives) {
-      const icon = o.status === 'pass' ? '[PASS]' : o.status === 'fail' ? '[FAIL]' : '[UNTESTED]';
-      out.push(`- ${icon} ${o.title}${o.observed ? ` — Observed: ${o.observed}` : ''}`);
-    }
-  }
-
-  if (file.autoFindings.length > 0) {
-    out.push('\n## Pre-Computed Engine Diagnostics (100% Ground Truth)');
-    for (const f of file.autoFindings) {
-      out.push(`- [${f.severity.toUpperCase()}][${f.layer}] ${f.message}`);
-    }
-  }
-
-  if (file.racks && file.racks.length > 0) {
-    out.push('\n## Physical Racks');
-    for (const r of file.racks) {
-      out.push(`- ${r.name} (${r.totalU}U, mounted: ${r.mountedCount})`);
-    }
-  }
-
-  out.push('\n## Active Links / Cabling');
-  if (file.links.length === 0) {
-    out.push('- (No active logical links connected yet)');
-  } else {
-    for (const l of file.links) {
-      const via = l.viaPatchPanel ? ' [via Patch Panel]' : '';
-      const state = l.linkUp ? 'UP' : 'DOWN';
-      out.push(`- ${l.from} <--(${l.cableType}, ${state}${via})--> ${l.to}${l.issue ? ` ! ${l.issue}` : ''}`);
-    }
-  }
-
-  if (file.patchPaths && file.patchPaths.length > 0) {
-    out.push('\n## Resolved Patch Panel Paths');
-    for (const p of file.patchPaths) {
-      out.push(`- [${p.status.toUpperCase()}] ${p.hops.join(' → ')}${p.issue ? ` (${p.issue})` : ''}`);
-    }
-  }
-
-  out.push('\n## Devices & Live Configurations');
-  for (const d of file.devices) {
-    const loc = d.rackLocation ? ` @ ${d.rackLocation}` : '';
-    const pwr = d.powered ? 'PWR:ON' : `PWR:OFF (${d.powerSource ?? 'no-power'})`;
-    out.push(`\n### ${d.hostname} (${d.kind}${d.profileId ? ` / ${d.profileId}` : ''}${loc}, ${pwr})`);
-    if (d.interfaces.length > 0) {
-      for (const i of d.interfaces) {
-        const ipPart = i.ip ? ` ip=${i.ip}` : '';
-        const v6Part = i.ipv6?.length ? ` ipv6=${i.ipv6.join(',')}` : '';
-        const swPart =
-          i.switchMode === 'trunk'
-            ? ` trunk(native=${i.nativeVlan},allowed=${i.trunkAllowed})`
-            : i.switchMode === 'access'
-              ? ` access(vlan=${i.accessVlan})`
-              : '';
-        const peerPart = i.peer ? ` peer=${i.peer}` : '';
-        const errPart = i.errDisabled ? ` ERR-DISABLED:${i.errDisabled}` : '';
-        out.push(`- ${i.name}: ${i.status}/${i.protocol}${ipPart}${v6Part}${swPart}${peerPart}${errPart}`);
-      }
-    }
-    if (d.vlans && d.vlans.length > 0) {
-      out.push(`- VLAN DB: ${d.vlans.map((v) => `${v.id}(${v.name}${v.ports.length ? ':' + v.ports.join(',') : ''})`).join('; ')}`);
-    }
-    if (d.defaultGateway || d.dhcpClient || d.dnsServer) {
-      out.push(
-        `- Host Net: gw=${d.defaultGateway ?? 'unset'}, dhcp=${Boolean(d.dhcpClient)}, dns=${d.dnsServer ?? 'unset'}`,
-      );
-    }
-    if (d.routes && d.routes.length > 0) {
-      out.push(
-        `- Routes: ${d.routes.map((r) => `${r.code} ${r.destination}${r.nextHop ? ` via ${r.nextHop}` : ''}${r.iface ? ` (${r.iface})` : ''}`).join(' | ')}`,
-      );
-    }
-    if (d.runningConfig) {
-      out.push('```ios');
-      out.push(d.runningConfig);
-      out.push('```');
-    }
-  }
-
-  if (file.recentCaptures.length > 0) {
-    out.push('\n## Recent Packet Captures');
-    for (const c of file.recentCaptures.slice(-10)) {
-      out.push(`- #${c.no} ${c.from} → ${c.to} [${c.protocol}] ${c.info}`);
-    }
-  }
-
+  if (d.vlans?.length) out.push(`- VLANs: ${d.vlans.filter((v) => v.id < 1002 || v.id > 1005).map((v) => `${v.id} ${v.name}`).join('; ')}`);
+  if (d.kind === 'pc' || d.kind === 'server') out.push(`- gateway=${d.defaultGateway ?? 'none'} dhcp=${d.dhcpClient ? 'yes' : 'no'}${d.dnsServer ? ` dns=${d.dnsServer}` : ''}`);
+  if (d.routes?.length) out.push(`- Routes: ${d.routes.filter((r) => r.code !== 'L').map((r) => `${r.code} ${r.destination}${r.nextHop ? ` via ${r.nextHop}` : ''}${r.iface ? ` ${r.iface}` : ''}`).join(' | ')}`);
+  if (d.runningConfig) out.push('running-config:', d.runningConfig);
   return out.join('\n');
 }
 
-export function serializeContextFileJson(file: NetworkContextFile): string {
-  return JSON.stringify(file, null, 2);
+export interface ScreenOptions {
+  /** Characters; the server takes 24,000. */
+  limit?: number;
+  /** The device whose console is open. */
+  selected?: string;
+  /** The end of that console: what was typed and what came back. */
+  console?: string;
+  /** The model answer by device. Only the devices of failed objectives are shown. */
+  solution?: Record<string, string>;
+  /** What the learner asks: devices named in it come first. */
+  question?: string;
+}
+
+/**
+ * The network as text for Nori: task, marks, findings, then the devices, those that matter first. What does
+ * not fit is cut to one line for each device, so a large diagram still names all of them.
+ */
+export function networkScreen(file: NetworkContextFile, options: ScreenOptions = {}): string {
+  const limit = options.limit ?? 22_000;
+  const names = file.devices.map((d) => d.hostname);
+  const failed = file.objectives.filter((o) => o.status === 'fail');
+  const mentions = (text: string) => names.filter((n) => new RegExp(`(?<![\\w-])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i').test(text));
+  const concerned = new Set(failed.flatMap((o) => mentions(`${o.about ?? ''} ${o.title} ${o.observed ?? ''}`)));
+
+  const head: string[] = [`# ${file.labTitle}`];
+  if (file.briefing) head.push(`\n## Task\n${file.briefing.slice(0, 2400)}`);
+  if (file.objectives.length) {
+    head.push(`\n## Objectives (${file.stats.passedObjectives}/${file.stats.totalObjectives} passed)`);
+    for (const o of file.objectives) head.push(`- [${o.status === 'pass' ? 'PASS' : o.status === 'fail' ? 'FAILED' : 'NOT TESTED YET'}] ${o.title}${o.status === 'fail' && o.observed ? ` | grader: ${o.observed}` : ''}`);
+  }
+  if (file.autoFindings.length) {
+    head.push('\n## Findings of the simulator');
+    for (const f of file.autoFindings.slice(0, 30)) head.push(`- ${f.severity} ${LAYER[f.layer]}: ${f.message}`);
+  }
+  if (file.addressingTable?.length) {
+    head.push('\n## Addressing table of the task');
+    for (const r of file.addressingTable) head.push(`- ${r.device} ${r.iface}: ${r.address}${r.gateway ? ` gw ${r.gateway}` : ''}${r.note ? ` (${r.note})` : ''}`);
+  }
+  if (options.solution && failed.length) {
+    // By the name the lab gives a device: the learner may have renamed it.
+    const about = failed.map((o) => `${o.about ?? ''} ${o.title}`).join(' ');
+    const lines = Object.entries(options.solution).filter(([name]) => about.includes(name)).map(([name, commands]) => `${name}:\n${commands.trim().split('\n').map((l) => l.trim()).join('\n')}`);
+    if (lines.length) head.push(`\n## Reference solution (from the site; the devices of failed objectives)\n${hideSecrets(lines.join('\n')).slice(0, 4000)}`);
+  }
+  if (options.selected) head.push(`\n## Open console: ${options.selected}${options.console?.trim() ? `\n${hideSecrets(options.console.trim()).slice(-2500)}` : ''}`);
+  head.push('\n## Cables');
+  if (!file.links.length) head.push('- none');
+  for (const l of file.links) head.push(`- ${l.from} - ${l.to} (${l.cableType}, ${l.linkUp ? 'up' : 'DOWN'}${l.viaPatchPanel ? ', through a patch panel' : ''})${l.issue ? ` ${l.issue}` : ''}`);
+  for (const p of file.patchPaths ?? []) if (p.status !== 'complete') head.push(`- ${p.status} path: ${p.hops.join(' > ')}${p.issue ? ` (${p.issue})` : ''}`);
+
+  let text = head.join('\n').slice(0, limit * 0.7);
+  text += '\n\n## Devices, live';
+
+  const score = new Map(names.map((n) => [n, 0]));
+  const raise = (list: Iterable<string>, by: number) => {
+    for (const n of list) score.set(n, (score.get(n) ?? 0) + by);
+  };
+  raise(mentions(options.question ?? ''), 8);
+  raise(concerned, 6);
+  raise(file.autoFindings.flatMap((f) => (f.device && f.severity !== 'info' ? [f.device] : [])).filter((n, i, all) => all.indexOf(n) === i), 3);
+  if (options.selected) raise([options.selected], 2);
+  const ordered = [...file.devices].sort((a, b) => score.get(b.hostname)! - score.get(a.hostname)!);
+  const left: string[] = [];
+  for (const d of ordered) {
+    const full = `\n\n${deviceText(d)}`;
+    // Room for one line about each device that is still to come.
+    if (text.length + full.length < limit - 90 * ordered.length) text += full;
+    else left.push(`- ${d.hostname} (${d.kind}${d.powered ? '' : ', off'}): ${d.interfaces.filter((i) => i.ip).map((i) => `${i.name} ${i.ip}`).join(', ') || 'no address'}`);
+  }
+  if (left.length) text += `\n\n## Other devices, in short\n${left.join('\n')}`;
+  if (file.recentCaptures.length && text.length < limit - 1200) text += `\n\n## Last packets\n${file.recentCaptures.slice(-8).map((c) => `- ${c.from} > ${c.to} ${c.protocol} ${c.info}`).join('\n')}`;
+  return text.slice(0, limit);
+}
+
+/** A question as text for Nori. The official answer is in it only once the learner has checked. */
+export function questionScreen(q: QuestionContextPayload): string {
+  const out = [`# Question (${q.type}${q.domainTag ? `, topic ${q.domainTag}` : ''})`, q.stem];
+  if (q.cliExhibit) out.push(`\n## Exhibit\n${q.cliExhibit}`);
+  if (q.topologySummary) out.push(`\n## Diagram\n${q.topologySummary}`);
+  if (q.choices?.length) out.push('\n## Options', ...q.choices.map((c) => `${c.id.toUpperCase()}. ${c.text}`));
+  if (q.matchingPairs?.length) out.push('\n## To match', `Left: ${q.matchingPairs.map((p) => p.left).join(' | ')}`, `Right: ${[...new Set(q.matchingPairs.map((p) => p.right))].sort().join(' | ')}`);
+  if (q.orderedItems?.length) out.push('\n## To put in order', [...q.orderedItems].sort().join(' | '));
+  out.push(`\nLearner's answer: ${q.userSelectionSummary || 'none yet'}`);
+  if (q.isChecked) {
+    if (q.isCorrect !== undefined) out.push(`Marked: ${q.isCorrect ? 'correct' : 'wrong'}`);
+    if (q.correctAnswerSummary) out.push(`Official answer: ${q.correctAnswerSummary}`);
+    if (q.officialExplanation) out.push(`Official explanation: ${q.officialExplanation}`);
+  } else out.push('Not checked yet: the official answer is not shown.');
+  return out.join('\n').slice(0, 22_000);
 }

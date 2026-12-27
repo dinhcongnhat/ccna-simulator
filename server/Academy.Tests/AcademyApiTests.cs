@@ -46,6 +46,10 @@ public sealed class FakeLlmUpstreamHandler : HttpMessageHandler
 {
     public HttpRequestMessage? LastRequest { get; private set; }
     public string? LastBody { get; private set; }
+    public bool FailNext { get; set; }
+    /// <summary>The next answer is all thinking and no text.</summary>
+    public bool SilentNext { get; set; }
+    public string Answer { get; set; } = "VLAN";
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -55,9 +59,18 @@ public sealed class FakeLlmUpstreamHandler : HttpMessageHandler
 
         if (LastBody?.Contains("\"stream\":true") == true || url.Contains(":streamGenerateContent?alt=sse"))
         {
+            if (FailNext) { FailNext = false; return new HttpResponseMessage(HttpStatusCode.PaymentRequired) { Content = new StringContent("{\"error\":{\"message\":\"No balance for " + request.Headers.Authorization?.Parameter + "\"}}") }; }
+            if (SilentNext) { SilentNext = false; return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"secret thoughts\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n", System.Text.Encoding.UTF8, "text/event-stream") }; }
+            if (request.Headers.Authorization?.Parameter?.Contains("BADKEY") == true)
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("{\"error\":{\"message\":\"Invalid key sk-BADKEY1234567890\"}}") };
+            var events = url.EndsWith("/messages")
+                ? "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello \"}}\n\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"VLAN\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n"
+                : url.Contains(":streamGenerateContent")
+                    ? "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"secret thoughts\",\"thought\":true},{\"text\":\"Hello \"}]}}]}\n\ndata: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"VLAN\"}]},\"finishReason\":\"STOP\"}]}\n\n"
+                    : "data: {\"model\":\"hidden-model\",\"choices\":[{\"delta\":{\"reasoning_content\":\"secret thoughts\"}}]}\n\ndata: {\"model\":\"hidden-model\",\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"" + Answer + "\"}}]}\n\ndata: [DONE]\n\n";
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent("data: [DONE]\n\n", System.Text.Encoding.UTF8, "text/event-stream")
+                Content = new StringContent(events, System.Text.Encoding.UTF8, "text/event-stream")
             };
         }
 
@@ -147,6 +160,7 @@ public sealed class CapturingEmailSender : IEmailSender
 
 public sealed class AcademyFactory : WebApplicationFactory<Program>
 {
+    public const string SystemKey = "site-key-for-tests-0123456789";
     private readonly string _dbName = $"AcademyTests_{Guid.NewGuid():N}";
     public FakeLlmUpstreamHandler LlmHandler { get; } = new();
     public FakeGoogleClient Google { get; } = new();
@@ -163,6 +177,9 @@ public sealed class AcademyFactory : WebApplicationFactory<Program>
                 ["ACADEMY_JWT_SECRET"] = "test-suite-signing-key-minimum-32-characters-long!",
                 ["ACADEMY_LLM_SKIP_DNS_CHECK"] = "true",
                 ["ACADEMY_AUTH_RATE_LIMIT"] = "1000",
+                ["ACADEMY_REGISTER_RATE_LIMIT"] = "1000",
+                ["ACADEMY_AI_PER_MINUTE"] = "1000",
+                ["DEEPINFRA_API_KEY"] = SystemKey,
                 ["ACADEMY_PUBLIC_URL"] = "https://lab.test",
                 ["GOOGLE_CLIENT_ID"] = "test-client-id.apps.googleusercontent.com",
                 ["GOOGLE_CLIENT_SECRET"] = "test-client-secret",
@@ -306,7 +323,7 @@ public sealed class AcademyApiTests : IClassFixture<AcademyFactory>
         Assert.Equal(HttpStatusCode.Conflict,(await _client.PutAsJsonAsync(save,update)).StatusCode);
         (await _client.PostAsJsonAsync(uri+"/next",new{questionId=q,revision=1,target=1})).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Conflict,(await _client.PostAsJsonAsync(uri+"/next",new{questionId="CCNA-L2-01",revision=2,target=0})).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden,(await _client.PostAsJsonAsync("/api/v1/tutor/ask",new{})).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await _client.PostAsJsonAsync("/api/v1/ai/chat",new{place="general",action="ask",question="OSPF?"})).StatusCode);
         _client.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",other.Token);
         Assert.Equal(HttpStatusCode.Forbidden,(await _client.GetAsync(uri)).StatusCode);
     }
@@ -429,7 +446,7 @@ public sealed class AcademyApiTests : IClassFixture<AcademyFactory>
     }
 
     [Fact]
-    public async Task Enforces_RBAC_On_Admin_Import_Staging_And_Tutor_Exam_Block()
+    public async Task Enforces_RBAC_On_Admin_Import_Staging()
     {
         var learner = await RegisterAndAuthAsync("regular@test.local", "StrongPass123!", "Regular Learner");
         var admin = await LoginAsync("admin@network-academy.local", "AdminDemo123!");
@@ -438,14 +455,6 @@ public sealed class AcademyApiTests : IClassFixture<AcademyFactory>
         using var learnerAdminReq = new HttpRequestMessage(HttpMethod.Get, "/api/v1/admin/analytics");
         learnerAdminReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", learner.Token);
         Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(learnerAdminReq)).StatusCode);
-
-        // Tutor blocked in exam mode (403 Forbidden)
-        using var examTutorReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/tutor/ask")
-        {
-            Content = JsonContent.Create(new TutorAskRequest("Tell me the answer", "{}", "exam"))
-        };
-        examTutorReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", learner.Token);
-        Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(examTutorReq)).StatusCode);
 
         // Admin stages question import with XSS sanitization + duplicate detection
         var batch = new QuestionImportRequest(
@@ -492,115 +501,36 @@ public sealed class AcademyApiTests : IClassFixture<AcademyFactory>
         Assert.Equal(100, subJson.GetProperty("earnedPoints").GetDouble());
     }
 
-    [Theory]
-    [InlineData("openai")]
-    [InlineData("anthropic")]
-    [InlineData("gemini")]
-    public async Task Chat_Requests_And_Forwards_Event_Stream(string provider)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/llm/chat")
-        {
-            Content = JsonContent.Create(new LlmChatProxyRequest(
-                provider, "test", null, "practice", "sys", [new LlmMessageDto("user", "hi")]
-            ))
-        };
-        request.Headers.Accept.ParseAdd("text/event-stream");
-        request.Headers.Add("X-LLM-API-Key", "mock");
-        using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
-        Assert.Equal("text/event-stream", response.Content.Headers.ContentType?.MediaType);
-        Assert.True(response.Headers.CacheControl?.NoStore);
-        Assert.Equal("no", response.Headers.GetValues("X-Accel-Buffering").Single());
-        Assert.Equal("data: [DONE]\n\n", await response.Content.ReadAsStringAsync());
-    }
-
     [Fact]
-    public async Task Byok_Llm_Gateway_Supports_MultiProtocol_Enforces_Exam_Lock_SSRF_And_Redacts_Keys()
+    public async Task Own_Provider_Setup_Lists_Models_Refuses_Private_Hosts_And_Redacts_Keys()
     {
-        // 1. Provider catalog lists all 17 providers
-        var provResp = await _client.GetAsync("/api/v1/llm/providers");
-        Assert.Equal(HttpStatusCode.OK, provResp.StatusCode);
-        var provJson = await provResp.Content.ReadFromJsonAsync<JsonElement>();
+        var provJson = await _client.GetFromJsonAsync<JsonElement>("/api/v1/llm/providers");
         Assert.True(provJson.GetProperty("providers").GetArrayLength() >= 17);
 
-        // 2. Exam mode hard block (403)
-        using var examReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/llm/chat")
+        async Task<HttpResponseMessage> Test(string provider, string? url, string? key)
         {
-            Content = JsonContent.Create(new LlmChatProxyRequest(
-                "openai", "gpt-4o-mini", null, "exam", "sys", [new LlmMessageDto("user", "answer?")]
-            ))
-        };
-        examReq.Headers.Add("X-LLM-API-Key", "sk-test-valid1234567890");
-        Assert.Equal(HttpStatusCode.Forbidden, (await _client.SendAsync(examReq)).StatusCode);
-
-        // 3. SSRF protection blocks cloud metadata & loopback private hosts (400)
-        foreach (var badUrl in new[] { "http://169.254.169.254/latest/meta-data", "https://127.0.0.1:4190", "https://10.0.0.5/v1" })
-        {
-            using var ssrfReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/llm/chat")
-            {
-                Content = JsonContent.Create(new LlmChatProxyRequest(
-                    "custom", "gpt-4o-mini", badUrl, "practice", "sys", [new LlmMessageDto("user", "hi")]
-                ))
-            };
-            ssrfReq.Headers.Add("X-LLM-API-Key", "sk-test-valid1234567890");
-            var ssrfResp = await _client.SendAsync(ssrfReq);
-            Assert.Equal(HttpStatusCode.BadRequest, ssrfResp.StatusCode);
+            using var req = new HttpRequestMessage(HttpMethod.Post, "/api/v1/llm/test") { Content = JsonContent.Create(new LlmTestProxyRequest(provider, "m", url)) };
+            if (key is not null) req.Headers.Add("X-LLM-API-Key", key);
+            return await _client.SendAsync(req);
         }
+        foreach (var badUrl in new[] { "http://169.254.169.254/latest/meta-data", "https://127.0.0.1:4190", "https://10.0.0.5/v1", "https://[::1]/v1", "https://[64:ff9b::a00:5]/v1", "https://224.0.0.1/v1" })
+            Assert.Equal(HttpStatusCode.BadRequest, (await Test("custom", badUrl, "sk-test-valid1234567890")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Test("groq", null, null)).StatusCode);
+        foreach (var provider in new[] { "openrouter", "gemini", "anthropic" })
+            Assert.Equal(HttpStatusCode.OK, (await Test(provider, null, "sk-valid-user-key-999999")).StatusCode);
 
-        // 4. Missing API key returns 400
-        using var noKeyReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/llm/chat")
-        {
-            Content = JsonContent.Create(new LlmChatProxyRequest(
-                "groq", "llama-3.3-70b-versatile", null, "practice", "sys", [new LlmMessageDto("user", "hi")]
-            ))
-        };
-        Assert.Equal(HttpStatusCode.BadRequest, (await _client.SendAsync(noKeyReq)).StatusCode);
-
-        // 5. OpenAI-compatible (OpenRouter), Google Gemini native, and Anthropic Claude native all succeed
-        foreach (var (providerId, model, expectedText) in new[]
-        {
-            ("openrouter", "openai/gpt-4o-mini", "OpenAI-compat BYOK verified"),
-            ("gemini", "gemini-2.5-flash", "Gemini BYOK verified"),
-            ("anthropic", "claude-sonnet-4-20250514", "Claude BYOK verified"),
-        })
-        {
-            using var okReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/llm/chat")
-            {
-                Content = JsonContent.Create(new LlmChatProxyRequest(
-                    providerId, model, null, "practice", "Harness system prompt", [new LlmMessageDto("user", "Diagnose SW1")]
-                ))
-            };
-            okReq.Headers.Add("X-LLM-API-Key", "sk-valid-user-key-999999");
-            var okResp = await _client.SendAsync(okReq);
-            Assert.Equal(HttpStatusCode.OK, okResp.StatusCode);
-            var body = await okResp.Content.ReadFromJsonAsync<LlmChatProxyResponse>();
-            Assert.NotNull(body);
-            Assert.Equal(expectedText, body!.Answer);
-            Assert.True(body.Usage?.TotalTokens > 0);
-        }
-
-        // 6. Live /models discovery proxy works for DeepInfra & Gemini
-        using var modelsReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/llm/models")
-        {
-            Content = JsonContent.Create(new LlmModelsProxyRequest("deepinfra", null))
-        };
+        using var modelsReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/llm/models") { Content = JsonContent.Create(new LlmModelsProxyRequest("deepinfra", null)) };
         modelsReq.Headers.Add("X-LLM-API-Key", "di-valid-key-999999");
         var modelsResp = await _client.SendAsync(modelsReq);
-        Assert.Equal(HttpStatusCode.OK, modelsResp.StatusCode);
-        var modelsJson = await modelsResp.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("deepseek-ai/DeepSeek-V4.1-Flash-1214", modelsJson.GetProperty("models")[0].GetProperty("id").GetString());
+        Assert.Equal("deepseek-ai/DeepSeek-V4.1-Flash-1214", (await modelsResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("models")[0].GetProperty("id").GetString());
 
-        // 7. Upstream error MUST redact user API key
-        using var badKeyReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/llm/chat")
-        {
-            Content = JsonContent.Create(new LlmChatProxyRequest(
-                "openai", "gpt-4o-mini", null, "practice", "sys", [new LlmMessageDto("user", "hi")]
-            ))
-        };
-        badKeyReq.Headers.Add("X-LLM-API-Key", "sk-BADKEY1234567890");
-        var badKeyResp = await _client.SendAsync(badKeyReq);
-        Assert.Equal(HttpStatusCode.Unauthorized, badKeyResp.StatusCode);
-        var errText = await badKeyResp.Content.ReadAsStringAsync();
+        var bad = await Test("openai", null, "sk-BADKEY1234567890");
+        Assert.Equal(HttpStatusCode.Unauthorized, bad.StatusCode);
+        var errText = await bad.Content.ReadAsStringAsync();
         Assert.DoesNotContain("sk-BADKEY1234567890", errText);
         Assert.Contains("REDACTED_KEY", errText);
+
+        // The old relay that took instructions from the browser is gone.
+        Assert.Equal(HttpStatusCode.NotFound, (await _client.PostAsJsonAsync("/api/v1/llm/chat", new { })).StatusCode);
     }
 }

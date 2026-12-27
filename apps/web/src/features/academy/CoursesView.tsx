@@ -3,7 +3,9 @@ import { useAuth } from '../../state/auth';
 import { useEffect, useState } from 'react';
 import { academyDb, type LessonProgressRecord } from '../../storage/academyDb';
 import { useUiPrefs } from '../../i18n/locale';
-import { useAiGateway } from '../../state/aiGateway';
+import { AskNori } from '../nori/AskNori';
+import { questionScene } from '../nori/scenes';
+import { useNoriContext } from '../nori/store';
 import { BLUEPRINT_VERSIONS, ORIGINAL_LESSONS, type AcademyLesson } from './curriculumData';
 
 export function CoursesView({ onNavigate }: { onNavigate: (hash: string) => void }) {
@@ -52,16 +54,17 @@ export function CoursesView({ onNavigate }: { onNavigate: (hash: string) => void
     filtered.find((l) => l.id === selectedId) ?? filtered[0] ?? ORIGINAL_LESSONS[0]!;
   const rec = progressMap[lesson.id];
 
-  useEffect(() => {
-    useAiGateway.getState().setActiveLesson({
-      lessonId: lesson.id,
-      title: locale === 'vi' ? lesson.titleVi : lesson.titleEn,
-      domainTag: lesson.domainCode,
-      summary: lesson.sections.map((s) => (locale === 'vi' ? s.bodyVi : s.bodyEn)).join(' ').slice(0, 600),
-      objectives: lesson.sections.map((s) => (locale === 'vi' ? s.headingVi : s.headingEn)),
-      cliExamples: lesson.sections.map((s) => s.cliSnippet).filter((x): x is string => Boolean(x)),
-    });
-  }, [lesson, locale]);
+  useNoriContext({
+    key: `lesson:${lesson.id}`,
+    place: 'lesson',
+    context: () =>
+      [
+        `# ${locale === 'vi' ? lesson.titleVi : lesson.titleEn}`,
+        ...lesson.sections.flatMap((x) => [`\n## ${locale === 'vi' ? x.headingVi : x.headingEn}`, locale === 'vi' ? x.bodyVi : x.bodyEn, x.cliSnippet ?? '']),
+      ]
+        .join('\n')
+        .slice(0, 16_000),
+  });
 
   const updateProgress = async (patch: Partial<LessonProgressRecord>) => {
     const next: LessonProgressRecord = {
@@ -155,30 +158,7 @@ export function CoursesView({ onNavigate }: { onNavigate: (hash: string) => void
             </span>
             <span className="tag">{lesson.rightsStatus}</span>
             <div className="insp-btn-row">
-              <button
-                type="button"
-                className="btn-ai-context"
-                data-testid="lesson-ai-ask-btn"
-                onClick={() =>
-                  useAiGateway.getState().triggerContextAsk(
-                    {
-                      kind: 'lesson',
-                      lesson: {
-                        lessonId: lesson.id,
-                        title: locale === 'vi' ? lesson.titleVi : lesson.titleEn,
-                        domainTag: lesson.domainCode,
-                        summary: lesson.sections.map((s) => (locale === 'vi' ? s.bodyVi : s.bodyEn)).join(' ').slice(0, 600),
-                        objectives: lesson.sections.map((s) => (locale === 'vi' ? s.headingVi : s.headingEn)),
-                        cliExamples: lesson.sections.map((s) => s.cliSnippet).filter((x): x is string => Boolean(x)),
-                      },
-                    },
-                    'explain-lesson',
-                  )
-                }
-              >
-                <img src="./nori.svg" width="24" height="24" alt="" />
-                {locale === 'vi' ? 'Hỏi AI về bài học' : 'Ask AI'}
-              </button>
+              <AskNori testId="lesson-ai-ask-btn" />
               <button
                 type="button"
                 className="btn-sm"
@@ -278,41 +258,24 @@ export function CoursesView({ onNavigate }: { onNavigate: (hash: string) => void
               >
                 {locale === 'vi' ? 'Kiểm tra đáp án' : 'Check Answer'}
               </button>
-              <button
-                type="button"
-                className="btn-ai-context"
-                onClick={() =>
-                  useAiGateway.getState().triggerContextAsk(
-                    {
-                      kind: 'question',
-                      question: {
-                        source: 'question-bank',
-                        questionId: `lesson-quiz-${lesson.id}`,
-                        type: 'single-choice',
-                        domainTag: lesson.domainCode,
-                        stem: locale === 'vi' ? lesson.checkQuiz.questionVi : lesson.checkQuiz.questionEn,
-                        choices: lesson.checkQuiz.options.map((o) => ({
-                          id: o.id,
-                          text: locale === 'vi' ? o.textVi : o.textEn,
-                        })),
-                        userSelectionSummary: chosenQuizOption || undefined,
-                        isChecked: quizChecked,
-                        isCorrect: quizChecked ? chosenQuizOption === lesson.checkQuiz.correctId : undefined,
-                        correctAnswerSummary: quizChecked ? lesson.checkQuiz.correctId.toUpperCase() : undefined,
-                        officialExplanation: quizChecked
-                          ? locale === 'vi'
-                            ? lesson.checkQuiz.explainVi
-                            : lesson.checkQuiz.explainEn
-                          : undefined,
-                      },
-                    },
-                    'explain-question',
-                  )
+              <AskNori
+                testId="lesson-quiz-ask"
+                scene={() =>
+                  questionScene({
+                    source: 'question-bank',
+                    questionId: `lesson-quiz-${lesson.id}`,
+                    type: 'single-choice',
+                    domainTag: lesson.domainCode,
+                    stem: locale === 'vi' ? lesson.checkQuiz.questionVi : lesson.checkQuiz.questionEn,
+                    choices: lesson.checkQuiz.options.map((o) => ({ id: o.id, text: locale === 'vi' ? o.textVi : o.textEn })),
+                    userSelectionSummary: chosenQuizOption?.toUpperCase() || undefined,
+                    isChecked: quizChecked,
+                    isCorrect: chosenQuizOption === lesson.checkQuiz.correctId,
+                    correctAnswerSummary: lesson.checkQuiz.correctId.toUpperCase(),
+                    officialExplanation: locale === 'vi' ? lesson.checkQuiz.explainVi : lesson.checkQuiz.explainEn,
+                  })
                 }
-              >
-                <img src="./nori.svg" width="24" height="24" alt="" />
-                {locale === 'vi' ? 'Giải thích bằng AI' : 'AI Explain'}
-              </button>
+              />
             </div>
 
             {quizChecked && (

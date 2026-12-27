@@ -52,7 +52,7 @@ public interface ILlmGatewayService
 
 /// <summary>
 /// Stateless BYOK (Bring Your Own Key) Multi-Provider LLM API Gateway.
-/// - ZERO hardcoded server API keys; ZERO database persistence or logging of user keys.
+/// - Keys are passed in by the caller; none is stored or logged.
 /// - Strict SSRF defense: requires HTTPS and rejects loopback, RFC1918 private, and cloud metadata IPs.
 /// - Supports OpenAI-compatible, Google Gemini Native, and Anthropic Messages Native protocols.
 /// </summary>
@@ -231,7 +231,7 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
         var temperature = Math.Clamp(request.Temperature, 0.0, 1.5);
         var baseUrl = rawBaseUrl.TrimEnd('/');
 
-        using var httpReq = BuildUpstreamRequest(spec, baseUrl, model, trimmedKey, request.SystemPrompt, request.Messages, temperature, maxTokens, relay is not null);
+        using var httpReq = BuildUpstreamRequest(spec, baseUrl, model, trimmedKey, request.SystemPrompt, request.Messages, temperature, maxTokens, relay is not null, request.ReasoningEffort);
         var sw = Stopwatch.StartNew();
 
         try
@@ -304,7 +304,7 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
         string systemPrompt,
         List<LlmMessageDto> messages,
         double temperature,
-        int maxTokens, bool stream)
+        int maxTokens, bool stream, string? reasoningEffort = null)
     {
         if (spec.Protocol == "google-gemini")
         {
@@ -385,6 +385,7 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
             ["messages"] = openAiMessages
         };
         if (stream) bodyDict["stream"] = true;
+        if (reasoningEffort is not null) bodyDict["reasoning_effort"] = reasoningEffort;
         if (isReasoningOpenAi)
         {
             bodyDict["max_completion_tokens"] = maxTokens;
@@ -545,7 +546,34 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
         return null;
     }
 
-    private static bool IsBlockedIp(IPAddress ip)
+    /// <summary>
+    /// Connects only to public addresses. The check is made on the address that is used, so a name that
+    /// answers differently the second time gains nothing.
+    /// </summary>
+    public static SocketsHttpHandler GuardedHandler() => new()
+    {
+        AllowAutoRedirect = false,
+        UseProxy = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        ConnectCallback = async (context, ct) =>
+        {
+            var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, ct);
+            if (addresses.Length == 0 || addresses.Any(IsBlockedIp)) throw new HttpRequestException("Upstream address blocked by SSRF security policy.");
+            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                await socket.ConnectAsync(addresses, context.DnsEndPoint.Port, ct);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        },
+    };
+
+    public static bool IsBlockedIp(IPAddress ip)
     {
         if (IPAddress.IsLoopback(ip)) return true;
         if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
@@ -560,6 +588,9 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
             if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true; // 172.16.0.0/12
             if (b[0] == 192 && b[1] == 168) return true; // 192.168.0.0/16
             if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return true; // 100.64.0.0/10 CGNAT
+            if (b[0] == 192 && b[1] == 0 && b[2] == 0) return true; // 192.0.0.0/24
+            if (b[0] == 198 && b[1] is (18 or 19)) return true; // 198.18.0.0/15 benchmarks
+            if (b[0] >= 224) return true; // multicast, reserved, broadcast
             return false;
         }
 
@@ -568,6 +599,9 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
             if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6Multicast) return true;
             var b = ip.GetAddressBytes();
             if ((b[0] & 0xFE) == 0xFC) return true; // fc00::/7 Unique Local
+            if (ip.Equals(IPAddress.IPv6Any)) return true;
+            if (b[0] == 0 && b[1] == 0x64 && b[2] == 0xFF && b[3] == 0x9B) return true; // 64:ff9b::/96 leads back to IPv4
+            if (b[0] == 0x20 && b[1] == 0x02) return true; // 6to4
         }
 
         return false;

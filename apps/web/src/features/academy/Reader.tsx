@@ -10,6 +10,10 @@ import { PageTurn, Paper, type TurnHandle } from './PageTurn';
 import { netOf, spotAt, type BookDesk } from './bookDesk';
 import './reader.css';
 
+import { AskNori } from '../nori/AskNori';
+import { NoriPanel } from '../nori/NoriPanel';
+import { useNori, useNoriContext } from '../nori/store';
+
 const BookLab = lazy(() => import('./BookLab'));
 
 GlobalWorkerOptions.workerSrc = worker;
@@ -186,6 +190,29 @@ export default function Reader({
   useEffect(() => {
     if (spot) setBench((open) => open && spot.use);
   }, [spot]);
+  // The dialog covers the window, so Nori stands inside it.
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    useNori.getState().set({ host: body.current });
+    return () => useNori.getState().set({ host: null });
+  }, []);
+  // With the console open, the network is what the reader asks about.
+  useNoriContext(
+    net
+      ? undefined
+      : {
+          key: `book:${book.file}`,
+          place: 'book',
+          context: async () => {
+            const pages: string[] = [];
+            for (let n = first; pdf && n <= last; n++) {
+              const text = (await (await pdf.getPage(n)).getTextContent()).items.map((x) => ('str' in x ? x.str + (x.hasEOL ? '\n' : ' ') : '')).join('');
+              pages.push(`## Page ${n}\n${text.trim()}`);
+            }
+            return `# Textbook: ${book.title}\n${pages.join('\n\n')}`.slice(0, 20_000);
+          },
+        },
+  );
   // Fit the whole sheet. Only use side arrows when the aspect ratio leaves room for them.
   const gutter = large ? 4 : 12;
   const availableWidth = size.width - (mode === 'flip' ? gutter : 24);
@@ -377,6 +404,7 @@ export default function Reader({
             <span>{net ? t('Đóng console', 'Close console') : t('Mở console', 'Open console')}</span>
           </button>
         )}
+        <AskNori testId="book-ask-nori" />
         <button
           className="read-enlarge"
           ref={largeButton}
@@ -402,7 +430,7 @@ export default function Reader({
           ))}
         </div>
       </header>
-      <div className="read-body">
+      <div className="read-body" ref={body}>
         {panel && (
           <aside className="read-panel" aria-label={label[panel]}>
             <div className="panel-heading">

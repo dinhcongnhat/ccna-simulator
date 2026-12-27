@@ -384,13 +384,6 @@ class AcademyApiClient {
       body: JSON.stringify(payload),
     });
   }
-
-  askAiTutor(payload: { question: string; contextSummary: string; mode: 'practice' | 'exam' }) {
-    return this.request<{ answer: string; citations: string[]; provider: string }>('/tutor/ask', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  }
 }
 
 export const apiClient = new AcademyApiClient();

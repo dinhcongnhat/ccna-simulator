@@ -52,8 +52,9 @@ dialog.doc-reader[data-tone='light'] {
 .doc-reader [hidden] {
   display: none !important;
 }
-.doc-reader button,
-.doc-reader select,
+/* Nori keeps its own buttons wherever it stands. */
+.doc-reader button:where(:not(.nori *)),
+.doc-reader select:where(:not(.nori *)),
 .doc-reader input[type='search'] {
   display: inline-flex;
   align-items: center;
@@ -74,13 +75,13 @@ dialog.doc-reader[data-tone='light'] {
   font-weight: 600;
   cursor: pointer;
 }
-.doc-reader button:hover:not(:disabled),
-.doc-reader button:is([aria-pressed='true'], [aria-current='page']) {
+.doc-reader button:where(:not(.nori *)):hover:not(:disabled),
+.doc-reader button:where(:not(.nori *)):is([aria-pressed='true'], [aria-current='page']) {
   color: var(--highlight);
   background: var(--hover);
   border-color: transparent;
 }
-.doc-reader button:disabled {
+.doc-reader button:where(:not(.nori *)):disabled {
   opacity: 0.36;
   cursor: default;
 }

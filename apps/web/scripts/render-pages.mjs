@@ -32,7 +32,11 @@ for (const locale of ['vi', 'en']) {
     const { StaticPage } = await load('seo/StaticPage.tsx');
     const { Home } = await load('features/home/Home.tsx');
     const { LegalView } = await load('features/legal/LegalView.tsx');
-    const { LABS, labText, labPageTitle } = await load('seo/labs.ts');
+    const { publicLabs, labText, labPageTitle } = await load('seo/labs.ts');
+    const labs = publicLabs(locale);
+    const labPaths = new Set(labs.map(lab => 'labs/' + lab.id));
+    const vi = locale === 'vi';
+    const previewAlt = vi ? 'OneNetLab, mô phỏng mạng và thực hành CCNA' : 'OneNetLab network simulator and CCNA labs';
 
     const add = (path, { title, description }, element, data) => {
       const url = SITE + pagePath(locale, path);
@@ -41,7 +45,7 @@ for (const locale of ['vi', 'en']) {
         // Real addresses for the sections that have one, so that crawlers can follow them.
         .replace(/href="(?:\.\/)?#\/([\w/-]*)"/g, (all, view) => {
           const id = view === 'home' ? '' : view || 'sandbox';
-          return id in PAGES ? `href="${pagePath(locale, id)}"` : `href="/#/${view}"`;
+          return id in PAGES || labPaths.has(id) ? `href="${pagePath(locale, id)}"` : `href="/#/${view}"`;
         })
         .replace(/href="\.\/(terms|privacy)"/g, (all, id) => `href="${pagePath(locale, id)}"`);
       const head = [
@@ -49,16 +53,23 @@ for (const locale of ['vi', 'en']) {
         `<link rel="alternate" hreflang="vi" href="${alternate('vi')}" />`,
         `<link rel="alternate" hreflang="en" href="${alternate('en')}" />`,
         `<link rel="alternate" hreflang="x-default" href="${alternate('vi')}" />`,
+        '<meta name="robots" content="index,follow,max-image-preview:large" />',
         `<meta property="og:type" content="website" />`,
         `<meta property="og:site_name" content="OneNetLab" />`,
         `<meta property="og:locale" content="${locale === 'vi' ? 'vi_VN' : 'en_US'}" />`,
+        `<meta property="og:locale:alternate" content="${vi ? 'en_US' : 'vi_VN'}" />`,
         `<meta property="og:title" content="${escape(title)}" />`,
         `<meta property="og:description" content="${escape(description)}" />`,
         `<meta property="og:url" content="${url}" />`,
         `<meta property="og:image" content="${SITE}/og.png" />`,
+        `<meta property="og:image:alt" content="${previewAlt}" />`,
         `<meta property="og:image:width" content="1200" />`,
         `<meta property="og:image:height" content="630" />`,
         `<meta name="twitter:card" content="summary_large_image" />`,
+        `<meta name="twitter:title" content="${escape(title)}" />`,
+        `<meta name="twitter:description" content="${escape(description)}" />`,
+        `<meta name="twitter:image" content="${SITE}/og.png" />`,
+        `<meta name="twitter:image:alt" content="${previewAlt}" />`,
         `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': data(url) }).replace(/</g, '\\u003c')}</script>`,
       ];
       let page = replace(template, /<html lang="vi"/, `<html lang="${locale}"`);
@@ -84,13 +95,22 @@ for (const locale of ['vi', 'en']) {
       const text = page[locale];
       const name = text.title.replace(' · OneNetLab', '');
       if (!id)
-        add(id, text, createElement(Home), () => [
+        add(id, text, createElement(Home), (url) => [
           site,
           publisher,
           {
+            '@type': 'WebPage', '@id': url + '#page', url, name: text.title, description: text.description,
+            inLanguage: locale, isPartOf: { '@id': site['@id'] }, mainEntity: { '@id': SITE + '/#app' },
+          },
+          {
             '@type': 'WebApplication',
+            '@id': SITE + '/#app',
             name: 'OneNetLab',
             url: SITE + '/',
+            inLanguage: ['vi', 'en'],
+            featureList: vi
+              ? ['Mô phỏng mạng và CLI', 'Phòng máy 3D', 'Bắt gói tin', 'Giáo trình CCNA', 'Lab chấm tự động', 'Thi thử CCNA 200-301', 'Trợ lý Nori AI']
+              : ['Network simulation and CLI', '3D data center', 'Packet capture', 'CCNA textbooks', 'Graded labs', 'CCNA 200-301 practice exams', 'Nori AI tutor'],
             description: text.description,
             applicationCategory: 'EducationalApplication',
             operatingSystem: 'Web browser',
@@ -106,7 +126,7 @@ for (const locale of ['vi', 'en']) {
             : { '@type': 'WebPage', name, description: text.description, url, inLanguage: locale, isPartOf: site },
         ]);
     }
-    for (const lab of LABS) {
+    for (const lab of labs) {
       const { title, summary } = labText(lab, locale);
       const description = locale === 'vi' ? `Lab CCNA chấm tự động trên trình duyệt. ${summary}` : `A graded CCNA lab in your browser. ${summary}`;
       add('labs/' + lab.id, { title: labPageTitle(title, locale), description }, createElement(StaticPage, { id: 'labs', lab, locale }), (url) => [

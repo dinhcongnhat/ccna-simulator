@@ -10,7 +10,9 @@ import type { QuestionContextPayload } from '@ccna-sim/ai-gateway';
 import { academyDb, recordSpacedReview, type SpacedReviewRecord } from '../../storage/academyDb';
 import { track } from '../../state/learning';
 import { useUiPrefs } from '../../i18n/locale';
-import { useAiGateway } from '../../state/aiGateway';
+import { AskNori } from '../nori/AskNori';
+import { questionScene } from '../nori/scenes';
+import { useNoriContext } from '../nori/store';
 import { FULL_CCNA_QUESTION_BANK, PDF_CCNA_246_QUESTIONS } from './curriculumData';
 import { QuestionTopologyDiagram } from './QuestionTopologyDiagram';
 import { AiMarkdownBody } from './AiMarkdownBody';
@@ -192,7 +194,8 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
   };
 
   const buildQuestionContext = (): QuestionContextPayload | null => {
-    if (!active || !shown) return null;
+    // A lab between two questions is on screen instead.
+    if (!active || !shown || labs.desk) return null;
     let userSelectionSummary: string | undefined;
     if (active.type === 'subnetting') {
       userSelectionSummary = numericDraft.trim() || undefined;
@@ -245,16 +248,8 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
     };
   };
 
-  useEffect(() => {
-    useAiGateway.getState().setActiveQuestion(buildQuestionContext());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active?.externalId, locale, checked, selectedIds, numericDraft, matchAnswers, orderDraft]);
-
-  const handleAskAiQuestion = (action: 'explain-question' | 'hint-question') => {
-    const qCtx = buildQuestionContext();
-    if (!qCtx) return;
-    useAiGateway.getState().triggerContextAsk({ kind: 'question', question: qCtx }, action);
-  };
+  const asked = buildQuestionContext();
+  useNoriContext(asked ? questionScene(asked) : undefined);
 
   const handleCheck = async () => {
     if (!active) return;
@@ -493,9 +488,7 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
             <span>
               {[active.domainTag, levels[active.difficulty], active.type === 'multi-choice' && active.correctChoiceIds.length > 1 ? (vi ? `Chọn ${active.correctChoiceIds.length} đáp án` : `Choose ${active.correctChoiceIds.length}`) : kinds[active.type]].join(' · ')}
             </span>
-            <button type="button" className="btn-icon" data-testid="qbank-ai-explain-btn" aria-label={vi ? 'Giải thích câu hỏi này bằng AI' : 'Explain this question with AI'} title={vi ? 'Giải thích bằng AI' : 'Explain with AI'} onClick={() => handleAskAiQuestion('explain-question')}>
-              <img src="./nori.svg" width="24" height="24" alt="" />
-            </button>
+            <AskNori testId="qbank-ask-nori" />
             <button
               type="button"
               className="btn-icon"

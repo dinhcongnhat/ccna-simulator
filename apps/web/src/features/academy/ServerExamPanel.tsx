@@ -5,7 +5,9 @@ import {
   type ServerExamResultResponse,
 } from '../../services/apiClient';
 import { useUiPrefs } from '../../i18n/locale';
-import { useAiGateway } from '../../state/aiGateway';
+import { AskNori } from '../nori/AskNori';
+import { questionScene } from '../nori/scenes';
+import { useNori } from '../nori/store';
 import { LanguageSwitch } from '../../components/LanguageSwitch';
 import { localizeServerQuestion } from './questionI18n';
 
@@ -26,10 +28,8 @@ export function ServerExamPanel() {
 
   useEffect(() => {
     const running = Boolean(attempt && !result);
-    useAiGateway.getState().setRouteAndExamLock('exam', running);
-    return () => {
-      if (running) useAiGateway.getState().setRouteAndExamLock('exam', false);
-    };
+    useNori.getState().lock('server-exam', running);
+    return () => useNori.getState().lock('server-exam', false);
   }, [attempt, result]);
 
   useEffect(() => {
@@ -175,34 +175,26 @@ export function ServerExamPanel() {
                         {idx + 1}. {item.correct ? '✓' : '✗'} {q ? local.stem : item.questionId}
                       </strong>
                       {q && (
-                        <button
-                          type="button"
-                          className="btn-ai-context"
-                          onClick={() =>
-                            useAiGateway.getState().triggerContextAsk(
-                              {
-                                kind: 'question',
-                                question: {
-                                  source: 'exam-review',
-                                  questionId: q.questionId,
-                                  type: q.type,
-                                  domainTag: q.domainTag,
-                                  stem: local.stem,
-                                  cliExhibit: q.cliExhibit,
-                                  choices: q.choices.map((c) => ({ ...c, text: local.text(c.text) })),
-                                  userSelectionSummary: item.chosenIds.join(', ') || 'Unanswered',
-                                  isChecked: true,
-                                  isCorrect: item.correct,
-                                  correctAnswerSummary: item.correctChoiceIds.join(', '),
-                                  officialExplanation: local.explanation(item.explanation),
-                                },
-                              },
-                              'explain-question',
-                            )
+                        <AskNori
+                          action="explain"
+                          label={['Nhờ Nori giải thích', 'Explain with Nori']}
+                          scene={() =>
+                            questionScene({
+                              source: 'exam-review',
+                              questionId: q.questionId,
+                              type: q.type,
+                              domainTag: q.domainTag,
+                              stem: local.stem,
+                              cliExhibit: q.cliExhibit,
+                              choices: q.choices.map((c) => ({ ...c, text: local.text(c.text) })),
+                              userSelectionSummary: item.chosenIds.join(', '),
+                              isChecked: true,
+                              isCorrect: item.correct,
+                              correctAnswerSummary: item.correctChoiceIds.join(', '),
+                              officialExplanation: local.explanation(item.explanation),
+                            })
                           }
-                        >
-                          <img src="./nori.svg" width="24" height="24" alt="" /> {locale === 'vi' ? 'Giải thích AI' : 'AI Explain'}
-                        </button>
+                        />
                       )}
                     </div>
                     <p className="small muted">{local.explanation(item.explanation)}</p>

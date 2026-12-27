@@ -12,6 +12,15 @@ deploy/release/switch.sh "$b" --rollback
 ```
 The release folder holds the settings and personal data: it stays under `/var/backups/onenetlab`, readable by root only.
 
+## Nori, the firewall and the limits
+Nori's free turns need `DEEPINFRA_API_KEY` in `.env`; only the `api` container gets it. Set a spending limit for the key at deepinfra.com as well: the site stops at `ACADEMY_AI_DAILY_TOTAL` turns a day. Without the key, learners can still use their own.
+
+The web container is nginx with ModSecurity and the OWASP Core Rule Set. `check-release.sh` runs `check-waf.sh` (attacks, ordinary requests, floods) and `check-secrets.sh` (no secret in the site, the images or the logs).
+- A visitor is refused something harmless: `docker logs network-academy-web-1 | grep ruleId` names the rule. Add an exception to `deploy/waf/before-crs.conf`. Until then `ACADEMY_WAF_MODE=DetectionOnly` in `.env` and `docker compose up -d web` logs without blocking.
+- Limits for each address are in `deploy/nginx.conf` (429 when passed). They need the visitor's address: the proxy in front has to send `X-Forwarded-For`, as `onenetlab.com.conf` does. For private addresses they are skipped.
+- Port 8080 listens on 127.0.0.1 only. The tunnel and Apache on this machine use that; other machines of the network open the site by its domain name.
+- This stops bad requests and floods of requests, not an attack that fills the line itself. For that, a service such as Cloudflare has to stand in front.
+
 ## Daily copy of the database
 ```bash
 install -d -m 755 /usr/local/lib/onenetlab/backup

@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import bank from './knowledge.json';
+import { AskNori } from '../nori/AskNori';
+import { lettered, pickedOptions, questionScene } from '../nori/scenes';
 
 export default function Knowledge({ urls, onPass, vi }: { urls: string[]; onPass: () => void; vi: boolean }) {
   const id = urls.find((k) => Object.hasOwn(bank, k)) as keyof typeof bank | undefined;
@@ -20,6 +22,23 @@ export default function Knowledge({ urls, onPass, vi }: { urls: string[]; onPass
         <span>
           {count} {vi ? 'câu đúng' : 'correct'}
         </span>
+        <AskNori
+          testId="knowledge-ask-nori"
+          scene={() =>
+            questionScene({
+              source: 'question-bank',
+              questionId: `${id}#${index}`,
+              type: 'single-choice',
+              domainTag: '',
+              stem: q.context,
+              choices: lettered(q.choices),
+              userSelectionSummary: picked === undefined ? undefined : pickedOptions(q.choices, [picked]),
+              isChecked: picked !== undefined,
+              isCorrect: correct,
+              correctAnswerSummary: pickedOptions(q.choices, [q.answer]),
+            })
+          }
+        />
       </div>
       <p className="exam-prompt" lang="en">
         {q.context}

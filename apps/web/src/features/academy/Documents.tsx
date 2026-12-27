@@ -2,6 +2,9 @@ import { PageBanner } from '../../components/PageBanner';
 import { LanguageSwitch } from '../../components/LanguageSwitch';
 import { MixedTemplates } from './MixedExam';
 import { useLabSteps } from './LabDesk';
+import { AskNori } from '../nori/AskNori';
+import { questionScene } from '../nori/scenes';
+import { useNoriContext } from '../nori/store';
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
 import { Glyph } from '../../components/Glyph';
@@ -123,6 +126,21 @@ function Practice({ paper, close }: { paper: Paper; close: () => void }) {
   const correct = (i: number) => Boolean(data?.[i]?.key.length && data[i].key.join() === answers[i]?.join());
   const checked = data?.filter((item, i) => item.key.length && reviewed[i]) ?? [];
   const labs = useLabSteps(paper.count, index, go);
+  const asked = labs.desk ? undefined : data?.[index];
+  useNoriContext(
+    asked &&
+      questionScene({
+        source: 'question-bank',
+        questionId: `${paper.part}-${asked.number}`,
+        type: asked.key.length > 1 ? 'multi-choice' : 'single-choice',
+        domainTag: '',
+        stem: asked.text,
+        userSelectionSummary: (answers[index] ?? []).join(', '),
+        isChecked: Boolean(shown),
+        isCorrect: asked.key.length ? correct(index) : undefined,
+        correctAnswerSummary: asked.key.join(', '),
+      }),
+  );
   function go(i: number) {
     jump(i);
     document.querySelector('.catalog-wrap')?.scrollTo(0, 0);
@@ -183,6 +201,7 @@ function Practice({ paper, close }: { paper: Paper; close: () => void }) {
             <Scan images={q.images} text={q.text} />
           )}
           <div className="doc-tools">
+            <AskNori testId="paper-ask-nori" />
             {q.key.length > 1 && <span>{vi ? 'Chọn nhiều đáp án' : 'Select multiple'}</span>}
             {!native &&
               q.choices.map((c) => (

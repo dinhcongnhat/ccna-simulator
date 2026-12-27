@@ -1,3 +1,5 @@
+import { myLabScene } from '../nori/scenes';
+import { useNoriContext } from '../nori/store';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { isComplete, LabRun, Pc, type LabDefinition, type Objective, type ObjectiveResult } from '@ccna-sim/engine';
@@ -391,7 +393,7 @@ export function MyLabWorkspace({ contextBar, labId, onBack }: { contextBar: HTML
 
   const grade = async () => {
     const current = labRef.current;
-    if (!current) return;
+    if (!current) return null;
     setGrading(true);
     try {
       const def = parseDefinition(snapshot(current, objectivesRef.current))!;
@@ -408,12 +410,16 @@ export function MyLabWorkspace({ contextBar, labId, onBack }: { contextBar: HTML
       const passed = res.filter((r) => r.status === 'pass').length;
       await myLabsRepo.log(current.id, 'graded', `${passed}/${res.length} ${isVi ? 'mục tiêu đạt' : 'objectives passed'}.`);
       setHistoryKey((k) => k + 1);
+      return res;
     } catch (err) {
       setError((err as Error).message);
+      return null;
     } finally {
       setGrading(false);
     }
   };
+  // The goals the learner set are marked again for each question, on the network as it is now.
+  useNoriContext(lab ? myLabScene(lab.id, lab.title, parseDefinition(lab.definitionJson)?.briefing, () => (objectivesRef.current.length ? grade() : null)) : undefined);
 
   const saveVersion = async () => {
     const note = window.prompt(isVi ? 'Ghi chú cho phiên bản này (không bắt buộc):' : 'Note for this version (optional):', '');

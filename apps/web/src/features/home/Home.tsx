@@ -6,6 +6,8 @@ import { t, useUiPrefs } from '../../i18n/locale';
 import { useAuth } from '../../state/auth';
 import { TermShelf, librarySize } from '../../components/TermShelf';
 import { HeroSlider } from './HeroSlider';
+import { PracticeGuide } from './PracticeGuide';
+import { NoriAvatar } from '../../components/NoriAvatar';
 import './fonts.css';
 import './home.css';
 
@@ -29,6 +31,7 @@ function Arrow() {
 
 function ExamGuide({ vi }: { vi: boolean }) {
   const [full, setFull] = useState(true);
+  const [greeting, setGreeting] = useState(false);
   const features = [
     ['#/questions', vi ? '246 câu hỏi song ngữ' : '246 bilingual questions',
       vi ? 'Lọc theo chủ đề và độ khó. Luyện 30, 50, 100 câu hoặc tự chọn số lượng.' : 'Filter by topic and difficulty. Practise 30, 50, 100 questions or set your own target.'],
@@ -36,6 +39,8 @@ function ExamGuide({ vi }: { vi: boolean }) {
       vi ? 'Ghép cặp, kéo thả và điền khuyết. Mỗi phần làm đúng được tính điểm riêng.' : 'Match items, drag and drop, and fill in blanks. Get partial credit for each correct step.'],
     ['#/history', vi ? 'Lịch sử và kết quả' : 'History and results',
       vi ? 'Xem lại từng lần thi, tìm chủ đề cần ôn và thực hành lại những phần còn yếu.' : 'Review previous attempts, identify gaps and revisit topics that need more practice.'],
+    ['#/dashboard', vi ? 'Tiến độ học tập' : 'Study progress',
+      vi ? 'Tiếp tục bài lab đang dở, xem số bài đã hoàn thành và mở lại dự án gần đây.' : 'Resume a lab, check how many you have completed and reopen recent projects.'],
   ];
   return (
     <section className="home-wrap exam-guide">
@@ -58,16 +63,21 @@ function ExamGuide({ vi }: { vi: boolean }) {
         </div>
         <div className="mock-facts" aria-live="polite">
           <span><strong>{full ? 100 : 20}</strong>{vi ? 'Câu hỏi' : 'Questions'}</span>
-          <span><strong>{full ? 3 : 2}</strong>Lab CLI</span>
+          <span><strong>{full ? 3 : 2}</strong>{vi ? 'Lab CLI' : 'CLI labs'}</span>
           <span><strong>{full ? 120 : 24}</strong>{vi ? 'Phút' : 'Minutes'}</span>
         </div>
         <p>{vi ? 'Cấu hình thiết bị xen kẽ câu hỏi lý thuyết. Xem điểm lab riêng khi nộp bài hoặc đăng nhập để thi đề kết hợp có tự động lưu.' : 'Configure devices between questions. Review separate lab scores on submission or sign in for mixed exams with autosave.'}</p>
         <a className="home-btn" href="#/exam">{vi ? 'Chọn đề thi' : 'Choose an exam'} <Arrow /></a>
-        <div className="mock-tutor">
-          <img src="./nori.svg" width="60" height="60" alt="" />
-          <div><h3>{vi ? 'Ôn bài cùng Nori AI' : 'Study with Nori AI'}</h3>
-          <p>{vi ? 'Kết nối API riêng để hỏi về đáp án và lỗi cấu hình khi luyện tập hoặc sau khi thi. AI tắt trong giờ thi.' : 'Connect your own API to discuss answers and configuration errors in practice or review. AI is off during timed exams.'}</p></div>
-        </div>
+        <a className="mock-tutor" href="#/?tutor=nori"
+          onMouseEnter={() => setGreeting(true)} onMouseLeave={() => setGreeting(false)}
+          onFocus={() => setGreeting(true)} onBlur={() => setGreeting(false)}>
+          <NoriAvatar pose={greeting ? 'happy' : 'home'} size={112} />
+          <div>
+            <h3>{vi ? 'Ôn bài cùng Nori AI' : 'Study with Nori AI'}</h3>
+            <p>{vi ? 'Nori xem cấu hình bạn đang làm, chỉ chỗ sai và gợi ý lệnh sửa. Đăng nhập để có 10 lượt miễn phí mỗi ngày. Nori tắt trong giờ thi.' : 'Nori reads the configuration you are working on, shows what is wrong and suggests the fix. Sign in for 10 free turns a day. Nori is off during timed exams.'}</p>
+            <strong>{vi ? 'Mở mô phỏng cùng Nori' : 'Open Sandbox with Nori'} <Arrow /></strong>
+          </div>
+        </a>
       </div>
     </section>
   );
@@ -108,7 +118,7 @@ function Hero({ vi }: { vi: boolean }) {
   return (
     <section className="home-hero">
       <HeroSlider vi={vi}>
-        <p className="home-summary">{vi ? 'Học CCNA ngay trên trình duyệt. Đọc giáo trình, cấu hình router và switch trong lab rồi thử sức với đề thi có chấm điểm.' : 'Learn CCNA in your browser. Read the textbooks, configure routers and switches in guided labs, then try a scored mock exam.'}</p>
+        <p className="home-summary">{vi ? 'Học CCNA 200-301 trên trình duyệt. Dựng sơ đồ mạng, cấu hình router và switch bằng CLI, thực hành trong phòng máy 3D rồi thi thử có chấm điểm.' : 'Study for the CCNA 200-301 in your browser. Build a network, configure routers and switches via CLI, practise in a 3D data center and take a scored mock exam.'}</p>
         <div className="home-actions">
           <a className="home-btn" href="#/labs/sl-dev-cli-001">
             {vi ? 'Bắt đầu lab đầu tiên' : 'Start your first lab'}
@@ -167,6 +177,36 @@ function Tour({ vi }: { vi: boolean }) {
         : 'Drag devices onto the canvas, cable them together and ping across networks from a virtual PC. Save your design in My Lab.',
     },
     {
+      id: 'desktop',
+      icon: 'desktop',
+      label: vi ? 'Máy tính và thiết bị văn phòng' : 'Virtual PCs and office devices',
+      href: '#/',
+      action: vi ? 'Mở sơ đồ có máy tính' : 'Open a network with PCs',
+      text: vi
+        ? 'Bấm vào màn hình PC để đặt IP, chạy CMD, mở trang web hoặc chia sẻ tệp. Thêm điện thoại IP, máy in, máy quét và camera để thử các dịch vụ trên mạng nội bộ.'
+        : 'Click a PC screen to set an IP address, run CMD, browse a website or share files. Add IP phones, printers, scanners and cameras to test your LAN.',
+    },
+    {
+      id: 'room',
+      icon: 'rack',
+      label: vi ? 'Phòng máy 3D' : '3D data center',
+      href: '#/datacenter',
+      action: vi ? 'Vào phòng máy' : 'Enter the data center',
+      text: vi
+        ? 'Đặt bàn máy, tủ rack và camera. Đi dây qua patch panel, nối nguồn PDU rồi mở PuTTY trên PC để cấu hình router qua cáp console.'
+        : 'Place desks, racks and cameras. Route cables through patch panels, connect power to a PDU and use PuTTY on a PC to configure a router over a console cable.',
+    },
+    {
+      id: 'projects',
+      icon: 'save',
+      label: vi ? 'Lab của tôi' : 'My Lab',
+      href: '#/my-labs',
+      action: vi ? 'Tạo lab cá nhân' : 'Create a personal lab',
+      text: vi
+        ? 'Bắt đầu từ sơ đồ trống, sao chép mạng đang mô phỏng hoặc chọn mẫu văn phòng, chi nhánh hay doanh nghiệp. Xuất và nhập tệp lab để chia sẻ thiết kế.'
+        : 'Start from scratch, copy your Sandbox or pick an office, branch or enterprise template. Export and import lab files to share your designs.',
+    },
+    {
       id: 'path',
       icon: 'files',
       label: vi ? 'Lộ trình CCNA' : 'CCNA path',
@@ -183,8 +223,8 @@ function Tour({ vi }: { vi: boolean }) {
       href: '#/labs',
       action: vi ? 'Chọn bài trong Kho Lab' : 'Browse the labs',
       text: vi
-        ? 'Đọc mục tiêu, chọn thiết bị trên sơ đồ rồi nhập lệnh vào console. Kiểm tra từng mục để biết cấu hình nào cần sửa.'
-        : 'Read the objectives, pick a device on the diagram and enter commands in the console. Check each objective to see what needs fixing.',
+        ? 'Lọc theo chủ đề hoặc chọn 50 bài trọng tâm. Nhập lệnh trong console, kiểm tra từng mục tiêu và xem gợi ý nếu cấu hình chưa đúng.'
+        : 'Filter by topic or focus on the 50 core labs. Enter commands in the console, check each objective and get hints when a configuration needs work.',
     },
     {
       id: 'exam',
@@ -273,6 +313,14 @@ function Faq({ vi }: { vi: boolean }) {
           'Bạn có thể thử mô phỏng và làm lab với tư cách khách. Đăng nhập để đọc giáo trình, đồng bộ tiến độ, lưu lab cá nhân và thi đề kết hợp trắc nghiệm với console.',
         ],
         [
+          'Tôi theo dõi tiến độ học ở đâu?',
+          'Trang Tổng quan hiển thị bài đã hoàn thành và gợi ý bài tiếp theo. Mở Lịch sử thi để so sánh kết quả và xem lại từng lần làm bài.',
+        ],
+        [
+          'Có thể tự soạn bài lab cho lớp học không?',
+          'Quản trị viên có thể soạn lab từ phòng máy, đặt mục tiêu chấm điểm và kiểm tra lời giải trước khi xuất bản. Trang quản trị còn hỗ trợ quản lý tài khoản, nhập câu hỏi và xuất báo cáo.',
+        ],
+        [
           'OneNetLab có phải kỳ thi CCNA chính thức không?',
           'OneNetLab là nền tảng học và thi thử độc lập. Điểm thi thử giúp bạn xác định nội dung cần ôn tập và không dùng để cấp chứng chỉ.',
         ],
@@ -289,6 +337,14 @@ function Faq({ vi }: { vi: boolean }) {
         [
           'When do I need to sign in?',
           'You can use Sandbox and practice labs as a guest. Sign in to read textbooks, sync progress, save projects and take mixed exams with console tasks.',
+        ],
+        [
+          'Where can I track my progress?',
+          'The dashboard shows completed labs and suggests what to study next. Open exam history to compare scores and review individual attempts.',
+        ],
+        [
+          'Can I create labs for a class?',
+          'Administrators can build labs from the data center, set grading objectives and test solutions before publishing. They can also manage accounts, import questions and export reports.',
         ],
         [
           'Is this an official CCNA exam?',
@@ -393,8 +449,8 @@ export function Home() {
             <h2>{vi ? 'Từ sơ đồ đến tủ rack' : 'From diagram to rack'}</h2>
             <p>
               {vi
-                ? 'Vào trung tâm dữ liệu để bố trí thiết bị theo từng vị trí U, nối cáp giữa các cổng và kiểm tra mặt trước, mặt sau của tủ ở chế độ 2D hoặc 3D.'
-                : 'Step into the Data Center to place devices by rack unit, cable individual ports and inspect the front and rear of each rack in 2D or 3D.'}
+                ? 'Chuyển giữa sơ đồ logic, mặt tủ 2D và phòng máy 3D mà vẫn giữ cấu hình. Lắp module quang, nối cáp đồng hoặc quang rồi rút thử một đầu dây để xem đường truyền nào bị ngắt.'
+                : 'Switch between the logical diagram, 2D rack and 3D room with your configuration intact. Install transceivers, connect copper or fiber and unplug a cable to trace the affected link.'}
             </p>
             <a className="home-btn home-outline" href="#/datacenter">
               <Glyph name="cube" size={20} />
@@ -402,6 +458,7 @@ export function Home() {
             </a>
           </div>
         </section>
+        <PracticeGuide vi={vi} />
         <Faq vi={vi} />
       </main>
       <Footer vi={vi} signedIn={signedIn} />

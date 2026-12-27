@@ -5,7 +5,8 @@ import { MixedTemplates } from '../features/academy/MixedExam';
 import { useEffect, useState } from 'react';
 import { DOMAINS, DOMAIN_WEIGHTS, EXAM_LENGTHS, PASS_SCORE, SECONDS_PER_QUESTION, findLab, labsToPractise, type DomainId } from '@ccna-sim/engine';
 import { useExam } from '../state/exam';
-import { useAiGateway } from '../state/aiGateway';
+import { AskNori } from '../features/nori/AskNori';
+import { lettered, pickedOptions, questionScene } from '../features/nori/scenes';
 import { ServerExamPanel } from '../features/academy/ServerExamPanel';
 import { localizeExamQuestion } from '../features/academy/questionI18n';
 import { getLabVi } from '../features/academy/ccnaLabsVi';
@@ -398,43 +399,27 @@ function Results() {
                 <p className="explain">{q.explain}</p>
                 <p className="small">
                   <span className="tag">{item.question.objective}</span> <LabLinks labs={item.question.labs ?? []} />{' '}
-                  <button
-                    type="button"
-                    className="btn-ai-context"
-                    data-testid={`exam-review-ai-${i}`}
-                    aria-label={vi ? `Giải thích câu ${i + 1} bằng AI` : `Explain question ${i + 1} with AI`}
-                    onClick={() => {
-                      const letters = ['a', 'b', 'c', 'd', 'e', 'f'];
-                      useAiGateway.getState().triggerContextAsk(
-                        {
-                          kind: 'question',
-                          question: {
-                            source: 'exam-review',
-                            questionId: item.question.id ?? `exam-q-${i + 1}`,
-                            type: item.answer.length > 1 ? 'multi-choice' : 'single-choice',
-                            domainTag: item.question.domain,
-                            stem: q.prompt,
-                            cliExhibit: item.question.exhibit,
-                            choices: options.map((text, idx) => ({ id: letters[idx] ?? String(idx), text })),
-                            userSelectionSummary:
-                              mine.length > 0
-                                ? mine.map((idx) => `${(letters[idx] ?? String(idx)).toUpperCase()}. ${options[idx]}`).join(' | ')
-                                : vi ? 'Chưa trả lời' : 'Not answered',
-                            isChecked: true,
-                            isCorrect: right,
-                            correctAnswerSummary: item.answer
-                              .map((idx) => `${(letters[idx] ?? String(idx)).toUpperCase()}. ${options[idx]}`)
-                              .join(' | '),
-                            officialExplanation: q.explain,
-                            relatedLabs: item.question.labs,
-                          },
-                        },
-                        'explain-question',
-                      );
-                    }}
-                  >
-                    <img src="./nori.svg" width="24" height="24" alt="" /> {vi ? 'Giải thích AI' : 'AI Explain'}
-                  </button>
+                  <AskNori
+                    testId={`exam-review-ai-${i}`}
+                    action="explain"
+                    label={['Nhờ Nori giải thích', 'Explain with Nori']}
+                    scene={() =>
+                      questionScene({
+                        source: 'exam-review',
+                        questionId: item.question.id ?? `exam-q-${i + 1}`,
+                        type: item.answer.length > 1 ? 'multi-choice' : 'single-choice',
+                        domainTag: item.question.domain,
+                        stem: q.prompt,
+                        cliExhibit: item.question.exhibit,
+                        choices: lettered(options),
+                        userSelectionSummary: pickedOptions(options, mine),
+                        isChecked: true,
+                        isCorrect: right,
+                        correctAnswerSummary: pickedOptions(options, item.answer),
+                        officialExplanation: q.explain,
+                      })
+                    }
+                  />
                 </p>
               </li>
             );

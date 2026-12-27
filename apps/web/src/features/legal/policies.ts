@@ -82,8 +82,8 @@ export const policies: Record<'terms' | 'privacy', Section[]> = {
         'The assistant supports study and is disabled during timed exams. Verify suggestions against the textbook and lab before using them. Responses may be incomplete or unsuitable for your device version.',
       ],
       [
-        'Nếu kết nối nhà cung cấp riêng, bạn chịu trách nhiệm quản lý khóa API, hạn mức và chi phí theo thỏa thuận với họ. Kiểm tra ngữ cảnh bài học và cấu hình trước khi gửi. Không nhập bí mật của tổ chức hoặc dữ liệu của người khác.',
-        'When connecting your own provider, manage your API key, usage limits and costs under your agreement with that provider. Check lesson context and configurations before sending. Keep organizational secrets and other people’s data out of prompts.',
+        'Tài khoản đã đăng nhập có một số lượt hỏi miễn phí mỗi ngày; số lượt còn lại hiện trong khung chat và có thể thay đổi. Nếu kết nối nhà cung cấp riêng, bạn chịu trách nhiệm quản lý khóa API, hạn mức và chi phí theo thỏa thuận với họ. Nội dung bài đang mở được gửi kèm câu hỏi. Không nhập bí mật của tổ chức hoặc dữ liệu của người khác.',
+        'Signed-in accounts have a number of free questions each day; the chat shows how many are left, and the number may change. When connecting your own provider, manage your API key, usage limits and costs under your agreement with that provider. The exercise you have open is sent with your question. Keep organizational secrets and other people’s data out of prompts.',
       ],
     ],
     [
@@ -181,8 +181,8 @@ export const policies: Record<'terms' | 'privacy', Section[]> = {
       'Trợ lý AI và khóa API',
       'AI assistant and API keys',
       [
-        'Khi bạn gửi yêu cầu, hệ thống có thể đính kèm hội thoại gần đây, câu hỏi, lựa chọn, nội dung bài học, sơ đồ, lệnh hoặc cấu hình liên quan. Nhà cung cấp nhận dữ liệu qua kết nối trực tiếp hoặc qua máy chủ chuyển tiếp. Khóa API được dùng để xác thực yêu cầu khi cần.',
-        'When you ask for help, recent messages, question text, selected answers, lesson material, topology, commands or relevant configuration may accompany your request. Data can reach the provider directly or through a server relay. An API key authenticates requests when required.',
+        'Khi bạn hỏi Nori, câu hỏi được gửi kèm vài tin nhắn gần nhất và nội dung bài đang mở: đề, lựa chọn, trang giáo trình, sơ đồ, lệnh đã gõ và cấu hình, trong đó mật khẩu đã được che. Với lượt miễn phí, máy chủ chuyển dữ liệu này tới DeepInfra (Hoa Kỳ) để tạo câu trả lời, không kèm tên hay email của bạn. Với khóa API riêng, dữ liệu tới nhà cung cấp bạn chọn qua máy chủ của chúng tôi, hoặc thẳng tới mô hình trên máy của bạn. Chúng tôi không lưu câu hỏi, câu trả lời hay khóa API; chỉ đếm số lượt mỗi ngày theo tài khoản và theo mã băm của địa chỉ IP, và xóa sau 30 ngày.',
+        'When you ask Nori, your question goes with the last few messages and the exercise you have open: the task, selected answers, textbook page, topology, typed commands and configuration, with passwords masked. For free questions our server passes this to DeepInfra (United States) to write the answer, without your name or email. With your own API key it goes to the provider you chose through our server, or straight to a model on your computer. We do not store questions, answers or API keys; we only count questions per day for each account and for a hash of the IP address, and delete the counts after 30 days.',
       ],
       [
         'Cấu hình và khóa có thể nằm trong bộ nhớ phiên hoặc bộ nhớ lâu dài của trình duyệt theo lựa chọn của bạn. Hãy xóa cấu hình trên máy dùng chung, thu hồi khóa tại nhà cung cấp nếu bị lộ và xem chính sách lưu trữ của họ trước khi gửi dữ liệu.',

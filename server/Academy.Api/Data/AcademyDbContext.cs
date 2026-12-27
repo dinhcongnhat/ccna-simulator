@@ -27,10 +27,12 @@ public sealed class AcademyDbContext : DbContext
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<UserLab> UserLabs => Set<UserLab>();
     public DbSet<UserLabVersion> UserLabVersions => Set<UserLabVersion>();
+    public DbSet<AiDailyUsage> AiDailyUsage => Set<AiDailyUsage>();
     public DbSet<UserLabActivity> UserLabActivities => Set<UserLabActivity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<AiDailyUsage>().HasKey(u => new { u.Subject, u.Day });
         modelBuilder.Entity<StudyMark>().HasKey(m => new { m.UserId, m.Kind, m.Resource });
         modelBuilder.Entity<StudyMark>().HasOne<AcademyUser>().WithMany().HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<ExamAttempt>().Property(a => a.Status).IsConcurrencyToken();

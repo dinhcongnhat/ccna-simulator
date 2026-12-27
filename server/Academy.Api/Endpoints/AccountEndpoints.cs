@@ -91,7 +91,7 @@ public static class AccountEndpoints
             await db.SaveChangesAsync();
             await AuditAsync(db, user.Email, "AUTH_REGISTER", "User", user.Id.ToString(), $"Registered learner account; accepted terms {opt.TermsVersion}.");
             return Results.Created($"/api/v1/users/{user.Id}", new AuthResponse(tokens.IssueToken(user), ToDto(user)));
-        }).RequireRateLimiting("auth");
+        }).RequireRateLimiting("register");
 
         // ------------------------------------------------------------------ login
         api.MapPost("/auth/login", async (LoginRequest req, AcademyDbContext db, IPasswordHasher<AcademyUser> hasher, AuthTokenService tokens, LoginThrottle throttle) =>

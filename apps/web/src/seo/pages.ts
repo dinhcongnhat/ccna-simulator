@@ -14,14 +14,25 @@ export const PAGES = {
   '': {
     hash: '',
     vi: {
-      title: 'OneNetLab – Mô phỏng mạng và luyện thi CCNA trực tuyến',
+      title: 'OneNetLab – Mô phỏng mạng, lab và thi thử CCNA 200-301',
       description:
-        'Học CCNA bằng tiếng Việt ngay trên trình duyệt: lab router, switch với dòng lệnh, Data Center 3D, ngân hàng câu hỏi có giải thích và đề thi thử.',
+        'Học CCNA online với 157 lab có chấm điểm, mô phỏng router và switch bằng CLI, phòng máy 3D, giáo trình tiếng Việt, trợ lý Nori AI và đề thi thử song ngữ.',
     },
     en: {
-      title: 'OneNetLab – CCNA network simulator and practice exams',
+      title: 'OneNetLab – CCNA 200-301 Network Simulator and Practice Exams',
       description:
-        'Learn CCNA in your browser: router and switch labs with a real command line, a 3D data center, explained practice questions and mock exams.',
+        'Learn CCNA online with 157 graded labs, simulated router and switch CLI, a 3D data center, Vietnamese textbooks, Nori AI and bilingual practice exams.',
+    },
+  },
+  textbooks: {
+    hash: '#/textbooks',
+    vi: {
+      title: 'Giáo trình CCNA tiếng Việt theo 3 học kỳ · OneNetLab',
+      description: 'Tra cứu 52 chương giáo trình CCNA tiếng Việt về mạng căn bản, chuyển mạch, định tuyến, Wi-Fi và tự động hóa. Đăng nhập để đọc và thực hành CLI bên cạnh sách.',
+    },
+    en: {
+      title: 'Vietnamese CCNA textbooks and CLI exercises · OneNetLab',
+      description: 'Browse 52 Vietnamese CCNA chapters on network fundamentals, switching, routing, Wi-Fi and automation. Sign in to read and run CLI exercises alongside the text.',
     },
   },
   courses: {
@@ -137,6 +148,7 @@ export const pagePath = (locale: Locale, path: string) => (locale === 'en' ? '/e
 export function pageForHash(hash: string): PageId | undefined {
   const view = hash.split('?')[0]!;
   if (!view || view === '#/home') return '';
+  if (view.startsWith('#/textbooks/')) return 'textbooks';
   if (/^#\/courses\//.test(view)) return 'courses';
   return (Object.keys(PAGES) as PageId[]).find((id) => id && PAGES[id].hash === view);
 }
@@ -163,7 +175,19 @@ export function describeView(hash: string, locale: Locale): Text {
   return own ? { title: (locale === 'vi' ? own[1] : own[2]) + ' · OneNetLab', description: home.description } : home;
 }
 
-export function setDocumentText({ title, description }: Text) {
+export function setDocumentText({ title, description }: Text, locale: Locale, path: string | undefined) {
   document.title = title;
   document.querySelector('meta[name="description"]')?.setAttribute('content', description);
+  if (path === undefined) return;
+  const url = SITE + pagePath(locale, path);
+  document.querySelector('link[rel="canonical"]')?.setAttribute('href', url);
+  document.querySelectorAll<HTMLLinkElement>('link[rel="alternate"][hreflang]').forEach(link => {
+    link.href = SITE + pagePath(link.hreflang === 'en' ? 'en' : 'vi', path);
+  });
+  document.querySelector('meta[property="og:url"]')?.setAttribute('content', url);
+  document.querySelector('meta[property="og:locale"]')?.setAttribute('content', locale === 'vi' ? 'vi_VN' : 'en_US');
+  document.querySelector('meta[property="og:locale:alternate"]')?.setAttribute('content', locale === 'vi' ? 'en_US' : 'vi_VN');
+  for (const [key, value] of Object.entries({ title, description })) {
+    document.querySelectorAll(`meta[property="og:${key}"], meta[name="twitter:${key}"]`).forEach(tag => tag.setAttribute('content', value));
+  }
 }

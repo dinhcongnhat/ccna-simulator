@@ -1,4 +1,4 @@
-import { labPageTitle, labText } from './seo/labs';
+import { labPageTitle, labText, publicLabs } from './seo/labs';
 import { setDocumentText } from './seo/pages';
 import { Navigation, ResizeConsole } from './components/Navigation';
 import { LearningPath } from './features/academy/LearningPath';
@@ -26,11 +26,12 @@ import { useNetwork } from './state/network';
 import { useStudy } from './state/study';
 import { useExam } from './state/exam';
 import { usePbq } from './state/pbq';
-import { useAiGateway } from './state/aiGateway';
+import { useNori, useNoriContext } from './features/nori/store';
+import { canvasScene } from './features/nori/scenes';
+import { NoriPanel } from './features/nori/NoriPanel';
 import { useAuth } from './state/auth';
 import { findAnyLab } from './state/customContent';
 import { DashboardView } from './features/academy/DashboardView';
-import { AiTutorDrawer } from './features/academy/AiTutorDrawer';
 import { AccountView } from './features/auth/AccountView';
 import { MyLabsView } from './features/mylab/MyLabsView';
 import { MyLabWorkspace } from './features/mylab/MyLabWorkspace';
@@ -51,19 +52,12 @@ function go(hash: string) {
   window.location.hash = hash;
 }
 
-/** Hands the diagram as it is now to the AI tutor and asks what is wrong or missing. */
-const askAi = () => {
-  const ai = useAiGateway.getState();
-  ai.triggerContextAsk({ kind: 'lab', file: ai.refreshTopologyContextFile() }, 'diagnose-lab');
-};
-
 export function App({ hash }: { hash: string }) {
   const { topology, selectedId, error, capture, removeDevice, loadDemo, clear, openCapture, closeCapture, sendBreak, touch } = useNetwork();
   useNetwork((s) => s.version);
   const { run, results: labResults, start, exit } = useStudy();
   const activeClientExam = useExam((s) => Boolean(s.exam && !s.result));
   const activePbqExam = usePbq((s) => Boolean(s.session?.mode === 'exam' && !s.session.result));
-  const setRouteAndExamLock = useAiGateway((s) => s.setRouteAndExamLock);
   const { user } = useAuth();
   const { locale } = useUiPrefs();
   const route = useMemo(() => parseHash(hash), [hash]);
@@ -98,7 +92,8 @@ export function App({ hash }: { hash: string }) {
   useEffect(() => {
     if (!openLab) return;
     const { title, summary } = labText(openLab, locale);
-    setDocumentText({ title: labPageTitle(title, locale), description: summary });
+    const path = publicLabs(locale).some(lab => lab.id === openLab.id) ? 'labs/' + openLab.id : undefined;
+    setDocumentText({ title: labPageTitle(title, locale), description: summary }, locale, path);
   }, [openLab, locale]);
 
   const routeRef = useRef(route);
@@ -145,10 +140,39 @@ export function App({ hash }: { hash: string }) {
   const {active}=useMixedHistory(route.view);
   const isActiveTimedExam = !!active || route.view==='mixed' || (route.view === 'exam' && activeClientExam) || (route.view === 'pbq' && activePbqExam);
 
-  useEffect(() => {
-    setRouteAndExamLock(route.view, isActiveTimedExam);
-  }, [route.view, isActiveTimedExam, setRouteAndExamLock]);
+  useLayoutEffect(() => {
+    useNori.getState().lock('page', isActiveTimedExam);
+  }, [isActiveTimedExam]);
+  // My Lab knows its own goals and speaks for itself.
+  useNoriContext(isActiveTimedExam ? undefined : inLab ? canvasScene(run) : route.view === 'sandbox' ? canvasScene(undefined) : undefined);
 
+  // On a laptop the briefing folds while Nori is open, so that the diagram and the console keep their room.
+  const noriOpen = useNori((s) => s.open);
+  const folded = useRef<'brief' | 'console'>(undefined);
+  useEffect(() => {
+    if (noriOpen && inLab && window.innerWidth > 960 && window.innerWidth < 1500) {
+      // A question of the briefing itself stays in view: the console makes room instead.
+      const part = useNori.getState().pinned?.place === 'question' ? 'console' : 'brief';
+      if (part === 'brief' ? labCollapsed : consoleCollapsed) return;
+      folded.current = part;
+      (part === 'brief' ? setLabCollapsed : setConsoleCollapsed)(true);
+    } else if (!noriOpen && folded.current) {
+      (folded.current === 'brief' ? setLabCollapsed : setConsoleCollapsed)(false);
+      folded.current = undefined;
+    }
+    // Only opening and closing count: what the learner folds in between is theirs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [noriOpen, Boolean(inLab)]);
+  // On a phone Nori covers the page, so it goes when the page changes.
+  useEffect(() => {
+    if (window.innerWidth <= 640 && !hash.includes('tutor=nori')) useNori.getState().show(false);
+  }, [hash]);
+
+  useEffect(() => {
+    if (hash !== '#/?tutor=nori' || isActiveTimedExam) return;
+    useNori.getState().set({ view: 'chat' });
+    useNori.getState().show(true);
+  }, [hash, isActiveTimedExam]);
 
   const labPassed = labResults.filter((r) => r.status === 'pass').length;
 
@@ -272,7 +296,6 @@ export function App({ hash }: { hash: string }) {
                 onSave={() => setSaveLabOpen(true)}
                 onLoadDemo={loadDemo}
                 onClear={() => window.confirm(locale === 'vi' ? 'Xóa toàn bộ sơ đồ hiện tại?' : 'Start from an empty canvas?') && clear()}
-                onAskAi={askAi}
               />
             )}
             {route.view === 'mylab' && <MyLabWorkspace contextBar={contextBar} key={route.id} labId={route.id} onBack={() => go('#/my-labs')} />}
@@ -377,15 +400,6 @@ export function App({ hash }: { hash: string }) {
                       </button>
                     )}
                     {!inLab && (
-                      <button
-                        type="button"
-                        className="btn-xs"
-                        onClick={askAi}
-                      >
-                        <img src="./nori.svg" width="24" height="24" alt="" /> AI
-                      </button>
-                    )}
-                    {!inLab && (
                       <button type="button" className="btn-xs" title={t(locale, 'deleteDevice')} aria-label={t(locale, 'deleteDevice')} onClick={() => removeDevice(selected.id)}>
                         <Glyph name="trash" size={15}/>
                       </button>
@@ -444,6 +458,7 @@ export function App({ hash }: { hash: string }) {
         <button aria-pressed={mobile==='canvas'} onClick={()=>setMobile('canvas')}>{vi?'Sơ đồ':'Topology'}</button>
         <button aria-pressed={mobile==='cli'&&consoleMode==='cli'} onClick={()=>{setConsoleCollapsed(false);setConsoleMode('cli');setMobile('cli')}}>CLI</button>
         <button aria-pressed={mobile==='cli'&&consoleMode==='gui'} onClick={()=>{setConsoleCollapsed(false);setConsoleMode('gui');setMobile('cli')}}>{vi?'Cấu hình':'Config'}</button>
+        {!isActiveTimedExam&&<button data-testid="pane-nori" onClick={()=>useNori.getState().show(true)}>Nori</button>}
       </nav>}
       {guiModalDevice && <ErrorBoundary floating area={['Cửa sổ thiết bị', 'The device window']} resetKey={guiModalDevice.id} onExport={exportCanvas}><DeviceConfigModal key={guiModalDevice.id} device={guiModalDevice} startDesktop={modal?.desktop} initialApp={modal?.app} onChanged={touch} onClose={() => setModal(undefined)} /></ErrorBoundary>}
 
@@ -455,7 +470,7 @@ export function App({ hash }: { hash: string }) {
       />
 
       <ConnectPortsModal />
-      {!isActiveTimedExam && <ErrorBoundary area={['Trợ lý AI', 'The AI assistant']} resetKey={hash}><AiTutorDrawer /></ErrorBoundary>}
+      {!isActiveTimedExam && <ErrorBoundary floating area={['Nori', 'Nori']} resetKey={hash}><NoriPanel /></ErrorBoundary>}
     </div>
   );
 }

@@ -42,9 +42,15 @@ for (const asset of new Set((await (await get('/')).text()).match(/assets\/[\w.-
 const homeHeaders = (await get('/')).headers
 assert.equal(homeHeaders.get('cache-control'),'no-cache')
 const connections = homeHeaders.get('content-security-policy').match(/connect-src ([^;]+)/)[1].split(' ')
-assert.ok(connections.includes("'self'") && connections.includes('https://api.openai.com/v1/'))
-assert.ok(connections.includes('http://127.0.0.1:11434/v1/'))
-assert.ok(!connections.some(url => url.includes('*') || url === 'https:'))
+// The browser talks to this site and to a model on the visitor's own computer, to nobody else.
+assert.ok(connections.includes("'self'") && connections.includes('http://127.0.0.1:11434/v1/'))
+assert.ok(connections.every(url => url === "'self'" || /^http:\/\/(localhost|127\.0\.0\.1):\d+\/v1\/$/.test(url)))
+for (const path of ['/.env','/.env.example','/.git/config','/.git/HEAD','/docker-compose.yml','/api/.env','/assets/.env','/backup.sql'])
+  assert.ok([403,404].includes((await get(path)).status),path)
+const nori=await (await get('/api/v1/ai/status')).json()
+assert.equal(nori.signedIn,false);assert.equal(nori.limit,10)
+assert.equal((await fetch('http://web/api/v1/ai/chat',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({place:'general',action:'ask',question:'VLAN?'})})).status,401)
+assert.equal((await get('/labs?q=%3Cscript%3Ealert(1)%3C/script%3E')).status,403)
 assert.match((await get('/nori.svg')).headers.get('content-type'),/image\/svg\+xml/)
 for (const [path,status] of [['/labs',200],['/en/labs/router-basics',200],['/sitemap.xml',200],['/robots.txt',200],['/boot.js',200],['/og.png',200],['/terms',200],['/no-such-page',404]]) assert.equal((await get(path)).status,status,path)
 assert.match(await (await get('/en/labs')).text(),/<html lang="en"/)
@@ -98,4 +104,7 @@ assert.equal(cancel.status,302)
 assert.equal(cancel.headers.get('location'),'https://onenetlab.com/#/login?error=google_cancelled&next=%23%2Fcourses')
 console.log('Web, API, grader, exam templates, Google redirect, PKCE and cancellation verified on restored DB.')
 NODE
+here=$(dirname "$(readlink -f "$0")")
+"$here/check-secrets.sh" "$b/app.env" "network-academy-web:$tag" "network-academy-api:$tag" "$net-web" "$net-api"
+"$here/check-waf.sh" "network-academy-web:$tag"
 date -u +%FT%TZ >"$b/checked"

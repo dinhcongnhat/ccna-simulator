@@ -1,0 +1,470 @@
+/* Nori: a column at the right that the page makes room for. */
+:root {
+  --nori-width: 380px;
+}
+.nori {
+  --nori-line: var(--border);
+  --nori-soft: var(--surface-subtle);
+  position: fixed;
+  z-index: 45;
+  inset: var(--nori-top, 0) 0 0 auto;
+  width: var(--nori-width);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--panel);
+  color: var(--text);
+  border-left: 1px solid var(--nori-line);
+  font: 14px/1.55 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+.nori[data-wide='true'] {
+  width: min(760px, 70vw);
+  box-shadow: var(--shadow-lg);
+}
+.nori :is(button, input, select, textarea) {
+  font: inherit;
+  color: inherit;
+}
+.nori :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.nori-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 8px 6px 14px;
+  border-bottom: 1px solid var(--nori-line);
+}
+.nori-head strong {
+  flex: 1;
+  margin-left: 8px;
+  font-size: 16px;
+}
+.nori-head button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+}
+.nori-head button:hover {
+  background: var(--nori-soft);
+  color: var(--text);
+}
+.nori-back {
+  margin-left: -8px;
+}
+.nori-back svg {
+  transform: rotate(180deg);
+}
+
+.nori-talk {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 16px 8px;
+}
+.nori-hello {
+  margin: auto;
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.nori-hello strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.nori-msg {
+  flex: none;
+  max-width: 100%;
+}
+.nori-msg.user {
+  align-self: flex-end;
+  max-width: 86%;
+  padding: 8px 13px;
+  border-radius: 14px 14px 4px;
+  background: var(--action);
+  color: #fff;
+  white-space: pre-wrap;
+}
+.nori-msg small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+}
+.nori-wait {
+  color: var(--muted);
+  animation: nori-breathe 1.2s ease-in-out infinite alternate;
+}
+@keyframes nori-breathe {
+  to {
+    opacity: 0.45;
+  }
+}
+.nori-error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid #d9534f66;
+  border-radius: 10px;
+  background: #d9534f14;
+}
+.nori-error span {
+  flex: 1;
+}
+.nori-error button {
+  flex: none;
+  padding: 5px 10px;
+  border: 1px solid var(--nori-line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+/* What Nori writes. */
+.nori .ai-md-body {
+  gap: 10px;
+}
+.nori .ai-md-text {
+  display: grid;
+  gap: 5px;
+}
+.nori .ai-md-spacer {
+  height: 3px;
+}
+.nori :is(.ai-md-h3, .ai-md-h4) {
+  margin: 4px 0 0;
+  font-size: 15px;
+}
+.nori .ai-md-p {
+  margin: 0;
+}
+
+.ai-code-head .btn-xs {
+  background: transparent;
+  border-color: #ffffff3d;
+  color: #fff;
+}
+
+.nori-foot {
+  padding: 6px 12px 8px;
+}
+.nori-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 8px;
+}
+.nori-chips button {
+  padding: 5px 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  font-size: 13px;
+}
+.nori-chips button:hover {
+  border-color: var(--accent);
+}
+.nori-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 5px;
+  border: 1px solid var(--nori-line);
+  border-radius: 14px;
+  background: var(--bg);
+}
+.nori-box:focus-within {
+  border-color: var(--accent);
+}
+.nori .nori-box textarea:focus-visible {
+  outline: 0;
+}
+.nori-box textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 34px;
+  max-height: 128px;
+  field-sizing: content;
+  resize: none;
+  padding: 6px 8px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.nori-send {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--action);
+}
+.nori .nori-send {
+  color: #fff;
+}
+.nori-send:disabled {
+  opacity: 0.35;
+}
+.nori-stop {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: #fff;
+}
+.nori-left {
+  margin: 6px 4px 0;
+  min-height: 1.5em;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.nori-left :is(a, button) {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
+.nori-setup {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+}
+.nori-setup > * {
+  flex: none;
+}
+.nori-setup p {
+  margin: 0;
+}
+.nori-notice {
+  display: grid;
+  gap: 10px;
+  padding: 11px 13px;
+  border: 1px solid var(--accent-border);
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+.nori-notice a {
+  justify-self: start;
+}
+.nori-setup label {
+  display: grid;
+  gap: 5px;
+  font-weight: 600;
+}
+.nori-setup label > span {
+  display: flex;
+  justify-content: space-between;
+}
+.nori-setup label :is(a, small) {
+  font-weight: 400;
+  font-size: 13px;
+}
+.nori-setup label a {
+  color: var(--accent-hover);
+}
+.nori-setup :is(select, input:not([type='checkbox'])) {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--nori-line);
+  border-radius: 9px;
+  background: var(--bg);
+  font-weight: 400;
+}
+.nori-setup .btn-primary {
+  min-height: 38px;
+  border-radius: 9px;
+}
+.nori-fine {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.nori-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--nori-soft);
+}
+.nori-switch button {
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font-size: 13px;
+}
+.nori-switch button[aria-pressed='true'] {
+  background: var(--panel);
+  box-shadow: var(--shadow-xs);
+  font-weight: 600;
+}
+.nori-setup details {
+  border-top: 1px solid var(--nori-line);
+  padding-top: 12px;
+}
+.nori-setup summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.nori-setup details > :not(summary) {
+  margin-top: 12px;
+}
+.nori-setup .nori-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 400;
+}
+.nori-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.nori-more button {
+  padding: 6px 11px;
+  border: 1px solid var(--nori-line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+/* The way in, the same on every page. */
+.ask-nori {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 3px 12px 3px 7px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font: 600 13px/1.3 var(--font-sans);
+  white-space: nowrap;
+}
+.ask-nori:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+/* The page makes room. The header keeps its full width. */
+@media (min-width: 1181px) {
+  :root[data-nori] .layout {
+    padding-right: var(--nori-width);
+  }
+  :root[data-nori] .layout > .site-chrome {
+    margin-right: calc(-1 * var(--nori-width));
+  }
+  :root[data-nori] .layout:is(.sandbox, .mylab):not(.console-collapsed),
+  :root[data-nori] .layout.lab.lab-collapsed:not(.console-collapsed) {
+    grid-template-columns: minmax(0, 1fr) clamp(330px, var(--cli-width), calc(100vw - var(--nori-width) - 480px));
+  }
+  :root[data-nori] .layout.lab:not(.lab-collapsed, .console-collapsed) {
+    --brief-width: 300px;
+    --terminal-width: clamp(330px, var(--cli-width), calc(100vw - var(--nori-width) - 300px - 300px));
+  }
+}
+@media (max-width: 1180px) {
+  .nori {
+    box-shadow: var(--shadow-lg);
+  }
+}
+@media (max-width: 640px) {
+  .nori,
+  .nori[data-wide='true'] {
+    inset: 0;
+    width: auto;
+    z-index: 200;
+    border: 0;
+  }
+  .nori-grow.nori-grow {
+    display: none;
+  }
+  /* Below 16px a phone zooms into the box. */
+  .nori :is(textarea, input, select) {
+    font-size: 16px;
+  }
+}
+
+/* Inside the reader: a column of the book, in the colours of the page. */
+.read-body > .nori {
+  position: relative;
+  inset: auto;
+  flex: 0 0 var(--nori-width);
+  --panel: var(--bar);
+  --bg: var(--desk);
+  --text: var(--ink);
+  --muted: var(--faint);
+  --nori-line: var(--rule);
+  --nori-soft: var(--hover);
+  --accent-hover: var(--highlight);
+  --accent: var(--highlight);
+  --accent-border: var(--rule);
+  --accent-soft: var(--hover);
+}
+.read-body > .nori[data-wide='true'] {
+  flex-basis: min(620px, 55%);
+}
+@media (max-width: 1500px) {
+  .read-body:has(> .nori):has(> .book-lab) > .read-surface {
+    display: none;
+  }
+  .read-body:has(> .nori) > .book-lab {
+    flex: 1;
+  }
+}
+@media (max-width: 840px) {
+  .read-body > .nori {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    z-index: 6;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nori-wait {
+    animation: none;
+  }
+}
+/* The bar of the 3D room is full below a laptop: the picture is enough there. */
+@media (max-width: 1190px) {
+  .home-header .ask-nori span {
+    display: none;
+  }
+  .home-header .ask-nori {
+    padding: 3px 5px;
+  }
+}
+.dc-more-popover .dc-nori-item {
+  display: none;
+}
+@media (max-width: 470px) {
+  .home-header .ask-nori {
+    display: none;
+  }
+  .dc-more-popover .dc-nori-item {
+    display: flex;
+  }
+}

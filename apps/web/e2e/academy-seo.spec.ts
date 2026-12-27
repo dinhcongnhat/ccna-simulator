@@ -26,8 +26,10 @@ test('a section address opens that section and gives way to the next view', asyn
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Kho Lab CCNA');
   await expect(page).toHaveTitle(/^Kho lab CCNA/);
   await page.locator('header a[href="#/courses"]').click();
-  await expect(page).toHaveURL('http://localhost:4173/#/courses');
+  await expect(page).toHaveURL('/#/courses');
   await expect(page).toHaveTitle(/^Lộ trình học CCNA/);
+  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', HOST + '/courses');
+  await expect(page.locator('link[hreflang=en]')).toHaveAttribute('href', HOST + '/en/courses');
   await page.goBack();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Kho Lab CCNA');
 });
@@ -62,4 +64,21 @@ test('dark is the default, also for a visitor who still has the old light defaul
   await page.getByRole('button', { name: 'Giao diện sáng' }).click();
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});
+
+test('both languages link to all public labs and the three textbook terms before JavaScript', async ({ request }) => {
+  const xml = await (await request.get('./sitemap.xml')).text();
+  for (const prefix of ['', '/en']) {
+    const labs = await (await request.get('.' + prefix + '/labs')).text();
+    const paths = new Set([...labs.matchAll(/href="([^"]*\/labs\/[\w-]+)"/g)].map(match => match[1]));
+    expect(paths.size).toBe(157);
+    for (const path of paths) expect(xml).toContain(`<loc>${HOST}${path}</loc>`);
+    const home = await (await request.get('.' + (prefix || '/'))).text();
+    expect(home).toContain(`href="${prefix}/labs/sl-dev-cli-001"`);
+    expect(home).toContain(`href="${prefix}/textbooks"`);
+    expect(home).toContain('Nori AI');
+    expect(home).toContain('name="twitter:image"');
+    const library = await (await request.get('.' + prefix + '/textbooks')).text();
+    expect(library.match(/<li>/g)).toHaveLength(56);
+  }
 });

@@ -68,11 +68,11 @@
 
   /* The policy index follows the active heading. Compact tab strips already
      indicate the selected tab and keep their native overflow behaviour. */
-  :is(.legal-index, .course-tabs, .mobile-panes, .console-targets, .ai-quick-chips) {
+  :is(.legal-index, .course-tabs, .mobile-panes, .console-targets) {
     scrollbar-width: none;
   }
 
-  :is(.legal-index, .course-tabs, .mobile-panes, .console-targets, .ai-quick-chips)::-webkit-scrollbar {
+  :is(.legal-index, .course-tabs, .mobile-panes, .console-targets)::-webkit-scrollbar {
     display: none;
   }
 

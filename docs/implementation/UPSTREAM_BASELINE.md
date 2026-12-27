@@ -130,3 +130,15 @@ Clean HEAD 40f9658, same checked-in lockfile, documentation and engine baseline 
 
 ## Legal header theme · 2026-12-26
 Clean HEAD 78f092a. Same lockfile, documentation and engine baseline as the scrollbar release. Reviewed LegalView, BrandLogo, theme boot script, common header and legal styles. The policy header and both controls override theme variables with fixed dark colors. In apps/web, `npm run typecheck` passed.
+
+## Nori thinking animation · 2026-12-27
+HEAD `a646cf7`, upstream/main `f1bb32b`, unchanged lockfile. Reviewed the workspace scripts, engine exports, tutor drawer, gateway store, SVG and streaming test. The header, history and pending reply all use the static image. From the root, `npm test -w @ccna-sim/ai-gateway` passed 10/10. Before edits, `npm run typecheck -w @ccna-sim/web` failed in LinkConditionsForm.tsx, rack/messages.ts and lab-domain/src/stands.ts amid existing simulator changes. In apps/web, `npx playwright test --project=chromium academy-ai-gateway.spec.ts -g 'Nori'` passed 1/1 against the existing preview build.
+
+## Nori expressions and silhouette · 2026-12-27
+Same HEAD, upstream and lockfile as the thinking animation. Inspected the edited SVG, chat state transitions, active and archived avatars and streaming test. The original silhouette ends at a straight cut 15 viewBox units below the head. The SVG canvas is already transparent, while the earlier GIF preview had an opaque background. Before this pass, `npm test -w @ccna-sim/ai-gateway` passed 10/10.
+
+## Home and search coverage · 2026-12-27
+HEAD `a646cf7`, upstream/main `f1bb32b`, existing Nori edits and unrelated simulator work in progress. Reviewed routing, Home, the demo, SEO pages and generator, catalog, learning path, engine commands, textbooks and browser tests. The deployed build recipe enumerates the 87 engine labs but omits the 70 path labs and textbook library. Before these edits, `cd apps/web && npm run typecheck` failed with existing rack stackLine errors in RoomBar, StudioInspector, StudioLogical2DCanvas and messages.
+
+## Nori network mascot · 2026-12-27
+Same HEAD `a646cf7` and lockfile as the Home pass. Reviewed NoriAvatar, header, pending turn, history, Home interaction, the public SVG and the reduced-motion and streaming checks. The existing poses use the same waving robot. Before this pass, `npm test -w @ccna-sim/ai-gateway` passed 10/10.

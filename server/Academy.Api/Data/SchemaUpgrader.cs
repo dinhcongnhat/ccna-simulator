@@ -113,6 +113,16 @@ public static class SchemaUpgrader
             "UpdatedAtUtc" timestamp with time zone NOT NULL
         )
         """,
+
+        // --- Nori: turns a day on the key of the site ------------------------------------
+        """
+        CREATE TABLE IF NOT EXISTS "AiDailyUsage" (
+            "Subject" character varying(80) NOT NULL,
+            "Day" date NOT NULL,
+            "Count" integer NOT NULL,
+            PRIMARY KEY ("Subject", "Day")
+        )
+        """,
     ];
 
     public static async Task UpgradeAsync(AcademyDbContext db, ILogger logger, CancellationToken ct = default)
