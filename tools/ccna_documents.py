@@ -11,7 +11,7 @@ from pathlib import Path
 import fitz
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT.parent / "CCNA Documents"
+SOURCE = ROOT / "CCNA Documents"
 OUT = ROOT / "apps/web/ccna-preview"
 FILTER = 'pdf:impress_pdf_Export:{"ExportHiddenSlides":{"type":"boolean","value":"true"}}'
 

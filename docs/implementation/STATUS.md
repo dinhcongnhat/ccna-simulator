@@ -793,3 +793,11 @@ Release: 246fa8c on 2026-12-28 at 05:03 UTC, on 192.168.1.124, d=/var/backups/on
 - Passed `node_modules/.bin/vitest run apps/web/test/admin.test.ts` (9/9), `docker compose config -q`, `bash -n deploy/release/check-waf.sh`, Node syntax validation of its inline module, and `git diff --check`. The full container test needs Docker permissions. The running web image needs the same header change and a reload. A future rebuild must include this source change.
 - Tested the header in a local Nginx instance with a temporary prefix and local temp paths. `nginx -t` passed and `curl -fsSI http://127.0.0.1:18846/` confirmed the new source. At 04:53 UTC the production header was still unchanged. The browser loaded the public GA4 tag, but neither property was visible to the reporting account.
 - Applied to the running web container on 2026-12-28 and confirmed on https://onenetlab.com. A clean headless Chromium made no Google request before consent, then the page_view for / went to the new OneNetLab property and Google answered 204. The admin check reports both GA4 and Search Console connected. GA4 reports were still empty, as the property was created the same day. The image was not rebuilt.
+
+## One folder and one branch · 2026-12-28
+
+- The repository moved from CCNA/network-academy to CCNA itself. All branches are in `main`; the textbooks and release worktrees held no commit or change that was missing there and stand outside the folder now.
+- `docker-compose.yml` names the project `network-academy`, which used to come from the folder. Containers, images and the volume `network-academy_pgdata` keep their names. Production was not restarted.
+- The backup service still reads `release/network-academy`, which now holds only links to `docker-compose.yml` and `.env`. `docker compose config` gives the same project and volume there. The backup itself was not run: it needs root.
+- Course files, posts and notes beside the source are ignored by Git and by the image builds.
+- From the new folder: engine 1831 tests, `apps/web/test/admin.test.ts`, the type check of the web app, `bash -n` of the backup and release scripts.

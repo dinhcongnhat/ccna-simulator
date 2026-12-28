@@ -1,3 +1,6 @@
+# Fixed: containers, images and the database volume keep their names wherever this folder is.
+name: network-academy
+
 # The logs of a container stop growing at 50 MB.
 x-logging: &logs
   driver: json-file

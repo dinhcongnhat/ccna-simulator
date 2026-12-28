@@ -50,7 +50,7 @@ Chỉ lấy nội dung trước phần bình luận. Part 7 câu 43 và Part 9 c
 
 ## 3. Quy trình cập nhật
 
-Chạy tại network-academy, đặt CCNA Documents cạnh thư mục dự án. Môi trường đã dùng Node 22, Python 3 với PyMuPDF 1.23.7, LibreOffice Impress 24.2, phông Carlito và Chromium của Playwright. Dùng npm ci khi cài mới.
+Chạy tại thư mục gốc của dự án (CCNA). CCNA Documents nằm trong đó và không đưa vào Git. Môi trường đã dùng Node 22, Python 3 với PyMuPDF 1.23.7, LibreOffice Impress 24.2, phông Carlito và Chromium của Playwright. Dùng npm ci khi cài mới.
 
 ```sh
 python3 tools/ccna_documents.py

@@ -13,3 +13,9 @@ server/*/obj/
 
 /apps/web/ccna-preview/
 /tools/__pycache__/
+
+# Beside the source in the same folder, not part of it: course files, documents for posts, notes.
+/CCNA Documents/
+/output/
+/release/
+/infomation_oauth.md

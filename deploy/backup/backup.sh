@@ -3,7 +3,7 @@
 # PostgreSQL that has no network and lives in memory. Then the oldest copies are removed.
 set -euo pipefail
 umask 077
-project=${PROJECT_DIR:-/root/CCNA/network-academy}
+project=${PROJECT_DIR:-/home/congnhat/CCNA}
 dir=${BACKUP_DIR:-/var/backups/onenetlab/daily}
 keep=${BACKUP_KEEP:-14}
 here=$(dirname "$(readlink -f "$0")")
