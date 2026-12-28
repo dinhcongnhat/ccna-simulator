@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ADAPTER_REVISION, PINNED_UPSTREAM_COMMIT, SAFETY_LIMITS } from '@ccna-sim/contracts';
 import { startFresh } from '@ccna-sim/engine';
+import { LabSessionRuntime } from '@ccna-sim/lab-runtime';
 import { evaluateSubmissionAuthoritatively } from './grader-service';
 import { Pool } from './pool';
 import { Turns } from './turns';
@@ -38,6 +39,11 @@ export function gradeJob(text: string): Answer {
 // Commands and snapshots of learners run in workers. The grader image is a single ESM bundle, so this file is also theirs.
 if (!isMainThread && workerData?.kind === 'pool') {
   const own = [Object.prototype, Array.prototype, String.prototype, Map.prototype, Set.prototype].map((p) => [p, Reflect.ownKeys(p).length] as const);
+  // The first job in a new worker takes half a second more than the next. Nobody should wait for that.
+  for (const id of ['exam-trunk', 'exam-acl']) gradeConsole(id, []);
+  const lab = LabSessionRuntime.createVerticalSliceDemo('warm');
+  const objectives = structuredClone(lab.currentObjectives);
+  gradeJob(JSON.stringify({ submissionId: 'warm', templateId: 'warm', templateVersion: 1, snapshotJson: JSON.stringify(lab.exportSnapshot()), objectives }));
   parentPort!.on('message', (job: Uint8Array) => {
     let done: { value?: Answer; error?: string };
     try {
