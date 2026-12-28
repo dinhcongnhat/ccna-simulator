@@ -1,4 +1,5 @@
 export * from './core/addressing';
+export { startFresh } from './core/fresh';
 export * from './core/frames';
 export * from './core/scheduler';
 export * from './core/topology';

@@ -46,6 +46,10 @@ public sealed class AcademyDbContext : DbContext
         modelBuilder.Entity<AuditEvent>().HasIndex(a => a.CreatedAtUtc);
         modelBuilder.Entity<StudyMark>().HasKey(m => new { m.UserId, m.Kind, m.Resource });
         modelBuilder.Entity<StudyMark>().HasOne<AcademyUser>().WithMany().HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<ExamAttempt>().HasIndex(a => new { a.OwnerUserId, a.StartedAtUtc });
+        modelBuilder.Entity<ExamAttempt>().HasIndex(a => a.StartedAtUtc);
+        // Only the running ones: a few rows, however many exams were taken.
+        modelBuilder.Entity<ExamAttempt>().HasIndex(a => a.ExpiresAtUtc).HasFilter("\"Status\" = 'in_progress'");
         modelBuilder.Entity<ExamAttempt>().Property(a => a.Status).IsConcurrencyToken();
         modelBuilder.Entity<ExamAttempt>().Property(a => a.SavedAnswersJson).IsConcurrencyToken();
         modelBuilder.Entity<OAuthGrant>().HasIndex(g => g.ExpiresAtUtc);
@@ -53,6 +57,9 @@ public sealed class AcademyDbContext : DbContext
         modelBuilder.Entity<AcademyUser>()
             .HasIndex(u => u.Email)
             .IsUnique();
+
+        modelBuilder.Entity<AcademyUser>()
+            .HasIndex(u => u.CreatedAtUtc);
 
         modelBuilder.Entity<Question>()
             .HasIndex(q => q.ExternalId)

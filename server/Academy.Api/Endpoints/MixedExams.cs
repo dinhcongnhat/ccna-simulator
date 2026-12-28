@@ -167,27 +167,29 @@ internal static class MixedExams
             return Results.Conflict(new { message = "Continue to the last item before submitting." });
         var marks = new List<object>();
         double earned = 0;
+        Answer Given(Item q) => state.Saved.GetValueOrDefault(q.Id) ?? new Answer([], [], false);
+        async Task<(string Id, double Score, JsonElement Checks)> Lab(Item q)
+        {
+            using var job = await grader.GradeAsync(new GraderJobPayload(a.Id.ToString(), q.Lab, 1,
+                JsonSerializer.Serialize(Given(q).Commands, Json), [], 10000), ct);
+            var report = job.RootElement.GetProperty("report");
+            var score = report.GetProperty("earnedPoints").GetDouble();
+            if (report.GetProperty("maxPoints").GetDouble() != 1 || score < 0 || score > 1) throw new InvalidDataException();
+            return (q.Id, score, report.GetProperty("results").Clone());
+        }
+        Dictionary<string, (string Id, double Score, JsonElement Checks)> labs;
+        // The labs of an exam do not depend on each other: the grader works on them side by side.
+        try { labs = (await Task.WhenAll(items.Where(q => q.Lab != "").Select(Lab))).ToDictionary(l => l.Id); }
+        catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
+        {
+            return Results.Json(new { message = "Grading unavailable. Your work is saved. Retry submission." }, statusCode: 503);
+        }
         foreach (var q in items)
         {
-            var answer = state.Saved.GetValueOrDefault(q.Id) ?? new Answer([], [], false);
+            var answer = Given(q);
             double score;
             JsonElement? checks = null;
-            if (q.Lab != "")
-            {
-                try
-                {
-                    using var job = await grader.GradeAsync(new GraderJobPayload(a.Id.ToString(), q.Lab, 1,
-                        JsonSerializer.Serialize(answer.Commands, Json), [], 10000), ct);
-                    var report = job.RootElement.GetProperty("report");
-                    score = report.GetProperty("earnedPoints").GetDouble();
-                    checks = report.GetProperty("results").Clone();
-                    if (report.GetProperty("maxPoints").GetDouble() != 1 || score < 0 || score > 1) throw new InvalidDataException();
-                }
-                catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OutOfMemoryException)
-                {
-                    return Results.Json(new { message = "Grading unavailable. Your work is saved. Retry submission." }, statusCode: 503);
-                }
-            }
+            if (labs.TryGetValue(q.Id, out var lab)) (score, checks) = (lab.Score, lab.Checks);
             else if (q.Rows.Length > 0)
             {
                 score = q.Answers.Zip(answer.SelectedIds).Count(x => x.First == x.Second) / (double)q.Answers.Length;
@@ -247,7 +249,7 @@ internal static class MixedExams
     }
 }
 
-internal sealed class ExamExpiry(IServiceScopeFactory scopes, ILogger<ExamExpiry> log) : BackgroundService
+public sealed class ExamExpiry(IServiceScopeFactory scopes, ILogger<ExamExpiry> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -256,14 +258,37 @@ internal sealed class ExamExpiry(IServiceScopeFactory scopes, ILogger<ExamExpiry
         {
             try
             {
-                await using var scope = scopes.CreateAsyncScope();
-                var db = scope.ServiceProvider.GetRequiredService<AcademyDbContext>();
-                var grader = scope.ServiceProvider.GetRequiredService<IGraderClient>();
-                var expired = await db.ExamAttempts.Where(a => (MixedExams.Names.Contains(a.TemplateId) || a.TemplateId.StartsWith("paper-")) && a.Status == "in_progress" && a.ExpiresAtUtc <= DateTime.UtcNow)
-                    .OrderBy(a => a.ExpiresAtUtc).Take(10).ToListAsync(ct);
-                foreach (var a in expired) await MixedExams.Grade(a, db, grader, ct);
+                // A class that lets the time run out together does not wait for one round after the other.
+                while (await RoundAsync(ct) == Batch) { }
             }
             catch (Exception ex) when (!ct.IsCancellationRequested) { log.LogWarning(ex, "Retrying expired exams next cycle."); }
         }
+    }
+
+    private const int Batch = 40;
+
+    /// <summary>Grades exams whose time is over, a few at once, and says how many it finished.</summary>
+    public async Task<int> RoundAsync(CancellationToken ct)
+    {
+        List<Guid> expired;
+        await using (var scope = scopes.CreateAsyncScope())
+            expired = await scope.ServiceProvider.GetRequiredService<AcademyDbContext>().ExamAttempts.AsNoTracking()
+                .Where(a => (MixedExams.Names.Contains(a.TemplateId) || a.TemplateId.StartsWith("paper-")) && a.Status == "in_progress" && a.ExpiresAtUtc <= DateTime.UtcNow)
+                .OrderBy(a => a.ExpiresAtUtc).Take(Batch).Select(a => a.Id).ToListAsync(ct);
+        var done = 0;
+        await Parallel.ForEachAsync(expired, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (id, stop) =>
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AcademyDbContext>();
+            // One that cannot be graded must not keep the others from it.
+            try
+            {
+                if (await db.ExamAttempts.FindAsync([id], stop) is not { Status: "in_progress" } a) return;
+                await MixedExams.Grade(a, db, scope.ServiceProvider.GetRequiredService<IGraderClient>(), stop);
+                if (a.Status == "submitted") Interlocked.Increment(ref done);
+            }
+            catch (Exception ex) when (!stop.IsCancellationRequested) { log.LogWarning(ex, "Exam {Id} is graded in a later round.", id); }
+        });
+        return done;
     }
 }

@@ -1,6 +1,7 @@
 import type { AddressInfo } from 'node:net';
-import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import { Turns } from '../src/turns';
+import { bundle } from './bundle';
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
@@ -55,13 +56,12 @@ it('gives the place of someone who left to the next', async () => {
 let base = '';
 let close = () => {};
 beforeAll(async () => {
-  vi.stubEnv('GRADER_MAX_CONCURRENT', '1');
-  const { createGraderHttpServer } = await import('../src/server');
-  const server = createGraderHttpServer().listen(0, '127.0.0.1');
+  const { createGraderHttpServer, remove } = await bundle();
+  const server = createGraderHttpServer(1).listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  close = () => server.close();
-});
+  close = () => (server.close(), remove());
+}, 30_000);
 afterAll(() => close());
 
 it('answers a whole class that submits in the same moment', async () => {

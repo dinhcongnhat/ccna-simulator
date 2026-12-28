@@ -1,4 +1,5 @@
 import { pkiCommands } from './commands-pki';
+import { onFresh } from '../core/fresh';
 import { requireIos } from './common';
 import { NoSuchCommand, complaint, guarded } from '../core/input-error';
 import { maskToPrefix, isValidIp, parsePrefix, networkAddress } from '../core/addressing';
@@ -230,6 +231,7 @@ function firewallPrompt(d: Firewall): string {
 }
 
 let sessionCounter = 0;
+onFresh(() => (sessionCounter = 0));
 
 export interface CliOptions {
   /** A telnet or SSH session rather than the console: `exit` closes it and `enable` needs a password. */

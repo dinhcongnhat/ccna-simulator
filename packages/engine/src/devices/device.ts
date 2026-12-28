@@ -1,4 +1,5 @@
 import type { PortAuth } from '../switching/dot1x';
+import { onFresh } from '../core/fresh';
 import { cageMbps, portNames, setPortType, type Cage, type PortType, type Transceiver } from './ports';
 import type { Frame } from '../core/frames';
 import { cableWorks, type Link, type Topology } from '../core/topology';
@@ -662,6 +663,7 @@ export function shortName(name: string): string {
 }
 
 let deviceCounter = 0;
+onFresh(() => (deviceCounter = 0));
 
 /** Set while `rebuildInPlace` runs: the next device constructed re-initialises this one instead. */
 let reviving: Device | undefined;

@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -368,6 +369,46 @@ public sealed class AcademyApiTests : IClassFixture<AcademyFactory>
         var json = await result.Content.ReadAsStringAsync();
         Assert.Equal(100, JsonDocument.Parse(json).RootElement.GetProperty("marks").GetArrayLength());
         Assert.Equal(json, await (await _client.PostAsync(uri + "/submit", null)).Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task A_Class_That_Lets_The_Time_Run_Out_Is_Graded_Without_Waiting_For_Rounds()
+    {
+        var owner = await RegisterAndAuthAsync("class-deadline@test.local", "StrongPass123!", "Learner");
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", owner.Token);
+        (await _client.PostAsJsonAsync("/api/v1/exams/attempts", new { templateId = "mixed-cnetlab-v1" })).EnsureSuccessStatusCode();
+        var ids = new List<Guid>();
+        async Task<T> InDb<T>(Func<Academy.Api.Data.AcademyDbContext, Task<T>> work)
+        {
+            await using var scope = _factory.Services.CreateAsyncScope();
+            return await work(scope.ServiceProvider.GetRequiredService<Academy.Api.Data.AcademyDbContext>());
+        }
+        await InDb(async db =>
+        {
+            var one = await db.ExamAttempts.AsNoTracking().SingleAsync(a => a.TemplateId == "mixed-cnetlab-v1" && a.Status == "in_progress" && a.StartedAtUtc > DateTime.UtcNow.AddMinutes(-1));
+            for (var i = 0; i < 90; i++)
+            {
+                var copy = new ExamAttempt { OwnerUserId = Guid.NewGuid(), TemplateId = one.TemplateId, StartedAtUtc = one.StartedAtUtc, ExpiresAtUtc = DateTime.UtcNow.AddSeconds(-1), QuestionIdsJson = i == 7 ? "broken" : one.QuestionIdsJson, SavedAnswersJson = one.SavedAnswersJson, MaxScore = one.MaxScore };
+                ids.Add(copy.Id);
+                db.ExamAttempts.Add(copy);
+            }
+            return await db.SaveChangesAsync();
+        });
+        var expiry = new Academy.Api.Endpoints.ExamExpiry(_factory.Services.GetRequiredService<IServiceScopeFactory>(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Academy.Api.Endpoints.ExamExpiry>.Instance);
+        for (var round = 0; round < 3; round++) await expiry.RoundAsync(default);
+        var left = await InDb(db => db.ExamAttempts.AsNoTracking().Where(a => ids.Contains(a.Id) && a.Status != "submitted").Select(a => a.Id).ToListAsync());
+        // The broken one stays for later and did not stop the others.
+        Assert.Equal([ids[7]], left);
+        Assert.Equal(1, await InDb(async db => { db.ExamAttempts.Remove((await db.ExamAttempts.FindAsync(ids[7]))!); return await db.SaveChangesAsync(); }));
+    }
+
+    [Fact]
+    public void Database_Connections_Stay_Below_What_PostgreSQL_Allows()
+    {
+        var open = new Npgsql.NpgsqlConnectionStringBuilder(Academy.Api.Data.Database.Tuned("Host=db;Username=a;Password=b c;Database=d"));
+        Assert.Equal((60, 4, 100, "b c"), (open.MaxPoolSize, open.MinPoolSize, open.MaxAutoPrepare, open.Password));
+        var named = new Npgsql.NpgsqlConnectionStringBuilder(Academy.Api.Data.Database.Tuned("Host=db;Maximum Pool Size=7;MinPoolSize=0;max auto prepare=0"));
+        Assert.Equal((7, 0, 0), (named.MaxPoolSize, named.MinPoolSize, named.MaxAutoPrepare));
     }
 
     [Fact]

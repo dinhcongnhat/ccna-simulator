@@ -41,8 +41,8 @@ services:
       GRADER_HOST: 0.0.0.0
       GRADER_PORT: 4190
       GRADER_SHARED_SECRET: ${GRADER_SHARED_SECRET:?Set GRADER_SHARED_SECRET in .env (openssl rand -hex 32)}
-      # So many are graded at once, the others wait for their turn. Each takes one core for about a second.
-      GRADER_MAX_CONCURRENT: ${GRADER_MAX_CONCURRENT:-8}
+      # So many are graded at once, the others wait for their turn. Without a number: two thirds of the processors.
+      GRADER_MAX_CONCURRENT: ${GRADER_MAX_CONCURRENT:-}
     # Pages come first when a whole class submits and the processor is full.
     cpu_shares: 512
     networks:

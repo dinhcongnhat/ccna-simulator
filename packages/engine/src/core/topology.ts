@@ -1,4 +1,5 @@
 import { Scheduler } from './scheduler';
+import { onFresh } from './fresh';
 import { LatencyModel, frameBytes, type LinkConditions } from './latency';
 import type { Frame } from './frames';
 import type { Device, Interface } from '../devices/device';
@@ -8,6 +9,7 @@ import { PORT_TYPES, cageOf, isCopper, sameFormFactor } from '../devices/ports';
 export { fitOptic } from '../devices/ports';
 
 let linkCounter = 0;
+onFresh(() => (linkCounter = 0));
 
 /** Broadcast and multicast MAC addresses have the lowest bit of the first byte set. */
 function isGroup(mac: string): boolean {

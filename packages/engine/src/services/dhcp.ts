@@ -1,4 +1,5 @@
 import { intToIp, ipToInt, networkAddress, prefixToMask, type Ipv4Address, type MacAddress } from '../core/addressing';
+import { onFresh } from '../core/fresh';
 import type { DhcpMessage } from '../core/frames';
 import type { ScheduledEvent } from '../core/scheduler';
 
@@ -191,6 +192,7 @@ export interface DhcpClientHooks {
 }
 
 let xidCounter = 0x1000;
+onFresh(() => (xidCounter = 0x1000));
 
 /** DHCP client state machine (DORA) for one interface. */
 export class DhcpClient {

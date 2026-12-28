@@ -1,3 +1,5 @@
+import { onFresh } from '../core/fresh';
+
 /**
  * Device access: local users, enable passwords, the console and VTY lines, and the SSH server
  * (RSA keys and version). Telnet and SSH listen on the VTY lines according to `transport input`.
@@ -213,6 +215,7 @@ export function md5Crypt(pw: string, type: 5 | 8 | 9 = 5): string {
 
 /** Secrets this simulator has hashed. A real router checks a login by hashing what was typed; here we remember. */
 const hashed = new Map<string, string>();
+onFresh(() => hashed.clear());
 
 /**
  * The secret behind a type 5 hash, for `enable secret 5 <hash>` in a saved configuration. A hash

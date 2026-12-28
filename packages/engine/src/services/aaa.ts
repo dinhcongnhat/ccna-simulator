@@ -1,4 +1,5 @@
 import type { Ipv4Address } from '../core/addressing';
+import { onFresh } from '../core/fresh';
 import { digest } from '../core/digest';
 import type { ChapProof, RadiusAttributes, RadiusMessage, TacacsMessage } from '../core/frames';
 import type { ScheduledEvent } from '../core/scheduler';
@@ -139,6 +140,7 @@ export function provesPassword(password: string, login: { password?: string; cha
 }
 
 let requestCounter = 0;
+onFresh(() => (requestCounter = 0));
 
 export class Aaa {
   newModel = false;

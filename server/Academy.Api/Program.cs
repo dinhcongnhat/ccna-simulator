@@ -19,7 +19,7 @@ var builder = WebApplication.CreateBuilder(args);
 var dbConn = builder.Configuration["ACADEMY_DB_CONNECTION"];
 var useInMemory = string.Equals(builder.Configuration["ACADEMY_USE_INMEMORY_DB"], "true", StringComparison.OrdinalIgnoreCase);
 
-builder.Services.AddDbContext<AcademyDbContext>(options =>
+builder.Services.AddDbContextPool<AcademyDbContext>(options =>
 {
     if (useInMemory || string.IsNullOrWhiteSpace(dbConn))
     {
@@ -28,7 +28,7 @@ builder.Services.AddDbContext<AcademyDbContext>(options =>
     }
     else
     {
-        options.UseNpgsql(dbConn);
+        options.UseNpgsql(Database.Tuned(dbConn));
     }
 });
 

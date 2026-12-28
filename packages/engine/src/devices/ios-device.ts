@@ -1,4 +1,5 @@
 import { Automation } from '../services/automation';
+import { onFresh } from '../core/fresh';
 import { EmbeddedCaptures } from '../services/embedded-capture';
 import { LoginGuard } from '../services/login-guard';
 import { Privileges } from '../services/privileges';
@@ -33,6 +34,7 @@ export interface HttpConfig {
 }
 
 let trapRequestId = 7000;
+onFresh(() => (trapRequestId = 7000));
 
 const DEFAULT_ARP_TIMEOUT = 4 * 60 * 60;
 

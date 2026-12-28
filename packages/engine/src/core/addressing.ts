@@ -1,6 +1,7 @@
 /** MAC and IPv4 helpers. Addresses are stored as normalised strings for readability in tests and the UI. */
 
 import { compareIpv6, ipv6Network } from './ipv6';
+import { onFresh } from './fresh';
 
 export type MacAddress = string; // "aabb.cc00.0110" (Cisco dotted format)
 export type Ipv4Address = string; // "192.168.1.1"
@@ -8,6 +9,7 @@ export type Ipv4Address = string; // "192.168.1.1"
 export const BROADCAST_MAC: MacAddress = 'ffff.ffff.ffff';
 
 let macCounter = 0x0100;
+onFresh(resetMacAllocator);
 
 /** Deterministic MAC allocator so topologies and tests are reproducible. */
 export function nextMac(): MacAddress {

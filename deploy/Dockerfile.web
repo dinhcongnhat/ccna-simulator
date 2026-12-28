@@ -27,6 +27,13 @@ RUN rm -rf /etc/nginx/templates/conf.d/default.conf.template /etc/nginx/template
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY deploy/security-headers.conf /etc/nginx/snippets/security-headers.conf
 COPY deploy/waf/before-crs.conf /opt/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf
+COPY deploy/waf/plain-start.conf /opt/owasp-crs/rules/REQUEST-931-Z-PLAIN-START.conf
+COPY deploy/waf/plain-end.conf /opt/owasp-crs/rules/REQUEST-944-Z-PLAIN-END.conf
+# These look for leaks in the text of answers, which is not read here (MODSEC_RESP_BODY_ACCESS=Off).
+RUN rm /opt/owasp-crs/rules/RESPONSE-95[1-6]-*.conf
+# The rules ask for memory thousands of times a request; the allocator of Alpine is slow at that.
+RUN apk add --no-cache jemalloc
+ENV LD_PRELOAD=/usr/lib/libjemalloc.so.2
 # What a visitor sends is not kept: the log has the address, the path and the rule, no headers and no body.
 ENV PORT=80 \
     SERVER_NAME=onenetlab \

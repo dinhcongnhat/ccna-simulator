@@ -186,6 +186,12 @@ public static class SchemaUpgrader
             PRIMARY KEY ("Day", "Hash")
         )
         """,
+
+        // --- Many accounts and exams: one person's exams, the latest, and those that run out ------
+        """CREATE INDEX IF NOT EXISTS "IX_ExamAttempts_OwnerUserId_StartedAtUtc" ON "ExamAttempts" ("OwnerUserId", "StartedAtUtc")""",
+        """CREATE INDEX IF NOT EXISTS "IX_ExamAttempts_StartedAtUtc" ON "ExamAttempts" ("StartedAtUtc")""",
+        """CREATE INDEX IF NOT EXISTS "IX_ExamAttempts_ExpiresAtUtc" ON "ExamAttempts" ("ExpiresAtUtc") WHERE "Status" = 'in_progress'""",
+        """CREATE INDEX IF NOT EXISTS "IX_Users_CreatedAtUtc" ON "Users" ("CreatedAtUtc")""",
     ];
 
     public static async Task UpgradeAsync(AcademyDbContext db, ILogger logger, CancellationToken ct = default)
