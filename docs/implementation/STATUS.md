@@ -749,3 +749,35 @@ Checks:
 Limits: on the largest network the page does not react for up to about three seconds while the copy is made or a trial runs. onenetlab.com has no MX record, so mail to congnhat@onenetlab.com does not arrive until the owner sets one up.
 
 Release: dc21816 on 2026-12-27 at 18:34 UTC, on 192.168.1.124, d=/var/backups/onenetlab/production-20261227T181745Z-x11H. `check-release.sh` passed on the restored copy, the first switch held (24 s in all), PostgreSQL container and record counts unchanged. On the live site afterwards: 12 addresses answered as expected, eight pages in a browser without an error, credit and contact in both languages, the new limits in the running nginx. Nori was not asked with an account on the live site. Rollback: `switch.sh <d> --rollback` (af90e52).
+
+## Grading that waits for nobody, indexes, a cheaper firewall · 2026-12-28
+
+The owner asked why only four labs could be handed in at once and wanted the system to serve far more learners. Four was the setting before af90e52. Practice labs are graded in the learner's browser and have no such limit; exam labs go to the grader, and there two things cost the time: every exam lab started a new worker that loaded the whole simulator (0.3 to 0.4 s of processor time for a job of 2 to 30 ms), and single labs were graded one after the other on the main thread.
+
+- Grader (`apps/grader/src/{pool,server}.ts`): workers stay and are used again for exams and labs. A worker is replaced after a timeout (10 s), a crash, a change to a built-in prototype, or 500 jobs. Counters of the simulator that live outside a network are put back before each job (`startFresh` in `packages/engine/src/core/fresh.ts`), so a used worker gives the same marks as a new one: 17 jobs in six rounds, compared with a fresh grader. `GRADER_MAX_CONCURRENT` empty means two thirds of the processors (8 of 12), and 1,000 jobs may wait up to a minute. Workers warm up at start.
+- API: the labs of one exam are graded side by side. Exams whose time is up are closed in batches of 40, four at once. Database contexts are pooled, at most 60 connections (PostgreSQL allows 100), statements prepared (`Data/Database.cs`).
+- Database: indexes for the exams of a learner, by start and by end (only those in progress), and for accounts by date. They are created when the API starts (`SchemaUpgrader.cs`); no data is changed.
+- Firewall: a request whose address and headers hold only ordinary characters skips the rule groups that look for attack text (932 to 944). One unusual character anywhere brings all rules back. The rules for response bodies are gone, as bodies were never read. jemalloc in the web image. `check-waf.sh` now also hides attacks in headers.
+- nginx keeps connections to the API open. Before that, 274 of 16,460 requests got a 502 at 4,800 learners.
+
+With 20,000 accounts and 120,000 exams in the database: start an exam 59 to 5 ms, Nori's status 58 to 3 ms, exam history 41 to 4 ms, accounts on the admin page 969 to 31 ms. Searching the attempts and the audit log on the admin page still takes 200 to 350 ms. The firewall takes 2.3 to 2.5 ms of processor time a request, before 9.0 to 9.5 (0.3 to 0.5 with it off).
+
+Isolated copy on 192.168.1.124 with 60,000 exams, 16 requests a minute for each learner, the load made on the same machine; the live site answered within 0.12 s meanwhile:
+
+| | dc21816 (live) | now |
+|---|---|---|
+| 200 exams with labs handed in together, the last graded after | 54 s | 1.0 s |
+| 60 exams | 18 s | 0.4 s |
+| 200 single labs together | 10 s | 1.9 s |
+| 1,600 learners, 95% of answers within | 0.17 s | 0.04 s |
+| 2,600 learners | 0.66 s, processor 99% | 0.06 s, 72% |
+| 3,600 learners, five steps in a row | not reached | 0.05 to 0.38 s, 78 to 84%, no failed request |
+| 4,800 learners, two steps | not reached | 0.38 and 3.7 s, 90 to 92%, no failed request |
+
+The web image was still being built during the lab runs of dc21816, so its 10 s is somewhat too high. In the slow step at 4,800 the program that makes the load was itself near its limit. Stay below 3,000 learners at once; from about 4,800 it gets slow. Memory: grader about 710 MB, API 730 MB of 7.3 GB.
+
+Limits: sign-in is as before, about 40 a minute for one address. Exams graded together were measured with the two labs of the sample exam, not with the largest networks.
+
+Checks:
+- engine 1831, web 2209, ai-gateway 27 (3 skipped, they need a live API), lab-domain 61, lab-runtime 28, engine-adapter 15, contracts 7, device-catalog 2, grader 19, `dotnet test server/Academy.Tests` 61. Type checks of all nine packages clean.
+- `check-waf.sh` on the final image: 23 attacks refused, 14 ordinary requests passed, a signed-in class of 60 and forty questions to Nori at once without a refusal, the flood limit works.
