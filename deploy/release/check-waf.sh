@@ -87,7 +87,10 @@ console.log('90 sign-ins from one address:', logins); assert.ok(logins[429] >= 4
 for (const [path, want] of [['/assets/.env', [403, 404]], ['/assets/../.env', [403]], ['/assets/%2e%2e/.git/config', [403]], ['/assets/..%2f..%2f..%2fetc%2fpasswd', [400, 403]], ['/assets/', [403, 404]], ["/assets/?q=1'%20OR%20'1'='1", [403, 404]]]) {
   const r = await ask(path); assert.ok(want.includes(r.status) && !/root:|SECRET/.test(r.text), `${path}: ${r.status}`);
 }
-const home = (await ask('/')).text;
+const page = await ask('/');
+const home = page.text;
+const connect = page.headers['content-security-policy'].split(';').map(s => s.trim()).find(s => s.startsWith('connect-src '));
+assert.ok(connect?.split(/\s+/).includes('https://analytics.google.com/g/collect'), 'GA4 page views must reach the bare collector host');
 const asset = home.match(/\/assets\/[\w.-]+\.js/)[0];
 assert.equal((await ask(asset, { method: 'POST', body: 'x' })).status, 405);
 const sent = await ask(asset);

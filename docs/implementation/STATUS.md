@@ -781,3 +781,11 @@ Limits: sign-in is as before, about 40 a minute for one address. Exams graded to
 Checks:
 - engine 1831, web 2209, ai-gateway 27 (3 skipped, they need a live API), lab-domain 61, lab-runtime 28, engine-adapter 15, contracts 7, device-catalog 2, grader 19, `dotnet test server/Academy.Tests` 61. Type checks of all nine packages clean.
 - `check-waf.sh` on the final image: 23 attacks refused, 14 ordinary requests passed, a signed-in class of 60 and forty questions to Nori at once without a refusal, the flood limit works.
+
+## Allow consented GA4 page views · 2026-12-28
+
+- Changed `deploy/security-headers.conf` to add only https://analytics.google.com/g/collect to connect-src. Chromium blocked the request because the subdomain wildcard excludes the bare host. Advertising destinations remain blocked. Added a matching home page policy check in `deploy/release/check-waf.sh`.
+- On 1cd726c with the updated policy substituted on the public page in a clean Chromium session, no Google Analytics requests preceded consent. The actual tag returned 200 after consent. Intercepted the two outgoing page_view requests for / and /labs before delivery. No extra page_view for the admin screen. This does not establish Google report access.
+- Passed `node_modules/.bin/vitest run apps/web/test/admin.test.ts` (9/9), `docker compose config -q`, `bash -n deploy/release/check-waf.sh`, Node syntax validation of its inline module, and `git diff --check`. The full container test needs Docker permissions. The running web image needs the same header change and a reload. A future rebuild must include this source change.
+- Tested the header in a local Nginx instance with a temporary prefix and local temp paths. `nginx -t` passed and `curl -fsSI http://127.0.0.1:18846/` confirmed the new source. At 04:53 UTC the production header was still unchanged. The browser loaded the public GA4 tag, but neither property was visible to the reporting account.
+- Applied to the running web container on 2026-12-28 and confirmed on https://onenetlab.com. A clean headless Chromium made no Google request before consent, then the page_view for / went to the new OneNetLab property and Google answered 204. The admin check reports both GA4 and Search Console connected. GA4 reports were still empty, as the property was created the same day. The image was not rebuilt.

@@ -142,3 +142,7 @@ HEAD `a646cf7`, upstream/main `f1bb32b`, existing Nori edits and unrelated simul
 
 ## Nori network mascot · 2026-12-27
 Same HEAD `a646cf7` and lockfile as the Home pass. Reviewed NoriAvatar, header, pending turn, history, Home interaction, the public SVG and the reduced-motion and streaming checks. The existing poses use the same waving robot. Before this pass, `npm test -w @ccna-sim/ai-gateway` passed 10/10.
+
+## GA4 collection · 2026-12-28
+
+Clean feature/production-v3 at 1cd726cb87fd481beefbbf733b2228855fc1bd22. The release checkout dc21816 has the same deploy/security-headers.conf. Reviewed the workspace scripts, engine exports and admin tests. With the existing lockfile and Playwright 1.56.1, `node_modules/.bin/vitest run apps/web/test/admin.test.ts` passed 9/9 and `docker compose config -q` passed. In Chromium the live Google tag loaded after consent, but connect-src blocked https://analytics.google.com/g/collect. Intercepting the outbound hits and adding just this path to the document policy allowed both page views.
