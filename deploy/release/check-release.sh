@@ -20,9 +20,9 @@ before=$(counts)
 docker run -d --network "$net" --name "$net-grader" --network-alias grader -e GRADER_SHARED_SECRET -e GRADER_HOST=0.0.0.0 "network-academy-grader:$tag" >/dev/null
 docker run -d --network "$net" --name "$net-api" --network-alias api -v "${ACADEMY_TEXTBOOK_DIR:-/var/lib/onenetlab/textbooks-onl-2}:/books:ro" -e ACADEMY_DB_CONNECTION -e ACADEMY_JWT_SECRET -e ASPNETCORE_ENVIRONMENT=Production -e ASPNETCORE_URLS=http://0.0.0.0:5080 -e GRADER_SHARED_SECRET -e GRADER_BASE_URL=http://grader:4190 -e ACADEMY_PUBLIC_URL=https://onenetlab.com -e ACADEMY_CORS_ORIGINS=https://onenetlab.com -e GOOGLE_CLIENT_ID=local-test.apps.googleusercontent.com -e GOOGLE_CLIENT_SECRET=local-test-only "network-academy-api:$tag" >/dev/null
 docker run -d --network "$net" --name "$net-web" --network-alias web "network-academy-web:$tag" >/dev/null
+# The container writes its settings first, and with the firewall rules the server needs a moment before it listens.
+for i in $(seq 1 30); do docker exec "$net-web" wget -q -O /dev/null http://127.0.0.1/robots.txt 2>/dev/null && break; sleep 1;done
 docker exec "$net-web" nginx -t
-# With the firewall rules the server needs a moment before it listens.
-for i in $(seq 1 30); do docker exec "$net-web" wget -q -O /dev/null http://127.0.0.1/robots.txt && break; sleep 1;done
 docker exec "$net-web" sh -ec '
     worker=$(basename /usr/share/nginx/html/assets/pdf.worker.min-*.mjs)
     wget -S -O /dev/null "http://127.0.0.1/assets/$worker" 2>&1 | grep -i "Content-Type: application/javascript"
