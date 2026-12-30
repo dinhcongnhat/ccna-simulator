@@ -81,7 +81,7 @@ test('a controller window edits a WLAN and moves an AP to another channel', asyn
 });
 
 test('a security rack comes cabled and configured, and its PC gets out through the firewalls', async ({ page }) => {
-  await page.goto('./#/datacenter');
+  await page.goto('./#/datacenter?lab=rack-42u');
   await openTools(page);
   await id(page, 'open-rack-generator').click();
   await expect(id(page, 'rack-kit-configured')).toBeChecked();

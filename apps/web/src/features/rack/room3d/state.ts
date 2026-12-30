@@ -37,6 +37,8 @@ export type AnySlot = Slot | DeskSlot | PoleSlot;
 export const onDesk = (slot?: AnySlot): slot is DeskSlot => slot !== undefined && 'desk' in slot;
 interface HandState {
   over?: { deviceId: Id; portId?: Id };
+  /** A port out of the catalog is held over this device. */
+  fit?: { deviceId: Id; kind: string };
   /** Where the thing in the hand would go. */
   slot?: AnySlot;
   /** The picked desk or pole. */
@@ -75,5 +77,5 @@ export const hand = {
     if (useHand.getState().stand !== stand) useHand.setState({ stand });
   },
   hold: (held: HandState['held']) => useHand.setState(held ? { held, over: undefined } : { held, slot: undefined, floor: undefined }),
-  reset: () => useHand.setState({ over: undefined, slot: undefined, stand: undefined, floor: undefined, held: undefined, pulling: false }),
+  reset: () => useHand.setState({ over: undefined, fit: undefined, slot: undefined, stand: undefined, floor: undefined, held: undefined, pulling: false }),
 };

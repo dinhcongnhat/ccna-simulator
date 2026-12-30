@@ -1,4 +1,4 @@
-import { captureDevice, configureDevice, IosDevice, Pc, startClients, Switch, type DeviceSpec, type SavedMember } from '@ccna-sim/engine';
+import { captureDevice, configFile, configureDevice, IosDevice, Pc, startClients, Switch, type DeviceSpec, type SavedMember } from '@ccna-sim/engine';
 import {
   ADAPTER_REVISION,
   CommandSchema,
@@ -25,8 +25,10 @@ import {
   gradeAcademyObjectives,
 } from '@ccna-sim/engine-adapter';
 import {
+  HALL_OBJECTIVES,
   MAX_KIT_SITE,
   createEmptyPhysicalTopology,
+  planHall,
   reducePhysicalCommand,
 } from '@ccna-sim/lab-domain';
 
@@ -97,6 +99,26 @@ export class LabSessionRuntime {
       objectives: loaded.objectives,
       adapter: loaded.adapter,
     });
+  }
+
+  /** The room the Data Center opens with: three cabinets, cabled, configured and saved. */
+  static createHall(sessionId = 'datacenter-hall'): LabSessionRuntime {
+    const rt = new LabSessionRuntime({ sessionId, title: 'Data Center: 3 racks', templateId: 'datacenter-hall', templateVersion: 1, objectives: structuredClone(HALL_OBJECTIVES) });
+    const built = rt.execute({ type: 'batch', commands: planHall() });
+    if (!built.ok) throw new Error(built.error?.message);
+    rt.saveConfigurations();
+    rt.undoStack.length = 0;
+    return rt;
+  }
+
+  /** `write memory` on every router, switch and firewall. */
+  saveConfigurations(): void {
+    for (const pdev of this.physical.devices) {
+      const eng = this.adapter.ownDevice(pdev.id);
+      if (!(eng instanceof IosDevice)) continue;
+      eng.startupConfig = configFile(eng);
+      eng.configDirty = false;
+    }
   }
 
   get currentRevision(): number {

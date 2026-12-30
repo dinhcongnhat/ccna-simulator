@@ -5,16 +5,37 @@ set -euo pipefail
 image=${1:?Usage: check-waf.sh <web image>}
 net=onl-waf-$$
 docker network create --internal "$net" >/dev/null
-trap 'docker rm -fv "$net-web" "$net-api" >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null' EXIT
+cleanup() {
+  if [[ $1 != 0 ]]; then
+    # Keep counts only. The test deliberately sends private headers and form fields.
+    docker logs "$net-web" 2>&1 | awk '
+      /upstream prematurely closed/ {closed++}
+      /reset by peer/ {reset++}
+      /Connection refused/ {refused++}
+      /too many open files|Too many open files/ {files++}
+      /worker_connections are not enough/ {workers++}
+      END {printf "Proxy errors: closed=%d reset=%d refused=%d files=%d connections=%d\n", closed,reset,refused,files,workers}
+    ' >&2 || true
+  fi
+  docker rm -fv "$net-web" "$net-api" >/dev/null 2>&1 || true
+  docker network rm "$net" >/dev/null
+}
+trap 'cleanup "$?"' EXIT
+# Nginx pools upstream sockets for up to 60 seconds. Keep the stand-in alive
+# longer than that across the static page tests, like the actual API.
 docker run -d --network "$net" --name "$net-api" --network-alias api node:22-alpine node -e '
-require("http").createServer((q,r)=>{
+require("http").createServer({keepAliveTimeout:120000},(q,r)=>{
   let size=0; q.on("data",(d)=>size+=d.length).on("end",()=>{
     if(q.url.startsWith("/api/v1/ai/chat")){ r.writeHead(200,{"content-type":"text/event-stream","x-accel-buffering":"no"}); let n=0; const t=setInterval(()=>{r.write("data: {\"t\":\"x\"}\n\n"); if(++n===4){clearInterval(t);r.end()}},250); return }
     r.writeHead(200,{"content-type":"application/json"}); r.end(JSON.stringify({size,method:q.method,ip:q.headers["x-forwarded-for"]}))
   })
 }).listen(5080)' >/dev/null
 docker run -d --network "$net" --name "$net-web" --network-alias web "$image" >/dev/null
-for i in $(seq 1 30); do docker exec "$net-web" wget -q -O /dev/null http://127.0.0.1/ 2>/dev/null && break; sleep 1; done
+for i in $(seq 1 30); do
+  if docker exec "$net-web" wget -q -O /dev/null http://127.0.0.1/api/v1/health 2>/dev/null; then break; fi
+  if ((i == 30)); then echo 'Test proxy did not reach its API within 30 seconds.' >&2; exit 1; fi
+  sleep 1
+done
 docker exec "$net-web" nginx -t 2>&1 | tail -1
 docker run --rm -i --network "$net" node:22-alpine node --input-type=module <<'NODE'
 import assert from 'node:assert/strict';
@@ -115,10 +136,10 @@ console.log('Forty questions to Nori at once, three rounds each:', nori); assert
 const pages = count(await Promise.all(Array.from({ length: 1500 }, () => ask('/sitemap.xml', { ip: '198.51.100.122' }).catch(() => ({ status: 'closed' })))));
 console.log('1500 pages for one address:', pages); assert.ok((pages[429] ?? 0) > 300);
 const class40 = count(await Promise.all(Array.from({ length: 90 }, () => ask('/nori.svg', { ip: '198.51.100.99' }))));
-assert.deepEqual(class40, { 200: 90 });
+console.log('Static requests from another class:', class40); assert.deepEqual(class40, { 200: 90 });
 // The proxy did not name the visitor: no shared limit for everybody.
 const unknown = count(await Promise.all(Array.from({ length: 90 }, () => json('/api/v1/auth/login', { email: 'a@b.co', password: 'x' }, { ip: '172.20.0.1' }))));
-assert.deepEqual(unknown, { 200: 90 });
+console.log('Unnamed visitors through the test proxy:', unknown); assert.deepEqual(unknown, { 200: 90 });
 NODE
 log=$(docker logs "$net-web" 2>&1)
 grep -c '"ruleId"' <<<"$log" | sed 's/^/Log entries with a rule: /'

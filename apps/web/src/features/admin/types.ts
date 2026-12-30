@@ -7,6 +7,8 @@ export interface TrafficDay {
   refused: number;
   limited: number;
   failed: number;
+  /** Failures at the AI providers of learners who use their own key. */
+  provider: number;
   questions: number;
   ownKey: number;
   inputTokens: number;
@@ -22,8 +24,11 @@ export interface TrafficReport {
   languages: Count[];
   requests: Count[];
   nori: Count[];
+  providers: Count[];
 }
 export interface Numbers {
+  googleSignIns: number;
+  passwordSignIns: number;
   totalUsers: number;
   newUsers: number;
   recentUsers: number;

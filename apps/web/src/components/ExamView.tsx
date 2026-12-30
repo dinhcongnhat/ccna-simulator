@@ -1,4 +1,5 @@
 import { useLabSteps } from '../features/academy/LabDesk';
+import { PageGuide } from '../features/guide/PageGuide';
 import { schedule, assess } from '../features/academy/labTasks';
 import { useUiPrefs } from '../i18n/locale';
 import { MixedTemplates } from '../features/academy/MixedExam';
@@ -59,6 +60,49 @@ function LabLinks({ labs }: { labs: string[] }) {
   );
 }
 
+const domainColors: Record<DomainId, string> = {
+  '1.0': '#3998ff', '2.0': '#2bd5c1', '3.0': '#ac8bff', '4.0': '#ffae54', '5.0': '#f2749a',
+};
+
+function ExamWeights({ vi, quick, full, count, setCount }: {
+  vi: boolean; quick: number; full: number; count: number; setCount: (n: number) => void;
+}) {
+  const unit = vi ? 'câu' : 'questions';
+  return (
+    <section className="exam-weights" aria-labelledby="exam-distribution">
+      <div className="exam-donut" aria-hidden="true">
+        <svg viewBox="0 0 100 100" fill="none" strokeWidth="10">
+          {DOMAIN_IDS.map((id, i) => {
+            const offset = DOMAIN_IDS.slice(0, i).reduce((sum, d) => sum + DOMAIN_WEIGHTS[d], 0);
+            return <circle key={id} cx="50" cy="50" r="43" pathLength="100" transform={`rotate(${offset * 360 - 90} 50 50)`}
+              stroke={domainColors[id]} strokeDasharray={`${DOMAIN_WEIGHTS[id] * 100 - 0.7} 100`} />;
+          })}
+        </svg>
+        <strong>{count}</strong><span>{unit}</span>
+      </div>
+      <div className="exam-breakdown">
+        <div>
+          <h2 id="exam-distribution">{vi ? 'Phân bổ câu hỏi theo chủ đề' : 'Question distribution by topic'}</h2>
+          <div className="dc-segmented">
+            {[quick, full].map(n => <button key={n} type="button" className={n === count ? 'active' : ''}
+              aria-pressed={n === count} onClick={() => setCount(n)}>{n} {unit}</button>)}
+          </div>
+        </div>
+        <ul aria-live="polite">
+          {DOMAIN_IDS.map(id => (
+            <li key={id} style={{ '--domain': domainColors[id] } as React.CSSProperties}>
+              <span>{shortDomain(id, vi)}</span>
+              <i aria-hidden="true"><i style={{width: DOMAIN_WEIGHTS[id] * 100 + '%'}} /></i>
+              <b>{Math.round(DOMAIN_WEIGHTS[id] * 100)}%</b>
+              <span>{Math.round(count * DOMAIN_WEIGHTS[id])} {unit}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
 function Setup() {
   const vi = useVi();
   const { start, history, clearHistory } = useExam();
@@ -66,6 +110,7 @@ function Setup() {
   const [domain, setDomain] = useState<DomainId | ''>('');
   const quick = EXAM_LENGTHS.find((l) => l.id === 'quick')!;
   const full = EXAM_LENGTHS.find((l) => l.id === 'full')!;
+  const [preview, previewSize] = useState<number>(quick.questions);
   const minutes = (questions: number) => Math.round((questions * SECONDS_PER_QUESTION) / 60);
   const facts = (questions: number) => `${questions} ${vi ? 'câu' : 'questions'} · ${minutes(questions)} ${vi ? 'phút' : 'min'}`;
 
@@ -78,7 +123,7 @@ function Setup() {
         corner={<LanguageSwitch compact />}
       />
       <div className="exam-cards" data-testid="exam-cards">
-        <section>
+        <section data-preview={preview === quick.questions}>
           <span className="card-top">
             <Glyph name="play" size={20} /> {facts(quick.questions)}
           </span>
@@ -88,7 +133,7 @@ function Setup() {
             {vi ? 'Bắt đầu thi' : 'Start exam'}
           </button>
         </section>
-        <section>
+        <section data-preview={preview === full.questions}>
           <span className="card-top">
             <Glyph name="list" size={20} /> {facts(full.questions)}
           </span>
@@ -99,16 +144,7 @@ function Setup() {
         <MixedTemplates />
       </div>
       <MixedTemplates papers />
-      <section className="exam-weights" aria-label={vi ? 'Tỷ lệ chủ đề' : 'Domain weights'}>
-        <h2>{vi ? 'Tỷ lệ chủ đề trong đề nhanh và đề đầy đủ' : 'What the quick and full exams cover'}</h2>
-        <ul>
-          {DOMAIN_IDS.map((d) => (
-            <li key={d} style={{ '--share': DOMAIN_WEIGHTS[d] } as React.CSSProperties}>
-              <b>{Math.round(DOMAIN_WEIGHTS[d] * 100)}%</b> <span>{shortDomain(d, vi)}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <ExamWeights vi={vi} quick={quick.questions} full={full.questions} count={preview} setCount={previewSize} />
       <details className="exam-custom">
         <summary>{vi ? 'Tùy chọn khác' : 'More options'}</summary>
       <fieldset className="choice">
@@ -182,6 +218,7 @@ function Setup() {
           </button>
         </section>
       )}
+      <PageGuide id="exam" locale={vi ? 'vi' : 'en'} />
     </div>
   );
 }
@@ -209,8 +246,15 @@ function Running() {
   const answered = exam.items.filter((_, i) => (answers[i]?.length ?? 0) > 0).length;
   const last = current === exam.items.length - 1;
 
+  const blank = exam.items.length - answered;
+  function jumpTo(test: (i: number) => boolean) {
+    if (!exam) return;
+    for (let step = 1; step <= exam.items.length; step++) {
+      const i = (current + step) % exam.items.length;
+      if (test(i)) { goTo(i); return; }
+    }
+  }
   const submit = () => {
-    const blank = exam.items.length - answered;
     const msg = vi
       ? blank ? `Còn ${blank} câu chưa trả lời và sẽ bị tính sai. Nộp bài?` : 'Nộp bài và xem điểm?'
       : blank ? `${blank} question${blank === 1 ? ' is' : 's are'} unanswered and will be marked wrong. Finish the exam?` : 'Finish the exam and see your score?';
@@ -270,10 +314,21 @@ function Running() {
           </div>
         </article>
 
+        <aside className="exam-navigator">
+          <div className="exam-remaining">
+            <strong>{vi?'Phiếu trả lời':'Answer sheet'}</strong>
+            <b>{answered} / {exam.items.length}</b>
+            <button disabled={!blank} onClick={()=>jumpTo(i=>!answers[i]?.length)}>
+              {vi?'Chưa trả lời':'Unanswered'} <b>{blank}</b>
+            </button>
+            <button disabled={!flagged.size} onClick={()=>jumpTo(i=>flagged.has(i))}>
+              <Glyph name="bookmark" size={14}/>{vi?'Đã đánh dấu':'Flagged'} <b>{flagged.size}</b>
+            </button>
+          </div>
         <nav className="question-grid" aria-label={vi ? 'Danh sách câu hỏi' : 'Questions'}>
           {exam.items.map((_, i) => (
             <button
-              key={i}
+              key={exam.items[i]!.question.id}
               className={[i === current ? 'current' : '', (answers[i]?.length ?? 0) > 0 ? 'answered' : '', flagged.has(i) ? 'flagged' : ''].join(' ')}
               aria-current={i === current}
               onClick={() => goTo(i)}
@@ -282,6 +337,7 @@ function Running() {
             </button>
           ))}
         </nav>
+        </aside>
       </div>}
     </div>
   );

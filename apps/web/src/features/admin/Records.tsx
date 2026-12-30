@@ -42,11 +42,21 @@ export function Attempts() {
 
 export function Log() {
   const { vi, t } = useT();
+  const requested = new URLSearchParams(location.hash.split('?')[1]).get('action');
+  const [action, filter] = useState(requested === 'AUTH_LOGIN_GOOGLE' || requested === 'AUTH_LOGIN' ? requested : '');
   const [turn, refresh] = useState(0);
   return (
     <Module id="log" title={t('Nhật ký', 'Audit log')} actions={<button type="button" className="btn-sm" onClick={() => refresh(turn + 1)}>{t('Tải lại', 'Reload')}</button>}>
       <Listing<AuditEvent>
-        path="/admin/audit" refresh={turn} find={t('Tìm theo người, thao tác hoặc nội dung', 'Search person, action or text')}
+        path="/admin/audit" query={'&action=' + action} refresh={turn}
+        filters={<select aria-label={t('Thao tác', 'Action')} value={action} onChange={(e) => {
+          filter(e.target.value);
+          location.replace('#/admin/log' + (e.target.value ? '?action=' + e.target.value : ''));
+        }}>
+          <option value="">{t('Mọi thao tác', 'All actions')}</option>
+          <option value="AUTH_LOGIN_GOOGLE">{t('Đăng nhập bằng Google', 'Google sign-ins')}</option>
+          <option value="AUTH_LOGIN">{t('Đăng nhập bằng mật khẩu', 'Password sign-ins')}</option>
+        </select>} find={t('Tìm theo người, thao tác hoặc nội dung', 'Search person, action or text')}
         head={[t('Lúc', 'Time'), t('Người', 'Person'), t('Thao tác', 'Action'), t('Nội dung', 'Details')]}
         row={(e) => (
           <tr key={e.id}>

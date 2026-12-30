@@ -1,0 +1,478 @@
+.practice-builder,
+.practice-desk {
+  --space: clamp(16px, 1.35vw, 36px);
+  display: grid;
+  gap: var(--space);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  font-size: clamp(14px, 0.96vw, 22px);
+  font-variant-numeric: tabular-nums;
+}
+.practice-builder {
+  margin: var(--space) 0;
+}
+.practice-builder section,
+.session-map {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1.15em;
+  margin: 0;
+  padding: var(--space);
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+}
+.catalog-wrap .practice-builder h2 {
+  margin: 0;
+  display: flex;
+  gap: 0.7em;
+  align-items: center;
+  font-size: 1.28em;
+  line-height: 1.3;
+  letter-spacing: -0.025em;
+}
+.practice-builder h2 i {
+  color: var(--accent);
+  font: 700 0.76em var(--font-mono);
+  border-right: 1px solid var(--border);
+  padding-right: 0.8em;
+}
+.practice-banks {
+  display: grid;
+  gap: 0.65em;
+}
+.practice-builder :is(button, input, select),
+.session-map button {
+  min-width: 0;
+  min-height: 2.9em;
+  font-size: 1em;
+  border-radius: 10px;
+}
+.practice-banks button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  text-align: left;
+  gap: 0.86em;
+  padding: 0.88em;
+  align-items: center;
+  white-space: normal;
+}
+.practice-banks button,
+.practice-length button,
+.session-map nav button {
+  color: var(--text);
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.practice-banks button > span:first-child {
+  display: grid;
+  place-items: center;
+  width: 2.7em;
+  height: 2.7em;
+  border-radius: 10px;
+  color: var(--tone, var(--accent));
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.practice-banks > div:nth-child(2) {
+  --tone: #9974ff;
+}
+.practice-banks > div:nth-child(3) {
+  --tone: #15b39f;
+}
+.practice-banks > div:nth-child(4) {
+  --tone: #e39a31;
+}
+.practice-banks strong {
+  display: block;
+  font-size: 1.08em;
+  margin-bottom: 0.2em;
+}
+.practice-builder small,
+.session-map small {
+  color: var(--muted);
+  font-size: 0.9em;
+  font-weight: 400;
+}
+.practice-banks b {
+  font-size: 0.9em;
+  font-weight: 600;
+  color: var(--muted);
+}
+.practice-builder button[aria-pressed='true'],
+.session-map nav button[aria-current] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 11%, var(--panel));
+  box-shadow: inset 0 0 0 0.5px var(--accent);
+}
+.practice-builder button[aria-pressed='true'] b,
+.practice-length button[aria-pressed='true'] {
+  color: var(--accent);
+}
+.practice-builder button:hover,
+.session-map nav button:hover {
+  border-color: var(--accent);
+}
+.practice-fields {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 0.8em;
+}
+.practice-fields label {
+  display: grid;
+  gap: 0.65em;
+  min-width: 0;
+  font-weight: 600;
+}
+.practice-fields select,
+.practice-length input {
+  width: 100%;
+  padding: 0 0.7em;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+.practice-size,
+.practice-launch,
+.session-map > div {
+  display: flex;
+  gap: 0.6em;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.practice-size {
+  margin: 0.45em 0 -0.48em;
+}
+.practice-length {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr) 1.35fr 1.45fr;
+  gap: 0.55em;
+}
+.practice-length button {
+  padding: 0 0.25em;
+}
+.practice-options {
+  display: flex;
+  gap: 1em 2em;
+  flex-wrap: wrap;
+  margin: 0.5em 0;
+}
+.practice-options label {
+  display: flex;
+  gap: 0.6em;
+  align-items: center;
+  cursor: pointer;
+}
+.practice-options input {
+  accent-color: var(--action);
+  width: 1.15em;
+  height: 1.15em;
+  min-height: 0;
+  margin: 0;
+}
+.practice-launch {
+  margin-top: auto;
+  border-top: 1px solid var(--border);
+  padding-top: 1.1em;
+}
+.practice-launch span {
+  color: var(--muted);
+}
+.practice-launch b {
+  font-size: 1.45em;
+  color: var(--text);
+}
+.practice-launch .btn-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3em;
+  padding: 0.7em 1.7em;
+  font-size: 1.08em;
+  font-weight: 650;
+  border-radius: 10px;
+}
+.practice-desk {
+  grid-template-columns: minmax(0, 1fr) clamp(265px, 20vw, 430px);
+  align-items: start;
+}
+.practice-desk > article {
+  min-width: 0;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+.session-map {
+  position: sticky;
+  top: 82px;
+  gap: 0.85em;
+}
+.session-map progress {
+  width: 100%;
+  height: 7px;
+  border: 0;
+  accent-color: var(--action);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.session-map progress::-webkit-progress-bar {
+  background: var(--border);
+}
+.session-map progress::-webkit-progress-value {
+  background: var(--action);
+}
+.session-map nav {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.46em;
+}
+.session-map nav button {
+  padding: 0;
+  min-height: 2.55em;
+  position: relative;
+  font-variant-numeric: tabular-nums;
+  border-radius: 8px;
+}
+.session-map nav svg {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  fill: #ffb738;
+  color: #ffb738;
+}
+.session-map [data-state='true'],
+.session-stats span:first-child {
+  --ink: #18b795;
+}
+.session-map [data-state='false'],
+.session-stats span:last-child {
+  --ink: #f56474;
+}
+.session-map [data-state='review'] {
+  --ink: #9974ff;
+}
+.session-map .session-stats span,
+.session-map nav button:not([data-state='new']) {
+  background: color-mix(in srgb, var(--ink) 16%, var(--panel));
+  color: color-mix(in srgb, var(--ink) 62%, var(--text));
+}
+.session-stats span {
+  font-size: 0.92em;
+  border-radius: 8px;
+  padding: 0.5em 0.65em;
+  flex: 1;
+  text-align: center;
+}
+.session-map nav button[aria-current] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.catalog-wrap .academy-page.doc-practice {
+  max-width: none;
+}
+.practice-desk .doc-tools:first-child {
+  margin-top: 0;
+}
+.practice-desk .doc-scan img {
+  min-width: 0;
+}
+@media (max-width: 1100px) {
+  .practice-builder {
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.3fr);
+  }
+  .practice-fields {
+    grid-template-columns: 1fr 1fr;
+  }
+  .practice-fields label:first-child {
+    grid-column: 1/-1;
+  }
+  .practice-banks button {
+    gap: 0.6em;
+  }
+  .practice-banks button > span:first-child {
+    display: none;
+  }
+  .practice-banks button {
+    grid-template-columns: 1fr auto;
+  }
+  .practice-length {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .practice-length input {
+    grid-column: span 2;
+  }
+}
+@media (max-width: 850px) {
+  .practice-builder,
+  .practice-desk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .session-map {
+    position: static;
+  }
+  .practice-banks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .practice-banks button {
+    height: 100%;
+    grid-template-columns: 1fr;
+    gap: 0.35em;
+  }
+  .practice-banks small {
+    display: none;
+  }
+  .practice-banks button > span:first-child {
+    display: grid;
+    width: 2em;
+    height: 2em;
+  }
+  .practice-banks svg {
+    width: 18px;
+  }
+  .practice-banks b {
+    grid-row: 1;
+    grid-column: 1;
+    justify-self: end;
+  }
+  .practice-banks button > span:first-child {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .practice-banks strong {
+    font-size: 1em;
+  }
+}
+@media (max-width: 520px) {
+  .practice-launch .btn-primary {
+    width: 100%;
+  }
+  .practice-builder section {
+    padding: 14px;
+  }
+  .practice-options {
+    gap: 1em;
+  }
+  .practice-banks button {
+    padding: 0.7em;
+  }
+  .practice-banks b {
+    font-size: 0.8em;
+  }
+}
+
+/* Keep the start action visible on wide, short displays. */
+@media (min-width: 1101px) and (min-aspect-ratio: 17/10) {
+  .practice-builder {
+    --space: clamp(15px, min(1.35vw, 2vh), 36px);
+    font-size: clamp(14px, min(0.96vw, 1.72vh), 22px);
+  }
+  .catalog-wrap .bank-home .page-banner {
+    padding-block: clamp(18px, 3vh, 46px);
+    min-height: auto;
+  }
+  .bank-home .banner-actions {
+    margin-top: 1em;
+  }
+}
+@media (max-width: 1100px) and (min-width: 851px) {
+  .catalog-wrap .bank-home .page-banner {
+    padding-block: 20px;
+    min-height: auto;
+  }
+  .practice-builder section {
+    gap: 1em;
+  }
+}
+@media (max-width: 720px) {
+  .catalog-wrap .bank-running .library-head .qbank-score {
+    display: none;
+  }
+  .bank-running .library-head .qbank-bar {
+    position: relative;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    min-width: 0;
+    width: 100%;
+  }
+  .bank-running .qbank-bar .popover-menu {
+    position: static;
+  }
+  .bank-running .qbank-bar .popover-menu > div {
+    max-width: 100%;
+    width: 100%;
+  }
+  .bank-running .qbank-bar .popover-menu > summary {
+    padding-inline: 8px;
+    gap: 5px;
+  }
+  .bank-running .qbank-meta {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .bank-running .qbank-meta > span {
+    min-width: 100px;
+  }
+  .bank-running .practice-desk .qbank-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bank-running .qbank-actions .insp-btn-row {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 385px) {
+  .bank-running .qbank-bar .popover-menu > summary svg {
+    display: none;
+  }
+  .bank-running .qbank-bar .popover-menu > summary {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+  .practice-banks strong {
+    overflow-wrap: anywhere;
+  }
+}
+.practice-options input[type='checkbox'] {
+  appearance: none;
+  width: 2.5em;
+  height: 1.4em;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 99px;
+  display: flex;
+  align-items: center;
+  background: var(--bg);
+  cursor: pointer;
+}
+.practice-options input[type='checkbox']::before {
+  content: '';
+  width: 0.94em;
+  height: 0.94em;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.practice-options input[type='checkbox']:checked {
+  background: var(--action);
+  border-color: var(--action);
+  justify-content: flex-end;
+}
+.practice-options input[type='checkbox']:checked::before {
+  background: white;
+}
+.practice-options input:disabled {
+  opacity: 0.55;
+}
+.practice-desk .doc-tools > select {
+  max-width: 100%;
+}
+.practice-desk .doc-text button {
+  white-space: normal;
+}
+.practice-desk .doc-text button span {
+  min-width: 0;
+}
+.practice-desk .doc-scan img {
+  min-width: min(100%, 540px);
+}

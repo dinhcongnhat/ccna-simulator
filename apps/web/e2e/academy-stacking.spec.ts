@@ -90,7 +90,7 @@ test('a switch is pulled onto another one in the 3D room', async ({ page }) => {
 });
 
 test('a cable is chosen by its picture, and its loss is worked out', async ({ page }) => {
-  await page.goto('./#/datacenter');
+  await page.goto('./#/datacenter?lab=rack-42u');
   const id = (x: string) => page.getByTestId(x);
   await id('view-tab-rack2d').click();
   await id('cable-tool-start').click();

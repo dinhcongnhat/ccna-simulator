@@ -225,6 +225,43 @@ describe('@ccna-sim/lab-domain', () => {
     expect(resolvePowerGraph(s).devicePower.get('sw1')?.powered).toBe(false);
   });
 
+  it('turns a device off when its last power cord is pulled, and on when it is plugged in again', () => {
+    let s = createEmptyPhysicalTopology();
+    s = run(s, { type: 'device.create', deviceId: 'sw1', profileId: 'generic-switch-24', hostname: 'SW1' });
+    s = run(s, { type: 'device.create', deviceId: 'pdu1', profileId: 'rack-pdu-8', hostname: 'PDU1' });
+    const on = () => resolvePowerGraph(s).devicePower.get('sw1')!.powered;
+    const cord = (n: number) =>
+      run(s, { type: 'cable.connect', cableId: `pwr${n}`, a: { deviceId: 'sw1', portId: `psu${n}` }, b: { deviceId: 'pdu1', portId: `out0${n}` }, media: 'power' });
+    // Bench power, until it has been on a cord.
+    expect(on()).toBe(true);
+    s = cord(1);
+    s = cord(2);
+    s = run(s, { type: 'cable.disconnect', cableId: 'pwr1' });
+    expect(on()).toBe(true);
+    s = run(s, { type: 'cable.disconnectMany', cableIds: ['pwr2'] });
+    expect(on()).toBe(false);
+    expect(resolvePowerGraph(s).devicePower.get('sw1')!.sourceSummary).toBe('No PSU Power Cable');
+    s = cord(1);
+    expect(on()).toBe(true);
+
+    // Taking the PDU away takes the power away.
+    s = run(s, { type: 'device.remove', deviceId: 'pdu1' });
+    expect(on()).toBe(false);
+    s = run(s, { type: 'device.setPowerMode', deviceId: 'sw1', powerMode: 'virtual-default' });
+    expect(on()).toBe(true);
+  });
+
+  it('turns a device of an older lab off as well when its cord is pulled', () => {
+    let s = createEmptyPhysicalTopology();
+    s = run(s, { type: 'device.create', deviceId: 'r1', profileId: 'generic-router-1u', hostname: 'R1' });
+    s = run(s, { type: 'device.create', deviceId: 'pdu1', profileId: 'rack-pdu-8', hostname: 'PDU1' });
+    s = run(s, { type: 'cable.connect', cableId: 'p1', a: { deviceId: 'pdu1', portId: 'out01' }, b: { deviceId: 'r1', portId: 'psu1' }, media: 'power' });
+    // What such a lab was saved as: the cord is in, the device still marked as on bench power.
+    s = { ...s, devices: s.devices.map((d) => ({ ...d, powerMode: 'virtual-default' as const })) };
+    s = run(s, { type: 'batch', commands: [{ type: 'cable.disconnect', cableId: 'p1' }] });
+    expect(resolvePowerGraph(s).devicePower.get('r1')!.powered).toBe(false);
+  });
+
   it('deterministically generates racks and auto-places existing devices without duplicates or collisions (A20)', () => {
     let s = createEmptyPhysicalTopology();
     for (let i = 1; i <= 6; i++) {

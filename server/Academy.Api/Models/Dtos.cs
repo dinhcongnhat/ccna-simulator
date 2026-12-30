@@ -217,7 +217,8 @@ public sealed record LlmChatProxyRequest(
     [Required, MaxLength(24)] string Mode,
     [Required, MaxLength(12000)] string SystemPrompt,
     [Required] List<LlmMessageDto> Messages,
-    double Temperature = 0.2,
+    /// <summary>Left out for the provider of a learner: many models refuse any value but their own.</summary>
+    double? Temperature = null,
     int MaxTokens = 1400
 )
 {

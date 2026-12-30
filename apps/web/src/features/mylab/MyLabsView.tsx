@@ -8,6 +8,7 @@ import enterpriseLab from '../../../../../docs/examples/enterprise-hq.cnetlab.js
 import hardwareLab from '../../../../../docs/examples/office-hardware.cnetlab.json';
 import officeLab from '../../../../../docs/examples/office-network.cnetlab.json';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { downloadJson } from '../../services/download';
 import { LABS, type LabDefinition } from '@ccna-sim/engine';
 import { useAuth } from '../../state/auth';
 import { SAFETY_LIMITS } from '@ccna-sim/contracts';
@@ -51,15 +52,6 @@ function blankDefinition(title: string): LabDefinition {
   };
 }
 
-export function downloadJson(filename: string, json: string) {
-  const blob = new Blob([json], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
 
 function CreateLabDialog({ from, onClose, onCreated }: { from: Source; onClose: () => void; onCreated: (id: string) => void }) {
   const isVi = useUiPrefs((s) => s.locale) === 'vi';

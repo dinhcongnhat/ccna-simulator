@@ -97,7 +97,6 @@ const FRONT: Record<string, ReactNode> = {
 export interface RackUnit {
   domain: string;
   name: string;
-  done: number;
   total: number;
 }
 
@@ -109,7 +108,7 @@ export function LabRack({ units, picked, onPick, label, noun }: { units: RackUni
           <span className="rack-name">
             <strong>{u.name}</strong>
             <small>
-              {u.done}/{u.total} {noun}
+              {u.total} {noun}
             </small>
           </span>
           <svg viewBox="0 0 250 60" aria-hidden="true">

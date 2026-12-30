@@ -11,21 +11,27 @@
   --nav-text: #d9e5f6;
   --nav-line: #29374a;
   --nav-hover: #163150;
-  --mark: 66px;
-  --word: 122px;
-  position: relative;
-  z-index: 3;
+  --mark: clamp(66px, 4.65vw, 102px);
+  --word: clamp(122px, 8.6vw, 190px);
+  /* Home and the pages for search engines scroll as a whole: the menu stays at the top. */
+  position: sticky;
+  top: 0;
+  z-index: 20;
   background: var(--nav-bg);
   color: var(--nav-text);
   border-bottom: 1px solid var(--nav-line);
+}
+/* What is jumped to or focused must not end up under it. */
+:root:has(.cnet-home > .home-header) {
+  scroll-padding-top: 96px;
 }
 .home-header .home-wrap {
   display: flex;
   align-items: center;
   gap: 18px;
   width: var(--page-width);
-  height: 60px;
-  font-size: 14px;
+  height: clamp(60px, 4.2vw, 88px);
+  font-size: var(--nav-size);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -59,7 +65,7 @@
 }
 .home-header nav a {
   position: relative;
-  padding: 8px 11px;
+  padding: 8px clamp(11px, .8vw, 24px);
   border-radius: 8px;
 }
 :root .home-header nav a:hover {
@@ -88,11 +94,11 @@
 }
 .home-header .site-tool,
 .site-prefs button {
-  height: 34px;
-  min-width: 34px;
+  height: clamp(34px, 2.45vw, 44px);
+  min-width: clamp(34px, 2.45vw, 44px);
   gap: 6px;
   padding: 0 9px;
-  font-size: 13px;
+  font-size: calc(var(--nav-size) - 1px);
 }
 .home-header .site-tool {
   border-radius: 9px;
@@ -119,9 +125,9 @@
   border-left: 1px solid var(--nav-line);
 }
 :root .home-account .home-btn {
-  min-height: 36px;
-  padding: 0 16px;
-  font-size: 14px;
+  min-height: 2.57em;
+  padding: 0 1.14em;
+  font-size: var(--nav-size);
 }
 .cnet-home .home-menu {
   display: none;
@@ -213,12 +219,6 @@
   }
   .home-header nav a[aria-current]::after {
     inset-inline: 8px;
-  }
-}
-@media (max-width: 1279px) {
-  /* The account menu has it as well. */
-  :root .home-account .site-overview {
-    display: none;
   }
 }
 @media (min-width: 1021px) and (max-width: 1120px) {

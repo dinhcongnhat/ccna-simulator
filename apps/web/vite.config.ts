@@ -25,6 +25,22 @@ const noChunkCycles = (): Plugin => ({
   },
 });
 
+/** The sizes (KB) of the larger files, for the percentage of the loading screen (src/services/pageLoad.ts). */
+const chunkSizes = (): Plugin => ({
+  name: 'chunk-sizes',
+  apply: 'build',
+  transformIndexHtml: {
+    order: 'post',
+    handler(_, { bundle = {} }) {
+      const sizes = Object.values(bundle)
+        .filter((file) => /\.(js|css)$/.test(file.fileName))
+        .map((file) => [file.fileName.slice(file.fileName.lastIndexOf('/') + 1), Math.round((file.type === 'chunk' ? file.code : file.source).length / 1024)] as const)
+        .filter(([, size]) => size > 10);
+      return [{ tag: 'script', attrs: { type: 'application/json', id: 'chunk-sizes' }, children: JSON.stringify(Object.fromEntries(sizes)), injectTo: 'body' }];
+    },
+  },
+});
+
 /** Frames get the empty page of the simulated browser at whatever address they ask for, as nginx does it (deploy/nginx.conf). */
 const labFrame = (): Plugin => {
   type Server = { middlewares: { use(f: (req: { url?: string; headers: Record<string, unknown> }, res: { setHeader(name: string, value: string): void }, next: () => void) => void): unknown } };
@@ -46,7 +62,7 @@ const productionHeaders = (): [string, string][] =>
 
 // `base` is relative so static bundle builds work under subpaths as well as root domains.
 export default defineConfig({
-  plugins: [react(), noChunkCycles(), labFrame()],
+  plugins: [react(), noChunkCycles(), chunkSizes(), labFrame()],
   optimizeDeps: { include: ['pdfjs-dist'] },
   base: './',
   build: {
@@ -81,6 +97,7 @@ export default defineConfig({
     format: 'es',
   },
   server: {
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/ccna-preview/**', '**/CCNA Documents/**', '**/output/**'] },
     proxy: {
       '/api': {
         target: process.env.VITE_API_PROXY_TARGET ?? 'http://localhost:5080',

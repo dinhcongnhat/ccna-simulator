@@ -1,10 +1,12 @@
 import { CableBar, CablePicker, useRackCandidates } from './CablePicker';
 import { HeldBar, HeldCable } from './HeldCable';
 import { hardwareDrag, standDrag } from './hardwareDrop';
+import { FitHint, PortShelf } from './PortShelf';
+import { portTarget } from './portDrop';
 import {CallOverlay} from '../devices/phone/CallOverlay';
 import { DeviceIcon, type IconKind } from '../../components/DeviceIcon';
 import { Glyph } from '../../components/Glyph';
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { LABS } from '@ccna-sim/engine';
 import { DEVICE_PROFILES } from '@ccna-sim/device-catalog';
@@ -12,9 +14,9 @@ import { DeviceTerminal } from '../../components/DeviceTerminal';
 import { ErrorBoundary } from '../../components/ErrorBoundary';
 import { exportRoom } from '../../state/exportWork';
 import type { SerialLine } from '../devices/pc/Putty';
-import { DeviceConfigModal } from '../../components/DeviceConfigModal';
-import { DeviceConfigView } from '../../components/DeviceConfigView';
-import { useStudio } from '../../state/studio';
+import { DeviceConfigModal, DeviceConfigView, warmDeviceWindows } from '../../components/DeviceWindow';
+import { DEFAULT_ROOM, isRoom, roomName, useStudio, wantedRoom } from '../../state/studio';
+import { GuideDialog } from '../guide/GuideDialog';
 import { AskNori } from '../nori/AskNori';
 import { roomScene } from '../nori/scenes';
 import { useNori, useNoriContext } from '../nori/store';
@@ -30,7 +32,10 @@ import { BENCH, POLE, RACK_ONLY, benchLayout } from '@ccna-sim/lab-domain';
 import { DockHandle } from './DockHandle';
 import { explain } from './messages';
 
-const Rack3DCanvas = lazy(() => import('./Rack3DCanvas'));
+import { CodeLoad } from '../../components/PageLoad';
+import { lazyPage } from '../../services/pageLoad';
+const room3d = () => import('./Rack3DCanvas');
+const Rack3DCanvas = lazyPage(room3d);
 
 export function DataCenterStudio() {
   const locale = useUiPrefs((s) => s.locale);
@@ -65,12 +70,11 @@ export function DataCenterStudio() {
     redraw,
     gradeNow,
     saveDraftNow,
-    restoreSavedDraft,
+    openRoom,
+    roomId,
+    opening,
     exportSnapshotJson,
     importSnapshotJson,
-    loadVerticalSliceDemo,
-    loadCcnaLabIn3D,
-    activeCcnaLabId,
   } = useStudio();
 
   const candidates = useRackCandidates();
@@ -99,6 +103,7 @@ export function DataCenterStudio() {
   const [dragging, setDragging] = useState(false);
   const [rackGenOpen, setRackGenOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [guide, setGuide] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [portList, setPortList] = useState(false);
   const [repeatCable, setRepeatCable] = useState(false);
@@ -138,14 +143,28 @@ export function DataCenterStudio() {
     return () => window.clearTimeout(timer);
   }, [statusNotice, cableTool.active]);
 
-  const restoredOnce = useRef(false);
+  // What the address names, now and whenever it changes. A room that is still open is not built again.
   useEffect(() => {
-    if (restoredOnce.current) return;
-    restoredOnce.current = true;
-    const m = /[?&]lab=([\w-]+)/.exec(window.location.hash);
-    if (m?.[1] && loadCcnaLabIn3D(m[1])) return;
-    void restoreSavedDraft('datacenter-default');
-  }, [restoreSavedDraft, loadCcnaLabIn3D]);
+    // Its code comes in while the network is being put together.
+    if (useStudio.getState().viewMode === 'rack-3d') void room3d().catch(() => {});
+    const follow = () => {
+      if (!/^#\/datacenter\b/.test(window.location.hash)) return;
+      const { roomId: open, opening: next } = useStudio.getState();
+      const named = /[?&]lab=/.test(window.location.hash);
+      const id = named || !open ? wantedRoom() : open;
+      if (id !== (next ?? open)) void openRoom(id).then((found) => (found || useStudio.getState().roomId ? found : openRoom(DEFAULT_ROOM)));
+    };
+    follow();
+    window.addEventListener('hashchange', follow);
+    return () => window.removeEventListener('hashchange', follow);
+  }, [openRoom]);
+  /** Another room, with its name in the address, so that it is there again after a reload. */
+  const goTo = (id: string) => {
+    window.history.replaceState(window.history.state, '', `#/datacenter?lab=${id}`);
+    void openRoom(id);
+  };
+  const ready = roomId !== undefined && !opening;
+  useEffect(() => (ready ? warmDeviceWindows() : undefined), [ready]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -302,15 +321,18 @@ export function DataCenterStudio() {
               <select
                 id="dc-lab-preset-select"
                 data-testid="dc-lab-preset-select"
-                value={activeCcnaLabId ?? '__rack42u__'}
+                value={roomId ?? DEFAULT_ROOM}
                 onChange={(e) => {
                   const v = e.target.value;
                   setMoreOpen(false);
-                  if (v === '__rack42u__') loadVerticalSliceDemo();
-                  else loadCcnaLabIn3D(v);
+                  goTo(v);
                 }}
               >
-                <option value="__rack42u__">Rack 42U: Inter-VLAN</option>
+                {(['hall', 'rack-42u'] as const).map((id) => (
+                  <option key={id} value={id}>
+                    {roomName(id, isVi)}
+                  </option>
+                ))}
                 <optgroup label={isVi ? '50 Bài Lab CCNA' : 'Core 50 CCNA Labs'}>
                   {LABS.filter((l) => CORE_50_SET.has(l.id)).map((l) => (
                     <option key={l.id} value={l.id}>
@@ -320,6 +342,9 @@ export function DataCenterStudio() {
                 </optgroup>
               </select>
             </label>
+            <button type="button" data-testid="dc-guide" onClick={run(() => setGuide(true))}>
+              {isVi ? 'Hướng dẫn' : 'Guide'}
+            </button>
             <button type="button" data-testid="open-rack-generator" onClick={run(() => setRackGenOpen(true))}>
               {t(locale, 'rackGenerator')}
             </button>
@@ -350,7 +375,9 @@ export function DataCenterStudio() {
             <button
               type="button"
               onClick={run(() => {
-                if (window.confirm(isVi ? 'Đặt lại Lab Rack 42U mặc định?' : 'Reset to default 42U Rack?')) loadVerticalSliceDemo();
+                if (!roomId) return;
+                const name = isRoom(roomId) ? roomName(roomId, isVi) : `Lab ${roomId}`;
+                if (window.confirm(isVi ? `Đặt lại "${name}" như mới? Cấu hình và dây trong phòng này sẽ mất.` : `Reset "${name}"? Its configuration and cables will be lost.`)) void openRoom(roomId, { fresh: true });
               })}
             >
               {isVi ? 'Đặt lại từ đầu' : 'Reset'}
@@ -371,6 +398,7 @@ export function DataCenterStudio() {
     <div className="dc-studio" data-testid="datacenter-studio" data-view={viewMode}>
       <h1 className="sr-only">{isVi ? 'Data Center 3D: tủ rack, bàn máy tính và cáp console' : '3D data center: racks, a PC desk and console cables'}</h1>
       {slot ? createPortal(toolbar, slot) : toolbar}
+      {guide && <GuideDialog id="datacenter" onClose={() => setGuide(false)} />}
       <input
         ref={importInputRef}
         type="file"
@@ -483,6 +511,15 @@ export function DataCenterStudio() {
               </div>
               )
             )}
+            {!catalogQuery && (
+              <PortShelf
+                onDragging={(on) => {
+                  if (!on) setDragging(false);
+                  else if (!catalogPinned) window.setTimeout(() => setDragging(true));
+                }}
+                onDone={placed}
+              />
+            )}
             <div className="dc-catalog-list">
               {!catalogQuery && (
                 <button
@@ -580,15 +617,21 @@ export function DataCenterStudio() {
           </aside>
         )}
 
-        <section className="dc-canvas-area" aria-label={isVi ? 'Phòng máy' : 'Simulation canvas'}>
-          {viewMode === 'logical-2d' && <StudioLogical2DCanvas media={cableTool.active ? cableTool.media : 'auto'} />}
-          {viewMode === 'rack-2d' && <Rack2DElevation openPorts={candidates} />}
-          {viewMode === 'rack-3d' && (
+        <section className="dc-canvas-area" aria-label={isVi ? 'Phòng máy' : 'Simulation canvas'} {...portTarget}>
+          <FitHint />
+          {!ready && (
+            <div className="r3d-loading" aria-busy="true" data-testid="dc-opening">
+              <CodeLoad label={['Đang dựng phòng máy…', 'Setting up the room…']} />
+            </div>
+          )}
+          {ready && viewMode === 'logical-2d' && <StudioLogical2DCanvas media={cableTool.active ? cableTool.media : 'auto'} />}
+          {ready && viewMode === 'rack-2d' && <Rack2DElevation openPorts={candidates} />}
+          {ready && viewMode === 'rack-3d' && (
             <ErrorBoundary area={['Phòng máy 3D', 'The 3D room']} onExport={exportRoom} instead={{ label: ['Xem tủ 2D', 'Open the 2D rack'], run: () => setViewMode('rack-2d') }}>
             <Suspense
               fallback={
-                <div className="r3d-loading" role="status" aria-busy="true">
-                  {isVi ? 'Đang tải phòng máy 3D…' : 'Loading the 3D room…'}
+                <div className="r3d-loading" aria-busy="true">
+                  <CodeLoad label={['Đang tải phòng máy 3D…', 'Loading the 3D room…']} />
                 </div>
               }
             >
@@ -597,7 +640,7 @@ export function DataCenterStudio() {
             </ErrorBoundary>
           )}
 
-          {!hasRacks && !projection.devices.length && !catalogOpen && viewMode !== 'logical-2d' && (
+          {ready && !hasRacks && !projection.devices.length && !catalogOpen && viewMode !== 'logical-2d' && (
             <div className="dc-empty-room">
               <button type="button" className="btn-primary" data-testid="empty-add-device" onClick={() => setCatalogOpen(true)}>
                 {isVi ? 'Thêm thiết bị' : 'Add devices'}

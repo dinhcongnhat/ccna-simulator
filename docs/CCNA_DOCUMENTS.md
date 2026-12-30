@@ -31,9 +31,11 @@ Danh mục và điều khiển hỗ trợ VI/EN. Trình đọc mở bản sách 
 - Kho Lab → Packet Tracer có 99 PKA và 7 PKT. Trong đó 101 tệp nằm ngoài ZIP. ZIP bổ sung hai tệp Skill-S1 và ba biến thể cùng tên nhưng khác nội dung. Gắn nhãn ZIP, loại bản trùng SHA-256. Kì được xác định theo thư mục nguồn, bao gồm Test Final của Kì 3. Tải về để mở bằng Packet Tracer.
 - Tài liệu bổ trợ gồm hai DOC Kì 1, một XLSX Kì 2, một PDF và một JPG dùng chung. Bỏ qua tệp khóa Office và XML phụ của OneDrive. Giữ nguyên thư mục nguồn.
 
-## 2. Kho luyện đề theo thư mục trong bản xem trước
+## 2. Luyện tập CCNA
 
-Trong môi trường nội bộ, mở Luyện & Thi → Kho câu hỏi để chọn Part. Trên website, quản trị viên dùng `/#/admin` để soạn hoặc nhập câu, duyệt, sắp xếp câu và lab, đặt thời gian và xuất bản từng đề. Kho đề chỉ hiện đề đã xuất bản. Các Part trong thư mục xem trước chưa được cấp quyền phát hành. Bộ PDF 246 câu và luyện tổng hợp vẫn có thư mục riêng. Các Part giữ nguyên tiếng Anh, thứ tự và số câu. Khi rời đề, phiên làm bài này kết thúc.
+Ngày 28/12/2026, chủ hệ thống xác nhận quyền dùng cả 7 phần CCNA Exam Question, gồm hình và lời giải, cho học viên đăng nhập OneNetLab. Chủ hệ thống xác nhận các phần này không chứa đề thi bảo mật. Quyền này chỉ áp dụng cho bộ đã duyệt. Không đưa nội dung vào Git, trang công khai, thư mục tĩnh hoặc bộ đề thi tính điểm.
+
+Mở Luyện & Thi → Kho câu hỏi. Chọn Bộ câu hỏi CCNA (246 câu song ngữ), CCNA Exam Question, câu hỏi có sơ đồ hoặc luyện tổng hợp. Mặc định là 10 câu. Với CCNA Exam Question có thể chọn phần, cách chấm và câu bắt đầu. Chỉ tải từng câu sau khi đăng nhập. Đề do quản trị viên xuất bản và điểm thi phía máy chủ vẫn hoạt động riêng.
 
 | Part | Câu | Chấm theo khóa gốc | Tự đối chiếu |
 |---|---:|---:|---:|
@@ -54,19 +56,29 @@ Chạy tại thư mục gốc của dự án (CCNA). CCNA Documents nằm trong 
 
 ```sh
 python3 tools/ccna_documents.py
-npm run dev
-# Trong terminal thứ hai
-node tools/check-ccna-documents.mjs
+node tools/package-practice.mjs
 ```
 
 Trình nhập tạo apps/web/ccna-preview, index.json, sources.json chứa SHA-256 nguồn và từng part-N.json. Chạy trên máy nội bộ, không mở Vite ra Internet. Khi cập nhật, tạo bản sao riêng của bộ cũ, nhập từ nguồn vào thư mục đầu ra sạch, so sánh danh sách và SHA-256. Kiểm tra lại số lượng kỳ vọng trong trình nhập và kiểm thử nếu bổ sung module hoặc đề. Chạy lại kiểm thử trước khi đổi phiên bản. Không lấy toàn bộ thư mục xem thử đưa vào bản phát hành.
+
+Gói được kiểm tra bằng SHA-256 và đối chiếu với `practice-parts.json`. Chỉ cài 504 JSON từ `output/practice-data` vào `/var/lib/onenetlab/private/practice-v1`. Thư mục cha riêng tư có quyền 0700, thư mục con có quyền 0755 và tệp có quyền 0644 để tiến trình API đọc được sau khi gắn vào `/practice:ro`. GET `/api/v1/practice/ccna/{part}/{number}` yêu cầu đăng nhập và trả `private, no-store`. Mỗi lần đổi tài liệu cần duyệt lại dấu kiểm và dùng thư mục phiên bản mới.
+
+Kiểm thử cục bộ trên cơ sở dữ liệu trong bộ nhớ, chạy các tiến trình phục vụ ở các terminal riêng. Phép thử 504 câu chờ giới hạn tốc độ mặc định và có thể mất hơn 4 phút.
+
+```sh
+dotnet build server/Academy.Api
+ASPNETCORE_ENVIRONMENT=Development ASPNETCORE_URLS=http://127.0.0.1:5196 ACADEMY_USE_INMEMORY_DB=true ACADEMY_PRACTICE_ROOT="$PWD/output/practice-data" dotnet server/Academy.Api/bin/Debug/net8.0/Academy.Api.dll
+(cd apps/web && npm run build && VITE_API_PROXY_TARGET=http://127.0.0.1:5196 ../../node_modules/.bin/vite preview --host 127.0.0.1 --port 4174 --strictPort)
+node tools/check-practice.mjs
+node tools/check-practice-browser.mjs
+```
 
 ## 4. Điều kiện phát hành tài liệu bổ sung
 
 1. Quản trị viên xác nhận quyền sử dụng từng nguồn, phiên bản và đối tượng được truy cập. Loại nội dung đề thi bảo mật và nguồn chưa đủ quyền. Giảng viên tách phần Instructor Planning Guide, đáp án lab và slide nội bộ khỏi bộ học viên. So sánh sơ đồ, phông chữ, nội dung chồng lớp và liên kết trên PDF với bản gốc.
 2. Giảng viên kiểm tra đáp án và ảnh từng câu theo số trang nguồn. Chuyển các câu kéo thả sang cặp ghép có thể chấm sau khi duyệt. Bản hiện tại dành cho luyện tập, khóa đáp án nằm trong dữ liệu trình duyệt. Muốn dùng cho thi tính điểm cần tạo phiên và chấm phía máy chủ, tách khóa khỏi dữ liệu gửi xuống.
 3. Mở thử từng PKT/PKA bằng Packet Tracer, ghi phiên bản tương thích, phân biệt bài tập và bài đã giải. Muốn chạy trên web cần chuyển từng topology và tiêu chí đánh giá sang engine của học viện rồi đối chiếu kết quả. Ưu tiên lab cơ bản ITN, liên VLAN SRWE và OSPF ENSA.
-4. Tạo gói chỉ chứa các tệp đã duyệt và danh mục tương ứng, phục vụ cùng miền tại ccna-content/ qua hệ thống kiểm soát truy cập. Dựng web với VITE_CCNA_CONTENT=approved, kiểm thử bản staging trên di động và máy tính. Cờ này chỉ bật giao diện đọc dữ liệu. Phân quyền phải được thực thi ở máy chủ.
+4. Chỉ phân phối gói đã duyệt qua API kiểm soát quyền truy cập tại máy chủ. Kiểm thử trên di động và máy tính. Không cấp đường dẫn công khai tới thư mục xem trước.
 5. Sau nghiệm thu và phê duyệt triển khai, chuyển sang phiên bản mới, kiểm tra tải tệp, mở sách và kết quả từng đề. Nếu sai, khôi phục cả danh mục, nội dung và bản web trước đó.
 
 PDF.js (pdfjs-dist, Apache-2.0) chỉ tải khi mở sách. Giữ thông báo giấy phép của thư viện và các nguồn tài liệu riêng khi phát hành.

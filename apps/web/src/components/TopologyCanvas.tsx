@@ -1,6 +1,6 @@
 import { useNori } from '../features/nori/store';
 import {useUiPrefs} from '../i18n/locale';
-import { MonitorButton } from "../features/devices/pc/Desktop";
+import { MonitorButton } from "../features/devices/pc/DesktopPreview";
 import {deviceMime,readDeviceDrop} from "./SandboxToolbar";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
@@ -363,6 +363,7 @@ export const TopologyCanvas = memo(function TopologyCanvas({ onOpenGui, readOnly
   const alone = picked.size === 1 ? topology.devices.get([...picked][0]!) : undefined;
   return (
     <ReactFlow
+      proOptions={{ hideAttribution: true }}
       ref={host}
       minZoom={0.08}
       onInit={(flow) => { canvas.current = flow; }}

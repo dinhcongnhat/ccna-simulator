@@ -62,11 +62,11 @@
   margin: 0 0 6px;
   font-size: 14px;
 }
-.path-cable .stage-card progress {
-  width: 100%;
-  flex: none;
+/* A global reduced-motion duration can otherwise interpolate SVG d one frame behind the plug. */
+.path-wires .wire,
+.path-wires .plug {
+  transition-property: none;
 }
-
 .path-wires .wire {
   fill: none;
   stroke-linecap: butt;
@@ -175,4 +175,49 @@
   .path-wires .wire-signal {
     display: none;
   }
+}
+
+.learn-page .path-banner {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #06162f;
+  min-height: 17vw;
+  display: grid;
+  align-items: center;
+}
+.path-banner .network-art {
+  width: 60%;
+  mask-image: linear-gradient(90deg, transparent, black 24%);
+}
+.path-banner > div { max-width: 58%; }
+@media (max-width: 760px) {
+  .learn-page .path-banner { padding-top: 31vw; }
+  .path-banner > div { max-width: none; }
+  .path-banner .network-art {
+    width: 100%;
+    height: 36vw;
+    mask-image: linear-gradient(0deg, transparent, black 33%);
+  }
+}
+
+/* The SVG viewBox and the grid use the same unit so the eight sockets stay aligned. */
+@media (min-width: 1440px) {
+  .path-cable {
+    --unit: clamp(1px, .5px + .034722vw, 1.55px);
+    grid-template-columns: minmax(0, 1fr) calc(300 * var(--unit)) minmax(0, 1fr);
+    grid-auto-rows: calc(56 * var(--unit));
+    row-gap: calc(20 * var(--unit));
+    padding-top: calc(48 * var(--unit));
+  }
+  .path-wires { width: calc(460 * var(--unit)); height: auto; }
+  .learn-page .path-cable .stage-card {
+    padding-inline: calc(24 * var(--unit)) calc(104 * var(--unit));
+    gap: calc(4 * var(--unit));
+  }
+  .learn-page .path-cable .stage-card[data-side='right'] {
+    padding-inline: calc(104 * var(--unit)) calc(24 * var(--unit));
+  }
+  .path-cable .stage-card strong { font-size: min(30px, 19 * var(--unit)); }
+  .path-cable .stage-top, .path-cable .stage-card p { font-size: min(20px, 14 * var(--unit)); }
 }

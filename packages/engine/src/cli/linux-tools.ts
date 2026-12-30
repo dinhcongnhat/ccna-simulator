@@ -4,7 +4,7 @@ import type { DnsRecord, DnsType } from '../core/frames';
 import type { Server } from '../devices/server';
 import { DNS_TYPES, canonicalName, formatRecord, reverseName } from '../services/dns';
 import { WEB_EPOCH } from '../services/http';
-import { hostProcesses } from './host-commands';
+import { hostProcesses, linuxPorts } from './host-commands';
 import type { ShellJob } from './job';
 
 /** The everyday Linux commands of a server. They read what the simulated server really has: its files, logs, services and packets. */
@@ -352,11 +352,14 @@ export function linuxTool(s: Server, cwd: string, cmd: string, args: string[], h
       return args[0] === 'status' ? 'Status: inactive' : 'This server has no packet filter. Filter on a router, a switch or a firewall.';
     case 'nmcli': {
       const what = args.filter((a) => !a.startsWith('-'));
-      const state = nic.isUp ? 'connected' : 'unavailable';
-      if ('connection'.startsWith(what[0] ?? '-')) return `NAME                TYPE      DEVICE\n${'Wired connection 1'.padEnd(20)}ethernet  ${nic.isUp ? 'eth0' : '--'}`;
+      const ports = linuxPorts(s);
+      const stateOf = (up: boolean) => (up ? 'connected' : 'unavailable');
+      if ('connection'.startsWith(what[0] ?? '-')) return `NAME                TYPE      DEVICE\n${ports.map(({ name, port }, k) => `${`Wired connection ${k + 1}`.padEnd(20)}ethernet  ${port.isUp ? name : '--'}`).join('\n')}`;
       if (!'device'.startsWith(what[0] ?? '-')) return 'Usage: nmcli device [status|show] | nmcli connection show';
-      if (what[1] !== 'show') return `DEVICE  TYPE      STATE        CONNECTION\n${'eth0'.padEnd(8)}ethernet  ${state.padEnd(13)}${nic.isUp ? 'Wired connection 1' : '--'}\n${'lo'.padEnd(8)}loopback  unmanaged    --`;
-      return [['GENERAL.DEVICE', 'eth0'], ['GENERAL.HWADDR', nic.mac.replaceAll('.', '').toUpperCase().match(/../g)!.join(':')], ['GENERAL.MTU', String(nic.mtu ?? 1500)], ['GENERAL.STATE', state], ...(nic.ip ? [['IP4.ADDRESS[1]', `${nic.ip.address}/${nic.ip.prefix}`]] : []), ['IP4.GATEWAY', s.defaultGateway ?? '--'], ...(s.dnsServer ? [['IP4.DNS[1]', s.dnsServer]] : [])].map(([k, v]) => `${`${k}:`.padEnd(40)}${v}`).join('\n');
+      if (what[1] !== 'show') return `DEVICE  TYPE      STATE        CONNECTION\n${ports.map(({ name, port }, k) => `${name.padEnd(8)}ethernet  ${stateOf(port.isUp).padEnd(13)}${port.isUp ? `Wired connection ${k + 1}` : '--'}`).join('\n')}\n${'lo'.padEnd(8)}loopback  unmanaged    --`;
+      const { name, port } = ports.find((p) => p.name === what[2]) ?? ports[0]!;
+      if (what[2] && name !== what[2]) return `Error: Device '${what[2]}' not found.`;
+      return [['GENERAL.DEVICE', name], ['GENERAL.HWADDR', port.mac.replaceAll('.', '').toUpperCase().match(/../g)!.join(':')], ['GENERAL.MTU', String(port.mtu ?? 1500)], ['GENERAL.STATE', stateOf(port.isUp)], ...(port.ip ? [['IP4.ADDRESS[1]', `${port.ip.address}/${port.ip.prefix}`]] : []), ['IP4.GATEWAY', (port === nic && s.defaultGateway) || '--'], ...(s.dnsServer ? [['IP4.DNS[1]', s.dnsServer]] : [])].map(([k, v]) => `${`${k}:`.padEnd(40)}${v}`).join('\n');
     }
     case 'man': {
       const topic = args.at(-1);

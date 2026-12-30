@@ -8,7 +8,7 @@ export const BENCH = { surfaceMm: 737, pitchMm: 640, tierMm: 560, gapMm: 460, mi
 /** Cameras hang on poles, a little in front of the desk unless somebody moves them, so they look at the fronts of everything. */
 export const POLE = { perPole: 3, topMm: 1880, stepMm: 430, radiusMm: 36, heightMm: 2060, gapMm: 430, pitchMm: 640, frontMm: 560, baseMm: 300 } as const;
 /** How far from the row of racks (or the first desk) something may be put: to the wall behind it, and towards the viewer. */
-export const FLOOR = { backMm: 2100, frontMm: 2900, sideMm: 5000 } as const;
+export const FLOOR = { backMm: 2500, frontMm: 4200, sideMm: 6000 } as const;
 /** Between two things on the floor. */
 const APART_MM = 40;
 

@@ -1,7 +1,7 @@
 import { apiClient } from '../../services/apiClient';
 import { track } from '../../state/learning';
 import { useAuth } from '../../state/auth';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { Book } from './Documents';
@@ -13,8 +13,10 @@ import './reader.css';
 import { AskNori } from '../nori/AskNori';
 import { NoriPanel } from '../nori/NoriPanel';
 import { useNori, useNoriContext } from '../nori/store';
+import { CodeLoad, PageLoad } from '../../components/PageLoad';
+import { lazyPage } from '../../services/pageLoad';
 
-const BookLab = lazy(() => import('./BookLab'));
+const BookLab = lazyPage(() => import('./BookLab'));
 
 GlobalWorkerOptions.workerSrc = worker;
 type Panel = 'search' | 'list' | 'bookmark' | 'settings';
@@ -630,11 +632,11 @@ export default function Reader({
               />
             )
           ) : (
-            <progress />
+            <PageLoad label={['Đang mở chương…', 'Opening the chapter…']} />
           )}
         </div>
         {net && (
-          <Suspense fallback={<progress />}>
+          <Suspense fallback={<CodeLoad />}>
             <BookLab net={net} spot={spot} vi={vi} close={() => setBench(undefined)} />
           </Suspense>
         )}

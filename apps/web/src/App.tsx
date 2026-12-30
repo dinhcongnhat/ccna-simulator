@@ -1,19 +1,18 @@
-import { labPageTitle, labText, publicLabs } from './seo/labs';
-import { setDocumentText } from './seo/pages';
+import { labMetadata, labText, publicLabs } from './seo/labs';
+import { describeView, setDocumentText } from './seo/pages';
 import { Navigation, ResizeConsole } from './components/Navigation';
 import { LearningPath } from './features/academy/LearningPath';
 import { History, MixedExam, useMixedHistory } from './features/academy/MixedExam';
 import {CallOverlay} from './features/devices/phone/CallOverlay';
-import { DesktopPreview, type DesktopApp } from './features/devices/pc/Desktop';
+import { DesktopPreview, type DesktopApp } from './features/devices/pc/DesktopPreview';
 import { Glyph } from './components/Glyph';
-import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pc, Router, WirelessController } from '@ccna-sim/engine';
 import { TopologyCanvas } from './components/TopologyCanvas';
 import { startSimClock } from './state/clock';
 import { DeviceTerminal } from './components/DeviceTerminal';
 import { baseIcon } from './components/DeviceIcon';
-import { DeviceConfigModal } from './components/DeviceConfigModal';
-import { DeviceConfigView } from './components/DeviceConfigView';
+import { DeviceConfigModal, DeviceConfigView, warmDeviceWindows } from './components/DeviceWindow';
 import { SaveCustomLabModal } from './components/SaveCustomLabModal';
 import { SandboxToolbar } from './components/SandboxToolbar';
 import { ConnectPortsModal } from './components/ConnectPortsModal';
@@ -41,14 +40,17 @@ import { t, useUiPrefs } from './i18n/locale';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { exportCanvas, exportRoom } from './state/exportWork';
 import { parseHash } from './routes';
+import { PageLoad } from './components/PageLoad';
+import { afterPaint, lazyPage } from './services/pageLoad';
+import { views } from './views';
 
-const Textbooks = lazy(() => import('./features/academy/Textbooks'));
-const QuestionBankView = lazy(() => import('./features/academy/QuestionBankView').then(m => ({ default: m.QuestionBankView })));
-const ExamView = lazy(() => import('./components/ExamView').then(m => ({ default: m.ExamView })));
-const PbqView = lazy(() => import('./components/pbq/PbqView').then(m => ({ default: m.PbqView })));
-const DataCenterStudio = lazy(() => import('./features/rack/DataCenterStudio').then(m => ({ default: m.DataCenterStudio })));
-const AuthoringView = lazy(() => import('./features/academy/AuthoringView').then(m => ({ default: m.AuthoringView })));
-const AdminView = lazy(() => import('./features/admin/AdminView').then(m => ({ default: m.AdminView })));
+const Textbooks = lazyPage(views.textbooks);
+const QuestionBankView = lazyPage(views.questions);
+const ExamView = lazyPage(views.exam);
+const PbqView = lazyPage(views.pbq);
+const DataCenterStudio = lazyPage(views.datacenter);
+const AuthoringView = lazyPage(views.authoring);
+const AdminView = lazyPage(views.admin);
 
 function go(hash: string) {
   window.location.hash = hash;
@@ -90,16 +92,19 @@ export function App({ hash }: { hash: string }) {
     if (!sandboxReady && !run && (route.view === 'sandbox' || route.view === 'mylabs')) loadDemo();
   }, [sandboxReady, run, route.view, loadDemo]);
 
-  const openLab = route.view === 'lab' ? run?.lab : undefined;
+  // Only published definitions can supply metadata, even while a different run is parked.
+  const labId = route.view === 'lab' ? route.id : undefined;
   useEffect(() => {
-    if (!openLab) return;
-    const { title, summary } = labText(openLab, locale);
-    const path = publicLabs(locale).some(lab => lab.id === openLab.id) ? 'labs/' + openLab.id : undefined;
-    setDocumentText({ title: labPageTitle(title, locale), description: summary }, locale, path);
-  }, [openLab, locale]);
+    if (!labId) return;
+    const lab = publicLabs(locale).find(entry => entry.id === labId);
+    if (lab) setDocumentText(labMetadata(lab, locale), locale, 'labs/' + labId);
+    else setDocumentText(describeView('#/labs/', locale), locale, undefined);
+  }, [labId, locale]);
 
   const routeRef = useRef(route);
   routeRef.current = route;
+  const drawing = route.view === 'sandbox' || route.view === 'lab' || route.view === 'mylab';
+  useEffect(() => (drawing ? warmDeviceWindows() : undefined), [drawing]);
   useEffect(() => startSimClock(() => routeRef.current.view === 'datacenter'), []);
 
   useEffect(() => {
@@ -111,6 +116,10 @@ export function App({ hash }: { hash: string }) {
     if (!window.location.hash || window.location.hash === '#/home') exit();
   }, [exit]);
 
+  // Opening a lab takes three steps: its definition is there, its network is built, the diagram is drawn.
+  const [shownLab, setShownLab] = useState<string>();
+  // Opened by its address, the files of the app were counted up to 99% just before: the number does not go back.
+  const [direct] = useState(route.view === 'lab');
   const siteReady = useSite((s) => s.ready);
   // An administrator may still open what learners do not see.
   const closed = useCustomContent((s) => route.view === 'lab' && s.hiddenBuiltinLabIds.includes(route.id)) && user?.role !== 'admin';
@@ -118,13 +127,15 @@ export function App({ hash }: { hash: string }) {
     if (route.view === 'lab') {
       // A lab administrators added is known once their content arrived.
       if (!findAnyLab(route.id) || closed) { if (siteReady) go('#/labs'); }
-      else if (run?.lab.id !== route.id) {
+      // Building the network of a large lab keeps the browser busy: the loading screen has to be on the screen before.
+      else if (run?.lab.id !== route.id) return afterPaint(() => {
         start(route.id);
         // Open a console on the first router/switch so the learner can type straight away.
         const net = useNetwork.getState();
         const first = [...net.topology.devices.values()].find((d) => d.kind === 'router' || d.kind === 'switch');
         if (first) {automaticSelection.current=first.id;net.select(first.id);}
-      }
+      });
+      else return afterPaint(() => setShownLab(route.id));
     } else if (run) {
       exit();
     }
@@ -140,10 +151,12 @@ export function App({ hash }: { hash: string }) {
   const guiModalDevice = modal ? topology.devices.get(modal.id) : undefined;
   const pcs = selected ? [] : Array.from(topology.devices.values()).filter((d):d is Pc=>d instanceof Pc && d.hasDesktop);
   const inLab = route.view === 'lab' && run;
+  const opening = route.view !== 'lab' || (run?.lab.id === route.id && shownLab === route.id) ? undefined : run?.lab.id === route.id ? 67 : findAnyLab(route.id) ? 33 : 0;
   const labHome=run?.lab.id.startsWith('sl-')?'#/courses/'+(run.lab.domain==='1.0'?'cli':run.lab.domain==='2.0'?'switching':'routing'):'#/labs';
   const isUpstreamCanvas = route.view === 'sandbox' || route.view === 'lab' || route.view === 'mylab';
   const vi=locale==='vi';
-  const {active}=useMixedHistory(route.view);
+  const exams = useMixedHistory(route.view);
+  const { active } = exams;
   const isActiveTimedExam = !!active || route.view==='mixed' || (route.view === 'exam' && activeClientExam) || (route.view === 'pbq' && activePbqExam);
 
   useLayoutEffect(() => {
@@ -218,6 +231,7 @@ export function App({ hash }: { hash: string }) {
         {route.view==='mylab' && <div ref={setContextBar} className="work-context"/>}
         {inLab && <progress className="work-progress" value={labPassed} max={labResults.length||1} aria-label={vi?'Tiến độ':'Progress'}/>}
       </div>
+      {opening !== undefined && <div className="lab-opening"><PageLoad label={['Đang mở lab…', 'Opening the lab…']} percent={direct && !shownLab ? 99 : opening} /></div>}
       <ErrorBoundary area={['Trang này', 'This page']} resetKey={hash} onExport={route.view === 'datacenter' ? exportRoom : isUpstreamCanvas ? exportCanvas : undefined}>
       {route.view === 'datacenter' ? (
         <main id="main-content" className="catalog-wrap" style={{ overflow: 'hidden' }}>
@@ -226,7 +240,7 @@ export function App({ hash }: { hash: string }) {
       ) : route.view === 'dashboard' ? (
         <main id="main-content" className="catalog-wrap">
           <Navigation view={route.view}/>
-          <DashboardView onNavigate={go} />
+          <DashboardView onNavigate={go} active={active} />
         </main>
       ) : route.view === 'textbooks' ? (
         <main id="main-content" className="catalog-wrap">
@@ -275,7 +289,7 @@ export function App({ hash }: { hash: string }) {
         </main>
       ) : route.view === 'account' ? (
         <main id="main-content" className="catalog-wrap">
-          <AccountView onNavigate={go} />
+          <AccountView onNavigate={go} history={exams.history} progress={route.progress} />
         </main>
       ) : route.view === 'catalog' ? (
         <main id="main-content" className="catalog-wrap">

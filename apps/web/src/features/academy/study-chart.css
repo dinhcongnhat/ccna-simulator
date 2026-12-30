@@ -1,0 +1,106 @@
+.study-chart {
+  --ring: #2364ed;
+  --reading: #00846f;
+  --quiz: #7854d9;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  font-size: var(--nav-size);
+  container-type: inline-size;
+}
+:root[data-theme=dark] .study-chart { --ring: #53baff; --reading: #43dabb; --quiz: #b7a1ff; }
+.study-chart h2, .study-chart h3 { margin: 0; letter-spacing: -.02em; }
+.study-chart h2 { font-size: 1.65em; }
+.study-chart h3 { font-size: 1.14em; }
+.study-chart a { text-decoration: none; }
+.study-chart a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.progress-group, .progress-summary, .study-next {
+  border: 1px solid var(--border);
+  background: var(--panel);
+  border-radius: 15px;
+  min-width: 0;
+}
+.progress-group { padding: 20px 22px; }
+.progress-summary { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 18px 0; }
+.progress-summary a {
+  --ring-size: clamp(82px, 6vw, 132px);
+  --ring-font: clamp(17px, 1.15vw, 25px);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 0 clamp(16px, 3cqw, 40px);
+  font-size: inherit;
+}
+.progress-summary a:nth-child(2) { --ring: var(--reading); border-inline: 1px solid var(--border); }
+.progress-summary a:nth-child(3) { --ring: var(--quiz); }
+.study-chart .progress-summary span { color: var(--muted); }
+.progress-summary a:hover span, .study-chart .progress-row:hover span { color: var(--accent-hover); }
+.progress-summary b { display: block; color: var(--text); font-size: 1.8em; line-height: 1.3; margin-top: 4px; }
+.progress-summary b small { color: var(--muted); font-size: 15px; font-weight: 500; }
+.progress-detail { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0,1fr); gap: 16px; }
+.progress-side { display: grid; gap: 16px; --ring: var(--reading); min-width: 0; }
+.progress-detail > .progress-group { display: grid; grid-template-rows: auto repeat(8,1fr); }
+.progress-group > h3 { margin-bottom: 10px; }
+.progress-group .progress-row {
+  display: grid;
+  grid-template-columns: minmax(145px, 36%) 1fr 52px auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 2.75em;
+  color: var(--text);
+  font-size: .96em;
+}
+.progress-row b { text-align: right; }
+.progress-row svg { color: var(--muted); }
+.progress-track { height: 8px; border-radius: 8px; background: color-mix(in srgb, var(--border) 77%, transparent); }
+.progress-track i { display: block; height: 100%; background: var(--ring); border-radius: inherit; }
+.exam-trend { font-size: 13px; }
+.exam-trend p { color: var(--muted); margin-bottom: 0; }
+.exam-trend ol { display: flex; padding: 0; gap: 4px; margin: 26px 0 12px; list-style: none; }
+.exam-trend li { flex: 1; font-size: clamp(11px, .75vw, 16px); text-align: center; }
+.exam-trend li > div { height: clamp(86px, 6.3vw, 172px); display: flex; align-items: end; justify-content: center; border-bottom: 1px solid var(--border); }
+.exam-trend i { width: min(75%, clamp(34px, 2.5vw, 70px)); background: var(--quiz); border-radius: 5px 5px 0 0; position: relative; }
+.exam-trend li:not(:last-child) i { background: color-mix(in srgb, var(--quiz) 55%, var(--panel)); }
+.exam-trend b { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(100% + 3px); font-style: normal; }
+.exam-trend time { display: block; padding-top: 6px; color: var(--muted); }
+.study-next { display: block; padding: 14px 18px; font-weight: 600; }
+.study-chart progress { display: block; width: 100%; height: 6px; accent-color: var(--accent); margin: 6px 0 0; }
+.account-page:has(.study-chart) { width: var(--page-width); padding-inline: 0; max-width: none; grid-template-columns: minmax(0,1fr); }
+.study-chart .study-facts { display: flex; flex-wrap: wrap; margin: 0; gap: 8px 24px; }
+.study-chart .study-facts a { display: inline-flex; align-items: baseline; gap: 6px; padding: 0; }
+.study-chart .study-facts strong { font-size: 18px; }
+.account-tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--border); }
+.account-tabs a {
+  display: inline-flex; align-items: center; min-height: 44px; color: var(--muted);
+  font-size: var(--nav-size); font-weight: 600; text-decoration: none; border-bottom: 2px solid transparent;
+}
+.account-tabs a[aria-current], .account-tabs a:hover { color: var(--accent); border-color: currentColor; }
+@media (max-width: 420px) {
+  .account-tabs { gap: 12px; }
+  .account-tabs a { font-size: 13px; }
+  .account-page { padding-inline: 14px; grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 850px) {
+  .progress-detail { grid-template-columns: minmax(0,1fr); }
+  .progress-summary a { --ring-size: 64px; --ring-font: 14px; gap: 8px; padding-inline: 12px; font-size: 13px; }
+  .progress-summary b { font-size: 21px; }
+}
+@container (max-width: 600px) {
+  .progress-summary { padding-block: 12px; }
+  .progress-summary a { flex-direction: column; text-align: center; font-size: 12px; padding: 0 5px; }
+  .progress-summary span { display: flex; flex-direction: column-reverse; }
+  .progress-summary b { font-size: 18px; margin: 0; }
+  .progress-summary b small { font-size: 13px; }
+  .progress-detail, .progress-side { gap: 12px; }
+  .progress-group { padding: 16px 14px; }
+  .progress-group .progress-row { grid-template-columns: minmax(106px,42%) 1fr 40px auto; gap: 6px; font-size: 12px; }
+  .exam-trend li { font-size: 10px; }
+  .exam-trend ol { gap: 1px; }
+}
+@media (max-width: 600px) {
+  .account-page:has(.study-chart) { padding-inline: 14px; }
+  .account-head { overflow-wrap: anywhere; }
+  .study-dashboard .study-hero { background-size: cover, auto 115%; }
+  .study-dashboard .study-hero h2 { max-width: 80%; }
+}

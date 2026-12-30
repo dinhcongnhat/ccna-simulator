@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useUiPrefs } from '../../i18n/locale';
 import { useAuth } from '../../state/auth';
 import { useLearning } from '../../state/learning';
@@ -8,8 +8,10 @@ import type { BookDesk } from './bookDesk';
 import { bookTitle, edition, placeIn, type Chapter } from './chapters';
 import { useShelf } from './library';
 import './textbooks.css';
+import { CodeLoad } from '../../components/PageLoad';
+import { lazyPage } from '../../services/pageLoad';
 
-const Reader = lazy(() => import('./Reader'));
+const Reader = lazyPage(() => import('./Reader'));
 const desks = import.meta.glob<{ default: BookDesk }>('./books/*.json');
 const normalize = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('đ', 'd').trim();
 const url = (file: string) => '#/textbooks/' + file;
@@ -56,8 +58,6 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
   const target = active ?? started.find((b) => b.term === term) ?? current.modules[0];
   const last = target && place(target);
   const size = (b: Chapter) => edition(b, vi).pages;
-  const completed = terms.map((t) => t.modules.filter((b) => place(b)?.completed).length);
-  const count = completed[term - 1];
   const pages = current.modules.reduce((total, b) => total + size(b), 0);
   const select = (n: number) => {
     search('');
@@ -97,7 +97,7 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
             </a>}
           </div>
         </div>
-        <TermShelf vi={vi} selected={term} onSelect={select} completed={user ? completed : undefined} />
+        <TermShelf vi={vi} selected={term} onSelect={select} />
       </section>
       <div className="book-toolbar">
         <div className="book-section">
@@ -108,12 +108,6 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
               <>
                 {' '}
                 · {pages} {vi ? 'trang' : 'pages'}
-                {user && (
-                  <>
-                    {' '}
-                    · {count}/{modules.length} {vi ? 'đã đọc' : 'read'}
-                  </>
-                )}
               </>
             )}
           </span>
@@ -172,7 +166,6 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
                 {m?.completed ? (vi ? 'Đã đọc' : 'Read') : m ? (vi ? 'Đọc tiếp' : 'Resume') : ''}
                 <Glyph name={m?.completed ? 'check' : 'chevron'} size={17} />
               </span>
-              {m && <progress aria-label={title(b, vi)} value={m.furthest} max={size(b)} />}
             </a>
           );
         })}
@@ -184,7 +177,7 @@ export default function Textbooks({ bookId }: { bookId?: string }) {
         )}
       </div>
       {active && opened && ready && user && !loading && (
-        <Suspense fallback={<progress />}>
+        <Suspense fallback={<CodeLoad />}>
           <Reader
             key={opened.file + user.id}
             book={{ ...active, ...opened, title: bookTitle(active, vi) }}

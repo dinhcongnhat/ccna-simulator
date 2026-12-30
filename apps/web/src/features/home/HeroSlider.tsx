@@ -86,9 +86,10 @@ export function HeroSlider({ children, vi }: { children: ReactNode; vi: boolean 
       </div>
       <div className="home-wrap home-stage">
         <div className="home-intro">
-          <h1 aria-label="OneNetLab">
-            <BrandName />
-          </h1>
+          <div className="hero-brand">
+            <h1 aria-label="OneNetLab"><BrandName /></h1>
+            <span>CCNA 200-301</span>
+          </div>
           <div className="home-slogan">
             {slides.map((slide, index) => (
               <p key={slide.id} aria-hidden={index !== Math.max(current, 0)}>

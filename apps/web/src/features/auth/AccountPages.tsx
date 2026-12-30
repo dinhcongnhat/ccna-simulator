@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { parseHash } from '../../routes';
+import { afterSignIn, parseHash } from '../../routes';
+import { useAuth } from '../../state/auth';
 import { LegalView } from '../legal/LegalView';
 import { LoginView, OAuthCallbackView, ResetPasswordView } from './LoginView';
 
@@ -18,7 +19,7 @@ export function AccountPages({ hash }: { hash: string }) {
           initialMode={route.mode}
           oauthError={route.error}
           returnTo={route.next}
-          onSuccess={() => go(route.next)}
+          onSuccess={() => go(afterSignIn(useAuth.getState().user?.role, route.next))}
         />
       </div>
     );

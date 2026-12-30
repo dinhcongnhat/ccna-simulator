@@ -222,6 +222,68 @@ dialog .office-call {
   padding-left: 4px;
   line-height: 9px;
 }
+.rack-slot-hint.fit-hint {
+  z-index: 40;
+  background: #0f5132;
+}
+.rack-slot-hint.fit-hint.blocked {
+  background: #7f1d1d;
+}
+[data-fit='ok'] {
+  outline: 2px solid #22c55e;
+  outline-offset: 2px;
+}
+[data-fit='no'] {
+  outline: 2px dashed #ef4444;
+  outline-offset: 2px;
+}
+.port-shelf {
+  flex: none;
+  padding: 10px 10px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.port-shelf h3 {
+  margin: 0;
+  font-size: 13px;
+}
+.port-shelf p {
+  margin: 2px 0 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.port-shelf > div {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+.port-shelf button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 6px 2px;
+  cursor: grab;
+  line-height: 1.25;
+}
+.port-shelf button strong {
+  font-size: 11px;
+  font-weight: 600;
+}
+.port-shelf button small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.port-shelf .shell {
+  fill: #94a3b8;
+}
+.port-shelf .hole {
+  fill: #0f172a;
+}
+.port-shelf .pins {
+  fill: none;
+  stroke: #facc15;
+  stroke-width: 1.2;
+}
 .rack-slot-hint {
   position: absolute;
   z-index: 8;

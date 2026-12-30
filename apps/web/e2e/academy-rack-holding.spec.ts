@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { openCatalog, openDock } from './studio';
 
 const open = async (page: Page) => {
-  await page.goto('./#/datacenter');
+  await page.goto('./#/datacenter?lab=rack-42u');
   await page.getByTestId('view-tab-rack2d').click();
   await expect(page.getByTestId('rack-2d-elevation')).toBeVisible();
   return (x: string) => page.getByTestId(x);

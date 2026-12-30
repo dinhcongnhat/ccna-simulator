@@ -1,6 +1,7 @@
+import { GuideDialog } from '../features/guide/GuideDialog';
 import { AskNori } from '../features/nori/AskNori';
 import { CableSelect, LINK_CABLES, type LinkCable } from './CableSelect';
-import { useId, useRef } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useNetwork, type PaletteKind } from '../state/network';
 import { useUiPrefs } from '../i18n/locale';
 import type { Cage, PortPlan } from '@ccna-sim/engine';
@@ -157,6 +158,7 @@ export function SandboxToolbar({
 }) {
   const isVi = useUiPrefs((s) => s.locale) === 'vi';
   const actionId = useId();
+  const [guide, setGuide] = useState(false);
   const { addDevice, cable, setCable } = useNetwork();
 
   return (
@@ -213,7 +215,11 @@ export function SandboxToolbar({
           <button type="button" onClick={onClear}>
             {isVi ? 'Xóa trống' : 'Clear'}
           </button>
+          <button type="button" data-testid="sandbox-guide" onClick={() => setGuide(true)}>
+            {isVi ? 'Hướng dẫn' : 'Guide'}
+          </button>
         </div>
+        {guide && <GuideDialog id="sandbox" onClose={() => setGuide(false)} />}
       </div>
     </div>
   );

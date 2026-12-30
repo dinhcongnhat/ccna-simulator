@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { Glyph } from '../../components/Glyph';
 import { useAuth } from '../../state/auth';
 import type { Settings } from './types';
 import { Listing, Module, send, State, useLoad, useT, useWork, when } from './ui';
@@ -14,6 +15,7 @@ export interface Person {
   createdAtUtc: string;
   lastLoginAtUtc: string | null;
   google: boolean;
+  lastSignIn: 'AUTH_LOGIN_GOOGLE' | 'AUTH_LOGIN' | null;
   labs: number;
   attempts: number;
 }
@@ -31,6 +33,7 @@ export function People() {
   const settings = useLoad<Settings>('/admin/settings');
   const [adding, add] = useState(false);
   const [open, edit] = useState<Person>();
+  const [google, link] = useState('');
   const [role, filter] = useState('');
   const [turn, refresh] = useState(0);
   const again = () => refresh((n) => n + 1);
@@ -60,7 +63,7 @@ export function People() {
               {t('Cho phép tự đăng ký', 'Allow registration')}
             </label>
           )}
-          <button type="button" className="btn-primary btn-sm" data-testid="admin-add-user-btn" aria-expanded={adding} onClick={() => add(!adding)}>{t('Tạo tài khoản', 'New account')}</button>
+          <button type="button" className="btn-primary btn-sm" data-testid="admin-add-user-btn" aria-expanded={adding} onClick={() => add(!adding)}><Glyph name="plus" />{t('Tạo tài khoản', 'New account')}</button>
         </>
       }
     >
@@ -81,26 +84,48 @@ export function People() {
       )}
       {open && <Editor key={open.id} person={open} self={open.id === self} normal={normal} roles={roles} close={() => edit(undefined)} changed={again} say={(text) => say({ text })} />}
       <Listing<Person>
-        path="/admin/users" query={'&role=' + role} refresh={turn}
+        path="/admin/users" query={'&role=' + role + (google ? '&google=' + google : '')}
+        metrics={[
+          ['total', t('Tài khoản', 'Accounts'), 'people'], ['linked', t('Liên kết Google', 'Google linked'), 'globe'],
+          ['recent', t('Đăng nhập trong 7 ngày', 'Signed in within 7 days'), 'clock'], ['locked', t('Đã khóa', 'Locked'), 'lock'],
+        ]} refresh={turn}
         find={t('Tìm theo tên hoặc email', 'Search by name or email')}
         filters={
-          <select value={role} aria-label={t('Lọc', 'Filter')} onChange={(e) => filter(e.target.value)}>
-            <option value="">{t('Tất cả', 'All')}</option>
-            {roles}
-            <option value="locked">{t('Đang khóa', 'Locked')}</option>
-          </select>
+          <>
+            <select value={google} aria-label={t('Liên kết Google', 'Google link')} onChange={(e) => link(e.target.value)}>
+              <option value="">{t('Mọi tài khoản', 'All accounts')}</option>
+              <option value="true">{t('Đã liên kết Google', 'Google linked')}</option>
+              <option value="false">{t('Chưa liên kết Google', 'No Google link')}</option>
+            </select>
+            <select value={role} aria-label={t('Vai trò và trạng thái', 'Role and status')} onChange={(e) => filter(e.target.value)}>
+              <option value="">{t('Mọi vai trò', 'All roles')}</option>
+              {roles}
+              <option value="locked">{t('Đang khóa', 'Locked')}</option>
+            </select>
+          </>
         }
-        head={[t('Người dùng', 'User'), t('Vai trò', 'Role'), t('Trạng thái', 'Status'), t('Nori hôm nay', 'Nori today'), t('Lab / thi', 'Labs / exams'), t('Đăng nhập', 'Last sign-in'), '']}
+        head={[t('Người dùng', 'User'), t('Vai trò', 'Role'), t('Trạng thái', 'Status'), t('Nori hôm nay', 'Nori today'), t('Lab / thi', 'Labs / exams'), t('Đăng nhập gần nhất', 'Last sign-in'), '']}
         row={(u) => (
           <tr key={u.id}>
-            <td><strong>{u.displayName}</strong><small>{u.email}{u.google && ' · Google'}</small></td>
+            <td>
+              <div className="admin-identity">
+                <span className="admin-initials" aria-hidden="true">{u.displayName.trim().split(/\s+/).slice(-2).map((part) => part[0]).join('').toUpperCase()}</span>
+                <div>
+                  <strong>{u.displayName}</strong>
+                  {u.google && <span className="admin-google"><Glyph name="check" size={13} />{t('Liên kết Google', 'Google linked')}</span>}
+                  <small>{u.email}</small>
+                </div>
+              </div>
+            </td>
             <td>{ROLES.find((r) => r[0] === u.role)?.[vi ? 1 : 2] ?? u.role}</td>
             <td><State on={u.isActive !== false} yes={t('Hoạt động', 'Active')} no={t('Đã khóa', 'Locked')} /></td>
             <td className="num" data-h="Nori">{u.aiUsed ?? 0}/{u.aiDailyLimit ?? normal}</td>
             <td className="num" data-h={t('Lab / thi', 'Labs / exams')}>{u.labs ?? 0} / {u.attempts ?? 0}</td>
-            <td data-h={t('Đăng nhập', 'Last sign-in')}>{when(u.lastLoginAtUtc)}<small>{t('Tạo', 'Created')} {when(u.createdAtUtc)}</small></td>
+            <td data-h={t('Đăng nhập gần nhất', 'Last sign-in')}>{u.lastSignIn === 'AUTH_LOGIN_GOOGLE' ? <strong className="via-google">Google</strong> :
+                u.lastSignIn === 'AUTH_LOGIN' ? t('Mật khẩu', 'Password') : u.lastLoginAtUtc ? t('Chưa rõ phương thức', 'Method unknown') : t('Chưa đăng nhập', 'Never signed in')}
+              <small>{u.lastLoginAtUtc ? when(u.lastLoginAtUtc) : t('Tạo ', 'Created ') + when(u.createdAtUtc)}</small></td>
             <td>
-              <button type="button" className="btn-xs" onClick={() => { edit(u); document.querySelector('.catalog-wrap')?.scrollTo({ top: 0 }); }}>{t('Sửa', 'Edit')}</button>
+              <button type="button" className="btn-xs" onClick={() => { edit(u); document.querySelector('.catalog-wrap')?.scrollTo({ top: 0 }); }}><Glyph name="edit" size={14} />{t('Sửa', 'Edit')}</button>
             </td>
           </tr>
         )}
@@ -134,6 +159,7 @@ function Editor({ person, self, normal, roles, close, changed, say }: { person: 
   return (
     <form className="panel-card" onSubmit={save} data-testid="admin-user-editor">
       <h2>{person.email}</h2>
+      <small className="muted">{t('Ngày tạo', 'Created')} {when(person.createdAtUtc)}</small>
       {line}
       <div className="admin-form">
         <label>{t('Họ tên', 'Name')}<input name="displayName" required minLength={2} maxLength={120} defaultValue={person.displayName} /></label>

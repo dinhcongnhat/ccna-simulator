@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { cageOf, compatibleMedia, fitCopper, fitOptic, fitPair, handyCable, sameFormFactor, linkConditions, mediaFault, opticsFor, CliSession, LabRun, Router, Switch, Topology, runToEnd, createDevice, createShell, takesExecEverywhere, type Annotation, type CableType, type Cage, type Optic, type PortPlan, type PortType, type Device, type Interface, type LinkConditions, type Shell } from '@ccna-sim/engine';
+import { cageOf, compatibleMedia, fitCopper, fitOptic, fitPair, handyCable, sameFormFactor, linkConditions, mediaFault, opticsFor, CliSession, LabRun, Router, Server, Switch, Topology, runToEnd, createDevice, createShell, takesExecEverywhere, type Annotation, type CableType, type Cage, type Optic, type PortPlan, type PortType, type Device, type Interface, type LinkConditions, type Shell } from '@ccna-sim/engine';
 import { useUiPrefs } from '../i18n/locale';
 import { OFFICE, officeZones, translateZones } from './officeNetwork';
 
@@ -240,7 +240,7 @@ export const useNetwork = create<NetworkState>((set, get) => ({
   },
   addPorts: (id, count, type) => {
     const device = get().topology.devices.get(id);
-    if (!(device instanceof Switch || device instanceof Router)) return;
+    if (!(device instanceof Switch || device instanceof Router || device instanceof Server)) return;
     try {
       device.addPorts(count, type);
       get().topology.converge();

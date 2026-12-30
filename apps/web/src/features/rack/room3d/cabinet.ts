@@ -22,7 +22,8 @@ export const HEADER = { height: 0.036, inset: 0.05 } as const;
 /** Racks of the same shape share their steel. */
 export const shapeOf = (r: Rack) => [r.units, r.widthMm, r.depthMm, r.frameType].join('x');
 
-export function cabinetSolid(rack: Rack): THREE.BufferGeometry {
+/** `ultra` cuts every hole of the rails and hangs a real grille on the sides, for whoever goes near. */
+export function cabinetSolid(rack: Rack, ultra = false): THREE.BufferGeometry {
   const { width: w, depth: d, height: h, floor, ceiling, railZ, open } = rackFrame(rack);
   const s = new Solid();
   const mount = ceiling - floor;
@@ -68,6 +69,29 @@ export function cabinetSolid(rack: Rack): THREE.BufferGeometry {
         for (let u = 0; u <= rack.units; u++) s.box([outer - inner - 0.004, 0.013, 0.006], [at, floor + (u * UNIT_HEIGHT_MM) / 1000 + (u ? (u === rack.units ? -0.007 : 0) : 0.007), z * (railZ - 0.003)], '#202833');
       }
     }
+  }
+  if (ultra) {
+    const u = UNIT_HEIGHT_MM / 1000;
+    for (const z of both) {
+      for (const x of both) {
+        const at = x * (RAIL.inside + RAIL.width / 2) / 1000;
+        // Three square holes to a unit, each with its rim.
+        for (let i = 0; i < rack.units * 3; i++) {
+          const y = floor + u * (Math.floor(i / 3) + [1 / 6, 1 / 2, 5 / 6][i % 3]!);
+          s.box([0.0104, 0.0014, 0.0016], [at, y + 0.0054, z * (railZ - 0.0026)], '#8b98a6').box([0.0104, 0.0014, 0.0016], [at, y - 0.0054, z * (railZ - 0.0026)], '#5b6774');
+          for (const e of both) s.box([0.0014, 0.0094, 0.0016], [at + e * 0.0054, y, z * (railZ - 0.0026)], '#6f7c8a');
+        }
+        // Bolts of the frame, and what the cabinet rolls on.
+        for (const y of [0.13, h / 2, h - 0.12]) s.round(0.0042, 0.0042, 0.003, [x * (w / 2 - 0.01), y, z * (d / 2 + 0.0012)], '#8b96a3', { rx: Math.PI / 2 }, 12);
+        s.round(0.026, 0.026, 0.018, [x * (w / 2 - 0.09), 0.026, z * (d / 2 - 0.12)], '#11161d', { rz: Math.PI / 2 }, 24);
+      }
+    }
+    // Fans in the roof under a round guard.
+    for (const x of both) for (const z of both) {
+      for (const r of [0.028, 0.044, 0.06]) s.add(new THREE.TorusGeometry(r, 0.0016, 6, 36), [x * w * 0.2, h + 0.003, z * d * 0.2], '#7f8b99', { rx: Math.PI / 2 });
+      for (let i = 0; i < 4; i++) s.add(new THREE.BoxGeometry(0.124, 0.002, 0.003), [x * w * 0.2, h + 0.003, z * d * 0.2], '#5b6774', { ry: (i * Math.PI) / 4 });
+    }
+    if (closed) for (const x of both) for (let i = 0; i < 64; i++) s.box([0.003, 0.0045, d - 0.16], [x * (w / 2 - 0.0012), 0.16 + (i * (h - 0.32)) / 63, 0], '#161e29');
   }
   // The sign: a black bar on two feet, front and rear.
   for (const z of both) {

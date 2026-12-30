@@ -12,6 +12,7 @@ describe('the name a view is counted under', () => {
   });
   it('never carries what is private', () => {
     for (const hash of ['#/reset-password?token=secret', '#/auth/callback?code=secret', '#/admin/users', '#/authoring', '#/anything/else']) expect(viewName(hash), hash).toBeUndefined();
+    expect(viewName('#/packet-tracer-alternative')).toBe('packet-tracer-alternative');
     expect(viewName('#/exam/0b8c2c1e-aaaa')).toBe('exam/attempt');
     expect(viewName('#/my-labs/0b8c2c1e-aaaa')).toBe('my-labs/open');
     expect(viewName('#/labs/my-lab-of-nam-x1')).toBe('my-labs/open');

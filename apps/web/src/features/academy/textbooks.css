@@ -45,14 +45,14 @@
 }
 .textbooks .shelf-heading h1 {
   margin: 0;
-  font-size: clamp(27px, 3.1vw, 42px);
+  font-size: clamp(27px, 3.1vw, 64px);
   letter-spacing: -0.045em;
   color: white;
 }
 .shelf-copy p {
   margin: 12px 0 0;
   color: #ccdbef;
-  font-size: clamp(14px, 1.2vw, 17px);
+  font-size: clamp(14px, 1.2vw, 22px);
 }
 .shelf-resume {
   margin-top: 24px;
@@ -247,8 +247,7 @@
 .book-node:hover .module-open {
   transform: translateX(2px);
 }
-.book-node progress,
-.study-chart progress {
+.book-node progress {
   display: block;
   width: 100%;
   height: 6px;
@@ -375,59 +374,5 @@
   [data-view='list'] .module-open {
     grid-column: 2;
     grid-row: 1/-1;
-  }
-}
-.study-stats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  margin-block: 16px;
-}
-.study-stats span {
-  background: var(--accent-soft);
-  padding: 12px;
-  border-radius: 10px;
-  font-size: 13px;
-}
-.study-stats b {
-  display: block;
-  font-size: 24px;
-  color: var(--accent-hover);
-}
-.study-chart .study-row {
-  display: grid;
-  grid-template-columns: minmax(120px, 40%) 1fr 50px;
-  gap: 12px;
-  color: var(--text);
-  align-items: center;
-  text-decoration: none;
-  font-size: 14px;
-  padding: 8px 0;
-}
-.study-row b {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.study-row:hover span {
-  text-decoration: underline;
-}
-.study-row progress {
-  margin: 0;
-}
-.study-next {
-  display: block;
-  padding: 10px 0;
-  font-weight: 600;
-}
-@media (max-width: 520px) {
-  .study-stats {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .study-stats span {
-    padding: 8px;
-    overflow-wrap: anywhere;
-  }
-  .study-stats b {
-    font-size: 17px;
   }
 }

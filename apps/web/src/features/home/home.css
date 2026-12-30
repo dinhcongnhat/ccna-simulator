@@ -11,7 +11,7 @@
   overflow-x: clip;
 }
 .cnet-home .home-wrap {
-  width: min(86%, 1240px);
+  width: var(--page-width);
   margin-inline: auto;
 }
 .cnet-home :is(h1, h2, h3, p) {
@@ -90,6 +90,9 @@
 .home-brand .onl-wordmark {
   width: 140px;
 }
+.home-banner .home-btn:first-child {
+  box-shadow: inset 0 1px #5a98ff, 0 8px 24px #0655df47;
+}
 .home-banner {
   position: relative;
   isolation: isolate;
@@ -150,7 +153,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  min-height: clamp(500px, 41.5vw, 634px);
+  min-height: clamp(500px, 41.5vw, 960px);
   padding-block: 50px;
 }
 .home-intro {
@@ -159,8 +162,21 @@
   width: 48%;
   container-type: inline-size;
 }
+.hero-brand {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.hero-brand > span {
+  border-left: 1px solid #5584ac;
+  padding-left: 18px;
+  font: 600 clamp(11px, 2.9cqw, 14px)/1.5 monospace;
+  color: #a7e7ff;
+  letter-spacing: .07em;
+  white-space: nowrap;
+}
 .home-intro h1 {
-  width: min(72%, 360px);
+  width: min(52%, clamp(245px, 17vw, 380px));
   line-height: 0;
 }
 .home-intro h1 .onl-wordmark {
@@ -215,7 +231,7 @@
 
 .home-intro .home-slogan {
   display: grid;
-  font-size: min(9.3cqw, 52px);
+  font-size: min(9.3cqw, 94px);
   font-weight: 700;
   line-height: 1.23;
   letter-spacing: -0.04em;
@@ -231,6 +247,16 @@
   translate: 0 6px;
   user-select: none;
   pointer-events: none;
+}
+.home-slogan span:last-child {
+  color: #64dcff;
+  background: linear-gradient(105deg, #4bbcff, #6af5dc 83%);
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+}
+@media (forced-colors: active) {
+  .home-slogan span:last-child { -webkit-text-fill-color: currentColor; }
 }
 .home-slogan span {
   display: block;
@@ -473,9 +499,6 @@
 }
 
 @media (max-width: 1190px) {
-  .cnet-home .home-wrap {
-    width: 91%;
-  }
   .home-intro {
     width: 49%;
   }
@@ -550,7 +573,8 @@
     width: 100%;
     max-width: 500px;
   }
-  .home-intro h1 {margin-inline:auto;}
+  .hero-brand { justify-content: center; gap: 12px; }
+  .hero-brand > span { padding-left: 12px; }
   .home-intro .home-slogan {
     font-size: min(9.1cqw, 37px);
     padding: 0;
@@ -704,10 +728,10 @@
 }
 
 .home-stage { justify-content: space-between; }
-.home-intro .home-summary { max-width: 490px; margin-top: 18px; color: #c2d4ed; text-wrap: pretty; font-size: clamp(14px,1.18vw,18px); }
+.home-intro .home-summary { max-width: clamp(490px, 34vw, 740px); margin-top: 18px; color: #c2d4ed; text-wrap: pretty; font-size: clamp(14px,1.18vw,24px); }
 .home-intro .home-actions { margin-top: 26px; }
 .cli-demo {
-  width: 47%; max-width: 565px; container-type: inline-size; text-align: left;
+  width: 47%; max-width: clamp(565px, 40vw, 960px); container-type: inline-size; text-align: left;
   border: 1px solid #599ac49c; border-radius: 18px; overflow: hidden; color: #edf8ff;
   background: #041022f5; box-shadow: 0 30px 70px #0009, 0 0 48px #008cff26;
   font: 500 14px/1.5 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
@@ -716,7 +740,20 @@
 .cli-title > svg { color: var(--ice); }
 .cli-title span { margin-left: auto; color: #96bddc; font: 500 12px 'Cnet Home', sans-serif; }
 .cli-map { display: block; width: 100%; background: radial-gradient(#4f84b142 .85px,transparent 1px) 0 0/14px 14px,#07192f; border-bottom: 1px solid #25405a; }
-.cli-lines { padding: 4.5%; height: calc(14em + 8cqw); font-size: min(15px,2.83cqw); line-height: 1.7; }
+.cli-prompt-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2.4% 4% 0;
+  color: #92efff;
+  font-size: clamp(11px, 2.7cqw, 14px);
+}
+.cli-prompt-title span { color: #9ab3d0; }
+.cli-lines { padding: 2% 4% 4%; height: calc(14em + 6cqw); font-size: min(15px,2.88cqw); line-height: 1.7; }
+@container (max-width: 350px) {
+  .cli-title { font-size: 11px; gap: 5px; }
+  .cli-title span { font-size: 10px; }
+}
 .cli-lines b { color: var(--ice); font-weight: 500; }
 .cli-lines .cli-ok { color: #57ecc1; }
 .cli-lines > div:last-child::after { content: ''; display: inline-block; width: .58em; height: 1.08em; vertical-align: middle; background: #76edff; }
@@ -769,8 +806,10 @@
 .cli-title span {display:flex;align-items:center;gap:8px}
 .cli-title span::before {content:'';background:#5ef4bd;border-radius:50%;height:6px;width:6px;box-shadow:0 0 9px #29eac0}
 .cli-demo .cli-map {
-  background:radial-gradient(ellipse at 50% 58%,#14467899,transparent 78%),
-    radial-gradient(#689ed044 1px, transparent 1px) 0 0/16px 16px, #081b34;
+  background:
+    linear-gradient(#5794d41a 1px,transparent 1px) center / 28px 28px,
+    linear-gradient(90deg,#5794d41a 1px,transparent 1px) center / 28px 28px,
+    radial-gradient(ellipse at 50% 58%,#124570,transparent 78%), #071b31;
 }
 .cli-title {background:linear-gradient(100deg,#102943,#0c1a33)}
 .cli-demo {border-color:#537aa0;box-shadow:0 25px 65px #010817ad,0 0 60px #008cff38}
@@ -785,7 +824,7 @@
  .home-library .book-terms {max-width:520px;margin:auto}
 }
 @media(max-width:780px){
- .home-intro h1{width:min(68%,260px)}
+ .home-intro h1{width:min(52%,210px)}
  .home-intro .home-slogan{margin-top:18px}
  .cnet-home .home-library-link {font-size:14px}
  .home-library p{font-size:14px}

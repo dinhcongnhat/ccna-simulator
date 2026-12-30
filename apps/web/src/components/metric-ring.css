@@ -1,0 +1,21 @@
+.metric-ring {
+  position: relative;
+  width: var(--ring-size, 136px);
+  aspect-ratio: 1;
+  flex: none;
+  color: var(--ring, var(--accent));
+  font-variant-numeric: tabular-nums;
+}
+.metric-ring svg { display: block; width: 100%; }
+.metric-ring .ring-track { stroke: var(--remainder, var(--border)); }
+.metric-ring[data-empty=true] .ring-track { stroke: var(--border); }
+.metric-ring > div {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  color: var(--text);
+}
+.metric-ring strong { font-size: var(--ring-font, 26px); line-height: 1.2; }
+.metric-ring small { color: var(--muted); font-size: 12px; }

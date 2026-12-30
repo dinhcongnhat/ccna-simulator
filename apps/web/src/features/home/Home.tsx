@@ -35,14 +35,14 @@ function ExamGuide({ vi }: { vi: boolean }) {
   const [full, setFull] = useState(true);
   const [greeting, setGreeting] = useState(false);
   const features = [
-    ['#/questions', vi ? '246 câu hỏi song ngữ' : '246 bilingual questions',
-      vi ? 'Lọc theo chủ đề và độ khó. Luyện 30, 50, 100 câu hoặc tự chọn số lượng.' : 'Filter by topic and difficulty. Practise 30, 50, 100 questions or set your own target.'],
+    ['#/questions', vi ? 'Bộ câu hỏi CCNA' : 'CCNA question set',
+      vi ? 'Luyện 246 câu song ngữ theo chủ đề hoặc đăng nhập để mở 504 câu CCNA Exam Question.' : 'Practise 246 bilingual questions by topic or sign in for 504 more in CCNA Exam Question.'],
     ['#/pbq', vi ? 'Bài tập tương tác PBQ' : 'Interactive PBQs',
       vi ? 'Ghép cặp, kéo thả và điền khuyết. Mỗi phần làm đúng được tính điểm riêng.' : 'Match items, drag and drop, and fill in blanks. Get partial credit for each correct step.'],
     ['#/history', vi ? 'Lịch sử và kết quả' : 'History and results',
       vi ? 'Xem lại từng lần thi, tìm chủ đề cần ôn và thực hành lại những phần còn yếu.' : 'Review previous attempts, identify gaps and revisit topics that need more practice.'],
-    ['#/dashboard', vi ? 'Tiến độ học tập' : 'Study progress',
-      vi ? 'Tiếp tục bài lab đang dở, xem số bài đã hoàn thành và mở lại dự án gần đây.' : 'Resume a lab, check how many you have completed and reopen recent projects.'],
+    ['#/account/progress', vi ? 'Tiến độ học tập' : 'Learning progress',
+      vi ? 'Đăng nhập để xem tiến độ từng chặng, chương đã đọc và điểm thi trong hồ sơ.' : 'Sign in to see your stages, reading progress and exam scores in your profile.'],
   ];
   return (
     <section className="home-wrap exam-guide">
@@ -121,7 +121,7 @@ function Hero({ vi }: { vi: boolean }) {
   return (
     <section className="home-hero">
       <HeroSlider vi={vi}>
-        <p className="home-summary">{vi ? 'Học CCNA 200-301 trên trình duyệt. Dựng sơ đồ mạng, cấu hình router và switch bằng CLI, thực hành trong phòng máy 3D rồi thi thử có chấm điểm.' : 'Study for the CCNA 200-301 in your browser. Build a network, configure routers and switches via CLI, practise in a 3D data center and take a scored mock exam.'}</p>
+        <p className="home-summary">{vi ? 'Học CCNA ngay trên trình duyệt. Kéo thả thiết bị, cấu hình router và switch bằng CLI, rồi kiểm tra kỹ năng với bài lab chấm tự động.' : 'Study for the CCNA in your browser. Connect devices, configure routers and switches via CLI, then test your skills in automatically graded labs.'}</p>
         <div className="home-actions">
           <a className="home-btn" href="#/labs/sl-dev-cli-001">
             {vi ? 'Bắt đầu lab đầu tiên' : 'Start your first lab'}
@@ -317,7 +317,7 @@ function Faq({ vi }: { vi: boolean }) {
         ],
         [
           'Tôi theo dõi tiến độ học ở đâu?',
-          'Trang Tổng quan hiển thị bài đã hoàn thành và gợi ý bài tiếp theo. Mở Lịch sử thi để so sánh kết quả và xem lại từng lần làm bài.',
+          'Đăng nhập, bấm vào ảnh đại diện rồi chọn “Tiến độ học tập” để xem các bài đã hoàn thành. Mở Lịch sử thi để so sánh kết quả và xem lại từng lần làm bài.',
         ],
         [
           'Có thể tự soạn bài lab cho lớp học không?',
@@ -343,7 +343,7 @@ function Faq({ vi }: { vi: boolean }) {
         ],
         [
           'Where can I track my progress?',
-          'The dashboard shows completed labs and suggests what to study next. Open exam history to compare scores and review individual attempts.',
+          'Sign in, open your avatar menu and select Learning progress to see your completed activities. Open exam history to compare scores and review individual attempts.',
         ],
         [
           'Can I create labs for a class?',
@@ -398,6 +398,7 @@ export function Footer({ vi, signedIn }: { vi: boolean; signedIn: boolean }) {
         ['#/dashboard', vi ? 'Tổng quan' : 'Overview'],
         ['#/', t(vi ? 'vi' : 'en', 'navStudio')],
         ['#/datacenter', t(vi ? 'vi' : 'en', 'navDatacenter')],
+        ['#/packet-tracer-alternative', vi ? 'So với Packet Tracer' : 'Packet Tracer alternative'],
         signedIn ? ['#/account', vi ? 'Tài khoản' : 'Account'] : ['#/login', vi ? 'Đăng nhập' : 'Sign in'],
       ],
     },

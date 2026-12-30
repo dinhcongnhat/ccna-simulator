@@ -10,7 +10,7 @@ import {
   type Stand,
 } from '@ccna-sim/contracts';
 import { getDeviceProfile, modulesFor, portsOf, resolveProfileId } from '@ccna-sim/device-catalog';
-import { cableLanes, computeCableWaypointsMm } from './geometry';
+import { cableLanes, computeCableWaypointsMm, resolveDevicePortSpec } from './geometry';
 import { planAutoArrange, planRackGeneration } from './rack-generator';
 import { withLeads } from './stacks';
 import { BENCH, benchLayout, freeFloor, hangs, inTheWay, liftOf, madeRoom, MAX_PILE_MM, pileable, pileHeightMm, roomOn, rowsOf, standsOf, withRows, withSettled } from './stands';
@@ -57,6 +57,30 @@ function lifted(stands: readonly Stand[], id: Id): { row: Id[]; rest: Stand[] } 
     return withRows(s, rows);
   });
   return { row, rest };
+}
+
+/** The devices a power cord runs to. */
+function corded(state: PhysicalTopology): Set<Id> {
+  const byId = new Map(state.devices.map((d) => [d.id, d]));
+  return new Set(
+    state.cables.flatMap((c) =>
+      c.media === 'power'
+        ? [c.a, c.b].filter((end) => byId.has(end.deviceId) && resolveDevicePortSpec(byId.get(end.deviceId)!, end.portId)?.connector === 'iec-c14').map((end) => end.deviceId)
+        : [],
+    ),
+  );
+}
+
+/**
+ * A device that has once had a power cord lives on it: pull the last one and it goes dark, plug it in
+ * and it starts. Only `device.setPowerMode` puts it back on bench power.
+ */
+function withCords(before: PhysicalTopology, after: PhysicalTopology, command: DomainCommand): PhysicalTopology {
+  // The steps of a batch have been through here one by one.
+  if (before.cables === after.cables || command.type === 'batch') return after;
+  const fed = new Set([...corded(before), ...corded(after)]);
+  if (!after.devices.some((d) => fed.has(d.id) && d.powerMode !== 'physical-pdu')) return after;
+  return { ...after, devices: after.devices.map((d) => (fed.has(d.id) && d.powerMode !== 'physical-pdu' ? { ...d, powerMode: 'physical-pdu' } : d)) };
 }
 
 /** Recomputes deterministic routing waypoints for all cables after rack/placement mutations. */
@@ -110,7 +134,7 @@ function freeSpot(state: PhysicalTopology, n: number): { x: number; y: number } 
  */
 export function reducePhysicalCommand(state: PhysicalTopology, command: DomainCommand): ReduceResult {
   const reduced = reduceCommand(state, command);
-  const result = reduced.ok && reduced.state !== state ? { ...reduced, state: withLeads(reduced.state) } : reduced;
+  const result = reduced.ok && reduced.state !== state ? { ...reduced, state: withLeads(withCords(state, reduced.state, command)) } : reduced;
   if (!result.ok || !result.state.stands || result.state === state) return result;
   // In a room that was arranged by hand everybody keeps the place they got.
   const more = result.state.racks.length > state.racks.length ? madeRoom(result.state) : result.state;

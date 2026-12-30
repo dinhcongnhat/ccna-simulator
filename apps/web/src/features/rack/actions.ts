@@ -4,7 +4,7 @@ import { BENCH, planCable, planDuplicate, planNudge, planReplug, planShift, plan
 import { useStudio } from '../../state/studio';
 import { useUiPrefs } from '../../i18n/locale';
 import { fittedNote } from './messages';
-import { panTo } from './room3d/pole';
+import { panTo } from './room3d/aim';
 
 /** What the rack screen can do, shared by drag, keyboard, menus and the group bar. */
 

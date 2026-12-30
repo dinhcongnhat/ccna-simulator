@@ -6,6 +6,8 @@ test('the question bank keeps its session sizes, diagrams and formatted explanat
   // 1. Open Question Bank (246 processed PDF questions + 495 total) and test custom session count (30/50/100/custom) & recreated SVG topology
   await page.goto('/#/questions');
   await page.getByTestId('open-pdf-bank').click();
+  await page.getByTestId('practice-all').click();
+  await page.getByTestId('practice-start').click();
   await expect(page.getByTestId('question-bank-view')).toBeVisible();
   await expect(page.getByTestId('qbank-session-counter')).toContainText('246');
 
@@ -123,6 +125,31 @@ test('when the free turns are used up the setup opens, and the waiting question 
   expect(JSON.stringify(asked.at(-1)!.body)).not.toContain('my-own-key');
 });
 
+test('a busy or slow provider is named, in the setup and in the conversation', async ({ page }) => {
+  await serve(page, { ownKey: true });
+  let answer = { status: 424, json: { code: 'PROVIDER_BUSY', message: 'overloaded' } };
+  await page.route('**/api/v1/llm/test', (r) => r.fulfill(answer));
+  await page.route('**/api/v1/ai/chat', (r) => r.fulfill(answer));
+  await page.goto('/#/');
+  await page.getByTestId('sandbox-ask-ai').click();
+  const panel = page.getByTestId('nori-panel');
+  const input = panel.getByLabel('Câu hỏi cho Nori');
+  await input.fill('VLAN là gì?');
+  await input.press('Enter');
+  await expect(panel.getByTestId('nori-error')).toContainText('Nhà cung cấp AI đang bận.');
+  answer = { status: 424, json: { code: 'UPSTREAM_TIMEOUT', message: 'timed out' } };
+  await panel.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(panel.getByTestId('nori-error')).toContainText('Model trả lời quá chậm.');
+  // No credit left: the settings open, with the words of the provider.
+  answer = { status: 402, json: { code: 'NO_CREDIT', message: 'Balance is 0' } };
+  await panel.getByRole('button', { name: 'Thử lại' }).click();
+  await expect(panel.getByTestId('nori-setup-error')).toContainText('đã hết tiền hoặc hết hạn mức');
+  await expect(panel.getByTestId('nori-setup-error')).toContainText('Balance is 0');
+  answer = { status: 424, json: { code: 'PROVIDER_BUSY', message: 'overloaded' } };
+  await panel.getByTestId('nori-connect').click();
+  await expect(panel.getByTestId('nori-setup-error')).toHaveText('Nhà cung cấp AI đang bận. Thử lại sau ít phút, hoặc chọn model khác.');
+});
+
 test('a guest is asked to sign in and nothing is sent', async ({ page }) => {
   const { asked } = await serve(page, { signedIn: false });
   await page.goto('/#/labs/router-basics');
@@ -139,6 +166,8 @@ test('a hint for a question never carries the answer', async ({ page }) => {
   const { asked } = await serve(page);
   await page.goto('/#/questions');
   await page.getByTestId('open-pdf-bank').click();
+  await page.getByTestId('practice-all').click();
+  await page.getByTestId('practice-start').click();
   await page.getByTestId('qbank-ask-nori').click();
   await fits(page);
   await chip(page, 'hint').click();
@@ -171,7 +200,7 @@ test('curates Core 50 CCNA Labs track and launches any lab live inside 3D Data C
   await expect(page.getByTestId('lab-track-core50')).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('lab-track-core50')).toContainText('50');
   const totals = await page.locator('.rack-unit small').allTextContents();
-  expect(totals.reduce((n, t) => n + Number(/\/(\d+)/.exec(t)![1]), 0)).toBe(50);
+  expect(totals.reduce((n, t) => n + parseInt(t, 10), 0)).toBe(50);
 
   // Launch a CCNA lab directly inside Data Center 3D Rack Studio!
   await page.goto('/#/datacenter?lab=ospf-single-area');
@@ -214,6 +243,8 @@ test('the answer appears while it is written; Stop, another try and a new chat w
   const tell = (name: string) => page.evaluate((n) => window.dispatchEvent(new Event(n)), name);
   await page.goto('/#/questions');
   await page.getByTestId('open-pdf-bank').click();
+  await page.getByTestId('practice-all').click();
+  await page.getByTestId('practice-start').click();
   await page.getByTestId('qbank-ask-nori').click();
   const panel = page.getByTestId('nori-panel');
   const avatar = panel.locator('.nori-head picture');

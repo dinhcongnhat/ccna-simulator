@@ -3,7 +3,7 @@
  * and packet tracer, which asks the engine what would happen to a packet.
  */
 import { useState } from 'react';
-import { DROP_TEXT, formatAce, networkAddress, parsePrefix, prefixToMask, isValidIp, isValidIpv6, normaliseIpv6, type Firewall, type IpPacket, type TracePhase, type Verdict } from '@ccna-sim/engine';
+import { DROP_TEXT, formatAce, formatNat, networkAddress, parsePrefix, prefixToMask, isValidIp, isValidIpv6, normaliseIpv6, type Firewall, type FwNatRule, type IpPacket, type TracePhase, type Verdict } from '@ccna-sim/engine';
 import { ParamInput } from './ParamInput';
 import { applyCommands, formatLine, invalidParams, RAW, type ApplyError, type ItemValue, type Label, type ListItem, type Values } from './model';
 
@@ -77,6 +77,44 @@ export function RuleTable({ item, rows, name, device, isVi, testid, onChange }: 
         <button type="button" className="ioscfg-add" data-testid={`${testid}-remark`} onClick={() => onChange([...rows, { [RAW]: 'remark ' }])}>+ {isVi ? 'Thêm ghi chú' : 'Add remark'}</button>
         {!usesSource && <label className="ioscfg-present"><input type="checkbox" checked={showSource} onChange={(e) => setShowSource(e.target.checked)} /> {isVi ? 'Hiện cổng nguồn' : 'Show source port'}</label>}
       </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- NAT
+
+const NAT_KIND = (r: FwNatRule): Label =>
+  r.object || !r.destination
+    ? r.service
+      ? ['Mở cổng', 'Port forward']
+      : r.kind === 'static'
+        ? ['Tĩnh 1-1', 'Static 1-1']
+        : ['Ra Internet (PAT)', 'Outgoing (PAT)']
+    : ['Giữ nguyên', 'Exempt'];
+
+/** Every translation rule in the order the firewall tries them, with how often each was used. */
+export function NatTable({ device, isVi, onRemove }: { device: Firewall; isVi: boolean; onRemove: (commands: string[]) => void }) {
+  const t = (l: Label) => (isVi ? l[0] : l[1]);
+  const rules = device.engine.nat.rules();
+  if (!rules.length) return <p className="ioscfg-empty" data-testid="fw-nat-empty">{isVi ? 'Chưa có quy tắc NAT nào. Máy nội bộ chưa ra Internet được bằng địa chỉ công khai.' : 'No NAT rules yet. Hosts inside have no public address to go out with.'}</p>;
+  return (
+    <div className="ioscfg-scroll">
+      <table className="ioscfg-table fw-table" data-testid="fw-nat-table">
+        <thead><tr><th>#</th><th>{isVi ? 'Loại' : 'Kind'}</th><th>{isVi ? 'Từ' : 'From'}</th><th>{isVi ? 'Ra' : 'To'}</th><th>{isVi ? 'Quy tắc' : 'Rule'}</th><th>{isVi ? 'Lượt đi / về' : 'Hits out / in'}</th><th /></tr></thead>
+        <tbody>
+          {rules.map((r, k) => (
+            <tr key={`${r.object ?? ''}${formatNat(r)}`}>
+              <td>{k + 1}</td>
+              <td>{t(NAT_KIND(r))}</td>
+              <td>{r.real}</td>
+              <td>{r.mapped}</td>
+              <td><code>{r.object ? `${r.object}: ` : ''}{formatNat(r)}</code></td>
+              <td data-testid={`fw-nat-${k}-hits`}>{r.translated} / {r.untranslated}</td>
+              <td className="fw-tools"><button type="button" aria-label={isVi ? `Xóa quy tắc NAT ${k + 1}` : `Remove NAT rule ${k + 1}`} data-testid={`fw-nat-${k}-remove`} onClick={() => onRemove(r.object ? [`object network ${r.object}`, 'no nat', 'exit'] : [`no ${formatNat(r)}`])}>×</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

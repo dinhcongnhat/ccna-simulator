@@ -5,7 +5,7 @@ test('the lab library is a rack: a unit is a domain, and its labs are listed bes
   const pressed = page.locator('.rack-unit[aria-pressed="true"]');
   await expect(page.locator('.rack-unit')).toHaveCount(5);
   await expect(pressed).toHaveCount(1);
-  await expect(page.getByTestId('domain-1.0')).toContainText('0/33');
+  await expect(page.getByTestId('domain-1.0')).toContainText('33 lab');
   // The whole library is a couple of screens, not twenty-five.
   expect(await page.locator('.catalog-wrap').evaluate((e) => e.scrollHeight / e.clientHeight)).toBeLessThan(3);
   await page.getByTestId('domain-2.0').click();
@@ -31,6 +31,8 @@ test('the question is the page: filters and the session wait behind two buttons'
   await page.setViewportSize({ width: 1280, height: 560 });
   await page.goto('./#/questions');
   await page.getByTestId('open-pdf-bank').click();
+  await page.getByTestId('practice-all').click();
+  await page.getByTestId('practice-start').click();
   await expect(page.locator('.qbank-stem')).toBeInViewport();
   await expect(page.locator('.quiz-opt-row').first()).toBeInViewport();
   await expect(page.getByTestId('qbank-source-select')).toBeHidden();
@@ -112,17 +114,28 @@ test('show runs at the configuration prompt, and the page says that real IOS wan
   await expect(tip).toContainText('(config-if)#');
 });
 
-test('the pages show real progress', async ({ page }) => {
+test('saved progress is only summarized in the signed-in profile', async ({ page }) => {
+  const user = { id: 'profile-test', email: 'test@example.test', displayName: 'Test', role: 'learner' };
+  await page.route('**/api/v1/auth/me', r => r.fulfill({ json: user }));
+  await page.route('**/api/v1/me/progress', r => r.fulfill({ json: [] }));
+  await page.addInitScript(u => {
+    localStorage.setItem('academy:authToken', 't');
+    localStorage.setItem('cnetlab:user', JSON.stringify(u));
+  }, user);
   await page.addInitScript(() => {
     const at = 1766000000000;
-    localStorage.setItem('ccna-sim:progress:v1', JSON.stringify({ 'router-basics': { startedAt: at, completedAt: at, checks: 1, hintsUsed: 0, bestScore: 7 }, 'sl-dev-cli-001': { startedAt: at, completedAt: at, checks: 1, hintsUsed: 0, bestScore: 1 } }));
+    localStorage.setItem('ccna-sim:progress:v1:profile-test', JSON.stringify({ 'router-basics': { startedAt: at, completedAt: at, checks: 1, hintsUsed: 0, bestScore: 7 }, 'sl-dev-cli-001': { startedAt: at, completedAt: at, checks: 1, hintsUsed: 0, bestScore: 1 } }));
   });
   await page.goto('./#/dashboard');
+  await expect(page.getByTestId('dashboard-view')).toBeVisible();
+  await expect(page.locator('.study-path, .study-chart, .study-facts')).toHaveCount(0);
+  await page.goto('./#/account/progress');
   await expect(page.locator('.study-path')).toContainText('1/70');
   await expect(page.getByTestId('study-facts')).toContainText('2');
   await page.goto('./#/labs');
-  const done = await page.locator('.rack-unit small').allTextContents();
-  expect(done.reduce((n, t) => n + parseInt(t, 10), 0)).toBe(2);
+  await expect(page.locator('.rack-unit small')).toHaveCount(5);
+  await expect(page.locator('.lab-catalog')).not.toContainText('2 / 157');
+  await expect(page.locator('.rack-unit small').first()).not.toContainText('/');
 });
 
 test('the study and the practice pages each share one row of tabs', async ({ page }) => {
@@ -211,4 +224,40 @@ test('home covers open their matching term, search spans the library and layout 
   await expect(page.locator('.book-section h2')).toHaveText('Enterprise networks and automation');
   await page.getByRole('button',{name:'Grid',exact:true}).click();
   await expect(page.locator('.book-network')).toHaveAttribute('data-view','grid');
+});
+
+test('mobile lab filters fit, search can be cleared and stage cards open without progress meters', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.goto('./#/labs');
+  const tracks = page.locator('.lab-catalog [role=tablist]');
+  await expect(tracks.getByRole('tab')).toHaveCount(4);
+  expect(await tracks.evaluate(e => e.scrollWidth - e.clientWidth)).toBe(0);
+  await page.getByTestId('lab-search-input').fill('no-matching-lab-0000');
+  await page.getByRole('button', { name: 'Xóa tìm kiếm và bộ lọc' }).click();
+  await expect(page.getByTestId('lab-search-input')).toHaveValue('');
+  await expect(page.locator('.lab-tile').first()).toBeVisible();
+  await page.goto('./#/courses');
+  await expect(page.locator('.path-cable .stage-card')).toHaveCount(8);
+  await expect(page.locator('.path-meter, .stage-card progress')).toHaveCount(0);
+  await page.locator('.stage-card[href="#/courses/routing"]').click();
+  await expect(page.locator('.path-banner h1')).toContainText('Định tuyến');
+  await expect(page.locator('.path-meter')).toHaveCount(0);
+});
+
+test('practice exam chart switches question counts without starting the timer', async ({ page }) => {
+  await page.goto('./#/exam');
+  const chart = page.locator('.exam-weights');
+  await expect(chart.locator('circle')).toHaveCount(5);
+  await expect(chart.locator('li').first()).toContainText('5 câu');
+  await chart.getByRole('button', { name: '100 câu' }).click();
+  await expect(chart.locator('li').first()).toContainText('25 câu');
+  await expect(chart.locator('li').last()).toContainText('10 câu');
+  await expect(page.getByTestId('exam-cards')).toBeVisible();
+});
+
+test('guest access to the progress tab requires sign-in and keeps the return address', async ({ page }) => {
+  await page.goto('./#/account/progress');
+  await expect(page.locator('.account-page a')).toHaveAttribute('href', '#/login?next=%23%2Faccount%2Fprogress');
+  await expect(page.getByTestId('study-chart')).toHaveCount(0);
+  await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/);
 });

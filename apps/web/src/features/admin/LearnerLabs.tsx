@@ -1,5 +1,6 @@
 import type { LabDefinition } from '@ccna-sim/engine';
-import { downloadJson } from '../mylab/MyLabsView';
+import { Glyph } from '../../components/Glyph';
+import { downloadJson } from '../../services/download';
 import { labFileName } from '../../state/myLabs';
 import { apiClient } from '../../services/apiClient';
 import { useCustomContent } from '../../state/customContent';
@@ -40,12 +41,28 @@ export function LearnerLabs() {
       {line}
       <Listing<LearnerLab>
         path="/admin/user-labs" find={t('Tìm theo email hoặc tên lab', 'Search by email or title')}
-        head={['Lab', t('Người tạo', 'Owner'), t('Thiết bị', 'Devices'), t('Cập nhật', 'Updated'), '']}
+        metrics={[
+          ['total', t('Bài lab', 'Labs'), 'layers'], ['owners', t('Người tạo', 'Creators'), 'people'],
+          ['devices', t('Thiết bị', 'Devices'), 'computer'], ['links', t('Kết nối', 'Links'), 'ip'],
+        ]}
+        empty={<>
+          <svg viewBox="0 0 200 84" width="200" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">
+            <path d="M100 19V42M42 64V42H158V64" strokeDasharray="4 4" />
+            {[42, 100, 158].map(x => <g key={x} transform={`translate(${x - 18},${x === 100 ? 6 : 54})`}>
+              <rect width="36" height="21" rx="4" fill="var(--panel)" />
+              <path d="M7 8h22M7 13h4m3 0h4M25 13h4" />
+            </g>)}
+          </svg>
+          <strong>{t('Chưa có lab học viên', 'No learner labs yet')}</strong>
+          {t('Lab sẽ xuất hiện ở đây khi học viên lưu vào tài khoản.', 'Labs appear here when learners save them to their accounts.')}
+        </>}
+        head={['Lab', t('Người tạo', 'Owner'), t('Thiết bị', 'Devices'), t('Kết nối', 'Links'), t('Cập nhật', 'Updated'), '']}
         row={(lab, reload) => (
           <tr key={lab.id}>
-            <td><strong>{lab.title}</strong>{lab.description && <small>{lab.description}</small>}</td>
+            <td><Glyph name="ip" /> <strong>{lab.title}</strong>{lab.description && <small>{lab.description}</small>}</td>
             <td style={{ overflowWrap: 'anywhere' }}>{lab.email}</td>
             <td className="num" data-h={t('Thiết bị', 'Devices')}>{lab.deviceCount}</td>
+            <td className="num" data-h={t('Kết nối', 'Links')}>{lab.linkCount}</td>
             <td>{when(lab.updatedAtUtc)}</td>
             <td>
               <div className="admin-actions">

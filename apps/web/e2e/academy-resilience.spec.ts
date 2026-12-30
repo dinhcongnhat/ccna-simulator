@@ -28,7 +28,7 @@ test.describe('when a part of the page fails', () => {
 
   test('a 3D room that cannot be fetched offers a reload, the work as a file and the 2D rack', async ({ page }) => {
     await page.route(/assets\/Rack3DCanvas-.*\.js/, (r) => r.abort());
-    await page.goto('/#/datacenter');
+    await page.goto('./#/datacenter?lab=rack-42u');
     const stopped = page.getByTestId('error-boundary');
     await expect(stopped).toContainText('Đã có phiên bản mới');
     const [file] = await Promise.all([page.waitForEvent('download'), stopped.getByRole('button', { name: 'Xuất bài đang làm' }).click()]);

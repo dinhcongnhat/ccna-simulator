@@ -201,5 +201,15 @@ describe('asking Nori', () => {
     expect(await testProvider(own, { apiBase: '/api/v1', fetchImpl: setup.fetchImpl })).toEqual({ ok: true });
     expect(await fetchProviderModels(own, { apiBase: '/api/v1', fetchImpl: setup.fetchImpl })).toEqual({ ok: true, models: [{ id: 'm1' }] });
     expect(setup.calls.map((c) => c.url)).toEqual(['/api/v1/llm/test', '/api/v1/llm/models']);
+    const off = async () => { throw new TypeError('Failed to fetch'); };
+    expect(await testProvider(local, { apiBase: '/api/v1', fetchImpl: off })).toMatchObject({ ok: false, code: 'LOCAL_UNREACHABLE' });
+    expect(await testProvider(own, { apiBase: '/api/v1', fetchImpl: off })).toMatchObject({ ok: false, code: 'NETWORK_ERROR' });
+  });
+
+  it('says that the key is wrong when it cannot be one, and sends nothing', async () => {
+    const { calls, fetchImpl } = fake(() => Response.json({ ok: true }));
+    const typed = { ...own, apiKey: 'khóa của mình' };
+    for (const res of [await testProvider(typed, { apiBase: '/api/v1', fetchImpl }), await fetchProviderModels(typed, { apiBase: '/api/v1', fetchImpl }), await askNori(question, { apiBase: '/api/v1', own: typed, fetchImpl, onText: () => {} })]) expect(res).toMatchObject({ ok: false, code: 'AUTH_INVALID' });
+    expect(calls).toHaveLength(0);
   });
 });

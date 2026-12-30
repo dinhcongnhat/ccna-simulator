@@ -70,7 +70,7 @@ test('a lab with fixed cables shows no ports', async ({ page }) => {
 });
 
 test('the diagram of the data centre is cabled the same way', async ({ page }) => {
-  await page.goto('./#/datacenter');
+  await page.goto('./#/datacenter?lab=rack-42u');
   await page.getByTestId('view-tab-2d').click();
   await expect(cables(page)).toHaveCount(3);
   await page.getByTestId('studio2d-node-sw1').click();

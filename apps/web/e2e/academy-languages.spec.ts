@@ -7,6 +7,8 @@ const vietnamese = (page: Page) => page.getByTestId('lang-vi').first().click();
 test('a bank question, its answers and its explanation change language and keep the chosen answer', async ({ page }) => {
   await page.goto('./#/questions');
   await page.getByTestId('open-pdf-bank').click();
+  await page.getByTestId('practice-all').click();
+  await page.getByTestId('practice-start').click();
   const card = page.getByTestId('question-bank-view');
   await expect(card).toContainText('xác thực đa yếu tố');
   await card.getByRole('radio').nth(1).check();
@@ -28,6 +30,8 @@ test('a bank question, its answers and its explanation change language and keep 
 test('every source in the bank has an English and a Vietnamese explanation', async ({ page }) => {
   await page.goto('./#/questions');
   await page.getByTestId('open-pdf-bank').click();
+  await page.getByTestId('practice-all').click();
+  await page.getByTestId('practice-start').click();
   const source = page.getByTestId('qbank-source-select');
   const box = page.getByTestId('qbank-explanation-box');
   for (const value of ['pdf-246', 'academy', 'blueprint']) {
@@ -54,7 +58,9 @@ test('a practice exam switches language half-way and keeps the answers', async (
   await expect(main).not.toHaveText(VIETNAMESE);
   await vietnamese(page);
   await expect(choices.nth(1)).toBeChecked();
-  expect((await main.innerText()).slice(0, 40)).toBe(before.slice(0, 40));
+  // The clock goes on meanwhile.
+  const top = (text: string) => text.replace(/\d+:\d\d/, 'clock').slice(0, 40);
+  expect(top(await main.innerText())).toBe(top(before));
 });
 
 test('performance-based questions are listed in the chosen language', async ({ page }) => {

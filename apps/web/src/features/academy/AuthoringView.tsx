@@ -16,7 +16,11 @@ interface PublishGateReport {
 
 export function AuthoringView({ onNavigate }: { onNavigate: (hash: string) => void }) {
   const locale = useUiPrefs((s) => s.locale);
-  const { exportSnapshotJson, importSnapshotJson, projection, runtime } = useStudio();
+  const { exportSnapshotJson, importSnapshotJson, projection, runtime, roomId, openRoom } = useStudio();
+  // A template starts from what is in the Data Center; without a visit there, from the one-rack room.
+  useEffect(() => {
+    if (!roomId) void openRoom('rack-42u').then(() => setObjectives(structuredClone(useStudio.getState().runtime.currentObjectives)));
+  }, [roomId, openRoom]);
   const [objectives, setObjectives] = useState<AcademyObjective[]>(() => structuredClone(runtime.currentObjectives));
   const [refused, setRefused] = useState<string[]>([]);
 

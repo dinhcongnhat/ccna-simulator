@@ -11,6 +11,7 @@ import { Cabinets, Cables, Desks, Devices, LooseCables, Poles, RoomKitProvider, 
 import { rendererName } from './renderer';
 import { placeOf, type Placed } from './scene';
 import { useHand } from './state';
+import type { Watched } from './VideoWall';
 import type { V3 } from './wire';
 
 export interface RoomProps {
@@ -33,6 +34,9 @@ export interface RoomProps {
   compatible: ReadonlySet<string>;
   dark: boolean;
   high: boolean;
+  /** Even more to see up close, for fast graphics cards. */
+  ultra: boolean;
+  watched: Watched;
   /** Things jump to their place instead of gliding there. */
   jump: boolean;
   near: React.RefObject<number>;
@@ -50,7 +54,7 @@ export const Room = memo(function Room({ onKit, ...props }: RoomProps) {
 
 const NONE: ReadonlySet<string> = new Set();
 
-function Stage({ racks, devices, places, cables, desks, posts, walls, area, yaw, activeId, compatible, dark, high, jump, near }: Omit<RoomProps, 'onKit'>) {
+function Stage({ racks, devices, places, cables, desks, posts, walls, area, yaw, activeId, compatible, dark, high, ultra, watched, jump, near }: Omit<RoomProps, 'onKit'>) {
   const { carry } = useRoomKit();
   const picked = useStudio((s) => s.selectedCableId);
   const pulled = useStudio((s) => s.cableTool.moving);
@@ -94,12 +98,12 @@ function Stage({ racks, devices, places, cables, desks, posts, walls, area, yaw,
 
   return (
     <>
-      <Surroundings dark={dark} high={high} area={area} walls={walls} facing={faced(0, yaw)} />
-      <Cabinets racks={racks} devices={devices} activeId={activeId} yaw={yaw} high={high} dark={dark} />
+      <Surroundings dark={dark} high={high} area={area} walls={walls} facing={faced(0, yaw)} watched={watched} />
+      <Cabinets racks={racks} devices={devices} activeId={activeId} yaw={yaw} high={high} ultra={ultra} dark={dark} />
       <Desks desks={desks} racks={racks} cables={drawn} dark={dark} high={high} />
       <Poles posts={posts} dark={dark} high={high} />
-      <Devices places={places} plugs={plugs} pulled={out} high={high} near={near} />
-      <Cables cables={drawn} pickedId={picked} loose={looseIds} high={high} />
+      <Devices places={places} plugs={plugs} pulled={out} high={high} ultra={ultra} near={near} />
+      <Cables cables={drawn} pickedId={picked} loose={looseIds} high={high} ultra={ultra} />
       {loose.length > 0 && <LooseCables cables={loose} route={route} />}
       {watcher && <Sight place={watcher} />}
       <Marks places={places} compatible={compatible} yaw={yaw} />

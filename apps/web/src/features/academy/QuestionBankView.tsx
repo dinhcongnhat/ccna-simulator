@@ -1,19 +1,21 @@
 import { useLabSteps } from './LabDesk';
-import { Folders } from './Documents';
-import { useEffect, useMemo, useState } from 'react';
+import { SessionMap } from './SessionMap';
+import { PracticeSetup } from './PracticeSetup';
+import { DOMAINS, LEVELS, filterQuestions, shuffleWithSeed, type Plan, type SourceFilter } from './practice';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { findLab } from '@ccna-sim/engine';
 import {
   type ImportQuestionItem,
   type QuestionTopologyDiagram as TopologySpec,
 } from '@ccna-sim/contracts';
 import type { QuestionContextPayload } from '@ccna-sim/ai-gateway';
-import { academyDb, recordSpacedReview, type SpacedReviewRecord } from '../../storage/academyDb';
+import { recordSpacedReview } from '../../storage/academyDb';
 import { track } from '../../state/learning';
 import { useUiPrefs } from '../../i18n/locale';
 import { AskNori } from '../nori/AskNori';
 import { questionScene } from '../nori/scenes';
 import { useNoriContext } from '../nori/store';
-import { FULL_CCNA_QUESTION_BANK, PDF_CCNA_246_QUESTIONS } from './curriculumData';
+import { FULL_CCNA_QUESTION_BANK } from './curriculumData';
 import { QuestionTopologyDiagram } from './QuestionTopologyDiagram';
 import { AiMarkdownBody } from './AiMarkdownBody';
 import { localizeQuestion } from './questionI18n';
@@ -37,23 +39,6 @@ function summarizeTopologyForAi(topo?: TopologySpec): string | undefined {
     .join('\n');
 }
 
-function shuffleWithSeed<T>(items: T[], seed: number): T[] {
-  const arr = [...items];
-  let s = (seed >>> 0) || 1;
-  for (let i = arr.length - 1; i > 0; i--) {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    const j = s % (i + 1);
-    [arr[i], arr[j]] = [arr[j]!, arr[i]!];
-  }
-  return arr;
-}
-
-type SourceFilter = 'all' | 'site' | 'pdf-246' | 'topology-only' | 'academy' | 'blueprint';
-
-const LEVELS = {
-  vi: { beginner: 'Cơ bản', intermediate: 'Trung bình', advanced: 'Nâng cao' },
-  en: { beginner: 'Beginner', intermediate: 'Intermediate', advanced: 'Advanced' },
-};
 const KINDS: Record<'vi' | 'en', Record<ImportQuestionItem['type'], string>> = {
   vi: {
     'single-choice': 'Một đáp án', 'multi-choice': 'Nhiều đáp án', matching: 'Ghép nối', 'drag-drop': 'Ghép nối',
@@ -64,83 +49,56 @@ const KINDS: Record<'vi' | 'en', Record<ImportQuestionItem['type'], string>> = {
     order: 'Ordering', subnetting: 'Subnetting', 'cli-output': 'CLI output', 'topology-based': 'Topology',
   },
 };
-const DOMAINS = {
-  vi: ['1.0 Hạ tầng', '2.0 Chuyển mạch và VLAN', '3.0 Định tuyến IP', '4.0 Dịch vụ và bảo mật', '5.0 Vận hành và tự động hóa'],
-  en: ['1.0 Infrastructure', '2.0 Switching and VLANs', '3.0 IP Routing', '4.0 Security and Services', '5.0 Operations and Automation'],
-};
-
 export function QuestionBankView() {
-  const [source, enter] = useState<SourceFilter>();
-  return source ? <Bank source={source} close={() => enter(undefined)}/> : <Folders enter={enter}/>;
+  const [plan, setPlan] = useState<Plan>();
+  const added = useSite(s => s.questions);
+  const hidden = useSite(s => s.hidden.question);
+  const questions = useMemo(() => [...added, ...FULL_CCNA_QUESTION_BANK].filter(q => !hidden?.includes(q.externalId)), [added, hidden]);
+  const open = (next?: Plan) => {
+    setPlan(next);
+    document.querySelector('.catalog-wrap')?.scrollTo(0, 0);
+  };
+  return plan ? <Bank plan={plan} questions={questions} added={added} close={() => open()} />
+    : <PracticeSetup questions={questions} added={added} start={open} />;
 }
 
-function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
-  const locale = useUiPrefs((s) => s.locale);
-  const added = useSite((s) => s.questions);
-  const hidden = useSite((s) => s.hidden.question);
-  const questions = useMemo(() => [...added, ...FULL_CCNA_QUESTION_BANK.filter((q) => !hidden?.includes(q.externalId))], [added, hidden]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [sourceFilter, setSourceFilter] = useState<SourceFilter>(source);
-  const [domainFilter, setDomainFilter] = useState('all');
-  const [difficultyFilter, setDifficultyFilter] = useState('all');
-  const [onlyMistakes, setOnlyMistakes] = useState(false);
-  const [onlyDue, setOnlyDue] = useState(false);
-  const [reviews, setReviews] = useState<Record<string, SpacedReviewRecord>>({});
+function Bank({ plan, questions, added, close }: {
+  plan: Plan; questions: ImportQuestionItem[]; added: ImportQuestionItem[]; close: () => void;
+}) {
+  const locale = useUiPrefs(s => s.locale);
+  const [searchQuery, setSearchQuery] = useState(plan.searchQuery);
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>(plan.sourceFilter);
+  const [domainFilter, setDomainFilter] = useState(plan.domainFilter);
+  const [difficultyFilter, setDifficultyFilter] = useState(plan.difficultyFilter);
+  const [onlyMistakes, setOnlyMistakes] = useState(plan.onlyMistakes);
+  const [onlyDue, setOnlyDue] = useState(plan.onlyDue);
+  const reviews = plan.reviews;
+  const [retry, setRetry] = useState<Set<string>>();
   const [bookmarks, setBookmarks] = useState<Set<string>>(new Set());
 
   // Custom Practice Session Engine (30 / 50 / 100 / All / User-typed count!)
-  const [sessionLimit, setSessionLimit] = useState<number | null>(null); // null = all matching
+  const [sessionLimit, setSessionLimit] = useState<number | null>(plan.count); // null = all matching
   const [customCountInput, setCustomCountInput] = useState('30');
-  const [shuffleSession, setShuffleSession] = useState(false);
-  const [sessionSeed, setSessionSeed] = useState(1);
+  const [shuffleSession, setShuffleSession] = useState(plan.shuffle);
+  const [sessionSeed, setSessionSeed] = useState(plan.seed);
   const [sessionResults, setSessionResults] = useState<Record<string, boolean>>({});
   const [showSessionSummary, setShowSessionSummary] = useState(false);
   const [jumping, setJumping] = useState(false);
 
   // Active question practice state
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [activeIndex, move] = useState(0);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [numericDraft, setNumericDraft] = useState('');
   const [matchAnswers, setMatchAnswers] = useState<Record<string, string>>({});
   const [orderDraft, setOrderDraft] = useState<string[]>([]);
   const [checked, setChecked] = useState<{ correct: boolean; revealed?: boolean } | null>(null);
 
-  useEffect(() => {
-    let ignore = false;
-    academyDb.spacedReviews
-      .toArray()
-      .then((rows) => {
-        if (ignore) return;
-        setReviews(Object.fromEntries(rows.map((r) => [r.questionId, r])));
-      })
-      .catch(() => {});
-    return () => {
-      ignore = true;
-    };
-  }, []);
-
   const poolFiltered = useMemo(() => {
-    const now = Date.now();
-    const needle = searchQuery.trim().toLowerCase();
-    return questions.filter((q) => {
-      if (sourceFilter === 'pdf-246' && !q.externalId.startsWith('pdf-ccna-')) return false;
-      if (sourceFilter === 'site' && !added.includes(q)) return false;
-      if (sourceFilter === 'topology-only' && !q.topology) return false;
-      if (sourceFilter === 'academy' && !/^(original|vi-ccna)-/.test(q.externalId)) return false;
-      if (sourceFilter === 'blueprint' && !q.externalId.startsWith('ccna-')) return false;
-      if (domainFilter !== 'all' && q.domainTag !== domainFilter) return false;
-      if (difficultyFilter !== 'all' && q.difficulty !== difficultyFilter) return false;
-      const rev = reviews[q.externalId];
-      if (onlyMistakes && (!rev || rev.lastCorrect)) return false;
-      if (onlyDue && (!rev || rev.dueAt > now)) return false;
-      if (needle) {
-        const hay =
-          `${q.externalId} ${localizeQuestion(q, 'vi').stem} ${localizeQuestion(q, 'en').stem} ${q.cliExhibit ?? ''} ${q.tags.join(' ')} ${q.objectiveTag ?? ''}`.toLowerCase();
-        if (!hay.includes(needle)) return false;
-      }
-      return true;
-    });
-  }, [questions, added, searchQuery, sourceFilter, domainFilter, difficultyFilter, onlyMistakes, onlyDue, reviews]);
+    if (retry) return questions.filter(q => retry.has(q.externalId));
+    return filterQuestions(questions, added, {
+      searchQuery, sourceFilter, domainFilter, difficultyFilter, onlyMistakes, onlyDue,
+    }, reviews);
+  }, [questions, added, searchQuery, sourceFilter, domainFilter, difficultyFilter, onlyMistakes, onlyDue, reviews, retry]);
 
   // Apply custom session count (30 / 50 / 100 / custom number) + optional deterministic shuffle
   const filtered = useMemo(() => {
@@ -151,7 +109,17 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
 
   const safeIndex = Math.min(activeIndex, Math.max(0, filtered.length - 1));
   const active = filtered[safeIndex];
-  const labs = useLabSteps(filtered.length,safeIndex,setActiveIndex);
+  type Draft = {
+    selectedIds:string[]; numericDraft:string; matchAnswers:typeof matchAnswers;
+    orderDraft:string[]; checked:typeof checked;
+  };
+  const drafts=useRef(new Map<string,Draft>());
+  function setActiveIndex(next:React.SetStateAction<number>) {
+    if(active)drafts.current.set(active.externalId,{selectedIds,numericDraft,matchAnswers,orderDraft,checked});
+    move(next);
+    document.querySelector('.catalog-wrap')?.scrollTo(0,0);
+  }
+  const labs = useLabSteps(plan.labs ? filtered.length : 0, safeIndex, setActiveIndex);
   /** What is read on screen. Answers are kept and marked with the original strings, so a change of language keeps them. */
   const shown = useMemo(() => active && localizeQuestion(active, locale), [active, locale]);
   const jumpWindowSize = 20;
@@ -165,17 +133,22 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
     return shuffleWithSeed(unique, active.externalId.split('').reduce((a, c) => a + c.charCodeAt(0), 17));
   }, [active?.externalId, active?.matchingPairs]);
 
-  useEffect(() => {
-    setSelectedIds([]);
-    setNumericDraft('');
-    setMatchAnswers({});
-    setChecked(null);
-    if (active?.type === 'order' && active.orderedItems) {
-      setOrderDraft([...active.orderedItems].reverse());
-    } else {
-      setOrderDraft([]);
-    }
-  }, [active?.externalId]);
+  useEffect(()=>{
+    drafts.current.clear();
+    setSessionResults({});
+    setShowSessionSummary(false);
+    setRetry(undefined);
+    labs.reset();
+  },[sourceFilter,domainFilter,difficultyFilter,searchQuery,onlyDue,onlyMistakes]);
+
+  useEffect(()=>{
+    const saved=active && drafts.current.get(active.externalId);
+    setSelectedIds(saved?.selectedIds??[]);
+    setNumericDraft(saved?.numericDraft??'');
+    setMatchAnswers(saved?.matchAnswers??{});
+    setChecked(saved?.checked??null);
+    setOrderDraft(saved?.orderDraft??[...(active?.orderedItems??[])].reverse());
+  },[active?.externalId,sessionSeed,sourceFilter,domainFilter,difficultyFilter,searchQuery,onlyDue,onlyMistakes]);
 
   const startPracticeSession = (count: number | null, shouldShuffle = shuffleSession) => {
     labs.reset();
@@ -184,7 +157,8 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
     setSessionSeed((s) => s + 1);
     setSessionResults({});
     setShowSessionSummary(false);
-    setActiveIndex(0);
+    drafts.current.clear();
+    move(0);
     setChecked(null);
   };
 
@@ -221,7 +195,7 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
     const correctAnswerSummary =
       active.type === 'subnetting'
         ? active.numericAnswer
-        : active.type === 'matching' && active.matchingPairs
+        : (active.type === 'matching' || active.type === 'drag-drop') && active.matchingPairs
           ? active.matchingPairs.map((p) => `${shown.text(p.left)} -> ${shown.text(p.right)}`).join('; ')
           : active.type === 'order' && active.orderedItems
             ? active.orderedItems.map(shown.text).join(' -> ')
@@ -260,7 +234,7 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
     let isCorrect = false;
     if (active.type === 'subnetting') {
       isCorrect = numericDraft.trim().toLowerCase() === (active.numericAnswer ?? '').trim().toLowerCase();
-    } else if (active.type === 'matching' && active.matchingPairs) {
+    } else if ((active.type === 'matching' || active.type === 'drag-drop') && active.matchingPairs) {
       isCorrect = active.matchingPairs.every((p) => matchAnswers[p.left] === p.right);
     } else if (active.type === 'order' && active.orderedItems) {
       isCorrect = active.orderedItems.every((item, i) => orderDraft[i] === item);
@@ -273,10 +247,7 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
     track('question', active.externalId, isCorrect);
     setChecked({ correct: isCorrect });
     setSessionResults((prev) => ({ ...prev, [active.externalId]: isCorrect }));
-    const updated = await recordSpacedReview(active.externalId, active.domainTag, isCorrect);
-    if (updated) {
-      setReviews((prev) => ({ ...prev, [active.externalId]: updated }));
-    }
+    await recordSpacedReview(active.externalId, active.domainTag, isCorrect);
   };
 
   const handleRevealStudyAnswer = () => {
@@ -350,14 +321,14 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
             onChange={(e) => {
               setSourceFilter(e.target.value as SourceFilter);
               setActiveIndex(0);
-              setSessionLimit(null);
+              setSessionLimit(plan.count);
             }}
           >
             {added.length > 0 && <option value="site">{locale === 'vi' ? 'Câu hỏi mới' : 'New questions'} ({added.length})</option>}
             <option value="pdf-246">
               {locale === 'vi'
-                ? `Bộ đề PDF luyện tập (${PDF_CCNA_246_QUESTIONS.length} câu)`
-                : `Uploaded CCNA PDF (${PDF_CCNA_246_QUESTIONS.length})`}
+                ? `Bộ câu hỏi CCNA (${questions.filter(q => q.externalId.startsWith('pdf-ccna-')).length} câu)`
+                : `CCNA question set (${questions.filter(q => q.externalId.startsWith('pdf-ccna-')).length})`}
             </option>
             <option value="all">
               {locale === 'vi' ? `Toàn bộ ngân hàng (${questions.length} câu)` : `All Questions (${questions.length})`}
@@ -458,7 +429,7 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
                   type="button"
                   className="btn-sm btn-warning"
                   onClick={() => {
-                    setOnlyMistakes(true);
+                    setRetry(new Set(sessionWrongIds));
                     startPracticeSession(null, false);
                   }}
                 >
@@ -487,6 +458,7 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
           </p>
         </div>
       ) : (
+        <div className="practice-desk">
         <article className="qbank-card">
           <div className="qbank-meta">
             <Glyph name={DOMAIN_ICON[active.domainTag as keyof typeof DOMAIN_ICON] ?? 'browser'} size={19} />
@@ -544,11 +516,11 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
                 inputMode="numeric"
                 spellCheck={false}
                 value={numericDraft}
-                onChange={(e) => setNumericDraft(e.target.value)}
+                onChange={(e) => {setChecked(null);setNumericDraft(e.target.value)}}
                 placeholder="e.g. 62"
               />
             </div>
-          ) : active.type === 'matching' && active.matchingPairs ? (
+          ) : (active.type === 'matching' || active.type === 'drag-drop') && active.matchingPairs ? (
             <div className="matching-grid">
               {active.matchingPairs.map((pair) => {
                 const chosen = matchAnswers[pair.left] ?? '';
@@ -590,13 +562,13 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
                       className="btn-xs"
                       disabled={idx === 0}
                       aria-label={locale === 'vi' ? `Chuyển ${shown.text(item)} lên` : `Move ${shown.text(item)} up`}
-                      onClick={() =>
-                        setOrderDraft((prev) => {
+                      onClick={() => {
+                        setChecked(null); setOrderDraft((prev) => {
                           const copy = [...prev];
                           [copy[idx - 1], copy[idx]] = [copy[idx]!, copy[idx - 1]!];
                           return copy;
                         })
-                      }
+                      }}
                     >
                       ↑
                     </button>
@@ -605,13 +577,13 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
                       className="btn-xs"
                       disabled={idx === orderDraft.length - 1}
                       aria-label={locale === 'vi' ? `Chuyển ${shown.text(item)} xuống` : `Move ${shown.text(item)} down`}
-                      onClick={() =>
-                        setOrderDraft((prev) => {
+                      onClick={() => {
+                        setChecked(null); setOrderDraft((prev) => {
                           const copy = [...prev];
                           [copy[idx], copy[idx + 1]] = [copy[idx + 1]!, copy[idx]!];
                           return copy;
                         })
-                      }
+                      }}
                     >
                       ↓
                     </button>
@@ -665,7 +637,11 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
           </div>
           <div className="qbank-actions">
             <div className="insp-btn-row">
-              <button type="button" className="btn-primary" data-testid="qbank-check-btn" onClick={() => void handleCheck()}>
+              <button type="button" className="btn-primary" data-testid="qbank-check-btn"
+                disabled={!!checked || (active.type==='subnetting' ? !numericDraft.trim() :
+                  (active.type==='matching'||active.type==='drag-drop') && active.matchingPairs ? active.matchingPairs?.some(p=>!matchAnswers[p.left]) :
+                  active.type==='order' ? !orderDraft.length : !selectedIds.length)}
+                onClick={() => void handleCheck()}>
                 {locale === 'vi' ? 'Kiểm tra' : 'Check'}
               </button>
               {!checked && (
@@ -765,6 +741,12 @@ function Bank({ source, close }: { source: SourceFilter; close: () => void }) {
             </nav>
           )}
         </article>
+        <SessionMap ids={filtered.map(q=>q.externalId)} current={safeIndex} results={sessionResults}
+          bookmarks={bookmarks} go={setActiveIndex} summarize={()=>{
+            setShowSessionSummary(!showSessionSummary);
+            document.querySelector('.catalog-wrap')?.scrollTo(0,0);
+          }}/>
+        </div>
       )}
     </div>
   );

@@ -7,7 +7,7 @@ import { useNetwork } from '../../state/network';
 import { loadSite, useSite } from '../../state/site';
 import { AuthoringView } from '../academy/AuthoringView';
 import { pathLabs } from '../academy/pathLabs';
-import { downloadJson } from '../mylab/MyLabsView';
+import { downloadJson } from '../../services/download';
 import { LAB_TEMPLATES } from './labTemplates';
 import { Module, Problem, send, State, useLoad, useT, useWork, when } from './ui';
 

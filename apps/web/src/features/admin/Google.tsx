@@ -58,7 +58,7 @@ function Form({ settings, reload }: { settings: Settings; reload: () => void }) 
         <label>
           GA4 Measurement ID
           <input name="GA4_MEASUREMENT_ID" pattern="G-[A-Z0-9]{4,20}" placeholder="G-XXXXXXXXXX" spellCheck={false} defaultValue={v.GA4_MEASUREMENT_ID} />
-          <small>{t('Gắn thẻ vào website. Chỉ chạy khi khách đồng ý.', 'Puts the tag on the site. Runs once visitors agree.')}</small>
+          <small>{t('Mặc định đo lượt xem không dùng cookie. Khách có thể tắt trong Chính sách quyền riêng tư.', 'Measures views without cookies by default. Visitors can turn it off in the privacy policy.')}</small>
         </label>
         <label>
           GA4 Property ID

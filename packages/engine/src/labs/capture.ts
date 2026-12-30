@@ -139,7 +139,12 @@ export function captureDevice(dev: Device): DeviceSpec {
   if (dev instanceof Server) {
     const cage = cageOf(dev.nic);
     if (cage) spec.nic = cage;
-    if (dev.nic.transceiver) spec.optics = { [dev.nic.name]: opticOf(dev.nic)! };
+    const all = [dev.nic, ...dev.cards];
+    if (all.length > 1) spec.layout = layoutOf(all);
+    const optics = all.flatMap((i) => (i.transceiver ? [[i.name, opticOf(i)!] as const] : []));
+    if (optics.length) spec.optics = Object.fromEntries(optics);
+    const cards = dev.cards.flatMap((i) => (i.ip ? [[i.name, `${i.ip.address}/${i.ip.prefix}`] as const] : []));
+    if (cards.length) spec.cards = Object.fromEntries(cards);
     spec.dnsEnabled = dev.dnsEnabled;
     if (dev.files.size > 0) {
       spec.files = Object.fromEntries(dev.files.entries());
@@ -223,6 +228,12 @@ export function configureDevice(d: Device, spec: Partial<DeviceSpec>): void {
   if (d instanceof Pc && spec.web) d.web.restore(spec.web);
   if (d instanceof Pc && spec.remote) d.remote.restore(spec.remote);
   if (d instanceof Server && typeof spec.dnsEnabled === 'boolean') d.dnsEnabled = spec.dnsEnabled;
+  if (d instanceof Server && spec.cards && typeof spec.cards === 'object') {
+    for (const port of d.cards) {
+      const [address = '', len = '24'] = String(spec.cards[port.name] ?? '').split('/');
+      if (isValidIp(address)) d.addressCard(port, address, parsePrefix(len));
+    }
+  }
   if (d instanceof Pc && spec.mac) d.nic.mac = spec.mac;
   if (d instanceof Pc && spec.dscp !== undefined) d.marking = spec.dscp;
   if (d instanceof Pc && spec.ip && spec.ip !== 'dhcp') {

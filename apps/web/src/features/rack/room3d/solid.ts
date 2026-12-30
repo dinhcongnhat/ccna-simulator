@@ -4,6 +4,27 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { rgb } from './gpu';
 import type { V3 } from './wire';
 
+/** One rounded box, taken apart: every other one is the same net with another size, which is much quicker to stretch than to build. */
+let net: { normal: Float32Array; side: Float32Array; uv: Float32Array } | undefined;
+export function roundedBox([w, h, d]: V3, wanted: number): THREE.BufferGeometry {
+  if (!net) {
+    const g = new RoundedBoxGeometry(2, 2, 2, 3, 0.5);
+    const [position, normal, uv] = ['position', 'normal', 'uv'].map((k) => g.getAttribute(k).array as Float32Array);
+    // Which corner a point belongs to: what is left of it once the rounding is taken off.
+    net = { normal: normal!.slice(), side: position!.map((v, i) => Math.sign(v - normal![i]! * 0.5)), uv: uv!.slice() };
+    g.dispose();
+  }
+  const radius = Math.min(wanted, w / 2.01, h / 2.01, d / 2.01);
+  const half = [w / 2 - radius, h / 2 - radius, d / 2 - radius];
+  const { normal, side } = net;
+  const position = new Float32Array(normal.length);
+  for (let i = 0; i < position.length; i++) position[i] = side[i]! * half[i % 3]! + normal[i]! * radius;
+  return new THREE.BufferGeometry()
+    .setAttribute('position', new THREE.BufferAttribute(position, 3))
+    .setAttribute('normal', new THREE.BufferAttribute(normal.slice(), 3))
+    .setAttribute('uv', new THREE.BufferAttribute(net.uv.slice(), 2));
+}
+
 /** Builds one solid out of many coloured pieces, so a whole cabinet or computer is drawn in one call. */
 export class Solid {
   private readonly pieces: THREE.BufferGeometry[] = [];
@@ -26,7 +47,7 @@ export class Solid {
   }
   /** A box with soft edges, which catch the light. */
   soft(size: V3, at: V3, color: string, radius = 0.004, turn?: { rx?: number; ry?: number; rz?: number }): this {
-    return this.add(new RoundedBoxGeometry(...size, 3, Math.min(radius, ...size.map((s) => s / 2.01))), at, color, turn);
+    return this.add(roundedBox(size, radius), at, color, turn);
   }
   /** A cylinder or a cone, standing up unless turned. */
   round(top: number, bottom: number, height: number, at: V3, color: string, turn?: { rx?: number; rz?: number }, sides = 28): this {

@@ -7,7 +7,7 @@ import { cableName, explain } from './messages';
 export const portKeyOf = (ref: PortRef) => `${ref.deviceId}::${ref.portId}`;
 
 /** What the 3D room knows: where a port is on the screen, and which one is under the pointer. */
-export const room3d: { where?: (ref: PortRef) => { x: number; y: number } | undefined; over?: PortRef } = {};
+export const room3d: { where?: (ref: PortRef) => { x: number; y: number } | undefined; over?: PortRef; /** The machine under a point of the screen. */ deviceAt?: (x: number, y: number) => Id | undefined } = {};
 
 /** The port under a point of the screen. */
 export function portUnder(x: number, y: number): PortRef | undefined {

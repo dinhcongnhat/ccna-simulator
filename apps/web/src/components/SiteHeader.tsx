@@ -119,16 +119,7 @@ export function SiteHeader({ view = 'home', tools }: { view?: string; tools?: Re
             </button>
           </div>
           {signedIn ? (
-            <>
-              <a className="home-btn site-overview" href="#/dashboard">
-                {t(locale, 'navOverview')}
-              </a>
-              <UserMenu
-                onNavigate={(hash) => {
-                  window.location.hash = hash;
-                }}
-              />
-            </>
+            <UserMenu onNavigate={(hash) => { window.location.hash = hash; }} />
           ) : (
             // An account is made from the sign-in page.
             <a className="home-btn" data-testid="header-login-btn" href={'#/login' + next}>

@@ -366,6 +366,13 @@
   color: var(--accent-hover);
   background: var(--accent-soft);
 }
+.r3d-quality {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: var(--fs-sm);
+}
 .r3d-overlay-bar .rack-filters > div {
   top: auto;
   bottom: calc(100% + 10px);

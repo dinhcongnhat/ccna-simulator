@@ -36,7 +36,7 @@ export function copyNetwork(original: Topology): NetworkCopy {
       printer: spec.printer,
       scannerOnly: spec.scannerOnly === true,
       voip: spec.voip,
-      portCount: d instanceof IosDevice ? layoutOf(physical(d)) : undefined,
+      portCount: d instanceof IosDevice || d instanceof Server ? layoutOf(physical(d)) : undefined,
       nic: d instanceof Server ? cageOf(d.nic) : undefined,
     });
     topology.add(copy);

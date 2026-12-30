@@ -1,10 +1,11 @@
 import { create } from 'zustand';
-import { LabRun } from '@ccna-sim/engine';
+import { IosDevice, LabRun } from '@ccna-sim/engine';
 import { cableTargets, mediaEver, planCable, planReplug, resolveDevicePortSpec, withoutCable } from '@ccna-sim/lab-domain';
+import { useHand } from '../features/rack/room3d/state';
 import { useUiPrefs } from '../i18n/locale';
 import { findAnyLab } from './customContent';
 import { fittedNote } from '../features/rack/messages';
-import type { DesktopApp } from '../features/devices/pc/Desktop';
+import type { DesktopApp } from '../features/devices/pc/DesktopPreview';
 import type {
   AcademyObjective,
   CableMedia,
@@ -122,6 +123,10 @@ export type DockTab = 'terminal' | 'gui' | 'capture' | 'objectives';
 
 interface StudioState {
   runtime: LabSessionRuntime;
+  /** The room or lab on screen; none until the Data Center has been opened. */
+  roomId?: string;
+  /** Being opened right now. */
+  opening?: string;
   /** When a CCNA engine lab from the 84-lab catalog is opened in 3D Rack Mode, its live LabRun grades objectives directly. */
   activeCcnaRun?: LabRun;
   activeCcnaLabId?: string;
@@ -147,7 +152,8 @@ interface StudioState {
   lastSavedAt?: number;
     hideCables: boolean;
   selectedCablesOnly: boolean;
-  lowQuality: boolean;
+  /** How much detail the 3D room is drawn with. */
+  quality: Quality;
   webglLost: boolean;
   inspectorOpen: boolean;
   /** The panel under the picture: closed until a console, capture or the objectives are asked for. */
@@ -177,7 +183,8 @@ interface StudioState {
   startMove: (deviceId?: Id) => void;
   setHideCables: (hide: boolean) => void;
   setSelectedCablesOnly: (only: boolean) => void;
-  setLowQuality: (low: boolean) => void;
+  /** `chosen` by hand: then it is kept, and no longer follows how fast the machine is. */
+  setQuality: (quality: Quality, chosen?: boolean) => void;
   setWebglLost: (lost: boolean) => void;
   setInspectorOpen: (open: boolean) => void;
   setTerminalOpen: (open: boolean) => void;
@@ -201,16 +208,98 @@ interface StudioState {
   redraw: () => void;
   gradeNow: (useWorker?: boolean) => Promise<LabGradeReport>;
   saveDraftNow: () => Promise<boolean>;
-  restoreSavedDraft: (sessionId?: string) => Promise<boolean>;
+  /** Opens a room or a lab as it was left, or as new with `fresh`. False when there is no such lab. */
+  openRoom: (id: string, options?: { fresh?: boolean }) => Promise<boolean>;
+  /** Writes down what is not saved yet, at once. */
+  flushDraft: () => Promise<void>;
   exportSnapshotJson: () => string;
   importSnapshotJson: (json: string) => { ok: boolean; message?: string };
-  loadVerticalSliceDemo: () => void;
-  loadCcnaLabIn3D: (labId: string) => boolean;
 }
 
-const initialRuntime = LabSessionRuntime.createVerticalSliceDemo('datacenter-default');
+export type Quality = 'low' | 'high' | 'ultra';
+const QUALITY_KEY = 'academy:room-quality';
+/** How the 3D room was asked to be drawn, once somebody chose it. */
+function savedQuality(): Quality | undefined {
+  try {
+    const saved = localStorage.getItem(QUALITY_KEY);
+    if (saved !== 'low' && saved !== 'high' && saved !== 'ultra') return undefined;
+    useHand.setState({ chosen: true });
+    return saved;
+  } catch {
+    return undefined;
+  }
+}
 
-function noticeFor(command: DomainCommand, projection: SessionProjection): string | undefined {
+/** The rooms that are always there. Each one, like every lab put in a rack, keeps a draft of its own. */
+const ROOMS = {
+  hall: { session: 'datacenter-hall', make: LabSessionRuntime.createHall, name: ['Data Center 3 tủ rack', 'Data Center with 3 racks'] },
+  'rack-42u': { session: 'datacenter-default', make: LabSessionRuntime.createVerticalSliceDemo, name: ['Rack 42U: Inter-VLAN', 'Rack 42U: Inter-VLAN'] },
+} as const;
+export type RoomId = keyof typeof ROOMS;
+export const DEFAULT_ROOM: RoomId = 'hall';
+export const isRoom = (id: string): id is RoomId => id in ROOMS;
+export const roomName = (id: RoomId, vi: boolean) => ROOMS[id].name[vi ? 0 : 1];
+const LAST_ROOM = 'academy:room';
+/** The address that opens a saved draft again. */
+export function addressOfDraft(sessionId: string): string {
+  const room = Object.entries(ROOMS).find(([, r]) => r.session === sessionId)?.[0] ?? sessionId.replace(/^dc-ccna-/, '');
+  return `#/datacenter?lab=${room}`;
+}
+/** What the Data Center opens with: what the address names, else the room it was left with. */
+export function wantedRoom(hash = window.location.hash): string {
+  const named = /[?&]lab=([\w-]+)/.exec(hash)?.[1];
+  if (named) return named;
+  return lastRoom() ?? DEFAULT_ROOM;
+}
+function lastRoom(): RoomId | undefined {
+  try {
+    const last = localStorage.getItem(LAST_ROOM);
+    return last && isRoom(last) ? last : undefined;
+  } catch {
+    // Private mode: the default will do.
+    return undefined;
+  }
+}
+/** Lets the page draw what it says about the wait before the work that makes it wait. */
+const painted = () =>
+  new Promise<void>((done) => {
+    if (typeof requestAnimationFrame === 'undefined' || document.hidden) return void setTimeout(done);
+    requestAnimationFrame(() => setTimeout(done));
+  });
+
+const rackIdOf = (labName: string) => labName.toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+/** A lab of the catalog, mounted in a rack. */
+function labInRack(run: LabRun, sessionId: string): LabSessionRuntime {
+  const { lab } = run;
+  const { physical, adapter } = wrapUpstreamLabRun(run);
+  return new LabSessionRuntime({
+    sessionId,
+    title: `Rack 3D: ${lab.title}`,
+    templateId: lab.id,
+    templateVersion: 1,
+    physical,
+    adapter,
+    objectives: lab.objectives.map((o, i) => ({
+      id: `ccna-obj-${i + 1}`,
+      title: o.text,
+      points: Math.round(100 / Math.max(1, lab.objectives.length)),
+      hint: o.hint,
+      check: { type: 'reachability', from: 'noop', toIpv4: '0.0.0.0', expectReachable: false },
+    })),
+  });
+}
+
+function noticeFor(command: DomainCommand, projection: SessionProjection, before: SessionProjection): string | undefined {
+  // Losing power or getting it back matters more than whatever cable it hung on.
+  const was = new Map(before.devices.map((d) => [d.id, d.powered]));
+  const turned = projection.devices.filter((d) => d.engineKind && was.has(d.id) && was.get(d.id) !== d.powered);
+  if (turned.length && !command.type.startsWith('history.')) {
+    const names = turned.length > 3 ? say(`${turned.length} thiết bị`, `${turned.length} devices`) : turned.map((d) => d.hostname).join(', ');
+    const off = !turned[0]!.powered;
+    const cord = off && turned.some((d) => d.powerSwitchOn && !d.ports.some((p) => p.role === 'power' && p.cabled));
+    if (cord) return say(`${names} mất điện vì rút dây nguồn. Cắm lại vào PDU để chạy tiếp.`, `${names} lost power with the cord. Plug it into a PDU to go on.`);
+    return off ? say(`${names} đã tắt.`, `${names} is off.`) : say(`${names} đã có điện và đang chạy.`, `${names} has power and is running.`);
+  }
   // Whose configuration goes on is the first thing people ask about a new stack.
   const joined = (command.type === 'batch' ? command.commands : [command]).find((c) => c.type === 'cable.connect' && c.media === 'stack');
   if (joined?.type === 'cable.connect') {
@@ -253,30 +342,47 @@ export function openPorts(s: Pick<StudioState, 'cableTool' | 'runtime' | 'projec
 }
 
 export const useStudio = create<StudioState>((set, get) => {
-  const scheduleAutosave = () => {
+  const scheduleAutosave = (soon = false) => {
+    if (!get().roomId) return;
     set({ saveStatus: 'unsaved' });
     if (typeof window === 'undefined') return;
-    if (autosaveTimer) window.clearTimeout(autosaveTimer);
-    autosaveTimer = window.setTimeout(() => {
-      void get().saveDraftNow();
-    }, 900);
+    if (autosaveTimer) clearTimeout(autosaveTimer);
+    autosaveTimer = window.setTimeout(() => void get().flushDraft(), soon ? 0 : 900);
   };
+  /** `write memory` was typed or clicked somewhere: then the lab itself is written down right away as well. */
+  let nvram: (string | undefined)[] = [];
+  const wroteMemory = () => {
+    const { runtime } = get();
+    const now = runtime.currentPhysical.devices.map((d) => {
+      const device = runtime.engineAdapter.ownDevice(d.id);
+      return device instanceof IosDevice ? device.startupConfig : undefined;
+    });
+    const wrote = now.some((text, i) => text !== nvram[i]);
+    nvram = now;
+    return wrote;
+  };
+  // A page that is closed or put away does not wait for the timer.
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => document.hidden && void get().flushDraft());
+    window.addEventListener('pagehide', () => void get().flushDraft());
+  }
+  // Empty until the Data Center is opened: other pages use parts of this store and should not wait for a network.
+  const empty = new LabSessionRuntime({ sessionId: 'datacenter-none' });
 
   return {
-    runtime: initialRuntime,
-    projection: initialRuntime.getProjection(),
+    runtime: empty,
+    projection: empty.getProjection(),
     viewMode: typeof window !== 'undefined' && window.innerWidth <= 900 ? 'rack-2d' : 'rack-3d',
-    selectedDeviceId: 'r1',
-    selectedIds: ['r1'],
+    selectedDeviceId: undefined,
+    selectedIds: [],
     rackFace: 'front',
     cableColorBy: 'type',
-    selectedRackId: 'rack1',
     cableTool: { active: false, media: 'auto', repeat: false },
     gradingBusy: false,
     saveStatus: 'saved',
     hideCables: false,
     selectedCablesOnly: false,
-    lowQuality: false,
+    quality: savedQuality() ?? 'high',
     webglLost: false,
     inspectorOpen: false,
     terminalOpen: false,
@@ -329,7 +435,16 @@ export const useStudio = create<StudioState>((set, get) => {
     startMove: (movingId) => set({ movingId, lastError: undefined }),
     setHideCables: (hideCables) => set({ hideCables }),
     setSelectedCablesOnly: (selectedCablesOnly) => set({ selectedCablesOnly }),
-    setLowQuality: (lowQuality) => set({ lowQuality }),
+    setQuality: (quality, chosen = false) => {
+      set({ quality });
+      if (!chosen) return;
+      useHand.setState({ chosen });
+      try {
+        localStorage.setItem(QUALITY_KEY, quality);
+      } catch {
+        // Private mode: it holds for this visit.
+      }
+    },
     setWebglLost: (webglLost) =>
       set((s) => ({
         webglLost,
@@ -432,15 +547,15 @@ export const useStudio = create<StudioState>((set, get) => {
     },
 
     dispatch: (command) => {
-      const { runtime } = get();
+      const { runtime, projection: before } = get();
       const res = runtime.execute(command);
       if (res.ok && res.projection) {
         set({
           projection: res.projection,
           lastError: undefined,
-          statusNotice: noticeFor(command, res.projection),
+          statusNotice: noticeFor(command, res.projection, before),
         });
-        scheduleAutosave();
+        scheduleAutosave(wroteMemory());
       } else if (!res.ok) {
         set({ lastError: res.error, statusNotice: undefined });
       }
@@ -471,7 +586,7 @@ export const useStudio = create<StudioState>((set, get) => {
         }
       }
       set({ projection: runtime.getProjection() });
-      scheduleAutosave();
+      scheduleAutosave(wroteMemory());
     },
 
     gradeNow: async (useWorker = false) => {
@@ -536,20 +651,82 @@ export const useStudio = create<StudioState>((set, get) => {
       return false;
     },
 
-    restoreSavedDraft: async (sessionId) => {
-      const { runtime } = get();
-      const targetId = sessionId ?? runtime.sessionId;
-      const draft = await loadLabDraft(targetId);
-      if (!draft) return false;
-      const loaded = runtime.loadSnapshotJson(draft.snapshotJson);
-      if (!loaded.ok) return false;
+    flushDraft: async () => {
+      if (autosaveTimer) clearTimeout(autosaveTimer);
+      autosaveTimer = undefined;
+      if (get().saveStatus !== 'unsaved') return;
+      await get().saveDraftNow();
+    },
+
+    openRoom: async (id, { fresh = false } = {}) => {
+      const lab = isRoom(id) ? undefined : findAnyLab(id);
+      if (!isRoom(id) && !lab) return false;
+      // What is on screen is written down under its own name before something else takes its place.
+      if (!fresh || get().roomId !== id) await get().flushDraft();
+      set({ opening: id });
+      await painted();
+      const session = lab ? `dc-ccna-${lab.id}` : ROOMS[id as RoomId].session;
+      const draft = fresh ? undefined : await loadLabDraft(session);
+      if (get().opening !== id) return true;
+      const run = lab && new LabRun(lab);
+      const make = () => (run ? labInRack(run, session) : ROOMS[id as RoomId].make(session));
+      let runtime: LabSessionRuntime | undefined;
+      if (draft) {
+        const saved = new LabSessionRuntime({ sessionId: session });
+        if (saved.loadSnapshotJson(draft.snapshotJson).ok) {
+          runtime = saved;
+          run?.follow((name) => saved.engineAdapter.ownDevice(rackIdOf(name)));
+        }
+      }
+      const restored = runtime !== undefined;
+      // Whoever built something in the one-rack room before there was a hall is told where it went.
+      const elsewhere = id === 'hall' && !draft && !fresh && !lastRoom() && (await loadLabDraft(ROOMS['rack-42u'].session)) !== undefined;
+      runtime ??= make();
+      const projection = runtime.getProjection();
+      // The large room is looked at as a whole first; in a small one there is something to begin with.
+      const first = id === 'hall' ? undefined : (projection.devices.find((d) => d.engineKind === 'router') ?? projection.devices.find((d) => d.engineKind) ?? projection.devices[0]);
+      if (autosaveTimer) clearTimeout(autosaveTimer);
+      autosaveTimer = undefined;
+      const title = lab ? lab.title : roomName(id as RoomId, useUiPrefs.getState().locale === 'vi');
       set({
-        projection: loaded.projection,
+        runtime,
+        roomId: id,
+        opening: undefined,
+        activeCcnaRun: run,
+        activeCcnaLabId: lab?.id,
+        projection,
+        selectedDeviceId: first?.id,
+        selectedIds: first ? [first.id] : [],
+        portZoomId: undefined,
+        guiConfigDeviceId: undefined,
+        selectedRackId: projection.racks[0]?.id,
+        selectedCableId: undefined,
+        selectedPortRef: undefined,
+        cableTool: { active: false, media: 'auto', repeat: false },
+        movingId: undefined,
+        gradeReport: undefined,
+        lastError: draft && !restored ? { code: 'VALIDATION_ERROR', message: say(`Bản lưu của "${title}" không mở được, đây là bản mới.`, `The saved "${title}" could not be opened, so this is a new one.`) } : undefined,
         saveStatus: 'saved',
-        lastSavedAt: draft.updatedAt,
-        lastError: undefined,
-        statusNotice: say(`Đã mở lại bản nháp "${draft.title}".`, `Draft "${draft.title}" is open again.`),
+        lastSavedAt: restored ? draft?.updatedAt : undefined,
+        statusNotice: restored
+          ? say(`Đã mở lại "${title}" như lúc bạn rời đi.`, `"${title}" is open again as you left it.`)
+          : fresh
+            ? say(`"${title}" đã về như mới.`, `"${title}" is as new again.`)
+            : lab
+              ? say(`Đã đặt bài lab "${title}" vào tủ rack (${projection.devices.length} thiết bị).`, `Lab "${title}" is in the rack (${projection.devices.length} devices).`)
+              : elsewhere
+                ? say('Đây là phòng máy mới với 3 tủ rack. Phòng Rack 42U bạn đã làm vẫn còn: mở lại trong nút ⋯, mục Mở bài mẫu.', 'This is the new room with 3 racks. The Rack 42U you worked on is still there: open it from ⋯, Open a sample lab.')
+                : undefined,
       });
+      wroteMemory();
+      if (fresh) scheduleAutosave(true);
+      if (!lab) {
+        try {
+          localStorage.setItem(LAST_ROOM, id);
+        } catch {
+          // Private mode: next time it opens with the default.
+        }
+      }
       return true;
     },
 
@@ -580,63 +757,5 @@ export const useStudio = create<StudioState>((set, get) => {
       return { ok: true };
     },
 
-    loadVerticalSliceDemo: () => {
-      const fresh = LabSessionRuntime.createVerticalSliceDemo('datacenter-default');
-      set({
-        runtime: fresh,
-        activeCcnaRun: undefined,
-        activeCcnaLabId: undefined,
-        projection: fresh.getProjection(),
-        selectedDeviceId: 'r1',
-        selectedIds: ['r1'],
-        portZoomId: undefined,
-        selectedRackId: 'rack1',
-        selectedCableId: undefined,
-        selectedPortRef: undefined,
-        gradeReport: undefined,
-        lastError: undefined,
-        statusNotice: say('Đã đặt lại tủ rack mẫu.', 'The sample rack is back.'),
-      });
-      scheduleAutosave();
-    },
-
-    loadCcnaLabIn3D: (labId) => {
-      const lab = findAnyLab(labId);
-      if (!lab) return false;
-      const run = new LabRun(lab);
-      const { physical, adapter } = wrapUpstreamLabRun(run);
-      const fresh = new LabSessionRuntime({
-        sessionId: `dc-ccna-${lab.id}`,
-        title: `Rack 3D: ${lab.title}`,
-        templateId: lab.id,
-        templateVersion: 1,
-        physical,
-        adapter,
-        objectives: lab.objectives.map((o, i) => ({
-          id: `ccna-obj-${i + 1}`,
-          title: o.text,
-          points: Math.round(100 / Math.max(1, lab.objectives.length)),
-          hint: o.hint,
-          check: { type: 'reachability', from: 'noop', toIpv4: '0.0.0.0', expectReachable: false },
-        })),
-      });
-      const proj = fresh.getProjection();
-      set({
-        runtime: fresh,
-        activeCcnaRun: run,
-        activeCcnaLabId: lab.id,
-        projection: proj,
-        selectedDeviceId: proj.devices[0]?.id,
-        selectedIds: proj.devices.slice(0, 1).map((d) => d.id),
-        portZoomId: undefined,
-        selectedRackId: proj.racks[0]?.id,
-        selectedCableId: undefined,
-        selectedPortRef: undefined,
-        gradeReport: undefined,
-        lastError: undefined,
-        statusNotice: say(`Đã đặt bài lab "${lab.title}" vào tủ rack (${proj.devices.length} thiết bị).`, `Lab "${lab.title}" is in the rack (${proj.devices.length} devices).`),
-      });
-      return true;
-    },
   };
 });

@@ -57,9 +57,19 @@ const ADDRESS_ITEMS: Item[] = [
   ...ROUTING6_IF.slice(0, 7),
 ];
 
+/** Object NAT, found with the objects and again with the rest of NAT. */
+const OBJECT_NAT = value('nat', ['NAT của đối tượng', 'Translation of this object'], 'nat ({real},{mapped}) {kind} {to}[ service {proto} {rport} {mport}]', [
+  zone('real', ['Từ vùng', 'From zone'], 'inside', { suggest: (d) => ['any', ...zones(d)] }),
+  zone('mapped', ['Ra vùng', 'To zone'], 'outside', { suggest: (d) => ['any', ...zones(d)] }),
+  pick('kind', ['Kiểu', 'Type'], [['static', ['Tĩnh (publish máy chủ)', 'Static (publish a server)']], ['dynamic', ['Động (ra Internet)', 'Dynamic (to the Internet)']]]),
+  p('to', ['Đổi thành', 'Translated to'], 'text', '203.0.113.10', { pattern: '(?:interface ipv6|\\S+)', suggest: (d) => ['interface', 'interface ipv6', ...netNames(d)] }),
+  { key: 'proto', label: ['Chuyển tiếp cổng', 'Port forwarding'], kind: 'select', options: [['', ['Không', 'No']], 'tcp', 'udp'], example: 'tcp' },
+  p('rport', ['Cổng thật', 'Real port'], 'text', '80'), p('mport', ['Cổng bên ngoài', 'Outside port'], 'text', '8080'),
+], { clear: 'no nat' });
+
 export const FIREWALL_SECTIONS: Section[] = [
   {
-    id: 'fw-zones', group: 'interfaces', only: 'firewall', label: ['Cổng và vùng', 'Ports and zones'],
+    id: 'fw-zones', group: 'interfaces', only: 'firewall', label: ['Cổng và vùng', 'Ports and zones'], wizard: 'fw-setup',
     intro: ['Mỗi cổng thuộc một vùng có tên. Khi chưa có chính sách, vùng tin cậy cao được đi sang vùng thấp hơn, chiều ngược lại bị chặn.', 'Every port belongs to a named zone. Without policies, a zone may reach zones of lower trust, and not the other way round.'],
     blocks: [{ id: 'if', label: ['Cổng', 'Interface'], header: 'interface {name}', keys: [NAME_IF('GigabitEthernet0/1', '[A-Za-z]*(?:Ethernet|GigE)[\\d/]+')], items: [ENABLED, DESCRIPTION, ...ZONE_ITEMS, ...ADDRESS_ITEMS, SPEED, DUPLEX,
       value('channel', ['Gộp vào port-channel', 'Member of a port-channel'], 'channel-group {id} mode {mode}', [p('id', ['Số', 'Number'], 'number', '1'), pick('mode', ['Chế độ', 'Mode'], [['active', ['active (LACP)', 'active (LACP)']], ['passive', ['passive (LACP)', 'passive (LACP)']], ['on', ['on (không LACP)', 'on (no LACP)']]])], { clear: 'no channel-group', hint: ['Cổng thành viên không có vùng và IP riêng: đặt ở mục Port-channel.', 'A member has no zone or address of its own: set them under Port-channels.'] })] }],
@@ -108,6 +118,26 @@ export const FIREWALL_SECTIONS: Section[] = [
     ],
   },
   {
+    id: 'fw-nat', group: 'policy', only: 'firewall', label: ['NAT', 'NAT'], wizard: ['nat-out', 'nat-publish', 'nat-exempt'],
+    intro: ['Đổi địa chỉ khi đi qua tường lửa: cho mạng nội bộ ra Internet, đưa máy chủ ra ngoài, hoặc giữ nguyên địa chỉ vào VPN. Bảng dưới xếp theo đúng thứ tự tường lửa xét.', 'Changes addresses on the way through: lets a network out, publishes a server, or keeps addresses unchanged into a VPN. The table shows the rules in the order they are tried.'],
+    blocks: [{
+      id: 'natObject', label: ['NAT của từng máy hoặc mạng', 'NAT of one host or network'], header: 'object network {name}', keys: [p('name', NAME, 'text', 'WEB-SERVER')], editable: true,
+      items: [
+        value('host', ['Một máy (IPv4 hoặc IPv6)', 'One host (IPv4 or IPv6)'], 'host {ip}', [p('ip', IP, 'text', '10.99.0.10', { pattern: ANY_IP })]),
+        value('subnet', ['Một mạng', 'A network'], 'subnet {net} {mask}', [p('net', NET, 'ip', '10.99.0.0'), p('mask', MASK, 'mask', '255.255.255.0')]),
+        OBJECT_NAT,
+      ],
+    }, {
+      id: 'nat', label: ['NAT theo chính sách, xét trước', 'Policy NAT, tried first'],
+      items: [list('rules', ['Quy tắc', 'Rules'], 'nat ({real},{mapped}) source {kind} {src} {to}[ destination static {dmap} {dreal}]', [
+        zone('real', ['Từ vùng', 'From zone']), zone('mapped', ['Ra vùng', 'To zone'], 'outside'),
+        pick('kind', ['Kiểu', 'Type'], [['static', ['Tĩnh', 'Static']], ['dynamic', ['Động', 'Dynamic']]]),
+        p('src', ['Nguồn', 'Source'], 'text', 'LAN', { suggest: (d) => ['any', ...netNames(d)] }), p('to', ['Đổi thành', 'Translated to'], 'text', 'LAN', { pattern: '(?:interface ipv6|\\S+)', suggest: (d) => ['interface', 'interface ipv6', ...netNames(d)] }),
+        p('dmap', ['Đích (như bên trong thấy)', 'Destination (as seen inside)'], 'text', 'BRANCH', { suggest: netNames }), p('dreal', ['Đích thật', 'Real destination'], 'text', 'BRANCH', { suggest: netNames }),
+      ])],
+    }],
+  },
+  {
     id: 'fw-objects', group: 'policy', only: 'firewall', label: ['Đối tượng và nhóm', 'Objects and groups'],
     intro: ['Đặt tên cho máy, mạng và dịch vụ rồi dùng trong chính sách. Đổi đối tượng là đổi mọi quy tắc dùng nó.', 'Name hosts, networks and services and use them in policies. Changing an object changes every rule that uses it.'],
     blocks: [
@@ -119,14 +149,7 @@ export const FIREWALL_SECTIONS: Section[] = [
           value('subnet6', ['Một mạng IPv6', 'An IPv6 network'], 'subnet {net}', [p('net', NET, 'text', '2001:db8:99::/64', { pattern: NET6 })]),
           value('range', ['Một dải', 'A range'], 'range {from} {to}', [p('from', ['Từ', 'From'], 'text', '10.99.0.20', { pattern: ANY_IP }), p('to', ['Đến', 'To'], 'text', '10.99.0.30', { pattern: ANY_IP })], { hint: ['Mỗi đối tượng chỉ giữ một trong các kiểu trên.', 'An object holds only one of these.'] }),
           DESCRIPTION,
-          value('nat', ['NAT của đối tượng', 'Translation of this object'], 'nat ({real},{mapped}) {kind} {to}[ service {proto} {rport} {mport}]', [
-            zone('real', ['Từ vùng', 'From zone'], 'inside', { suggest: (d) => ['any', ...zones(d)] }),
-            zone('mapped', ['Ra vùng', 'To zone'], 'outside', { suggest: (d) => ['any', ...zones(d)] }),
-            pick('kind', ['Kiểu', 'Type'], [['static', ['Tĩnh (publish máy chủ)', 'Static (publish a server)']], ['dynamic', ['Động (ra Internet)', 'Dynamic (to the Internet)']]]),
-            p('to', ['Đổi thành', 'Translated to'], 'text', '203.0.113.10', { pattern: '(?:interface ipv6|\\S+)', suggest: (d) => ['interface', 'interface ipv6', ...netNames(d)] }),
-            { key: 'proto', label: ['Chuyển tiếp cổng', 'Port forwarding'], kind: 'select', options: [['', ['Không', 'No']], 'tcp', 'udp'], example: 'tcp' },
-            p('rport', ['Cổng thật', 'Real port'], 'text', '80'), p('mport', ['Cổng bên ngoài', 'Outside port'], 'text', '8080'),
-          ], { clear: 'no nat' }),
+          OBJECT_NAT,
         ],
       },
       { id: 'svc', label: ['Dịch vụ', 'Service object'], header: 'object service {name}', keys: [p('name', NAME, 'text', 'APP-PORTS')], editable: true, items: [value('service', ['Dịch vụ', 'Service'], 'service {svc}', [p('svc', ['Giao thức và cổng', 'Protocol and ports'], 'rest', 'tcp destination range 8000 8010', { pattern: SERVICE })]), DESCRIPTION] },
@@ -139,19 +162,6 @@ export const FIREWALL_SECTIONS: Section[] = [
         items: [DESCRIPTION, list('ports', ['Cổng (nhóm tcp hoặc udp)', 'Ports (tcp or udp groups)'], 'port-object {ports}', [p('ports', ['Cổng', 'Ports'], 'text', 'eq 8443', { pattern: '(?:eq \\S+|range \\S+ \\S+)' })]), list('members', ['Dịch vụ', 'Services'], 'service-object {svc}', [p('svc', ['Dịch vụ', 'Service'], 'rest', 'tcp destination eq 8443', { pattern: `(?:${SERVICE}|object \\S+)`, suggest: (d) => [...policy(d).services.keys()].map((n) => `object ${n}`) })]), list('groups', ['Nhóm con', 'Nested groups'], 'group-object {name}', [p('name', NAME, 'text', 'OTHERS')])],
       },
     ],
-  },
-  {
-    id: 'fw-nat', group: 'policy', only: 'firewall', label: ['NAT theo chính sách', 'Policy NAT'],
-    intro: ['Quy tắc ở đây được xét trước NAT của từng đối tượng. Thường dùng để giữ nguyên địa chỉ khi đi vào VPN.', 'These rules are tried before the translations of single objects. They usually keep addresses unchanged into a VPN.'],
-    blocks: [{
-      id: 'nat', label: ['NAT', 'NAT'],
-      items: [list('rules', ['Quy tắc', 'Rules'], 'nat ({real},{mapped}) source {kind} {src} {to}[ destination static {dmap} {dreal}]', [
-        zone('real', ['Từ vùng', 'From zone']), zone('mapped', ['Ra vùng', 'To zone'], 'outside'),
-        pick('kind', ['Kiểu', 'Type'], [['static', ['Tĩnh', 'Static']], ['dynamic', ['Động', 'Dynamic']]]),
-        p('src', ['Nguồn', 'Source'], 'text', 'LAN', { suggest: (d) => ['any', ...netNames(d)] }), p('to', ['Đổi thành', 'Translated to'], 'text', 'LAN', { pattern: '(?:interface ipv6|\\S+)', suggest: (d) => ['interface', 'interface ipv6', ...netNames(d)] }),
-        p('dmap', ['Đích (như bên trong thấy)', 'Destination (as seen inside)'], 'text', 'BRANCH', { suggest: netNames }), p('dreal', ['Đích thật', 'Real destination'], 'text', 'BRANCH', { suggest: netNames }),
-      ])],
-    }],
   },
   {
     id: 'fw-inspect', group: 'policy', only: 'firewall', label: ['Kiểm tra gói và giới hạn', 'Inspection and limits'],

@@ -62,7 +62,7 @@ for (const rate of [1, 4])
     });
 
     test('dragging a device in the Data Center diagram leaves every other device alone', async ({ page }) => {
-      await page.goto('./#/datacenter');
+      await page.goto('./#/datacenter?lab=rack-42u');
       await page.getByTestId('view-tab-2d').click();
       await expect(page.getByTestId('studio2d-node-sw1')).toBeVisible();
       await slow(page, rate);
@@ -103,7 +103,7 @@ test('commands typed in a lab do not make the diagram blink', async ({ page }) =
 });
 
 test('the flat rack is drawn again only when another slot is pointed at', async ({ page }) => {
-  await page.goto('./#/datacenter');
+  await page.goto('./#/datacenter?lab=rack-42u');
   const id = (x: string) => page.getByTestId(x);
   await id('view-tab-rack2d').click();
   const [name, below] = [page.locator('[data-chassis="r1"] .r2d-dev-select'), id('rack2d-u-37')];

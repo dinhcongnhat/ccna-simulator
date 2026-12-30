@@ -23,10 +23,8 @@ export function TermShelf({
   vi,
   selected,
   onSelect,
-  completed,
 }: {
   vi: boolean;
-  completed?: number[];
   selected?: number;
   onSelect?: (term: number) => void;
 }) {
@@ -49,16 +47,10 @@ export function TermShelf({
                 <span className="volume-index">{'0' + number}</span>
               </span>
             </span>
-            {completed && (
-              <span aria-hidden="true" className="shelf-meter">
-                <span style={{ width: ((completed[number - 1] ?? 0) / Math.max(1, modules.length)) * 100 + '%' }} />
-              </span>
-            )}
             <span className="volume-label">
               {name}
               <span>
                 {' '}
-                · {completed ? `${completed[number - 1]}/` : ''}
                 {modules.length} {vi ? 'chương' : 'chapters'}
               </span>
             </span>

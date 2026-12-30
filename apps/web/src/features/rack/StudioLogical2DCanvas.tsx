@@ -1,5 +1,5 @@
 import {hardwareOver,dropHardware} from './hardwareDrop';
-import { MonitorButton } from '../devices/pc/Desktop';
+import { MonitorButton } from '../devices/pc/DesktopPreview';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { Annotation } from '@ccna-sim/engine';
@@ -222,6 +222,7 @@ export const StudioLogical2DCanvas = memo(function StudioLogical2DCanvas({media}
   return (
     <div className="s2d-wrap" data-testid="studio-logical-2d">
       <ReactFlow
+        proOptions={{ hideAttribution: true }}
         onInit={flow=>{project.current=flow.screenToFlowPosition}}
         onDragOver={e=>hardwareOver(e,false)}
         onDrop={e=>{

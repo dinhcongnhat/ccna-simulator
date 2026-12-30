@@ -594,6 +594,7 @@ export interface PowerGraphResolution {
  * Pure power graph resolver:
  * - Power cables connect a PDU outlet (`iec-c13`) to a device PSU (`iec-c14`).
  * - A PDU supplies power on an outlet iff `pdu.powerSwitchOn` and `pdu.pduOutlets?.[portId] !== false`.
+ * - Plugging a cord in puts a device in `physical-pdu` mode for good, so pulling the last cord turns it off.
  * - If a device uses `physical-pdu` mode OR has at least one power cable plugged in OR `state.requirePhysicalPower` is true:
  *     device is powered iff `device.powerSwitchOn && activePduFeeds >= 1` (dual-PSU redundancy supported!).
  * - Otherwise (`virtual-default` with no power cables): powered iff `device.powerSwitchOn`, explicitly labeled as virtual bench power.

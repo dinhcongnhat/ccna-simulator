@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { Firewall, L3Device, Router, isValidIp, networkAddress, parsePrefix, prefixToMask, type Interface, type IosDevice } from '@ccna-sim/engine';
 import { applyCommands, type ApplyError, type Label, type Values } from './model';
 
-export type WizardId = 'vpn' | 'access' | 'tls' | 'fw-dial' | 'dial' | 'bras' | 'two-lines';
+export type WizardId = 'nat-out' | 'nat-publish' | 'nat-exempt' | 'fw-setup' | 'vpn' | 'access' | 'tls' | 'fw-dial' | 'dial' | 'bras' | 'two-lines';
 
 interface Field {
   key: string;
@@ -333,7 +333,139 @@ const twoLines: Wizard = {
   },
 };
 
-export const WIZARDS: Record<WizardId, Wizard> = { vpn: siteToSite, access: userAccess, tls: readTls, 'fw-dial': firewallDial, dial: routerDial, bras: provider, 'two-lines': twoLines };
+// ---------------------------------------------------------------- NAT and the first setup of a firewall
+
+const PORT = (v: string) => /^[1-9]\d{0,4}$/.test(v) && Number(v) < 65536;
+const PUBLIC = (v: string) => v === 'interface' || IP(v);
+/** An object name nobody uses for something else. */
+const newName = (d: IosDevice, base: string) => {
+  const taken = (d as Firewall).engine.policy.networks;
+  let name = base;
+  for (let n = 2; taken.has(name); n++) name = `${base}-${n}`;
+  return name;
+};
+/** The list that guards what comes in from a zone, and what is needed to attach it when there is none. */
+function guard(d: IosDevice, z: string): { list: string; attach: string[] } {
+  const now = (d as Firewall).engine.groups.in.get(z);
+  const list = now ?? `${z.toUpperCase()}-IN`;
+  return { list, attach: now ? [] : [`access-group ${list} in interface ${z}`] };
+}
+
+const natOut: Wizard = {
+  open: ['Cho một mạng ra Internet (PAT)', 'Let a network out to the Internet (PAT)'],
+  create: ['Tạo quy tắc', 'Add the rule'],
+  done: ['Đã tạo. Mọi máy trong mạng này ra Internet bằng địa chỉ công khai đã chọn.', 'Added. Everyone in this network goes out with the public address you chose.'],
+  needs: twoZones,
+  fields: (d) => {
+    const zones = zoneNames(d);
+    const here = lan(zoned(d).at(-1));
+    return [
+      { key: 'inside', label: ['Từ vùng', 'From zone'], options: zones, value: zones.at(-1), check: ANY },
+      { key: 'outside', label: ['Ra vùng', 'To zone'], options: zones, value: zones[0], check: ANY },
+      { key: 'net', label: ['Mạng nội bộ', 'Inside network'], example: '10.0.0.0', value: here.net, check: IP },
+      { key: 'mask', label: ['Mask', 'Mask'], value: here.mask, check: MASK },
+      { key: 'public', label: ['Đổi thành: interface, hoặc một IP công khai', 'Translate to: interface, or a public address'], value: 'interface', check: PUBLIC },
+    ];
+  },
+  conflict: (v) => v.inside === v.outside,
+  commands: (d, v) => [`object network ${newName(d, `${v.inside!.toUpperCase()}-OUT`)}`, `subnet ${net(v.net!, v.mask!)}`, `nat (${v.inside},${v.outside}) dynamic ${v.public}`, 'exit'],
+};
+
+const natPublish: Wizard = {
+  open: ['Đưa máy chủ ra Internet (mở cổng)', 'Publish a server (port forwarding)'],
+  create: ['Mở cổng', 'Publish'],
+  done: ['Đã mở. Người ngoài vào bằng địa chỉ và cổng công khai, tường lửa chuyển tới máy chủ.', 'Published. People outside use the public address and port, and the firewall passes them on.'],
+  needs: twoZones,
+  fields: (d) => {
+    const zones = zoneNames(d);
+    return [
+      { key: 'name', label: ['Tên máy chủ', 'Server name'], value: newName(d, 'WEB-SERVER'), check: NAME },
+      { key: 'inside', label: ['Máy chủ ở vùng', 'Zone of the server'], options: zones, value: zones.find((z) => /dmz/i.test(z)) ?? zones.at(-1), check: ANY },
+      { key: 'server', label: ['IP thật của máy chủ', 'Real address of the server'], example: '10.0.0.10', check: IP },
+      { key: 'outside', label: ['Người dùng vào từ vùng', 'People come from zone'], options: zones, value: zones[0], check: ANY },
+      { key: 'public', label: ['IP công khai (hoặc interface)', 'Public address (or interface)'], value: 'interface', check: PUBLIC },
+      { key: 'proto', label: ['Giao thức', 'Protocol'], options: ['tcp', 'udp'], value: 'tcp', check: ANY },
+      { key: 'port', label: ['Cổng trên máy chủ', 'Port on the server'], value: '443', check: PORT },
+      { key: 'mapped', label: ['Cổng công khai', 'Public port'], value: '443', check: PORT },
+      { key: 'allow', label: ['Mở luôn trong chính sách', 'Allow it in the policy as well'], options: YES_NO, value: 'yes', check: ANY },
+    ];
+  },
+  conflict: (v) => v.inside === v.outside,
+  commands: (d, v) => {
+    const { list, attach } = guard(d, v.outside!);
+    return [
+      `object network ${v.name}`, `host ${v.server}`, `nat (${v.inside},${v.outside}) static ${v.public} service ${v.proto} ${v.port} ${v.mapped}`, 'exit',
+      // Above whatever closes the list. The policy sees the real address and port, after translation.
+      ...(v.allow === 'yes' ? [`access-list ${list} line 1 extended permit ${v.proto} any object ${v.name} eq ${v.port}`, ...attach] : []),
+    ];
+  },
+};
+
+const natExempt: Wizard = {
+  open: ['Giữ nguyên địa chỉ khi đi tới một mạng (cho VPN)', 'Keep addresses unchanged towards a network (for a VPN)'],
+  create: ['Tạo quy tắc', 'Add the rule'],
+  done: ['Đã tạo. Lưu lượng giữa hai mạng này không bị đổi địa chỉ.', 'Added. Traffic between these two networks is not translated.'],
+  needs: twoZones,
+  fields: (d) => {
+    const zones = zoneNames(d);
+    const here = lan(zoned(d).at(-1));
+    return [
+      { key: 'inside', label: ['Từ vùng', 'From zone'], options: zones, value: zones.at(-1), check: ANY },
+      { key: 'outside', label: ['Ra vùng', 'To zone'], options: zones, value: zones[0], check: ANY },
+      { key: 'local', label: ['Mạng ở đây', 'Network here'], example: '10.0.0.0', value: here.net, check: IP },
+      { key: 'localMask', label: ['Mask', 'Mask'], value: here.mask, check: MASK },
+      { key: 'remote', label: ['Mạng bên kia', 'Network over there'], example: '10.2.0.0', check: IP },
+      { key: 'remoteMask', label: ['Mask bên kia', 'Mask over there'], value: '255.255.255.0', check: MASK },
+    ];
+  },
+  conflict: (v) => v.inside === v.outside,
+  commands: (d, v) => {
+    const [here, there] = [newName(d, 'KEEP-LOCAL'), newName(d, 'KEEP-REMOTE')];
+    return [
+      `object network ${here}`, `subnet ${net(v.local!, v.localMask!)}`, 'exit', `object network ${there}`, `subnet ${net(v.remote!, v.remoteMask!)}`, 'exit',
+      `nat (${v.inside},${v.outside}) source static ${here} ${here} destination static ${there} ${there}`,
+    ];
+  },
+};
+
+const firstSetup: Wizard = {
+  open: ['Thiết lập nhanh: ra Internet, NAT và DHCP', 'Quick setup: Internet, NAT and DHCP'],
+  create: ['Thiết lập', 'Set up'],
+  done: ['Đã thiết lập. Máy trong mạng nội bộ ra được Internet.', 'Done. Computers inside can reach the Internet.'],
+  fields: (d) => {
+    const ports = d.interfaces.filter((i) => i.kind === 'physical').map((i) => i.name);
+    const of = (z: string, k: number) => d.interfaces.find((i) => i.nameif === z)?.name ?? ports[k];
+    const [out, within] = [d.interfaces.find((i) => i.nameif === 'outside'), d.interfaces.find((i) => i.nameif === 'inside')];
+    return [
+      { key: 'out', label: ['Cổng nối nhà mạng', 'Port to the provider'], options: ports, value: of('outside', 0), check: ANY },
+      { key: 'outIp', label: ['IP công khai', 'Public address'], example: '203.0.113.2', value: out?.ip?.address, check: IP },
+      { key: 'outMask', label: ['Mask', 'Mask'], value: out?.ip ? prefixToMask(out.ip.prefix) : '255.255.255.252', check: MASK },
+      { key: 'gateway', label: ['Gateway nhà mạng', 'Gateway of the provider'], example: '203.0.113.1', value: (d as Firewall).staticRoutes.find((r) => r.prefix === 0)?.nextHop, check: IP },
+      { key: 'in', label: ['Cổng nối mạng nội bộ', 'Port to the inside'], options: ports, value: of('inside', 1), check: ANY },
+      { key: 'inIp', label: ['IP nội bộ của tường lửa', 'Inside address of the firewall'], value: within?.ip?.address ?? '192.168.1.1', check: IP },
+      { key: 'inMask', label: ['Mask nội bộ', 'Inside mask'], value: within?.ip ? prefixToMask(within.ip.prefix) : '255.255.255.0', check: MASK },
+      { key: 'first', label: ['DHCP: cấp từ (bỏ trống nếu không dùng)', 'DHCP: first address (empty for none)'], example: '192.168.1.50', check: optional(IP) },
+      { key: 'last', label: ['DHCP: đến', 'DHCP: last address'], example: '192.168.1.150', check: optional(IP) },
+      { key: 'dns', label: ['DNS cho máy con (có thể bỏ trống)', 'DNS for the computers (optional)'], example: '192.168.1.10', check: optional(IP) },
+    ];
+  },
+  conflict: (v) => v.out === v.in || Boolean(v.first) !== Boolean(v.last),
+  commands: (d, v) => {
+    const old = (d as Firewall).staticRoutes.filter((r) => r.prefix === 0 && r.nextHop && r.nextHop !== v.gateway);
+    const has = [...(d as Firewall).engine.nat.byObject.values()].some((r) => r.kind === 'dynamic' && r.real === 'inside' && r.mapped === 'outside');
+    return [
+      `interface ${v.out}`, 'nameif outside', 'security-level 0', `ip address ${v.outIp} ${v.outMask}`, 'no shutdown', 'exit',
+      `interface ${v.in}`, 'nameif inside', 'security-level 100', `ip address ${v.inIp} ${v.inMask}`, 'no shutdown', 'exit',
+      ...old.map((r) => `no route ${d.findIface(r.exitInterface ?? '')?.nameif ?? 'outside'} 0.0.0.0 0.0.0.0 ${r.nextHop}`),
+      `route outside 0.0.0.0 0.0.0.0 ${v.gateway}`,
+      ...(has ? [] : [`object network ${newName(d, 'INSIDE-OUT')}`, `subnet ${net(v.inIp!, v.inMask!)}`, 'nat (inside,outside) dynamic interface', 'exit']),
+      'policy-map global_policy', 'class inspection_default', 'inspect icmp', 'exit', 'exit',
+      ...(v.first ? [`dhcpd address ${v.first}-${v.last} inside`, ...(v.dns ? [`dhcpd dns ${v.dns} interface inside`] : []), 'dhcpd enable inside'] : []),
+    ];
+  },
+};
+
+export const WIZARDS: Record<WizardId, Wizard> = { 'nat-out': natOut, 'nat-publish': natPublish, 'nat-exempt': natExempt, 'fw-setup': firstSetup, vpn: siteToSite, access: userAccess, tls: readTls, 'fw-dial': firewallDial, dial: routerDial, bras: provider, 'two-lines': twoLines };
 
 /** The fields as they start out. */
 export const wizardValues = (id: WizardId, d: IosDevice): Values => Object.fromEntries(WIZARDS[id].fields(d).map((f) => [f.key, f.value ?? '']));

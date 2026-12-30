@@ -186,7 +186,6 @@
   }
 }
 
-.route-progress { display: grid; place-items: center; min-height: 50vh; }
 .insp-title .device-icon, strong .device-icon { vertical-align: middle; }
 @container device-tools (max-width: 1620px) {
   .sandbox-bar .tb-group-label, .sandbox-bar .tb-caption { display: none; }

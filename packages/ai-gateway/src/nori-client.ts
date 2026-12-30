@@ -72,6 +72,10 @@ export function isLocalProfile(p: LlmProviderProfile): boolean {
   }
 }
 
+/** A header can carry nothing else, and no key has anything else in it. */
+const canBeKey = (key: string) => /^[\x20-\x7e]*$/.test(key);
+const NOT_A_KEY = { ok: false as const, code: 'AUTH_INVALID', message: 'This is not an API key.' };
+
 /** Hides the key in anything shown to the learner. */
 export function redactSecrets(text: string, secrets: string[] = []): string {
   let out = text;
@@ -146,6 +150,7 @@ export async function askNori(q: NoriQuestion, call: NoriCall): Promise<NoriAnsw
       }
     },
   };
+  if (own && !canBeKey(own.apiKey)) return NOT_A_KEY;
   const run = call.fetchImpl ?? fetch;
   const secrets = own?.apiKey ? [own.apiKey] : [];
   try {
@@ -218,7 +223,7 @@ export async function askNori(q: NoriQuestion, call: NoriCall): Promise<NoriAnsw
     return end.done ? { ok: true, remaining: end.remaining ?? undefined, tried } : { ok: false, code: 'UPSTREAM_ERROR', message: '' };
   } catch (err) {
     if (signal?.aborted) return { ok: false, code: 'STOPPED', message: '' };
-    return { ok: false, code: 'NETWORK_ERROR', message: redactSecrets((err as Error)?.message ?? '', secrets) };
+    return { ok: false, code: own && isLocalProfile(own) ? 'LOCAL_UNREACHABLE' : 'NETWORK_ERROR', message: redactSecrets((err as Error)?.message ?? '', secrets) };
   }
 }
 
@@ -307,13 +312,14 @@ export async function fetchProviderModels(own: LlmProviderProfile, call: SetupCa
       const list = ((await resp.json()) as { data?: DiscoveredModel[] }).data ?? [];
       return { ok: true, models: list.filter((m) => m.id).sort((a, b) => a.id.localeCompare(b.id)) };
     } catch (err) {
-      return { ok: false, code: 'NETWORK_ERROR', message: (err as Error)?.message ?? '' };
+      return { ok: false, code: 'LOCAL_UNREACHABLE', message: (err as Error)?.message ?? '' };
     }
   }
   return setup('/llm/models', { providerId: own.providerId, baseUrl: own.baseUrl }, own, call, async (resp) => ({ ok: true, models: ((await resp.json()) as { models?: DiscoveredModel[] }).models ?? [] }));
 }
 
 async function setup<T>(path: string, body: object, own: LlmProviderProfile, call: SetupCall, read: (resp: Response) => Promise<T>) {
+  if (!canBeKey(own.apiKey)) return NOT_A_KEY;
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (own.apiKey) headers['X-LLM-API-Key'] = own.apiKey;
   if (call.token) headers.Authorization = `Bearer ${call.token}`;

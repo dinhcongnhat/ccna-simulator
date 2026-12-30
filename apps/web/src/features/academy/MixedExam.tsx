@@ -74,6 +74,8 @@ const name = (a: Attempt) => a.paperTitle ?? (a.templateId === 'mixed-cnetlab-v1
 const useVi = () => useUiPrefs((s) => s.locale === 'vi');
 const changed = () => window.dispatchEvent(new Event('mixed-history'));
 
+export type MixedHistory = ReturnType<typeof useMixedHistory>;
+
 export function useMixedHistory(key = '') {
   const uid = useAuth((s) => s.user?.id);
   const [history, setHistory] = useState<Attempt[]>([]);
@@ -107,7 +109,7 @@ export function MixedTemplates({ papers = false }: { papers?: boolean } = {}) {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     void apiClient.request<Template[]>(papers ? '/exams/papers' : '/exams/templates').then((r) => {
-      if (r.ok && Array.isArray(r.data)) setTemplates(r.data);
+      if (r.ok && Array.isArray(r.data)) { setTemplates(r.data); setError(''); }
       else
         setError(
           vi ? 'Máy chủ đề thi đang bận. Hai đề bên cạnh vẫn làm được.' : 'Server exams are unavailable. The other two still work.',
@@ -161,7 +163,7 @@ export function MixedTemplates({ papers = false }: { papers?: boolean } = {}) {
         <p role="alert">{error}</p>
       ) : (
         <>
-          <p>{!user ? (vi ? 'Cần đăng nhập' : 'Sign in required') : vi ? 'Làm trắc nghiệm và gõ lệnh trên thiết bị' : 'Answer questions and type on real consoles'}</p>
+          <p>{!user ? (vi ? 'Cần đăng nhập' : 'Sign in required') : vi ? 'Làm trắc nghiệm và gõ lệnh trên thiết bị' : 'Answer questions and use simulated consoles'}</p>
           {templates.map((t) => (
             <button
               key={t.id}

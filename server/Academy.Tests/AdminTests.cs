@@ -50,6 +50,33 @@ public sealed class AdminTests(AcademyFactory factory) : IClassFixture<AcademyFa
         return client;
     }
 
+    [Fact]
+    public async Task PracticeMaterialsRequireLoginAndAreNeverPubliclyCached()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(folder.FullName, "5-1.json"), """{"number":1}""");
+            using var school = _factory.WithWebHostBuilder(host =>
+                host.ConfigureAppConfiguration((_, cfg) => cfg.AddInMemoryCollection(
+                    new Dictionary<string, string?> { ["ACADEMY_PRACTICE_ROOT"] = folder.FullName })));
+            using var learner = school.CreateClient();
+            const string path = Root + "practice/ccna/";
+            Assert.Equal(HttpStatusCode.Unauthorized, (await learner.GetAsync(path + "5/1")).StatusCode);
+            var login = await learner.PostAsJsonAsync(Root + "auth/register",
+                new RegisterRequest($"user{Guid.NewGuid():N}@test.local", "StrongPass123!", "Practice", AcceptTerms: true));
+            var auth = await login.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<AuthResponse>();
+            learner.DefaultRequestHeaders.Authorization = new("Bearer", auth!.Token);
+            var result = await learner.GetAsync(path + "5/1");
+            Assert.Equal(HttpStatusCode.OK, result.StatusCode);
+            Assert.True(result.Headers.CacheControl!.NoStore && result.Headers.CacheControl.Private);
+            Assert.Equal("application/json", result.Content.Headers.ContentType!.MediaType);
+            foreach (var missing in new[] { "4/1", "5/2", "5/0", "12/1", "5/config.json" })
+                Assert.Equal(HttpStatusCode.NotFound, (await learner.GetAsync(path + missing)).StatusCode);
+        }
+        finally { folder.Delete(true); }
+    }
+
     private async Task<HttpClient> AdminAsync()
     {
         var res = await Client().PostAsJsonAsync(Root + "auth/login", new LoginRequest("admin@network-academy.local", "AdminDemo123!"));
@@ -209,6 +236,35 @@ public sealed class AdminTests(AcademyFactory factory) : IClassFixture<AcademyFa
     }
 
     [Fact]
+    public async Task Linked_Google_Account_Can_Last_Have_Signed_In_With_A_Password()
+    {
+        var admin = await AdminAsync();
+        var (_, id, email) = await LearnerAsync();
+        using var scope = _factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AcademyDbContext>();
+        (await db.Users.SingleAsync(u => u.Id == id)).GoogleSubject = "private-provider-id";
+        async Task<JsonElement> Row() => (await Read(await admin.GetAsync(Root + "admin/users?google=true&q=" + email))).GetProperty("items").EnumerateArray().Single();
+        await db.SaveChangesAsync();
+        Assert.Equal(JsonValueKind.Null, (await Row()).GetProperty("lastSignIn").ValueKind);
+        foreach (var days in new[] { 1, 9 })
+            db.AuditEvents.Add(new AuditEvent { ActorEmail = email, EntityType = "User", EntityId = id.ToString(),
+                CreatedAtUtc = DateTime.UtcNow.AddDays(-days), Action = "AUTH_LOGIN_GOOGLE" });
+        await db.SaveChangesAsync();
+        Assert.Equal("AUTH_LOGIN_GOOGLE", (await Row()).GetProperty("lastSignIn").GetString());
+        (await Client().PostAsJsonAsync(Root + "auth/login", new LoginRequest(email, "StrongPass123!"))).EnsureSuccessStatusCode();
+        var row = await Row();
+        Assert.True(row.GetProperty("google").GetBoolean());
+        Assert.DoesNotContain("private-provider-id", row.ToString());
+        Assert.Equal("AUTH_LOGIN", row.GetProperty("lastSignIn").GetString());
+        Assert.Equal(0, (await Read(await admin.GetAsync(Root + "admin/users?google=false&q=" + email))).GetProperty("total").GetInt32());
+        var log = await Read(await admin.GetAsync(Root + "admin/audit?action=AUTH_LOGIN_GOOGLE&q=" + email));
+        Assert.Equal(2, log.GetProperty("total").GetInt32());
+        var stats = await Read(await admin.GetAsync(Root + "admin/analytics"));
+        Assert.Equal(1, stats.GetProperty("googleSignIns").GetInt32());
+        Assert.True(stats.GetProperty("passwordSignIns").GetInt32() > 0);
+    }
+
+    [Fact]
     public async Task People_Are_Managed_And_Leave_Nothing_Behind()
     {
         var admin = await AdminAsync();
@@ -233,7 +289,10 @@ public sealed class AdminTests(AcademyFactory factory) : IClassFixture<AcademyFa
         Assert.Equal(HttpStatusCode.OK, (await Ask()).StatusCode);
 
         // The work of a learner can be looked at, which is recorded, and renamed.
-        var lab = (await Read(await admin.GetAsync(Root + "admin/user-labs?owner=" + id))).GetProperty("items")[0].GetProperty("id").GetString();
+        var labs = await Read(await admin.GetAsync(Root + "admin/user-labs?owner=" + id));
+        Assert.Equal(1, labs.GetProperty("summary").GetProperty("owners").GetInt32());
+        Assert.Equal(1, labs.GetProperty("summary").GetProperty("devices").GetInt32());
+        var lab = labs.GetProperty("items")[0].GetProperty("id").GetString();
         Assert.Contains("SW1", (await Read(await admin.GetAsync(Root + "admin/user-labs/" + lab))).GetProperty("definitionJson").GetString());
         Assert.Contains("LEARNER_LAB_READ", await admin.GetStringAsync(Root + "admin/audit?q=learner_lab"));
         (await admin.PutAsJsonAsync(Root + "admin/user-labs/" + lab, new { title = "Theirs" })).EnsureSuccessStatusCode();

@@ -7,7 +7,7 @@ export type Route =
   | { view: 'legal'; doc: 'terms' | 'privacy' }
   | { view: 'mylabs' }
   | { view: 'mylab'; id: string }
-  | { view: 'account' }
+  | { view: 'account'; progress: boolean }
   | { view: 'textbooks'; bookId?: string }
   | { view: 'sandbox' }
   | { view: 'catalog' }
@@ -30,6 +30,14 @@ function safeNext(value: string | null): string {
     : '#/dashboard';
 }
 
+const ADMIN_PAGE = /^#\/(admin|authoring)\b/;
+
+/** Administrators land on the admin page, whatever they signed in from; nobody else is sent there. */
+export function afterSignIn(role: string | undefined, next: string): string {
+  if (role === 'admin') return ADMIN_PAGE.test(next) ? next : '#/admin';
+  return ADMIN_PAGE.test(next) ? '#/dashboard' : next;
+}
+
 export function parseHash(hash: string): Route {
   const q = new URLSearchParams(hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '');
   const auth = /^#\/(login|register|forgot-password)\b/.exec(hash);
@@ -49,7 +57,7 @@ export function parseHash(hash: string): Route {
   if (/^#\/reset-password\b/.test(hash)) return { view: 'reset', token: q.get('token') ?? '' };
   if (/^#\/terms\b/.test(hash)) return { view: 'legal', doc: 'terms' };
   if (/^#\/privacy\b/.test(hash)) return { view: 'legal', doc: 'privacy' };
-  if (/^#\/account\b/.test(hash)) return { view: 'account' };
+  if (/^#\/account\b/.test(hash)) return { view: 'account', progress: hash.split('?')[0] === '#/account/progress' };
   const my = /^#\/my-labs(?:\/([\w-]+))?/.exec(hash);
   if (my) return my[1] ? { view: 'mylab', id: my[1] } : { view: 'mylabs' };
   if (/^#\/datacenter\b/.test(hash)) return { view: 'datacenter' };

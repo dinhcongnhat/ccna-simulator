@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { brandText } from '../../components/BrandLogo';
+import { useEffect } from 'react';
+import { PageLoad } from '../../components/PageLoad';
+import { Glyph } from '../../components/Glyph';
 import { useAuth } from '../../state/auth';
 import { Attempts, Log } from './Records';
 import { Books } from './Books';
@@ -11,8 +12,13 @@ import { Overview } from './Overview';
 import { People } from './People';
 import { Questions } from './Questions';
 import { Traffic } from './Traffic';
-import { useT } from './ui';
+import { Problem, useT } from './ui';
 import './admin.css';
+
+const icons = {
+  overview: 'grid', traffic: 'trend', labs: 'ip', questions: 'help', books: 'book', users: 'people',
+  'learner-labs': 'layers', attempts: 'target', nori: 'ai', google: 'globe', log: 'clock',
+} as const;
 
 const MODULES = [
   ['overview', 'Tổng quan', 'Overview', Overview],
@@ -45,13 +51,13 @@ export function AdminView({ tab = 'overview' }: { tab?: string }) {
   return (
     <div className="admin-shell" data-testid="admin-view">
       <aside className="admin-sidebar" aria-label={t('Mục quản trị', 'Admin sections')}>
-        <div className="admin-sidebar-head"><strong>{brandText(t('Quản trị OneNetLab', 'OneNetLab Admin'))}</strong></div>
+        <div className="admin-sidebar-head"><Glyph name="shield" size={21} /><strong>{t('Quản trị hệ thống', 'Administration')}</strong></div>
         <nav className="admin-nav">
           {MODULES.map(([id, a, b]) =>
             id ? (
-              <button key={id} type="button" data-testid={'admin-nav-' + id} className={id === tab ? 'active' : ''} aria-current={id === tab ? 'page' : undefined} onClick={() => (location.hash = '#/admin/' + id)}>
-                {vi ? a : b}
-              </button>
+              <a key={id} href={'#/admin/' + id} data-testid={'admin-nav-' + id} className={id === tab ? 'active' : ''} aria-current={id === tab ? 'page' : undefined}>
+                <Glyph name={icons[id]} size={18} />{vi ? a : b}
+              </a>
             ) : (
               <small key={a}>{vi ? a : b}</small>
             ),
@@ -62,7 +68,7 @@ export function AdminView({ tab = 'overview' }: { tab?: string }) {
             <strong>{user.displayName}</strong>
             <div className="muted" style={{ overflowWrap: 'anywhere' }}>{user.email}</div>
           </div>
-          <button type="button" className="btn-sm" onClick={logout}>{t('Đăng xuất', 'Sign out')}</button>
+          <button type="button" className="btn-sm" onClick={logout}><Glyph name="leave" />{t('Đăng xuất', 'Sign out')}</button>
         </div>
       </aside>
       <section className="admin-main"><Shown key={tab} /></section>
@@ -70,47 +76,19 @@ export function AdminView({ tab = 'overview' }: { tab?: string }) {
   );
 }
 
+/** There is one sign-in page for everybody. Whoever is no administrator never sees this one. */
 function Gate() {
   const { t } = useT();
-  const { user, login, logout, error, loading, serverReachable } = useAuth();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (await login(email, password, true)) setPassword('');
-  };
+  const { user, ready, serverReachable, hydrate } = useAuth();
+  const offline = Boolean(user) && ready && !serverReachable;
+  useEffect(() => {
+    if (!ready || offline) return;
+    window.location.replace(user ? '#/dashboard' : '#/login?next=' + encodeURIComponent(window.location.hash));
+  }, [ready, offline, user]);
+  if (!offline) return <PageLoad />;
   return (
-    <div className="academy-page" data-testid="admin-view">
-      <div className="admin-gate-wrap" data-testid="admin-auth-gate">
-        <form className="panel-card auth-card" onSubmit={(e) => void submit(e)}>
-          <h2>{t('Khu vực quản trị', 'Administration')}</h2>
-          <p className="muted small" style={{ margin: 0 }}>
-            {!serverReachable
-              ? t('Không kết nối được máy chủ.', 'The server cannot be reached.')
-              : user
-                ? t(`${user.email} không có quyền quản trị.`, `${user.email} is not an administrator.`)
-                : t('Đăng nhập bằng tài khoản quản trị.', 'Sign in with an administrator account.')}
-          </p>
-          {user && (
-            <div className="admin-actions">
-              <button type="button" className="btn-sm" onClick={logout}>{t('Đăng xuất', 'Sign out')}</button>
-              <a className="btn-sm" href="#/dashboard">{t('Về trang học', 'Back to learning')}</a>
-            </div>
-          )}
-          <div className="form-stack">
-            <label>
-              Email
-              <input type="email" name="email" data-testid="admin-login-email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
-            </label>
-            <label>
-              {t('Mật khẩu', 'Password')}
-              <input type="password" name="password" data-testid="admin-login-password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-            </label>
-            {error && <div className="dc-alert dc-alert-error" role="alert">{error}</div>}
-            <button type="submit" className="btn-primary" data-testid="admin-login-submit" disabled={loading}>{loading ? '…' : t('Đăng nhập', 'Sign in')}</button>
-          </div>
-        </form>
-      </div>
+    <div className="academy-page">
+      <Problem error={t('Không kết nối được máy chủ.', 'The server cannot be reached.')} reload={() => void hydrate()} />
     </div>
   );
 }

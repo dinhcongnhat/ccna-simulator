@@ -1,4 +1,4 @@
-import { CliSession, Firewall, formatAce, LightweightAp, Pc, Server, WirelessController, Router, Switch, Topology, runningConfig, type IosDevice } from '@ccna-sim/engine';
+import { CliSession, Firewall, formatAce, formatNat, startClients, LightweightAp, Pc, Server, WirelessController, Router, Switch, Topology, runningConfig, type IosDevice } from '@ccna-sim/engine';
 import { describe, expect, it } from 'vitest';
 import { applyCommands, draftCommands, emptyBlock, invalidParams, parseLine, readConfig, readDraft, type BlockDraft, type BlockSpec, type Item, type ItemValue, type Param, type Values } from '../src/features/config/model';
 import { sectionsFor, type DeviceClass, type Section } from '../src/features/config/schema';
@@ -51,6 +51,7 @@ const PREPARE: Record<string, string> = {
   'fw-zones/if/level': 'interface g0/1\nnameif inside', 'fw-subs/sub/level': 'interface g0/2.20\nvlan 20\nnameif inside', 'fw-subs/sub/ip': 'interface g0/2.20\nvlan 20',
   'fw-policy/bind/zones': `${ZONES}access-list INSIDE-IN extended permit ip any any`, 'fw-policy/bind/global': 'access-list INSIDE-IN extended permit ip any any',
   'fw-objects/net/nat': `${ZONES}object network WEB-SERVER\nhost 10.99.0.10`, 'fw-objects/netGroup/groups': 'object-group network OTHERS', 'fw-objects/svcGroup/groups': 'object-group service OTHERS',
+  'fw-nat/natObject/nat': `${ZONES}object network WEB-SERVER\nhost 10.99.0.10`,
   'fw-nat/nat/rules': `${ZONES}object network LAN\nsubnet 10.99.0.0 255.255.255.0\nobject network BRANCH\nsubnet 10.98.0.0 255.255.255.0`,
   'fw-vpn/peers/match': 'access-list VPN-TRAFFIC extended permit ip any any', 'fw-vpn/peers/proposal': 'crypto ipsec ikev2 ipsec-proposal AES256', 'fw-vpn/peers/on': `${ZONES}crypto map VPN-MAP 10 set peer 198.51.100.9`,
   'fw-vpn/peers/enable': ZONES, 'fw-vpn/key/psk': 'tunnel-group 198.51.100.9 type ipsec-l2l',
@@ -246,6 +247,46 @@ describe('setup helpers', () => {
     type(isp, 'interface g0/2\nip address 8.8.8.1 255.255.255.0\nno shutdown');
     return isp;
   };
+
+  it('a new firewall gets a network onto the Internet, then publishes a server behind it', () => {
+    const net = new Topology();
+    const isp = internet(net);
+    const fw = net.add(new Firewall('FW'));
+    const pc = net.add(new Pc('PC'));
+    const shop = net.add(new Server('SHOP'));
+    net.connect(fw.iface('g0/0'), isp.iface('g0/0'));
+    net.connect(pc.nic, fw.iface('g0/1'));
+    net.connect(shop.nic, fw.iface('g0/2'));
+    type(isp, 'interface g0/0\nip address 203.0.113.1 255.255.255.0\nno shutdown');
+    setUp('fw-setup', fw, { outIp: '203.0.113.2', outMask: '255.255.255.0', gateway: '203.0.113.1', inIp: '192.168.1.1', first: '192.168.1.50', last: '192.168.1.60', dns: '8.8.8.8' });
+    startClients(pc, { ip: 'dhcp' });
+    settle(net);
+    expect(pc.nic.ip?.address).toBe('192.168.1.50');
+    expect(answers(net, pc, '8.8.8.8')).toBe(2);
+    expect(fw.engine.nat.rules().map(formatNat)).toEqual(['nat (inside,outside) dynamic interface']);
+
+    type(fw, 'interface g0/2\nnameif dmz\nsecurity-level 50\nip address 10.9.9.1 255.255.255.0\nno shutdown');
+    shop.configure('10.9.9.10', 24, '10.9.9.1');
+    setUp('nat-publish', fw, { name: 'SHOP', inside: 'dmz', server: '10.9.9.10', public: '203.0.113.10', port: '80', mapped: '8080' });
+    settle(net);
+    const from = (port: number) => fw.engine.process(fw.iface('g0/0'), { kind: 'tcp', flags: 'syn', src: '8.8.8.8', srcPort: 40000, dst: '203.0.113.10', dstPort: port, ttl: 60 }, { dry: true });
+    expect(from(8080).drop).toBeUndefined();
+    expect(from(8080).egress?.nameif).toBe('dmz');
+    expect(from(81).drop).toBeDefined();
+
+    // A second rule for the DMZ, and one that keeps addresses unchanged into a VPN, tried first.
+    setUp('nat-out', fw, { inside: 'dmz', net: '10.9.9.0', mask: '255.255.255.0', public: '203.0.113.20' });
+    setUp('nat-exempt', fw, { inside: 'inside', local: '192.168.1.0', localMask: '255.255.255.0', remote: '10.2.0.0' });
+    expect(fw.engine.nat.rules().map((r) => [r.object, r.kind])).toEqual([[undefined, 'static'], ['SHOP', 'static'], ['INSIDE-OUT', 'dynamic'], ['DMZ-OUT', 'dynamic']]);
+
+    // Saved, and the same again after a power cut.
+    type(fw, 'end\nwrite memory');
+    const rules = fw.engine.nat.rules().map(formatNat);
+    fw.reload('power-on');
+    settle(net);
+    expect(fw.engine.nat.rules().map(formatNat)).toEqual(rules);
+    expect(answers(net, pc, '8.8.8.8')).toBe(2);
+  });
 
   it('a router dials the provider the other helper made, and shares the line with its LAN', () => {
     const net = new Topology();

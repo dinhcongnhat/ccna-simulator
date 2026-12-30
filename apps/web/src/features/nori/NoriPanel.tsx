@@ -6,6 +6,7 @@ import { NoriAvatar, type NoriPose } from '../../components/NoriAvatar';
 import { useUiPrefs } from '../../i18n/locale';
 import { AiMarkdownBody } from '../academy/AiMarkdownBody';
 import { NoriSettings } from './NoriSettings';
+import { providerProblem } from './problems';
 import { isLocked, sceneNow, useNori, type NoriChip } from './store';
 import './nori.css';
 
@@ -48,16 +49,13 @@ const HELLO: Partial<Record<NoriPlace, [vi: string, en: string]>> = {
 function errorText(code: string, detail: string, vi: boolean): string {
   switch (code) {
     case 'TOO_FAST':
-    case 'RATE_LIMITED':
       return vi ? 'Bạn hỏi hơi nhanh. Chờ một phút rồi thử lại.' : 'Too many questions at once. Try again in a minute.';
     case 'BUSY':
       return vi ? 'Câu trước vẫn đang trả lời. Chờ một chút nhé.' : 'The last answer is still being written.';
     case 'EXAM_LOCKED':
       return vi ? 'Nori tắt trong giờ thi.' : 'Nori is off during an exam.';
-    case 'NETWORK_ERROR':
-      return vi ? 'Không kết nối được. Kiểm tra mạng rồi thử lại.' : 'No connection. Check your network and try again.';
     default:
-      return `${vi ? 'Nori chưa trả lời được. Thử lại nhé.' : 'Nori could not answer. Please try again.'}${detail ? ` (${detail})` : ''}`;
+      return providerProblem(code, detail, vi) ?? `${vi ? 'Nori chưa trả lời được. Thử lại nhé.' : 'Nori could not answer. Please try again.'}${detail ? ` (${detail})` : ''}`;
   }
 }
 

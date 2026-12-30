@@ -4,6 +4,8 @@
 `docker compose` stops at once when `POSTGRES_PASSWORD`, `ACADEMY_JWT_SECRET` or `GRADER_SHARED_SECRET` is missing from `.env`. See `.env.example`.
 
 ## A release
+The authenticated learner check covers seven practice parts, all 112 textbook language variants, access restrictions and saved progress. It waits 61 seconds after 100 requests to keep the same learner within the 120-per-minute API limit. A 429 still fails the release. Run `dotnet build server/Academy.Api && deploy/release/test-learner.sh` to reproduce that portion locally. It requires the approved practice data from `node tools/package-practice.mjs` and the on-host textbooks. It starts a disposable loopback API with its own in-memory database.
+
 ```bash
 b=$(deploy/release/prepare.sh)          # saves database, settings and images, builds from the commit
 deploy/release/check-release.sh "$b"    # runs it on a copy of the data, cut off from the network

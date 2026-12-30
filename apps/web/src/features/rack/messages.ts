@@ -50,7 +50,7 @@ const VI: Partial<Record<DomainError['code'], string | ((m: string) => string)>>
   PORT_UNSUPPORTED: 'Cổng này chưa được mô phỏng.',
   PATH_LOOP: 'Nối như vậy tạo thành vòng kín qua patch panel.',
   MIXED_MEDIA_PATH: 'Đường cáp qua patch panel đang trộn hai loại cáp khác nhau.',
-  LIMIT_EXCEEDED: (m) => (m.includes('no room for the module') ? 'Thiết bị đã hết chỗ cho module này.' : 'Đã chạm giới hạn số lượng của một bài lab.'),
+  LIMIT_EXCEEDED: (m) => (m.includes('no slot for more ports') ? 'Thiết bị này không có khe để lắp thêm cổng.' : m.includes('no room for the module') ? 'Thiết bị đã hết chỗ cho module này.' : 'Đã chạm giới hạn số lượng của một bài lab.'),
   ENDPOINT_NOT_FOUND: 'Cổng này không còn nữa.',
   DUPLICATE_HOSTNAME: 'Tên này đã có thiết bị khác dùng.',
   NOTHING_TO_UNDO: 'Không còn gì để hoàn tác.',
@@ -67,6 +67,22 @@ export function stackLine({ number, role, state }: NonNullable<ProjectedDevice['
 export function explain(error: DomainError, vi: boolean): string {
   const text = vi ? VI[error.code] : undefined;
   return typeof text === 'function' ? text(error.message) : (text ?? error.message);
+}
+
+const POWER: [test: RegExp, vi: string, en: string][] = [
+  [/^Device Switch OFF$/, 'Công tắc nguồn đang tắt', 'Its power switch is off'],
+  [/^No PSU Power Cable$/, 'Chưa cắm dây nguồn vào PDU', 'No power cord to a PDU'],
+  [/^PDU Feed OFF$/, 'Ổ PDU đang tắt', 'The PDU outlet is off'],
+  [/^PDU Active \((.+)\)$/, 'Điện từ PDU: $1', 'Fed by PDU: $1'],
+  [/^Virtual Bench Power/, 'Nguồn ảo, không cần dây', 'Virtual power, no cord needed'],
+  [/^Rack Mains ON$/, 'Điện lưới của tủ', 'Rack mains'],
+  [/^Master Breaker OFF$/, 'Cầu dao tổng đang ngắt', 'Its master breaker is off'],
+  [/^Passive/, 'Không dùng điện', 'Needs no power'],
+];
+/** Where the power of a device comes from, or why it has none. */
+export function powerLine(summary: string, vi: boolean): string {
+  const hit = POWER.find(([test]) => test.test(summary));
+  return hit ? summary.replace(hit[0], hit[vi ? 1 : 2]).replace(/:out0?(\d+)/g, vi ? ' ổ $1' : ' outlet $1').replace(/ \(Default\)$/, '') : summary;
 }
 
 const CAGE_NAMES: Record<string, string> = { ge: 'RJ45 1G', sfp: 'SFP 1G', 'sfp+': 'SFP+ 10G', sfp28: 'SFP28 25G', qsfp28: 'QSFP28 100G' };

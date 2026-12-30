@@ -23,6 +23,9 @@ import { canonicalName, checkZoneReport, parseZone } from '../services/dns';
 
 const SERVER_HELP = `Server commands (the PC commands work too: ping, traceroute, ipconfig, ssh, telnet):
   ip addr | ip route | ip neigh | ip link              Addresses, routes and neighbours
+  ip addr add|del <ip/prefix> dev <eth1>               Address of a network port (cards add eth1, eth2 ...)
+  ip link set <eth1> up|down                           Turns a network port on or off
+  ip route add|del default via <ip>                    Default gateway
   journalctl                                           Syslog messages received and file transfers
   show ?                                               OneNetLab utility: show arp, ip, connections, version ...
   snmpget -v 2c -c <community> <ip> <oid>...            Read objects (v1, v2c)

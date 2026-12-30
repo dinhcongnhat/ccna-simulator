@@ -1,5 +1,6 @@
 import {
   CliSession,
+  Server,
   IosDevice,
   LightweightAp,
   Pc,
@@ -389,7 +390,7 @@ export class EngineAdapter {
     const want = pdev.modules ?? [];
     let have = this.fitted.get(dev) ?? [];
     if (want.length === have.length && want.every((m, i) => m === have[i])) return undefined;
-    if (!(dev instanceof Switch || dev instanceof Router)) return want.length ? `${pdev.hostname} takes no expansion modules.` : undefined;
+    if (!(dev instanceof Switch || dev instanceof Router || dev instanceof Server)) return want.length ? `${pdev.hostname} takes no expansion modules.` : undefined;
     const shelf = this.pulledModules.get(dev) ?? new Map<string, Interface[]>();
     this.pulledModules.set(dev, shelf);
     try {

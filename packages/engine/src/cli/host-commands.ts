@@ -1,6 +1,7 @@
 import { isValidIp, networkAddress, parsePrefix, prefixToMask } from '../core/addressing';
-import { portSpeedMbps } from '../devices/device';
+import { portSpeedMbps, type Interface } from '../devices/device';
 import type { Pc } from '../devices/pc';
+import { Server } from '../devices/server';
 import { SECURITY_LABEL } from '../wireless/wifi';
 import { linuxSs, windowsNetstat } from './commands-tcp';
 
@@ -170,27 +171,88 @@ export function getMac(pc: Pc, verbose: boolean): string {
 
 // ---------------------------------------------------------------- Linux
 
+/** The network ports as Linux names them: eth0, then those of extra network cards. */
+export function linuxPorts(pc: Pc): { name: string; port: Interface }[] {
+  return [pc.nic, ...pc.interfaces.filter((i) => i.kind === 'physical' && i !== pc.nic)].map((port, k) => ({ name: `eth${k}`, port }));
+}
 export function linuxIp(pc: Pc, args: string[]): string {
   const [what = '', verb] = args.filter((a) => !a.startsWith('-'));
-  const nic = pc.nic;
-  const ip = nic.ip;
-  const mac = nic.mac.replaceAll('.', '').match(/../g)!.join(':');
+  const all = linuxPorts(pc);
   const starts = (w: string) => what.length > 0 && w.startsWith(what);
-  if (verb && !'show'.startsWith(verb) && !'list'.startsWith(verb)) return `Usage: ip ${what} show`;
+  const nameOf = (port?: Interface) => all.find((p) => p.port === port)?.name ?? 'eth0';
+  const macOf = (port: Interface) => port.mac.replaceAll('.', '').match(/../g)!.join(':');
+  if (verb && !'show'.startsWith(verb) && !'list'.startsWith(verb)) return pc instanceof Server ? changeIp(pc, args) : `Usage: ip ${what} show`;
+  // `ip addr show eth1`, with or without `dev`.
+  const only = args.filter((a) => !a.startsWith('-') && a !== 'dev')[2];
+  if (only && only !== 'lo' && !all.some((p) => p.name === only) && (starts('address') || starts('link'))) return `Device "${only}" does not exist.`;
+  const shown = all.filter((p) => !only || p.name === only);
+  const head = ({ name, port }: (typeof all)[number]) => [`${all.findIndex((p) => p.port === port) + 2}: ${name}: <BROADCAST,MULTICAST${port.adminUp ? ',UP' : ''}${port.isUp ? ',LOWER_UP' : ''}> mtu ${port.mtu ?? 1500} state ${port.isUp ? 'UP' : 'DOWN'}`, `    link/ether ${macOf(port)} brd ff:ff:ff:ff:ff:ff`];
   if (starts('address')) {
-    const lines = ['1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536', '    inet 127.0.0.1/8 scope host lo', `2: eth0: <BROADCAST,MULTICAST,UP${nic.isUp ? ',LOWER_UP' : ''}> mtu ${nic.mtu ?? 1500} state ${nic.isUp ? 'UP' : 'DOWN'}`, `    link/ether ${mac} brd ff:ff:ff:ff:ff:ff`];
-    if (ip) lines.push(`    inet ${ip.address}/${ip.prefix} scope global ${pc.dhcp ? 'dynamic ' : ''}eth0`);
-    for (const a of pc.ipv6.globals(nic)) lines.push(`    inet6 ${a.address}/${a.prefix} scope global`);
-    lines.push(`    inet6 ${pc.ipv6.linkLocal(nic)}/64 scope link`);
+    const lines = only ? [] : ['1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536', '    inet 127.0.0.1/8 scope host lo'];
+    for (const one of shown) {
+      const { name, port } = one;
+      lines.push(...head(one));
+      if (port.ip) lines.push(`    inet ${port.ip.address}/${port.ip.prefix} scope global ${pc.dhcp && port === pc.nic ? 'dynamic ' : ''}${name}`);
+      if (port !== pc.nic) continue;
+      for (const a of pc.ipv6.globals(port)) lines.push(`    inet6 ${a.address}/${a.prefix} scope global`);
+      lines.push(`    inet6 ${pc.ipv6.linkLocal(port)}/64 scope link`);
+    }
     return lines.join('\n');
   }
   if (starts('route')) {
-    if (!ip || !nic.isUp) return '';
-    return [...(pc.defaultGateway ? [`default via ${pc.defaultGateway} dev eth0 ${pc.dhcp ? 'proto dhcp' : 'proto static'}`] : []), ...pc.hostRoutes.map((r) => `${r.network}/${r.prefix} via ${r.nextHop} dev eth0`), `${networkAddress(ip.address, ip.prefix)}/${ip.prefix} dev eth0 proto kernel scope link src ${ip.address}`].join('\n');
+    const { ip, isUp } = pc.nic;
+    const out = ip && isUp ? [...(pc.defaultGateway ? [`default via ${pc.defaultGateway} dev eth0 ${pc.dhcp ? 'proto dhcp' : 'proto static'}`] : []), ...pc.hostRoutes.map((r) => `${r.network}/${r.prefix} via ${r.nextHop} dev eth0`)] : [];
+    for (const { name, port } of all) if (port.ip && port.isUp) out.push(`${networkAddress(port.ip.address, port.ip.prefix)}/${port.ip.prefix} dev ${name} proto kernel scope link src ${port.ip.address}`);
+    return out.join('\n');
   }
-  if (starts('neighbour') || starts('neighbor')) return [...pc.arpTable].map(([a, e]) => `${a} dev eth0 lladdr ${e.mac.replaceAll('.', '').match(/../g)!.join(':')} ${e.static ? 'PERMANENT' : 'REACHABLE'}`).join('\n');
-  if (starts('link')) return `2: eth0: <BROADCAST,MULTICAST,UP${nic.isUp ? ',LOWER_UP' : ''}> mtu ${nic.mtu ?? 1500} state ${nic.isUp ? 'UP' : 'DOWN'}\n    link/ether ${mac} brd ff:ff:ff:ff:ff:ff`;
+  if (starts('neighbour') || starts('neighbor')) return [...pc.arpTable].map(([a, e]) => `${a} dev ${nameOf(e.iface)} lladdr ${e.mac.replaceAll('.', '').match(/../g)!.join(':')} ${e.static ? 'PERMANENT' : 'REACHABLE'}`).join('\n');
+  if (starts('link')) return shown.flatMap(head).join('\n');
   return 'Usage: ip [ address | link | route | neigh ] show';
+}
+/** `ip addr add|del|flush`, `ip link set` and `ip route add|del default` on a server. */
+function changeIp(server: Server, args: string[]): string {
+  const [what = '', verb = '', ...rest] = args.filter((a) => !a.startsWith('-'));
+  const dev = rest.indexOf('dev');
+  const name = dev >= 0 ? rest[dev + 1] : 'link'.startsWith(what) ? rest[0] : undefined;
+  const port = linuxPorts(server).find((p) => p.name === name)?.port;
+  const applied = () => {
+    server.network?.converge();
+    return '';
+  };
+  if ('route'.startsWith(what) && (verb === 'add' || verb === 'del') && rest[0] === 'default') {
+    if (verb === 'del') server.defaultGateway = undefined;
+    else if (rest[1] !== 'via' || !isValidIp(rest[2] ?? '')) return 'Usage: ip route add default via <gateway>';
+    else server.defaultGateway = rest[2];
+    return applied();
+  }
+  if (!name) return "Usage: ip addr { add | del } <ip/prefix> dev <eth0>, ip addr flush dev <eth0>, ip link set <eth0> { up | down }, ip route { add | del } default via <ip>";
+  if (!port) return `Cannot find device "${name}"`;
+  if ('link'.startsWith(what) && verb === 'set') {
+    const to = rest.find((a) => a === 'up' || a === 'down');
+    if (!to) return 'Usage: ip link set <eth0> { up | down }';
+    port.adminUp = to === 'up';
+    return applied();
+  }
+  if (!'address'.startsWith(what)) return `Usage: ip ${what} show`;
+  const put = (address?: string, prefix?: number) => {
+    if (port !== server.nic) server.addressCard(port, address, prefix);
+    else if (address) server.configure(address, prefix!, server.defaultGateway);
+    else {
+      server.dhcp = false;
+      server.nic.ip = undefined;
+    }
+  };
+  if (verb === 'flush') put();
+  else if (verb === 'add') {
+    const [address = '', length = ''] = (rest[0] ?? '').split('/');
+    if (!isValidIp(address) || !/^([1-9]|[12]\d|3[0-2])$/.test(length)) return `Error: any valid prefix is expected rather than "${rest[0] ?? ''}".`;
+    if (port.ip) return port.ip.address === address ? 'RTNETLINK answers: File exists' : `${name} has an address already. Take it off first: ip addr flush dev ${name}`;
+    put(address, Number(length));
+  } else if (verb === 'del') {
+    if (port.ip?.address !== (rest[0] ?? '').split('/')[0]) return 'RTNETLINK answers: Cannot assign requested address';
+    put();
+  } else return 'Usage: ip addr { add | del } <ip/prefix> dev <eth0>';
+  return applied();
 }
 
 // ---------------------------------------------------------------- show

@@ -187,7 +187,7 @@ test.describe('OneNetLab Login Page, Uniform Theme, Centered Navbar & Real-Time 
 
   test('DataCenter Studio toolbar stays single-row with inline GUI dock + IP Camera support', async ({ page }) => {
     await page.setViewportSize({ width: 1366, height: 768 });
-    await page.goto('./#/datacenter');
+    await page.goto('./#/datacenter?lab=rack-42u');
     await expect(page.getByTestId('datacenter-studio')).toBeVisible();
 
     const toolbarMetrics = await page.evaluate(() => {

@@ -19,13 +19,14 @@ import { PLAN_PX, RoomPlan, StandCard } from './RoomStands';
 import { deskBoxes, deskSpan } from './room3d/desk';
 import { floorUnder } from './room3d/floor';
 import type { PickScene } from './room3d/pick';
-import { listen, rayAt, slotAt, type Act, type Now } from './room3d/pointer';
+import { deviceAt, listen, rayAt, slotAt, type Act, type Now } from './room3d/pointer';
 import { BesideDevice, Pace, Room } from './room3d/Room';
 import { poleBoxes, poleSpan, poleUnder } from './room3d/pole';
 import { hand, onDesk, onPole, useHand } from './room3d/state';
 import { placeOf } from './room3d/scene';
 import { lineOf, standKey, type RoomKit } from './room3d/Stage';
-import { areaOf, planRoom, shotOf, spotOf, standSpot } from './room3d/views';
+import { wallScreens, wallsOf } from './room3d/lab';
+import { areaOf, planRoom, shotOf, spotOf, standSpot, wallShot } from './room3d/views';
 import { cableRadius, seedOf } from './room3d/wire';
 import { detectWebGL, drawnByProcessor } from './webgl';
 
@@ -36,12 +37,16 @@ const SHARP: [number, number] = [1, 2];
 const RESIZE = { scroll: false, debounce: { scroll: 50, resize: 80 } };
 /** Slower than this twice in a row, and the room is drawn in the simple way. */
 const SLOW_FPS = 22;
+/** This fast twice in a row on a strong machine, and it is drawn with everything there is; below the other it is not worth it. */
+const FAST_FPS = 50;
+const SMOOTH_FPS = 40;
+const STRONG = (navigator.hardwareConcurrency ?? 1) >= 8 && ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) >= 8;
 
 /** Lazy-loaded 3D data center: racks in a row and a desk, seen straight on. The picture moves and zooms, it never turns. */
 export default function Rack3DCanvas({ compatiblePortKeys, onCatalog }: { compatiblePortKeys: Set<string>; /** Opens the catalog, to put something on the picked desk. */ onCatalog: () => void }) {
   const [webglAvailable] = useState(() => {
     const available = detectWebGL();
-    if (drawnByProcessor() && !useHand.getState().chosen) queueMicrotask(() => useStudio.getState().setLowQuality(true));
+    if (drawnByProcessor() && !useHand.getState().chosen) queueMicrotask(() => useStudio.getState().setQuality('low'));
     return available;
   });
   const webglLost = useStudio((s) => s.webglLost);
@@ -64,7 +69,7 @@ export default function Rack3DCanvas({ compatiblePortKeys, onCatalog }: { compat
 const RoomCanvas = memo(function RoomCanvas({ compatible: open, onCatalog }: { compatible: Set<string>; onCatalog: () => void }) {
   const vi = useUiPrefs((s) => s.locale) === 'vi';
   const dark = useUiPrefs((s) => s.theme) === 'dark';
-  const { runtime, projection, selectedDeviceId, selectedIds, cableColorBy, selectedCableId, selectedRackId, cableTool, rackFace, hideCables, selectedCablesOnly, lowQuality, terminalOpen, movingId } = useStudio(
+  const { runtime, projection, selectedDeviceId, selectedIds, cableColorBy, selectedCableId, selectedRackId, cableTool, rackFace, hideCables, selectedCablesOnly, quality, terminalOpen, movingId } = useStudio(
     useShallow((s) => ({
       runtime: s.runtime,
       projection: s.projection,
@@ -77,12 +82,13 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open, onCatalog }: { c
       rackFace: s.rackFace,
       hideCables: s.hideCables,
       selectedCablesOnly: s.selectedCablesOnly,
-      lowQuality: s.lowQuality,
+      quality: s.quality,
       terminalOpen: s.terminalOpen,
       movingId: s.movingId,
     })),
   );
-  const { selectDevice, selectCable, selectRack, startMove, setLowQuality, setWebglLost, clickPortInCableMode, holdCable, openGuiConfig } = useStudio.getState();
+  const { selectDevice, selectCable, selectRack, startMove, setQuality, setWebglLost, clickPortInCableMode, holdCable, openGuiConfig } = useStudio.getState();
+  const lowQuality = quality === 'low';
   /** The first click of a double click found no cable in the hand. */
   const emptyHanded = useRef(true);
   const box = useRef<HTMLDivElement>(null);
@@ -182,13 +188,17 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open, onCatalog }: { c
   // The camera follows when the row it looks at gets longer or shorter while all of it is in view.
   const outline = [...room.box.min.toArray(), ...room.box.max.toArray()].map((v) => v.toFixed(2)).join();
   const shot: Shot = {
-    ...shotOf(room, projection, state, view, rackFace),
+    ...(view.kind === 'wall' ? wallShot(wallsOf(limits)) : shotOf(room, projection, state, view, rackFace)),
     covered,
     key: [covered, view.kind, view.id ?? '', view.n, rackFace, active?.id ?? '', view.kind === 'room' || view.kind === 'bench' || view.kind === 'poles' ? outline : ''].join('|'),
   };
   const size = room.box.getSize(new THREE.Vector3());
   const reach = Math.max(size.x / 2 / 0.36 / 1.1, size.y / 2 / 0.36) * (covered ? 2.6 : 1.5);
   const bounds = room.box.clone().expandByVector(new THREE.Vector3(covered ? size.x / 2 + 0.2 : 0.2, 0.1, 6));
+  const screens = wallScreens(wallsOf(limits));
+  bounds.expandByPoint(new THREE.Vector3(screens.x, screens.y + 0.3, screens.z));
+  const nocLine = useRef<HTMLParagraphElement>(null);
+  const watched = useMemo(() => ({ projection, lab: runtime, deviceOf: (id: string) => runtime.engineAdapter.ownDevice(id), line: nocLine }), [projection, runtime]);
 
   // A device picked somewhere else (terminal tabs, inspector, catalog): the camera goes to it.
   const fromHere = useRef(false);
@@ -234,6 +244,10 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open, onCatalog }: { c
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firstEnd]);
   useEffect(() => {
+    room3d.deviceAt = (x, y) => {
+      const at = now.current();
+      return at && deviceAt(at, x, y);
+    };
     room3d.where = (ref) => {
       const { camera, gl } = root.current ?? {};
       const at = portWorldAnchorMm(useStudio.getState().runtime.currentPhysical, ref);
@@ -245,6 +259,7 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open, onCatalog }: { c
     };
     return () => {
       room3d.where = undefined;
+      room3d.deviceAt = undefined;
       hand.reset();
     };
   }, []);
@@ -436,17 +451,28 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open, onCatalog }: { c
   // ---- how well it is drawn
   const onKit = useCallback((k: RoomKit | undefined) => void (kit.current = k), []);
   const slowRuns = useRef(0);
+  const fastRuns = useRef(0);
   const onPace = useCallback(
     (fps: number) => {
-      slowRuns.current = fps < SLOW_FPS ? slowRuns.current + 1 : 0;
-      if (slowRuns.current > 1 && !useHand.getState().chosen) setLowQuality(true);
+      const { quality: now } = useStudio.getState();
+      if (useHand.getState().chosen) return;
+      slowRuns.current = fps < (now === 'ultra' ? SMOOTH_FPS : SLOW_FPS) ? slowRuns.current + 1 : 0;
+      fastRuns.current = fps >= FAST_FPS ? fastRuns.current + 1 : 0;
+      if (slowRuns.current > 1) {
+        slowRuns.current = 0;
+        // Tried and found too slow: it is not tried again.
+        fastRuns.current = -Infinity;
+        setQuality(now === 'ultra' ? 'high' : 'low');
+      } else if (now === 'high' && fastRuns.current > 1 && STRONG) setQuality('ultra');
     },
-    [setLowQuality],
+    [setQuality],
   );
   const onCreated = useCallback(
     (three: RootState) => {
       root.current = three;
       const { gl } = three;
+      // Asking every program for its log makes the browser wait for the graphics card, one program at a time.
+      gl.debug.checkShaderErrors = import.meta.env.DEV;
       const dom = gl.domElement;
       Object.assign(dom, { studioRenderer: three.get, portOnScreen: (ref: PortRef) => room3d.where?.(ref) });
       dom.addEventListener('webglcontextlost', (e: Event) => {
@@ -584,6 +610,7 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open, onCatalog }: { c
         />
       )}
 
+      <p className="sr-only" ref={nocLine} data-testid="noc-line" />
       <Canvas frameloop="demand" dpr={lowQuality ? 1 : SHARP} shadows="percentage" camera={EYE} gl={renderer} resize={RESIZE} onCreated={onCreated}>
         <Room
           racks={racks}
@@ -599,6 +626,8 @@ const RoomCanvas = memo(function RoomCanvas({ compatible: open, onCatalog }: { c
           compatible={compatibleKeys}
           dark={dark}
           high={!lowQuality}
+          ultra={quality === 'ultra'}
+          watched={watched}
           jump={jump}
           near={near}
           onKit={onKit}
@@ -641,8 +670,9 @@ function SlotHint({ vi }: { vi: boolean }) {
 /** What is under the pointer, in words (never colour only). */
 function PointedAt({ projection, vi }: { projection: SessionProjection; vi: boolean }) {
   const over = useHand((s) => s.over);
+  const fitting = useHand((s) => s.fit !== undefined);
   const device = over && projection.devices.find((d) => d.id === over.deviceId);
-  if (!device) return null;
+  if (!device || fitting) return null;
   const port = device.ports.find((p) => p.id === over.portId);
   return (
     <div className="r3d-hover-tooltip" role="status">

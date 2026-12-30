@@ -21,7 +21,7 @@ const TRIM = '#465563';
 const CONSOLE = '#5cc4ee';
 const LAMP: Partial<Record<ProjectedPort['led'], string>> = { green: '#3dff7c', amber: '#ffa51f' };
 
-function socket(out: Parts, p: ProjectedPort, gear: boolean, plug?: PlugLook) {
+function socket(out: Parts, p: ProjectedPort, gear: boolean, plug?: PlugLook, ultra = false) {
   const [x, y, z] = p.anchorMm;
   const s = p.outwardNormal[2] || 1;
   const box = (dx: number, dy: number, dz: number, w: number, h: number, d: number, color: string, to = out.solid) => to.push([x + dx, y + dy, z + s * dz, w, h, d, color]);
@@ -37,6 +37,12 @@ function socket(out: Parts, p: ProjectedPort, gear: boolean, plug?: PlugLook) {
     box(0, 0, 0.5, w, h, 1, '#020407');
     if (p.role === 'network' || p.role === 'console') for (let i = 0; i < 8; i++) box((i - 3.5) * 1.23, 3.4, 1.2, 0.55, 2.6, 0.6, '#d9a441');
   }
+  if (ultra && gear && !plug && !fiber && (p.role === 'network' || p.role === 'console')) {
+    // An open socket: its eight contacts, and the notch for the clip.
+    for (let i = 0; i < 8; i++) box((i - 3.5) * 1.23, 2.6, 1.1, 0.5, 2.8, 0.7, '#d9a441');
+    box(0, -h / 2 + 1, 1.4, 4.4, 1.7, 2.6, '#020407');
+  }
+  if (ultra && gear && fiber && !p.optic) for (const side of [-1, 1]) box(side * (w / 2 - 1.6), 0, 1.2, 0.7, h - 2, 2, '#6f7f90');
   const boot = p.role === 'console' ? CONSOLE : p.role === 'power' ? '#161c25' : (plug?.color ?? TRIM);
   if (p.role === 'power') {
     if (plug) {
@@ -92,10 +98,10 @@ function lampOf(p: ProjectedPort, gear: boolean): Lamp | undefined {
 }
 
 /** `plugs` tells how the cable in a port looks, for the ports that have one. The plug of `pulled` is in somebody's hand. */
-export function partsOf(device: ProjectedDevice, gear: boolean, plugs: ReadonlyMap<Id, PlugLook>, pulled?: Id): Parts {
+export function partsOf(device: ProjectedDevice, gear: boolean, plugs: ReadonlyMap<Id, PlugLook>, pulled?: Id, ultra = false): Parts {
   const out: Parts = { solid: [], glass: [], lamps: [] };
   for (const p of device.ports) {
-    if (p.supported) socket(out, p, gear, p.cableId && p.id !== pulled ? plugs.get(p.cableId) : undefined);
+    if (p.supported) socket(out, p, gear, p.cableId && p.id !== pulled ? plugs.get(p.cableId) : undefined, ultra);
     const lamp = lampOf(p, gear);
     if (lamp) out.lamps.push(lamp);
   }
@@ -114,11 +120,27 @@ export function partsOf(device: ProjectedDevice, gear: boolean, plugs: ReadonlyM
       const wide = fanSize(high);
       for (const side of [-1, 1]) out.solid.push([x + side * wide * 0.55, 0, -z - 1, 1.6, wide + 1.5, 2, TRIM], [x, side * wide * 0.52, -z - 1, wide * 1.1, 1.6, 2, TRIM]);
       out.solid.push([x, 0, -z - 0.9, wide * 0.3, wide * 0.3, 1.6, DARK]);
+      // Its blades, and the guard in front of them.
+      if (ultra) {
+        for (let i = 0; i < 7; i++) {
+          const a = (i * Math.PI * 2) / 7;
+          out.solid.push([x + Math.cos(a) * wide * 0.27, Math.sin(a) * wide * 0.27, -z - 0.5, wide * 0.3, wide * 0.13, 0.8, '#2b3643', 0, a + 0.5]);
+        }
+        for (let i = 0; i < 4; i++) out.solid.push([x, 0, -z - 2, wide * 0.98, 0.9, 0.9, STEEL, 0, (i * Math.PI) / 4]);
+      }
     }
     for (const p of device.ports) {
       if (p.role !== 'power' || p.face !== 'rear') continue;
       const [x, y] = [p.anchorMm[0], p.anchorMm[1]];
       out.solid.push([x + 17, y + 6, -z - 4, 1.8, 16, 7, STEEL], [x + 17, y - 9, -z - 1.6, 5, 4, 3, '#d8572f']);
+    }
+  }
+  if (ultra) {
+    // Screws in the ears, and pulls on what is too heavy to be held by them.
+    for (const x of [-232.6, 232.6]) for (const y of device.heightU > 1 ? [high / 2 - 14, 14 - high / 2] : [0]) out.solid.push([x, y, z + 1.4, 6.2, 6.2, 2.6, STEEL, 0, Math.PI / 4], [x, y, z + 2.9, 4.4, 1, 0.6, DARK, 0, 0.6]);
+    if (device.heightU > 1 && !isPassive(device)) for (const x of [-222, 222]) {
+      out.solid.push([x, 0, z + 17, 6, high * 0.62, 5, STEEL]);
+      for (const e of [-1, 1]) out.solid.push([x, e * high * 0.29, z + 8.5, 6, 5, 17, STEEL]);
     }
   }
   if (device.category === 'server') {
@@ -127,6 +149,7 @@ export function partsOf(device: ProjectedDevice, gear: boolean, plugs: ReadonlyM
       for (let i = 0; i < 8; i++) {
         const [x, y] = [-device.widthMm * 0.3 + i * pitch + device.widthMm * 0.035, row * high * 0.22];
         out.solid.push([x, y, z + 1.6, pitch - 1.7, high * 0.355, 3.2, '#111821'], [x, y - high * 0.1, z + 4.4, pitch - 6, 2.6, 2.4, STEEL], [x, y + high * 0.03, z + 3.4, pitch - 7, high * 0.15, 0.6, '#1c2632']);
+        if (ultra) for (let k = 0; k < 6; k++) out.solid.push([x + (k - 2.5) * ((pitch - 9) / 6), y + high * 0.03, z + 3.9, (pitch - 9) / 9, high * 0.13, 0.7, '#05080c']);
       }
     }
   } else if (device.category === 'router' && !device.modules?.length) {

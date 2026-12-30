@@ -1,4 +1,6 @@
+import { PageLoad } from '../../components/PageLoad';
 import { useState } from 'react';
+import { LLM_PROVIDERS } from '@ccna-sim/ai-gateway';
 import { DayChart, filled, Range, Ranking } from './charts';
 import type { GoogleReport, Row, TrafficDay, TrafficReport } from './types';
 import { Figures, Module, number, Problem, useLoad, useT } from './ui';
@@ -31,7 +33,15 @@ export function Traffic() {
   );
 }
 
-type Measure = 'visitors' | 'views' | 'requests' | 'limited' | 'refused' | 'failed';
+type Measure = 'visitors' | 'views' | 'requests' | 'limited' | 'refused' | 'failed' | 'provider';
+const PROVIDER_FAULTS: Record<string, [vi: string, en: string]> = {
+  PROVIDER_BUSY: ['đang bận', 'busy'],
+  UPSTREAM_TIMEOUT: ['quá chậm', 'too slow'],
+  PROVIDER_UNREACHABLE: ['không kết nối được', 'unreachable'],
+  EMPTY_ANSWER: ['trả lời rỗng', 'empty answer'],
+  NOT_AN_API: ['sai địa chỉ API', 'wrong address'],
+  UPSTREAM_ERROR: ['lỗi khác', 'other fault'],
+};
 
 function Site({ days }: { days: number }) {
   const { vi, t } = useT();
@@ -44,9 +54,14 @@ function Site({ days }: { days: number }) {
     ['limited', t('Bị giới hạn (429)', 'Rate limited (429)')],
     ['refused', t('WAF và quyền chặn (403)', 'Refused by WAF or role (403)')],
     ['failed', t('Lỗi máy chủ (5xx)', 'Server errors (5xx)')],
+    ['provider', t('Lỗi nhà cung cấp AI', 'AI provider faults'), t('key riêng của học viên', 'own keys of learners')],
   ];
-  const sum = (key: keyof TrafficDay) => (data?.days ?? []).reduce((n, d) => n + Number(d[key]), 0);
+  const sum = (key: keyof TrafficDay) => (data?.days ?? []).reduce((n, d) => n + Number(d[key] ?? 0), 0);
   const device = (key: string) => (key === 'phone' ? t('Điện thoại', 'Phone') : key === 'computer' ? t('Máy tính', 'Computer') : key);
+  const fault = (key: string) => {
+    const [provider = '', code = ''] = key.split(' ');
+    return `${LLM_PROVIDERS.find((p) => p.id === provider)?.shortName ?? provider}: ${PROVIDER_FAULTS[code] ? t(...PROVIDER_FAULTS[code]) : code}`;
+  };
   const language = (key: string) => (key === 'vi' ? 'Tiếng Việt' : key === 'en' ? 'English' : key);
   return (
     <>
@@ -63,7 +78,7 @@ function Site({ days }: { days: number }) {
         ]}
       />
       <section className="panel-card">
-        <DayChart label={measures.find((m) => m[0] === shown)![1]} points={(data?.days ?? []).map((d) => ({ day: d.day, value: d[shown] }))} />
+        <DayChart label={measures.find((m) => m[0] === shown)![1]} points={(data?.days ?? []).map((d) => ({ day: d.day, value: d[shown] ?? 0 }))} />
       </section>
       <div className="admin-pair">
         <Ranking title={t('Trang được xem', 'Pages viewed')} rows={data?.views} name={(key) => '/' + (key === 'home' ? '' : key)} />
@@ -71,6 +86,7 @@ function Site({ days }: { days: number }) {
         <Ranking title={t('Thiết bị', 'Devices')} rows={data?.devices} name={device} />
         <Ranking title={t('Ngôn ngữ', 'Languages')} rows={data?.languages} name={language} />
         <Ranking title={t('Kết quả request', 'Request results')} rows={data?.requests} name={(key) => (key === 'ok' ? t('Thành công', 'Successful') : key)} />
+        <Ranking title={t('Lỗi nhà cung cấp AI', 'AI provider faults')} rows={data?.providers} empty={t('Không có lỗi nào.', 'No faults.')} name={fault} />
       </div>
     </>
   );
@@ -84,7 +100,7 @@ function Reports({ source, days }: { source: 'analytics' | 'search'; days: numbe
   const { data, error, loading, reload } = useLoad<GoogleReport>(`/admin/google/${source}?days=${days}${fresh ? '&fresh=true&n=' + fresh : ''}`);
   const [shown, show] = useState(0);
   if (error) return <Problem error={error} reload={reload} />;
-  if (!data) return <progress aria-label={t('Đang tải', 'Loading')} />;
+  if (!data) return <PageLoad />;
   if (data.error === 'NOT_CONFIGURED')
     return (
       <section className="panel-card" data-testid="google-missing">
@@ -120,7 +136,7 @@ function Reports({ source, days }: { source: 'analytics' | 'search'; days: numbe
         <DayChart label={labels[shown]!} points={filled(table('days').map((r) => ({ day: iso(r.key), value: r.values[shown] ?? 0 })))} />
         <div className="admin-actions">
           {refresh}
-          <small className="muted">{source === 'search' ? t('Search Console chậm khoảng 2 ngày.', 'Search Console is about 2 days behind.') : t('GA4 chỉ tính khách đã đồng ý.', 'GA4 counts visitors who agreed only.')}</small>
+          <small className="muted">{source === 'search' ? t('Search Console chậm khoảng 2 ngày.', 'Search Console is about 2 days behind.') : t('GA4 mặc định đo lượt xem không dùng cookie. Số liệu có thể khác bộ đếm máy chủ.', 'GA4 measures views without cookies by default. Reports may differ from server counts.')}</small>
         </div>
       </section>
       {source === 'search' ? (

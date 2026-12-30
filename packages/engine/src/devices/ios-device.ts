@@ -788,7 +788,9 @@ export abstract class IosDevice extends IpDevice {
     this.bootImage = this.chooseImage(startup, lines);
     const skip = (this.configRegister & IGNORE_STARTUP_BIT) !== 0;
     this.bootedBlank = skip || startup === undefined;
-    const errors = !this.bootedBlank && startup !== undefined ? (IosDevice.applyConfig?.(this, startup) ?? []) : [];
+    // The configuration goes in as a whole: the network answers once, not after every line.
+    const boot = () => (!this.bootedBlank && startup !== undefined ? (IosDevice.applyConfig?.(this, startup) ?? []) : []);
+    const errors = this.network ? this.network.hold(boot) : boot();
     this.configDirty = false;
     this.bootText = [...this.bootBanner(lines), ...errors].join('\n');
     // Interfaces come up from "down" after a boot, so their first state is news.

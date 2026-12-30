@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -5,13 +6,31 @@ import { createServer } from 'vite';
 
 // The app is one page behind hash links, which search engines cannot index. Give the home page, every section and every
 // lab an HTML file of its own in both languages (nginx serves /labs from labs.html), plus the sitemap that lists them.
-const out = process.argv[2] ?? 'dist';
+const out = process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 'dist';
 const template = await readFile(out + '/index.html', 'utf8');
 const ROOT = '<div id="root"></div>';
 const escape = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 const replace = (html, from, to) => {
   if (!(from instanceof RegExp ? from.test(html) : html.includes(from))) throw new Error('index.html no longer contains ' + from);
   return html.replace(from, () => to);
+};
+
+// The day the text of each page last changed, for the sitemap: search engines ignore a date that is new on every build.
+// `node scripts/render-pages.mjs --record` writes the day down for the pages whose text is not the recorded one.
+const DATES = new URL('../src/seo/lastmod.json', import.meta.url);
+const record = process.argv.includes('--record');
+const known = JSON.parse(await readFile(DATES, 'utf8').catch(() => '{}'));
+const today = new Date().toISOString().slice(0, 10);
+const dates = {};
+const changed = [];
+/** The menu and the footer are the same everywhere, and the contact address is a setting: neither makes a page new. */
+const textOf = (html) => html.replace(/<(header|footer)\b[\s\S]*?<\/\1>/g, '').replace(/<[^>]*>/g, ' ').replace(/\S+@\S+/g, '').replace(/\s+/g, ' ').trim();
+const dateOf = (path, content) => {
+  const text = createHash('sha256').update(textOf(content)).digest('hex').slice(0, 12);
+  const same = known[path]?.text === text;
+  if (!same) changed.push(path);
+  dates[path] = { text, date: same ? known[path].date : today };
+  return dates[path].date;
 };
 
 const files = [];
@@ -28,17 +47,17 @@ for (const locale of ['vi', 'en']) {
   });
   try {
     const load = (file) => vite.ssrLoadModule('/src/' + file);
-    const { PAGES, SITE, pagePath } = await load('seo/pages.ts');
+    const { PAGES, SITE, pagePath, pageGraph, previewAlt, previewImage, DEFAULT_LOCALE, PUBLIC_ROBOTS } = await load('seo/pages.ts');
     const { StaticPage } = await load('seo/StaticPage.tsx');
     const { Home } = await load('features/home/Home.tsx');
+    const { GuidePage } = await load('features/guide/GuidePage.tsx');
     const { LegalView } = await load('features/legal/LegalView.tsx');
-    const { publicLabs, labText, labPageTitle } = await load('seo/labs.ts');
+    const { publicLabs, labMetadata } = await load('seo/labs.ts');
     const labs = publicLabs(locale);
     const labPaths = new Set(labs.map(lab => 'labs/' + lab.id));
     const vi = locale === 'vi';
-    const previewAlt = vi ? 'OneNetLab, mô phỏng mạng và thực hành CCNA' : 'OneNetLab network simulator and CCNA labs';
-
-    const add = (path, { title, description }, element, data) => {
+    const add = (path, text, element) => {
+      const { title, description } = text;
       const url = SITE + pagePath(locale, path);
       const alternate = (l) => SITE + pagePath(l, path);
       const content = renderToStaticMarkup(element)
@@ -52,8 +71,8 @@ for (const locale of ['vi', 'en']) {
         `<link rel="canonical" href="${url}" />`,
         `<link rel="alternate" hreflang="vi" href="${alternate('vi')}" />`,
         `<link rel="alternate" hreflang="en" href="${alternate('en')}" />`,
-        `<link rel="alternate" hreflang="x-default" href="${alternate('vi')}" />`,
-        '<meta name="robots" content="index,follow,max-image-preview:large" />',
+        `<link rel="alternate" hreflang="x-default" href="${alternate(DEFAULT_LOCALE)}" />`,
+        `<meta name="robots" content="${PUBLIC_ROBOTS}" />`,
         `<meta property="og:type" content="website" />`,
         `<meta property="og:site_name" content="OneNetLab" />`,
         `<meta property="og:locale" content="${locale === 'vi' ? 'vi_VN' : 'en_US'}" />`,
@@ -61,16 +80,16 @@ for (const locale of ['vi', 'en']) {
         `<meta property="og:title" content="${escape(title)}" />`,
         `<meta property="og:description" content="${escape(description)}" />`,
         `<meta property="og:url" content="${url}" />`,
-        `<meta property="og:image" content="${SITE}/og.png" />`,
-        `<meta property="og:image:alt" content="${previewAlt}" />`,
+        `<meta property="og:image" content="${previewImage(locale)}" />`,
+        `<meta property="og:image:alt" content="${previewAlt(locale)}" />`,
         `<meta property="og:image:width" content="1200" />`,
         `<meta property="og:image:height" content="630" />`,
         `<meta name="twitter:card" content="summary_large_image" />`,
         `<meta name="twitter:title" content="${escape(title)}" />`,
         `<meta name="twitter:description" content="${escape(description)}" />`,
-        `<meta name="twitter:image" content="${SITE}/og.png" />`,
-        `<meta name="twitter:image:alt" content="${previewAlt}" />`,
-        `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': data(url) }).replace(/</g, '\\u003c')}</script>`,
+        `<meta name="twitter:image" content="${previewImage(locale)}" />`,
+        `<meta name="twitter:image:alt" content="${previewAlt(locale)}" />`,
+        `<script type="application/ld+json">${JSON.stringify(pageGraph(text, locale, path)).replace(/</g, '\\u003c')}</script>`,
       ];
       let page = replace(template, /<html lang="vi"/, `<html lang="${locale}"`);
       page = replace(page, /<title>.*?<\/title>/, `<title>${escape(title)}</title>`);
@@ -81,58 +100,18 @@ for (const locale of ['vi', 'en']) {
       // Assets are addressed relative to the site root.
       if (nested) page = replace(page, /<meta charset="UTF-8" \/>/, '<meta charset="UTF-8" />\n    <base href="/" />');
       files.push([(pagePath(locale, path).slice(1) || 'index') + '.html', page]);
-      urls.push({ url, vi: alternate('vi'), en: alternate('en') });
+      urls.push({ url, vi: alternate('vi'), en: alternate('en'), other: alternate(DEFAULT_LOCALE), date: dateOf(pagePath(locale, path), content) });
     };
 
-    const site = { '@type': 'WebSite', '@id': SITE + '/#site', name: 'OneNetLab', url: SITE + '/', inLanguage: ['vi', 'en'] };
-    const publisher = { '@type': 'Organization', '@id': SITE + '/#org', name: 'OneNetLab', url: SITE + '/', logo: SITE + '/onenetlab-icon.png' };
-    const crumbs = (...list) => ({
-      '@type': 'BreadcrumbList',
-      itemListElement: list.map(([name, path], i) => ({ '@type': 'ListItem', position: i + 1, name, item: SITE + pagePath(locale, path) })),
-    });
-
     for (const [id, page] of Object.entries(PAGES)) {
-      const text = page[locale];
-      const name = text.title.replace(' · OneNetLab', '');
-      if (!id)
-        add(id, text, createElement(Home), (url) => [
-          site,
-          publisher,
-          {
-            '@type': 'WebPage', '@id': url + '#page', url, name: text.title, description: text.description,
-            inLanguage: locale, isPartOf: { '@id': site['@id'] }, mainEntity: { '@id': SITE + '/#app' },
-          },
-          {
-            '@type': 'WebApplication',
-            '@id': SITE + '/#app',
-            name: 'OneNetLab',
-            url: SITE + '/',
-            inLanguage: ['vi', 'en'],
-            featureList: vi
-              ? ['Mô phỏng mạng và CLI', 'Phòng máy 3D', 'Bắt gói tin', 'Giáo trình CCNA', 'Lab chấm tự động', 'Thi thử CCNA 200-301', 'Trợ lý Nori AI']
-              : ['Network simulation and CLI', '3D data center', 'Packet capture', 'CCNA textbooks', 'Graded labs', 'CCNA 200-301 practice exams', 'Nori AI tutor'],
-            description: text.description,
-            applicationCategory: 'EducationalApplication',
-            operatingSystem: 'Web browser',
-            publisher: { '@id': publisher['@id'] },
-          },
-        ]);
-      else if (id === 'terms' || id === 'privacy') add(id, text, createElement(LegalView, { doc: id }), () => [crumbs(['OneNetLab', ''], [name, id])]);
-      else
-        add(id, text, createElement(StaticPage, { id, locale }), (url) => [
-          crumbs(['OneNetLab', ''], [name, id]),
-          id === 'courses'
-            ? { '@type': 'Course', name, description: text.description, url, inLanguage: locale, provider: publisher }
-            : { '@type': 'WebPage', name, description: text.description, url, inLanguage: locale, isPartOf: site },
-        ]);
+      const element = !id ? createElement(Home)
+        : id === 'terms' || id === 'privacy' ? createElement(LegalView, { doc: id })
+        : id === 'packet-tracer-alternative' ? createElement(GuidePage, { id })
+        : createElement(StaticPage, { id, locale });
+      add(id, page[locale], element);
     }
     for (const lab of labs) {
-      const { title, summary } = labText(lab, locale);
-      const description = locale === 'vi' ? `Lab CCNA chấm tự động trên trình duyệt. ${summary}` : `A graded CCNA lab in your browser. ${summary}`;
-      add('labs/' + lab.id, { title: labPageTitle(title, locale), description }, createElement(StaticPage, { id: 'labs', lab, locale }), (url) => [
-        crumbs(['OneNetLab', ''], [locale === 'vi' ? 'Kho lab CCNA' : 'CCNA labs', 'labs'], [title, 'labs/' + lab.id]),
-        { '@type': 'LearningResource', name: title, description: summary, url, inLanguage: locale, learningResourceType: 'Lab', teaches: 'CCNA 200-301', provider: publisher },
-      ]);
+      add('labs/' + lab.id, labMetadata(lab, locale), createElement(StaticPage, { id: 'labs', lab, locale }));
     }
   } finally {
     await vite.close();
@@ -142,10 +121,12 @@ for (const locale of ['vi', 'en']) {
 await mkdir(out + '/en/labs', { recursive: true });
 await mkdir(out + '/labs', { recursive: true });
 await Promise.all(files.map(([name, page]) => writeFile(out + '/' + name, page)));
-const entry = ({ url, vi, en }) =>
-  `  <url><loc>${url}</loc><xhtml:link rel="alternate" hreflang="vi" href="${vi}"/><xhtml:link rel="alternate" hreflang="en" href="${en}"/></url>`;
+const entry = ({ url, vi, en, other, date }) =>
+  `  <url><loc>${url}</loc><lastmod>${date}</lastmod><xhtml:link rel="alternate" hreflang="vi" href="${vi}"/><xhtml:link rel="alternate" hreflang="en" href="${en}"/><xhtml:link rel="alternate" hreflang="x-default" href="${other}"/></url>`;
 await writeFile(
   out + '/sitemap.xml',
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls.map(entry).join('\n')}\n</urlset>\n`,
 );
+if (record) await writeFile(DATES, JSON.stringify(dates, null, 1).replace(/\{\s+("text": "\w+"),\s+("date": "[\d-]+")\s+\}/g, '{ $1, $2 }') + '\n');
 console.log(`${files.length} pages prerendered`);
+if (changed.length) console.log(`${changed.length} pages with new text, dated ${today}${record ? '' : ' (not recorded: run with --record)'}: ${changed.slice(0, 5).join(', ')}`);

@@ -73,7 +73,7 @@ public sealed class NoriStream(Func<string, CancellationToken, Task> write)
         if (data.Trim() == "[DONE]") { Finished = _closed = true; return; }
         using var doc = JsonDocument.Parse(data);
         var root = doc.RootElement;
-        if (root.TryGetProperty("error", out var err) && err.ValueKind != JsonValueKind.Null) throw new InvalidDataException("The provider reported an error.");
+        ProviderErrorException.ThrowIfIn(root);
         if (root.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
         {
             InputTokens = usage.TryGetProperty("prompt_tokens", out var i) && i.TryGetInt64(out var a) ? a : InputTokens;
@@ -147,7 +147,6 @@ public sealed class NoriStream(Func<string, CancellationToken, Task> write)
         }
         if (root.TryGetProperty("type", out var type))
         {
-            if (type.ValueEquals("error")) throw new InvalidDataException("The provider reported an error.");
             if (type.ValueEquals("message_stop")) return (null, true);
             if (root.TryGetProperty("delta", out var d) && d.TryGetProperty("type", out var dt) && dt.ValueEquals("text_delta") && d.TryGetProperty("text", out var t)) return (t.GetString(), false);
         }

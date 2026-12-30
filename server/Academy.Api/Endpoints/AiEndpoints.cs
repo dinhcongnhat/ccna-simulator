@@ -107,7 +107,7 @@ public static class AiEndpoints
                 // Without a workbench there is nothing to come back with.
                 Repaired = rounds == 0,
                 Request = own
-                    ? new LlmChatProxyRequest(req.Provider!.ProviderId ?? "", req.Provider.Model ?? "", req.Provider.BaseUrl, "practice", system, messages, 0.2, Math.Clamp(req.Provider.MaxTokens ?? 3000, 256, 8192))
+                    ? new LlmChatProxyRequest(req.Provider!.ProviderId ?? "", req.Provider.Model ?? "", req.Provider.BaseUrl, "practice", system, messages, null, HttpLlmGatewayService.OwnTokens(req.Provider.ProviderId ?? "", req.Provider.MaxTokens))
                     : new LlmChatProxyRequest(Provider, settings.Get("ACADEMY_AI_MODEL"), null, "practice", system, messages, settings.Number("ACADEMY_AI_TEMPERATURE"), settings.Int("ACADEMY_AI_MAX_TOKENS"))
                     {
                         ReasoningEffort = settings.Get("ACADEMY_AI_REASONING"),
@@ -171,11 +171,14 @@ public static class AiEndpoints
         }
 
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(own ? TimeSpan.FromMinutes(2) : Longest);
+        limit.CancelAfter(own ? HttpLlmGatewayService.Longest : Longest);
         var (stream, result) = await RunAsync(turn.Request);
         // A model that thinks until its tokens run out says nothing. Once more, without thinking.
         if (!own && result.Ok && stream is { Started: false, Request: null } && turn.Request.ReasoningEffort != "none")
             (stream, result) = await RunAsync(turn.Request with { ReasoningEffort = "none" });
+        // The learner's own model cannot be told to stop thinking, but it can have more room.
+        if (own && !ct.IsCancellationRequested && turn.Request.MaxTokens < HttpLlmGatewayService.MostTokens && (result.ErrorCode == "EMPTY_ANSWER" || result.Ok && stream is { Started: false, Request: null }))
+            (stream, result) = await RunAsync(turn.Request with { MaxTokens = HttpLlmGatewayService.MostTokens });
         // It wants to try more than it may: it has to answer with what it knows.
         if (result.Ok && stream.Request is not null && turn.RoundsLeft <= 0)
         {
@@ -183,7 +186,7 @@ public static class AiEndpoints
             turn.Messages.Add(new("user", NoriHarness.ResultMessage("(not run)", 0, turn.Language)));
             (stream, result) = await RunAsync(turn.Request);
         }
-        if (result.Ok && !stream.Started && (stream.Request is null || turn.RoundsLeft <= 0)) result = new(false, 502, "UPSTREAM_ERROR", "The answer was empty.", null);
+        if (result.Ok && !stream.Started && (stream.Request is null || turn.RoundsLeft <= 0)) result = new(false, 502, "EMPTY_ANSWER", "The answer was empty.", null);
 
         if (result.Ok && stream.Request is { } wanted)
         {
@@ -215,6 +218,7 @@ public static class AiEndpoints
         }
         if (ct.IsCancellationRequested) return Results.Empty;
         traffic.Add("nori", own ? "own key failed" : "failed");
+        if (own) CountProvider(traffic, turn.Request.ProviderId, result.StatusCode, result.ErrorCode);
         if (!own) log.LogWarning("Nori failed: {Code} {Status} {Message}", result.ErrorCode, result.StatusCode, HttpLlmGatewayService.RedactSecrets(result.ErrorMessage ?? "", key));
         // What went wrong between the site and its own provider is not the learner's business.
         var code = own ? result.ErrorCode ?? "UPSTREAM_ERROR" : "NORI_FAILED";
@@ -224,7 +228,7 @@ public static class AiEndpoints
             await Send(new { error = code, message, remaining = Remaining(turn.Ticket) }, ct);
             return Results.Empty;
         }
-        return Results.Json(new { code, message, remaining = Remaining(turn.Ticket) }, statusCode: own && result.StatusCode is >= 400 and < 600 ? result.StatusCode : 502);
+        return Results.Json(new { code, message, remaining = Remaining(turn.Ticket) }, statusCode: own ? HttpLlmGatewayService.StatusForLearner(result.StatusCode) : 502);
 
         void Remember(NoriStream said) => turn.Messages.Add(new("assistant", said.Said.Length > 12_000 ? said.Said[..12_000] : said.Said));
 
@@ -243,6 +247,12 @@ public static class AiEndpoints
             if (got.Ok) await into.EndAsync(ct);
             return (into, got);
         }
+    }
+
+    /// <summary>A provider of a learner that was busy, slow or out of reach. Not a fault of this server, and counted apart.</summary>
+    internal static void CountProvider(Traffic traffic, string provider, int status, string? code)
+    {
+        if (status is < 400 or >= 500) traffic.Add("provider", $"{provider.Trim().ToLowerInvariant()} {code}");
     }
 
     private static void Count(Traffic traffic, NoriStream stream)

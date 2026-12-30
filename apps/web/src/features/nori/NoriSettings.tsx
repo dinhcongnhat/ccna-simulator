@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { LLM_PROVIDERS, getProviderDefinition, type LlmProviderId, type LlmProviderProfile } from '@ccna-sim/ai-gateway';
 import { useUiPrefs } from '../../i18n/locale';
+import { providerProblem } from './problems';
 import { useNori } from './store';
 
 /** One's own provider: three fields and a button that tries them. The rest is under Advanced. */
@@ -43,15 +44,7 @@ export function NoriSettings() {
   });
   const reason = (raw: string) => {
     const [code, message] = [raw.slice(0, raw.indexOf('|')), raw.slice(raw.indexOf('|') + 1)];
-    const known: Record<string, string> = {
-      AUTH_INVALID: t('API key không đúng hoặc đã hết hạn.', 'The API key is wrong or has expired.'),
-      MISSING_API_KEY: t('Hãy nhập API key.', 'Enter an API key.'),
-      MODEL_NOT_FOUND: t('Không có model này. Chọn model khác.', 'There is no such model. Pick another.'),
-      RATE_LIMITED: t('Nhà cung cấp báo hết hạn mức hoặc quá nhanh.', 'The provider reports a quota or rate limit.'),
-      INVALID_BASE_URL: t('Địa chỉ API không dùng được.', 'This API address cannot be used.'),
-      NETWORK_ERROR: t('Không kết nối được.', 'No connection.'),
-    };
-    return known[code] ?? `${t('Chưa kết nối được', 'It did not work')}: ${message || code}`;
+    return providerProblem(code, message, vi) ?? `${t('Chưa kết nối được', 'It did not work')}: ${message || code}`;
   };
   const said =
     notice === 'used-up'

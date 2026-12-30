@@ -53,12 +53,15 @@ public sealed class FakeLlmUpstreamHandler : HttpMessageHandler
     public string Answer { get; set; } = "VLAN";
     /// <summary>The next answers one after the other, each in pieces of seven characters.</summary>
     public Queue<string> Script { get; } = new();
+    /// <summary>Answers instead of this provider, when it returns something.</summary>
+    public Func<HttpRequestMessage, string?, HttpResponseMessage?>? Instead { get; set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         LastRequest = request;
         LastBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
         var url = request.RequestUri?.ToString() ?? string.Empty;
+        if (Instead?.Invoke(request, LastBody) is { } other) return other;
 
         if (LastBody?.Contains("\"stream\":true") == true || url.Contains(":streamGenerateContent?alt=sse"))
         {
@@ -91,7 +94,7 @@ public sealed class FakeLlmUpstreamHandler : HttpMessageHandler
             };
         }
 
-        if (request.Method == HttpMethod.Get && url.EndsWith("/models"))
+        if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath.EndsWith("/models"))
         {
             if (url.Contains("generativelanguage"))
             {

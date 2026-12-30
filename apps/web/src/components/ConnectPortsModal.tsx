@@ -1,6 +1,6 @@
 import { CableSelect, LINK_CABLES, cableUse, type LinkCable } from './CableSelect';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { cageOf, commonRate, opticOf, Pc, PORT_TYPES, Router, sameFormFactor, shortName, Switch, typeOfPort, type CableType, type Device, type Interface, type PortType } from '@ccna-sim/engine';
+import { cageOf, commonRate, opticOf, Pc, PORT_TYPES, Router, sameFormFactor, Server, shortName, Switch, typeOfPort, type CableType, type Device, type Interface, type PortType } from '@ccna-sim/engine';
 import { OpticSelect } from './OpticSelect';
 import { cablePorts, useNetwork } from '../state/network';
 import { useUiPrefs } from '../i18n/locale';
@@ -9,6 +9,7 @@ import { DeviceIcon, iconKindOf } from './DeviceIcon';
 /** What can be plugged into the chassis: a switch grows in blocks, a router one card at a time. */
 function modulesFor(device: Device): [count: number, type: PortType][] {
   if (device instanceof Switch && device.stack) return [];
+  if (device instanceof Server) return ([[2, 'ge'], [4, 'ge'], [2, 'sfp+'], [2, 'sfp28'], [1, 'qsfp28']] as [number, PortType][]).filter(([n]) => device.cards.length + 1 + n <= Server.MAX_PORTS);
   return device instanceof Switch
     ? [[8, 'ge'], [4, 'sfp'], [4, 'sfp+'], [4, 'sfp28'], [2, 'qsfp28']]
     : [[1, 'ge'], [2, 'sfp'], [2, 'sfp+'], [2, 'sfp28'], [2, 'qsfp28']];
@@ -73,7 +74,7 @@ function PortColumn({
   const ports = cablePorts(device);
   const free = ports.filter((p) => !p.iface.link).length;
   const laptop = device instanceof Pc && device.isLaptop;
-  const expandable = device instanceof Switch || device instanceof Router;
+  const expandable = device instanceof Switch || device instanceof Router || device instanceof Server;
   const chosen = ports.find((p) => p.iface.name === value)?.iface;
   const cage = chosen && cageOf(chosen);
   const groups = Object.keys(PORT_TYPES).flatMap((t) => {

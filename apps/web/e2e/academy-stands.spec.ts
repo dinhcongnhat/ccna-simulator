@@ -74,7 +74,8 @@ test('a second desk and a second pole are added, moved on the floor plan and in 
   await expect.poll(async () => (await poleSpot(page, pole))[0] / 1000).toBeCloseTo(x, 2);
   await id('studio-redo').click();
   await expect.poll(() => poleSpot(page, pole)).toEqual(kept);
-  await page.waitForTimeout(800);
+  // The room is saved 900 ms after the last change.
+  await page.waitForTimeout(2000);
   await page.reload();
   await expect(id('r3d-plan-btn')).toBeVisible({ timeout: 30000 });
   await expect.poll(() => poleSpot(page, pole)).toEqual(kept);

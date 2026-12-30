@@ -25,6 +25,8 @@ test.describe('Network Academy Platform Modules, Admin Gate & Multi-Module Admin
     // 3. Question Bank: staged JSON import with duplicate detection & copyright check
     await page.goto('./#/questions');
     await page.getByTestId('open-pdf-bank').click();
+    await page.getByTestId('practice-all').click();
+    await page.getByTestId('practice-start').click();
     await expect(page.getByTestId('question-bank-view')).toBeVisible();
     await page.getByTestId('session-btn').click();
     await expect(page.getByRole('button', { name: /Nhập câu hỏi JSON/ })).toHaveCount(0);
@@ -125,13 +127,14 @@ test.describe('Network Academy Platform Modules, Admin Gate & Multi-Module Admin
     });
 
     await page.goto('./#/admin');
-    await expect(page.getByTestId('admin-auth-gate')).toBeVisible();
+    // One sign-in page for everybody: the admin address shows nothing of its own to a visitor.
+    await expect(page).toHaveURL(/#\/login\?next=%23%2Fadmin$/);
     await expect(page.getByTestId('admin-nav-labs')).toHaveCount(0);
 
     // Sign in as Admin -> unlocks the admin modules!
-    await page.getByTestId('admin-login-email').fill('admin@network-academy.local');
-    await page.getByTestId('admin-login-password').fill('TestAdminPass123!');
-    await page.getByTestId('admin-login-submit').click();
+    await page.getByTestId('login-email-input').fill('admin@network-academy.local');
+    await page.getByTestId('login-password-input').fill('TestAdminPass123!');
+    await page.getByTestId('auth-submit').click();
     await expect(page.getByTestId('admin-module-overview')).toBeVisible();
 
     // 5. Module: Lab Management -> add & publish a new System Lab + test Publish Gate

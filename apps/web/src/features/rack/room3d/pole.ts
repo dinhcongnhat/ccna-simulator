@@ -89,6 +89,3 @@ export function sightOf(place: Pick<Placed, 'at' | 'yaw' | 'scale'>, aim: Aim): 
   const pivot = toRoom(place, HEAD);
   return { eye: pivot.map((v, i) => v + to[i]! * LENS * place.scale) as unknown as V3, to, fov: (2 * Math.atan(Math.tan(rad(CAMERA_LENS_DEG) / 2) / aim.zoom) * 180) / Math.PI };
 }
-
-/** How far a camera has to turn to look from one spot of the floor (mm) to another. At 0 it looks away from the viewer, and to the right it is more. */
-export const panTo = (from: readonly [number, number], to: readonly [number, number]) => Math.round((Math.atan2(to[0] - from[0], from[1] - to[1]) * 180) / Math.PI);

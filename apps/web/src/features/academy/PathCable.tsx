@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { memo, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import './path-cable.css';
 
 /**
@@ -61,21 +61,18 @@ function pose({ side, edge, y, x }: Place, k: number, t: number) {
 }
 
 function Strand({ place, k, wire: [color, striped], plugged, live }: { place: Place; k: number; wire: (typeof WIRES)[number]; plugged: boolean; live: boolean }) {
-  const group = useRef<SVGGElement>(null);
-  const at = useRef(plugged ? 1 : 0);
-  const { side, edge, y, x } = place;
+  // The wire and its plug must share a pose on the first render, before any effects run.
+  const [position, setPosition] = useState(plugged ? 1 : 0);
+  const at = useRef(position);
+  const { plug, wire } = pose(place, k, position);
 
-  useEffect(() => {
-    const draw = () => {
-      const { plug, wire } = pose({ side, edge, y, x }, k, at.current);
-      group.current?.querySelectorAll('.wire').forEach((path) => path.setAttribute('d', wire));
-      group.current?.querySelector('.plug')?.setAttribute('transform', plug);
-    };
+  useLayoutEffect(() => {
     const from = at.current;
     const to = plugged ? 1 : 0;
-    if (from === to || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (from === to) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       at.current = to;
-      draw();
+      setPosition(to);
       return;
     }
     let frame = 0;
@@ -84,37 +81,45 @@ function Strand({ place, k, wire: [color, striped], plugged, live }: { place: Pl
       start ||= now;
       const p = Math.min(1, (now - start) / 280);
       at.current = from + (to - from) * (1 - (1 - p) ** 3);
-      draw();
+      setPosition(at.current);
       if (p < 1) frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [plugged, side, edge, y, x, k]);
+  }, [plugged]);
 
   const width = 4.2 * Math.max(k, 0.7);
   return (
-    <g ref={group}>
-      <path className="wire wire-edge" strokeWidth={width + 2} />
-      <path className="wire" stroke={striped ? '#eef3fa' : color} strokeWidth={width} />
-      {striped && <path className="wire" stroke={color} strokeWidth={width} strokeDasharray="7 7" />}
-      {live && <path className="wire wire-signal" strokeWidth={width * 0.6} />}
-      <g className="plug">
-        {/* strain relief, boot, clear body, latch, conductors, contacts */}
-        <path d="M-64-4h8v8h-8z" fill={color} />
-        <path d="M-58-8q0-3 3-3l20-3v28l-20-3q-3 0-3-3z" fill={color} />
-        <path d="M-52-8.500v17M-46-9.500v19M-40-10.500v21" stroke="#0006" strokeWidth="2" />
-        <rect x="-36" y="-15" width="36" height="30" rx="2.500" className="plug-body" />
-        {WIRES.map(([c, s], i) => (
-          <path key={i} d={`M-34 ${-10.5 + i * 3}h22`} stroke={c} strokeWidth="1.7" strokeDasharray={s ? '3 2' : undefined} />
-        ))}
-        {WIRES.map((_, i) => (
-          <path key={i} d={`M-10 ${-10.5 + i * 3}h9`} stroke="#ffd166" strokeWidth="1.700" />
-        ))}
-        <rect x="-33" y="-5.500" width="17" height="11" rx="2" className="plug-latch" />
+    <g>
+      <path d={wire} className="wire wire-edge" strokeWidth={width + 2} />
+      <path d={wire} className="wire" stroke={striped ? '#eef3fa' : color} strokeWidth={width} />
+      {striped && <path d={wire} className="wire" stroke={color} strokeWidth={width} strokeDasharray="7 7" />}
+      {live && <path d={wire} className="wire wire-signal" strokeWidth={width * 0.6} />}
+      <g className="plug" transform={plug}>
+        <Connector color={color} />
       </g>
     </g>
   );
 }
+
+const Connector = memo(function Connector({ color }: { color: string }) {
+  return (
+    <>
+      {/* strain relief, boot, clear body, latch, conductors, contacts */}
+      <path d="M-64-4h8v8h-8z" fill={color} />
+      <path d="M-58-8q0-3 3-3l20-3v28l-20-3q-3 0-3-3z" fill={color} />
+      <path d="M-52-8.500v17M-46-9.500v19M-40-10.500v21" stroke="#0006" strokeWidth="2" />
+      <rect x="-36" y="-15" width="36" height="30" rx="2.500" className="plug-body" />
+      {WIRES.map(([c, s], i) => (
+        <path key={i} d={`M-34 ${-10.5 + i * 3}h22`} stroke={c} strokeWidth="1.7" strokeDasharray={s ? '3 2' : undefined} />
+      ))}
+      {WIRES.map((_, i) => (
+        <path key={i} d={`M-10 ${-10.5 + i * 3}h9`} stroke="#ffd166" strokeWidth="1.700" />
+      ))}
+      <rect x="-33" y="-5.500" width="17" height="11" rx="2" className="plug-latch" />
+    </>
+  );
+});
 
 /** A port on the edge of a card, seen from above with its cover cut away. The opening is at x = 0. */
 function Port({ place, k, lit, front }: { place: Place; k: number; lit: boolean; front?: boolean }) {
@@ -176,7 +181,7 @@ export function PathCable({ stages, next }: { stages: CableStage[]; next?: strin
           {s.body}
         </a>
       ))}
-      <svg className="path-wires" width={layout.width} height={height} aria-hidden="true">
+      <svg className="path-wires" width={layout.width} height={height} viewBox={`0 0 ${layout.width} ${height}`} aria-hidden="true">
         {stages.map((s, i) => (
           <Port key={s.slug} place={places[i]!} k={k} lit={plugged(s)} />
         ))}

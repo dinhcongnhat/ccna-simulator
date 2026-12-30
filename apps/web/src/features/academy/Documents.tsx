@@ -1,255 +1,302 @@
-import { PageBanner } from '../../components/PageBanner';
-import { LanguageSwitch } from '../../components/LanguageSwitch';
-import { MixedTemplates } from './MixedExam';
-import { useLabSteps } from './LabDesk';
-import { AskNori } from '../nori/AskNori';
-import { questionScene } from '../nori/scenes';
-import { useNoriContext } from '../nori/store';
 import { useEffect, useState } from 'react';
 import { z } from 'zod';
-import { Glyph } from '../../components/Glyph';
+import { apiClient } from '../../services/apiClient';
+import { track } from '../../state/learning';
 import { useUiPrefs } from '../../i18n/locale';
-import { useSite } from '../../state/site';
+import { Glyph } from '../../components/Glyph';
+import { useLabSteps } from './LabDesk';
+import { SessionMap, type Outcome } from './SessionMap';
 import './documents.css';
 
-const root = import.meta.env.DEV
-  ? './ccna-preview/'
-  : import.meta.env.VITE_CCNA_CONTENT === 'approved'
-    ? './ccna-content/'
-    : '';
-const file = z.string().regex(/^[a-zA-Z0-9_-]+\.[a-z0-9]+$/);
-const paper = z.object({ part: z.int(), count: z.int().positive(), graded: z.int(), file });
-const catalog = z.object({ papers: paper.array() });
-const question = z.object({
-  number: z.int(),
-  illustrated: z.boolean(),
-  text: z.string(),
-  images: file.array().min(1),
-  solution: file.array().min(1),
-  choices: z.string().array(),
-  key: z.string().array(),
-});
-const items = question.array().min(1);
 export type Book = { file: string; title: string; term: number; pages: number };
-type Paper = z.infer<typeof paper>;
+export type PaperItem = { id: string; part: number; number: number; manual: boolean };
+const images = z
+  .array(
+    z
+      .string()
+      .max(800000)
+      .regex(/^iVBORw0KGgo[A-Za-z0-9+/]+=*$/),
+  )
+  .min(1)
+  .max(2);
+const letters = z
+  .array(z.string().regex(/^[A-H]$/))
+  .max(8)
+  .refine((xs) => new Set(xs).size === xs.length);
+const question = z
+  .object({
+    number: z.int(),
+    illustrated: z.boolean(),
+    text: z.string().min(1).max(10000),
+    images,
+    solution: images,
+    choices: letters,
+    key: letters,
+  })
+  .refine((q) => q.key.every((c) => q.choices.includes(c)));
 
-function useContent<T>(name: string, schema: z.ZodType<T>) {
-  const [data, setData] = useState<T>();
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    if (!root) return;
-    const ctl = new AbortController();
-    fetch(root + name, { signal: ctl.signal })
-      .then((r) => r.json())
-      .then((raw) => schema.parse(raw))
-      .then((value) => {
-        if (!ctl.signal.aborted) setData(value);
-      })
-      .catch(() => {
-        if (!ctl.signal.aborted) setError(true);
-      });
-    return () => ctl.abort();
-  }, [name, schema]);
-  return { data, error };
-}
-
-const useVietnamese = () => useUiPrefs((s) => s.locale === 'vi');
-
-type Source = 'site' | 'pdf-246' | 'all' | 'topology-only';
-
-export function Folders({ enter }: { enter: (source: Source) => void }) {
-  const vi = useVietnamese();
-  const { data, error } = useContent('index.json', catalog);
-  const [active, select] = useState<Paper>();
-  const added = useSite((s) => s.questions.length);
-  if (active) return <Practice paper={active} close={() => select(undefined)} />;
-  return (
-    <div className="exam-page bank-home" data-testid="question-bank-view">
-      <div className="exam-setup">
-        <PageBanner art="fabric" title={vi?'Kho đề CCNA':'CCNA question bank'}
-          about={vi?'Chọn bộ câu hỏi, luyện theo chủ đề hoặc cấu hình thiết bị trong lab.':'Choose a question set, practise by topic or configure devices in a lab.'}
-          corner={<LanguageSwitch compact/>}/>
-        <div className="exam-cards">
-          <section>
-            <span className="card-top"><Glyph name="files" size={20}/>246 {vi?'câu hỏi':'questions'} · VI / EN</span>
-            <h2>{vi?'Bộ đề PDF':'PDF practice'}</h2>
-            <p>{vi?'Luyện theo thứ tự, xem đáp án và giải thích từng câu.':'Work through the bank in order and review each answer.'}</p>
-            <button className="btn-primary" data-testid="open-pdf-bank" onClick={()=>enter('pdf-246')}>{vi?'Mở bộ đề':'Open set'} →</button>
-          </section>
-          <section>
-            <span className="card-top"><Glyph name="cli" size={20}/> {vi?'Phân tích mạng':'Network analysis'}</span>
-            <h2>{vi?'Câu hỏi có sơ đồ':'Topology questions'}</h2>
-            <p>{vi?'Đọc sơ đồ, lần theo kết nối và tìm nguyên nhân sự cố.':'Read topologies, trace connections and troubleshoot faults.'}</p>
-            <button onClick={()=>enter('topology-only')}>{vi?'Luyện với sơ đồ':'Practise topologies'}</button>
-          </section>
-          <section>
-            <span className="card-top"><Glyph name="list" size={20}/>30 · 50 · 100</span>
-            <h2>{vi?'Luyện tổng hợp':'Mixed practice'}</h2>
-            <p>{vi?'Chọn chủ đề, độ khó, số câu hoặc ôn lại câu đã sai.':'Filter by topic and difficulty, set a length or revisit mistakes.'}</p>
-            <button onClick={()=>enter('all')}>{vi?'Tạo phiên luyện':'Create session'}</button>
-          </section>
-          {added>0&&<section data-testid="site-questions">
-            <span className="card-top"><Glyph name="star" size={20}/>{added} {vi?'câu hỏi':'questions'}</span>
-            <h2>{vi?'Câu hỏi mới':'New questions'}</h2>
-            <p>{vi?'Do OneNetLab biên soạn thêm.':'Added by OneNetLab.'}</p>
-            <button onClick={()=>enter('site')}>{vi?'Luyện câu mới':'Practise new questions'}</button>
-          </section>}
-        </div>
-        <MixedTemplates papers />
-        {!!data?.papers.length && <div className="doc-grid doc-folders">{data.papers.map(p=>(
-          <button key={p.part} onClick={()=>select(p)}>
-            <Glyph name="files" size={30}/><strong>CCNA · {vi?'Phần':'Part'} {p.part}</strong>
-            <small>{p.count} {vi?'câu':'questions'} · {p.count-p.graded} {vi?'tự đối chiếu':'self-review'}</small>
-          </button>
-        ))}</div>}
-      </div>
-      {error && !import.meta.env.DEV && (
-        <p role="alert">{vi ? 'Không tải được các đề bổ sung.' : 'Extra sets unavailable.'}</p>
-      )}
-    </div>
-  );
-}
-
-function Practice({ paper, close }: { paper: Paper; close: () => void }) {
-  const vi = useVietnamese();
-  const { data, error } = useContent(paper.file, items);
+export function Practice({
+  items,
+  labsEnabled,
+  close,
+}: {
+  items: PaperItem[];
+  labsEnabled: boolean;
+  close: () => void;
+}) {
+  const vi = useUiPrefs((s) => s.locale === 'vi');
+  const [pool, setPool] = useState(items);
   const [index, jump] = useState(0);
-  const [answers, setAnswers] = useState<Record<number, string[]>>({});
-  const [reviewed, setReviewed] = useState<Record<number, boolean>>({});
-  const q = data?.[index];
-  const picked = answers[index] ?? [];
-  const parts = q?.text.split(/^[A-H]\.\s*/m) ?? [];
-  const native =
-    q &&
-    !q.illustrated &&
-    q.choices.length &&
-    parts.length === q.choices.length + 1 &&
-    parts.every((s) => s.trim().length > 0);
-  function choose(c: string) {
-    if (!q) return;
-    const next = q.key.length === 1 ? [c] : picked.includes(c) ? picked.filter((v) => v !== c) : [...picked, c].sort();
-    setAnswers({ ...answers, [index]: next });
+  const [answers, setAnswers] = useState<Record<string, string[]>>({});
+  const [results, record] = useState<Record<string, Outcome>>({});
+  const [bookmarks, mark] = useState(new Set<string>());
+  const [summary, show] = useState(false);
+  const item = pool[index]!;
+  const id = item.id;
+  const grades = Object.values(results).filter((x) => x !== 'review');
+  const missed = pool.filter((p) => results[p.id] === false);
+  function go(n: number) {
+    jump(n);
+    show(false);
+    document.querySelector('.catalog-wrap')?.scrollTo(0, 0);
   }
-  const shown = reviewed[index];
-  const correct = (i: number) => Boolean(data?.[i]?.key.length && data[i].key.join() === answers[i]?.join());
-  const checked = data?.filter((item, i) => item.key.length && reviewed[i]) ?? [];
-  const labs = useLabSteps(paper.count, index, go);
-  const asked = labs.desk ? undefined : data?.[index];
-  useNoriContext(
-    asked &&
-      questionScene({
-        source: 'question-bank',
-        questionId: `${paper.part}-${asked.number}`,
-        type: asked.key.length > 1 ? 'multi-choice' : 'single-choice',
-        domainTag: '',
-        stem: asked.text,
-        userSelectionSummary: (answers[index] ?? []).join(', '),
-        isChecked: Boolean(shown),
-        isCorrect: asked.key.length ? correct(index) : undefined,
-        correctAnswerSummary: asked.key.join(', '),
-      }),
-  );
-  function go(i: number) {
-    jump(i);
+  const labs = useLabSteps(labsEnabled ? pool.length : 0, index, go);
+  function summarize() {
+    show(!summary);
     document.querySelector('.catalog-wrap')?.scrollTo(0, 0);
   }
   return (
-    <div className="academy-page doc-practice">
+    <div className="academy-page doc-practice" data-testid="paper-practice">
       <div className="doc-tools">
-        <button onClick={close}>{vi ? '← Kho đề' : '← Folders'}</button>
-        <strong>CCNA · {vi ? 'Phần' : 'Part'} {paper.part}</strong>
+        <button onClick={close}>← {vi ? 'Chọn bộ câu hỏi' : 'Question sets'}</button>
+        <strong>
+          CCNA Exam Question · {vi ? 'Phần' : 'Part'} {item.part} · {vi ? 'Câu' : 'Q'} {item.number}
+        </strong>
         <span>
-          {vi ? 'Đúng' : 'Correct'} {data?.filter((_, i) => reviewed[i] && correct(i)).length ?? 0}/{checked.length}{' '}
-          {vi ? 'câu đã chấm' : 'graded'}
+          {vi ? 'Đúng' : 'Correct'} {grades.length - missed.length}/{grades.length} {vi ? 'câu đã chấm' : 'graded'}
         </span>
       </div>
+      {summary && (
+        <section className="panel-card" role="status" data-testid="paper-summary">
+          <h2>
+            {vi ? 'Tổng kết phiên' : 'Session summary'} ·{' '}
+            {grades.length
+              ? Math.round(100 * (1 - missed.length / grades.length)) + '%'
+              : vi
+                ? 'Chưa có điểm'
+                : 'No score'}
+          </h2>
+          <p>
+            {grades.length} {vi ? 'câu đã chấm' : 'graded'} · {Object.keys(results).length - grades.length}{' '}
+            {vi ? 'câu tự đối chiếu' : 'self-reviewed'} · {pool.length - Object.keys(results).length}{' '}
+            {vi ? 'câu chưa làm' : 'remaining'}
+          </p>
+          {!!missed.length && (
+            <button
+              className="btn-primary"
+              onClick={() => {
+                setPool(missed);
+                record({});
+                setAnswers({});
+                labs.reset();
+                go(0);
+              }}
+            >
+              {vi ? 'Luyện lại câu sai' : 'Retry mistakes'} ({missed.length})
+            </button>
+          )}
+        </section>
+      )}
       {labs.toolbar}
-      {labs.desk ? (
-        labs.desk
-      ) : error ? (
-        <p role="alert">{vi ? 'Không tải được đề.' : 'Set unavailable.'}</p>
-      ) : !q ? (
-        <p>…</p>
-      ) : (
-        <>
-          <div className="doc-tools">
-            <button disabled={!index} onClick={() => go(index - 1)}>
-              ← {vi ? 'Trước' : 'Previous'}
-            </button>
-            <select aria-label={vi ? 'Chọn câu' : 'Question'} value={index} onChange={(e) => go(+e.target.value)}>
-              {data.map((item, i) => (
-                <option key={item.number} value={i}>
-                  {vi ? 'Câu' : 'Question'} {item.number}{' '}
-                  {reviewed[i] ? (!item.key.length ? '•' : correct(i) ? '✓' : '×') : ''}
-                </option>
-              ))}
-            </select>
-            <span>
-              {index + 1} / {data.length}
-            </span>
-            <button disabled={index + 1 === data.length} onClick={labs.advance}>
-              {vi ? 'Sau' : 'Next'} →
-            </button>
-          </div>
-          {native ? (
-            <section className="doc-text" lang="en">
-              <h2>{parts[0]?.trim()}</h2>
-              {q.choices.map((c, i) => (
-                <button key={c} disabled={shown} aria-pressed={picked.includes(c)} onClick={() => choose(c)}>
-                  <b>{c}</b>
-                  <span>{parts[i + 1]?.trim()}</span>
-                </button>
-              ))}
-              <details>
-                <summary lang={vi ? 'vi' : 'en'}>{vi ? 'Xem bản gốc' : 'Original'}</summary>
-                <Scan images={q.images} text={q.text} />
-              </details>
-            </section>
-          ) : (
-            <Scan images={q.images} text={q.text} />
-          )}
-          <div className="doc-tools">
-            <AskNori testId="paper-ask-nori" />
-            {q.key.length > 1 && <span>{vi ? 'Chọn nhiều đáp án' : 'Select multiple'}</span>}
-            {!native &&
-              q.choices.map((c) => (
-                <button key={c} disabled={shown} aria-pressed={picked.includes(c)} onClick={() => choose(c)}>
-                  {c}
-                </button>
-              ))}
-            {!q.key.length && <span>{vi ? 'Tự đối chiếu với lời giải gốc' : 'Self-review with source answer'}</span>}
-            {!shown ? (
-              <button
-                className="btn-primary"
-                disabled={!!q.key.length && !picked.length}
-                onClick={() => setReviewed({ ...reviewed, [index]: true })}
-              >
-                {q.key.length ? (vi ? 'Kiểm tra' : 'Check') : vi ? 'Xem đáp án' : 'Show answer'}
+      {labs.desk ?? (
+        <div className="practice-desk">
+          <article>
+            <div className="doc-tools">
+              <button disabled={!index} onClick={() => go(index - 1)}>
+                ← {vi ? 'Trước' : 'Previous'}
               </button>
-            ) : (
-              <strong>
-                {q.key.length ? (correct(index) ? '✓ ' : '✗ ') + (vi ? 'Đáp án ' : 'Answer ') + q.key.join(', ') : ''}
-              </strong>
-            )}
-          </div>
-          {shown && (
-            <div className="doc-scan">
-              {q.solution.map((img) => (
-                <img key={img} src={root + img} alt={vi ? 'Lời giải gốc' : 'Original solution'} />
-              ))}
+              <select aria-label={vi ? 'Chọn câu' : 'Question'} value={index} onChange={(e) => go(+e.target.value)}>
+                {pool.map((p, n) => (
+                  <option key={p.id} value={n}>
+                    {n + 1} / {pool.length} · {p.part}.{p.number}
+                  </option>
+                ))}
+              </select>
+              <button disabled={index + 1 === pool.length} onClick={labs.advance}>
+                {vi ? 'Sau' : 'Next'} →
+              </button>
+              <button
+                aria-label={vi ? 'Lưu câu hỏi' : 'Bookmark'}
+                aria-pressed={bookmarks.has(id)}
+                onClick={() => {
+                  const next = new Set(bookmarks);
+                  if (!next.delete(id)) next.add(id);
+                  mark(next);
+                }}
+              >
+                <Glyph name="star" />
+              </button>
             </div>
-          )}
-        </>
+            <PaperQuestion
+              key={id}
+              item={item}
+              picked={answers[id] ?? []}
+              outcome={results[id]}
+              pick={(value) => setAnswers({ ...answers, [id]: value })}
+              check={(value) => {
+                record({ ...results, [id]: value });
+                if (typeof value === 'boolean') track('question', 'ccna-exam-' + id, value);
+              }}
+            />
+            {results[id] !== undefined && (
+              <div className="doc-tools">
+                {index + 1 < pool.length ? (
+                  <button className="btn-primary" onClick={labs.advance}>
+                    {vi ? 'Câu tiếp theo' : 'Next question'} →
+                  </button>
+                ) : (
+                  <button className="btn-primary" onClick={summarize}>
+                    {vi ? 'Xem tổng kết' : 'View summary'}
+                  </button>
+                )}
+              </div>
+            )}
+          </article>
+          <SessionMap
+            ids={pool.map((p) => p.id)}
+            current={index}
+            results={results}
+            bookmarks={bookmarks}
+            go={go}
+            summarize={summarize}
+          />
+        </div>
       )}
     </div>
+  );
+}
+
+function PaperQuestion({
+  item,
+  picked,
+  outcome,
+  pick,
+  check,
+}: {
+  item: PaperItem;
+  picked: string[];
+  outcome?: Outcome;
+  pick: (value: string[]) => void;
+  check: (value: Outcome) => void;
+}) {
+  const vi = useUiPrefs((s) => s.locale === 'vi');
+  const [q, setQuestion] = useState<z.infer<typeof question>>();
+  const [error, fail] = useState(false);
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
+    void apiClient
+      .request<unknown>('/practice/ccna/' + item.part + '/' + item.number, { signal })
+      .then((response) => {
+        if (controller.signal.aborted) return;
+        const parsed = response.ok && question.safeParse(response.data);
+        if (!parsed || !parsed.success || parsed.data.number !== item.number || !parsed.data.key.length !== item.manual)
+          fail(true);
+        else setQuestion(parsed.data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) fail(true);
+      });
+    return () => controller.abort();
+  }, [attempt, item]);
+  if (error)
+    return (
+      <div role="alert">
+        {vi ? 'Không tải được câu hỏi. Hãy kiểm tra phiên đăng nhập.' : 'Question unavailable. Check your sign-in.'}{' '}
+        <button
+          onClick={() => {
+            fail(false);
+            retry(attempt + 1);
+          }}
+        >
+          {vi ? 'Thử lại' : 'Retry'}
+        </button>
+      </div>
+    );
+  if (!q) return <p role="status">{vi ? 'Đang tải câu hỏi…' : 'Loading question…'}</p>;
+  const parts = q.text.split(/^[A-H]\.\s*/m);
+  const native =
+    !q.illustrated && q.choices.length > 0 && parts.length === q.choices.length + 1 && parts.every((x) => x.trim());
+  const shown = outcome !== undefined;
+  const options = q.choices.map((c, i) => (
+    <button
+      key={c}
+      disabled={shown}
+      aria-pressed={picked.includes(c)}
+      data-testid="paper-option"
+      onClick={() =>
+        pick(q.key.length === 1 ? [c] : picked.includes(c) ? picked.filter((x) => x !== c) : [...picked, c].sort())
+      }
+    >
+      <b>{c}</b>
+      {native && <span>{parts[i + 1]?.trim()}</span>}
+    </button>
+  ));
+  const scan = <Scan images={q.images} text={q.text} />;
+  return (
+    <>
+      {native ? (
+        <section className="doc-text" lang="en">
+          <h2>{parts[0]?.trim()}</h2>
+          {options}
+          <details>
+            <summary lang={vi ? 'vi' : 'en'}>{vi ? 'Xem bản gốc' : 'Original'}</summary>
+            {scan}
+          </details>
+        </section>
+      ) : (
+        scan
+      )}
+      <div className="doc-tools">
+        {!native && options}
+        {item.manual ? (
+          <span>{vi ? 'Tự đối chiếu · Không tính điểm' : 'Self-review · Unscored'}</span>
+        ) : (
+          q.key.length > 1 && (
+            <span>
+              {vi ? 'Số đáp án cần chọn' : 'Select'} · {q.key.length}
+            </span>
+          )
+        )}
+        {!shown ? (
+          <button
+            className="btn-primary"
+            data-testid="paper-check"
+            disabled={!item.manual && picked.length !== q.key.length}
+            onClick={() => check(item.manual ? 'review' : picked.join() === q.key.slice().sort().join())}
+          >
+            {item.manual ? (vi ? 'Xem lời giải' : 'Show solution') : vi ? 'Kiểm tra' : 'Check'}
+          </button>
+        ) : (
+          !item.manual && (
+            <strong role="status">
+              {outcome ? '✓ ' : '✗ '}
+              {vi ? 'Đáp án gốc' : 'Source answer'} · {q.key.join(', ')}
+            </strong>
+          )
+        )}
+      </div>
+      {shown && <Scan images={q.solution} text={vi ? 'Lời giải gốc' : 'Original solution'} />}
+    </>
   );
 }
 
 function Scan({ images, text }: { images: string[]; text: string }) {
   return (
     <div className="doc-scan">
-      {images.map((img, i) => (
-        <img key={img} src={root + img} alt={i ? '…' : text} />
+      {images.map((png, i) => (
+        <img key={png.slice(-80)} src={'data:image/png;base64,' + png} alt={i ? text + ' (' + (i + 1) + ')' : text} />
       ))}
     </div>
   );

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { openCatalog, openDetails } from './studio';
 
 test('drops a switch into U39, moves it to U37 and rejects an occupied slot', async ({ page }) => {
-  await page.goto('./#/datacenter');
+  await page.goto('./#/datacenter?lab=rack-42u');
   const id = (x: string) => page.getByTestId(x);
   await id('view-tab-rack2d').click();
   const source = id('catalog-add-generic-switch-24');
@@ -20,7 +20,7 @@ test('drops a switch into U39, moves it to U37 and rejects an occupied slot', as
   await expect(id('studio-error-banner')).toContainText('RACK_OVERLAP');
 });
 test('mounts a catalog switch at a free U using the 3D camera', async ({ page }) => {
-  await page.goto('./#/datacenter');
+  await page.goto('./#/datacenter?lab=rack-42u');
   const id = (x: string) => page.getByTestId(x);
   const viewport = id('rack-3d-viewport');
   await expect(viewport.or(id('webgl-fallback')).first()).toBeVisible({ timeout: 30000 });
@@ -41,7 +41,7 @@ test('mounts a catalog switch at a free U using the 3D camera', async ({ page })
 
 test('connects two switch and router ports from the 3D picker without aiming at a socket', async ({ page }) => {
   test.slow(); // drawn by the processor when there is no graphics card
-  await page.goto('./#/datacenter');
+  await page.goto('./#/datacenter?lab=rack-42u');
   const id = (x: string) => page.getByTestId(x);
   await id('cable-tool-start').click();
   await id('cable-list').click();
@@ -67,7 +67,7 @@ test('connects two switch and router ports from the 3D picker without aiming at 
 });
 
 test('mounts a Layer 3 core switch from the hardware catalog', async ({ page }) => {
-  await page.goto('./#/datacenter');
+  await page.goto('./#/datacenter?lab=rack-42u');
   const id = (x: string) => page.getByTestId(x);
   await id('view-tab-rack2d').click();
   const source = id('catalog-add-generic-core-switch-24');

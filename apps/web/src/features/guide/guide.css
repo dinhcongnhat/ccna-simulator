@@ -1,0 +1,83 @@
+.page-guide {
+  max-width: 860px;
+  font-size: 16px;
+  line-height: 1.65;
+  /* The guide of the sandbox opens from a toolbar, which keeps its own text on one line. */
+  white-space: normal;
+}
+:root .page-guide a {
+  color: #1b57cf;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:root[data-theme='dark'] .page-guide a {
+  color: #5cc3ff;
+}
+.page-guide h3 {
+  margin: 16px 0 4px;
+  font-size: 17px;
+}
+.page-guide h2 {
+  margin: 32px 0 8px;
+  font-size: 22px;
+}
+.page-guide p {
+  margin: 0 0 10px;
+}
+.page-guide :is(ol, ul) {
+  margin: 0 0 10px;
+  padding-left: 24px;
+}
+.page-guide li {
+  margin-block: 6px;
+}
+.guide-table {
+  overflow-x: auto;
+}
+.guide-table table {
+  width: 100%;
+  min-width: 560px;
+  border-collapse: collapse;
+}
+.page-guide .guide-table :is(td, th) {
+  padding: 10px 16px 10px 0;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+@media (max-width: 640px) {
+  .guide-table table {
+    min-width: 0;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .page-guide .guide-table :is(td, th) {
+    padding-right: 10px;
+    overflow-wrap: anywhere;
+  }
+}
+/* Below the choices of a study page. */
+.exam-setup > .page-guide {
+  margin-top: 40px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.guide-dialog {
+  width: min(760px, 94vw);
+  max-height: 88vh;
+  padding: 8px 24px 24px;
+  overflow: auto;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+.guide-dialog::backdrop {
+  background: rgb(9 18 35 / 50%);
+}
+.guide-dialog .guide-close {
+  position: sticky;
+  top: 8px;
+  float: right;
+  margin-left: 12px;
+}

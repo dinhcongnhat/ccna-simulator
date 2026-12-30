@@ -1,3 +1,4 @@
+import { Glyph } from './Glyph';
 import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../state/auth';
 import { t, useUiPrefs } from '../i18n/locale';
@@ -65,7 +66,7 @@ export function UserMenu({ onNavigate }: { onNavigate: (hash: string) => void })
           {user.avatarUrl ? <img src={user.avatarUrl} alt="" referrerPolicy="no-referrer" /> : initials}
         </span>
         <span className="user-menu-name">{user.displayName}</span>
-        <span aria-hidden="true">▾</span>
+        <span aria-hidden="true" style={{ display: "flex", transform: "rotate(90deg)" }}><Glyph name="chevron" size={13} /></span>
       </button>
       {open && (
         <div className="user-menu-pop" role="menu">
@@ -79,6 +80,9 @@ export function UserMenu({ onNavigate }: { onNavigate: (hash: string) => void })
           </button>
           <button type="button" role="menuitem" onClick={() => pick('#/account')}>
             {isVi ? 'Hồ sơ cá nhân' : 'My profile'}
+          </button>
+          <button type="button" role="menuitem" onClick={() => pick('#/account/progress')}>
+            {isVi ? 'Tiến độ học tập' : 'Learning progress'}
           </button>
           {user.role === 'admin' && (
             <button type="button" role="menuitem" onClick={() => pick('#/admin')}>

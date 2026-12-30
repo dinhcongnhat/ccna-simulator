@@ -54,7 +54,7 @@ const copperBetween = (a: PhysicalDevice, pa: PortSpec, b: PhysicalDevice, pb: P
  * modules it needs: an RJ45 module where a cage meets a socket, a pair of modules for a fiber, none for
  * a direct attach cable. Modules that already fit stay in.
  */
-function fitPorts(a: PhysicalDevice, pa: PortSpec, b: PhysicalDevice, pb: PortSpec, want?: CableMedia): Fit | undefined {
+export function fitPorts(a: PhysicalDevice, pa: PortSpec, b: PhysicalDevice, pb: PortSpec, want?: CableMedia): Fit | undefined {
   for (const role of ['console', 'power', 'stack'] as const)
     if (pa.role === role && pb.role === role) return !want || want === role ? { media: role, optics: [] } : undefined;
   if (!isData(pa) || !isData(pb) || want === 'console' || want === 'power' || want === 'stack') return undefined;

@@ -108,6 +108,13 @@ export const VIEWS: View[] = [
     }),
   },
   {
+    id: 'xlates', only: 'firewall', label: ['Bản dịch NAT (xlate)', 'NAT translations (xlate)'], empty: ['Chưa có bản dịch nào đang dùng. Bản dịch xuất hiện khi có máy đi qua một quy tắc NAT động.', 'No translations in use. One appears when a host goes out through a dynamic rule.'],
+    read: (d) => ({
+      columns: [['Giao thức', 'Protocol'], ['Từ', 'From'], ['Địa chỉ thật', 'Real address'], ['Ra', 'To'], ['Đổi thành', 'Translated to'], ['Kiểu', 'Type'], ['Rảnh', 'Idle']],
+      rows: d instanceof Firewall ? d.engine.nat.xlates.map((x) => [x.protocol.toUpperCase(), x.realIf, `${x.real}${x.realPort === undefined ? '' : `:${x.realPort}`}`, x.mappedIf, `${x.mapped}${x.mappedPort === undefined ? '' : `:${x.mappedPort}`}`, x.pat ? 'PAT' : 'NAT', age(clock(d) - x.last)]) : [],
+    }),
+  },
+  {
     id: 'zoneSessions', only: 'router', label: ['Phiên qua tường lửa theo vùng', 'Zone firewall sessions'], empty: ['Chưa có phiên nào. Tạo vùng và chính sách ở mục Tường lửa theo vùng.', 'No sessions. Create zones and policies under Zone-based firewall.'],
     read: (d) => ({
       columns: [['Cặp vùng', 'Zone pair'], ['Loại lưu lượng', 'Class'], ['Dịch vụ', 'Service'], ['Nguồn', 'Source'], ['Đích', 'Destination'], ['Trạng thái', 'State'], ['Rảnh', 'Idle'], ['Byte đi / về', 'Bytes out / back']],

@@ -10,9 +10,11 @@ type Stage = HTMLCanvasElement & {
   portOnScreen: (ref: { deviceId: string; portId: string }) => { x: number; y: number };
 };
 
+/** The room with one rack that most tests are about; `./#/datacenter` alone opens the one with three. */
+export const ONE_RACK = './#/datacenter?lab=rack-42u';
 /** Opens the 3D room, or skips where there is no WebGL. */
-export async function room(page: Page) {
-  await page.goto('./#/datacenter');
+export async function room(page: Page, address = ONE_RACK) {
+  await page.goto(address);
   const id = (x: string) => page.getByTestId(x);
   await expect(page.locator('.r3d-container canvas').or(id('webgl-fallback')).first()).toBeVisible({ timeout: 30000 });
   test.skip(await id('webgl-fallback').isVisible(), 'WebGL unavailable');

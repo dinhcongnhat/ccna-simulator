@@ -14,6 +14,7 @@ import { deskSpan } from './desk';
 import { poleSpan, sightOf, type Aim } from './pole';
 import { placeOf } from './scene';
 import { Cabinets, Cables, Desks, Devices, Poles, RoomKitProvider, Surroundings } from './Stage';
+import type { Watched } from './VideoWall';
 import { areaOf } from './views';
 
 interface Source {
@@ -21,6 +22,7 @@ interface Source {
   state: PhysicalTopology;
   /** The device of the room that is this device of the network. */
   idOf: (engineId: string) => string | undefined;
+  watched: Watched;
 }
 
 /** The room the network stands in: that of the Data Center, or one furnished for a network that was only drawn. */
@@ -32,9 +34,11 @@ function useSource(network: Topology): Source {
   const drawn = useMemo(() => {
     if (mine) return undefined;
     const { physical, adapter } = roomOfTopology(network);
-    return { state: physical, projection: adapter.buildProjection(physical, { sessionId: 'camera', revision: version, undoDepth: 0, redoDepth: 0 }), idOf: (id: string) => adapter.getAcademyDeviceId(id) };
+    const projection = adapter.buildProjection(physical, { sessionId: 'camera', revision: version, undoDepth: 0, redoDepth: 0 });
+    return { state: physical, projection, idOf: (id: string) => adapter.getAcademyDeviceId(id), watched: { projection, lab: network, deviceOf: (id: string) => adapter.ownDevice(id) } };
   }, [mine, network, version]);
-  return drawn ?? { projection, state: runtime.currentPhysical, idOf: (id) => runtime.engineAdapter.getAcademyDeviceId(id) };
+  const watched = useMemo((): Watched => ({ projection, lab: runtime, deviceOf: (id) => runtime.engineAdapter.ownDevice(id) }), [projection, runtime]);
+  return drawn ?? { projection, state: runtime.currentPhysical, idOf: (id) => runtime.engineAdapter.getAcademyDeviceId(id), watched };
 }
 
 const RENDERER = { antialias: true, powerPreference: 'high-performance' as const, toneMapping: THREE.NeutralToneMapping };
@@ -47,9 +51,9 @@ const quiet = () => {};
 export default function CameraView({ network, deviceId, aim, resolution, label }: { network: Topology; /** The camera, by its id in the network. */ deviceId: string; aim: Aim; resolution: keyof typeof LINES; label: string }) {
   const vi = useUiPrefs((s) => s.locale) === 'vi';
   const [works, setWorks] = useState(detectWebGL);
-  const lowQuality = useStudio((s) => s.lowQuality);
+  const lowQuality = useStudio((s) => s.quality === 'low');
   const dark = useUiPrefs((s) => s.theme) === 'dark';
-  const { projection, state, idOf } = useSource(network);
+  const { projection, state, idOf, watched } = useSource(network);
   const id = idOf(deviceId);
   const high = !lowQuality && !drawnByProcessor();
   const box = useRef<HTMLDivElement>(null);
@@ -95,7 +99,7 @@ export default function CameraView({ network, deviceId, aim, resolution, label }
       {works && place ? (
         <Canvas frameloop="demand" dpr={sharp} shadows="percentage" camera={START} gl={RENDERER} resize={RESIZE} onCreated={onCreated}>
           <RoomKitProvider onKit={quiet}>
-            <Surroundings dark={dark} high={high} area={scene.area} walls={scene.walls} facing={1} />
+            <Surroundings dark={dark} high={high} area={scene.area} walls={scene.walls} facing={1} watched={watched} />
             <Cabinets racks={projection.racks} devices={projection.devices} yaw={0} high={high} dark={dark} />
             <Desks desks={scene.desks} racks={projection.racks} cables={scene.cables} dark={dark} high={high} />
             <Poles posts={scene.posts} dark={dark} high={high} />

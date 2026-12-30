@@ -61,9 +61,15 @@ public static partial class AdminEndpoints
         admin.MapGet("/analytics", async (AcademyDbContext db) =>
         {
             var week = DateTime.UtcNow.AddDays(-7);
+            var signIns = await db.AuditEvents
+                .Where(a => a.CreatedAtUtc >= week && (a.Action == "AUTH_LOGIN_GOOGLE" || a.Action == "AUTH_LOGIN"))
+                .GroupBy(a => a.Action).Select(g => new { g.Key, Count = g.Count() })
+                .ToDictionaryAsync(g => g.Key, g => g.Count);
             var submitted = db.ExamAttempts.Where(e => e.Status == "submitted");
             return Results.Ok(new
             {
+                googleSignIns = signIns.GetValueOrDefault("AUTH_LOGIN_GOOGLE"),
+                passwordSignIns = signIns.GetValueOrDefault("AUTH_LOGIN"),
                 totalUsers = await db.Users.CountAsync(),
                 newUsers = await db.Users.CountAsync(u => u.CreatedAtUtc >= week),
                 recentUsers = await db.Users.CountAsync(u => u.LastLoginAtUtc >= week),
@@ -76,9 +82,10 @@ public static partial class AdminEndpoints
             });
         });
 
-        admin.MapGet("/audit", async (AcademyDbContext db, string? q, int? page) =>
+        admin.MapGet("/audit", async (AcademyDbContext db, string? q, string? action, int? page) =>
         {
             var rows = db.AuditEvents.AsNoTracking();
+            if (!string.IsNullOrEmpty(action)) rows = rows.Where(a => a.Action == action);
             if (q?.Trim().ToLowerInvariant() is { Length: > 0 } find)
                 rows = rows.Where(a => a.ActorEmail.ToLower().Contains(find) || a.Action.ToLower().Contains(find) || a.Summary.ToLower().Contains(find));
             var total = await rows.CountAsync();
@@ -101,10 +108,10 @@ public static partial class AdminEndpoints
                 days = Enumerable.Range(0, length).Select(first.AddDays).Select(d => new
                 {
                     day = d, visitors = Sum("visitor", d), views = Sum("view", d), requests = Sum("request", d),
-                    refused = Of("request", "403", d), limited = Of("request", "429", d), failed = Of("request", "5xx", d),
+                    refused = Of("request", "403", d), limited = Of("request", "429", d), failed = Of("request", "5xx", d), provider = Sum("provider", d),
                     questions = Of("nori", "asked", d), ownKey = Of("nori", "own key", d), inputTokens = Of("nori", "input tokens", d), outputTokens = Of("nori", "output tokens", d),
                 }),
-                views = Top("view", 15), from = Top("from"), devices = Top("device"), languages = Top("language"), requests = Top("request"), nori = Top("nori"),
+                views = Top("view", 15), from = Top("from"), devices = Top("device"), languages = Top("language"), requests = Top("request"), nori = Top("nori"), providers = Top("provider"),
             });
         });
 
@@ -137,20 +144,31 @@ public static partial class AdminEndpoints
     // ------------------------------------------------------------------ people
     private static void MapUsers(RouteGroupBuilder admin)
     {
-        admin.MapGet("/users", async (AcademyDbContext db, string? q, string? role, int? page) =>
+        admin.MapGet("/users", async (AcademyDbContext db, string? q, string? role, bool? google, int? page) =>
         {
             var rows = db.Users.AsNoTracking();
             if (q?.Trim().ToLowerInvariant() is { Length: > 0 } find) rows = rows.Where(u => u.Email.Contains(find) || u.DisplayName.ToLower().Contains(find));
+            if (google is { } linked) rows = rows.Where(u => (u.GoogleSubject != null) == linked);
             if (role == "locked") rows = rows.Where(u => !u.IsActive);
             else if (!string.IsNullOrEmpty(role)) rows = rows.Where(u => u.Role == role);
-            var total = await rows.CountAsync();
-            var items = await rows.OrderByDescending(u => u.CreatedAtUtc).Skip(Skip(page)).Take(PageSize)
-                .Select(u => new { u.Id, u.Email, u.DisplayName, u.Role, u.IsActive, u.AiDailyLimit, u.CreatedAtUtc, u.LastLoginAtUtc, google = u.GoogleSubject != null, labs = db.UserLabs.Count(l => l.OwnerUserId == u.Id), attempts = db.ExamAttempts.Count(a => a.OwnerUserId == u.Id) })
+            var week = DateTime.UtcNow.AddDays(-7);
+            var summary = await rows.GroupBy(u => 1).Select(g => new
+            {
+                total = g.Count(), linked = g.Count(u => u.GoogleSubject != null),
+                recent = g.Count(u => u.LastLoginAtUtc >= week), locked = g.Count(u => !u.IsActive),
+            }).SingleOrDefaultAsync() ?? new { total = 0, linked = 0, recent = 0, locked = 0 };
+            var items = await rows.OrderByDescending(u => u.CreatedAtUtc).ThenBy(u => u.Id).Skip(Skip(page)).Take(PageSize)
+                .Select(u => new { u.Id, u.Email, u.DisplayName, u.Role, u.IsActive, u.AiDailyLimit, u.CreatedAtUtc, u.LastLoginAtUtc, google = u.GoogleSubject != null,
+                    // Email can change. A Google link alone does not establish the method of the last login.
+                    lastSignIn = db.AuditEvents.Where(a => a.EntityType == "User" && a.EntityId == u.Id.ToString()
+                            && (a.Action == "AUTH_LOGIN" || a.Action == "AUTH_LOGIN_GOOGLE"))
+                        .OrderByDescending(a => a.CreatedAtUtc).Select(a => a.Action).FirstOrDefault(),
+                    labs = db.UserLabs.Count(l => l.OwnerUserId == u.Id), attempts = db.ExamAttempts.Count(a => a.OwnerUserId == u.Id) })
                 .ToListAsync();
             var day = NoriQuota.Today(DateTimeOffset.UtcNow);
             var subjects = items.Select(u => NoriQuota.Person(u.Id)).ToList();
             var used = await db.AiDailyUsage.AsNoTracking().Where(a => a.Day == day && subjects.Contains(a.Subject)).ToDictionaryAsync(a => a.Subject, a => a.Count);
-            return Results.Ok(new { total, items = items.Select(u => new { u.Id, u.Email, u.DisplayName, u.Role, u.IsActive, u.AiDailyLimit, u.CreatedAtUtc, u.LastLoginAtUtc, u.google, u.labs, u.attempts, aiUsed = used.GetValueOrDefault(NoriQuota.Person(u.Id)) }) });
+            return Results.Ok(new { summary.total, summary, items = items.Select(u => new { u.Id, u.Email, u.DisplayName, u.Role, u.IsActive, u.AiDailyLimit, u.CreatedAtUtc, u.LastLoginAtUtc, u.google, u.lastSignIn, u.labs, u.attempts, aiUsed = used.GetValueOrDefault(NoriQuota.Person(u.Id)) }) });
         });
 
         admin.MapPost("/users", async (AdminCreateUserRequest req, ClaimsPrincipal actor, AcademyDbContext db, IPasswordHasher<AcademyUser> hasher, HttpContext http) =>
@@ -244,8 +262,12 @@ public static partial class AdminEndpoints
             var rows = from l in db.UserLabs.AsNoTracking() join u in db.Users on l.OwnerUserId equals u.Id into owners from u in owners.DefaultIfEmpty() select new { l, email = u == null ? "" : u.Email };
             if (owner is { } id) rows = rows.Where(r => r.l.OwnerUserId == id);
             if (q?.Trim().ToLowerInvariant() is { Length: > 0 } find) rows = rows.Where(r => r.email.ToLower().Contains(find) || r.l.Title.ToLower().Contains(find));
-            var total = await rows.CountAsync();
-            return Results.Ok(new { total, items = await rows.OrderByDescending(r => r.l.UpdatedAtUtc).Skip(Skip(page)).Take(PageSize)
+            var summary = await rows.GroupBy(r => 1).Select(g => new
+            {
+                total = g.Count(), owners = g.Select(r => r.l.OwnerUserId).Distinct().Count(),
+                devices = g.Sum(r => r.l.DeviceCount), links = g.Sum(r => r.l.LinkCount),
+            }).SingleOrDefaultAsync() ?? new { total = 0, owners = 0, devices = 0, links = 0 };
+            return Results.Ok(new { summary.total, summary, items = await rows.OrderByDescending(r => r.l.UpdatedAtUtc).ThenBy(r => r.l.Id).Skip(Skip(page)).Take(PageSize)
                 .Select(r => new { r.l.Id, r.email, r.l.Title, r.l.Description, r.l.DeviceCount, r.l.LinkCount, r.l.UpdatedAtUtc, size = r.l.DefinitionJson.Length }).ToListAsync() });
         });
         admin.MapGet("/user-labs/{id:guid}", async (Guid id, AcademyDbContext db, ClaimsPrincipal actor) =>

@@ -1,13 +1,13 @@
+import { NetworkArt } from './NetworkArt';
 import { track, useLearning } from '../../state/learning';
 import { useAuth } from '../../state/auth';
 import { Glyph } from '../../components/Glyph';
 import { brandText } from '../../components/BrandLogo';
-import { lazy, Suspense, useState, useEffect } from 'react';
+import { Suspense, useState, useEffect } from 'react';
 import { useStudy } from '../../state/study';
 import { useCustomContent } from '../../state/customContent';
 import { useUiPrefs } from '../../i18n/locale';
 import { academyDb } from '../../storage/academyDb';
-import { CoursesView } from './CoursesView';
 import { getLabVi } from './ccnaLabsVi';
 import { PathCable } from './PathCable';
 import { pathStages } from './pathStages';
@@ -15,6 +15,11 @@ import { concepts, reading } from './foundations';
 import { AskNori } from '../nori/AskNori';
 import { useNoriContext } from '../nori/store';
 import data from './pathData.json';
+import { CodeLoad } from '../../components/PageLoad';
+import { lazyPage } from '../../services/pageLoad';
+
+// It brings the whole question bank with it: only for who opens it.
+const CoursesView = lazyPage(() => import('./CoursesView').then((m) => ({ default: m.CoursesView })));
 
 const topics = [
   ['cli', 'Chế độ lệnh, cấu hình và SSH', 'CLI modes, configuration and SSH'],
@@ -26,7 +31,7 @@ const topics = [
   ['code', 'RESTCONF và Ansible', 'RESTCONF and Ansible'],
   ['office', 'Kết nối chi nhánh và Internet', 'Branch networks and Internet access'],
 ] as const;
-const Knowledge = lazy(() => import('./Knowledge'));
+const Knowledge = lazyPage(() => import('./Knowledge'));
 function Unit({ unit, index, done, complete }: { unit: (typeof data.units)[number]; index: number; done: boolean; complete: () => void }) {
   const vi = useUiPrefs((s) => s.locale === 'vi');
   const [title, vn, en, answer, b, c] = concepts[unit.url.split('/').at(-1)!]!;
@@ -75,7 +80,7 @@ function Unit({ unit, index, done, complete }: { unit: (typeof data.units)[numbe
         ))}
       </details>
       {open && (
-        <Suspense fallback={<progress />}>
+        <Suspense fallback={<CodeLoad />}>
           <Knowledge vi={vi} urls={unit.activities.map((a) => a.url)} onPass={passedCheck} />
         </Suspense>
       )}
@@ -121,6 +126,7 @@ export function LearningPath({ stage }: { stage?: string }) {
   const uid = useAuth(s => s.user?.id);
   const marks = useLearning(s => s.marks);
   const [passed, setPassed] = useState<string[]>([]);
+  const [lessons, setLessons] = useState(false);
   useEffect(() => {
     if (uid) return;
     void academyDb.lessonProgress
@@ -141,21 +147,24 @@ export function LearningPath({ stage }: { stage?: string }) {
   const later = current && list[current.index];
   return (
     <div className="learn-page" data-testid="ccna-path">
-      <div className="learning-banner">
-        {current && <a href="#/courses">← {vi ? 'Lộ trình CCNA' : 'CCNA path'}</a>}
-        <h1>{current ? current.index + '. ' + current.title : vi ? 'Lộ trình CCNA' : 'CCNA path'}</h1>
-        <p>
-          {current
-            ? topics[current.index - 1]![vi ? 1 : 2]
-            : vi
-              ? `8 chặng · ${total - units.length} bài lab · ${units.length} bài nền tảng`
-              : `8 stages · ${total - units.length} labs · ${units.length} foundation lessons`}
-        </p>
-        {!current && next && (
-          <a className="btn-primary" href={'#/courses/' + next.slug}>
-            {done ? (vi ? 'Học tiếp' : 'Continue') : vi ? 'Bắt đầu' : 'Start'} · {next.title} <Glyph name="chevron" />
-          </a>
-        )}
+      <div className="learning-banner path-banner">
+        <NetworkArt scene="courses" />
+        <div>
+          {current && <a href="#/courses">← {vi ? 'Lộ trình CCNA' : 'CCNA path'}</a>}
+          <h1>{current ? current.index + '. ' + current.title : vi ? 'Lộ trình CCNA' : 'CCNA path'}</h1>
+          <p>
+            {current
+              ? topics[current.index - 1]![vi ? 1 : 2]
+              : vi
+                ? `8 chặng · ${total - units.length} bài lab · ${units.length} bài nền tảng`
+                : `8 stages · ${total - units.length} labs · ${units.length} foundation lessons`}
+          </p>
+          {!current && next && (
+            <a className="btn-primary" href={'#/courses/' + next.slug}>
+              {done ? (vi ? 'Học tiếp' : 'Continue') : vi ? 'Bắt đầu' : 'Start'} · {next.title} <Glyph name="chevron" />
+            </a>
+          )}
+        </div>
       </div>
       {!current ? (
         <>
@@ -172,23 +181,26 @@ export function LearningPath({ stage }: { stage?: string }) {
                       {vi ? 'Chặng' : 'Stage'} {s.index}
                     </span>
                     <span className="stage-count">
-                      {s.done}/{s.total} {s.index === 2 ? (vi ? 'bài' : 'units') : 'lab'}
+                      {s.total} {s.index === 2 ? (vi ? 'bài' : 'units') : 'lab'}
                     </span>
                   </span>
                   <strong>{s.title}</strong>
                   <p className="muted">{topics[s.index - 1]![vi ? 1 : 2]}</p>
-                  <progress aria-label={vi ? 'Đã hoàn thành' : 'Completed'} value={s.done} max={s.total || 1} />
                 </>
               ),
             }))}
           />
-          <details className="mark-review">
+          <details className="mark-review" onToggle={(e) => e.currentTarget.open && setLessons(true)}>
             <summary>{brandText(vi ? 'Bài đọc OneNetLab' : 'OneNetLab lessons')}</summary>
-            <CoursesView
-              onNavigate={(h) => {
-                location.hash = h;
-              }}
-            />
+            {lessons && (
+              <Suspense fallback={<CodeLoad />}>
+                <CoursesView
+                  onNavigate={(h) => {
+                    location.hash = h;
+                  }}
+                />
+              </Suspense>
+            )}
           </details>
         </>
       ) : (

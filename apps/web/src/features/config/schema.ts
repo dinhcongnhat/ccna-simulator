@@ -24,8 +24,8 @@ export interface Section {
   only?: DeviceClass;
   intro?: Label;
   blocks: BlockSpec[];
-  /** A helper above the form that types several settings at once. */
-  wizard?: WizardId;
+  /** Helpers above the form that type several settings at once. */
+  wizard?: WizardId | readonly WizardId[];
 }
 
 export const GROUPS: Record<Section['group'], Label> = {

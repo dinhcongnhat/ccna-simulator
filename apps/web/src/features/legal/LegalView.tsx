@@ -26,7 +26,6 @@ export function LegalView({ doc }: { doc: keyof typeof policies }) {
   const hash = typeof location === 'undefined' ? '' : location.hash;
   const link = (n: number) => '/' + doc + '?section=' + n;
   useEffect(() => {
-    document.title = title + ' · OneNetLab';
     const entries = Array.from(document.querySelectorAll<HTMLElement>('.legal-page section'));
     function update() {
       let current = 0;

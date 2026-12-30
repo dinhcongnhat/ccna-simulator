@@ -39,6 +39,9 @@ test('quick exam interleaves a graded lab and restores configuration after reloa
 test('question practice opens the CLI between questions, with switchable device tabs', async ({ page }) => {
   await page.goto('./#/questions');
   await page.getByTestId('open-pdf-bank').click();
+  await page.getByTestId('practice-all').click();
+  await page.getByTestId('practice-labs').check();
+  await page.getByTestId('practice-start').click();
   await page.getByTestId('qbank-jump-btn').click();
   await page.locator('.qbank-jump-btn').nth(4).click();
   await page.getByRole('button', { name: /Câu sau/ }).click();

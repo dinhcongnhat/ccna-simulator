@@ -22,6 +22,23 @@ export function resetMacAllocator(): void {
 }
 
 export function ipToInt(ip: Ipv4Address): number {
+  // Every lookup and every packet comes through here: plain dotted quads are read without splitting them.
+  let whole = 0;
+  let part = -1;
+  let dots = 0;
+  for (let k = 0; k <= ip.length; k++) {
+    const c = k < ip.length ? ip.charCodeAt(k) : 46;
+    if (c >= 48 && c <= 57) part = (part < 0 ? 0 : part * 10) + c - 48;
+    else if (c === 46 && part >= 0 && part <= 255) {
+      whole = whole * 256 + part;
+      part = -1;
+      dots++;
+    } else {
+      dots = -1;
+      break;
+    }
+  }
+  if (dots === 4) return whole;
   const parts = ip.split('.').map(Number);
   if (parts.length !== 4 || parts.some((p) => !Number.isInteger(p) || p < 0 || p > 255)) {
     throw new Error(`Invalid IPv4 address: ${ip}`);

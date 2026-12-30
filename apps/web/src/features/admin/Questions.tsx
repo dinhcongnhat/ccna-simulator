@@ -1,3 +1,4 @@
+import { PageLoad } from '../../components/PageLoad';
 import { AdminBank, type Bank } from '../academy/AdminBank';
 import type { Change } from './types';
 import { Problem, useLoad, useT } from './ui';
@@ -11,5 +12,5 @@ export function Questions() {
     content.reload();
   };
   if (bank.data && Array.isArray(bank.data.questions)) return <AdminBank bank={bank.data} exams={content.data?.exams ?? []} reload={reload} />;
-  return bank.error ? <Problem error={bank.error} reload={bank.reload} /> : <progress aria-label={t('Đang tải', 'Loading')} />;
+  return bank.error ? <Problem error={bank.error} reload={bank.reload} /> : <PageLoad />;
 }

@@ -1008,6 +1008,7 @@ const EXPANDABLE: Partial<Record<DeviceProfile['category'], { modules: string[];
   switch: { modules: ['8ge', '4sfp', '4sfp+', '4sfp28', '2qsfp28'], copper: 48, total: 60 },
   router: { modules: ['1ge', '2sfp', '2sfp+', '2sfp28', '2qsfp28'], copper: 8, total: 24 },
   firewall: { modules: ['1ge', '2sfp', '2sfp+', '2sfp28', '2qsfp28'], copper: 8, total: 24 },
+  server: { modules: ['2ge', '4ge', '2sfp+', '2sfp28', '1qsfp28'], copper: 9, total: 9 },
 };
 
 const splitModule = (module: string): [count: number, type: 'ge' | CageType] => {
@@ -1035,8 +1036,10 @@ export function portsOf(device: Fitted): PortSpec[] {
 function withModules(profile: DeviceProfile, modules: string[]): PortSpec[] {
   const ports = [...profile.ports];
   let engine = ports.filter((p) => p.role === 'network' && p.supported).length;
-  const front = ports.filter((p) => p.face === 'front').map((p) => p.anchorMm[0]);
-  const z = ports.find((p) => p.face === 'front')?.anchorMm[2] ?? profile.depthMm / 2;
+  // The network cards of a server go into its slots at the back.
+  const face = profile.category === 'server' ? 'rear' : 'front';
+  const front = ports.filter((p) => p.face === face).flatMap((p) => (p.role === 'power' ? [p.anchorMm[0] - 14, p.anchorMm[0], p.anchorMm[0] + 14] : [p.anchorMm[0]]));
+  const z = ports.find((p) => p.face === face)?.anchorMm[2] ?? (face === 'front' ? 1 : -1) * profile.depthMm / 2;
   // New ports go where the panel is still empty, from the right; a full panel gets a second row above.
   const edge = Math.min(profile.widthMm, RACK_W) / 2 - 18;
   const free: number[] = [];
@@ -1055,9 +1058,9 @@ function withModules(profile: DeviceProfile, modules: string[]): PortSpec[] {
         connector: optical ? 'sfp' : 'rj45',
         media: optical ? ['fiber-mm', 'fiber-sm', 'sfp-dac'] : ['copper-straight', 'copper-crossover'],
         ...(optical && type !== 'sfp' ? { cage: type } : {}),
-        face: 'front',
+        face,
         anchorMm: [Number(x.toFixed(2)), (n % 2 ? -8 : 8) + (free[col] === undefined ? 12 : 0), z],
-        outwardNormal: [0, 0, 1],
+        outwardNormal: [0, 0, face === 'front' ? 1 : -1],
         engineInterfaceSelector: `physical-ethernet:${engine}`,
         supported: true,
         socketCapacity: 1,
@@ -1066,6 +1069,12 @@ function withModules(profile: DeviceProfile, modules: string[]): PortSpec[] {
   });
   return ports;
 }
+
+/** Whether a model has slots for expansion modules at all. */
+export const takesModules = (profileId: string): boolean => {
+  const profile = getDeviceProfile(profileId);
+  return Boolean(profile?.engineFactoryKey && EXPANDABLE[profile.category] && !profile.engineLayout?.includes('|'));
+};
 
 /** The expansion modules that still fit in a device. */
 export function modulesFor(device: Fitted): string[] {

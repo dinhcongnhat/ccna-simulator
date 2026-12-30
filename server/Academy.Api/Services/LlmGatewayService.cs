@@ -50,6 +50,28 @@ public interface ILlmGatewayService
     );
 }
 
+/// <summary>An error that the provider sent inside its stream, after it had answered 200.</summary>
+public sealed class ProviderErrorException(int status, string raw) : Exception("The provider reported an error.")
+{
+    public int Status { get; } = status;
+    public string Raw { get; } = raw;
+
+    public static void ThrowIfIn(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return;
+        var has = root.TryGetProperty("error", out var err) && err.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
+        if (!has && !(root.TryGetProperty("type", out var type) && type.ValueEquals("error"))) return;
+        var status = 502;
+        if (has && err.ValueKind == JsonValueKind.Object)
+        {
+            if (err.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.Number && code.TryGetInt32(out var n) && n is >= 400 and < 600) status = n;
+            else if (err.TryGetProperty("type", out var kind) && kind.ValueKind == JsonValueKind.String)
+                status = kind.GetString() switch { "authentication_error" => 401, "billing_error" => 402, "permission_error" => 403, "not_found_error" => 404, "rate_limit_error" => 429, "timeout_error" => 504, "overloaded_error" => 529, "invalid_request_error" => 400, _ => 502 };
+        }
+        throw new ProviderErrorException(status, root.GetRawText());
+    }
+}
+
 /// <summary>
 /// Stateless BYOK (Bring Your Own Key) Multi-Provider LLM API Gateway.
 /// - Keys are passed in by the caller; none is stored or logged.
@@ -82,13 +104,21 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
     private static readonly Dictionary<string, LlmProviderSpec> ProviderById =
         Providers.ToDictionary(p => p.Id, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The one limit of a question, from sending it to the last word. nginx waits longer (180 s).</summary>
+    public static readonly TimeSpan Longest = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan LongestList = TimeSpan.FromSeconds(30);
+    public const int MostTokens = 8192;
+    /// <summary>Their models think first, and what they think counts as output.</summary>
+    private static readonly HashSet<string> Thinkers = new(StringComparer.OrdinalIgnoreCase) { "openai", "gemini", "anthropic", "deepseek", "xai", "moonshot" };
+
     private readonly HttpClient _http;
     private readonly bool _skipDnsResolutionInTests;
 
     public HttpLlmGatewayService(HttpClient http, IConfiguration config)
     {
         _http = http;
-        _http.Timeout = TimeSpan.FromSeconds(45);
+        // Each call brings its own limit. A second one here used to end the wait for a model that thinks.
+        _http.Timeout = Timeout.InfiniteTimeSpan;
         _skipDnsResolutionInTests = string.Equals(
             config["ACADEMY_LLM_SKIP_DNS_CHECK"],
             "true",
@@ -97,6 +127,31 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
     }
 
     public IReadOnlyList<LlmProviderSpec> ListProviders() => Providers;
+
+    /// <summary>How much a learner's own model may write: enough to think and to answer.</summary>
+    public static int OwnTokens(string providerId, int? asked) =>
+        Thinkers.Contains(providerId.Trim()) ? MostTokens : Math.Clamp(asked ?? 3000, 256, MostTokens);
+
+    /// <summary>What goes wrong at the provider of a learner is not a fault of this server: never a 5xx.</summary>
+    public static int StatusForLearner(int status) => status is >= 400 and < 500 ? status : StatusCodes.Status424FailedDependency;
+
+    /// <summary>The key as it was pasted, without what came along. Nothing when it cannot be a key.</summary>
+    private static string? CleanKey(string? raw)
+    {
+        var key = (raw ?? string.Empty).Trim();
+        if (key.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) key = key[7..].Trim();
+        return key.All(c => c is > ' ' and <= '~') ? key : null;
+    }
+
+    /// <summary>The address up to where the paths of the API begin, whatever part of it was pasted.</summary>
+    private static string BaseOf(LlmProviderSpec spec, string? given)
+    {
+        var url = string.IsNullOrWhiteSpace(given) ? spec.DefaultBaseUrl : given.Trim().TrimEnd('/');
+        foreach (var end in new[] { "/chat/completions", "/messages", "/models" })
+            if (url.EndsWith(end, StringComparison.OrdinalIgnoreCase)) url = url[..^end.Length].TrimEnd('/');
+        // Only the name of the provider: the rest is known.
+        return Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps && u.PathAndQuery == "/" && u.Host == new Uri(spec.DefaultBaseUrl).Host ? spec.DefaultBaseUrl : url;
+    }
 
     public async Task<LlmModelsExecutionResult> ListModelsAsync(
         LlmModelsProxyRequest request,
@@ -112,15 +167,16 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
             return new(false, StatusCodes.Status400BadRequest, "LOCAL_DIRECT_ONLY", "Local Ollama must be queried directly from the browser.", null);
         }
 
-        var trimmedKey = (apiKey ?? string.Empty).Trim();
-        var rawBaseUrl = string.IsNullOrWhiteSpace(request.BaseUrl) ? spec.DefaultBaseUrl : request.BaseUrl.Trim();
+        if (CleanKey(apiKey) is not { } trimmedKey) return new(false, StatusCodes.Status401Unauthorized, "AUTH_INVALID", "This is not an API key.", null);
+        var rawBaseUrl = BaseOf(spec, request.BaseUrl);
         var ssrfError = await ValidateUpstreamBaseUrlAsync(rawBaseUrl, ct);
         if (ssrfError is not null)
         {
             return new(false, StatusCodes.Status400BadRequest, "INVALID_BASE_URL", ssrfError, null);
         }
 
-        var url = $"{rawBaseUrl.TrimEnd('/')}/models";
+        // Without a number these two send only the first page.
+        var url = $"{rawBaseUrl}/models" + spec.Protocol switch { "google-gemini" => "?pageSize=1000", "anthropic-messages" => "?limit=1000", _ => "" };
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
         if (spec.Protocol == "google-gemini")
         {
@@ -138,30 +194,35 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
 
         try
         {
-            using var resp = await _http.SendAsync(req, ct);
-            var rawBody = await resp.Content.ReadAsStringAsync(ct);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(LongestList);
+            using var resp = await _http.SendAsync(req, timeout.Token);
+            var rawBody = await resp.Content.ReadAsStringAsync(timeout.Token);
             if (!resp.IsSuccessStatusCode)
             {
-                var safeMsg = RedactSecrets(ExtractErrorMessage(rawBody), trimmedKey);
-                var status = (int)resp.StatusCode;
-                return new(false, status, status is 401 or 403 ? "AUTH_INVALID" : "UPSTREAM_ERROR", safeMsg, null);
+                var no = Refused((int)resp.StatusCode, rawBody, trimmedKey);
+                return new(false, no.StatusCode, no.ErrorCode, no.ErrorMessage, null);
             }
 
             var models = new List<LlmDiscoveredModelDto>();
             using var doc = JsonDocument.Parse(rawBody);
             var root = doc.RootElement;
+            // Together sends the list itself, the others an object around it.
+            var dList = root.ValueKind == JsonValueKind.Array ? root : root.TryGetProperty("data", out var inside) ? inside : default;
             if (spec.Protocol == "google-gemini" && root.TryGetProperty("models", out var gList) && gList.ValueKind == JsonValueKind.Array)
             {
                 foreach (var m in gList.EnumerateArray())
                 {
                     var name = m.TryGetProperty("name", out var n) ? n.GetString() : null;
                     if (string.IsNullOrWhiteSpace(name)) continue;
+                    // Models for embeddings and the like cannot answer.
+                    if (m.TryGetProperty("supportedGenerationMethods", out var can) && can.ValueKind == JsonValueKind.Array && !can.EnumerateArray().Any(c => c.ValueEquals("generateContent"))) continue;
                     var id = name.StartsWith("models/", StringComparison.Ordinal) ? name[7..] : name;
                     var display = m.TryGetProperty("displayName", out var dn) ? dn.GetString() : null;
                     models.Add(new LlmDiscoveredModelDto(id, display, "google"));
                 }
             }
-            else if (root.TryGetProperty("data", out var dList) && dList.ValueKind == JsonValueKind.Array)
+            else if (dList.ValueKind == JsonValueKind.Array)
             {
                 foreach (var m in dList.EnumerateArray())
                 {
@@ -183,7 +244,8 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
         }
         catch (Exception ex)
         {
-            return new(false, StatusCodes.Status502BadGateway, "NETWORK_ERROR", RedactSecrets(ex.Message, trimmedKey), null);
+            var no = Broken(ex, trimmedKey);
+            return new(false, no.StatusCode, no.ErrorCode, no.ErrorMessage, null);
         }
     }
 
@@ -208,7 +270,7 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
             return Fail(StatusCodes.Status400BadRequest, "LOCAL_DIRECT_ONLY", "Local Ollama/LM Studio must be called directly from the browser (Direct transport).");
         }
 
-        var trimmedKey = (apiKey ?? string.Empty).Trim();
+        if (CleanKey(apiKey) is not { } trimmedKey) return Fail(StatusCodes.Status401Unauthorized, "AUTH_INVALID", "This is not an API key.");
         if (spec.ApiKeyRequired && string.IsNullOrEmpty(trimmedKey))
         {
             return Fail(StatusCodes.Status400BadRequest, "MISSING_API_KEY", $"X-LLM-API-Key header is required for {spec.Name}.");
@@ -219,55 +281,56 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
             return Fail(StatusCodes.Status400BadRequest, "INVALID_MESSAGES", "Messages array must contain between 1 and 24 turns.");
         }
 
-        var rawBaseUrl = string.IsNullOrWhiteSpace(request.BaseUrl) ? spec.DefaultBaseUrl : request.BaseUrl.Trim();
-        var ssrfError = await ValidateUpstreamBaseUrlAsync(rawBaseUrl, ct);
+        var baseUrl = BaseOf(spec, request.BaseUrl);
+        var ssrfError = await ValidateUpstreamBaseUrlAsync(baseUrl, ct);
         if (ssrfError is not null)
         {
             return Fail(StatusCodes.Status400BadRequest, "INVALID_BASE_URL", ssrfError);
         }
 
         var model = string.IsNullOrWhiteSpace(request.Model) ? spec.DefaultModel : request.Model.Trim();
-        var maxTokens = Math.Clamp(request.MaxTokens, 16, 8192);
-        var temperature = Math.Clamp(request.Temperature, 0.0, 1.5);
-        var baseUrl = rawBaseUrl.TrimEnd('/');
-
-        using var httpReq = BuildUpstreamRequest(spec, baseUrl, model, trimmedKey, request.SystemPrompt, request.Messages, temperature, maxTokens, relay is not null, request.ReasoningEffort);
+        // Google's own pages write the name with the folder.
+        if (spec.Protocol == "google-gemini" && model.StartsWith("models/", StringComparison.Ordinal)) model = model[7..];
+        var maxTokens = Math.Clamp(request.MaxTokens, 16, MostTokens);
+        // OpenAI and Kimi renamed the limit, and their new models refuse the old name.
+        var shape = new Shape(relay is not null, spec.Id is "openai" or "moonshot", request.Temperature is { } t ? Math.Clamp(t, 0.0, 1.5) : null);
         var sw = Stopwatch.StartNew();
 
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromMinutes(2));
-            using var resp = await _http.SendAsync(httpReq, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            if (resp.IsSuccessStatusCode && relay is not null &&
-                resp.Content.Headers.ContentType?.MediaType?.Equals("text/event-stream", StringComparison.OrdinalIgnoreCase) == true)
+            timeout.CancelAfter(Longest);
+            string rawBody;
+            for (var (left, again) = (2, true); ;)
             {
-                await using var source = await resp.Content.ReadAsStreamAsync(timeout.Token);
-                await relay(source, timeout.Token);
-                return new(true, 200, null, null, null);
-            }
-            var rawBody = await resp.Content.ReadAsStringAsync(timeout.Token);
-            sw.Stop();
-
-            if (!resp.IsSuccessStatusCode)
-            {
-                var upstreamMsg = ExtractErrorMessage(rawBody);
-                var safeMsg = RedactSecrets(upstreamMsg, trimmedKey);
-                var status = (int)resp.StatusCode;
-                var code = status switch
+                using var httpReq = BuildUpstreamRequest(spec, baseUrl, model, trimmedKey, request.SystemPrompt, request.Messages, shape, maxTokens, request.ReasoningEffort);
+                using var resp = await _http.SendAsync(httpReq, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                if (resp.IsSuccessStatusCode && relay is not null &&
+                    resp.Content.Headers.ContentType?.MediaType?.Equals("text/event-stream", StringComparison.OrdinalIgnoreCase) == true)
                 {
-                    401 or 403 => "AUTH_INVALID",
-                    404 => "MODEL_NOT_FOUND",
-                    429 => "RATE_LIMITED",
-                    _ => "UPSTREAM_ERROR"
-                };
-                return Fail(status, code, string.IsNullOrWhiteSpace(safeMsg) ? $"Upstream returned HTTP {status}." : safeMsg);
+                    await using var source = await resp.Content.ReadAsStreamAsync(timeout.Token);
+                    await relay(source, timeout.Token);
+                    return new(true, 200, null, null, null);
+                }
+                rawBody = await resp.Content.ReadAsStringAsync(timeout.Token);
+                if (resp.IsSuccessStatusCode) break;
+                var status = (int)resp.StatusCode;
+                if (status == 400 && left-- > 0 && shape.Without(rawBody) is { } other) { shape = other; continue; }
+                // Busy for a moment is common. Nothing was answered yet, so asking once more is safe.
+                if (again && status is (500 or 502 or 503 or 529))
+                {
+                    again = false;
+                    await Task.Delay(TimeSpan.FromSeconds(1), timeout.Token);
+                    continue;
+                }
+                return Refused(status, rawBody, trimmedKey);
             }
+            sw.Stop();
 
             var (answer, usage, finishReason) = ParseUpstreamResponse(spec.Protocol, rawBody);
             if (string.IsNullOrWhiteSpace(answer))
             {
-                return Fail(StatusCodes.Status502BadGateway, "UPSTREAM_ERROR", "Upstream LLM returned an empty response.");
+                return Fail(StatusCodes.Status502BadGateway, "EMPTY_ANSWER", "Upstream LLM returned an empty response.");
             }
 
             return new LlmGatewayExecutionResult(
@@ -286,14 +349,73 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
                 )
             );
         }
-        catch (TaskCanceledException)
-        {
-            return Fail(StatusCodes.Status504GatewayTimeout, "UPSTREAM_TIMEOUT", "Upstream LLM provider timed out.");
-        }
         catch (Exception ex)
         {
-            return Fail(StatusCodes.Status502BadGateway, "NETWORK_ERROR", RedactSecrets(ex.Message, trimmedKey));
+            return Broken(ex, trimmedKey);
         }
+    }
+
+    /// <summary>What a request carries besides the question. Models differ in what they refuse.</summary>
+    private sealed record Shape(bool Stream, bool CompletionTokens, double? Temperature)
+    {
+        /// <summary>The same request without what this error is about, or nothing.</summary>
+        public Shape? Without(string error)
+        {
+            if (!CompletionTokens && error.Contains("max_completion_tokens", StringComparison.OrdinalIgnoreCase)) return this with { CompletionTokens = true };
+            if (Temperature is not null && error.Contains("temperature", StringComparison.OrdinalIgnoreCase)) return this with { Temperature = null };
+            // OpenAI streams some models only to organizations that have proved who they are.
+            if (Stream && error.Contains("verified to stream", StringComparison.OrdinalIgnoreCase)) return this with { Stream = false };
+            return null;
+        }
+    }
+
+    private static LlmGatewayExecutionResult Refused(int status, string raw, string key)
+    {
+        // A web page is no answer of an API, and nothing to show to a learner.
+        var page = raw.AsSpan().TrimStart().StartsWith("<");
+        if (page && status is (404 or 405)) return Fail(status, "NOT_AN_API", $"HTTP {status}");
+        var said = page ? "" : RedactSecrets(ExtractErrorMessage(raw), key);
+        if (string.IsNullOrWhiteSpace(said)) said = $"HTTP {status}";
+        // Google and xAI answer 400 to a wrong key.
+        if (status == 401 || status == 400 && WrongKeyRegex().IsMatch(raw)) return Fail(StatusCodes.Status401Unauthorized, "AUTH_INVALID", said);
+        var code = status switch
+        {
+            402 => "NO_CREDIT",
+            400 or 403 or 429 when NoCreditRegex().IsMatch(raw) => "NO_CREDIT",
+            403 => "PROVIDER_REFUSED",
+            404 => "MODEL_NOT_FOUND",
+            429 => "RATE_LIMITED",
+            408 or 504 => "UPSTREAM_TIMEOUT",
+            >= 500 => "PROVIDER_BUSY",
+            _ => "UPSTREAM_ERROR",
+        };
+        return Fail(status is >= 400 and < 600 ? status : StatusCodes.Status502BadGateway, code, said);
+    }
+
+    private static LlmGatewayExecutionResult Broken(Exception ex, string key) => ex switch
+    {
+        OperationCanceledException => Fail(StatusCodes.Status504GatewayTimeout, "UPSTREAM_TIMEOUT", "Upstream LLM provider timed out."),
+        ProviderErrorException told => Refused(told.Status, told.Raw, key),
+        HttpRequestException or IOException => Fail(StatusCodes.Status502BadGateway, "PROVIDER_UNREACHABLE", RedactSecrets(ex.Message, key)),
+        // A page, or JSON of another kind: this is not the address of an API.
+        JsonException or InvalidOperationException or KeyNotFoundException => Fail(StatusCodes.Status502BadGateway, "NOT_AN_API", "The address did not answer like an AI API."),
+        _ => Fail(StatusCodes.Status502BadGateway, "UPSTREAM_ERROR", RedactSecrets(ex.Message, key)),
+    };
+
+    /// <summary>Reads up to the first event: the key and the model work, the rest of the answer is not needed.</summary>
+    public static async Task FirstEventAsync(Stream source, CancellationToken ct)
+    {
+        using var reader = new StreamReader(source, Encoding.UTF8);
+        while (await reader.ReadLineAsync(ct) is { } line)
+        {
+            if (!line.StartsWith("data:", StringComparison.Ordinal) || line.AsSpan(5).Trim().Length == 0) continue;
+            var data = line[5..].Trim();
+            if (data == "[DONE]") return;
+            using var doc = JsonDocument.Parse(data);
+            ProviderErrorException.ThrowIfIn(doc.RootElement);
+            return;
+        }
+        throw new ProviderErrorException(502, "The provider sent nothing.");
     }
 
     private static HttpRequestMessage BuildUpstreamRequest(
@@ -303,12 +425,14 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
         string apiKey,
         string systemPrompt,
         List<LlmMessageDto> messages,
-        double temperature,
-        int maxTokens, bool stream, string? reasoningEffort = null)
+        Shape shape,
+        int maxTokens, string? reasoningEffort = null)
     {
         if (spec.Protocol == "google-gemini")
         {
-            var url = $"{baseUrl}/models/{Uri.EscapeDataString(model)}:{(stream ? "streamGenerateContent?alt=sse" : "generateContent")}";
+            var url = $"{baseUrl}/models/{Uri.EscapeDataString(model)}:{(shape.Stream ? "streamGenerateContent?alt=sse" : "generateContent")}";
+            var limits = new Dictionary<string, object> { ["maxOutputTokens"] = maxTokens };
+            if (shape.Temperature is { } warmth) limits["temperature"] = warmth;
             var payload = new
             {
                 systemInstruction = new { parts = new[] { new { text = systemPrompt } } },
@@ -317,11 +441,7 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
                     role = string.Equals(m.Role, "assistant", StringComparison.OrdinalIgnoreCase) ? "model" : "user",
                     parts = new[] { new { text = m.Content } }
                 }),
-                generationConfig = new
-                {
-                    temperature,
-                    maxOutputTokens = maxTokens
-                }
+                generationConfig = limits
             };
             var req = new HttpRequestMessage(HttpMethod.Post, url)
             {
@@ -333,20 +453,20 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
 
         if (spec.Protocol == "anthropic-messages")
         {
-            var url = baseUrl.EndsWith("/messages", StringComparison.OrdinalIgnoreCase) ? baseUrl : $"{baseUrl}/messages";
-            var payload = new
+            var url = $"{baseUrl}/messages";
+            var payload = new Dictionary<string, object>
             {
-                model,
-                stream,
-                max_tokens = maxTokens,
-                temperature,
-                system = systemPrompt,
-                messages = messages.Select(m => new
+                ["model"] = model,
+                ["stream"] = shape.Stream,
+                ["max_tokens"] = maxTokens,
+                ["system"] = systemPrompt,
+                ["messages"] = messages.Select(m => new
                 {
                     role = string.Equals(m.Role, "assistant", StringComparison.OrdinalIgnoreCase) ? "assistant" : "user",
                     content = m.Content
                 })
             };
+            if (shape.Temperature is { } warmth) payload["temperature"] = warmth;
             var req = new HttpRequestMessage(HttpMethod.Post, url)
             {
                 Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
@@ -357,9 +477,7 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
         }
 
         // OpenAI-compatible protocol
-        var openAiUrl = baseUrl.EndsWith("/chat/completions", StringComparison.OrdinalIgnoreCase)
-            ? baseUrl
-            : $"{baseUrl}/chat/completions";
+        var openAiUrl = $"{baseUrl}/chat/completions";
 
         var lowerModel = model.ToLowerInvariant();
         var isReasoningOpenAi =
@@ -384,19 +502,12 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
             ["model"] = model,
             ["messages"] = openAiMessages
         };
-        if (stream) bodyDict["stream"] = true;
+        if (shape.Stream) bodyDict["stream"] = true;
         // Only asked of the provider of the site: others may not know the field.
-        if (stream && spec.Id == "deepinfra") bodyDict["stream_options"] = new { include_usage = true };
+        if (shape.Stream && spec.Id == "deepinfra") bodyDict["stream_options"] = new { include_usage = true };
         if (reasoningEffort is not null) bodyDict["reasoning_effort"] = reasoningEffort;
-        if (isReasoningOpenAi)
-        {
-            bodyDict["max_completion_tokens"] = maxTokens;
-        }
-        else
-        {
-            bodyDict["temperature"] = temperature;
-            bodyDict["max_tokens"] = maxTokens;
-        }
+        bodyDict[shape.CompletionTokens ? "max_completion_tokens" : "max_tokens"] = maxTokens;
+        if (shape.Temperature is { } degree && !isReasoningOpenAi) bodyDict["temperature"] = degree;
 
         var openAiReq = new HttpRequestMessage(HttpMethod.Post, openAiUrl)
         {
@@ -561,16 +672,23 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
         {
             var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, ct);
             if (addresses.Length == 0 || addresses.Any(IsBlockedIp)) throw new HttpRequestException("Upstream address blocked by SSRF security policy.");
-            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-            try
+            // One address after the other, a few seconds each: one that does not answer must not use up the time.
+            for (var i = 0; ; i++)
             {
-                await socket.ConnectAsync(addresses, context.DnsEndPoint.Port, ct);
-                return new NetworkStream(socket, ownsSocket: true);
-            }
-            catch
-            {
-                socket.Dispose();
-                throw;
+                var socket = new Socket(addresses[i].AddressFamily, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                try
+                {
+                    using var brief = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    brief.CancelAfter(TimeSpan.FromSeconds(5));
+                    await socket.ConnectAsync(new IPEndPoint(addresses[i], context.DnsEndPoint.Port), brief.Token);
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch (Exception ex)
+                {
+                    socket.Dispose();
+                    if (ct.IsCancellationRequested) throw;
+                    if (i == addresses.Length - 1) throw new HttpRequestException("The provider could not be reached.", ex);
+                }
             }
         },
     };
@@ -616,6 +734,7 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
         {
             using var doc = JsonDocument.Parse(raw);
             var root = doc.RootElement;
+            if (root.ValueKind == JsonValueKind.Array && root.GetArrayLength() > 0) root = root[0];
             if (root.TryGetProperty("error", out var err))
             {
                 if (err.ValueKind == JsonValueKind.String) return err.GetString() ?? raw;
@@ -625,6 +744,7 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
             {
                 return msg.GetString() ?? raw;
             }
+            if (root.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.String) return detail.GetString() ?? raw;
         }
         catch
         {
@@ -648,6 +768,12 @@ public sealed partial class HttpLlmGatewayService : ILlmGatewayService
 
     private static LlmGatewayExecutionResult Fail(int status, string code, string message) =>
         new(false, status, code, message, null);
+
+    [GeneratedRegex(@"API_KEY_INVALID|API key not valid|(incorrect|invalid) API key", RegexOptions.IgnoreCase)]
+    private static partial Regex WrongKeyRegex();
+
+    [GeneratedRegex(@"insufficient_quota|exceeded_current_quota|credit balance|insufficient (balance|credit|funds)|prepay", RegexOptions.IgnoreCase)]
+    private static partial Regex NoCreditRegex();
 
     [GeneratedRegex(@"^o[134](-|$)", RegexOptions.IgnoreCase)]
     private static partial Regex ReasoningModelRegex();

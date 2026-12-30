@@ -44,6 +44,7 @@ public sealed class AcademyDbContext : DbContext
         modelBuilder.Entity<DailyCount>().HasKey(c => new { c.Day, c.Kind, c.Key });
         modelBuilder.Entity<DailyVisitor>().HasKey(v => new { v.Day, v.Hash });
         modelBuilder.Entity<AuditEvent>().HasIndex(a => a.CreatedAtUtc);
+        modelBuilder.Entity<AuditEvent>().HasIndex(a => new { a.EntityId, a.CreatedAtUtc });
         modelBuilder.Entity<StudyMark>().HasKey(m => new { m.UserId, m.Kind, m.Resource });
         modelBuilder.Entity<StudyMark>().HasOne<AcademyUser>().WithMany().HasForeignKey(m => m.UserId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<ExamAttempt>().HasIndex(a => new { a.OwnerUserId, a.StartedAtUtc });

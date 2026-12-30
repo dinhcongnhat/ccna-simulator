@@ -8,7 +8,7 @@ import { useNetwork } from '../../state/network';
 import { useStudio } from '../../state/studio';
 import { applyCommands, draftCommands, emptyBlock, formatLine, hasRequired, incomplete, invalidParams, RAW, readConfig, readDraft, type ApplyError, type BlockDraft, type BlockSpec, type Command, type Draft, type Item, type ItemValue, type Label, type ListItem, type ValueItem, type Values } from './model';
 import { GROUPS, sectionsFor, type Section } from './schema';
-import { PacketTracer, RuleTable } from './FirewallPanels';
+import { NatTable, PacketTracer, RuleTable } from './FirewallPanels';
 import { StackPanel } from './StackPanel';
 import { WizardForm } from './Wizards';
 import { ParamInput } from './ParamInput';
@@ -93,6 +93,13 @@ export function IosConfig({ device, isVi, onChanged, onRename }: Props) {
       setMessage(isVi ? `Đã áp dụng ${n} lệnh.` : `Applied ${n} command(s).`);
     }
   };
+  /** What a table row takes away goes at once: it is on the device, not in the form. */
+  const removeRule = (lines: string[]) => {
+    const failed = applyCommands(device, lines.map((text) => ({ text })));
+    drop();
+    refresh();
+    setMessage(failed.length ? failed[0]!.message : isVi ? 'Đã xóa quy tắc.' : 'Rule removed.');
+  };
   const save = () => {
     run(device, 'write memory');
     refresh();
@@ -160,7 +167,12 @@ export function IosConfig({ device, isVi, onChanged, onRename }: Props) {
             <>
               <h3>{t(section.label)}</h3>
               {section.intro && <p className="ioscfg-intro">{t(section.intro)}</p>}
-              {section.wizard && <WizardForm key={section.wizard} id={section.wizard} device={device} isVi={isVi} onDone={(m) => { drop(); refresh(); setMessage(m); }} />}
+              {section.id === 'fw-nat' && device instanceof Firewall && <NatTable device={device} isVi={isVi} onRemove={removeRule} />}
+              {section.wizard && (
+                <div className="fw-wizards">
+                  {[section.wizard].flat().map((id) => <WizardForm key={id} id={id} device={device} isVi={isVi} onDone={(m) => { drop(); refresh(); setMessage(m); }} />)}
+                </div>
+              )}
               {moved && !errors.length && (
                 <p className="ioscfg-note" role="status">
                   {isVi ? 'Cấu hình vừa được đổi từ CLI. Khi áp dụng, chỉ những ô bạn sửa được gửi đi.' : 'The configuration was just changed from the CLI. Only the fields you edited will be sent.'}

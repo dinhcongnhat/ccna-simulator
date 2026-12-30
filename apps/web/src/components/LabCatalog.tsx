@@ -178,8 +178,12 @@ export function LabCatalog({
         </dialog>
       )}
       <div className="page-top labs-top">
-        <h1>{isVi ? 'Kho Lab CCNA' : 'CCNA Lab Library'}</h1>
+        <div>
+          <h1>{isVi ? 'Kho Lab CCNA' : 'CCNA Lab Library'}</h1>
+          <p><strong>{filteredLabs.length}</strong> {isVi ? 'bài lab' : filteredLabs.length === 1 ? 'lab' : 'labs'}</p>
+        </div>
         <label className="lab-search">
+          <Glyph name="search" size={19} />
           <span className="sr-only">{isVi ? 'Tìm bài Lab' : 'Search labs'}</span>
           <input
             type="search"
@@ -188,6 +192,7 @@ export function LabCatalog({
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
+              setMore(false);
               setPicked(undefined);
             }}
           />
@@ -291,6 +296,16 @@ export function LabCatalog({
                 ? `Không tìm thấy bài Lab nào khớp "${query}".`
                 : `No labs match "${query}".`}
           </p>
+          {(query || filterCount > 0) && (
+            <button type="button" onClick={() => {
+              setQuery('');
+              setLevel('');
+              setState('');
+              setKindFilter('all');
+              setPicked(undefined);
+              setMore(false);
+            }}>{isVi ? 'Xóa tìm kiếm và bộ lọc' : 'Clear search and filters'}</button>
+          )}
           {track === 'my-labs' && onCreateInSandbox && (
             <button type="button" className="btn-primary btn-sm" onClick={onCreateInSandbox}>
               {isVi ? 'Mở mô phỏng để thiết kế Lab ngay →' : 'Design Lab in Sandbox →'}
@@ -309,7 +324,7 @@ export function LabCatalog({
             }}
             units={(Object.keys(DOMAINS) as DomainId[]).map((d) => {
               const x = summary.find((y) => y.domain === d);
-              return { domain: d, name: shortDomain(d, isVi), done: x?.done ?? 0, total: x?.total ?? 0 };
+              return { domain: d, name: shortDomain(d, isVi), total: x?.total ?? 0 };
             })}
           />
           <section className="lab-list" aria-label={isVi ? 'Các bài lab' : 'Labs'}>

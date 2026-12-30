@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import type { CableSegment, Id, PortRef, ProjectedDevice, Rack } from '@ccna-sim/contracts';
 import { SAFETY_LIMITS } from '@ccna-sim/contracts';
 import { mmToMeters as m, type Desk, type Footprint, type Pole } from '@ccna-sim/lab-domain';
@@ -9,12 +10,14 @@ import { HEADER, SIGN, cabinetSolid, lightLines, railSheets, shapeOf, shines } f
 import { cableways, deskBoards, deskFoot, deskFrame, deskSpan } from './desk';
 import { gearCase } from './gear';
 import { partsOf, type PlugLook } from './hardware';
-import { ceilingLights, ceilingSheet, fittings, paintCeiling, paintLabFloor, paintWall, wallSheets, wallsOf } from './lab';
+import { coolerSolid } from './cooler';
+import { ceilingLights, COOLER_HUNG, ceilingSheet, coolers, fittings, paintCeiling, paintLabFloor, paintWall, wallSheets, wallsOf } from './lab';
 import { fitLines, makeReflections, makeSurfaces, neverThin, tune, type Surfaces } from './materials';
 import { Models, modelName } from './models';
 import { HEAD, headYaw, poleFoot, poleSolid, sightOf } from './pole';
 import { paintHeaders, paintRails, paintSkin, paintWood, skinKey, usedUnits } from './skins';
 import { gearHeight, rackFrame, yawOf, type Placed } from './scene';
+import { VideoWall, type Watched } from './VideoWall';
 import { cableLine, cableRadius, joinTubes, seedOf, tubeOf, type Tube, type V3 } from './wire';
 
 /** Everything in the room that can be seen. What did not change is not drawn anew, and nothing here changes the lab. */
@@ -58,7 +61,7 @@ const footOf = (r: Rack): V3 => r.positionMm.map(m) as unknown as V3;
 const PIECE: Box = [0, 0, 0, 1, 1, 1, '#ffffff'];
 
 /** Light, air, floor and walls. */
-export const Surroundings = memo(function Surroundings({ dark, high, area, walls: reach, facing }: { dark: boolean; high: boolean; /** Left, right, back and front of what stands in the room. */ area: readonly [number, number, number, number]; /** The floor from wall to wall, in mm. */ walls: Footprint; /** The side the viewer is on: 1 in front, -1 behind. */ facing: 1 | -1 }) {
+export const Surroundings = memo(function Surroundings({ dark, high, area, walls: reach, facing, watched }: { dark: boolean; high: boolean; /** What the screens on the wall show. */ watched: Watched; /** Left, right, back and front of what stands in the room. */ area: readonly [number, number, number, number]; /** The floor from wall to wall, in mm. */ walls: Footprint; /** The side the viewer is on: 1 in front, -1 behind. */ facing: 1 | -1 }) {
   const { surfaces, carry } = useRoomKit();
   const { gl, scene } = useThree();
   const invalidate = useRedraw();
@@ -91,7 +94,7 @@ export const Surroundings = memo(function Surroundings({ dark, high, area, walls
   const room = wallsOf(reach);
   const size = Object.values(room);
   const wide = room.right - room.left;
-  const tiles = useOwned(() => paintLabFloor(dark), [dark]);
+  const tiles = useOwned(() => paintLabFloor(dark, high), [dark, high]);
   const floor = useOwned(() => {
     // It goes on under the viewer, who may stand outside the room.
     const [w, d] = [wide + 16, room.front - room.back + 24];
@@ -106,11 +109,14 @@ export const Surroundings = memo(function Surroundings({ dark, high, area, walls
     const { long, short } = wallSheets(room);
     return { long, short, dispose: () => [long, short].forEach((g) => g.dispose()) };
   }, size);
-  const facingWall = useOwned(() => paintWall(wide, dark), [wide, dark]);
-  const sideWall = useOwned(() => paintWall(room.front - room.back, dark, true), [room.front, room.back, dark]);
+  const facingWall = useOwned(() => paintWall(wide, dark, false, high), [wide, dark, high]);
+  const sideWall = useOwned(() => paintWall(room.front - room.back, dark, true, high), [room.front, room.back, dark, high]);
   const ceiling = useOwned(() => ceilingSheet(room), size);
   const boards = useOwned(() => paintCeiling(dark), [dark]);
-  const fitted = useOwned(() => fittings(room, dark), [...size, dark]);
+  const fitted = useOwned(() => fittings(room, dark, high), [...size, dark, high]);
+  const cooler = useOwned(() => coolerSolid(COOLER_HUNG, dark, high), [dark, high]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const hung = useMemo(() => coolers(room).map(({ at, yaw }, i): Group => ({ id: `-cooler-${i}`, at: at as V3, yaw, scale: 1, boxes: [PIECE] })), size);
   const one = useMemo(() => [still('-fittings', [PIECE])], []);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const lamps = useMemo(() => [still('-lamps', ceilingLights(room, dark))], [...size, dark]);
@@ -139,6 +145,8 @@ export const Surroundings = memo(function Surroundings({ dark, high, area, walls
         <meshBasicMaterial map={boards} toneMapped={false} fog={false} />
       </mesh>
       <Boxes groups={one} shape={fitted} material={surfaces.painted} />
+      <Boxes groups={hung} shape={cooler} material={surfaces.painted} mirrored={high} solid />
+      <VideoWall walls={room} watched={watched} high={high} mirrored={high} />
       <Boxes groups={lamps} material={surfaces.lit} />
       <mesh geometry={floor} raycast={() => {}} renderOrder={-2} receiveShadow>
         <meshStandardMaterial map={tiles} roughness={0.62} metalness={0.05} transparent={high} opacity={high ? (dark ? 0.86 : 0.9) : 1} />
@@ -189,7 +197,7 @@ function Sun({ area: [x0, x1, z0, z1], facing, shadows, strength }: { area: read
 }
 
 /** The racks themselves: steel, rails, lines of light, sign and name. */
-export const Cabinets = memo(function Cabinets({ racks, devices, activeId, yaw, high, dark }: { racks: readonly Rack[]; devices: readonly ProjectedDevice[]; activeId?: Id; /** Direction to the viewer. */ yaw: number; high: boolean; dark: boolean }) {
+export const Cabinets = memo(function Cabinets({ racks, devices, activeId, yaw, high, ultra = false, dark }: { racks: readonly Rack[]; devices: readonly ProjectedDevice[]; activeId?: Id; /** Direction to the viewer. */ yaw: number; high: boolean; /** Every hole and screw. */ ultra?: boolean; dark: boolean }) {
   const { surfaces, plane } = useRoomKit();
   const shapes = [...new Set(racks.map(shapeOf))];
   const most = SAFETY_LIMITS.MAX_RACK_U;
@@ -215,7 +223,7 @@ export const Cabinets = memo(function Cabinets({ racks, devices, activeId, yaw, 
   return (
     <>
       {shapes.map((shape) => (
-        <CabinetShape key={shape} racks={racks.filter((r) => shapeOf(r) === shape)} rails={railMaterial} most={most} mirrored={high} />
+        <CabinetShape key={shape} racks={racks.filter((r) => shapeOf(r) === shape)} rails={railMaterial} most={most} mirrored={high} ultra={ultra} />
       ))}
       <Headers racks={racks} devices={devices} />
       <Boxes groups={lines} material={surfaces.lit} mirrored={high} />
@@ -226,11 +234,11 @@ export const Cabinets = memo(function Cabinets({ racks, devices, activeId, yaw, 
   );
 });
 
-function CabinetShape({ racks, rails, most, mirrored }: { racks: readonly Rack[]; rails: THREE.Material; most: number; mirrored: boolean }) {
+function CabinetShape({ racks, rails, most, mirrored, ultra }: { racks: readonly Rack[]; rails: THREE.Material; most: number; mirrored: boolean; ultra: boolean }) {
   const { surfaces } = useRoomKit();
   const first = racks[0]!;
   const shape = shapeOf(first);
-  const solid = useOwned(() => cabinetSolid(first), [shape]);
+  const solid = useOwned(() => cabinetSolid(first, ultra), [shape, ultra]);
   const strips = useOwned(() => railSheets(first, most), [shape, most]);
   const groups = useMemo(() => racks.map((r) => still(r.id, [PIECE], footOf(r), yawOf(r))), [racks]);
   return (
@@ -367,11 +375,12 @@ const GearBody = memo(function GearBody({ place, px, fonts }: { place: Placed; p
 });
 
 /** All devices: cases in the racks, shapes on the desk, their sockets, plugs and lamps. */
-export const Devices = memo(function Devices({ places, plugs, pulled, high, near }: { places: readonly Placed[]; plugs: ReadonlyMap<Id, PlugLook>; /** The port whose plug is in the hand. */ pulled?: PortRef; high: boolean; /** How far the camera is from what it looks at. */ near: React.RefObject<number> }) {
+export const Devices = memo(function Devices({ places, plugs, pulled, high, ultra = false, near }: { places: readonly Placed[]; plugs: ReadonlyMap<Id, PlugLook>; /** The port whose plug is in the hand. */ pulled?: PortRef; high: boolean; ultra?: boolean; /** How far the camera is from what it looks at. */ near: React.RefObject<number> }) {
   const { surfaces, models, plane, bevel } = useRoomKit();
   const fonts = useFonts();
   const gear = places.filter((p) => p.gear);
-  const px = !high ? 1.7 : gear.length > 24 ? 2.4 : 3.7;
+  const px = !high ? 1.7 : ultra ? 4.2 : gear.length > 36 ? 2.4 : 3.4;
+  const fine = useOwned(() => new RoundedBoxGeometry(1, 1, 1, ultra ? 2 : 1, 0.11), [ultra]);
   /** Parts are worked out again only for a device that changed, or whose cable did. */
   const known = useRef(new WeakMap<ProjectedDevice, { look: string; parts: ReturnType<typeof partsOf> }>());
   const { solid, glass, lamps, desk } = useMemo(() => {
@@ -379,9 +388,9 @@ export const Devices = memo(function Devices({ places, plugs, pulled, high, near
     for (const p of places) {
       const { device, at, yaw, gear } = p;
       const out1 = pulled?.deviceId === device.id ? pulled.portId : undefined;
-      const look = device.ports.map((x) => (x.cableId && x.id !== out1 ? `${plugs.get(x.cableId)?.color}${plugs.get(x.cableId)?.media}` : '')).join();
+      const look = device.ports.map((x) => (x.cableId && x.id !== out1 ? `${plugs.get(x.cableId)?.color}${plugs.get(x.cableId)?.media}` : '')).join() + ultra;
       let mine = known.current.get(device);
-      if (mine?.look !== look) known.current.set(device, (mine = { look, parts: partsOf(device, gear, plugs, out1) }));
+      if (mine?.look !== look) known.current.set(device, (mine = { look, parts: partsOf(device, gear, plugs, out1, ultra) }));
       const group = { id: device.id, at, yaw, scale: p.scale / 1000 };
       (gear ? out.solid : out.desk).push({ ...group, boxes: mine.parts.solid });
       out.glass.push({ ...group, boxes: mine.parts.glass });
@@ -389,7 +398,7 @@ export const Devices = memo(function Devices({ places, plugs, pulled, high, near
       if (!gear && device.powered) out.lamps.push({ ...group, scale: p.scale, lamps: models.of(p).lamps });
     }
     return out;
-  }, [places, plugs, pulled, models]);
+  }, [places, plugs, pulled, models, ultra]);
   const screens = useMemo(
     () =>
       places.flatMap((p) => {
@@ -422,7 +431,7 @@ export const Devices = memo(function Devices({ places, plugs, pulled, high, near
       <Heads places={cameras} mirrored={high} />
       <Boxes groups={screens} shape={plane} material={surfaces.screen} />
       <Boxes groups={desk} shape={bevel} material={surfaces.metal} />
-      <Boxes groups={solid} shape={high ? bevel : undefined} material={surfaces.detail} order={1} handle={close} />
+      <Boxes groups={solid} shape={high ? fine : undefined} material={surfaces.detail} order={1} handle={close} />
       <Boxes groups={glass} shape={bevel} material={surfaces.glass} order={3} handle={clear} />
       <Lamps groups={lamps} />
     </>
@@ -562,9 +571,9 @@ function tubeGeometry(items: Parameters<typeof joinTubes>[0]): THREE.BufferGeome
 const sheath = (surfaces: Surfaces) => neverThin(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.02 }), surfaces.least, 'tube');
 
 /** All cables in one drawing, and the picked one over it, a little thicker and lit. */
-export const Cables = memo(function Cables({ cables, pickedId, loose, high }: { cables: readonly CableSegment[]; pickedId?: Id; /** Cables of what is in the hand: they are drawn where the hand is. */ loose?: ReadonlySet<Id>; high: boolean }) {
+export const Cables = memo(function Cables({ cables, pickedId, loose, high, ultra = false }: { cables: readonly CableSegment[]; pickedId?: Id; /** Cables of what is in the hand: they are drawn where the hand is. */ loose?: ReadonlySet<Id>; high: boolean; ultra?: boolean }) {
   const { surfaces } = useRoomKit();
-  const sides = high ? 12 : 5;
+  const sides = ultra ? 20 : high ? 12 : 5;
   const geometry = useOwned(() => tubeGeometry(cables.filter((c) => c.routeWaypoints.length > 1 && !loose?.has(c.id)).map((c) => ({ tube: tubeFor(c.routeWaypoints, c.media, seedOf(c.id), 0, sides), color: rgb(c.color) }))), [cables, loose, sides]);
   const picked = loose?.has(pickedId ?? '') ? undefined : cables.find((c) => c.id === pickedId && c.routeWaypoints.length > 1);
   const over = useOwned(() => tubeGeometry(picked ? [{ tube: tubeFor(picked.routeWaypoints, picked.media, seedOf(picked.id), 0.0006, sides), color: rgb('#ffb11f') }] : []), [picked, sides]);

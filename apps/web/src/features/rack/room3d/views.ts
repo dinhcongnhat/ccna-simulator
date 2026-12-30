@@ -5,6 +5,7 @@ import type { RoomView } from '../RoomBar';
 import type { Shot } from '../RoomCamera';
 import { yawOf } from './scene';
 import { deskSpan, deskTop } from './desk';
+import { wallScreens, type Walls } from './lab';
 import { polePlace, poleSpan } from './pole';
 
 /** What of the room is on screen, and where the camera goes to see a rack, a device or the desk. */
@@ -121,9 +122,10 @@ export function shotOf(room: Room, projection: SessionProjection, state: Physica
     return { center: new THREE.Vector3((left + right) / 2 - 0.05, (top + bottom) / 2, nearest), width: right - left + 0.7, height: top - bottom, yaw };
   }
   if ((view.kind === 'rack' || view.kind === 'cabinet') && active) {
-    const mounted = projection.devices.filter((d) => d.placement?.rackId === active.id).map((d) => d.placement!);
-    // What is fitted from the side looked at; a power strip at the back does not count from the front.
-    const facing = mounted.filter((p) => p.mountFace === face);
+    const here = projection.devices.filter((d) => d.placement?.rackId === active.id);
+    const mounted = here.map((d) => d.placement!);
+    // What is fitted from the side looked at, or has network ports there, as servers have at the back. A power strip at the back does not count from the front.
+    const facing = here.filter((d) => d.placement!.mountFace === face || d.ports.some((p) => p.role === 'network' && p.face === 'rear')).map((d) => d.placement!);
     const inside = facing.length ? facing : mounted;
     const whole = view.kind === 'cabinet' || !inside.length;
     const center = faceOf(room, active);
@@ -136,6 +138,12 @@ export function shotOf(room: Room, projection: SessionProjection, state: Physica
   }
   const size = room.box.getSize(new THREE.Vector3());
   return { center: room.box.getCenter(new THREE.Vector3()), width: size.x + 0.3, height: size.y, yaw };
+}
+
+/** Right before the screens on the wall, which are seen from the front only. */
+export function wallShot(walls: Walls): Spot {
+  const { x, y, z, w, h } = wallScreens(walls);
+  return { center: new THREE.Vector3(x, y, z), width: w + 0.3, height: h + 0.25, yaw: 0 };
 }
 
 export interface Span {

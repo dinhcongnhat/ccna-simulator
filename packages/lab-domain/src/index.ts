@@ -6,5 +6,6 @@ export * from './validation';
 export * from './rack-generator';
 export * from './reducer';
 export * from './workbench';
+export { HALL_OBJECTIVES, planHall } from './hall';
 export { MAX_KIT_SITE } from './kit-configs';
 export * from './optics';

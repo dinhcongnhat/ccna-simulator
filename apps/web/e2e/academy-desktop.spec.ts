@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 test('opens the same PC desktop from the logical diagram and the fallback workbench', async ({ page }) => {
   await page.addInitScript(() => Object.assign(window, { __DISABLE_WEBGL_TEST__: true }));
-  await page.goto('./#/datacenter');
+  await page.goto('./#/datacenter?lab=rack-42u');
   await page.getByTestId('view-tab-2d').click();
   await page.locator('.pc-screen[aria-label="Desktop PC1"]').click();
   await page.getByTestId('pc-app-ip').click();

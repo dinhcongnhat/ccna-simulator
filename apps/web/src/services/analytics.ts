@@ -14,7 +14,7 @@ export function viewName(hash: string): string | undefined {
   if (!path) return 'sandbox';
   const [view, id] = path.split('/') as [string, string?];
   if (['admin', 'authoring', 'auth', 'reset-password'].includes(view)) return undefined;
-  const known = /^(labs|my-labs|textbooks|courses|exam|questions|pbq|datacenter|dashboard|overview|history|account|login|register|forgot-password|terms|privacy)$/;
+  const known = /^(labs|my-labs|textbooks|courses|exam|questions|pbq|datacenter|dashboard|overview|history|account|login|register|forgot-password|terms|privacy|packet-tracer-alternative)$/;
   if (!known.test(view)) return undefined;
   if (!id) return view;
   if (view === 'exam') return 'exam/attempt';
@@ -39,11 +39,14 @@ function visitor(): string {
 }
 let memory: string | undefined;
 
-type Choice = 'yes' | 'no' | undefined;
+// 'yes' and 'no' are existing, explicit choices. A first visit never writes a choice.
+export type Choice = 'basic' | 'yes' | 'no';
+let sessionChoice: Choice | undefined;
 export function choice(): Choice {
+  if (sessionChoice) return sessionChoice;
   try {
     const kept = localStorage.getItem(CONSENT);
-    return kept === 'yes' || kept === 'no' ? kept : undefined;
+    return kept === 'yes' || kept === 'no' ? kept : 'basic';
   } catch {
     return 'no';
   }
@@ -51,57 +54,94 @@ export function choice(): Choice {
 
 type Tagged = Window & { dataLayer?: unknown[]; gtag?: (...args: unknown[]) => void };
 let running = '';
+let mode: Choice = 'no';
 let shown: { name: string; title: string } | undefined;
+
+function pageFields(name: string, title: string) {
+  return { page_location: `${SITE}/${name === 'home' ? '' : name}`, page_title: title };
+}
 
 function page(name: string, title: string) {
   const w = window as Tagged;
   // The address is made from the name of the view, never read from the browser.
-  const at = { page_location: `${SITE}/${name === 'home' ? '' : name}`, page_title: title };
+  const at = pageFields(name, title);
   w.gtag?.('set', at);
   w.gtag?.('event', 'page_view', at);
 }
 
-/** Starts Google Analytics, once, and only for visitors who agreed. */
-export function startGoogle(id: string) {
-  if (running || !id || choice() !== 'yes' || !shown) return;
-  running = id;
+/** Load the tag once, after both the public view and the site configuration are known. */
+export function syncGoogle(id: string) {
   const w = window as Tagged;
+  const next = id ? choice() : 'no';
+  if (running) {
+    Reflect.set(w, `ga-disable-${running}`, next === 'no' || !shown);
+    if (next === mode) return;
+    if (next !== 'no') w.gtag?.('consent', 'update', { analytics_storage: next === 'yes' ? 'granted' : 'denied' });
+    if (next !== 'yes') clearAnalyticsCookies();
+    const resume = mode === 'no' && next !== 'no';
+    mode = next;
+    if (resume && shown) page(shown.name, shown.title);
+    return;
+  }
+  if (next === 'no' || !shown) return;
+  running = id;
+  mode = next;
   w.dataLayer = w.dataLayer ?? [];
   // Google reads the arguments object itself; an array is ignored.
   w.gtag = function () {
     // eslint-disable-next-line prefer-rest-params
     w.dataLayer!.push(arguments);
   };
+  w.gtag('consent', 'default', {
+    analytics_storage: mode === 'yes' ? 'granted' : 'denied',
+    ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied',
+  });
   w.gtag('js', new Date());
-  w.gtag('config', id, { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false });
+  w.gtag('config', id, {
+    ...pageFields(shown.name, shown.title),
+    send_page_view: false,
+    allow_google_signals: false,
+    allow_ad_personalization_signals: false,
+  });
   page(shown.name, shown.title);
   const tag = document.createElement('script');
   tag.async = true;
+  tag.referrerPolicy = 'no-referrer';
   tag.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(id);
   document.head.append(tag);
 }
 
-export function choose(value: 'yes' | 'no', id: string) {
+export function choose(value: Choice, id: string): Choice {
   try {
     localStorage.setItem(CONSENT, value);
+    sessionChoice = undefined;
   } catch {
-    // Without storage nothing is agreed to.
+    // A blocked write must not silently enable storage or prevent an opt-out.
+    if (value !== 'yes') sessionChoice = value;
   }
-  if (value === 'yes') return startGoogle(id);
-  if (!running) return;
-  // The script cannot be taken back out of the page: its cookies go and the page starts without it.
+  syncGoogle(id);
+  return choice();
+}
+
+function clearAnalyticsCookies() {
   for (const name of document.cookie.split(';').map((c) => c.split('=')[0]!.trim()).filter((n) => /^_ga/.test(n)))
     for (const domain of ['', '; domain=' + location.hostname, '; domain=.' + location.hostname]) document.cookie = `${name}=; max-age=0; path=/${domain}`;
-  location.reload();
 }
 
 let first = true;
 /** Counts a view on our own server, without cookies, and tells Google Analytics when it runs. */
 export function countView(hash: string, title: string, locale: string) {
   const name = viewName(hash);
-  if (!name || name === shown?.name) return;
+  if (!name) {
+    shown = undefined;
+    return;
+  }
+  if (name === shown?.name) return;
   shown = { name, title };
-  if (running) page(name, title);
+  if (mode !== 'no' && choice() !== 'no') {
+    Reflect.set(window, `ga-disable-${running}`, false);
+    page(name, title);
+  }
   if (navigator.webdriver) return;
   let from: string | undefined;
   try {

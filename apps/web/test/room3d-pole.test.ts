@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { benchLayout, createEmptyPhysicalTopology, reducePhysicalCommand } from '@ccna-sim/lab-domain';
 import type { V3 } from '../src/features/rack/room3d/wire';
-import { panTo, polePlace, poleUnder, sightOf } from '../src/features/rack/room3d/pole';
+import { panTo } from '../src/features/rack/room3d/aim';
+import { polePlace, poleUnder, sightOf } from '../src/features/rack/room3d/pole';
 
 const place = { at: [1, 2, 0.5] as const, yaw: 0, scale: 1.6 } as unknown as Parameters<typeof sightOf>[0];
 

@@ -1,4 +1,4 @@
-import { downloadJson } from '../features/mylab/MyLabsView';
+import { downloadJson } from '../services/download';
 import { snapshotTopologyToLabDefinition } from './customContent';
 import { labFileName } from './myLabs';
 import { useNetwork } from './network';

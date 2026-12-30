@@ -10,7 +10,7 @@ import { CableIcon } from '../../components/CableIcon';
 import { LinkConditionsForm } from '../../components/LinkConditionsForm';
 import { t, useUiPrefs } from '../../i18n/locale';
 import { addModule, openConsole, removeModule } from './actions';
-import { cableName, moduleName, stackLine } from './messages';
+import { cableName, moduleName, powerLine, stackLine } from './messages';
 import { metres } from '../../components/SignalBudget';
 
 type InspectorTab = 'overview' | 'ports' | 'wiring' | 'power';
@@ -180,7 +180,7 @@ export function StudioInspector() {
                     <span className={`led-pill ${device.powered ? 'led-green' : 'led-off'}`}>
                       {device.powered ? 'ON' : 'OFF'}
                     </span>{' '}
-                    <span className="small">{device.powerSourceSummary}</span>
+                    <span className="small">{powerLine(device.powerSourceSummary, locale === 'vi')}</span>
                   </dd>
                   {device.stack && (
                     <>
@@ -600,7 +600,7 @@ export function StudioInspector() {
                   <strong className={device.powered ? 'ok-text' : 'bad-text'}>
                     {device.powered ? 'POWER ON' : 'POWER OFF'}
                   </strong>{' '}
-                  ({device.powerSourceSummary})
+                  ({powerLine(device.powerSourceSummary, locale === 'vi')})
                 </p>
 
                 <button
@@ -623,6 +623,12 @@ export function StudioInspector() {
                       ? 'Bật công tắc nguồn'
                       : 'Switch Power ON'}
                 </button>
+
+                {device.engineKind && device.powerMode === 'physical-pdu' && !device.ports.some((p) => p.role === 'power' && p.cabled) && (
+                  <button type="button" className="btn-sm" data-testid="device-bench-power" onClick={() => dispatch({ type: 'device.setPowerMode', deviceId: device.id, powerMode: 'virtual-default' })}>
+                    {locale === 'vi' ? 'Dùng nguồn ảo, không cần dây' : 'Run it on virtual power, without a cord'}
+                  </button>
+                )}
 
                 {/* PDU 8-Outlet Individual Controls */}
                 {device.category === 'pdu' && (

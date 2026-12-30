@@ -1,4 +1,4 @@
-import { BROADCAST_MAC } from '../core/addressing';
+import { BROADCAST_MAC, ipToInt } from '../core/addressing';
 import type { SyslogMessage, DhcpMessage, SnmpMessage, TcpPacket, TransferMessage, UdpPacket } from '../core/frames';
 import { AaaServerService } from '../services/aaa-server';
 import { DhcpServer } from '../services/dhcp';
@@ -7,6 +7,7 @@ import type { Interface } from './device';
 import { LIMITED_BROADCAST, type SynTiming } from './ip-device';
 import { formatVarbind, translateOid } from '../services/snmp';
 import { Pc } from './pc';
+import { setPortType, type PortType } from './ports';
 
 /** UDP ports a RADIUS server answers on: the standard pair and the old Cisco pair. */
 const RADIUS_PORTS = [1812, 1813, 1645, 1646];
@@ -55,6 +56,34 @@ export class Server extends Pc {
     this.aaa = new AaaServerService(() => this.now);
   }
 
+  /** Most ports, with network cards of any kind. */
+  static readonly MAX_PORTS = 9;
+
+  /** Fits a network card with more ports: eth1, eth2 and so on, each with an address of its own. */
+  addPorts(count: number, type: PortType = 'ge'): Interface[] {
+    const have = this.interfaces.filter((i) => i.kind === 'physical').length;
+    if (!Number.isInteger(count) || count < 1 || have + count > Server.MAX_PORTS) throw new Error(`${this.hostname} supports at most ${Server.MAX_PORTS} ports (has ${have})`);
+    const added = this.appendPhysicalPorts(Array.from({ length: count }, (_, k) => `Ethernet${have + k}`), true);
+    for (const p of added) setPortType(p, type);
+    return added;
+  }
+
+  /** The ports of its extra network cards. */
+  get cards(): Interface[] {
+    return this.interfaces.filter((i) => i.kind === 'physical' && i !== this.nic);
+  }
+
+  /** The address of an extra port, or none. The way out stays the default gateway of eth0. */
+  addressCard(port: Interface, address?: string, prefix = 24): void {
+    if (!this.cards.includes(port)) throw new Error(`${port.name} is not an extra network port of ${this.hostname}`);
+    if (address) {
+      ipToInt(address);
+      if (!Number.isInteger(prefix) || prefix < 1 || prefix > 32) throw new Error('A prefix is 1 to 32');
+      port.ip = { address, prefix };
+    } else port.ip = undefined;
+    this.arpTable.clear();
+  }
+
   /** Linux (tcp_syn_retries 6): SYNs at 0, 1, 3, 7, 15, 31 and 63 s, giving up at 127 s. */
   protected override get synTiming(): SynTiming {
     return { rto: 1_000, retries: 6 };
@@ -83,31 +112,33 @@ export class Server extends Pc {
 
   protected override handleDhcp(iface: Interface, p: UdpPacket): boolean {
     if (p.dstPort === 68) return super.handleDhcp(iface, p);
-    if (!this.dhcpEnabled || !this.nic.ip || !p.dhcp) return false;
+    // Each network card serves the clients of its own network.
+    const own = (iface.ip ?? this.nic.ip)?.address;
+    if (!this.dhcpEnabled || !own || !p.dhcp || (iface !== this.nic && !iface.ip)) return false;
     const msg = p.dhcp;
-    const toUs = p.dst === LIMITED_BROADCAST || p.dst === this.nic.ip.address;
+    const toUs = p.dst === LIMITED_BROADCAST || this.interfaces.some((i) => i.ip?.address === p.dst);
     if (!toUs) return false;
-    const via = msg.giaddr ?? this.nic.ip.address;
+    const via = msg.giaddr ?? own;
     const pool = this.dhcpServer.poolFor(via);
     if (pool || msg.op === 'release') {
-      const reserved = [this.nic.ip.address];
+      const reserved = [own];
       if (pool?.defaultRouter) reserved.push(pool.defaultRouter);
       if (pool?.dns) reserved.push(pool.dns);
-      const reply = this.dhcpServer.respond(msg, via, this.nic.ip.address, reserved, this.now);
-      if (reply) this.sendDhcpReply(reply);
+      const reply = this.dhcpServer.respond(msg, via, own, reserved, this.now);
+      if (reply) this.sendDhcpReply(reply, iface.ip ? iface : this.nic);
       return true;
     }
     return false;
   }
 
-  private sendDhcpReply(reply: DhcpMessage): void {
-    if (!this.nic.ip) return;
+  private sendDhcpReply(reply: DhcpMessage, out: Interface): void {
+    if (!out.ip) return;
     if (reply.giaddr) {
-      this.sendIp({ kind: 'udp', src: this.nic.ip.address, dst: reply.giaddr, ttl: 64, srcPort: 67, dstPort: 67, dhcp: reply });
+      this.sendIp({ kind: 'udp', src: out.ip.address, dst: reply.giaddr, ttl: 64, srcPort: 67, dstPort: 67, dhcp: reply });
     } else {
-      this.transmitL3(this.nic, BROADCAST_MAC, {
+      this.transmitL3(out, BROADCAST_MAC, {
         kind: 'udp',
-        src: this.nic.ip.address,
+        src: out.ip.address,
         dst: LIMITED_BROADCAST,
         ttl: 64,
         srcPort: 67,

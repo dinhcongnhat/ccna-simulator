@@ -420,10 +420,15 @@ export function applyCommands(device: IosDevice, commands: readonly Command[]): 
   const cli = new CliSession(device, { loggedIn: true, privilege: 15 });
   cli.execute('configure terminal');
   const errors: ApplyError[] = [];
-  for (const c of commands) {
-    const out = cli.execute(c.text);
-    if ((isCliComplaint(out) && !NOTICE.test(out)) || /can ?not be set until/i.test(out)) errors.push({ command: c.text, message: out.split('\n').map((l) => l.trim()).filter((l) => l && l !== '^').join(' '), field: c.field });
-  }
-  cli.execute('end');
+  const type = () => {
+    for (const c of commands) {
+      const out = cli.execute(c.text);
+      if ((isCliComplaint(out) && !NOTICE.test(out)) || /can ?not be set until/i.test(out)) errors.push({ command: c.text, message: out.split('\n').map((l) => l.trim()).filter((l) => l && l !== '^').join(' '), field: c.field });
+    }
+    cli.execute('end');
+  };
+  // One form is one change: the network reacts once, not after every line, which a large room would feel.
+  if (device.network) device.network.hold(type);
+  else type();
   return errors;
 }

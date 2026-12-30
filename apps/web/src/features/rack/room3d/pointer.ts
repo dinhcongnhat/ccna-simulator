@@ -105,6 +105,12 @@ export function slotAt(now: Pick<Now, 'scene' | 'camera' | 'canvas' | 'desks'>, 
   return { rackId, label: spot.rack.label, startU, mountFace, land: landing(rackId, startU, mountFace) };
 }
 
+/** The device under the pointer, for something that is dragged in from outside the picture. */
+export function deviceAt(now: Now, x: number, y: number): Id | undefined {
+  const hit = pick(now.scene, rayAt(now, x, y), { pixel: pixelOf(now), cables: false });
+  return hit && 'deviceId' in hit ? hit.deviceId : undefined;
+}
+
 /** The way from the eye to a point of the room. */
 const towards = ({ camera }: Pick<Now, 'camera'>, at: V3): V3 => new THREE.Vector3(...at).sub(camera.position).normalize().toArray();
 /** Where on the screen the foot of a desk or a pole is. */

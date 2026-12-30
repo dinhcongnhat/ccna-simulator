@@ -51,6 +51,18 @@ internal static class Learning
             return Results.File(Path.Combine(root, file), "application/pdf", enableRangeProcessing: true);
         }).RequireAuthorization();
 
+        // Private, reviewed practice material only. Exam attempts use the separate server grader.
+        api.MapGet("/practice/ccna/{part:int}/{number:int}", (int part, int number, IConfiguration config, HttpResponse response) =>
+        {
+            if (part is < 5 or > 11 || number is < 1 or > 108) return Results.NotFound();
+            var directory = config["ACADEMY_PRACTICE_ROOT"] ?? "/practice";
+            var file = new FileInfo(Path.Combine(directory, $"{part}-{number}.json"));
+            if (!file.Exists || file.LinkTarget is not null || file.Length is <= 0 or > 3500000) return Results.NotFound();
+            response.Headers.CacheControl = "private, no-store";
+            response.Headers["X-Content-Type-Options"] = "nosniff";
+            return Results.File(file.FullName, "application/json");
+        }).RequireAuthorization();
+
         var group = api.MapGroup("/me/progress").RequireAuthorization();
         group.MapGet("", async (AcademyDbContext db, ClaimsPrincipal p) =>
         {

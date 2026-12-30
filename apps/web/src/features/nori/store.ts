@@ -158,6 +158,9 @@ const NOTICES: Record<string, NoriNotice> = {
   MISSING_API_KEY: 'own-key',
   MODEL_NOT_FOUND: 'own-key',
   INVALID_BASE_URL: 'own-key',
+  NOT_AN_API: 'own-key',
+  NO_CREDIT: 'own-key',
+  PROVIDER_REFUSED: 'own-key',
 };
 
 export const useNori = create<NoriState>((set, get) => {

@@ -1973,11 +1973,6 @@ header.academy-header {
  * Multi-Module Admin Console Shell (Overview, Labs, Questions, Users)
  * ============================================================================ */
 
-.admin-gate-wrap {
-  max-width: 480px;
-  margin: 40px auto;
-}
-
 .admin-shell {
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);
@@ -2009,7 +2004,7 @@ header.academy-header {
   gap: 4px;
 }
 
-.admin-nav button {
+.admin-nav a {
   width: 100%;
   display: flex;
   align-items: center;
@@ -2024,18 +2019,18 @@ header.academy-header {
   border-radius: var(--radius-sm);
 }
 
-.admin-nav button:hover {
+.admin-nav a:hover {
   background: var(--surface-subtle);
   border-color: var(--border);
 }
 
-.admin-nav button.active {
+.admin-nav a.active {
   background: var(--accent-soft);
   border-color: var(--accent-border);
   color: var(--accent-hover);
   font-weight: 600;
 }
-:root[data-theme='dark'] .admin-nav button.active {
+:root[data-theme='dark'] .admin-nav a.active {
   color: var(--accent);
 }
 
@@ -2075,7 +2070,7 @@ header.academy-header {
     flex-direction: row;
     overflow-x: auto;
   }
-  .admin-nav button {
+  .admin-nav a {
     width: auto;
     white-space: nowrap;
     gap: 8px;

@@ -47,3 +47,14 @@ The localized practice adaptations, simulation setups and scoring rules are main
 - Be Vietnam Pro, copyright 2021 The Be Vietnam Pro Project Authors. The Latin and Vietnamese WOFF2 subsets for weights 400, 600 and 700 are distributed unmodified from @fontsource/be-vietnam-pro 5.3.1. The [SIL Open Font License 1.1 and copyright notice](../../apps/web/public/home/Be-Vietnam-Pro-OFL.txt) ship with the static site.
 - The server aisle, configuration workstation, cabled rack, topology and data center illustrations were generated for OneNetLab with OpenAI ImageGen and encoded as WebP. They illustrate the subject and do not represent simulator state. The four previews are captures of the local OneNetLab interface. The ONL artwork is the project owner’s supplied ONL_LOGO.png, resized for the header, authentication flows and tab icon. All simulator glyphs remain unchanged.
 - The sign-in network illustration in `apps/web/src/features/auth/art/network.webp` was generated for OneNetLab using OpenAI ImageGen. The router, light trails and homepage display lettering are original SVG drawings. The console-style navigation links open the existing learning routes.
+
+## Diagram views
+
+- @xyflow/react (React Flow), MIT, webkid GmbH. Both diagram views hide the outbound attribution link. The original notice ships in [licenses/xyflow-react.txt](../../apps/web/public/licenses/xyflow-react.txt).
+
+## Learning artwork
+
+- The five WebP images for the learning path and dashboard shortcuts were generated for OneNetLab using the built-in OpenAI ImageGen tool. [Asset list and prompts](LEARNING_ART.md). The SVG light effects are part of the web source.
+
+- The practice banner uses an original generated illustration. See LEARNING_ART.md for its provenance.
+- CCNA Exam Question, parts 5 through 11, including illustrations and solutions, is separately licensed for signed-in OneNetLab learners per the owner's confirmation on 2026-12-28. The practice material stays outside the repository and web image. No redistribution under the code license. See docs/CCNA_DOCUMENTS.md.

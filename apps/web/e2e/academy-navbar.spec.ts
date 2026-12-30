@@ -48,6 +48,26 @@ for (const locale of ['vi', 'en'] as const) {
   });
 }
 
+test('the navbar stays at the top while Home scrolls, on a computer and on a phone', async ({ page }) => {
+  for (const [width, height] of [[1440, 900], [390, 760]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.goto('./#/home');
+    const header = page.locator('.home-header');
+    await expect(page.locator('.home-tour')).toBeVisible();
+    for (const y of [600, 2000, 99_999]) {
+      await page.evaluate((to) => window.scrollTo(0, to), y);
+      await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(500);
+      expect(Math.round((await header.boundingBox())!.y), `${width}px, scrolled to ${y}`).toBe(0);
+      // Nothing of the page lies over it.
+      const covered = await header.evaluate((h) => [0.04, 0.5, 0.96].some((x) => !h.contains(document.elementFromPoint(innerWidth * x, h.clientHeight / 2))));
+      expect(covered, `${width}px, scrolled to ${y}`).toBe(false);
+    }
+    if (width < 1021) await header.locator('.home-menu').click();
+    await header.getByRole('link', { name: 'Kho Lab' }).click();
+    await expect(page).toHaveURL(/#\/labs/);
+  }
+});
+
 test('an account can still be made from the sign-in page', async ({ page }) => {
   await page.goto('./#/home');
   await page.getByTestId('header-login-btn').click();

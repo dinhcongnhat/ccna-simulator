@@ -4,6 +4,7 @@ import { BrandMark, BrandName } from '../../components/BrandLogo';
 import { ContactMail, Credit } from '../../components/Credit';
 import { apiClient } from '../../services/apiClient';
 import { useAuth } from '../../state/auth';
+import { afterSignIn } from '../../routes';
 import { useUiPrefs } from '../../i18n/locale';
 
 export type AuthMode = 'login' | 'register' | 'forgot';
@@ -712,7 +713,7 @@ export function OAuthCallbackView({ code, next, onFailed }: { code: string; next
       }
       const ok = await exchange.current.result;
       if (cancelled) return;
-      if (ok) window.location.replace(/^#\/[\w\-/?=&%.]*$/.test(next) ? next : '#/dashboard');
+      if (ok) window.location.replace(afterSignIn(useAuth.getState().user?.role, /^#\/[\w\-/?=&%.]*$/.test(next) ? next : '#/dashboard'));
       else onFailed('google_state');
     })();
     return () => {

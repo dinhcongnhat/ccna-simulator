@@ -88,3 +88,5 @@ The command list with its limits is generated from the source: [docs/COMMANDS.md
 | VRRP and GLBP tracking, timers, authentication | simulated | config-more.test.ts, fhrp.test.ts. |
 | Server shell | simulated subset | host-tools.test.ts. Folders, pipes, services that exist in the simulator, tcpdump. No packages, no scripts, nothing runs on the host. |
 | Leaving and resuming a remote session | implemented | console-session.test.ts. Ctrl+Shift+6 then x, `resume`, `disconnect`, `where`. |
+| Network cards of servers | simulated | server-cards.test.ts (engine and lab-runtime), portDrop.test.ts, academy-hall.spec.ts. Up to 9 ports, an IPv4 address and DHCP service per port. The gateway, DNS client and IPv6 belong to eth0. No bonding, no routing between cards. |
+| Three-rack data center | verified simulation | hall.test.ts, saved-config.test.ts, rooms.test.ts, noc.test.ts, academy-hall.spec.ts. Power by cord, configuration kept over reload and power cycle. The wall of screens shows simulation state only. |

@@ -831,6 +831,7 @@ api.MapPost("/llm/test", async (
     LlmTestProxyRequest req,
     HttpRequest httpRequest,
     ILlmGatewayService gateway,
+    Traffic traffic,
     CancellationToken ct) =>
 {
     var apiKey = httpRequest.Headers["X-LLM-API-Key"].FirstOrDefault();
@@ -841,33 +842,37 @@ api.MapPost("/llm/test", async (
         Mode: "practice",
         SystemPrompt: "Reply strictly with the single word OK.",
         Messages: [new LlmMessageDto("user", "ping")],
-        Temperature: 0,
         MaxTokens: 512
     );
-    var res = await gateway.ExecuteAsync(pingReq, apiKey, ct);
-    if (!res.Ok)
+    // Streamed: a model that thinks for a minute shows at once that it is there.
+    var res = await gateway.ExecuteAsync(pingReq, apiKey, ct, HttpLlmGatewayService.FirstEventAsync);
+    // An answer without text used up its few words for thinking. The key and the model work.
+    if (!res.Ok && res.ErrorCode != "EMPTY_ANSWER")
     {
+        if (!ct.IsCancellationRequested) AiEndpoints.CountProvider(traffic, req.ProviderId, res.StatusCode, res.ErrorCode);
         return Results.Json(
             new { ok = false, code = res.ErrorCode, message = res.ErrorMessage },
-            statusCode: res.StatusCode
+            statusCode: HttpLlmGatewayService.StatusForLearner(res.StatusCode)
         );
     }
-    return Results.Ok(new { ok = true, res.Data!.ProviderId, res.Data.ProviderName, res.Data.Model, res.Data.LatencyMs });
+    return Results.Ok(new { ok = true });
 }).RequireRateLimiting("llm-gateway");
 
 api.MapPost("/llm/models", async (
     LlmModelsProxyRequest req,
     HttpRequest httpRequest,
     ILlmGatewayService gateway,
+    Traffic traffic,
     CancellationToken ct) =>
 {
     var apiKey = httpRequest.Headers["X-LLM-API-Key"].FirstOrDefault();
     var res = await gateway.ListModelsAsync(req, apiKey, ct);
     if (!res.Ok)
     {
+        if (!ct.IsCancellationRequested) AiEndpoints.CountProvider(traffic, req.ProviderId, res.StatusCode, res.ErrorCode);
         return Results.Json(
             new { ok = false, code = res.ErrorCode, message = res.ErrorMessage },
-            statusCode: res.StatusCode
+            statusCode: HttpLlmGatewayService.StatusForLearner(res.StatusCode)
         );
     }
     return Results.Ok(new { ok = true, models = res.Models });

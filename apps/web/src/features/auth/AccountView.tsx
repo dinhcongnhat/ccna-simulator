@@ -1,3 +1,5 @@
+import { PageLoad } from '../../components/PageLoad';
+import type { MixedHistory } from '../academy/MixedExam';
 import { StudyChart } from '../academy/StudyChart';
 import { useEffect, useId, useState } from 'react';
 import { apiClient } from '../../services/apiClient';
@@ -17,9 +19,9 @@ function passwordProblem(pw: string, isVi: boolean): string | null {
 }
 
 /** Profile, password and sign-in method settings for the signed-in user. */
-export function AccountView({ onNavigate }: { onNavigate: (hash: string) => void }) {
+export function AccountView({ onNavigate, history, progress }: { progress: boolean; onNavigate: (hash: string) => void; history: MixedHistory['history'] }) {
   const isVi = useUiPrefs((s) => s.locale) === 'vi';
-  const { user, updateProfile, logout, providers, loadProviders } = useAuth();
+  const { user, ready, updateProfile, logout, providers, loadProviders } = useAuth();
   const ids = useId();
   const [name, setName] = useState(user?.displayName ?? '');
   const [profileMsg, setProfileMsg] = useState<{
@@ -37,12 +39,13 @@ export function AccountView({ onNavigate }: { onNavigate: (hash: string) => void
   }, [providers, loadProviders]);
   useEffect(() => setName(user?.displayName ?? ''), [user?.displayName]);
 
+  if (!ready) return <PageLoad label={['Đang tải tài khoản…', 'Loading your account…']} />;
   if (!user) {
     return (
       <div className="account-page">
         <div className="mylab-empty">
           <h2>{isVi ? 'Bạn chưa đăng nhập' : 'You are not signed in'}</h2>
-          <a className="btn-primary" href="#/login?next=%23%2Faccount">
+          <a className="btn-primary" href={progress ? "#/login?next=%23%2Faccount%2Fprogress" : "#/login?next=%23%2Faccount"}>
             {isVi ? 'Đăng nhập' : 'Sign in'}
           </a>
         </div>
@@ -103,7 +106,11 @@ export function AccountView({ onNavigate }: { onNavigate: (hash: string) => void
           </p>
         </div>
       </header>
-      <StudyChart />
+      <nav className="account-tabs" aria-label={isVi ? 'Tài khoản' : 'Account'}>
+        <a href="#/account" aria-current={!progress ? 'page' : undefined}>{isVi ? 'Hồ sơ cá nhân' : 'My profile'}</a>
+        <a href="#/account/progress" aria-current={progress ? 'page' : undefined}>{isVi ? 'Tiến độ học tập' : 'Learning progress'}</a>
+      </nav>
+      {progress ? <StudyChart history={history} /> : <>
 
       <section className="account-card" aria-labelledby={`${ids}-profile`}>
         <h2 id={`${ids}-profile`}>{isVi ? 'Hồ sơ' : 'Profile'}</h2>
@@ -216,6 +223,7 @@ export function AccountView({ onNavigate }: { onNavigate: (hash: string) => void
           </button>
         </div>
       </section>
+      </>}
     </div>
   );
 }

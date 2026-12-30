@@ -119,3 +119,34 @@ test('the path is one cable: the plug of the stage pointed at goes into its port
     expect(await card.evaluateAll((all) => all.filter((e) => e.scrollHeight > e.clientHeight + 1).map((e) => e.textContent)), `${width} ${language}`).toEqual([]);
   }
 });
+
+test('all eight conductors start at the jacket and reach their own plug from first paint', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => {
+    // Inspect the first DOM commit, before an ordinary effect can repair a blank SVG.
+    const observer = new MutationObserver(() => {
+      const diagram = document.querySelector('.path-wires');
+      if (!diagram) return;
+      observer.disconnect();
+      diagram.setAttribute('data-initial-branches', String(diagram.querySelectorAll('.wire-edge[d] ~ .plug[transform]').length));
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
+  await page.goto('./#/courses');
+  const svg = page.locator('.path-wires');
+  await expect(svg).toHaveAttribute('data-initial-branches', '8');
+  for (const width of [1440, 1912, 2560, 3840, 390, 320, 980]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(svg).toHaveAttribute('width', width >= 980 ? '460' : '124');
+    await page.locator('.stage-card').last().focus();
+    const connected = await svg.locator('.wire-edge').evaluateAll(edges => edges.map(edge => {
+      const path = edge as SVGPathElement;
+      const length = path.getTotalLength();
+      const end = path.getPointAtLength(length);
+      const plug = edge.parentElement!.querySelector<SVGGElement>('.plug')!;
+      const tail = new DOMPoint(-62, 0).matrixTransform(plug.transform.baseVal.consolidate()!.matrix);
+      return path.getPointAtLength(0).y === 0 && length > 100 && Math.hypot(tail.x - end.x, tail.y - end.y) < 1;
+    }));
+    expect(connected).toEqual(Array(8).fill(true));
+  }
+});

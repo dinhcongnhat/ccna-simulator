@@ -43,11 +43,11 @@ const PLACES: Place[] = [
     place: 'mylab',
     has: ['Lab của mình', 'PC1'],
   },
-  { name: '3d room', hash: '#/datacenter', button: 'dc-ask-nori', action: 'diagnose', place: 'datacenter', has: ['PP1', 'R1'] },
+  { name: '3d room', hash: '#/datacenter?lab=rack-42u', button: 'dc-ask-nori', action: 'diagnose', place: 'datacenter', has: ['PP1', 'R1'] },
   {
     name: 'question bank',
     hash: '#/questions',
-    open: (page) => page.getByTestId('open-pdf-bank').click(),
+    open: async (page) => { await page.getByTestId('open-pdf-bank').click(); await page.getByTestId('practice-start').click(); },
     button: 'qbank-ask-nori',
     action: 'hint',
     place: 'question',

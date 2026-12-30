@@ -2,15 +2,17 @@ import * as THREE from 'three';
 import type { Footprint } from '@ccna-sim/lab-domain';
 import type { Box } from './gpu';
 import { grain, plate, sheet, texture } from './skins';
+import { WALL } from './noc';
 import { Solid } from './solid';
 
 /**
- * The room itself, furnished as a network lab: a wall with a window on the server hall and a
- * wall of screens, cable trays, a raised floor and lines of light on the ceiling. All of it is
- * drawn here once and never moves, so it costs next to nothing while the picture moves.
+ * The room itself, furnished as a network lab: a wall with windows on the server hall and a wall
+ * of screens (see `VideoWall`), air conditioners, cable trays, a raised floor and lines of light on
+ * the ceiling. All of it is drawn here once and never moves, so it costs next to nothing while the
+ * picture moves.
  */
 
-export const ROOM_HIGH = 3.4;
+export const ROOM_HIGH = 3.9;
 export interface Walls {
   left: number;
   right: number;
@@ -19,6 +21,37 @@ export interface Walls {
 }
 /** From wall to wall in whole metres: moving something about does not move the walls each time. */
 export const wallsOf = (f: Footprint): Walls => ({ left: Math.floor(f.left / 1000), right: Math.ceil(f.right / 1000), back: Math.floor(f.back / 500) / 2 - 0.5, front: Math.ceil(f.front / 500) / 2 + 0.5 });
+
+/** The wall of screens on the wall at the back: its middle and size in metres. */
+export function wallScreens({ left, right, back }: Walls): { x: number; y: number; z: number; w: number; h: number } {
+  const w = Math.min(6.4, (right - left) * 0.46);
+  return { x: (left + right) / 2, y: 2.52, z: back + 0.09, w, h: (w * WALL.h) / WALL.w };
+}
+/** What the rest of that wall has, from the screens to both sides: slats, a window, slats, a window, as far as it goes. */
+function besides(wide: number): { slat: readonly [number, number]; glass?: readonly [number, number] }[] {
+  const half = wide / 2;
+  const out = [];
+  for (let from = Math.min(6.4, wide * 0.46) / 2 + 0.3; from < half - 0.8; from += 4.8) {
+    const [slat, glass] = [Math.min(1.08, half - from - 0.1), Math.min(3.2, half - from - 1.5)];
+    out.push({ slat: [from, slat] as const, ...(glass > 1 ? { glass: [from + 1.32, glass] as const } : {}) });
+  }
+  return out;
+}
+/** How high the middle of an air conditioner hangs. */
+export const COOLER_HUNG = 2.98;
+/** Air conditioners high on the walls: beside the screens, and at both sides of the room. */
+export function coolers({ left, right, back, front }: Walls): { at: readonly [number, number, number]; yaw: number }[] {
+  const { x, w } = wallScreens({ left, right, back, front });
+  const deep = front - back;
+  const at = deep > 7 ? [0.3, 0.7] : [0.5];
+  return [
+    ...[-1, 1].map((side) => ({ at: [x + side * (w / 2 + 0.84), COOLER_HUNG, back] as const, yaw: 0 })),
+    ...at.flatMap((k) => [
+      { at: [left, COOLER_HUNG, back + deep * k] as const, yaw: Math.PI / 2 },
+      { at: [right, COOLER_HUNG, back + deep * k] as const, yaw: -Math.PI / 2 },
+    ]),
+  ];
+}
 
 type Ctx = CanvasRenderingContext2D;
 /** Sharp enough for a wall three metres behind what is looked at. */
@@ -32,8 +65,9 @@ const LOOK = {
 type Look = (typeof LOOK)[keyof typeof LOOK];
 
 /** A picture of a wall in metres from its left end and from the floor. */
-function wallSheet(wide: number): { canvas: HTMLCanvasElement; ctx: Ctx } {
-  const k = Math.min(PX_PER_M, MOST_PX / wide);
+function wallSheet(wide: number, fine: boolean): { canvas: HTMLCanvasElement; ctx: Ctx } {
+  // Without a graphics card the smaller copies of a picture cost more than the picture: a quarter of it will do.
+  const k = Math.min(PX_PER_M, MOST_PX / wide) / (fine ? 1 : 2);
   const [canvas, ctx] = sheet(wide * k, ROOM_HIGH * k);
   // Metres, with the floor at 0 and up as up.
   ctx.setTransform(canvas.width / wide, 0, 0, -canvas.height / ROOM_HIGH, 0, canvas.height);
@@ -80,22 +114,25 @@ function panels(ctx: Ctx, wide: number, middle: number, c: Look) {
   ctx.fillStyle = fade(ctx, 0, ROOM_HIGH, [c.low, c.middle, c.middle, c.top]);
   ctx.fillRect(0, 0, wide, ROOM_HIGH);
   ctx.fillStyle = fade(ctx, ROOM_HIGH, 2.2, [c.wash, 'rgba(255,255,255,0)']);
-  ctx.fillRect(0, 2.2, wide, 1.2);
+  ctx.fillRect(0, 2.2, wide, ROOM_HIGH - 2.2);
   const line = (x: number, y: number, w: number, h: number) => {
     ctx.fillStyle = c.seam;
     ctx.fillRect(x, y, w, h);
     ctx.fillStyle = c.edge;
     ctx.fillRect(w < h ? x + w : x, w < h ? y : y - 0.005, w < h ? 0.005 : w, w < h ? h : 0.005);
   };
-  for (let x = middle % 1.2; x < wide; x += 1.2) line(x - 0.004, 0.12, 0.008, 2.94);
-  for (const y of [0.72, 3.06]) line(0, y, wide, 0.008);
+  for (let x = middle % 1.2; x < wide; x += 1.2) line(x - 0.004, 0.12, 0.008, ROOM_HIGH - 0.46);
+  for (const y of [0.72, ROOM_HIGH - 0.34]) line(0, y, wide, 0.008);
   ctx.fillStyle = c.foot;
   ctx.fillRect(0, 0, wide, 0.12);
   ledLine(ctx, 0, 0.13, wide, 0.014, c.led, 0.16);
 }
+/** Where the slats begin, and how high they are. */
+const SLATS = [0.74, ROOM_HIGH - 1.1] as const;
+const GLASS = [0.8, 1.78] as const;
 /** Upright slats, which take the echo out of a room. */
 function slats(ctx: Ctx, x: number, w: number, c: Look) {
-  const [y, h] = [0.74, 2.3];
+  const [y, h] = SLATS;
   ctx.fillStyle = c.slot;
   ctx.fillRect(x, y, w, h);
   for (let i = 0; i * 0.06 < w - 0.02; i++) {
@@ -111,7 +148,7 @@ function slats(ctx: Ctx, x: number, w: number, c: Look) {
 }
 /** Through the glass: the racks of the server hall next door, with their lights. */
 function hallWindow(ctx: Ctx, x: number, w: number, c: Look, dark: boolean, seed: number) {
-  const [y, h] = [0.8, 1.78];
+  const [y, h] = GLASS;
   const next = grain(seed);
   ctx.save();
   ctx.beginPath();
@@ -173,104 +210,23 @@ function hallWindow(ctx: Ctx, x: number, w: number, c: Look, dark: boolean, seed
   }
 }
 
-/** Three screens over the middle of the room: a network, its traffic, its load. For the eye only. */
-function screens(ctx: Ctx, middle: number, c: Look) {
-  const [y, h, w, gap] = [2.02, 0.92, 1.5, 0.03];
-  const next = grain(41);
-  const left = middle - (w * 3 + gap * 2) / 2;
-  plate(ctx, left - 0.05, y - 0.05, w * 3 + gap * 2 + 0.1, h + 0.1, 0.04, c.frame);
-  for (let i = 0; i < 3; i++) {
-    const x = left + i * (w + gap);
-    ctx.fillStyle = fade(ctx, y, y + h, [c.screen[0], c.screen[1]]);
-    ctx.fillRect(x, y, w, h);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(x, y, w, h);
-    ctx.clip();
-    ctx.strokeStyle = 'rgba(90,160,235,0.13)';
-    ctx.lineWidth = 0.004;
-    ctx.beginPath();
-    for (let gx = 0.1; gx < w; gx += 0.1) {
-      ctx.moveTo(x + gx, y);
-      ctx.lineTo(x + gx, y + h);
-    }
-    for (let gy = 0.1; gy < h; gy += 0.1) {
-      ctx.moveTo(x, y + gy);
-      ctx.lineTo(x + w, y + gy);
-    }
-    ctx.stroke();
-    if (i === 1) {
-      // A core, what hangs on it, and what hangs on that.
-      const core = [[-0.16, 0.12], [0.16, 0.12]].map(([a, b]) => [x + w / 2 + a!, y + h * 0.56 + b!]) as [number, number][];
-      const ring = Array.from({ length: 6 }, (_, k) => [x + w / 2 + (k - 2.5) * 0.23, y + h * 0.42] as [number, number]);
-      const ends = ring.flatMap(([a, b]) => [-0.06, 0.06].map((d) => [a + d, b - 0.22] as [number, number]));
-      const wire = (a: [number, number], b: [number, number], color: string) => {
-        ctx.strokeStyle = color;
-        ctx.beginPath();
-        ctx.moveTo(...a);
-        ctx.lineTo(...b);
-        ctx.stroke();
-      };
-      ctx.lineWidth = 0.007;
-      wire(core[0]!, core[1]!, '#6fe0ff');
-      ring.forEach((r, k) => {
-        wire(r, core[k < 3 ? 0 : 1]!, 'rgba(90,190,255,0.75)');
-        ends.slice(k * 2, k * 2 + 2).forEach((e) => wire(r, e, 'rgba(90,240,170,0.55)'));
-      });
-      for (const [dots, r, color] of [[core, 0.042, '#8be9ff'], [ring, 0.026, '#4fb6ff'], [ends, 0.017, '#54f0a4']] as const)
-        for (const [a, b] of dots) {
-          ctx.fillStyle = color;
-          ctx.beginPath();
-          ctx.arc(a, b, r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-    } else if (i === 0) {
-      for (const [color, base, high] of [['#2f8dff', 0.34, 0.2], ['#3ee6c4', 0.18, 0.15]] as const) {
-        const line = Array.from({ length: 31 }, (_, k) => [x + (w * k) / 30, y + base + Math.sin(k * 0.55 + base * 9) * high * 0.35 + next() * high] as const);
-        ctx.fillStyle = GLOW(color, 0.24);
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        line.forEach((p) => ctx.lineTo(...p));
-        ctx.lineTo(x + w, y);
-        ctx.fill();
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 0.008;
-        ctx.beginPath();
-        line.forEach((p, k) => (k ? ctx.lineTo(...p) : ctx.moveTo(...p)));
-        ctx.stroke();
-      }
-    } else {
-      for (let k = 0; k < 14; k++) {
-        const tall = 0.1 + next() * 0.42;
-        ctx.fillStyle = k % 5 === 3 ? '#ffb648' : '#3aa2ff';
-        ctx.fillRect(x + 0.12 + k * 0.09, y + 0.12, 0.055, tall);
-      }
-    }
-    letters(ctx, ['TRAFFIC', 'TOPOLOGY', 'LOAD'][i]!, x + 0.08, y + h - 0.09, 0.062, '#9fd4ff', "600 $ 'JetBrains Mono', ui-monospace, monospace", 'left');
-    ctx.restore();
-  }
-}
-
 /** The wall one looks at, or with `plain` one of those at the sides. */
-export function paintWall(wide: number, dark: boolean, plain = false): THREE.CanvasTexture {
+export function paintWall(wide: number, dark: boolean, plain = false, fine = true): THREE.CanvasTexture {
   const c = LOOK[dark ? 'dark' : 'light'];
-  const { canvas, ctx } = wallSheet(wide);
+  const { canvas, ctx } = wallSheet(wide, fine);
   const middle = wide / 2;
   panels(ctx, wide, middle, c);
   if (plain) slats(ctx, middle - 1.2, 2.4, c);
   else {
-    screens(ctx, middle, c);
-    // From the middle to both sides: slats, a window, slats, a window, as far as the wall goes.
-    let n = 0;
-    for (let from = 2.6; from < middle - 0.8; from += 4.8, n++) {
-      const [slat, glass] = [Math.min(1.08, middle - from - 0.1), Math.min(3.2, middle - from - 1.5)];
+    besides(wide).forEach(({ slat, glass }, n) => {
       for (const side of [-1, 1]) {
         const at = (off: number, w: number) => (side < 0 ? middle - off - w : middle + off);
-        slats(ctx, at(from, slat), slat, c);
-        if (glass > 1) hallWindow(ctx, at(from + 1.32, glass), glass, c, dark, 11 + n * 2 + (side + 1) / 2);
+        slats(ctx, at(...slat), slat[1], c);
+        if (glass) hallWindow(ctx, at(...glass), glass[1], c, dark, 11 + n * 2 + (side + 1) / 2);
       }
-    }
-    letters(ctx, 'NETWORK LAB', middle, 1.86, 0.1, c.ink, "700 $ 'Cnet Home', system-ui, sans-serif");
+    });
+    letters(ctx, 'NETWORK OPERATIONS CENTER', middle, 1.36, 0.13, c.ink, "700 $ 'Cnet Home', system-ui, sans-serif");
+    ledLine(ctx, middle - 1.5, 1.2, 3, 0.01, c.led, 0.1);
   }
   return texture(canvas, 8);
 }
@@ -320,13 +276,13 @@ export function ceilingLights({ left, right, back, front }: Walls, dark: boolean
 }
 
 /** What stands out from the wall and hangs from the ceiling: the tray with its cables, the bodies of the lamps, uprights at the wall. */
-export function fittings(walls: Walls, dark: boolean): THREE.BufferGeometry {
-  const { left, right, back } = walls;
+export function fittings(walls: Walls, dark: boolean, fine = false): THREE.BufferGeometry {
+  const { left, right, back, front } = walls;
   const [wide, middle] = [right - left, (left + right) / 2];
   const s = new Solid();
   const [steel, body] = dark ? ['#3c4f67', '#1b2a3e'] : ['#93a2b4', '#b9c4d1'];
   const z = back + 0.34;
-  const y = 3.04;
+  const y = ROOM_HIGH - 0.27;
   for (const side of [-1, 1]) s.box([wide, 0.05, 0.012], [middle, y, z + side * 0.17], steel);
   for (let x = left + 0.2; x < right; x += 0.4) s.box([0.025, 0.012, 0.34], [x, y - 0.018, z], steel);
   for (let x = left + 0.6; x < right; x += 2.4) for (const side of [-1, 1]) s.box([0.012, ROOM_HIGH - y, 0.012], [x, (ROOM_HIGH + y) / 2, z + side * 0.17], steel);
@@ -336,13 +292,49 @@ export function fittings(walls: Walls, dark: boolean): THREE.BufferGeometry {
     s.box([0.1, 0.05, long + 0.04], [x, ROOM_HIGH - 0.158, lz], body);
     for (const end of [-1, 1]) s.box([0.006, 0.14, 0.006], [x, ROOM_HIGH - 0.07, lz + end * (long / 2 - 0.3)], steel);
   }
+  // The frame the screens hang in, and a bar between any two of them.
+  const wall = wallScreens(walls);
+  const [edge, seam] = ['#0a0f18', '#04070c'];
+  s.soft([wall.w + 0.1, wall.h + 0.1, 0.07], [wall.x, wall.y, back + 0.038], edge, 0.012);
+  for (let i = 0; i <= WALL.columns; i++) s.box([i % WALL.columns ? 0.008 : 0.03, wall.h + 0.06, 0.012], [wall.x + (i / WALL.columns - 0.5) * (wall.w + (i % WALL.columns ? 0 : 0.03)), wall.y, wall.z + 0.004], i % WALL.columns ? seam : edge);
+  for (let i = 0; i <= WALL.rows; i++) {
+    // The map in the middle goes over both rows: its bar is left out.
+    const spans = i % WALL.rows ? [[-3 / 8, 1 / 4], [3 / 8, 1 / 4]] : [[0, 1]];
+    for (const [at, w] of spans) s.box([wall.w * w! + (w === 1 ? 0.06 : 0), i % WALL.rows ? 0.008 : 0.03, 0.012], [wall.x + at! * wall.w, wall.y + (i / WALL.rows - 0.5) * (wall.h + (i % WALL.rows ? 0 : 0.03)), wall.z + 0.004], i % WALL.rows ? seam : edge);
+  }
+  if (!fine) return s.build();
+
+  // What is only painted on a simple picture stands out here: slats, window frames, the foot of the wall.
+  const c = LOOK[dark ? 'dark' : 'light'];
+  for (const { slat, glass } of besides(wide)) {
+    for (const side of [-1, 1]) {
+      for (let i = 0; i * 0.06 < slat[1] - 0.02; i++) s.soft([0.042, SLATS[1], 0.034], [middle + side * (slat[0] + i * 0.06 + 0.03), SLATS[0] + SLATS[1] / 2, back + 0.018], c.slat, 0.008);
+      if (!glass) continue;
+      const x = middle + side * (glass[0] + glass[1] / 2);
+      for (const e of [-1, 1]) {
+        s.soft([glass[1] + 0.1, 0.055, 0.07], [x, GLASS[0] + GLASS[1] / 2 + (e * GLASS[1]) / 2, back + 0.035], c.frame, 0.008);
+        s.soft([0.055, GLASS[1] + 0.05, 0.07], [x + (e * glass[1]) / 2, GLASS[0] + GLASS[1] / 2, back + 0.035], c.frame, 0.008);
+      }
+      for (let i = 1; i < Math.round(glass[1] / 1.2); i++) s.box([0.026, GLASS[1], 0.045], [x - glass[1] / 2 + i * 1.2, GLASS[0] + GLASS[1] / 2, back + 0.022], c.frame);
+    }
+  }
+  s.soft([wide, 0.12, 0.024], [middle, 0.06, back + 0.012], c.foot, 0.006);
+  for (const [x, sign] of [[left, 1], [right, -1]] as const) {
+    s.soft([0.024, 0.12, front - back], [x + sign * 0.012, 0.06, (front + back) / 2], c.foot, 0.006);
+    for (let i = 0; i < 40; i++) s.soft([0.034, SLATS[1], 0.042], [x + sign * 0.018, SLATS[0] + SLATS[1] / 2, (front + back) / 2 - 1.17 + i * 0.06], c.slat, 0.008);
+  }
+  // Rails of the ceiling, and the posts that carry the room.
+  for (let x = left + 1.8; x < right - 0.2; x += 1.8) s.box([0.028, 0.018, front - back], [x, ROOM_HIGH - 0.009, (front + back) / 2], body);
+  for (let z = back + 1.8; z < front - 0.2; z += 1.8) s.box([wide, 0.018, 0.028], [middle, ROOM_HIGH - 0.009, z], body);
+  for (const x of [left + 0.14, right - 0.14]) s.soft([0.24, ROOM_HIGH, 0.24], [x, ROOM_HIGH / 2, back + 0.14], c.slat, 0.02);
   return s.build();
 }
 
 /** Two and a half metres of raised floor: tiles that are not all quite the same, and some that let the cold air through. */
-export function paintLabFloor(dark: boolean): THREE.CanvasTexture {
+export function paintLabFloor(dark: boolean, fine = true): THREE.CanvasTexture {
   const S = 1024;
-  const [c, ctx] = sheet(S, S);
+  const [c, ctx] = sheet(fine ? S : S / 2, fine ? S : S / 2);
+  ctx.scale(c.width / S, c.height / S);
   const next = grain(3);
   const tile = S / 4;
   for (let i = 0; i < 4; i++) {

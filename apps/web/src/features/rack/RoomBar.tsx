@@ -1,5 +1,5 @@
 import type { ProjectedDevice, Rack } from '@ccna-sim/contracts';
-import { useStudio } from '../../state/studio';
+import { useStudio, type Quality } from '../../state/studio';
 import { t, useUiPrefs } from '../../i18n/locale';
 import { stackLine } from './messages';
 import { Glyph } from '../../components/Glyph';
@@ -8,7 +8,7 @@ import { useHand } from './room3d/state';
 
 /** Where the camera can stand. `rack` shows the equipment of the picked rack, `cabinet` all of it. */
 export interface RoomView {
-  kind: 'room' | 'rack' | 'cabinet' | 'bench' | 'poles' | 'device' | 'screen';
+  kind: 'room' | 'wall' | 'rack' | 'cabinet' | 'bench' | 'poles' | 'device' | 'screen';
   id?: string;
 }
 
@@ -43,7 +43,7 @@ export function RoomBar({
 }) {
   const locale = useUiPrefs((s) => s.locale);
   const vi = locale === 'vi';
-  const { rackFace, setRackFace, selectRack, hideCables, setHideCables, selectedCablesOnly, setSelectedCablesOnly, lowQuality, setLowQuality } = useStudio();
+  const { rackFace, setRackFace, selectRack, hideCables, setHideCables, selectedCablesOnly, setSelectedCablesOnly, quality, setQuality } = useStudio();
   const pace = useHand((s) => s.pace);
   const atRack = view.kind === 'rack' || view.kind === 'cabinet';
   const toRack = (id: string) => {
@@ -108,6 +108,12 @@ export function RoomBar({
           Camera
         </button>
       )}
+      <button type="button" data-testid="r3d-wall" className={view.kind === 'wall' ? 'active' : ''} aria-pressed={view.kind === 'wall'} title={vi ? 'Màn giám sát trên tường' : 'The monitoring screens on the wall'} onClick={() => {
+          setRackFace('front');
+          go({ kind: 'wall' });
+        }}>
+        NOC
+      </button>
       <button type="button" data-testid="r3d-plan-btn" className={plan ? 'active' : ''} aria-pressed={plan} title={vi ? 'Thêm và xếp bàn, cột camera' : 'Add and arrange desks and camera poles'} onClick={onPlan}>
         <Glyph name="move" size={15} /> {vi ? 'Sắp xếp' : 'Arrange'}
       </button>
@@ -155,16 +161,15 @@ export function RoomBar({
             <input type="checkbox" checked={selectedCablesOnly} onChange={(e) => setSelectedCablesOnly(e.target.checked)} />
             {t(locale, 'selectedCablesOnly')}
           </label>
-          <label className="r3d-toggle">
-            <input
-              type="checkbox"
-              checked={lowQuality}
-              onChange={(e) => {
-                useHand.setState({ chosen: true });
-                setLowQuality(e.target.checked);
-              }}
-            />
-            {t(locale, 'lowQuality')}
+          <label className="r3d-quality">
+            {vi ? 'Đồ họa' : 'Graphics'}
+            <select data-testid="r3d-quality" value={quality} onChange={(e) => setQuality(e.target.value as Quality, true)}>
+              {([['low', 'Nhẹ', 'Light'], ['high', 'Cao', 'High'], ['ultra', 'Rất cao', 'Ultra']] as const).map(([value, a, b]) => (
+                <option key={value} value={value}>
+                  {vi ? a : b}
+                </option>
+              ))}
+            </select>
           </label>
           <label className="r3d-toggle">
             <input type="checkbox" data-testid="r3d-show-pace" checked={pace} onChange={(e) => useHand.setState({ pace: e.target.checked })} />
@@ -212,7 +217,7 @@ export function FloorMap({ racks, activeRackId, view, benches, onRack, onBench }
           style={{ left: (s.left - x0) * scale, top: (s.back - z0) * scale, width: (s.right - s.left) * scale - 2, height: (s.front - s.back) * scale - 2 }}
           onClick={s.go}
         >
-          {(s.right - s.left) * scale > 22 && <span>{s.name.replace(/^RACK /, '')}</span>}
+          {(s.right - s.left) * scale > 22 && (s.front - s.back) * scale > 13 && <span>{s.name.replace(/^RACK /, '')}</span>}
         </button>
       ))}
     </div>

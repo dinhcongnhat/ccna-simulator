@@ -421,3 +421,24 @@
 .published-papers h2 {overflow-wrap:anywhere}
 .catalog-wrap .bank-home .exam-cards > section {gap:8px}
 .catalog-wrap .bank-home .exam-cards button {width:100%}
+
+/* The highlighted exam corresponds to the domain chart below it. */
+.catalog-wrap .exam-setup .exam-cards>section[data-preview=true] {
+  border-color:color-mix(in srgb,var(--accent) 62%,var(--border));
+  background:linear-gradient(115deg,color-mix(in srgb,var(--accent) 10%,var(--panel)),var(--panel) 72%);
+}
+.exam-cards [data-preview] .card-top {display:flex;gap:.7em;align-items:center;font-variant-numeric:tabular-nums}
+.exam-cards [data-preview] .card-top svg {box-sizing:content-box;padding:10px;background:var(--accent-soft);border-radius:12px}
+.exam-setup .exam-custom {padding:8px 20px;border:1px solid var(--border);background:var(--panel);border-radius:14px}
+.exam-setup .exam-custom summary {color:var(--text);font-weight:600;width:auto}
+.exam-navigator {min-width:0;align-self:start}
+.exam-remaining {display:grid;grid-template-columns:1fr auto;gap:9px;margin-bottom:10px;align-items:center;font-variant-numeric:tabular-nums}
+.exam-remaining button {grid-column:1/-1;display:flex;align-items:center;gap:6px;min-height:38px}
+.exam-remaining button b {margin-left:auto}
+.exam-remaining button svg {color:#e7a02e}
+.exam-navigator .question-grid {position:static;max-height:48vh}
+@media(min-width:1350px){
+  .catalog-wrap .exam-page .exam-run {max-width:none}
+  .exam-run .exam-body {grid-template-columns:minmax(0,1fr) clamp(278px,21vw,465px)}
+  .exam-run .question-grid button {min-height:clamp(36px,2.3vw,60px);font-size:var(--nav-size)}
+}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Glyph } from '../../components/Glyph';
 import { apiClient, type ApiResult } from '../../services/apiClient';
 import { useUiPrefs } from '../../i18n/locale';
 
@@ -76,12 +77,13 @@ export function Problem({ error, reload }: { error?: string; reload: () => void 
   );
 }
 
-export function Figures({ items }: { items: [label: string, value: ReactNode, note?: string][] }) {
+type Icon = React.ComponentProps<typeof Glyph>['name'];
+export function Figures({ items }: { items: [label: string, value: ReactNode, note?: string, icon?: Icon][] }) {
   return (
     <dl className="admin-figures">
-      {items.map(([label, value, note]) => (
+      {items.map(([label, value, note, icon]) => (
         <div key={label}>
-          <dt>{label}</dt>
+          <dt>{icon && <Glyph name={icon} size={19} />}{label}</dt>
           <dd>{value}</dd>
           {note && <small>{note}</small>}
         </div>
@@ -90,18 +92,20 @@ export function Figures({ items }: { items: [label: string, value: ReactNode, no
   );
 }
 
-type Page<T> = { total: number; items: T[] };
+type Page<T> = { total: number; items: T[]; summary?: Record<string, number> };
 const PAGE = 25;
 
 /** A list the server searches and cuts into pages. */
 export function Listing<T extends { id: string }>({
-  path, query = '', head, row, filters, refresh, find,
+  path, query = '', head, row, filters, refresh, find, metrics, empty,
 }: {
   path: string;
   query?: string;
   head: string[];
   row: (item: T, reload: () => void) => ReactNode;
   filters?: ReactNode;
+  metrics?: [key: string, label: string, icon: Icon][];
+  empty?: ReactNode;
   /** Another number loads the list again. */
   refresh?: number;
   find: string;
@@ -123,29 +127,42 @@ export function Listing<T extends { id: string }>({
     if (refresh) reload();
   }, [refresh, reload]);
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE));
+  const summary = data?.summary;
   return (
-    <section className="panel-card">
-      <div className="admin-filters">
-        <input type="search" value={text} onChange={(e) => type(e.target.value)} placeholder={find} aria-label={find} />
-        {filters}
-        <span className="muted" role="status">{data ? number(data.total, vi) : ''}</span>
-      </div>
-      <Problem error={error} reload={reload} />
-      <div className="admin-scroll" aria-busy={loading}>
-        <table className="academy-table">
-          <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
-          <tbody>{data?.items?.map((item) => row(item, reload))}</tbody>
-        </table>
-      </div>
-      {data && !data.items?.length && <p className="muted">{t('Không có mục nào.', 'Nothing here.')}</p>}
-      {pages > 1 && (
-        <div className="admin-actions">
-          <button type="button" className="btn-sm" disabled={page <= 1} onClick={() => turn(page - 1)}>{t('Trước', 'Previous')}</button>
-          <span className="num">{page}/{pages}</span>
-          <button type="button" className="btn-sm" disabled={page >= pages} onClick={() => turn(page + 1)}>{t('Sau', 'Next')}</button>
+    <>
+      {metrics && summary && <Figures items={metrics.map(([key, label, icon]) =>
+        [label, summary[key] === undefined ? '–' : number(summary[key], vi), undefined, icon])} />}
+      <section className="panel-card admin-listing">
+        <div className="admin-filters">
+          <label className="admin-search">
+            <Glyph name="search" />
+            <input type="search" autoComplete="off" name="search" value={text} onChange={(e) => type(e.target.value)} placeholder={find + '…'} aria-label={find} />
+          </label>
+          {filters}
+          <span className="muted" role="status">{loading ? t('Đang tải…', 'Loading…') : data ? number(data.total, vi) + t(' kết quả', ' results') : ''}</span>
         </div>
-      )}
-    </section>
+        <Problem error={error} reload={reload} />
+        <div className="admin-scroll" aria-busy={loading}>
+          <table className="academy-table">
+            <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+            <tbody>{data?.items?.map((item) => row(item, reload))}</tbody>
+          </table>
+        </div>
+        {data && !loading && !data.items?.length && (
+          <div className="admin-empty">
+            {q || !empty ? <><Glyph name="search" size={28} />{t('Không có kết quả phù hợp.', 'No matching results.')}</> : empty}
+            {q && <button type="button" className="btn-sm" onClick={() => type('')}>{t('Xóa tìm kiếm', 'Clear search')}</button>}
+          </div>
+        )}
+        {pages > 1 && (
+          <div className="admin-actions">
+            <button type="button" className="btn-sm" disabled={page <= 1} onClick={() => turn(page - 1)}>{t('Trước', 'Previous')}</button>
+            <span className="num">{page}/{pages}</span>
+            <button type="button" className="btn-sm" disabled={page >= pages} onClick={() => turn(page + 1)}>{t('Sau', 'Next')}</button>
+          </div>
+        )}
+      </section>
+    </>
   );
 }
 

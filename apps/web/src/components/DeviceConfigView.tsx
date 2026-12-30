@@ -5,6 +5,7 @@ import { CameraPanel } from '../features/devices/camera/CameraPanel';
 import { PrinterPanel } from '../features/devices/printer/PrinterPanel';
 import { PhonePanel } from '../features/devices/phone/PhonePanel';
 import { ServerServices } from '../features/devices/server/ServerServices';
+import { NetworkCards } from '../features/devices/server/NetworkCards';
 import { HostTools } from '../features/devices/pc/HostTools';
 import { WirelessPanel } from '../features/devices/pc/WirelessPanel';
 import { DialPanel, VpnPanel } from '../features/devices/pc/RemotePanels';
@@ -498,6 +499,7 @@ function HostConfigView({
             {identity}
 
             {ipForm}
+            {srv && <NetworkCards key={`${srv.id}:${srv.cards.length}`} srv={srv} isVi={isVi} notify={notify} />}
 
             <form className="devcfg-section" onSubmit={applyHostIpv6}>
               <div className="devcfg-section-head">

@@ -1,3 +1,4 @@
+import { PageLoad } from '../../components/PageLoad';
 import { myLabScene } from '../nori/scenes';
 import { useNoriContext } from '../nori/store';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -10,7 +11,8 @@ import { labFileName, myLabsRepo, parseDefinition } from '../../state/myLabs';
 import { useUiPrefs } from '../../i18n/locale';
 import { ObjectiveBuilder } from '../objectives/ObjectiveBuilder';
 import type { UserLabActivity, UserLabDetail, UserLabVersion } from '../../services/apiClient';
-import { downloadJson, relativeTime } from './MyLabsView';
+import { downloadJson } from '../../services/download';
+import { relativeTime } from './MyLabsView';
 
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 
@@ -459,6 +461,7 @@ export function MyLabWorkspace({ contextBar, labId, onBack }: { contextBar: HTML
 
   return (
     <>
+      {!lab && !error && <div className="lab-opening"><PageLoad label={['Đang mở lab…', 'Opening the lab…']} /></div>}
       {contextBar && createPortal(<div className="mylab-ws-head">
         <button type="button" className="btn-xs" onClick={onBack}>
           ← {isVi ? 'Lab của tôi' : 'My Lab'}

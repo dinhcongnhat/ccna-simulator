@@ -55,6 +55,8 @@ export interface LabDeviceSpec {
   stack?: import('../devices/stack').SavedMember[];
   /** Servers only: a 10G or faster network card instead of the RJ45 port. */
   nic?: import('../devices/ports').Cage;
+  /** Servers only: the addresses of the ports of extra network cards, by port ("10.0.0.5/24"). */
+  cards?: Record<string, string>;
   /** Optical modules by port: `sm`, or `sm@1000` for a slower module than the cage takes. */
   optics?: Record<string, import('../devices/ports').Optic>;
   /** Commands run before the lab starts: IOS from privileged EXEC, or the device's own shell (servers, controllers). */

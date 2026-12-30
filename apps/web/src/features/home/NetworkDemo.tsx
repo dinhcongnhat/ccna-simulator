@@ -30,6 +30,7 @@ export function NetworkDemo() {
           <path d="M2 1.6h4" stroke="#b59e7b" strokeDasharray="1 1" />
         </g>
       </defs>
+      <path d="M14 25V14H25M515 14H526V25M14 146V157H25M515 157H526V146" stroke="#5fa6d8" />
       <g stroke="#20bcff">
         <path d="M92 76H450" opacity=".6" strokeWidth="6" filter="url(#led)" />
         <path d="M92 76H450" strokeWidth="1.6" />
@@ -42,6 +43,7 @@ export function NetworkDemo() {
           d="M92 76H450"
         />
       </g>
+      <text x="171" y="62" textAnchor="middle" fontSize="13" fill="#87ddff">G0/0</text>
       <g fill="#0bd5ff" opacity=".32" filter="url(#led)">
         <ellipse cx="89" cy="99" rx="44" ry="6" />
         <ellipse cx="270" cy="101" rx="60" ry="6" />
@@ -77,7 +79,7 @@ export function NetworkDemo() {
         <path d="M401 101h98l-3 3h-92z" fill="#6995c4" />
         <path d="M419 95h62M415 98h69" stroke="#11243a" strokeWidth="2" strokeDasharray="4 1" />
       </g>
-      <g textAnchor="middle" fontSize="14" fontWeight="600" fill="#ebf8ff">
+      <g textAnchor="middle" fontSize="16" fontWeight="600" fill="#ebf8ff">
         <text x="89" y="128">
           R1
         </text>
@@ -88,7 +90,7 @@ export function NetworkDemo() {
           PC1
         </text>
       </g>
-      <g textAnchor="middle" fontSize="12" fill="#93bcd8">
+      <g textAnchor="middle" fontSize="14" fill="#a7d5ef">
         <text x="89" y="147">
           192.168.1.1
         </text>

@@ -1,8 +1,10 @@
+import { edition } from '../features/academy/chapters';
 import { DOMAINS, PBQ_BANK, type LabDefinition } from '@ccna-sim/engine';
 import { RichText } from '../components/RichText';
 import { SiteHeader } from '../components/SiteHeader';
 import pbqVi from '../components/pbq/pbqVi.json';
 import { pathStages } from '../features/academy/pathStages';
+import { PageGuide } from '../features/guide/PageGuide';
 import { Footer } from '../features/home/Home';
 import type { Locale } from '../i18n/locale';
 import { terms, librarySize } from '../components/TermShelf';
@@ -39,16 +41,15 @@ function LabLinks({ labs, locale }: { labs: LabDefinition[]; locale: Locale }) {
   );
 }
 
-function DomainList({ vi }: { vi: boolean }) {
-  return (
-    <ul>
-      {domains.map((d) => (
-        <li key={d}>
-          {d} {vi ? DOMAINS_VI[d] : DOMAINS[d]}
-        </li>
-      ))}
-    </ul>
-  );
+/**
+ * Three labs before this one and three after it in its topic, going round at the ends. Every lab is then linked from six
+ * others, which the first six of the topic for all would not give.
+ */
+export function relatedLabs(lab: LabDefinition, locale: Locale): LabDefinition[] {
+  const topic = publicLabs(locale).filter((l) => l.domain === lab.domain);
+  const at = topic.findIndex((l) => l.id === lab.id);
+  const near = [1, -1, 2, -2, 3, -3].map((step) => topic[(at + step + topic.length) % topic.length]!);
+  return [...new Set(near)].filter((l) => l.id !== lab.id);
 }
 
 function Body({ id, locale }: { id: PageId; locale: Locale }) {
@@ -63,7 +64,7 @@ function Body({ id, locale }: { id: PageId; locale: Locale }) {
               <h2>{vi ? 'Kỳ' : 'Term'} {term.number} · {term[locale]}</h2>
               <ol>
                 {term.modules.map(book => (
-                  <li key={book.file}>{vi ? book.title : book.en} · {book.pages} {vi ? 'trang' : 'pages'}</li>
+                  <li key={book.file}>{vi ? book.title : book.en} · {edition(book, vi).pages} {vi ? 'trang' : 'pages'}</li>
                 ))}
               </ol>
             </section>
@@ -93,17 +94,9 @@ function Body({ id, locale }: { id: PageId; locale: Locale }) {
       ));
     case 'questions':
     case 'exam':
-      return (
-        <section>
-          <h2>{vi ? 'Nội dung theo đề cương CCNA 200-301' : 'Topics from the CCNA 200-301 blueprint'}</h2>
-          <DomainList vi={vi} />
-          <p>
-            {vi
-              ? 'Câu hỏi, đáp án và phần giải thích đều có tiếng Việt và tiếng Anh. Đổi ngôn ngữ giữa chừng không làm mất câu trả lời.'
-              : 'Questions, answers and explanations are available in English and Vietnamese. Switching language part-way keeps your answers.'}
-          </p>
-        </section>
-      );
+    case 'sandbox':
+    case 'datacenter':
+      return <PageGuide id={id} locale={locale} />;
     case 'pbq':
       return (
         <section>
@@ -115,27 +108,6 @@ function Body({ id, locale }: { id: PageId; locale: Locale }) {
           </ul>
         </section>
       );
-    case 'datacenter':
-    case 'sandbox': {
-      const steps =
-        id === 'datacenter'
-          ? vi
-            ? ['Chọn tủ rack và lắp thiết bị vào vị trí U bạn muốn.', 'Nối cáp mạng giữa các cổng, cáp console từ thiết bị tới máy tính trên bàn.', 'Mở PuTTY trên máy tính, kết nối cổng Serial và cấu hình bằng dòng lệnh.', 'Chuyển sang chế độ 2D khi cần xem mặt trước, mặt sau của tủ.']
-            : ['Pick a rack and mount devices in the rack units you want.', 'Cable network ports, and run a console cable from a device to the PC on the desk.', 'Open PuTTY on the PC, connect to the serial port and configure from the command line.', 'Switch to 2D to see the front or the rear of a rack.']
-          : vi
-            ? ['Thêm router, switch, máy tính và nối dây giữa các cổng.', 'Mở console của thiết bị và gõ lệnh cấu hình.', 'Dùng ping, traceroute và bắt gói tin để xem mạng hoạt động ra sao.']
-            : ['Add routers, switches and PCs, then cable their ports.', 'Open a device console and type configuration commands.', 'Use ping, traceroute and packet capture to see how the network behaves.'];
-      return (
-        <section>
-          <h2>{vi ? 'Cách sử dụng' : 'How it works'}</h2>
-          <ol>
-            {steps.map((s) => (
-              <li key={s}>{s}</li>
-            ))}
-          </ol>
-        </section>
-      );
-    }
     default:
       return null;
   }
@@ -190,7 +162,7 @@ export function StaticPage({ id, lab, locale }: { id: PageId; lab?: LabDefinitio
               </>
             )}
             <h2>{vi ? 'Lab liên quan' : 'Related labs'}</h2>
-            <LabLinks locale={locale} labs={publicLabs(locale).filter((l) => l.domain === lab.domain && l.id !== lab.id).slice(0, 6)} />
+            <LabLinks locale={locale} labs={relatedLabs(lab, locale)} />
           </>
         ) : (
           <Body id={id} locale={locale} />

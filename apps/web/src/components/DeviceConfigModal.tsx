@@ -1,6 +1,7 @@
 import {CallOverlay} from '../features/devices/phone/CallOverlay';
 import { useLayoutEffect, useState, useRef } from 'react';
-import { Desktop, type DesktopApp } from '../features/devices/pc/Desktop';
+import { Desktop } from '../features/devices/pc/Desktop';
+import type { DesktopApp } from '../features/devices/pc/DesktopPreview';
 import type { SerialLine } from '../features/devices/pc/Putty';
 import { useUiPrefs } from '../i18n/locale';
 import { Glyph } from './Glyph';

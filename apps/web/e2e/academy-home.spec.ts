@@ -26,6 +26,7 @@ test('the public home opens a guest console without preloading simulator code an
   await page.getByRole('link', { name: 'Trang chủ OneNetLab' }).click();
   await page.locator('.home-actions a[href="#/"]').click();
   await expect(page.locator('.layout.sandbox .device-node').first()).toBeVisible();
+  await expect(page.locator('a[href*="reactflow.dev"], .react-flow__attribution')).toHaveCount(0);
   await expect(page.locator('.lab-panel')).toHaveCount(0);
   await page.goBack();
   await expect(page.locator('h1')).toHaveText('OneNetLab');
@@ -83,7 +84,7 @@ test('mobile navigation, language and returning to the path', async ({ page }) =
   }
 });
 
-test('a returning learner can open their dashboard directly from the dark homepage', async ({ page }) => {
+test('a returning learner can open their dashboard through the avatar on the dark homepage', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('academy:authToken', 'local-test-session');
     localStorage.setItem('academy:appearance', 'dark');
@@ -95,9 +96,10 @@ test('a returning learner can open their dashboard directly from the dark homepa
   );
   await page.goto('./');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(page.locator('header a[href="#/dashboard"]')).toBeVisible();
+  await expect(page.locator('header a[href="#/dashboard"]')).toHaveCount(0);
   await expect(page.locator('header a[href="#/login"]')).toHaveCount(0);
-  await page.locator('header a[href="#/dashboard"]').click();
+  await page.getByTestId('header-login-btn').click();
+  await page.getByRole('menuitem', { name: 'Tổng quan' }).click();
   await expect(page.getByTestId('dashboard-view')).toBeVisible();
 });
 
@@ -108,7 +110,7 @@ test('the hero changes every four seconds without controls, swiping, or moving t
   const slide = page.locator('.home-slides img[data-active=true]');
   const banner = page.locator('.home-banner');
   await expect(page.locator('.home-slides')).toHaveAttribute('data-running', 'true');
-  await expect(banner.locator('.home-slides button')).toHaveCount(0);
+  await expect(banner.locator('button, .hero-motion, [data-current]')).toHaveCount(0);
   await expect(page.locator('h1 .onl-letter').first()).toHaveCSS('animation-name', 'letter-in');
   await page.locator('.home-slides img').evaluateAll((images) => Promise.all(images.map((img) => (img as HTMLImageElement).decode())));
   await banner.dispatchEvent('touchstart', { touches: [{ identifier: 1, clientX: 280, clientY: 320 }] });
@@ -259,4 +261,20 @@ test('the foot of a page names the author and the address to write to, in both l
     await expect(mail.locator('xpath=ancestor::*[self::div][1]')).toContainText(contact);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), address).toBeLessThanOrEqual(0);
   }
+});
+
+test('the home illustration runs automatically without playback controls or slide indicators', async ({ page }) => {
+  await page.clock.install();
+  await page.goto('./#/home');
+  const demo = page.locator('.cli-demo');
+  const banner = page.locator('.home-banner');
+  await expect(demo).toHaveAttribute('data-play', 'true');
+  await expect(banner.locator('button, .hero-motion, [data-current]')).toHaveCount(0);
+  const text = await demo.locator('.cli-lines').innerText();
+  await page.clock.runFor(720);
+  expect(await demo.locator('.cli-lines').innerText()).not.toBe(text);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(demo).toHaveAttribute('data-play', 'false');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(demo).toHaveAttribute('data-play', 'true');
 });

@@ -645,7 +645,17 @@ export function peerUp(i: Interface): boolean {
   return far.device.powered && !far.offline && far.adminUp && !far.errDisabled && cableWorks(link);
 }
 
+const shortNames = new Map<string, string>();
+/** "GigabitEthernet0/1" as "Gi0/1". Asked for with every frame, so what was worked out once is kept. */
 export function shortName(name: string): string {
+  let short = shortNames.get(name);
+  if (short === undefined) {
+    if (shortNames.size > 5000) shortNames.clear();
+    shortNames.set(name, (short = shorten(name)));
+  }
+  return short;
+}
+function shorten(name: string): string {
   return name
     .replace(/^GigabitEthernet/, 'Gi')
     .replace(/^TenGigabitEthernet/, 'Te')

@@ -96,6 +96,15 @@ export class LabRun {
     return d;
   }
 
+  /** Grades other devices from now on: the same lab, put back from a saved copy. Whoever is not there any more fails its checks. */
+  follow(deviceOf: (labName: string) => Device | undefined): void {
+    for (const { hostname } of this.lab.topology.devices) {
+      const d = deviceOf(hostname);
+      if (d) this.byLabName.set(hostname.toLowerCase(), d);
+      else this.byLabName.delete(hostname.toLowerCase());
+    }
+  }
+
   /**
    * Grades every objective. Without `probes`, pings and traceroutes are left `untested` so live
    * grading after each command never sends traffic the learner did not ask for.

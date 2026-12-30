@@ -127,6 +127,7 @@ public static class SchemaUpgrader
         // --- Administration: settings, content of the site, traffic -----------------------
         """ALTER TABLE "Users" ADD COLUMN IF NOT EXISTS "AiDailyLimit" integer NULL""",
         """ALTER TABLE "Questions" ADD COLUMN IF NOT EXISTS "InPractice" boolean NOT NULL DEFAULT FALSE""",
+        """CREATE INDEX IF NOT EXISTS "IX_AuditEvents_EntityId_CreatedAtUtc" ON "AuditEvents" ("EntityId", "CreatedAtUtc")""",
         """CREATE INDEX IF NOT EXISTS "IX_AuditEvents_CreatedAtUtc" ON "AuditEvents" ("CreatedAtUtc")""",
         """
         CREATE TABLE IF NOT EXISTS "SiteSettings" (

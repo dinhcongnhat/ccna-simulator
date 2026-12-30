@@ -1,3 +1,4 @@
+import { Glyph } from '../../components/Glyph';
 import { NetworkDemo } from './NetworkDemo';
 import { useEffect, useState } from 'react';
 
@@ -22,11 +23,14 @@ export function ConsoleDemo({ running, vi }: { running: boolean; vi: boolean }) 
   return (
     <section className="cli-demo" aria-label={vi ? 'Minh họa cấu hình mạng' : 'Network configuration demo'} data-play={running}>
       <div className="cli-title">
-        <svg width="19" height="19" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" fill="none" aria-hidden="true"><path d="m4 5 7 7-7 7m9-1h8"/></svg>
-        R1 · Console
+        <Glyph name="ip" size={19} />
+        LAN · 192.168.1.0/24
         <span>{vi ? 'Minh họa' : 'Demo'}</span>
       </div>
       <NetworkDemo/>
+      <div className="cli-prompt-title">
+        <Glyph name="cli" size={17} /> R1 <span>Console</span>
+      </div>
       <div className="cli-lines" aria-hidden="true">
         {commands.map(([prompt, command]) => {
           const count = remaining;

@@ -194,7 +194,7 @@ export const LLM_PROVIDERS: readonly LlmProviderDefinition[] = [
       { id: 'deepseek-ai/DeepSeek-V4.1-Flash', label: 'DeepSeek-V4.1-Flash (Alias)', badge: 'Fast' },
       { id: 'deepseek-ai/DeepSeek-V4-Pro', label: 'DeepSeek-V4-Pro', badge: 'Frontier MoE' },
       { id: 'Qwen/Qwen3.8-27B', label: 'Qwen 3.8 27B', badge: 'Fast' },
-      { id: 'Qwen/Qwen3-VL', label: 'Qwen 3 VL' },
+      { id: 'Qwen/Qwen3-VL-235B-A22B-Instruct', label: 'Qwen 3 VL 235B' },
     ],
     noteVi: 'Serverless FP8 siêu tiết kiệm (ví dụ `deepseek-ai/DeepSeek-V4.1-Flash-1214` 1M context); dán trực tiếp bất kỳ ID nào từ DeepInfra.',
     noteEn: 'Cost-effective FP8 serverless inference (e.g. `deepseek-ai/DeepSeek-V4.1-Flash-1214`); paste any DeepInfra model slug.',
@@ -236,7 +236,6 @@ export const LLM_PROVIDERS: readonly LlmProviderDefinition[] = [
     models: [
       { id: 'deepseek-ai/DeepSeek-V4.1-Flash-1214', label: 'DeepSeek-V4.1-Flash-1214', badge: 'Recommended' },
       { id: 'deepseek-ai/DeepSeek-V4.1-Flash', label: 'DeepSeek-V4.1-Flash', badge: 'Fast' },
-      { id: 'Qwen/Qwen3.8-27B', label: 'Qwen 3.8 27B' },
       { id: 'Qwen/Qwen3.5-9B', label: 'Qwen 3.5 9B', badge: 'Instant' },
     ],
     noteVi: 'Hosting open-weights tốc độ cao (DeepSeek V4.1, Qwen 3.8) tương thích chuẩn OpenAI.',
@@ -277,9 +276,8 @@ export const LLM_PROVIDERS: readonly LlmProviderDefinition[] = [
     defaultModel: 'mistral-5-flash',
     models: [
       { id: 'mistral-5-flash', label: 'Mistral 5 Flash', badge: 'Recommended' },
-      { id: 'mistral-large-4', label: 'Mistral Large 4 (1T MoE · 1M)', badge: 'Frontier' },
-      { id: 'mistral-large-latest', label: 'Mistral Large Latest (Alias)' },
-      { id: 'codestral-latest', label: 'Codestral Latest', badge: 'CLI/Code' },
+      { id: 'mistral-large-4-0', label: 'Mistral Large 4 (1T MoE · 1M)', badge: 'Frontier' },
+      { id: 'mistral-large', label: 'Mistral Large (Alias)' },
     ],
     noteVi: 'Thế hệ Mistral 5 Flash & Mistral Large 4 (1M context), hỗ trợ đồng bộ /v1/models.',
     noteEn: 'Mistral 5 Flash & Mistral Large 4 with 1M context and /v1/models sync.',

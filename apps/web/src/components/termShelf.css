@@ -227,16 +227,3 @@
     top: 25%;
   }
 }
-.shelf-meter {
-  position: absolute;
-  bottom: 37px;
-  left: 0;
-  right: 0;
-  background: #526982;
-  height: 3px;
-}
-.shelf-meter span {
-  display: block;
-  height: 100%;
-  background: var(--beam);
-}
